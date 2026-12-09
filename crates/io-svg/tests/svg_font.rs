@@ -4,8 +4,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
 
-use fontcraft_io_svg::svg_font::{SvgFontOptions, SvgGlyphNames, is_svg_font, read_svg_font, write_svg_font, write_svg_font_with};
-use fontcraft_model::{Font, NodeKind, Shape};
+use glyphcraft_io_svg::svg_font::{SvgFontOptions, SvgGlyphNames, is_svg_font, read_svg_font, write_svg_font, write_svg_font_with};
+use glyphcraft_model::{Font, NodeKind, Shape};
 
 const SVG_FONT: &str = r#"<?xml version="1.0" standalone="no"?>
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">

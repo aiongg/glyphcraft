@@ -10,10 +10,10 @@
 
 use std::path::Path;
 
-use fontcraft_decompile::bare_cff::read_cff;
-use fontcraft_decompile::decompile;
-use fontcraft_decompile::type1::read_type1;
-use fontcraft_model::{NodeKind, Shape, Transform};
+use glyphcraft_decompile::bare_cff::read_cff;
+use glyphcraft_decompile::decompile;
+use glyphcraft_decompile::type1::read_type1;
+use glyphcraft_model::{NodeKind, Shape, Transform};
 
 const T1_SPEC: &str = include_str!("../data/ps_type1.txt");
 const CFF_SPEC: &str = include_str!("../data/ps_cff.txt");
@@ -151,7 +151,7 @@ const CLEAR: &str = "%!PS-AdobeFont-1.0: PSTest-Regular 001.002\n\
 11 dict begin\n\
 /FontInfo 9 dict dup begin\n\
 /version (001.002) readonly def\n\
-/Notice (Test font for FontCraft.) readonly def\n\
+/Notice (Test font for GlyphCraft.) readonly def\n\
 /FullName (PS Test) readonly def\n\
 /FamilyName (PS Test) readonly def\n\
 /Weight (Regular) readonly def\n\
@@ -293,7 +293,7 @@ fn cff() -> Vec<u8> {
 
 fn cff_from(text: &str) -> Vec<u8> {
     let s = spec(text);
-    let mut strings: Vec<String> = ["001.002", "Test font for FontCraft.", "PS Test", "PS Test", "Regular"].map(String::from).to_vec();
+    let mut strings: Vec<String> = ["001.002", "Test font for GlyphCraft.", "PS Test", "PS Test", "Regular"].map(String::from).to_vec();
     let sid = |i: usize| 391 + i as i32;
     let names: Vec<&str> = s.glyphs.iter().skip(1).map(|(n, _)| *n).collect();
     let name_sids: Vec<i32> = (0..names.len()).map(|i| sid(strings.len() + i)).collect();

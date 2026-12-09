@@ -1,6 +1,6 @@
 //! The window: title bar with the menu bar, tool rail, options bar, status bar, and the dock in the body.
 //!
-//! The shell is the only UI code that holds `&mut FontCraftApp`. It hands each view its props and nothing else.
+//! The shell is the only UI code that holds `&mut GlyphCraftApp`. It hands each view its props and nothing else.
 
 pub mod axis_sweep;
 pub mod bars;
@@ -67,54 +67,54 @@ use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot, SlotSize, Title, TitleBar};
 use egui::Ui;
 
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 craft::ui::words! {
     /// The words of the window's own chrome.
     pub struct ChromeWords {
         /// The tool rail's name.
-        tools: "fontcraftShell.tools" = "Tools";
+        tools: "glyphcraftShell.tools" = "Tools";
         /// The options bar's name.
-        options: "fontcraftShell.options" = "Options";
+        options: "glyphcraftShell.options" = "Options";
         /// The status bar's name.
-        status: "fontcraftShell.status" = "Status";
+        status: "glyphcraftShell.status" = "Status";
         /// After the title of a document that Save cannot write back.
-        view_only: "fontcraftShell.viewOnly" = "View Only";
+        view_only: "glyphcraftShell.viewOnly" = "View Only";
         /// The notice bar's name.
-        notice: "fontcraftShell.notice" = "Document notice";
+        notice: "glyphcraftShell.notice" = "Document notice";
         /// The status line with nothing to report.
-        ready: "fontcraftShell.ready" = "Ready";
+        ready: "glyphcraftShell.ready" = "Ready";
         /// The document area's name.
-        document: "fontcraftShell.document" = "Glyphs";
+        document: "glyphcraftShell.document" = "Glyphs";
         /// The canvas's scroll bars, as assistive technology names them.
-        scroll_bars: "fontcraftShell.scrollBars" = "Scroll bars";
+        scroll_bars: "glyphcraftShell.scrollBars" = "Scroll bars";
         /// The options bar's button that shows or hides the Palette.
-        palette: "fontcraftShell.palette" = "Palette";
+        palette: "glyphcraftShell.palette" = "Palette";
     }
 }
 
 /// Shows the window for one frame.
-pub fn show(app: &mut FontCraftApp, ui: &mut Ui) {
+pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let notice = crate::app::open_report::notice(app);
     AppShell::new(WindowKey::main())
         .title_bar(title_bar)
-        .options_bar(true, |ui, _, app: &mut FontCraftApp| {
+        .options_bar(true, |ui, _, app: &mut GlyphCraftApp| {
             let palette = window::palette_shows(app);
             bars::options(ui, bars::OptionsProps { tool: app.view.tool, palette, sent: &mut app.sent })
         })
-        .top(Slot::new("fontcraft.notice").visible(notice.is_some()), move |ui, _, app: &mut FontCraftApp| {
+        .top(Slot::new("glyphcraft.notice").visible(notice.is_some()), move |ui, _, app: &mut GlyphCraftApp| {
             if let Some(notice) = &notice {
                 bars::notice(ui, notice, &mut app.sent);
             }
         })
-        .status(true, |ui, _, app: &mut FontCraftApp| {
+        .status(true, |ui, _, app: &mut GlyphCraftApp| {
             let edit = bars::edit_state(app);
             let hoi = crate::canvas::hoi::axis_choice(app);
-            let FontCraftApp { status, models, sent, .. } = app;
+            let GlyphCraftApp { status, models, sent, .. } = app;
             bars::status(ui, bars::StatusProps { status, reason: models.compatibility.line(), features: &models.features, edit, hoi, sent });
         })
-        .start(Slot::new("fontcraft.tools").size(SlotSize::RailWidth), |ui, _, app: &mut FontCraftApp| {
-            let FontCraftApp { tool_slots, view, sent, .. } = app;
+        .start(Slot::new("glyphcraft.tools").size(SlotSize::RailWidth), |ui, _, app: &mut GlyphCraftApp| {
+            let GlyphCraftApp { tool_slots, view, sent, .. } = app;
             rail::show(ui, rail::RailProps { slots: tool_slots, current: &view.tool, last_used: &view.tools_last_used, sent });
         })
         .body(body)
@@ -123,17 +123,17 @@ pub fn show(app: &mut FontCraftApp, ui: &mut Ui) {
 
 /// The document's title, with the view-only mark after it while Save has no format to write it back in
 /// (`open.compiledIsViewOnly`).
-fn document_title(doc: &fontcraft_engine::DocState, words: &ChromeWords) -> String {
+fn document_title(doc: &glyphcraft_engine::DocState, words: &ChromeWords) -> String {
     if doc.view_only() { format!("{} ({})", doc.title, words.view_only.as_str()) } else { doc.title.clone() }
 }
 
-fn title_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut FontCraftApp) {
+fn title_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
     let title = match app.session.active() {
         Some(doc) => {
             let text = document_title(doc, &Env::of(ui).words::<ChromeWords>());
             if doc.modified() { Title::unsaved(text) } else { Title::new(text) }
         }
-        None => Title::new("FontCraft"),
+        None => Title::new("GlyphCraft"),
     };
     let held = craft_ext::menu::held_alternate_labels(ui, &app.catalog.menu, |command| {
         crate::app::menu_alternates::alternate_label(&command.id).map(str::to_string)
@@ -167,7 +167,7 @@ fn title_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut FontCraftApp) {
     }
 }
 
-fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut FontCraftApp) {
+fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
     dock::show(ui, app);
     command_palette::show(ui, cx, app);
     context_menu::show(ui, cx, app);

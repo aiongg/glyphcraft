@@ -7,15 +7,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::stroke::OpenCorners;
-use fontcraft_engine::compile::preview::PreviewFont;
-use fontcraft_engine::model::{Font, Glyph, Layer};
-use fontcraft_engine::prelude::*;
-use fontcraft_engine::settings::UserSettings;
-use fontcraft_geom::{Affine, BezPath};
-use fontcraft_spacing::kerning::{GroupSide, Position, facing, members};
-use fontcraft_textlayout::{Direction, LENGTH_RANGE, Layout, Options, PreviewShaper, Shaping};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::stroke::OpenCorners;
+use glyphcraft_engine::compile::preview::PreviewFont;
+use glyphcraft_engine::model::{Font, Glyph, Layer};
+use glyphcraft_engine::prelude::*;
+use glyphcraft_engine::settings::UserSettings;
+use glyphcraft_geom::{Affine, BezPath};
+use glyphcraft_spacing::kerning::{GroupSide, Position, facing, members};
+use glyphcraft_textlayout::{Direction, LENGTH_RANGE, Layout, Options, PreviewShaper, Shaping};
 
 use super::ProjectCx;
 use crate::app::ViewState;
@@ -129,7 +129,7 @@ impl ShaperSlot {
         {
             return self.clone();
         }
-        let tags: Vec<fontcraft_textlayout::shaping::Tag> = preview.features.iter().map(|f| f.tag).collect();
+        let tags: Vec<glyphcraft_textlayout::shaping::Tag> = preview.features.iter().map(|f| f.tag).collect();
         let shaper = PreviewShaper::new(Arc::from(preview.bytes.as_slice()), &preview.glyph_order, &preview.private_use, &tags)
             .map(Arc::new)
             .map_err(|e| e.to_string());
@@ -264,7 +264,7 @@ pub fn layout(session: &mut Session, view: &ViewState, shaper: &ShaperSlot) -> O
         cursive: true,
         ..Default::default()
     };
-    let mut layout = fontcraft_textlayout::layout(font, &master, &view.text.text, &options).ok()?;
+    let mut layout = glyphcraft_textlayout::layout(font, &master, &view.text.text, &options).ok()?;
     match found {
         Some(Err(e)) => {
             layout.shaping_error.get_or_insert_with(|| e.clone());
@@ -413,7 +413,7 @@ pub fn item_outline(
 /// Each glyph's metrics labels (`spacing.metricsOverlayInTextMode`), at most [`MAX_DRAWN_GLYPHS`]. `descender` is
 /// the bottom of the box the labels hang under, above the baseline.
 fn metrics_labels(font: &Font, view: &ViewState, layout: &Layout, origin: [f64; 2], descender: f64) -> Vec<MetricsLabel> {
-    use fontcraft_spacing::{Field, metric};
+    use glyphcraft_spacing::{Field, metric};
     let vertical = layout.direction == Direction::Vertical;
     let (a, b) = if vertical { (Field::Top, Field::Bottom) } else { (Field::Left, Field::Right) };
     let mut sides: HashMap<ItemKey<'_>, Option<(f64, f64)>> = HashMap::new();
@@ -455,7 +455,7 @@ pub fn measurement_height(font: &Font, view: &ViewState) -> f64 {
     }
     let upm = f64::from(font.units_per_em);
     let x_height = crate::shell::masters::current_master(font, &view.layers)
-        .map_or(upm * 0.5, |m| font.metric_pos(m, fontcraft_engine::model::metric::X_HEIGHT, upm * 0.5));
+        .map_or(upm * 0.5, |m| font.metric_pos(m, glyphcraft_engine::model::metric::X_HEIGHT, upm * 0.5));
     if x_height.is_finite() { x_height / 2.0 } else { 0.0 }
 }
 
@@ -472,7 +472,7 @@ fn measurement_line(font: &Font, view: &ViewState, layout: &Layout, origin: [f64
         let own = view.text.text.layer_of(item, name);
         let measured = *sides.entry((name, own)).or_insert_with(|| {
             let layer = item_layer(font, view, font.glyph(name)?, own)?;
-            match fontcraft_spacing::sidebearings_at_height(font, layer, height) {
+            match glyphcraft_spacing::sidebearings_at_height(font, layer, height) {
                 Ok(Some((l, r))) if l.is_finite() && r.is_finite() => Some((l, r)),
                 _ => None,
             }

@@ -9,7 +9,7 @@ enough zones or without stem widths is hinted with `--no-zones-stems`. Sources w
 have the same outlines and the same Private dict count once. Run it with the Python of an AFDKO
 installation:
 
-    python -I crates/autohint/tests/oracle/corpus.py --cli target/release/fontcraft-cli \\
+    python -I crates/autohint/tests/oracle/corpus.py --cli target/release/glyphcraft-cli \\
         --corpus corpus --out DIR
 
 The report (`report.json`, and the totals on standard output) gives each differing glyph's class:
@@ -21,7 +21,7 @@ The report (`report.json`, and the totals on standard output) gives each differi
 `--time SOURCE INSTANCE` times that instance's builds with and without autohinting.
 `--reference FONT...` takes compiled CFF fonts, strips their hints, hints them with otfautohint
 twice (the second time from a font written again by fontTools) and compares the two, a check of
-this script without a FontCraft build.
+this script without a GlyphCraft build.
 
 A test tool only; nothing here ships.
 """
@@ -92,7 +92,7 @@ def otfautohint(program, source, out, tmp, *options):
     except subprocess.TimeoutExpired:
         return 'otfautohint timed out'
     if not out.exists() and not options and any(w in r.stderr + r.stdout for w in ('BlueValues', 'StemSnap')):
-        # FontCraft hints a font without usable zones or stems as this option does.
+        # GlyphCraft hints a font without usable zones or stems as this option does.
         return otfautohint(program, source, out, tmp, '--no-zones-stems')
     if not out.exists():
         return 'otfautohint: ' + ' '.join((r.stderr + r.stdout).split())[-200:]
@@ -308,7 +308,7 @@ def reference(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--cli', type=Path, default=Path('target/release/fontcraft-cli'))
+    ap.add_argument('--cli', type=Path, default=Path('target/release/glyphcraft-cli'))
     ap.add_argument('--corpus', type=Path, default=Path('corpus'))
     ap.add_argument('--out', type=Path, required=True)
     ap.add_argument('--otfautohint', type=Path, default=Path(sys.executable).parent / 'otfautohint')

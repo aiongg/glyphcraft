@@ -1,14 +1,14 @@
 //! Measure (M3 plan § M3.50): in every corpus `.glyphs` and `.ufo` source, random moves of
 //! on-curve nodes leave every smooth node next to a line within 1 unit of that line.
 //!
-//! `cargo test -p fontcraft-engine --test engine corpus_tangents:: -- --ignored --nocapture`.
-//! `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
+//! `cargo test -p glyphcraft-engine --test engine corpus_tangents:: -- --ignored --nocapture`.
+//! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path as FilePath, PathBuf};
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Path, Shape};
 use serde_json::json;
 
 const MOVES_PER_SOURCE: usize = 100;
@@ -61,7 +61,7 @@ fn off_line(path: &Path, k: usize) -> Option<f64> {
 #[ignore = "reads the corpus"]
 fn random_moves_keep_tangents_on_their_lines() {
     let root =
-        std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus")), PathBuf::from);
+        std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus")), PathBuf::from);
     let mut list = Vec::new();
     sources(&root, &mut list);
     list.sort();

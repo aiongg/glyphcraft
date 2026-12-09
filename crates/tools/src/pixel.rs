@@ -11,7 +11,7 @@
 //! once as one command: one undo step, and the result the shell reads to offer Add Pixel Glyph
 //! when the font has no glyph named `pixel` (`dialog.addPixelGlyph`).
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 use serde_json::{Value, json};
 
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
@@ -106,7 +106,7 @@ impl Tool for PixelTool {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::Layer;
+    use glyphcraft_model::Layer;
 
     use super::*;
     use crate::event::Modifiers;

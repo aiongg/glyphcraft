@@ -31,7 +31,7 @@ fn flat(text: &str) -> String {
 
 #[test]
 fn an_agent_writes_compiles_and_exports_feature_code() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-features-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-features-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = |name: &str| dir.join(name).to_str().unwrap().to_string();

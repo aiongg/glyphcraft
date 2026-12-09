@@ -5,39 +5,39 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
-fn post(app: &mut FontCraftApp, msg: Msg) {
+fn post(app: &mut GlyphCraftApp, msg: Msg) {
     app.status.clear();
     app.sent.push(msg);
     app.drain();
     assert!(app.status.is_empty(), "{}", app.status);
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     post(app, Msg::Shell(CommandRef::with_params(id, params)));
 }
 
-fn run(app: &mut FontCraftApp, id: &str, params: Value) -> Value {
+fn run(app: &mut GlyphCraftApp, id: &str, params: Value) -> Value {
     app.drain();
     app.session.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"))
 }
 
-fn shown(app: &FontCraftApp) -> Vec<Option<String>> {
+fn shown(app: &GlyphCraftApp) -> Vec<Option<String>> {
     let layout = app.models.text.layout.clone().expect("the text is laid out");
     layout.placed.iter().map(|p| p.glyph.as_deref().map(str::to_string)).collect()
 }
 
-fn items(app: &FontCraftApp) -> Value {
+fn items(app: &GlyphCraftApp) -> Value {
     super::reply(app)["items"].clone()
 }
 
 /// Glyphs `zz`, `yy`, `zz.sc` and `zz_yy` with smcp and liga features, compiled, and the text `zz zz yy` typed by name.
-fn compiled_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn compiled_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     for name in ["zz", "yy", "zz.sc", "zz_yy"] {
         run(&mut app, "glyph.newGlyph", json!({"name": name, "width": 450}));
     }
@@ -80,7 +80,7 @@ fn features_shape_the_text_through_the_compiled_preview_font() {
 
 #[test]
 fn a_feature_on_before_any_compile_says_why_the_text_is_not_shaped() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     post(&mut app, Msg::View(ViewMsg::SelectGlyph("A".into())));
     shell(&mut app, "editView.toggleFeature", json!({"tag": "ss01"}));
     assert_eq!(super::reply(&app)["features"]["active"], json!(["ss01"]));
@@ -96,7 +96,7 @@ fn the_edit_menu_acts_on_the_text_in_text_mode() {
     let mut app = compiled_app();
     shell(&mut app, "editView.toggleTextMode", json!({"mode": "text"}));
     shell(&mut app, "editView.setCursor", json!({"index": 1, "selectionLength": 2}));
-    let fire = |app: &mut FontCraftApp, id: &str, params: Value| super::edit::fired(app, &CommandRef::with_params(id, params));
+    let fire = |app: &mut GlyphCraftApp, id: &str, params: Value| super::edit::fired(app, &CommandRef::with_params(id, params));
 
     let copied = fire(&mut app, "edit.copy", json!({})).unwrap().unwrap();
     assert!(copied.is_empty());

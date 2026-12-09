@@ -3,10 +3,10 @@
 //! engine's kept preview of the instance (`SessionInterpExt::instance_view`), made again only when the font changes.
 
 use craft::ui::contract::PlainData;
-use fontcraft_engine::fontinfo::value as fv;
-use fontcraft_engine::interp_cache::SessionInterpExt as _;
-use fontcraft_engine::model::{Font, metric};
-use fontcraft_geom::{Affine, BezPath};
+use glyphcraft_engine::fontinfo::value as fv;
+use glyphcraft_engine::interp_cache::SessionInterpExt as _;
+use glyphcraft_engine::model::{Font, metric};
+use glyphcraft_geom::{Affine, BezPath};
 
 use super::ProjectCx;
 

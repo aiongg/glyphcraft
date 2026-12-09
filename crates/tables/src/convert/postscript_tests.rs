@@ -10,7 +10,7 @@ use super::super::cff_table::{test_charstring, test_table};
 use super::super::{CFF, ConvertOptions, ConvertTarget};
 use super::*;
 use crate::sfnt::WriteOptions;
-use fontcraft_decompile::bare_cff::read_cff;
+use glyphcraft_decompile::bare_cff::read_cff;
 
 /// Charstring programs of the test font: `subr N:` or `glyph NAME:`, Type 1 operators after
 /// their operands.
@@ -37,7 +37,7 @@ const CLEAR: &str = "%!PS-AdobeFont-1.0: PSTest-Regular 001.002\n\
 11 dict begin\n\
 /FontInfo 9 dict dup begin\n\
 /version (001.002) readonly def\n\
-/Notice (Test font for FontCraft.) readonly def\n\
+/Notice (Test font for GlyphCraft.) readonly def\n\
 /FullName (PS Test) readonly def\n\
 /FamilyName (PS Test) readonly def\n\
 /Weight (Regular) readonly def\n\
@@ -76,7 +76,7 @@ const PRIVATE_HEAD: &str = "dup /Private 17 dict dup begin\n\
 /// `tx -dump -0` of tx's CFF, from `## Top Dict` on.
 const TX_DICTS: &str = "## Top Dict
 version             \"001.002\"
-Notice              \"Test font for FontCraft.\"
+Notice              \"Test font for GlyphCraft.\"
 FullName            \"PS Test\"
 FamilyName          \"PS Test\"
 Weight              \"Regular\"
@@ -347,7 +347,7 @@ fn a_type1_font_converts_to_every_target() {
     // OpenType CFF: subroutinised by default, the same outlines.
     let otf = convert_postscript(&input, &ConvertOptions::new(ConvertTarget::Cff)).unwrap();
     let out = otf.font.unwrap();
-    let flat = fontcraft_cff::subr::desubroutinize_table(out.get(CFF).unwrap(), false).unwrap();
+    let flat = glyphcraft_cff::subr::desubroutinize_table(out.get(CFF).unwrap(), false).unwrap();
     assert_eq!(without_encoding(&read_cff(&flat, &mut Vec::new()).unwrap().dump_glyphs()), TX_GLYPHS);
 
     // Bare CFF as tx writes it; bare CFF2 with the seac glyph drawn out.
@@ -422,7 +422,7 @@ fn tx_switches_keep_the_file_order_and_draw_seac_out() {
     let plain = convert_postscript(&sorted, &ConvertOptions::new(ConvertTarget::BareCff)).unwrap();
     let flat = convert_postscript(&sorted, &ConvertOptions { flatten_seac: true, ..ConvertOptions::new(ConvertTarget::BareCff) }).unwrap();
     let charstrings =
-        |bytes: &[u8]| fontcraft_cff::subr::desubroutinize(&fontcraft_cff::subr::charstrings_of_table(bytes, false).unwrap()).unwrap().charstrings;
+        |bytes: &[u8]| glyphcraft_cff::subr::desubroutinize(&glyphcraft_cff::subr::charstrings_of_table(bytes, false).unwrap()).unwrap().charstrings;
     let (before, after) = (charstrings(&plain.bytes), charstrings(&flat.bytes));
     assert_ne!(before[8], after[8]);
     assert!(flat.left_behind.iter().any(|l| l.contains("seac")), "{:?}", flat.left_behind);

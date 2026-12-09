@@ -1,10 +1,10 @@
-//! FontCraft font source model (L1): pure data, no I/O, no UI.
+//! GlyphCraft font source model (L1): pure data, no I/O, no UI.
 //!
 //! One [`Font`] holds font-wide information, metric definitions, its [`Master`]s and its
 //! [`Glyph`]s. A glyph has a master layer per master and may have other layers; a layer holds
 //! [`Shape`]s (paths and components), anchors and its advance width. The parts of a font are
 //! shared with [`std::sync::Arc`], so a snapshot for undo costs a few pointers and an edit copies
-//! only what it changes (see `fontcraft-engine`).
+//! only what it changes (see `glyphcraft-engine`).
 //!
 //! Every struct that maps to an object in a source file keeps what the model has no field for in
 //! its [`Extra`], tagged by format family, so that keys we do not understand yet survive a load and
@@ -53,11 +53,11 @@ pub use font::{
     AlignmentZone, Axis, AxisLabel, AxisRange, FileStore, Font, FontInfo, GlyphMut, GlyphTable, Guide, Instance, LangName, Master, MetricDef,
     MetricValue, NameParts, NumberDef, Settings, Source, SourceFormat, StemDef, StyleClass, StyleMapStated, metric,
 };
-pub use fontcraft_glyphdata as glyphdata;
-pub use fontcraft_plist as plist;
 pub use glyph::{Anchor, Component, Glyph, Layer, Node, NodeKind, Path, RawShape, Shape, Transform};
 pub use glyph_info::{ColorLabel, GlyphInfo, GlyphInfoBox, MetricsKeys, PartProperty};
 pub use glyph_props::{GlyphProps, Prop, PropSource, data_props, glyph_props};
+pub use glyphcraft_glyphdata as glyphdata;
+pub use glyphcraft_plist as plist;
 pub use hoi::{DEFAULT_HOI_TIME, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming};
 pub use info::{DEFAULT_LANGUAGE, LANGUAGES, Localized, Param, Params, Properties, Property, PropertyValue, UserData, language_id, param_flag};
 pub use kerning::{KernContext, KernFirst, KernGroups, KernTable, Kerning, MasterKerning, glyphs_side, side_group, ufo_side};

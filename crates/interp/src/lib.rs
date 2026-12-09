@@ -1,7 +1,7 @@
-//! FontCraft interpolation (L2): the designspace (axes, internal and external coordinates,
+//! GlyphCraft interpolation (L2): the designspace (axes, internal and external coordinates,
 //! normalization, the origin, virtual masters, variable font settings), the sources each glyph
 //! interpolates from, the compatibility check, interpolated layers and static instance fonts, and
-//! the ranges and overlay of alternate layers. Pure functions over a [`fontcraft_model::Font`];
+//! the ranges and overlay of alternate layers. Pure functions over a [`glyphcraft_model::Font`];
 //! no I/O. Plan: `docs/plans/M9.md` § 3 and § 4. Behaviour notes: `docs/spec/10-interpolation.md`;
 //! rows in `spec/inventory/10-interpolation.toml`.
 //!
@@ -19,10 +19,10 @@
 //! | [`labels`] | M9.16 | the brace and bracket labels of special layers |
 //!
 //! Who calls what: the engine keeps one [`Designspace`] and one compatibility table per font
-//! revision (`fontcraft_engine::interp_cache`); commands use every module; the compiler reads
+//! revision (`glyphcraft_engine::interp_cache`); commands use every module; the compiler reads
 //! [`instance::instance_font`] for static instances and [`designspace`], [`sources`] and
-//! [`overlay`] for variable fonts (`fontcraft_compile::var`). The variation model itself is
-//! `fontcraft_geom::variation`.
+//! [`overlay`] for variable fonts (`glyphcraft_compile::var`). The variation model itself is
+//! `glyphcraft_geom::variation`.
 //!
 //! Limits are named in [`error`]; every function returns [`InterpError`] instead of panicking.
 #![forbid(unsafe_code)]
@@ -54,7 +54,7 @@ pub use sources::{AlternateSet, GlyphSources, Source};
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::{Font, Instance};
+    use glyphcraft_model::{Font, Instance};
 
     use crate::designspace::variable_settings;
 

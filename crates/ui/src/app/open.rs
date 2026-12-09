@@ -15,7 +15,7 @@ use std::path::Path;
 use craft::ui::runtime::commands::CommandRef;
 use serde_json::json;
 
-use super::{FontCraftApp, Msg};
+use super::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params;
 
@@ -33,14 +33,14 @@ pub const MODULE: Module = Module { commands: COMMANDS, run };
 /// and `.bdf.gz`, since a picker filters by the last extension only.
 pub const OPEN_EXTENSIONS: &[&str] = &[
     // Sources and projects.
-    "fontcraft",
+    "glyphcraft",
     "glyphs",
     "glyphspackage",
     "ufo",
     "ufoz",
     "designspace",
     "sfd",
-    "fontcraftproject",
+    "glyphcraftproject",
     // Compiled fonts.
     "otf",
     "ttf",
@@ -67,7 +67,7 @@ pub const OPEN_EXTENSIONS: &[&str] = &[
 /// Most files one drop opens; the rest are left alone.
 pub const MAX_OPENED: usize = super::files::MAX_OPENED;
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let Some(path) = params::string(&command.params, "path")? else {
         if app.picks.ask(&app.host, &app.session, command) {
             return Ok(());
@@ -105,7 +105,7 @@ fn is_font(file: &egui::DroppedFileHandle) -> bool {
 /// Takes the dropped font files out of this frame's input and posts a `file.open` for each one that has a path on
 /// disk, at most [`MAX_OPENED`]. On the web a dropped file has no path, so it is not opened from a drop there. While
 /// the question about unsaved changes is open nothing opens. The status line says what was not opened.
-pub fn take_dropped(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn take_dropped(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let files: Vec<egui::DroppedFileHandle> = ctx.input_mut(|i| {
         if !i.raw.dropped_files.iter().any(is_font) {
             return Vec::new();

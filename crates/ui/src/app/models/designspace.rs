@@ -1,12 +1,12 @@
 //! The Designspace section of the Masters tab: the axes, the masters, virtual masters and instances on them, and what
-//! is wrong with the set-up (`fontcraft_interp::problems`).
+//! is wrong with the set-up (`glyphcraft_interp::problems`).
 
 use craft::ui::contract::PlainData;
-use fontcraft_engine::fontinfo::target::instance_name;
-use fontcraft_engine::interp::problems::{self, problems};
-use fontcraft_engine::interp::{Designspace, Location};
-use fontcraft_engine::model::Font;
-use fontcraft_engine::model::axes::design_value;
+use glyphcraft_engine::fontinfo::target::instance_name;
+use glyphcraft_engine::interp::problems::{self, problems};
+use glyphcraft_engine::interp::{Designspace, Location};
+use glyphcraft_engine::model::Font;
+use glyphcraft_engine::model::axes::design_value;
 
 use crate::shell::font_info_masters::MastersTabView;
 

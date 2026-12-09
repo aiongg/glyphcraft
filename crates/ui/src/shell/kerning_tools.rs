@@ -12,14 +12,14 @@ use std::collections::BTreeMap;
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_spacing::kerning::pairs::stored_pairs;
-use fontcraft_spacing::kerning::{Direction, GroupSide, Side, check_group_name};
+use glyphcraft_spacing::kerning::pairs::stored_pairs;
+use glyphcraft_spacing::kerning::{Direction, GroupSide, Side, check_group_name};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use super::params::{flag, quoted, string};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -202,7 +202,7 @@ pub fn row_id(left: &str, right: &str) -> String {
 }
 
 /// The master the preview shows: its own choice when the font has it, else the current master, else the first.
-pub fn preview_master(font: &fontcraft_engine::model::Font, view: &crate::app::ViewState) -> Option<String> {
+pub fn preview_master(font: &glyphcraft_engine::model::Font, view: &crate::app::ViewState) -> Option<String> {
     view.kerning_tools
         .preview
         .master
@@ -211,7 +211,7 @@ pub fn preview_master(font: &fontcraft_engine::model::Font, view: &crate::app::V
         .or_else(|| super::masters::current_master(font, &view.layers).map(|m| m.id.clone()))
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "window.kerningPairsPreview" => preview(app, &command.params),
         "dialog.kerningGroupsEditor" => groups_editor(app, &command.params),
@@ -247,7 +247,7 @@ fn named(p: &Value, key: &str, what: &str, has: impl Fn(&str) -> bool) -> Result
     }
 }
 
-fn preview(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn preview(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let open = flag(p, "open")?.unwrap_or(true);
     let font = app.session.font().map_err(|e| e.to_string())?;
     let master = named(p, "master", "master", |id| font.masters.iter().any(|m| m.id == id))?;
@@ -306,7 +306,7 @@ fn preview(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn groups_editor(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn groups_editor(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let open = flag(p, "open")?.unwrap_or(true);
     let side = match string(p, "side")? {
         Some(s) => Some(EditorSide::from_name(s).ok_or_else(|| format!("`side` must be left or right, got `{}`", quoted(s)))?),
@@ -396,7 +396,7 @@ const MAX_INSPECTED: usize = 1_000;
 /// was}], selected, scrollTo, combinations: [{first, second, value, step, pair}]}` and `kerningGroupsEditor {open, side,
 /// groups: [{name, count}], group, members, view, master, stacked: {aligned, glyphs: [{name, offset}]}, proposal,
 /// maxDifference}`.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let shows = |panel: PanelId| app.view.workspace.layout().panel_state(&panel) != craft::behavior::dock::PanelState::Hidden;
     let pv = &app.models.kerning_pairs_preview;
     let pair = |(l, r): &(String, String)| json!({"left": l, "right": r});

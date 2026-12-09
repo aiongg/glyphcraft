@@ -3,9 +3,9 @@
 #         with the Macro Panel shortcut taken from its "Settings" chapter (Addons › Console Output).
 # Date: 2026-10-07
 # All wording is our own. Every summary first states what the reference offers and then, after
-# "FontCraft:", proposes our equivalent (commands on CLI/MCP/control channel, sandboxed WebAssembly
+# "GlyphCraft:", proposes our equivalent (commands on CLI/MCP/control channel, sandboxed WebAssembly
 # modules for object filters and live reporters, no embedded Python). Because each row carries such
-# a proposal, every row is marked status = "inferred"; the part before "FontCraft:" is from the
+# a proposal, every row is marked status = "inferred"; the part before "GlyphCraft:" is from the
 # handbook section named in `ref`.
 
 # --- Overview ---
@@ -14,7 +14,7 @@
 id = "extensions.twoFamilies"
 area = "extensions"
 milestone = "M13"
-summary = "The reference is extended by scripts (run on demand from a menu) and plug-ins (loaded at launch, adding menu entries, drawing, tools, palettes or formats); many are free through the Plugin Manager, others are sold elsewhere, and users can write their own. FontCraft: two layers replace both: the command registry driven from outside (CLI, JSON control channel, MCP) for automation, and sandboxed WebAssembly modules for code that must run inside the app."
+summary = "The reference is extended by scripts (run on demand from a menu) and plug-ins (loaded at launch, adding menu entries, drawing, tools, palettes or formats); many are free through the Plugin Manager, others are sold elsewhere, and users can write their own. GlyphCraft: two layers replace both: the command registry driven from outside (CLI, JSON control channel, MCP) for automation, and sandboxed WebAssembly modules for code that must run inside the app."
 ref = "Extensions (chapter introduction)"
 status = "inferred"
 
@@ -29,10 +29,10 @@ kind = "ui"
 params = "{tab?: \"extensions\"|\"indexes\"}"
 area = "extensions"
 milestone = "M13"
-summary = "Opens the Plugin Manager window, the catalogue of installable scripts, plug-ins and modules. FontCraft: opens an Extension Manager listing WebAssembly modules and command macros from the registry index; every action in it is also a command."
+summary = "Opens the Plugin Manager window, the catalogue of installable scripts, plug-ins and modules. GlyphCraft: opens an Extension Manager listing WebAssembly modules and command macros from the registry index; every action in it is also a command."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
-notes = "FontCraft (M13.10): Window › Extension Manager. Opening it reloads the extension indexes (`pluginManager.reloadIndexes`); the desktop app downloads HTTPS indexes in the background and reloads again when they arrive. The Indexes tab holds the list of indexes until the Settings window exists (M14). In `crates/ui` the Extensions tab is one table (name, kind, version, state, last error) with the filters above it and, for the selected row, its vendor, description, size and SHA-256, Website, Donate, Preview, Install, Update, Remove and an on/off switch; Install from File… (the file picker, then plugin.installFromFile) and Reload (pluginManager.reloadIndexes) are its footer buttons. The Indexes tab is the body Settings › Extensions shows. Downloads (`shell/extension_downloads.rs`) run on the host's jobs through the fetch the desktop app supplies, at most 8 at once; an entry file is capped at its listed size and 32 MiB, an index at 16 MiB, a screenshot at 8 MiB and 16 megapixels."
+notes = "GlyphCraft (M13.10): Window › Extension Manager. Opening it reloads the extension indexes (`pluginManager.reloadIndexes`); the desktop app downloads HTTPS indexes in the background and reloads again when they arrive. The Indexes tab holds the list of indexes until the Settings window exists (M14). In `crates/ui` the Extensions tab is one table (name, kind, version, state, last error) with the filters above it and, for the selected row, its vendor, description, size and SHA-256, Website, Donate, Preview, Install, Update, Remove and an on/off switch; Install from File… (the file picker, then plugin.installFromFile) and Reload (pluginManager.reloadIndexes) are its footer buttons. The Indexes tab is the body Settings › Extensions shows. Downloads (`shell/extension_downloads.rs`) run on the host's jobs through the fetch the desktop app supplies, at most 8 at once; an entry file is capped at its listed size and 32 MiB, an index at 16 MiB, a screenshot at 8 MiB and 16 megapixels."
 guesses = [
   "The window and its menu item are called Extension Manager, since it lists modules and macros rather than plug-ins; the reference calls it Plugin Manager.",
 ]
@@ -52,15 +52,15 @@ controls = [
 ]
 area = "extensions"
 milestone = "M13"
-summary = "Window that lists the extensions of the main repository and of any registered alternate repository, with two filter groups, a search field and per-entry install controls. FontCraft: the Extension Manager, the same layout over the entries of the extension indexes (modules and macros), with the type buttons Filters, Reporters, Checks and Macros, and each entry showing its kind, size and checksum before install."
+summary = "Window that lists the extensions of the main repository and of any registered alternate repository, with two filter groups, a search field and per-entry install controls. GlyphCraft: the Extension Manager, the same layout over the entries of the extension indexes (modules and macros), with the type buttons Filters, Reporters, Checks and Macros, and each entry showing its kind, size and checksum before install."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
-notes = "FontCraft (M13.10): each entry shows its title, kind, version, vendor, description, size and SHA-256, a Website link and a Donate button when the index gives them, a Preview button when it has a screenshot, and Install, Update, Remove and an on/off switch for installed modules. A second tab, Indexes, lists the indexes with an automatic-updates switch each, the Modules and Macros folders, and a field to add an index. In `crates/ui` the details and buttons belong to the row selected in the table, and Website, Donate and Preview show on every index entry; a folder's Show button opens it in the file manager."
+notes = "GlyphCraft (M13.10): each entry shows its title, kind, version, vendor, description, size and SHA-256, a Website link and a Donate button when the index gives them, a Preview button when it has a screenshot, and Install, Update, Remove and an on/off switch for installed modules. A second tab, Indexes, lists the indexes with an automatic-updates switch each, the Modules and Macros folders, and a field to add an index. In `crates/ui` the details and buttons belong to the row selected in the table, and Website, Donate and Preview show on every index entry; a folder's Show button opens it in the file manager."
 guesses = [
   "Screenshots are shown only when the entry's Preview button is pressed, not in the list, so opening the window downloads no images; the reference shows preview images in the list.",
   "Entries are listed in index order (first index first), then installed modules no index lists, then macros of the Macros folder; the reference's order is not documented.",
 
-  "The type buttons are Filters, Reporters, Checks and Macros in place of Plugins, Scripts and Modules, because FontCraft has no Python modules; settled by nothing in the reference (our own extension model, decision 0005).",
+  "The type buttons are Filters, Reporters, Checks and Macros in place of Plugins, Scripts and Modules, because GlyphCraft has no Python modules; settled by nothing in the reference (our own extension model, decision 0005).",
 ]
 observe = [
   "Screenshot the Plugin Manager with All and Plugins selected and an entry that has a preview image and donation icons: record the order of title, description, link, image and buttons in an entry.",
@@ -75,7 +75,7 @@ kind = "ui"
 params = "{state: \"all\"|\"installed\"|\"notInstalled\"}"
 area = "extensions"
 milestone = "M13"
-summary = "Restricts the catalogue by whether an extension is installed. FontCraft: same filter in the Extension Manager, also available as an argument of the listing query."
+summary = "Restricts the catalogue by whether an extension is installed. GlyphCraft: same filter in the Extension Manager, also available as an argument of the listing query."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = ["The catalogue opens showing every extension (All), and the choice is not remembered across launches; watching the reference app open the Plugin Manager would settle both."]
@@ -89,7 +89,7 @@ kind = "ui"
 params = "{type: \"all\"|\"filter\"|\"reporter\"|\"check\"|\"macro\"}"
 area = "extensions"
 milestone = "M13"
-summary = "Shows one extension type at a time: plug-ins, scripts or modules. FontCraft: Filters, Reporters, Checks or Macros; there is no modules type because each WebAssembly module is self-contained."
+summary = "Shows one extension type at a time: plug-ins, scripts or modules. GlyphCraft: Filters, Reporters, Checks or Macros; there is no modules type because each WebAssembly module is self-contained."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = [
@@ -105,10 +105,10 @@ kind = "ui"
 params = "{query: string}"
 area = "extensions"
 milestone = "M13"
-summary = "Filters the catalogue by a keyword matched against extension name, description and vendor name. FontCraft: same three fields are searched."
+summary = "Filters the catalogue by a keyword matched against extension name, description and vendor name. GlyphCraft: same three fields are searched."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
-notes = "FontCraft (M13.10): the text is found anywhere in the id, title, vendor or description, ignoring case, as `pluginManager.list` does."
+notes = "GlyphCraft (M13.10): the text is found anywhere in the id, title, vendor or description, ignoring case, as `pluginManager.list` does."
 guesses = [
   "The search ignores case and matches inside words, and also matches the id; the reference's matching is not documented.",
 ]
@@ -125,7 +125,7 @@ kind = "engine"
 params = "{state?: \"all\"|\"installed\"|\"notInstalled\", type?: string, query?: string}"
 area = "extensions"
 milestone = "M13"
-summary = "The reference has no headless listing; the catalogue is only visible in the window. FontCraft: a read-only query returns index entries (id, kind, title, vendor, version, installed, size, checksum) so agents and the CLI can browse and choose; without any index it lists the installed modules and macros only."
+summary = "The reference has no headless listing; the catalogue is only visible in the window. GlyphCraft: a read-only query returns index entries (id, kind, title, vendor, version, installed, size, checksum) so agents and the CLI can browse and choose; without any index it lists the installed modules and macros only."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 own = true
@@ -139,7 +139,7 @@ kind = "engine"
 params = "{id: string, version?: string, index?: path, dataBase64?: string}"
 area = "extensions"
 milestone = "M13"
-summary = "Downloads and installs the extension whose green Install button is clicked; plug-ins and modules become usable after a relaunch, scripts after reloading the Script menu. FontCraft: copies a module or macro named by an index entry into its folder after checking its size and SHA-256, and makes it usable at once, with no relaunch. The entry's file is read from a path (beside a local index), or downloaded over HTTPS by the desktop app and handed over as `dataBase64` (docs/plans/M13.md § 7 question 5); an installed copy is replaced."
+summary = "Downloads and installs the extension whose green Install button is clicked; plug-ins and modules become usable after a relaunch, scripts after reloading the Script menu. GlyphCraft: copies a module or macro named by an index entry into its folder after checking its size and SHA-256, and makes it usable at once, with no relaunch. The entry's file is read from a path (beside a local index), or downloaded over HTTPS by the desktop app and handed over as `dataBase64` (docs/plans/M13.md § 7 question 5); an installed copy is replaced."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = [
@@ -156,7 +156,7 @@ kind = "engine"
 params = "{id: string}"
 area = "extensions"
 milestone = "M13"
-summary = "Uninstalls an extension that was installed through the manager. FontCraft: unloads the module or forgets the macro, removes its menu entries and moves its file out of the folder; documents that use a removed filter in an export parameter report it at export."
+summary = "Uninstalls an extension that was installed through the manager. GlyphCraft: unloads the module or forgets the macro, removes its menu entries and moves its file out of the folder; documents that use a removed filter in an export parameter report it at export."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = [
@@ -172,11 +172,11 @@ kind = "engine"
 params = "{indexes?: [string], fetched?: [string|null], automaticUpdates?: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "The reference reads its repositories itself. FontCraft: reads the user's extension indexes in order (local files directly, HTTPS indexes as bytes the desktop app fetched), reports each one's entries or error, offers updates of installed modules and installs the automatic ones whose files are local."
+summary = "The reference reads its repositories itself. GlyphCraft: reads the user's extension indexes in order (local files directly, HTTPS indexes as bytes the desktop app fetched), reports each one's entries or error, offers updates of installed modules and installs the automatic ones whose files are local."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 own = true
-notes = "FontCraft (M13.10): the list defaults to the lines of `addons.alternatePluginRepos`; `fetched` gives the downloaded HTTPS indexes by position, so no URL with credentials appears in the parameters, and both are left out of the command log."
+notes = "GlyphCraft (M13.10): the list defaults to the lines of `addons.alternatePluginRepos`; `fetched` gives the downloaded HTTPS indexes by position, so no URL with credentials appears in the parameters, and both are left out of the command log."
 
 [[command]]
 id = "plugin.setEnabled"
@@ -187,7 +187,7 @@ kind = "engine"
 params = "{id: string, enabled: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "The reference has no switch for an installed plug-in: it is removed or kept. FontCraft: the Extension Manager's switch turns an installed module on or off, kept per file in the Modules folder; a module copied in by hand is listed off until turned on."
+summary = "The reference has no switch for an installed plug-in: it is removed or kept. GlyphCraft: the Extension Manager's switch turns an installed module on or off, kept per file in the Modules folder; a module copied in by hand is listed off until turned on."
 ref = "Extensions › Plug-ins"
 status = "inferred"
 own = true
@@ -201,14 +201,14 @@ kind = "ui"
 params = "{id?: string}"
 area = "extensions"
 milestone = "M13"
-summary = "Clicking an entry's preview image shows it at full size. FontCraft: same, as a view-only action."
+summary = "Clicking an entry's preview image shows it at full size. GlyphCraft: same, as a view-only action."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = [
   "The enlarged screenshot opens in its own window and closes from that window or by running the command without an id; the reference app's full-size view would settle where it appears and how it closes.",
   "The screenshot shows inside the Extension Manager at the largest thumbnail size rather than in a window of its own; the reference app's full-size view would settle it.",
 ]
-notes = "FontCraft (M13.10): the screenshot is read beside a local index or downloaded by the desktop app (at most 8 MiB, PNG, JPEG or TIFF) and shown at full size in its own window; without `id` the preview closes. In `crates/ui` it shows under the list in the Extension Manager, fitted to the largest thumbnail size, with Close Preview; it is decoded on a background job and refused beyond 16 megapixels."
+notes = "GlyphCraft (M13.10): the screenshot is read beside a local index or downloaded by the desktop app (at most 8 MiB, PNG, JPEG or TIFF) and shown at full size in its own window; without `id` the preview closes. In `crates/ui` it shows under the list in the Extension Manager, fitted to the largest thumbnail size, with Close Preview; it is decoded on a background job and refused beyond 16 megapixels."
 
 [[command]]
 id = "pluginManager.openWebsite"
@@ -219,11 +219,11 @@ kind = "ui"
 params = "{id: string}"
 area = "extensions"
 milestone = "M13"
-summary = "The grey link under an entry's description opens the extension's website. FontCraft: same, opening the URL from the registry entry in the system browser."
+summary = "The grey link under an entry's description opens the extension's website. GlyphCraft: same, opening the URL from the registry entry in the system browser."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = ["The Website button shows on every index entry and the command fails with a message when the entry has no `homepage`; the reference app with an entry that lacks a website would settle whether the link is hidden instead."]
-notes = "FontCraft (M13.10): opens the entry's `homepage` (an https:// or http:// link; an index with another scheme is refused). Without a system browser, as in tests and the web build, the command fails with a message. Both windows open the link through the same checked call (`craft_ext::platform::open`), which takes only http(s) links with a host and no spaces or control characters; in `crates/ui` the Website button is under the selected row."
+notes = "GlyphCraft (M13.10): opens the entry's `homepage` (an https:// or http:// link; an index with another scheme is refused). Without a system browser, as in tests and the web build, the command fails with a message. Both windows open the link through the same checked call (`craft_ext::platform::open`), which takes only http(s) links with a host and no spaces or control characters; in `crates/ui` the Website button is under the selected row."
 
 [[command]]
 id = "pluginManager.openDonationPage"
@@ -234,17 +234,17 @@ kind = "ui"
 params = "{id: string, service?: string}"
 area = "extensions"
 milestone = "M13"
-summary = "Entries whose vendor accepts donations show PayPal or Ko-fi icons that open the donation page. FontCraft: one generic `funding` link per index entry, shown as a Donate button and opened in the system browser."
+summary = "Entries whose vendor accepts donations show PayPal or Ko-fi icons that open the donation page. GlyphCraft: one generic `funding` link per index entry, shown as a Donate button and opened in the system browser."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = ["One Donate button stands for every donation service, opening the entry's single `funding` link; an index entry in the reference format that lists several services would settle whether one button is enough."]
-notes = "FontCraft (M13.10): `service` is accepted and ignored, since an entry has one `funding` link. The link opens as Open Website's does; in `crates/ui` the Donate button is under the selected row."
+notes = "GlyphCraft (M13.10): `service` is accepted and ignored, since an entry has one `funding` link. The link opens as Open Website's does; in `crates/ui` the Donate button is under the selected row."
 
 [[behavior]]
 id = "pluginManager.relaunchForPluginsAndModules"
 area = "extensions"
 milestone = "M13"
-summary = "A plug-in or module installed during a session is usable only once the app has been relaunched. FontCraft: modules are loaded and unloaded while the app runs, so installing never needs a relaunch; a module is compiled when installed and instantiated fresh for each run."
+summary = "A plug-in or module installed during a session is usable only once the app has been relaunched. GlyphCraft: modules are loaded and unloaded while the app runs, so installing never needs a relaunch; a module is compiled when installed and instantiated fresh for each run."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 
@@ -252,7 +252,7 @@ status = "inferred"
 id = "pluginManager.scriptsLoadWithoutRelaunch"
 area = "extensions"
 milestone = "M13"
-summary = "Newly installed scripts appear without relaunching once the Script menu is reloaded (hold Option, Script › Reload Scripts). FontCraft: the macros and modules folders are checked for changes when the app regains focus and every few seconds, and the Script menu is rebuilt; Reload Scripts forces it."
+summary = "Newly installed scripts appear without relaunching once the Script menu is reloaded (hold Option, Script › Reload Scripts). GlyphCraft: the macros and modules folders are checked for changes when the app regains focus and every few seconds, and the Script menu is rebuilt; Reload Scripts forces it."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = [
@@ -263,10 +263,10 @@ guesses = [
 id = "pluginManager.automaticUpdates"
 area = "extensions"
 milestone = "M13"
-summary = "Installed extensions are updated to newer versions automatically. FontCraft: when an index lists another version of an installed module, the update is installed when the indexes are read (`pluginManager.reloadIndexes`), as the handbook describes; turning automatic updates off for an index makes the Extension Manager only offer its updates."
+summary = "Installed extensions are updated to newer versions automatically. GlyphCraft: when an index lists another version of an installed module, the update is installed when the indexes are read (`pluginManager.reloadIndexes`), as the handbook describes; turning automatic updates off for an index makes the Extension Manager only offer its updates."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
-notes = "FontCraft (M13.10): automatic updates are on for every index unless its line in the list starts with `manual `. An update keeps the module's on/off switch. Nothing is installed in safe mode. Updates whose files are on the network are downloaded and installed by the desktop app. Macros have no installed version, so only modules are updated. Documented in the handbook, not yet observed."
+notes = "GlyphCraft (M13.10): automatic updates are on for every index unless its line in the list starts with `manual `. An update keeps the module's on/off switch. Nothing is installed in safe mode. Updates whose files are on the network are downloaded and installed by the desktop app. Macros have no installed version, so only modules are updated. Documented in the handbook, not yet observed."
 guesses = [
   "Automatic updates can be turned off per index, and are then offered with an Update button; the reference installs them automatically and does not say whether that can be turned off (open question in docs/spec/17-extensions.md).",
   "Any version other than the installed one counts as an update, so an index can also roll a module back; the reference's version comparison is not documented.",
@@ -279,10 +279,10 @@ observe = [
 id = "pluginManager.repositories"
 area = "extensions"
 milestone = "M13"
-summary = "The catalogue is the main public repository plus any alternate repositories entered in Settings › Addons; entries of an alternate repository are visible only to users who registered that repository. FontCraft: the entries of every extension index listed in Settings › Extensions (local paths, and HTTPS URLs if the owner allows network access), merged by id with the first index winning."
+summary = "The catalogue is the main public repository plus any alternate repositories entered in Settings › Addons; entries of an alternate repository are visible only to users who registered that repository. GlyphCraft: the entries of every extension index listed in Settings › Extensions (local paths, and HTTPS URLs if the owner allows network access), merged by id with the first index winning."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
-notes = "FontCraft (M13.10): local paths and HTTPS URLs, no main index (docs/plans/M13.md § 7 question 5). An index that cannot be read is reported in the Indexes tab and left out; the others still load."
+notes = "GlyphCraft (M13.10): local paths and HTTPS URLs, no main index (docs/plans/M13.md § 7 question 5). An index that cannot be read is reported in the Indexes tab and left out; the others still load."
 guesses = [
   "When two indexes list the same id, the index listed first in the settings wins; the reference does not say how it merges entries.",
 ]
@@ -291,7 +291,7 @@ guesses = [
 id = "pluginManager.submission"
 area = "extensions"
 milestone = "M13"
-summary = "New entries reach the main catalogue through a pull request on the public plug-in repository or by contacting the vendor. FontCraft: an index is a JSON file anyone can host, as a local file or over HTTPS; there is no public main index (docs/plans/M13.md § 7 question 5), so entries reach users through the indexes their vendors publish."
+summary = "New entries reach the main catalogue through a pull request on the public plug-in repository or by contacting the vendor. GlyphCraft: an index is a JSON file anyone can host, as a local file or over HTTPS; there is no public main index (docs/plans/M13.md § 7 question 5), so entries reach users through the indexes their vendors publish."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 
@@ -301,7 +301,7 @@ status = "inferred"
 id = "script.scope"
 area = "extensions"
 milestone = "M13"
-summary = "Scripts are Python files that can automate every part of the app through its Python API. FontCraft: everything a script could do is a command, so a script is either a macro (a stored list of command invocations with parameters, the same file as an action set) or an external program in any language calling the CLI, control channel or MCP server."
+summary = "Scripts are Python files that can automate every part of the app through its Python API. GlyphCraft: everything a script could do is a command, so a script is either a macro (a stored list of command invocations with parameters, the same file as an action set) or an external program in any language calling the CLI, control channel or MCP server."
 ref = "Extensions › Scripts"
 status = "inferred"
 
@@ -314,7 +314,7 @@ kind = "engine"
 params = "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "Each installed script is a Script menu item; choosing it runs the script. FontCraft: each macro in the macros folder is a Script menu item; script.run checks every step's command id and placeholders first, then runs the steps in order as one transaction and one undo step, and on the first failing step changes nothing and names the step. Arguments fill the macro's placeholders; the shell passes the Font View or Edit View selection as `glyphs`."
+summary = "Each installed script is a Script menu item; choosing it runs the script. GlyphCraft: each macro in the macros folder is a Script menu item; script.run checks every step's command id and placeholders first, then runs the steps in order as one transaction and one undo step, and on the first failing step changes nothing and names the step. Arguments fill the macro's placeholders; the shell passes the Font View or Edit View selection as `glyphs`."
 ref = "Extensions › Scripts › Run Scripts"
 status = "inferred"
 notes = "The command has no static menu item: the Script menu lists each macro of the Macros folder as an item that runs script.run with its path. Arguments the macro does not declare are refused, and steps are counted from 1 in error messages."
@@ -332,7 +332,7 @@ kind = "engine"
 params = "{glyphs?: [name], layers?: [id]}"
 area = "extensions"
 milestone = "M13"
-summary = "Runs the most recently run script again; also offered as the last item of the Script menu (its exact label is not stated). FontCraft: runs the last macro or action set again with the same arguments on the current selection."
+summary = "Runs the most recently run script again; also offered as the last item of the Script menu (its exact label is not stated). GlyphCraft: runs the last macro or action set again with the same arguments on the current selection."
 ref = "Extensions › Scripts › Run Scripts"
 status = "inferred"
 guesses = [
@@ -351,7 +351,7 @@ kind = "engine"
 params = "{}"
 area = "extensions"
 milestone = "M13"
-summary = "Shows the Scripts folder in the file manager. FontCraft: opens the macros folder in the file manager, creating it when missing; the engine part returns the folder's path so headless callers can use it."
+summary = "Shows the Scripts folder in the file manager. GlyphCraft: opens the macros folder in the file manager, creating it when missing; the engine part returns the folder's path so headless callers can use it."
 ref = "Extensions › Scripts › The Scripts Folder"
 status = "inferred"
 notes = "An engine command: it creates the Macros folder when missing and returns its path, and the desktop app shows that path in the file manager. Disabled in sessions without a Macros folder (headless runs, the web app)."
@@ -371,7 +371,7 @@ kind = "engine"
 params = "{}"
 area = "extensions"
 milestone = "M13"
-summary = "Rebuilds the Script menu from the Scripts folder; the item is shown in the menu only while Option is held. FontCraft: reads the macros folder again and rebuilds the list the Script menu shows; normally unnecessary because the folder is watched."
+summary = "Rebuilds the Script menu from the Scripts folder; the item is shown in the menu only while Option is held. GlyphCraft: reads the macros folder again and rebuilds the list the Script menu shows; normally unnecessary because the folder is watched."
 ref = "Extensions › Scripts › The Scripts Folder"
 status = "inferred"
 notes = "An engine command, so agents and the CLI can force a re-read too; it returns the new list. Files that cannot be read stay listed with their error."
@@ -386,7 +386,7 @@ observe = [
 id = "script.menu.mirrorsFolder"
 area = "extensions"
 milestone = "M13"
-summary = "The Script menu is a picture of the Scripts folder: one item per script file. FontCraft: the Script menu mirrors the macros folder in the same way."
+summary = "The Script menu is a picture of the Scripts folder: one item per script file. GlyphCraft: the Script menu mirrors the macros folder in the same way."
 ref = "Extensions › Scripts › The Scripts Folder"
 status = "inferred"
 notes = "Built in M13.6: the Script menu's fixed items come first, then a separator and one item per macro of the Macros folder, labelled with its title (the file name without extension when it has none), running script.run with the macro's path. A file that cannot be read is listed greyed out with the reason as its tooltip."
@@ -401,7 +401,7 @@ observe = [
 id = "script.menu.subfolders"
 area = "extensions"
 milestone = "M13"
-summary = "Subfolders of the Scripts folder become submenus, which is how scripts are grouped. FontCraft: same rule for the macros folder."
+summary = "Subfolders of the Scripts folder become submenus, which is how scripts are grouped. GlyphCraft: same rule for the macros folder."
 ref = "Extensions › Scripts › Creating Scripts"
 status = "inferred"
 notes = "Built in M13.6: each subfolder is a submenu, nested up to 8 levels; macros deeper than that are listed in the eighth level's submenu."
@@ -413,7 +413,7 @@ observe = [
 id = "script.menu.tooltip"
 area = "extensions"
 milestone = "M13"
-summary = "Hovering briefly over a script in the menu shows the script's short description, when it has one. FontCraft: a macro's description field is shown as the tooltip and returned as the command's params doc."
+summary = "Hovering briefly over a script in the menu shows the script's short description, when it has one. GlyphCraft: a macro's description field is shown as the tooltip and returned as the command's params doc."
 ref = "Extensions › Scripts › Run Scripts"
 status = "inferred"
 notes = "Built in M13.6: the Script menu item's tooltip is the macro's description; a macro without one has no tooltip."
@@ -425,7 +425,7 @@ observe = [
 id = "script.shortcutAssignable"
 area = "extensions"
 milestone = "M13"
-summary = "A script can be given a keyboard shortcut in Settings › Shortcuts. FontCraft: macros are commands, so they appear in the shortcut editor like any other."
+summary = "A script can be given a keyboard shortcut in Settings › Shortcuts. GlyphCraft: macros are commands, so they appear in the shortcut editor like any other."
 ref = "Extensions › Scripts › Run Scripts"
 status = "inferred"
 
@@ -433,7 +433,7 @@ status = "inferred"
 id = "script.requiresModules"
 area = "extensions"
 milestone = "M13"
-summary = "Some scripts only work after particular modules have been installed from the Modules tab. FontCraft: a macro calls only commands; when it calls a filter, reporter or check module, its `requires` list names the module ids, the Extension Manager installs them with it, and running it without them refuses before any step runs."
+summary = "Some scripts only work after particular modules have been installed from the Modules tab. GlyphCraft: a macro calls only commands; when it calls a filter, reporter or check module, its `requires` list names the module ids, the Extension Manager installs them with it, and running it without them refuses before any step runs."
 ref = "Extensions › Scripts"
 status = "inferred"
 
@@ -441,7 +441,7 @@ status = "inferred"
 id = "script.file.pyExtension"
 area = "extensions"
 milestone = "M13"
-summary = "A script is a file ending in .py placed in the Scripts folder; the rest of the file name is free, by convention the menu title. FontCraft: a macro is a JSON file ending in `.fcmacro` in the macros folder: a format marker and version, a title, a description, optional arguments, an optional `requires` list and the steps. It is data, never executable code."
+summary = "A script is a file ending in .py placed in the Scripts folder; the rest of the file name is free, by convention the menu title. GlyphCraft: a macro is a JSON file ending in `.fcmacro` in the macros folder: a format marker and version, a title, a description, optional arguments, an optional `requires` list and the steps. It is data, never executable code."
 ref = "Extensions › Scripts › Creating Scripts"
 status = "inferred"
 guesses = [
@@ -452,7 +452,7 @@ guesses = [
 id = "script.file.menuTitleHeader"
 area = "extensions"
 milestone = "M13"
-summary = "The menu title comes from a comment at the top of the file of the form '# MenuTitle: Script Name'. FontCraft: the macro's `title` field, falling back to the file name without its extension."
+summary = "The menu title comes from a comment at the top of the file of the form '# MenuTitle: Script Name'. GlyphCraft: the macro's `title` field, falling back to the file name without its extension."
 ref = "Extensions › Scripts › Creating Scripts"
 status = "inferred"
 
@@ -460,7 +460,7 @@ status = "inferred"
 id = "script.file.docString"
 area = "extensions"
 milestone = "M13"
-summary = "The tooltip text is the script's __doc__ string assigned below the MenuTitle line; it may be a triple-quoted string spanning several lines. FontCraft: the macro's `description` field, which may hold line breaks; it is the menu tooltip and the description agents read."
+summary = "The tooltip text is the script's __doc__ string assigned below the MenuTitle line; it may be a triple-quoted string spanning several lines. GlyphCraft: the macro's `description` field, which may hold line breaks; it is the menu tooltip and the description agents read."
 ref = "Extensions › Scripts › Creating Scripts"
 status = "inferred"
 
@@ -468,7 +468,7 @@ status = "inferred"
 id = "script.importExistingPython"
 area = "extensions"
 milestone = "M13"
-summary = "Existing scripts are Python against the reference's API and cannot run elsewhere. FontCraft: they are not loadable; a porting guide maps common tasks of the reference's API to command ids, and the control-channel guide shows a short client in Python, among other languages, so authors can keep writing Python outside the app."
+summary = "Existing scripts are Python against the reference's API and cannot run elsewhere. GlyphCraft: they are not loadable; a porting guide maps common tasks of the reference's API to command ids, and the control-channel guide shows a short client in Python, among other languages, so authors can keep writing Python outside the app."
 ref = "Extensions › Scripts › Creating Scripts"
 status = "inferred"
 notes = "Porting guide: docs/porting.md (common reference-API tasks mapped to command ids, plug-in kinds mapped to module kinds, a worked example as a macro, a Python client and a command line). The Python, JavaScript, Rust and shell clients are in docs/control-protocol.md › Clients. The documented reference behaviour is not yet observed in the running app."
@@ -485,10 +485,10 @@ kind = "ui"
 params = "{open?: bool, line?: string, clear?: bool, copy?: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "Opens the Macro Panel, whose console receives the log output of scripts and plug-ins unless output is redirected to the system console; this chapter and the Settings chapter say nothing more about it. FontCraft: opens the Command Console, where a command is typed as an id followed by JSON parameters, or as a `fontcraft-cli run` style line, with the log of commands and module output below."
+summary = "Opens the Macro Panel, whose console receives the log output of scripts and plug-ins unless output is redirected to the system console; this chapter and the Settings chapter say nothing more about it. GlyphCraft: opens the Command Console, where a command is typed as an id followed by JSON parameters, or as a `glyphcraft-cli run` style line, with the log of commands and module output below."
 ref = "Settings › Addons › Console Output"
 status = "inferred"
-notes = "The handbook names the window and its shortcut (Window › Macro Panel, Cmd+Alt+M) in the Console Output setting; documented, not yet observed. FontCraft (M13.9): `line` runs a console line through the same path as every other surface; a line of several engine commands runs as one `command.batch`; shell commands and lines that cannot be read are logged by the console; `clear` empties the pane only; `copy` puts the pane's text on the clipboard."
+notes = "The handbook names the window and its shortcut (Window › Macro Panel, Cmd+Alt+M) in the Console Output setting; documented, not yet observed. GlyphCraft (M13.9): `line` runs a console line through the same path as every other surface; a line of several engine commands runs as one `command.batch`; shell commands and lines that cannot be read are logged by the console; `clear` empties the pane only; `copy` puts the pane's text on the clipboard."
 guesses = [
   "A run-style line with several commands runs them as one transaction and one undo step, and may name engine commands only, so a failing line changes nothing; the command-line tool runs them one by one and simply does not save after a failure.",
   "Clear empties the console's pane but keeps the session's command log, which other readers use; the reference's clear behaviour is not described.",
@@ -511,9 +511,9 @@ summary = "Puts text in the Macro Panel's editor, as typing there does: one macr
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "FontCraft (M13.74): the editor holds at most 4 MiB, a macro file's limit. A line is a command id then its JSON parameters, or a run-style line (`run --cmd ID --params JSON`, repeated), which gives one step per `--cmd`; blank lines are skipped."
+notes = "GlyphCraft (M13.74): the editor holds at most 4 MiB, a macro file's limit. A line is a command id then its JSON parameters, or a run-style line (`run --cmd ID --params JSON`, repeated), which gives one step per `--cmd`; blank lines are skipped."
 guesses = [
-  "The editor holds one step per line in the console's syntax rather than the macro file's JSON, so a macro reads and edits like the commands typed in the input line; the reference's editor holds Python, which FontCraft does not run.",
+  "The editor holds one step per line in the console's syntax rather than the macro file's JSON, so a macro reads and edits like the commands typed in the input line; the reference's editor holds Python, which GlyphCraft does not run.",
 ]
 
 [[command]]
@@ -529,7 +529,7 @@ summary = "Runs every line of the Macro Panel's editor as one macro through `scr
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "FontCraft (M13.74): the macro carries the title, description, arguments and required modules of the file opened last, so `{\"$arg\": name}` placeholders take their defaults; `glyphs` and `layers` take the selection as the Script menu's macros do."
+notes = "GlyphCraft (M13.74): the macro carries the title, description, arguments and required modules of the file opened last, so `{\"$arg\": name}` placeholders take their defaults; `glyphs` and `layers` take the selection as the Script menu's macros do."
 guesses = [
   "Run All runs the editor as one undo step, as a macro from the Script menu runs; the reference runs a script's statements one by one, and whether its undo takes them back together is not described.",
 ]
@@ -550,7 +550,7 @@ summary = "Runs the Macro Panel editor's lines from `first` to `last`, counted f
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "FontCraft (M13.74): lines outside the text, or `first` after `last`, are refused before anything runs."
+notes = "GlyphCraft (M13.74): lines outside the text, or `first` after `last`, are refused before anything runs."
 guesses = [
   "Run Selection runs whole lines: every line the selection touches, a selection that ends at the start of a line leaving that line out; the reference's handling of a selection that starts or ends inside a line is not described.",
   "With nothing selected, Run Selection runs the caret's line; the reference may refuse or run the whole script.",
@@ -574,7 +574,7 @@ summary = "Reads a `.fcmacro` file into the Macro Panel's editor in place of its
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "FontCraft (M13.74): the file is read as `script.run` reads one (format, version and limits); its title, description, arguments and required modules are kept for Run and Save. Over the control channel the path is required. `path` is a file read."
+notes = "GlyphCraft (M13.74): the file is read as `script.run` reads one (format, version and limits); its title, description, arguments and required modules are kept for Run and Save. Over the control channel the path is required. `path` is a file read."
 guesses = [
   "Open replaces the editor's text rather than adding to it or opening a second tab; the reference's panel with several scripts would settle it.",
 ]
@@ -595,7 +595,7 @@ summary = "Writes the Macro Panel's editor as a `.fcmacro` file through `script.
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "FontCraft (M13.74): every line must read as steps and every command and placeholder is checked before anything is written. The macro is titled as the file opened last, else after the file's name. Over the control channel the path is required. `path` is a file written."
+notes = "GlyphCraft (M13.74): every line must read as steps and every command and placeholder is checked before anything is written. The macro is titled as the file opened last, else after the file's name. Over the control channel the path is required. `path` is a file written."
 guesses = [
   "Save replaces a file at the chosen path, because the file chooser already asked; the command run with a path replaces it too.",
 ]
@@ -616,7 +616,7 @@ summary = "Starts recording every font-changing command that succeeds, as `scrip
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "FontCraft (M13.74): the window's Record button reads Stop while a recording runs, whichever surface started it. Steps that would take the editor past 4 MiB are refused and the recording goes on, so nothing is lost."
+notes = "GlyphCraft (M13.74): the window's Record button reads Stop while a recording runs, whichever surface started it. Steps that would take the editor past 4 MiB are refused and the recording goes on, so nothing is lost."
 guesses = [
   "Recorded steps go at the end of the editor's text; the reference records nothing into its panel, and whether a recorder should insert at the caret is our choice.",
 ]
@@ -635,10 +635,10 @@ controls = [
 ]
 area = "extensions"
 milestone = "M13"
-summary = "Window with a console showing script and plug-in log output; in the reference it also runs ad-hoc Python (recalled, not stated in these chapters). FontCraft: the Command Console: an input line with completion of command ids and glyph names and the parameter docs of the command being typed, a history, and a log pane holding each command run, its result or error, and module log lines."
+summary = "Window with a console showing script and plug-in log output; in the reference it also runs ad-hoc Python (recalled, not stated in these chapters). GlyphCraft: the Command Console: an input line with completion of command ids and glyph names and the parameter docs of the command being typed, a history, and a log pane holding each command run, its result or error, and module log lines."
 ref = "Settings › Addons › Console Output"
 status = "inferred"
-notes = "FontCraft (M13.9): completion offers command ids for the first word (or the word after `--cmd`) and glyph names inside a JSON string value; prefix matches come first, then matches in any case, at most 50. Tab takes the first suggestion, a click any of them. FontCraft (M13.74): under the input line, an editor of several lines holds a macro, one step per line, with Run All, Run Selection, Open… and Save… as `.fcmacro` files, and Record (`macroPanel.*`)."
+notes = "GlyphCraft (M13.9): completion offers command ids for the first word (or the word after `--cmd`) and glyph names inside a JSON string value; prefix matches come first, then matches in any case, at most 50. Tab takes the first suggestion, a click any of them. GlyphCraft (M13.74): under the input line, an editor of several lines holds a macro, one step per line, with Run All, Run Selection, Open… and Save… as `.fcmacro` files, and Record (`macroPanel.*`)."
 guesses = [
   "The input line stays one line with a history, and macros are written in a separate editor of several lines under it; the reference's panel layout is not described (open question).",
   "The editor and its buttons sit under the log and the input line in one window rather than in a tab of their own; the reference app would settle the layout.",
@@ -654,7 +654,7 @@ observe = [
 id = "plugin.kind.reporter"
 area = "extensions"
 milestone = "M13"
-summary = "Reporter plug-ins (.glyphsReporter) draw extra information in Edit View and each gets a Show … entry at the foot of the View menu that switches it. FontCraft: a reporter module receives one layer as read-only JSON with the view scale and whether the glyph is the active one, and returns drawing primitives (paths, lines, circles, text) for the foreground and background; results are cached per layer revision and scale. Each installed reporter gets a Show entry at the foot of the View menu (view.showReporter)."
+summary = "Reporter plug-ins (.glyphsReporter) draw extra information in Edit View and each gets a Show … entry at the foot of the View menu that switches it. GlyphCraft: a reporter module receives one layer as read-only JSON with the view scale and whether the glyph is the active one, and returns drawing primitives (paths, lines, circles, text) for the foreground and background; results are cached per layer revision and scale. Each installed reporter gets a Show entry at the foot of the View menu (view.showReporter)."
 ref = "Extensions › Plug-ins"
 status = "inferred"
 
@@ -662,7 +662,7 @@ status = "inferred"
 id = "plugin.kind.filter"
 area = "extensions"
 milestone = "M13"
-summary = "Filter plug-ins (.glyphsFilter) process glyph layers and are listed in the Filter menu (and usable as export-time filter parameters). FontCraft: a filter module receives one layer as JSON with its parameters and returns the layer's new paths, components and anchors; plugin.runFilter calls it once per target layer and applies all results as one undo step. Installed filters are listed in the Filter menu and can be named in the Filter export parameter."
+summary = "Filter plug-ins (.glyphsFilter) process glyph layers and are listed in the Filter menu (and usable as export-time filter parameters). GlyphCraft: a filter module receives one layer as JSON with its parameters and returns the layer's new paths, components and anchors; plugin.runFilter calls it once per target layer and applies all results as one undo step. Installed filters are listed in the Filter menu and can be named in the Filter export parameter."
 ref = "Extensions › Plug-ins"
 status = "inferred"
 
@@ -670,7 +670,7 @@ status = "inferred"
 id = "plugin.kind.palette"
 area = "extensions"
 milestone = "M13"
-summary = "Palette plug-ins (.glyphsPalette) add sections to the Palette sidebar (Window › Palette, Cmd+Shift+P). FontCraft: no module kind runs interface code; a filter module that declares parameters can be shown as a Palette section holding its parameter form and an Apply button, drawn by the app."
+summary = "Palette plug-ins (.glyphsPalette) add sections to the Palette sidebar (Window › Palette, Cmd+Shift+P). GlyphCraft: no module kind runs interface code; a filter module that declares parameters can be shown as a Palette section holding its parameter form and an Apply button, drawn by the app."
 ref = "Extensions › Plug-ins"
 status = "inferred"
 notes = "Built in M13.6: the form is drawn from the manifest's parameter schema (number and whole-number fields held to their range, a checkbox, a pop-up menu of choices); Apply runs plugin.runFilter with the form's values on what the module's Filter menu item would act on."
@@ -684,7 +684,7 @@ guesses = [
 id = "plugin.loadedAtLaunch"
 area = "extensions"
 milestone = "M13"
-summary = "Plug-ins are loaded once when the app starts, hence the relaunch after installing. FontCraft: modules in the modules folder are validated and compiled at launch and whenever the folder changes; each run uses a fresh instance, so nothing needs a relaunch."
+summary = "Plug-ins are loaded once when the app starts, hence the relaunch after installing. GlyphCraft: modules in the modules folder are validated and compiled at launch and whenever the folder changes; each run uses a fresh instance, so nothing needs a relaunch."
 ref = "Extensions › Plug-ins › Installing Plug-ins"
 status = "inferred"
 
@@ -697,25 +697,25 @@ kind = "engine"
 params = "{path?: string, dataBase64?: string, name?: string, replace?: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "A plug-in outside the catalogue is installed by dropping its bundle on the app's Dock icon; the app moves it into the Plugins folder. FontCraft: dropping a `.wasm` or `.fcmacro` file on the window, opening it with File › Open, or calling this command with a path validates it (manifest, ABI version, no imports, limits) and copies it into its folder; on the web the file's bytes are stored in the browser."
+summary = "A plug-in outside the catalogue is installed by dropping its bundle on the app's Dock icon; the app moves it into the Plugins folder. GlyphCraft: dropping a `.wasm` or `.fcmacro` file on the window, opening it with File › Open, or calling this command with a path validates it (manifest, ABI version, no imports, limits) and copies it into its folder; on the web the file's bytes are stored in the browser."
 ref = "Extensions › Plug-ins › Installing Plug-ins"
 status = "inferred"
 notes = "X.ui3, crates/ui/src/app/dropped.rs: a `.wasm` or `.fcmacro` file dropped anywhere on the desktop window runs this command with its path, before the canvas or the Font View can take it as an image. The web build does not install from a drop, since a dropped file there has no path and its bytes arrive asynchronously. M13.76: File › Open… lists modules and macros in its chooser (a filter of everything it opens, one of fonts, one of modules and macros); a module or macro chosen there runs this command instead of opening a document, through the same code as a drop. A `file.open` request over the control channel (`engine.execute`) gets the engine's answer and does not install. In the browser the chooser gives a name and bytes, which install through `dataBase64` and `name`. Without a Modules or Macros folder (the web build) a module or macro is installed for the session; the web build keeps it in browser storage (`plugin.pluginsFolder`)."
 guesses = [
   "A module keeps the file name it had (or `<id>.wasm`); installing the same module again only turns it on, and a different module with an installed id needs `replace`; the reference's handling of a second copy is not documented.",
-  "File › Open… of a module or macro installs it, since the reference installs from a drop and FontCraft treats Open as the keyboard path to the same action; the reference's Open dialog does not list plug-ins.",
+  "File › Open… of a module or macro installs it, since the reference installs from a drop and GlyphCraft treats Open as the keyboard path to the same action; the reference's Open dialog does not list plug-ins.",
 ]
 
 [[behavior]]
 id = "plugin.pluginsFolder"
 area = "extensions"
 milestone = "M13"
-summary = "Installed plug-ins live in a Plugins folder that sits beside the Scripts folder. FontCraft: a Modules folder beside the Macros folder in the per-user data folder (for example `~/Library/Application Support/FontCraft/` on macOS); Settings › Extensions shows both paths."
+summary = "Installed plug-ins live in a Plugins folder that sits beside the Scripts folder. GlyphCraft: a Modules folder beside the Macros folder in the per-user data folder (for example `~/Library/Application Support/GlyphCraft/` on macOS); Settings › Extensions shows both paths."
 ref = "Extensions › Plug-ins › Installing Plug-ins"
 status = "inferred"
-notes = "M13.76, crates/ui/src/app/web_store.rs: the web build has no folders. A module or macro installed there from bytes is kept in the page's localStorage under `fontcraft.extensions` (JSON: version, then kind, id, file name and base64 bytes per entry) and installed again when the app starts; removing it drops it from the store. A file that does not fit stays installed for the visit and the status line says it was not kept. Module on/off switches are not kept on the web."
+notes = "M13.76, crates/ui/src/app/web_store.rs: the web build has no folders. A module or macro installed there from bytes is kept in the page's localStorage under `glyphcraft.extensions` (JSON: version, then kind, id, file name and base64 bytes per entry) and installed again when the app starts; removing it drops it from the store. A file that does not fit stays installed for the visit and the status line says it was not kept. Module on/off switches are not kept on the web."
 guesses = [
-  "The folders are `Macros` and `Modules` in FontCraft's settings folder (the per-user application data folder); the reference's folder names and location are not given in the handbook (open question).",
+  "The folders are `Macros` and `Modules` in GlyphCraft's settings folder (the per-user application data folder); the reference's folder names and location are not given in the handbook (open question).",
   "The web build keeps at most 64 modules and macros and 4 Mi characters of them in browser storage (localStorage gives a site about 5 million characters); larger modules install for the visit only. The reference has no web build.",
 ]
 
@@ -723,7 +723,7 @@ guesses = [
 id = "plugin.noManualMove"
 area = "extensions"
 milestone = "M13"
-summary = "Plug-ins must not be copied into the Plugins folder by hand because that conflicts with the operating system's security checks; installation has to go through the app. FontCraft: copying a module into the Modules folder is allowed; a module the app has not seen before is listed as new and stays off until the user turns it on in the Extension Manager or runs plugin.installFromFile on it."
+summary = "Plug-ins must not be copied into the Plugins folder by hand because that conflicts with the operating system's security checks; installation has to go through the app. GlyphCraft: copying a module into the Modules folder is allowed; a module the app has not seen before is listed as new and stays off until the user turns it on in the Extension Manager or runs plugin.installFromFile on it."
 ref = "Extensions › Plug-ins › Installing Plug-ins"
 status = "inferred"
 guesses = [
@@ -734,7 +734,7 @@ guesses = [
 id = "plugin.uninstall"
 area = "extensions"
 milestone = "M13"
-summary = "Plug-ins from the manager are removed there; any plug-in can also be removed by deleting its file in the Plugins folder. FontCraft: both ways work; deleting the file removes the module's menu entries at the next folder check."
+summary = "Plug-ins from the manager are removed there; any plug-in can also be removed by deleting its file in the Plugins folder. GlyphCraft: both ways work; deleting the file removes the module's menu entries at the next folder check."
 ref = "Extensions › Plug-ins › Installing Plug-ins"
 status = "inferred"
 observe = [
@@ -747,7 +747,7 @@ observe = [
 id = "sdk.templates"
 area = "extensions"
 milestone = "M13"
-summary = "The open-source Glyphs SDK supplies plug-in templates in two languages, Python and Objective-C, and plug-ins start from those. FontCraft: a module template in Rust for each module kind (filter, reporter, check) and the ABI documentation, so any language that compiles to WebAssembly can be used."
+summary = "The open-source Glyphs SDK supplies plug-in templates in two languages, Python and Objective-C, and plug-ins start from those. GlyphCraft: a module template in Rust for each module kind (filter, reporter, check) and the ABI documentation, so any language that compiles to WebAssembly can be used."
 ref = "Extensions › Plug-ins › Creating Plug-ins"
 status = "inferred"
 notes = "Templates: examples/module-template/ holds one standalone Rust crate per kind (filter, reporter, check), each with manifest.json, the ABI in src/abi.rs and a native unit test; built with cargo build --target wasm32-unknown-unknown. The ABI is documented in docs/plugins.md for other languages. The engine test author_docs checks that each template manifest loads with its kind."
@@ -756,16 +756,16 @@ notes = "Templates: examples/module-template/ holds one standalone Rust crate pe
 id = "api.python"
 area = "extensions"
 milestone = "M13"
-summary = "A documented Python API exposes the application and its font objects to scripts and plug-ins; the chapter refers to that documentation rather than listing the API. FontCraft: the API is the command registry, documented from the same metadata (id, label, parameters, result) for the CLI, the control channel, MCP and macros; modules see the layer JSON of the native format."
+summary = "A documented Python API exposes the application and its font objects to scripts and plug-ins; the chapter refers to that documentation rather than listing the API. GlyphCraft: the API is the command registry, documented from the same metadata (id, label, parameters, result) for the CLI, the control channel, MCP and macros; modules see the layer JSON of the native format."
 ref = "Extensions › Scripts › Creating Scripts; Extensions › Plug-ins › Creating Plug-ins"
 status = "inferred"
-notes = "The command reference is generated from the registry by commands.list and fontcraft-cli commands; the module input and output are documented in docs/plugins.md and the porting table in docs/porting.md."
+notes = "The command reference is generated from the registry by commands.list and glyphcraft-cli commands; the module input and output are documented in docs/plugins.md and the porting table in docs/porting.md."
 
 [[behavior]]
 id = "api.externalInterop"
 area = "automation"
 milestone = "M13"
-summary = "The SDK also provides ways for a separate application to work with the running app. FontCraft: this is the primary model: the JSON control channel and the MCP server expose every command to other processes, with the same parameters as the UI."
+summary = "The SDK also provides ways for a separate application to work with the running app. GlyphCraft: this is the primary model: the JSON control channel and the MCP server expose every command to other processes, with the same parameters as the UI."
 ref = "Extensions › Plug-ins › Creating Plug-ins"
 status = "inferred"
 notes = "Clients for the control channel in Python, JavaScript, Rust and the shell: docs/control-protocol.md › Clients; MCP: docs/mcp.md."
@@ -774,7 +774,7 @@ notes = "Clients for the control channel in Python, JavaScript, Rust and the she
 id = "extensions.authoringDocs"
 area = "extensions"
 milestone = "M13"
-summary = "Authors are pointed to API references, a scripting tutorial series, a plug-in writing tutorial, existing scripts as examples and the vendor's forum. FontCraft: generated command reference, module SDK guide with worked examples, and a porting table from common reference-API tasks to commands."
+summary = "Authors are pointed to API references, a scripting tutorial series, a plug-in writing tutorial, existing scripts as examples and the vendor's forum. GlyphCraft: generated command reference, module SDK guide with worked examples, and a porting table from common reference-API tasks to commands."
 ref = "Extensions › Scripts › Creating Scripts; Extensions › Plug-ins › Creating Plug-ins"
 status = "inferred"
 notes = "Author documentation: docs/plugins.md (modules), docs/macros.md (macros), docs/porting.md (porting table), docs/control-protocol.md › Clients, examples/module-template/. The engine test author_docs checks that every command the porting tables name is registered and that every macro example parses and names registered commands. The reference's forum and tutorial series have no counterpart in the repository."
@@ -783,17 +783,17 @@ notes = "Author documentation: docs/plugins.md (modules), docs/macros.md (macros
 id = "extensions.sandboxCapabilities"
 area = "extensions"
 milestone = "M13"
-summary = "The chapter mentions no permission model for extensions beyond the operating system's check on installed plug-ins. FontCraft: a module may import nothing (no files, network, clock, randomness or interface) and sees only the JSON passed to it; each run has an instruction budget, a memory cap and a time limit, and a module that breaks a limit fails with a message and changes nothing. ABI version 1 grants no capabilities; the manifest's `capabilities` list must be empty."
+summary = "The chapter mentions no permission model for extensions beyond the operating system's check on installed plug-ins. GlyphCraft: a module may import nothing (no files, network, clock, randomness or interface) and sees only the JSON passed to it; each run has an instruction budget, a memory cap and a time limit, and a module that breaks a limit fails with a message and changes nothing. ABI version 1 grants no capabilities; the manifest's `capabilities` list must be empty."
 ref = "Extensions › Plug-ins"
 status = "inferred"
 
-# --- FontCraft's module and macro commands (rows added by the M13 planning pass) ---
+# --- GlyphCraft's module and macro commands (rows added by the M13 planning pass) ---
 
 [[behavior]]
 id = "plugin.kind.check"
 area = "extensions"
 milestone = "M13"
-summary = "The reference has no check plug-in kind; checks come from scripts and third-party plug-ins. FontCraft: a check module receives one layer as JSON and returns findings (check id, severity, message, position); its checks join the audit under `check.plugin.<module id>.<name>` and run with audit.run like the built-in ones."
+summary = "The reference has no check plug-in kind; checks come from scripts and third-party plug-ins. GlyphCraft: a check module receives one layer as JSON and returns findings (check id, severity, message, position); its checks join the audit under `check.plugin.<module id>.<name>` and run with audit.run like the built-in ones."
 ref = "Extensions › Plug-ins"
 status = "inferred"
 own = true
@@ -808,7 +808,7 @@ guesses = [
 id = "plugin.lockedPathsAndGlyphs"
 area = "extensions"
 milestone = "M13"
-summary = "Filters, plug-ins and scripts can change paths that are hidden by focusing or locked, but never a locked glyph. FontCraft: filter modules and macros follow the engine's lock rules: a locked glyph refuses the edit with a message, while locked and hidden paths are passed to a filter module and may be changed."
+summary = "Filters, plug-ins and scripts can change paths that are hidden by focusing or locked, but never a locked glyph. GlyphCraft: filter modules and macros follow the engine's lock rules: a locked glyph refuses the edit with a message, while locked and hidden paths are passed to a filter module and may be changed."
 ref = "Editing Paths › Focusing & Locking"
 status = "handbook"
 notes = "Documented, not yet observed. plugin.runFilter refuses a run that includes a locked glyph and changes nothing."
@@ -822,7 +822,7 @@ kind = "engine"
 params = "{id: string, params?: object, glyph?: name, glyphs?: [name], layer?: id, layers?: [id], points?: [[shape, node]], selectionOnly?: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "The reference runs a filter plug-in from the Filter menu on the layer in Edit View or on every selected glyph in Font View. FontCraft: runs an installed filter module on each target layer (the Edit View layer with its selection, or every master layer of the given glyphs) with validated parameters, checks every result against the model's limits and applies them all as one undo step; a module that fails or breaks a limit changes nothing."
+summary = "The reference runs a filter plug-in from the Filter menu on the layer in Edit View or on every selected glyph in Font View. GlyphCraft: runs an installed filter module on each target layer (the Edit View layer with its selection, or every master layer of the given glyphs) with validated parameters, checks every result against the model's limits and applies them all as one undo step; a module that fails or breaks a limit changes nothing."
 ref = "Extensions › Plug-ins"
 status = "inferred"
 own = true
@@ -840,7 +840,7 @@ kind = "engine"
 params = "{id: string}"
 area = "extensions"
 milestone = "M13"
-summary = "The reference shows extension details only in the Plugin Manager. FontCraft: a read-only query returning an installed module's manifest, parameter schema and defaults, size, checksum, whether it is on, and its last error."
+summary = "The reference shows extension details only in the Plugin Manager. GlyphCraft: a read-only query returning an installed module's manifest, parameter schema and defaults, size, checksum, whether it is on, and its last error."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 own = true
@@ -854,7 +854,7 @@ kind = "engine"
 params = "{}"
 area = "extensions"
 milestone = "M13"
-summary = "The handbook documents no way back from a launch without plug-ins other than relaunching. FontCraft: leaves safe mode (`--safe-mode` or the launch keys, `app.launchWithoutPlugins`), so the modules that are turned on run again for the rest of the session."
+summary = "The handbook documents no way back from a launch without plug-ins other than relaunching. GlyphCraft: leaves safe mode (`--safe-mode` or the launch keys, `app.launchWithoutPlugins`), so the modules that are turned on run again for the rest of the session."
 ref = "Glyphs › Issues"
 status = "inferred"
 own = true
@@ -868,7 +868,7 @@ kind = "ui"
 params = "{id: string, on?: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "Each reporter plug-in of the reference has a Show entry at the foot of the View menu. FontCraft: one View menu entry per installed reporter module, switching its drawing in Edit View on or off; the switch is view state and is remembered per user."
+summary = "Each reporter plug-in of the reference has a Show entry at the foot of the View menu. GlyphCraft: one View menu entry per installed reporter module, switching its drawing in Edit View on or off; the switch is view state and is remembered per user."
 ref = "Extensions › Plug-ins; Edit View › Glyph Display › View Options"
 status = "inferred"
 notes = "Built in M13.6: the command has no fixed menu item; the View menu gets one entry per installed reporter module (\"Show\" and the module's name, checked while shown) that runs this command with the module's id. Only installed reporter modules can be switched on. Edit View draws each shown reporter on the edited layer, background primitives behind the outline and foreground primitives in front; a module that is turned off or in safe mode keeps its entry and draws nothing. The switches are kept between runs in the user's settings (`view.shownReporters`); a kept switch of a module no longer installed draws nothing until the module is installed again."
@@ -890,7 +890,7 @@ kind = "engine"
 params = "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "The reference has no recorder; scripts are written by hand. FontCraft: start records every font-changing engine command that succeeds, from any surface, with its parameters; stop writes the steps as a macro in the macros folder and returns it; cancel drops them. Queries, interface commands and undo are not recorded."
+summary = "The reference has no recorder; scripts are written by hand. GlyphCraft: start records every font-changing engine command that succeeds, from any surface, with its parameters; stop writes the steps as a macro in the macros folder and returns it; cancel drops them. Queries, interface commands and undo are not recorded."
 ref = "Extensions › Scripts"
 status = "inferred"
 own = true

@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use crate::export::TWO_MASTERS;
@@ -13,7 +13,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-export-check-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-export-check-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

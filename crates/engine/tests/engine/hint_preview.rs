@@ -4,9 +4,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use base64::Engine as _;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Node, NodeKind, Path, Shape};
-use fontcraft_render::hinted::{HintedRenderer, Intent};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Node, NodeKind, Path, Shape};
+use glyphcraft_render::hinted::{HintedRenderer, Intent};
 use serde_json::{Value, json};
 
 /// `I`: a bar 100 to 200 by 0 to 700 in a 600-unit advance. `V`: a triangle (100, 0), (500, 0),
@@ -65,7 +65,7 @@ fn hint_tt_render_preview_gives_grid_fitted_outlines_and_pixels_per_size_and_int
     // The pixels themselves, from the renderer the command uses. GDI ClearType samples 6 times
     // across a pixel and once down it, so every alpha is a whole number of sixths; the slanted
     // sides of V give partial pixels in every intent.
-    let compiled = fontcraft_engine::compile::compile_ttf(s.font().unwrap(), &Default::default()).unwrap();
+    let compiled = glyphcraft_engine::compile::compile_ttf(s.font().unwrap(), &Default::default()).unwrap();
     let gid = compiled.glyph_order.iter().position(|g| g == "V").unwrap() as u32;
     let bytes: std::sync::Arc<[u8]> = compiled.bytes.into();
     let sixths: Vec<u8> = (0..=6u32).map(|k| ((k * 255 + 3) / 6) as u8).collect();

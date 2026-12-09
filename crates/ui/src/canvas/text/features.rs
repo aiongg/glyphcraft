@@ -10,15 +10,15 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::fea::LayoutTable;
-use fontcraft_engine::feature_state::FeatureState;
-use fontcraft_engine::prelude::*;
-use fontcraft_textlayout::shaping::Tag;
-pub use fontcraft_textlayout::tag;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::fea::LayoutTable;
+use glyphcraft_engine::feature_state::FeatureState;
+use glyphcraft_engine::prelude::*;
+use glyphcraft_textlayout::shaping::Tag;
+pub use glyphcraft_textlayout::tag;
 use serde_json::{Map, Value, json};
 
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::models::text::FeaturesModel;
 use crate::shell::commands::{Module, UiCommand};
 
@@ -92,7 +92,7 @@ const COMMANDS: &[UiCommand] = &[
     },
 ];
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let empty = Map::new();
     let p = command.params.as_object().unwrap_or(&empty);
     // Every change is worked out on a copy, so a command that fails changes nothing.
@@ -228,7 +228,7 @@ pub fn compile_stamp(session: &Session) -> Option<(u64, u64, bool)> {
 }
 
 /// The preview font a layout of `features` shapes with, when any feature is on and a compile made one.
-pub fn preview(session: &Session, features: &Features) -> Option<Arc<fontcraft_engine::compile::preview::PreviewFont>> {
+pub fn preview(session: &Session, features: &Features) -> Option<Arc<glyphcraft_engine::compile::preview::PreviewFont>> {
     if !features.any() {
         return None;
     }

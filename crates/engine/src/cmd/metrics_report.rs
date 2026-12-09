@@ -1,4 +1,4 @@
-//! `font.reportMetrics` (M12.16; `fontcraft_tables::metrics`).
+//! `font.reportMetrics` (M12.16; `glyphcraft_tables::metrics`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web.
@@ -12,9 +12,9 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use fontcraft_tables::instance::{AxisLimit, InstanceOptions};
-use fontcraft_tables::metrics::{self, MetricsOptions, MetricsReport, TextOptions};
-use fontcraft_tables::sfnt::{self, SfntFont};
+use glyphcraft_tables::instance::{AxisLimit, InstanceOptions};
+use glyphcraft_tables::metrics::{self, MetricsOptions, MetricsReport, TextOptions};
+use glyphcraft_tables::sfnt::{self, SfntFont};
 
 use super::file_io::{self, OutputRequest};
 use super::*;
@@ -92,7 +92,7 @@ fn report_metrics(_: &mut Session, p: &Value) -> Result<Value> {
     let font = if limits.is_empty() {
         font
     } else {
-        fontcraft_tables::instance::instantiate(&font, &InstanceOptions { limits, ..InstanceOptions::default() })?
+        glyphcraft_tables::instance::instantiate(&font, &InstanceOptions { limits, ..InstanceOptions::default() })?
     };
     let measured = metrics::report(&font, &options)?;
     let measured = if per_1000 { measured.rescaled(1000.0) } else { measured };
@@ -130,10 +130,10 @@ fn selector(p: &Params<'_>, key: &str) -> Result<Vec<String>> {
 }
 
 /// `location` as pinned axes, by four-letter tag.
-fn location(p: &Params<'_>) -> Result<Vec<(fontcraft_tables::Tag, AxisLimit)>> {
+fn location(p: &Params<'_>) -> Result<Vec<(glyphcraft_tables::Tag, AxisLimit)>> {
     let Some(map) = p.opt_object("location")? else { return Ok(Vec::new()) };
-    if map.len() > fontcraft_tables::limits::MAX_AXES {
-        return Err(p.bad(format!("`location` names more than {} axes", fontcraft_tables::limits::MAX_AXES)));
+    if map.len() > glyphcraft_tables::limits::MAX_AXES {
+        return Err(p.bad(format!("`location` names more than {} axes", glyphcraft_tables::limits::MAX_AXES)));
     }
     map.iter()
         .map(|(axis, v)| {

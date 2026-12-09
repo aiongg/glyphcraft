@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_glyphdata::GlyphData;
-use fontcraft_model::{Annotation, ColorLabel, Component, Extra, Font, Layer, Path, Shape};
+use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_model::{Annotation, ColorLabel, Component, Extra, Font, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 use crate::*;
@@ -500,13 +500,13 @@ fn component_rules_read_the_shown_masters_layer() {
     let (mut font, data) = (font(), data());
     {
         let mut c = font.glyph_mut("C").unwrap();
-        c.layers[1].anchors.push(fontcraft_model::Anchor::new("top", 100.0, 700.0));
+        c.layers[1].anchors.push(glyphcraft_model::Anchor::new("top", 100.0, 700.0));
     }
     {
         let mut d = font.glyph_mut("D").unwrap();
-        let mut dict = fontcraft_plist::Dict::new();
-        dict.insert("type", fontcraft_plist::Value::String("Corner".into()));
-        d.layers[0].info.hints.push(fontcraft_model::Hint { family: fontcraft_model::Family::Glyphs, value: fontcraft_plist::Value::Dict(dict) });
+        let mut dict = glyphcraft_plist::Dict::new();
+        dict.insert("type", glyphcraft_plist::Value::String("Corner".into()));
+        d.layers[0].info.hints.push(glyphcraft_model::Hint { family: glyphcraft_model::Family::Glyphs, value: glyphcraft_plist::Value::Dict(dict) });
     }
     {
         let mut e = font.glyph_mut("E").unwrap();
@@ -542,18 +542,18 @@ fn component_rules_read_the_shown_masters_layer() {
 /// points; corner components and detached instructions count as neither.
 #[test]
 fn hint_rules_read_the_shown_masters_layer() {
-    use fontcraft_plist::{Dict, Number, Value as P};
+    use glyphcraft_plist::{Dict, Number, Value as P};
     let hint = |pairs: &[(&str, P)]| {
         let mut d = Dict::new();
         for (k, v) in pairs {
             d.insert(*k, v.clone());
         }
-        fontcraft_model::Hint { family: fontcraft_model::Family::Glyphs, value: P::Dict(d) }
+        glyphcraft_model::Hint { family: glyphcraft_model::Family::Glyphs, value: P::Dict(d) }
     };
     let s = |t: &str| P::String(t.into());
     let node = s("{0, 0}");
     let (mut font, data) = (font(), data());
-    let mut put = |glyph: &str, layer: usize, h: fontcraft_model::Hint| font.glyph_mut(glyph).unwrap().layers[layer].info.hints.push(h);
+    let mut put = |glyph: &str, layer: usize, h: glyphcraft_model::Hint| font.glyph_mut(glyph).unwrap().layers[layer].info.hints.push(h);
     put("A", 0, hint(&[("type", s("Stem")), ("horizontal", P::Number(Number::int(1))), ("place", s("{100, 80}"))]));
     put("B", 0, hint(&[("type", P::Number(Number::int(-1))), ("place", s("{700, -20}"))]));
     put("C", 0, hint(&[("type", s("TTSnap")), ("origin", node.clone())]));

@@ -9,13 +9,13 @@
 use std::sync::{Arc, Mutex};
 
 use craft::host::Host;
-use fontcraft_engine::Session;
-use fontcraft_engine::compile::CompileError;
-use fontcraft_engine::compile::preview::PreviewBuild;
-use fontcraft_engine::feature_state::{PreviewBuilds, SharedBuild};
-use fontcraft_engine::prelude::*;
-use fontcraft_model::Font;
-use fontcraft_textlayout::PreviewShaper;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::compile::CompileError;
+use glyphcraft_engine::compile::preview::PreviewBuild;
+use glyphcraft_engine::feature_state::{PreviewBuilds, SharedBuild};
+use glyphcraft_engine::prelude::*;
+use glyphcraft_model::Font;
+use glyphcraft_textlayout::PreviewShaper;
 
 /// How long editing must pause, in seconds, before the preview font is built again.
 pub const REBUILD_PAUSE: f64 = 0.5;
@@ -104,19 +104,19 @@ impl FontSlot {
 
 /// The compile options a preview build reads: the session's glyph data and the folder the source's feature code
 /// includes files from, as `font.features.compile` reads them.
-pub fn build_options(session: &Session) -> fontcraft_engine::compile::Options {
+pub fn build_options(session: &Session) -> glyphcraft_engine::compile::Options {
     let path = session.active().and_then(|d| d.path.clone());
-    fontcraft_engine::compile::Options {
-        glyph_data: fontcraft_engine::compile::DataRef(session.glyph_data().ok()),
+    glyphcraft_engine::compile::Options {
+        glyph_data: glyphcraft_engine::compile::DataRef(session.glyph_data().ok()),
         feature_dir: feature_dir(path.as_deref()),
-        include_check: fontcraft_engine::file_access::include_check(),
-        ..fontcraft_engine::compile::Options::default()
+        include_check: glyphcraft_engine::file_access::include_check(),
+        ..glyphcraft_engine::compile::Options::default()
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn feature_dir(path: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
-    path.and_then(fontcraft_engine::io::feature_dir).filter(|d| fontcraft_engine::file_access::check_read(d).is_ok())
+    path.and_then(glyphcraft_engine::io::feature_dir).filter(|d| glyphcraft_engine::file_access::check_read(d).is_ok())
 }
 
 /// The web build has no file system to read includes from.
@@ -130,26 +130,26 @@ enum Source {
     /// A build of the key that is already kept: only its shaper is made.
     Kept(Arc<SharedBuild>),
     /// The font to build the preview fonts of, and the store the build is left in for `font.features.compile`.
-    Build { font: Arc<Font>, options: Box<fontcraft_engine::compile::Options>, builds: PreviewBuilds },
+    Build { font: Arc<Font>, options: Box<glyphcraft_engine::compile::Options>, builds: PreviewBuilds },
 }
 
 /// The shaper of a build's full preview font, or why there is none.
 fn shaper_of(result: &Result<Arc<PreviewBuild>, Arc<CompileError>>) -> FontResult {
     let built = result.as_ref().map_err(|e| format!("The text is not shaped: {e}"))?;
     let full = &built.full;
-    let tags: Vec<fontcraft_textlayout::shaping::Tag> = full.features.iter().map(|f| f.tag).collect();
+    let tags: Vec<glyphcraft_textlayout::shaping::Tag> = full.features.iter().map(|f| f.tag).collect();
     PreviewShaper::new(Arc::<[u8]>::from(full.bytes.as_slice()), &full.glyph_order, &full.private_use, &tags)
         .map(Arc::new)
         .map_err(|e| format!("The text is not shaped: {e}"))
 }
 
 /// The full preview font of `key` and its shaper: from the kept build, or from a new build (one compile of the
-/// feature code, `fontcraft_engine::feature_state::build_previews`) that is kept in turn.
+/// feature code, `glyphcraft_engine::feature_state::build_previews`) that is kept in turn.
 fn build_font(key: &FontKey, source: &Source) -> FontResult {
     match source {
         Source::Kept(kept) => shaper_of(&kept.result),
         Source::Build { font, options, builds } => {
-            let result = fontcraft_engine::feature_state::build_previews(font, &key.2, options).map(Arc::new).map_err(Arc::new);
+            let result = glyphcraft_engine::feature_state::build_previews(font, &key.2, options).map(Arc::new).map_err(Arc::new);
             builds.put(SharedBuild { doc: key.0, revision: key.1, master: key.2.clone(), source_hash: None, result: result.clone() });
             shaper_of(&result)
         }
@@ -162,7 +162,7 @@ fn start(host: &Host, key: FontKey, source: Source) -> Landing {
     let landing: Landing = Arc::default();
     let out = landing.clone();
     let job = move || {
-        let result = fontcraft_engine::guard::catch_panic(|| build_font(&key, &source))
+        let result = glyphcraft_engine::guard::catch_panic(|| build_font(&key, &source))
             .unwrap_or_else(|e| Err(format!("The text is not shaped: the preview font could not be built ({e})")));
         if let Ok(mut slot) = out.lock() {
             *slot = Some(result);

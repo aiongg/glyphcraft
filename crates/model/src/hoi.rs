@@ -4,7 +4,7 @@
 //! The `.glyphs` format version 4 keeps it in a node's attribute dictionary under `hoi`, keyed by
 //! axis tag, in the node of the lower layer of the span along that axis. Versions 2 and 3 have no
 //! equivalent. A UFO keeps it in the node's glyphsLib lib key with the node's other attribute
-//! keys. The model reads, keeps and writes it; `fontcraft_interp::hoi` evaluates it for static
+//! keys. The model reads, keeps and writes it; `glyphcraft_interp::hoi` evaluates it for static
 //! instances (`hoi.defaultLinear`, `hoi.curveTypes`). Variable fonts sample it into sources.
 //!
 //! | Curve | `.glyphs` version 4 |
@@ -15,7 +15,7 @@
 //!
 //! Written from GlyphsSDK's version 4 format description (Apache-2.0).
 
-use fontcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
+use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 use serde::{Deserialize, Serialize};
 
 use crate::{MAX_AXIS_VALUES, MAX_NAME_LEN, in_range};
@@ -266,7 +266,7 @@ mod tests {
     use crate::{Node, NodeKind, Path, Rare};
 
     fn parse(text: &str) -> Value {
-        fontcraft_plist::openstep::parse_value(text).unwrap()
+        glyphcraft_plist::openstep::parse_value(text).unwrap()
     }
 
     #[test]

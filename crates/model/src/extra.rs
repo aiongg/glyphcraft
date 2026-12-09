@@ -8,8 +8,8 @@
 //!
 //! An empty `Extra` is one pointer wide; almost every object has one.
 
-use fontcraft_plist::openstep::{self, Dialect};
-use fontcraft_plist::{Str, Value, xmlplist};
+use glyphcraft_plist::openstep::{self, Dialect};
+use glyphcraft_plist::{Str, Value, xmlplist};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -24,7 +24,7 @@ pub enum Family {
     Designspace,
     /// Compiled fonts.
     Binary,
-    /// Our own format: keys a newer FontCraft wrote, or values a command stored.
+    /// Our own format: keys a newer GlyphCraft wrote, or values a command stored.
     Native,
 }
 
@@ -168,7 +168,7 @@ pub(crate) fn value_text(family: Family, value: &Value) -> String {
     }
 }
 
-pub(crate) fn parse_value_text(family: Family, text: &str) -> Result<Value, fontcraft_plist::Error> {
+pub(crate) fn parse_value_text(family: Family, text: &str) -> Result<Value, glyphcraft_plist::Error> {
     if uses_xml(family) { xmlplist::parse_fragment(text) } else { openstep::parse_value(text) }
 }
 

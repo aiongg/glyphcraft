@@ -1,7 +1,7 @@
 //! The tool interface and the list of tools.
 
-use fontcraft_geom::Point;
-use fontcraft_model::Font;
+use glyphcraft_geom::Point;
+use glyphcraft_model::Font;
 use serde::Serialize;
 
 use crate::event::{KeyEvent, Modifiers, PointerEvent};

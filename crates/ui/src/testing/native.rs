@@ -15,10 +15,10 @@ use craft::ui::shell::app::ShellApp;
 use craft::ui::testing::Frames;
 use craft::ui::testing::access::{AccessTree, tree_of};
 use egui::{Context, CursorIcon, Event, Pos2, Rect, ViewportCommand, ViewportId, ViewportInfo, WindowLevel};
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp};
+use crate::app::{APP, GlyphCraftApp};
 
 /// The main window, at the desktop's origin.
 const MAIN: Rect = Rect::from_min_max(Pos2::ZERO, Pos2::new(1280.0, 800.0));
@@ -149,7 +149,7 @@ fn render_window(ctx: &Context, viewport: egui::ImmediateViewport<'_>) {
 
 /// The app and the context its frames run on.
 pub struct NativeApp {
-    pub app: FontCraftApp,
+    pub app: GlyphCraftApp,
     pub ctx: Context,
 }
 
@@ -166,7 +166,7 @@ impl NativeApp {
         let ctx = Frames::new().ctx;
         ctx.set_embed_viewports(false);
         Context::set_immediate_viewport_renderer(render_window);
-        let app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(craft::host::Host::builder(APP).build()));
+        let app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(craft::host::Host::builder(APP).build()));
         let mut native = NativeApp { app, ctx };
         native.frames(3);
         native

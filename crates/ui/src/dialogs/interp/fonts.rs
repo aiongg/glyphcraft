@@ -5,7 +5,7 @@
 //! | `dialog.interpolateFonts` | `font.interpolateFonts`: two open fonts of one master and the percentage between them |
 //! | `dialog.generateInstances` | `file.generateInstances`: the static instances, whether their documents open, and a folder to save them in |
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use super::super::fields::{Field, Kind, MAX_CHOICES};
@@ -142,7 +142,7 @@ mod tests {
     /// A font the command would take for another, of the same title, is no choice; saved ones are told apart by path.
     #[test]
     fn fonts_of_one_title_are_not_confused() {
-        use fontcraft_engine::model::Font;
+        use glyphcraft_engine::model::Font;
         let mut s = Session::new();
         s.add_document(Font::new("One"), Some("/fonts/a/Sans.glyphs".into())).unwrap();
         s.add_document(Font::new("Two"), Some("/fonts/b/Sans.glyphs".into())).unwrap();

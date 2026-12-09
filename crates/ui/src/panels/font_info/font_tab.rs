@@ -40,37 +40,37 @@ use crate::shell::font_info::{InfoDialog, Target, open_params};
 craft::ui::words! {
     /// The words of the Font tab.
     pub struct FontTabWords {
-        general: "fontcraftFontInfoFont.general" = "General";
-        add_field: "fontcraftFontInfoFont.addField" = "Add a field";
-        family_name: "fontcraftFontInfoFont.familyName" = "Family Name";
-        units_per_em: "fontcraftFontInfoFont.unitsPerEm" = "Units per Em";
-        scale_to: "fontcraftFontInfoFont.scaleTo" = "Scale to";
-        scale: "fontcraftFontInfoFont.scale" = "Scale";
-        scale_tip: "fontcraftFontInfoFont.scaleTip" = "Scale outlines, metrics and kerning to the new units per em";
-        version: "fontcraftFontInfoFont.version" = "Version";
-        version_major: "fontcraftFontInfoFont.versionMajor" = "Major Version";
-        version_minor: "fontcraftFontInfoFont.versionMinor" = "Minor Version";
-        version_dot: "fontcraftFontInfoFont.versionDot" = ".";
-        raise_minor: "fontcraftFontInfoFont.raiseMinor" = "Raise the minor version by one";
-        lower_minor: "fontcraftFontInfoFont.lowerMinor" = "Lower the minor version by one";
-        date: "fontcraftFontInfoFont.date" = "Creation Date";
-        no_date: "fontcraftFontInfoFont.noDate" = "No date";
-        update: "fontcraftFontInfoFont.update" = "Update";
-        update_tip: "fontcraftFontInfoFont.updateTip" = "Set the creation date to now";
-        axes: "fontcraftFontInfoFont.axes" = "Axes";
-        add_axis: "fontcraftFontInfoFont.addAxis" = "Add an axis";
-        no_axes: "fontcraftFontInfoFont.noAxes" = "None";
-        axis_name: "fontcraftFontInfoFont.axisName" = "Axis Name";
-        predefined: "fontcraftFontInfoFont.predefined" = "Predefined Axes";
-        registered: "fontcraftFontInfoFont.registered" = "Registered";
-        custom: "fontcraftFontInfoFont.custom" = "Custom";
-        axis_tag: "fontcraftFontInfoFont.axisTag" = "Axis Tag";
-        hidden: "fontcraftFontInfoFont.hidden" = "Hidden";
-        hidden_tip: "fontcraftFontInfoFont.hiddenTip" = "Hide this axis from font users";
-        axis_order: "fontcraftFontInfoFont.axisOrder" = "Axis Order";
-        remove_axis: "fontcraftFontInfoFont.removeAxis" = "Remove this axis and every coordinate on it";
-        parameters: "fontcraftFontInfoFont.parameters" = "Custom Parameters";
-        add_parameter: "fontcraftFontInfoFont.addParameter" = "Add a custom parameter";
+        general: "glyphcraftFontInfoFont.general" = "General";
+        add_field: "glyphcraftFontInfoFont.addField" = "Add a field";
+        family_name: "glyphcraftFontInfoFont.familyName" = "Family Name";
+        units_per_em: "glyphcraftFontInfoFont.unitsPerEm" = "Units per Em";
+        scale_to: "glyphcraftFontInfoFont.scaleTo" = "Scale to";
+        scale: "glyphcraftFontInfoFont.scale" = "Scale";
+        scale_tip: "glyphcraftFontInfoFont.scaleTip" = "Scale outlines, metrics and kerning to the new units per em";
+        version: "glyphcraftFontInfoFont.version" = "Version";
+        version_major: "glyphcraftFontInfoFont.versionMajor" = "Major Version";
+        version_minor: "glyphcraftFontInfoFont.versionMinor" = "Minor Version";
+        version_dot: "glyphcraftFontInfoFont.versionDot" = ".";
+        raise_minor: "glyphcraftFontInfoFont.raiseMinor" = "Raise the minor version by one";
+        lower_minor: "glyphcraftFontInfoFont.lowerMinor" = "Lower the minor version by one";
+        date: "glyphcraftFontInfoFont.date" = "Creation Date";
+        no_date: "glyphcraftFontInfoFont.noDate" = "No date";
+        update: "glyphcraftFontInfoFont.update" = "Update";
+        update_tip: "glyphcraftFontInfoFont.updateTip" = "Set the creation date to now";
+        axes: "glyphcraftFontInfoFont.axes" = "Axes";
+        add_axis: "glyphcraftFontInfoFont.addAxis" = "Add an axis";
+        no_axes: "glyphcraftFontInfoFont.noAxes" = "None";
+        axis_name: "glyphcraftFontInfoFont.axisName" = "Axis Name";
+        predefined: "glyphcraftFontInfoFont.predefined" = "Predefined Axes";
+        registered: "glyphcraftFontInfoFont.registered" = "Registered";
+        custom: "glyphcraftFontInfoFont.custom" = "Custom";
+        axis_tag: "glyphcraftFontInfoFont.axisTag" = "Axis Tag";
+        hidden: "glyphcraftFontInfoFont.hidden" = "Hidden";
+        hidden_tip: "glyphcraftFontInfoFont.hiddenTip" = "Hide this axis from font users";
+        axis_order: "glyphcraftFontInfoFont.axisOrder" = "Axis Order";
+        remove_axis: "glyphcraftFontInfoFont.removeAxis" = "Remove this axis and every coordinate on it";
+        parameters: "glyphcraftFontInfoFont.parameters" = "Custom Parameters";
+        add_parameter: "glyphcraftFontInfoFont.addParameter" = "Add a custom parameter";
     }
 }
 

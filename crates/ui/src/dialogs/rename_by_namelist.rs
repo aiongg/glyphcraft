@@ -26,8 +26,8 @@ use craft::ui::patterns::form_dialogs::{CustomContext, DialogFields, FieldValue}
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::table::Table;
 use egui::{Response, Ui};
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::encodings::{NameSource, PlannedRename, preview_renames};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::encodings::{NameSource, PlannedRename, preview_renames};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field};
@@ -55,12 +55,12 @@ const PROBLEM: ColumnKey = ColumnKey::new("problem");
 craft::ui::words! {
     /// The words of the Renames list.
     pub struct RenameWords {
-        renames: "fontcraftRenameByNamelist.renames" = "Renames";
-        from: "fontcraftRenameByNamelist.from" = "Glyph";
-        to: "fontcraftRenameByNamelist.to" = "New Name";
-        problem: "fontcraftRenameByNamelist.problem" = "Problem";
-        nothing: "fontcraftRenameByNamelist.nothing" = "No glyph would be renamed.";
-        count: "fontcraftRenameByNamelist.count" = "{count} glyphs would be renamed; the first {shown} are listed.";
+        renames: "glyphcraftRenameByNamelist.renames" = "Renames";
+        from: "glyphcraftRenameByNamelist.from" = "Glyph";
+        to: "glyphcraftRenameByNamelist.to" = "New Name";
+        problem: "glyphcraftRenameByNamelist.problem" = "Problem";
+        nothing: "glyphcraftRenameByNamelist.nothing" = "No glyph would be renamed.";
+        count: "glyphcraftRenameByNamelist.count" = "{count} glyphs would be renamed; the first {shown} are listed.";
     }
 }
 
@@ -247,18 +247,18 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
     use crate::dialogs::form;
 
     /// The new font: A to Z and a to z, each at its code point.
-    fn app() -> FontCraftApp {
-        FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
+    fn app() -> GlyphCraftApp {
+        GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
     }
 
-    fn names(app: &FontCraftApp) -> Vec<String> {
+    fn names(app: &GlyphCraftApp) -> Vec<String> {
         app.session.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect()
     }
 

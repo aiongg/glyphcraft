@@ -1,5 +1,5 @@
-use fontcraft_model::{ColorStop, Extend, GradientKind, Node, NodeKind, Path, Transform};
-use fontcraft_plist::Num;
+use glyphcraft_model::{ColorStop, Extend, GradientKind, Node, NodeKind, Path, Transform};
+use glyphcraft_plist::Num;
 
 use super::*;
 use crate::Files;
@@ -13,7 +13,7 @@ fn plist(body: &str) -> Vec<u8> {
 }
 
 fn value(body: &str) -> Value {
-    fontcraft_plist::xmlplist::parse(&String::from_utf8(plist(body)).unwrap()).unwrap().root
+    glyphcraft_plist::xmlplist::parse(&String::from_utf8(plist(body)).unwrap()).unwrap().root
 }
 
 /// A glyph with one rectangle from (`x0`, `y0`) to (`x1`, `y1`).
@@ -90,7 +90,7 @@ fn full_color(master: &str, id: &str, shapes: Vec<Shape>) -> Layer {
 }
 
 fn lib_value(files: &Files, key: &str) -> Value {
-    let lib = fontcraft_plist::xmlplist::parse(std::str::from_utf8(&files["lib.plist"]).unwrap()).unwrap().root;
+    let lib = glyphcraft_plist::xmlplist::parse(std::str::from_utf8(&files["lib.plist"]).unwrap()).unwrap().root;
     lib.as_dict().and_then(|d| d.get(key)).cloned().unwrap_or(Value::Bool(false))
 }
 
@@ -164,7 +164,7 @@ fn full_colour_layers_of_paths_are_written_as_glyphslib_writes_them() {
 
     let out = crate::ufo::write(&font).unwrap();
     let layers = lib_value(&out, COLOR_LAYERS);
-    assert!(close(&layers, &value(GLYPHSLIB_LAYERS)), "{}", fontcraft_plist::xmlplist::write_fragment(&layers));
+    assert!(close(&layers, &value(GLYPHSLIB_LAYERS)), "{}", glyphcraft_plist::xmlplist::write_fragment(&layers));
     assert!(close(&lib_value(&out, COLOR_PALETTES), &value(GLYPHSLIB_PALETTES)));
     for (name, x) in [("A.color0", "300"), ("A.color1", "500"), ("C.color0", "200")] {
         let file = out.iter().find(|(k, v)| k.starts_with("glyphs/") && String::from_utf8_lossy(v).contains(&format!("name=\"{name}\""))).unwrap();
@@ -172,7 +172,7 @@ fn full_colour_layers_of_paths_are_written_as_glyphslib_writes_them() {
         assert!(text.contains(&format!("x=\"{x}\"")) && !text.contains("<unicode"), "{name}: {text}");
     }
     let order = lib_value(&out, "public.glyphOrder");
-    assert!(!fontcraft_plist::xmlplist::write_fragment(&order).contains(".color"), "the layer glyphs stay out of the glyph order");
+    assert!(!glyphcraft_plist::xmlplist::write_fragment(&order).contains(".color"), "the layer glyphs stay out of the glyph order");
     assert!(!out.keys().any(|k| k.starts_with("glyphs.")), "no UFO layer for the colour layers: {:?}", out.keys());
     assert!(!crate::ufo::info_losses(&font).iter().any(|l| l.contains("paint attributes")), "{:?}", crate::ufo::info_losses(&font));
 }
@@ -294,7 +294,7 @@ fn variable_paints_turned_gradients_and_colour_glyph_paints_read_and_write_back(
     let out = crate::ufo::write(&font).unwrap();
     let written = lib_value(&out, COLOR_LAYERS);
     let read = lib_value(&files, COLOR_LAYERS);
-    assert!(close(&written, &read), "{}", fontcraft_plist::xmlplist::write_fragment(&written));
+    assert!(close(&written, &read), "{}", glyphcraft_plist::xmlplist::write_fragment(&written));
     assert_eq!(crate::ufo::read(&out).map(|f| painted(&f, "C")).unwrap(), c);
 
     // A radial gradient under a skew is an ellipse: it stays user data.

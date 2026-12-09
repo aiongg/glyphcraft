@@ -15,12 +15,12 @@ unsafe_code = "forbid"
 serde = { workspace = true }
 serde_json.workspace = true
 toml = "1"
-fontcraft-engine.workspace = true
-fontcraft-geom.workspace = true
-fontcraft-glyphdata = { workspace = true, features = ["build"] }
-fontcraft-oracle.workspace = true
-fontcraft-pathops.workspace = true
-fontcraft-plist.workspace = true
-fontcraft-io-glyphs.workspace = true
-fontcraft-io-ufo.workspace = true
-fontcraft-ui.workspace = true
+glyphcraft-engine.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-glyphdata = { workspace = true, features = ["build"] }
+glyphcraft-oracle.workspace = true
+glyphcraft-pathops.workspace = true
+glyphcraft-plist.workspace = true
+glyphcraft-io-glyphs.workspace = true
+glyphcraft-io-ufo.workspace = true
+glyphcraft-ui.workspace = true

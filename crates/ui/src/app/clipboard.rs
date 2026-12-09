@@ -4,7 +4,7 @@
 //!   on the clipboard; our own fragment pastes back without loss, and `edit.paste` also reads the SVG other apps put
 //!   there.
 //! - In Font View, Copy runs `edit.copy` with the selected glyphs and Font View's master and puts the copied glyphs
-//!   (the `fontcraft-glyphs` text) on the clipboard; Paste runs `edit.paste` with that text, which adds the glyphs (a
+//!   (the `glyphcraft-glyphs` text) on the clipboard; Paste runs `edit.paste` with that text, which adds the glyphs (a
 //!   taken name gets the first free `.001` suffix), in this document or another. Text that holds no copied glyphs is
 //!   not pasted in Font View.
 //! - Copy Attributes puts the `text` of `edit.copyAttributes` on the clipboard; Paste Attributes waits for the
@@ -12,12 +12,12 @@
 //! - Copy Glyph Names (the glyph menus) puts the `text` of `glyph.copyGlyphNames` on the clipboard.
 //! - Edit › Paste and Paste Special fired without text wait for the clipboard's text ([`Clipboard::request`]). On the
 //!   desktop the shell reads it from the system clipboard at once ([`read_waiting`], through
-//!   `FontCraftApp::clipboard_reader`) and calls [`paste`]; without a reader (tests, the browser) it asks the window for
+//!   `GlyphCraftApp::clipboard_reader`) and calls [`paste`]; without a reader (tests, the browser) it asks the window for
 //!   a paste event and takes the text when it arrives. Paste Special opens `dialog.pasteSpecial` on
 //!   copied glyphs, with the selected glyphs as its `targets` and Font View's master, or on the canvas the edited glyph
 //!   and the master of the layer it shows.
 //! - Drawing apps put a PDF on the clipboard, which the text reader does not carry. On the canvas the desktop app's
-//!   [`ClipboardFlavours`] (`FontCraftApp::clipboard_flavours`) reads it off the window's thread: Paste whose text is
+//!   [`ClipboardFlavours`] (`GlyphCraftApp::clipboard_flavours`) reads it off the window's thread: Paste whose text is
 //!   neither our fragment nor SVG, or that finds no text, starts the read with the edited glyph's targets and document
 //!   as they are then ([`read_waiting`]). When the read ends, a later frame runs `edit.paste` with the PDF as base64 on
 //!   those targets, or with the text when the clipboard holds no PDF ([`finish_pdf`]). Paste Special and Font View
@@ -61,7 +61,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft_ext::ui::list::{EditCommand, deliver};
 use serde_json::{Map, Value, json};
 
-use super::{FontCraftApp, Msg};
+use super::{GlyphCraftApp, Msg};
 use crate::panels::font_info::rows;
 
 const COPY: &str = "edit.copy";
@@ -75,12 +75,12 @@ const REMOVE_FIELD: &str = "font.info.removeField";
 const COPY_ATTRIBUTES: &str = "edit.copyAttributes";
 const PASTE_ATTRIBUTES: &str = "edit.pasteAttributes";
 /// The `format` the engine writes into copied glyphs (`edit.copy` with `glyphs`).
-const GLYPHS_FORMAT: &str = "fontcraft-glyphs";
+const GLYPHS_FORMAT: &str = "glyphcraft-glyphs";
 /// The `format` of copied corner components (`edit.copy` with `corners`).
-const CORNERS_FORMAT: &str = "fontcraft-corners";
+const CORNERS_FORMAT: &str = "glyphcraft-corners";
 /// The `format` of copied caps, segment components and brushes (`edit.copy` with `caps`, `segmentComponents` or
 /// `brushes`).
-const ATTACHMENTS_FORMAT: &str = "fontcraft-attachments";
+const ATTACHMENTS_FORMAT: &str = "glyphcraft-attachments";
 /// Longest clipboard text a paste takes.
 pub const MAX_PASTE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -96,7 +96,7 @@ pub type ReadClipboardFn = fn() -> Result<Option<String>, String>;
 /// (data larger than the limit included).
 pub type PdfRead = Result<Option<Vec<u8>>, String>;
 
-/// Clipboard data the text reader does not carry. The desktop app gives `FontCraftApp::clipboard_flavours` one;
+/// Clipboard data the text reader does not carry. The desktop app gives `GlyphCraftApp::clipboard_flavours` one;
 /// without it (the browser, tests) only text is pasted.
 pub trait ClipboardFlavours: Send {
     /// Starts reading the PDF on the system clipboard, refusing more than `max_bytes`, unless a read is running
@@ -156,7 +156,7 @@ pub struct Clipboard {
 
 /// After a run of `id`: Copy and Cut put their `json` text on the clipboard, Copy Glyph Names, Copy Feature Entries and
 /// Copy Kerning Pairs their `text`.
-pub fn after_run(app: &mut FontCraftApp, id: &str, result: &Value) {
+pub fn after_run(app: &mut GlyphCraftApp, id: &str, result: &Value) {
     let key = match id {
         COPY | CUT => "json",
         COPY_ATTRIBUTES | "glyph.copyGlyphNames" | "font.features.copyEntries" | "font.info.copyRows" | "kerning.copyPairs" => "text",
@@ -174,7 +174,7 @@ fn is_empty(params: &Value) -> bool {
 /// A clipboard command the person fired (menu item, shortcut), after its targets were filled. Returns the command to
 /// run, or `None` when it waits for the clipboard's text: Paste and Paste Special with nothing to paste ask the window
 /// for it. Copy and Cut in Font View copy the selected glyphs.
-pub fn fired(app: &mut FontCraftApp, command: CommandRef) -> Option<CommandRef> {
+pub fn fired(app: &mut GlyphCraftApp, command: CommandRef) -> Option<CommandRef> {
     match command.id.as_str() {
         PASTE | PASTE_SPECIAL if ["json", "svg", "pdf", "text"].iter().all(|k| command.params.get(k).is_none_or(Value::is_null)) => {
             app.clipboard.request = Some(if command.id == PASTE { PasteKind::Paste } else { PasteKind::Special });
@@ -214,7 +214,7 @@ fn edit_command(id: &str, by_key: bool) -> Option<EditCommand> {
 /// Font Info take all but Select All, the Kerning window's list takes Copy, Paste and Select All), else to the selected
 /// Font Info rows while nothing has the keyboard; `true` when the list took it, and the document is left alone.
 /// `by_key`: a key fired it, so a click on Glyph › Remove Glyph never reaches a list.
-pub fn to_focused_list(app: &mut FontCraftApp, command: &CommandRef, by_key: bool) -> bool {
+pub fn to_focused_list(app: &mut GlyphCraftApp, command: &CommandRef, by_key: bool) -> bool {
     let Some(edit) = edit_command(&command.id, by_key) else { return false };
     let Some(ctx) = app.window.as_ref().filter(|_| is_empty(&command.params)) else { return false };
     if deliver(ctx, edit) {
@@ -227,7 +227,7 @@ pub fn to_focused_list(app: &mut FontCraftApp, command: &CommandRef, by_key: boo
 }
 
 /// Whether the Font Info panel shows a tab with rows.
-fn info_rows_show(app: &FontCraftApp) -> bool {
+fn info_rows_show(app: &GlyphCraftApp) -> bool {
     use craft::behavior::dock::PanelState;
     let panel = crate::shell::dock::PanelId::FontInfo;
     app.view.workspace.layout().panel_state(&panel) != PanelState::Hidden && app.models.font_info.shown_rows().is_some()
@@ -236,23 +236,23 @@ fn info_rows_show(app: &FontCraftApp) -> bool {
 /// Whether clipboard text holds Font Info rows: ours, or the property list the reference app copies.
 fn holds_info_rows(text: &str) -> bool {
     let t = text.trim_start();
-    let ours = t.starts_with("{\"") && t.contains("fontcraftRows");
-    (ours || t.starts_with('(')) && fontcraft_engine::fontinfo::rows::from_text(text).is_ok_and(|rows| !rows.is_empty())
+    let ours = t.starts_with("{\"") && t.contains("glyphcraftRows");
+    (ours || t.starts_with('(')) && glyphcraft_engine::fontinfo::rows::from_text(text).is_ok_and(|rows| !rows.is_empty())
 }
 
 /// Font View shows with glyphs selected: copying and pasting act on whole glyphs.
-fn in_font_view(app: &FontCraftApp) -> bool {
+fn in_font_view(app: &GlyphCraftApp) -> bool {
     !app.view.font_view.selected.is_empty() && app.font_view_shows()
 }
 
 /// Font View's master: the current master (`view.selectMaster`).
-fn font_view_master(app: &FontCraftApp) -> Option<String> {
+fn font_view_master(app: &GlyphCraftApp) -> Option<String> {
     let font = app.session.font().ok()?;
     crate::shell::masters::current_master(font, &app.view.layers).map(|m| m.id.clone())
 }
 
 /// The master of the layer the canvas shows (the Layers panel's pick), else the current master.
-fn canvas_master(app: &FontCraftApp) -> Option<String> {
+fn canvas_master(app: &GlyphCraftApp) -> Option<String> {
     let font = app.session.font().ok()?;
     crate::canvas::tools::active_master(font, &app.view).map(|m| m.id.clone())
 }
@@ -270,8 +270,8 @@ fn holds_corners(text: &str) -> bool {
 
 /// The message that pastes `text` as `kind` asks: `edit.paste` into the edited glyph (on the canvas) or the copied
 /// glyphs into the font (in Font View), or Paste Special's dialog. Errors when there is nothing to paste, or no glyph
-/// to paste a drawing into ([`FontCraftApp::targets_chosen`]).
-pub fn paste_msg(app: &mut FontCraftApp, text: &str, kind: PasteKind) -> Result<Msg, String> {
+/// to paste a drawing into ([`GlyphCraftApp::targets_chosen`]).
+pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result<Msg, String> {
     if text.len() > MAX_PASTE_BYTES {
         return Err(format!("Paste: the clipboard's text is larger than {} MiB", MAX_PASTE_BYTES >> 20));
     }
@@ -360,11 +360,11 @@ pub fn paste_msg(app: &mut FontCraftApp, text: &str, kind: PasteKind) -> Result<
     Ok(Msg::Run(command))
 }
 
-/// Takes the clipboard's text for the paste that waits for it from `FontCraftApp::clipboard_reader` and pastes it.
+/// Takes the clipboard's text for the paste that waits for it from `GlyphCraftApp::clipboard_reader` and pastes it.
 /// On the canvas, text that is neither our fragment nor SVG, or no text, starts reading the clipboard's PDF instead
 /// ([`start_pdf`]). `false` when no paste waits or the app has no reader: the shell then asks the window for a paste
 /// event.
-pub fn read_waiting(app: &mut FontCraftApp) -> bool {
+pub fn read_waiting(app: &mut GlyphCraftApp) -> bool {
     let (Some(kind), Some(read)) = (app.clipboard.request, app.clipboard_reader) else { return false };
     app.clipboard.request = None;
     app.clipboard.asked = None;
@@ -398,13 +398,13 @@ fn pasteable(text: &str) -> bool {
 }
 
 /// Whether a paste may read the clipboard's PDF: the app has a reader, and the paste goes into a glyph on the canvas.
-fn reads_pdf(app: &FontCraftApp) -> bool {
+fn reads_pdf(app: &GlyphCraftApp) -> bool {
     app.clipboard_flavours.is_some() && !app.font_view_shows() && app.targets_chosen()
 }
 
 /// Starts reading the clipboard's PDF for a paste into the edited glyph, with `text` to paste should the clipboard
 /// hold no PDF. While another read runs, this paste is dropped with a message.
-fn start_pdf(app: &mut FontCraftApp, text: Option<String>) {
+fn start_pdf(app: &mut GlyphCraftApp, text: Option<String>) {
     if app.clipboard.pending.is_some() {
         app.status = "Paste: the clipboard is still being read for the last paste".into();
         return;
@@ -427,7 +427,7 @@ fn start_pdf(app: &mut FontCraftApp, text: Option<String>) {
 /// started, or with the text when the clipboard holds no PDF. It waits while a dialog is open. A PDF that cannot be
 /// read, or a document closed or switched meanwhile, leaves a message in the status line. Returns whether a read still
 /// runs, so the window looks again after [`READ_POLL`].
-pub fn finish_pdf(app: &mut FontCraftApp) -> bool {
+pub fn finish_pdf(app: &mut GlyphCraftApp) -> bool {
     if app.clipboard.pending.is_none() {
         return false;
     }
@@ -476,7 +476,7 @@ pub fn finish_pdf(app: &mut FontCraftApp) -> bool {
 }
 
 /// Pastes `text` as `kind` asks, after what views posted: the shell calls it when the clipboard's text arrives.
-pub fn paste(app: &mut FontCraftApp, text: &str, kind: PasteKind) {
+pub fn paste(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) {
     match paste_msg(app, text, kind) {
         Ok(msg) => app.sent.push(msg),
         Err(e) => app.status = e,
@@ -489,11 +489,11 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::{ClipboardFlavours, PasteKind, PdfRead, ReadClipboardFn, Wake, finish_pdf, read_waiting};
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
     fn copied() -> Result<Option<String>, String> {
         Ok(Some("feature liga { sub f i by f_i; } liga;".to_string()))
@@ -507,7 +507,7 @@ mod tests {
     /// it keeps waiting for the window's event; an empty clipboard says so in the status line.
     #[test]
     fn a_waiting_paste_reads_the_system_clipboard() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.clipboard.request = Some(PasteKind::FeatureEntries);
         assert!(!read_waiting(&mut app), "no reader: the paste waits for the window's event");
         assert_eq!(app.clipboard.request, Some(PasteKind::FeatureEntries));
@@ -587,8 +587,8 @@ mod tests {
 
     /// An Edit View tab on glyph A over a clipboard whose text `text` gives and whose PDF (`pdf`) is read in `delay`
     /// calls; and the count of reads started.
-    fn pdf_app(text: ReadClipboardFn, pdf: Option<Vec<u8>>, delay: usize) -> (FontCraftApp, Arc<AtomicUsize>) {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    fn pdf_app(text: ReadClipboardFn, pdf: Option<Vec<u8>>, delay: usize) -> (GlyphCraftApp, Arc<AtomicUsize>) {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
         app.drain();
         let requests = Arc::new(AtomicUsize::new(0));
@@ -598,13 +598,13 @@ mod tests {
     }
 
     /// Edit › Paste or the paste key: the paste waits for the clipboard and the shell reads it.
-    fn paste(app: &mut FontCraftApp, kind: PasteKind) {
+    fn paste(app: &mut GlyphCraftApp, kind: PasteKind) {
         app.clipboard.request = Some(kind);
         assert!(read_waiting(app));
     }
 
     /// The `edit.paste` posted last and its `key` parameter.
-    fn posted(app: &FontCraftApp, key: &str) -> Option<serde_json::Value> {
+    fn posted(app: &GlyphCraftApp, key: &str) -> Option<serde_json::Value> {
         app.sent.iter().rev().find_map(|m| match m {
             Msg::Run(c) if c.id == "edit.paste" => c.params.get(key).cloned(),
             _ => None,
@@ -626,7 +626,7 @@ mod tests {
         assert!(!finish_pdf(&mut app), "the read ended");
         assert_eq!(posted(&app, "pdf"), Some(json!(base64::engine::general_purpose::STANDARD.encode(square_pdf()))));
         let glyph = posted(&app, "glyph").and_then(|g| g.as_str().map(str::to_string)).unwrap();
-        let shapes = |app: &FontCraftApp| app.session.font().unwrap().glyph(&glyph).unwrap().layers.first().unwrap().shapes.len();
+        let shapes = |app: &GlyphCraftApp| app.session.font().unwrap().glyph(&glyph).unwrap().layers.first().unwrap().shapes.len();
         let before = shapes(&app);
         app.drain();
         assert_eq!(shapes(&app), before + 1, "the PDF's square was pasted");
@@ -653,7 +653,7 @@ mod tests {
         assert_eq!(posted(&app, "text"), Some(json!("a caption")));
 
         // Font View takes no drawing, from the PDF or else.
-        let mut app = FontCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let requests = Arc::new(AtomicUsize::new(0));
         app.clipboard_reader = Some(caption);
         app.clipboard_flavours = Some(Box::new(PdfClipboard { pdf: Some(square_pdf()), delay: 0, waiting: None, requests: Arc::clone(&requests) }));

@@ -4,23 +4,23 @@
 //! - user profiles and the application's default profile: the user settings, reserved id
 //!   `audit.userProfiles`, as `{default?, profiles: [profile]}`;
 //! - project profiles, the document's default profile, its threshold overrides, project values
-//!   and ignore list: the source's font user data under `com.fontcraft.audit`
-//!   ([`fontcraft_audit::profile::DocumentSettings`]), so they travel with the source in every
+//!   and ignore list: the source's font user data under `com.glyphcraft.audit`
+//!   ([`glyphcraft_audit::profile::DocumentSettings`]), so they travel with the source in every
 //!   format. Changing them is one undo step.
 //!
-//! Parsing, limits and profile resolution live in [`fontcraft_audit::profile`]; parameters are
+//! Parsing, limits and profile resolution live in [`glyphcraft_audit::profile`]; parameters are
 //! turned into property-list values and read by the same code that reads the files, so a value
 //! a command accepts is a value the file reader accepts. The runner (`audit.run`) reads the same
 //! settings through [`user_store`] and [`default_profile`].
 
 use std::collections::{BTreeSet, HashMap};
 
-use fontcraft_audit::profile::{
+use glyphcraft_audit::profile::{
     self as prof, DocumentSettings, IgnoreEntry, Location, PROJECT_VALUES, ProfileDef, Profiles, ProjectValue, Store, location_from_plist,
     project_value_def,
 };
-use fontcraft_audit::{self as audit, CHECKS, Config, Profile};
-use fontcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
+use glyphcraft_audit::{self as audit, CHECKS, Config, Profile};
+use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
 use serde_json::{Map, Value, json};
 
 use super::*;

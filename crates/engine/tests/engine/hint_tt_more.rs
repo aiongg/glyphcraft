@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Instance, Path, Shape};
-use fontcraft_hinting::{
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Instance, Path, Shape};
+use glyphcraft_hinting::{
     DeltaDir, Direction, NodeRef, Rounding, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, set_tt_instructions, tt_instructions,
 };
 use serde_json::{Value, json};

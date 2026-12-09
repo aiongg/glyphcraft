@@ -5,10 +5,10 @@ Source: Glyphs 4 Handbook, chapter "Settings". Inventory: `spec/inventory/16-set
 ## Settings window
 
 - Opened with `app.settings` (application menu › Settings…, Cmd+Comma). On macOS 12 the item is
-  named Preferences. FontCraft draws its own menu bar, so the item is the last one of the Edit
+  named Preferences. GlyphCraft draws its own menu bar, so the item is the last one of the Edit
   menu on every platform.
 - Seven sections (`window.settings` and one `settings.*` panel each): Updates, Appearance, User
-  Settings, Sample Strings, Sharing, Addons, Shortcuts. In FontCraft a section that is not built
+  Settings, Sample Strings, Sharing, Addons, Shortcuts. In GlyphCraft a section that is not built
   yet stays in the switcher, greyed with the reason, and `app.settings` refuses to open it. Each
   section is an entry in `SECTIONS` (`crates/ui/src/shell/settings.rs`) whose body a
   package fills; a body changes settings only through `settings.set` or its own commands.
@@ -62,7 +62,7 @@ Colours: nine colours, each stored for the light and for the dark appearance
 
 `settings.resetColors` (the Standard button) restores all of them.
 
-In FontCraft all 18 are live settings (`crates/engine-core/src/settings.rs`) that take `#rrggbb` or
+In GlyphCraft all 18 are live settings (`crates/engine-core/src/settings.rs`) that take `#rrggbb` or
 `#rrggbbaa` and refuse anything else with a message. Their defaults are the colours the canvas drew
 before the settings existed, the same for light and dark, except the dark canvas (`#1e1e1e`) and
 the dark foreground stroke (`#e6e6e6`). The canvas tokens (`crates/ui/src/canvas/tokens.rs`) read
@@ -92,7 +92,7 @@ default and leaves the other Appearance settings as they are.
 | Send Crash Reports | `user.sendCrashReports` | send diagnostics after a crash |
 | name, email | `user.crashReportName`, `user.crashReportEmail` | contact details attached to crash reports |
 
-FontCraft stores Disable Localization, Use Versions, Send Crash Reports and the two contact fields
+GlyphCraft stores Disable Localization, Use Versions, Send Crash Reports and the two contact fields
 without effect: there are no translations, no version history and no crash-report service. The
 line under each checkbox says so.
 
@@ -133,11 +133,11 @@ mirror the active Edit View.
 - Connection problems: same wireless network, restart both, try another network, avoid routers
   running mixed wireless standards.
 
-### External Preview in FontCraft
+### External Preview in GlyphCraft
 
-FontCraft has no companion app. While `sharing.enableExternalPreview` is on (off by default), the
+GlyphCraft has no companion app. While `sharing.enableExternalPreview` is on (off by default), the
 desktop app serves a page that any browser on the local network can open
-(`apps/fontcraft/src/external_preview.rs`).
+(`apps/glyphcraft/src/external_preview.rs`).
 
 | Step | What happens |
 |---|---|
@@ -150,7 +150,7 @@ desktop app serves a page that any browser on the local network can open
 
 Limits: 64 trusted devices (the oldest go first), 8 waiting at once, 64 refused. The page is drawn
 at most 4 times a second, and only while a device is trusted. The HTTP server is the hinting
-preview's (`apps/fontcraft/src/preview_server.rs`): `GET` and `HEAD` only, one request per
+preview's (`apps/glyphcraft/src/preview_server.rs`): `GET` and `HEAD` only, one request per
 connection, 4 connections, 64 KB of headers, 50 requests a second.
 
 While automation roots are in force, turning the preview on and trusting a device are refused, so a
@@ -166,7 +166,7 @@ confined agent cannot send the open font to the network.
 
 - If no interpreter works, install Python from Plugin Manager › Modules and choose the entry marked
   "(Glyphs)".
-- FontCraft embeds no Python, so the Python version setting, the need for an interpreter, its
+- GlyphCraft embeds no Python, so the Python version setting, the need for an interpreter, its
   installation from Modules and the relaunch after a change have no counterpart and no inventory row
   (`docs/plans/M13.md` § 7 question 2); see the Extensions notes.
 

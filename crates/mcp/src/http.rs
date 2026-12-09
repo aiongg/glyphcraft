@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use fontcraft_engine::work::Token;
+use glyphcraft_engine::work::Token;
 use serde_json::Value;
 
 use crate::stdio::cancelled_request;

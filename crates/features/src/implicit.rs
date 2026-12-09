@@ -1,6 +1,6 @@
 //! The implicit features in the compiler's neutral form (M8.7): the generated kerning
 //! ([`crate::kern_lookups`]) and mark attachment ([`crate::marks::generate_marks`]'s
-//! [`GeneratedMarks`]) turned into [`fontcraft_fea::GeneratedLookups`] for fea-rs to place at
+//! [`GeneratedMarks`]) turned into [`glyphcraft_fea::GeneratedLookups`] for fea-rs to place at
 //! `# Automatic Code` or after the code.
 //!
 //! Rows: `compile.featureWriterModes`, `compile.skipFeatures`, `fontInfo.features.implicit`,
@@ -10,7 +10,7 @@
 //! ([`crate::KernRequest::language_systems`], [`crate::KernRequest::gsub`]), ported from fontc's
 //! `properties.rs`; the mark writer registers its features for the code's language systems.
 
-use fontcraft_fea::{Anchor, GeneratedLookup, GeneratedLookups, GeneratedRules, GlyphClass, LookupFlags, Metric};
+use glyphcraft_fea::{Anchor, GeneratedLookup, GeneratedLookups, GeneratedRules, GlyphClass, LookupFlags, Metric};
 use write_fonts::tables::gdef::GlyphClassDef;
 
 use crate::marks::{GeneratedMarks, MarkRequest, MarkRules, Point16};
@@ -72,7 +72,7 @@ pub fn generated(req: &ImplicitRequest) -> Implicit {
 }
 
 /// The mark writer's output in neutral form: one lookup per mark lookup, registered for each of
-/// its language systems under its feature; positions as fixed [`fontcraft_fea::Metric`]s; the
+/// its language systems under its feature; positions as fixed [`glyphcraft_fea::Metric`]s; the
 /// `GDEF` classes and carets carried over.
 pub fn from_marks(marks: &GeneratedMarks) -> GeneratedLookups {
     let mut out = GeneratedLookups::default();
@@ -84,7 +84,7 @@ pub fn from_marks(marks: &GeneratedMarks) -> GeneratedLookups {
             rules: rules(&lookup.rules),
         });
         for (script, language) in &marks.language_systems {
-            let key = fontcraft_fea::FeatureKey { feature: lookup.feature, script: *script, language: *language };
+            let key = glyphcraft_fea::FeatureKey { feature: lookup.feature, script: *script, language: *language };
             out.features.entry(key).or_default().push(index);
         }
     }
@@ -186,7 +186,7 @@ fn anchor((x, y): Point16) -> Anchor {
     Anchor { x: Metric::fixed(x), y: Metric::fixed(y) }
 }
 
-fn anchors(list: &[(fontcraft_fea::GlyphId16, Point16)]) -> Vec<(fontcraft_fea::GlyphId16, Anchor)> {
+fn anchors(list: &[(glyphcraft_fea::GlyphId16, Point16)]) -> Vec<(glyphcraft_fea::GlyphId16, Anchor)> {
     list.iter().map(|(g, p)| (*g, anchor(*p))).collect()
 }
 

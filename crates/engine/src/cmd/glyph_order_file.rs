@@ -1,10 +1,10 @@
-//! `font.renameGlyphs` and `font.reorderGlyphs` on compiled fonts and sources (M12.15; `fontcraft_tables::rename`, `reorder`, `goadb`).
+//! `font.renameGlyphs` and `font.reorderGlyphs` on compiled fonts and sources (M12.15; `glyphcraft_tables::rename`, `reorder`, `goadb`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web.
 //!
 //! A compiled font (TrueType or CFF-flavoured sfnt) is changed table by table with
-//! `fontcraft_tables`. A source is opened, changed with the model's own rename (components,
+//! `glyphcraft_tables`. A source is opened, changed with the model's own rename (components,
 //! kerning, groups and the glyph order parameter follow; feature code is reported, not
 //! rewritten) or by moving its glyphs, and saved in its own format. Names a rename list mentions
 //! that the font lacks are reported as `missing`, as a GOADB usually lists more glyphs than one
@@ -16,13 +16,13 @@ use super::file_io::{InputKind, OutputRequest, output_path, read_input, write_ou
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
-use fontcraft_tables::goadb::{self, Goadb};
-use fontcraft_tables::rename::{RenameOptions, rename_glyphs};
-use fontcraft_tables::reorder::{self, ReorderOptions, SortKey};
-use fontcraft_tables::sfnt::{SfntFont, WriteOptions};
+use glyphcraft_tables::goadb::{self, Goadb};
+use glyphcraft_tables::rename::{RenameOptions, rename_glyphs};
+use glyphcraft_tables::reorder::{self, ReorderOptions, SortKey};
+use glyphcraft_tables::sfnt::{SfntFont, WriteOptions};
 
 /// Most lines in an order file (one name per line).
-const MAX_ORDER_LINES: usize = fontcraft_tables::limits::MAX_GLYPHS;
+const MAX_ORDER_LINES: usize = glyphcraft_tables::limits::MAX_GLYPHS;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -53,7 +53,7 @@ fn binary(p: &Params<'_>, kind: InputKind, bytes: &[u8]) -> Result<SfntFont> {
         return Err(p.bad(format!("a {} file cannot be changed in place: convert it to a TrueType or CFF font first", kind.name())));
     }
     let face = p.opt_int("face", 0, 255)?.unwrap_or(0) as u32;
-    Ok(fontcraft_tables::read(bytes, face)?)
+    Ok(glyphcraft_tables::read(bytes, face)?)
 }
 
 fn text_file(p: &Params<'_>, key: &str) -> Result<Option<String>> {
@@ -88,7 +88,7 @@ fn map_pairs(p: &Params<'_>, reverse: bool) -> Result<Vec<(String, String)>> {
 fn write_binary(p: &Params<'_>, path: &std::path::Path, font: &SfntFont) -> Result<String> {
     let req = OutputRequest::from_params(p)?;
     let out = output_path(path, &req, ".renamed", None)?;
-    let bytes = fontcraft_tables::write(font, &WriteOptions::default())?;
+    let bytes = glyphcraft_tables::write(font, &WriteOptions::default())?;
     write_output(&out, &bytes, &req)?;
     Ok(out.display().to_string())
 }
@@ -191,7 +191,7 @@ fn rename_source(
         }
     }
     let renames: Vec<(String, String)> = names.iter().filter_map(|n| after.get(n).filter(|t| *t != n).map(|t| (n.clone(), t.clone()))).collect();
-    let report = fontcraft_model::rename_glyphs(&mut font, &renames)?;
+    let report = glyphcraft_model::rename_glyphs(&mut font, &renames)?;
     if update_unicodes && let Some(g) = &goadb {
         for e in g.entries.iter().filter(|e| !e.code_points.is_empty()) {
             let name = if reverse { &e.source_name } else { &e.final_name };
@@ -229,7 +229,7 @@ fn rename_source(
 /// Moves the glyphs named in `order` to the front, in that order; the others follow in their
 /// old order. Names the font lacks are skipped.
 #[cfg(not(target_arch = "wasm32"))]
-fn reorder_source(font: &mut fontcraft_model::Font, order: &[String]) -> Result<Vec<(usize, usize)>> {
+fn reorder_source(font: &mut glyphcraft_model::Font, order: &[String]) -> Result<Vec<(usize, usize)>> {
     use std::collections::HashMap;
     use std::sync::Arc;
     let index: HashMap<&str, usize> = font.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
@@ -251,12 +251,12 @@ fn reorder_source(font: &mut fontcraft_model::Font, order: &[String]) -> Result<
     }
     let glyphs: Vec<_> = font.glyphs.iter().map(Arc::clone).collect();
     let moved: Vec<_> = new_to_old.iter().filter_map(|i| glyphs.get(*i).cloned()).collect();
-    font.glyphs = fontcraft_model::GlyphTable::from_glyphs(moved);
+    font.glyphs = glyphcraft_model::GlyphTable::from_glyphs(moved);
     Ok(new_to_old.iter().enumerate().map(|(new, old)| (*old, new)).collect())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn save_source(p: &Params<'_>, path: &std::path::Path, font: &fontcraft_model::Font) -> Result<String> {
+fn save_source(p: &Params<'_>, path: &std::path::Path, font: &glyphcraft_model::Font) -> Result<String> {
     use crate::io::SaveFormat;
     let req = OutputRequest::from_params(p)?;
     let out = output_path(path, &req, ".renamed", None)?;
@@ -278,7 +278,7 @@ fn order_lines(p: &Params<'_>, text: &str) -> Result<Vec<String>> {
         if name.is_empty() {
             continue;
         }
-        if out.len() >= MAX_ORDER_LINES || name.len() > fontcraft_tables::limits::MAX_LIST_LINE {
+        if out.len() >= MAX_ORDER_LINES || name.len() > glyphcraft_tables::limits::MAX_LIST_LINE {
             return Err(p.bad("`orderFile` has too many lines or a line that is too long"));
         }
         out.push(name.to_string());

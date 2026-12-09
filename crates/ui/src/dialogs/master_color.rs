@@ -14,7 +14,7 @@
 use craft::ui::patterns::form_dialogs::{CustomContext, DialogFields, FieldValue};
 use craft::ui::runtime::env::Label;
 use egui::{Response, Ui};
-use fontcraft_engine::model::plist::Value as Plist;
+use glyphcraft_engine::model::plist::Value as Plist;
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field};
@@ -41,7 +41,7 @@ pub const SPECS: &[DialogSpec] = &[DialogSpec {
 /// A colour field: `#RRGGBBAA` text, shown as a swatch beside its text.
 pub const COLOR_KIND: Custom = Custom { name: "color", check, row: Some(row) };
 
-fn fields(_: &fontcraft_engine::Session) -> Vec<Field> {
+fn fields(_: &glyphcraft_engine::Session) -> Vec<Field> {
     vec![Field::custom(
         COLOR,
         "Color",
@@ -82,7 +82,7 @@ pub fn stored([r, g, b, a]: Rgba8) -> String {
     format!("{r},{g},{b},{a}")
 }
 
-fn resolve<'f>(font: &'f fontcraft_engine::model::Font, target: &Value) -> Option<&'f fontcraft_engine::model::Master> {
+fn resolve<'f>(font: &'f glyphcraft_engine::model::Font, target: &Value) -> Option<&'f glyphcraft_engine::model::Master> {
     match target {
         Value::String(s) => font.masters.iter().find(|m| m.id == *s).or_else(|| font.masters.iter().find(|m| m.name == *s)),
         Value::Number(n) => n.as_u64().and_then(|i| usize::try_from(i).ok()).and_then(|i| font.masters.get(i)),
@@ -90,7 +90,7 @@ fn resolve<'f>(font: &'f fontcraft_engine::model::Font, target: &Value) -> Optio
     }
 }
 
-fn given(session: &fontcraft_engine::Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+fn given(session: &glyphcraft_engine::Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let font = session.font().map_err(|e| e.to_string())?;
     if let Some(key) = p.keys().find(|k| !matches!(k.as_str(), "targets" | "name" | COLOR)) {
         return Err(format!("unknown parameter `{key}`: the picker takes targets, name and color"));
@@ -150,7 +150,7 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
         Some(FieldValue::Json(Value::String(s))) => parse_hex(s),
         _ => field.default.as_str().and_then(parse_hex),
     };
-    let (picked, response) = color_cell(ui, &Label::from(field.label.clone()), current, ("fontcraftMasterColor", field.key.as_str()));
+    let (picked, response) = color_cell(ui, &Label::from(field.label.clone()), current, ("glyphcraftMasterColor", field.key.as_str()));
     if let Some(c) = picked {
         rows.set(field.key.clone(), FieldValue::Json(json!(hex(c))));
     }
@@ -162,20 +162,20 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
     use crate::dialogs::form;
 
-    fn master_color(app: &FontCraftApp) -> Option<String> {
+    fn master_color(app: &GlyphCraftApp) -> Option<String> {
         app.session.font().unwrap().masters[0].params.get("Master Color").and_then(|v| v.as_str()).map(str::to_string)
     }
 
     /// A colour previews on the master's parameter; OK keeps it as `R,G,B,A`, Cancel puts the old value back.
     #[test]
     fn the_picker_previews_and_keeps_the_master_color() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let id = app.session.font().unwrap().masters[0].id.clone();
         let add = json!({"scope": "master", "targets": id, "name": "Master Color", "value": "0,0,0,255"});
         app.run_now(Msg::run("font.customParameters.add", add), false).unwrap();
@@ -197,13 +197,13 @@ mod tests {
     /// at the stored colour.
     #[test]
     fn the_masters_tab_row_opens_the_picker() {
-        use fontcraft_engine::fontinfo::Scope;
+        use glyphcraft_engine::fontinfo::Scope;
 
         use crate::app::models::font_info::{RowDialog, RowModel, row_dialog};
         use crate::panels::font_info::rows::dialog_message;
         use crate::shell::font_info::Target;
 
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let add = json!({"scope": "master", "targets": [0], "name": "Master Color", "value": "255,0,0,128"});
         app.run_now(Msg::run("font.customParameters.add", add), false).unwrap();
         assert_eq!(row_dialog("Master Color", Scope::Master), Some(RowDialog::MasterColor));

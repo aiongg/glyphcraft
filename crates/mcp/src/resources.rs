@@ -7,7 +7,7 @@
 
 use serde_json::{Value, json};
 
-pub const SCHEME: &str = "fontcraft://";
+pub const SCHEME: &str = "glyphcraft://";
 /// Longest resource URI or completion reference, in bytes.
 pub const MAX_URI_LEN: usize = 4096;
 /// Most values in one completion (the protocol's own limit).
@@ -61,7 +61,7 @@ struct Template {
 const TEMPLATES: &[Template] = &[
     Template {
         prefix: "glyph/",
-        uri_template: "fontcraft://glyph/{name}",
+        uri_template: "glyphcraft://glyph/{name}",
         variable: "name",
         name: "glyph",
         description: "One glyph of the active font: its properties and, for each master, its layer with the address of every shape, node and anchor.",
@@ -69,7 +69,7 @@ const TEMPLATES: &[Template] = &[
     },
     Template {
         prefix: "command/",
-        uri_template: "fontcraft://command/{id}",
+        uri_template: "glyphcraft://command/{id}",
         variable: "id",
         name: "command",
         description: "One command: label, menu path, shortcut, its parameters and result, and whether it is a query.",
@@ -77,7 +77,7 @@ const TEMPLATES: &[Template] = &[
     },
     Template {
         prefix: "parameter/",
-        uri_template: "fontcraft://parameter/{name}",
+        uri_template: "glyphcraft://parameter/{name}",
         variable: "name",
         name: "custom parameter",
         description: "One known custom parameter: its kind, where it may be set, what it does and other spellings.",
@@ -85,7 +85,7 @@ const TEMPLATES: &[Template] = &[
     },
     Template {
         prefix: "feature/",
-        uri_template: "fontcraft://feature/{tag}",
+        uri_template: "glyphcraft://feature/{tag}",
         variable: "tag",
         name: "feature",
         description: "One feature of the active font: its code, whether it is generated automatically, its notes and labels.",
@@ -97,7 +97,7 @@ const TEMPLATES: &[Template] = &[
 /// templates, so a large font does not make a long list.
 pub(crate) fn list() -> Value {
     json!({"resources": [{
-        "uri": "fontcraft://document",
+        "uri": "glyphcraft://document",
         "name": "document",
         "title": "Open documents",
         "description": "The open fonts: title, file path, unsaved changes, revision, family name, glyph count, masters, and the undo and redo steps.",
@@ -117,7 +117,7 @@ pub(crate) fn parse_uri(uri: &str) -> Result<Resource, String> {
         return Err(format!("a resource URI may be at most {MAX_URI_LEN} bytes"));
     }
     let Some(rest) = uri.strip_prefix(SCHEME) else {
-        return Err(format!("unknown resource {uri}: FontCraft resources start with {SCHEME}"));
+        return Err(format!("unknown resource {uri}: GlyphCraft resources start with {SCHEME}"));
     };
     if rest == "document" {
         return Ok(Resource::Document);
@@ -245,13 +245,13 @@ mod tests {
 
     #[test]
     fn uris_parse_and_decode() {
-        assert_eq!(parse_uri("fontcraft://document"), Ok(Resource::Document));
-        assert_eq!(parse_uri("fontcraft://glyph/A.alt"), Ok(Resource::Glyph("A.alt".into())));
-        assert_eq!(parse_uri("fontcraft://glyph/%C3%9C"), Ok(Resource::Glyph("Ü".into())));
-        assert_eq!(parse_uri("fontcraft://feature/liga"), Ok(Resource::Feature("liga".into())));
-        for bad in ["http://x/glyph/A", "fontcraft://glyph/", "fontcraft://nope/A", "fontcraft://glyph/%G1", "fontcraft://glyph/%FF"] {
+        assert_eq!(parse_uri("glyphcraft://document"), Ok(Resource::Document));
+        assert_eq!(parse_uri("glyphcraft://glyph/A.alt"), Ok(Resource::Glyph("A.alt".into())));
+        assert_eq!(parse_uri("glyphcraft://glyph/%C3%9C"), Ok(Resource::Glyph("Ü".into())));
+        assert_eq!(parse_uri("glyphcraft://feature/liga"), Ok(Resource::Feature("liga".into())));
+        for bad in ["http://x/glyph/A", "glyphcraft://glyph/", "glyphcraft://nope/A", "glyphcraft://glyph/%G1", "glyphcraft://glyph/%FF"] {
             assert!(parse_uri(bad).is_err(), "{bad}");
         }
-        assert!(parse_uri(&format!("fontcraft://glyph/{}", "a".repeat(MAX_URI_LEN))).is_err());
+        assert!(parse_uri(&format!("glyphcraft://glyph/{}", "a".repeat(MAX_URI_LEN))).is_err());
     }
 }

@@ -6,8 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_plist::openstep::{self, Dialect};
-use fontcraft_plist::{Num, Value};
+use glyphcraft_plist::openstep::{self, Dialect};
+use glyphcraft_plist::{Num, Value};
 
 fn corpus() -> Option<PathBuf> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");

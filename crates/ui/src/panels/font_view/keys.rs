@@ -17,7 +17,7 @@ use craft::ui::contract::CollectionEvent;
 use craft::ui::runtime::commands::CommandRef;
 use craft_ext::ui::contract::RequestMods as _;
 use egui::Context;
-use fontcraft_tools::{Key, Modifiers};
+use glyphcraft_tools::{Key, Modifiers};
 use serde_json::json;
 
 use crate::app::models::font_view::FontViewModel;

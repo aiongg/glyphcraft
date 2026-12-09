@@ -9,10 +9,10 @@ use std::path::PathBuf;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
-use fontcraft_engine::{DocState, EngineError};
+use glyphcraft_engine::{DocState, EngineError};
 use serde_json::{Map, Value, json};
 
-use super::{FontCraftApp, Msg};
+use super::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::font_info_tabs::EntryKey;
 use crate::shell::params;
@@ -48,11 +48,11 @@ const MAX_DEPTH: usize = 4;
 craft::ui::words! {
     /// What the status line says about an export.
     pub struct ExportStatusWords {
-        wrote: "fontcraftExportStatus.wrote" = "wrote";
-        file: "fontcraftExportStatus.file" = "file";
-        files: "fontcraftExportStatus.files" = "files";
-        skipped: "fontcraftExportStatus.skipped" = "skipped";
-        warnings: "fontcraftExportStatus.warnings" = "warnings";
+        wrote: "glyphcraftExportStatus.wrote" = "wrote";
+        file: "glyphcraftExportStatus.file" = "file";
+        files: "glyphcraftExportStatus.files" = "files";
+        skipped: "glyphcraftExportStatus.skipped" = "skipped";
+        warnings: "glyphcraftExportStatus.warnings" = "warnings";
     }
 }
 
@@ -151,7 +151,7 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
 
 /// Reads rows out of a reply or an error's data.
 struct Reader<'a> {
-    app: &'a FontCraftApp,
+    app: &'a GlyphCraftApp,
     rows: Vec<Row>,
     /// The warnings listed, each once.
     warned: std::collections::HashSet<String>,
@@ -267,7 +267,7 @@ impl Reader<'_> {
 }
 
 /// The rows of `v`, a reply or an error's data, in the list's order.
-fn rows(app: &FontCraftApp, id: &str, v: &Value) -> Vec<Row> {
+fn rows(app: &GlyphCraftApp, id: &str, v: &Value) -> Vec<Row> {
     // A project's font is read from its file: the active document is another font.
     let doc = if id == "project.export" { None } else { app.session.active().map(|d| d.id) };
     let mut reader = Reader { app, rows: Vec::new(), warned: Default::default() };
@@ -278,11 +278,11 @@ fn rows(app: &FontCraftApp, id: &str, v: &Value) -> Vec<Row> {
 }
 
 fn label(id: &str) -> &str {
-    fontcraft_engine::find_command(id).map_or(id, |spec| spec.label)
+    glyphcraft_engine::find_command(id).map_or(id, |spec| spec.label)
 }
 
 /// Keeps `rows` as the last export's; opens the window when there is more than files.
-fn keep(app: &mut FontCraftApp, id: &str, rows: Vec<Row>) {
+fn keep(app: &mut GlyphCraftApp, id: &str, rows: Vec<Row>) {
     let results = &mut app.view.export_results;
     results.serial = results.serial.saturating_add(1);
     results.title = label(id).to_string();
@@ -292,7 +292,7 @@ fn keep(app: &mut FontCraftApp, id: &str, rows: Vec<Row>) {
 }
 
 /// After the person's run of `id`: keeps what an export reported and returns the status line for it.
-pub fn after_run(app: &mut FontCraftApp, id: &str, reply: &Value) -> Option<String> {
+pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) -> Option<String> {
     if !EXPORTS.contains(&id) {
         return None;
     }
@@ -329,7 +329,7 @@ fn items_skipped(v: &Value, depth: usize) -> usize {
 
 /// After the person's run of `id` failed: lists what stopped an export, when its error lists anything. Returns whether
 /// the window has it.
-pub fn after_error(app: &mut FontCraftApp, id: &str, error: &EngineError) -> bool {
+pub fn after_error(app: &mut GlyphCraftApp, id: &str, error: &EngineError) -> bool {
     let Some(data) = error.data().filter(|_| EXPORTS.contains(&id)) else { return false };
     let rows = rows(app, id, data);
     if rows.is_empty() {
@@ -346,10 +346,10 @@ fn character(code: &str, line: usize, column: usize) -> usize {
 }
 
 /// Shows what row `at` is about.
-fn reveal(app: &mut FontCraftApp, at: usize) -> Result<(), String> {
+fn reveal(app: &mut GlyphCraftApp, at: usize) -> Result<(), String> {
     let row = app.view.export_results.rows.get(at).ok_or_else(|| format!("the export results have no row {at}"))?;
     let target = row.target.clone().ok_or("this row names no glyph, feature code or file")?;
-    let run = |app: &mut FontCraftApp, id: &str, params: Value| app.apply_msg(FontCraftApp::route(CommandRef::with_params(id, params)));
+    let run = |app: &mut GlyphCraftApp, id: &str, params: Value| app.apply_msg(GlyphCraftApp::route(CommandRef::with_params(id, params)));
     match target {
         Target::Glyph { doc, glyph, layer } => {
             super::close::activate(app, doc)?;
@@ -359,7 +359,7 @@ fn reveal(app: &mut FontCraftApp, at: usize) -> Result<(), String> {
             }
             run(app, "view.newTab", json!({ "glyphs": [glyph] }))?;
             let kept =
-                |f: &fontcraft_engine::model::Font, layer: &str| f.glyph(&glyph).is_some_and(|g| g.layers.iter().any(|known| known.id == layer));
+                |f: &glyphcraft_engine::model::Font, layer: &str| f.glyph(&glyph).is_some_and(|g| g.layers.iter().any(|known| known.id == layer));
             match layer.filter(|l| app.session.font().is_ok_and(|f| kept(f, l))) {
                 Some(layer) => run(app, "layers.select", json!({ "glyphs": [glyph], "layer": layer })),
                 None => Ok(()),
@@ -382,7 +382,7 @@ fn reveal(app: &mut FontCraftApp, at: usize) -> Result<(), String> {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     if app.view.export_results.rows.is_empty() {
         return Err("no export has reported anything".into());
@@ -402,7 +402,7 @@ pub fn reveal_msg(at: usize) -> Msg {
 }
 
 /// `ui.inspect`'s `exportResults`.
-pub fn inspect(app: &FontCraftApp, out: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let results = &app.view.export_results;
     let rows: Vec<Value> = results
         .rows

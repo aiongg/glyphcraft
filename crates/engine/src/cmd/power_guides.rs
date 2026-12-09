@@ -2,7 +2,7 @@
 //! `guide.addPowerGuides`, `guide.unlinkPowerGuides`, `guide.movePowerGuide`,
 //! `guide.powerGuideScope`, `guide.setThickness`, `guide.addMarkers`, `guide.setAppearance`.
 //!
-//! A power guide is a guide with links to nodes ([`fontcraft_model::guide_data`]). Moving it
+//! A power guide is a guide with links to nodes ([`glyphcraft_model::guide_data`]). Moving it
 //! with `guide.movePowerGuide` moves its linked nodes by the same distance, at right angles to
 //! the guide. Unlinked nodes between two parallel power guides of the same layer move in
 //! proportion to where they sit between them, as stretching the space between the guides would
@@ -18,11 +18,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_geom::{BezPath, Line, Point, Vec2, round_to_grid};
-use fontcraft_model::guide_data::{self, Link, MAX_GUIDE_MARKERS, MAX_MAGNETISM};
-use fontcraft_model::guide_follow::{can_place, place_x, placed};
-use fontcraft_model::{Font, Guide, LayerSide, MAX_COORDINATE, MAX_LAYER_GUIDES, Path, Shape};
-use fontcraft_pathops::stems::{StemDirection, StemOptions, detect_stems};
+use glyphcraft_geom::{BezPath, Line, Point, Vec2, round_to_grid};
+use glyphcraft_model::guide_data::{self, Link, MAX_GUIDE_MARKERS, MAX_MAGNETISM};
+use glyphcraft_model::guide_follow::{can_place, place_x, placed};
+use glyphcraft_model::{Font, Guide, LayerSide, MAX_COORDINATE, MAX_LAYER_GUIDES, Path, Shape};
+use glyphcraft_pathops::stems::{StemDirection, StemOptions, detect_stems};
 use serde_json::{Value, json};
 
 use super::common::{each_layer, grid, in_range, scope};
@@ -866,7 +866,7 @@ fn set_appearance(s: &mut Session, v: &Value) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::Node;
+    use glyphcraft_model::Node;
 
     use super::*;
 
@@ -995,9 +995,9 @@ mod tests {
             run(&mut s, "guide.setAppearance", json!({"glyph": "A", "guide": g, "magnetism": 8, "color": [1, 0, 0, 1], "showMeasurements": true}));
         assert_eq!(r["color"], json!("1,0,0,1"), "{r}");
         assert!(s.execute("guide.setThickness", &json!({"glyph": "A", "guide": g, "thickness": f64::MAX})).is_err());
-        let text = fontcraft_io_glyphs::write(s.font().unwrap()).unwrap();
-        assert!(text.contains("com.fontcraft.guideThickness"), "{text}");
-        let back = fontcraft_io_glyphs::read(&text).unwrap();
+        let text = glyphcraft_io_glyphs::write(s.font().unwrap()).unwrap();
+        assert!(text.contains("com.glyphcraft.guideThickness"), "{text}");
+        let back = glyphcraft_io_glyphs::read(&text).unwrap();
         let id = back.default_master().unwrap().id.clone();
         let guide = &back.glyph("A").unwrap().layer(&id).unwrap().info.guides[0];
         assert_eq!(guide_data::thickness(guide), Some(20.0));

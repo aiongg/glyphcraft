@@ -5,17 +5,17 @@ use std::sync::Arc;
 
 use craft::host::{Host, Picked, ScriptedFiles};
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_model::{Font, Node, NodeKind, Path as Outline, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_model::{Font, Node, NodeKind, Path as Outline, Shape};
 use serde_json::{Value, json};
 
 use super::state;
-use crate::app::{APP, FontCraftApp, Msg, close, open_report};
+use crate::app::{APP, GlyphCraftApp, Msg, close, open_report};
 use crate::testing::TestApp;
 
 fn temp(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -25,7 +25,7 @@ fn lines(closed: bool, points: &[(f64, f64)]) -> Shape {
 }
 
 /// A new document whose `I` has a corner component.
-fn with_corner(files: Vec<Picked>) -> FontCraftApp {
+fn with_corner(files: Vec<Picked>) -> GlyphCraftApp {
     let mut font = Font::new("Losses");
     font.add_glyph("_corner.one", Vec::new(), 600.0).unwrap();
     font.glyph_mut("_corner.one").unwrap().layer_mut("m01").unwrap().shapes =
@@ -35,15 +35,15 @@ fn with_corner(files: Vec<Picked>) -> FontCraftApp {
     s.add_document(font, None).unwrap();
     s.execute("cornerComponent.add", &json!({"glyph": "I", "points": [[0, 0]], "corner": "_corner.one"})).unwrap();
     let host = Host::builder(APP).files(Arc::new(ScriptedFiles::answering(files))).build();
-    FontCraftApp::with_edit_tab(s, Arc::new(host))
+    GlyphCraftApp::with_edit_tab(s, Arc::new(host))
 }
 
-fn post(app: &mut FontCraftApp, id: &str, params: Value) {
+fn post(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::run(id, params));
     app.drain();
 }
 
-fn answer(app: &mut FontCraftApp, params: Value) -> Result<Value, String> {
+fn answer(app: &mut GlyphCraftApp, params: Value) -> Result<Value, String> {
     app.run_now(Msg::Shell(CommandRef::with_params("window.fileQuestion", params)), false)
 }
 
@@ -118,7 +118,7 @@ fn collection(dir: &Path) -> PathBuf {
 fn a_collection_lists_its_fonts_and_opens_the_chosen_one() {
     let dir = temp("collection");
     let ttc = collection(&dir);
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     assert!(app.run_request(Msg::run("file.open", json!({"path": ttc}))).is_err(), "a request without face is refused");
     assert_eq!(state(&app)["open"], false);
 
@@ -133,7 +133,7 @@ fn a_collection_lists_its_fonts_and_opens_the_chosen_one() {
     assert_eq!((doc.collection_face(), doc.view_only()), (Some(1), true));
     assert!(open_report::notice(&app).is_some_and(|n| n.view_only));
 
-    let native = dir.join("Second.fontcraft");
+    let native = dir.join("Second.glyphcraft");
     app.run_request(Msg::run("file.saveAs", json!({"path": native}))).unwrap();
     assert!(!app.session.active().unwrap().view_only());
     assert_eq!(open_report::notice(&app), None, "the mark goes after Save As");

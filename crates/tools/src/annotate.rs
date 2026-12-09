@@ -22,8 +22,8 @@
 //! position is its centre, and its handle the bottom of the circle. Arrows, plus and minus signs
 //! and a note's line height keep one size on screen at every zoom.
 
-use fontcraft_geom::Point;
-use fontcraft_model::Annotation;
+use glyphcraft_geom::Point;
+use glyphcraft_model::Annotation;
 use serde_json::{Map, Value, json};
 
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
@@ -49,7 +49,7 @@ pub const MIN_SIZE: f64 = 1.0;
 /// Most lines of a note counted for its box; more only make the box taller than any screen.
 const MAX_LINES: usize = 1_000;
 
-/// The kinds of annotation FontCraft draws. Files store them capitalised (`Text`).
+/// The kinds of annotation GlyphCraft draws. Files store them capitalised (`Text`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Text,
@@ -57,7 +57,7 @@ pub enum Kind {
     Circle,
     Plus,
     Minus,
-    /// A type FontCraft does not know; drawn as a dot.
+    /// A type GlyphCraft does not know; drawn as a dot.
     Other,
 }
 

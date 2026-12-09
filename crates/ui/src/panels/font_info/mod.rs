@@ -66,36 +66,36 @@ craft::ui::words! {
     /// The words of the Font Info panel and its rows.
     pub struct FontInfoWords {
         /// The tab strip's name.
-        tabs: "fontcraftFontInfo.tabs" = "Font Info tabs";
-        font: "fontcraftFontInfo.font" = "Font";
-        masters: "fontcraftFontInfo.masters" = "Masters";
-        exports: "fontcraftFontInfo.exports" = "Exports";
-        features: "fontcraftFontInfo.features" = "Features";
-        other: "fontcraftFontInfo.other" = "Other Settings";
-        notes: "fontcraftFontInfo.notes" = "Notes";
+        tabs: "glyphcraftFontInfo.tabs" = "Font Info tabs";
+        font: "glyphcraftFontInfo.font" = "Font";
+        masters: "glyphcraftFontInfo.masters" = "Masters";
+        exports: "glyphcraftFontInfo.exports" = "Exports";
+        features: "glyphcraftFontInfo.features" = "Features";
+        other: "glyphcraftFontInfo.other" = "Other Settings";
+        notes: "glyphcraftFontInfo.notes" = "Notes";
         /// Shown without an open font.
-        no_font: "fontcraftFontInfo.noFont" = "No font is open.";
+        no_font: "glyphcraftFontInfo.noFont" = "No font is open.";
         /// Shown on a tab whose editor is not built yet.
-        not_yet: "fontcraftFontInfo.notYet" = "This tab is not available yet.";
+        not_yet: "glyphcraftFontInfo.notYet" = "This tab is not available yet.";
         /// A parameter's check box.
-        use_parameter: "fontcraftFontInfo.useParameter" = "Use this parameter";
+        use_parameter: "glyphcraftFontInfo.useParameter" = "Use this parameter";
         /// A row's minus button.
-        remove_row: "fontcraftFontInfo.removeRow" = "Remove this row";
+        remove_row: "glyphcraftFontInfo.removeRow" = "Remove this row";
         /// The field of targets that hold different values.
-        multiple: "fontcraftFontInfo.multiple" = "Multiple Values";
-        code_line: "fontcraftFontInfo.codeLine" = "Line";
-        code_problem: "fontcraftFontInfo.codeProblem" = "Problem in this parameter's feature code";
+        multiple: "glyphcraftFontInfo.multiple" = "Multiple Values";
+        code_line: "glyphcraftFontInfo.codeLine" = "Line";
+        code_problem: "glyphcraftFontInfo.codeProblem" = "Problem in this parameter's feature code";
         /// A menu whose value is none of its entries.
-        choose: "fontcraftFontInfo.choose" = "Choose…";
+        choose: "glyphcraftFontInfo.choose" = "Choose…";
         /// The button of a value edited in its own dialog.
-        edit: "fontcraftFontInfo.edit" = "Edit…";
-        edit_tip: "fontcraftFontInfo.editTip" = "Edit the value in its dialog";
+        edit: "glyphcraftFontInfo.edit" = "Edit…";
+        edit_tip: "glyphcraftFontInfo.editTip" = "Edit the value in its dialog";
         /// The tooltip of the mark of a row only some of the selected masters or exports hold.
-        some_lack: "fontcraftFontInfo.someLack" = "Not every selected entry has this row. Editing it adds it to the others.";
+        some_lack: "glyphcraftFontInfo.someLack" = "Not every selected entry has this row. Editing it adds it to the others.";
         /// The language menu of a localizable field.
-        language: "fontcraftFontInfo.language" = "Language";
-        add_language: "fontcraftFontInfo.addLanguage" = "Add a language";
-        remove_language: "fontcraftFontInfo.removeLanguage" = "Remove this language";
+        language: "glyphcraftFontInfo.language" = "Language";
+        add_language: "glyphcraftFontInfo.addLanguage" = "Add a language";
+        remove_language: "glyphcraftFontInfo.removeLanguage" = "Remove this language";
     }
 }
 

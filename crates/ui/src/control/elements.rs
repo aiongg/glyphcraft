@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 
 use super::window_input::{focus_on_press, queued, window, window_name};
 use super::{Method, object};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub const METHODS: &[(&str, Method)] = &[("ui.elements", list)];
 
@@ -256,7 +256,7 @@ struct Tree {
 
 impl Plugin for Tree {
     fn debug_name(&self) -> &'static str {
-        "fontcraft.elements"
+        "glyphcraft.elements"
     }
 
     fn on_end_pass(&mut self, ui: &mut Ui) {
@@ -375,7 +375,7 @@ fn label(node: &Node, nodes: &HashMap<NodeId, (egui::Id, &Node)>) -> String {
 }
 
 /// Reads the windows' elements, the main window's first; an error while no pass with a tree has been drawn.
-fn with_windows<R>(app: &FontCraftApp, method: &str, read: impl FnOnce(&[Window]) -> R) -> Result<R, String> {
+fn with_windows<R>(app: &GlyphCraftApp, method: &str, read: impl FnOnce(&[Window]) -> R) -> Result<R, String> {
     let ctx = app.window.as_ref().ok_or_else(|| format!("{method}: no window: the element list needs the desktop app or a test frame"))?;
     let tree = ctx.plugin_opt::<Tree>();
     let tree = tree.as_ref().map(|tree| tree.lock()).filter(|tree| !tree.windows.is_empty());
@@ -394,7 +394,7 @@ fn offset(host: &WindowHost, viewport: ViewportId) -> Option<Vec2> {
 /// `{prefix?, role?, window?, offset?, limit?}` → `{elements, total, truncated}`: the elements of the windows in
 /// reading order, the main window's first; those whose label starts with `prefix` (in any case), with the role `role`
 /// and in the window `window`. `total` counts all of them, `offset` and `limit` pick the ones listed.
-fn list(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn list(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.elements";
     let params = object(M, params)?;
     let text = |key: &str| match params.get(key) {
@@ -431,7 +431,7 @@ fn list(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
 }
 
 /// The element a request names, and its window.
-pub fn find(app: &FontCraftApp, method: &str, id: &Value) -> Result<(ViewportId, Element), String> {
+pub fn find(app: &GlyphCraftApp, method: &str, id: &Value) -> Result<(ViewportId, Element), String> {
     let text = id.as_str().ok_or_else(|| format!("{method}: `element` must be an element id (see ui.elements)"))?;
     let number = u64::from_str_radix(text, 16).map_err(|_| format!("{method}: `{}` is not an element id (see ui.elements)", cut(text)))?;
     let found = with_windows(app, method, |windows| {
@@ -451,7 +451,7 @@ impl Element {
 }
 
 /// The options that show in lists labelled `label`, which is how the list of a select or a field's suggestions is.
-fn options(app: &FontCraftApp, method: &str, viewport: ViewportId, label: &str) -> Result<Vec<Element>, String> {
+fn options(app: &GlyphCraftApp, method: &str, viewport: ViewportId, label: &str) -> Result<Vec<Element>, String> {
     with_windows(app, method, |windows| {
         let elements = windows.iter().filter(|w| w.viewport == viewport).flat_map(|w| &w.elements);
         elements.filter(|e| e.role == Role::ListBoxOption && e.within.as_deref().unwrap_or_default() == label).cloned().collect()
@@ -459,12 +459,12 @@ fn options(app: &FontCraftApp, method: &str, viewport: ViewportId, label: &str) 
 }
 
 /// Whether the keys pressed now go to `element`: it has the keyboard, or an option of its list stands for it.
-fn has_keyboard(app: &FontCraftApp, method: &str, target: &Target) -> Result<bool, String> {
+fn has_keyboard(app: &GlyphCraftApp, method: &str, target: &Target) -> Result<bool, String> {
     Ok(target.element.focused || options(app, method, target.viewport, &target.element.label)?.iter().any(|o| o.focused))
 }
 
 /// Whether the keys pressed now go to something else than `element` and its open list.
-fn keyboard_elsewhere(app: &FontCraftApp, method: &str, target: &Target) -> Result<bool, String> {
+fn keyboard_elsewhere(app: &GlyphCraftApp, method: &str, target: &Target) -> Result<bool, String> {
     let label = target.element.label.as_str();
     with_windows(app, method, |windows| {
         let mut focused = windows.iter().filter(|w| w.viewport == target.viewport).flat_map(|w| &w.elements).filter(|e| e.focused);
@@ -507,7 +507,7 @@ impl Target {
 /// is selected and replaced, and Tab commits it, after Escape has closed the suggestions that would take the Tab; a select takes the label of an
 /// option, which is picked from its list; a slider takes a number and is dragged there. The reply is
 /// `{changed: false}`, or `{queued, window, changed: true}` with the `value` a slider reached.
-pub fn set(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+pub fn set(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.set";
     let earlier = app.control.stage.take();
     let params = object(M, params)?.into_owned();
@@ -549,7 +549,7 @@ pub fn set(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
     }
 }
 
-fn toggle(app: &mut FontCraftApp, target: &Target, value: &Value) -> Result<Round, String> {
+fn toggle(app: &mut GlyphCraftApp, target: &Target, value: &Value) -> Result<Round, String> {
     const M: &str = "ui.set";
     let (element, label) = (&target.element, &target.element.label);
     let want = value.as_bool().ok_or_else(|| format!("{M}: `{label}` takes true or false"))?;
@@ -579,7 +579,7 @@ fn text_of(label: &str, value: &Value) -> Result<String, String> {
     Ok(text)
 }
 
-fn type_text(app: &mut FontCraftApp, target: &Target, value: &Value, next: Option<Next>) -> Result<Round, String> {
+fn type_text(app: &mut GlyphCraftApp, target: &Target, value: &Value, next: Option<Next>) -> Result<Round, String> {
     const M: &str = "ui.set";
     let (element, label) = (&target.element, &target.element.label);
     let showing = !options(app, M, target.viewport, label)?.is_empty();
@@ -620,7 +620,7 @@ fn type_text(app: &mut FontCraftApp, target: &Target, value: &Value, next: Optio
     Ok(Round::More(Next::Commit { options: showing }))
 }
 
-fn choose(app: &mut FontCraftApp, target: &Target, value: &Value, next: Option<Next>) -> Result<Round, String> {
+fn choose(app: &mut GlyphCraftApp, target: &Target, value: &Value, next: Option<Next>) -> Result<Round, String> {
     const M: &str = "ui.set";
     let (element, label) = (&target.element, &target.element.label);
     let want = cut(text_of(label, value)?.trim());
@@ -669,7 +669,7 @@ fn choose(app: &mut FontCraftApp, target: &Target, value: &Value, next: Option<N
     Err(format!("{M}: `{label}` shows no option `{want}`; it shows {}", names.join(", ")))
 }
 
-fn slide(app: &mut FontCraftApp, target: &Target, value: &Value, round: u32, next: Option<Next>) -> Result<Round, String> {
+fn slide(app: &mut GlyphCraftApp, target: &Target, value: &Value, round: u32, next: Option<Next>) -> Result<Round, String> {
     const M: &str = "ui.set";
     let (element, label) = (&target.element, &target.element.label);
     let want = value.as_f64().filter(|n| n.is_finite()).ok_or_else(|| format!("{M}: `{label}` takes a number"))?;

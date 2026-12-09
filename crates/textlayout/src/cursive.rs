@@ -2,7 +2,7 @@
 //! right-to-left Edit View text, a glyph's `entry` anchor is placed on the `exit` anchor of the
 //! glyph before it, so anchor edits show at once, without compiling the features.
 
-use fontcraft_model::Layer;
+use glyphcraft_model::Layer;
 
 /// The anchor a glyph's instroke starts at.
 pub const ENTRY: &str = "entry";

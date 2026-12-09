@@ -25,36 +25,36 @@ use craft::ui::pickers::Select;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::TextField;
 use egui::Ui;
-use fontcraft_engine::fontinfo::value as fv;
-use fontcraft_engine::model::plist::Value as Plist;
+use glyphcraft_engine::fontinfo::value as fv;
+use glyphcraft_engine::model::plist::Value as Plist;
 use serde_json::{Map, Value, json};
 
 use super::os2_bits::stored_value;
 use crate::app::models::font_info::plain_text;
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::font_info::param_value::refusal;
 use crate::shell::font_info::{InfoDialog, Target};
 
 craft::ui::words! {
     /// The words of the record tables.
     pub struct RecordTableWords {
-        size: "fontcraftRecordTable.size" = "Up to PPM";
-        gridfit: "fontcraftRecordTable.gridfit" = "Grid-fit";
-        gray: "fontcraftRecordTable.gray" = "Smooth";
-        symmetric_gridfit: "fontcraftRecordTable.symmetricGridfit" = "Symmetric grid-fit";
-        symmetric_smoothing: "fontcraftRecordTable.symmetricSmoothing" = "Symmetric smoothing";
-        tag: "fontcraftRecordTable.tag" = "Tag";
-        languages: "fontcraftRecordTable.languages" = "Languages";
-        name_id: "fontcraftRecordTable.nameId" = "Name ID";
-        platform: "fontcraftRecordTable.platform" = "Platform";
-        encoding: "fontcraftRecordTable.encoding" = "Encoding";
-        language: "fontcraftRecordTable.language" = "Language";
-        text: "fontcraftRecordTable.text" = "Text";
-        add: "fontcraftRecordTable.add" = "Add";
-        remove: "fontcraftRecordTable.remove" = "Remove this record";
-        bad_size: "fontcraftRecordTable.badSize" = "A size is a whole number from 0 to 65535, each one once";
-        bad_entry: "fontcraftRecordTable.badEntry" = "Fill Name ID, Platform, Encoding and Language from the left, one word each";
-        empty: "fontcraftRecordTable.empty" = "No records. Add one.";
+        size: "glyphcraftRecordTable.size" = "Up to PPM";
+        gridfit: "glyphcraftRecordTable.gridfit" = "Grid-fit";
+        gray: "glyphcraftRecordTable.gray" = "Smooth";
+        symmetric_gridfit: "glyphcraftRecordTable.symmetricGridfit" = "Symmetric grid-fit";
+        symmetric_smoothing: "glyphcraftRecordTable.symmetricSmoothing" = "Symmetric smoothing";
+        tag: "glyphcraftRecordTable.tag" = "Tag";
+        languages: "glyphcraftRecordTable.languages" = "Languages";
+        name_id: "glyphcraftRecordTable.nameId" = "Name ID";
+        platform: "glyphcraftRecordTable.platform" = "Platform";
+        encoding: "glyphcraftRecordTable.encoding" = "Encoding";
+        language: "glyphcraftRecordTable.language" = "Language";
+        text: "glyphcraftRecordTable.text" = "Text";
+        add: "glyphcraftRecordTable.add" = "Add";
+        remove: "glyphcraftRecordTable.remove" = "Remove this record";
+        bad_size: "glyphcraftRecordTable.badSize" = "A size is a whole number from 0 to 65535, each one once";
+        bad_entry: "glyphcraftRecordTable.badEntry" = "Fill Name ID, Platform, Encoding and Language from the left, one word each";
+        empty: "glyphcraftRecordTable.empty" = "No records. Add one.";
     }
 }
 
@@ -322,7 +322,7 @@ impl StackDialog for RecordTableDialog {
 }
 
 /// Opens the table a row asked for, and posts what OK stored.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(InfoDialog::Records { target, name, index }) = app.view.font_info.request.clone() {
         app.view.font_info.request = None;
         if let Some(kind) = RecordKind::of(&name) {
@@ -349,7 +349,7 @@ pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_engine::fontinfo::value::from_json;
+    use glyphcraft_engine::fontinfo::value::from_json;
 
     use super::*;
 

@@ -32,32 +32,32 @@ use crate::app::models::palette::StrokeModel;
 craft::ui::words! {
     /// The words of the Stroke section.
     pub struct StrokeWords {
-        width: "fontcraftStroke.width" = "Stroke Width";
-        height: "fontcraftStroke.height" = "Stroke Height";
-        position: "fontcraftStroke.position" = "Position";
-        left: "fontcraftStroke.left" = "Left of the path";
-        centre: "fontcraftStroke.centre" = "Centred on the path";
-        right: "fontcraftStroke.right" = "Right of the path";
-        left_face: "fontcraftStroke.leftFace" = "−100";
-        centre_face: "fontcraftStroke.centreFace" = "0";
-        right_face: "fontcraftStroke.rightFace" = "100";
-        fill: "fontcraftStroke.fill" = "Fill";
-        join: "fontcraftStroke.join" = "Join";
-        miter: "fontcraftStroke.miter" = "Miter";
-        bevel: "fontcraftStroke.bevel" = "Bevel";
-        round: "fontcraftStroke.round" = "Round";
-        round_full: "fontcraftStroke.roundFull" = "Round Full";
-        cap_start: "fontcraftStroke.capStart" = "Start";
-        cap_end: "fontcraftStroke.capEnd" = "End";
-        butt: "fontcraftStroke.butt" = "Butt";
-        square: "fontcraftStroke.square" = "Square";
-        round_inset: "fontcraftStroke.roundInset" = "Round Inset";
-        axis_aligned: "fontcraftStroke.axisAligned" = "Axis";
-        cap_axis: "fontcraftStroke.capAxis" = "Cap Axis";
-        auto: "fontcraftStroke.auto" = "Automatic";
-        x_axis: "fontcraftStroke.xAxis" = "X Axis";
-        y_axis: "fontcraftStroke.yAxis" = "Y Axis";
-        none: "fontcraftStroke.none" = "Select a path";
+        width: "glyphcraftStroke.width" = "Stroke Width";
+        height: "glyphcraftStroke.height" = "Stroke Height";
+        position: "glyphcraftStroke.position" = "Position";
+        left: "glyphcraftStroke.left" = "Left of the path";
+        centre: "glyphcraftStroke.centre" = "Centred on the path";
+        right: "glyphcraftStroke.right" = "Right of the path";
+        left_face: "glyphcraftStroke.leftFace" = "−100";
+        centre_face: "glyphcraftStroke.centreFace" = "0";
+        right_face: "glyphcraftStroke.rightFace" = "100";
+        fill: "glyphcraftStroke.fill" = "Fill";
+        join: "glyphcraftStroke.join" = "Join";
+        miter: "glyphcraftStroke.miter" = "Miter";
+        bevel: "glyphcraftStroke.bevel" = "Bevel";
+        round: "glyphcraftStroke.round" = "Round";
+        round_full: "glyphcraftStroke.roundFull" = "Round Full";
+        cap_start: "glyphcraftStroke.capStart" = "Start";
+        cap_end: "glyphcraftStroke.capEnd" = "End";
+        butt: "glyphcraftStroke.butt" = "Butt";
+        square: "glyphcraftStroke.square" = "Square";
+        round_inset: "glyphcraftStroke.roundInset" = "Round Inset";
+        axis_aligned: "glyphcraftStroke.axisAligned" = "Axis";
+        cap_axis: "glyphcraftStroke.capAxis" = "Cap Axis";
+        auto: "glyphcraftStroke.auto" = "Automatic";
+        x_axis: "glyphcraftStroke.xAxis" = "X Axis";
+        y_axis: "glyphcraftStroke.yAxis" = "Y Axis";
+        none: "glyphcraftStroke.none" = "Select a path";
     }
 }
 
@@ -167,7 +167,7 @@ fn cap_row(
         Text::new(label.clone()).show(ui);
         for (name, face) in caps {
             let on = current == Some(*name);
-            let button = Button::new((*face).clone()).selected(on).id_salt(("fontcraftStroke.cap", key, *name)).show(ui);
+            let button = Button::new((*face).clone()).selected(on).id_salt(("glyphcraftStroke.cap", key, *name)).show(ui);
             if *name != AXIS_ALIGNED {
                 if button.clicked() {
                     chosen = Some(json!({ key: name }));
@@ -178,7 +178,7 @@ fn cap_row(
             let entries: Vec<Entry<String>> =
                 axes.iter().map(|(n, l)| Entry::new((*n).to_string(), (*l).clone()).checked(on && axis == Some(*n))).collect();
             let menu = Menu::new(words.cap_axis.clone())
-                .id_salt(("fontcraftStroke.capAxis", key))
+                .id_salt(("glyphcraftStroke.capAxis", key))
                 .values()
                 .opened_by(&button.response, Trigger::Hold)
                 .opened_by(&button.response, Trigger::Context)

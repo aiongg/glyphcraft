@@ -1,4 +1,4 @@
-"""Cross-check fontcraft-cff against the reference CFF writer (ufo2ft and fontTools, as fontmake
+"""Cross-check glyphcraft-cff against the reference CFF writer (ufo2ft and fontTools, as fontmake
 runs them with --optimize-cff 1). Run locally; not part of the gate.
 
 For every source, the reference compiles an OTF while a hook records exactly what its charstring
@@ -270,7 +270,7 @@ def main():
         (stem.with_suffix(".json")).write_text(json.dumps(desc))
         (stem.with_suffix(".theirs.cff")).write_bytes(theirs)
         jobs.append((label, stem, notes, len(desc["glyphs"])))
-    subprocess.run(["cargo", "run", "-q", "-p", "fontcraft-cff", "--example", "cff_from_json", "--"]
+    subprocess.run(["cargo", "run", "-q", "-p", "glyphcraft-cff", "--example", "cff_from_json", "--"]
                    + [str(s.with_suffix(".json")) for _, s, _, _ in jobs], cwd=REPO, check=True)
     same = different = failed = 0
     glyphs = 0

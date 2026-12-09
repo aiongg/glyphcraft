@@ -354,7 +354,7 @@ fn psts(cx: &AutoContext) -> Result<Code, FeatureError> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{Features, Snippet};
+    use glyphcraft_model::{Features, Snippet};
 
     use super::super::{AutoAnchor, AutoShape};
     use super::*;

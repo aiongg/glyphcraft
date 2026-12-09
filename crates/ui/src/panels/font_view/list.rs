@@ -31,35 +31,35 @@ use crate::app::{Msg, ViewMsg};
 craft::ui::words! {
     /// List View's column headers.
     pub struct ColumnWords {
-        id: "fontcraftFontViewColumn.id" = "ID";
-        char: "fontcraftFontViewColumn.char" = "Char";
-        name: "fontcraftFontViewColumn.name" = "Name";
-        unicode: "fontcraftFontViewColumn.unicode" = "Unicode";
-        production_name: "fontcraftFontViewColumn.productionName" = "Production Name";
-        script: "fontcraftFontViewColumn.script" = "Script";
-        category: "fontcraftFontViewColumn.category" = "Category";
-        sub_category: "fontcraftFontViewColumn.subCategory" = "Subcategory";
-        case: "fontcraftFontViewColumn.case" = "Case";
-        direction: "fontcraftFontViewColumn.direction" = "Direction";
-        export: "fontcraftFontViewColumn.export" = "Exports";
-        color: "fontcraftFontViewColumn.color" = "Color";
-        tags: "fontcraftFontViewColumn.tags" = "Tags";
-        sort_name: "fontcraftFontViewColumn.sortName" = "Sort Name";
-        note: "fontcraftFontViewColumn.note" = "Note";
-        components: "fontcraftFontViewColumn.components" = "Components";
-        last_changed: "fontcraftFontViewColumn.lastChanged" = "Last Changed";
-        lsb: "fontcraftFontViewColumn.lsb" = "LSB";
-        rsb: "fontcraftFontViewColumn.rsb" = "RSB";
-        width: "fontcraftFontViewColumn.width" = "Width";
-        left_group: "fontcraftFontViewColumn.leftGroup" = "Left Group";
-        right_group: "fontcraftFontViewColumn.rightGroup" = "Right Group";
-        status: "fontcraftFontViewColumn.status" = "Status";
+        id: "glyphcraftFontViewColumn.id" = "ID";
+        char: "glyphcraftFontViewColumn.char" = "Char";
+        name: "glyphcraftFontViewColumn.name" = "Name";
+        unicode: "glyphcraftFontViewColumn.unicode" = "Unicode";
+        production_name: "glyphcraftFontViewColumn.productionName" = "Production Name";
+        script: "glyphcraftFontViewColumn.script" = "Script";
+        category: "glyphcraftFontViewColumn.category" = "Category";
+        sub_category: "glyphcraftFontViewColumn.subCategory" = "Subcategory";
+        case: "glyphcraftFontViewColumn.case" = "Case";
+        direction: "glyphcraftFontViewColumn.direction" = "Direction";
+        export: "glyphcraftFontViewColumn.export" = "Exports";
+        color: "glyphcraftFontViewColumn.color" = "Color";
+        tags: "glyphcraftFontViewColumn.tags" = "Tags";
+        sort_name: "glyphcraftFontViewColumn.sortName" = "Sort Name";
+        note: "glyphcraftFontViewColumn.note" = "Note";
+        components: "glyphcraftFontViewColumn.components" = "Components";
+        last_changed: "glyphcraftFontViewColumn.lastChanged" = "Last Changed";
+        lsb: "glyphcraftFontViewColumn.lsb" = "LSB";
+        rsb: "glyphcraftFontViewColumn.rsb" = "RSB";
+        width: "glyphcraftFontViewColumn.width" = "Width";
+        left_group: "glyphcraftFontViewColumn.leftGroup" = "Left Group";
+        right_group: "glyphcraftFontViewColumn.rightGroup" = "Right Group";
+        status: "glyphcraftFontViewColumn.status" = "Status";
         /// The Status pop-up's entry that clears the stored status.
-        no_status: "fontcraftFontViewColumn.noStatus" = "No Status";
+        no_status: "glyphcraftFontViewColumn.noStatus" = "No Status";
         /// The Color pop-up's entry that clears the colour.
-        no_color: "fontcraftFontViewColumn.noColor" = "No Color";
+        no_color: "glyphcraftFontViewColumn.noColor" = "No Color";
         /// The entry of the other pop-ups that returns to the glyph data's value.
-        automatic: "fontcraftFontViewColumn.automatic" = "Automatic";
+        automatic: "glyphcraftFontViewColumn.automatic" = "Automatic";
     }
 }
 
@@ -178,7 +178,7 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, sent: &mut Vec<Msg>) {
                         .select_on_focus()
                         .submits()
                         .limit(list_edit::MAX_CELL_CHARS)
-                        .id_salt(("fontcraftFontView.cell", c.id(), glyph.name.as_str()));
+                        .id_salt(("glyphcraftFontView.cell", c.id(), glyph.name.as_str()));
                     if let Some(error) = draft.and_then(|d| d.error.clone()) {
                         field = field.tooltip(error);
                     }
@@ -204,7 +204,7 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, sent: &mut Vec<Msg>) {
                     let label = format!("{}, {}", header(&headers, c).as_str(), glyph.name);
                     let chosen = &chosen;
                     let field =
-                        Select::new(label, Bind::given(current.clone()), entries).id_salt(("fontcraftFontView.popUp", c.id(), glyph.name.as_str()));
+                        Select::new(label, Bind::given(current.clone()), entries).id_salt(("glyphcraftFontView.popUp", c.id(), glyph.name.as_str()));
                     list_row = list_row.cell_field(key(c), field, move |out| {
                         if let Some(value) = out.events.committed()
                             && value != current
@@ -236,7 +236,7 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, sent: &mut Vec<Msg>) {
                     let at = *row;
                     let picked = &picked;
                     let field = Select::new(headers.status.clone(), Bind::given(current.clone()), &statuses)
-                        .id_salt(("fontcraftFontView.status", glyph.name.as_str()));
+                        .id_salt(("glyphcraftFontView.status", glyph.name.as_str()));
                     list_row = list_row.cell_field(key(c), field, move |out| {
                         if let Some(value) = out.events.committed()
                             && *value != current

@@ -4,14 +4,14 @@
 //! on every compatible layer ([`with_matching`]).
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::interp::{Designspace, GlyphSources, Source};
-use fontcraft_engine::model::{Layer, Shape};
-use fontcraft_engine::prelude::*;
-use fontcraft_tools::Selection;
+use glyphcraft_engine::interp::{Designspace, GlyphSources, Source};
+use glyphcraft_engine::model::{Layer, Shape};
+use glyphcraft_engine::prelude::*;
+use glyphcraft_tools::Selection;
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::canvas::tools::Target;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -40,7 +40,7 @@ const COMMANDS: &[UiCommand] = &[
     },
 ];
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let display = &mut app.view.display;
     let flag = match command.id.as_str() {
         "view.showMasterCompatibility" => &mut display.master_compatibility,
@@ -62,7 +62,7 @@ pub const MATCHED: &[&str] = &["path.insertNode", "edit.delete", "path.makeNodeF
 
 /// The parameters of a command the person ran: while Match When Editing is on, the structural edits get `matchLayers`
 /// unless they say.
-pub fn with_matching(app: &FontCraftApp, id: &str, mut params: Value) -> Value {
+pub fn with_matching(app: &GlyphCraftApp, id: &str, mut params: Value) -> Value {
     if app.view.display.match_when_editing
         && MATCHED.contains(&id)
         && let Some(map) = params.as_object_mut()
@@ -77,7 +77,7 @@ pub fn with_matching(app: &FontCraftApp, id: &str, mut params: Value) -> Value {
 /// intermediate layers, or both of one alternate set), and a glyph whose layers interpolate. Items the new layer does
 /// not have are dropped; guides, annotations, hints and intersections are not carried. `None`: the selection starts
 /// empty.
-pub fn carried(app: &mut FontCraftApp, old: Option<&Target>, new: Option<&Target>) -> Option<Selection> {
+pub fn carried(app: &mut GlyphCraftApp, old: Option<&Target>, new: Option<&Target>) -> Option<Selection> {
     let (old, new) = (old?, new?);
     if !app.view.display.keep_layer_selection_in_sync
         || old.glyph != new.glyph
@@ -119,13 +119,13 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
-    use fontcraft_engine::model::Shape;
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::model::Shape;
     use serde_json::{Value, json};
 
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
-    fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+    fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
         app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
         app.drain();
         assert!(app.status.is_empty(), "{id}: {}", app.status);
@@ -133,7 +133,7 @@ mod tests {
 
     /// Masters Light (wght 30) and Bold (wght 120); glyph `n` with a rectangle on each, and `o` with a rectangle on
     /// Light only, so its layers do not interpolate.
-    fn two_masters() -> FontCraftApp {
+    fn two_masters() -> GlyphCraftApp {
         let mut s = Session::with_document();
         let mut run = |id: &str, params: Value| {
             s.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"));
@@ -147,14 +147,14 @@ mod tests {
             s.execute("path.addRectangle", &json!({"glyph": "n", "layer": id, "x": 50, "y": 0, "width": width, "height": 500})).unwrap();
         }
         s.execute("path.addRectangle", &json!({"glyph": "o", "layer": ids[0], "x": 50, "y": 0, "width": 100, "height": 500})).unwrap();
-        FontCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()))
+        GlyphCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()))
     }
 
     /// Edits `glyph` on the first master, selects node 2 of path 0, and shows the second master: the selection then.
-    fn select_then_switch(app: &mut FontCraftApp, glyph: &str) -> Vec<(usize, usize)> {
+    fn select_then_switch(app: &mut GlyphCraftApp, glyph: &str) -> Vec<(usize, usize)> {
         app.sent.push(Msg::View(ViewMsg::SelectGlyph(glyph.into())));
         shell(app, "view.selectMaster", json!({"master": 0}));
-        app.tools.selection = fontcraft_tools::Selection::new();
+        app.tools.selection = glyphcraft_tools::Selection::new();
         app.tools.selection.points.insert((0, 2));
         shell(app, "view.selectMaster", json!({"master": 1}));
         app.tools.selection.points.iter().copied().collect()
@@ -187,7 +187,7 @@ mod tests {
         shell(&mut app, "edit.keepLayerSelectionInSync", json!({"on": true}));
         let mut moved = |from: &str, to: &str| -> bool {
             shell(&mut app, "layers.select", json!({"layer": from}));
-            app.tools.selection = fontcraft_tools::Selection::new();
+            app.tools.selection = glyphcraft_tools::Selection::new();
             app.tools.selection.points.insert((0, 2));
             shell(&mut app, "layers.select", json!({"layer": to}));
             app.tools.selection.points.contains(&(0, 2))
@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn match_when_editing_edits_every_compatible_master() {
         let mut app = two_masters();
-        let nodes = |app: &FontCraftApp| -> Vec<usize> {
+        let nodes = |app: &GlyphCraftApp| -> Vec<usize> {
             let g = app.session.font().unwrap().glyph("n").unwrap();
             g.layers.iter().filter_map(|l| if let Some(Shape::Path(p)) = l.shapes.first() { Some(p.nodes.len()) } else { None }).collect()
         };

@@ -58,7 +58,7 @@ pub fn alternate_of(id: &str) -> Option<&'static str> {
 /// The label the row shows while Alt is held, when `id` is an alternate: the command's own label.
 pub fn alternate_label(id: &str) -> Option<&'static str> {
     alternate_of(id)?;
-    fontcraft_engine::find_command(id).map(|spec| spec.label).or_else(|| crate::shell::commands::find(id).map(|(_, c)| c.label))
+    glyphcraft_engine::find_command(id).map(|spec| spec.label).or_else(|| crate::shell::commands::find(id).map(|(_, c)| c.label))
 }
 
 /// The menu alternate of the row of `id`.
@@ -87,7 +87,7 @@ mod tests {
     /// and no row for the alternate.
     #[test]
     fn alternates_ride_on_their_base_rows() {
-        let specs = fontcraft_engine::command_specs();
+        let specs = glyphcraft_engine::command_specs();
         let in_menu = |id: &str| {
             specs.iter().any(|s| s.id == id && !s.menu.is_empty()) || crate::shell::commands::find(id).is_some_and(|(_, c)| !c.menu.is_empty())
         };
@@ -121,7 +121,7 @@ mod tests {
         }
         let row = items.iter().find(|i| i.command.id == "path.tidyUpPaths").expect("the Tidy Up Paths row");
         assert_eq!(Some(row.label.as_str()), super::alternate_label("path.tidyUpPathsForAllMasters"));
-        assert_ne!(Some(row.label.as_str()), fontcraft_engine::command_specs().iter().find(|s| s.id == "path.tidyUpPaths").map(|s| s.label));
+        assert_ne!(Some(row.label.as_str()), glyphcraft_engine::command_specs().iter().find(|s| s.id == "path.tidyUpPaths").map(|s| s.label));
         assert!(matches!(craft_ext::menu::alternate_labels(&catalog.menu, craft::keymap::Mods::NONE, label), std::borrow::Cow::Borrowed(_)));
     }
 

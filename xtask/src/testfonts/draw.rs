@@ -7,11 +7,11 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::model::{
+use glyphcraft_engine::model::{
     Anchor, Axis, Component, Font, GlyphTable, Hint, Instance, Layer, Master, MetricDef, MetricValue, Node, NodeKind, Param, Path, Shape,
     SourceFormat, Transform, metric,
 };
-use fontcraft_plist::{Value, openstep};
+use glyphcraft_plist::{Value, openstep};
 
 /// Control-point distance for a quarter ellipse, as a fraction of its radius.
 const K: f64 = 0.5523;
@@ -94,7 +94,7 @@ pub fn param(name: &str, value: &str) -> Param {
 
 /// A hint stored as a format version 3 hint dictionary.
 pub fn hint(text: &str) -> Hint {
-    Hint { family: fontcraft_engine::model::Family::Glyphs, value: pv(text) }
+    Hint { family: glyphcraft_engine::model::Family::Glyphs, value: pv(text) }
 }
 
 pub fn instance(name: &str, location: &[f64]) -> Instance {
@@ -317,7 +317,7 @@ impl Draw {
 
 /// Adds a glyph with one master layer per style, drawn by `draw`.
 pub fn add(font: &mut Font, styles: &[Style], name: &str, unicodes: &[u32], draw: impl Fn(&Style) -> Draw) {
-    let mut g = fontcraft_engine::model::Glyph::new(name);
+    let mut g = glyphcraft_engine::model::Glyph::new(name);
     g.unicodes = unicodes.to_vec();
     g.layers = styles.iter().map(|s| draw(s).into_layer(&s.id)).collect();
     font.glyphs.push(g);
@@ -364,7 +364,7 @@ pub fn drawings(font: &Font, name: &str) -> Vec<Draw> {
 pub fn add_composite(font: &mut Font, styles: &[Style], name: &str, unicodes: &[u32], base: &str, marks: &[(&str, &str, bool)]) {
     let bases = drawings(font, base);
     let mark_draws: Vec<Vec<Draw>> = marks.iter().map(|(m, _, _)| drawings(font, m)).collect();
-    let mut g = fontcraft_engine::model::Glyph::new(name);
+    let mut g = glyphcraft_engine::model::Glyph::new(name);
     g.unicodes = unicodes.to_vec();
     for (i, s) in styles.iter().enumerate() {
         let b = bases.get(i).cloned().unwrap_or_default();
@@ -943,10 +943,11 @@ pub fn add_parts(font: &mut Font, styles: &[Style], name: &str, unicodes: &[u32]
 }
 
 /// A layer that is not a master layer: `id` of its own, named `name`, belonging to `master`.
-pub fn extra_layer(d: Draw, master: &str, id: &str, name: &str, attrs: fontcraft_engine::model::LayerAttrs) -> Layer {
+pub fn extra_layer(d: Draw, master: &str, id: &str, name: &str, attrs: glyphcraft_engine::model::LayerAttrs) -> Layer {
     let mut l = d.into_layer(master);
     l.id = id.into();
-    l.info = fontcraft_engine::model::LayerInfoBox::new(fontcraft_engine::model::LayerInfo { name: Some(name.into()), attrs, ..Default::default() });
+    l.info =
+        glyphcraft_engine::model::LayerInfoBox::new(glyphcraft_engine::model::LayerInfo { name: Some(name.into()), attrs, ..Default::default() });
     l
 }
 

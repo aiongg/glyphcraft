@@ -1,6 +1,6 @@
 //! Master icons as icon glyphs: the 25 built-in icons, a lowercase n at five weights and five widths drawn in code,
 //! and a glyph of the font drawn as an icon (`app::models::layers::MasterIcon`). The drawings are original to
-//! FontCraft (`ASSETS.md`): a stem and an arch whose stroke grows with the weight and whose stems move apart with
+//! GlyphCraft (`ASSETS.md`): a stem and an arch whose stroke grows with the weight and whose stems move apart with
 //! the width, laid out on a unit square with y pointing down.
 
 use craft::ui::primitives::Glyph;

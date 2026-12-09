@@ -9,16 +9,16 @@ use craft::ui::runtime::env::Env;
 use egui::Ui;
 
 use super::report_list::{self, Line};
-use crate::app::{FontCraftApp, open_report};
+use crate::app::{GlyphCraftApp, open_report};
 
 craft::ui::words! {
     /// The words of the open warnings' list.
     pub struct OpenReportWords {
-        title: "fontcraftOpenReport.title" = "Open Warnings";
-        message: "fontcraftOpenReport.message" = "was opened, but not everything in its file could be read:";
-        warnings: "fontcraftOpenReport.warnings" = "Warnings";
-        warning: "fontcraftOpenReport.warning" = "Warning";
-        close: "fontcraftOpenReport.close" = "Close";
+        title: "glyphcraftOpenReport.title" = "Open Warnings";
+        message: "glyphcraftOpenReport.message" = "was opened, but not everything in its file could be read:";
+        warnings: "glyphcraftOpenReport.warnings" = "Warnings";
+        warning: "glyphcraftOpenReport.warning" = "Warning";
+        close: "glyphcraftOpenReport.close" = "Close";
     }
 }
 
@@ -35,7 +35,7 @@ pub struct OpenReportDialog {
 
 impl OpenReportDialog {
     pub fn new(doc: u64, title: String, warnings: Vec<String>) -> Self {
-        OpenReportDialog { id: dialog_id("fontcraft.openReport"), doc, title, warnings, closing: false, seen: true, open: true }
+        OpenReportDialog { id: dialog_id("glyphcraft.openReport"), doc, title, warnings, closing: false, seen: true, open: true }
     }
 }
 
@@ -68,7 +68,7 @@ impl StackDialog for OpenReportDialog {
 }
 
 /// Keeps the list in step with the app's state.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     open_report::prune(app);
     if host.take::<OpenReportDialog>().is_some() {
         app.view.open_report.close();

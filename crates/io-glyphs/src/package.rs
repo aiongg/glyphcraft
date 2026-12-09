@@ -5,7 +5,7 @@
 //!   line break.
 //! - `glyphs/<name>.glyph`: one glyph each. The file name is the glyph name with `_` after every
 //!   uppercase letter and a leading `.` turned into `_` (`A_.glyph`, `_notdef.glyph`); a glyph
-//!   stored under another name keeps it in [`Glyph::file_name`](fontcraft_model::Glyph).
+//!   stored under another name keeps it in [`Glyph::file_name`](glyphcraft_model::Glyph).
 //! - `UIState.plist`: the edit tabs' display strings (`displayStrings`).
 //! - Format version 4 only: `features/*.fea` with each prefix's, class's and feature's code (the
 //!   entry in `fontinfo.plist` names its file in `file`), `kerning.plist` with the kerning tables
@@ -23,9 +23,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use fontcraft_model::{FileStore, Font, SourceFormat};
-use fontcraft_plist::openstep::{self, Dialect};
-use fontcraft_plist::{Array, Dict, Layout, Str, Value};
+use glyphcraft_model::{FileStore, Font, SourceFormat};
+use glyphcraft_plist::openstep::{self, Dialect};
+use glyphcraft_plist::{Array, Dict, Layout, Str, Value};
 
 use crate::{GlyphsError, Result, bad, read_root, take, write_root};
 

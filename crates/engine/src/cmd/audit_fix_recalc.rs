@@ -1,15 +1,15 @@
 //! The derived values `tables.recalculate` writes (M12.61): each field is recomputed from the
 //! font's other data the way the audit's checks expect it, then written with
-//! [`fontcraft_tables::patch`]. Field names follow `table.field`; several fields computed together
+//! [`glyphcraft_tables::patch`]. Field names follow `table.field`; several fields computed together
 //! share one name (`head.bbox` for the four box fields), and the single fields of such a group
 //! are accepted for it.
 
 use std::collections::BTreeSet;
 
-use fontcraft_audit::data::{code_pages, unicode_ranges};
-use fontcraft_tables::patch::{self, Os2Upgrade, PatchOptions, PatchValue};
-use fontcraft_tables::sfnt::Flavour;
-use fontcraft_tables::{SfntFont, Tag};
+use glyphcraft_audit::data::{code_pages, unicode_ranges};
+use glyphcraft_tables::patch::{self, Os2Upgrade, PatchOptions, PatchValue};
+use glyphcraft_tables::sfnt::Flavour;
+use glyphcraft_tables::{SfntFont, Tag};
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -115,7 +115,7 @@ fn na(why: impl Into<String>) -> Step {
     Err(NotApplicable(why.into()))
 }
 
-fn tables_err(e: fontcraft_tables::TablesError) -> EngineError {
+fn tables_err(e: glyphcraft_tables::TablesError) -> EngineError {
     EngineError::Tables(e)
 }
 
@@ -126,7 +126,7 @@ struct View {
 
 impl View {
     fn new(font: &SfntFont) -> Result<Self> {
-        Ok(Self { bytes: fontcraft_tables::write(font, &fontcraft_tables::WriteOptions::default())? })
+        Ok(Self { bytes: glyphcraft_tables::write(font, &glyphcraft_tables::WriteOptions::default())? })
     }
 
     fn font(&self) -> Result<FontRef<'_>> {
@@ -330,7 +330,7 @@ fn upm(f: &FontRef<'_>) -> Result<f64> {
 }
 
 fn code_points(f: &FontRef<'_>) -> BTreeSet<u32> {
-    f.charmap().mappings().take(fontcraft_tables::limits::MAX_CODE_POINTS).filter(|(_, g)| g.to_u32() != 0).map(|(cp, _)| cp).collect()
+    f.charmap().mappings().take(glyphcraft_tables::limits::MAX_CODE_POINTS).filter(|(_, g)| g.to_u32() != 0).map(|(cp, _)| cp).collect()
 }
 
 fn glyph_name(f: &FontRef<'_>, gid: usize) -> Option<String> {
@@ -374,7 +374,7 @@ fn set(font: &SfntFont, table: Tag, fields: &[(&str, PatchValue)], changes: &mut
     for (name, new) in fields {
         let old = patch::read_field(font, table, name)?;
         if old != *new {
-            let label = format!("{}.{name}", fontcraft_tables::sfnt::tag_str(table).trim_end());
+            let label = format!("{}.{name}", glyphcraft_tables::sfnt::tag_str(table).trim_end());
             changes.push(&label, value_json(&old), value_json(new));
             changed.push(((*name).to_string(), new.clone()));
         }
@@ -399,7 +399,7 @@ fn os2_upgrade(view: &View) -> Result<Os2Upgrade> {
     let pages = code_pages::bits_for(|cp| points.contains(&cp));
     let boxes = glyph_boxes(&f)?;
     let top = |c: char| f.charmap().map(c).and_then(|g| boxes.get(g.to_u32() as usize).copied().flatten()).map_or(0, |[_, _, _, y1]| y1);
-    let max_context = fontcraft_tables::layout_install::max_context(&fontcraft_tables::read(&view.bytes, 0)?).unwrap_or(0);
+    let max_context = glyphcraft_tables::layout_install::max_context(&glyphcraft_tables::read(&view.bytes, 0)?).unwrap_or(0);
     Ok(Os2Upgrade {
         code_page_range: [pages as u32, (pages >> 32) as u32],
         x_height: top('x'),
@@ -540,7 +540,7 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
                 return Ok(na("the maxp table is not version 1.0"));
             }
             let mut out = font.clone();
-            fontcraft_tables::ttx::read_core::recalc_compiled_maxp(&mut out).map_err(tables_err)?;
+            glyphcraft_tables::ttx::read_core::recalc_compiled_maxp(&mut out).map_err(tables_err)?;
             // maxp.recalc also writes the head box and flags bit 1, as the reference does.
             for (table, names) in [
                 (
@@ -552,7 +552,7 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
                 for name in names {
                     let (old, new) = (patch::read_field(font, table, name)?, patch::read_field(&out, table, name)?);
                     if old != new {
-                        let label = format!("{}.{name}", fontcraft_tables::sfnt::tag_str(table).trim_end());
+                        let label = format!("{}.{name}", glyphcraft_tables::sfnt::tag_str(table).trim_end());
                         changes.push(&label, value_json(&old), value_json(&new));
                     }
                 }
@@ -672,7 +672,7 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
             )?)
         }
         "OS/2.usWeightClass" => {
-            let axes = fontcraft_tables::variations::fvar_axes(font).unwrap_or_default();
+            let axes = glyphcraft_tables::variations::fvar_axes(font).unwrap_or_default();
             let Some(wght) = axes.iter().find(|a| &a.tag == b"wght") else { return Ok(na("the font has no wght axis")) };
             Ok(set(font, *b"OS/2", &[("usWeightClass", num(wght.default.trunc().clamp(1.0, 1000.0)))], changes)?)
         }
@@ -811,7 +811,7 @@ pub(super) fn recalculate(font: &SfntFont, fields: Option<&[&'static str]>, valu
                 message: format!("`values` key `{name}` is not `table.field`"),
             });
         };
-        let tag = fontcraft_tables::sfnt::parse_tag(table).map_err(tables_err)?;
+        let tag = glyphcraft_tables::sfnt::parse_tag(table).map_err(tables_err)?;
         out = set(&out, tag, &[(field, value.clone())], &mut changes)?;
     }
     Ok((out, changes.0))

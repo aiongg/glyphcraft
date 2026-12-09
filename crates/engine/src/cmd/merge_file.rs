@@ -1,4 +1,4 @@
-//! `font.merge` (M12.23; `fontcraft_tables::merge`).
+//! `font.merge` (M12.23; `glyphcraft_tables::merge`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web.
@@ -12,14 +12,14 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_tables::convert::{PsSource, read_postscript};
-use fontcraft_tables::merge::{
+use glyphcraft_tables::convert::{PsSource, read_postscript};
+use glyphcraft_tables::merge::{
     Duplicates, LayoutMode, MapHeader, MergeOptions, glyph_font_dicts, merge_with_report, parse_cid_info, parse_glyph_map,
 };
-use fontcraft_tables::reorder::{glyph_code_points, glyph_names};
-use fontcraft_tables::sfnt::parse_tag;
-use fontcraft_tables::ttx::{ImportOptions, import_tree};
-use fontcraft_tables::{SfntFont, TableOrder, WriteOptions};
+use glyphcraft_tables::reorder::{glyph_code_points, glyph_names};
+use glyphcraft_tables::sfnt::parse_tag;
+use glyphcraft_tables::ttx::{ImportOptions, import_tree};
+use glyphcraft_tables::{SfntFont, TableOrder, WriteOptions};
 use serde_json::{Value, json};
 
 use super::file_io::{self, OutputRequest};
@@ -95,8 +95,8 @@ fn merge_fonts(_: &mut Session, v: &Value) -> Result<Value> {
         Some(path) => Some(read_font(Path::new(path), None, "the hint font", &mut notes)?.0),
     };
     let items = p.array("fonts")?;
-    if items.len() > fontcraft_tables::limits::MAX_MERGE_FONTS {
-        return Err(p.bad(format!("`fonts` lists more than {} fonts", fontcraft_tables::limits::MAX_MERGE_FONTS)));
+    if items.len() > glyphcraft_tables::limits::MAX_MERGE_FONTS {
+        return Err(p.bad(format!("`fonts` lists more than {} fonts", glyphcraft_tables::limits::MAX_MERGE_FONTS)));
     }
 
     let mut fonts: Vec<SfntFont> = Vec::with_capacity(items.len());
@@ -140,7 +140,7 @@ fn merge_fonts(_: &mut Session, v: &Value) -> Result<Value> {
     }
     let (bytes, left_behind) = match target {
         Some(t) => super::convert_file::convert_to(&font, t)?,
-        None => (fontcraft_tables::write(&font, &WriteOptions { order: TableOrder::Recommended })?, Vec::new()),
+        None => (glyphcraft_tables::write(&font, &WriteOptions { order: TableOrder::Recommended })?, Vec::new()),
     };
     let extension = target.map(|t| match t {
         "ttf" => "ttf",
@@ -181,7 +181,7 @@ fn read_font(path: &Path, face: Option<&Params<'_>>, what: &str, notes: &mut Vec
             Some(p) => super::dehint::face_index(p, &file.bytes)?,
             None => 0,
         };
-        return Ok((fontcraft_tables::read(&file.bytes, index)?, None));
+        return Ok((glyphcraft_tables::read(&file.bytes, index)?, None));
     }
     let Some(program) = PsSource::sniff(&file.bytes) else {
         return Err(EngineError::Unsupported(format!("merging {}: give compiled fonts, Type 1 fonts or bare CFF tables", path.display())));
@@ -338,8 +338,8 @@ fn select(item: &str, names: &[String], code_points: &[Vec<u32>], set: &mut [boo
 #[cfg(not(target_arch = "wasm32"))]
 mod tests {
     use super::*;
-    use fontcraft_compile::{Flavour, Options, compile};
-    use fontcraft_model::{Font, Path, Shape};
+    use glyphcraft_compile::{Flavour, Options, compile};
+    use glyphcraft_model::{Font, Path, Shape};
 
     fn font_bytes(family: &str, glyphs: &[(&str, u32, f64)]) -> Vec<u8> {
         flavoured_bytes(family, glyphs, Flavour::TrueType)
@@ -360,7 +360,7 @@ mod tests {
 
     #[test]
     fn font_merge_writes_one_font_and_leaves_the_inputs() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-merge-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-merge-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (a, b) = (dir.join("A.ttf"), dir.join("B.ttf"));
         let (bytes_a, bytes_b) = (font_bytes("Merge A", &[("A", 0x41, 600.0)]), font_bytes("Merge B", &[("B", 0x42, 500.0)]));
@@ -375,7 +375,7 @@ mod tests {
         assert_eq!(result["output"], json!(out.display().to_string()));
         let names: Vec<&str> = result["glyphs"].as_array().unwrap().iter().map(|g| g["name"].as_str().unwrap()).collect();
         assert!(names.contains(&"A") && names.contains(&"B") && names.contains(&".notdef.1"), "{names:?}");
-        let merged = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+        let merged = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
         assert_eq!(glyph_names(&merged).unwrap().len(), names.len());
         assert_eq!(std::fs::read(&a).unwrap(), bytes_a, "the inputs are never changed");
 
@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn cff_fonts_merge_into_a_cid_keyed_font_program() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-merge-cid-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-merge-cid-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (a, b) = (dir.join("A.otf"), dir.join("B.otf"));
         std::fs::write(&a, flavoured_bytes("Cid A", &[("A", 0x41, 600.0)], Flavour::Cff)).unwrap();

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fontcraft_model::{Glyph, Layer, Snippet};
+use glyphcraft_model::{Glyph, Layer, Snippet};
 use skrifa::raw::TableProvider;
 use skrifa::{FontRef, MetadataProvider};
 

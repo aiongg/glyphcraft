@@ -5,18 +5,18 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Layer;
-use fontcraft_geom::Point;
-use fontcraft_tools::{Item, Selection};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Layer;
+use glyphcraft_geom::Point;
+use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
 use super::BATCH;
 use crate::app::context_menu::{self, Space};
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas::text::TEXT_TOOL;
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.status.clear();
     app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
     app.drain();
@@ -25,8 +25,8 @@ fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
 
 /// Glyphs A, B, C with a square off the middle and the metrics key `=H` out of date, in two masters; B has a third layer
 /// `bk`. A is shown in the edit view, in the second master, `m02`.
-fn app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.session
         .edit("setup", |font| {
             let mut m = font.default_master().unwrap().clone();
@@ -66,13 +66,13 @@ fn app() -> FontCraftApp {
 }
 
 /// Every layer of the font as text, by glyph and layer id.
-fn layers(app: &FontCraftApp) -> BTreeMap<(String, String), String> {
+fn layers(app: &GlyphCraftApp) -> BTreeMap<(String, String), String> {
     let font = app.session.font().unwrap();
     font.glyphs.iter().flat_map(|g| g.layers.iter().map(|l| ((g.name.clone(), l.id.clone()), format!("{l:?}"))).collect::<Vec<_>>()).collect()
 }
 
 /// The layers that differ from `before`.
-fn changed(app: &FontCraftApp, before: &BTreeMap<(String, String), String>) -> Vec<(String, String)> {
+fn changed(app: &GlyphCraftApp, before: &BTreeMap<(String, String), String>) -> Vec<(String, String)> {
     let now = layers(app);
     before.iter().filter(|(key, text)| now.get(*key) != Some(*text)).map(|(key, _)| key.clone()).collect()
 }
@@ -82,7 +82,7 @@ fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
 }
 
 /// Text mode with the text A, B, C: A and B selected, B in its own layer `bk`.
-fn select_text(app: &mut FontCraftApp) {
+fn select_text(app: &mut GlyphCraftApp) {
     app.sent.push(Msg::View(ViewMsg::SelectTool(TEXT_TOOL)));
     app.drain();
     shell(app, "editView.setText", json!({"glyphs": ["A", "B", "C"]}));
@@ -173,7 +173,7 @@ fn a_fired_command_changes_the_font_view_selection_only() {
         app.status.clear();
         app.fire(CommandRef::new(id));
         app.drain();
-        let label = fontcraft_engine::find_command(id).unwrap().label;
+        let label = glyphcraft_engine::find_command(id).unwrap().label;
         if app.dialogs.open.is_none() {
             assert_eq!(app.status, format!("{label}: select a glyph first"));
         }
@@ -215,14 +215,14 @@ fn a_played_key_with_nothing_selected_in_font_view_refuses() {
 #[test]
 fn every_menu_command_on_a_layer_is_told_which() {
     let mut app = app();
-    let specs: Vec<_> = fontcraft_engine::cmd::command_specs()
+    let specs: Vec<_> = glyphcraft_engine::cmd::command_specs()
         .iter()
-        .filter(|s| !s.menu.is_empty() && s.targets.contains(&fontcraft_engine::params::TargetKind::Glyphs) && s.params.contains("layer?"))
+        .filter(|s| !s.menu.is_empty() && s.targets.contains(&glyphcraft_engine::params::TargetKind::Glyphs) && s.params.contains("layer?"))
         .filter(|s| s.params.split('→').next().is_some_and(|given| given.contains("layer?")))
         .collect();
     assert!(specs.len() > 20, "{}", specs.len());
     let names_layer = |command: &CommandRef| ["layer", "layers"].iter().any(|k| command.params.get(*k).is_some()) || command.id == BATCH;
-    let without = |app: &mut FontCraftApp| -> Vec<&'static str> {
+    let without = |app: &mut GlyphCraftApp| -> Vec<&'static str> {
         specs.iter().filter(|s| !names_layer(&app.with_targets(CommandRef::new(s.id)))).map(|s| s.id).collect()
     };
     const EVERY_MASTER: [&str; 2] = ["font.detectComposites", "path.findOutlinePattern"];

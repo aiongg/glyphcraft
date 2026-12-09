@@ -7,7 +7,7 @@ use craft::ui::runtime::commands::CommandRef;
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::font_view::{
     Column, MAX_CELL_SIZE, MAX_SEARCH_BYTES, MAX_STRIKE_MAGNIFICATION, MIN_CELL_SIZE, SEARCH_FIELDS, Sort, StrikeView, ViewMode,
 };
@@ -94,14 +94,14 @@ const COMMANDS: &[UiCommand] = &[
 ];
 
 /// Gives the keyboard to Font View's search field on the next pass, while Font View shows.
-pub fn focus_search(app: &mut FontCraftApp) -> Result<(), String> {
+pub fn focus_search(app: &mut GlyphCraftApp) -> Result<(), String> {
     if app.font_view_shows() {
         app.view.font_view.focus_search = true;
     }
     Ok(())
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "fontView.show" => {
@@ -111,9 +111,9 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
         "fontView.setSelection" => set_selection(app, p),
         "fontView.focusSearch" => focus_search(app),
         "view.editSelectedGlyphs" => {
-            let glyphs = match strings(p, "glyphs", fontcraft_textlayout::MAX_ITEMS)? {
+            let glyphs = match strings(p, "glyphs", glyphcraft_textlayout::MAX_ITEMS)? {
                 Some(list) => list,
-                None => app.view.font_view.selected.iter().take(fontcraft_textlayout::MAX_ITEMS).cloned().collect(),
+                None => app.view.font_view.selected.iter().take(glyphcraft_textlayout::MAX_ITEMS).cloned().collect(),
             };
             super::tabs::edit_glyphs(app, &glyphs)
         }
@@ -165,7 +165,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// `view.setFontViewStrike`: checks the strike against the active font, then keeps it in Font View's state.
-fn set_strike(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn set_strike(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let magnification = match p.get("magnification") {
         None | Some(Value::Null) => 1,
         Some(v) => v
@@ -192,7 +192,7 @@ fn set_strike(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
     let found =
         font.bitmap_strikes.iter().filter(|s| s.ppem == ppem && depth.is_none_or(|d| s.depth == d)).min_by_key(|s| s.depth).ok_or_else(|| {
             let shown: Vec<String> = font.bitmap_strikes.iter().map(|s| s.label()).collect();
-            let label = depth.map_or_else(|| ppem.to_string(), |d| fontcraft_engine::model::strike::label(ppem, d));
+            let label = depth.map_or_else(|| ppem.to_string(), |d| glyphcraft_engine::model::strike::label(ppem, d));
             if shown.is_empty() {
                 "the font has no bitmap strikes".to_string()
             } else {
@@ -229,7 +229,7 @@ fn columns(p: &Value, key: &str) -> Result<Option<Vec<Column>>, String> {
     Ok(Some(out))
 }
 
-fn set_columns(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn set_columns(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let visible = columns(p, "visible")?;
     let order = columns(p, "order")?;
     if visible.as_ref().is_some_and(Vec::is_empty) {
@@ -248,7 +248,7 @@ fn set_columns(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn set_selection(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn set_selection(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let names = strings(p, "glyphs", MAX_SELECTION)?.ok_or("`glyphs` must be a list of glyph names")?;
     let mode = p.get("mode").and_then(Value::as_str).unwrap_or("replace");
     if !matches!(mode, "replace" | "add" | "remove") {

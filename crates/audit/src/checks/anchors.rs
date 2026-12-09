@@ -7,8 +7,8 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use fontcraft_geom::Point;
-use fontcraft_model::{Font, Glyph, Layer};
+use glyphcraft_geom::Point;
+use glyphcraft_model::{Font, Glyph, Layer};
 use read_fonts::tables::gsub::SubstitutionSubtables;
 use read_fonts::types::Tag;
 use read_fonts::{FontRef, TableProvider};

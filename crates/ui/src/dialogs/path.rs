@@ -19,8 +19,8 @@
 //!   Edit › Find Outline… runs Find All, then shows the matches with Replace All; Edit › Replace Outline… runs Replace
 //!   All, and its actions menu copies the list of matches. Nothing changes until Replace All, one undo step.
 
-use fontcraft_engine::Session;
-use fontcraft_model::{MAX_COORDINATE, MAX_NAME_LEN, Metrics, metric};
+use glyphcraft_engine::Session;
+use glyphcraft_model::{MAX_COORDINATE, MAX_NAME_LEN, Metrics, metric};
 use serde_json::{Map, Value, json};
 
 use super::fields::Field;
@@ -97,7 +97,7 @@ const ORIGINS: [(&str, &str); 5] = [
     ("baseline", "Baseline"),
 ];
 
-fn transform_fields(_: &fontcraft_engine::Session) -> Vec<Field> {
+fn transform_fields(_: &glyphcraft_engine::Session) -> Vec<Field> {
     vec![
         Field::number("translateX", "X", -MAX_COORDINATE, MAX_COORDINATE, 0.0, "Horizontal move in font units, after the scale and slant")
             .in_group("Translate"),
@@ -129,7 +129,7 @@ fn transform_fields(_: &fontcraft_engine::Session) -> Vec<Field> {
 
 /// Field values from `dialog.open`'s parameters in the command's shape: `translate: {x, y}`,
 /// `scale: {x, y?}` (a missing or equal `y` keeps the lock on), `cursivy: bool`.
-fn transform_given(_: &fontcraft_engine::Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+fn transform_given(_: &glyphcraft_engine::Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let mut out = Map::new();
     for (key, value) in p {
         match (key.as_str(), value) {
@@ -186,7 +186,7 @@ fn transform_link(v: &mut Map<String, Value>, changed: &str) {
 
 // ── Transform Metrics ───────────────────────────────────────────────────────────────────────────────────────────────
 
-/// The command's ranges (`fontcraft_spacing::WIDTH_RANGE`, `SIDEBEARING_RANGE`).
+/// The command's ranges (`glyphcraft_spacing::WIDTH_RANGE`, `SIDEBEARING_RANGE`).
 const MAX_WIDTH: f64 = 65_535.0;
 const MIN_SIDEBEARING: f64 = -32_768.0;
 const MAX_SIDEBEARING: f64 = 32_767.0;
@@ -250,7 +250,7 @@ fn metrics_params(v: &Map<String, Value>) -> Map<String, Value> {
 
 // ── Stem filters ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// The widest stem the filters look for (`fontcraft_pathops::stem_filters::MAX_FILTER_STEM`).
+/// The widest stem the filters look for (`glyphcraft_pathops::stem_filters::MAX_FILTER_STEM`).
 const MAX_STEM: f64 = 2_000.0;
 /// The command's largest weight change and added units.
 const MAX_WEIGHT: f64 = 1_000.0;

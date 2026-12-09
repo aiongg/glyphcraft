@@ -1,6 +1,6 @@
 # Control protocol
 
-`fontcraft --control <port>` listens on `127.0.0.1:<port>` (loopback only). One JSON request per
+`glyphcraft --control <port>` listens on `127.0.0.1:<port>` (loopback only). One JSON request per
 line, one JSON reply per line:
 
 ```
@@ -41,13 +41,13 @@ next frame is captured.
 ## Confining file access
 
 ```sh
-fontcraft --control 7985 --automation-read-root /work/fonts --automation-write-root /work/fonts/build
+glyphcraft --control 7985 --automation-read-root /work/fonts --automation-write-root /work/fonts/build
 ```
 
 `--automation-read-root <dir>` and `--automation-write-root <dir>` confine the files that control
-requests read and write. They are the same flags as `fontcraft-cli mcp` takes, and also come as
-`--flag=<dir>` or as the variables `FONTCRAFT_AUTOMATION_READ_ROOT` and
-`FONTCRAFT_AUTOMATION_WRITE_ROOT` (a flag replaces its variable).
+requests read and write. They are the same flags as `glyphcraft-cli mcp` takes, and also come as
+`--flag=<dir>` or as the variables `GLYPHCRAFT_AUTOMATION_READ_ROOT` and
+`GLYPHCRAFT_AUTOMATION_WRITE_ROOT` (a flag replaces its variable).
 
 - Every file a request reads (open, import, a source's linked files, images, feature includes…)
   must lie inside the read root. Every file it writes (save, export, `ui.render` and
@@ -186,7 +186,7 @@ same way, before the tools and Font View: the
 arrows move the caret, `shift` with them selects, and a character with no `cmd`, `ctrl` or `alt`
 is typed. The reply is `{queued, handled, field: true}`; a shortcut a key fires there is not named
 in it. `ui.text` types into such a field too (`{field: true}`). While a modal dialog shows over the
-window (About FontCraft, Settings, …) and no field of it has the keyboard, every key goes to the
+window (About GlyphCraft, Settings, …) and no field of it has the keyboard, every key goes to the
 window the same way, and the dialog takes it as it takes the keyboard's: `Escape` closes it. The
 reply is `{queued, handled: true, dialog: true}`. A form dialog (`ui.dialog.inspect`) takes its own
 keys first, as below.
@@ -390,12 +390,12 @@ the font.
 Any language with TCP sockets and JSON can drive the app. A client connects to
 `127.0.0.1:<port>`, writes one request per line and reads one reply per line. Send a request,
 then wait for its reply before sending the next. The clients below are complete; copy one and
-build on it. Each expects the app started with `fontcraft --control 7985`.
+build on it. Each expects the app started with `glyphcraft --control 7985`.
 
 `engine.execute` runs any command; `engine.commands` lists them with their parameters. For the
 reference app's usual script tasks, [`porting.md`](porting.md) names the commands to use. An
-agent that speaks MCP can use `fontcraft-cli mcp` instead ([`mcp.md`](mcp.md)); a script that
-works on files without the app can use `fontcraft-cli run`.
+agent that speaks MCP can use `glyphcraft-cli mcp` instead ([`mcp.md`](mcp.md)); a script that
+works on files without the app can use `glyphcraft-cli run`.
 
 ### Python
 
@@ -406,7 +406,7 @@ import json
 import socket
 
 
-class FontCraft:
+class GlyphCraft:
     def __init__(self, port=7985):
         self.sock = socket.create_connection(("127.0.0.1", port))
         self.file = self.sock.makefile("rw", encoding="utf-8", newline="\n")
@@ -425,14 +425,14 @@ class FontCraft:
         return self.request("engine.execute", {"command": command, "params": params})
 
 
-fc = FontCraft()
+fc = GlyphCraft()
 fc.run("glyph.newGlyph", name="a.alt")
 print(fc.run("spacing.getMetrics", glyph="a.alt"))
 ```
 
 ### JavaScript
 
-Node.js, no packages (save as `fontcraft.mjs`):
+Node.js, no packages (save as `glyphcraft.mjs`):
 
 ```js
 import net from "node:net";
@@ -477,13 +477,13 @@ use std::net::TcpStream;
 
 use serde_json::{Value, json};
 
-struct FontCraft {
+struct GlyphCraft {
     writer: TcpStream,
     reader: BufReader<TcpStream>,
     next_id: u64,
 }
 
-impl FontCraft {
+impl GlyphCraft {
     fn connect(port: u16) -> std::io::Result<Self> {
         let writer = TcpStream::connect(("127.0.0.1", port))?;
         let reader = BufReader::new(writer.try_clone()?);
@@ -509,7 +509,7 @@ impl FontCraft {
 }
 
 fn main() -> Result<(), String> {
-    let mut fc = FontCraft::connect(7985).map_err(|e| e.to_string())?;
+    let mut fc = GlyphCraft::connect(7985).map_err(|e| e.to_string())?;
     fc.run("glyph.newGlyph", json!({ "name": "a.alt" }))?;
     println!("{}", fc.run("spacing.getMetrics", json!({ "glyph": "a.alt" }))?);
     Ok(())

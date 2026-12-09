@@ -24,49 +24,49 @@ use craft::ui::runtime::env::{Env, Label};
 use craft::ui::style::TypeRole;
 use craft::ui::text::NumberField;
 use egui::Ui;
-use fontcraft_engine::settings::COLOR_PREFIX;
+use glyphcraft_engine::settings::COLOR_PREFIX;
 use serde_json::{Value, json};
 
 use crate::app::appearance::{EDIT_VIEW_LIGHT, FONT_VIEW_LIGHT};
 use crate::app::models::color::{Rgba8, hex, parse_hex};
 use crate::app::models::text::{DEFAULT_TEXT_VIEW_WIDTH, TEXT_VIEW_WIDTH};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::attributes::color_field;
 
 craft::ui::words! {
     /// The words of Settings › Appearance.
     pub struct AppearanceWords {
-        display_unicode: "fontcraftAppearance.displayUnicode" = "Display Unicode Value";
-        display_unicode_note: "fontcraftAppearance.displayUnicodeNote" = "Font View cells show the code point instead of a small marker.";
-        light_font_view: "fontcraftAppearance.lightFontView" = "Always use Light Mode: Font View";
-        light_edit_view: "fontcraftAppearance.lightEditView" = "Always use Light Mode: Edit View";
-        light_note: "fontcraftAppearance.lightNote" = "Keeps the view's content light while the system is in dark mode. The rest of the window follows the system.";
-        handle_size: "fontcraftAppearance.handleSize" = "Handle size";
-        mark_cloud: "fontcraftAppearance.markCloud" = "Display Mark Cloud";
-        mark_cloud_note: "fontcraftAppearance.markCloudNote" = "While an anchor is selected, the marks that attach there show on every glyph of the text.";
-        small: "fontcraftAppearance.small" = "Small";
-        regular: "fontcraftAppearance.regular" = "Regular";
-        large: "fontcraftAppearance.large" = "Large";
-        text_view_width: "fontcraftAppearance.textViewWidth" = "Text View Width";
-        text_view_width_note: "fontcraftAppearance.textViewWidthNote" = "Edit View text wraps at this length, in thousandths of an em, whatever the font's units per em.";
-        colors: "fontcraftAppearance.colors" = "Colours";
-        light: "fontcraftAppearance.light" = "Light";
-        dark: "fontcraftAppearance.dark" = "Dark";
-        light_in_use: "fontcraftAppearance.lightInUse" = "The canvas is drawn with the Light colours.";
-        dark_in_use: "fontcraftAppearance.darkInUse" = "The canvas is drawn with the Dark colours.";
-        corner_nodes: "fontcraftAppearance.cornerNodes" = "Corner Nodes";
-        smooth_nodes: "fontcraftAppearance.smoothNodes" = "Smooth Nodes";
-        alignment_zones: "fontcraftAppearance.alignmentZones" = "Alignment Zones";
-        foreground_stroke: "fontcraftAppearance.foregroundStroke" = "Foreground Layer Stroke";
-        background_stroke: "fontcraftAppearance.backgroundStroke" = "Background Layer Stroke";
-        other_layers_stroke: "fontcraftAppearance.otherLayersStroke" = "Other Layers Stroke";
-        canvas: "fontcraftAppearance.canvas" = "Canvas";
-        kerning_negative: "fontcraftAppearance.kerningNegative" = "Negative Kerning";
-        kerning_positive: "fontcraftAppearance.kerningPositive" = "Positive Kerning";
-        kerning_group_text: "fontcraftAppearance.kerningGroupText" = "Kerning Window: Groups";
-        kerning_glyph_text: "fontcraftAppearance.kerningGlyphText" = "Kerning Window: Glyphs";
-        standard: "fontcraftAppearance.standard" = "Standard";
-        standard_note: "fontcraftAppearance.standardNote" = "Standard returns every colour, light and dark, to its default.";
+        display_unicode: "glyphcraftAppearance.displayUnicode" = "Display Unicode Value";
+        display_unicode_note: "glyphcraftAppearance.displayUnicodeNote" = "Font View cells show the code point instead of a small marker.";
+        light_font_view: "glyphcraftAppearance.lightFontView" = "Always use Light Mode: Font View";
+        light_edit_view: "glyphcraftAppearance.lightEditView" = "Always use Light Mode: Edit View";
+        light_note: "glyphcraftAppearance.lightNote" = "Keeps the view's content light while the system is in dark mode. The rest of the window follows the system.";
+        handle_size: "glyphcraftAppearance.handleSize" = "Handle size";
+        mark_cloud: "glyphcraftAppearance.markCloud" = "Display Mark Cloud";
+        mark_cloud_note: "glyphcraftAppearance.markCloudNote" = "While an anchor is selected, the marks that attach there show on every glyph of the text.";
+        small: "glyphcraftAppearance.small" = "Small";
+        regular: "glyphcraftAppearance.regular" = "Regular";
+        large: "glyphcraftAppearance.large" = "Large";
+        text_view_width: "glyphcraftAppearance.textViewWidth" = "Text View Width";
+        text_view_width_note: "glyphcraftAppearance.textViewWidthNote" = "Edit View text wraps at this length, in thousandths of an em, whatever the font's units per em.";
+        colors: "glyphcraftAppearance.colors" = "Colours";
+        light: "glyphcraftAppearance.light" = "Light";
+        dark: "glyphcraftAppearance.dark" = "Dark";
+        light_in_use: "glyphcraftAppearance.lightInUse" = "The canvas is drawn with the Light colours.";
+        dark_in_use: "glyphcraftAppearance.darkInUse" = "The canvas is drawn with the Dark colours.";
+        corner_nodes: "glyphcraftAppearance.cornerNodes" = "Corner Nodes";
+        smooth_nodes: "glyphcraftAppearance.smoothNodes" = "Smooth Nodes";
+        alignment_zones: "glyphcraftAppearance.alignmentZones" = "Alignment Zones";
+        foreground_stroke: "glyphcraftAppearance.foregroundStroke" = "Foreground Layer Stroke";
+        background_stroke: "glyphcraftAppearance.backgroundStroke" = "Background Layer Stroke";
+        other_layers_stroke: "glyphcraftAppearance.otherLayersStroke" = "Other Layers Stroke";
+        canvas: "glyphcraftAppearance.canvas" = "Canvas";
+        kerning_negative: "glyphcraftAppearance.kerningNegative" = "Negative Kerning";
+        kerning_positive: "glyphcraftAppearance.kerningPositive" = "Positive Kerning";
+        kerning_group_text: "glyphcraftAppearance.kerningGroupText" = "Kerning Window: Groups";
+        kerning_glyph_text: "glyphcraftAppearance.kerningGlyphText" = "Kerning Window: Glyphs";
+        standard: "glyphcraftAppearance.standard" = "Standard";
+        standard_note: "glyphcraftAppearance.standardNote" = "Standard returns every colour, light and dark, to its default.";
     }
 }
 
@@ -124,7 +124,7 @@ pub struct AppearanceModel {
 }
 
 impl AppearanceModel {
-    pub fn of(app: &FontCraftApp) -> AppearanceModel {
+    pub fn of(app: &GlyphCraftApp) -> AppearanceModel {
         let settings = app.session.settings();
         let on = |id: &str| settings.get_bool(id).unwrap_or(false);
         let color = |id: String| settings.get(&id).ok().and_then(|v| v.as_str().and_then(parse_hex));
@@ -185,7 +185,7 @@ pub fn section(ui: &mut Ui, model: &AppearanceModel, sent: &mut Vec<Msg>) {
     let mut width = None;
     Field::new(words.text_view_width.clone()).show(ui, |ui, _| {
         width = NumberField::new(words.text_view_width.clone(), Bind::given(Some(model.text_view_width)))
-            .id_salt("fontcraftAppearance.textViewWidth")
+            .id_salt("glyphcraftAppearance.textViewWidth")
             .show(ui)
             .edit
             .events
@@ -209,7 +209,7 @@ pub fn section(ui: &mut Ui, model: &AppearanceModel, sent: &mut Vec<Msg>) {
             Text::new(label.clone()).show(ui);
             for (dark, color, set_name) in [(false, row.light, &words.light), (true, row.dark, &words.dark)] {
                 let well = Label::from(format!("{} ({})", label.as_str(), set_name.as_str()));
-                if let Some(picked) = color_field(ui, &well, color, ("fontcraftAppearance.color", row.item, dark)) {
+                if let Some(picked) = color_field(ui, &well, color, ("glyphcraftAppearance.color", row.item, dark)) {
                     sent.push(set(&color_id(row.item, dark), json!(hex(picked))));
                 }
             }
@@ -232,11 +232,11 @@ mod tests {
     use craft::host::Host;
     use craft::ui::testing::Fixture;
     use egui::{Key, Modifiers};
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::{AppearanceModel, section};
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
     fn shown(model: AppearanceModel) -> (Fixture, Rc<RefCell<Vec<Msg>>>) {
         let posted = Rc::new(RefCell::new(Vec::<Msg>::new()));
@@ -254,7 +254,7 @@ mod tests {
     /// commands, and the posted commands change the settings the canvas reads.
     #[test]
     fn appearance_controls_write_their_settings() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let model = AppearanceModel::of(&app);
         assert_eq!(model.colors.len(), 11);
         assert_eq!(model.handle_size, "regular");

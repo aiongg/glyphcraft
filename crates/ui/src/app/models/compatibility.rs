@@ -2,7 +2,7 @@
 //! placed beside it, with its shapes, its segments coloured by how they match the rest of their group, and the lines
 //! that join corresponding start nodes, component centres and anchors.
 //!
-//! Layers are compared as `fontcraft_interp::compat` compares them: the shapes are the paths and components (images
+//! Layers are compared as `glyphcraft_interp::compat` compares them: the shapes are the paths and components (images
 //! left out), matched by index within a group of layers. The main sources (master layers in master order, then
 //! intermediate layers) form group 0; each alternate set is a group of its own, drawn after a wider gap. Each layer
 //! starts where the one before it ends plus a gap and sits a little higher, so the joining lines run on a slant. The
@@ -14,11 +14,11 @@
 use std::collections::BTreeSet;
 
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::interp::labels::layer_title;
-use fontcraft_engine::interp::{ANGLE_WARNING_DEGREES, Designspace, GlyphSources};
-use fontcraft_engine::model::{Component, Font, Glyph, Layer, Path, Shape};
-use fontcraft_geom::{Affine, BezPath, ParamCurveNearest, PathSeg, Piece, Point, segments};
-use fontcraft_tools::Selection;
+use glyphcraft_engine::interp::labels::layer_title;
+use glyphcraft_engine::interp::{ANGLE_WARNING_DEGREES, Designspace, GlyphSources};
+use glyphcraft_engine::model::{Component, Font, Glyph, Layer, Path, Shape};
+use glyphcraft_geom::{Affine, BezPath, ParamCurveNearest, PathSeg, Piece, Point, segments};
+use glyphcraft_tools::Selection;
 
 use super::incompatibility::Bar;
 use super::{ProjectCx, Stamp};
@@ -378,7 +378,7 @@ fn place_layer(font: &Font, layer: &Layer, offset: (f64, f64), others: &[&Layer]
 
 /// The centre of a component's outline, or its offset when it has none.
 fn centre(font: &Font, c: &Component, master: &str) -> Point {
-    use fontcraft_geom::Shape as _;
+    use glyphcraft_geom::Shape as _;
     let fallback = c.affine() * Point::ZERO;
     match font.component_outline(c, master) {
         Ok(path) if !path.elements().is_empty() => {
@@ -460,7 +460,7 @@ fn segment_states(font: &Font, layer: &Layer, others: &[&Layer], notes: &mut usi
 }
 
 /// One segment of `p` against path `q`.
-fn compare(p: &Path, q: &Path, seg: &fontcraft_geom::Segment) -> Option<Difference> {
+fn compare(p: &Path, q: &Path, seg: &glyphcraft_geom::Segment) -> Option<Difference> {
     let (here, there) = (p.nodes.len(), q.nodes.len());
     let first = match p.nodes.iter().zip(&q.nodes).position(|(m, n)| m.kind != n.kind) {
         // The node counts say more than where the kinds first part.
@@ -641,7 +641,7 @@ fn probe_links(placed: &[Placed], layers: &[&Layer], current: &Layer, points: &B
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
-    use fontcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+    use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
 
     use super::{LinkKind, MAX_LINES, model_of, placed_layers, probe_links};
 

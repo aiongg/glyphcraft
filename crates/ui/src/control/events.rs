@@ -1,5 +1,5 @@
 //! What happened in the app, for agents: `events.list` and `events.clear` read a ring of the last [`EVENT_RING`]
-//! entries. Commands are recorded as they run ([`FontCraftApp::apply`]); documents opened, saved and closed, and
+//! entries. Commands are recorded as they run ([`GlyphCraftApp::apply`]); documents opened, saved and closed, and
 //! dialogs opened and closed, are found by comparing the app with what [`observe`] saw last, so they are caught
 //! whichever path changed them.
 
@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::{Method, object};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub const METHODS: &[(&str, Method)] = &[("events.list", list), ("events.clear", clear)];
 
@@ -105,7 +105,7 @@ fn clip(text: &str) -> &str {
 
 /// Compares the open documents and the open dialog with what it saw last, and records what changed. The first call
 /// only records the start.
-pub fn observe(app: &mut FontCraftApp) {
+pub fn observe(app: &mut GlyphCraftApp) {
     let documents: Vec<SeenDocument> = app
         .session
         .documents()
@@ -148,7 +148,7 @@ pub fn observe(app: &mut FontCraftApp) {
 /// `{since?}` → `{events: [{seq, kind, …}], last, dropped}`: the entries after sequence number `since` (default 0:
 /// all the ring holds), oldest first. `last` is the newest sequence number, to pass as `since` next time; `dropped`
 /// is true when entries after `since` have already left the ring.
-fn list(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn list(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     let params = object("events.list", params)?;
     let since = match params.get("since") {
         None | Some(Value::Null) => 0,
@@ -161,7 +161,7 @@ fn list(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
 }
 
 /// `{}` → `{cleared}`: empties the ring. Sequence numbers keep counting.
-fn clear(app: &mut FontCraftApp, _: &Value) -> Result<Value, String> {
+fn clear(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
     let events = &mut app.control.events;
     let cleared = events.ring.len();
     events.ring.clear();

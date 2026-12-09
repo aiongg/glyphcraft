@@ -4,7 +4,7 @@
 //! (Apache-2.0; see `NOTICE`). A smart glyph has properties (`GlyphInfo::parts`) and, per master,
 //! pole layers that each draw one end of every property's range. A component of it with values
 //! for those properties is drawn by interpolating the pole layers' nodes with a variation model
-//! ([`fontcraft_geom::variation`]): the first pole layer of the component's master (its master
+//! ([`glyphcraft_geom::variation`]): the first pole layer of the component's master (its master
 //! layer when that is a pole layer) is the default location, the others sit at −1 or 1 on each property where their end differs from the
 //! default's. Smart components inside pole layers are drawn first. The component's transform is
 //! applied, and contours are reversed when it flips them.
@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 
-use fontcraft_geom::variation::{VariationModel, normalize_value};
+use glyphcraft_geom::variation::{VariationModel, normalize_value};
 
 use crate::{Anchor, Component, Font, Glyph, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, Shape, Transform};
 
@@ -195,7 +195,7 @@ impl<'a> Ctx<'a> {
                 Shape::Path(p) => {
                     for n in &mut p.nodes {
                         if let Some(&[x, y]) = next.next() {
-                            let moved = affine * fontcraft_geom::Point::new(x, y);
+                            let moved = affine * glyphcraft_geom::Point::new(x, y);
                             (n.x, n.y) = (moved.x, moved.y);
                         }
                     }

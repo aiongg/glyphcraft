@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use super::params::{flag, quoted, string};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// The views of the selected table: the `view` parameter.
 pub const VIEWS: [&str; 3] = ["fields", "ttx", "differences"];
@@ -36,7 +36,7 @@ pub const MAX_DUMPED_TABLE: u64 = 4 * 1024 * 1024;
 const MAX_PARAM_TEXT: usize = 4_096;
 /// Most levels of a `record` list.
 const MAX_RECORD_DEPTH: usize = 64;
-/// Most tables a list holds (`fontcraft_tables::limits::MAX_TABLES`), with the other font's.
+/// Most tables a list holds (`glyphcraft_tables::limits::MAX_TABLES`), with the other font's.
 const MAX_TABLE_ROWS: usize = 2_048;
 /// Children of the selected record the command returns.
 const MAX_RETURNED_RECORDS: usize = 100;
@@ -202,7 +202,7 @@ impl Default for TableViewerState {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "tableViewer.show" => show_command(app, &command.params),
         "tableViewer.openFont" | "tableViewer.compareWithFile" => {
@@ -215,7 +215,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// Whether the Table Viewer shows.
-pub fn shows(app: &FontCraftApp) -> bool {
+pub fn shows(app: &GlyphCraftApp) -> bool {
     app.view.workspace.layout().panel_state(&PanelId::TableViewer) != craft::behavior::dock::PanelState::Hidden
 }
 
@@ -246,11 +246,11 @@ fn index(p: &Value, key: &str) -> Result<Option<u64>, String> {
     }
 }
 
-fn query(app: &mut FontCraftApp, id: &str, params: &Value) -> Result<Value, String> {
+fn query(app: &mut GlyphCraftApp, id: &str, params: &Value) -> Result<Value, String> {
     app.session.query(id, params).map_err(|e| e.to_string())
 }
 
-fn show_command(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if !p.is_null() && !p.is_object() {
         return Err("the parameters must be a JSON object".into());
     }
@@ -452,7 +452,7 @@ fn str_of(v: &Value, key: &str) -> Option<String> {
 }
 
 /// The table list: `tables.show` with no levels below each table.
-fn load_tables(app: &mut FontCraftApp, font: &str, face: u64) -> Result<Vec<TableRow>, String> {
+fn load_tables(app: &mut GlyphCraftApp, font: &str, face: u64) -> Result<Vec<TableRow>, String> {
     let mut out = query(app, "tables.show", &json!({ "font": font, "face": face, "depth": 0 }))?;
     let Some(Value::Array(tables)) = out.get_mut("tables").map(Value::take) else {
         return Err("tables.show returned no table list".into());
@@ -479,7 +479,7 @@ fn load_tables(app: &mut FontCraftApp, font: &str, face: u64) -> Result<Vec<Tabl
 type Status = (String, String, Option<u64>);
 
 /// The font compared with `other` byte by byte, table by table (`font.diff`).
-fn load_compare(app: &mut FontCraftApp, font: &str, face: u64, other: &str) -> Result<(Compare, Vec<Status>), String> {
+fn load_compare(app: &mut GlyphCraftApp, font: &str, face: u64, other: &str) -> Result<(Compare, Vec<Status>), String> {
     let out = query(app, "font.diff", &json!({ "a": font, "b": other, "faceA": face, "detail": "offset" }))?;
     let Some(tables) = out.get("tables").and_then(Value::as_object) else {
         return Err(format!("{} is not a font file to compare with", clip(other)));
@@ -518,7 +518,7 @@ fn apply_compare(rows: &mut Vec<TableRow>, statuses: &[Status]) {
 
 /// Reads what the current view of the selected table needs and does not have yet. A failure is
 /// kept as the view's note: the window still shows the table list.
-fn load_view(app: &mut FontCraftApp, st: &TableViewerState, data: &mut Data) {
+fn load_view(app: &mut GlyphCraftApp, st: &TableViewerState, data: &mut Data) {
     let row = data.tables.iter().find(|t| t.tag == st.table).cloned().unwrap_or_default();
     match st.view.as_str() {
         "ttx" if data.ttx.is_none() => {
@@ -562,7 +562,7 @@ fn too_large(row: &TableRow) -> Pane<Text> {
 }
 
 /// The TTX or hex text of the selected table (`font.dumpTables`).
-fn dump(app: &mut FontCraftApp, st: &TableViewerState, format: &str) -> Pane<Text> {
+fn dump(app: &mut GlyphCraftApp, st: &TableViewerState, format: &str) -> Pane<Text> {
     let params = json!({ "font": st.font, "face": st.face, "tables": [st.table], "format": format });
     match query(app, "font.dumpTables", &params) {
         Ok(mut out) => match out.get_mut("text").map(Value::take) {
@@ -574,7 +574,7 @@ fn dump(app: &mut FontCraftApp, st: &TableViewerState, format: &str) -> Pane<Tex
 }
 
 /// The decoded comparison of the selected table (`font.diff`).
-fn load_diff(app: &mut FontCraftApp, st: &TableViewerState) -> Pane<Text> {
+fn load_diff(app: &mut GlyphCraftApp, st: &TableViewerState) -> Pane<Text> {
     let params = json!({ "a": st.font, "b": st.compare_with, "faceA": st.face, "tables": [st.table], "detail": "fields" });
     let out = match query(app, "font.diff", &params) {
         Ok(out) => out,
@@ -599,7 +599,7 @@ fn load_diff(app: &mut FontCraftApp, st: &TableViewerState) -> Pane<Text> {
 
 /// `tables.show` from `path` (a table tag or a record path), `depth` levels down, with offsets:
 /// the node and whether the engine left records out.
-fn load_tree(app: &mut FontCraftApp, st: &TableViewerState, path: &str, depth: u64) -> Result<(Value, bool), String> {
+fn load_tree(app: &mut GlyphCraftApp, st: &TableViewerState, path: &str, depth: u64) -> Result<(Value, bool), String> {
     let mut params = json!({ "font": st.font, "face": st.face, "depth": depth.min(1_000), "offsets": true });
     if let Some(obj) = params.as_object_mut() {
         if path.contains(['.', '[']) {
@@ -741,7 +741,7 @@ fn record_of(tree: &Tree, id: u32) -> Vec<u32> {
 
 /// Reads the children of node `target` (and `extra` levels more) when they are not held: from
 /// the nearest record a path can name, since record names may hold periods.
-fn expand(app: &mut FontCraftApp, st: &TableViewerState, tree: &mut Tree, target: u32, extra: u64) -> Result<(), String> {
+fn expand(app: &mut GlyphCraftApp, st: &TableViewerState, tree: &mut Tree, target: u32, extra: u64) -> Result<(), String> {
     let Some(node) = tree.nodes.get(target as usize) else { return Err("no such record".into()) };
     if !node.children.is_empty() || node.more == 0 {
         return Ok(());
@@ -829,7 +829,7 @@ fn held_target(tree: &Tree, target: &Target) -> Option<u32> {
 }
 
 /// The node `target` names, reading levels that are not held.
-fn select(app: &mut FontCraftApp, st: &TableViewerState, tree: &mut Tree, target: &Target) -> Result<u32, String> {
+fn select(app: &mut GlyphCraftApp, st: &TableViewerState, tree: &mut Tree, target: &Target) -> Result<u32, String> {
     let mut at = 0u32;
     for i in 0..target.len() {
         let remaining = u64::try_from(target.len() - i).unwrap_or(0);
@@ -1004,7 +1004,7 @@ fn node_json(node: &Node) -> Value {
 }
 
 /// The viewer as `ui.inspect` reports it, under `tableViewer`.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     state.insert("tableViewer".into(), viewer_json(&app.view.table_viewer, shows(app)));
 }
 
@@ -1117,7 +1117,7 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::{Host, Picked, ScriptedFiles};
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::{Value, json};
 
     use super::*;
@@ -1126,7 +1126,7 @@ mod tests {
     /// Two fonts exported from code: A a 500-unit square in the first, a 300-unit one in the second, so `glyf`,
     /// `hmtx` and the tables that hold their sums differ.
     fn two_fonts(name: &str) -> (PathBuf, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("fontcraft-ui-table-viewer-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-table-viewer-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let export = |size: u32, file: &str| {
             let path = dir.join(file);
@@ -1146,7 +1146,7 @@ mod tests {
         let answers = [Picked::Paths(vec![first.clone()]), Picked::Paths(vec![second.clone()])];
         let chooser = Arc::new(ScriptedFiles::answering(answers));
         let host = Host::builder(APP).files(chooser.clone()).build();
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
         for id in ["tableViewer.openFont", "tableViewer.compareWithFile"] {
             app.sent.push(Msg::Shell(CommandRef::new(id)));
             // The first pass asks; the next runs the command with the file picked.
@@ -1160,7 +1160,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(first.parent().unwrap());
     }
 
-    fn viewer(app: &mut FontCraftApp, params: Value) -> Result<Value, String> {
+    fn viewer(app: &mut GlyphCraftApp, params: Value) -> Result<Value, String> {
         app.run_now(Msg::Shell(CommandRef::with_params("tableViewer.show", params)), false)?;
         let mut state = Map::new();
         inspect(app, &mut state);
@@ -1171,7 +1171,7 @@ mod tests {
     fn table_viewer_shows_what_tables_show_and_font_diff_read_and_refused_changes_change_nothing() {
         let (first, second) = two_fonts("compare");
         let (a, b) = (first.to_string_lossy().into_owned(), second.to_string_lossy().into_owned());
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let out = viewer(&mut app, json!({"font": a})).unwrap();
         assert_eq!(out["open"], true, "the command shows the panel");
         let listed = app.session.query("tables.show", &json!({"font": a, "depth": 0})).unwrap();

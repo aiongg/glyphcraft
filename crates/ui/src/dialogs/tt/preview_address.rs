@@ -25,11 +25,11 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::Ui;
-use fontcraft_textlayout::Item;
+use glyphcraft_textlayout::Item;
 use serde_json::{Map, Value, json};
 
 use crate::app::preview_host::{FONT_FILE, Scope, Site};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 pub const ID: &str = "hint.tt.showPreviewAddress";
 /// The smallest and the largest pixel size on the page, as in the Hinting Preview.
@@ -38,22 +38,22 @@ pub const MAX_SIZE: u32 = 80;
 /// Most characters of sample text on the page (each is set once per size).
 pub const MAX_TEXT_CHARS: usize = 500;
 /// The family name the page gives the served font in its `@font-face` rule.
-const PAGE_FAMILY: &str = "FontCraft Hinting Preview";
+const PAGE_FAMILY: &str = "GlyphCraft Hinting Preview";
 
 pub const PARAMS: &str = "{close?: bool (true closes the dialog and stops the server), text?: string (the sample text, at most 500 characters; default the edit view's glyphs, by their characters, leaving out glyphs without one), instance?: string (a static instance by name, `#n` for an unnamed one; default the first exported static instance, else the first master), thisComputerOnly?: bool (true serves this computer only; default the local network)} builds the instance as TrueType as File › Export would, starts a web server for a page that sets the text at every pixel size from 8 to 80 in that font, and opens the Preview Address dialog with the page's address. Run again while the dialog is open, it serves the font as it is now at the same address. Desktop app only";
 
 craft::ui::words! {
     /// The words of the Preview Address dialog.
     pub struct PreviewAddressWords {
-        title: "fontcraftPreviewAddress.title" = "Preview Address";
-        intro: "fontcraftPreviewAddress.intro" = "Open this address in a web browser to see the hinted preview:";
-        copy: "fontcraftPreviewAddress.copy" = "Copy";
-        network: "fontcraftPreviewAddress.network" = "While this window is open, any device on the local network that has the address can load the font.";
-        this_computer: "fontcraftPreviewAddress.thisComputer" = "Only browsers on this computer can open the address.";
-        only_here: "fontcraftPreviewAddress.onlyHere" = "Only this computer";
-        update: "fontcraftPreviewAddress.update" = "Update";
-        update_tip: "fontcraftPreviewAddress.updateTip" = "Serve the font as it is now; reload the page to see it";
-        done: "fontcraftPreviewAddress.done" = "Done";
+        title: "glyphcraftPreviewAddress.title" = "Preview Address";
+        intro: "glyphcraftPreviewAddress.intro" = "Open this address in a web browser to see the hinted preview:";
+        copy: "glyphcraftPreviewAddress.copy" = "Copy";
+        network: "glyphcraftPreviewAddress.network" = "While this window is open, any device on the local network that has the address can load the font.";
+        this_computer: "glyphcraftPreviewAddress.thisComputer" = "Only browsers on this computer can open the address.";
+        only_here: "glyphcraftPreviewAddress.onlyHere" = "Only this computer";
+        update: "glyphcraftPreviewAddress.update" = "Update";
+        update_tip: "glyphcraftPreviewAddress.updateTip" = "Serve the font as it is now; reload the page to see it";
+        done: "glyphcraftPreviewAddress.done" = "Done";
     }
 }
 
@@ -72,7 +72,7 @@ pub struct PreviewAddressState {
 }
 
 /// Runs `hint.tt.showPreviewAddress`.
-pub fn command(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+pub fn command(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let flag = |key: &str| -> Result<bool, String> {
         match params.get(key) {
             None | Some(Value::Null) => Ok(false),
@@ -121,7 +121,7 @@ pub fn command(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
 }
 
 /// Closes the dialog and stops its server.
-pub fn close(app: &mut FontCraftApp) {
+pub fn close(app: &mut GlyphCraftApp) {
     if let Some(host) = app.preview_host.as_mut() {
         host.stop();
     }
@@ -143,7 +143,7 @@ fn summary(instance: &str, text: &str, left_out: usize) -> String {
 
 /// The sample text: `given`, else the edit view's glyphs by their characters, and how many of its glyphs have no
 /// character to show.
-fn sample_text(app: &FontCraftApp, given: Option<&str>) -> Result<(String, usize), String> {
+fn sample_text(app: &GlyphCraftApp, given: Option<&str>) -> Result<(String, usize), String> {
     if let Some(t) = given {
         if t.chars().count() > MAX_TEXT_CHARS {
             return Err(format!("`text` may hold at most {MAX_TEXT_CHARS} characters"));
@@ -186,14 +186,14 @@ struct BuiltFont {
 
 /// The first exported static instance, else the first static instance; `None` when the font has none, so the export
 /// builds its first master. Labels as the export names them.
-fn default_instance(font: &fontcraft_model::Font) -> Option<String> {
-    let statics: Vec<(usize, &fontcraft_model::Instance)> = font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none()).collect();
+fn default_instance(font: &glyphcraft_model::Font) -> Option<String> {
+    let statics: Vec<(usize, &glyphcraft_model::Instance)> = font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none()).collect();
     let (i, inst) = statics.iter().find(|(_, inst)| inst.exports).or_else(|| statics.first())?;
     Some(if inst.name.is_empty() { format!("#{i}") } else { inst.name.clone() })
 }
 
 /// The instance as File › Export writes it, with TrueType outlines, in memory.
-fn build_font(app: &mut FontCraftApp, instance: Option<&str>) -> Result<BuiltFont, String> {
+fn build_font(app: &mut GlyphCraftApp, instance: Option<&str>) -> Result<BuiltFont, String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     let label = instance.map(str::to_string).or_else(|| default_instance(font));
     let mut params = Map::new();
@@ -241,7 +241,7 @@ pub fn page(document: &str, instance: &str, text: &str) -> String {
         );
     }
     format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}: hinting preview</title>\n<style>\n@font-face {{ font-family: \"{PAGE_FAMILY}\"; src: url(\"{FONT_FILE}\") format(\"truetype\"); }}\nbody {{ margin: 16px; background: #fff; color: #000; font: 13px sans-serif; }}\n.row {{ display: flex; align-items: baseline; white-space: nowrap; overflow: hidden; }}\n.size {{ flex: none; width: 2.5em; margin-right: 12px; text-align: right; color: #666; }}\n.sample {{ font-family: \"{PAGE_FAMILY}\"; line-height: 1.25; }}\n.note {{ color: #666; margin-bottom: 16px; }}\n</style>\n</head>\n<body>\n<h1 style=\"font-size: 15px\">{title}</h1>\n<p class=\"note\">Each line is set at the pixel size on its left, in pixels per em. Sizes are exact at 100% browser zoom and 100% display scaling. Reload the page after updating the preview in FontCraft.</p>\n{rows}</body>\n</html>\n"
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}: hinting preview</title>\n<style>\n@font-face {{ font-family: \"{PAGE_FAMILY}\"; src: url(\"{FONT_FILE}\") format(\"truetype\"); }}\nbody {{ margin: 16px; background: #fff; color: #000; font: 13px sans-serif; }}\n.row {{ display: flex; align-items: baseline; white-space: nowrap; overflow: hidden; }}\n.size {{ flex: none; width: 2.5em; margin-right: 12px; text-align: right; color: #666; }}\n.sample {{ font-family: \"{PAGE_FAMILY}\"; line-height: 1.25; }}\n.note {{ color: #666; margin-bottom: 16px; }}\n</style>\n</head>\n<body>\n<h1 style=\"font-size: 15px\">{title}</h1>\n<p class=\"note\">Each line is set at the pixel size on its left, in pixels per em. Sizes are exact at 100% browser zoom and 100% display scaling. Reload the page after updating the preview in GlyphCraft.</p>\n{rows}</body>\n</html>\n"
     )
 }
 
@@ -304,7 +304,7 @@ impl StackDialog for PreviewAddressDialog {
     type Result = ();
 
     fn id(&self) -> DialogId {
-        dialog_id("fontcraftTtPreviewAddress")
+        dialog_id("glyphcraftTtPreviewAddress")
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
@@ -323,7 +323,7 @@ impl StackDialog for PreviewAddressDialog {
 }
 
 /// Opens, refreshes or closes the dialog to match [`PreviewAddressState`], and acts on what its controls asked for.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     // Closed by the person: the server stops with it.
     if host.take::<PreviewAddressDialog>().is_some() && app.tt.preview_address.open {
         app.sent.push(Msg::Shell(CommandRef::with_params(ID, json!({ "close": true }))));
@@ -360,7 +360,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
 
     use super::*;
     use crate::app::APP;
@@ -384,7 +384,7 @@ mod tests {
         }
     }
 
-    fn shell(app: &mut FontCraftApp, params: Value) -> Result<Value, String> {
+    fn shell(app: &mut GlyphCraftApp, params: Value) -> Result<Value, String> {
         app.run_now(Msg::Shell(CommandRef::with_params(ID, params)), false)
     }
 
@@ -392,7 +392,7 @@ mod tests {
     /// serves again to this computer; close stops the server. Without a server it is refused.
     #[test]
     fn the_command_serves_the_page_and_closing_stops_it() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         assert!(shell(&mut app, json!({"text": "Hamburg"})).unwrap_err().contains("desktop app"));
 
         let served = Recorder::default();

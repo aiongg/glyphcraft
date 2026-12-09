@@ -20,16 +20,16 @@ craft::ui::words! {
     /// The words of the Selections panel.
     pub struct SelectionsWords {
         /// The field a new entry's name is typed into.
-        name: "fontcraftSelections.name" = "Name";
-        no_glyph: "fontcraftSelections.noGlyph" = "Open a glyph to store selections";
-        empty: "fontcraftSelections.empty" = "No stored selections";
-        recall_tip: "fontcraftSelections.recallTip" = "Select these nodes again";
+        name: "glyphcraftSelections.name" = "Name";
+        no_glyph: "glyphcraftSelections.noGlyph" = "Open a glyph to store selections";
+        empty: "glyphcraftSelections.empty" = "No stored selections";
+        recall_tip: "glyphcraftSelections.recallTip" = "Select these nodes again";
         /// After a count of items that do not resolve.
-        missing: "fontcraftSelections.missing" = "missing";
-        update: "fontcraftSelections.update" = "Update";
-        update_tip: "fontcraftSelections.updateTip" = "Store the current selection under this name";
-        remove: "fontcraftSelections.remove" = "Remove";
-        remove_tip: "fontcraftSelections.removeTip" = "Delete this stored selection";
+        missing: "glyphcraftSelections.missing" = "missing";
+        update: "glyphcraftSelections.update" = "Update";
+        update_tip: "glyphcraftSelections.updateTip" = "Store the current selection under this name";
+        remove: "glyphcraftSelections.remove" = "Remove";
+        remove_tip: "glyphcraftSelections.removeTip" = "Delete this stored selection";
     }
 }
 
@@ -97,17 +97,17 @@ mod tests {
     use craft::ui::contract::Tracked;
     use craft::ui::runtime::commands::CommandRef;
     use craft::ui::testing::Fixture;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::{Props, show};
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
     use crate::shell::dock::PanelId;
 
     /// A stored selection is listed with what it misses, and Remove posts its removal.
     #[test]
     fn stored_selections_are_listed_and_remove_posts() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::run("path.addRectangle", json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200})));
         app.sent.push(Msg::run("edit.storeSelection", json!({"glyph": "A", "name": "corners", "points": [[0, 0], [0, 2]]})));
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
@@ -135,7 +135,7 @@ mod tests {
     /// with nothing selected both are off.
     #[test]
     fn the_canvas_selection_is_stored_and_updates_an_entry() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::run("path.addRectangle", json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200})));
         app.sent.push(Msg::run("edit.storeSelection", json!({"glyph": "A", "name": "corners", "points": [[0, 1]]})));
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
@@ -172,7 +172,7 @@ mod tests {
     /// Clicking a stored selection's name selects its nodes on the edited layer.
     #[test]
     fn recall_selects_the_stored_nodes() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::run("path.addRectangle", json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200})));
         app.sent.push(Msg::run("edit.storeSelection", json!({"glyph": "A", "name": "corners", "points": [[0, 0], [0, 2]]})));
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));

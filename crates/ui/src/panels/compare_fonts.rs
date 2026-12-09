@@ -29,22 +29,22 @@ use crate::shell::compare_fonts::{CATEGORIES, side_value};
 craft::ui::words! {
     /// The words of the Compare Fonts panel.
     pub struct CompareFontsWords {
-        left: "fontcraftCompareFonts.left" = "Left";
-        right: "fontcraftCompareFonts.right" = "Right";
-        document: "fontcraftCompareFonts.document" = "Document";
-        master: "fontcraftCompareFonts.master" = "Master";
-        differences: "fontcraftCompareFonts.differences" = "Differences";
-        name: "fontcraftCompareFonts.name" = "Name";
-        font_info: "fontcraftCompareFonts.fontInfo" = "Font Info";
-        master_metrics: "fontcraftCompareFonts.masterMetrics" = "Master Metrics";
-        glyph: "fontcraftCompareFonts.glyph" = "Glyph Outlines";
-        kerning: "fontcraftCompareFonts.kerning" = "Kerning Pairs";
-        no_value: "fontcraftCompareFonts.noValue" = "–";
-        same: "fontcraftCompareFonts.same" = "The two masters do not differ.";
-        only_first: "fontcraftCompareFonts.onlyFirst" = "Only the first differences are listed:";
-        use_left: "fontcraftCompareFonts.useLeft" = "Use Left";
-        use_right: "fontcraftCompareFonts.useRight" = "Use Right";
-        no_document: "fontcraftCompareFonts.noDocument" = "Open a document to compare its masters.";
+        left: "glyphcraftCompareFonts.left" = "Left";
+        right: "glyphcraftCompareFonts.right" = "Right";
+        document: "glyphcraftCompareFonts.document" = "Document";
+        master: "glyphcraftCompareFonts.master" = "Master";
+        differences: "glyphcraftCompareFonts.differences" = "Differences";
+        name: "glyphcraftCompareFonts.name" = "Name";
+        font_info: "glyphcraftCompareFonts.fontInfo" = "Font Info";
+        master_metrics: "glyphcraftCompareFonts.masterMetrics" = "Master Metrics";
+        glyph: "glyphcraftCompareFonts.glyph" = "Glyph Outlines";
+        kerning: "glyphcraftCompareFonts.kerning" = "Kerning Pairs";
+        no_value: "glyphcraftCompareFonts.noValue" = "–";
+        same: "glyphcraftCompareFonts.same" = "The two masters do not differ.";
+        only_first: "glyphcraftCompareFonts.onlyFirst" = "Only the first differences are listed:";
+        use_left: "glyphcraftCompareFonts.useLeft" = "Use Left";
+        use_right: "glyphcraftCompareFonts.useRight" = "Use Right";
+        no_document: "glyphcraftCompareFonts.noDocument" = "Open a document to compare its masters.";
     }
 }
 

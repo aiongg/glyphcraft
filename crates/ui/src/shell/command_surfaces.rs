@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
 use super::dock::{self, PanelId};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::console::{self, About, CONSOLE_COMMAND, MAX_LINE_BYTES};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -28,14 +28,14 @@ const COMMANDS: &[UiCommand] = &[
     },
     UiCommand {
         id: "app.about",
-        label: "About FontCraft",
+        label: "About GlyphCraft",
         menu: &["Help"],
         shortcut: None,
-        params: "{} show the version, the graphics backend and the licences of FontCraft and of what it ships",
+        params: "{} show the version, the graphics backend and the licences of GlyphCraft and of what it ships",
     },
 ];
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         CONSOLE_COMMAND => console_command(app, &command.params),
         "app.commandPalette" => {
@@ -72,7 +72,7 @@ fn text<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
     }
 }
 
-fn console_command(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+fn console_command(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let open = flag(params, "open")?;
     let line = text(params, "line")?;
     let input = text(params, "input")?;

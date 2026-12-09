@@ -15,8 +15,8 @@ use crate::app::models::dimensions::DimensionsModel;
 craft::ui::words! {
     /// The words of the Dimensions panel.
     pub struct DimensionsWords {
-        no_master: "fontcraftDimensions.noMaster" = "No font master";
-        empty: "fontcraftDimensions.empty" = "No measurements for this script";
+        no_master: "glyphcraftDimensions.noMaster" = "No font master";
+        empty: "glyphcraftDimensions.empty" = "No measurements for this script";
     }
 }
 
@@ -61,12 +61,12 @@ mod tests {
     use craft::ui::contract::Tracked;
     use craft::ui::testing::Fixture;
     use egui::{Key, Modifiers};
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::{Props, show};
     use crate::app::models::dimensions::{DimensionField, DimensionsModel};
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
     /// Typing a number notes it in the shown master; emptying a field clears it.
     #[test]
@@ -99,7 +99,7 @@ mod tests {
     /// The panel shows in the default layout and reads the notepad of the master the canvas shows.
     #[test]
     fn the_model_reads_the_shown_master_notepad() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let master = app.session.font().unwrap().masters[0].id.clone();
         app.session.execute("dimensions.setValue", &json!({"master": master, "key": "nV", "value": 90})).unwrap();
         app.drain();

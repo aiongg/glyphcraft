@@ -8,7 +8,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use fontcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::glyphdata::GlyphData;
 use read_fonts::TableProvider;
 use read_fonts::tables::cmap::{CmapSubtable, PlatformId};
 use read_fonts::tables::post::Post;

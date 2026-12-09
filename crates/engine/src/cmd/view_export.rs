@@ -2,9 +2,9 @@
 //!
 //! The shell keeps its tabs, so the command takes a tab's contents as parameters: its text as a
 //! display string, its master, the layers picked for its glyphs, its direction, kerning mode and
-//! line width. The text is laid out as Edit View lays it out (`fontcraft_textlayout::layout`,
+//! line width. The text is laid out as Edit View lays it out (`glyphcraft_textlayout::layout`,
 //! without the feature substitutions) and drawn with the proof writers
-//! (`fontcraft_proof::write_vector`):
+//! (`glyphcraft_proof::write_vector`):
 //!
 //! - PDF: the glyphs filled black, like the preview of the text.
 //! - SVG: the editing view, with each glyph in a light fill and a thin contour, and the edited
@@ -18,11 +18,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
 use base64::Engine as _;
-use fontcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
-use fontcraft_model::guide_follow::placed;
-use fontcraft_model::{Font, Guide, Layer, Master, NodeKind, Shape, metric};
-use fontcraft_proof::{Mark, Segment, VectorFormat, VectorGlyph, VectorInk, VectorPage};
-use fontcraft_textlayout::{Direction, KerningMode, LENGTH_RANGE, Options, Text};
+use glyphcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
+use glyphcraft_model::guide_follow::placed;
+use glyphcraft_model::{Font, Guide, Layer, Master, NodeKind, Shape, metric};
+use glyphcraft_proof::{Mark, Segment, VectorFormat, VectorGlyph, VectorInk, VectorPage};
+use glyphcraft_textlayout::{Direction, KerningMode, LENGTH_RANGE, Options, Text};
 use serde_json::{Value, json};
 
 use super::*;
@@ -35,7 +35,7 @@ pub const MAX_TEXT_BYTES: usize = 1 << 20;
 /// Allowed em sizes, in points.
 pub const SIZE_RANGE: std::ops::RangeInclusive<f64> = 1.0..=10_000.0;
 /// Most entries of `layers` and of `edited`.
-const MAX_PICKS: usize = fontcraft_textlayout::MAX_ITEMS;
+const MAX_PICKS: usize = glyphcraft_textlayout::MAX_ITEMS;
 /// The space left around the drawing, as a fraction of the em.
 const MARGIN_EM: f64 = 0.1;
 
@@ -91,7 +91,7 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
             p.bad(format!("`kerning` must be \"none\", \"kerning\" or \"locked\", got \"{}\"", name.chars().take(64).collect::<String>()))
         })?,
     };
-    let line_width = p.opt_f64("lineWidth")?.unwrap_or(fontcraft_textlayout::DEFAULT_LINE_WIDTH);
+    let line_width = p.opt_f64("lineWidth")?.unwrap_or(glyphcraft_textlayout::DEFAULT_LINE_WIDTH);
     if !LENGTH_RANGE.contains(&line_width) {
         return Err(p.bad(format!("`lineWidth` must be from {} to {} units", LENGTH_RANGE.start(), LENGTH_RANGE.end())));
     }
@@ -121,7 +121,7 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
     let tab_text = Text::from_display_string(font, text).map_err(|e| p.bad(e.to_string()))?;
     let edited = edited_items(&p, tab_text.len())?;
     let options = Options { direction, kerning, line_width, index: index.as_deref(), layers: Some(&layers), cursive: true, ..Default::default() };
-    let layout = fontcraft_textlayout::layout(font, &master.id, &tab_text, &options).map_err(|e| p.bad(e.to_string()))?;
+    let layout = glyphcraft_textlayout::layout(font, &master.id, &tab_text, &options).map_err(|e| p.bad(e.to_string()))?;
 
     // What is drawn where, in font units.
     let mut drawn = Vec::new();
@@ -151,9 +151,9 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
     for d in &drawn {
         let key = (d.name, d.layer.id.as_str());
         if let Entry::Vacant(slot) = outlines.entry(key) {
-            let entry = match fontcraft_render::layer_outline(font, d.layer) {
+            let entry = match glyphcraft_render::layer_outline(font, d.layer) {
                 Ok(outline) => {
-                    let outline = fontcraft_render::closed_contours(&outline);
+                    let outline = glyphcraft_render::closed_contours(&outline);
                     let index = glyphs.len();
                     glyphs.push(VectorGlyph { name: d.name.to_string(), segments: segments(&outline) });
                     Some((index, outline))
@@ -179,7 +179,7 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("the text has a coordinate or metric that is not a finite number"));
     }
     let frame = frame.inflate(upm * MARGIN_EM, upm * MARGIN_EM);
-    let max_side = *fontcraft_proof::VECTOR_PAGE_SIDE.end();
+    let max_side = *glyphcraft_proof::VECTOR_PAGE_SIDE.end();
     let longest = frame.width().max(frame.height());
     let scale = if longest * size / upm > max_side { max_side / longest } else { size / upm };
     let page_w = (frame.width() * scale).clamp(1.0, max_side);
@@ -221,7 +221,7 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
         glyphs,
         marks: marks.0,
     };
-    let bytes = fontcraft_proof::write_vector(&page, format)?;
+    let bytes = glyphcraft_proof::write_vector(&page, format)?;
     let extension = if format == VectorFormat::Pdf { "pdf" } else { "svg" };
     let mut out = json!({
         "format": extension,
@@ -306,10 +306,10 @@ struct Marks(Vec<Mark>);
 
 impl Marks {
     fn push(&mut self, mark: Mark) -> Result<()> {
-        if self.0.len() >= fontcraft_proof::MAX_VECTOR_MARKS {
+        if self.0.len() >= glyphcraft_proof::MAX_VECTOR_MARKS {
             return Err(EngineError::Unsupported(format!(
                 "drawing more than {} glyphs, nodes, handles and guides on one page; export less text or fewer edited glyphs",
-                fontcraft_proof::MAX_VECTOR_MARKS
+                glyphcraft_proof::MAX_VECTOR_MARKS
             )));
         }
         self.0.push(mark);

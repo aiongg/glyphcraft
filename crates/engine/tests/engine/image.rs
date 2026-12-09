@@ -10,8 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
-use fontcraft_testkit::{snapshot, temp_dir};
+use glyphcraft_engine::Session;
+use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -266,14 +266,14 @@ fn an_unsaved_document_stores_absolute_paths_until_its_first_save() {
     run(&mut s, "glyph.addImage", json!({"files": [file]}));
     assert_eq!(info(&mut s, "A")["path"].as_str(), Some(file.as_str()));
 
-    run(&mut s, "file.saveAs", json!({"path": dir.join("doc/Font.fontcraft")}));
+    run(&mut s, "file.saveAs", json!({"path": dir.join("doc/Font.glyphcraft")}));
     let i = info(&mut s, "A");
     assert_eq!((i["path"].as_str(), i["resolved"].as_bool()), (Some("images/A.png"), Some(true)));
     assert!(!s.doc().unwrap().modified(), "the rewrite is part of the save");
 
     // Saved into another folder: the path climbs out of it.
     std::fs::create_dir_all(dir.join("other")).unwrap();
-    run(&mut s, "file.saveAs", json!({"path": dir.join("other/Font.fontcraft")}));
+    run(&mut s, "file.saveAs", json!({"path": dir.join("other/Font.glyphcraft")}));
     let i = info(&mut s, "A");
     assert_eq!((i["path"].as_str(), i["resolved"].as_bool()), (Some("../doc/images/A.png"), Some(true)));
 
@@ -286,7 +286,7 @@ fn an_unsaved_document_stores_absolute_paths_until_its_first_save() {
     // The reopened file keeps the relative paths.
     run(&mut s, "file.save", json!({}));
     let mut t = Session::new();
-    run(&mut t, "file.open", json!({"path": dir.join("other/Font.fontcraft")}));
+    run(&mut t, "file.open", json!({"path": dir.join("other/Font.glyphcraft")}));
     assert_eq!(info(&mut t, "A")["path"].as_str(), Some("../doc/images/A.png"));
     assert_eq!(info(&mut t, "A")["resolved"].as_bool(), Some(true));
 }
@@ -296,13 +296,13 @@ fn undo_after_a_save_into_another_folder_keeps_every_image_resolved() {
     let dir = folder("undo-save-as");
     let file = write(&dir, "doc/images/A.png", &png(10, 10, None));
     let mut s = Session::with_document();
-    run(&mut s, "file.saveAs", json!({"path": dir.join("doc/Font.fontcraft")}));
+    run(&mut s, "file.saveAs", json!({"path": dir.join("doc/Font.glyphcraft")}));
     run(&mut s, "glyph.addImage", json!({"files": [file]}));
     run(&mut s, "image.setTransform", json!({"glyph": "A", "x": 10}));
     assert_eq!(info(&mut s, "A")["path"].as_str(), Some("images/A.png"));
 
     std::fs::create_dir_all(dir.join("other")).unwrap();
-    run(&mut s, "file.saveAs", json!({"path": dir.join("other/Font.fontcraft")}));
+    run(&mut s, "file.saveAs", json!({"path": dir.join("other/Font.glyphcraft")}));
     let resolved = |s: &mut Session| {
         let i = info(s, "A");
         (i["path"].as_str().map(str::to_string), i["resolved"].as_bool(), i["x"].as_f64())
@@ -321,14 +321,14 @@ fn undo_after_a_save_into_another_folder_keeps_every_image_resolved() {
     // The next save writes the path relative to the new file.
     run(&mut s, "file.save", json!({}));
     let mut t = Session::new();
-    run(&mut t, "file.open", json!({"path": dir.join("other/Font.fontcraft")}));
+    run(&mut t, "file.open", json!({"path": dir.join("other/Font.glyphcraft")}));
     assert_eq!(resolved(&mut t), (moved, Some(true), Some(0.0)));
 }
 
 #[test]
 fn the_most_files_one_call_takes_are_placed_without_slowing_down() {
-    use fontcraft_engine::assets::MAX_ADD_IMAGE_FILES;
-    use fontcraft_model::{Glyph, Layer};
+    use glyphcraft_engine::assets::MAX_ADD_IMAGE_FILES;
+    use glyphcraft_model::{Glyph, Layer};
     let dir = folder("many");
     let bytes = png(8, 8, None);
     let names: Vec<String> = (0..MAX_ADD_IMAGE_FILES).map(|i| format!("g{i:05}")).collect();
@@ -354,7 +354,7 @@ fn the_most_files_one_call_takes_are_placed_without_slowing_down() {
 }
 
 /// The shapes of glyph A's first master layer, to check that an image-only edit leaves them alone.
-fn outline(s: &Session) -> Vec<fontcraft_model::Shape> {
+fn outline(s: &Session) -> Vec<glyphcraft_model::Shape> {
     let font = s.font().unwrap();
     font.glyph("A").unwrap().layers[0].shapes.clone()
 }

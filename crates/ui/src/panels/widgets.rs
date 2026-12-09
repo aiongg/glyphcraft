@@ -22,7 +22,7 @@ craft::ui::words! {
     /// The words of the shared controls.
     pub struct WidgetWords {
         /// The button beside a metrics field whose key is out of sync.
-        update_key: "fontcraftWidgets.updateKey" = "Update Metrics Key";
+        update_key: "glyphcraftWidgets.updateKey" = "Update Metrics Key";
     }
 }
 

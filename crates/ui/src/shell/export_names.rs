@@ -8,12 +8,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use fontcraft_engine::cmd::instance_names::names_of;
-use fontcraft_engine::work::{self, Token};
+use glyphcraft_engine::cmd::instance_names::names_of;
+use glyphcraft_engine::work::{self, Token};
 use serde_json::{Value, json};
 
 use super::feature_work::{CHECK_PAUSE, exports_tab_shows};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::shell::font_info_tabs::ExportedNames;
 
 /// How often a frame looks for finished work, in seconds.
@@ -34,7 +34,7 @@ pub struct ExportNamesWork {
 }
 
 /// One frame's look at the work: collects what finished, starts what is due, and asks for a frame when work waits.
-pub fn logic(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let now = ctx.input(|i| i.time);
     if let Some(wait) = step(app, now) {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait.max(0.0)));
@@ -42,7 +42,7 @@ pub fn logic(app: &mut FontCraftApp, ctx: &egui::Context) {
 }
 
 /// [`logic`] at time `now`, in seconds; returns how many seconds until a frame should look again.
-pub fn step(app: &mut FontCraftApp, now: f64) -> Option<f64> {
+pub fn step(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
     let wanted = if exports_tab_shows(app) { app.session.active().map(|d| (d.id, d.revision)) } else { None };
     if let Some((key, token, _)) = &app.export_names.job
         && wanted != Some(*key)
@@ -85,7 +85,7 @@ pub fn step(app: &mut FontCraftApp, now: f64) -> Option<f64> {
     app.export_names.job.is_some().then_some(POLL)
 }
 
-fn start(app: &mut FontCraftApp, key: Key) {
+fn start(app: &mut GlyphCraftApp, key: Key) {
     let Some(doc) = app.session.active() else { return };
     let (font, title) = (Arc::clone(&doc.font), doc.title.clone());
     let landing: Arc<Mutex<Option<Value>>> = Arc::default();
@@ -95,7 +95,7 @@ fn start(app: &mut FontCraftApp, key: Key) {
     let stop = Arc::clone(&token);
     let job = move || {
         let names = || work::with(stop, None, || names_of(&font, &title, &json!({})).map_err(|e| e.to_string()));
-        let reply = fontcraft_engine::guard::catch_panic(names).unwrap_or_else(Err).unwrap_or_else(|error| json!({ "error": error }));
+        let reply = glyphcraft_engine::guard::catch_panic(names).unwrap_or_else(Err).unwrap_or_else(|error| json!({ "error": error }));
         if let Ok(mut slot) = out.lock() {
             *slot = Some(reply);
         }

@@ -12,7 +12,7 @@
 //! | `file.save` | as Save As, for a document without a file it can write back to (never saved, or a compiled font) |
 //! | `file.importOutlines` | several SVG or EPS files, into `files` |
 //! | `file.print` with `saveAs` | a PDF file to write the pages to, into `output` |
-//! | `project.save` | a `.fontcraftproject` file, for a project never saved |
+//! | `project.save` | a `.glyphcraftproject` file, for a project never saved |
 //! | `project.linkFont` | a font source for the project to link, into `font` |
 //! | `project.setExportDestination` | a folder to export into, into `folder` |
 //! | `tableViewer.openFont`, `tableViewer.compareWithFile` | a compiled font for the Table Viewer ([`COMPILED_EXTENSIONS`]) |
@@ -28,8 +28,8 @@
 
 use craft::host::{Host, PickId, PickRequest, Picked};
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::{DocState, Session};
-use fontcraft_model::SourceFormat;
+use glyphcraft_engine::{DocState, Session};
+use glyphcraft_model::SourceFormat;
 use serde_json::{Value, json};
 
 /// `(command, parameter)`: the commands the app completes with a picker, and the parameter the path goes into.
@@ -58,17 +58,17 @@ pub const PICKED: &[(&str, &str)] = &[
 pub const MAX_OPENED: usize = 64;
 
 /// The formats the save commands write (the `format` names of `file.saveAs`).
-const SAVE_EXTENSIONS: [&str; 6] = ["fontcraft", "glyphs", "glyphspackage", "ufo", "ufoz", "designspace"];
+const SAVE_EXTENSIONS: [&str; 6] = ["glyphcraft", "glyphs", "glyphspackage", "ufo", "ufoz", "designspace"];
 /// A new document's format, and the format a document Save cannot write back to is saved in.
-const NATIVE_EXTENSION: &str = "fontcraft";
+const NATIVE_EXTENSION: &str = "glyphcraft";
 /// A project file's extension.
-const PROJECT_EXTENSION: &str = "fontcraftproject";
+const PROJECT_EXTENSION: &str = "glyphcraftproject";
 /// The compiled fonts the Table Viewer reads.
 pub const COMPILED_EXTENSIONS: [&str; 6] = ["ttf", "otf", "ttc", "otc", "woff", "woff2"];
 /// The file kinds `plugin.installFromFile` installs: modules and macros.
 const EXTENSION_FILES: [&str; 2] = ["wasm", "fcmacro"];
 /// The file kinds a project can link.
-pub const FONT_EXTENSIONS: [&str; 5] = ["glyphs", "glyphspackage", "ufo", "designspace", "fontcraft"];
+pub const FONT_EXTENSIONS: [&str; 5] = ["glyphs", "glyphspackage", "ufo", "designspace", "glyphcraft"];
 
 /// The extension of the format a document read from `source` is saved in; `None` for a source Save cannot write back
 /// to (a compiled font).
@@ -296,7 +296,7 @@ fn read_installs(command: &str, files: Vec<(String, Vec<u8>)>, failed: &mut Vec<
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::SourceFormat;
+    use glyphcraft_model::SourceFormat;
 
     use super::{SAVE_EXTENSIONS, save_extension};
 

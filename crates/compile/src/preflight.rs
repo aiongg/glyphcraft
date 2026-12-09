@@ -17,8 +17,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use fontcraft_geom::{Affine, BezPath};
-use fontcraft_model::{MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, ModelError, ResolvedComponent, ResolvedGlyph};
+use glyphcraft_geom::{Affine, BezPath};
+use glyphcraft_model::{MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, ModelError, ResolvedComponent, ResolvedGlyph};
 
 use crate::{CompileError, Expansion, MAX_EXPANDED_ELEMENTS};
 

@@ -2,18 +2,18 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 
 /// The app with one Edit View tab showing.
-fn app() -> FontCraftApp {
-    FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
+fn app() -> GlyphCraftApp {
+    GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
 }
 
 /// Runs a shell command as `drain` does and returns the status line: empty when it worked.
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) -> String {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> String {
     app.status.clear();
     app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
     app.drain();
@@ -21,7 +21,7 @@ fn shell(app: &mut FontCraftApp, id: &str, params: Value) -> String {
 }
 
 /// The titles of the Edit View tabs after the one the test started with.
-fn opened(app: &FontCraftApp) -> Vec<String> {
+fn opened(app: &GlyphCraftApp) -> Vec<String> {
     app.models.tabs.tabs.iter().skip(1).map(|t| t.glyphs.join(" ")).collect()
 }
 
@@ -127,7 +127,7 @@ fn tab_counts_are_capped() {
 /// A window opens on Font View with no Edit View tab, as the reference opens a font, and so does a new document.
 #[test]
 fn a_window_and_a_new_document_open_on_font_view() {
-    let mut app = FontCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()));
     assert!(app.font_view_shows() && app.view.tabs.tabs.is_empty(), "a window opens on Font View");
     assert_eq!(app.view.tabs.positions(), 1);
     assert!(!app.targets_chosen(), "no glyph is chosen");
@@ -174,7 +174,7 @@ fn each_document_keeps_its_own_tabs() {
 /// in the status line; saving writes the open tabs back, without an undo step or the modified mark.
 #[test]
 fn display_strings_open_as_tabs_and_saving_writes_the_open_tabs() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-display-strings-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-display-strings-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("strings.glyphs").to_string_lossy().into_owned();
     let mut session = Session::with_document();
@@ -187,13 +187,13 @@ fn display_strings_open_as_tabs_and_saving_writes_the_open_tabs() {
         .unwrap();
     session.execute("file.saveAs", &json!({"path": path})).unwrap();
 
-    let mut app = FontCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.run_now(Msg::run("file.open", json!({"path": path})), false).unwrap();
     assert!(app.font_view_shows(), "Font View stays showing");
     assert_eq!(app.view.tabs.tabs.len(), 2);
     assert!(app.status.contains("10000"), "{}", app.status);
     assert_eq!(app.models.tabs.tabs[0].glyphs, ["H", "O", "a"]);
-    assert_eq!(app.view.tabs.tabs[1].state.text.text.len(), fontcraft_textlayout::MAX_ITEMS);
+    assert_eq!(app.view.tabs.tabs[1].state.text.text.len(), glyphcraft_textlayout::MAX_ITEMS);
 
     assert_eq!(shell(&mut app, "view.closeTab", json!({"index": 3})), "");
     assert_eq!(shell(&mut app, "view.newTab", json!({"glyphs": ["V", "A"]})), "");
@@ -202,7 +202,7 @@ fn display_strings_open_as_tabs_and_saving_writes_the_open_tabs() {
     assert!(app.session.doc().unwrap().history.undo.is_empty(), "storing the tabs makes no undo step");
     assert_eq!(&*app.session.font().unwrap().display_strings, &["HO/a".to_string(), "VA".into()]);
 
-    let mut reopened = FontCraftApp::new(Session::new(), Arc::new(Host::builder(APP).build()));
+    let mut reopened = GlyphCraftApp::new(Session::new(), Arc::new(Host::builder(APP).build()));
     reopened.run_now(Msg::run("file.open", json!({"path": path})), false).unwrap();
     assert_eq!(reopened.models.tabs.tabs.iter().map(|t| t.glyphs.join(" ")).collect::<Vec<_>>(), ["H O a", "V A"]);
     let _ = std::fs::remove_dir_all(&dir);
@@ -246,7 +246,7 @@ fn display_string_conversion_cuts_long_strings_and_skips_bad_ones() {
     let font = session.font().unwrap();
     let bad = format!("/{}", "n".repeat(300));
     let (texts, warnings) = super::upkeep::tabs_from_display_strings(font, &["AB".into(), "A".repeat(20_000), bad], 10);
-    assert_eq!(texts.iter().map(|t| t.text.len()).collect::<Vec<_>>(), [2, fontcraft_textlayout::MAX_ITEMS]);
+    assert_eq!(texts.iter().map(|t| t.text.len()).collect::<Vec<_>>(), [2, glyphcraft_textlayout::MAX_ITEMS]);
     assert_eq!(warnings.len(), 2, "{warnings:?}");
     let (texts, warnings) = super::upkeep::tabs_from_display_strings(font, &vec!["A".to_string(); 5], 3);
     assert_eq!(texts.len(), 3);

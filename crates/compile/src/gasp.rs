@@ -19,8 +19,8 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_model::plist::Value;
-use fontcraft_model::{Resolved, is_ufo_family};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Resolved, is_ufo_family};
 use write_fonts::tables::gasp::{Gasp, GaspRange, GaspRangeBehavior};
 
 use crate::CompileError;
@@ -129,8 +129,8 @@ fn default_ranges() -> Vec<GaspRange> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::plist::{Dict, Number};
-    use fontcraft_model::{Font, Instance, Param, SourceFormat, Target};
+    use glyphcraft_model::plist::{Dict, Number};
+    use glyphcraft_model::{Font, Instance, Param, SourceFormat, Target};
     use skrifa::FontRef;
     use skrifa::raw::TableProvider;
 

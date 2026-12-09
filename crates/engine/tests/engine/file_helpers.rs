@@ -2,9 +2,9 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Component, Layer, Path, Shape};
-use fontcraft_testkit::snapshot;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Component, Layer, Path, Shape};
+use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

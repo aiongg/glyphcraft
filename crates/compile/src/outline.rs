@@ -14,7 +14,7 @@
 //!    and `resolve_inconsistencies` (`fontir/src/glyph.rs`, Apache-2.0).
 //! 2. **Overlaps** (`compile.removeOverlapsStatic`, `export.removeOverlapOption`), unless the
 //!    options keep them: every glyph that has contours after step 1 becomes the nonzero union of
-//!    its closed contours, as Path › Remove Overlap makes it ([`fontcraft_pathops::remove_overlap`];
+//!    its closed contours, as Path › Remove Overlap makes it ([`glyphcraft_pathops::remove_overlap`];
 //!    result points stay unrounded until the glyph is written, as in fontmake). Open paths take
 //!    no part and are left out, with a warning. A composite keeps its components, so components
 //!    that overlap each other stay as they are (fontmake's `RemoveOverlapsFilter` skips glyphs
@@ -45,9 +45,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
-use fontcraft_geom::{Affine, BezPath, CubicBez, PathEl, Point, cubics_to_quadratic_splines};
-use fontcraft_model::{MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, ModelError, ResolvedComponent, ResolvedGlyph};
-use fontcraft_pathops::{OpenPaths, OverlapOptions, PathOpError, contours_from_bez, remove_overlap, run_with_time_limit};
+use glyphcraft_geom::{Affine, BezPath, CubicBez, PathEl, Point, cubics_to_quadratic_splines};
+use glyphcraft_model::{MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, ModelError, ResolvedComponent, ResolvedGlyph};
+use glyphcraft_pathops::{OpenPaths, OverlapOptions, PathOpError, contours_from_bez, remove_overlap, run_with_time_limit};
 
 use crate::{CompileError, Expansion, MAX_COMPONENTS, MAX_TT_COORDINATE, preflight::transformed};
 
@@ -125,7 +125,7 @@ pub enum Prepared {
     Points(write_fonts::tables::glyf::SimpleGlyph),
 }
 
-/// Erases the invisible open corners ([`fontcraft_pathops::erase_invisible_corners`]) of the
+/// Erases the invisible open corners ([`glyphcraft_pathops::erase_invisible_corners`]) of the
 /// contours of the glyphs `erased` names.
 pub(crate) fn erase_open_corners(glyphs: &mut [ResolvedGlyph], erased: impl Fn(&str) -> bool) -> Result<(), crate::CompileError> {
     for g in glyphs {
@@ -133,9 +133,9 @@ pub(crate) fn erase_open_corners(glyphs: &mut [ResolvedGlyph], erased: impl Fn(&
             continue;
         }
         crate::check_stop()?;
-        let mut work = fontcraft_pathops::MAX_CORNER_WORK;
+        let mut work = glyphcraft_pathops::MAX_CORNER_WORK;
         for contour in &mut g.contours {
-            if let Some(closed) = fontcraft_pathops::erase_invisible_corners_within(contour, &mut work) {
+            if let Some(closed) = glyphcraft_pathops::erase_invisible_corners_within(contour, &mut work) {
                 *contour = closed;
             }
         }
@@ -420,7 +420,7 @@ fn without_overlaps(g: &ResolvedGlyph, contours: Vec<BezPath>, limit: Duration, 
 }
 
 /// `path` with an explicit line back to the start of each closed subpath that does not end
-/// there, the form [`fontcraft_model::Path::to_contour`] gives compilers.
+/// there, the form [`glyphcraft_model::Path::to_contour`] gives compilers.
 fn with_closing_line(path: BezPath) -> BezPath {
     let mut out = BezPath::new();
     let (mut start, mut current) = (Point::ZERO, Point::ZERO);
@@ -525,7 +525,7 @@ pub(crate) fn refuse_cubic<'a>(glyph: &str, paths: impl IntoIterator<Item = &'a 
 /// The on-curve points of `path` that are nodes of the outline: every point a move, a line or a
 /// cubic segment ends at, and every end of a quadratic segment except the points a quadratic
 /// spline of the source implies (exactly halfway between its two off-curve neighbours, which is
-/// how [`fontcraft_model::Path::to_contour`] writes them). The points cu2qu adds inside a spline
+/// how [`glyphcraft_model::Path::to_contour`] writes them). The points cu2qu adds inside a spline
 /// are not in `path` at all.
 pub(crate) fn on_curve_nodes(path: &BezPath) -> Vec<Point> {
     let els = path.elements();

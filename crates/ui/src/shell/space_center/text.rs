@@ -16,10 +16,10 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_geom::expr::Expr;
-use fontcraft_model::{Font, MAX_NAME_LEN, metric};
-use fontcraft_spacing::{Field, SIDEBEARING_RANGE, WIDTH_RANGE, round_half_up};
-use fontcraft_textlayout::{Charmap, Item, MAX_ITEMS};
+use glyphcraft_geom::expr::Expr;
+use glyphcraft_model::{Font, MAX_NAME_LEN, metric};
+use glyphcraft_spacing::{Field, SIDEBEARING_RANGE, WIDTH_RANGE, round_half_up};
+use glyphcraft_textlayout::{Charmap, Item, MAX_ITEMS};
 use serde_json::{Value, json};
 
 use crate::shell::params::quoted;
@@ -251,7 +251,7 @@ pub fn normalised_suffix(text: &str) -> Result<Option<String>, String> {
 /// any layer of the glyph with that name or id, else the glyph's layer of the master named `typed`.
 pub fn layer_named(font: &Font, glyph: &str, master: &str, typed: &str) -> Option<String> {
     let g = font.glyph(glyph)?;
-    let named = |l: &&fontcraft_model::Layer| l.id == typed || l.info.name.as_deref() == Some(typed);
+    let named = |l: &&glyphcraft_model::Layer| l.id == typed || l.info.name.as_deref() == Some(typed);
     if let Some(l) = g.layers.iter().filter(|l| l.master == master).find(named) {
         return Some(l.id.clone());
     }
@@ -357,7 +357,7 @@ pub fn resolve(font: &Font, master: &str, input: &Input<'_>, cx: &Context<'_>) -
 /// margins of an empty layer.
 pub fn value(font: &Font, glyph: &str, layer: &str, row: Row) -> Option<f64> {
     let l = font.glyph(glyph)?.layers.iter().find(|l| l.id == layer)?;
-    fontcraft_spacing::metric(font, l, row.field()).ok().flatten()
+    glyphcraft_spacing::metric(font, l, row.field()).ok().flatten()
 }
 
 /// What a matrix cell holds once `typed` is entered in `master`: a number, or `=` and an expression whose names are

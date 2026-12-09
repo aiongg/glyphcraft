@@ -10,14 +10,14 @@ use craft::ui::dialog::{DialogResult, DialogStack, StackDialog};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers};
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::{Props, show};
 use crate::app::models::font_exports::{ExportEntry, ExportFields, ExportsModel, Flag};
 use crate::app::models::font_features::{DiagnosticModel, EntryPane, EntryRow, FeaturesModel, GroupModel};
 use crate::app::models::font_info::FontInfoModel;
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::dialogs::feature_picker::FeaturePicker;
 use crate::shell::font_info::FontInfoTab;
 use crate::shell::font_info_tabs::{COMPILE, CompletionAsk, EntryKey, EntryKind, FeatureDraft, PreviewAsk};
@@ -161,10 +161,10 @@ fn a_typed_statement_is_underlined_from_its_check_without_a_commit() {
 #[test]
 fn a_draft_is_checked_after_the_pause_and_stored_code_compiles_in_the_background() {
     use crate::shell::feature_work::step;
-    use fontcraft_engine::feature_state::SessionFeaturesExt as _;
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
     // Inline jobs: each check and build finishes inside the step that starts it.
     let host = Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build();
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
     app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false, "code": "sub a by b;" })));
     app.sent.push(shell("font.info", json!({ "tab": "features" })));
     app.drain();
@@ -203,9 +203,9 @@ fn a_draft_is_checked_after_the_pause_and_stored_code_compiles_in_the_background
 #[test]
 fn the_compile_button_is_busy_until_the_compile_of_the_font_as_it_is_lands() {
     use crate::shell::feature_work::step;
-    use fontcraft_engine::feature_state::SessionFeaturesExt as _;
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
     let host = Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build();
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
     app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false, "code": "sub a by qq;" })));
     app.sent.push(shell("font.info", json!({ "tab": "features" })));
     app.drain();
@@ -231,10 +231,10 @@ fn the_compile_button_is_busy_until_the_compile_of_the_font_as_it_is_lands() {
 #[test]
 fn an_edit_stops_the_background_compile() {
     use crate::shell::feature_work::step;
-    use fontcraft_engine::feature_state::SessionFeaturesExt as _;
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
     let jobs = Arc::new(craft::host::ManualJobs::new());
     let host = Host::builder(APP).jobs(Arc::<craft::host::ManualJobs>::clone(&jobs)).build();
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
     app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false, "code": "sub a by b;" })));
     app.sent.push(shell("font.info", json!({ "tab": "features" })));
     app.sent.push(Msg::Shell(CommandRef::new(COMPILE)));
@@ -264,7 +264,7 @@ fn the_exports_tab_shows_a_parameters_problem_once_its_compile_lands() {
     use crate::app::models::font_info::Editor;
     use crate::shell::feature_work::step;
     let host = Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build();
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
     let param = |value: &str| json!({ "scope": "instance", "targets": ["Bold"], "name": "Replace Feature", "value": value });
     app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false, "code": "sub a by b;" })));
     app.sent.push(Msg::run("font.instance.add", json!({ "styleName": "Bold" })));
@@ -274,7 +274,7 @@ fn the_exports_tab_shows_a_parameters_problem_once_its_compile_lands() {
     app.sent.push(shell("font.info", json!({ "tab": "exports" })));
     app.sent.push(shell("font.info.exports.select", json!({ "instances": [bold] })));
     app.drain();
-    let problem = |app: &FontCraftApp| {
+    let problem = |app: &GlyphCraftApp| {
         app.models.font_info.exports.params.iter().find_map(|r| match &r.editor {
             Editor::Code { problem, .. } => problem.clone(),
             _ => None,
@@ -543,8 +543,8 @@ fn the_masters_tab_scrolls_its_fields_under_a_list_that_stays() {
 /// originals.
 #[test]
 fn added_and_moved_entries_are_selected() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
-    let run = |app: &mut FontCraftApp, id: &str, params: Value| {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let run = |app: &mut GlyphCraftApp, id: &str, params: Value| {
         app.sent.push(Msg::run(id, params));
         app.drain();
     };
@@ -575,8 +575,8 @@ fn added_and_moved_entries_are_selected() {
 #[test]
 fn rows_copied_from_one_export_paste_on_five() {
     use crate::app::clipboard::{PasteKind, paste};
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
-    let send = |app: &mut FontCraftApp, msg: Msg| {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let send = |app: &mut GlyphCraftApp, msg: Msg| {
         app.sent.push(msg);
         app.drain();
         app.drain();
@@ -599,7 +599,7 @@ fn rows_copied_from_one_export_paste_on_five() {
     let others: Vec<usize> = (first + 1..first + 6).collect();
     send(&mut app, shell("font.info.exports.select", json!({ "instances": others })));
     let counts =
-        |app: &FontCraftApp| -> Vec<usize> { app.session.font().expect("a font").instances.iter().skip(first).map(|i| i.params.0.len()).collect() };
+        |app: &GlyphCraftApp| -> Vec<usize> { app.session.font().expect("a font").instances.iter().skip(first).map(|i| i.params.0.len()).collect() };
     for kind in [PasteKind::InfoRows, PasteKind::Paste] {
         paste(&mut app, &text, kind);
         app.drain();
@@ -616,14 +616,14 @@ fn rows_copied_from_one_export_paste_on_five() {
 #[test]
 fn a_cut_that_copies_nothing_keeps_the_rows_and_another_document_has_none_selected() {
     use crate::app::models::font_info::RowMark;
-    use fontcraft_engine::model::Font;
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
-    let send = |app: &mut FontCraftApp, msg: Msg| {
+    use glyphcraft_engine::model::Font;
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let send = |app: &mut GlyphCraftApp, msg: Msg| {
         app.sent.push(msg);
         app.drain();
         app.drain();
     };
-    let held = |app: &FontCraftApp| app.session.font().expect("a font").info.params.0.len();
+    let held = |app: &GlyphCraftApp| app.session.font().expect("a font").info.params.0.len();
     let file_name = || json!({ "scope": "font", "name": "fileName", "value": "Sample" });
     send(&mut app, shell("font.info", json!({ "tab": "font" })));
     send(&mut app, Msg::run("font.customParameters.add", file_name()));
@@ -655,7 +655,7 @@ fn a_row_only_one_target_holds_shows_and_is_edited_on_both() {
     use super::rows::{RowAction, commands};
     use crate::app::models::font_info::RowModel;
     use crate::shell::font_info::Target;
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(shell("font.info", json!({ "tab": "masters" })));
     app.sent.push(Msg::run("font.master.add", json!({ "name": "Bold" })));
     app.sent.push(Msg::run("font.customParameters.add", json!({ "scope": "master", "targets": [1], "name": "typoAscender", "value": 800 })));
@@ -674,7 +674,7 @@ fn a_row_only_one_target_holds_shows_and_is_edited_on_both() {
     let held: Vec<usize> = app.session.font().expect("a font").masters.iter().map(|m| m.params.0.len()).collect();
     assert_eq!(held, vec![1, 1]);
 
-    let exports = Target { scope: fontcraft_engine::fontinfo::Scope::Instance, indices: vec![0, 1, 2, 3] };
+    let exports = Target { scope: glyphcraft_engine::fontinfo::Scope::Instance, indices: vec![0, 1, 2, 3] };
     let names = RowModel { key: "styleNames".into(), ..RowModel::default() };
     let change = Edit::ChangeLanguage { from: "DEU".into(), to: "FRA".into() };
     let want = json!({ "scope": "instance", "targets": [0, 1, 2, 3], "key": "styleNames", "from": "DEU", "language": "FRA" });
@@ -713,7 +713,7 @@ fn exports_tab_selects_and_edits_through_its_commands() {
 /// Exports tab the selected instances' fields.
 #[test]
 fn the_tabs_project_the_selected_entries() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false })));
     app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "ss01", "automatic": false })));
     app.sent.push(shell("font.info", json!({ "tab": "features" })));
@@ -744,7 +744,7 @@ fn the_tabs_project_the_selected_entries() {
 /// on the Font tab, the weight class of the selected export on the Exports tab.
 #[test]
 fn font_info_warnings_project_by_field() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::run("font.info.set", json!({ "scope": "font", "values": { "familyName": "Sämple" } })));
     app.sent.push(Msg::run("font.instance.add", json!({})));
     app.sent.push(Msg::run("font.instance.setWeightClass", json!({ "instances": [0], "weightClass": 450 })));
@@ -787,7 +787,7 @@ fn the_sidebar_context_menu_disables_copies_and_pastes() {
 #[test]
 fn copied_feature_entries_paste_back() {
     use crate::app::clipboard::{self, PasteKind};
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false })));
     app.sent.push(Msg::run("font.features.setCode", json!({ "kind": "feature", "name": "liga", "code": "sub f i by f_i;" })));
     app.sent.push(Msg::run("font.features.copyEntries", json!({ "entries": [{ "kind": "feature", "name": "liga", "index": 0 }] })));
@@ -806,7 +806,7 @@ fn copied_feature_entries_paste_back() {
 /// `font.features.insertSnippet`'s result until the code editor reports it placed.
 #[test]
 fn an_inserted_snippet_leaves_the_caret_after_it() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false })));
     app.sent.push(Msg::run("font.features.setCode", json!({ "kind": "feature", "name": "liga", "code": "sub a by b;" })));
     app.drain();
@@ -1263,7 +1263,7 @@ fn a_jump_selects_the_entry_and_the_faulty_code_and_spec_opens_its_address() {
         OPENED.store(url.starts_with("https://"), Ordering::SeqCst);
         Ok(())
     }
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "calt", "automatic": false })));
     app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false })));
     app.sent.push(Msg::run("font.features.setCode", json!({ "kind": "feature", "name": "liga", "code": "# é\nsub A by nonesuch;" })));
@@ -1294,7 +1294,7 @@ fn a_jump_selects_the_entry_and_the_faulty_code_and_spec_opens_its_address() {
 /// field posts what is typed.
 #[test]
 fn the_filter_hides_rows_and_changes_no_data() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     for (tag, code) in [("calt", "sub A by B;"), ("liga", "# Nothing here")] {
         app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": tag, "automatic": false })));
         app.sent.push(Msg::run("font.features.setCode", json!({ "kind": "feature", "name": tag, "code": code })));
@@ -1302,7 +1302,7 @@ fn the_filter_hides_rows_and_changes_no_data() {
     app.sent.push(shell("font.info", json!({ "tab": "features" })));
     app.drain();
     let revision = app.session.active().map(|d| d.revision);
-    let listed = |app: &FontCraftApp| -> Vec<String> {
+    let listed = |app: &GlyphCraftApp| -> Vec<String> {
         let groups = &app.models.font_info.features.groups;
         groups.iter().flat_map(|g| g.entries.iter()).filter(|e| !e.filtered).map(|e| e.name.clone()).collect()
     };
@@ -1354,9 +1354,9 @@ fn a_frame_with_2000_entries_takes_under_16_ms() {
 #[test]
 fn each_change_of_the_entries_starts_a_compile() {
     use crate::shell::feature_work::step;
-    use fontcraft_engine::feature_state::SessionFeaturesExt as _;
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
     let host = Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build();
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
     let liga = || json!({ "kind": "feature", "name": "liga", "index": 0 });
     let changes = [
         Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false, "code": "sub a by b;" })),
@@ -1412,7 +1412,7 @@ fn problems_outside_the_entries_show_and_compile_and_update_give_a_notice() {
         assert!(painted.iter().any(|p| p == text), "{text}: {painted:?}");
     }
 
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false, "code": "sub a by nonesuch;" })));
     app.sent.push(Msg::run("font.features.compile", json!({})));
     app.drain();
@@ -1428,7 +1428,7 @@ fn problems_outside_the_entries_show_and_compile_and_update_give_a_notice() {
 fn the_exports_tab_shows_the_exported_names_and_marks_the_entries_that_share_one() {
     use crate::shell::export_names::step;
     let host = Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build();
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
     app.sent.push(Msg::run("font.instance.add", json!({ "styleName": "Twin" })));
     app.sent.push(Msg::run("font.instance.add", json!({ "styleName": "Twin" })));
     app.drain();
@@ -1471,7 +1471,7 @@ fn the_exports_tab_shows_the_exported_names_and_marks_the_entries_that_share_one
 /// with the glyphs of Instance Preview.
 #[test]
 fn the_instance_preview_is_drawn_in_the_instances_own_outlines() {
-    use fontcraft_engine::interp_cache::SessionInterpExt as _;
+    use glyphcraft_engine::interp_cache::SessionInterpExt as _;
     let mut s = Session::with_document();
     let mut run = |id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
     let ids: Vec<String> = {
@@ -1493,7 +1493,7 @@ fn the_instance_preview_is_drawn_in_the_instances_own_outlines() {
     let master = view.masters.first().expect("its master").id.clone();
     let drawn = view.outline("A", &master).expect("its outline");
 
-    let mut app = FontCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
     app.sent.push(shell("font.info", json!({ "tab": "exports" })));
     app.sent.push(shell("font.info.exports.select", json!({ "instances": [mid] })));
     app.drain();

@@ -10,8 +10,8 @@
 //! - The specular exponent is clamped to 1 to 128, the range SVG 1.1 gives it; the spot light's
 //!   cone has a hard edge.
 
-use fontcraft_color::svg_filter::LightSource;
-use fontcraft_geom::{Affine, Point};
+use glyphcraft_color::svg_filter::LightSource;
+use glyphcraft_geom::{Affine, Point};
 
 use super::put;
 

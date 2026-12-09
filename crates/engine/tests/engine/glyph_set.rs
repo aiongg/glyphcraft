@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Component, Glyph, Shape, Transform};
-use fontcraft_testkit::{Fixture, rect};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Component, Glyph, Shape, Transform};
+use glyphcraft_testkit::{Fixture, rect};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -156,8 +156,8 @@ fn pasted_composites_draw_the_target_fonts_glyphs() {
 
 #[test]
 fn new_glyphs_take_the_default_layer_width() {
-    use fontcraft_engine::model::Param;
-    use fontcraft_engine::model::plist::{Number, Value as PValue};
+    use glyphcraft_engine::model::Param;
+    use glyphcraft_engine::model::plist::{Number, Value as PValue};
     let mut s = Session::with_document();
     s.edit("setup", |font| {
         let mut m = font.default_master()?.clone();
@@ -486,7 +486,7 @@ fn paste_special_modes_and_parts() {
 
 #[test]
 fn removing_nested_glyphs_decomposes_them_with_their_corner_components() {
-    use fontcraft_engine::model::{Node, NodeKind, Path};
+    use glyphcraft_engine::model::{Node, NodeKind, Path};
     let mut s = Fixture::Drawn.session();
     s.edit("corner and nesting", |f| {
         f.add_glyph("_corner.x", Vec::new(), 0.0)?;

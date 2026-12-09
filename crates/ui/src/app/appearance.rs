@@ -7,7 +7,7 @@
 
 use craft::theme::{Mode, ModeChoice};
 use craft::ui::runtime::env::{RootEnv, ThemeScope};
-use fontcraft_engine::settings::UserSettings;
+use glyphcraft_engine::settings::UserSettings;
 
 /// Always use Light Mode for Font View.
 pub const FONT_VIEW_LIGHT: &str = "appearance.alwaysLightModeFontView";
@@ -73,18 +73,18 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::*;
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
     use crate::canvas::tokens::Tokens;
 
-    fn app() -> FontCraftApp {
-        FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
+    fn app() -> GlyphCraftApp {
+        GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
     }
 
-    fn set(app: &mut FontCraftApp, id: &str, value: serde_json::Value) {
+    fn set(app: &mut GlyphCraftApp, id: &str, value: serde_json::Value) {
         app.run_now(Msg::run("settings.set", json!({ "id": id, "value": value })), false).unwrap();
     }
 

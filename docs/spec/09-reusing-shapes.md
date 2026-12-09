@@ -451,7 +451,7 @@ an origin-only cap under Fit (`capComponent.setFit`), the point scale applies ab
 (`capComponent.setScale`), left and right alignment and the default alignment
 (`capComponent.setAlignment`).
 
-FontCraft fits caps in `crates/model/src/attach.rs`, from those guesses, until an export of the
+GlyphCraft fits caps in `crates/model/src/attach.rs`, from those guesses, until an export of the
 cap test font (`docs/plans/M13.md` § 8) settles them:
 
 - The cap glyph's first path is placed with its reference point (`node1`, else `origin`, else
@@ -501,7 +501,7 @@ format. `horizontal` is not written for these hints (W1).
 
 glyphsLib's table of numeric hint types stops at `Cap` = 17; the two later values come from W2.
 No source shows `options` or `scale` on a segment or brush hint; the guesses of
-`segmentComponent.add` and `brush.add` record that FontCraft writes only `type`, `name` and
+`segmentComponent.add` and `brush.add` record that GlyphCraft writes only `type`, `name` and
 `origin` for them.
 
 ### 8.6 Written sources for § 7 to § 10
@@ -533,7 +533,7 @@ Forum threads cited: 7812, 10109, 11603, 15594, 16992, 17009, 18125, 19101, 2011
   should be on the baseline or equally far from it (`segment.startEndAnchors`).
 - Works on straight and curved host segments (`segment.appliesToStraightAndCurved`). A 2025 staff
   answer says the menu item is not offered on smooth curve segments while pasting onto them works
-  (forum 33636); FontCraft follows the handbook and records the conflict as a guess.
+  (forum 33636); GlyphCraft follows the handbook and records the conflict as a guess.
 - The component is squeezed or stretched to the host segment's length; its height is not scaled
   (W6). It follows the host path's direction, so on a counter-clockwise outline the segment glyph
   is drawn turned 180 degrees (forum 26036).
@@ -569,7 +569,7 @@ Forum threads cited: 7812, 10109, 11603, 15594, 16992, 17009, 18125, 19101, 2011
 - `brush.decompose` (Decompose Brush) gives the brushed outline (forum 20115).
 - Info box (`infoBox.brush`): name (`brush.setGlyph`), arrow (`brush.editGlyph`).
 
-### 10.1 How FontCraft bends segment components and brushes
+### 10.1 How GlyphCraft bends segment components and brushes
 
 `crates/model/src/attach.rs` bends both from the rows' guesses until an export of the segment
 and brush test fonts (`docs/plans/M13.md` § 8) settles them:
@@ -660,7 +660,7 @@ Alignment and anchors
 - **Q-6** `exit` / `entry` against `#exit` / `#entry`. **Answered (oracle, ours):** only the `#`
   names connect components; both oracles copy `#` anchors into composites and their mark writers
   ignore them, so they never reach `curs` (`components.exitEntryAnchorsConnectBases`).
-- **Q-7** Which anchors propagate and how. **Answered (oracle, ours):** FontCraft runs fontc's
+- **Q-7** Which anchors propagate and how. **Answered (oracle, ours):** GlyphCraft runs fontc's
   propagation in the editor and the compiler: every name, `_` anchors only from the first
   component, `entry` only from the first, `*origin` shifts the others, the component's full
   transform applied, later components overwrite, the composite's own anchors win. The handbook
@@ -723,7 +723,7 @@ Smart components
 
 Corners, caps, segments, brushes
 
-- **Q-26** Corner fitting geometry. **Answered for corners (oracle):** FontCraft ports fontc's
+- **Q-26** Corner fitting geometry. **Answered for corners (oracle):** GlyphCraft ports fontc's
   `glyphs-reader/src/corner_components.rs` (a port of glyphsLib's filter): scale, then rotate by
   the alignment mode (left: outgoing segment; right: incoming; both: the mean; none: no rotation),
   then trim the host. The entry and exit anchors are ours, since neither oracle uses them yet
@@ -757,7 +757,7 @@ Corners, caps, segments, brushes
   (`corner.copyPasteOntoNodes`).
 - **Q-33** Attachments across masters and the order at export. **Answered (oracle, ours):** both
   oracles apply corner components when the source is loaded, before decomposition and overlap
-  removal; FontCraft applies them in the model's outline resolution, so the editor, measurement and
+  removal; GlyphCraft applies them in the model's outline resolution, so the editor, measurement and
   export agree. Matching across masters is checked with interpolation (M9).
 
 Pixel tool
@@ -776,7 +776,7 @@ Export
 
 - **Q-38** How overlap is tested for keeping TrueType components. **Answered (oracle):** neither
   oracle tests overlap; both keep every component that is not mixed with contours, not out of the
-  F2Dot14 range and not different between masters, transformed and nested ones included. FontCraft
+  F2Dot14 range and not different between masters, transformed and nested ones included. GlyphCraft
   does the same since M2 and M3, and keeps that default (the owner's answer to
   `docs/plans/M6.md` § 7, question 5), which departs from what the texts of Keep Overlapping
   Components and Keep Transformed Components imply (`docs/spec/40-compile.md` § 4a).

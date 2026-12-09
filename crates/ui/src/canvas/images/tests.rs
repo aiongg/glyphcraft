@@ -8,20 +8,20 @@ use craft::behavior::kurbo::Point as KPoint;
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Pos2, Rect, vec2};
-use fontcraft_engine::Session;
-use fontcraft_engine::imagery::{self, Rgba8};
-use fontcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::imagery::{self, Rgba8};
+use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use serde_json::{Value, json};
 
 use super::files::{self, ImageFiles, Loaded};
 use super::{Look, is_selected};
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas::tools::{ToolInput, apply};
 
 /// A folder of its own for one test's files.
 pub(crate) fn temp_dir(name: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-images-{name}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-images-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -35,13 +35,13 @@ pub(crate) fn png(dir: &std::path::Path, name: &str, width: u32, height: u32) ->
     path
 }
 
-fn run(app: &mut FontCraftApp, id: &str, params: Value) {
+fn run(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::run(id, params));
     app.drain();
     assert!(app.status.is_empty(), "{id}: {}", app.status);
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
     app.drain();
     assert!(app.status.is_empty(), "{id}: {}", app.status);
@@ -49,10 +49,10 @@ fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
 
 /// Glyph A, empty, with a 100 × 50 pixel image at the origin (one unit per pixel at 72 pixels per inch), shown at one
 /// point per unit.
-fn image_app(name: &str) -> (FontCraftApp, PathBuf) {
+fn image_app(name: &str) -> (GlyphCraftApp, PathBuf) {
     let dir = temp_dir(name);
     let file = png(&dir, "A.png", 100, 50);
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
     app.drain();
     run(&mut app, "glyph.addImage", json!({"files": [file.to_string_lossy()], "glyphs": ["A"]}));
@@ -61,21 +61,21 @@ fn image_app(name: &str) -> (FontCraftApp, PathBuf) {
     (app, dir)
 }
 
-fn image_info(app: &mut FontCraftApp) -> Value {
+fn image_info(app: &mut GlyphCraftApp) -> Value {
     app.session.execute("image.getInfo", &json!({"glyph": "A"})).unwrap()["image"].clone()
 }
 
-fn undo_steps(app: &FontCraftApp) -> usize {
+fn undo_steps(app: &GlyphCraftApp) -> usize {
     app.session.inspect()["documents"][0]["undo"].as_array().map_or(0, Vec::len)
 }
 
-fn pointer(app: &mut FontCraftApp, kind: PointerKind, x: f64, y: f64, mods: Modifiers) -> Vec<String> {
+fn pointer(app: &mut GlyphCraftApp, kind: PointerKind, x: f64, y: f64, mods: Modifiers) -> Vec<String> {
     let errors = apply::input(app, ToolInput::Pointer(PointerEvent::new(kind, x, y, mods)));
     app.drain();
     errors
 }
 
-fn click_drag(app: &mut FontCraftApp, from: (f64, f64), to: (f64, f64), mods: Modifiers) {
+fn click_drag(app: &mut GlyphCraftApp, from: (f64, f64), to: (f64, f64), mods: Modifiers) {
     assert!(pointer(app, PointerKind::Down, from.0, from.1, mods).is_empty());
     assert!(pointer(app, PointerKind::Drag, (from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0, mods).is_empty());
     assert!(pointer(app, PointerKind::Drag, to.0, to.1, mods).is_empty());
@@ -160,7 +160,7 @@ fn a_selected_image_supplies_the_menu_rows_of_the_commands_that_take_it() {
     let greyed = crate::app::menu_states::greyed(&app);
     let takes_image: Vec<&str> = greyed
         .iter()
-        .filter(|(id, _)| fontcraft_engine::find_command(id).is_some_and(|spec| crate::canvas::tools::targets::takes_param(spec, "image?: bool")))
+        .filter(|(id, _)| glyphcraft_engine::find_command(id).is_some_and(|spec| crate::canvas::tools::targets::takes_param(spec, "image?: bool")))
         .map(|(id, _)| *id)
         .collect();
     assert!(takes_image.is_empty(), "greyed although the image supplies them: {takes_image:?}");
@@ -256,12 +256,12 @@ fn shrinking_averages_whole_blocks() {
 fn the_context_menu_on_the_image_offers_its_items_and_the_info_box_shows_it() {
     use crate::app::context_menu::{self as menus, Space};
     let (mut app, dir) = image_app("menu");
-    let items = |app: &FontCraftApp| -> (String, Vec<&'static str>) {
+    let items = |app: &GlyphCraftApp| -> (String, Vec<&'static str>) {
         let menu = app.context_menus.canvas.clone().expect("the canvas menu");
         let first = menu.sections.first().expect("a section");
         (first.context.to_string(), first.items.iter().map(|i| i.command).collect())
     };
-    menus::open_canvas(&mut app, fontcraft_geom::Point::new(20.0, 20.0), Space::Font).unwrap();
+    menus::open_canvas(&mut app, glyphcraft_geom::Point::new(20.0, 20.0), Space::Font).unwrap();
     assert_eq!(items(&app), ("canvas.image".to_string(), vec!["image.setCropToLayerBounds", "image.resetCrop"]));
     assert!(is_selected(&app));
     app.drain();
@@ -270,7 +270,7 @@ fn the_context_menu_on_the_image_offers_its_items_and_the_info_box_shows_it() {
 
     run(&mut app, "image.lock", json!({"glyph": "A"}));
     assert!(app.models.palette.info_box.image.is_none(), "a locked image is not selected");
-    menus::open_canvas(&mut app, fontcraft_geom::Point::new(20.0, 20.0), Space::Font).unwrap();
+    menus::open_canvas(&mut app, glyphcraft_geom::Point::new(20.0, 20.0), Space::Font).unwrap();
     assert_eq!(items(&app).1, vec!["image.unlock"]);
     menus::invoke(&mut app, "image.unlock", |app, msg| app.run_now(msg, false)).unwrap();
     assert_eq!(image_info(&mut app)["locked"], json!(false));
@@ -333,12 +333,12 @@ fn font_view_cells_draw_placed_images() {
 fn font_view_cells_draw_cell_sized_thumbnails() {
     let dir = temp_dir("thumbs");
     let file = png(&dir, "big.png", 600, 300);
-    let mut app = FontCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()));
     assert!(app.font_view_shows());
     run(&mut app, "glyph.newGlyph", json!({"name": "img"}));
     shell(&mut app, "fontView.setCellSize", json!({"size": 64}));
     run(&mut app, "glyph.addImage", json!({"files": [file.to_string_lossy()], "glyphs": ["img"]}));
-    let thumb = |app: &FontCraftApp| {
+    let thumb = |app: &GlyphCraftApp| {
         let cell = app.models.cell_images.by_glyph.get("img").cloned().expect("the cell image");
         let Look::Pixels { pixels, size } = &cell.look else { panic!("{:?}", cell.look) };
         assert_eq!(*size, [600, 300], "the image keeps its place and size");

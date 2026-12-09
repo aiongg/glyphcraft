@@ -19,11 +19,11 @@ craft::ui::words! {
     /// The tab strip's words; Font View's tab takes its panel title.
     pub struct TabStripWords {
         /// The strip's accessible name.
-        strip: "fontcraftTabs.strip" = "Tabs";
+        strip: "glyphcraftTabs.strip" = "Tabs";
         /// The title of a tab whose text shows no glyph.
-        empty: "fontcraftTabs.empty" = "Empty";
+        empty: "glyphcraftTabs.empty" = "Empty";
         /// After the glyph names of a tab that shows more glyphs than its title lists.
-        more: "fontcraftTabs.more" = "…";
+        more: "glyphcraftTabs.more" = "…";
     }
 }
 

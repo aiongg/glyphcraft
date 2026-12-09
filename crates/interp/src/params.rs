@@ -10,13 +10,13 @@
 //! [`InterpError::BadParameter`]; the setters return a new parameter list and leave the input
 //! unchanged. An empty value removes the parameter.
 
-use fontcraft_model::axes::{number_value, whole};
-use fontcraft_model::plist::{Array, Dict, Str, Value};
-use fontcraft_model::{Font, Instance, Param, Params};
+use glyphcraft_model::axes::{number_value, whole};
+use glyphcraft_model::plist::{Array, Dict, Str, Value};
+use glyphcraft_model::{Font, Instance, Param, Params};
 
 use crate::{InterpError, MAX_AXES, MAX_MAPPING_POINTS, MAX_SOURCES, MAX_VIRTUAL_MASTERS};
 
-pub use fontcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, ORIGIN, VIRTUAL_MASTER};
+pub use glyphcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, ORIGIN, VIRTUAL_MASTER};
 
 /// The variable font setting parameter that lists the masters left out of that font, by name.
 pub const DISABLE_MASTERS: &str = "Disable Masters";
@@ -265,7 +265,7 @@ pub fn set_disabled_masters(params: &Params, names: &[String]) -> Params {
 /// The Enforce Compatibility Check setting: `Some(true)` widens the check to every master,
 /// `Some(false)` hides the indicators, `None` is the default scope.
 pub fn enforce_compatibility(font: &Font) -> Option<bool> {
-    font.info.params.get(ENFORCE_COMPATIBILITY_CHECK).and_then(fontcraft_model::param_flag)
+    font.info.params.get(ENFORCE_COMPATIBILITY_CHECK).and_then(glyphcraft_model::param_flag)
 }
 
 #[cfg(test)]
@@ -282,7 +282,7 @@ mod tests {
         // Whole numbers are written as integers, as the format does.
         let first =
             p.get(AXIS_LOCATION).and_then(Value::as_array).and_then(|a| a.items.first()).and_then(Value::as_dict).and_then(|d| d.get("Location"));
-        assert_eq!(first.and_then(Value::as_num), Some(fontcraft_model::plist::Num::Int(400)));
+        assert_eq!(first.and_then(Value::as_num), Some(glyphcraft_model::plist::Num::Int(400)));
         assert!(set_axis_location(&p, &[]).unwrap().get(AXIS_LOCATION).is_none());
         assert!(set_axis_location(&p, &[AxisLocationEntry { axis: "Weight".into(), location: f64::NAN }]).is_err());
 
@@ -296,7 +296,7 @@ mod tests {
             [("wght".to_string(), vec![(100.0, 40.0), (400.0, 90.0), (900.0, 160.5)]), ("wdth".to_string(), vec![(75.0, 60.0), (100.0, 100.0)])]
         );
         // The model reads the same map.
-        assert_eq!(fontcraft_model::axes::mapping_parameter(&f, "wght").unwrap(), [(100.0, 40.0), (400.0, 90.0), (900.0, 160.5)]);
+        assert_eq!(glyphcraft_model::axes::mapping_parameter(&f, "wght").unwrap(), [(100.0, 40.0), (400.0, 90.0), (900.0, 160.5)]);
         edit_params(&mut f, |p| set_axis_mappings(p, "wght", &[]).unwrap());
         assert_eq!(axis_mappings(&f).unwrap().len(), 1);
 

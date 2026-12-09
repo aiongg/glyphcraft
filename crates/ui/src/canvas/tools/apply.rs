@@ -9,15 +9,15 @@
 
 use craft::behavior::kurbo::Point as KPoint;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Font;
-use fontcraft_geom::Point;
-use fontcraft_tools::{Action, Context, Modifiers, Output, PointerEvent, PointerKind, Selection, ToolSettings, Toolbox, View, ViewChange};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Font;
+use glyphcraft_geom::Point;
+use glyphcraft_tools::{Action, Context, Modifiers, Output, PointerEvent, PointerKind, Selection, ToolSettings, Toolbox, View, ViewChange};
 use serde_json::Value;
 
 use super::tokens::ToolTokens;
 use super::{ToolInput, scene};
-use crate::app::{FontCraftApp, Msg, Preview};
+use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::canvas::camera::Camera;
 use crate::shell::view::ZOOM_RANGE;
 
@@ -25,7 +25,7 @@ use crate::shell::view::ZOOM_RANGE;
 pub const MAX_POINTER_EVENTS: usize = 10_000;
 
 /// The camera of the canvas as it is now: the canvas view the last pass left, the edited glyph's ascender at the top.
-pub fn camera(app: &FontCraftApp) -> Camera {
+pub fn camera(app: &GlyphCraftApp) -> Camera {
     let top = app.models.canvas.glyph.as_ref().map_or(0.0, |g| g.ascender);
     Camera::new(app.view.canvas, top)
 }
@@ -38,10 +38,10 @@ pub fn tools_view(camera: &Camera) -> View {
 
 /// The settings the tools work with: distances from the tokens, arrow steps and curve tension from the font, drag
 /// aids from the user settings.
-fn settings(session: &Session, font: &Font, app: &FontCraftApp) -> ToolSettings {
+fn settings(session: &Session, font: &Font, app: &GlyphCraftApp) -> ToolSettings {
     let t = ToolTokens::standard();
     let curve_tension = super::active_master(font, &app.view)
-        .map_or(fontcraft_tools::rapid::DEFAULT_TENSION, |m| fontcraft_engine::cmd::tension::master_tension(font, &m.id));
+        .map_or(glyphcraft_tools::rapid::DEFAULT_TENSION, |m| glyphcraft_engine::cmd::tension::master_tension(font, &m.id));
     ToolSettings {
         hit_tolerance: f64::from(t.hit_tolerance),
         snap_distance: f64::from(t.snap_distance),
@@ -58,7 +58,7 @@ fn settings(session: &Session, font: &Font, app: &FontCraftApp) -> ToolSettings 
 }
 
 /// Runs `f` with the toolbox and the context of the edited glyph.
-fn with_tool<R>(app: &mut FontCraftApp, f: impl FnOnce(&mut Toolbox, &Context<'_>) -> R) -> Result<R, String> {
+fn with_tool<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Toolbox, &Context<'_>) -> R) -> Result<R, String> {
     sync(app);
     let view = tools_view(&camera(app));
     let marks = crate::canvas::hinting::ps_marks(&mut app.session, &app.view);
@@ -77,7 +77,7 @@ fn with_tool<R>(app: &mut FontCraftApp, f: impl FnOnce(&mut Toolbox, &Context<'_
 
 /// A right click with the Higher-Order Interpolation tool: whether a knob lies at `pos` (font units). A knob that is
 /// not picked becomes the only pick.
-pub fn pick_knob(app: &mut FontCraftApp, pos: Point) -> bool {
+pub fn pick_knob(app: &mut GlyphCraftApp, pos: Point) -> bool {
     if !crate::canvas::hoi::active(&app.view) {
         return false;
     }
@@ -95,7 +95,7 @@ pub fn pick_knob(app: &mut FontCraftApp, pos: Point) -> bool {
 }
 
 /// Brings the tools in line with the app before they see an event.
-pub fn sync(app: &mut FontCraftApp) {
+pub fn sync(app: &mut GlyphCraftApp) {
     let target = super::target(&app.session, &app.view);
     crate::canvas::compatibility::sync(app);
     if target != app.tools.target {
@@ -144,7 +144,7 @@ pub fn sync(app: &mut FontCraftApp) {
         let corners: Vec<usize> = match app.session.font() {
             Ok(font) => scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
                 .map(|scene| {
-                    app.tools.selection.hints.iter().copied().filter(|&i| fontcraft_tools::attachment::is_selectable(&scene.layer, i)).collect()
+                    app.tools.selection.hints.iter().copied().filter(|&i| glyphcraft_tools::attachment::is_selectable(&scene.layer, i)).collect()
                 })
                 .unwrap_or_default(),
             Err(_) => Vec::new(),
@@ -156,7 +156,7 @@ pub fn sync(app: &mut FontCraftApp) {
 }
 
 /// Hands `input` to the toolbox and carries out its answer. Returns the errors, in order.
-pub fn input(app: &mut FontCraftApp, input: ToolInput) -> Vec<String> {
+pub fn input(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
     let taken = match &input {
         ToolInput::Pointer(ev) => crate::canvas::compatibility::pointer(app, ev),
         ToolInput::Key(ev) => crate::canvas::compatibility::key(app, ev),
@@ -222,7 +222,7 @@ pub fn input(app: &mut FontCraftApp, input: ToolInput) -> Vec<String> {
 }
 
 /// Whether the toolbox takes the key `ev` now, and what that did: `None` when the key is not the tools'.
-pub fn key(app: &mut FontCraftApp, ev: fontcraft_tools::KeyEvent) -> Option<Vec<String>> {
+pub fn key(app: &mut GlyphCraftApp, ev: glyphcraft_tools::KeyEvent) -> Option<Vec<String>> {
     if let Some(errors) = crate::canvas::compatibility::key(app, &ev) {
         return Some(errors);
     }
@@ -243,7 +243,7 @@ pub fn key(app: &mut FontCraftApp, ev: fontcraft_tools::KeyEvent) -> Option<Vec<
 }
 
 /// Carries out a tool's actions in order. Returns the errors.
-pub fn apply(app: &mut FontCraftApp, out: Output) -> Vec<String> {
+pub fn apply(app: &mut GlyphCraftApp, out: Output) -> Vec<String> {
     let out = crate::canvas::overlays::unless_locked(app, out);
     let mut errors = Vec::new();
     for action in out.actions {
@@ -264,7 +264,7 @@ pub fn apply(app: &mut FontCraftApp, out: Output) -> Vec<String> {
             Action::Preview { invocation } => Msg::Preview(Preview::Update(CommandRef::with_params(invocation.id, invocation.params))),
             Action::Commit => Msg::Preview(Preview::Commit),
             Action::Cancel => Msg::Preview(Preview::Cancel),
-            Action::Run { invocation } => FontCraftApp::route(CommandRef::with_params(invocation.id, invocation.params)),
+            Action::Run { invocation } => GlyphCraftApp::route(CommandRef::with_params(invocation.id, invocation.params)),
             Action::Select { selection } => {
                 app.tools.selection = selection;
                 continue;
@@ -295,7 +295,7 @@ pub fn apply(app: &mut FontCraftApp, out: Output) -> Vec<String> {
 }
 
 /// Carries out one step of an interaction.
-pub fn preview(app: &mut FontCraftApp, step: Preview) -> Result<(), String> {
+pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
     match step {
         Preview::Begin(label) => {
             if super::target(&app.session, &app.view).is_none() {
@@ -329,13 +329,13 @@ pub fn preview(app: &mut FontCraftApp, step: Preview) -> Result<(), String> {
 }
 
 /// Makes `tool` the toolbox's tool; a gesture in progress is cancelled.
-pub fn select_tool(app: &mut FontCraftApp, tool: &'static str) -> Result<(), String> {
+pub fn select_tool(app: &mut GlyphCraftApp, tool: &'static str) -> Result<(), String> {
     let switch = app.tools.toolbox.select(tool)?;
     apply(app, switch.output).pop().map_or(Ok(()), Err)
 }
 
 /// Takes the `selection` a command returned, when it belongs to the edited glyph's edited side.
-pub fn adopt(app: &mut FontCraftApp, value: &Value) {
+pub fn adopt(app: &mut GlyphCraftApp, value: &Value) {
     let Some(sel) = value.get("selection") else { return };
     let Some(target) = super::target(&app.session, &app.view) else { return };
     let side = sel.get("side").and_then(Value::as_str).unwrap_or("foreground");
@@ -348,7 +348,7 @@ pub fn adopt(app: &mut FontCraftApp, value: &Value) {
 }
 
 /// Moves the canvas view as a tool asked.
-fn view_change(app: &mut FontCraftApp, change: ViewChange) {
+fn view_change(app: &mut GlyphCraftApp, change: ViewChange) {
     let camera = camera(app);
     let view = &mut app.view.canvas;
     match change {

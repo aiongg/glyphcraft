@@ -34,9 +34,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_model::fc_keys::SOURCE_INACTIVE;
-use fontcraft_model::plist::{Number, Value};
-use fontcraft_model::{Font, Glyph, GlyphTable, Layer};
+use glyphcraft_model::fc_keys::SOURCE_INACTIVE;
+use glyphcraft_model::plist::{Number, Value};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
 
 use crate::designspace::{Designspace, Location, MasterInfo};
 use crate::instance::{InterpOptions, interpolate_layer};
@@ -320,7 +320,7 @@ fn check_distinct(glyph: &str, sources: &[Source]) -> Result<(), InterpError> {
 pub(crate) mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
+    use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
 
     use super::*;
 

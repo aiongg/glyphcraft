@@ -352,7 +352,7 @@ pub fn write_pk(font: &BitmapFont) -> Result<Vec<u8>> {
         return fail("the size and resolution do not fit a PK preamble".into());
     };
     let mut out = vec![PRE, ID];
-    let comment = b"FontCraft";
+    let comment = b"GlyphCraft";
     out.push(comment.len() as u8);
     out.extend_from_slice(comment);
     for v in [ds, 0, hppp, vppp] {

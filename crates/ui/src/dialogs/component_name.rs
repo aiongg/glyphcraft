@@ -5,7 +5,7 @@
 //! glyph's name, with `.001`, `.002`… while that name is taken. Nothing runs until OK, which runs the command once;
 //! the app then edits the new glyph (`shell::components::after_run`). Cancel changes nothing.
 
-use fontcraft_engine::model::MAX_NAME_LEN;
+use glyphcraft_engine::model::MAX_NAME_LEN;
 use serde_json::{Map, Value, json};
 
 use super::fields::Field;
@@ -20,7 +20,7 @@ pub const SPECS: &[DialogSpec] =
 const MAX_SUFFIX: usize = 999;
 
 /// The suggested name for a component made from `glyph`'s shapes in `font`.
-pub fn suggestion(font: &fontcraft_engine::model::Font, glyph: &str) -> String {
+pub fn suggestion(font: &glyphcraft_engine::model::Font, glyph: &str) -> String {
     let base = format!("_part.{glyph}");
     if font.glyph(&base).is_none() {
         return base;
@@ -28,7 +28,7 @@ pub fn suggestion(font: &fontcraft_engine::model::Font, glyph: &str) -> String {
     (1..=MAX_SUFFIX).map(|n| format!("{base}.{n:03}")).find(|name| font.glyph(name).is_none()).unwrap_or(base)
 }
 
-fn fields(session: &mut fontcraft_engine::Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
+fn fields(session: &mut glyphcraft_engine::Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
     let glyph = targets.get("glyph").and_then(Value::as_str).ok_or("Component from Selection: select the shapes of a glyph first")?;
     let font = session.font().map_err(|e| e.to_string())?;
     if font.glyph(glyph).is_none() {

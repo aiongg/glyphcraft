@@ -6,10 +6,10 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_hinting::{NodeOrder, PsHint, TtInstruction};
-use fontcraft_model::plist::Value;
-use fontcraft_model::plist::openstep::{self, Dialect};
-use fontcraft_model::{Family, Hint};
+use glyphcraft_hinting::{NodeOrder, PsHint, TtInstruction};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::plist::openstep::{self, Dialect};
+use glyphcraft_model::{Family, Hint};
 
 fn corpus() -> Option<PathBuf> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");

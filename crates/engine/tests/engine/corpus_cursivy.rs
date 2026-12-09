@@ -7,15 +7,15 @@
 //! em whose O is thinner than 40 units are reported and left out too, because the rounding to
 //! whole units is then the larger part of the error.
 //!
-//! `cargo test -p fontcraft-engine --test engine corpus_cursivy:: -- --ignored --nocapture`.
-//! `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
+//! `cargo test -p glyphcraft-engine --test engine corpus_cursivy:: -- --ignored --nocapture`.
+//! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Font, Shape, metric};
-use fontcraft_geom::{BezPath, CubicBez, ParamCurve as _, ParamCurveNearest as _, PathSeg, Point, Shape as _, Vec2};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Font, Shape, metric};
+use glyphcraft_geom::{BezPath, CubicBez, ParamCurve as _, ParamCurveNearest as _, PathSeg, Point, Shape as _, Vec2};
 use serde_json::json;
 
 const DEGREES: f64 = 12.0;
@@ -100,7 +100,7 @@ fn direction(c: CubicBez, t: f64) -> Vec2 {
 #[test]
 #[ignore = "reads every corpus source: the M3.25 measure"]
 fn cursivy_keeps_stem_widths_and_diagonal_strokes() {
-    let corpus = std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
+    let corpus = std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
     let mut all = Vec::new();
     sources(&corpus, &mut all);
     all.sort();

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_model::{Features, Snippet};
+use glyphcraft_model::{Features, Snippet};
 use serde_json::{Value, json};
 
 /// The statement `addDefaultLanguagesystem` puts first.

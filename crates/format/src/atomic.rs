@@ -35,9 +35,9 @@ mod tests {
 
     #[test]
     fn writes_and_replaces() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-atomic-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-atomic-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("a.fontcraft");
+        let path = dir.join("a.glyphcraft");
         write_atomic(&path, b"one").unwrap();
         write_atomic(&path, b"two").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"two");
@@ -50,10 +50,10 @@ mod tests {
     #[test]
     fn a_symlink_stays_a_link_and_permissions_are_kept() {
         use std::os::unix::fs::PermissionsExt as _;
-        let dir = std::env::temp_dir().join(format!("fontcraft-atomic-link-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-atomic-link-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let target = dir.join("real.fontcraft");
-        let link = dir.join("link.fontcraft");
+        let target = dir.join("real.glyphcraft");
+        let link = dir.join("link.glyphcraft");
         std::fs::write(&target, b"old").unwrap();
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
@@ -68,9 +68,9 @@ mod tests {
     #[test]
     fn a_read_only_file_is_refused_and_kept() {
         use std::os::unix::fs::PermissionsExt as _;
-        let dir = std::env::temp_dir().join(format!("fontcraft-atomic-ro-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-atomic-ro-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("locked.fontcraft");
+        let path = dir.join("locked.glyphcraft");
         std::fs::write(&path, b"old").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
         // Root may write any file; the refusal only applies to users the mode binds.

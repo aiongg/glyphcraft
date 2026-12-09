@@ -1,6 +1,6 @@
 # Feature specification
 
-What FontCraft is meant to do, in two forms that point at each other:
+What GlyphCraft is meant to do, in two forms that point at each other:
 
 - **`spec/inventory/*.toml`: the inventory.** 3,636 rows a tool can read: every command, tool,
   panel, setting, custom parameter, behaviour rule, quality check, CLI subcommand, file format and
@@ -50,7 +50,7 @@ is possible, by an oracle where there is one, or by a recorded decision of ours.
 |---|---:|---|
 | `handbook` | 2,112 | stated in the primary reference's public handbook |
 | `docs` | 1,055 | stated in another public document or in permissively licensed source |
-| `inferred` | 387 | our own design: headless forms of pointer actions, queries, FontCraft-only features |
+| `inferred` | 387 | our own design: headless forms of pointer actions, queries, GlyphCraft-only features |
 | `memory` | 30 | recalled, not found in a source read for this work. **Verify before implementing** |
 | `observed` | 52 | checked against the running reference: the app on our own synthetic fonts, the app in a public tutorial video (decision D13), or a reference compiler's output. So far: compiled tables checked against the oracles, and five editor rows confirmed by tutorial videos |
 

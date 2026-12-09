@@ -1,4 +1,4 @@
-//! The variable font as the feature compiler sees it (M9.12): [`fontcraft_fea::FeaVariations`]
+//! The variable font as the feature compiler sees it (M9.12): [`glyphcraft_fea::FeaVariations`]
 //! over the font's axes (external ranges and their maps), the variable layout's masters and the
 //! masters' number values.
 //!
@@ -12,8 +12,8 @@
 
 use std::sync::Mutex;
 
-use fontcraft_fea::{Axis, FeaVariations, Location, Metric};
-use fontcraft_model::Font;
+use glyphcraft_fea::{Axis, FeaVariations, Location, Metric};
+use glyphcraft_model::Font;
 
 use crate::FeatureError;
 use crate::fea_variable::FeatureAxes;

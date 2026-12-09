@@ -19,9 +19,9 @@
 
 use std::fmt::Write as _;
 
-use fontcraft_model::guide_follow::placed_x;
-use fontcraft_model::plist::Value;
-use fontcraft_model::{Features, Font, Guide, Layer, Master, Snippet};
+use glyphcraft_model::guide_follow::placed_x;
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Features, Font, Guide, Layer, Master, Snippet};
 
 use crate::auto::MAX_GENERATED_BYTES;
 use crate::fea_variable::FeatureAxes;

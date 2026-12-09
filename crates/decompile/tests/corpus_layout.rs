@@ -12,8 +12,8 @@
 //! the document's kerning; the rest of `GPOS` is compared without it.
 //!
 //! It needs the corpus (`cargo xtask corpus --fetch`), or a folder of fonts in
-//! `FONTCRAFT_LAYOUT_DIR`, and is left out of the normal test run:
-//! `cargo test -p fontcraft-decompile --release --test corpus_layout -- --ignored --nocapture`.
+//! `GLYPHCRAFT_LAYOUT_DIR`, and is left out of the normal test run:
+//! `cargo test -p glyphcraft-decompile --release --test corpus_layout -- --ignored --nocapture`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::hash_map::DefaultHasher;
@@ -21,9 +21,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
-use fontcraft_compile::{Options, compile_ttf};
-use fontcraft_decompile::decompile;
-use fontcraft_decompile::fea::{LayoutSummary, TableSummary, layout_summary};
+use glyphcraft_compile::{Options, compile_ttf};
+use glyphcraft_decompile::decompile;
+use glyphcraft_decompile::fea::{LayoutSummary, TableSummary, layout_summary};
 use skrifa::raw::tables::gpos::{PairPos, PositionSubtables};
 use skrifa::raw::types::{GlyphId16, Tag};
 use skrifa::raw::{FontRef, TableProvider};
@@ -226,7 +226,7 @@ fn kern_differences(a: &[u8], b: &[u8]) -> (usize, usize) {
 #[test]
 #[ignore = "needs the corpus and compiles every compiled font with layout tables"]
 fn corpus_fonts_reconstruct_their_layout() {
-    let root = std::env::var_os("FONTCRAFT_LAYOUT_DIR").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
+    let root = std::env::var_os("GLYPHCRAFT_LAYOUT_DIR").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
     if !root.exists() {
         eprintln!("skipped: no fonts at {}", root.display());
         return;

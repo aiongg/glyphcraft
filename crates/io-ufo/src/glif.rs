@@ -60,12 +60,12 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_model::{
+use glyphcraft_model::{
     Anchor, AnchorInfo, ColorLabel, Component, Extra, Family, Guide, Image, Layer, MAX_COORDINATE, MAX_LAYER_GUIDES, Node, NodeInfo, NodeKind, Path,
     Rare, RawShape, Shape, Transform, UserData, guide_follow,
 };
-use fontcraft_plist::xml::{self, Element, Node as XNode};
-use fontcraft_plist::{Array, Dict, Layout, Number, Value, xmlplist};
+use glyphcraft_plist::xml::{self, Element, Node as XNode};
+use glyphcraft_plist::{Array, Dict, Layout, Number, Value, xmlplist};
 
 use crate::{Result, UfoError, bad};
 
@@ -400,7 +400,7 @@ fn guideline_el(g: &Guide, style: &Style) -> Option<Element> {
 
 /// A `<guideline>` as a guide, when writing the guide gives an element that means the same.
 fn read_guideline(el: &Element, style: &Style) -> Option<Guide> {
-    let mut d = fontcraft_plist::Dict::new();
+    let mut d = glyphcraft_plist::Dict::new();
     for a in el.attrs() {
         match a.name.as_str() {
             "x" | "y" | "angle" => {

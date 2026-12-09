@@ -2,7 +2,7 @@
 //!
 //! The rail shows a tool's icon from its command (`CommandDef::with_icon`); the catalog names it here.
 
-/// The catalog icon of the tool `id` (`fontcraft_tools::TOOLS`).
+/// The catalog icon of the tool `id` (`glyphcraft_tools::TOOLS`).
 pub fn for_tool(id: &str) -> &'static str {
     match id {
         "select" => "pointer",

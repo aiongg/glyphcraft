@@ -14,14 +14,14 @@ Every inventory row that watching the running reference app could settle:
 
 Left out: rows already `observed`, rows with `own = true` (no counterpart in the reference app), and rows that other tools settle (command-line rows, quality checks, binary tables).
 
-Rows of built milestones come first, because their guesses are behaviour FontCraft already has. Within a milestone group the rows are sorted by the place in the app where the check happens, so one sitting can stay in one window. `live` after a row's status marks a command FontCraft registers today, which can be tried side by side.
+Rows of built milestones come first, because their guesses are behaviour GlyphCraft already has. Within a milestone group the rows are sorted by the place in the app where the check happens, so one sitting can stay in one window. `live` after a row's status marks a command GlyphCraft registers today, which can be tried side by side.
 
 ## How to record a result
 
 Edit the row in `spec/inventory/*.toml`:
 
 1. Write what the app did and the date in the row's `notes`.
-2. Remove each guess the observation settles. If the app does something else, change FontCraft's behaviour and the row's `summary` to match.
+2. Remove each guess the observation settles. If the app does something else, change GlyphCraft's behaviour and the row's `summary` to match.
 3. Remove the `observe` steps you carried out.
 4. When nothing about the row is left open, set `status = "observed"`.
 5. Run `cargo xtask guesses` and `cargo xtask observe` and commit the regenerated files.
@@ -317,7 +317,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `path.setStroke` (M3, inferred, live): Set Stroke
   - Guess: The axis-aligned cap is stored as cap code 4; not confirmed against the reference's files.
   - Guess: A forced cap axis is kept in the native key `lineCapAxis`, which .glyphs files do not hold, so saving as .glyphs loses it (a known loss).
-  - Guess: A UFO keeps strokes, masks and the other path attributes in FontCraft's own glyph lib key `com.fontcraft.pathAttributes` (glyphsLib keeps none); the key's name and form are ours, so the reference app and glyphsLib drop it when they read the UFO.
+  - Guess: A UFO keeps strokes, masks and the other path attributes in GlyphCraft's own glyph lib key `com.glyphcraft.pathAttributes` (glyphsLib keeps none); the key's name and form are ours, so the reference app and glyphsLib drop it when they read the UFO.
   - Guess: A UFO does not record the .glyphs format version, so a mask code 2 (intersect in version 4) written to a UFO reads back as a subtracting mask.
   - Guess: Stroke positions and mask values keep the stored form of the document's .glyphs version, so converting a document between versions 3 and 4 changes where strokes sit and what masks do (a known loss until the reference's conversion is observed).
 - [ ] `path.expandOutline` (M3, handbook, live): Expand Outline
@@ -668,7 +668,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Besides the strip's context menu, Always Center Active Glyph is a toggle button in the controls row (the only place in `crates/ui`); the reference app's controls row settles whether it belongs there.
   - Guess: Off, a line wider than the strip sits as near to centring the edited glyph as it can without leaving a gap at either edge; the reference app with a long text settles it.
 - [ ] `window.textPreview` (panel, M5, handbook): Text Preview
-  - Guess: The text is edited in a plain field above the area that draws it in the font, since FontCraft has no text field that draws in the font being edited; the field edits texts of up to 100,000 characters, longer ones change through Set Preview Text and Find and Replace. The reference field both edits and draws; a FontCraft field that draws in the font would settle it.
+  - Guess: The text is edited in a plain field above the area that draws it in the font, since GlyphCraft has no text field that draws in the font being edited; the field edits texts of up to 100,000 characters, longer ones change through Set Preview Text and Find and Replace. The reference field both edits and draws; a GlyphCraft field that draws in the font would settle it.
   - Guess: The style pop-up starts on the master of the showing Edit View tab and follows it until a style is picked; the reference app's first choice would settle it.
   - Guess: Find opens with Cmd+F while the pointer is over the window and with the window's Find button, because Edit › Find… with Cmd+F belongs to the Edit View Find command; a focused Text Preview in the reference app would settle it.
 - [ ] `editView.sampleStrings` (panel, M5, handbook): Select Sample Text
@@ -1087,7 +1087,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Enter =n/0 and =n*100000 as a sidebearing and as a width: note what each field stores and shows.
 - [ ] `metricsKey.calculationSyntax` (behavior, M5, handbook): A calculated key is an equals sign, a glyph name, one arithmetic…
   - Guess: Spaces around the parts of a key are ignored.
-  - Guess: A key holds at most one operation; a second operator or a parenthesis makes it invalid, and it is reported, not evaluated. Every source shows one operation; none rules out more. From version 4 a key can also name a master (notes), a form FontCraft does not read yet (08 question 20).
+  - Guess: A key holds at most one operation; a second operator or a parenthesis makes it invalid, and it is reported, not evaluated. Every source shows one operation; none rules out more. From version 4 a key can also name a master (notes), a form GlyphCraft does not read yet (08 question 20).
   - Guess: `@` and its height come last, after the operation (`=H+8@200`).
   - Observe: Enter `= n + 10` as a sidebearing: note whether it is accepted and how the field shows it.
   - Observe: Enter `=n+10-5` and `=(n+10)/2`: note which are accepted and their values.
@@ -1482,7 +1482,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `glyphData.customFile` (behavior, M4, handbook): A user-supplied GlyphData.xml changes glyph properties for all files on the machine…
   - Guess: A custom record replaces the built-in record of the same name as a whole: fields it leaves out are empty, not taken from the built-in record. Settled by observation.
   - Guess: A file over a limit (16 MB, 200,000 records, 1,024 bytes per attribute value, two levels of elements) or with an entity declaration is rejected as a whole, as a file with broken XML is (note); attributes the format does not define are skipped with a warning.
-  - Guess: The user's files are read once, when the window opens; a changed file applies at the next launch. FontCraft reads no system-wide folder.
+  - Guess: The user's files are read once, when the window opens; a changed file applies at the next launch. GlyphCraft reads no system-wide folder.
   - Guess: Beside a source file and in the Info folder beside it, every file named GlyphData*.xml is read, in name order, those beside the file first; at most 32 files of the user's and 32 of a document's. The reference also reads the user's Info folder and, from 4.0 build 3837, a system-wide one; the order between several files is not documented.
   - Observe: Give a custom record for A with only name and category, restart, and read A's Unicode value, script and production name.
   - Observe: Break one attribute of one record in a custom file, restart, and note whether the file's other records are used.
@@ -1509,7 +1509,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Fit Curve applies each glyph's remembered node indices to its layer of Font View's master; glyphs never edited, or whose nodes are gone, are skipped; the run is one undo step. Settled by observation.
   - Observe: Select nodes in A in Edit View, close the tab, select A and B in Font View and press Fit Curve: note what changes, then undo once.
 - [ ] `fontView.search.fields` (behavior, M4, handbook): A search term matches a glyph by name (thorn), by hexadecimal code…
-  - Guess: A plain term matches names and notes by substring; it matches a code point when it is four to six hexadecimal digits (optionally after U+ or 0x) equal to it, and a character when it is that one character. Shorter hexadecimal terms such as FE only match names, so a term like a does not also find every code point containing A. The reference also takes several name parts and finds the unencoded alternates of a character (note), which FontCraft does not yet (05 question 22). Settled by observing a search for 00FE and for FE.
+  - Guess: A plain term matches names and notes by substring; it matches a code point when it is four to six hexadecimal digits (optionally after U+ or 0x) equal to it, and a character when it is that one character. Shorter hexadecimal terms such as FE only match names, so a term like a does not also find every code point containing A. The reference also takes several name parts and finds the unencoded alternates of a character (note), which GlyphCraft does not yet (05 question 22). Settled by observing a search for 00FE and for FE.
   - Observe: Search `FE`, `00FE`, `U+00FE`, `þ`, `thorn alt` and `þ` in a font with thorn and thorn.alt: note the glyphs found each time.
 - [ ] `fontView.search.regex` (behavior, M4, handbook): With Regex on the term is a regular expression that must match…
   - Guess: With Regex on, the pattern must match a whole field (name, hex code point or note) among the fields the magnifier menu selects; the handbook's examples only show names. Settled by observation (05 question 13).
@@ -1845,7 +1845,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `dialog.languagesList` (panel, M4, handbook): Languages List
   - Guess: The checklist offers every script the language data lists and the default ones, alphabetically. Settled by opening the reference's list.
   - Observe: Press + beside Languages: write down which scripts are offered and in which order.
-- [ ] `regex.engine` (behavior, M4, inferred): FontCraft uses the Rust `regex` crate: the documented subset is fully covered,…
+- [ ] `regex.engine` (behavior, M4, inferred): GlyphCraft uses the Rust `regex` crate: the documented subset is fully covered,…
   - Guess: Patterns use the Rust regex crate, which has no look-around and no back-references inside a pattern; the reference's engine may accept them. Settled by observation.
 - [ ] `text.selectionTargets` (behavior, M5, inferred): In text mode a glyph command run from a menu or a…
   - Guess: Every glyph command in text mode, not only filters, takes the glyphs of the text selection, as Font View's batch commands take the selected glyphs; the handbook says so for filters only, and the reference app with a selected text would settle it.
@@ -1955,7 +1955,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A format matches in any case and is stored as the handbook spells it (`woff2` becomes `WOFF2`); a lowercase entry in the reference app settles it.
   - Guess: The list replaces the containers asked for and does not add to them.
   - Guess: TTF means a plain font file of the outline format the export chose.
-  - Guess: EOT is skipped with a warning, because FontCraft writes no EOT; a list with nothing else leaves the containers asked for.
+  - Guess: EOT is skipped with a warning, because GlyphCraft writes no EOT; a list with nothing else leaves the containers asked for.
   - Observe: With Webfont Formats WOFF2 on one instance, export OTF with WOFF checked in the dialog and list the files written.
 - [ ] `Webfont Only` (parameter, M2, handbook): When on, removes information that desktop use needs, making the web font…
   - Guess: It writes `post` 3, leaves out name IDs 0, 7, 8, 9 and 11 to 14, and sets fsType to 2 (restricted).
@@ -2035,7 +2035,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The menu label and place are our assumption, and the shortcut is the platform convention; the chapter states neither.
   - Guess: File › Open… without a path asks the system chooser for files with one filter, Fonts, that holds every extension file.open reads (gz standing for .pcf.gz and .bdf.gz); the reference app's chooser filter is not documented.
   - Guess: Several files chosen at once each open, the last one shown; when some fail, the status bar lists the failures.
-  - Guess: A .fontcraftproject file given to file.open opens as a project, as project.open does, since the reference app's File › Open opens project files.
+  - Guess: A .glyphcraftproject file given to file.open opens as a project, as project.open does, since the reference app's File › Open opens project files.
   - Guess: A font file dropped on the window opens as with File › Open…, recognised by its extension; an SVG file is left to the image drop, which places it on a glyph, so a dropped SVG font does not open.
   - Observe: Drop a .glyphs file on an open font window and note whether it opens as a new document.
   - Observe: Drop a .ttf on an open font window and note whether it opens or is refused.
@@ -2181,7 +2181,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `afm` (format, M5, docs): Adobe Font Metrics
   - Guess: A glyph's code is its first Unicode value when that is at most 255, else -1; Adobe's note means a code in the font's encoding. An AFM exported by the reference would settle it.
 - [ ] `compile.kernFeatureWriter` (behavior, M5, docs): Generated kerning is split into lookups by script and writing direction using…
-  - Guess: Where the featureWriters setting asks for what fontc refuses to build (ignoreMarks off, a quantization other than 1, kernFeatureWriter2), FontCraft writes the kerning with the standard settings and warns; a build with fontmake would settle what the setting does there.
+  - Guess: Where the featureWriters setting asks for what fontc refuses to build (ignoreMarks off, a quantization other than 1, kernFeatureWriter2), GlyphCraft writes the kerning with the standard settings and warns; a build with fontmake would settle what the setting does there.
   - Guess: The featureWriters setting is read from the font's user data, then from the built master's; fontc reads only a .glyphs font's user data, while glyphsLib also carries a master's into its UFO lib.
 - [ ] `open.alignsCompositeMetrics` (behavior, M6, handbook): On opening a font file, composite glyphs are put under automatic alignment…
   - Guess: A UFO counts as an imported file and is aligned on opening, because the Source Formats page points a UFO to the importing behaviours and gives it its own Disable Automatic Alignment option in Font Info; the running app opening a UFO with an out-of-date composite would settle it.
@@ -2244,13 +2244,13 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Open Settings > Sample Strings and note where the plus, minus and Default buttons and the group list sit.
   - Observe: Type two strings with an empty line between them, switch groups and back, and note whether the empty line was kept.
 - [ ] `appearance.color.kerningNegative.light` (setting, M5, handbook): Negative Kerning (Light)
-  - Guess: The default is the tint FontCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.
+  - Guess: The default is the tint GlyphCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.
 - [ ] `appearance.color.kerningNegative.dark` (setting, M5, handbook): Negative Kerning (Dark)
-  - Guess: The default is the tint FontCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.
+  - Guess: The default is the tint GlyphCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.
 - [ ] `appearance.color.kerningPositive.light` (setting, M5, handbook): Positive Kerning (Light)
-  - Guess: The default is the tint FontCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.
+  - Guess: The default is the tint GlyphCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.
 - [ ] `appearance.color.kerningPositive.dark` (setting, M5, handbook): Positive Kerning (Dark)
-  - Guess: The default is the tint FontCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.
+  - Guess: The default is the tint GlyphCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.
 - [ ] `sampleStrings.groups` (setting, M5, handbook): Sample Strings
   - Guess: The built-in default holds groups of our own choosing: spacing strings built around n, o, H and O with placeholders, figures, and traditional pangrams for Latin, Greek and Cyrillic; no source lists the reference defaults we may copy.
 
@@ -2368,7 +2368,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Alt-dragging a Tunni line moves the handle whose end is nearer the press; dragging the dot moves the handle whose direction is nearer the drag's first movement; FontLab says only that one handle moves, and trying both in FontLab would settle which.
   - Observe: Alt-drag a Tunni line in FontLab near one end, then near the other, and note which handle moves each time.
 - [ ] `nodes.slideAlongCurve` (behavior, M13, docs): A slide drag moves a node along its existing curve without changing…
-  - Guess: Only an open end slides past the end; FontLab also extends at a sharp node, which needs a curve where FontCraft has a corner, and sliding past a sharp node in FontLab would show what it adds.
+  - Guess: Only an open end slides past the end; FontLab also extends at a sharp node, which needs a curve where GlyphCraft has a corner, and sliding past a sharp node in FontLab would show what it adds.
   - Guess: At a corner node, or next to a line, the other segment keeps its far handle and its near handle moves with the node, so that segment changes shape; FontLab says the shape is preserved without saying how in this case.
   - Observe: Shift+Alt-drag a corner node between a curve and a line in FontLab and note how the curve on the other side changes.
 - [ ] `drag.leverPrecision` (behavior, M13, docs): With the lever modifier held, a dragged node, handle, sidebearing or kerning…
@@ -2517,7 +2517,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `path.roundToCluster` (M13, docs, live): Round to Cluster
   - Guess: x and y are clustered on their own, every node and handle included; a cluster grows while values are at most `within` (default 1 unit) above its lowest, and takes the value most of its members have (ties: nearest the mean, then the lower). The manual gives no distance and no rule for the shared value.
 - [ ] `path.makeArc` (M13, docs, live): Make Arc
-  - Guess: Of the many ellipses through the two nodes with the path's directions there, FontCraft takes the quarter ellipse framed by the two tangent lines (a quarter circle when they meet square at equal distances), and half an ellipse when the directions are opposite; the manual does not say which ellipse it picks beyond preferring one with a node on an axis.
+  - Guess: Of the many ellipses through the two nodes with the path's directions there, GlyphCraft takes the quarter ellipse framed by the two tangent lines (a quarter circle when they meet square at equal distances), and half an ellipse when the directions are opposite; the manual does not say which ellipse it picks beyond preferring one with a node on an axis.
   - Guess: At an open end without a neighbouring segment the segment's own direction is used, and the result is always a cubic segment.
 - [ ] `path.insertNodeAt` (M13, docs, live): Insert Node at Coordinate…
   - Guess: A node goes in at every place the segment crosses the coordinate, and a segment that does not reach it is refused; the manual does not cover several or no crossings.
@@ -2603,10 +2603,10 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 ### Edit View: text mode and preview (32)
 
 - [ ] `textToken.syntax` (behavior, M7, handbook): In text fields that support them, `{{{token}}}` is replaced by a computed…
-  - Guess: A token FontCraft cannot resolve stays in the text as written, and the compile report names it, as glyphsLib leaves it; a misspelt token in the reference app settles it.
+  - Guess: A token GlyphCraft cannot resolve stays in the text as written, and the compile report names it, as glyphsLib leaves it; a misspelt token in the reference app settles it.
   - Observe: In font A (m7-one), type `{{{familyName}}} {{{nonsense}}}` into the description field, export and read name ID 10: note what the unknown token becomes.
 - [ ] `textToken.versionString` (behavior, M7, handbook): `{{{versionString}}}` gives the application's version number
-  - Guess: The token gives FontCraft's full release number (`0.0.1`), where the handbook's example shows two parts (`3.4`); the reference app's output for a release number of three parts would settle the form.
+  - Guess: The token gives GlyphCraft's full release number (`0.0.1`), where the handbook's example shows two parts (`3.4`); the reference app's output for a release number of three parts would settle the form.
 - [ ] `textToken.keyPath` (behavior, M7, handbook): In a font or instance context the token may be a property…
   - Guess: The supported key paths are the font's familyName, versionMajor, versionMinor, unitsPerEm (and upm), date (as the source writes it), copyright, designer, designerURL, manufacturer, manufacturerURL, license, licenseURL, trademark, description, sampleText, vendorID, uniqueID, and the instance's name, familyName, fullName and postscriptFullName (family and style name with a space), postscriptFontName and fontName (family without spaces, a hyphen, the style name), preferredFamilyName, preferredSubfamilyName, weightClass (400 when unset) and widthClass (5 when unset); tokens tried in the reference app settle more.
   - Guess: In an instance context a key the instance does not have (designer, copyright…) reads the font's value, where glyphsLib keeps such a token as written; the same token typed into an instance's field in the reference app settles it.
@@ -2798,7 +2798,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A cap path without any width is placed as drawn with Fit on, as long as the advance width is not 0; with 0, or with node1 and node2 on one point, it is refused with a message.
   - Guess: With Fit on, the computed horizontal scale is positive whatever the sign of the stored one, and a computed scale beyond ±10,000 % is refused with a message.
   - Observe: Add `_cap.flag` (origin anchor only, advance width 100) to the 80-unit stem of `l` with Fit on and read the greyed horizontal scale in its Info box: 80 % means the reference width is the advance width or the distance between the path's end nodes, 57 % the width of the drawn path.
-  - Observe: Draw `_cap.wide` (origin anchor at 0, 0, advance width 600, open path 0 40, -80 -60, 200 -60, 200 40), add it to the 400-unit top segment of a square with Fit on and read the greyed horizontal scale in its Info box: 200 % means the reference width is the distance between the path's end nodes, as FontCraft measures it, 143 % the width of the drawn path, 67 % the advance width, 100 % that Fit does nothing without node1 and node2.
+  - Observe: Draw `_cap.wide` (origin anchor at 0, 0, advance width 600, open path 0 40, -80 -60, 200 -60, 200 40), add it to the 400-unit top segment of a square with Fit on and read the greyed horizontal scale in its Info box: 200 % means the reference width is the distance between the path's end nodes, as GlyphCraft measures it, 143 % the width of the drawn path, 67 % the advance width, 100 % that Fit does nothing without node1 and node2.
 - [ ] `capComponent.setGlyph` (M13, handbook, live): Replace Cap Component
   - Guess: Replacing the cap glyph changes the hint's name only and keeps its scale, alignment and Fit, since they are stored apart; the observe step settles it.
   - Observe: Click the name of an attached cap in its Info box and note what opens (the cap picker, a text field or a menu) and whether the new cap keeps the old one's scale and alignment.
@@ -2854,7 +2854,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A recipe has one line of components; directives may follow it on that line or stand on lines of their own, several `#!` lines are joined with line breaks, and the note is written when the recipe is set, not at every rebuild.
   - Guess: An unknown `#?` keyword is refused, and `noanchors` is matched without regard to case; the reference's handling is not documented.
 - [ ] `anchor.positionExpressions` (behavior, M13, docs): An anchor's x and y may each be an expression instead of…
-  - Guess: FontCraft's variable names are ascender, descender, xHeight, capHeight, baseline and width, plus `anchor:<name>.x`, `guide:<name>`, `zone:<name>` and `param:<name>` references; the reference's spellings (x_height, caps_height) are read as aliases. Nothing settles it in the primary reference, which has no anchor expressions.
+  - Guess: GlyphCraft's variable names are ascender, descender, xHeight, capHeight, baseline and width, plus `anchor:<name>.x`, `guide:<name>`, `zone:<name>` and `param:<name>` references; the reference's spellings (x_height, caps_height) are read as aliases. Nothing settles it in the primary reference, which has no anchor expressions.
   - Guess: An expression that names something missing, divides by zero or gives a value that is not finite leaves the anchor where it was and is reported in the command's warnings; the reference's handling is not documented.
   - Guess: When expressions are worked out again after other commands, failures leave the anchors in place without a warning; `anchor.setExpressions` reports them.
   - Guess: Results are rounded to the font's grid, as typed anchor positions are.
@@ -2977,7 +2977,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: RoboFont: press Alt+Left and Ctrl+Shift+Right on a selected glyph and read its margins, to confirm the documented keys.
   - Observe: RoboFont: measure in points how far from a glyph's edge a press still drags the margin.
 - [ ] `spacing.autoSpace` (M13, docs, live): Auto Space
-  - Guess: Method optical is FontCraft's own (open decision D11, docs/plans/M13.md § 3): each side's profile, sampled every `step` units (default 5) over a band from the baseline less its overshoot to the reference height plus its overshoot, is clipped to `depth` inward from its extreme, and the side takes the spacing of the control side it resembles most (model `classes`), or the white a fitted line gives it (model `area`). Neither FontLab nor FontForge documents its method; comparing the results on a font spaced in either app would show how far they differ.
+  - Guess: Method optical is GlyphCraft's own (open decision D11, docs/plans/M13.md § 3): each side's profile, sampled every `step` units (default 5) over a band from the baseline less its overshoot to the reference height plus its overshoot, is clipped to `depth` inward from its extreme, and the side takes the spacing of the control side it resembles most (model `classes`), or the white a fitted line gives it (model `area`). Neither FontLab nor FontForge documents its method; comparing the results on a font spaced in either app would show how far they differ.
   - Guess: Model `classes` (the default): a side is matched to a control side by the mean clipped depths of the bottom, middle and top thirds of the band, either facing (the same facing wins a tie). Its white is the control's plus the difference of their even whites: the white that puts a side as far from a straight neighbour as two straight sides stand apart, by the power mean of order −6 of the row distances, rows without ink counting as the full depth. The depth defaults to 15% of the x-height; power and depth were fitted on Oswald (docs/plans/M13.md § "M13.20b").
   - Guess: The controls are the sides of the font's own n, o and v (capitals and figures: H, O and V) as they are spaced, and of the glyphs in `references`; they keep their spacing. The straight white is the mean white of the first control's two sides (n or H when the font has it). `area` moves a whole group so a straight side gets that white. A group without controls takes the other group's; a master without any uses model `area`, which then needs `area`. FontForge asks for a separation instead; it accepts `separation` as twice the area.
   - Guess: Ink that reaches past the band's extreme (an ascender's arm, a descender's tail) keeps at least a fifth of the straight white inside the advance, or as little as the tightest control has at its bounds, whichever is smaller. The reference's treatment of such parts is not documented; spacing f and j in FontLab would show it.
@@ -3007,7 +3007,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: FontForge: run Center in Width, then Thirds in Width, on an outline with an odd amount of space, with the grid off: note the two sidebearings.
   - Observe: FontForge: run it on a glyph of references only and on an empty glyph: note what changes.
 - [ ] `edit.copyMetrics` (M13, docs, live): Copy Width / Sidebearings
-  - Guess: FontCraft copies straight from `from` to the glyphs in `to` in one command, layer by layer with the same layer id (the first master by default); without `to` it only returns the values. FontForge copies to a clipboard and pastes later; commands take explicit targets, so the two steps are one.
+  - Guess: GlyphCraft copies straight from `from` to the glyphs in `to` in one command, layer by layer with the same layer id (the first master by default); without `to` it only returns the values. FontForge copies to a clipboard and pastes later; commands take explicit targets, so the two steps are one.
   - Guess: The values apply in the order width, lsb, rsb, vertical advance, so copying lsb and rsb together decides the width. A copied value removes the metrics key its field showed, as typing a number does.
   - Observe: FontForge: copy the width of A and paste it onto two selected glyphs: note which layers change.
   - Observe: FontForge: copy the width, then LBearing and RBearing, and paste each onto one glyph: note the width after each.
@@ -3054,7 +3054,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A matrix entry is its own command that evaluates the text and then runs the spacing setter as a second step; the reference's undo history after one entry would settle whether it is one step.
   - Observe: RoboFont: enter =a+10 in a matrix cell and undo once: note what is left.
 - [ ] `palette.pairsAndPhrases` (panel, M13, docs): Pairs & Phrases
-  - Guess: Automatic mode shows the pairs list while the showing tab is in text mode and the phrases list otherwise; the reference switches by its kerning tool, which FontCraft does not have.
+  - Guess: Automatic mode shows the pairs list while the showing tab is in text mode and the phrases list otherwise; the reference switches by its kerning tool, which GlyphCraft does not have.
   - Guess: A loaded list lasts for the session and is not stored with the window state.
   - Guess: Pair rows show the value stored for exactly that pair in the showing tab's master, not the value that applies through groups.
   - Observe: FontLab: set the panel to Auto, switch between the Metrics, Kerning and Contour tools and write down the list shown.
@@ -3159,7 +3159,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: FontForge: note how the new classes are named and what becomes of a glyph that resembles no other.
   - Observe: FontForge: do it with classes already there and note which glyphs change.
 - [ ] `kerning.verticalFromHorizontal` (M13, docs, live): Vertical Kerning from Horizontal
-  - Guess: A glyph's vertical alternate is the glyph named with the `.vert` suffix, the suffix the primary reference's automatic `vert` feature uses; FontForge takes the `vrt2` substitution, which FontCraft does not read from feature code.
+  - Guess: A glyph's vertical alternate is the glyph named with the `.vert` suffix, the suffix the primary reference's automatic `vert` feature uses; FontForge takes the `vrt2` substitution, which GlyphCraft does not read from feature code.
   - Guess: A group side stands for each of its members that has an alternate, and each vertical pair gets the kerning that applies between the two horizontal glyphs; the first glyph's alternate is the top one.
   - Guess: Vertical kerning is cleared only in the masters the call names; masters that take their kerning from another are skipped.
   - Observe: FontForge: run VKern From HKern in a font with .vert glyphs but no vrt2 lookup, then with one: note the pairs made.
@@ -3259,7 +3259,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Two definitions with the same code or the same name, or more than one default, are refused; checking the reference's Status definitions panel would settle it.
   - Guess: Redefining the list keeps every glyph's stored code, even one the new list lacks (such glyphs show no tint); renaming or deleting a status in the reference app would settle it.
 - [ ] `glyph.setStatus` (M13, docs, live): Set Status
-  - Guess: FontCraft stores the status per glyph, in the glyph's user data, so `.glyphs` and UFO keep it; per-source statuses would move it to layer user data. The reference documentation does not say.
+  - Guess: GlyphCraft stores the status per glyph, in the glyph's user data, so `.glyphs` and UFO keep it; per-source statuses would move it to layer user data. The reference documentation does not say.
   - Guess: A glyph without a stored status is shown in the default status; setting a status on a new glyph in the reference app would settle it.
   - Guess: The tint fills the advance box from the descender to the ascender at a quarter of the status colour's opacity, and shows whenever the glyph is in a defined status (no display toggle yet); the reference's Development status color option would settle the look and the default.
   - Guess: List View's Status column comes after every other column and shows by default; its pop-up sets the row's glyph only, not the selection. The reference has no list view of its own to compare with.
@@ -3310,7 +3310,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The Font tab shows each units-per-em warning under the Units per Em field while the value stands, not only right after an edit; typing 6000 in the reference app and reopening Font Info settles it.
   - Observe: In font A (m7-one), type 3500 and then 6000 as Units per Em: note any warning or refusal for each.
 - [ ] `fontInfo.version.headAndNameId5` (behavior, M7, handbook): Export writes major.minor to head.fontRevision and builds name ID 5 as 'Version…
-  - Guess: The suffix is `;FontCraft <version>`, without a build number while FontCraft has none; an export from the reference app shows only its own form.
+  - Guess: The suffix is `;GlyphCraft <version>`, without a build number while GlyphCraft has none; an export from the reference app shows only its own form.
   - Observe: In font C (m7-export), export with versionString `Version %d.%03d;beta`, then with no versionString; read the exported TTF with ttx: note name ID 5 and head fontRevision in both.
 - [ ] `fontInfo.masters.multipleValues` (behavior, M7, handbook): With several masters selected, name, metrics, stems, numbers and custom parameters are…
   - Guess: A parameter only some of the selected masters hold is listed after the first one's rows with a count such as 1/2, and a new value for it is set on all of them; selecting two masters of which one has a parameter settles it.
@@ -3555,8 +3555,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Do the same with Transformations; LSB:+20; ScaleX:50 to see whether the 20 units are scaled.
 - [ ] `filter.customParameter.extrudeUndocumented` (behavior, M7, inferred): No export string is documented for Extrude or for Interpolate with Background;…
   - Open (our design, not confirmed): No export string is documented for Extrude or for Interpolate with Background; whether they can be used as Filter parameters must be checked in the reference app.
-- [ ] `filter.customParameter.sameRegistryAsCommands` (behavior, M7, inferred): FontCraft parses a filter string into the params of the matching filter.*…
-  - Open (our design, not confirmed): FontCraft parses a filter string into the params of the matching filter.* command and runs it through the command registry, so menu, CLI, MCP and export all share one implementation per filter.
+- [ ] `filter.customParameter.sameRegistryAsCommands` (behavior, M7, inferred): GlyphCraft parses a filter string into the params of the matching filter.*…
+  - Open (our design, not confirmed): GlyphCraft parses a filter string into the params of the matching filter.* command and runs it through the command registry, so menu, CLI, MCP and export all share one implementation per filter.
 - [ ] `customParameters.enableCheckbox` (behavior, M7, handbook): Each custom parameter in the Font, Masters and Exports tabs of Font…
   - Observe: In font A (m7-one), untick a custom parameter's checkbox and save: note how the row is drawn and the key written to the file.
 - [ ] `customParameters.shortAndLongNames` (behavior, M7, handbook): UFO-derived parameter names are accepted both in the full UFO spelling and…
@@ -3790,7 +3790,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `featureEditor.featureBody` (behavior, M8, inferred): A feature entry stores only the body; the surrounding `feature tag {…
   - Open (our design, not confirmed): A feature entry stores only the body; the surrounding `feature tag { ... } tag;` wrapper is added when the file is assembled. Assumed from the examples, which show bare rules.
 - [ ] `featureEditor.afdkoSyntax` (behavior, M8, inferred): Feature code is written in the AFDKO feature-file language plus the extensions…
-  - Open (our design, not confirmed): Feature code is written in the AFDKO feature-file language plus the extensions listed under featureCode.* and the tokens under token.*; FontCraft lowers the extensions to standard syntax before handing the file to the compiler.
+  - Open (our design, not confirmed): Feature code is written in the AFDKO feature-file language plus the extensions listed under featureCode.* and the tokens under token.*; GlyphCraft lowers the extensions to standard syntax before handing the file to the compiler.
 - [ ] `implicit.markerMissing` (behavior, M8, inferred): An explicit kern feature without a `# Automatic Code` line gets the…
   - Guess: Generated kerning follows a hand-written kern feature and a hand-written mark-family feature replaces the generated one, as glyphsLib and fontc do; a reference export of a font with a hand-written mark feature without the line would settle it.
   - Observe: In F6 (contextual anchors), add a mark feature with one hand-written rule and no `# Automatic Code` line, export and read GPOS: note whether the generated mark lookups remain.
@@ -3841,7 +3841,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: In F1 (Latin features) plus a few Greek and Cyrillic letters, press Update in Font Info › Features: copy the automatic classes it creates and their contents.
 - [ ] `autoFeature.generalRule` (behavior, M8, handbook): Feature generation is driven by glyph names: a dot suffix (or a…
   - Guess: A ligature name goes to liga when it is on the handbook's list or has `.liga`, to dlig with `.dlig`, to hlig when it contains longs or has `.hlig` or `.hist`, to rlig with `.rlig` or on the lam-alef list, and to dlig otherwise, the first match winning in that order; Update on a font with f_f_i.dlig and longs_t would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of every entry it creates: compare each with FontCraft's generators and note the order in which the entries are added.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of every entry it creates: compare each with GlyphCraft's generators and note the order in which the entries are added.
 - [ ] `autoFeature.languageSystems` (behavior, M8, inferred): Generated code is preceded by languagesystem statements for the scripts in the…
   - Guess: Apart from the Indic scripts, only the scripts the locl code names get lines, as in every corpus source (Andika Mini, with Latin glyphs and no locl, has the DFLT line alone); Update on a font with Latin, Cyrillic and Greek glyphs and no locl would settle it.
   - Guess: With several scripts, each script's group follows a blank line, in the order locl first names the scripts; Update on a font with .loclBGR and .loclTRK glyphs would settle it.
@@ -3852,75 +3852,75 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `autoFeature.aalt` (behavior, M8, handbook): aalt (All Alternatives)
   - Guess: Generated as one `feature xxxx;` line per other feature with substitutions, in sidebar order, leaving the grouping to the compiler, as the corpus shows; cv features and features listed after aalt included.
   - Guess: Left out: ccmp and all four ligature features (hlig and rlig by analogy with liga and dlig), and disabled features; Update on a font with hlig and a disabled ss01 would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the aalt entry: compare it with FontCraft's generator for the same font, or note that no aalt entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the aalt entry: compare it with GlyphCraft's generator for the same font, or note that no aalt entry is created.
 - [ ] `autoFeature.liga` (behavior, M8, handbook): liga (Standard Ligatures)
   - Guess: Generated code starts with `lookupflag IgnoreMarks;`, as the newer corpus files have it, and lists longer ligatures first; Update on a font with f_f_i, fi and a mark would settle it.
   - Guess: A ligature goes to the first feature that claims it: its routing suffix, then the lam-alef set (rlig), then a longs component (hlig), then the default list (liga), else dlig; Update on a font with longs_t.liga would settle it.
   - Guess: A ligature with another suffix joins components carrying that suffix (`sub f.sc i.sc by f_i.sc;`) and gets no rule when one is missing; Update on a font with f_i.sc would settle it.
   - Guess: A second ligature with the same component sequence in one feature gets no rule, and ligatures whose components are all marks get none; Update on a font with lam_alef-ar and lam_alef-ar.fina but no positional forms would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the liga entry: compare it with FontCraft's generator for the same font, or note that no liga entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the liga entry: compare it with GlyphCraft's generator for the same font, or note that no liga entry is created.
 - [ ] `autoFeature.dlig` (behavior, M8, handbook): dlig (Discretionary Ligatures)
   - Guess: Generated like liga, with `lookupflag IgnoreMarks;` and longer ligatures first; Update on a font with f_odieresis would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the dlig entry: compare it with FontCraft's generator for the same font, or note that no dlig entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the dlig entry: compare it with GlyphCraft's generator for the same font, or note that no dlig entry is created.
 - [ ] `autoFeature.hlig` (behavior, M8, handbook): hlig (Historical Ligatures)
   - Guess: Generated like liga, with `lookupflag IgnoreMarks;` and longer ligatures first; Update on a font with such ligatures would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the hlig entry: compare it with FontCraft's generator for the same font, or note that no hlig entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the hlig entry: compare it with GlyphCraft's generator for the same font, or note that no hlig entry is created.
 - [ ] `autoFeature.rlig` (behavior, M8, handbook): rlig (Required Ligatures)
   - Guess: Generated like liga, with `lookupflag IgnoreMarks;` and longer ligatures first; Update on a font with such ligatures would settle it.
   - Guess: Ligatures of joining scripts take positional components where the font has them: `sub lam-ar.init alef-ar.fina by lam_alef-ar;` and `sub lam-ar.medi alef-ar.fina by lam_alef-ar.fina;`; Update on F2 would settle it.
-  - Observe: In F2 (Arabic), press Update in Font Info › Features and copy the code of the rlig entry: compare it with FontCraft's generator for the same font, or note that no rlig entry is created.
+  - Observe: In F2 (Arabic), press Update in Font Info › Features and copy the code of the rlig entry: compare it with GlyphCraft's generator for the same font, or note that no rlig entry is created.
 - [ ] `autoFeature.c2sc` (behavior, M8, handbook): c2sc (Small Capitals from Capitals)
   - Guess: With a shared `.sc` set each capital maps to the small cap named after its lowercase letter (`sub A by a.sc;`), with a `.c2sc` set to its own suffix; Update on a font with A, a and a.sc would settle it.
   - Guess: A capital takes its own `.c2sc` form first, then a shared-set glyph on its own base (A.sc), then the shared-set glyph of its lowercase letter (a.sc); the case pair is found by code point, else by the name with its first letter changed. Update on a font with A.c2sc, A.sc and a.sc would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the c2sc entry: compare it with FontCraft's generator for the same font, or note that no c2sc entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the c2sc entry: compare it with GlyphCraft's generator for the same font, or note that no c2sc entry is created.
 - [ ] `autoFeature.smcp` (behavior, M8, handbook): smcp (Small Capitals)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
   - Guess: A `.sc` or `.smcp` glyph on an uppercase base (A.sc) serves smcp from the lowercase letter of the same character, after any glyph on a lowercase base; Update on a font with A.sc only would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the smcp entry: compare it with FontCraft's generator for the same font, or note that no smcp entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the smcp entry: compare it with GlyphCraft's generator for the same font, or note that no smcp entry is created.
   - Observe: In F1 (Latin features), add a glyph g.sc with code point U+0262 and press Update: note whether smcp and c2sc entries list it.
 - [ ] `autoFeature.c2pc` (behavior, M8, handbook): c2pc (Petite Capitals from Capitals)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
   - Guess: Capitals are paired with petite capitals as c2sc pairs them with small capitals: `.c2pc` first, then `.pc` or `.pcap` on the capital, then on its lowercase letter.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the c2pc entry: compare it with FontCraft's generator for the same font, or note that no c2pc entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the c2pc entry: compare it with GlyphCraft's generator for the same font, or note that no c2pc entry is created.
 - [ ] `autoFeature.pcap` (behavior, M8, handbook): pcap (Petite Capitals)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the pcap entry: compare it with FontCraft's generator for the same font, or note that no pcap entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the pcap entry: compare it with GlyphCraft's generator for the same font, or note that no pcap entry is created.
 - [ ] `autoFeature.sups` (behavior, M8, handbook): sups (Superscript)
   - Guess: The `superior` ending is accepted on any base glyph, not only figures, since the handbook names letter forms such as ainferior too; a `.sups` glyph wins over a `superior` name for the same base. Update on a font with asuperior would settle it.
 - [ ] `autoFeature.subs` (behavior, M8, handbook): subs (Subscript)
   - Guess: `.subs` comes before `.sinf` and both before an `inferior` name when one glyph has several forms (sinf: `.sinf` first); Update on a font with a.subs and a.sinf would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the subs entry: compare it with FontCraft's generator for the same font, or note that no subs entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the subs entry: compare it with GlyphCraft's generator for the same font, or note that no subs entry is created.
 - [ ] `autoFeature.sinf` (behavior, M8, handbook): sinf (Scientific Inferiors)
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the sinf entry: compare it with FontCraft's generator for the same font, or note that no sinf entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the sinf entry: compare it with GlyphCraft's generator for the same font, or note that no sinf entry is created.
 - [ ] `autoFeature.afrc` (behavior, M8, handbook): afrc (Alternative Fractions)
   - Guess: One ligature rule per nut fraction from the figures, slash and figures it names, in the handbook's list order; Update on a font with oneovertwo and oneoverten would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the afrc entry: compare it with FontCraft's generator for the same font, or note that no afrc entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the afrc entry: compare it with GlyphCraft's generator for the same font, or note that no afrc entry is created.
 - [ ] `autoFeature.frac` (behavior, M8, handbook): frac (Fractions)
   - Guess: With `.numr` and `.dnom` figures and a fraction glyph, frac gets three lookups: slash between figures to fraction, figures to numerators, numerators after fraction or a denominator to denominators; Update on a font with both sets would settle it.
   - Guess: The fallback takes the Unicode vulgar fractions in code point order, then the nut fractions in the handbook's order, one rule per input sequence; Update on a font with onehalf and oneovertwo would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the frac entry: compare it with FontCraft's generator for the same font, or note that no frac entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the frac entry: compare it with GlyphCraft's generator for the same font, or note that no frac entry is created.
 - [ ] `autoFeature.dnom` (behavior, M8, handbook): dnom (Denominators)
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the dnom entry: compare it with FontCraft's generator for the same font, or note that no dnom entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the dnom entry: compare it with GlyphCraft's generator for the same font, or note that no dnom entry is created.
 - [ ] `autoFeature.numr` (behavior, M8, handbook): numr (Numerators)
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the numr entry: compare it with FontCraft's generator for the same font, or note that no numr entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the numr entry: compare it with GlyphCraft's generator for the same font, or note that no numr entry is created.
 - [ ] `autoFeature.onum` (behavior, M8, handbook): onum (Oldstyle Figures)
   - Guess: Default and `.tf` figures map to `.osf` and `.tosf`, keeping proportional or tabular width; Update on a font with lf, tf, osf and tosf figures would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the onum entry: compare it with FontCraft's generator for the same font, or note that no onum entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the onum entry: compare it with GlyphCraft's generator for the same font, or note that no onum entry is created.
 - [ ] `autoFeature.tnum` (behavior, M8, handbook): tnum (Tabular Figures)
   - Guess: The unsuffixed glyph of a figure set takes the first style no suffixed form claims, in the order lf, osf, tf, tosf, decided per base name; every form maps to the form of the other width with the same height. Update on a font with lf, tf and osf figures would settle it.
 - [ ] `autoFeature.pnum` (behavior, M8, handbook): pnum (Proportional Figures)
   - Guess: pnum maps each tabular form to the proportional form of the same height, with the default figure placed as tnum describes; lines follow the glyph order of the suffixed glyph of each pair, as the corpus shows.
 - [ ] `autoFeature.lnum` (behavior, M8, handbook): lnum (Lining Figures)
   - Guess: `.osf` and `.tosf` figures map back to the default and `.tf` figures, keeping width; Update on a font with all four figure sets would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the lnum entry: compare it with FontCraft's generator for the same font, or note that no lnum entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the lnum entry: compare it with GlyphCraft's generator for the same font, or note that no lnum entry is created.
 - [ ] `autoFeature.ordn` (behavior, M8, handbook): ordn (Ordinals)
   - Guess: Letters missing from the font are left out of the `[A a]` and `[O o]` classes, and the numero rule needs N, o and period; Update on a font without capital A would settle it.
 - [ ] `autoFeature.ornm` (behavior, M8, handbook): ornm (Ornaments)
   - Guess: `sub bullet from [A.ornm …];` with the ornaments in glyph order, then `sub A by A.ornm;` per letter whose base glyph exists; Update on a font with bullet and A.ornm would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the ornm entry: compare it with FontCraft's generator for the same font, or note that no ornm entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the ornm entry: compare it with GlyphCraft's generator for the same font, or note that no ornm entry is created.
 - [ ] `autoFeature.hist` (behavior, M8, handbook): hist (Historical Forms)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the hist entry: compare it with FontCraft's generator for the same font, or note that no hist entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the hist entry: compare it with GlyphCraft's generator for the same font, or note that no hist entry is created.
 - [ ] `autoFeature.case` (behavior, M8, handbook): case (Uppercase Forms)
   - Guess: Default figures that take an oldstyle style (by the tnum rule, for example when `.lf` forms exist and `.osf` forms do not) map to the lining figures of their width; the `.case` rule wins for a glyph that has both. Update on a font with one and one.lf would settle it.
 - [ ] `autoFeature.cpsp` (behavior, M8, handbook): cpsp (Capital Spacing)
@@ -3934,140 +3934,140 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The Dutch lookup is named ijacute and the Urdu lookup urdu; Urdu writes `sub X by X.urdu;` under `script arab; language URD;` for each `.urdu` glyph whose base exists, and six-ar alone writes nothing; Update on a font with Jacute and on one with four-persian.urdu would settle them.
   - Guess: Other `.loclXXX` glyphs (XXX three or four capitals or digits) get `sub base by base.loclXXX;` in a lookup named locl_<script>_<XXX>, under the script of the base glyph's code point, else of the stored script, else DFLT, after the built-in sets; Update on a font with be-cy.loclSRB would settle the shape.
   - Guess: Suffixed forms of the built-in glyphs (i.sc and idotaccent.sc) get no built-in rule; Update on a font with small caps would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the locl entry: compare it with FontCraft's generator for the same font, or note that no locl entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the locl entry: compare it with GlyphCraft's generator for the same font, or note that no locl entry is created.
 - [ ] `autoFeature.cvXX` (behavior, M8, handbook): cv01-cv99 (Character Variants)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the cv01 entry: compare it with FontCraft's generator for the same font, or note that no cv01 entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the cv01 entry: compare it with GlyphCraft's generator for the same font, or note that no cv01 entry is created.
 - [ ] `autoFeature.salt` (behavior, M8, handbook): salt (Stylistic Alternates)
   - Guess: salt copies the rules of ss01 only, as the handbook says; Update on a font with ss01 and ss02 would settle whether other sets join.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the salt entry: compare it with FontCraft's generator for the same font, or note that no salt entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the salt entry: compare it with GlyphCraft's generator for the same font, or note that no salt entry is created.
   - Observe: In F1 (Latin features) with a.ss01 and no salt entry, press Update: note whether a salt entry is created.
 - [ ] `autoFeature.swsh` (behavior, M8, handbook): swsh (Swashes)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the swsh entry: compare it with FontCraft's generator for the same font, or note that no swsh entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the swsh entry: compare it with GlyphCraft's generator for the same font, or note that no swsh entry is created.
 - [ ] `autoFeature.titl` (behavior, M8, handbook): titl (Titling)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the titl entry: compare it with FontCraft's generator for the same font, or note that no titl entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the titl entry: compare it with GlyphCraft's generator for the same font, or note that no titl entry is created.
 - [ ] `autoFeature.init` (behavior, M8, handbook): init (Initial Forms)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F2 (Arabic), press Update in Font Info › Features and copy the code of the init entry: compare it with FontCraft's generator for the same font, or note that no init entry is created.
+  - Observe: In F2 (Arabic), press Update in Font Info › Features and copy the code of the init entry: compare it with GlyphCraft's generator for the same font, or note that no init entry is created.
 - [ ] `autoFeature.medi` (behavior, M8, handbook): medi (Medial Forms)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F2 (Arabic), press Update in Font Info › Features and copy the code of the medi entry: compare it with FontCraft's generator for the same font, or note that no medi entry is created.
+  - Observe: In F2 (Arabic), press Update in Font Info › Features and copy the code of the medi entry: compare it with GlyphCraft's generator for the same font, or note that no medi entry is created.
 - [ ] `autoFeature.med2` (behavior, M8, handbook): med2 (Medial Forms 2)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
   - Guess: The suffix is accepted on glyphs of any script, since the handbook only says it is used in Syriac; Update on a Latin glyph with the suffix would settle it.
-  - Observe: In F1 (Latin features) with Syriac glyphs with `.med2` added, press Update in Font Info › Features and copy the code of the med2 entry: compare it with FontCraft's generator for the same font, or note that no med2 entry is created.
+  - Observe: In F1 (Latin features) with Syriac glyphs with `.med2` added, press Update in Font Info › Features and copy the code of the med2 entry: compare it with GlyphCraft's generator for the same font, or note that no med2 entry is created.
 - [ ] `autoFeature.fina` (behavior, M8, handbook): fina (Terminal Forms)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F2 (Arabic), press Update in Font Info › Features and copy the code of the fina entry: compare it with FontCraft's generator for the same font, or note that no fina entry is created.
+  - Observe: In F2 (Arabic), press Update in Font Info › Features and copy the code of the fina entry: compare it with GlyphCraft's generator for the same font, or note that no fina entry is created.
 - [ ] `autoFeature.fin2` (behavior, M8, handbook): fin2 (Terminal Forms 2)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
   - Guess: The suffix is accepted on glyphs of any script, since the handbook only says it is used in Syriac; Update on a Latin glyph with the suffix would settle it.
-  - Observe: In F1 (Latin features) with Syriac glyphs with `.fin2` added, press Update in Font Info › Features and copy the code of the fin2 entry: compare it with FontCraft's generator for the same font, or note that no fin2 entry is created.
+  - Observe: In F1 (Latin features) with Syriac glyphs with `.fin2` added, press Update in Font Info › Features and copy the code of the fin2 entry: compare it with GlyphCraft's generator for the same font, or note that no fin2 entry is created.
 - [ ] `autoFeature.fin3` (behavior, M8, handbook): fin3 (Terminal Forms 3)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
   - Guess: The suffix is accepted on glyphs of any script, since the handbook only says it is used in Syriac; Update on a Latin glyph with the suffix would settle it.
-  - Observe: In F1 (Latin features) with Syriac glyphs with `.fin3` added, press Update in Font Info › Features and copy the code of the fin3 entry: compare it with FontCraft's generator for the same font, or note that no fin3 entry is created.
+  - Observe: In F1 (Latin features) with Syriac glyphs with `.fin3` added, press Update in Font Info › Features and copy the code of the fin3 entry: compare it with GlyphCraft's generator for the same font, or note that no fin3 entry is created.
 - [ ] `autoFeature.fwid` (behavior, M8, handbook): fwid (Full Widths)
   - Guess: Single substitutions to the suffixed forms plus the space substitution, one line each in glyph order; Update in the reference app would settle it.
   - Guess: The `sub space by emspace;` line comes last and only when the feature has other rules and both glyphs exist; Update on a font with one width form would settle it.
-  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the fwid entry: compare it with FontCraft's generator for the same font, or note that no fwid entry is created.
+  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the fwid entry: compare it with GlyphCraft's generator for the same font, or note that no fwid entry is created.
 - [ ] `autoFeature.hkna` (behavior, M8, handbook): hkna (Horizontal Kana Alternates)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
   - Guess: A base counts as kana by its code point (Hiragana, Katakana, their extensions and the halfwidth forms) or its script; Update on a font with a kanji and a kana with the suffix would settle it.
-  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the hkna entry: compare it with FontCraft's generator for the same font, or note that no hkna entry is created.
+  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the hkna entry: compare it with GlyphCraft's generator for the same font, or note that no hkna entry is created.
 - [ ] `autoFeature.hojo` (behavior, M8, handbook): hojo (Hojo Kanji Forms)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F1 (Latin features) with a few kanji with `.hojo` added, press Update in Font Info › Features and copy the code of the hojo entry: compare it with FontCraft's generator for the same font, or note that no hojo entry is created.
+  - Observe: In F1 (Latin features) with a few kanji with `.hojo` added, press Update in Font Info › Features and copy the code of the hojo entry: compare it with GlyphCraft's generator for the same font, or note that no hojo entry is created.
 - [ ] `autoFeature.hwid` (behavior, M8, handbook): hwid (Half Widths)
   - Guess: Single substitutions to the suffixed forms plus the space substitution, one line each in glyph order; Update in the reference app would settle it.
   - Guess: The `sub space by enspace;` line comes last and only when the feature has other rules and both glyphs exist; Update on a font with one width form would settle it.
-  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the hwid entry: compare it with FontCraft's generator for the same font, or note that no hwid entry is created.
+  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the hwid entry: compare it with GlyphCraft's generator for the same font, or note that no hwid entry is created.
 - [ ] `autoFeature.ital` (behavior, M8, handbook): ital (Italics)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F1 (Latin features) with a few letters with `.italic` added, press Update in Font Info › Features and copy the code of the ital entry: compare it with FontCraft's generator for the same font, or note that no ital entry is created.
+  - Observe: In F1 (Latin features) with a few letters with `.italic` added, press Update in Font Info › Features and copy the code of the ital entry: compare it with GlyphCraft's generator for the same font, or note that no ital entry is created.
 - [ ] `autoFeature.pkna` (behavior, M8, handbook): pkna (Proportional Kana)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
   - Guess: A base counts as kana by its code point (Hiragana, Katakana, their extensions and the halfwidth forms) or its script; Update on a font with a kanji and a kana with the suffix would settle it.
-  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the pkna entry: compare it with FontCraft's generator for the same font, or note that no pkna entry is created.
+  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the pkna entry: compare it with GlyphCraft's generator for the same font, or note that no pkna entry is created.
 - [ ] `autoFeature.pwid` (behavior, M8, handbook): pwid (Proportional Widths)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the pwid entry: compare it with FontCraft's generator for the same font, or note that no pwid entry is created.
+  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the pwid entry: compare it with GlyphCraft's generator for the same font, or note that no pwid entry is created.
 - [ ] `autoFeature.qwid` (behavior, M8, handbook): qwid (Quarter Widths)
   - Guess: Update recognises both `.qartwidth`, the handbook's spelling, and `.quartwidth`; a font with both suffixes updated in the reference app would settle it.
   - Observe: In F1 (Latin features), which has both a `.qartwidth` and a `.quartwidth` glyph, press Update in Font Info › Features: note which spelling the qwid entry uses, or that none is created.
-  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the qwid entry: compare it with FontCraft's generator for the same font, or note that no qwid entry is created.
+  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the qwid entry: compare it with GlyphCraft's generator for the same font, or note that no qwid entry is created.
 - [ ] `autoFeature.ruby` (behavior, M8, handbook): ruby (Ruby Notation Forms)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F1 (Latin features) with a few kana with `.ruby` added, press Update in Font Info › Features and copy the code of the ruby entry: compare it with FontCraft's generator for the same font, or note that no ruby entry is created.
+  - Observe: In F1 (Latin features) with a few kana with `.ruby` added, press Update in Font Info › Features and copy the code of the ruby entry: compare it with GlyphCraft's generator for the same font, or note that no ruby entry is created.
 - [ ] `autoFeature.twid` (behavior, M8, handbook): twid (Third Widths)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the twid entry: compare it with FontCraft's generator for the same font, or note that no twid entry is created.
+  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the twid entry: compare it with GlyphCraft's generator for the same font, or note that no twid entry is created.
 - [ ] `autoFeature.vkna` (behavior, M8, handbook): vkna (Vertical Kana Alternates)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
   - Guess: A base counts as kana by its code point (Hiragana, Katakana, their extensions and the halfwidth forms) or its script; Update on a font with a kanji and a kana with the suffix would settle it.
-  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the vkna entry: compare it with FontCraft's generator for the same font, or note that no vkna entry is created.
+  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the vkna entry: compare it with GlyphCraft's generator for the same font, or note that no vkna entry is created.
 - [ ] `autoFeature.vrt2` (behavior, M8, handbook): vrt2 (Vertical Alternates and Rotation)
   - Guess: One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.
-  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the vrt2 entry: compare it with FontCraft's generator for the same font, or note that no vrt2 entry is created.
+  - Observe: In F4 (widths and kana), press Update in Font Info › Features and copy the code of the vrt2 entry: compare it with GlyphCraft's generator for the same font, or note that no vrt2 entry is created.
 - [ ] `autoFeature.abvs` (behavior, M8, handbook): abvs (Above-base Substitutions)
   - Guess: A ligature belongs in abvs when it has no code point of its own, its production name `uniXXXXYYYY` spells a letter and a sign the font encodes, and the sign has a `_top` anchor; Update in the reference app on a Kannada font with ki-kannada would settle it.
   - Guess: The halant and nukta are never the sign, since rphf, half and nukt form those pairs; the same Update would settle it.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the abvs entry: compare it with FontCraft's generator for the same font, or note that no abvs entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the abvs entry: compare it with GlyphCraft's generator for the same font, or note that no abvs entry is created.
 - [ ] `autoFeature.akhn` (behavior, M8, handbook): akhn (Akhands)
   - Guess: The akhands are k_ssa and j_nya in every Indic script, written as consonant, halant, consonant; Update on a Devanagari font with those glyphs would settle it.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the akhn entry: compare it with FontCraft's generator for the same font, or note that no akhn entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the akhn entry: compare it with GlyphCraft's generator for the same font, or note that no akhn entry is created.
 - [ ] `autoFeature.blwf` (behavior, M8, handbook): blwf (Below Base Forms)
   - Guess: The rakar mark (`rakar-deva`) is formed in blwf from halant and ra, as Indic shaping expects, besides the `.below` glyphs the handbook names; Update on a Devanagari font with rakar-deva would settle it.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the blwf entry: compare it with FontCraft's generator for the same font, or note that no blwf entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the blwf entry: compare it with GlyphCraft's generator for the same font, or note that no blwf entry is created.
 - [ ] `autoFeature.blws` (behavior, M8, handbook): blws (Below-base Substitutions)
   - Guess: A ligature belongs in blws when its production name spells a letter and a sign with a `_bottom` anchor, as for abvs with `_top`; Update in the reference app on a Devanagari font with ru-deva would settle it.
   - Guess: A Gujarati `X-gujarati.straight` replaces `X-gujarati` before the script's below-base forms (its rakar and its `.below` glyphs), as no source says what the straight form is for; Update on a Gujarati font with a .straight glyph would settle it.
   - Guess: The Oriya halant combinations the handbook mentions are not written, as no source names their glyphs; Update on an Oriya font would settle them.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the blws entry: compare it with FontCraft's generator for the same font, or note that no blws entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the blws entry: compare it with GlyphCraft's generator for the same font, or note that no blws entry is created.
 - [ ] `autoFeature.cjct` (behavior, M8, handbook): cjct (Conjunct Forms)
   - Guess: Conjunct rules read the half forms the half feature has made, falling back to consonant and halant; Update on a Devanagari font with k_ya-deva would settle it.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the cjct entry: compare it with FontCraft's generator for the same font, or note that no cjct entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the cjct entry: compare it with GlyphCraft's generator for the same font, or note that no cjct entry is created.
 - [ ] `autoFeature.half` (behavior, M8, handbook): half (Half Forms)
   - Guess: Half forms are recognised by the name (the full form with a final `a` exists) rather than by the Halfform subcategory alone; Update on a Devanagari font would settle it.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the half entry: compare it with FontCraft's generator for the same font, or note that no half entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the half entry: compare it with GlyphCraft's generator for the same font, or note that no half entry is created.
 - [ ] `autoFeature.nukt` (behavior, M8, handbook): nukt (Nukta Forms)
   - Guess: The rule is `sub base nukta by baseNukta;` in glyph order; Update in the reference app on a Devanagari font with kaNukta-deva would settle it.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the nukt entry: compare it with FontCraft's generator for the same font, or note that no nukt entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the nukt entry: compare it with GlyphCraft's generator for the same font, or note that no nukt entry is created.
 - [ ] `autoFeature.pref` (behavior, M8, handbook): pref (Pre-base Forms)
   - Guess: pref forms a rakar whose glyph database subcategory is Spacing Combining (rakar-malayalam), and blwf forms the other rakars; Update in the reference app on a Malayalam font with rakar-malayalam would settle it.
   - Guess: Scripts outside the nine Indic scripts of the glyph names (Khmer, Myanmar, Javanese) get no pref; Update on a Khmer font with ro-khmer.pre would settle it.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the pref entry: compare it with FontCraft's generator for the same font, or note that no pref entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the pref entry: compare it with GlyphCraft's generator for the same font, or note that no pref entry is created.
 - [ ] `autoFeature.pres` (behavior, M8, handbook): pres (Pre-base Substitutions)
   - Guess: The variant chosen for a base is the one whose `imatra` anchor, with the matra set before the base, lands nearest the base's `top` anchor; a tie goes to the earlier glyph, the plain matra first. Update in the reference app on a font with iMatra-deva.01 to .05 would settle it.
   - Guess: A base without a `top` anchor is measured at its right edge (its advance width); a variant without an `imatra` anchor is not a candidate. The same Update would settle it.
   - Guess: Only the vowel sign i of Devanagari, Bengali, Gurmukhi and Gujarati (the scripts where it stands before the base) gets variants; iiMatra and its `iimatra` anchor are not used. Update on a font with iiMatra variants would settle it.
   - Guess: Each rule looks at the one glyph after the matra, so a half form between the matra and the base is not measured; Update on a font with s-deva and iMatra variants would settle it.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the pres entry: compare it with FontCraft's generator for the same font, or note that no pres entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the pres entry: compare it with GlyphCraft's generator for the same font, or note that no pres entry is created.
   - Observe: In F3, add iMatra-deva.01 to iMatra-deva.05 of growing width with an imatra anchor each, and k_ssa-deva, k_ya-deva and t_ta-deva with top anchors on their stems; press Update and note which variant each conjunct gets and the form of the rules.
 - [ ] `autoFeature.psts` (behavior, M8, handbook): psts (Post-base Substitutions)
   - Guess: `X-kannada.base` replaces `X-kannada` before halant-kannada and eMatra-kannada, and `X-kannada.base.e`, where it exists, takes the e sign instead; Update in the reference app on a Kannada font with ka-kannada.base and ma-kannada.base.e would settle it.
   - Guess: Without halant-kannada nothing is written, as the handbook names the halant as the trigger; the same Update without the halant would settle it.
   - Guess: The Oriya `.base` glyphs of the glyph database get no psts rules, as the handbook names Kannada only; Update on an Oriya font with ka-oriya.base would settle it.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the psts entry: compare it with FontCraft's generator for the same font, or note that no psts entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the psts entry: compare it with GlyphCraft's generator for the same font, or note that no psts entry is created.
   - Observe: In a Kannada test font with ka-kannada, ma-kannada, halant-kannada, eMatra-kannada, ka-kannada.base, ma-kannada.base and ma-kannada.base.e, press Update and copy the psts code.
 - [ ] `autoFeature.rkrf` (behavior, M8, handbook): rkrf (Rakar Forms)
   - Guess: Rakar ligatures are recognised by the names `X_ra-S` and `Xa_rakar-S`, as the handbook gives no naming; Update on a Devanagari font with k_ra-deva would settle it.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the rkrf entry: compare it with FontCraft's generator for the same font, or note that no rkrf entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the rkrf entry: compare it with GlyphCraft's generator for the same font, or note that no rkrf entry is created.
 - [ ] `autoFeature.rphf` (behavior, M8, handbook): rphf (Reph Forms)
   - Guess: Generated from the glyph names alone, in glyph order, with no lookup or flag; Update in the reference app on a Devanagari font would settle the form.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the rphf entry: compare it with FontCraft's generator for the same font, or note that no rphf entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the rphf entry: compare it with GlyphCraft's generator for the same font, or note that no rphf entry is created.
 - [ ] `autoFeature.vatu` (behavior, M8, handbook): vatu (Vattu Variants)
   - Guess: vatu calls every lookup the rkrf entry defines or calls (`lookup NAME;` each), so the rakar forms also apply where a shaper runs vatu; an rkrf of plain rules, as Update writes it, gives no vatu. Update in the reference app on a font whose rkrf holds a lookup would settle which lookups count.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the vatu entry: compare it with FontCraft's generator for the same font, or note that no vatu entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the vatu entry: compare it with GlyphCraft's generator for the same font, or note that no vatu entry is created.
 - [ ] `autoFeature.ccmp` (behavior, M8, handbook): ccmp (Glyph Composition and Decomposition)
   - Guess: Latin ccmp is generated in the corpus's form: mark-ligature lookup first, then the dotless lookups with the top-accent filtering set; scripts other than Latin get no ccmp until a source shows their form.
   - Guess: Lookups are numbered `ccmp_DFLT_1`, `ccmp_DFLT_2` in that order, as the newest corpus sources name a lone mark-ligature or dotless lookup `ccmp_DFLT_1`; Update in the reference app on a font with both would settle it.
   - Guess: `@CombiningTopAccents` holds the encoded marks of canonical combining class 230, sorted by name, which matches every stored list in the corpus; a font with an unencoded top mark in the reference app would settle whether anchors count too.
   - Guess: The Latin split lookup `ccmp_latn_1` (fi, fl, the lj, nj and dž digraphs into their letters, in a fixed order) is kept from a version 3 source, as no newer source has those glyphs; Update in the reference app on a font with fi would settle it.
-  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the ccmp entry: compare it with FontCraft's generator for the same font, or note that no ccmp entry is created.
-  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the ccmp entry: compare it with FontCraft's generator for the same font, or note that no ccmp entry is created.
+  - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the ccmp entry: compare it with GlyphCraft's generator for the same font, or note that no ccmp entry is created.
+  - Observe: In F3 (Devanagari), press Update in Font Info › Features and copy the code of the ccmp entry: compare it with GlyphCraft's generator for the same font, or note that no ccmp entry is created.
 - [ ] `snippet.builtIn` (behavior, M8, handbook): The snippets menu ships with predefined code fragments, among them the `#…
   - Guess: The built-in snippets are Automatic Code, Lookup, Contextual Substitution, Language System and Stylistic Set Name (a featureNames block with a substitution); opening the snippets menu in the reference app would settle the list and the titles.
   - Guess: The Automatic Code snippet inserts `# Automatic Code` followed by a line break, so code after the caret is not commented out; inserting it in the middle of a line in the reference app would settle it.
@@ -4080,13 +4080,13 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `snippet.insertion` (behavior, M8, inferred): A chosen snippet is inserted at the caret, replacing the selection
   - Guess: A snippet is inserted at the caret and replaces the selection; inserting one over a selection in the reference app would settle it.
   - Observe: In any font, select some feature code and insert a snippet: note whether it replaces the selection or goes in beside it.
-- [ ] `snippet.nativeFormat` (behavior, M8, inferred): FontCraft reads the reference's plist snippet files unchanged and also accepts the…
-  - Open (our design, not confirmed): FontCraft reads the reference's plist snippet files unchanged and also accepts the same data as TOML (`[[snippet]] title, code`) so snippets can be edited without plist tools.
+- [ ] `snippet.nativeFormat` (behavior, M8, inferred): GlyphCraft reads the reference's plist snippet files unchanged and also accepts the…
+  - Open (our design, not confirmed): GlyphCraft reads the reference's plist snippet files unchanged and also accepts the same data as TOML (`[[snippet]] title, code`) so snippets can be edited without plist tools.
 - [ ] `font.features.expandCode` (M8, inferred, live): Expand Feature Code
   - Guess: The view of the expanded code takes the entry's place in the Features tab; the reference app has no such view.
   - Guess: The expanded code is the assembled feature file for one master, includes inlined; the feature file the reference app writes when exporting would settle the layout.
 - [ ] `font.features.showSnippetFolder` (M8, handbook, live): Show Snippet Folder
-  - Guess: The snippet folder is `snippets` inside FontCraft's settings folder (the folder of `config.toml`), created when Show Snippet Folder is chosen; the reference's folder is inside its application support folder, which the running app would show.
+  - Guess: The snippet folder is `snippets` inside GlyphCraft's settings folder (the folder of `config.toml`), created when Show Snippet Folder is chosen; the reference's folder is inside its application support folder, which the running app would show.
   - Observe: In any font, choose Show Snippet Folder from the snippets menu: note which folder opens.
 - [ ] `fontInfo.featureAutocomplete` (panel, M8, handbook): Autocomplete suggestions
   - Guess: The list opens after a name character, @, $ or { is typed, follows the keyboard only (Up, Down, Return or Tab to insert, Escape to close) and closes on a click; using it in the reference app settles mouse clicks and Tab.
@@ -4213,7 +4213,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The listed glyphs are interpolated at the given location with every other part of the instance unchanged, including their widths; settle with an instance that sets it in the reference app.
   - Observe: In F1 (two masters), put Local Interpolation `700; include: o` on Regular, export and measure `o`: note whether o is drawn as at 700 while the other glyphs stay at 400.
 - [ ] `Optimize Variable Deltas` (parameter, M9, handbook): On by default: a contour whose nodes all move by half a…
-  - Guess: The handbook drops the deltas of a contour whose nodes all move half a unit or less; FontCraft drops the deltas IUP can infer within half a unit, as both oracles do. A variable font exported by the reference app with the parameter on and off would settle it.
+  - Guess: The handbook drops the deltas of a contour whose nodes all move half a unit or less; GlyphCraft drops the deltas IUP can infer within half a unit, as both oracles do. A variable font exported by the reference app with the parameter on and off would settle it.
 - [ ] `Variable Font Family Name` (parameter, M9, handbook): Family name for the variable font, so static and variable versions installed…
   - Guess: Looked up on the variable font setting first and on the font second; an export from the reference app with the parameter on each would settle it.
   - Observe: In F1 (two masters), set Variable Font Family Name on the font and a different one on a variable font setting; export the variable font and read name IDs 1 and 16.
@@ -4270,7 +4270,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A font the autohinter refuses for its fsType is exported unhinted with a warning; whether the reference app stops the export is not documented. autohint.tt.run and hint.tt.autohintGlyph, which work on the source, are not refused.
   - Observe: T3: set fsType to Restricted License (bit 1) in a font, export a TTF with Autohint on, and note whether the export stops, warns or writes a font, and whether the font has glyph programs.
 - [ ] `autohint.tt.option.info` (behavior, M10, handbook): By default the autohinter appends its name and version to the version…
-  - Guess: With FontCraft's own TrueType autohinter (decided in M10 § 7, question 2) the name strings are left alone unless detailed or plain info is asked for; the reference app's choice between its default and No Autohint Info would settle it.
+  - Guess: With GlyphCraft's own TrueType autohinter (decided in M10 § 7, question 2) the name strings are left alone unless detailed or plain info is asked for; the reference app's choice between its default and No Autohint Info would settle it.
   - Observe: T3: export as TTF with Autohint and the default TTFAutohint options; read name ID 5 and note whether autohinter version information was added to it.
 - [ ] `autohint.tt.controlInstructions.syntax` (behavior, M10, handbook): The control instructions are lines of text, one instruction each, starting with…
   - Guess: The built-in autohinter turns the y shift of a touch correction into a vertical Delta before IUP, one pixel up or down for a shift of at least half a pixel; point shifts and every x shift move the point after IUP by the shift in eighths of a pixel. Stored by autohint.tt.run or hint.tt.autohintGlyph, point shifts become Deltas as touch shifts do and x shifts are reported. The external program applies them as its manual describes.
@@ -4288,7 +4288,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A failing external autohinter keeps the built-in autohinter's font with a warning instead of refusing the export; the reference app with a binary path that does not exist would show what it does.
   - Guess: The parameter only selects the program the user trusted in the settings, and the options are limited to ttfautohint's option flags; this departs from the reference app, which runs whatever the parameter names, because a document from elsewhere could otherwise run any program with any arguments.
 - [ ] `TTFAutohint options` (parameter, M10, handbook): Option string for ttfautohint, edited through a dialog: hint set range, default…
-  - Guess: No corpus source holds the parameter; FontCraft stores and reads it as ttfautohint command-line options in one string, which is how fontmake reads it from an instance (split on spaces); a file saved by the reference app with the options sheet filled in would show the real form.
+  - Guess: No corpus source holds the parameter; GlyphCraft stores and reads it as ttfautohint command-line options in one string, which is how fontmake reads it from an instance (split on spaces); a file saved by the reference app with the options sheet filled in would show the real form.
   - Observe: T3: fill in the TTFAutohint options sheet on an instance and save; note how the parameter's value is stored in the .glyphs file (one string, long or short options, or a dictionary).
 - [ ] `TTFDontPreserveDiagonals` (parameter, M10, handbook): Normally manual hinting keeps the angle of a slanted stem intact where…
   - Guess: Diagonals are preserved for a moved point with exactly one flat neighbour and one straight slanted neighbour that runs at least a quarter of its length along the hinting direction; the reference app would settle which points it applies to, by comparing an exported A's crossbar points at small sizes.
@@ -4333,7 +4333,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `layout.lintFeatures` (M12, inferred, live): Check Feature Code
   - Guess: Without a glyph set the compiler's messages about glyphs missing from the font are left out and hyphenated names are read as ranges; addfeatures always checks against a font. A request to check names against the code's own classes would change it.
 - [ ] `filter.customParameter.thirdParty` (behavior, M13, handbook): Plug-in filters define their own argument strings and are not guaranteed to…
-  - Guess: FontCraft applies include and exclude itself for module filters, where the reference leaves it to each plug-in; settled by nothing in the reference, since our modules cannot see glyph lists.
+  - Guess: GlyphCraft applies include and exclude itself for module filters, where the reference leaves it to each plug-in; settled by nothing in the reference, since our modules cannot see glyph lists.
   - Guess: A filter string whose name matches no built-in filter and no installed module refuses the export instead of being skipped with a warning, since the font would come out without a filter its source asks for; settled by exporting from the reference app a font whose Filter parameter names a plug-in that is not installed.
   - Guess: A module that fails on one glyph at export leaves every glyph of that string unchanged and reports a warning, as the Filter menu's run changes nothing when a module fails; settled by nothing in the reference, whose plug-ins run their own code.
   - Guess: Bare values go to the parameters named 0, 1 and so on when the manifest declares such names, and otherwise to the parameters in declaration order; settled by the reference's plug-in documentation once a manifest-like declaration exists there.
@@ -4436,7 +4436,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `masterCompatibility.connectingLines` (behavior, M9, handbook): Slanted lines join each start node, each shape centre and each anchor…
   - Guess: Lines join the layers of one group in the order they are drawn, one segment between each neighbouring pair; at most 4,000 segments are drawn. Settle by watching the lines with three masters.
 - [ ] `masterCompatibility.segmentColours` (behavior, M9, handbook): Segments are green when compatible; yellow when compatible but their angle differs…
-  - Guess: The angle compared is the chord from the segment's first on-curve node to its last, with the threshold fixed at 20 degrees, as `fontcraft_interp::compat` measures its warnings. Settle by bending one segment's handles on one master and watching when it turns yellow.
+  - Guess: The angle compared is the chord from the segment's first on-curve node to its last, with the threshold fixed at 20 degrees, as `glyphcraft_interp::compat` measures its warnings. Settle by bending one segment's handles on one master and watching when it turns yellow.
 - [ ] `masterCompatibility.dragLineEnds` (behavior, M9, handbook): The ends of connecting lines on layers other than the current one…
   - Guess: Only the ends of shape lines (start nodes and component centres) can be dragged; anchor and selected-point lines cannot, and start nodes are not moved within a path. Settle by dragging an anchor line's end in the reference app.
   - Observe: In F5 (incompatible), in Show Master Compatibility, drag the end of an anchor's line onto another anchor's: note whether anything swaps.
@@ -4768,14 +4768,14 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `hinting.ps.blueScale` (behavior, M10, handbook): blueScale is an optional custom parameter written to the Private dict as…
   - Guess: As in fontmake, BlueScale, BlueFuzz and BlueShift are written only when the master has alignment zones; a reference export of a font with no zone settings would settle it.
   - Guess: When BlueScale times the tallest zone reaches 1, the export keeps the BlueScale and warns rather than lowering it; a reference export of a font with a 30-unit zone and no blueScale parameter would settle it.
-  - Observe: T5 (no blueScale, blueFuzz or blueShift parameter): export as CFF and read the Private dict with fontTools; note the BlueScale, BlueFuzz and BlueShift values (FontCraft writes 0.037, 1 and 7).
+  - Observe: T5 (no blueScale, blueFuzz or blueShift parameter): export as CFF and read the Private dict with fontTools; note the BlueScale, BlueFuzz and BlueShift values (GlyphCraft writes 0.037, 1 and 7).
   - Observe: T1 with every alignment zone removed from the master and no blue parameters: export as CFF and read the Private dict; note whether BlueScale, BlueFuzz and BlueShift are written at all, and with which values.
-  - Observe: T5 with one alignment zone 30 units deep and no blueScale parameter: export as CFF, read BlueScale from the Private dict and note any export message; it shows whether the app lowers BlueScale below 1 / 30 or keeps 0.037 (FontCraft keeps it and warns).
+  - Observe: T5 with one alignment zone 30 units deep and no blueScale parameter: export as CFF, read BlueScale from the Private dict and note any export message; it shows whether the app lowers BlueScale below 1 / 30 or keeps 0.037 (GlyphCraft keeps it and warns).
 - [ ] `hinting.ps.blueShift` (behavior, M10, handbook): blueShift is an optional custom parameter (set in Font Info › Font)…
-  - Guess: blueShift, blueScale, blueFuzz and the other hinting parameters whose scope the handbook does not give are read from the instance, else the master, else the font, as FontCraft reads every other parameter; a reference export with a master-level and a font-level blueShift that differ would settle it.
+  - Guess: blueShift, blueScale, blueFuzz and the other hinting parameters whose scope the handbook does not give are read from the instance, else the master, else the font, as GlyphCraft reads every other parameter; a reference export with a master-level and a font-level blueShift that differ would settle it.
   - Observe: T5: set blueShift 9 on the font and 11 on master 1, export master 1 as CFF and note the BlueShift in the Private dict.
 - [ ] `hinting.ps.blueFuzz` (behavior, M10, docs): blueFuzz is an optional custom parameter written to the Private dict as…
-  - Observe: T5 (no blueScale, blueFuzz or blueShift parameter): export as CFF and read the Private dict with fontTools; note the BlueScale, BlueFuzz and BlueShift values (FontCraft writes 0.037, 1 and 7).
+  - Observe: T5 (no blueScale, blueFuzz or blueShift parameter): export as CFF and read the Private dict with fontTools; note the BlueScale, BlueFuzz and BlueShift values (GlyphCraft writes 0.037, 1 and 7).
   - Observe: T1 with every alignment zone removed from the master and no blue parameters: export as CFF and read the Private dict; note whether BlueScale, BlueFuzz and BlueShift are written at all, and with which values.
 - [ ] `hinting.ps.familyAlignmentZones` (behavior, M10, handbook): Family Alignment Zones is an optional custom parameter holding a second zone…
   - Guess: Family Alignment Zones is read where it is most specific (instance, then master, then font) and written as FamilyBlues and FamilyOtherBlues with the same rule as the master zones (a zone at 0 or of positive size to FamilyBlues); an export from the reference app would confirm the scope and the split.
@@ -4784,7 +4784,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The Autohint parameter is read on the instance only, and covers both outline flavours; when the instance has none the export dialog's checkbox (default off) decides; a reference export would show whether a font-level parameter counts.
   - Observe: T1: add the Autohint parameter to the font only (not to an instance), export as CFF with the Export dialog's Autohint off, and read the charstrings; note whether the glyphs carry hints.
 - [ ] `hinting.ps.export.hintReplacement` (behavior, M10, handbook): Stem hints of one direction may overlap in the source (the two…
-  - Guess: Manual hints that overlap get masks from FontCraft's own rule: the first mask applies from the start, a new one starts at the first node on an edge of a stem that overlaps a stem the current mask holds, the first of two overlapping stems at one node wins, and a stem no node touches joins every mask it fits; the reference's masks for a hand-hinted 8 would settle it.
+  - Guess: Manual hints that overlap get masks from GlyphCraft's own rule: the first mask applies from the start, a new one starts at the first node on an edge of a stem that overlaps a stem the current mask holds, the first of two overlapping stems at one node wins, and a stem no node touches joins every mask it fits; the reference's masks for a hand-hinted 8 would settle it.
   - Observe: T1: hint eight by hand on its two overlapping vertical stems, export as CFF and read its charstring; note where hintmask operators appear and which stems each mask holds.
 - [ ] `hinting.ps.flex.automatic` (behavior, M10, handbook): Flex hints flatten very shallow curves (cupped serifs, slightly tapered stems) at…
   - Guess: Flex is added to every exported glyph that qualifies, hand-hinted glyphs included, with otfautohint's flex test (the handbook's conditions plus its length ratio); an export from the reference app of a cupped serif under 20 units, hinted by hand, would settle both points.
@@ -4835,15 +4835,15 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Autohinted CFF2 glyphs are hinted without flex, as the merge draws flex as two curves; static exports keep the autohinter's flex. Running otfautohint on a CFF2 font would show whether it adds flex there.
   - Observe: T2: export as a variable CFF2 font and read the charstrings; note whether all masters share one hint structure and what happens to I's unlinked hint.
 - [ ] `autohint.ps.inputs` (behavior, M10, docs): The reference autohinter accepts bare CFF, name-keyed and CID-keyed OTF, UFO with…
-  - Guess: Identical zones are merged before the autohinter reads them: glyphsLib's mapping (and FontCraft's Private dict) keeps duplicates, which otfautohint rejects as overlapping zones (Oswald Italic, ascender equal to cap height); the export still writes the Private dict as fontmake does.
+  - Guess: Identical zones are merged before the autohinter reads them: glyphsLib's mapping (and GlyphCraft's Private dict) keeps duplicates, which otfautohint rejects as overlapping zones (Oswald Italic, ascender equal to cap height); the export still writes the Private dict as fontmake does.
 - [ ] `autohint.ps.overlapCorrection` (behavior, M10, docs): The hinter can hint glyphs that still contain overlapping contours roughly as…
-  - Guess: FontCraft treats a glyph as overlapping when its path operations change the outline, where otfautohint asks whether any point of its flattened outline disappeared; the two differ on a cross of two bars whose corners all lie outside the other bar (overlapping here, not there), and comparing both autohinters on such glyphs would settle which to follow.
+  - Guess: GlyphCraft treats a glyph as overlapping when its path operations change the outline, where otfautohint asks whether any point of its flattened outline disappeared; the two differ on a cross of two bars whose corners all lie outside the other bar (overlapping here, not there), and comparing both autohinters on such glyphs would settle which to follow.
 - [ ] `autohint.ps.output` (behavior, M10, docs): Without -o the input font is modified in place; with -o the…
   - Guess: autohint on a compiled font writes INPUT.autohinted.otf, as for source input, where otfautohint writes over the input; --in-place gives otfautohint's behaviour.
 - [ ] `autohint.ps.writeToDefaultLayer` (behavior, M10, docs): For UFO input the hinter writes results into a separate processed layer…
   - Guess: The autohint CLI writes hints to the default layer without -w, where otfautohint writes them to com.adobe.type.processedglyphs; a source keeps its hints with its outlines, and a user who needs the processed layer would show whether it is worth building.
 - [ ] `autohint.ps.allowChanges` (behavior, M10, docs): With -c (--allow-changes) the hinter may alter outlines to hint better: it…
-  - Guess: With allowChanges the changed outline only guides the autohinter: the stems it finds are stored and the layers' outlines stay as they were, since a source stores stems and an export builds the hint masks from them; otfautohint writes the reordered contours into the font. Comparing contour order in a font hinted by otfautohint -c with FontCraft's output would show what that changes.
+  - Guess: With allowChanges the changed outline only guides the autohinter: the stems it finds are stored and the layers' outlines stay as they were, since a source stores stems and an export builds the hint masks from them; otfautohint writes the reordered contours into the font. Comparing contour order in a font hinted by otfautohint -c with GlyphCraft's output would show what that changes.
 - [ ] `autohint.ps.variable.keepConflicts` (behavior, M10, docs): Option -k (--keep-conflicts) keeps a stem whose order inverts against another stem…
   - Guess: The search that picks which conflicting stems to remove tries both choices for each conflict, as otfautohint does, but only for its first 4,096 steps; after that it keeps the first choice, so a glyph with that many order conflicts across masters can lose different stems than otfautohint would. Hinting such a glyph with otfautohint would show whether the limit is ever reached in practice.
 - [ ] `hint.ps.autohintGlyph` (M10, handbook, live): Autohint
@@ -4882,15 +4882,15 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The masters of one glyph are hinted together so their stems match, and one by one when their outlines are not compatible; a reference export of a two-master font would show whether its instances' hints come from one master.
   - Observe: T1: export as CFF with Autohint on; export it again unhinted and run otfautohint on that file; compare the hstem and vstem lists and the hint masks glyph by glyph and note every glyph where they differ.
 - [ ] `autohint.ps.runFont` (M10, inferred, live): Autohint PostScript Font File
-  - Guess: The hinted CFF table is subroutinised again by FontCraft's subroutiniser, where otfautohint writes the new charstrings without subroutine calls and keeps the old subroutines; the file sizes of both outputs on one font would show whether this matters.
+  - Guess: The hinted CFF table is subroutinised again by GlyphCraft's subroutiniser, where otfautohint writes the new charstrings without subroutine calls and keeps the old subroutines; the file sizes of both outputs on one font would show whether this matters.
   - Guess: The outline is written back with its coordinates as they were, fractions included, and only the stems are rounded unless decimal, where otfautohint without --decimal writes the whole charstring with rounded coordinates; a font with fractional coordinates hinted by both would show the difference.
   - Guess: A glyph selected for overlap handling is hinted against the overlap-free outline only when removing the overlaps changes the number of contours or the area they cover, as in autohint.ps.run; otfautohint checks the flattened outline point by point (guess on autohint.ps.overlapCorrection).
   - Guess: In a CFF2 font the masters hinted together are the default location and the peak of each region of the glyph's region list, in list order, and each master's stems are rounded before they are blended; otfautohint's own choice of master locations for a built CFF2 font is not documented, and hinting one CFF2 font with both would show whether the stems agree at each master.
   - Guess: In a CFF2 font, which has no FontBBox, the font's vertical extent for fontinfo override sets is the head table's yMin and yMax.
   - Guess: In a CFF2 font flex is never written, as in the variable CFF2 export, since one hint structure serves every master.
-  - Observe: otfautohint: hint an unhinted OTF built by fontmake, hint the same file with fontcraft-cli autohint, and compare the hstem, vstem and hintmask lists of every glyph.
-  - Observe: otfautohint --force-overlap: hint an OTF built with overlaps kept (fontmake --keep-overlaps), hint it with fontcraft-cli autohint --force-overlap, and compare the stems of the glyphs whose contours overlap.
-  - Observe: otfautohint: hint an unhinted variable CFF2 font built by fontmake, hint the same file with fontcraft-cli autohint, and compare the hstem, vstem and hintmask lists of every glyph at each master location.
+  - Observe: otfautohint: hint an unhinted OTF built by fontmake, hint the same file with glyphcraft-cli autohint, and compare the hstem, vstem and hintmask lists of every glyph.
+  - Observe: otfautohint --force-overlap: hint an OTF built with overlaps kept (fontmake --keep-overlaps), hint it with glyphcraft-cli autohint --force-overlap, and compare the stems of the glyphs whose contours overlap.
+  - Observe: otfautohint: hint an unhinted variable CFF2 font built by fontmake, hint the same file with glyphcraft-cli autohint, and compare the hstem, vstem and hintmask lists of every glyph at each master location.
 - [ ] `infoBox.psHint` (panel, M10, handbook): Info box: PostScript hint
   - Guess: With several hints selected the box shows the first of them in list order, with the count; the reference app would settle which one it shows.
   - Observe: T1: in n, Shift-click two hint badges and note which hint's values the Info box shows.
@@ -4934,14 +4934,14 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The minimum distance also applies to Round up and Round down and to stems without a stem definition, and is clamped to 0 to 8 px; a reference export with a stem rounded to zero would settle it.
 - [ ] `hinting.tt.param.controlValueProgram` (behavior, M10, handbook): Opening a hinted TrueType font adds three custom parameters to the masters:…
   - Guess: The cvt Table parameter an opened font gets holds the values as text separated by commas, as the handbook gives its type as text; a .glyphs file saved by the reference app after opening a hinted TrueType font would show its form.
-  - Guess: No corpus source holds the prep or fpgm Table Assembly parameter, so FontCraft writes and reads them in its own assembly syntax (one instruction per line, mnemonics with bracketed flags as fontTools prints them, push values on the push's line; fontTools' layout with the values on the following lines and /* */ comments is read too); a file saved by the reference app after opening a hinted TrueType font would show its syntax, and the reader would then accept both.
-  - Guess: When a master carries any of the three parameters, manual instructions are not compiled, since they call functions of FontCraft's own fpgm, and a warning says to remove the parameters (the handbook says to remove them before instructing afresh); a reference export of a font with both would show what it does.
-  - Observe: Open a hinted TTF that FontCraft exported from T3 and save it as .glyphs; note how the CVT Table, prep Table Assembly and fpgm Table Assembly values are stored in the file (keys, value types, layout).
+  - Guess: No corpus source holds the prep or fpgm Table Assembly parameter, so GlyphCraft writes and reads them in its own assembly syntax (one instruction per line, mnemonics with bracketed flags as fontTools prints them, push values on the push's line; fontTools' layout with the values on the following lines and /* */ comments is read too); a file saved by the reference app after opening a hinted TrueType font would show its syntax, and the reader would then accept both.
+  - Guess: When a master carries any of the three parameters, manual instructions are not compiled, since they call functions of GlyphCraft's own fpgm, and a warning says to remove the parameters (the handbook says to remove them before instructing afresh); a reference export of a font with both would show what it does.
+  - Observe: Open a hinted TTF that GlyphCraft exported from T3 and save it as .glyphs; note how the CVT Table, prep Table Assembly and fpgm Table Assembly values are stored in the file (keys, value types, layout).
 - [ ] `hinting.tt.import.glyphPrograms` (behavior, M10, inferred): The handbook describes how cvt, prep and fpgm of an opened font…
   - Guess: Imported glyph programs are kept per layer as assembly text with a fingerprint of the outline; they are written back while the outline is unchanged and the layer has no editor instructions, editor instructions win, and a changed outline drops the program with a warning; opening a hinted TTF in the reference app would settle how it stores them.
   - Guess: A composite glyph's fingerprint covers its own components and transforms, not the outlines of the glyphs they point to, so editing a base glyph keeps the composite's program; editing the base of a hinted composite in the reference app and exporting would show whether it keeps that program.
   - Guess: Glyph programs are kept only when the font has a cvt, fpgm or prep table, since export writes them only beside those tables; a reference export of a font opened with glyph programs and none of the tables would show otherwise.
-  - Observe: Open a hinted TTF that FontCraft exported from T3 and look at a glyph with the TrueType Instructor; note how the imported program is shown. Add an instruction, export, and note whether the glyph program holds both the imported and the new instructions.
+  - Observe: Open a hinted TTF that GlyphCraft exported from T3 and look at a glyph with the TrueType Instructor; note how the imported program is shown. Add an instruction, export, and note whether the glyph program holds both the imported and the new instructions.
 - [ ] `hinting.tt.gasp.flagMapping` (behavior, M10, inferred): Proposed gasp records for the three ranges, to verify against a reference…
   - Guess: Without a gasp Table parameter a font with TrueType instructions gets three records: up to 8 PPM DOGRAY + SYMMETRIC_SMOOTHING, up to 20 GRIDFIT + SYMMETRIC_GRIDFIT, up to 65535 all four bits; an unhinted font gets no gasp table, as fontc and fontmake write none; an export from the reference app without the parameter would settle both.
   - Observe: T3: export as TTF with a gasp Table parameter, without it, and an uninstructed copy without it; read each gasp table and note its ranges and flags, and whether the unhinted font gets a gasp table at all.
@@ -4953,7 +4953,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The previewed instance is held by the Instructor and chosen with the `instance` parameter of hint.tt.showPixelPreview, since the Preview Area's instance menu (preview.setInstance) does not exist yet; the blue outline is the instance compiled as TrueType and drawn unhinted, so it shows the exported quadratic outline; the reference app would show whether its blue outline is the cubic instance.
 - [ ] `hinting.tt.tool.gridFittedOutline` (behavior, M10, handbook): A red outline shows the previewed instance after its instructions have been…
   - Guess: The grid-fitted outline comes from skrifa's TrueType interpreter (FreeType's v40 interpreter in Rust), not from the Windows rasterizer the handbook names (decided in M10 § 7, question 4); comparing red outlines with the reference app at a few sizes would show the difference.
-  - Observe: T3: instruct n and take screenshots of the red grid-fitted outline at 12 and 16 PPM in each rendering intent; compare them with FontCraft's preview of the same font and note where the outlines differ.
+  - Observe: T3: instruct n and take screenshots of the red grid-fitted outline at 12 and 16 PPM in each rendering intent; compare them with GlyphCraft's preview of the same font and note where the outlines differ.
 - [ ] `hinting.tt.tool.pixelBackdrop` (behavior, M10, handbook): Behind the outlines a pixel rendering at the current size is shown
   - Guess: The backdrop shows grey coverage of the grid-fitted outline, sampled 6 times across each pixel in the two ClearType intents and once down it in GDI ClearType, not coloured subpixels; screenshots of the reference app's backdrop in each intent would settle it.
 - [ ] `hinting.tt.hintOrder` (behavior, M10, handbook): Instructions run in the order in which they were added, and the…
@@ -5001,7 +5001,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Per-master zones and stems reach a variable font as cvt values of the default master plus cvar deltas; a variable export from the reference app would settle it.
   - Observe: T3: give a TT zone a delta and export a variable TTF; note whether a cvar table is written and which cvt entries it varies.
 - [ ] `hinting.tt.export.generatedPrograms` (behavior, M10, inferred): For manually instructed fonts the exporter generates the supporting tables itself: cvt…
-  - Guess: The fpgm, prep and cvt layout is FontCraft's own, written from the TrueType instruction set specification; byte parity with the reference app is not a goal and nothing from its output is copied.
+  - Guess: The fpgm, prep and cvt layout is GlyphCraft's own, written from the TrueType instruction set specification; byte parity with the reference app is not a goal and nothing from its output is copied.
   - Guess: A font with TrueType programs sets head flags bits 2 (instructions depend on point size) and 3 (integer PPM); a reference export of an instructed font would show its head flags.
 - [ ] `hinting.tt.export.instanceValues` (behavior, M10, handbook): For a static instance, TT zone positions and sizes, stem sizes and…
   - Guess: Composite glyphs get no glyph program of their own: their components' programs apply; Alternate and Intermediate layers that replace the main master's layer carry their own instructions, as the PostScript chapter says for hints; a reference export would settle both.
@@ -5010,8 +5010,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `hinting.tt.export.compileError` (behavior, M10, handbook): When a glyph's instructions cannot be compiled the reference reports 'There was…
   - Guess: A glyph whose instructions fail to compile is exported unhinted and the export goes on, with a warning naming the glyph; a reference export of a glyph with a broken instruction would show whether it stops instead.
 - [ ] `autohint.tt.run` (M10, inferred, live): Autohint TrueType
-  - Guess: Above 3/4 pixel of overshoot a FontCraft autohinted build keeps flat extremes on the zone's row and puts round ones the rounded overshoot past it, where ttfautohint leaves both to its free edges, whose flat tops are then off the row by up to half a pixel.
-  - Guess: The built-in TrueType autohinter is FontCraft's own (decided in M10 § 7, question 2): Snap and Stem instructions from the PostScript autohinter's zone and stem analysis, compiled with the manual-instruction compiler; ttfautohint runs instead when the TTFAutohint binary path parameter names one; the reference app's built-in autohinter is ttfautohint.
+  - Guess: Above 3/4 pixel of overshoot a GlyphCraft autohinted build keeps flat extremes on the zone's row and puts round ones the rounded overshoot past it, where ttfautohint leaves both to its free edges, whose flat tops are then off the row by up to half a pixel.
+  - Guess: The built-in TrueType autohinter is GlyphCraft's own (decided in M10 § 7, question 2): Snap and Stem instructions from the PostScript autohinter's zone and stem analysis, compiled with the manual-instruction compiler; ttfautohint runs instead when the TTFAutohint binary path parameter names one; the reference app's built-in autohinter is ttfautohint.
   - Observe: T3: export a TTF with Autohint on from a font whose glyphs carry TrueType instructions; render a hinted glyph at 12 PPM and note whether the manual instructions or the autohinter's result shows.
 - [ ] `window.ttfZones` (M10, inferred, live): Edit TT Zones…
   - Guess: Our own command so scripts and agents open the TT zones editor on a master, defaulting to the main master; the reference app opens it only from the parameter's value field, so there is nothing to settle.
@@ -5142,7 +5142,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `hint.tt.setAssembly` (M13, docs, live): Set TrueType Instructions
   - Guess: A call's function number is known only when a push sits just before the call, as hand-written programs put it; other calls only need the font programs to define some function. A program that computes its numbers would need the interpreter to check, and nothing in the secondary reference says it checks at all.
   - Guess: Without `master`, fpgm and prep text goes to every master and the font-level parameter is removed, as opening a hinted font stores them on every master; the secondary reference has a single font, so nothing settles it there.
-  - Guess: Without the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, a glyph program that needs font programs is left out rather than written against FontCraft's own fpgm and cvt; an export from the secondary reference of a glyph program that calls a function, with no font programs set, would settle it.
+  - Guess: Without the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, a glyph program that needs font programs is left out rather than written against GlyphCraft's own fpgm and cvt; an export from the secondary reference of a glyph program that calls a function, with no font programs set, would settle it.
   - Guess: Text that assembles to no bytes removes the program instead of storing an empty one; an empty program and none export the same.
   - Guess: Arguments written after an instruction are pushed in the order written, so the last ends on top of the stack; the secondary reference's documentation does not give the order, and its dialog would settle it.
   - Observe: In the secondary reference's instruction dialog, type `MDAP[rnd] 3 4` (two arguments) and Parse: check the order of the values in the push it makes.
@@ -5208,7 +5208,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: An SVG glyph whose masks and clip paths nest more than 8 layers deep, or that uses more than 4,096 pattern tiles, is drawn as its outline. Settled by previewing such a glyph in the reference.
   - Observe: Palette font with an instance whose Export COLR Table is off: open Text Preview, choose the instance in the style pop-up and note whether the glyphs show as plain outlines.
   - Observe: SVG font with a glyph filtered by feGaussianBlur and one by feImage: open Text Preview and note whether each filter shows, and whether the second glyph draws unfiltered.
-  - Observe: SVG font with glyphs filtered by feTurbulence, feDiffuseLighting and feConvolveMatrix: open Text Preview at two sizes and compare the noise, the lighting and the convolution with FontCraft's.
+  - Observe: SVG font with glyphs filtered by feTurbulence, feDiffuseLighting and feConvolveMatrix: open Text Preview at two sizes and compare the noise, the lighting and the convolution with GlyphCraft's.
   - Observe: SVG font with a half-transparent glyph filtered by feConvolveMatrix with bias=0.5: note whether the colour gains half the bias where the glyph is half transparent.
   - Observe: SVG font with a glyph filtered by feConvolveMatrix with kernelUnitLength=4: note whether the kernel cells grow with the text size.
   - Observe: SVG font with a glyph lit by feSpotLight with limitingConeAngle=20: note whether the cone's edge is hard or soft.
@@ -5343,7 +5343,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Palette font: open the context menu of a master layer in the Layers palette; note whether the colour layer kinds are offered for it.
 - [ ] `attributes.addAttribute` (M11, handbook, live): Add Attribute
   - Guess: Shadow and Inner Shadow have blur, offset and colour fields, as the file format stores them; Pattern Image has an image reference. Settled by adding each in the reference's inspector.
-  - Guess: A new Shadow or Inner Shadow is black at 50 % opacity with blur 10 and offset (10, −10) font units; Pattern Image keeps only a file reference, in a FontCraft key. Settled by adding each in the reference and reading the saved file.
+  - Guess: A new Shadow or Inner Shadow is black at 50 % opacity with blur 10 and offset (10, −10) font units; Pattern Image keeps only a file reference, in a GlyphCraft key. Settled by adding each in the reference and reading the saved file.
   - Observe: Full-colour font: add Shadow, Inner Shadow and Pattern Image to a path; note the controls each one shows.
 - [ ] `attributes.setStrokeWidth` (M11, handbook, live): Set Stroke Width
   - Guess: A stroke added to a path without one is opaque black. Settled by entering a stroke width in the reference's Attributes inspector.
@@ -5480,7 +5480,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Exports from the command line, MCP and the control channel skip an instance whose Export Folder resolves outside the destination folder; the reference app has no such callers, so nothing there settles it.
   - Observe: In font C (m7-export), export with Export Folder `../trial`, then `/tmp/x`: note where the files go.
 - [ ] `file.newProject` (M7, handbook, live): New Project
-  - Guess: A new project is saved as a native FontCraft project file (`.fontcraftproject`, JSON: the linked font's path relative to the project, the instances in the native format, the export destination); reading and writing `.glyphsproject` waits for a sample file from the reference app.
+  - Guess: A new project is saved as a native GlyphCraft project file (`.glyphcraftproject`, JSON: the linked font's path relative to the project, the instances in the native format, the export destination); reading and writing `.glyphsproject` waits for a sample file from the reference app.
   - Guess: Project edits are not undo steps: Edit › Undo acts on font documents only; undoing in a project window of the reference app settles it.
   - Guess: An unsaved project is called Untitled Project (then Untitled Project 2, …); the reference app's window title settles it.
   - Observe: Choose File › New Project, link font B (m7-two) and save: keep the `.glyphsproject` file and hand it over (our own font, so it may be read); it is the sample the project reader and writer wait for.
@@ -5589,7 +5589,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Full-colour font: export with no colour parameters and read it with fontTools; note whether COLR version 1, an SVG table or neither is written.
 - [ ] `color.export.colrGlyphComponent` (behavior, M11, inferred): A component on a full-colour layer whose glyph has full-colour layers of…
   - Guess: The reference app writes a component of a colour glyph as a PaintColrGlyph of that glyph, as glyphsLib does, rather than as its outline. Settled by exporting a full-colour glyph holding a moved component of another full-colour glyph from the reference and reading its COLR.
-  - Guess: Shapes keep their order on the layer: glyphsLib puts a layer's paths below its components, FontCraft keeps the order of the shapes, as fontc does for master layers. Settled by exporting a full-colour layer with a component below a path from the reference.
+  - Guess: Shapes keep their order on the layer: glyphsLib puts a layer's paths below its components, GlyphCraft keeps the order of the shapes, as fontc does for master layers. Settled by exporting a full-colour layer with a component below a path from the reference.
   - Guess: A component whose transform differs between masters is written with the default master's transform; fontmake would write a variable transform. Settled by a variable full-colour font with a moved colour component in the reference.
   - Guess: A component of a colour glyph that Remove Glyphs or Keep Glyphs leaves out is drawn as its outline in its own layer glyph, with a warning, rather than stopping the export. Settled by exporting such a font from the reference with the referenced glyph removed.
   - Guess: Color Layers to SVG writes a component of a colour glyph as a copy of that glyph's drawing moved by the component's transform, as the COLR reference draws it. Settled by exporting the same font with Color Layers to SVG from the reference and reading the SVG document of the referring glyph.
@@ -5625,7 +5625,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `compile.os2WeightAdvice` (behavior, M12, docs): AFDKO's Windows guidance: weight classes 100 and 200 can trigger smeared or…
   - Guess: The project compile checks only the lower limit (a weight class below 250), since it builds one font at a time; checking the bold partner's range needs the family, which a family-level check would settle.
 - [ ] `compile.makeotfOptionPrecedence` (behavior, M12, docs): makeotf reads settings in increasing priority from the fontinfo file, then the…
-  - Guess: makeotf 5.0.1 stops with a Python error on a project file whose kSetOS2Version, kSetfsSelectionBitsOff, MacCmapScriptID or MacCmapLanguageID holds a number (its wrapper passes the number on unconverted, read from its source, not run); FontCraft takes the number as the key documents it. A makeotf release that reads them would settle it.
+  - Guess: makeotf 5.0.1 stops with a Python error on a project file whose kSetOS2Version, kSetfsSelectionBitsOff, MacCmapScriptID or MacCmapLanguageID holds a number (its wrapper passes the number on unconverted, read from its source, not run); GlyphCraft takes the number as the key documents it. A makeotf release that reads them would settle it.
 - [ ] `glyphsproject` (format, M13, handbook): Glyphs project
   - Observe: Make a Project from the instances test font (two masters, three instances, one with a custom parameter), set an export destination, save it, and send back the `.glyphsproject` file: its keys show where the instances, the link to the source and the destination are stored.
 - [ ] `ufo1` (format, M13, docs): Unified Font Object 1
@@ -5703,7 +5703,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Import Outlines with an EPS that clips a filled triangle by a rectangle and also has an unpainted path: note which of the three paths arrive.
   - Observe: Import Outlines with an EPS that uses `arc` and one that contains text: note whether each is refused, skipped or converted.
 - [ ] `io.watchSourceOnDisk` (behavior, M13, docs): While a file-per-glyph source is open, the application watches it for modification…
-  - Guess: Every source with a file is watched, single-file sources (.glyphs, .fontcraft, .designspace) and compiled fonts included, not only file-per-glyph sources; the manual names UFOs only.
+  - Guess: Every source with a file is watched, single-file sources (.glyphs, .glyphcraft, .designspace) and compiled fonts included, not only file-per-glyph sources; the manual names UFOs only.
   - Guess: A file that is only touched (same content) refreshes the stamp without a prompt; touching an open UFO in the reference settles it.
   - Guess: A document whose file was deleted on disk raises no prompt; the next save writes the file again. Deleting an open UFO in the reference settles it.
 - [ ] `file.exportWithProfiles` (M13, docs, live): Export Fonts As…
@@ -5759,7 +5759,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The font list holds the open fonts by title; two open fonts of the same title cannot both be chosen.
 - [ ] `dialog.externalChanges` (panel, M13, docs): External Changes
   - Guess: Every item starts ticked, so Accept Selected with no change of the ticks takes everything; the reference's manual does not say which state the ticks start in, and opening the window there settles it.
-  - Guess: The stored-text view on double-click shows the glyph in FontCraft's native JSON form rather than as a .glif file, since the comparison is between models; the reference shows the file text, and a file-per-glyph text view would follow it more closely.
+  - Guess: The stored-text view on double-click shows the glyph in GlyphCraft's native JSON form rather than as a .glif file, since the comparison is between models; the reference shows the file text, and a file-per-glyph text view would follow it more closely.
 
 ### Settings and the window (37)
 
@@ -5770,15 +5770,15 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The tab is drawn filled on one line, as the preview line draws it, not with nodes, metrics or line breaks.
   - Guess: The viewer follows tab switches.
   - Observe: With the viewer connected, switch Edit View tabs and see whether the viewer follows.
-- [ ] `sharing.fontcraftEquivalent` (behavior, M13, inferred): FontCraft has no companion app; any browser on the network opens a…
-  - Open (our design, not confirmed): FontCraft has no companion app; any browser on the network opens a read-only page of the active Edit View after the device is confirmed on the computer.
+- [ ] `sharing.glyphcraftEquivalent` (behavior, M13, inferred): GlyphCraft has no companion app; any browser on the network opens a…
+  - Open (our design, not confirmed): GlyphCraft has no companion app; any browser on the network opens a read-only page of the active Edit View after the device is confirmed on the computer.
 - [ ] `addons.repo.httpBasicAuth` (behavior, M13, handbook): An alternate repository URL may require a user name and password, sent…
   - Guess: Credentials are taken from the URL itself and stored with the setting, not in the operating system's keychain; the reference's storage is not described.
 - [ ] `settings.sharing` (panel, M13, handbook): Sharing
   - Guess: The section shows the page's address, because there is no companion app that finds the computer by itself.
   - Guess: Reset shows while at least one device is trusted.
 - [ ] `settings.addons` (panel, M13, handbook): Addons
-  - Guess: The section is called Extensions, because FontCraft has no add-on kinds that need Python; the reference calls it Addons.
+  - Guess: The section is called Extensions, because GlyphCraft has no add-on kinds that need Python; the reference calls it Addons.
   - Observe: Screenshot Settings › Addons in the trial and list its controls in order, with defaults.
 - [ ] `sharing.enableExternalPreview` (setting, M13, handbook): Enable External Preview
   - Guess: Off by default; the handbook does not say.
@@ -5800,7 +5800,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `window.titleShowsDocument` (behavior, M14, inferred): The window title names the active document and says Edited while it…
   - Guess: The edited mark is the word Edited after the name, as macOS document windows show it; off macOS the app's name follows because the taskbar shows only the title.
   - Observe: Open a font, change it and note the window title before and after, and after saving.
-- [ ] `app.quit` (M14, inferred, live): Quit FontCraft
+- [ ] `app.quit` (M14, inferred, live): Quit GlyphCraft
   - Guess: Quit is listed at the end of the File menu in the window's own menu bar on every platform; on macOS it is also in the app menu.
   - Observe: Open two new fonts, change both, press Cmd+Q: note whether one question per document appears or one list of all of them, and the order the documents are asked about.
   - Observe: In the question, note the buttons' labels and their order from left to right, and which one Return and Escape press.
@@ -5811,13 +5811,13 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A document changed after the question about it was answered with Save is asked about again before the window closes; one answered Don't Save is not.
   - Observe: Change a font, click the window's close box: note the question's text, its buttons and their order.
   - Observe: In the question, choose Save for a font never saved and cancel the file chooser: note whether the window stays open and the question closes.
-- [ ] `app.about` (M14, inferred, live): About FontCraft
+- [ ] `app.about` (M14, inferred, live): About GlyphCraft
   - Guess: The licences are listed in full inside the About dialog rather than in a separate Acknowledgements window; the reference app's About window is not described in the sources.
-  - Guess: About FontCraft sits in the Help menu on every platform: the window has no macOS application menu to put it in, where the reference app keeps it; a macOS build with the native menu bar would move it there.
+  - Guess: About GlyphCraft sits in the Help menu on every platform: the window has no macOS application menu to put it in, where the reference app keeps it; a macOS build with the native menu bar would move it there.
 - [ ] `settings.menuItemNameOnOlderSystem` (behavior, M14, handbook): On macOS 12 the menu item that opens the window is labelled…
   - Guess: One label and place on every platform, Settings… in the Edit menu, as many Linux and Windows applications do; a native macOS menu bar would move it to the application menu.
 - [ ] `window.frameKept` (behavior, M14, inferred): The window opens with the size, the place and the maximised state…
-  - Guess: One frame and one layout for the application, not one per document: FontCraft shows every document in one window. Settle by closing two documents' windows at different places in the reference app and opening both again.
+  - Guess: One frame and one layout for the application, not one per document: GlyphCraft shows every document in one window. Settle by closing two documents' windows at different places in the reference app and opening both again.
   - Guess: Panels that float in windows of their own are closed at the next start and open at their usual place, and a window in full screen opens as a window; no source says what the reference app reopens.
   - Observe: Move and resize a document's window, quit and reopen the same file, then open another file: note whether each opens at the moved frame (per document or per application).
   - Observe: Hide the Palette, quit and reopen: note whether it stays hidden, and whether a Kerning or Preview window left open comes back.
@@ -5826,10 +5826,10 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Selecting an underscore anchor (`_top`) shows no cloud, and a numbered or suffixed anchor (`top_2`, `top_viet`) takes the marks of its plain name when none has a partner of the whole name; the reference app settles it.
   - Guess: The cloud is a faint fill of all the marks together, with their outlines on the edited glyph; a screenshot of the reference app settles it.
   - Observe: Select `top` on `a`, on `acutecomb` and on a composite, then `_top` on `acutecomb`: note which marks show, on which glyphs of the text, and how they are drawn.
-- [ ] `shortcuts.oneRegistry` (behavior, M14, inferred): FontCraft derives the action list from the command registry: every command with…
-  - Open (our design, not confirmed): FontCraft derives the action list from the command registry: every command with a label is listed under its menu or noun prefix, and the stored override map is keyed by command id. The engine and the window read the overrides in one place, so keys, menus, tooltips, the command palette and the control channel agree.
+- [ ] `shortcuts.oneRegistry` (behavior, M14, inferred): GlyphCraft derives the action list from the command registry: every command with…
+  - Open (our design, not confirmed): GlyphCraft derives the action list from the command registry: every command with a label is listed under its menu or noun prefix, and the stored override map is keyed by command id. The engine and the window read the overrides in one place, so keys, menus, tooltips, the command palette and the control channel agree.
 - [ ] `app.settings` (M14, handbook, live): Settings…
-  - Guess: Settings… is the last item of the Edit menu on every platform, because FontCraft draws its own menu bar and has no application menu; the reference puts it in the application menu on macOS.
+  - Guess: Settings… is the last item of the Edit menu on every platform, because GlyphCraft draws its own menu bar and has no application menu; the reference puts it in the application menu on macOS.
   - Guess: The window reopens on the section last shown; the handbook does not say which section it opens on.
 - [ ] `settings.resetShortcut` (M14, inferred, live): Reset Shortcut
   - Guess: A reset that would take the built-in shortcut back from the command the user gave it to changes nothing until the user confirms; giving a command another one's built-in shortcut and resetting the first in the reference app settles it.
@@ -5861,7 +5861,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Open Settings › Appearance in a fresh install and note the Text View Width default; type a long line in a 1,000-unit and a 2,048-unit font and note where each wraps.
 - [ ] `appearance.handleSize` (setting, M14, handbook): Handle size
   - Guess: Three steps, small, regular and large, at 0.75, 1 and 1.5 times the regular sizes; the handbook lists no steps. Settled by opening the reference's Appearance settings and measuring a node at each step.
-  - Guess: The appearance colour settings default to the canvas colours FontCraft drew before they existed, the same value for light and dark; the handbook states no defaults. Settled by reading the reference's colour wells after Standard.
+  - Guess: The appearance colour settings default to the canvas colours GlyphCraft drew before they existed, the same value for light and dark; the handbook states no defaults. Settled by reading the reference's colour wells after Standard.
 - [ ] `appearance.displayMarkCloud` (setting, M14, handbook): Display Mark Cloud
   - Guess: The setting starts on, as its text tells how to disable it; a fresh install of the reference app settles it.
 - [ ] `appearance.color.foregroundStroke.dark` (setting, M14, handbook): Foreground Layer Stroke (Dark)
@@ -5871,11 +5871,11 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The dark default is `#1e1e1e`, so the dark canvas is dark with a light outline; the handbook gives no default. Settled by reading the reference's dark well after Standard.
   - Observe: With the system in dark mode, click Standard in Settings › Appearance and read the dark well's colour.
 - [ ] `user.disableLocalization` (setting, M14, handbook): Disable Localization
-  - Guess: Disable Localization is stored and does nothing, because FontCraft has no translations yet.
+  - Guess: Disable Localization is stored and does nothing, because GlyphCraft has no translations yet.
 - [ ] `user.useVersions` (setting, M14, handbook): Use Versions
-  - Guess: Use Versions is stored and does nothing, because the system's version browser is a macOS service FontCraft does not use.
+  - Guess: Use Versions is stored and does nothing, because the system's version browser is a macOS service GlyphCraft does not use.
 - [ ] `user.sendCrashReports` (setting, M14, handbook): Send Crash Reports
-  - Guess: Send Crash Reports and its two contact fields are stored and do nothing, because FontCraft has no crash-report service.
+  - Guess: Send Crash Reports and its two contact fields are stored and do nothing, because GlyphCraft has no crash-report service.
 - [ ] `ui.numericFieldExpressions` (behavior, M14, docs): Every numeric field accepts a simple arithmetic expression (such as 300+50 or…
   - Guess: The pull-down slider with a fine-control modifier is left out; only the arithmetic part is built.
   - Guess: In a dialog number field, text that starts with + or - is a signed number, not a change to the current value (panel fields follow the framework number field).
@@ -5891,9 +5891,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `filter.menu.pluginFiltersListed` (behavior, M13, handbook): Filters installed through the Plugin Manager appear in the Filter menu next…
   - Observe: Install a free filter plug-in from the Plugin Manager and relaunch: note where it appears in the Filter menu (below a separator, sorted with the built-in filters, or in a submenu) and whether its item ends with an ellipsis.
 - [ ] `url.scheme` (behavior, M13, inferred): The reference answers to two URL schemes, one generic and one tied…
-  - Open (our design, not confirmed): The reference answers to two URL schemes, one generic and one tied to a major version, so web pages and other apps can open it. FontCraft registers `fontcraft://`.
-- [ ] `url.show` (behavior, M13, inferred): `fontcraft://show/?...` opens files and adds a new tab listing given glyph layers;…
-  - Open (our design, not confirmed): `fontcraft://show/?...` opens files and adds a new tab listing given glyph layers; it mirrors the reference's show path and takes the query parameters path, glyph, production and layer.
+  - Open (our design, not confirmed): The reference answers to two URL schemes, one generic and one tied to a major version, so web pages and other apps can open it. GlyphCraft registers `glyphcraft://`.
+- [ ] `url.show` (behavior, M13, inferred): `glyphcraft://show/?...` opens files and adds a new tab listing given glyph layers;…
+  - Open (our design, not confirmed): `glyphcraft://show/?...` opens files and adds a new tab listing given glyph layers; it mirrors the reference's show path and takes the query parameters path, glyph, production and layer.
   - Observe: In the trial, open `glyphsapp://show/?path=<test font>&glyph=A&glyph=B` from a browser or Terminal (`open '…'`): note whether a new tab opens with A and B on the main master, and whether the window comes to the front.
 - [ ] `url.show.path` (behavior, M13, inferred): `path` is an absolute file path and comes first
   - Guess: A path that is empty, relative, a network share, not a file or folder, or that cannot be opened is skipped with a warning together with its glyphs, and the rest of the URL is still handled; the observe step below settles it.
@@ -5917,7 +5917,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A `%` not followed by two hexadecimal digits, bytes that are not UTF-8 and encoded control characters refuse the whole URL; unknown parameters are skipped with a warning.
   - Observe: Open a show URL whose path contains a space written as %20 and a glyph name with a non-ASCII character percent-encoded: note whether both work.
 - [ ] `url.safety` (behavior, M13, inferred): URL handling is limited to opening and showing; it never runs arbitrary…
-  - Guess: URLs only open and show; any other path after `fontcraft://` is refused, so a web page cannot run commands; the reference documents only `show`.
+  - Guess: URLs only open and show; any other path after `glyphcraft://` is refused, so a web page cannot run commands; the reference documents only `show`.
   - Guess: A URL with a fragment, user information or anything after `show/` other than the query is refused; device files and network shares are not opened.
 - [ ] `url.open` (M13, inferred, live): Open URL
   - Guess: The command fails, changing nothing, only when the URL is malformed, over a limit or opens no file at all; a file that cannot be opened is skipped with a warning and the rest still open. Opening a show URL with one missing file and one existing file in the reference app would settle it.
@@ -5925,9 +5925,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A tab holds one layer per glyph, so a glyph listed in several layers appears once per listing but every copy draws in the first layer given, with a warning; the reference shows each listed layer. Per-item layers in tabs would remove the difference.
   - Guess: The new tab draws in the master of its first listed layer. Opening a show URL whose first glyph names a second master's layer in the reference app would settle it.
 - [ ] `extensions.twoFamilies` (behavior, M13, inferred): The reference is extended by scripts (run on demand from a menu)…
-  - Open (our design, not confirmed): The reference is extended by scripts (run on demand from a menu) and plug-ins (loaded at launch, adding menu entries, drawing, tools, palettes or formats); many are free through the Plugin Manager, others are sold elsewhere, and users can write their own. FontCraft: two layers replace both: the command registry driven from outside (CLI, JSON control channel, MCP) for automation, and sandboxed WebAssembly modules for code that must run inside the app.
+  - Open (our design, not confirmed): The reference is extended by scripts (run on demand from a menu) and plug-ins (loaded at launch, adding menu entries, drawing, tools, palettes or formats); many are free through the Plugin Manager, others are sold elsewhere, and users can write their own. GlyphCraft: two layers replace both: the command registry driven from outside (CLI, JSON control channel, MCP) for automation, and sandboxed WebAssembly modules for code that must run inside the app.
 - [ ] `pluginManager.relaunchForPluginsAndModules` (behavior, M13, inferred): A plug-in or module installed during a session is usable only once…
-  - Open (our design, not confirmed): A plug-in or module installed during a session is usable only once the app has been relaunched. FontCraft: modules are loaded and unloaded while the app runs, so installing never needs a relaunch; a module is compiled when installed and instantiated fresh for each run.
+  - Open (our design, not confirmed): A plug-in or module installed during a session is usable only once the app has been relaunched. GlyphCraft: modules are loaded and unloaded while the app runs, so installing never needs a relaunch; a module is compiled when installed and instantiated fresh for each run.
 - [ ] `pluginManager.scriptsLoadWithoutRelaunch` (behavior, M13, inferred): Newly installed scripts appear without relaunching once the Script menu is reloaded…
   - Guess: Folders are checked by comparing file names, sizes and modification times when the window regains focus and every 5 seconds, rather than with an operating-system file watcher, so the same code works on every platform; a reference behaviour is not involved.
 - [ ] `pluginManager.automaticUpdates` (behavior, M13, inferred): Installed extensions are updated to newer versions automatically
@@ -5937,56 +5937,56 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `pluginManager.repositories` (behavior, M13, inferred): The catalogue is the main public repository plus any alternate repositories entered…
   - Guess: When two indexes list the same id, the index listed first in the settings wins; the reference does not say how it merges entries.
 - [ ] `pluginManager.submission` (behavior, M13, inferred): New entries reach the main catalogue through a pull request on the…
-  - Open (our design, not confirmed): New entries reach the main catalogue through a pull request on the public plug-in repository or by contacting the vendor. FontCraft: an index is a JSON file anyone can host, as a local file or over HTTPS; there is no public main index (docs/plans/M13.md § 7 question 5), so entries reach users through the indexes their vendors publish.
+  - Open (our design, not confirmed): New entries reach the main catalogue through a pull request on the public plug-in repository or by contacting the vendor. GlyphCraft: an index is a JSON file anyone can host, as a local file or over HTTPS; there is no public main index (docs/plans/M13.md § 7 question 5), so entries reach users through the indexes their vendors publish.
 - [ ] `script.scope` (behavior, M13, inferred): Scripts are Python files that can automate every part of the app…
-  - Open (our design, not confirmed): Scripts are Python files that can automate every part of the app through its Python API. FontCraft: everything a script could do is a command, so a script is either a macro (a stored list of command invocations with parameters, the same file as an action set) or an external program in any language calling the CLI, control channel or MCP server.
+  - Open (our design, not confirmed): Scripts are Python files that can automate every part of the app through its Python API. GlyphCraft: everything a script could do is a command, so a script is either a macro (a stored list of command invocations with parameters, the same file as an action set) or an external program in any language calling the CLI, control channel or MCP server.
 - [ ] `script.menu.mirrorsFolder` (behavior, M13, inferred): The Script menu is a picture of the Scripts folder: one item…
   - Guess: Script menu items are sorted by title, case-insensitively and with numbers in numeric order, folders before items; the handbook does not give the order.
   - Observe: Put three scripts in the Scripts folder: `b.py` titled Alpha, `a.py` titled Zulu and `c.py` without a MenuTitle, plus a subfolder `Tools` with one script; reload and record the order of items and submenus, and what the untitled script is called.
 - [ ] `script.menu.subfolders` (behavior, M13, inferred): Subfolders of the Scripts folder become submenus, which is how scripts are…
-  - Open (our design, not confirmed): Subfolders of the Scripts folder become submenus, which is how scripts are grouped. FontCraft: same rule for the macros folder.
+  - Open (our design, not confirmed): Subfolders of the Scripts folder become submenus, which is how scripts are grouped. GlyphCraft: same rule for the macros folder.
   - Observe: Give two scripts in different subfolders the same MenuTitle, and two in one folder the same MenuTitle: note how the menu shows each clash.
 - [ ] `script.menu.tooltip` (behavior, M13, inferred): Hovering briefly over a script in the menu shows the script's short…
-  - Open (our design, not confirmed): Hovering briefly over a script in the menu shows the script's short description, when it has one. FontCraft: a macro's description field is shown as the tooltip and returned as the command's params doc.
+  - Open (our design, not confirmed): Hovering briefly over a script in the menu shows the script's short description, when it has one. GlyphCraft: a macro's description field is shown as the tooltip and returned as the command's params doc.
   - Observe: Rest the pointer on a script item that has a __doc__ string and time how long the tooltip takes to appear; check whether a multi-line description keeps its line breaks.
 - [ ] `script.shortcutAssignable` (behavior, M13, inferred): A script can be given a keyboard shortcut in Settings › Shortcuts
-  - Open (our design, not confirmed): A script can be given a keyboard shortcut in Settings › Shortcuts. FontCraft: macros are commands, so they appear in the shortcut editor like any other.
+  - Open (our design, not confirmed): A script can be given a keyboard shortcut in Settings › Shortcuts. GlyphCraft: macros are commands, so they appear in the shortcut editor like any other.
 - [ ] `script.requiresModules` (behavior, M13, inferred): Some scripts only work after particular modules have been installed from the…
-  - Open (our design, not confirmed): Some scripts only work after particular modules have been installed from the Modules tab. FontCraft: a macro calls only commands; when it calls a filter, reporter or check module, its `requires` list names the module ids, the Extension Manager installs them with it, and running it without them refuses before any step runs.
+  - Open (our design, not confirmed): Some scripts only work after particular modules have been installed from the Modules tab. GlyphCraft: a macro calls only commands; when it calls a filter, reporter or check module, its `requires` list names the module ids, the Extension Manager installs them with it, and running it without them refuses before any step runs.
 - [ ] `script.file.pyExtension` (behavior, M13, inferred): A script is a file ending in .py placed in the Scripts…
   - Guess: Macro files end in `.fcmacro` and hold JSON; nothing in the reference decides it (the format is ours, open decision D8).
 - [ ] `script.file.menuTitleHeader` (behavior, M13, inferred): The menu title comes from a comment at the top of the…
-  - Open (our design, not confirmed): The menu title comes from a comment at the top of the file of the form '# MenuTitle: Script Name'. FontCraft: the macro's `title` field, falling back to the file name without its extension.
+  - Open (our design, not confirmed): The menu title comes from a comment at the top of the file of the form '# MenuTitle: Script Name'. GlyphCraft: the macro's `title` field, falling back to the file name without its extension.
 - [ ] `script.file.docString` (behavior, M13, inferred): The tooltip text is the script's __doc__ string assigned below the MenuTitle…
-  - Open (our design, not confirmed): The tooltip text is the script's __doc__ string assigned below the MenuTitle line; it may be a triple-quoted string spanning several lines. FontCraft: the macro's `description` field, which may hold line breaks; it is the menu tooltip and the description agents read.
+  - Open (our design, not confirmed): The tooltip text is the script's __doc__ string assigned below the MenuTitle line; it may be a triple-quoted string spanning several lines. GlyphCraft: the macro's `description` field, which may hold line breaks; it is the menu tooltip and the description agents read.
 - [ ] `script.importExistingPython` (behavior, M13, inferred): Existing scripts are Python against the reference's API and cannot run elsewhere
   - Guess: The repository ships no Python client package, only documented examples, because the code base is Rust only; nothing in the reference decides it.
 - [ ] `plugin.kind.reporter` (behavior, M13, inferred): Reporter plug-ins (.glyphsReporter) draw extra information in Edit View and each gets…
-  - Open (our design, not confirmed): Reporter plug-ins (.glyphsReporter) draw extra information in Edit View and each gets a Show … entry at the foot of the View menu that switches it. FontCraft: a reporter module receives one layer as read-only JSON with the view scale and whether the glyph is the active one, and returns drawing primitives (paths, lines, circles, text) for the foreground and background; results are cached per layer revision and scale. Each installed reporter gets a Show entry at the foot of the View menu (view.showReporter).
+  - Open (our design, not confirmed): Reporter plug-ins (.glyphsReporter) draw extra information in Edit View and each gets a Show … entry at the foot of the View menu that switches it. GlyphCraft: a reporter module receives one layer as read-only JSON with the view scale and whether the glyph is the active one, and returns drawing primitives (paths, lines, circles, text) for the foreground and background; results are cached per layer revision and scale. Each installed reporter gets a Show entry at the foot of the View menu (view.showReporter).
 - [ ] `plugin.kind.filter` (behavior, M13, inferred): Filter plug-ins (.glyphsFilter) process glyph layers and are listed in the Filter…
-  - Open (our design, not confirmed): Filter plug-ins (.glyphsFilter) process glyph layers and are listed in the Filter menu (and usable as export-time filter parameters). FontCraft: a filter module receives one layer as JSON with its parameters and returns the layer's new paths, components and anchors; plugin.runFilter calls it once per target layer and applies all results as one undo step. Installed filters are listed in the Filter menu and can be named in the Filter export parameter.
+  - Open (our design, not confirmed): Filter plug-ins (.glyphsFilter) process glyph layers and are listed in the Filter menu (and usable as export-time filter parameters). GlyphCraft: a filter module receives one layer as JSON with its parameters and returns the layer's new paths, components and anchors; plugin.runFilter calls it once per target layer and applies all results as one undo step. Installed filters are listed in the Filter menu and can be named in the Filter export parameter.
 - [ ] `plugin.kind.palette` (behavior, M13, inferred): Palette plug-ins (.glyphsPalette) add sections to the Palette sidebar (Window › Palette,…
   - Guess: A filter module's Filter menu item runs it at once with its default parameters; other values are given in its Palette section or by agents in plugin.runFilter's `params`.
 - [ ] `plugin.loadedAtLaunch` (behavior, M13, inferred): Plug-ins are loaded once when the app starts, hence the relaunch after…
-  - Open (our design, not confirmed): Plug-ins are loaded once when the app starts, hence the relaunch after installing. FontCraft: modules in the modules folder are validated and compiled at launch and whenever the folder changes; each run uses a fresh instance, so nothing needs a relaunch.
+  - Open (our design, not confirmed): Plug-ins are loaded once when the app starts, hence the relaunch after installing. GlyphCraft: modules in the modules folder are validated and compiled at launch and whenever the folder changes; each run uses a fresh instance, so nothing needs a relaunch.
 - [ ] `plugin.pluginsFolder` (behavior, M13, inferred): Installed plug-ins live in a Plugins folder that sits beside the Scripts…
-  - Guess: The folders are `Macros` and `Modules` in FontCraft's settings folder (the per-user application data folder); the reference's folder names and location are not given in the handbook (open question).
+  - Guess: The folders are `Macros` and `Modules` in GlyphCraft's settings folder (the per-user application data folder); the reference's folder names and location are not given in the handbook (open question).
   - Guess: The web build keeps at most 64 modules and macros and 4 Mi characters of them in browser storage (localStorage gives a site about 5 million characters); larger modules install for the visit only. The reference has no web build.
 - [ ] `plugin.noManualMove` (behavior, M13, inferred): Plug-ins must not be copied into the Plugins folder by hand because…
   - Guess: Each module file's switch is kept in a hidden `.switches.json` in the Modules folder; a manual copy is recorded as off the first time it is seen, so at the next launch it is off but no longer marked new.
 - [ ] `plugin.uninstall` (behavior, M13, inferred): Plug-ins from the manager are removed there; any plug-in can also be…
-  - Open (our design, not confirmed): Plug-ins from the manager are removed there; any plug-in can also be removed by deleting its file in the Plugins folder. FontCraft: both ways work; deleting the file removes the module's menu entries at the next folder check.
+  - Open (our design, not confirmed): Plug-ins from the manager are removed there; any plug-in can also be removed by deleting its file in the Plugins folder. GlyphCraft: both ways work; deleting the file removes the module's menu entries at the next folder check.
   - Observe: Install a plug-in by dropping it on the Dock icon, then open the Plugin Manager: note whether it is listed as installed and whether its Remove button works.
 - [ ] `sdk.templates` (behavior, M13, inferred): The open-source Glyphs SDK supplies plug-in templates in two languages, Python and…
-  - Open (our design, not confirmed): The open-source Glyphs SDK supplies plug-in templates in two languages, Python and Objective-C, and plug-ins start from those. FontCraft: a module template in Rust for each module kind (filter, reporter, check) and the ABI documentation, so any language that compiles to WebAssembly can be used.
+  - Open (our design, not confirmed): The open-source Glyphs SDK supplies plug-in templates in two languages, Python and Objective-C, and plug-ins start from those. GlyphCraft: a module template in Rust for each module kind (filter, reporter, check) and the ABI documentation, so any language that compiles to WebAssembly can be used.
 - [ ] `api.python` (behavior, M13, inferred): A documented Python API exposes the application and its font objects to…
-  - Open (our design, not confirmed): A documented Python API exposes the application and its font objects to scripts and plug-ins; the chapter refers to that documentation rather than listing the API. FontCraft: the API is the command registry, documented from the same metadata (id, label, parameters, result) for the CLI, the control channel, MCP and macros; modules see the layer JSON of the native format.
+  - Open (our design, not confirmed): A documented Python API exposes the application and its font objects to scripts and plug-ins; the chapter refers to that documentation rather than listing the API. GlyphCraft: the API is the command registry, documented from the same metadata (id, label, parameters, result) for the CLI, the control channel, MCP and macros; modules see the layer JSON of the native format.
 - [ ] `api.externalInterop` (behavior, M13, inferred): The SDK also provides ways for a separate application to work with…
-  - Open (our design, not confirmed): The SDK also provides ways for a separate application to work with the running app. FontCraft: this is the primary model: the JSON control channel and the MCP server expose every command to other processes, with the same parameters as the UI.
+  - Open (our design, not confirmed): The SDK also provides ways for a separate application to work with the running app. GlyphCraft: this is the primary model: the JSON control channel and the MCP server expose every command to other processes, with the same parameters as the UI.
 - [ ] `extensions.authoringDocs` (behavior, M13, inferred): Authors are pointed to API references, a scripting tutorial series, a plug-in…
-  - Open (our design, not confirmed): Authors are pointed to API references, a scripting tutorial series, a plug-in writing tutorial, existing scripts as examples and the vendor's forum. FontCraft: generated command reference, module SDK guide with worked examples, and a porting table from common reference-API tasks to commands.
+  - Open (our design, not confirmed): Authors are pointed to API references, a scripting tutorial series, a plug-in writing tutorial, existing scripts as examples and the vendor's forum. GlyphCraft: generated command reference, module SDK guide with worked examples, and a porting table from common reference-API tasks to commands.
 - [ ] `extensions.sandboxCapabilities` (behavior, M13, inferred): The chapter mentions no permission model for extensions beyond the operating system's…
-  - Open (our design, not confirmed): The chapter mentions no permission model for extensions beyond the operating system's check on installed plug-ins. FontCraft: a module may import nothing (no files, network, clock, randomness or interface) and sees only the JSON passed to it; each run has an instruction budget, a memory cap and a time limit, and a module that breaks a limit fails with a message and changes nothing. ABI version 1 grants no capabilities; the manifest's `capabilities` list must be empty.
+  - Open (our design, not confirmed): The chapter mentions no permission model for extensions beyond the operating system's check on installed plug-ins. GlyphCraft: a module may import nothing (no files, network, clock, randomness or interface) and sees only the JSON passed to it; each run has an instruction budget, a memory cap and a time limit, and a module that breaks a limit fails with a message and changes nothing. ABI version 1 grants no capabilities; the manifest's `capabilities` list must be empty.
 - [ ] `window.pluginManager` (M13, inferred, live): Extension Manager
   - Guess: The window and its menu item are called Extension Manager, since it lists modules and macros rather than plug-ins; the reference calls it Plugin Manager.
   - Observe: Open Window › Plugin Manager in the trial: note the window's default size, whether it is a separate window or a sheet, which filter buttons are selected at first, and whether the Window menu item has a shortcut.
@@ -6023,7 +6023,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Open the Script menu without and then with Option held: note whether Reload Scripts replaces Open Scripts Folder or is added below it, and where it sits in the menu.
 - [ ] `plugin.installFromFile` (M13, inferred, live): Install Plug-in from File
   - Guess: A module keeps the file name it had (or `<id>.wasm`); installing the same module again only turns it on, and a different module with an installed id needs `replace`; the reference's handling of a second copy is not documented.
-  - Guess: File › Open… of a module or macro installs it, since the reference installs from a drop and FontCraft treats Open as the keyboard path to the same action; the reference's Open dialog does not list plug-ins.
+  - Guess: File › Open… of a module or macro installs it, since the reference installs from a drop and GlyphCraft treats Open as the keyboard path to the same action; the reference's Open dialog does not list plug-ins.
 - [ ] `view.showReporter` (M13, inferred, live): Show (reporter name)
   - Guess: Which reporters are shown is kept between runs, as other view switches are; relaunching the reference with a reporter shown would settle it.
   - Guess: Reporter entries are listed at the foot of the View menu in the order of their names, below a separator; the handbook does not give the order.
@@ -6034,12 +6034,12 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `window.pluginManager` (panel, M13, inferred): Plugin Manager
   - Guess: Screenshots are shown only when the entry's Preview button is pressed, not in the list, so opening the window downloads no images; the reference shows preview images in the list.
   - Guess: Entries are listed in index order (first index first), then installed modules no index lists, then macros of the Macros folder; the reference's order is not documented.
-  - Guess: The type buttons are Filters, Reporters, Checks and Macros in place of Plugins, Scripts and Modules, because FontCraft has no Python modules; settled by nothing in the reference (our own extension model, decision 0005).
+  - Guess: The type buttons are Filters, Reporters, Checks and Macros in place of Plugins, Scripts and Modules, because GlyphCraft has no Python modules; settled by nothing in the reference (our own extension model, decision 0005).
   - Observe: Screenshot the Plugin Manager with All and Plugins selected and an entry that has a preview image and donation icons: record the order of title, description, link, image and buttons in an entry.
 - [ ] `dialog.actions` (M13, docs, live): Actions
   - Guess: Actions sits in the Script menu beside the action-set commands, without a shortcut; FontLab's menu place and shortcut are not documented in the sources read.
 - [ ] `script.runActionSet` (M13, docs, live): Run Action Set
-  - Guess: Action sets and macros are one file format and one command; FontLab keeps action sets in its Actions folder apart from scripts, a split FontCraft does not copy.
+  - Guess: Action sets and macros are one file format and one command; FontLab keeps action sets in its Actions folder apart from scripts, a split GlyphCraft does not copy.
 - [ ] `script.saveActionSet` (M13, docs, live): Save Action Set
   - Guess: An existing file is replaced only when `replace` is true, otherwise the save is refused; FontLab's documentation does not say what saving over an existing set does.
 - [ ] `dialog.actions` (panel, M13, docs): Actions

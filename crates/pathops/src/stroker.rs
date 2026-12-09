@@ -19,7 +19,7 @@
 
 use std::f64::consts::PI;
 
-use fontcraft_geom::{Affine, BezPath, CubicBez, Line, ParamCurve, ParamCurveNearest, Point, Vec2};
+use glyphcraft_geom::{Affine, BezPath, CubicBez, Line, ParamCurve, ParamCurveNearest, Point, Vec2};
 use kurbo::{Arc, PathSeg};
 
 use crate::contour::{DIRECTION_EPSILON, Node, NodeKind, Piece, RNode};

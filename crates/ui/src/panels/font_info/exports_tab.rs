@@ -48,7 +48,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::{NumberField, TextField};
 use egui::Ui;
-use fontcraft_engine::fontinfo::Scope;
+use glyphcraft_engine::fontinfo::Scope;
 use serde_json::{Value, json};
 
 use super::exported_names::{self, ExportedWords};
@@ -63,55 +63,55 @@ use crate::shell::font_info_tabs::select_exports;
 craft::ui::words! {
     /// The words of the Exports tab.
     pub struct ExportsWords {
-        list: "fontcraftExports.list" = "Exports";
-        untitled: "fontcraftExports.untitled" = "Untitled";
-        variable: "fontcraftExports.variable" = "Variable";
-        add: "fontcraftExports.add" = "Add an export";
-        add_instance: "fontcraftExports.addInstance" = "Add Instance";
-        add_each_master: "fontcraftExports.addEachMaster" = "Add Instance for Each Master";
-        to_master: "fontcraftExports.toMaster" = "Instance as Master";
-        add_variable: "fontcraftExports.addVariable" = "Add Variable Font Setting";
-        not_yet: "fontcraftExports.notYet" = "Not available yet";
-        remove: "fontcraftExports.remove" = "Remove the selected exports";
-        no_exports: "fontcraftExports.noExports" = "This font has no exports. Add one with the plus button below the list.";
-        preview: "fontcraftExports.preview" = "Instance Preview";
-        general: "fontcraftExports.general" = "General";
-        add_field: "fontcraftExports.addField" = "Add a field";
-        active: "fontcraftExports.active" = "Active";
-        active_tip: "fontcraftExports.activeTip" = "Export this entry with File › Export";
-        style_name: "fontcraftExports.styleName" = "Style Name";
-        name: "fontcraftExports.name" = "Name";
-        weight_class: "fontcraftExports.weightClass" = "Weight Class";
-        width_class: "fontcraftExports.widthClass" = "Width Class";
-        standard_values: "fontcraftExports.standardValues" = "Standard values";
-        axes: "fontcraftExports.axes" = "Axes Coordinates";
-        more_extrapolated: "fontcraftExports.moreExtrapolated" = "more extrapolated";
-        style_linking: "fontcraftExports.styleLinking" = "Style Linking";
-        bold: "fontcraftExports.bold" = "Bold";
-        bold_tip: "fontcraftExports.boldTip" = "The bold style of the base instance";
-        italic: "fontcraftExports.italic" = "Italic";
-        italic_tip: "fontcraftExports.italicTip" = "The italic style of the base instance";
-        link_style: "fontcraftExports.linkStyle" = "Base Style Name";
-        parameters: "fontcraftExports.parameters" = "Custom Parameters";
-        add_parameter: "fontcraftExports.addParameter" = "Add a custom parameter";
-        thin: "fontcraftExports.thin" = "Thin";
-        extra_light: "fontcraftExports.extraLight" = "Extra-light";
-        light: "fontcraftExports.light" = "Light";
-        regular: "fontcraftExports.regular" = "Regular";
-        medium: "fontcraftExports.medium" = "Medium";
-        semi_bold: "fontcraftExports.semiBold" = "Semi-bold";
-        bold_weight: "fontcraftExports.boldWeight" = "Bold";
-        extra_bold: "fontcraftExports.extraBold" = "Extra-bold";
-        black: "fontcraftExports.black" = "Black";
-        ultra_condensed: "fontcraftExports.ultraCondensed" = "Ultra-condensed";
-        extra_condensed: "fontcraftExports.extraCondensed" = "Extra-condensed";
-        condensed: "fontcraftExports.condensed" = "Condensed";
-        semi_condensed: "fontcraftExports.semiCondensed" = "Semi-condensed";
-        medium_width: "fontcraftExports.mediumWidth" = "Medium (normal)";
-        semi_expanded: "fontcraftExports.semiExpanded" = "Semi-expanded";
-        expanded: "fontcraftExports.expanded" = "Expanded";
-        extra_expanded: "fontcraftExports.extraExpanded" = "Extra-expanded";
-        ultra_expanded: "fontcraftExports.ultraExpanded" = "Ultra-expanded";
+        list: "glyphcraftExports.list" = "Exports";
+        untitled: "glyphcraftExports.untitled" = "Untitled";
+        variable: "glyphcraftExports.variable" = "Variable";
+        add: "glyphcraftExports.add" = "Add an export";
+        add_instance: "glyphcraftExports.addInstance" = "Add Instance";
+        add_each_master: "glyphcraftExports.addEachMaster" = "Add Instance for Each Master";
+        to_master: "glyphcraftExports.toMaster" = "Instance as Master";
+        add_variable: "glyphcraftExports.addVariable" = "Add Variable Font Setting";
+        not_yet: "glyphcraftExports.notYet" = "Not available yet";
+        remove: "glyphcraftExports.remove" = "Remove the selected exports";
+        no_exports: "glyphcraftExports.noExports" = "This font has no exports. Add one with the plus button below the list.";
+        preview: "glyphcraftExports.preview" = "Instance Preview";
+        general: "glyphcraftExports.general" = "General";
+        add_field: "glyphcraftExports.addField" = "Add a field";
+        active: "glyphcraftExports.active" = "Active";
+        active_tip: "glyphcraftExports.activeTip" = "Export this entry with File › Export";
+        style_name: "glyphcraftExports.styleName" = "Style Name";
+        name: "glyphcraftExports.name" = "Name";
+        weight_class: "glyphcraftExports.weightClass" = "Weight Class";
+        width_class: "glyphcraftExports.widthClass" = "Width Class";
+        standard_values: "glyphcraftExports.standardValues" = "Standard values";
+        axes: "glyphcraftExports.axes" = "Axes Coordinates";
+        more_extrapolated: "glyphcraftExports.moreExtrapolated" = "more extrapolated";
+        style_linking: "glyphcraftExports.styleLinking" = "Style Linking";
+        bold: "glyphcraftExports.bold" = "Bold";
+        bold_tip: "glyphcraftExports.boldTip" = "The bold style of the base instance";
+        italic: "glyphcraftExports.italic" = "Italic";
+        italic_tip: "glyphcraftExports.italicTip" = "The italic style of the base instance";
+        link_style: "glyphcraftExports.linkStyle" = "Base Style Name";
+        parameters: "glyphcraftExports.parameters" = "Custom Parameters";
+        add_parameter: "glyphcraftExports.addParameter" = "Add a custom parameter";
+        thin: "glyphcraftExports.thin" = "Thin";
+        extra_light: "glyphcraftExports.extraLight" = "Extra-light";
+        light: "glyphcraftExports.light" = "Light";
+        regular: "glyphcraftExports.regular" = "Regular";
+        medium: "glyphcraftExports.medium" = "Medium";
+        semi_bold: "glyphcraftExports.semiBold" = "Semi-bold";
+        bold_weight: "glyphcraftExports.boldWeight" = "Bold";
+        extra_bold: "glyphcraftExports.extraBold" = "Extra-bold";
+        black: "glyphcraftExports.black" = "Black";
+        ultra_condensed: "glyphcraftExports.ultraCondensed" = "Ultra-condensed";
+        extra_condensed: "glyphcraftExports.extraCondensed" = "Extra-condensed";
+        condensed: "glyphcraftExports.condensed" = "Condensed";
+        semi_condensed: "glyphcraftExports.semiCondensed" = "Semi-condensed";
+        medium_width: "glyphcraftExports.mediumWidth" = "Medium (normal)";
+        semi_expanded: "glyphcraftExports.semiExpanded" = "Semi-expanded";
+        expanded: "glyphcraftExports.expanded" = "Expanded";
+        extra_expanded: "glyphcraftExports.extraExpanded" = "Extra-expanded";
+        ultra_expanded: "glyphcraftExports.ultraExpanded" = "Ultra-expanded";
     }
 }
 
@@ -158,12 +158,12 @@ pub fn view(ui: &mut Ui, model: &ExportsModel, masters: &[(String, String)], sen
     Row::new().show(ui, |ui, _| {
         let mut buttons = Vec::new();
         Stack::new()
-            .id_salt("fontcraftExports.list")
+            .id_salt("glyphcraftExports.list")
             .scroll(Scroll::vertical())
             .footer(|ui, _| list_buttons(ui, model, &words, &mut buttons))
             .show(ui, |ui, _| export_list(ui, model, &words, sent));
         sent.append(&mut buttons);
-        Stack::new().id_salt("fontcraftExports.fields").scroll(Scroll::vertical()).fill().show(ui, |ui, _| {
+        Stack::new().id_salt("glyphcraftExports.fields").scroll(Scroll::vertical()).fill().show(ui, |ui, _| {
             let Some(fields) = &model.fields else {
                 Text::new(words.no_exports.clone()).shade(Shade::Muted).show(ui);
                 return;
@@ -323,7 +323,7 @@ fn general(ui: &mut Ui, f: &ExportFields, selected: &[usize], words: &ExportsWor
     if !f.axes.is_empty() {
         Text::new(words.axes.clone()).shade(Shade::Muted).show(ui);
         for (at, (axis, value)) in f.axes.iter().enumerate() {
-            Field::new(axis.clone()).id_salt(("fontcraftExports.axis", at)).show(ui, |ui, _| {
+            Field::new(axis.clone()).id_salt(("glyphcraftExports.axis", at)).show(ui, |ui, _| {
                 let given = value.map_or(Mixed::Mixed, |v| Mixed::Same(Some(v)));
                 if let Some(Some(v)) = NumberField::new(axis.clone(), Bind::given(given)).show(ui).edit.events.committed() {
                     sent.push(Msg::run("font.instance.setAxisLocation", json!({ "instances": f.statics, "location": location_list(at, *v) })));
@@ -360,7 +360,7 @@ fn general(ui: &mut Ui, f: &ExportFields, selected: &[usize], words: &ExportsWor
 /// A class field with its menu of standard values; the value the user chose.
 pub fn class_row(ui: &mut Ui, label: &Label, salt: &str, value: Option<f64>, standard: &[u16], names: &[Label], menu: &Label) -> Option<f64> {
     let mut chosen = None;
-    Field::new(label.clone()).id_salt(("fontcraftExports.class", salt)).show(ui, |ui, _| {
+    Field::new(label.clone()).id_salt(("glyphcraftExports.class", salt)).show(ui, |ui, _| {
         Row::new().show(ui, |ui, _| {
             if let Some(Some(n)) = NumberField::new(label.clone(), Bind::given(value)).show(ui).edit.events.committed() {
                 chosen = Some(*n);

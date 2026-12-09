@@ -7,12 +7,12 @@
 use std::collections::HashSet;
 
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::cmd::stroke::{OpenCorners, format_version, layer_outline, mask_mode, shapes_outline, stroke_style};
-use fontcraft_engine::components::align::{AlignMode, component_alignment};
-use fontcraft_engine::model::glyphdata::GlyphData;
-use fontcraft_engine::model::shown_metrics::{ShownMetric, shown_metrics};
-use fontcraft_engine::model::{Font, Glyph, Layer, LayerSide, Master, MetricDef, Shape, metric};
-use fontcraft_geom::BezPath;
+use glyphcraft_engine::cmd::stroke::{OpenCorners, format_version, layer_outline, mask_mode, shapes_outline, stroke_style};
+use glyphcraft_engine::components::align::{AlignMode, component_alignment};
+use glyphcraft_engine::model::glyphdata::GlyphData;
+use glyphcraft_engine::model::shown_metrics::{ShownMetric, shown_metrics};
+use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, Master, MetricDef, Shape, metric};
+use glyphcraft_geom::BezPath;
 
 use super::ProjectCx;
 use crate::shell::masters;
@@ -32,7 +32,7 @@ pub struct CanvasModel {
     pub color: Option<crate::canvas::color::ColorPicture>,
     /// The interpolation paths, while the Higher-Order Interpolation tool is the current one (`canvas::hoi`).
     #[plain_data(assume = "owned points, strings and numbers, no interior mutability")]
-    pub hoi: Option<fontcraft_tools::hoi::HoiMarks>,
+    pub hoi: Option<glyphcraft_tools::hoi::HoiMarks>,
     /// The edited glyph interpolated at the location the previews show, under `view.showOutlineAtLocation`.
     #[plain_data(assume = "a kurbo path: owned points")]
     pub at_location: Option<BezPath>,
@@ -138,7 +138,7 @@ pub fn project_location(model: &mut Tracked<CanvasModel>, cx: &mut ProjectCx<'_>
 }
 
 fn location_outline(cx: &mut ProjectCx<'_>) -> Option<BezPath> {
-    use fontcraft_engine::interp_cache::SessionInterpExt as _;
+    use glyphcraft_engine::interp_cache::SessionInterpExt as _;
     let designspace = cx.session.designspace().ok()?;
     let name = super::glyph::shown_glyph(cx)?;
     let font = cx.session.font().ok()?;
@@ -150,7 +150,7 @@ fn location_outline(cx: &mut ProjectCx<'_>) -> Option<BezPath> {
 
 /// The canvas's picture of `glyph`'s layer `full`, editing its `side`, with the metric lines and zones of `master`.
 pub fn edited_glyph(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: &Layer, master: &Master, side: LayerSide) -> Option<EditedGlyph> {
-    let layer = fontcraft_tools::side_view(full, side).into_owned();
+    let layer = glyphcraft_tools::side_view(full, side).into_owned();
     let (descender, ascender) = vertical_span(font, master);
     let hidden = data.map(|d| out_of_scope(font, d, glyph, &master.id)).unwrap_or_default();
     let (lines, zones) = metric_lines(font, data, master, glyph, &hidden);
@@ -188,7 +188,7 @@ pub fn edited_glyph(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: 
         zones,
         extra_nodes: extra_nodes(&layer),
         attachments: super::components::attachment_bands(font, &layer),
-        status: fontcraft_engine::cmd::status::effective_status(font, &glyph.name).map(|def| def.color),
+        status: glyphcraft_engine::cmd::status::effective_status(font, &glyph.name).map(|def| def.color),
         layer,
         outline,
         fill,
@@ -246,7 +246,7 @@ pub fn vertical_span(font: &Font, master: &Master) -> (f64, f64) {
 type MetricLines = (Vec<(String, f64)>, Vec<(f64, f64)>);
 
 /// The horizontal metric lines and alignment zones `master` shows for `glyph`
-/// (`fontcraft_model::shown_metrics`: per-script parameters applied, the script from `data` when the glyph stores
+/// (`glyphcraft_model::shown_metrics`: per-script parameters applied, the script from `data` when the glyph stores
 /// none), without the metrics at `hidden`. The zones
 /// are read as `Font::alignment_zones` reads them: each shown metric's overshoot, then the master's own.
 fn metric_lines(font: &Font, data: Option<&GlyphData>, master: &Master, glyph: &Glyph, hidden: &[usize]) -> MetricLines {
@@ -270,14 +270,14 @@ pub fn out_of_scope(font: &Font, data: &GlyphData, glyph: &Glyph, master: &str) 
     if font.metrics.iter().all(|d| scope(d).is_none()) {
         return Vec::new();
     }
-    let Ok(env) = fontcraft_glyphquery::Env::new(font, data, Some(master)) else { return Vec::new() };
+    let Ok(env) = glyphcraft_glyphquery::Env::new(font, data, Some(master)) else { return Vec::new() };
     font.metrics
         .iter()
         .enumerate()
         .filter(|(_, d)| {
             let Some(text) = scope(d) else { return false };
-            let Ok(expr) = fontcraft_glyphquery::parse_predicate(text) else { return false };
-            !fontcraft_glyphquery::guide_in_scope(Some(&expr), glyph, &env)
+            let Ok(expr) = glyphcraft_glyphquery::parse_predicate(text) else { return false };
+            !glyphcraft_glyphquery::guide_in_scope(Some(&expr), glyph, &env)
         })
         .map(|(i, _)| i)
         .collect()
@@ -336,7 +336,7 @@ fn component_mark(font: &Font, glyph: &str, layer: &Layer, shape: usize) -> Opti
     let state = state(font, glyph, layer, shape)?;
     let base = component.glyph.clone();
     if let State::Placeholder(_) = state {
-        let placeholder = Some(fontcraft_tools::placeholder_box(font, component, &layer.master).map(|p| [p.x, p.y]));
+        let placeholder = Some(glyphcraft_tools::placeholder_box(font, component, &layer.master).map(|p| [p.x, p.y]));
         return Some(ComponentMark { shape, base, state, outline: BezPath::new(), placeholder });
     }
     let outline = font.component_outline(component, &layer.master).ok()?;
@@ -345,5 +345,5 @@ fn component_mark(font: &Font, glyph: &str, layer: &Layer, shape: usize) -> Opti
 
 /// Where the paths of `layer` cross one another or themselves, away from their nodes: Extra Nodes.
 pub fn extra_nodes(layer: &Layer) -> Vec<[f64; 2]> {
-    fontcraft_tools::extra_nodes::crossing_points(layer).into_iter().map(|p| [p.x, p.y]).collect()
+    glyphcraft_tools::extra_nodes::crossing_points(layer).into_iter().map(|p| [p.x, p.y]).collect()
 }

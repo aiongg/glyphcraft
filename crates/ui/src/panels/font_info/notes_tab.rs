@@ -16,8 +16,8 @@ use crate::app::Msg;
 craft::ui::words! {
     /// The words of the Notes tab.
     pub struct NotesWords {
-        note: "fontcraftFontInfoNotes.note" = "Font Note";
-        hint: "fontcraftFontInfoNotes.hint" = "A note about this font, kept in the source and never exported";
+        note: "glyphcraftFontInfoNotes.note" = "Font Note";
+        hint: "glyphcraftFontInfoNotes.hint" = "A note about this font, kept in the source and never exported";
     }
 }
 

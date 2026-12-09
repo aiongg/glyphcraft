@@ -21,8 +21,8 @@ use craft::ui::layout_components::{Row, Stack};
 use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
 use egui::Ui;
-use fontcraft_engine::cmd::tt_assembly::{ProgramTarget, assemble, listing, stored_program};
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::cmd::tt_assembly::{ProgramTarget, assemble, listing, stored_program};
+use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
 use crate::app::Msg;
@@ -34,31 +34,31 @@ craft::ui::words! {
     /// The words of the TrueType Instructions dialog.
     pub struct InstructionsWords {
         /// The title over a glyph program.
-        glyph_title: template "fontcraftTtInstructions.glyphTitle" = "TrueType Instructions: {glyph}";
+        glyph_title: template "glyphcraftTtInstructions.glyphTitle" = "TrueType Instructions: {glyph}";
         /// The title over the font program.
-        fpgm_title: "fontcraftTtInstructions.fpgmTitle" = "TrueType Instructions: font program (fpgm)";
+        fpgm_title: "glyphcraftTtInstructions.fpgmTitle" = "TrueType Instructions: font program (fpgm)";
         /// The title over the control value program.
-        prep_title: "fontcraftTtInstructions.prepTitle" = "TrueType Instructions: control value program (prep)";
+        prep_title: "glyphcraftTtInstructions.prepTitle" = "TrueType Instructions: control value program (prep)";
         /// A program with no instructions.
-        none: "fontcraftTtInstructions.none" = "No instructions.";
+        none: "glyphcraftTtInstructions.none" = "No instructions.";
         /// A glyph program whose outline changed since it was stored.
-        stale: "fontcraftTtInstructions.stale" = "The outline changed since these instructions were stored, so export leaves them out.";
+        stale: "glyphcraftTtInstructions.stale" = "The outline changed since these instructions were stored, so export leaves them out.";
         /// The stored text does not assemble.
-        broken: template "fontcraftTtInstructions.broken" = "The stored text cannot be assembled: {error}";
+        broken: template "glyphcraftTtInstructions.broken" = "The stored text cannot be assembled: {error}";
         /// The Edit button.
-        edit: "fontcraftTtInstructions.edit" = "Edit";
+        edit: "glyphcraftTtInstructions.edit" = "Edit";
         /// The tooltip of the Edit button.
-        edit_tip: "fontcraftTtInstructions.editTip" = "Change the instructions as assembly text";
+        edit_tip: "glyphcraftTtInstructions.editTip" = "Change the instructions as assembly text";
         /// The text area.
-        text: "fontcraftTtInstructions.text" = "Assembly";
+        text: "glyphcraftTtInstructions.text" = "Assembly";
         /// The Parse button.
-        parse: "fontcraftTtInstructions.parse" = "Parse";
+        parse: "glyphcraftTtInstructions.parse" = "Parse";
         /// The tooltip of the Parse button.
-        parse_tip: "fontcraftTtInstructions.parseTip" = "Check the text and store it";
+        parse_tip: "glyphcraftTtInstructions.parseTip" = "Check the text and store it";
         /// The Cancel button.
-        cancel: "fontcraftTtInstructions.cancel" = "Cancel";
+        cancel: "glyphcraftTtInstructions.cancel" = "Cancel";
         /// The tooltip of the Cancel button.
-        cancel_tip: "fontcraftTtInstructions.cancelTip" = "Drop the text and show the listing";
+        cancel_tip: "glyphcraftTtInstructions.cancelTip" = "Drop the text and show the listing";
     }
 }
 
@@ -235,7 +235,7 @@ impl StackDialog for InstructionsDialog {
     type Result = ();
 
     fn id(&self) -> DialogId {
-        dialog_id("fontcraftTtInstructions")
+        dialog_id("glyphcraftTtInstructions")
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {

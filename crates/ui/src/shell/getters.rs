@@ -2,7 +2,7 @@
 //! `transform.getSettings`, `view.getDisplayOptions`, `tool.list`) and the `ui.inspect` keys that report the same state (`display`,
 //! `switches`, `selectedGlyphs`, `editing`, `interaction`, `dialog`, `transform`, `fontView`).
 //!
-//! A getter is a shell command that changes nothing and returns its reply: `FontCraftApp::apply` answers it through
+//! A getter is a shell command that changes nothing and returns its reply: `GlyphCraftApp::apply` answers it through
 //! [`find`] before any shell module runs, so `engine.execute` returns the reply. The replies keep the shapes the
 //! earlier window gave them.
 
@@ -11,13 +11,13 @@ use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::palette::{OriginMode, TransformSettings};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::font_view::Column;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
 /// Builds a getter's reply.
-pub type Getter = fn(&FontCraftApp) -> Value;
+pub type Getter = fn(&GlyphCraftApp) -> Value;
 
 const COMMANDS: &[UiCommand] = &[
     UiCommand {
@@ -79,20 +79,20 @@ pub fn find(id: &str) -> Option<Getter> {
 }
 
 /// A getter fired from a key or the command palette shows nothing: its reply is for agents.
-fn run(_: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(_: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     find(&command.id).map(|_| ()).ok_or_else(|| format!("no getter `{}`", command.id))
 }
 
-fn tool_list(app: &FontCraftApp) -> Value {
+fn tool_list(app: &GlyphCraftApp) -> Value {
     app.tools.toolbox.list()
 }
 
-fn features(app: &FontCraftApp) -> Value {
+fn features(app: &GlyphCraftApp) -> Value {
     crate::canvas::text::features::reply(&app.models.features)
 }
 
 /// The View menu's display toggles, by the earlier window's names.
-fn display(app: &FontCraftApp) -> Map<String, Value> {
+fn display(app: &GlyphCraftApp) -> Map<String, Value> {
     let d = &app.view.display;
     let mut out = Map::new();
     for (key, on) in [
@@ -120,7 +120,7 @@ fn display(app: &FontCraftApp) -> Map<String, Value> {
     out
 }
 
-fn display_options(app: &FontCraftApp) -> Value {
+fn display_options(app: &GlyphCraftApp) -> Value {
     let canvas = &app.view.canvas;
     let mut out = display(app);
     out.insert("tab".into(), json!(app.view.tabs.active));
@@ -151,11 +151,11 @@ fn transform_json(s: &TransformSettings) -> Value {
     })
 }
 
-fn transform_settings(app: &FontCraftApp) -> Value {
+fn transform_settings(app: &GlyphCraftApp) -> Value {
     transform_json(&app.view.palette.transform)
 }
 
-fn font_view_state(app: &FontCraftApp) -> Value {
+fn font_view_state(app: &GlyphCraftApp) -> Value {
     let fv = &app.view.font_view;
     let model = &app.models.font_view;
     let visible: Vec<&str> = model.visible.iter().filter_map(|&i| model.name(i)).collect();
@@ -181,7 +181,7 @@ fn font_view_state(app: &FontCraftApp) -> Value {
 /// `display` (the View toggles), `switches` (every on/off menu row and whether it is on), `selectedGlyphs` (Font
 /// View's selection), `editing` (the edited glyph while an edit view tab shows), `interaction` (the label of the
 /// interaction in progress), `dialog` (the open form dialog's id), `transform` and `fontView`.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let switches: Map<String, Value> = crate::app::menu_states::checks(app).into_iter().map(|(id, on)| (id.to_string(), json!(on))).collect();
     let editing = if app.font_view_shows() {
         None
@@ -201,7 +201,7 @@ pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use crate::testing::TestApp;

@@ -7,12 +7,12 @@ use std::collections::BTreeMap;
 use craft::behavior::dock::PanelState;
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::cmd::preview::MAX_BLUR;
+use glyphcraft_engine::cmd::preview::MAX_BLUR;
 use serde_json::{Map, Value};
 
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::models::preview::{instance_index, instance_key, is_static};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -211,7 +211,7 @@ const COMMANDS: &[UiCommand] = &[
     ),
 ];
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let empty = Map::new();
     let p = command.params.as_object().unwrap_or(&empty);
     match command.id.as_str() {

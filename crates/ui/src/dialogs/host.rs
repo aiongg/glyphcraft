@@ -24,13 +24,13 @@ use serde_json::{Map, Value};
 
 use super::fields::Field;
 use super::form::{self, OpenDialog};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 craft::ui::words! {
     /// The words of the spec dialogs beside the common OK and Cancel.
     pub struct DialogWords {
         /// The menu of a dialog's actions, at its bottom left.
-        actions: "fontcraftDialog.actions" = "Actions";
+        actions: "glyphcraftDialog.actions" = "Actions";
     }
 }
 
@@ -146,7 +146,7 @@ pub struct SpecDialog {
 impl SpecDialog {
     pub fn new(view: FormView) -> Self {
         SpecDialog {
-            id: dialog_id("fontcraft.specDialog"),
+            id: dialog_id("glyphcraft.specDialog"),
             key: view.serial.to_string(),
             rows: view.rows(),
             view,
@@ -299,7 +299,7 @@ impl DisplayOrder<usize> for Labels<'_> {
 impl ItemSource<usize> for Labels<'_> {}
 
 /// Keeps the host's dialog in step with the app's and applies what the person did.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     form::poll_chooser(app);
     form::close_if_gone(app);
     if let Some((DialogResult::Cancel, Some(key))) = host.take_keyed::<SpecDialog>()
@@ -332,7 +332,7 @@ pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
     }
 }
 
-fn apply(app: &mut FontCraftApp, event: Event) -> Result<(), String> {
+fn apply(app: &mut GlyphCraftApp, event: Event) -> Result<(), String> {
     match event {
         Event::Set(key, value) => form::set(app, &key, &value).map(drop),
         Event::Tab(index) => form::switch_tab(app, index).map(drop),

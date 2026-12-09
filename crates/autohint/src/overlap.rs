@@ -8,7 +8,7 @@
 //! [`crate::state::GlyphHintState::overlap_removed`] before segments are generated (see
 //! [`crate::segments`]).
 
-use fontcraft_geom::BezPath;
+use glyphcraft_geom::BezPath;
 
 use crate::AutohintError;
 use crate::glyph::GlyphData;
@@ -44,7 +44,7 @@ fn same_outline(glyph: &GlyphData, free: &GlyphData) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_geom::BezPath;
+    use glyphcraft_geom::BezPath;
 
     use super::*;
     use crate::glyph::{Dim, PeRef};

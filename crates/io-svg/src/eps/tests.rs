@@ -1,4 +1,4 @@
-use fontcraft_model::{NodeKind, Path};
+use glyphcraft_model::{NodeKind, Path};
 
 use super::*;
 use crate::glyph_name_for_file;

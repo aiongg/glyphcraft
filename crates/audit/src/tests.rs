@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_model::{Component, Font, Glyph, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Component, Font, Glyph, Layer, Master, Node, NodeKind, Path, Shape};
 
 use super::*;
 

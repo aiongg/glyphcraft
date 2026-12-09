@@ -46,9 +46,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_geom::variation::VariationModel;
-use fontcraft_model::plist::{Array, Number, Value};
-use fontcraft_model::{
+use glyphcraft_geom::variation::VariationModel;
+use glyphcraft_model::plist::{Array, Number, Value};
+use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Shape, Transform,
 };
 
@@ -129,7 +129,7 @@ pub fn options_for(font: &Font, instance: usize) -> Result<InterpOptions, Interp
 /// instance goes through [`instance_font`] even at a master's location.
 pub fn adjusts_interpolation(font: &Font, instance: usize) -> bool {
     let Some(inst) = font.instances.get(instance) else { return false };
-    let named = |p: &fontcraft_model::Param, names: &[&str]| !p.disabled && names.contains(&p.name.as_str());
+    let named = |p: &glyphcraft_model::Param, names: &[&str]| !p.disabled && names.contains(&p.name.as_str());
     (inst.manual_interpolation && !inst.interpolation.is_empty())
         || inst.params.0.iter().any(|p| named(p, &[WEIGHT_Y, LOCAL_INTERPOLATION]))
         || font.info.params.0.iter().any(|p| named(p, &[LOCAL_INTERPOLATION]))
@@ -305,7 +305,7 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
     }
 
     // A designspace's own rules swap glyphs in a static instance, as fontmake's instancer does.
-    if fontcraft_model::is_ufo_family(font.source.format)
+    if glyphcraft_model::is_ufo_family(font.source.format)
         && let Some(rules) = crate::doc_rules::document_rules(font)
     {
         if rules.truncated {
@@ -321,7 +321,7 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
 
     let mut out = font.clone();
     let mut master = master;
-    if fontcraft_model::is_ufo_family(font.source.format) {
+    if glyphcraft_model::is_ufo_family(font.source.format) {
         ufo_instance_info(font, &inst.location, &weights.x, &mut out, &mut master);
     }
     out.kerning = Arc::new(interpolate_kerning(font, &weights.x, &origin.id)?);
@@ -384,8 +384,8 @@ pub fn instances_beyond_masters(font: &Font, instances: &[usize]) -> Vec<Vec<usi
             modelled.unwrap_or_else(|| {
                 (0..font.axes.len())
                     .filter(|&k| {
-                        let (lo, hi) = span(font.masters.iter().map(|m| fontcraft_model::axes::design_value(&m.location, k)));
-                        let v = fontcraft_model::axes::design_value(&inst.location, k);
+                        let (lo, hi) = span(font.masters.iter().map(|m| glyphcraft_model::axes::design_value(&m.location, k)));
+                        let v = glyphcraft_model::axes::design_value(&inst.location, k);
                         lo <= hi && (v < lo || v > hi)
                     })
                     .collect()
@@ -451,7 +451,7 @@ fn local_at_y(designspace: &Designspace, local: &Location, instance: &Location, 
 fn local_interpolation<'f>(
     font: &'f Font,
     designspace: &Designspace,
-    inst: &'f fontcraft_model::Instance,
+    inst: &'f glyphcraft_model::Instance,
     location: &Location,
 ) -> Result<Option<(HashSet<&'f str>, Location)>, InterpError> {
     let Some(p) = inst.params.0.iter().chain(font.info.params.0.iter()).find(|p| !p.disabled && p.name == LOCAL_INTERPOLATION) else {
@@ -689,7 +689,7 @@ fn is_one(w: f64) -> bool {
 /// values are not.
 fn combine(layers: &[&Layer], weights: &Weights, round: bool) -> Result<Option<Layer>, InterpError> {
     if weights.x.len() != layers.len() || weights.y.len() != layers.len() {
-        return Err(InterpError::Variation(fontcraft_geom::variation::VariationError::BadValues));
+        return Err(InterpError::Variation(glyphcraft_geom::variation::VariationError::BadValues));
     }
     let only = |w: &[f64]| {
         let ones: Vec<usize> = w.iter().enumerate().filter(|(_, v)| is_one(**v)).map(|(i, _)| i).collect();
@@ -845,7 +845,7 @@ fn interpolate_master(font: &Font, origin: &Master, weights: &MasterWeights, loc
             .enumerate()
             .map(|(i, a)| crate::params::AxisLocationEntry {
                 axis: a.name.clone(),
-                location: fontcraft_model::axes::mapping(font, i).to_user(fontcraft_model::axes::design_value(location, i)),
+                location: glyphcraft_model::axes::mapping(font, i).to_user(glyphcraft_model::axes::design_value(location, i)),
             })
             .collect();
         out.params = crate::params::set_axis_location(&out.params, &entries)?;
@@ -863,7 +863,7 @@ const NOT_INTERPOLATED: [&str; 6] =
 /// the masters, each master taking the font's value where it has none (a designspace's masters
 /// hold only what differs from the default source), into the master's parameters. Unless the
 /// source has one master and the instance sits at it, the names of one style go
-/// ([`fontcraft_model::strip_instance_info`]).
+/// ([`glyphcraft_model::strip_instance_info`]).
 fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], out: &mut Font, master: &mut Master) {
     let masters: HashMap<&str, &Master> = font.masters.iter().map(|m| (m.id.as_str(), m)).collect();
     for p in font.info.params.0.iter().filter(|p| !p.disabled && !NOT_INTERPOLATED.contains(&p.name.as_str())) {
@@ -874,7 +874,7 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
         let mut whole = true;
         let sum = weighted(weights, |id| {
             let n = masters.get(id).and_then(|m| m.params.get(&p.name)).and_then(Value::as_num).unwrap_or_else(|| own.value());
-            whole &= matches!(n, fontcraft_model::plist::Num::Int(_));
+            whole &= matches!(n, glyphcraft_model::plist::Num::Int(_));
             Some(n.as_f64())
         });
         let Some(sum) = sum else { continue };
@@ -903,7 +903,7 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
         let mut whole = true;
         let sum = weighted(weights, |id| {
             Some(of(id).map_or(0.0, |n| {
-                whole &= matches!(n, fontcraft_model::plist::Num::Int(_));
+                whole &= matches!(n, glyphcraft_model::plist::Num::Int(_));
                 n.as_f64()
             }))
         });
@@ -921,8 +921,8 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
         return;
     }
     let info = Arc::make_mut(&mut out.info);
-    fontcraft_model::strip_instance_info(&mut info.properties, &mut info.params, false);
-    fontcraft_model::strip_instance_info(&mut master.properties, &mut master.params, false);
+    glyphcraft_model::strip_instance_info(&mut info.properties, &mut info.params, false);
+    glyphcraft_model::strip_instance_info(&mut master.properties, &mut master.params, false);
 }
 
 /// `params` with each parameter that is a number, or a list of numbers of one length, on every
@@ -939,7 +939,7 @@ fn interpolate_params<'a>(params: &Params, weights: &[(String, f64)], of: impl F
                 let mut whole = true;
                 let sum = weighted(weights, |id| {
                     let n = find(id, &p.name).and_then(Value::as_num)?;
-                    whole &= matches!(n, fontcraft_model::plist::Num::Int(_));
+                    whole &= matches!(n, glyphcraft_model::plist::Num::Int(_));
                     Some(n.as_f64())
                 });
                 if let Some(sum) = sum {
@@ -1039,7 +1039,7 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
                                 return Err(InterpError::LimitExceeded { what: "kerning pairs", limit: MAX_KERN_PAIRS });
                             }
                         }
-                        map.insert((fontcraft_model::glyphs_side(&f.first).into_owned(), fontcraft_model::glyphs_side(second).into_owned()), *v);
+                        map.insert((glyphcraft_model::glyphs_side(&f.first).into_owned(), glyphcraft_model::glyphs_side(second).into_owned()), *v);
                     }
                 }
             }
@@ -1053,11 +1053,11 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
         let mut firsts: Vec<KernFirst> = Vec::new();
         let mut index: HashMap<String, usize> = HashMap::new();
         for (first, second) in keys {
-            let (a, b) = (fontcraft_model::glyphs_side(&first).into_owned(), fontcraft_model::glyphs_side(&second).into_owned());
+            let (a, b) = (glyphcraft_model::glyphs_side(&first).into_owned(), glyphcraft_model::glyphs_side(&second).into_owned());
             let mut sum = 0.0;
             for (map, groups, w) in &values {
-                let ga = (fontcraft_model::side_group(&a).is_none()).then(|| groups.first.get(&a).map(|g| format!("@MMK_L_{g}"))).flatten();
-                let gb = (fontcraft_model::side_group(&b).is_none()).then(|| groups.second.get(&b).map(|g| format!("@MMK_R_{g}"))).flatten();
+                let ga = (glyphcraft_model::side_group(&a).is_none()).then(|| groups.first.get(&a).map(|g| format!("@MMK_L_{g}"))).flatten();
+                let gb = (glyphcraft_model::side_group(&b).is_none()).then(|| groups.second.get(&b).map(|g| format!("@MMK_R_{g}"))).flatten();
                 let mut candidates = vec![(a.clone(), b.clone())];
                 if let Some(gb) = &gb {
                     candidates.push((a.clone(), gb.clone()));
@@ -1076,8 +1076,8 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
             }
             // As fontMath's kerning cleanup: a pair that comes out zero is dropped unless one side
             // is a glyph that belongs to a group (an exception).
-            let exception = (fontcraft_model::side_group(&a).is_none() && instance_groups.first.contains_key(&a))
-                || (fontcraft_model::side_group(&b).is_none() && instance_groups.second.contains_key(&b));
+            let exception = (glyphcraft_model::side_group(&a).is_none() && instance_groups.first.contains_key(&a))
+                || (glyphcraft_model::side_group(&b).is_none() && instance_groups.second.contains_key(&b));
             if sum == 0.0 && !exception {
                 continue;
             }
@@ -1149,8 +1149,8 @@ impl ModelCache {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::plist::{Str, Value};
-    use fontcraft_model::{
+    use glyphcraft_model::plist::{Str, Value};
+    use glyphcraft_model::{
         AxisRule, Font, Glyph, Hoi, HoiAxis, HoiCurve, Instance, KernFirst, KernTable, Layer, MasterKerning, MetricValue, Node, NodeKind, Param,
         Path, Rare, Shape,
     };
@@ -1215,7 +1215,7 @@ mod tests {
         assert_eq!(regular.glyph("n").unwrap().layers[0].width, 575.0);
         assert_eq!(regular.glyph("n").unwrap().layers[0].id, "thin", "the origin master's layer");
         assert_eq!(regular.kerning.ltr.get("thin", "n", "n"), Some(-137.0), "rounded half up");
-        assert!(regular.resolve(&fontcraft_model::Target::Instance(0)).is_ok(), "the instance resolves at its master");
+        assert!(regular.resolve(&glyphcraft_model::Target::Instance(0)).is_ok(), "the instance resolves at its master");
 
         let (black, notes) = instance_font_with_notes(&font, 1, &InterpOptions::default()).unwrap();
         assert_eq!(rect_width(&black, "n"), 325.0, "extrapolated");
@@ -1282,7 +1282,7 @@ mod tests {
                     Arc::new(g)
                 })
                 .collect();
-            font.glyphs = fontcraft_model::GlyphTable::from_glyphs(glyphs);
+            font.glyphs = glyphcraft_model::GlyphTable::from_glyphs(glyphs);
         }
         Arc::make_mut(&mut font.kerning).ltr = KernTable::new(vec![
             kern("thin", &[("@MMK_L_n", "@MMK_R_o_round", -100.0)]),
@@ -1303,13 +1303,13 @@ mod tests {
         assert_eq!(rect_width(&instance_font(&font, 1, &InterpOptions::default()).unwrap(), "n"), 250.0, "the stored factors, not the location");
 
         // Black's rectangle is taller: InterpolationWeightY moves only y coordinates.
-        let mut tall = layer("black", "black", vec![Shape::Path(fontcraft_model::Path::rect(0.0, 0.0, 300.0, 900.0))]);
+        let mut tall = layer("black", "black", vec![Shape::Path(glyphcraft_model::Path::rect(0.0, 0.0, 300.0, 900.0))]);
         tall.width = 700.0;
         let mut font = two(&[100.0], vec![]);
         let mut glyphs: Vec<Arc<Glyph>> = font.glyphs.iter().cloned().collect();
         glyphs[0] = Arc::new(glyph("n", vec![layer("thin", "thin", vec![rect(100.0)]), tall]));
         glyphs.push(Arc::new(glyph("o", vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)])])));
-        font.glyphs = fontcraft_model::GlyphTable::from_glyphs(glyphs);
+        font.glyphs = glyphcraft_model::GlyphTable::from_glyphs(glyphs);
         let inst = &mut Arc::make_mut(&mut font.instances)[0];
         inst.params.0.push(Param { name: WEIGHT_Y.into(), value: Value::Number(Number::int(900)), disabled: false, extra: Default::default() });
         inst.params.0.push(Param {

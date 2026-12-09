@@ -13,19 +13,19 @@
 //! of a font that changed since, a client the command it asked for.
 //!
 //! Limits: at most [`MAX_TARGETS`] targets, [`MAX_DIAGNOSTICS`] diagnostics; each compile is capped by
-//! `fontcraft_fea`'s limits.
+//! `glyphcraft_fea`'s limits.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use fontcraft_fea::{CompileRequest, Diagnostic, FeaVariations, GlyphOrder, MAX_DIAGNOSTICS, Severity};
-use fontcraft_features::params::apply_instance_params;
-use fontcraft_features::var_info::VariableFeatures;
-use fontcraft_features::{EntryDiagnostic, EntryRange, FeatureError, MasterValues, Target, TargetValues, assemble};
-use fontcraft_fontinfo::target as lists;
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Features, Font, Params as FontParams};
+use glyphcraft_fea::{CompileRequest, Diagnostic, FeaVariations, GlyphOrder, MAX_DIAGNOSTICS, Severity};
+use glyphcraft_features::params::apply_instance_params;
+use glyphcraft_features::var_info::VariableFeatures;
+use glyphcraft_features::{EntryDiagnostic, EntryRange, FeatureError, MasterValues, Target, TargetValues, assemble};
+use glyphcraft_fontinfo::target as lists;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Features, Font, Params as FontParams};
 use serde_json::{Value, json};
 
 use super::features_check::CheckContext;
@@ -198,7 +198,7 @@ pub fn check_targets(font: &Font, features: &Features, cx: &CheckContext, mut ta
 }
 
 /// An entry's range as a map key.
-type EntryRangeKey = (fontcraft_features::EntryRef, usize, usize);
+type EntryRangeKey = (glyphcraft_features::EntryRef, usize, usize);
 
 fn range_key(place: &EntryRange) -> EntryRangeKey {
     (place.entry, place.range.start, place.range.end)
@@ -252,7 +252,7 @@ impl Run<'_> {
         let found = self.compiled.entry(hasher.finish()).or_insert_with(|| {
             let mut request = CompileRequest::new(&files, order);
             request.variations = variations.map(|v| v as &dyn FeaVariations);
-            match fontcraft_fea::compile(&request) {
+            match glyphcraft_fea::compile(&request) {
                 Ok(compiled) => compiled.warnings,
                 Err(found) => found,
             }
@@ -327,7 +327,7 @@ fn variable_inputs<T>(
     read: impl FnOnce(&TargetInputs<'_>) -> T,
 ) -> std::result::Result<T, String> {
     let failed = |e: String| format!("the variable font's code cannot be compiled: {e}");
-    let (origin, layout) = fontcraft_compile::var::feature_layout(font).map_err(|e| failed(e.to_string()))?;
+    let (origin, layout) = glyphcraft_compile::var::feature_layout(font).map_err(|e| failed(e.to_string()))?;
     let values = MasterValues::new(font, data, &origin).map_err(|e| failed(e.to_string()))?.for_variable_font();
     let variations = VariableFeatures::new(font, &layout).map_err(|e| failed(e.to_string()))?;
     Ok(read(&TargetInputs { font, features, target: Target::Variable, values: &values, variations: Some(&variations) }))
@@ -341,8 +341,8 @@ fn instance_inputs<T>(
     interpolate: bool,
     read: impl FnOnce(&TargetInputs<'_>) -> T,
 ) -> std::result::Result<T, String> {
-    let target = fontcraft_model::Target::Instance(index);
-    let away = fontcraft_compile::needs_instance_font(font, &target).is_some();
+    let target = glyphcraft_model::Target::Instance(index);
+    let away = glyphcraft_compile::needs_instance_font(font, &target).is_some();
     let at: Cow<'_, Font> = if away && (interpolate || uses_tokens(features)) {
         Cow::Owned(interpolated(font, index).map_err(|e| format!("the instance cannot be interpolated: {e}"))?)
     } else {
@@ -358,7 +358,7 @@ fn instance_inputs<T>(
     };
     let master = master.map(|m| m.id.clone()).ok_or("the font has no master")?;
     let mut values = MasterValues::new(&at, data, &master).map_err(|e| e.to_string())?;
-    if let Some((axes, location)) = fontcraft_compile::instance_feature_axes(font, &target) {
+    if let Some((axes, location)) = glyphcraft_compile::instance_feature_axes(font, &target) {
         values = values.with_feature_axes(axes, location);
     }
     Ok(read(&TargetInputs { font: &at, features, target: Target::Master(master), values: &values, variations: None }))
@@ -366,8 +366,8 @@ fn instance_inputs<T>(
 
 /// `font` at its instance `index`, reduced to one master.
 fn interpolated(font: &Font, index: usize) -> std::result::Result<Font, String> {
-    let options = fontcraft_interp::instance::options_for(font, index).map_err(|e| e.to_string())?;
-    fontcraft_interp::instance::instance_font(font, index, &options).map_err(|e| e.to_string())
+    let options = glyphcraft_interp::instance::options_for(font, index).map_err(|e| e.to_string())?;
+    glyphcraft_interp::instance::instance_font(font, index, &options).map_err(|e| e.to_string())
 }
 
 /// Whether an enabled entry's code has a token, whose value may differ between targets.
@@ -382,7 +382,7 @@ fn stored_place(stored: &Features, made: &Features, mut d: EntryDiagnostic) -> E
     let kind = place.entry.kind;
     let Some(entry) = group(made, kind).get(place.entry.index) else { return EntryDiagnostic { place: None, ..d } };
     let list = group(stored, kind);
-    let is_it = |e: &fontcraft_model::Snippet| e.name == entry.name && e.code == entry.code;
+    let is_it = |e: &glyphcraft_model::Snippet| e.name == entry.name && e.code == entry.code;
     let at = if list.get(place.entry.index).is_some_and(is_it) { Some(place.entry.index) } else { list.iter().position(is_it) };
     match at {
         Some(index) => place.entry.index = index,

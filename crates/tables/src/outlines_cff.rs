@@ -3,7 +3,7 @@
 //! checkoutlinesufo `-e` and fontTools `ttLib.removeOverlaps` on OTF input.
 //!
 //! Each selected glyph is drawn from its expanded charstring, repaired with the editor's geometry
-//! (`fontcraft_pathops`, as for `glyf`), and replaced only when its outline changes. A replaced
+//! (`glyphcraft_pathops`, as for `glyf`), and replaced only when its outline changes. A replaced
 //! glyph gets a new, unhinted charstring with the same width operand, as `tx +V` writes it; every
 //! other charstring keeps its bytes, hints and subroutine calls, and the subroutines and DICTs are
 //! copied, so a subroutinised input stays subroutinised. Every table but the outline table keeps
@@ -21,10 +21,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use fontcraft_cff::PathOp;
-use fontcraft_cff::subr::{SubrMode, TableSubset};
-use fontcraft_geom::{BezPath, Point};
-use fontcraft_pathops as po;
+use glyphcraft_cff::PathOp;
+use glyphcraft_cff::subr::{SubrMode, TableSubset};
+use glyphcraft_geom::{BezPath, Point};
+use glyphcraft_pathops as po;
 
 use super::{GlyphFailure, OutlineAction, OutlineOptions, OutlineReport, OutlineResult, Winding, limited, ot_round, selection, u16_at};
 use crate::convert::cff_table::{Programs, path_charstring, subr_error};
@@ -106,7 +106,7 @@ pub(super) fn repair_report(font: &SfntFont, options: &OutlineOptions) -> Result
         };
         if options.action == OutlineAction::RemoveOverlaps && !options.keep_unused_subroutines {
             let subset = TableSubset { glyphs: None, emptied: &[], subroutines: SubrMode::Prune, max_expanded: 0 };
-            rebuilt = fontcraft_cff::subr::subset_table(&rebuilt, cff2, &subset).map_err(subr_error)?;
+            rebuilt = glyphcraft_cff::subr::subset_table(&rebuilt, cff2, &subset).map_err(subr_error)?;
         }
         out.insert(tag, rebuilt);
     }

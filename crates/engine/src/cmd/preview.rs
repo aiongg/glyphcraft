@@ -1,7 +1,7 @@
 //! The engine half of the preview of instances (M9.20): `preview.render` draws the preview line
 //! to an image, and `preview.toggleInstanceVisibility` shows or hides an instance in the
 //! preview of all instances. The Preview Area and the Preview Panel themselves are the shell's
-//! (`fontcraft_ui::shell::preview`); they share the strip's edges ([`preview_range`]) and
+//! (`glyphcraft_ui::shell::preview`); they share the strip's edges ([`preview_range`]) and
 //! the blur ([`blur_pixels`]) with this module.
 //!
 //! Rows: `preview.render`, `preview.toggleInstanceVisibility`, `preview.respectsInstanceData`.
@@ -14,12 +14,12 @@
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_fontinfo::target;
-use fontcraft_geom::Affine;
-use fontcraft_model::plist::Value as Plist;
-use fontcraft_model::{Font, Master, Params as ModelParams, metric};
-use fontcraft_render::{Image, MAX_PIXELS, MAX_SCALE, MAX_SIDE, Style};
-use fontcraft_textlayout::Direction;
+use glyphcraft_fontinfo::target;
+use glyphcraft_geom::Affine;
+use glyphcraft_model::plist::Value as Plist;
+use glyphcraft_model::{Font, Master, Params as ModelParams, metric};
+use glyphcraft_render::{Image, MAX_PIXELS, MAX_SCALE, MAX_SIDE, Style};
+use glyphcraft_textlayout::Direction;
 use serde_json::{Value, json};
 
 use super::*;

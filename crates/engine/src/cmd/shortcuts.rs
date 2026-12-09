@@ -373,7 +373,7 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
     let path = p.str("path")?;
     let custom = Custom::of(s.settings());
     let text = serde_json::to_string_pretty(&json!({ FILE_KEY: custom.to_value() })).map_err(|e| p.bad(e.to_string()))?;
-    fontcraft_format::write_atomic(std::path::Path::new(path), text.as_bytes())?;
+    glyphcraft_format::write_atomic(std::path::Path::new(path), text.as_bytes())?;
     Ok(json!({ "path": path, "exported": custom.len() }))
 }
 
@@ -426,7 +426,7 @@ mod tests {
         assert!(s.execute("settings.set", &json!({"id": "shortcuts.custom", "value": []})).is_err(), "only these commands write it");
 
         // A set written to a file comes back whole; a hostile file changes nothing.
-        let path = std::env::temp_dir().join(format!("fontcraft-shortcuts-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("glyphcraft-shortcuts-{}.json", std::process::id()));
         let text = path.to_string_lossy().into_owned();
         assert_eq!(run(&mut s, "settings.exportShortcuts", json!({"path": text}))["exported"], 1);
         run(&mut s, "settings.resetShortcut", json!({}));

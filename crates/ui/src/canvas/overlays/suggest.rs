@@ -5,20 +5,20 @@
 //! |---|---|---|
 //! | the outlines parallel to the segments that stay put, within [`OUTLINE_REACH`] of the pointer | lines, `snap_line` | `suggestOutlines` |
 //!
-//! The snapping itself is `fontcraft_tools::suggestions`; [`suggest`] fills the tools' scene with the switches, the
+//! The snapping itself is `glyphcraft_tools::suggestions`; [`suggest`] fills the tools' scene with the switches, the
 //! declared stems of the edited glyph's master that apply to it and the master's `suggestDistance`. The line a snap
 //! follows is one of the tool's overlays. [`outlines`] runs in `overlays::refresh`, so painting reads them alone.
 
 use egui::{Pos2, Shape, Stroke};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::glyphdata::GlyphData;
-use fontcraft_engine::model::plist::Value;
-use fontcraft_engine::model::{Font, Glyph, Master, StemDef};
-use fontcraft_geom::Point;
-use fontcraft_tools::Moving;
-use fontcraft_tools::suggestions::{DeclaredStem, Suggest, Switches, distance_outlines};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::glyphdata::GlyphData;
+use glyphcraft_engine::model::plist::Value;
+use glyphcraft_engine::model::{Font, Glyph, Master, StemDef};
+use glyphcraft_geom::Point;
+use glyphcraft_tools::Moving;
+use glyphcraft_tools::suggestions::{DeclaredStem, Suggest, Switches, distance_outlines};
 
-use crate::app::{FontCraftApp, ViewState};
+use crate::app::{GlyphCraftApp, ViewState};
 use crate::canvas::layers::PaintCx;
 use crate::canvas::tools::{self, tokens::ToolTokens};
 
@@ -59,9 +59,9 @@ fn stems(session: &Session, font: &Font, glyph: Option<&Glyph>, master: &Master)
 fn applies(def: &StemDef, glyph: Option<&Glyph>, font: &Font, data: Option<&GlyphData>, master: &str) -> bool {
     let Some(text) = def.filter.as_deref().map(str::trim).filter(|t| !t.is_empty()) else { return true };
     let (Some(glyph), Some(data)) = (glyph, data) else { return true };
-    let Ok(scope) = fontcraft_glyphquery::parse_predicate(text) else { return true };
-    let Ok(env) = fontcraft_glyphquery::Env::new(font, data, Some(master)) else { return true };
-    fontcraft_glyphquery::guide_in_scope(Some(&scope), glyph, &env)
+    let Ok(scope) = glyphcraft_glyphquery::parse_predicate(text) else { return true };
+    let Ok(env) = glyphcraft_glyphquery::Env::new(font, data, Some(master)) else { return true };
+    glyphcraft_glyphquery::guide_in_scope(Some(&scope), glyph, &env)
 }
 
 /// `suggestDistance` as `(x, y)`: a dictionary with `x` and `y` (a missing one is 0), an array of two numbers, or one
@@ -84,7 +84,7 @@ pub fn distance(value: &Value) -> Option<(f64, f64)> {
 
 /// The parallel outlines Suggest Distance offers near the pointer, in font units: none unless the switch is on, a drag
 /// runs and the pointer is over the canvas.
-pub fn outlines(app: &FontCraftApp) -> Vec<Vec<Point>> {
+pub fn outlines(app: &GlyphCraftApp) -> Vec<Vec<Point>> {
     let on = app.overlays.switches.suggest;
     if !on.distance || app.session.interaction().is_none() {
         return Vec::new();
@@ -133,21 +133,21 @@ mod tests {
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
     use egui::{Pos2, Rect, vec2};
-    use fontcraft_engine::Session;
-    use fontcraft_engine::model::plist::{Array, Dict, Number, Value as Plist};
-    use fontcraft_engine::model::{Font, Shape as ModelShape, StemDef};
-    use fontcraft_geom::Point;
-    use fontcraft_tools::suggestions::Switches;
-    use fontcraft_tools::{Modifiers, PointerEvent, PointerKind};
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::model::plist::{Array, Dict, Number, Value as Plist};
+    use glyphcraft_engine::model::{Font, Shape as ModelShape, StemDef};
+    use glyphcraft_geom::Point;
+    use glyphcraft_tools::suggestions::Switches;
+    use glyphcraft_tools::{Modifiers, PointerEvent, PointerKind};
     use serde_json::json;
 
     use super::{DISTANCE_PARAMETER, distance, suggest};
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
     use crate::canvas::tools::ToolInput;
 
     /// Glyph A, a 100-unit square at the origin, in a font whose master declares a vertical stem of 80 and a
     /// `suggestDistance` of 40 across and 25 up; shown at one point per unit.
-    fn app() -> FontCraftApp {
+    fn app() -> GlyphCraftApp {
         let mut font = Font::new("Suggest");
         Arc::make_mut(&mut font.stems).push(StemDef { name: "lc".into(), ..Default::default() });
         let count = font.stems.len();
@@ -160,7 +160,7 @@ mod tests {
         master.params.set(DISTANCE_PARAMETER, Plist::Dict(d));
         let mut session = Session::new();
         session.add_document(font, None).unwrap();
-        let mut app = FontCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
         app.drain();
         app.run_now(Msg::run("path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 100, "height": 100})), false).unwrap();
@@ -169,18 +169,18 @@ mod tests {
         app
     }
 
-    fn switch(app: &mut FontCraftApp, id: &str, on: bool) {
+    fn switch(app: &mut GlyphCraftApp, id: &str, on: bool) {
         app.sent.push(Msg::Shell(CommandRef::with_params(id, json!({"on": on}))));
         app.drain();
         assert!(app.status.is_empty(), "{id}: {}", app.status);
     }
 
-    fn pointer(app: &mut FontCraftApp, kind: PointerKind, x: f64, y: f64) {
+    fn pointer(app: &mut GlyphCraftApp, kind: PointerKind, x: f64, y: f64) {
         app.sent.push(Msg::Tool(ToolInput::Pointer(PointerEvent { kind, pos: Point::new(x, y), mods: Modifiers::NONE })));
         app.drain();
     }
 
-    fn drag(app: &mut FontCraftApp, from: (f64, f64), to: (f64, f64)) {
+    fn drag(app: &mut GlyphCraftApp, from: (f64, f64), to: (f64, f64)) {
         pointer(app, PointerKind::Down, from.0, from.1);
         pointer(app, PointerKind::Drag, (from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
         pointer(app, PointerKind::Drag, to.0, to.1);
@@ -188,7 +188,7 @@ mod tests {
     }
 
     /// The x of every node of glyph A's first path, sorted, without repeats.
-    fn xs(app: &FontCraftApp) -> Vec<f64> {
+    fn xs(app: &GlyphCraftApp) -> Vec<f64> {
         let font = app.session.font().unwrap();
         let layer = font.glyph("A").unwrap().layer(&font.masters[0].id).unwrap();
         let Some(ModelShape::Path(path)) = layer.shapes.first() else { panic!("no path") };

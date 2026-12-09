@@ -11,7 +11,7 @@ fn oracle_dir() -> std::path::PathBuf {
 
 fn axes(font: &str) -> FeatureAxes {
     let text = std::fs::read_to_string(oracle_dir().join(format!("{font}.glyphs"))).unwrap();
-    FeatureAxes::from_font(&fontcraft_io_glyphs::read(&text).unwrap())
+    FeatureAxes::from_font(&glyphcraft_io_glyphs::read(&text).unwrap())
 }
 
 /// The whole pass as the assembly runs it for the variable font: directives, then the syntax.
@@ -284,7 +284,7 @@ fn a_glyph_named_condition_is_no_statement() {
 fn masters_missing_number_values_read_zero() {
     use std::sync::Arc;
 
-    use fontcraft_model::{Axis, Master, NumberDef};
+    use glyphcraft_model::{Axis, Master, NumberDef};
     let mut font = Font::new("Numbers");
     font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
     font.numbers =

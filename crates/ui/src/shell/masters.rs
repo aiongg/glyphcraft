@@ -12,12 +12,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::model::{Font, Glyph, Layer, Master};
+use glyphcraft_engine::model::{Font, Glyph, Layer, Master};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use crate::app::models::layers::{self as model, Part};
-use crate::app::{FontCraftApp, ViewState};
+use crate::app::{GlyphCraftApp, ViewState};
 use crate::dialogs::{self, interp::corner_size, interp::special};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -162,7 +162,7 @@ pub fn panel_master<'f>(font: &'f Font, view: &ViewState) -> Option<&'f Master> 
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = &command.params;
     match command.id.as_str() {
         "layers.select" => select_layer(app, params),
@@ -206,7 +206,7 @@ enum Extend {
     Toggle,
 }
 
-fn select_layer(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+fn select_layer(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let layer = string(params, "layer")?.ok_or("`layer` (a layer id, see layers.list) is required")?.to_string();
     let extend = match string(params, "extend")? {
         None => None,
@@ -323,7 +323,7 @@ fn select_layer(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
 
 /// Shows the master layer in place of a picked layer that is gone (`layers.delete`, an undo), for the glyphs and the text
 /// items that showed it.
-pub fn follow_deleted(app: &mut FontCraftApp) {
+pub fn follow_deleted(app: &mut GlyphCraftApp) {
     if app.view.layers.homes.is_empty() {
         return;
     }
@@ -362,7 +362,7 @@ pub fn follow_deleted(app: &mut FontCraftApp) {
     app.view_changed();
 }
 
-fn select_master(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+fn select_master(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     let given = params.get("master").ok_or("`master` (an index, id or name) is required")?;
     let master = match given {
@@ -393,7 +393,7 @@ fn select_master(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn edit_special(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+fn edit_special(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let part = match string(params, "part")? {
         Some("intermediate") => Part::Intermediate,
         Some("alternate") => Part::Alternate,

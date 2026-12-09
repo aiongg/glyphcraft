@@ -24,14 +24,14 @@ use std::collections::BTreeSet;
 
 use craft::ui::contract::Tracked;
 use egui::Pos2;
-use fontcraft_engine::Session;
-use fontcraft_engine::hinting::settings::main_master;
-use fontcraft_engine::hinting::{Direction, MAX_INSTRUCTOR_PPM, MIN_INSTRUCTOR_PPM, tt_instructions};
-use fontcraft_engine::model::Font;
-use fontcraft_render::hinted::Intent;
-use fontcraft_tools::hint_drag::{self, HintLayout, HintMark, HintMarks};
-use fontcraft_tools::tt_instructor::{self, TtDirection};
-use fontcraft_tools::{Scene, Selection};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::hinting::settings::main_master;
+use glyphcraft_engine::hinting::{Direction, MAX_INSTRUCTOR_PPM, MIN_INSTRUCTOR_PPM, tt_instructions};
+use glyphcraft_engine::model::Font;
+use glyphcraft_render::hinted::Intent;
+use glyphcraft_tools::hint_drag::{self, HintLayout, HintMark, HintMarks};
+use glyphcraft_tools::tt_instructor::{self, TtDirection};
+use glyphcraft_tools::{Scene, Selection};
 use serde_json::{Map, Value, json};
 
 use self::tokens::HintTokens;

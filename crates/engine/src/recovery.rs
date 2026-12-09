@@ -4,13 +4,13 @@
 //! native format, whatever it was opened from) and `file.openRecovered` opens one. A recovered document carries the
 //! file it came from; saving over that file asks first, as it does for a file something else changed.
 
-use fontcraft_model::Font;
+use glyphcraft_model::Font;
 
 /// The extension of a copy, without the dot.
-pub const EXTENSION: &str = "fontcraft";
+pub const EXTENSION: &str = "glyphcraft";
 
 /// The bytes of a copy of `font`. The source format it was opened from is in them, so a recovered document is saved in
 /// that format again.
 pub fn encode(font: &Font) -> Result<Vec<u8>, String> {
-    fontcraft_format::save(font).map_err(|e| e.to_string())
+    glyphcraft_format::save(font).map_err(|e| e.to_string())
 }

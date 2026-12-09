@@ -46,7 +46,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
                 .icon(IconSpec::glyph(&glyph))
                 .icon_only()
                 .tooltip(tip)
-                .id_salt(("fontcraftMasterSwitcher", index))
+                .id_salt(("glyphcraftMasterSwitcher", index))
                 .show(ui);
             if out.events.committed().is_some() {
                 sent.push(Msg::Shell(CommandRef::with_params("view.selectMaster", json!({ "master": index }))));

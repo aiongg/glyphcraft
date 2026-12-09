@@ -6,7 +6,7 @@
 //! outline format, the containers, overlap removal, autohinting and the `CBDT` bitmap tables, and a `compile`
 //! group of `font.compile` settings ([`COMPILE_KEYS`]). Built-in profiles are fixed
 //! and read-only; the user's own live in the application settings under
-//! [`fontcraft_model::fc_keys::EXPORT_PROFILES`] as `[{name, params}]`. The settings file is
+//! [`glyphcraft_model::fc_keys::EXPORT_PROFILES`] as `[{name, params}]`. The settings file is
 //! untrusted: every stored profile is checked when it is read, and one that fails is reported and
 //! left out, never used.
 //!
@@ -22,7 +22,7 @@
 //! glyph: SVG, PDF or PNG. Every picture spans the glyph's advance width (or what it draws, where
 //! that reaches further) and the master's descender to ascender, so pictures of one font line up.
 //! A palette or full-colour layer is drawn in colour in PNG and PDF through
-//! `fontcraft_render::color::artwork`, with the shadows, inner shadows and pattern images of
+//! `glyphcraft_render::color::artwork`, with the shadows, inner shadows and pattern images of
 //! full-colour paths, which no font table holds; SVG pictures are the outline. A PDF keeps
 //! outlines and one-colour fills as vector paths and draws gradients (clipped by their outlines)
 //! and the image-only effects as images at `pixelsPerEm`.
@@ -32,11 +32,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_color::{AssetStore, ColorLayerKind};
-use fontcraft_compile::{Flavour, Options};
-use fontcraft_geom::{Affine, BezPath, PathEl, Point, Rect, Shape as _};
-use fontcraft_model::{Family, Font, Glyph, Layer, Shape, ShapeAttrs};
-use fontcraft_render::color::artwork::{self, Drawable, Item, Leaf, Pattern, Sources};
+use glyphcraft_color::{AssetStore, ColorLayerKind};
+use glyphcraft_compile::{Flavour, Options};
+use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Rect, Shape as _};
+use glyphcraft_model::{Family, Font, Glyph, Layer, Shape, ShapeAttrs};
+use glyphcraft_render::color::artwork::{self, Drawable, Item, Leaf, Pattern, Sources};
 use serde_json::{Map, Value, json};
 
 use super::compile::{self, Container, Dest, Pick, Report, Request, Sink};
@@ -238,7 +238,7 @@ fn check_folder(text: &str) -> std::result::Result<String, String> {
         if segment.ends_with(' ') || segment.ends_with('.') {
             return Err(format!("the folder name \"{segment}\" ends in a space or a dot, which some systems drop"));
         }
-        if fontcraft_io_ufo::names::is_reserved(segment.split('.').next().unwrap_or_default()) {
+        if glyphcraft_io_ufo::names::is_reserved(segment.split('.').next().unwrap_or_default()) {
             return Err(format!("\"{segment}\" is a device name some systems reserve; choose another folder name"));
         }
     }
@@ -661,7 +661,7 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
     }
 
     let request = |plan: &Plan, dest: PathBuf| {
-        let hinting = fontcraft_compile::HintingOptions { autohint: plan.autohint, strip: false };
+        let hinting = glyphcraft_compile::HintingOptions { autohint: plan.autohint, strip: false };
         Request {
             flavours: vec![plan.flavour],
             containers: plan.containers.clone(),
@@ -837,7 +837,7 @@ fn artwork_command(s: &mut Session, v: &Value, id: &'static str) -> Result<Value
         Some(id) => id.to_string(),
         None => font.default_master()?.id.clone(),
     };
-    let ppem = p.opt_f64("pixelsPerEm")?.unwrap_or(fontcraft_render::DEFAULT_EM_PIXELS);
+    let ppem = p.opt_f64("pixelsPerEm")?.unwrap_or(glyphcraft_render::DEFAULT_EM_PIXELS);
     if !(1.0..=MAX_PIXELS_PER_EM).contains(&ppem) {
         return Err(p.bad(format!("`pixelsPerEm` must be from 1 to {MAX_PIXELS_PER_EM}")));
     }
@@ -916,7 +916,7 @@ impl FileNames {
             .take(MAX_FILE_STEM)
             .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c })
             .collect();
-        let stem = if stem.is_empty() { "_".to_string() } else { fontcraft_io_ufo::names::escape_reserved(&stem) };
+        let stem = if stem.is_empty() { "_".to_string() } else { glyphcraft_io_ufo::names::escape_reserved(&stem) };
         let first = format!("{stem}.{ext}");
         if self.taken.insert(first.to_lowercase()) {
             return first;
@@ -977,7 +977,7 @@ impl ArtSources {
 /// colour layers of the layer's master with their image-only effects, in black text colour.
 /// `None` for any other layer.
 fn colour_items(font: &Font, glyph: &Glyph, layer: &Layer, art: &mut ArtSources) -> Option<Vec<Item>> {
-    let kind = fontcraft_color::layers::export_kind(layer)?;
+    let kind = glyphcraft_color::layers::export_kind(layer)?;
     if !matches!(kind, ColorLayerKind::Palette(_) | ColorLayerKind::FullColor) {
         return None;
     }
@@ -997,8 +997,8 @@ fn colour_items(font: &Font, glyph: &Glyph, layer: &Layer, art: &mut ArtSources)
 /// One picture of `layer` of `glyph`. A palette or full-colour layer is drawn in colour in PNG
 /// and PDF ([`colour_items`]); everything else, and every SVG, is the layer's outline in black.
 fn artwork(font: &Font, glyph: &Glyph, layer: &Layer, format: Artwork, ppem: f64, art: &mut ArtSources) -> std::result::Result<Vec<u8>, String> {
-    let outline = fontcraft_render::layer_outline(font, layer).map_err(|e| e.to_string())?;
-    let outline = fontcraft_render::closed_contours(&outline);
+    let outline = glyphcraft_render::layer_outline(font, layer).map_err(|e| e.to_string())?;
+    let outline = glyphcraft_render::closed_contours(&outline);
     let items = match format {
         Artwork::Svg => None,
         Artwork::Pdf | Artwork::Png => colour_items(font, glyph, layer, art),
@@ -1014,7 +1014,7 @@ fn artwork(font: &Font, glyph: &Glyph, layer: &Layer, format: Artwork, ppem: f64
         None => vec![Mark::Outline(&outline)],
     };
     match format {
-        Artwork::Svg => Ok(fontcraft_io_svg::bez_to_svg(&outline, Some(frame)).into_bytes()),
+        Artwork::Svg => Ok(glyphcraft_io_svg::bez_to_svg(&outline, Some(frame)).into_bytes()),
         Artwork::Pdf => pdf(frame, &marks, scale),
         Artwork::Png => png(&marks, frame, scale),
     }
@@ -1054,7 +1054,7 @@ enum Mark<'a> {
 /// to its pixels.
 fn raster_grid(rect: Rect, scale: f64) -> std::result::Result<(u32, u32, Affine), String> {
     let (w, h) = ((rect.width() * scale).ceil(), (rect.height() * scale).ceil());
-    let side = f64::from(fontcraft_render::MAX_SIDE);
+    let side = f64::from(glyphcraft_render::MAX_SIDE);
     if !(w.is_finite() && h.is_finite()) || w > side || h > side {
         return Err(format!("the picture would be larger than {side} pixels on a side; choose fewer pixels per em"));
     }
@@ -1067,8 +1067,8 @@ fn png(marks: &[Mark], frame: Rect, scale: f64) -> std::result::Result<Vec<u8>, 
     let (width, height, transform) = raster_grid(frame, scale)?;
     let image = match marks {
         [Mark::Outline(outline)] => {
-            let style = fontcraft_render::Style { ink: [0, 0, 0, 255], background: [0, 0, 0, 0], anti_alias: true };
-            fontcraft_render::render_path(outline, transform, width, height, &style)
+            let style = glyphcraft_render::Style { ink: [0, 0, 0, 255], background: [0, 0, 0, 0], anti_alias: true };
+            glyphcraft_render::render_path(outline, transform, width, height, &style)
         }
         _ => {
             let items: Vec<Item> = marks
@@ -1096,7 +1096,7 @@ fn path_ops(content: &mut String, outline: &BezPath) {
     use std::fmt::Write as _;
     let (mut current, mut start) = (Point::ZERO, Point::ZERO);
     let pt = |q: Point| format!("{} {}", num(q.x), num(q.y));
-    for el in fontcraft_render::closed_contours(outline).elements() {
+    for el in glyphcraft_render::closed_contours(outline).elements() {
         match *el {
             PathEl::MoveTo(q) => {
                 let _ = writeln!(content, "{} m", pt(q));
@@ -1164,7 +1164,7 @@ impl PdfParts {
     }
 
     /// Draws `image` (premultiplied) over `place` (font units), with its alpha as a soft mask.
-    fn image(&mut self, image: &fontcraft_render::Image, place: Rect) -> std::result::Result<(), String> {
+    fn image(&mut self, image: &glyphcraft_render::Image, place: Rect) -> std::result::Result<(), String> {
         use std::fmt::Write as _;
         let pixels = image.pixels.as_chunks::<4>().0;
         if pixels.iter().all(|p| p[3] == 0) {

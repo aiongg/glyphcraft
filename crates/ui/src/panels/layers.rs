@@ -43,8 +43,8 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::NumberField;
 use egui::Ui;
-use fontcraft_engine::color::layers::{self as color_layers, ColorLayerKind};
-use fontcraft_engine::model::PaletteEntry;
+use glyphcraft_engine::color::layers::{self as color_layers, ColorLayerKind};
+use glyphcraft_engine::model::PaletteEntry;
 use serde_json::{Value, json};
 
 use crate::app::models::layers::{ColorEntry, LayerRow, LayersModel, MAX_CHOOSER_ROWS, Part};
@@ -54,38 +54,38 @@ craft::ui::words! {
     /// The words of the Layers panel.
     pub struct LayersWords {
         /// The list's name.
-        list: "fontcraftLayers.list" = "Layers";
+        list: "glyphcraftLayers.list" = "Layers";
         /// Shown without a glyph.
-        no_glyph: "fontcraftLayers.noGlyph" = "No glyph selected";
+        no_glyph: "glyphcraftLayers.noGlyph" = "No glyph selected";
         /// A layer without a name.
-        untitled: "fontcraftLayers.untitled" = "Untitled";
-        new_backup: "fontcraftLayers.newBackup" = "New Backup Layer";
-        delete: "fontcraftLayers.delete" = "Delete Layer";
-        use_as_master: "fontcraftLayers.useAsMaster" = "Use as Master";
+        untitled: "glyphcraftLayers.untitled" = "Untitled";
+        new_backup: "glyphcraftLayers.newBackup" = "New Backup Layer";
+        delete: "glyphcraftLayers.delete" = "Delete Layer";
+        use_as_master: "glyphcraftLayers.useAsMaster" = "Use as Master";
         /// The filter menu's button.
-        filter: "fontcraftLayers.filter" = "Filter";
-        current_master_only: "fontcraftLayers.currentMasterOnly" = "Only Show Layers from Current Master";
-        hide_backups: "fontcraftLayers.hideBackups" = "Hide Backup Layers";
+        filter: "glyphcraftLayers.filter" = "Filter";
+        current_master_only: "glyphcraftLayers.currentMasterOnly" = "Only Show Layers from Current Master";
+        hide_backups: "glyphcraftLayers.hideBackups" = "Hide Backup Layers";
         /// The row menu's name.
-        row_menu: "fontcraftLayers.rowMenu" = "Layer";
+        row_menu: "glyphcraftLayers.rowMenu" = "Layer";
         /// The swatch of a Color Palette layer.
-        choose_color: "fontcraftLayers.chooseColor" = "Choose the palette colour";
+        choose_color: "glyphcraftLayers.chooseColor" = "Choose the palette colour";
         /// The chooser's text colour entry.
-        text_color: "fontcraftLayers.textColor" = "Text colour";
+        text_color: "glyphcraftLayers.textColor" = "Text colour";
         /// An iColor layer's size field.
-        icolor_size: "fontcraftLayers.iColorSize" = "Size in pixels per em";
+        icolor_size: "glyphcraftLayers.iColorSize" = "Size in pixels per em";
         /// Why Use as Master cannot act on the selected rows.
-        one_backup: "fontcraftLayers.oneBackup" = "Select one backup layer of each master";
+        one_backup: "glyphcraftLayers.oneBackup" = "Select one backup layer of each master";
         /// Why a special layer's editor cannot open.
-        one_glyph: "fontcraftLayers.oneGlyph" = "Select one glyph";
+        one_glyph: "glyphcraftLayers.oneGlyph" = "Select one glyph";
         /// Why a master layer cannot be deleted or renamed.
-        master_stays: "fontcraftLayers.masterStays" = "A master layer goes with its master";
+        master_stays: "glyphcraftLayers.masterStays" = "A master layer goes with its master";
         /// Why only a backup can become the master layer.
-        only_backups: "fontcraftLayers.onlyBackups" = "Only a backup layer can become the master layer";
+        only_backups: "glyphcraftLayers.onlyBackups" = "Only a backup layer can become the master layer";
         /// The `{…}` label of a row with both labels.
-        edit_coordinates: "fontcraftLayers.editCoordinates" = "Edit the coordinates";
+        edit_coordinates: "glyphcraftLayers.editCoordinates" = "Edit the coordinates";
         /// Why a master layer cannot be intermediate.
-        master_not_intermediate: "fontcraftLayers.masterNotIntermediate" = "A master layer cannot be an intermediate layer";
+        master_not_intermediate: "glyphcraftLayers.masterNotIntermediate" = "A master layer cannot be an intermediate layer";
     }
 }
 
@@ -238,7 +238,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
                         }
                         Some(ColorEntry::IColor { label, size }) => {
                             let field = NumberField::new(words.icolor_size.clone(), Bind::given(Some(f64::from(*size))))
-                                .id_salt(("fontcraftLayers.size", row.id.as_str()));
+                                .id_salt(("glyphcraftLayers.size", row.id.as_str()));
                             let (id, sizes) = (row.id.clone(), &sizes);
                             item = item.trailing_strong(label.clone(), label.clone()).trailing_field(field, move |out| {
                                 if let Some(Some(value)) = out.edit.events.committed() {
@@ -337,7 +337,7 @@ fn run(command: &str, fields: &Value, targets: Vec<Value>) -> Option<Msg> {
         steps.push(params);
     }
     if steps.len() > 1 {
-        let label = fontcraft_engine::find_command(command).map_or(command, |spec| spec.label);
+        let label = glyphcraft_engine::find_command(command).map_or(command, |spec| spec.label);
         let steps: Vec<Value> = steps.into_iter().map(|params| json!({ "command": command, "params": params })).collect();
         return Some(Msg::run("command.batch", json!({ "label": label, "steps": steps })));
     }
@@ -444,7 +444,7 @@ fn chooser(ui: &mut Ui, words: &LayersWords, row: &LayerRow, button: &egui::Resp
         .collect();
     entries.push(Entry::new(None, words.text_color.clone()).checked(current.is_none()));
     let menu = Menu::new(words.choose_color.clone())
-        .id_salt(("fontcraftLayers.chooser", row.id.as_str()))
+        .id_salt(("glyphcraftLayers.chooser", row.id.as_str()))
         .opened_by(button, Trigger::Click)
         .pick(ui, &entries);
     menu.picked.map(|index| index.map_or_else(|| json!("*"), |i| json!(i)))

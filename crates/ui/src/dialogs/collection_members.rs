@@ -16,21 +16,21 @@ use egui::Ui;
 use serde_json::{Value, json};
 
 use super::loss_question::{pending, post};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::file_questions::{Member, MembersQuestion, Question};
 
 craft::ui::words! {
     /// The words of the question which fonts of a collection to open.
     pub struct CollectionMembersWords {
-        title: "fontcraftCollection.title" = "Open Font Collection";
+        title: "glyphcraftCollection.title" = "Open Font Collection";
         /// After the file's name.
-        message: "fontcraftCollection.message" = "holds several fonts. Each one chosen opens as its own document.";
-        fonts: "fontcraftCollection.fonts" = "Fonts";
-        family: "fontcraftCollection.family" = "Family";
-        style: "fontcraftCollection.style" = "Style";
-        postscript: "fontcraftCollection.postscript" = "PostScript Name";
-        glyphs: "fontcraftCollection.glyphs" = "Glyphs";
-        open: "fontcraftCollection.open" = "Open";
+        message: "glyphcraftCollection.message" = "holds several fonts. Each one chosen opens as its own document.";
+        fonts: "glyphcraftCollection.fonts" = "Fonts";
+        family: "glyphcraftCollection.family" = "Family";
+        style: "glyphcraftCollection.style" = "Style";
+        postscript: "glyphcraftCollection.postscript" = "PostScript Name";
+        glyphs: "glyphcraftCollection.glyphs" = "Glyphs";
+        open: "glyphcraftCollection.open" = "Open";
     }
 }
 
@@ -54,7 +54,7 @@ impl MembersDialog {
     /// The question with its first font chosen.
     pub fn new(serial: u64, question: MembersQuestion) -> MembersDialog {
         MembersDialog {
-            id: dialog_id("fontcraft.collectionMembers"),
+            id: dialog_id("glyphcraft.collectionMembers"),
             serial,
             key: serial.to_string(),
             question,
@@ -144,7 +144,7 @@ impl StackDialog for MembersDialog {
 }
 
 /// Opens the question while it is the first one waiting, and posts its answer.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let first = app.view.file_questions.first().map(|(serial, q)| (*serial, matches!(q, Question::Members(_))));
     if let Some((result, key)) = host.take_keyed::<MembersDialog>() {
         // A dialog that ended because its question was answered elsewhere posts nothing.

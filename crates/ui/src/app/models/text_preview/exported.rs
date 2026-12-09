@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use craft::host::Host;
-use fontcraft_model::Font;
-use fontcraft_textlayout::PreviewShaper;
+use glyphcraft_model::Font;
+use glyphcraft_textlayout::PreviewShaper;
 
 use crate::shell::text_preview::{FontSource, MAX_FONT_FILES, is_font_file};
 
@@ -47,8 +47,8 @@ fn stamp(path: &Path) -> Option<Stamp> {
 /// The file's bytes and the font they open as, under the engine's size limit and the model's checks.
 #[cfg(not(target_arch = "wasm32"))]
 fn open(path: &Path) -> Result<(Vec<u8>, Font), String> {
-    let bytes = fontcraft_engine::io::read_file(path).map_err(|e| e.to_string())?;
-    let (font, _warnings) = fontcraft_engine::io::open(path, None).map_err(|e| e.to_string())?;
+    let bytes = glyphcraft_engine::io::read_file(path).map_err(|e| e.to_string())?;
+    let (font, _warnings) = glyphcraft_engine::io::open(path, None).map_err(|e| e.to_string())?;
     font.check().map_err(|e| e.to_string())?;
     Ok((bytes, font))
 }
@@ -126,7 +126,7 @@ fn start(host: &Host, source: FontSource, last_export: Vec<PathBuf>, previous: V
     let landing: Landing = Arc::default();
     let out = landing.clone();
     let job = move || {
-        let entries = fontcraft_engine::guard::catch_panic(|| load(&source, &last_export, &previous))
+        let entries = glyphcraft_engine::guard::catch_panic(|| load(&source, &last_export, &previous))
             .unwrap_or_else(|e| vec![Err(format!("the font files could not be read ({e})"))]);
         if let Ok(mut slot) = out.lock() {
             *slot = Some(entries);
@@ -170,7 +170,7 @@ fn read(path: &Path, previous: &[Arc<Exported>]) -> Entry {
     let failed = |e: String| format!("{file}: {e}");
     let (bytes, font) = open(path).map_err(failed)?;
     let master = font.masters.first().map(|m| m.id.clone()).ok_or_else(|| failed("the font has no master".into()))?;
-    let shaper = fontcraft_decompile::to_sfnt(&bytes).ok().and_then(|sfnt| {
+    let shaper = glyphcraft_decompile::to_sfnt(&bytes).ok().and_then(|sfnt| {
         let order: Vec<String> = font.glyphs.iter().map(|g| g.name.to_string()).collect();
         PreviewShaper::new(Arc::<[u8]>::from(sfnt.as_ref()), &order, &[], &[]).ok().map(Arc::new)
     });

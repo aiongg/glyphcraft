@@ -18,30 +18,30 @@ use egui::Ui;
 
 use super::report_list::{self, Line};
 use crate::app::export_results::{ExportResults, Group, Target, reveal_msg};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 craft::ui::words! {
     /// The words of the Export Results window.
     pub struct ExportResultsWords {
-        title: "fontcraftExportResults.title" = "Export Results";
-        list: "fontcraftExportResults.list" = "Results";
-        kind: "fontcraftExportResults.kind" = "Result";
-        subject: "fontcraftExportResults.subject" = "What";
-        message: "fontcraftExportResults.message" = "Message";
-        stopped: "fontcraftExportResults.stopped" = "Nothing was written.";
-        error: "fontcraftExportResults.error" = "Error";
-        skipped: "fontcraftExportResults.skipped" = "Skipped";
-        warning: "fontcraftExportResults.warning" = "Warning";
-        file: "fontcraftExportResults.file" = "File";
-        errors: "fontcraftExportResults.errors" = "Errors";
-        all_skipped: "fontcraftExportResults.allSkipped" = "Skipped";
-        warnings: "fontcraftExportResults.warnings" = "Warnings";
-        files: "fontcraftExportResults.files" = "Files";
-        show: "fontcraftExportResults.show" = "Show";
-        show_tip: "fontcraftExportResults.showTip" = "Show the glyph or the feature code of the selected row";
-        reveal: "fontcraftExportResults.reveal" = "Reveal";
-        reveal_tip: "fontcraftExportResults.revealTip" = "Show the file of the selected row in the file manager";
-        copy: "fontcraftExportResults.copy" = "Copy All";
+        title: "glyphcraftExportResults.title" = "Export Results";
+        list: "glyphcraftExportResults.list" = "Results";
+        kind: "glyphcraftExportResults.kind" = "Result";
+        subject: "glyphcraftExportResults.subject" = "What";
+        message: "glyphcraftExportResults.message" = "Message";
+        stopped: "glyphcraftExportResults.stopped" = "Nothing was written.";
+        error: "glyphcraftExportResults.error" = "Error";
+        skipped: "glyphcraftExportResults.skipped" = "Skipped";
+        warning: "glyphcraftExportResults.warning" = "Warning";
+        file: "glyphcraftExportResults.file" = "File";
+        errors: "glyphcraftExportResults.errors" = "Errors";
+        all_skipped: "glyphcraftExportResults.allSkipped" = "Skipped";
+        warnings: "glyphcraftExportResults.warnings" = "Warnings";
+        files: "glyphcraftExportResults.files" = "Files";
+        show: "glyphcraftExportResults.show" = "Show";
+        show_tip: "glyphcraftExportResults.showTip" = "Show the glyph or the feature code of the selected row";
+        reveal: "glyphcraftExportResults.reveal" = "Reveal";
+        reveal_tip: "glyphcraftExportResults.revealTip" = "Show the file of the selected row in the file manager";
+        copy: "glyphcraftExportResults.copy" = "Copy All";
     }
 }
 
@@ -63,7 +63,7 @@ pub struct ExportResultsDialog {
 impl ExportResultsDialog {
     pub fn new(results: ExportResults) -> Self {
         ExportResultsDialog {
-            id: dialog_id("fontcraftExportResults"),
+            id: dialog_id("glyphcraftExportResults"),
             results,
             selected: Selection::default(),
             outbox: Vec::new(),
@@ -129,7 +129,7 @@ pub fn view(ui: &mut Ui, results: &ExportResults, selected: &mut Selection<usize
         Row::new().show(ui, |ui, _| {
             let (label, tip) =
                 if is_file == Some(true) { (words.reveal.clone(), words.reveal_tip.clone()) } else { (words.show.clone(), words.show_tip.clone()) };
-            let shown = Button::new(label).tooltip(tip).id_salt("fontcraftExportResults.show").enabled(is_file.is_some()).show(ui);
+            let shown = Button::new(label).tooltip(tip).id_salt("glyphcraftExportResults.show").enabled(is_file.is_some()).show(ui);
             if let Some(at) = chosen.filter(|_| shown.clicked() && is_file.is_some()) {
                 sent.push(reveal_msg(at));
             }
@@ -150,7 +150,7 @@ pub fn view(ui: &mut Ui, results: &ExportResults, selected: &mut Selection<usize
 }
 
 /// Keeps the window in step with the app's state.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if host.take::<ExportResultsDialog>().is_some() {
         app.view.export_results.open = false;
         return;

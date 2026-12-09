@@ -3,7 +3,7 @@
 //! status get no tint.
 
 use egui::{Color32, Rect};
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 
 use super::super::layers::PaintCx;
 

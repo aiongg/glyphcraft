@@ -15,7 +15,7 @@
 //!
 //! The lists. A master's list is the one hinting reads ([`HintSettings::tt_zones`],
 //! [`HintSettings::tt_stems`]): its TTFZones / TTFStems parameter, else its alignment zones or
-//! standard stems, laid out on the main master's list by name (`fontcraft_hinting::settings`).
+//! standard stems, laid out on the main master's list by name (`glyphcraft_hinting::settings`).
 //! Names are unique within a list; `auto` and `none` are refused as names because the instruction
 //! commands use them for the automatic choice and for no zone or stem.
 //!
@@ -38,7 +38,7 @@
 //!
 //! For the TTFZones and TTFStems editors: read a master's list with
 //! `HintSettings::for_master(font, master)?.tt_zones` (or `.tt_stems`); show the delta and filter
-//! buttons when the master is `fontcraft_hinting::settings::main_master(font)`. Every command
+//! buttons when the master is `glyphcraft_hinting::settings::main_master(font)`. Every command
 //! returns the master's list after the edit as `{master, zones | stems, instructions}`: a zone is
 //! `{name, position, size, align, deltas, filter}`, a stem `{name, orientation: "x" | "y", size,
 //! deltas, filter}`, `deltas` is `{column: {PPM: "up" | "down"}}`, and `instructions` counts the
@@ -47,14 +47,14 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, family_tt_zones, main_master};
-use fontcraft_hinting::{
+use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, family_tt_zones, main_master};
+use glyphcraft_hinting::{
     DeltaDir, Deltas, Direction, HintSettings, MAX_DELTA_COLUMNS, MAX_DELTA_PPM, MAX_TT_STEMS, MAX_TT_ZONES, StemRef, TtInstruction, TtKind, TtStem,
     TtZone, ZoneRef, set_tt_instructions, tt_instructions,
 };
-use fontcraft_model::axes::number_value;
-use fontcraft_model::plist::{Array, Dict, Number, Str, Value as PValue};
-use fontcraft_model::{Font, MAX_COORDINATE, MAX_NAME_LEN, Master};
+use glyphcraft_model::axes::number_value;
+use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PValue};
+use glyphcraft_model::{Font, MAX_COORDINATE, MAX_NAME_LEN, Master};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -336,7 +336,7 @@ fn keeps(key: &str, stored: &PValue, fresh: Option<&PValue>) -> bool {
     }
     match (key, fresh) {
         ("deltas", _) => stored_deltas(stored).is_some_and(|d| Some(d) == fresh.map_or(Some(Deltas::new()), stored_deltas)),
-        ("horizontal", None) => fontcraft_model::param_flag(stored) == Some(false),
+        ("horizontal", None) => glyphcraft_model::param_flag(stored) == Some(false),
         ("align" | "filter", None) => stored.as_str() == Some(""),
         (_, Some(PValue::Number(_))) => {
             stored.as_str().and_then(|s| s.trim().parse::<f64>().ok()).zip(fresh.and_then(PValue::as_num)).is_some_and(|(a, b)| a == b.as_f64())
@@ -648,7 +648,7 @@ fn filter(p: &Params, v: &Value) -> Result<Option<Option<String>>> {
         return Ok(Some(None));
     }
     let Some(text) = p.opt_str("filter")? else { return Ok(None) };
-    fontcraft_glyphquery::parse_predicate(text).map_err(|e| p.bad(format!("`filter`: {e}")))?;
+    glyphcraft_glyphquery::parse_predicate(text).map_err(|e| p.bad(format!("`filter`: {e}")))?;
     Ok(Some(Some(text.to_string())))
 }
 

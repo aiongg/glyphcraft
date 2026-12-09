@@ -35,25 +35,25 @@ use crate::shell::font_info_tabs::{ExpandTarget, ExpandedView};
 craft::ui::words! {
     /// The words of the expanded-code view.
     pub struct ExpandedWords {
-        title: "fontcraftExpandedCode.title" = "Expanded Code";
-        build: "fontcraftExpandedCode.build" = "Build";
-        master: "fontcraftExpandedCode.master" = "Master";
-        instance: "fontcraftExpandedCode.instance" = "Instance";
-        variable: "fontcraftExpandedCode.variable" = "Variable Font";
-        generated: "fontcraftExpandedCode.generated" = "With Generated Features";
-        generated_tip: "fontcraftExpandedCode.generatedTip" =
+        title: "glyphcraftExpandedCode.title" = "Expanded Code";
+        build: "glyphcraftExpandedCode.build" = "Build";
+        master: "glyphcraftExpandedCode.master" = "Master";
+        instance: "glyphcraftExpandedCode.instance" = "Instance";
+        variable: "glyphcraftExpandedCode.variable" = "Variable Font";
+        generated: "glyphcraftExpandedCode.generated" = "With Generated Features";
+        generated_tip: "glyphcraftExpandedCode.generatedTip" =
             "Show the code an export compiles: automatic code regenerated, contextual mark attachment after it. Kerning and other mark attachment are generated without code.";
-        find: "fontcraftExpandedCode.find" = "Find";
-        previous: "fontcraftExpandedCode.previous" = "Previous";
-        next: "fontcraftExpandedCode.next" = "Next";
-        matches: "fontcraftExpandedCode.matches" = "matches";
-        no_matches: "fontcraftExpandedCode.noMatches" = "No matches";
-        copy: "fontcraftExpandedCode.copy" = "Copy";
-        close: "fontcraftExpandedCode.close" = "Close";
-        busy: "fontcraftExpandedCode.busy" = "Expanding the code…";
-        cut: "fontcraftExpandedCode.cut" = "The first megabyte shows; Copy takes all of it.";
-        no_code: "fontcraftExpandedCode.noCode" = "No feature code";
-        refused: "fontcraftExpandedCode.refused" = "Parameter not applied:";
+        find: "glyphcraftExpandedCode.find" = "Find";
+        previous: "glyphcraftExpandedCode.previous" = "Previous";
+        next: "glyphcraftExpandedCode.next" = "Next";
+        matches: "glyphcraftExpandedCode.matches" = "matches";
+        no_matches: "glyphcraftExpandedCode.noMatches" = "No matches";
+        copy: "glyphcraftExpandedCode.copy" = "Copy";
+        close: "glyphcraftExpandedCode.close" = "Close";
+        busy: "glyphcraftExpandedCode.busy" = "Expanding the code…";
+        cut: "glyphcraftExpandedCode.cut" = "The first megabyte shows; Copy takes all of it.";
+        no_code: "glyphcraftExpandedCode.noCode" = "No feature code";
+        refused: "glyphcraftExpandedCode.refused" = "Parameter not applied:";
     }
 }
 
@@ -72,23 +72,23 @@ struct At {
 pub fn view(ui: &mut Ui, model: &ExpandedModel, height: f32, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<ExpandedWords>();
     let top = ui.cursor().min.y;
-    let memory = egui::Id::unique("fontcraftExpandedCode.at");
+    let memory = egui::Id::unique("glyphcraftExpandedCode.at");
     let mut at = ui.ctx().data(|d| d.get_temp::<At>(memory)).unwrap_or_default();
     if at.query != model.state.query {
         at = At { query: model.state.query.clone(), index: 0, reveal: true };
     }
     let mut next = model.state.clone();
     let mut closed = false;
-    Row::new().id_salt("fontcraftExpandedCode.title").wrap(true).show(ui, |ui, _| {
+    Row::new().id_salt("glyphcraftExpandedCode.title").wrap(true).show(ui, |ui, _| {
         Text::new(words.title.clone()).role(TypeRole::Heading).show(ui);
-        if Button::new(words.copy.clone()).enabled(!model.code.is_empty()).id_salt("fontcraftExpandedCode.copy").show(ui).clicked() {
+        if Button::new(words.copy.clone()).enabled(!model.code.is_empty()).id_salt("glyphcraftExpandedCode.copy").show(ui).clicked() {
             ui.ctx().copy_text(model.code.as_str().to_string());
         }
-        if Button::new(words.close.clone()).id_salt("fontcraftExpandedCode.close").show(ui).clicked() {
+        if Button::new(words.close.clone()).id_salt("glyphcraftExpandedCode.close").show(ui).clicked() {
             closed = true;
         }
     });
-    Row::new().id_salt("fontcraftExpandedCode.target").wrap(true).show(ui, |ui, _| {
+    Row::new().id_salt("glyphcraftExpandedCode.target").wrap(true).show(ui, |ui, _| {
         let entries: Vec<Entry<ExpandTarget>> = model.targets.iter().map(|(t, name)| Entry::new(t.clone(), label(t, name, &words))).collect();
         if let Some(picked) = Select::new(words.build.clone(), Bind::given(model.target.clone()), &entries).show(ui).events.committed() {
             next.target = Some(picked.clone());
@@ -118,7 +118,7 @@ pub fn view(ui: &mut Ui, model: &ExpandedModel, height: f32, sent: &mut Vec<Msg>
         let room = height - (ui.cursor().min.y - top) - gap;
         let row = ui.ctx().fonts_mut(|fonts| fonts.row_height(&TextStyle::Monospace.resolve(ui.style()))).max(1.0);
         let lines = lines_in(room, 1.5 * row);
-        scroll_box(ui, ("fontcraftExpandedCode.box", model.target.clone()), lines as f32 * 1.5 * row, |ui| code(ui, model, lines, &words, &mut at));
+        scroll_box(ui, ("glyphcraftExpandedCode.box", model.target.clone()), lines as f32 * 1.5 * row, |ui| code(ui, model, lines, &words, &mut at));
     }
     ui.ctx().data_mut(|d| d.insert_temp(memory, at));
     if closed {
@@ -140,12 +140,12 @@ fn label(target: &ExpandTarget, name: &str, words: &ExpandedWords) -> String {
 /// The find field with its count and buttons.
 fn find_row(ui: &mut Ui, model: &ExpandedModel, words: &ExpandedWords, at: &mut At, next: &mut ExpandedView) {
     let count = model.found.len();
-    Row::new().id_salt("fontcraftExpandedCode.findRow").wrap(true).show(ui, |ui, _| {
+    Row::new().id_salt("glyphcraftExpandedCode.findRow").wrap(true).show(ui, |ui, _| {
         let field = TextField::search(words.find.clone(), Bind::given(model.state.query.clone()))
             .placeholder(words.find.clone())
             .limit(MAX_QUERY_CHARS)
             .submits()
-            .id_salt("fontcraftExpandedCode.find")
+            .id_salt("glyphcraftExpandedCode.find")
             .show(ui);
         if let Some(text) = field.events.value() {
             next.query = text.clone();
@@ -157,10 +157,10 @@ fn find_row(ui: &mut Ui, model: &ExpandedModel, words: &ExpandedWords, at: &mut 
             _ => format!("{}/{count}{} {}", at.index.min(count - 1) + 1, if count >= MAX_FOUND { "+" } else { "" }, words.matches.as_str()),
         };
         Text::new(text).shade(Shade::Muted).show(ui);
-        if Button::new(words.previous.clone()).enabled(count > 0).id_salt("fontcraftExpandedCode.previous").show(ui).clicked() {
+        if Button::new(words.previous.clone()).enabled(count > 0).id_salt("glyphcraftExpandedCode.previous").show(ui).clicked() {
             step = Some(count.saturating_sub(1));
         }
-        if Button::new(words.next.clone()).enabled(count > 0).id_salt("fontcraftExpandedCode.next").show(ui).clicked() {
+        if Button::new(words.next.clone()).enabled(count > 0).id_salt("glyphcraftExpandedCode.next").show(ui).clicked() {
             step = Some(1);
         }
         if let Some(step) = step.filter(|_| count > 0) {
@@ -179,11 +179,11 @@ fn code(ui: &mut Ui, model: &ExpandedModel, lines: usize, words: &ExpandedWords,
         .sizing(Sizing::FillWidth)
         .limit(None)
         .enabled(false)
-        .id_salt("fontcraftExpandedCode.code")
+        .id_salt("glyphcraftExpandedCode.code")
         .show(ui);
     let current = model.found.get(at.index.min(model.found.len().saturating_sub(1))).copied();
     let fill = Color32::from(Srgba::from(env.tokens.color.accent.soft));
-    let runs_id = out.response.id.with("fontcraftExpandedCode.runs");
+    let runs_id = out.response.id.with("glyphcraftExpandedCode.runs");
     out.highlight_text(ui, |text| {
         let mut runs = kept_runs(ui.ctx(), runs_id, text, &[], &model.found, &env.tokens);
         runs.extend(current.map(|(start, end)| Highlight::background(start..end, fill)));

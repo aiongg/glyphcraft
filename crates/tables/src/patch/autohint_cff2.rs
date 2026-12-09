@@ -17,13 +17,13 @@
 //! | subroutines | the table is subroutinised again, then every glyph's expanded charstring is compared with the one written |
 //!
 //! The merge into one blended structure follows fontTools' `CFF2CharStringMergePen` (MIT,
-//! Copyright (c) 2017 Just van Rossum and contributors), through `fontcraft_cff::cff2`.
+//! Copyright (c) 2017 Just van Rossum and contributors), through `glyphcraft_cff::cff2`.
 
 use std::collections::HashMap;
 
-use fontcraft_cff::cff2::{Blend, BlendOp, BlendPoint, BlendStem, Cff2Glyph, Cff2Hints, MAX_AXES, RegionAxis, encode_cff2_charstring, shared_hints};
-use fontcraft_cff::subr;
-use fontcraft_cff::{CharstringHints, MAX_SEGMENTS, PathOp, PrivateDict, StemHint};
+use glyphcraft_cff::cff2::{Blend, BlendOp, BlendPoint, BlendStem, Cff2Glyph, Cff2Hints, MAX_AXES, RegionAxis, encode_cff2_charstring, shared_hints};
+use glyphcraft_cff::subr;
+use glyphcraft_cff::{CharstringHints, MAX_SEGMENTS, PathOp, PrivateDict, StemHint};
 use read_fonts::ps::cff::blend::BlendState;
 use read_fonts::ps::cff::dict::{Entry, entries};
 use read_fonts::ps::cff::index::Index;

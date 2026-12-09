@@ -18,22 +18,22 @@ use craft::ui::runtime::env::Env;
 use craft::ui::table::Table;
 use craft::ui::text::TextField;
 use egui::Ui;
-use fontcraft_engine::fontinfo::Scope;
+use glyphcraft_engine::fontinfo::Scope;
 use serde_json::{Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
 
 craft::ui::words! {
     /// The words of the Add Custom Parameter picker.
     pub struct ParameterPickerWords {
-        title: "fontcraftParameterPicker.title" = "Add Custom Parameter";
-        add: "fontcraftParameterPicker.add" = "Add";
-        search: "fontcraftParameterPicker.search" = "Search parameters";
-        list: "fontcraftParameterPicker.list" = "Parameters";
-        name: "fontcraftParameterPicker.name" = "Name";
-        kind: "fontcraftParameterPicker.kind" = "Kind";
-        none: "fontcraftParameterPicker.none" = "No parameter matches the search.";
+        title: "glyphcraftParameterPicker.title" = "Add Custom Parameter";
+        add: "glyphcraftParameterPicker.add" = "Add";
+        search: "glyphcraftParameterPicker.search" = "Search parameters";
+        list: "glyphcraftParameterPicker.list" = "Parameters";
+        name: "glyphcraftParameterPicker.name" = "Name";
+        kind: "glyphcraftParameterPicker.kind" = "Kind";
+        none: "glyphcraftParameterPicker.none" = "No parameter matches the search.";
     }
 }
 
@@ -182,7 +182,7 @@ impl StackDialog for ParameterPicker {
 }
 
 /// Opens the picker a row asked for, lists what its search finds, and posts what Add picked.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(InfoDialog::ParameterPicker(target)) = &app.view.font_info.request {
         let picker = ParameterPicker::new(target.clone());
         app.view.font_info.request = None;

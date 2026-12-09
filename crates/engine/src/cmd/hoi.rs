@@ -1,6 +1,6 @@
 //! Higher-order interpolation commands (M9.30, `hoi.*`, `docs/plans/M9.md` › M9.30): set,
 //! convert and remove the curve a node follows between two layers along one axis
-//! (`fontcraft_model::hoi`, evaluated by `fontcraft_interp::hoi`).
+//! (`glyphcraft_model::hoi`, evaluated by `glyphcraft_interp::hoi`).
 //!
 //! Every command names a glyph, a layer, the nodes (`points`, `[shape, node]` pairs on that
 //! layer) and an axis tag. A curve belongs to a span: the layer and its neighbour along the axis,
@@ -15,9 +15,9 @@
 //! them is refused. A font with no axis or fewer than two masters is refused, as is a locked
 //! glyph. Each command that changes something is one undo step; one that fails changes nothing.
 
-use fontcraft_interp::hoi::{self, Span};
-use fontcraft_interp::{Designspace, GlyphSources};
-use fontcraft_model::{Font, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming, Layer, LayerSide, Path, Shape};
+use glyphcraft_interp::hoi::{self, Span};
+use glyphcraft_interp::{Designspace, GlyphSources};
+use glyphcraft_model::{Font, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming, Layer, LayerSide, Path, Shape};
 use serde_json::{Value, json};
 
 use super::common::in_range;

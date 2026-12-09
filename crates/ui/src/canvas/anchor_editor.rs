@@ -14,11 +14,11 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::text::TextField;
 use egui::{Pos2, Ui};
-use fontcraft_engine::model::{Anchor, LayerSide};
+use glyphcraft_engine::model::{Anchor, LayerSide};
 use serde_json::{Map, Value, json};
 
 use super::overlays::OverlayWords;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params::{quoted, string};
 
@@ -82,7 +82,7 @@ impl AnchorEdit {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "anchor.editName" => {
             let name = match string(&command.params, "anchor")? {
@@ -102,13 +102,13 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// The anchor `name` of the edited side of the edited layer.
-fn anchor(app: &FontCraftApp, edit: (&str, &str, LayerSide), name: &str) -> Option<Anchor> {
+fn anchor(app: &GlyphCraftApp, edit: (&str, &str, LayerSide), name: &str) -> Option<Anchor> {
     let (glyph, layer, side) = edit;
     let layer = app.session.font().ok()?.glyph(glyph)?.layers.iter().find(|l| l.id == layer)?;
     layer.parts(side).anchors.iter().find(|a| a.name == name).cloned()
 }
 
-fn open(app: &mut FontCraftApp, name: &str) -> Result<(), String> {
+fn open(app: &mut GlyphCraftApp, name: &str) -> Result<(), String> {
     if super::text::text_mode(&app.view) {
         return Err("the text is being edited; edit the glyph first".into());
     }
@@ -135,7 +135,7 @@ fn open(app: &mut FontCraftApp, name: &str) -> Result<(), String> {
 }
 
 /// After the context menu's Add Anchor ran with the reply `result`: opens the field on the new anchor.
-pub fn after_add(app: &mut FontCraftApp, result: &Value) {
+pub fn after_add(app: &mut GlyphCraftApp, result: &Value) {
     let Some(name) = result.get("anchor").and_then(Value::as_str).map(str::to_string) else { return };
     let revision = app.session.active().map(|d| (d.id, d.revision));
     if open(app, &name).is_ok()
@@ -146,7 +146,7 @@ pub fn after_add(app: &mut FontCraftApp, result: &Value) {
 }
 
 /// Is the anchor of `edit` there, in the document, glyph, layer and side being edited?
-fn there(app: &FontCraftApp, edit: &AnchorEdit) -> bool {
+fn there(app: &GlyphCraftApp, edit: &AnchorEdit) -> bool {
     let here = super::tools::target(&app.session, &app.view).is_some_and(|t| t.glyph == edit.glyph && t.layer == edit.layer && t.side == edit.side);
     app.session.active().map(|d| d.id) == edit.doc
         && here
@@ -155,7 +155,7 @@ fn there(app: &FontCraftApp, edit: &AnchorEdit) -> bool {
 }
 
 /// Drops an edit whose anchor is no longer there. Runs in `drain`, after the messages.
-pub fn drop_stale(app: &mut FontCraftApp) {
+pub fn drop_stale(app: &mut GlyphCraftApp) {
     if app.overlays.anchor.as_ref().is_some_and(|edit| !there(app, edit)) {
         app.overlays.anchor = None;
     }
@@ -163,7 +163,7 @@ pub fn drop_stale(app: &mut FontCraftApp) {
 
 /// Finishes the edit whose field closed. Runs in `drain`, before the messages: a click outside can also change what is
 /// edited, and its name goes to the anchor it was typed for.
-pub fn finish(app: &mut FontCraftApp) {
+pub fn finish(app: &mut GlyphCraftApp) {
     let Some(commit) = app.overlays.anchor.as_ref().and_then(|edit| edit.done) else { return };
     let Some(mut edit) = app.overlays.anchor.take() else { return };
     if !commit || edit.text.trim() == edit.anchor || !there(app, &edit) {
@@ -178,7 +178,7 @@ pub fn finish(app: &mut FontCraftApp) {
 }
 
 /// Renames the anchor of `edit` to its text.
-fn rename(app: &mut FontCraftApp, edit: &AnchorEdit) -> Result<(), Problem> {
+fn rename(app: &mut GlyphCraftApp, edit: &AnchorEdit) -> Result<(), Problem> {
     let name = edit.text.trim();
     if name.is_empty() {
         return Err(Problem::Empty);
@@ -265,46 +265,46 @@ mod tests {
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
     use egui::{Pos2, Rect, vec2};
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::{Value, json};
 
     use super::Problem;
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
-    fn app() -> FontCraftApp {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    fn app() -> GlyphCraftApp {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
         app.drain();
         app.view.canvas = CanvasView::new(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0)), Point::new(400.0, 400.0), 1.0);
         app
     }
 
-    fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+    fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
         crate::control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
     }
 
-    fn names(app: &FontCraftApp) -> Vec<String> {
+    fn names(app: &GlyphCraftApp) -> Vec<String> {
         let font = app.session.font().unwrap();
         font.glyph("A").unwrap().layer(&font.masters[0].id).unwrap().anchors.iter().map(|a| a.name.clone()).collect()
     }
 
-    fn undo_steps(app: &FontCraftApp) -> usize {
+    fn undo_steps(app: &GlyphCraftApp) -> usize {
         app.session.inspect()["documents"][0]["undo"].as_array().map_or(0, Vec::len)
     }
 
-    fn type_name(app: &mut FontCraftApp, name: &str, commit: bool) {
+    fn type_name(app: &mut GlyphCraftApp, name: &str, commit: bool) {
         let edit = app.overlays.anchor.as_mut().expect("the name field is open");
         edit.text = name.into();
         edit.done = Some(commit);
         app.drain();
     }
 
-    fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+    fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
         app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
         app.drain();
     }
 
-    fn add_at(app: &mut FontCraftApp, x: f64, y: f64) {
+    fn add_at(app: &mut GlyphCraftApp, x: f64, y: f64) {
         call(app, "ui.contextMenu.list", json!({"x": x, "y": y}));
         call(app, "ui.contextMenu.invoke", json!({"command": "anchor.add"}));
     }
@@ -351,17 +351,17 @@ mod tests {
     #[test]
     fn a_name_goes_to_the_glyph_and_document_it_was_typed_in() {
         let mut app = app();
-        let anchors = |app: &FontCraftApp, doc: usize| -> Vec<String> {
+        let anchors = |app: &GlyphCraftApp, doc: usize| -> Vec<String> {
             let font = &app.session.documents()[doc].font;
             font.glyph("A").unwrap().layer(&font.masters[0].id).unwrap().anchors.iter().map(|a| a.name.clone()).collect()
         };
-        let open = |app: &mut FontCraftApp, name: &str| {
+        let open = |app: &mut GlyphCraftApp, name: &str| {
             app.sent.extend([Msg::View(ViewMsg::SelectGlyph("A".into())), Msg::View(ViewMsg::SelectTool("select"))]);
             app.drain();
             shell(app, "anchor.editName", json!({ "anchor": name }));
             assert!(app.overlays.anchor.is_some(), "{}", app.status);
         };
-        let commit_with = |app: &mut FontCraftApp, name: &str, click: Msg| {
+        let commit_with = |app: &mut GlyphCraftApp, name: &str, click: Msg| {
             let edit = app.overlays.anchor.as_mut().unwrap();
             edit.text = name.into();
             edit.done = Some(true);
@@ -417,7 +417,7 @@ mod tests {
         app.sent.push(Msg::run("path.addRectangle", json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200})));
         app.drain();
         app.tools.selection =
-            fontcraft_tools::Selection::from_items([fontcraft_tools::Item::Point(0, 0), fontcraft_tools::Item::Anchor("exit".into())]);
+            glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0), glyphcraft_tools::Item::Anchor("exit".into())]);
         call(&mut app, "ui.key", json!({"key": "Return"}));
         assert!(app.overlays.anchor.is_none(), "with a node selected Return toggles its type");
     }

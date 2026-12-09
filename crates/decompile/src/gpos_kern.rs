@@ -21,8 +21,8 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_model::{KernFirst, KernGroups, Kerning, MasterKerning};
-use fontcraft_spacing::kerning::{Direction, GroupSide, MAX_GROUP_NAME_LEN, Position, Side, check_group_name, facing};
+use glyphcraft_model::{KernFirst, KernGroups, Kerning, MasterKerning};
+use glyphcraft_spacing::kerning::{Direction, GroupSide, MAX_GROUP_NAME_LEN, Position, Side, check_group_name, facing};
 use skrifa::raw::tables::gpos::{Gpos, PairPos, PairPosFormat1, PairPosFormat2, PositionSubtables, ValueRecord};
 use skrifa::raw::types::{GlyphId16, Tag};
 use skrifa::raw::{FontRef, TableProvider};

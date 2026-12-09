@@ -10,24 +10,24 @@ use craft::keymap::Mods;
 use craft::ui::canvas::{CanvasTool, ToolContext, ToolPointer};
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Pos2, Rect, vec2};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Layer, NodeKind, Shape};
-use fontcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Layer, NodeKind, Shape};
+use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use serde_json::{Value, json};
 
 use super::ToolInput;
 use super::bridge::ToolBridge;
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas::ActiveTool;
 use crate::canvas::camera::Camera;
 
-fn run(app: &mut FontCraftApp, id: &str, params: Value) {
+fn run(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::run(id, params));
     app.drain();
     assert!(app.status.is_empty(), "{id}: {}", app.status);
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
     app.drain();
     assert!(app.status.is_empty(), "{id}: {}", app.status);
@@ -35,8 +35,8 @@ fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
 
 /// Glyph A with a 200-unit square (shape 0, its top right node at (300, 300) is node 2) and an open line (shape 1),
 /// shown at one point per unit.
-fn edit_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn edit_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
     app.drain();
     run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200}));
@@ -45,31 +45,31 @@ fn edit_app() -> FontCraftApp {
     app
 }
 
-fn layer(app: &FontCraftApp) -> Layer {
+fn layer(app: &GlyphCraftApp) -> Layer {
     let font = app.session.font().unwrap();
     font.glyph("A").unwrap().layer(&font.masters[0].id).unwrap().clone()
 }
 
-fn node(app: &FontCraftApp, shape: usize, n: usize) -> (f64, f64) {
+fn node(app: &GlyphCraftApp, shape: usize, n: usize) -> (f64, f64) {
     match layer(app).shapes.get(shape) {
         Some(Shape::Path(p)) => (p.nodes[n].x, p.nodes[n].y),
         other => panic!("shape {shape} is not a path: {other:?}"),
     }
 }
 
-fn undo_steps(app: &FontCraftApp) -> usize {
+fn undo_steps(app: &GlyphCraftApp) -> usize {
     app.session.inspect()["documents"][0]["undo"].as_array().map_or(0, Vec::len)
 }
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     crate::control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-fn pointer(app: &mut FontCraftApp, events: Value) -> Value {
+fn pointer(app: &mut GlyphCraftApp, events: Value) -> Value {
     call(app, "ui.pointer", json!({ "events": events }))
 }
 
-fn selection(app: &FontCraftApp) -> Value {
+fn selection(app: &GlyphCraftApp) -> Value {
     serde_json::to_value(&app.tools.selection).unwrap()
 }
 
@@ -105,11 +105,11 @@ fn a_drag_moves_like_the_command_in_one_undo_step_and_escape_undoes_it() {
     assert_eq!(layer(&app), before, "the release after Escape does nothing");
 }
 
-fn press_and_release(app: &mut FontCraftApp, x: f64, y: f64) {
+fn press_and_release(app: &mut GlyphCraftApp, x: f64, y: f64) {
     pointer(app, json!([{"kind": "move", "x": x, "y": y}, {"kind": "down", "x": x, "y": y}, {"kind": "up", "x": x, "y": y}]));
 }
 
-fn path_xy(app: &FontCraftApp, shape: usize) -> Vec<(f64, f64)> {
+fn path_xy(app: &GlyphCraftApp, shape: usize) -> Vec<(f64, f64)> {
     match layer(app).shapes.get(shape) {
         Some(Shape::Path(p)) => p.nodes.iter().map(|n| (n.x, n.y)).collect(),
         other => panic!("shape {shape} is not a path: {other:?}"),
@@ -177,7 +177,7 @@ fn a_continued_path_keeps_its_curve_type_and_a_deleted_one_ends() {
             {"kind": "move", "x": 560, "y": 380}, {"kind": "down", "x": 560, "y": 380}, {"kind": "drag", "x": 560, "y": 320}, {"kind": "up", "x": 560, "y": 320}
         ]),
     );
-    let kinds = |app: &FontCraftApp, shape: usize| match layer(app).shapes.get(shape) {
+    let kinds = |app: &GlyphCraftApp, shape: usize| match layer(app).shapes.get(shape) {
         Some(Shape::Path(p)) => p.nodes.iter().map(|n| n.kind).collect::<Vec<_>>(),
         other => panic!("shape {shape} is not a path: {other:?}"),
     };
@@ -325,7 +325,7 @@ fn the_bridge_posts_pointer_input_in_font_units() {
 }
 
 /// Glyph A's layer `id`.
-fn layer_by_id(app: &FontCraftApp, id: &str) -> Layer {
+fn layer_by_id(app: &GlyphCraftApp, id: &str) -> Layer {
     app.session.font().unwrap().glyph("A").unwrap().layers.iter().find(|l| l.id == id).unwrap().clone()
 }
 
@@ -339,7 +339,7 @@ fn node_of(layer: &Layer, shape: usize, n: usize) -> (f64, f64) {
 /// [`edit_app`] with one more layer of glyph A: a copy of the first master's layer under `id`, its paths 40 units to
 /// the right (the square's node 2 at (340, 300)), changed by `make` (which may also change the font) before it is
 /// added, all in one edit.
-fn with_shifted_layer(id: &str, make: impl FnOnce(&mut fontcraft_engine::model::Font, &mut Layer)) -> FontCraftApp {
+fn with_shifted_layer(id: &str, make: impl FnOnce(&mut glyphcraft_engine::model::Font, &mut Layer)) -> GlyphCraftApp {
     let mut app = edit_app();
     let id = id.to_string();
     app.session
@@ -365,7 +365,7 @@ fn with_shifted_layer(id: &str, make: impl FnOnce(&mut fontcraft_engine::model::
 
 /// Drags node 2 of the square from (340, 300) to (390, 330) with the Select tool; asserts that only layer `id`
 /// changed, that the drag is one undo step and that undo restores the layer.
-fn drag_lands_on(app: &mut FontCraftApp, id: &str) {
+fn drag_lands_on(app: &mut GlyphCraftApp, id: &str) {
     let first = app.session.font().unwrap().masters[0].id.clone();
     let (before, master_before) = (layer_by_id(app, id), layer_by_id(app, &first));
     assert_eq!(super::target(&app.session, &app.view).unwrap().layer, id, "the tools edit the picked layer");
@@ -413,7 +413,7 @@ fn the_tools_edit_the_master_layer_picked_in_the_layers_panel() {
 /// A Color Palette layer picked in the Layers panel is the one the tools edit.
 #[test]
 fn the_tools_edit_a_colour_layer_picked_in_the_layers_panel() {
-    let mut app = with_shifted_layer("c1", |_, layer| layer.info.attrs.color_palette = Some(fontcraft_engine::model::PaletteEntry::Index(0)));
+    let mut app = with_shifted_layer("c1", |_, layer| layer.info.attrs.color_palette = Some(glyphcraft_engine::model::PaletteEntry::Index(0)));
     shell(&mut app, "layers.select", json!({"layer": "c1"}));
     drag_lands_on(&mut app, "c1");
 }
@@ -452,7 +452,7 @@ fn keys_change_no_outline_while_font_view_shows() {
 }
 
 /// Glyph A of [`edit_app`] with `_corner.one` on the square's bottom-left node (hint 0) and bottom-right node (hint 1).
-fn corner_app() -> FontCraftApp {
+fn corner_app() -> GlyphCraftApp {
     let mut app = edit_app();
     run(&mut app, "glyph.newGlyph", json!({"name": "_corner.one"}));
     let nodes = json!([{"x": 0, "y": 50}, {"x": -50, "y": 50}, {"x": -50, "y": 0}, {"x": 25, "y": 0}]);
@@ -465,8 +465,8 @@ fn corner_app() -> FontCraftApp {
 }
 
 /// The middle of the first segment of corner `hint`'s own fitted outline, in font units.
-fn corner_point(app: &FontCraftApp, hint: usize) -> (f64, f64) {
-    use fontcraft_geom::ParamCurve as _;
+fn corner_point(app: &GlyphCraftApp, hint: usize) -> (f64, f64) {
+    use glyphcraft_geom::ParamCurve as _;
     let font = app.session.font().unwrap();
     let scene = super::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None).unwrap();
     let mark = scene.attachments.iter().find(|m| m.hint == hint).expect("the corner is fitted");
@@ -474,12 +474,12 @@ fn corner_point(app: &FontCraftApp, hint: usize) -> (f64, f64) {
     (p.x, p.y)
 }
 
-fn click(app: &mut FontCraftApp, (x, y): (f64, f64), mods: Value) {
+fn click(app: &mut GlyphCraftApp, (x, y): (f64, f64), mods: Value) {
     pointer(app, json!([{"kind": "down", "x": x, "y": y, "mods": mods}, {"kind": "up", "x": x, "y": y, "mods": mods}]));
 }
 
-fn corner_names(app: &FontCraftApp) -> Vec<String> {
-    use fontcraft_engine::model::corner::corner_hint;
+fn corner_names(app: &GlyphCraftApp) -> Vec<String> {
+    use glyphcraft_engine::model::corner::corner_hint;
     layer(app).info.hints.iter().filter_map(|h| corner_hint(h).ok().flatten()).map(|c| c.name).collect()
 }
 
@@ -543,7 +543,7 @@ fn a_copied_corner_pastes_onto_selected_nodes_and_mirrors_in_place() {
     let r = call(&mut app, "ui.key", json!({"key": "c", "cmd": true}));
     assert_eq!(r["command"], "edit.copy", "{r}");
     let text = app.clipboard.out.clone().expect("the copy reached the clipboard");
-    assert!(text.contains("fontcraft-corners"), "{text}");
+    assert!(text.contains("glyphcraft-corners"), "{text}");
 
     shell(&mut app, "selection.set", json!({"points": [[0, 2], [0, 3]]}));
     crate::app::clipboard::paste(&mut app, &text, crate::app::clipboard::PasteKind::Paste);
@@ -562,6 +562,6 @@ fn a_copied_corner_pastes_onto_selected_nodes_and_mirrors_in_place() {
     run(&mut app, "transform.mirrorHorizontal", filled.params);
     let font = app.session.font().unwrap();
     let hint = font.glyph("A").unwrap().layer(&master).unwrap().info.hints[0].clone();
-    let corner = fontcraft_engine::model::corner::corner_hint(&hint).unwrap().unwrap();
+    let corner = glyphcraft_engine::model::corner::corner_hint(&hint).unwrap().unwrap();
     assert!(corner.scale.x < 0.0, "the corner is mirrored: {:?}", corner.scale);
 }

@@ -10,16 +10,16 @@
 use std::path::Path;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::settings::Reserved;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::settings::Reserved;
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::params;
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 /// Longest path accepted by the commands, in bytes.
-pub const MAX_PATH_BYTES: usize = fontcraft_engine::settings::MAX_RECENT_PATH_BYTES;
+pub const MAX_PATH_BYTES: usize = glyphcraft_engine::settings::MAX_RECENT_PATH_BYTES;
 /// The setting behind Show window on startup.
 pub const SHOW_AT_LAUNCH: &str = "start.showAtLaunch";
 /// The command Create Document runs.
@@ -218,7 +218,7 @@ pub fn sets(st: &StartState, script: &str) -> Vec<SetInfo> {
 }
 
 /// Opens or closes the window. Opening it restores the last picks.
-fn open_window(app: &mut FontCraftApp, open: bool, chooser: Option<bool>) {
+fn open_window(app: &mut GlyphCraftApp, open: bool, chooser: Option<bool>) {
     if open && !app.view.start.open {
         let catalog = catalog(&mut app.session);
         let st = &mut app.view.start;
@@ -237,7 +237,7 @@ fn open_window(app: &mut FontCraftApp, open: bool, chooser: Option<bool>) {
 }
 
 /// `ui.inspect`'s `startWindow`.
-pub fn inspect(app: &FontCraftApp, out: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let st = &app.view.start;
     let recent = recent_documents(&app.session);
     out.insert(
@@ -253,7 +253,7 @@ pub fn inspect(app: &FontCraftApp, out: &mut Map<String, Value>) {
     );
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "window.startWindow" => start_window(app, p),
@@ -263,7 +263,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
     }
 }
 
-fn start_window(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn start_window(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let open = params::flag(p, "open")?.unwrap_or(true);
     let chooser = params::flag(p, "chooser")?;
     let script = params::string(p, "script")?;
@@ -308,7 +308,7 @@ fn start_window(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn open_recent(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn open_recent(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let index = p.get("index").filter(|v| !v.is_null()).map(|v| v.as_u64().ok_or("`index` must be a whole number from 0")).transpose()?;
     let path = params::string(p, "path")?;
     if params::flag(p, "clear")? == Some(true) {
@@ -342,7 +342,7 @@ fn open_recent(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
     app.apply_msg(Msg::run("file.open", json!({ "path": path })))
 }
 
-fn show_in_finder(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn show_in_finder(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let path = params::string(p, "path")?.ok_or("give `path`")?;
     if path.is_empty() || path.len() > MAX_PATH_BYTES {
         return Err(format!("`path` must be from 1 to {MAX_PATH_BYTES} bytes"));
@@ -353,7 +353,7 @@ fn show_in_finder(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
 }
 
 /// After an engine command ran: a document opened or created closes the window.
-pub fn after_run(app: &mut FontCraftApp, id: &str) {
+pub fn after_run(app: &mut GlyphCraftApp, id: &str) {
     let st = &mut app.view.start;
     if st.open && matches!(id, "file.open" | "file.new" | NEW_FROM_GLYPH_SETS) {
         st.open = false;
@@ -363,7 +363,7 @@ pub fn after_run(app: &mut FontCraftApp, id: &str) {
 }
 
 /// After an engine command failed: a failed Create Document says why in the window.
-pub fn after_error(app: &mut FontCraftApp, id: &str, error: &str) {
+pub fn after_error(app: &mut GlyphCraftApp, id: &str, error: &str) {
     let st = &mut app.view.start;
     if id == NEW_FROM_GLYPH_SETS && st.open {
         st.error = Some(error.to_string());
@@ -371,7 +371,7 @@ pub fn after_error(app: &mut FontCraftApp, id: &str, error: &str) {
 }
 
 /// File › New from Glyph Sets… fired without parameters opens the chooser with the last picks, and returns true.
-pub fn fired(app: &mut FontCraftApp, command: &CommandRef) -> bool {
+pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     let empty = command.params.is_null() || command.params.as_object().is_some_and(Map::is_empty);
     if command.id != NEW_FROM_GLYPH_SETS || !empty {
         return false;
@@ -387,16 +387,16 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
     /// New from Glyph Sets from the menu opens the chooser with Latin included; Create Document makes a document and
     /// closes the window.
     #[test]
     fn the_chooser_opens_from_the_menu_and_creates_a_document() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         assert!(super::fired(&mut app, &CommandRef::with_params(super::NEW_FROM_GLYPH_SETS, json!({}))));
         let st = &app.view.start;
         assert!(st.open && st.chooser);

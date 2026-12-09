@@ -319,7 +319,7 @@ status = "handbook"
 notes = "Documented in the handbook; not yet observed in the reference app. A Pattern Image path longer than 4,096 bytes or holding a control character is refused, as the colour layers' image paths are."
 guesses = [
   "Shadow and Inner Shadow have blur, offset and colour fields, as the file format stores them; Pattern Image has an image reference. Settled by adding each in the reference's inspector.",
-  "A new Shadow or Inner Shadow is black at 50 % opacity with blur 10 and offset (10, −10) font units; Pattern Image keeps only a file reference, in a FontCraft key. Settled by adding each in the reference and reading the saved file.",
+  "A new Shadow or Inner Shadow is black at 50 % opacity with blur 10 and offset (10, −10) font units; Pattern Image keeps only a file reference, in a GlyphCraft key. Settled by adding each in the reference and reading the saved file.",
 ]
 observe = ["Full-colour font: add Shadow, Inner Shadow and Pattern Image to a path; note the controls each one shows."]
 
@@ -729,7 +729,7 @@ observe = [
   "Palette font: select a palette layer of A and type AB in the Edit View tab; note whether B is drawn in colour and with which palette.",
   "svg layer whose file has an feDropShadow: select the layer and note whether Edit View draws the shadow.",
 ]
-notes = "Documented in the handbook; not yet observed in the reference app. Drawn by `crates/ui/src/canvas/color/paint.rs` from the paint graph the COLR writer reads (`fontcraft_engine::color_drawing`). svg layers are drawn from their file's paths and strokes; clip paths, masks, filters, patterns, text and embedded images are not drawn, and even-odd fills are filled non-zero. An svg layer whose file has SVG filters is drawn as Text Preview draws an SVG glyph (`fontcraft_render::color::SvgFile`): with its filters, clip paths, masks, patterns and embedded images, rasterised only within the canvas and a margin of 256 pixels around it; a glyph wholly outside that is not rasterised. When that drawing is refused (its part within the canvas past 2,097,152 pixels or 4,096 on a side, or its work budget) the file is drawn from its paths and strokes, and is not tried again until the zoom, the file or the glyph changes; a group whose filters would paint more than 1,048,576 pixels of that part is drawn unfiltered. A line at the canvas's bottom left names the first such glyph, the reason and how many others there are."
+notes = "Documented in the handbook; not yet observed in the reference app. Drawn by `crates/ui/src/canvas/color/paint.rs` from the paint graph the COLR writer reads (`glyphcraft_engine::color_drawing`). svg layers are drawn from their file's paths and strokes; clip paths, masks, filters, patterns, text and embedded images are not drawn, and even-odd fills are filled non-zero. An svg layer whose file has SVG filters is drawn as Text Preview draws an SVG glyph (`glyphcraft_render::color::SvgFile`): with its filters, clip paths, masks, patterns and embedded images, rasterised only within the canvas and a margin of 256 pixels around it; a glyph wholly outside that is not rasterised. When that drawing is refused (its part within the canvas past 2,097,152 pixels or 4,096 on a side, or its work budget) the file is drawn from its paths and strokes, and is not tried again until the zoom, the file or the glyph changes; a group whose filters would paint more than 1,048,576 pixels of that part is drawn unfiltered. A line at the canvas's bottom left names the first such glyph, the reason and how many others there are."
 
 [[behavior]]
 id = "color.preview.previewArea"
@@ -743,16 +743,16 @@ guesses = [
   "While a colour layer is the selected one, the line's other glyphs draw in colour too, as Edit View's do. Settled by a tab of several colour glyphs in the reference.",
   "While a colour layer is the selected one, a preview of an instance, of all instances or of a location draws the colour layers interpolated there, as the exported instance has them; a layered font draws its shown masters. Settled by choosing an instance in the Preview Area of a palette font in the reference.",
 ]
-notes = "Documented in the handbook; not yet observed in the reference app. Built in M11.30: the Preview Area, the Preview Panel and the External Preview page draw what Edit View draws (`fontcraft_engine::color_drawing`), colour glyphs laid over the ink before Flip and Blur; the page draws as `preview.render` with `color`."
+notes = "Documented in the handbook; not yet observed in the reference app. Built in M11.30: the Preview Area, the Preview Panel and the External Preview page draw what Edit View draws (`glyphcraft_engine::color_drawing`), colour glyphs laid over the ink before Flip and Blur; the page draws as `preview.render` with `color`."
 
 [[behavior]]
 id = "color.preview.textPreview"
 area = "proofing"
 milestone = "M11"
-summary = "Text Preview (Window › Text Preview) shows the font as the system text engine renders it (Core Text in the reference), so it reflects what the compiled colour tables really do. FontCraft must feed it the compiled font, not the editor's own colour drawing."
+summary = "Text Preview (Window › Text Preview) shows the font as the system text engine renders it (Core Text in the reference), so it reflects what the compiled colour tables really do. GlyphCraft must feed it the compiled font, not the editor's own colour drawing."
 ref = "Color Fonts › Working with Color Fonts › Previewing Color Fonts"
 status = "handbook"
-notes = "Documented in the handbook; not yet observed in the reference app. FontCraft compiles the shown master, or the instance the style pop-up names, with its colour tables and export switches on a thread of its own once editing pauses, and draws each colour glyph from that font (`fontcraft_render::color`): COLR versions 0 and 1 with palette 0 of CPAL, SVG documents (gzip-compressed or not, with their embedded PNG and JPEG images, clip paths, masks, patterns and filters), sbix PNG and JPEG images, and CBDT strikes. An SVG document whose root gives a viewBox, width or height is fitted to the em square, as the OpenType SVG table specification defines. SVG filters are run by FontCraft's own filter code on the glyph's pixels: feGaussianBlur, feOffset, feFlood, feColorMatrix, feComposite, feMerge, feBlend, feDropShadow, feComponentTransfer, feConvolveMatrix, feMorphology, feDisplacementMap, feTile, feTurbulence (the SVG 1.1 reference algorithm) and feDiffuseLighting and feSpecularLighting with distant, point and spot lights, with SourceGraphic, SourceAlpha and named results as inputs, within the filter region and primitive subregions (`fontcraft_color::svg_filter`, `fontcraft_render::color`); clip paths of enclosing elements apply to the filter's result, as the SVG rendering model has it. An element whose filter uses feImage is drawn unfiltered, and the glyph's drawing carries one warning for it. Such warnings, and why a colour glyph is drawn as its outline, show under the text: the first with its glyph's name and a count of the others. Glyphs without colour in the compiled font, and colour glyphs past the drawing limits, are drawn as their outlines; when the colour font cannot be built, every glyph is an outline and the reason shows under the text."
+notes = "Documented in the handbook; not yet observed in the reference app. GlyphCraft compiles the shown master, or the instance the style pop-up names, with its colour tables and export switches on a thread of its own once editing pauses, and draws each colour glyph from that font (`glyphcraft_render::color`): COLR versions 0 and 1 with palette 0 of CPAL, SVG documents (gzip-compressed or not, with their embedded PNG and JPEG images, clip paths, masks, patterns and filters), sbix PNG and JPEG images, and CBDT strikes. An SVG document whose root gives a viewBox, width or height is fitted to the em square, as the OpenType SVG table specification defines. SVG filters are run by GlyphCraft's own filter code on the glyph's pixels: feGaussianBlur, feOffset, feFlood, feColorMatrix, feComposite, feMerge, feBlend, feDropShadow, feComponentTransfer, feConvolveMatrix, feMorphology, feDisplacementMap, feTile, feTurbulence (the SVG 1.1 reference algorithm) and feDiffuseLighting and feSpecularLighting with distant, point and spot lights, with SourceGraphic, SourceAlpha and named results as inputs, within the filter region and primitive subregions (`glyphcraft_color::svg_filter`, `glyphcraft_render::color`); clip paths of enclosing elements apply to the filter's result, as the SVG rendering model has it. An element whose filter uses feImage is drawn unfiltered, and the glyph's drawing carries one warning for it. Such warnings, and why a colour glyph is drawn as its outline, show under the text: the first with its glyph's name and a count of the others. Glyphs without colour in the compiled font, and colour glyphs past the drawing limits, are drawn as their outlines; when the colour font cannot be built, every glyph is an outline and the reason shows under the text."
 guesses = [
   "A glyph in more than one colour table is drawn from COLR, else SVG, else sbix, the order Edit View picks a glyph's colour layers in. Settled by exporting a glyph with palette, svg and iColor layers and looking at it in the reference's Text Preview.",
   "The sbix image is drawn from the smallest strike at least as large as the pixel size, else the largest, with its bottom left at the record's origin offsets from the glyph origin and no side bearing added. Settled by previewing an iColor font with two sizes at several text sizes in the reference.",
@@ -773,7 +773,7 @@ guesses = [
 observe = [
   "Palette font with an instance whose Export COLR Table is off: open Text Preview, choose the instance in the style pop-up and note whether the glyphs show as plain outlines.",
   "SVG font with a glyph filtered by feGaussianBlur and one by feImage: open Text Preview and note whether each filter shows, and whether the second glyph draws unfiltered.",
-  "SVG font with glyphs filtered by feTurbulence, feDiffuseLighting and feConvolveMatrix: open Text Preview at two sizes and compare the noise, the lighting and the convolution with FontCraft's.",
+  "SVG font with glyphs filtered by feTurbulence, feDiffuseLighting and feConvolveMatrix: open Text Preview at two sizes and compare the noise, the lighting and the convolution with GlyphCraft's.",
   "SVG font with a half-transparent glyph filtered by feConvolveMatrix with bias=0.5: note whether the colour gains half the bias where the glyph is half transparent.",
   "SVG font with a glyph filtered by feConvolveMatrix with kernelUnitLength=4: note whether the kernel cells grow with the text size.",
   "SVG font with a glyph lit by feSpotLight with limitingConeAngle=20: note whether the cone's edge is hard or soft.",
@@ -855,7 +855,7 @@ status = "handbook"
 guesses = [
   "The app's dark theme stands for the system's dark appearance. Settled by switching the reference's appearance setting that keeps window content light, and looking at the masters.",
 ]
-notes = "Documented in the handbook; not yet observed in the reference app. FontCraft uses Master Color Dark while its own theme is dark."
+notes = "Documented in the handbook; not yet observed in the reference app. GlyphCraft uses Master Color Dark while its own theme is dark."
 
 [[behavior]]
 id = "color.layered.instancePerMaster"
@@ -968,7 +968,7 @@ guesses = [
 id = "color.palette.editorIsTransactional"
 area = "color"
 milestone = "M11"
-summary = "Changes in the palette editor take effect only on OK; Cancel throws all of them away. In FontCraft the editor therefore produces one undoable change."
+summary = "Changes in the palette editor take effect only on OK; Cancel throws all of them away. In GlyphCraft the editor therefore produces one undoable change."
 ref = "Color Fonts › COLR/CPAL Fonts › Defining the Color Palette"
 notes = "Built in M11.15: OK runs the staged edits as one `command.batch`, one undo step; Cancel leaves the font as it was. Documented, not yet observed."
 status = "handbook"
@@ -1172,7 +1172,7 @@ milestone = "M11"
 summary = "Shadow, Inner Shadow and Pattern Image cannot be written to SVG. Only Filter › Glyph as Image respects them, in its PNG and PDF output; font export ignores them."
 ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs"
 status = "handbook"
-notes = "Documented in the handbook; not yet observed in the reference app. Built in M11.21: `glyph.exportArtwork` and `filter.glyphAsImage` draw a palette or full-colour layer in colour in PNG and PDF (`fontcraft_render::color::artwork`), with these effects; SVG pictures and font export leave them out. A PDF holds the effects as images at `pixelsPerEm`. Edit View does not draw them."
+notes = "Documented in the handbook; not yet observed in the reference app. Built in M11.21: `glyph.exportArtwork` and `filter.glyphAsImage` draw a palette or full-colour layer in colour in PNG and PDF (`glyphcraft_render::color::artwork`), with these effects; SVG pictures and font export leave them out. A PDF holds the effects as images at `pixelsPerEm`. Edit View does not draw them."
 guesses = [
   "A Shadow is the path's silhouette (fill and stroke) moved by the offset (font units, y up) and blurred by a Gaussian whose standard deviation is half the blur value, in the shadow colour, drawn just below the path and above the paths before it. Settled by exporting a square with a blur-0 shadow and a square with a blur-20 shadow through Glyph as Image and measuring the PNGs.",
   "An Inner Shadow is the outside of the path moved by the offset and blurred the same way, kept inside the path, over the fill and the pattern and below the stroke. Settled by exporting a square with an inner shadow through Glyph as Image.",
@@ -1247,7 +1247,7 @@ milestone = "M11"
 summary = "Full-colour layers are compiled to COLR version 1 when any of them needs a gradient: consecutive paths with the same attributes become one layer glyph, each layer glyph a PaintGlyph over a PaintSolid, PaintLinearGradient or PaintRadialGradient (PaintSweepGradient for conic gradients), grouped by PaintColrLayers, with a clip box per glyph. Colours that are not palette references are added once to every palette, numbered in the colour glyphs' source order (before a glyph order parameter), and referenced there with their alpha in CPAL."
 ref = "fontc fontbe/src/colr.rs, fontbe/src/cpal.rs; OpenType spec › COLR"
 status = "docs"
-notes = "Both oracles split runs of equal attributes and write the paints this way. Differences: fontc 1.0.0 reads full-colour attributes only on the master layer itself and ignores a separate Color layer (the usual case in the reference's files), which fontmake and FontCraft compile; fontmake adds each colour to the palettes again for every use and applies a translucent colour's alpha twice (in CPAL and in the paint), where FontCraft adds each colour once and applies its alpha once, as fontc does. Conic gradients and the extend modes come from the version 4 file format; neither oracle writes them. A master layer marked as full colour (how fontc's test sources store their paints) is read too, below the master's colour layers, as fontmake reads it. A full-colour glyph always gets layer glyphs `<base>.color<i>`; fontc paints the base glyph itself when the glyph has a single run. A palette reference's alpha goes into the paint; a colour of its own is an opaque paint over a CPAL row that holds its alpha."
+notes = "Both oracles split runs of equal attributes and write the paints this way. Differences: fontc 1.0.0 reads full-colour attributes only on the master layer itself and ignores a separate Color layer (the usual case in the reference's files), which fontmake and GlyphCraft compile; fontmake adds each colour to the palettes again for every use and applies a translucent colour's alpha twice (in CPAL and in the paint), where GlyphCraft adds each colour once and applies its alpha once, as fontc does. Conic gradients and the extend modes come from the version 4 file format; neither oracle writes them. A master layer marked as full colour (how fontc's test sources store their paints) is read too, below the master's colour layers, as fontmake reads it. A full-colour glyph always gets layer glyphs `<base>.color<i>`; fontc paints the base glyph itself when the glyph has a single run. A palette reference's alpha goes into the paint; a colour of its own is an opaque paint over a CPAL row that holds its alpha."
 guesses = [
   "A full-colour Color layer exports as COLR version 1 without any parameter, as both oracles do; the handbook names only SVG for these layers. Settled by exporting the full-colour test font from the reference with no parameters.",
   "A path on a full-colour layer with neither a fill colour nor a gradient, and not a stroke alone, is painted 50 % gray, the colour a new shape gets, and a fill or stroke colour with zero opacity paints nothing; fontc refuses such a path and fontmake strokes it 1 unit wide. Settled by exporting a full-colour path without paint attributes from the reference.",
@@ -1264,7 +1264,7 @@ status = "inferred"
 notes = "Follows fontmake (glyphsLib and ufo2ft) on a Glyphs source with such components: the referenced glyph gets a paint of its own in the BaseGlyphList even when it is one solid layer, so that the reference reaches it; the referencing glyph's clip box covers the referenced glyph's layer glyphs moved by the transform. fontc 1.0.0 writes no COLR for a Glyphs source whose colours are on Color layers rather than master layers, and follows a UFO's colour layer list, where glyphsLib's PaintColrGlyph is written as it is. A component of a glyph with only palette layers stays an outline, as glyphsLib keeps it. A reference that would lead back to its own glyph through such components, or nest more than 64 deep, or that names a glyph that does not export or paints nothing, is drawn as the component's outline in 50 % gray, with a warning. Edit View draws a reference as the referenced glyph's colour layers moved by the component's transform, following nested references, and falls back to the grey outline in the same cases; its fills count towards the referring glyph's drawing budget. The SVG table copies the referenced glyph's drawing into the referring glyph's document inside a group with the component's transform (documents are separate per glyph, so a `<use>` across them is not possible); a referenced glyph whose document comes from an svg layer has no drawing to copy, so the reference is its outline there, with a warning. Text Preview and Font View draw the compiled font, which follows it."
 guesses = [
   "The reference app writes a component of a colour glyph as a PaintColrGlyph of that glyph, as glyphsLib does, rather than as its outline. Settled by exporting a full-colour glyph holding a moved component of another full-colour glyph from the reference and reading its COLR.",
-  "Shapes keep their order on the layer: glyphsLib puts a layer's paths below its components, FontCraft keeps the order of the shapes, as fontc does for master layers. Settled by exporting a full-colour layer with a component below a path from the reference.",
+  "Shapes keep their order on the layer: glyphsLib puts a layer's paths below its components, GlyphCraft keeps the order of the shapes, as fontc does for master layers. Settled by exporting a full-colour layer with a component below a path from the reference.",
   "A component whose transform differs between masters is written with the default master's transform; fontmake would write a variable transform. Settled by a variable full-colour font with a moved colour component in the reference.",
   "A component of a colour glyph that Remove Glyphs or Keep Glyphs leaves out is drawn as its outline in its own layer glyph, with a warning, rather than stopping the export. Settled by exporting such a font from the reference with the referenced glyph removed.",
   "Color Layers to SVG writes a component of a colour glyph as a copy of that glyph's drawing moved by the component's transform, as the COLR reference draws it. Settled by exporting the same font with Color Layers to SVG from the reference and reading the SVG document of the referring glyph.",
@@ -1279,7 +1279,7 @@ milestone = "M11"
 summary = "The compiler writes COLR version 0 when every colour glyph is a plain stack of solid palette-indexed layers and version 1 as soon as any glyph needs gradients or other paints. This is the rule fontc applies; the reference app's own rule is unconfirmed."
 ref = "fontc fontbe/src/colr.rs"
 status = "docs"
-notes = "The two oracles differ. fontc 1.0.0 writes version 0 for full-colour layers with only solid fills and version 1 otherwise; fontmake writes version 1 for every full-colour glyph and version 0 only for palette layers. FontCraft follows fontc, because version 0 renders in more places; the difference from fontmake is listed in the M11 measures. The choice is made per glyph, as fontc makes it: in a version 1 table a glyph that is a stack of solid layers keeps version 0 base glyph and layer records, and only the other glyphs go into the BaseGlyphList. A palette reference with an alpha below 1 needs version 1, which has an alpha per paint."
+notes = "The two oracles differ. fontc 1.0.0 writes version 0 for full-colour layers with only solid fills and version 1 otherwise; fontmake writes version 1 for every full-colour glyph and version 0 only for palette layers. GlyphCraft follows fontc, because version 0 renders in more places; the difference from fontmake is listed in the M11 measures. The choice is made per glyph, as fontc makes it: in a version 1 table a glyph that is a stack of solid layers keeps version 0 base glyph and layer records, and only the other glyphs go into the BaseGlyphList. A palette reference with an alpha below 1 needs version 1, which has an alpha per paint."
 guesses = [
   "Solid-only full-colour layers export as COLR version 0, as fontc does, not version 1 as fontmake does. Settled by exporting the full-colour test font with only solid fills from the reference.",
 ]
@@ -1293,7 +1293,7 @@ summary = "In a variable font, gradient geometry and colour stops of full-colour
 ref = "Color Fonts"
 status = "docs"
 own = true
-notes = "fontmake 3.12.1 writes variable COLR for fontc's test source COLRv1-var (one region, PaintVarLinearGradient, no clip list); fontc 1.0.0 writes it static. The handbook is silent (open question 21). FontCraft follows fontmake: the k-th palette or full-colour layer of a master matches the k-th of the default master, and layer glyph i of a master's paint matches layer glyph i of the default's (both oracles match by position). A number of a paint or colour stop that differs between the masters gets a delta set in the ItemVariationStore and makes the paint its Var form, with one DeltaSetIndexMap entry per number of the paint (0xFFFFFFFF for those that do not vary), placed as fontTools places them; a glyph whose paints vary is written with version 1 paints even when it is a stack of solid layers. Layer glyphs become glyphs of the font before the outlines, with one layer per master, so gvar varies them; an intermediate palette layer becomes an intermediate layer of the layer glyph whose n-th occurrence of its palette row it is at its location, as fontc and glyphsLib pair them. A variable COLR has no clip list, as fontmake writes it. A static instance between masters interpolates its colour layers like master layers (intermediate palette layers included) and mixes their paint attributes with the master weights."
+notes = "fontmake 3.12.1 writes variable COLR for fontc's test source COLRv1-var (one region, PaintVarLinearGradient, no clip list); fontc 1.0.0 writes it static. The handbook is silent (open question 21). GlyphCraft follows fontmake: the k-th palette or full-colour layer of a master matches the k-th of the default master, and layer glyph i of a master's paint matches layer glyph i of the default's (both oracles match by position). A number of a paint or colour stop that differs between the masters gets a delta set in the ItemVariationStore and makes the paint its Var form, with one DeltaSetIndexMap entry per number of the paint (0xFFFFFFFF for those that do not vary), placed as fontTools places them; a glyph whose paints vary is written with version 1 paints even when it is a stack of solid layers. Layer glyphs become glyphs of the font before the outlines, with one layer per master, so gvar varies them; an intermediate palette layer becomes an intermediate layer of the layer glyph whose n-th occurrence of its palette row it is at its location, as fontc and glyphsLib pair them. A variable COLR has no clip list, as fontmake writes it. A static instance between masters interpolates its colour layers like master layers (intermediate palette layers included) and mixes their paint attributes with the master weights."
 guesses = [
   "Gradient geometry and stop colours vary when they differ between masters, as fontmake writes them. Settled by exporting the two-master palette font and a two-master gradient font as variable fonts from the reference.",
   "A master whose colour layers differ from the default master's in kind, count, palette rows, colours of their own or stop counts leaves the glyph's paints static towards that master, with a warning, and its layer glyph outlines take the default master's there; fontmake refuses such a font. Settled by exporting a variable font from the reference with one master missing a colour layer.",
@@ -1312,7 +1312,7 @@ summary = "COLR has no stroke paint, so a stroked path on a full-colour layer mu
 ref = "OpenType spec › COLR"
 status = "inferred"
 own = true
-notes = "fontc 1.0.0 refuses a stroked colour path; fontmake outlines centred strokes with butt caps and miter joins and refuses other stroke positions. FontCraft expands every stroke with its own stroke code, position, caps and joins included, so it goes beyond both."
+notes = "fontc 1.0.0 refuses a stroked colour path; fontmake outlines centred strokes with butt caps and miter joins and refuses other stroke positions. GlyphCraft expands every stroke with its own stroke code, position, caps and joins included, so it goes beyond both."
 guesses = [
   "A stroke becomes its own layer glyph painted in the stroke colour, above the path's fill, expanded with the path's stroke position, caps and joins. Settled by exporting the full-colour test font from the reference.",
 ]
@@ -1356,7 +1356,7 @@ status = "handbook"
 id = "color.sbix.sameAspectRatio"
 area = "color"
 milestone = "M11"
-summary = "All sizes of one glyph's image must have the same width-to-height ratio; a square 512 px image requires square images at every other size. FontCraft should warn when the ratios differ."
+summary = "All sizes of one glyph's image must have the same width-to-height ratio; a square 512 px image requires square images at every other size. GlyphCraft should warn when the ratios differ."
 ref = "Color Fonts › sbix Fonts › Preparing Images"
 status = "handbook"
 guesses = [
@@ -1432,7 +1432,7 @@ milestone = "M11"
 summary = "iColor and svg layers have no advance width of their own: a new width on the master layer applies to all its iColor layers and to its svg layer as well."
 ref = "Color Fonts › sbix Fonts › Adding Images to Glyphs; SVG Color Fonts › Importing Existing SVG Files"
 status = "handbook"
-notes = "Built in M11.3. FontCraft keeps the widths equal in the engine: a width change on a master layer writes the same width to its colour layers in the same undo step, and export reads the master layer's width."
+notes = "Built in M11.3. GlyphCraft keeps the widths equal in the engine: a width change on a master layer writes the same width to its colour layers in the same undo step, and export reads the master layer's width."
 guesses = [
   "Palette and full-colour layers follow the master's width as iColor and svg layers do. Settled by changing a master width in the reference with a palette layer present.",
 ]
@@ -1445,7 +1445,7 @@ milestone = "M11"
 summary = "An sbix table is written automatically whenever the font contains iColor layers: one strike per distinct pixel size, holding each glyph's image for that size. Placed images on ordinary layers are not exported."
 ref = "Color Fonts › sbix Fonts › Exporting; Edit View › Images › Adding Images"
 status = "handbook"
-notes = "Neither oracle builds sbix (both ignore `sbixSize` layers silently) and no corpus source has an iColor layer; nanoemoji's sbix output gives the table layout (version 1, flags 1, 72 pixels per inch). write-fonts' sbix types leave the strike layout to the caller, so FontCraft serialises the table itself."
+notes = "Neither oracle builds sbix (both ignore `sbixSize` layers silently) and no corpus source has an iColor layer; nanoemoji's sbix output gives the table layout (version 1, flags 1, 72 pixels per inch). write-fonts' sbix types leave the strike layout to the caller, so GlyphCraft serialises the table itself."
 guesses = [
   "A glyph whose image file is missing at export is left out of that strike, with a warning naming the glyph and the file. Settled by exporting the sbix test font from the reference with one file moved away.",
   "The origin offsets are the bottom-left corner of the image's box on the iColor layer, in strike pixels from the glyph origin, rounded; the advance width comes from the master layer. Settled by reading sbix from the reference export of a glyph whose image was moved.",
@@ -1471,7 +1471,7 @@ status = "handbook"
 guesses = [
   "Each bitmap becomes an `<image>` element with embedded PNG data, placed where the image sits on its iColor layer. Settled by exporting the sbix test font with SBIX to SVG from the reference.",
 ]
-notes = "Documented but not yet observed. `fontcraft_color::svg::bitmap_document` writes the `<image>` element with the iColor layer's image transform after a flip at the image height; JPEG data is embedded as JPEG. A TIFF image is converted to PNG first; one that cannot be decoded is left out with a warning."
+notes = "Documented but not yet observed. `glyphcraft_color::svg::bitmap_document` writes the `<image>` element with the iColor layer's image transform after a flip at the image height; JPEG data is embedded as JPEG. A TIFF image is converted to PNG first; one that cannot be decoded is left out with a warning."
 observe = ["sbix font: export an instance with SBIX to SVG set to 100 and read the SVG table; note how each document places its <image> element (position, size, transform)."]
 
 [[behavior]]
@@ -1481,7 +1481,7 @@ milestone = "M11"
 summary = "For SBIX to SVG the layer is chosen per glyph: the iColor layer of exactly the requested size if present, otherwise the smallest one larger than it, otherwise the largest one below it."
 ref = "Color Fonts › sbix Fonts › Exporting"
 status = "handbook"
-notes = "Documented but not yet observed. `fontcraft_color::strike::pick_size` makes the choice; the export plan calls it per glyph."
+notes = "Documented but not yet observed. `glyphcraft_color::strike::pick_size` makes the choice; the export plan calls it per glyph."
 observe = ["sbix font: export an instance with SBIX to SVG set to 100 and read the SVG table; note which iColor size each glyph uses."]
 
 [[behavior]]
@@ -1496,11 +1496,11 @@ status = "handbook"
 id = "color.export.cbdtNotInReference"
 area = "compile"
 milestone = "M11"
-summary = "The chapter has no CBDT/CBLC workflow; the only bitmap output it describes is sbix. FontCraft builds CBDT/CBLC from the same iColor layers as an export option of its own (off by default; an export dialog checkbox and a command-line flag, not a custom parameter), with its own table writer."
+summary = "The chapter has no CBDT/CBLC workflow; the only bitmap output it describes is sbix. GlyphCraft builds CBDT/CBLC from the same iColor layers as an export option of its own (off by default; an export dialog checkbox and a command-line flag, not a custom parameter), with its own table writer."
 ref = "Color Fonts › sbix Fonts"
 status = "inferred"
 own = true
-notes = "Decided in docs/plans/M11.md § 7, question 2 (a), package M11.11 (crates/compile/src/color/cbdt.rs). nanoemoji's `cbdt` output (CBLC and CBDT version 3, index subtable format 1, glyph bitmap format 17) is the layout oracle; the writer's test compares its bytes with what fontTools compiles from the objects nanoemoji builds. The strikes are the sbix strikes; the metrics follow each image's placement on its layer as sbix's origin offsets do. The option is `cbdt` on `font.compile`, `file.exportStatic`, `file.exportAll` and `color.describeExport`, the CBDT checkbox on the Export dialog's OTF tab, the `cbdt` setting of export profiles (`file.saveExportProfile`, used by `file.exportWithProfiles`) and `--cbdt` on `fontcraft-cli compile`; variable exports never write the tables."
+notes = "Decided in docs/plans/M11.md § 7, question 2 (a), package M11.11 (crates/compile/src/color/cbdt.rs). nanoemoji's `cbdt` output (CBLC and CBDT version 3, index subtable format 1, glyph bitmap format 17) is the layout oracle; the writer's test compares its bytes with what fontTools compiles from the objects nanoemoji builds. The strikes are the sbix strikes; the metrics follow each image's placement on its layer as sbix's origin offsets do. The option is `cbdt` on `font.compile`, `file.exportStatic`, `file.exportAll` and `color.describeExport`, the CBDT checkbox on the Export dialog's OTF tab, the `cbdt` setting of export profiles (`file.saveExportProfile`, used by `file.exportWithProfiles`) and `--cbdt` on `glyphcraft-cli compile`; variable exports never write the tables."
 guesses = [
   "Each iColor size is one CBLC strike holding one index subtable per run of consecutive glyph ids, where nanoemoji writes a separate strike per run; a renderer test with glyphs that are not consecutive would settle which renderers draw.",
   "A strike's line metrics span its bitmaps (the highest top as ascender, the lowest bottom as descender, the widest advance as widthMax), where nanoemoji derives them from the font's ascender and descender; comparing line spacing on Android at the strike size would settle it.",
@@ -1550,7 +1550,7 @@ guesses = [
   "The placed SVG's transform is written as a group transform inside the glyph's document, combined with the y flip at the baseline; the SVG's own content is kept as usvg normalises it. Settled by exporting the SVG test font with a moved and scaled svg layer from the reference.",
   "The SVG file's bottom left sits at the image origin on the layer, one SVG user unit per font unit before the image transform, and content outside the file's width and height is not clipped. Settled by placing a file with content outside its view box on an svg layer in the reference and reading the exported document.",
 ]
-notes = "Documented but not yet observed. `fontcraft_color::svg_import::import` writes the file's content inside `<g transform=\"matrix(…)\">`, the layer's image transform after a flip at the file's height, within the `glyph<ID>` group."
+notes = "Documented but not yet observed. `glyphcraft_color::svg_import::import` writes the file's content inside `<g transform=\"matrix(…)\">`, the layer's image transform after a flip at the file's height, within the `glyph<ID>` group."
 observe = ["SVG font: move and scale the svg layer's image, export and read F's SVG document; note how the placement appears in the document."]
 
 [[behavior]]

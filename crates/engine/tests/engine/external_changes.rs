@@ -4,8 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::external_changes::changed_on_disk;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::external_changes::changed_on_disk;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -15,7 +15,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 /// A new font saved as a package (one file per glyph) in a fresh folder, then opened in a
 /// session of its own.
 fn saved(name: &str) -> (PathBuf, PathBuf, Session) {
-    let dir = std::env::temp_dir().join(format!("fontcraft-external-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-external-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Test.glyphspackage");

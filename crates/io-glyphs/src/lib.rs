@@ -19,12 +19,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_model::{
+use glyphcraft_model::{
     Anchor, Axis, Extra, Family, Features, Font, FontInfo, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernGroups, KernTable, Kerning,
     Layer, Master, MasterKerning, MetricDef, MetricValue, ModelError, PropertyValue, RawShape, Shape, Snippet, Source, SourceFormat,
 };
-use fontcraft_plist::openstep::{self, Dialect};
-use fontcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
+use glyphcraft_plist::openstep::{self, Dialect};
+use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
 mod design;
 mod glyph;
@@ -44,7 +44,7 @@ pub use package::{Files, glyph_file_stem, read_package, read_package_reporting, 
 #[derive(Debug, thiserror::Error)]
 pub enum GlyphsError {
     #[error(transparent)]
-    Syntax(#[from] fontcraft_plist::Error),
+    Syntax(#[from] glyphcraft_plist::Error),
     #[error("{at}: {message}")]
     Bad { at: String, message: String },
     #[error("not supported yet: {0}")]
@@ -135,7 +135,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     for (i, a) in font.axes.iter().enumerate() {
         let mut parts = Vec::new();
         if let Some(r) = a.range {
-            let m = fontcraft_model::axes::mapping(font, i);
+            let m = glyphcraft_model::axes::mapping(font, i);
             if (m.minimum(), m.default, m.maximum()) != (r.minimum, r.default, r.maximum) {
                 parts.push("its range");
             }
@@ -188,7 +188,7 @@ fn into_extra(d: Dict) -> Extra {
 /// The prefix of the key under which an object keeps a value as read, when a field holds it
 /// but the writer would lay it out otherwise (a one-line dictionary or list). [`finish`] writes
 /// the value as read while the field still gives it.
-pub const LAYOUT_KEY: &str = "com.fontcraft.glyphsLayout.";
+pub const LAYOUT_KEY: &str = "com.glyphcraft.glyphsLayout.";
 
 fn text_in(v: &Value, dialect: Dialect) -> String {
     let mut out = String::new();
@@ -301,7 +301,7 @@ fn as_pair(v: &Value, at: &str) -> Result<(f64, f64)> {
 
 /// The family name of a version 4 file, which keeps it among the `properties`: the first value
 /// of `familyNames`.
-fn v4_family_name(props: &fontcraft_model::Properties) -> Option<String> {
+fn v4_family_name(props: &glyphcraft_model::Properties) -> Option<String> {
     match &props.get("familyNames")?.value {
         PropertyValue::Localized(v) => v.first().map(|l| l.value.clone()),
         PropertyValue::Single(s) => Some(s.clone()),
@@ -333,7 +333,7 @@ fn take_font_info(d: &mut Dict) -> Result<FontInfo> {
 /// fills its property when the file has none, as fontc reads them. The key stays in the font's
 /// extra data, and [`without_kept_v2_names`] keeps the writer from writing the name twice. The
 /// keys taken.
-fn v2_names_as_properties(root: &Dict, properties: &mut fontcraft_model::Properties) -> Vec<String> {
+fn v2_names_as_properties(root: &Dict, properties: &mut glyphcraft_model::Properties) -> Vec<String> {
     let mut taken = Vec::new();
     for (key, property, localized) in v2::NAMES {
         if properties.get(property).is_none()
@@ -349,7 +349,7 @@ fn v2_names_as_properties(root: &Dict, properties: &mut fontcraft_model::Propert
 /// The native entry of the font's extra data that lists the version 2 top-level keys of a version
 /// 3 or 4 file the reader took a value from (a name's property, a setting). It starts with
 /// [`LAYOUT_KEY`], as it records where the file had those values, but [`finish`] never writes it.
-pub(crate) const V2_KEYS: &str = "com.fontcraft.glyphsLayout.#v2TopLevel";
+pub(crate) const V2_KEYS: &str = "com.glyphcraft.glyphsLayout.#v2TopLevel";
 
 /// The version 2 top-level keys the reader took a value from ([`V2_KEYS`]).
 fn taken_v2_keys(extra: &Extra) -> Vec<String> {
@@ -378,9 +378,9 @@ fn top_level_v2_settings(root: &Dict) -> Dict {
 /// override them on reading), and the keys are dropped from `extra`, as is a key whose setting
 /// was cleared.
 fn v2_settings_to_write<'a>(
-    settings: &'a fontcraft_model::Settings,
+    settings: &'a glyphcraft_model::Settings,
     extra: &mut std::borrow::Cow<'_, Extra>,
-) -> std::borrow::Cow<'a, fontcraft_model::Settings> {
+) -> std::borrow::Cow<'a, glyphcraft_model::Settings> {
     let keys: Vec<String> =
         taken_v2_keys(extra).into_iter().filter(|k| info::V2_SETTINGS.contains(&k.as_str()) && extra.get(Family::Glyphs, k).is_some()).collect();
     if keys.is_empty() {
@@ -399,23 +399,23 @@ fn v2_settings_to_write<'a>(
 }
 
 /// Whether the property holds `text` and nothing else, as a version 2 top-level name gives it.
-fn holds_v2_name(p: &fontcraft_model::Property, text: &str) -> bool {
+fn holds_v2_name(p: &glyphcraft_model::Property, text: &str) -> bool {
     match &p.value {
         PropertyValue::Single(s) => s == text,
-        PropertyValue::Localized(v) => matches!(v.as_slice(), [only] if only.language == fontcraft_model::DEFAULT_LANGUAGE && only.value == text),
+        PropertyValue::Localized(v) => matches!(v.as_slice(), [only] if only.language == glyphcraft_model::DEFAULT_LANGUAGE && only.value == text),
     }
 }
 
 /// The properties to write: those [`v2_names_as_properties`] made from a top-level key that
 /// still holds the same text are left out (the key is written instead).
-fn without_kept_v2_names<'a>(properties: &'a fontcraft_model::Properties, extra: &Extra) -> std::borrow::Cow<'a, fontcraft_model::Properties> {
-    let kept = |p: &fontcraft_model::Property| {
+fn without_kept_v2_names<'a>(properties: &'a glyphcraft_model::Properties, extra: &Extra) -> std::borrow::Cow<'a, glyphcraft_model::Properties> {
+    let kept = |p: &glyphcraft_model::Property| {
         v2::NAMES.iter().any(|(key, property, _)| {
             p.key == *property && extra.get(Family::Glyphs, key).and_then(Value::as_str).is_some_and(|text| holds_v2_name(p, text))
         })
     };
     if properties.0.iter().any(kept) {
-        std::borrow::Cow::Owned(fontcraft_model::Properties(properties.0.iter().filter(|p| !kept(p)).cloned().collect()))
+        std::borrow::Cow::Owned(glyphcraft_model::Properties(properties.0.iter().filter(|p| !kept(p)).cloned().collect()))
     } else {
         std::borrow::Cow::Borrowed(properties)
     }
@@ -424,7 +424,7 @@ fn without_kept_v2_names<'a>(properties: &'a fontcraft_model::Properties, extra:
 /// The font's extra data without the version 2 names whose property was deleted, or edited after
 /// the reader made it from the key: writing the key back would bring the property back on
 /// reopening, or leave a stale name beside the edited one.
-pub(crate) fn without_stale_v2_names<'a>(properties: &fontcraft_model::Properties, extra: &'a Extra) -> std::borrow::Cow<'a, Extra> {
+pub(crate) fn without_stale_v2_names<'a>(properties: &glyphcraft_model::Properties, extra: &'a Extra) -> std::borrow::Cow<'a, Extra> {
     let taken = taken_v2_keys(extra);
     let stale = |key: &str, property: &str| {
         let Some(text) = extra.get(Family::Glyphs, key).and_then(Value::as_str) else { return false };
@@ -454,7 +454,7 @@ pub(crate) fn take_plain_string(d: &mut Dict, key: &str) -> Option<String> {
 
 /// The parts of the font information every version writes the same way, with the font's
 /// parameters as `params` (version 2 may rewrite its `Axes` parameter).
-pub(crate) fn push_font_info_common(e: &mut Vec<(Str, Value)>, font: &Font, params: &fontcraft_model::Params) {
+pub(crate) fn push_font_info_common(e: &mut Vec<(Str, Value)>, font: &Font, params: &glyphcraft_model::Params) {
     if let Some(v) = &font.source.app_version {
         e.push((".appVersion".into(), string(v)));
     }
@@ -606,9 +606,9 @@ fn write_kern_table(t: &KernTable) -> Result<Value> {
         for f in &m.firsts {
             let mut seconds = Dict::new();
             for (s, v) in &f.seconds {
-                seconds.entries.push((Str::new(fontcraft_model::glyphs_side(s).as_ref()), num(*v, "kerning")?));
+                seconds.entries.push((Str::new(glyphcraft_model::glyphs_side(s).as_ref()), num(*v, "kerning")?));
             }
-            firsts.entries.push((Str::new(fontcraft_model::glyphs_side(&f.first).as_ref()), Value::Dict(seconds)));
+            firsts.entries.push((Str::new(glyphcraft_model::glyphs_side(&f.first).as_ref()), Value::Dict(seconds)));
         }
         masters.entries.push((Str::new(m.master.as_str()), Value::Dict(firsts)));
     }
@@ -744,7 +744,7 @@ const USE_LINE_BREAKS: &str = "Use Line Breaks";
 /// The prefixes, the classes (the font's groups after the feature classes) and the features.
 fn push_features(e: &mut Vec<(Str, Value)>, font: &Font, tag_key: &str) {
     let f = &font.features;
-    let raw_lines = font.info.params.get(USE_LINE_BREAKS).and_then(fontcraft_model::param_flag) == Some(true);
+    let raw_lines = font.info.params.get(USE_LINE_BREAKS).and_then(glyphcraft_model::param_flag) == Some(true);
     let classes = groups::classes(font);
     for (key, list_of, name_key) in
         [("featurePrefixes", f.prefixes.as_slice(), "name"), ("classes", &classes, "name"), ("features", f.features.as_slice(), tag_key)]
@@ -985,7 +985,7 @@ fn read_glyph(v: Value, at: &str, version: i64) -> Result<Glyph> {
         Some(v) => as_items(v, &at)?.into_iter().map(|l| read_layer(l, &at, u32::try_from(version).unwrap_or(3))).collect::<Result<_>>()?,
         None => Vec::new(),
     };
-    Ok(Glyph { name, unicodes, export, kern_groups, info: fontcraft_model::Rare::new(info), layers, file_name: None, extra: into_extra(d) })
+    Ok(Glyph { name, unicodes, export, kern_groups, info: glyphcraft_model::Rare::new(info), layers, file_name: None, extra: into_extra(d) })
 }
 
 fn code_points(v: &Value) -> Option<Vec<u32>> {
@@ -1066,7 +1066,7 @@ fn read_layer(v: Value, at: &str, version: u32) -> Result<Layer> {
         None => Vec::new(),
     };
     let info = layer::take_layer_info(&mut d, version, &SHAPES);
-    Ok(Layer { id, master, width, shapes, anchors, info: fontcraft_model::Rare::new(info), extra: into_extra(d) })
+    Ok(Layer { id, master, width, shapes, anchors, info: glyphcraft_model::Rare::new(info), extra: into_extra(d) })
 }
 
 pub(crate) fn raw(value: Value) -> Shape {
@@ -1132,12 +1132,12 @@ fn finish(mut entries: Vec<(Str, Value)>, extra: &Extra) -> Dict {
 /// adding the property when the file has none.
 /// The properties with the family name as the first value of `familyNames` (added first when
 /// there is none).
-fn sync_v4_family_name(props: &fontcraft_model::Properties, family: &str) -> fontcraft_model::Properties {
+fn sync_v4_family_name(props: &glyphcraft_model::Properties, family: &str) -> glyphcraft_model::Properties {
     let mut props = props.clone();
     if v4_family_name(&props).as_deref() == Some(family) {
         return props;
     }
-    let value = || fontcraft_model::Localized { language: fontcraft_model::DEFAULT_LANGUAGE.into(), value: family.into(), extra: Extra::new() };
+    let value = || glyphcraft_model::Localized { language: glyphcraft_model::DEFAULT_LANGUAGE.into(), value: family.into(), extra: Extra::new() };
     match props.0.iter_mut().find(|p| p.key == "familyNames") {
         Some(p) => match &mut p.value {
             PropertyValue::Localized(v) => match v.first_mut() {
@@ -1148,7 +1148,7 @@ fn sync_v4_family_name(props: &fontcraft_model::Properties, family: &str) -> fon
         },
         None => props
             .0
-            .insert(0, fontcraft_model::Property { key: "familyNames".into(), value: PropertyValue::Localized(vec![value()]), extra: Extra::new() }),
+            .insert(0, glyphcraft_model::Property { key: "familyNames".into(), value: PropertyValue::Localized(vec![value()]), extra: Extra::new() }),
     }
     props
 }
@@ -1324,7 +1324,7 @@ fn quadratic_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
 }
 
 /// A matrix as the format's component fields, applied as translate · slant · rotate · scale
-/// ([`fontcraft_model::Transform::affine`]); `None` for a singular matrix. Ported from
+/// ([`glyphcraft_model::Transform::affine`]); `None` for a singular matrix. Ported from
 /// glyphsLib's `decomposeGlyphs3Transform` (Apache-2.0): of the slants that leave a rotation and
 /// a scale, the one without a vertical slant is preferred, then the gentlest; a mirror is a
 /// negative horizontal scale rather than a turn by 180°.
@@ -1366,7 +1366,7 @@ pub(crate) fn decompose([a, b, c, d, dx, dy]: [f64; 6]) -> Option<Decomposed> {
         let angle = n10.atan2(n00);
         let sy = -angle.sin() * n01 + angle.cos() * n11;
         let fields: Decomposed = ((dx, dy), (sx, sy), angle.to_degrees(), (kx.atan().to_degrees(), ky.atan().to_degrees()));
-        let t = fontcraft_model::Transform::Decomposed { pos: fields.0, scale: fields.1, angle: fields.2, slant: fields.3 };
+        let t = glyphcraft_model::Transform::Decomposed { pos: fields.0, scale: fields.1, angle: fields.2, slant: fields.3 };
         let m = t.affine().as_coeffs();
         if !close([m[0], m[1], m[2], m[3]], [a, b, c, d]) {
             continue;
@@ -1392,7 +1392,7 @@ fn tidy(fields: Decomposed, m: [f64; 4]) -> Decomposed {
     for decimals in 4..=10 {
         let f = 10f64.powi(decimals);
         let r = |v: f64| (v * f).round() / f;
-        let t = fontcraft_model::Transform::Decomposed { pos, scale: (r(scale.0), r(scale.1)), angle: r(angle), slant: (r(slant.0), r(slant.1)) };
+        let t = glyphcraft_model::Transform::Decomposed { pos, scale: (r(scale.0), r(scale.1)), angle: r(angle), slant: (r(slant.0), r(slant.1)) };
         let c = t.affine().as_coeffs();
         let magnitude = m.iter().fold(1.0f64, |x, v| x.max(v.abs()));
         if c.iter().zip(&m).all(|(p, q)| (p - q).abs() <= 1e-12 * magnitude) {
@@ -1407,7 +1407,7 @@ mod tests;
 
 /// How many objects of the font have a boolean somewhere in their user data.
 fn bool_user_data(font: &Font) -> usize {
-    use fontcraft_model::UserData;
+    use glyphcraft_model::UserData;
     let has = |u: &UserData| {
         let mut found = false;
         Value::Dict(u.0.clone()).visit(&mut |v| found |= matches!(v, Value::Bool(_)));
@@ -1421,8 +1421,8 @@ fn bool_user_data(font: &Font) -> usize {
             n += usize::from(has(&l.info.user_data));
             for s in &l.shapes {
                 match s {
-                    fontcraft_model::Shape::Path(p) => n += p.nodes.iter().filter(|x| has(&x.info.user_data)).count(),
-                    fontcraft_model::Shape::Component(c) => n += usize::from(has(&c.info.user_data)),
+                    glyphcraft_model::Shape::Path(p) => n += p.nodes.iter().filter(|x| has(&x.info.user_data)).count(),
+                    glyphcraft_model::Shape::Component(c) => n += usize::from(has(&c.info.user_data)),
                     _ => {}
                 }
             }

@@ -1,12 +1,12 @@
 //! CID-keyed CFF output (M12.41; rows `compile.cidKeyedFonts`, `compile.cidCmapResources`,
 //! `export.cidMapping`, the ROS custom parameter).
 //!
-//! A source is CID-keyed when it holds a character collection (`fontcraft_model::cid`: the ROS,
+//! A source is CID-keyed when it holds a character collection (`glyphcraft_model::cid`: the ROS,
 //! the glyph-to-CID map, the sub-fonts and their `FDArraySelect` groups), or when its export has
 //! the `ROS` custom parameter. The parameter names the collection; a glyph named `cid<number>`
 //! takes that CID, another glyph the CID the Unicode CMap file gives its code point, and the rest
 //! are appended, as the CID map's left-out glyphs are. Its CFF build then
-//! writes a CID-keyed table ([`fontcraft_cff::cid`]) as AFDKO's makeotf 5.0.1 builds one from a
+//! writes a CID-keyed table ([`glyphcraft_cff::cid`]) as AFDKO's makeotf 5.0.1 builds one from a
 //! CID-keyed UFO (observed on synthetic sources):
 //!
 //! | Part | What is written |
@@ -22,9 +22,9 @@
 //! The CMap options and the script heuristic follow AFDKO's `python/afdko/makeotf.py` 5.0.1
 //! (Apache-2.0, see `NOTICE`).
 //!
-//! FontCraft ships no CMap files (`docs/plans/M12.md` § 7, question 6 (a)): the caller reads them
+//! GlyphCraft ships no CMap files (`docs/plans/M12.md` § 7, question 6 (a)): the caller reads them
 //! from the paths the user gives and hands over their bytes in [`CidOptions`]. makeotf refuses
-//! to build a CID-keyed font without a Unicode CMap; FontCraft encodes the source's code points
+//! to build a CID-keyed font without a Unicode CMap; GlyphCraft encodes the source's code points
 //! instead.
 
 pub mod cmap;
@@ -32,10 +32,10 @@ pub mod uvs;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use fontcraft_cff::{self as cff, Number, PrivateDict, Widths};
-use fontcraft_model::cid::{CidFont, MAX_CID, Ros};
-use fontcraft_model::plist::Dict;
-use fontcraft_model::{Font, Params, Resolved, ResolvedGlyph};
+use glyphcraft_cff::{self as cff, Number, PrivateDict, Widths};
+use glyphcraft_model::cid::{CidFont, MAX_CID, Ros};
+use glyphcraft_model::plist::Dict;
+use glyphcraft_model::{Font, Params, Resolved, ResolvedGlyph};
 use read_fonts::FontRef;
 use write_fonts::FontBuilder;
 use write_fonts::types::Tag;
@@ -416,7 +416,7 @@ pub(crate) fn build(
     }
     let autohint = settings.as_ref().is_some_and(|s| s.autohint.unwrap_or(hinting.autohint));
     let mut dict_warnings = Vec::new();
-    let dicts: Vec<Option<fontcraft_autohint::FdDict>> = font_dicts
+    let dicts: Vec<Option<glyphcraft_autohint::FdDict>> = font_dicts
         .iter()
         .map(|fd| {
             settings

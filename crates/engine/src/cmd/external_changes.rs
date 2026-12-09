@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::{Font, Glyph, GlyphTable, Layer};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
 use serde_json::{Value, json};
 
 use super::{CommandSpec, cmd};
@@ -794,7 +794,7 @@ mod tests {
     /// A glyph whose text difference passes the line limit is listed cut, and says so.
     #[test]
     fn a_long_glyph_text_difference_is_marked_cut() {
-        use fontcraft_model::{Node, NodeKind, Path, Shape};
+        use glyphcraft_model::{Node, NodeKind, Path, Shape};
         let cur = Session::with_document().font().unwrap().clone();
         let mut disk = cur.clone();
         {

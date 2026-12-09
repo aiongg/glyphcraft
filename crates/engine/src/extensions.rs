@@ -36,8 +36,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use fontcraft_plugins::reporter::ReporterCache;
-use fontcraft_plugins::{FolderReport, Kind, Plugin, Registry};
+use glyphcraft_plugins::reporter::ReporterCache;
+use glyphcraft_plugins::{FolderReport, Kind, Plugin, Registry};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -390,7 +390,7 @@ pub fn stamp_modules_folder(dir: &Path) -> FolderStamps {
 
 /// Reads a module file, refusing one over the module size limit without reading the rest.
 pub fn read_module_file(path: &Path) -> Result<Vec<u8>, String> {
-    let max = fontcraft_plugins::error::MAX_MODULE_BYTES;
+    let max = glyphcraft_plugins::error::MAX_MODULE_BYTES;
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     let cap = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
@@ -402,7 +402,7 @@ pub fn read_module_file(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// Reads the module files directly in `dir`: their stamps and contents, at most
-/// [`MAX_MODULES_FOLDER_BYTES`] in all and [`fontcraft_plugins::error::MAX_INSTALLED`] files.
+/// [`MAX_MODULES_FOLDER_BYTES`] in all and [`glyphcraft_plugins::error::MAX_INSTALLED`] files.
 pub fn read_modules_folder(dir: &Path) -> (FolderStamps, Vec<FolderFile>) {
     let stamps = stamp_modules_folder(dir);
     let mut left = MAX_MODULES_FOLDER_BYTES;
@@ -411,8 +411,8 @@ pub fn read_modules_folder(dir: &Path) -> (FolderStamps, Vec<FolderFile>) {
         .iter()
         .enumerate()
         .map(|(i, stamp)| {
-            let bytes = if i >= fontcraft_plugins::error::MAX_INSTALLED {
-                Err(format!("not read: at most {} modules can be installed", fontcraft_plugins::error::MAX_INSTALLED))
+            let bytes = if i >= glyphcraft_plugins::error::MAX_INSTALLED {
+                Err(format!("not read: at most {} modules can be installed", glyphcraft_plugins::error::MAX_INSTALLED))
             } else if stamp.size > left {
                 Err(format!("not read: the Modules folder holds more than {} MiB of modules", MAX_MODULES_FOLDER_BYTES >> 20))
             } else {
@@ -450,7 +450,7 @@ pub fn read_switches(dir: &Path) -> Result<BTreeMap<String, bool>, String> {
 
 /// Writes `switches` to the Modules folder `dir` (creating it when missing).
 pub fn save_switches(dir: &Path, switches: &BTreeMap<String, bool>) -> Result<(), String> {
-    fontcraft_format::output::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    glyphcraft_format::output::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let text = serde_json::to_string_pretty(&json!({"version": 1, "modules": switches})).map_err(|e| e.to_string())?;
     write_file(&dir.join(SWITCHES_FILE), text.as_bytes())
 }
@@ -458,7 +458,7 @@ pub fn save_switches(dir: &Path, switches: &BTreeMap<String, bool>) -> Result<()
 /// Writes `bytes` to `path` in one step where the platform allows it.
 pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     #[cfg(not(target_arch = "wasm32"))]
-    let written = fontcraft_format::write_atomic(path, bytes).map_err(|e| e.to_string());
+    let written = glyphcraft_format::write_atomic(path, bytes).map_err(|e| e.to_string());
     // The web build has no folders; a plain write keeps it compiling.
     #[cfg(target_arch = "wasm32")]
     let written = std::fs::write(path, bytes).map_err(|e| e.to_string());
@@ -470,7 +470,7 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
 pub fn move_out_of_folder(dir: &Path, file: &str) -> Result<PathBuf, String> {
     let from = dir.join(file);
     let removed = dir.parent().unwrap_or(dir).join(REMOVED_FOLDER);
-    fontcraft_format::output::create_dir_all(&removed).map_err(|e| format!("{}: {e}", removed.display()))?;
+    glyphcraft_format::output::create_dir_all(&removed).map_err(|e| format!("{}: {e}", removed.display()))?;
     // A macro in a subfolder lands directly in the Removed folder.
     let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
     let (stem, ext) = match name.rsplit_once('.') {
@@ -486,9 +486,9 @@ pub fn move_out_of_folder(dir: &Path, file: &str) -> Result<PathBuf, String> {
         to = removed.join(format!("{stem} {n}{ext}"));
         n += 1;
     }
-    fontcraft_format::output::rename(&from, &to).map_err(|e| format!("cannot move {} to {}: {e}", from.display(), to.display()))?;
-    if !fontcraft_format::output::dry_run() {
-        fontcraft_format::written::record(&to);
+    glyphcraft_format::output::rename(&from, &to).map_err(|e| format!("cannot move {} to {}: {e}", from.display(), to.display()))?;
+    if !glyphcraft_format::output::dry_run() {
+        glyphcraft_format::written::record(&to);
     }
     Ok(to)
 }
@@ -695,11 +695,11 @@ mod module_checks {
     use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
     use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-    use fontcraft_audit::{Finding as AuditFinding, Location, Severity as AuditSeverity, matches_pattern};
-    use fontcraft_model::{Font, Glyph, Layer};
-    use fontcraft_plugins::check::{Severity as ModuleSeverity, parse_findings};
-    use fontcraft_plugins::layer_json::LayerInput;
-    use fontcraft_plugins::{Kind, Plugin};
+    use glyphcraft_audit::{Finding as AuditFinding, Location, Severity as AuditSeverity, matches_pattern};
+    use glyphcraft_model::{Font, Glyph, Layer};
+    use glyphcraft_plugins::check::{Severity as ModuleSeverity, parse_findings};
+    use glyphcraft_plugins::layer_json::LayerInput;
+    use glyphcraft_plugins::{Kind, Plugin};
     use serde_json::{Value, json};
 
     use super::ExtensionState;

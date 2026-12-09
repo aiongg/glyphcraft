@@ -17,8 +17,8 @@
 //!   user settings, so Cancel leaves it as it was. The scripts offered are those of the language data and the default
 //!   ones.
 
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::math_base::{AssemblyPart, BaseAxis, GlyphMath, baselines, glyph_math, math_constants};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::math_base::{AssemblyPart, BaseAxis, GlyphMath, baselines, glyph_math, math_constants};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Field, Kind};
@@ -324,7 +324,7 @@ fn math_params(v: &Map<String, Value>) -> Map<String, Value> {
 /// The scripts offered, alphabetically: every script of the language data and the default ones.
 pub fn scripts() -> Vec<String> {
     let mut out: Vec<String> =
-        fontcraft_engine::glyph_data::language_sets().map(|sets| sets.iter().map(|l| l.script.clone()).collect::<Vec<String>>()).unwrap_or_default();
+        glyphcraft_engine::glyph_data::language_sets().map(|sets| sets.iter().map(|l| l.script.clone()).collect::<Vec<String>>()).unwrap_or_default();
     out.extend(DEFAULT_SCRIPTS.iter().map(|s| (*s).to_string()));
     out.sort();
     out.dedup();
@@ -332,7 +332,7 @@ pub fn scripts() -> Vec<String> {
     out
 }
 
-fn script_fields(s: &fontcraft_engine::Session) -> Vec<Field> {
+fn script_fields(s: &glyphcraft_engine::Session) -> Vec<Field> {
     let choices = scripts();
     let shown: Vec<String> = s
         .settings()

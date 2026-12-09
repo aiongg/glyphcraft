@@ -6,15 +6,15 @@
 //! version states them; [`stroke_style`] and [`mask_mode`] read them, and the commands write them
 //! back in the same form. The axis a forced axis-aligned cap uses has no model field and no known
 //! key in the reference format: it is kept as a native extra entry ([`CAP_AXIS_KEY`]). Reading
-//! the attributes and the composite live in `fontcraft_compile::drawing`, which export uses too.
+//! the attributes and the composite live in `glyphcraft_compile::drawing`, which export uses too.
 
 use std::collections::HashMap;
 
-use fontcraft_geom::{BezPath, Point, Vec2, round_point};
-use fontcraft_hinting::Renumbered;
-use fontcraft_model::plist::{Str, Value as Plist};
-use fontcraft_model::{Dimension, Family, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs};
-use fontcraft_pathops::{Cap, CapAxis, Join, MAX_STROKE_WIDTH, MaskMode, SMOOTH_MAX_DEGREES, contours_from_bez};
+use glyphcraft_geom::{BezPath, Point, Vec2, round_point};
+use glyphcraft_hinting::Renumbered;
+use glyphcraft_model::plist::{Str, Value as Plist};
+use glyphcraft_model::{Dimension, Family, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs};
+use glyphcraft_pathops::{Cap, CapAxis, Join, MAX_STROKE_WIDTH, MaskMode, SMOOTH_MAX_DEGREES, contours_from_bez};
 use serde_json::{Value, json};
 
 use super::common::{Scope, each_layer, grid, scope};
@@ -23,8 +23,8 @@ use super::*;
 use crate::EngineError;
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets};
 
-pub use fontcraft_compile::components_opt::OpenCorners;
-pub use fontcraft_compile::drawing::{CAP_AXIS_KEY, cap_axis, format_version, layer_outline, mask_mode, shapes_outline, stroke_style};
+pub use glyphcraft_compile::components_opt::OpenCorners;
+pub use glyphcraft_compile::drawing::{CAP_AXIS_KEY, cap_axis, format_version, layer_outline, mask_mode, shapes_outline, stroke_style};
 
 /// The keys `path.setStroke` reads besides the target.
 const STROKE_KEYS: [&str; 8] = ["width", "height", "fill", "position", "join", "capStart", "capEnd", "capAxis"];
@@ -364,7 +364,7 @@ fn expand_shapes(shapes: &mut Vec<Shape>, only: Option<&[usize]>, grid: f64) -> 
             continue;
         }
         let Some(style) = stroke_style(&path.info.attrs)? else { continue };
-        let outline = fontcraft_compile::thickness::stroke_path(path, &style).map_err(|e| format!("shape {i}: {e}"))?;
+        let outline = glyphcraft_compile::thickness::stroke_path(path, &style).map_err(|e| format!("shape {i}: {e}"))?;
         expanded.insert(i, to_paths(&outline, path, grid));
     }
     if expanded.is_empty() {
@@ -422,12 +422,12 @@ fn expand_side(
     Ok(e.new)
 }
 
-fn node_kind(k: fontcraft_pathops::NodeKind) -> NodeKind {
+fn node_kind(k: glyphcraft_pathops::NodeKind) -> NodeKind {
     match k {
-        fontcraft_pathops::NodeKind::Line => NodeKind::Line,
-        fontcraft_pathops::NodeKind::Curve => NodeKind::Curve,
-        fontcraft_pathops::NodeKind::QCurve => NodeKind::QCurve,
-        fontcraft_pathops::NodeKind::OffCurve => NodeKind::OffCurve,
+        glyphcraft_pathops::NodeKind::Line => NodeKind::Line,
+        glyphcraft_pathops::NodeKind::Curve => NodeKind::Curve,
+        glyphcraft_pathops::NodeKind::QCurve => NodeKind::QCurve,
+        glyphcraft_pathops::NodeKind::OffCurve => NodeKind::OffCurve,
     }
 }
 

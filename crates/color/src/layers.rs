@@ -7,7 +7,7 @@
 //! tokens of `color.export.glyphFilterTokens` ([`GlyphColor`]).
 //!
 //! Contract (`docs/plans/M11.md` § 3):
-//! - A layer's kind comes from its [`fontcraft_model::LayerAttrs`]: `color_palette`,
+//! - A layer's kind comes from its [`glyphcraft_model::LayerAttrs`]: `color_palette`,
 //!   `full_color`, `sbix_size` or `svg`, at most one of them. A master layer is never a colour
 //!   layer.
 //! - The colour layers of a glyph for a master are the non-master layers associated with that
@@ -18,7 +18,7 @@
 
 use std::ops::RangeInclusive;
 
-use fontcraft_model::{Glyph, Layer, LayerAttrs, PaletteEntry};
+use glyphcraft_model::{Glyph, Layer, LayerAttrs, PaletteEntry};
 
 /// iColor sizes, in pixels per em.
 pub const ICOLOR_SIZES: RangeInclusive<u16> = 1..=4_096;

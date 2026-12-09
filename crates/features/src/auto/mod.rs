@@ -33,8 +33,8 @@ mod suffix;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Features, Font, Glyph, Snippet, glyph_props};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Features, Font, Glyph, Snippet, glyph_props};
 
 use crate::FeatureError;
 use crate::source_map::{EntryKind, EntryRef};
@@ -110,10 +110,10 @@ pub struct AutoContext {
 }
 
 impl AutoContext {
-    /// Refused: more than `fontcraft_model::MAX_GLYPHS` glyphs.
+    /// Refused: more than `glyphcraft_model::MAX_GLYPHS` glyphs.
     pub fn new(glyphs: Vec<AutoGlyph>, existing: Arc<Features>) -> Result<Self, FeatureError> {
-        if glyphs.len() > fontcraft_model::MAX_GLYPHS {
-            return Err(FeatureError::Limit { what: "glyphs", limit: fontcraft_model::MAX_GLYPHS });
+        if glyphs.len() > glyphcraft_model::MAX_GLYPHS {
+            return Err(FeatureError::Limit { what: "glyphs", limit: glyphcraft_model::MAX_GLYPHS });
         }
         let index = glyphs.iter().enumerate().map(|(i, g)| (g.name.clone(), i)).collect();
         Ok(Self { glyphs, index, existing, shapes: HashMap::new() })
@@ -137,8 +137,8 @@ impl AutoContext {
     pub fn from_font(font: &Font, data: &GlyphData, glyphs: Option<&[String]>) -> Result<Self, FeatureError> {
         let chosen: Vec<&Glyph> = match glyphs {
             Some(names) => {
-                if names.len() > fontcraft_model::MAX_GLYPHS {
-                    return Err(FeatureError::Limit { what: "glyphs", limit: fontcraft_model::MAX_GLYPHS });
+                if names.len() > glyphcraft_model::MAX_GLYPHS {
+                    return Err(FeatureError::Limit { what: "glyphs", limit: glyphcraft_model::MAX_GLYPHS });
                 }
                 let mut seen = HashSet::new();
                 names.iter().filter(|n| seen.insert(n.as_str())).filter_map(|n| font.glyphs.get(n)).map(|g| &**g).collect()

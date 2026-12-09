@@ -18,24 +18,24 @@ use crate::app::models::font_info::OtherModel;
 craft::ui::words! {
     /// The words of the Other Settings tab.
     pub struct OtherWords {
-        grid_spacing: "fontcraftFontInfoOther.gridSpacing" = "Grid Spacing";
-        grid_spacing_tip: "fontcraftFontInfoOther.gridSpacingTip" = "The grid points snap to, in font units; 0 keeps coordinates unrounded";
-        subdivision: "fontcraftFontInfoOther.subdivision" = "Subdivision";
-        subdivision_tip: "fontcraftFontInfoOther.subdivisionTip" = "Divides the grid for finer steps";
-        shift: "fontcraftFontInfoOther.shift" = "Shift Increment";
-        shift_tip: "fontcraftFontInfoOther.shiftTip" = "How far arrow keys move or step values with Shift held";
-        command: "fontcraftFontInfoOther.command" = "Command Increment";
-        command_tip: "fontcraftFontInfoOther.commandTip" = "How far arrow keys move or step values with Command held";
-        custom_naming: "fontcraftFontInfoOther.customNaming" = "Use Custom Naming";
-        no_alignment: "fontcraftFontInfoOther.noAlignment" = "Disable Automatic Alignment";
-        alternates: "fontcraftFontInfoOther.alternates" = "Keep Alternates Next to Base Glyph";
-        format: "fontcraftFontInfoOther.format" = "File Format Version";
-        format_2: "fontcraftFontInfoOther.format2" = "Version 2";
-        format_3: "fontcraftFontInfoOther.format3" = "Version 3";
-        format_4: "fontcraftFontInfoOther.format4" = "Version 4";
-        font_type: "fontcraftFontInfoOther.fontType" = "Font Type";
-        type_default: "fontcraftFontInfoOther.typeDefault" = "Default";
-        type_variable: "fontcraftFontInfoOther.typeVariable" = "Variable";
+        grid_spacing: "glyphcraftFontInfoOther.gridSpacing" = "Grid Spacing";
+        grid_spacing_tip: "glyphcraftFontInfoOther.gridSpacingTip" = "The grid points snap to, in font units; 0 keeps coordinates unrounded";
+        subdivision: "glyphcraftFontInfoOther.subdivision" = "Subdivision";
+        subdivision_tip: "glyphcraftFontInfoOther.subdivisionTip" = "Divides the grid for finer steps";
+        shift: "glyphcraftFontInfoOther.shift" = "Shift Increment";
+        shift_tip: "glyphcraftFontInfoOther.shiftTip" = "How far arrow keys move or step values with Shift held";
+        command: "glyphcraftFontInfoOther.command" = "Command Increment";
+        command_tip: "glyphcraftFontInfoOther.commandTip" = "How far arrow keys move or step values with Command held";
+        custom_naming: "glyphcraftFontInfoOther.customNaming" = "Use Custom Naming";
+        no_alignment: "glyphcraftFontInfoOther.noAlignment" = "Disable Automatic Alignment";
+        alternates: "glyphcraftFontInfoOther.alternates" = "Keep Alternates Next to Base Glyph";
+        format: "glyphcraftFontInfoOther.format" = "File Format Version";
+        format_2: "glyphcraftFontInfoOther.format2" = "Version 2";
+        format_3: "glyphcraftFontInfoOther.format3" = "Version 3";
+        format_4: "glyphcraftFontInfoOther.format4" = "Version 4";
+        font_type: "glyphcraftFontInfoOther.fontType" = "Font Type";
+        type_default: "glyphcraftFontInfoOther.typeDefault" = "Default";
+        type_variable: "glyphcraftFontInfoOther.typeVariable" = "Variable";
     }
 }
 

@@ -5,7 +5,7 @@
 //! `Variable Font Optimize Deltas`.
 //!
 //! Contract: every glyph of the font gets an entry (empty when it does not vary). A glyph's
-//! deltas come from its sources through its own sub-model (`fontcraft_geom::variation`), the four
+//! deltas come from its sources through its own sub-model (`glyphcraft_geom::variation`), the four
 //! phantom points included; with optimization on, deltas IUP can infer within
 //! [`IUP_TOLERANCE`] are left out. Peak tuples used by several glyphs are shared (at most 4,095),
 //! and a glyph has at most 4,095 tuple variations; points per glyph are bounded by
@@ -22,8 +22,8 @@
 
 use std::collections::HashMap;
 
-use fontcraft_geom::variation::{Region, VariationModel};
-use fontcraft_geom::{Point, Vec2};
+use glyphcraft_geom::variation::{Region, VariationModel};
+use glyphcraft_geom::{Point, Vec2};
 use write_fonts::tables::gvar::{GlyphDelta, GlyphDeltas, GlyphVariations, Gvar, iup::iup_delta_optimize};
 use write_fonts::tables::variations::Tent;
 use write_fonts::types::{F2Dot14, GlyphId};

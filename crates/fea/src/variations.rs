@@ -1,5 +1,5 @@
 //! What a variable-font compile needs to know beyond the code ([`FeaVariations`], which
-//! `fontcraft_features::var_info` implements), and its adapter to fea-rs's `VariationInfo`.
+//! `glyphcraft_features::var_info` implements), and its adapter to fea-rs's `VariationInfo`.
 //!
 //! The adapter follows fontc's `FeaVariationInfo` (`fontbe/src/features.rs`, Apache-2.0, see
 //! `NOTICE`): axes with a user-to-design converter, so fea-rs normalises condition sets and

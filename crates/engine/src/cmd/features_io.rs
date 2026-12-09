@@ -8,10 +8,10 @@
 //! 1. The file is read (at most [`MAX_TEXT_BYTES`], UTF-8) and every `include(…)` is replaced by
 //!    the file it names, tried against the imported file's folder and then the including file's
 //!    folder, as the feature-file specification resolves them. An included file must lie inside
-//!    the imported file's folder; at most [`fontcraft_fea::MAX_INCLUDE_FILES`] files,
-//!    [`fontcraft_fea::MAX_INCLUDE_DEPTH`] levels and [`MAX_TEXT_BYTES`] of text in all. Text
+//!    the imported file's folder; at most [`glyphcraft_fea::MAX_INCLUDE_FILES`] files,
+//!    [`glyphcraft_fea::MAX_INCLUDE_DEPTH`] levels and [`MAX_TEXT_BYTES`] of text in all. Text
 //!    passed as `text` keeps its includes as written.
-//! 2. A text in the form the UFO writer gives (`fontcraft_io_ufo::features`) splits back into
+//! 2. A text in the form the UFO writer gives (`glyphcraft_io_ufo::features`) splits back into
 //!    the entries it was written from, flags and notes included. Any other text is split at the
 //!    top level: a class definition (`@Name = [ … ];` or `@Name = @Other;`) becomes a class, a
 //!    `feature tag { … } tag;` block a feature, and each run of other statements and comments
@@ -24,16 +24,16 @@
 //!    in the feature-file language, and a suffix would not be a tag.
 //!
 //! The scanner never recurses except through includes, which are bounded by depth; braces only
-//! count a depth, capped at [`fontcraft_io_ufo::features::MAX_DEPTH`].
+//! count a depth, capped at [`glyphcraft_io_ufo::features::MAX_DEPTH`].
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use fontcraft_features::{MAX_ENTRIES, MAX_ENTRY_BYTES, MasterValues, Target, assemble};
-use fontcraft_io_ufo::features as ufo_features;
-use fontcraft_model::{Features, Font, Snippet};
-use fontcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, group_list, pairs};
-use fontcraft_spacing::{metrics_source, round_half_up};
+use glyphcraft_features::{MAX_ENTRIES, MAX_ENTRY_BYTES, MasterValues, Target, assemble};
+use glyphcraft_io_ufo::features as ufo_features;
+use glyphcraft_model::{Features, Font, Snippet};
+use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, group_list, pairs};
+use glyphcraft_spacing::{metrics_source, round_half_up};
 use serde_json::{Value, json};
 
 use super::*;
@@ -263,8 +263,8 @@ impl Inliner {
         if let Some(text) = self.cache.get(&path) {
             return Ok((path, text.clone()));
         }
-        if self.cache.len() >= fontcraft_fea::MAX_INCLUDE_FILES {
-            return Err(format!("the file includes more than {} files", fontcraft_fea::MAX_INCLUDE_FILES));
+        if self.cache.len() >= glyphcraft_fea::MAX_INCLUDE_FILES {
+            return Err(format!("the file includes more than {} files", glyphcraft_fea::MAX_INCLUDE_FILES));
         }
         let text: std::sync::Arc<str> = read_text(&path, MAX_TEXT_BYTES)?.into();
         self.cache.insert(path.clone(), text.clone());
@@ -285,10 +285,10 @@ impl Inliner {
             let Some((a, b, stmt_end)) = lex.include_path(start)? else { continue };
             let line = || line_of(text, start);
             let raw = text.get(a..b).unwrap_or_default().trim();
-            if depth >= fontcraft_fea::MAX_INCLUDE_DEPTH {
+            if depth >= glyphcraft_fea::MAX_INCLUDE_DEPTH {
                 return Err(format!(
                     "includes are nested more than {} deep (line {} includes `{}`): files may include each other",
-                    fontcraft_fea::MAX_INCLUDE_DEPTH,
+                    glyphcraft_fea::MAX_INCLUDE_DEPTH,
                     line(),
                     clip(raw)
                 ));
@@ -997,9 +997,9 @@ fn default_file_name(font: &Font, master: &str, format: Format) -> String {
 #[cfg(not(target_arch = "wasm32"))]
 fn write_text(path: &std::path::Path, text: &str) -> Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        fontcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
+        glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
     }
-    fontcraft_format::write_atomic(path, text.as_bytes())?;
+    glyphcraft_format::write_atomic(path, text.as_bytes())?;
     Ok(())
 }
 

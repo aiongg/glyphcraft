@@ -18,7 +18,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use fontcraft_model::Font;
+use glyphcraft_model::Font;
 use read_fonts::{FontRef, TableProvider};
 
 use crate::checks::family::MAX_FACES;
@@ -315,7 +315,7 @@ pub fn select_glyphs(font: &Font, entries: &[&str]) -> Selection {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 mod tests {
     use super::*;
-    use fontcraft_model::Glyph;
+    use glyphcraft_model::Glyph;
 
     fn font(names: &[&str]) -> Font {
         let mut f = Font::new("Test");

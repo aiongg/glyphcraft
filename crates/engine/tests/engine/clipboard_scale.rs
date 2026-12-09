@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::plist::{Number, Value};
-use fontcraft_engine::model::{Param, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::plist::{Number, Value};
+use glyphcraft_engine::model::{Param, Path, Shape};
 use serde_json::json;
 
 /// `A` holds a 200 × 100 rectangle at the origin.

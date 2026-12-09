@@ -11,14 +11,14 @@ use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::Fixture;
 use egui::Vec2;
-use fontcraft_engine::Session;
-use fontcraft_engine::prelude::SessionInterpExt as _;
-use fontcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::prelude::SessionInterpExt as _;
+use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 use super::*;
 use crate::app::models::preview::{HitItem, InstanceEntry};
-use crate::app::{APP, FontCraftApp, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, ViewMsg};
 use crate::shell::dock::PanelId;
 use crate::shell::preview::{PreviewOptions, Shows};
 
@@ -26,7 +26,7 @@ fn shell(id: &str, params: Value) -> Msg {
     Msg::Shell(CommandRef::with_params(id, params))
 }
 
-fn run(app: &mut FontCraftApp, msg: Msg) -> Result<Value, String> {
+fn run(app: &mut GlyphCraftApp, msg: Msg) -> Result<Value, String> {
     app.run_now(msg, false)
 }
 
@@ -39,8 +39,8 @@ fn layer(master: &str, w: f64) -> Layer {
 
 /// Masters Thin (100) and Black (900); instances Light (300), Regular (500) and a variable font setting; `a` is 100
 /// to 300 wide, `b` 200 to 600. The edit view holds "ab" with `a` edited, and the Preview Area is open.
-fn instance_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn instance_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.session
         .edit("setup", |font| {
             font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
@@ -217,7 +217,7 @@ fn line_model(options: PreviewOptions) -> PreviewModel {
     PreviewModel {
         shown: true,
         key: 1,
-        outline: fontcraft_geom::BezPath::new(),
+        outline: glyphcraft_geom::BezPath::new(),
         colors: Vec::new(),
         extent: [0.0, 1000.0],
         focus: Some(250.0),

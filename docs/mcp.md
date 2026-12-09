@@ -1,28 +1,28 @@
 # MCP server
 
-`fontcraft-cli mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server on
+`glyphcraft-cli mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server on
 stdio (or over HTTP: [HTTP transport](#http-transport)): newline-delimited JSON-RPC 2.0, protocol revision `2025-06-18` (`2024-11-05` is also accepted; `initialize` answers with the one
 the client asked for when it is one of the two, else with the newest). Logs go
 to stderr; stdout carries only protocol messages.
 
 | Mode | How | What works |
 |---|---|---|
-| **Attached** | `fontcraft-cli mcp --connect 127.0.0.1:7985` (the app must run with `fontcraft --control 7985`) | Everything: calls are forwarded over the [control protocol](control-protocol.md), and you see the app change. The [window tools](#window-tools) are listed too |
-| **Headless** | `fontcraft-cli mcp --headless` | An engine session inside the process, starting with a new font. Everything except window and view commands and the window tools, which answer that they need the running app |
+| **Attached** | `glyphcraft-cli mcp --connect 127.0.0.1:7985` (the app must run with `glyphcraft --control 7985`) | Everything: calls are forwarded over the [control protocol](control-protocol.md), and you see the app change. The [window tools](#window-tools) are listed too |
+| **Headless** | `glyphcraft-cli mcp --headless` | An engine session inside the process, starting with a new font. Everything except window and view commands and the window tools, which answer that they need the running app |
 
 With no flag the server tries `127.0.0.1:7985` and falls back to headless.
 
 ## Register it
 
 ```sh
-cargo build --release -p fontcraft-cli
-claude mcp add fontcraft -- "$PWD/target/release/fontcraft-cli" mcp
+cargo build --release -p glyphcraft-cli
+claude mcp add glyphcraft -- "$PWD/target/release/glyphcraft-cli" mcp
 ```
 
 Other clients take the same command in their configuration:
 
 ```json
-{"mcpServers": {"fontcraft": {"command": "/abs/path/target/release/fontcraft-cli", "args": ["mcp"]}}}
+{"mcpServers": {"glyphcraft": {"command": "/abs/path/target/release/glyphcraft-cli", "args": ["mcp"]}}}
 ```
 
 ## Tools
@@ -40,7 +40,7 @@ printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_command","arguments":{"command":"path.addPath","params":{"glyph":"A","nodes":[{"x":60,"y":0},{"x":560,"y":0},{"x":310,"y":700}]}}}}' \
   '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_command","arguments":{"command":"file.exportStatic","params":{"destination":"demo.ttf"}}}}' \
-  | fontcraft-cli mcp --headless
+  | glyphcraft-cli mcp --headless
 ```
 
 ### Window tools
@@ -114,11 +114,11 @@ run.
 ### Confining file access
 
 ```sh
-fontcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /work/fonts/build
+glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /work/fonts/build
 ```
 
 ```json
-{"mcpServers": {"fontcraft": {"command": "/abs/path/target/release/fontcraft-cli",
+{"mcpServers": {"glyphcraft": {"command": "/abs/path/target/release/glyphcraft-cli",
   "args": ["mcp", "--automation-read-root", "/work/fonts", "--automation-write-root", "/work/fonts/build"]}}}
 ```
 
@@ -128,7 +128,7 @@ fontcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /wo
 - Each root must be an existing folder; a missing one, or a file, stops the server with an error.
   Each flag is given once, as `--flag DIR` or `--flag=DIR`.
 - The roots confine the headless server and imply `--headless`. With `--connect` they are an
-  error: a running app confines itself. Start it as `fontcraft --control 7985
+  error: a running app confines itself. Start it as `glyphcraft --control 7985
   --automation-read-root DIR --automation-write-root DIR` (see
   [Control protocol](control-protocol.md#confining-file-access)).
 - What is checked:
@@ -233,19 +233,19 @@ the task, in order; when the server refuses some of them, the text says which.
 
 | URI | Contents (JSON) |
 |---|---|
-| `fontcraft://document` | the open documents, as `inspect_document` returns them |
-| `fontcraft://glyph/{name}` | the glyph's properties (`glyph.getInfo`) and, for each master (at most 64), its layer as `layer.inspect` returns it |
-| `fontcraft://command/{id}` | the command's catalogue entry: label, menu, shortcut, parameters, `query` |
-| `fontcraft://parameter/{name}` | the custom parameter's catalogue entry (name or another spelling, any case) |
-| `fontcraft://feature/{tag}` | the feature's code, notes and labels (`font.features.get`) |
+| `glyphcraft://document` | the open documents, as `inspect_document` returns them |
+| `glyphcraft://glyph/{name}` | the glyph's properties (`glyph.getInfo`) and, for each master (at most 64), its layer as `layer.inspect` returns it |
+| `glyphcraft://command/{id}` | the command's catalogue entry: label, menu, shortcut, parameters, `query` |
+| `glyphcraft://parameter/{name}` | the custom parameter's catalogue entry (name or another spelling, any case) |
+| `glyphcraft://feature/{tag}` | the feature's code, notes and labels (`font.features.get`) |
 
-`resources/list` lists `fontcraft://document`; the others are templates in
+`resources/list` lists `glyphcraft://document`; the others are templates in
 `resources/templates/list`. Names in URIs are percent-encoded. A resource that does not exist,
 or that the server's rules refuse, is error `-32002`.
 
 ### Subscriptions
 
-`resources/subscribe {uri}` asks to hear of changes of `fontcraft://document` or of a glyph; the
+`resources/subscribe {uri}` asks to hear of changes of `glyphcraft://document` or of a glyph; the
 other resources cannot be subscribed to. The resource must be readable. `resources/unsubscribe
 {uri}` ends it. A client has at most 64 subscriptions.
 
@@ -334,14 +334,14 @@ commands report:
 
 ## HTTP transport
 
-`fontcraft-cli mcp --transport http [--listen ADDR]` serves the protocol's streamable HTTP
+`glyphcraft-cli mcp --transport http [--listen ADDR]` serves the protocol's streamable HTTP
 transport (revision `2025-06-18`) at `http://ADDR/mcp`. `ADDR` defaults to `127.0.0.1:7986`, which
 only this computer can reach. The other options (backend, roots, command restrictions) work as on
 stdio. Register it with a client that speaks HTTP:
 
 ```sh
-fontcraft-cli mcp --transport http --headless &
-claude mcp add --transport http fontcraft http://127.0.0.1:7986/mcp
+glyphcraft-cli mcp --transport http --headless &
+claude mcp add --transport http glyphcraft http://127.0.0.1:7986/mcp
 ```
 
 | Request | Answer |

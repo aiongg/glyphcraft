@@ -4,8 +4,8 @@
 
 use std::path::PathBuf;
 
-use fontcraft_engine::Session;
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -13,7 +13,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-audit-reports-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-reports-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -66,8 +66,8 @@ fn audit_export_filters_a_given_result_document_by_severity() {
     let dir = scratch("given");
     let mut s = Session::new();
     let doc = json!({
-        "schema": "fontcraft.audit/1",
-        "tool": {"name": "fontcraft", "version": "0"},
+        "schema": "glyphcraft.audit/1",
+        "tool": {"name": "glyphcraft", "version": "0"},
         "target": {"kind": "binary", "path": "A.otf", "fonts": [{"id": "f0", "name": "A"}]},
         "profile": "universal",
         "summary": {"fail": 1, "warn": 1, "info": 0, "passed": 0, "skipped": 0},
@@ -159,7 +159,7 @@ fn a_collection_with_too_many_fonts_is_refused_before_reading_them() {
 
 /// Measure (M12 plan § 4, M12.60): the four reports on Oswald's static CFF fonts carry the values
 /// the comparison tool (AFDKO 5.0.1 comparefamily `-rn -rm -rp`, and `-rf`) printed for the same
-/// folder. Run with `cargo test -p fontcraft-engine --test engine audit_reports:: -- --ignored`.
+/// folder. Run with `cargo test -p glyphcraft-engine --test engine audit_reports:: -- --ignored`.
 #[test]
 #[ignore = "measure"]
 fn comparefamily_reports_on_oswald() {

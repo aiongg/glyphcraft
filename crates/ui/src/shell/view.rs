@@ -10,7 +10,7 @@ use craft::ui::runtime::commands::CommandRef;
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::canvas::Display;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -162,7 +162,7 @@ impl Args<'_> {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let args = Args { id: &command.id, params: &command.params };
     if let Some(current) = flag(&mut app.view.display, &command.id).map(|f| *f) {
         let on = args.toggle(current)?;

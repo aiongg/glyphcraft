@@ -3,8 +3,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_model::{Font, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_model::{Font, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -32,13 +32,13 @@ fn with_corner() -> Session {
 /// not asked about the same data again.
 #[test]
 fn the_report_names_what_a_ufo_keeps_to_itself_and_only_once() {
-    let dir = fontcraft_testkit::temp_dir("loss-report");
+    let dir = glyphcraft_testkit::temp_dir("loss-report");
     let mut s = with_corner();
     let r = run(&mut s, "file.lossReport", json!({"format": "ufo"}));
     let corner = |list: &Value| list.as_array().unwrap().iter().find(|e| e["what"].as_str().unwrap().starts_with("corner components")).cloned();
     assert_eq!(corner(&r["fresh"]).unwrap()["glyphs"], json!(["I"]), "{r}");
     assert_eq!(corner(&r["privateData"]).unwrap()["entries"], 1, "{r}");
-    let native = run(&mut s, "file.lossReport", json!({"format": "fontcraft"}));
+    let native = run(&mut s, "file.lossReport", json!({"format": "glyphcraft"}));
     assert_eq!((&native["losses"], &native["fresh"]), (&json!([]), &json!([])));
 
     let saved = run(&mut s, "file.saveAs", json!({"path": dir.join("Font.ufo")}));
@@ -53,13 +53,13 @@ fn the_report_names_what_a_ufo_keeps_to_itself_and_only_once() {
 /// `strict` refuses a save that leaves data out, and writes nothing.
 #[test]
 fn strict_refuses_a_lossy_save() {
-    let dir = fontcraft_testkit::temp_dir("loss-strict");
-    let v1 = r#"{"format":"fontcraft","version":1,"font":{"family_name":"Old","units_per_em":1000,"fromTheFuture":1,
+    let dir = glyphcraft_testkit::temp_dir("loss-strict");
+    let v1 = r#"{"format":"glyphcraft","version":1,"font":{"family_name":"Old","units_per_em":1000,"fromTheFuture":1,
         "masters":[{"id":"m01","name":"Regular","ascender":800,"cap_height":700,"x_height":500,"descender":-200}],
         "glyphs":[{"name":"A","layers":[{"master":"m01","width":600}]}]}}"#;
-    std::fs::write(dir.join("Old.fontcraft"), v1).unwrap();
+    std::fs::write(dir.join("Old.glyphcraft"), v1).unwrap();
     let mut s = Session::new();
-    run(&mut s, "file.open", json!({"path": dir.join("Old.fontcraft")}));
+    run(&mut s, "file.open", json!({"path": dir.join("Old.glyphcraft")}));
     let target = dir.join("Old.glyphs");
     let err = s.execute("file.saveAs", &json!({"path": target, "strict": true})).unwrap_err().to_string();
     assert!(err.contains("strict") && err.contains("keys read from that format"), "{err}");
@@ -73,7 +73,7 @@ fn strict_refuses_a_lossy_save() {
 /// Each member of a collection opens as its own document.
 #[test]
 fn a_compiled_font_becomes_editable_and_collection_members_open_apart() {
-    let dir = fontcraft_testkit::temp_dir("loss-compiled");
+    let dir = glyphcraft_testkit::temp_dir("loss-compiled");
     let mut s = Session::with_document();
     let (ttf, ttc) = (dir.join("One.ttf"), dir.join("Two.ttc"));
     run(&mut s, "file.exportStatic", json!({"destination": ttf, "timestamp": 0}));
@@ -95,15 +95,15 @@ fn a_compiled_font_becomes_editable_and_collection_members_open_apart() {
     run(&mut s, "file.reviewExternalChanges", json!({}));
     assert_eq!((shown["alreadyOpen"].as_bool(), s.documents().len()), (Some(true), before + 2));
 
-    let native = dir.join("Two.fontcraft");
+    let native = dir.join("Two.glyphcraft");
     run(&mut s, "file.saveAs", json!({"path": native}));
     assert!(!s.active().unwrap().view_only());
     run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 610}));
     let saved = run(&mut s, "file.save", json!({}));
-    assert_eq!(saved["format"], "fontcraft");
+    assert_eq!(saved["format"], "glyphcraft");
     let mut s = Session::new();
     let opened = run(&mut s, "file.open", json!({"path": native}));
-    assert_eq!((opened["format"].as_str(), opened["viewOnly"].as_bool()), (Some("fontcraft"), Some(false)), "{opened}");
+    assert_eq!((opened["format"].as_str(), opened["viewOnly"].as_bool()), (Some("glyphcraft"), Some(false)), "{opened}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -111,7 +111,7 @@ fn a_compiled_font_becomes_editable_and_collection_members_open_apart() {
 /// next save either.
 #[test]
 fn a_packages_files_stay_out_of_a_ufo() {
-    let dir = fontcraft_testkit::temp_dir("package-to-ufo");
+    let dir = glyphcraft_testkit::temp_dir("package-to-ufo");
     let (pkg, ufo) = (dir.join("Font.glyphspackage"), dir.join("Font.ufo"));
     let mut s = Session::with_document();
     s.execute("file.saveAs", &json!({ "path": pkg })).unwrap();
@@ -128,7 +128,7 @@ fn a_packages_files_stay_out_of_a_ufo() {
     let again = s.execute("file.save", &json!({})).unwrap();
     assert!(!side(&again["losses"]) && !ufo.join("notes.txt").exists(), "{again}");
     // The document still has them: another file says it leaves them out, a package gets them back.
-    let native = run(&mut s, "file.lossReport", json!({ "format": "fontcraft" }));
+    let native = run(&mut s, "file.lossReport", json!({ "format": "glyphcraft" }));
     assert!(side(&native["losses"]) && side(&native["fresh"]), "{native}");
     let back = dir.join("Back.glyphspackage");
     let saved = run(&mut s, "file.saveAs", json!({ "path": back }));
@@ -152,7 +152,7 @@ fn ufo_with_data(dir: &std::path::Path) -> Session {
 /// A UFO's other files stay out of a `.glyphs` file and a package, which say so, and come back in the next UFO.
 #[test]
 fn a_ufos_files_stay_out_of_other_sources_and_come_back() {
-    let dir = fontcraft_testkit::temp_dir("ufo-to-glyphs");
+    let dir = glyphcraft_testkit::temp_dir("ufo-to-glyphs");
     let mut s = ufo_with_data(&dir);
     let data = |losses: &Value| losses.as_array().unwrap().iter().any(|l| l["family"] == "ufo" && l["files"].to_string().contains("org.example"));
     let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("Font.glyphs") }));
@@ -165,7 +165,7 @@ fn a_ufos_files_stay_out_of_other_sources_and_come_back() {
     let pkg = dir.join("Font.glyphspackage");
     let saved = run(&mut s, "file.saveAs", json!({ "path": pkg }));
     assert!(data(&saved["losses"]) && !pkg.join("data").exists(), "{saved}");
-    let native = run(&mut s, "file.saveAs", json!({ "path": dir.join("Font.fontcraft") }));
+    let native = run(&mut s, "file.saveAs", json!({ "path": dir.join("Font.glyphcraft") }));
     assert!(data(&native["losses"]), "{native}");
     let again = run(&mut s, "file.lossReport", json!({}));
     assert!(!data(&again["fresh"]), "{again}");
@@ -180,7 +180,7 @@ fn a_ufos_files_stay_out_of_other_sources_and_come_back() {
 /// A UFO's other files follow it into a designspace, through a `.glyphs` file too, and back into a UFO.
 #[test]
 fn a_ufos_files_follow_it_into_a_designspace_and_back() {
-    let dir = fontcraft_testkit::temp_dir("ufo-to-designspace");
+    let dir = glyphcraft_testkit::temp_dir("ufo-to-designspace");
     let data = "data/org.example.txt";
     let mut s = ufo_with_data(&dir);
     run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 610 }));
@@ -204,12 +204,12 @@ fn a_ufos_files_follow_it_into_a_designspace_and_back() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A compiled font or a `.glyphs` source named `.fontcraft` is what it holds: Save does not write a native file over it.
+/// A compiled font or a `.glyphs` source named `.glyphcraft` is what it holds: Save does not write a native file over it.
 #[test]
 fn a_misnamed_file_keeps_its_own_format() {
-    let dir = fontcraft_testkit::temp_dir("misnamed");
+    let dir = glyphcraft_testkit::temp_dir("misnamed");
     let mut s = Session::with_document();
-    let (ttf, named) = (dir.join("One.ttf"), dir.join("One.fontcraft"));
+    let (ttf, named) = (dir.join("One.ttf"), dir.join("One.glyphcraft"));
     run(&mut s, "file.exportStatic", json!({ "destination": ttf, "timestamp": 0 }));
     std::fs::copy(&ttf, &named).unwrap();
     let mut opened = Session::new();
@@ -218,7 +218,7 @@ fn a_misnamed_file_keeps_its_own_format() {
     assert!(opened.execute("file.save", &json!({})).is_err());
     assert_eq!(std::fs::read(&named).unwrap(), std::fs::read(&ttf).unwrap());
 
-    let (glyphs, named) = (dir.join("Two.glyphs"), dir.join("Two.fontcraft"));
+    let (glyphs, named) = (dir.join("Two.glyphs"), dir.join("Two.glyphcraft"));
     run(&mut s, "file.saveAs", json!({ "path": glyphs }));
     std::fs::copy(&glyphs, &named).unwrap();
     let mut opened = Session::new();
@@ -230,23 +230,23 @@ fn a_misnamed_file_keeps_its_own_format() {
     assert_eq!(run(&mut opened, "file.open", json!({ "path": named }))["format"], "glyphs");
 
     // A native file under another name is a native file.
-    let (native, named) = (dir.join("Three.fontcraft"), dir.join("Three.json"));
+    let (native, named) = (dir.join("Three.glyphcraft"), dir.join("Three.json"));
     run(&mut s, "file.saveAs", json!({ "path": native }));
     std::fs::copy(&native, &named).unwrap();
     let mut opened = Session::new();
     let r = run(&mut opened, "file.open", json!({ "path": named }));
-    assert_eq!((r["format"].as_str(), run(&mut opened, "file.save", json!({}))["format"].as_str()), (Some("fontcraft"), Some("fontcraft")), "{r}");
+    assert_eq!((r["format"].as_str(), run(&mut opened, "file.save", json!({}))["format"].as_str()), (Some("glyphcraft"), Some("glyphcraft")), "{r}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// Repairing one glyph and adding the same loss to another is asked about, though the count is the same.
 #[test]
 fn a_loss_that_moves_to_another_glyph_is_new() {
-    let dir = fontcraft_testkit::temp_dir("loss-moves");
+    let dir = glyphcraft_testkit::temp_dir("loss-moves");
     let mut s = Session::with_document();
     let unnamed = |s: &mut Session, on: &str, off: Option<&str>| {
         s.edit("fixture", |f| {
-            let mut layer = fontcraft_model::Layer::new("m01", 600.0);
+            let mut layer = glyphcraft_model::Layer::new("m01", 600.0);
             layer.id = format!("extra-{on}");
             if let Ok(mut g) = f.glyph_mut(on) {
                 g.layers.push(layer);

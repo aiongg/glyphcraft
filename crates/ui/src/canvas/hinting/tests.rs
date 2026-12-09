@@ -8,27 +8,27 @@ use craft::behavior::kurbo::Point as KPoint;
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Pos2, Rect, vec2};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Layer;
-use fontcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Layer;
+use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use serde_json::{Value, json};
 
 use super::badges::badges;
 use super::tokens::HintTokens;
 use super::*;
 use crate::app::models::hint_canvas::BadgeKind;
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas::tools::ToolInput;
 use crate::canvas::tools::apply::camera;
 
-fn new_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn new_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
     app.drain();
     app
 }
 
-fn run(app: &mut FontCraftApp, id: &str, params: Value) {
+fn run(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::run(id, params));
     app.drain();
     assert!(app.status.is_empty(), "{id}: {}", app.status);
@@ -36,55 +36,55 @@ fn run(app: &mut FontCraftApp, id: &str, params: Value) {
 
 /// Runs a PostScript hint command whose hint edges miss every node: the reply's warning reaches the status line, and
 /// the hint is still added.
-fn run_off_nodes(app: &mut FontCraftApp, id: &str, params: Value) {
+fn run_off_nodes(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::run(id, params));
     app.drain();
     assert!(app.status.contains("no node lies exactly"), "{id}: {}", app.status);
     app.status.clear();
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
     app.drain();
     assert!(app.status.is_empty(), "{id}: {}", app.status);
 }
 
 /// Glyph A with three squares (paths 0, 1, 2), at one point per unit.
-fn squares(app: &mut FontCraftApp) {
+fn squares(app: &mut GlyphCraftApp) {
     for x in [100, 250, 400] {
         run(app, "path.addRectangle", json!({"glyph": "A", "x": x, "y": 100, "width": 100, "height": 100}));
     }
     app.view.canvas = CanvasView::new(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)), KPoint::new(300.0, 400.0), 1.0);
 }
 
-fn layer(app: &FontCraftApp) -> Layer {
+fn layer(app: &GlyphCraftApp) -> Layer {
     let font = app.session.font().unwrap();
     font.glyph("A").unwrap().layer(&font.masters[0].id).unwrap().clone()
 }
 
-fn pointer(app: &mut FontCraftApp, kind: PointerKind, at: Pos2, mods: Modifiers) {
+fn pointer(app: &mut GlyphCraftApp, kind: PointerKind, at: Pos2, mods: Modifiers) {
     let pos = camera(app).to_font(at);
     app.sent.push(Msg::Tool(ToolInput::Pointer(PointerEvent { kind, pos, mods })));
     app.drain();
 }
 
-fn click(app: &mut FontCraftApp, at: Pos2, mods: Modifiers) {
+fn click(app: &mut GlyphCraftApp, at: Pos2, mods: Modifiers) {
     pointer(app, PointerKind::Down, at, mods);
     pointer(app, PointerKind::Up, at, mods);
 }
 
-fn badge_at(app: &FontCraftApp, index: usize) -> Pos2 {
+fn badge_at(app: &GlyphCraftApp, index: usize) -> Pos2 {
     let tt = app.models.hint_canvas.tt.as_ref().expect("the Instructor's picture");
     let marks = badges(&tt.instructions, &camera(app), &HintTokens::standard(), app.view.hinting.instructor.direction);
     marks.iter().find(|b| b.index == index).expect("the badge").at
 }
 
-fn selected(app: &FontCraftApp) -> Vec<usize> {
+fn selected(app: &GlyphCraftApp) -> Vec<usize> {
     let l = layer(app);
     app.view.hinting.instructor.selected_in("A", &l.id).into_iter().collect()
 }
 
-fn instructor(app: &mut FontCraftApp) {
+fn instructor(app: &mut GlyphCraftApp) {
     app.sent.push(Msg::View(ViewMsg::SelectTool(INSTRUCTOR)));
     app.drain();
 }
@@ -215,17 +215,17 @@ fn review_hints_opens_on_the_first_hint_and_steps() {
     assert!(app.status.contains("last"), "{}", app.status);
 }
 
-fn open_menu_at(app: &mut FontCraftApp, at: Pos2) -> crate::app::context_menu::CanvasMenu {
+fn open_menu_at(app: &mut GlyphCraftApp, at: Pos2) -> crate::app::context_menu::CanvasMenu {
     use crate::app::context_menu::{Space, open_canvas};
-    open_canvas(app, fontcraft_geom::Point::new(f64::from(at.x), f64::from(at.y)), Space::Screen).unwrap();
+    open_canvas(app, glyphcraft_geom::Point::new(f64::from(at.x), f64::from(at.y)), Space::Screen).unwrap();
     app.context_menus.canvas.clone().expect("the canvas menu opened")
 }
 
-fn pick(app: &mut FontCraftApp, id: &str) {
+fn pick(app: &mut GlyphCraftApp, id: &str) {
     crate::app::context_menu::invoke(app, id, |app, msg| app.run_now(msg, false)).unwrap_or_else(|e| panic!("{id}: {e}"));
 }
 
-fn ps_badge(app: &FontCraftApp, index: usize) -> Pos2 {
+fn ps_badge(app: &GlyphCraftApp, index: usize) -> Pos2 {
     let marks = app.models.hint_canvas.ps.clone();
     let view = crate::canvas::tools::apply::tools_view(&camera(app));
     let b = marks.badge(&view, &marks.hints[index]).expect("the badge").center();
@@ -340,9 +340,9 @@ fn an_instruction_badge_menu_reverses_links_and_deletes() {
 }
 
 /// Opens the canvas menu at a point in font units.
-fn open_menu_in_font(app: &mut FontCraftApp, x: f64, y: f64) -> crate::app::context_menu::CanvasMenu {
+fn open_menu_in_font(app: &mut GlyphCraftApp, x: f64, y: f64) -> crate::app::context_menu::CanvasMenu {
     use crate::app::context_menu::{Space, open_canvas};
-    open_canvas(app, fontcraft_geom::Point::new(x, y), Space::Font).unwrap();
+    open_canvas(app, glyphcraft_geom::Point::new(x, y), Space::Font).unwrap();
     app.context_menus.canvas.clone().expect("the canvas menu opened")
 }
 

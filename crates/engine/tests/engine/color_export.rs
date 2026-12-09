@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_model::plist::Value as PlistValue;
-use fontcraft_model::{Glyph, Instance, Layer, PaletteEntry, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_model::plist::Value as PlistValue;
+use glyphcraft_model::{Glyph, Instance, Layer, PaletteEntry, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

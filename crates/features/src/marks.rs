@@ -18,8 +18,8 @@
 //! Contract:
 //! - The input is plain data ([`MarkInput`]): per glyph, in glyph-id order, its code points, its
 //!   category and subcategory (which decide the `GDEF` class) and its anchors per master after
-//!   propagation. This crate does not depend on `fontcraft-components`; the compiler builds the
-//!   input from `fontcraft_components::propagate::effective_anchors_for_master`.
+//!   propagation. This crate does not depend on `glyphcraft-components`; the compiler builds the
+//!   input from `glyphcraft_components::propagate::effective_anchors_for_master`.
 //! - [`mark_features`] writes one master ([`MarkRequest::master`]). A feature whose
 //!   [`MarkTags`] flag is off (the source has a hand-written one without `# Automatic Code`)
 //!   is not generated.
@@ -55,7 +55,7 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use fontcraft_model::plist::{Num, Value};
+use glyphcraft_model::plist::{Num, Value};
 use write_fonts::tables::gdef::{Gdef, GlyphClassDef};
 use write_fonts::tables::gpos::builders::{AnchorBuilder, CursivePosBuilder, MarkToBaseBuilder, MarkToLigBuilder, MarkToMarkBuilder};
 use write_fonts::tables::gpos::{Gpos, PositionLookup, PositionLookupList};
@@ -169,7 +169,7 @@ pub struct MarkRequest<'a> {
     pub master: &'a str,
     pub tags: MarkTags,
     pub limits: MarkLimits,
-    /// The feature code's `GSUB` alone ([`fontcraft_fea::FirstPass::gsub`]): the glyphs the
+    /// The feature code's `GSUB` alone ([`glyphcraft_fea::FirstPass::gsub`]): the glyphs the
     /// substitutions reach join the `abvm` and `blwm` glyphs of the code points they come from.
     pub gsub: Option<&'a [u8]>,
 }

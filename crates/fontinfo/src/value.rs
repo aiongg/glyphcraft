@@ -12,7 +12,7 @@
 //! Rows: `font.customParameters.add`, `font.customParameters.set`, `customParameters.unknownKept`
 //! (M7.2).
 
-use fontcraft_plist::{Array, Dict, Number, Str, Value};
+use glyphcraft_plist::{Array, Dict, Number, Str, Value};
 use serde_json::Value as Json;
 
 use crate::catalog::{ParamKind, ParamSpec};
@@ -35,7 +35,7 @@ const PER_SCRIPT: &[&str] = &[
 ];
 
 /// The language a plain text of a localized value is given.
-const DEFAULT_LANGUAGE: &str = fontcraft_model::DEFAULT_LANGUAGE;
+const DEFAULT_LANGUAGE: &str = glyphcraft_model::DEFAULT_LANGUAGE;
 
 /// Longest language tag of a localized value, in bytes.
 const MAX_LANGUAGE_BYTES: usize = 8;
@@ -385,8 +385,8 @@ fn json_of(value: &Value, depth: usize) -> Json {
         Value::Array(a) => Json::Array(a.items.iter().map(|v| json_of(v, depth + 1)).collect()),
         Value::String(s) | Value::Date(s) => Json::String(s.as_str().to_string()),
         Value::Number(n) => match n.value() {
-            fontcraft_plist::Num::Int(i) => Json::from(i),
-            fontcraft_plist::Num::Float(f) => serde_json::Number::from_f64(f).map_or(Json::Null, Json::Number),
+            glyphcraft_plist::Num::Int(i) => Json::from(i),
+            glyphcraft_plist::Num::Float(f) => serde_json::Number::from_f64(f).map_or(Json::Null, Json::Number),
         },
         Value::Data(d) => Json::String(base64(d.bytes())),
         Value::Bool(b) => Json::Bool(*b),
@@ -411,7 +411,7 @@ fn base64(bytes: &[u8]) -> String {
 
 /// A yes-or-no value (a boolean, or a number, also in text, that is on unless 0).
 pub fn flag(value: &Value) -> Option<bool> {
-    fontcraft_model::param_flag(value)
+    glyphcraft_model::param_flag(value)
 }
 
 /// A finite number, or a text that reads as one.

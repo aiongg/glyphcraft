@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-tools"
-description = "FontCraft pointer tools: hit testing, selection, snapping, and pointer and key events turned into commands (L4)"
+name = "glyphcraft-tools"
+description = "GlyphCraft pointer tools: hit testing, selection, snapping, and pointer and key events turned into commands (L4)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,9 +11,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-components.workspace = true
-fontcraft-geom.workspace = true
-fontcraft-model.workspace = true
-fontcraft-pathops.workspace = true
+glyphcraft-components.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-pathops.workspace = true
 serde.workspace = true
 serde_json.workspace = true

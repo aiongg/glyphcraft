@@ -9,7 +9,7 @@
 //! canvas and the tools' snapping all read the lines here with the document's glyph data, so what
 //! is drawn is what is snapped to.
 
-use fontcraft_glyphdata::GlyphData;
+use glyphcraft_glyphdata::GlyphData;
 
 use crate::plist::Value;
 use crate::{Font, Glyph, MAX_COORDINATE, Master, metric};

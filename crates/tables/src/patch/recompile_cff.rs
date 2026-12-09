@@ -9,7 +9,7 @@
 //! | `ForceBold` | Private DICTs | nothing |
 //!
 //! Every subroutine call is expanded, the charstrings are cleaned, and the table is
-//! subroutinised again by the subroutiniser of `fontcraft_cff`, so repeated charstring fragments
+//! subroutinised again by the subroutiniser of `glyphcraft_cff`, so repeated charstring fragments
 //! end up in subroutines whether or not the input had any. The result is checked: every glyph's
 //! expanded charstring in the output equals its cleaned charstring, byte for byte, and a glyph
 //! without seac or dotsection keeps the expanded charstring it had. Glyph outlines, hints and
@@ -23,7 +23,7 @@
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
-use fontcraft_cff::subr::{self, CharstringSet, SubrError, SubrOptions, TableRewrite};
+use glyphcraft_cff::subr::{self, CharstringSet, SubrError, SubrOptions, TableRewrite};
 use read_fonts::ps::cff::dict::{Entry, entries};
 use read_fonts::ps::encoding::PredefinedEncoding;
 use read_fonts::types::GlyphId;

@@ -2,7 +2,7 @@
 //!
 //! Rows: `hint.tt.removeImportedHinting`.
 //!
-//! Opening a hinted TrueType font keeps its hinting (`fontcraft_decompile::tt_hints`): the cvt
+//! Opening a hinted TrueType font keeps its hinting (`glyphcraft_decompile::tt_hints`): the cvt
 //! Table, prep Table Assembly and fpgm Table Assembly parameters on every master, each glyph's
 //! program in its layer's user data, and the gasp Table parameter. This command takes them out
 //! in one undo step, so the font can be instructed afresh or exported unhinted. The parameters
@@ -11,11 +11,11 @@
 
 use std::sync::Arc;
 
-use fontcraft_hinting::imported::remove_imported_program;
-use fontcraft_hinting::settings::{
+use glyphcraft_hinting::imported::remove_imported_program;
+use glyphcraft_hinting::settings::{
     CVT_TABLE, FPGM_TABLE_ASSEMBLY, GASP_TABLE, IMPORTED_GLYPH_PROGRAM_KEY, IMPORTED_OUTLINE_KEY, PREP_TABLE_ASSEMBLY,
 };
-use fontcraft_model::{Font, Params as ParamList};
+use glyphcraft_model::{Font, Params as ParamList};
 use serde_json::{Value, json};
 
 use super::{CommandSpec, cmd, has_doc};

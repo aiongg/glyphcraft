@@ -36,7 +36,7 @@ impl ImageBox {
 
 /// The box of the image `targets` names (`glyph`, `layer`, `side`), from `image.getInfo`; `None` when that layer side
 /// has no image.
-pub fn image_box(session: &mut fontcraft_engine::Session, targets: &Map<String, Value>) -> Option<ImageBox> {
+pub fn image_box(session: &mut glyphcraft_engine::Session, targets: &Map<String, Value>) -> Option<ImageBox> {
     let info = session.query("image.getInfo", &Value::Object(targets.clone())).ok()?;
     let image = info.get("image").filter(|i| i.is_object())?;
     let num = |key: &str| image.get(key).and_then(Value::as_f64).filter(|n| n.is_finite());

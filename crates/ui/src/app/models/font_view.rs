@@ -14,10 +14,10 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::{BezPath, PathEl, Point, Shape as _};
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::cmd::status;
-use fontcraft_engine::model::glyphdata::GlyphData;
-use fontcraft_engine::model::strike::BitmapStrike;
-use fontcraft_engine::model::{ColorLabel, Font, Glyph, GlyphProps, Prop, PropSource, Shape, glyph_order, glyph_props, keeps_alternates, metric};
+use glyphcraft_engine::cmd::status;
+use glyphcraft_engine::model::glyphdata::GlyphData;
+use glyphcraft_engine::model::strike::BitmapStrike;
+use glyphcraft_engine::model::{ColorLabel, Font, Glyph, GlyphProps, Prop, PropSource, Shape, glyph_order, glyph_props, keeps_alternates, metric};
 use serde_json::Value;
 
 use super::ProjectCx;
@@ -441,7 +441,7 @@ fn sort_rows(visible: &mut Vec<usize>, sort: Sort, key: impl Fn(usize) -> Option
 /// The glyph properties the List View columns and the custom info badge read: the session's cache, else computed from
 /// the glyph data.
 struct Props {
-    cache: Option<Arc<fontcraft_engine::model::PropsCache>>,
+    cache: Option<Arc<glyphcraft_engine::model::PropsCache>>,
     data: Option<Arc<GlyphData>>,
     keep_alternates: bool,
 }

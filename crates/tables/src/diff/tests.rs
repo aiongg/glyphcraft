@@ -141,7 +141,7 @@ fn text_diff_of_decoded_tables() {
 
 #[test]
 fn compiler_normalisation_hides_checksums_and_version_stamps() {
-    let a = font(vec![(b"head", head(0x1234_5678)), (b"name", name(&[(1, "Family"), (5, "Version 1.000;FontCraft 0.9.1")]))]);
+    let a = font(vec![(b"head", head(0x1234_5678)), (b"name", name(&[(1, "Family"), (5, "Version 1.000;GlyphCraft 0.9.1")]))]);
     let b = font(vec![(b"head", head(0x0BAD_F00D)), (b"name", name(&[(1, "Family"), (5, "Version 1.000")]))]);
     let plain = diff(&a, &b, &DiffOptions::default()).unwrap();
     assert_eq!(entry(&plain, "head").status, DiffStatus::Different);
@@ -349,7 +349,7 @@ fn name_records_are_sorted_with_user_ids_and_vendor_blanked() {
     assert_eq!(ids, [("1", "Fam"), ("3", "1.000;    ;Fam-Regular"), ("USER_ID", "Wide")], "Mac Roman English dropped, sorted by ID text");
 
     assert_eq!(strip("Version 2.000;fontc 0.3.1;extra"), "Version 2.000;extra");
-    assert_eq!(strip("Version 2.000;FontCraft 1.2 tail"), "Version 2.000 tail");
+    assert_eq!(strip("Version 2.000;GlyphCraft 1.2 tail"), "Version 2.000 tail");
     assert_eq!(strip("Version 2.000;fontc is great"), "Version 2.000;fontc is great", "only a stamp followed by a version number");
     assert_eq!(unique_id("1.000;;Fam"), "1.000;    ;Fam");
     assert_eq!(unique_id("1.000;ABCD;Fam"), "1.000;ABCD;Fam");

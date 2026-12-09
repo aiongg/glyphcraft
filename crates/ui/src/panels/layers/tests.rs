@@ -6,17 +6,17 @@ use craft::host::Host;
 use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::Fixture;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Layer;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Layer;
 use serde_json::{Value, json};
 
 use super::{DropAction, Props, drop_action, drop_command, row_command, row_entries, show};
 use crate::app::models::layers::{LayerRow, LayersModel};
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
 /// A font whose glyph A has a second master `m02`, three backups under `m01` and one under `m02`; the ids of the
 /// backups.
-fn two_masters() -> (FontCraftApp, [String; 4]) {
+fn two_masters() -> (GlyphCraftApp, [String; 4]) {
     let mut session = Session::with_document();
     session
         .edit("setup", |font| {
@@ -37,13 +37,13 @@ fn two_masters() -> (FontCraftApp, [String; 4]) {
             .to_string()
     };
     let ids = [add("m01", "one"), add("m01", "two"), add("m01", "three"), add("m02", "other")];
-    let mut app = FontCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
     app.drain();
     (app, ids)
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
     app.drain();
 }
@@ -148,7 +148,7 @@ fn rows_and_buttons_post_their_commands() {
 }
 
 /// Clicks the button `label` of the panel as `app` shows it and runs what it posts.
-fn press(app: &mut FontCraftApp, label: &str) {
+fn press(app: &mut GlyphCraftApp, label: &str) {
     let model = Tracked::new((*app.models.layers).clone());
     let posted = Rc::new(RefCell::new(Vec::new()));
     let seen = Rc::clone(&posted);
@@ -165,7 +165,7 @@ fn press(app: &mut FontCraftApp, label: &str) {
     assert!(app.status.is_empty(), "{}", app.status);
 }
 
-fn names(app: &FontCraftApp) -> Vec<String> {
+fn names(app: &GlyphCraftApp) -> Vec<String> {
     app.models.layers.all.iter().map(|r| r.name.clone()).collect()
 }
 
@@ -183,7 +183,7 @@ fn the_font_view_selection_shares_rows_and_changes_together() {
     assert_eq!(app.models.layers.active_layer.as_deref(), Some("m01"));
 
     press(&mut app, "New Backup Layer");
-    let layers = |app: &FontCraftApp, glyph: &str| app.session.font().unwrap().glyph(glyph).unwrap().layers.len();
+    let layers = |app: &GlyphCraftApp, glyph: &str| app.session.font().unwrap().glyph(glyph).unwrap().layers.len();
     assert_eq!((layers(&app, "A"), layers(&app, "B")), (7, 4));
     assert_eq!(names(&app).len(), 4, "the new backup is shared");
     app.session.execute("edit.undo", &json!({})).unwrap();
@@ -263,9 +263,9 @@ fn the_special_layer_editors_act_on_the_selected_rows_and_on_all_masters() {
         Some(super::edit_special("A", &[two.as_str()], super::Part::Alternate)),
         "a row outside the selection stands alone"
     );
-    let call = |app: &mut FontCraftApp, method: &str, params: Value| crate::control::dispatch(app, method, &params).unwrap();
-    let label = |app: &FontCraftApp, id: &str| app.models.layers.row(id).and_then(|r| r.bracket.clone());
-    let steps = |app: &FontCraftApp| app.session.doc().unwrap().history.undo.len();
+    let call = |app: &mut GlyphCraftApp, method: &str, params: Value| crate::control::dispatch(app, method, &params).unwrap();
+    let label = |app: &GlyphCraftApp, id: &str| app.models.layers.row(id).and_then(|r| r.bracket.clone());
+    let steps = |app: &GlyphCraftApp| app.session.doc().unwrap().history.undo.len();
 
     let before = app.session.doc().unwrap().font.clone();
     app.sent.extend(row_command(&model, row(&model, &one), "layers.setAlternate"));

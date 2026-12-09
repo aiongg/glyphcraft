@@ -13,10 +13,10 @@
 //! | handle a drawing tool pulls out | handle line and dot, as the outline's handles |
 
 use egui::{Pos2, Shape, Stroke};
-use fontcraft_engine::model::Shape as ModelShape;
-use fontcraft_geom::{Point, segments as path_segments};
-use fontcraft_tools::extra_nodes::extra_node_at;
-use fontcraft_tools::{Overlay, OverlayKind};
+use glyphcraft_engine::model::Shape as ModelShape;
+use glyphcraft_geom::{Point, segments as path_segments};
+use glyphcraft_tools::extra_nodes::extra_node_at;
+use glyphcraft_tools::{Overlay, OverlayKind};
 
 use super::tokens::ToolTokens;
 use crate::canvas::layers::PaintCx;

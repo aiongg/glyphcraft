@@ -11,14 +11,14 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::Fixture;
 use craft_ext::ui::list::{EditCommand, deliver};
 use egui::{Key, Modifiers};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Layer;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Layer;
 use serde_json::{Map, Value, json};
 
 use super::{Props, show};
 use crate::app::clipboard::{self, PasteKind};
 use crate::app::models::kerning_window::{KernRows, KerningWindowModel};
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 use crate::dialogs::kerning_audit::AuditDialog;
 use crate::dialogs::kerning_questions::{PasteConflict, RenameGroup};
 use crate::shell::kerning_window::{Audit, Column, Finding, Question};
@@ -50,24 +50,24 @@ fn kerned_session(value: f64) -> Session {
     s
 }
 
-fn app_over(session: Session) -> FontCraftApp {
-    FontCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()))
+fn app_over(session: Session) -> GlyphCraftApp {
+    GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()))
 }
 
-fn ran(app: &mut FontCraftApp, msg: Msg) {
+fn ran(app: &mut GlyphCraftApp, msg: Msg) {
     app.sent.push(msg);
     app.drain();
     assert!(app.status.is_empty(), "{}", app.status);
 }
 
 /// The value of the pair stored in the first master, left to right.
-fn stored(app: &mut FontCraftApp, left: &str, right: &str) -> Option<f64> {
+fn stored(app: &mut GlyphCraftApp, left: &str, right: &str) -> Option<f64> {
     let listed = app.session.query("kerning.listPairs", &json!({})).expect("the pairs");
     let pairs = listed["pairs"].as_array().cloned().unwrap_or_default();
     pairs.iter().find(|p| p["left"] == left && p["right"] == right).and_then(|p| p["value"].as_f64())
 }
 
-fn listed(app: &FontCraftApp) -> Vec<(String, String, f64)> {
+fn listed(app: &GlyphCraftApp) -> Vec<(String, String, f64)> {
     app.models.kerning_window.rows.iter().map(|r| (r.left.to_string(), r.right.to_string(), r.value)).collect()
 }
 
@@ -155,7 +155,7 @@ fn show_all_glyphs_puts_every_pair_of_the_current_row_into_the_text() {
     let font = app.session.font().unwrap().clone();
     let space = font.glyphs.iter().find(|g| g.unicodes.contains(&0x20)).map(|g| g.name.clone());
     let mut expected: Vec<String> = Vec::new();
-    for (j, member) in fontcraft_spacing::kerning::members(&font, fontcraft_spacing::kerning::GroupSide::Left, "o").into_iter().enumerate() {
+    for (j, member) in glyphcraft_spacing::kerning::members(&font, glyphcraft_spacing::kerning::GroupSide::Left, "o").into_iter().enumerate() {
         if j > 0 {
             expected.extend(space.clone());
         }
@@ -479,9 +479,9 @@ fn the_list_is_read_again_only_when_its_pairs_move() {
 /// the text around the pair stays.
 #[test]
 fn a_row_chosen_from_font_view_shows_in_an_edit_view_tab() {
-    let mut app = FontCraftApp::new(kerned_session(-60.0), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::new(kerned_session(-60.0), Arc::new(Host::builder(APP).build()));
     app.project();
-    let names = |app: &FontCraftApp| -> Vec<String> {
+    let names = |app: &GlyphCraftApp| -> Vec<String> {
         let text = &app.view.text;
         (0..text.text.len()).filter_map(|i| text.item_glyph(i).map(str::to_string)).collect()
     };

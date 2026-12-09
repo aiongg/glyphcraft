@@ -7,7 +7,7 @@
 use craft::ui::dialog::{DialogHost, DialogResult, PromptChoice, StandardPrompt};
 use serde_json::{Map, Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 /// The start of `file.save`'s refusal when the file changed on disk.
 const REFUSAL: &str = "changed on disk since it was opened";
@@ -22,7 +22,7 @@ pub struct Asked {
 
 /// After `file.save` ran with `request` and failed with `error`: the refusal for a file changed on disk asks the
 /// question about the active document.
-pub fn after_error(app: &mut FontCraftApp, command: &str, request: &Value, error: &str) {
+pub fn after_error(app: &mut GlyphCraftApp, command: &str, request: &Value, error: &str) {
     if command != "file.save" || !error.contains(REFUSAL) {
         return;
     }
@@ -33,7 +33,7 @@ pub fn after_error(app: &mut FontCraftApp, command: &str, request: &Value, error
     app.view.changed_on_disk = Some(Asked { title: doc.title.clone(), params, shown: false });
 }
 
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let Some(asked) = app.view.changed_on_disk.as_mut() else { return };
     if !asked.shown {
         asked.shown = true;

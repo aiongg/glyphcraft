@@ -31,27 +31,27 @@ use crate::shell::compare_family::{ATTRIBUTES, FILTERS};
 craft::ui::words! {
     /// The words of the Compare Family panel.
     pub struct CompareFamilyWords {
-        attribute: "fontcraftCompareFamily.attribute" = "Attribute";
-        component_names: "fontcraftCompareFamily.componentNames" = "Component Names";
-        anchors: "fontcraftCompareFamily.anchors" = "Anchors";
-        left_group: "fontcraftCompareFamily.leftKerningGroup" = "Left Kerning Group";
-        right_group: "fontcraftCompareFamily.rightKerningGroup" = "Right Kerning Group";
-        glyphs: "fontcraftCompareFamily.glyphs" = "Glyphs";
-        filter: "fontcraftCompareFamily.filter" = "Filter";
-        all: "fontcraftCompareFamily.all" = "All";
-        missing_in_one: "fontcraftCompareFamily.missingInOne" = "Missing in One";
-        ignore_missing: "fontcraftCompareFamily.ignoreIfMissingInOne" = "Ignore If Missing in One";
-        keep_on_top: "fontcraftCompareFamily.keepOnTop" = "Keep on Top";
-        update: "fontcraftCompareFamily.update" = "Update";
-        update_tip: "fontcraftCompareFamily.updateTip" = "Read the glyphs of the open documents again";
-        table: "fontcraftCompareFamily.table" = "Glyphs across the family";
-        glyph: "fontcraftCompareFamily.glyph" = "Glyph";
-        missing: "fontcraftCompareFamily.missing" = "(missing glyph)";
-        no_value: "fontcraftCompareFamily.noValue" = "--";
-        no_match: "fontcraftCompareFamily.noMatch" = "No glyph matches the filter.";
-        not_read: "fontcraftCompareFamily.notRead" = "Press Update to read the open documents.";
-        of: "fontcraftCompareFamily.of" = "of";
-        listed: "fontcraftCompareFamily.listed" = "glyphs are listed.";
+        attribute: "glyphcraftCompareFamily.attribute" = "Attribute";
+        component_names: "glyphcraftCompareFamily.componentNames" = "Component Names";
+        anchors: "glyphcraftCompareFamily.anchors" = "Anchors";
+        left_group: "glyphcraftCompareFamily.leftKerningGroup" = "Left Kerning Group";
+        right_group: "glyphcraftCompareFamily.rightKerningGroup" = "Right Kerning Group";
+        glyphs: "glyphcraftCompareFamily.glyphs" = "Glyphs";
+        filter: "glyphcraftCompareFamily.filter" = "Filter";
+        all: "glyphcraftCompareFamily.all" = "All";
+        missing_in_one: "glyphcraftCompareFamily.missingInOne" = "Missing in One";
+        ignore_missing: "glyphcraftCompareFamily.ignoreIfMissingInOne" = "Ignore If Missing in One";
+        keep_on_top: "glyphcraftCompareFamily.keepOnTop" = "Keep on Top";
+        update: "glyphcraftCompareFamily.update" = "Update";
+        update_tip: "glyphcraftCompareFamily.updateTip" = "Read the glyphs of the open documents again";
+        table: "glyphcraftCompareFamily.table" = "Glyphs across the family";
+        glyph: "glyphcraftCompareFamily.glyph" = "Glyph";
+        missing: "glyphcraftCompareFamily.missing" = "(missing glyph)";
+        no_value: "glyphcraftCompareFamily.noValue" = "--";
+        no_match: "glyphcraftCompareFamily.noMatch" = "No glyph matches the filter.";
+        not_read: "glyphcraftCompareFamily.notRead" = "Press Update to read the open documents.";
+        of: "glyphcraftCompareFamily.of" = "of";
+        listed: "glyphcraftCompareFamily.listed" = "glyphs are listed.";
     }
 }
 

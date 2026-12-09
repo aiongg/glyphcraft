@@ -81,10 +81,10 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `edit.paste` | Paste | M3 | `spec/inventory/00-app-basics.toml` |
 | `file.close` | Close | M0 | `spec/inventory/00-app-basics.toml` |
 | `file.openRecent` | Open Recent | M4 | `spec/inventory/00-app-basics.toml` |
-| `app.quit` | Quit FontCraft | M14 | `spec/inventory/00-app-basics.toml` |
+| `app.quit` | Quit GlyphCraft | M14 | `spec/inventory/00-app-basics.toml` |
 | `window.closePrompt` | Unsaved Changes | M14 | `spec/inventory/00-app-basics.toml` |
 | `window.fileQuestion` | File Question | M1 | `spec/inventory/00-app-basics.toml` |
-| `app.about` | About FontCraft | M14 | `spec/inventory/00-app-basics.toml` |
+| `app.about` | About GlyphCraft | M14 | `spec/inventory/00-app-basics.toml` |
 | `path.convertToCubic` | Convert to Cubic | M3 | `spec/inventory/00-app-basics.toml` |
 | `document.inspect` | Inspect Documents | M0 | `spec/inventory/00-app-basics.toml` |
 | `command.batch` | Run Commands as One Step | M1 | `spec/inventory/00-app-basics.toml` |

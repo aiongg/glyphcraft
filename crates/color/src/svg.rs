@@ -27,8 +27,8 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use fontcraft_geom::{Affine, BezPath, PathEl, Point};
-use fontcraft_model::{Extend, MAX_COORDINATE};
+use glyphcraft_geom::{Affine, BezPath, PathEl, Point};
+use glyphcraft_model::{Extend, MAX_COORDINATE};
 
 use crate::paint::{ColorLine, ColorRef, Paint, ShapeRef, StrokeSpec, nesting, outline_fill};
 use crate::{ColorError, MAX_PAINT_DEPTH, MAX_STOPS, MAX_SVG_DOCUMENT_BYTES, MAX_SVG_PAINT_VISITS, MAX_SVG_TABLE_BYTES, Rgba};
@@ -608,7 +608,7 @@ impl<'a> Writer<'a> {
 /// `p2` leaves `p1` as it is.
 fn linear_end(p0: Point, p1: Point, p2: Point) -> Point {
     let rotation = p2 - p0;
-    let normal = fontcraft_geom::Vec2::new(rotation.y, -rotation.x);
+    let normal = glyphcraft_geom::Vec2::new(rotation.y, -rotation.x);
     let len2 = normal.hypot2();
     if !(len2.is_finite() && len2 > 1e-12) {
         return p1;
@@ -690,8 +690,8 @@ fn fmt(v: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_geom::{Affine, BezPath, Point};
-    use fontcraft_model::Extend;
+    use glyphcraft_geom::{Affine, BezPath, Point};
+    use glyphcraft_model::Extend;
 
     use super::{BitmapPlacement, Writer, bitmap_document, bitmap_size, document, glyph_document, table};
     use crate::paint::{ColorLine, ColorRef, ColorStop, Paint, ShapeRef, StrokeSpec};

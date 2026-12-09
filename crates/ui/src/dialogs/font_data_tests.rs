@@ -3,18 +3,18 @@
 use std::sync::Arc;
 
 use craft::host::Host;
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::math_base::{baselines, glyph_math, math_constants};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::math_base::{baselines, glyph_math, math_constants};
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp};
+use crate::app::{APP, GlyphCraftApp};
 use crate::control;
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-fn open(app: &mut FontCraftApp, dialog: &str, params: Value) -> Value {
+fn open(app: &mut GlyphCraftApp, dialog: &str, params: Value) -> Value {
     super::super::form::open_command(app, &json!({"dialog": dialog, "params": params})).unwrap()
 }
 
@@ -22,8 +22,8 @@ fn field(shown: &Value, id: &str) -> Value {
     shown["fields"].as_array().unwrap().iter().find(|f| f["id"] == id).map(|f| f["value"].clone()).unwrap_or(Value::Null)
 }
 
-fn math_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn math_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     for name in ["integral", "integral.size1"] {
         app.session.execute("glyph.newGlyph", &json!({"name": name, "unicodes": [], "width": 500})).unwrap();
         app.session.execute("path.addRectangle", &json!({"glyph": name, "x": 50, "y": 0, "width": 300, "height": 900})).unwrap();

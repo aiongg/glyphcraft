@@ -1,7 +1,7 @@
 //! Integration tests of the property-list reader and writer.
 //!
 //! One test binary for the crate: each area is a module here, so the crate links
-//! once. Run one module with `cargo test -p fontcraft-plist --test plist <module>::`.
+//! once. Run one module with `cargo test -p glyphcraft-plist --test plist <module>::`.
 
 mod corpus;
 mod corpus_key_order;

@@ -89,7 +89,7 @@ Rows: `hinting.ps.export.autohintOption`, `.autohintParameter`, `.manualGlyphsSk
 - Overlapping stem hints in one direction are legal in the source; the exporter partitions them into
   non-overlapping groups and emits hint masks (hint replacement). No user control.
 
-How FontCraft writes manual hints (`crates/compile/src/cff_hints.rs`, `crates/cff/src/hints.rs`):
+How GlyphCraft writes manual hints (`crates/compile/src/cff_hints.rs`, `crates/cff/src/hints.rs`):
 
 | Step | Rule |
 |---|---|
@@ -195,7 +195,7 @@ Rows: `hinting.ps.masters.mainMasterOnly`, `.transferByNodeLink`, `.fallbackToOt
 Rows: `hinting.ps.testing.external`, `hint.ps.renderPreview` (inferred).
 
 The reference offers no in-app PostScript hint preview: export, set small text in an Adobe
-application, magnify with the OS zoom. FontCraft plans an in-app and headless raster preview.
+application, magnify with the OS zoom. GlyphCraft plans an in-app and headless raster preview.
 
 ## 10. Autohinter engine (`autohint.ps.*`)
 
@@ -243,12 +243,12 @@ Derived from otfautohint. Commands: `autohint.ps.run`, `autohint.ps.reportStems`
   values are ignored and unmatched glyphs get a set with zones outside the font bounding box.
   Minimum content of a set: baseline pair, one top-zone pair, DominantH, DominantV.
 - **Segment limit** (`autohint.ps.maxSegments`): otfautohint compacts a direction's segments and
-  then skips the direction when more than the limit remain. FontCraft skips a direction without
+  then skips the direction when more than the limit remain. GlyphCraft skips a direction without
   compacting when it has more than 16 times the limit before compaction, assuming that no glyph
   with that many raw segments compacts to within the limit; only the count in the warning
   differs.
 
-FontCraft should hold overrides as structured data in the source (named hint sets with glyph
+GlyphCraft should hold overrides as structured data in the source (named hint sets with glyph
 filters) and may import/export the `fontinfo` text syntax; a CID-keyed or multi-FDDict export maps
 each set to one Private dict.
 
@@ -280,7 +280,7 @@ recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the
    instance) and their defaults when absent; whether absent means "omit the entry" or "write the
    CFF default".
    **Answer (handbook, guess):** Autohint is an instance parameter that forces autohinting
-   (custom-parameter descriptions); FontCraft also reads it on the font (guess). blueShift,
+   (custom-parameter descriptions); GlyphCraft also reads it on the font (guess). blueShift,
    blueScale, blueFuzz and Family Alignment Zones are font parameters (the handbook sets blueShift
    in Font Info › Font); the inventory's parameter rows give the scopes. Absent values: the export
    writes the parameter descriptions' defaults, BlueScale 0.037, BlueFuzz 1 and BlueShift 7, as

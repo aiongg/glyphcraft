@@ -1,10 +1,10 @@
 //! The guide part of the Info box (M3.41, row `guides.infoBoxFields`): the one selected guide's address and the
 //! properties `guide.setProperties` sets, read with the values Guide Properties opens with
-//! (`fontcraft_tools::guide_drag::properties`).
+//! (`glyphcraft_tools::guide_drag::properties`).
 
 use craft::ui::contract::PlainData;
-use fontcraft_tools::guide_drag;
-use fontcraft_tools::selection::GuideScope;
+use glyphcraft_tools::guide_drag;
+use glyphcraft_tools::selection::GuideScope;
 use serde_json::{Map, Value};
 
 use super::ProjectCx;

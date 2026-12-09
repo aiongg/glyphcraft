@@ -16,7 +16,7 @@ use craft::ui::shell::CanvasPanel;
 use egui::Ui;
 
 use crate::app::models::Models;
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::{canvas, panels};
 
 /// Every panel of the window. Add a variant, its id in [`PanelId::id`], its title in [`PanelWords`] and its arm in
@@ -230,46 +230,46 @@ craft::ui::words! {
     /// The panels' titles.
     pub struct PanelWords {
         /// The dock's own name.
-        dock: "fontcraftPanel.dock" = "Panels";
-        document: "fontcraftPanel.document" = "Edit View";
-        font_view: "fontcraftPanel.fontView" = "Font View";
-        sidebar: "fontcraftPanel.sidebar" = "Sidebar";
-        glyph_metrics: "fontcraftPanel.glyphMetrics" = "Metrics";
-        info_box: "fontcraftPanel.infoBox" = "Info";
-        dimensions: "fontcraftPanel.dimensions" = "Dimensions";
-        fit_curve: "fontcraftPanel.fitCurve" = "Fit Curve";
-        layers: "fontcraftPanel.layers" = "Layers";
-        transformations: "fontcraftPanel.transformations" = "Transformations";
-        related_glyphs: "fontcraftPanel.relatedGlyphs" = "Related Glyphs & Characters";
-        reference_font: "fontcraftPanel.referenceFont" = "Reference Font";
-        selections: "fontcraftPanel.selections" = "Selections";
-        measurements: "fontcraftPanel.measurements" = "Measurements";
-        pairs_and_phrases: "fontcraftPanel.pairsAndPhrases" = "Pairs & Phrases";
-        stroke: "fontcraftPanel.stroke" = "Stroke";
-        smart_component: "fontcraftPanel.smartComponent" = "Smart Component";
-        attributes: "fontcraftPanel.attributes" = "Attributes";
-        anchor_context: "fontcraftPanel.anchorContext" = "Anchor Context";
-        modules: "fontcraftPanel.modules" = "Modules";
-        glyph_sources: "fontcraftPanel.glyphSources" = "Glyph Sources";
-        selection_info: "fontcraftPanel.selectionInfo" = "Selection Info";
-        command_console: "fontcraftPanel.commandConsole" = "Command Console";
-        hinting_waterfall: "fontcraftPanel.hintingWaterfall" = "Hinting Preview";
-        text_preview: "fontcraftPanel.textPreview" = "Text Preview";
-        preview: "fontcraftPanel.preview" = "Preview";
-        space_center: "fontcraftPanel.spaceCenter" = "Space Center";
-        kerning_window: "fontcraftPanel.kerningWindow" = "Kerning Window";
-        kerning_pairs_preview: "fontcraftPanel.kerningPairsPreview" = "Kerning Pairs Preview";
-        kerning_groups_editor: "fontcraftPanel.kerningGroupsEditor" = "Kerning Groups Editor";
-        glyph_info: "fontcraftPanel.glyphInfo" = "Glyph Info";
-        font_audit: "fontcraftPanel.fontAudit" = "Font Audit";
-        table_viewer: "fontcraftPanel.tableViewer" = "Table Viewer";
-        compare_fonts: "fontcraftPanel.compareFonts" = "Compare Fonts";
-        compare_family: "fontcraftPanel.compareFamily" = "Compare Family";
-        compare_in_list: "fontcraftPanel.compareInList" = "Compare Fonts in List";
-        project: "fontcraftPanel.project" = "Project";
-        font_info: "fontcraftPanel.fontInfo" = "Font Info";
-        shape_order: "fontcraftPanel.shapeOrder" = "Shape Order";
-        bitmap_editor: "fontcraftPanel.bitmapEditor" = "Bitmap Glyph Editor";
+        dock: "glyphcraftPanel.dock" = "Panels";
+        document: "glyphcraftPanel.document" = "Edit View";
+        font_view: "glyphcraftPanel.fontView" = "Font View";
+        sidebar: "glyphcraftPanel.sidebar" = "Sidebar";
+        glyph_metrics: "glyphcraftPanel.glyphMetrics" = "Metrics";
+        info_box: "glyphcraftPanel.infoBox" = "Info";
+        dimensions: "glyphcraftPanel.dimensions" = "Dimensions";
+        fit_curve: "glyphcraftPanel.fitCurve" = "Fit Curve";
+        layers: "glyphcraftPanel.layers" = "Layers";
+        transformations: "glyphcraftPanel.transformations" = "Transformations";
+        related_glyphs: "glyphcraftPanel.relatedGlyphs" = "Related Glyphs & Characters";
+        reference_font: "glyphcraftPanel.referenceFont" = "Reference Font";
+        selections: "glyphcraftPanel.selections" = "Selections";
+        measurements: "glyphcraftPanel.measurements" = "Measurements";
+        pairs_and_phrases: "glyphcraftPanel.pairsAndPhrases" = "Pairs & Phrases";
+        stroke: "glyphcraftPanel.stroke" = "Stroke";
+        smart_component: "glyphcraftPanel.smartComponent" = "Smart Component";
+        attributes: "glyphcraftPanel.attributes" = "Attributes";
+        anchor_context: "glyphcraftPanel.anchorContext" = "Anchor Context";
+        modules: "glyphcraftPanel.modules" = "Modules";
+        glyph_sources: "glyphcraftPanel.glyphSources" = "Glyph Sources";
+        selection_info: "glyphcraftPanel.selectionInfo" = "Selection Info";
+        command_console: "glyphcraftPanel.commandConsole" = "Command Console";
+        hinting_waterfall: "glyphcraftPanel.hintingWaterfall" = "Hinting Preview";
+        text_preview: "glyphcraftPanel.textPreview" = "Text Preview";
+        preview: "glyphcraftPanel.preview" = "Preview";
+        space_center: "glyphcraftPanel.spaceCenter" = "Space Center";
+        kerning_window: "glyphcraftPanel.kerningWindow" = "Kerning Window";
+        kerning_pairs_preview: "glyphcraftPanel.kerningPairsPreview" = "Kerning Pairs Preview";
+        kerning_groups_editor: "glyphcraftPanel.kerningGroupsEditor" = "Kerning Groups Editor";
+        glyph_info: "glyphcraftPanel.glyphInfo" = "Glyph Info";
+        font_audit: "glyphcraftPanel.fontAudit" = "Font Audit";
+        table_viewer: "glyphcraftPanel.tableViewer" = "Table Viewer";
+        compare_fonts: "glyphcraftPanel.compareFonts" = "Compare Fonts";
+        compare_family: "glyphcraftPanel.compareFamily" = "Compare Family";
+        compare_in_list: "glyphcraftPanel.compareInList" = "Compare Fonts in List";
+        project: "glyphcraftPanel.project" = "Project";
+        font_info: "glyphcraftPanel.fontInfo" = "Font Info";
+        shape_order: "glyphcraftPanel.shapeOrder" = "Shape Order";
+        bitmap_editor: "glyphcraftPanel.bitmapEditor" = "Bitmap Glyph Editor";
     }
 }
 
@@ -553,9 +553,9 @@ fn preview_area_height(view: &crate::app::ViewState) -> Option<f32> {
 }
 
 /// Shows the dock and applies what the user did to it.
-pub fn show(ui: &mut Ui, app: &mut FontCraftApp) {
+pub fn show(ui: &mut Ui, app: &mut GlyphCraftApp) {
     let words = Env::of(ui).words::<PanelWords>();
-    let FontCraftApp { view, models, sent, status, active_tool, space_preview, bitmap_canvas, tools, overlays, dock_specs: held, .. } = app;
+    let GlyphCraftApp { view, models, sent, status, active_tool, space_preview, bitmap_canvas, tools, overlays, dock_specs: held, .. } = app;
     let hinting = canvas::hinting::HintPaint { model: &models.hint_canvas, view: &view.hinting, tokens: &models.hint_tokens };
     let given = Arc::new(view.workspace.clone());
     let label = words.dock.clone();

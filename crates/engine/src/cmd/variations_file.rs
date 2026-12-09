@@ -1,4 +1,4 @@
-//! Variation utilities (M12.33, M12.34; `fontcraft_tables::variations`, `fontcraft_tables::variations_model`).
+//! Variation utilities (M12.33, M12.34; `glyphcraft_tables::variations`, `glyphcraft_tables::variations_model`).
 //!
 //! Each package fills its own function below, so packages that share this module do not edit
 //! the same lines.
@@ -8,10 +8,10 @@
 
 use std::path::Path;
 
-use fontcraft_tables::sfnt::{SfntFont, Tag, parse_tag, tag_str};
-use fontcraft_tables::variations::{self, Space};
-use fontcraft_tables::variations_model::{self, AxisPlan, HvarOptions, PlanOptions};
-use fontcraft_tables::{TableOrder, WriteOptions};
+use glyphcraft_tables::sfnt::{SfntFont, Tag, parse_tag, tag_str};
+use glyphcraft_tables::variations::{self, Space};
+use glyphcraft_tables::variations_model::{self, AxisPlan, HvarOptions, PlanOptions};
+use glyphcraft_tables::{TableOrder, WriteOptions};
 use serde_json::{Map, Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
@@ -96,7 +96,7 @@ fn read_font(p: &Params<'_>, path: &str, face: u32) -> Result<(file_io::Input, S
     if !input.kind.is_font() {
         return Err(p.bad(format!("{path} is not a compiled font")));
     }
-    let font = fontcraft_tables::read(&input.bytes, face)?;
+    let font = glyphcraft_tables::read(&input.bytes, face)?;
     Ok((input, font))
 }
 
@@ -121,8 +121,8 @@ fn map_coordinates(_: &mut Session, params: &Value) -> Result<Value> {
     let to = space(&p, "to")?.unwrap_or(if from == Space::User { Space::Normalized } else { Space::User });
     let all_axes = p.bool_or("allAxes", false)?;
     let given = p.opt_object("location")?.ok_or_else(|| p.bad("`location` is required"))?;
-    if given.len() > fontcraft_tables::limits::MAX_AXES {
-        return Err(p.bad(format!("`location` names more than {} axes", fontcraft_tables::limits::MAX_AXES)));
+    if given.len() > glyphcraft_tables::limits::MAX_AXES {
+        return Err(p.bad(format!("`location` names more than {} axes", glyphcraft_tables::limits::MAX_AXES)));
     }
     let mut location: Vec<(Tag, f64)> = Vec::with_capacity(given.len());
     for (axis, v) in given {
@@ -172,7 +172,7 @@ fn build_avar(_: &mut Session, params: &Value) -> Result<Value> {
         None => variations::avar_options_from_font(&font)?,
     };
     let built = variations::build_avar(&font, &options)?;
-    let bytes = fontcraft_tables::write(&built, &WriteOptions { order: TableOrder::Recommended })?;
+    let bytes = glyphcraft_tables::write(&built, &WriteOptions { order: TableOrder::Recommended })?;
     let out = file_io::output_path(&input.path, &req, ".avar", None)?;
     file_io::write_output(&out, &bytes, &req)?;
     let version = variations::avar_version(&built)?;
@@ -205,7 +205,7 @@ fn build_hvar(_: &mut Session, params: &Value) -> Result<Value> {
         return Err(p.bad(format!("{path} is a {} file: give a TrueType variable font (its gvar table holds the advance deltas)", input.kind.name())));
     }
     let built = variations_model::build_hvar_with(&font, &options)?;
-    let bytes = fontcraft_tables::write(&built.font, &WriteOptions { order: TableOrder::Recommended })?;
+    let bytes = glyphcraft_tables::write(&built.font, &WriteOptions { order: TableOrder::Recommended })?;
     let out = file_io::output_path(&input.path, &req, ".hvar", None)?;
     file_io::write_output(&out, &bytes, &req)?;
     Ok(json!({
@@ -234,8 +234,8 @@ fn given_locations(p: &Params<'_>, list: &[Value]) -> Result<Vec<Vec<(Tag, f64)>
                 values.iter().zip(LETTERS).map(|(v, c)| Ok(([*c, b' ', b' ', b' '], number(v)?))).collect::<Result<Vec<_>>>()?
             }
             Value::Object(map) => {
-                if map.len() > fontcraft_tables::limits::MAX_AXES {
-                    return Err(p.bad(format!("a location names more than {} axes", fontcraft_tables::limits::MAX_AXES)));
+                if map.len() > glyphcraft_tables::limits::MAX_AXES {
+                    return Err(p.bad(format!("a location names more than {} axes", glyphcraft_tables::limits::MAX_AXES)));
                 }
                 map.iter()
                     .map(|(axis, v)| Ok((parse_tag(axis).map_err(|_| p.bad(format!("`{axis}` is not an axis tag")))?, number(v)?)))
@@ -388,7 +388,7 @@ fn plan_options(p: &Params<'_>) -> Result<PlanOptions> {
     options.glyphs = match p.get("glyphs") {
         None | Some(Value::Null) => None,
         Some(Value::Array(names)) => {
-            if names.len() > fontcraft_tables::limits::MAX_GLYPHS {
+            if names.len() > glyphcraft_tables::limits::MAX_GLYPHS {
                 return Err(p.bad("`glyphs` lists too many glyphs"));
             }
             Some(
@@ -399,7 +399,7 @@ fn plan_options(p: &Params<'_>) -> Result<PlanOptions> {
             )
         }
         Some(Value::Object(map)) => {
-            if map.len() > fontcraft_tables::limits::MAX_GLYPHS {
+            if map.len() > glyphcraft_tables::limits::MAX_GLYPHS {
                 return Err(p.bad("`glyphs` lists too many glyphs"));
             }
             Some(
@@ -439,7 +439,7 @@ fn plan_avar(_: &mut Session, params: &Value) -> Result<Value> {
             return Err(p.bad(format!("`plot` {plot} is a folder: give a file name")));
         }
     }
-    let bytes = fontcraft_tables::write(&plan.font, &WriteOptions { order: TableOrder::Recommended })?;
+    let bytes = glyphcraft_tables::write(&plan.font, &WriteOptions { order: TableOrder::Recommended })?;
     match plot_path {
         None => file_io::write_output(&out, &bytes, &req)?,
         Some(plot) => write_with_plot(&out, &bytes, Path::new(plot), variations_model::plan_plot(&plan.axes).as_bytes(), &req)?,
@@ -508,7 +508,7 @@ fn write_with_plot(out: &Path, bytes: &[u8], plot: &Path, svg: &[u8], req: &Outp
 #[cfg(not(target_arch = "wasm32"))]
 mod tests {
     use super::*;
-    use fontcraft_tables::sfnt::Flavour;
+    use glyphcraft_tables::sfnt::Flavour;
 
     /// A TrueType font with only `head` and an `fvar` of wght 100–400–900 and wdth 75–100–125.
     fn variable_font() -> Vec<u8> {
@@ -528,7 +528,7 @@ mod tests {
         let mut font = SfntFont::new(Flavour::TrueType);
         font.insert(*b"head", head);
         font.insert(*b"fvar", fvar);
-        fontcraft_tables::write(&font, &WriteOptions::default()).unwrap()
+        glyphcraft_tables::write(&font, &WriteOptions::default()).unwrap()
     }
 
     const DESIGNSPACE: &str = r#"<designspace format="5.0"><axes>
@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn build_avar_then_map_coordinates_match_fonttools() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-variations-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-variations-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let font = dir.join("V.ttf");
         let ds = dir.join("V.designspace");
@@ -654,16 +654,16 @@ versionMinor = 0;
         let out = dir.join("out");
         s.execute("file.exportVariable", &json!({ "destination": out, "timestamp": 0 })).unwrap();
         let path = out.join("PlanSansVF.ttf");
-        let mut font = fontcraft_tables::read(&std::fs::read(&path).unwrap(), 0).unwrap();
+        let mut font = glyphcraft_tables::read(&std::fs::read(&path).unwrap(), 0).unwrap();
         font.remove(*b"HVAR");
         let bare = dir.join("Bare.ttf");
-        std::fs::write(&bare, fontcraft_tables::write(&font, &WriteOptions::default()).unwrap()).unwrap();
+        std::fs::write(&bare, glyphcraft_tables::write(&font, &WriteOptions::default()).unwrap()).unwrap();
         bare
     }
 
     #[test]
     fn build_hvar_and_plan_avar_on_an_exported_variable_font() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-variations-model-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-variations-model-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let bare = exported_variable_font(&dir);
@@ -739,7 +739,7 @@ versionMinor = 0;
         assert!(s.execute("variations.describeModel", &json!({ "locations": [[1]] })).is_err(), "no default master");
         assert!(s.execute("variations.describeModel", &json!({})).is_err());
 
-        let dir = std::env::temp_dir().join(format!("fontcraft-variations-plot-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-variations-plot-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let ds = dir.join("V.designspace");
         std::fs::write(&ds, DESIGNSPACE.replace("</axes>", "</axes><sources><source filename=\"a.ufo\" name=\"Regular\"><location><dimension name=\"Weight\" xvalue=\"80\"/></location></source><source filename=\"b.ufo\" name=\"Black\"><location><dimension name=\"Weight\" xvalue=\"200\"/></location></source></sources>")).unwrap();

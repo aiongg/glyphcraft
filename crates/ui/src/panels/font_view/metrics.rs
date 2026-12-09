@@ -27,17 +27,17 @@ use crate::app::models::glyph_props::{Edit, GlyphPropsModel, MetricField, Shown,
 craft::ui::words! {
     /// The words of the metric fields.
     pub struct MetricWords {
-        metrics: "fontcraftInspectorMetrics.metrics" = "Metrics";
-        lsb: "fontcraftInspectorMetrics.lsb" = "LSB";
-        rsb: "fontcraftInspectorMetrics.rsb" = "RSB";
-        width: "fontcraftInspectorMetrics.width" = "Width";
-        tsb: "fontcraftInspectorMetrics.tsb" = "TSB";
-        bsb: "fontcraftInspectorMetrics.bsb" = "BSB";
-        vert_origin: "fontcraftInspectorMetrics.vertOrigin" = "Vertical Origin";
-        vert_width: "fontcraftInspectorMetrics.vertWidth" = "Vertical Width";
+        metrics: "glyphcraftInspectorMetrics.metrics" = "Metrics";
+        lsb: "glyphcraftInspectorMetrics.lsb" = "LSB";
+        rsb: "glyphcraftInspectorMetrics.rsb" = "RSB";
+        width: "glyphcraftInspectorMetrics.width" = "Width";
+        tsb: "glyphcraftInspectorMetrics.tsb" = "TSB";
+        bsb: "glyphcraftInspectorMetrics.bsb" = "BSB";
+        vert_origin: "glyphcraftInspectorMetrics.vertOrigin" = "Vertical Origin";
+        vert_width: "glyphcraftInspectorMetrics.vertWidth" = "Vertical Width";
         /// The orientation switch, by the set it shows next.
-        show_vertical: "fontcraftInspectorMetrics.showVertical" = "Show Vertical Metrics";
-        show_horizontal: "fontcraftInspectorMetrics.showHorizontal" = "Show Horizontal Metrics";
+        show_vertical: "glyphcraftInspectorMetrics.showVertical" = "Show Vertical Metrics";
+        show_horizontal: "glyphcraftInspectorMetrics.showHorizontal" = "Show Horizontal Metrics";
     }
 }
 

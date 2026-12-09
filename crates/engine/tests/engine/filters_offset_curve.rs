@@ -2,8 +2,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_testkit::{oval, rect};
+use glyphcraft_engine::Session;
+use glyphcraft_testkit::{oval, rect};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

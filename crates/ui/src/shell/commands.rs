@@ -6,7 +6,7 @@
 
 use craft::ui::runtime::commands::CommandRef;
 
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// One shell command, described as an engine command is.
 pub struct UiCommand {
@@ -21,7 +21,7 @@ pub struct UiCommand {
 }
 
 /// Runs one of a module's commands. An error goes to the status line.
-pub type Handler = fn(&mut FontCraftApp, &CommandRef) -> Result<(), String>;
+pub type Handler = fn(&mut GlyphCraftApp, &CommandRef) -> Result<(), String>;
 
 /// A module's commands and their handler.
 pub struct Module {
@@ -107,7 +107,7 @@ pub fn find(id: &str) -> Option<(&'static Module, &'static UiCommand)> {
 }
 
 /// Runs the shell command `command`.
-pub fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+pub fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let (module, _) = find(&command.id).ok_or_else(|| format!("no shell command `{}`", command.id))?;
     (module.run)(app, command)
 }
@@ -117,7 +117,7 @@ pub fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 /// check reads them through [`shown_shortcut`].
 ///
 /// - Escape: text mode and edit mode in the edit view (`canvas::text::input`).
-/// - Comma, period and X: the TrueType Instructor's keys, run through the tool (`fontcraft_tools::tt_instructor`).
+/// - Comma, period and X: the TrueType Instructor's keys, run through the tool (`glyphcraft_tools::tt_instructor`).
 /// - Up and Down: the Kerning window's list moves its lead row, and the panel selects that row and shows its pair,
 ///   as the commands do.
 /// - Cmd+1 and Cmd+Alt+2: the first keys of the master and tab series.

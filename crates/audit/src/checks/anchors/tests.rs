@@ -1,9 +1,9 @@
-use fontcraft_model::{Anchor, Font, PartProperty};
+use glyphcraft_model::{Anchor, Font, PartProperty};
 
 use crate::checks::components::tests::{Tt, W, cmap, glyph, outlines, post, sfnt};
 use crate::{AuditContext, BinaryCtx, Config, LayerReport, NoServices, SourceCtx, SourceMap, audit_binary, audit_layer, audit_source, find};
 
-fn anchored(name: &str, anchors: &[&str]) -> fontcraft_model::Glyph {
+fn anchored(name: &str, anchors: &[&str]) -> glyphcraft_model::Glyph {
     let mut g = glyph(name, vec![]);
     g.layers[0].anchors = anchors.iter().enumerate().map(|(i, a)| Anchor::new(*a, 100.0 * i as f64, 500.0)).collect();
     g

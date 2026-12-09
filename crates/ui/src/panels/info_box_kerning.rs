@@ -29,25 +29,25 @@ craft::ui::words! {
     /// The words of the Info box's kerning part.
     pub struct InfoBoxKerningWords {
         /// The part's title.
-        title: "fontcraftInfoBoxKerning.title" = "Kerning";
-        left_kern: "fontcraftInfoBoxKerning.leftKern" = "Left Kerning";
-        right_kern: "fontcraftInfoBoxKerning.rightKern" = "Right Kerning";
-        top_kern: "fontcraftInfoBoxKerning.topKern" = "Top Kerning";
-        bottom_kern: "fontcraftInfoBoxKerning.bottomKern" = "Bottom Kerning";
-        left_lock: "fontcraftInfoBoxKerning.leftLock" = "Left Kerning Lock";
-        right_lock: "fontcraftInfoBoxKerning.rightLock" = "Right Kerning Lock";
-        top_lock: "fontcraftInfoBoxKerning.topLock" = "Top Kerning Lock";
-        bottom_lock: "fontcraftInfoBoxKerning.bottomLock" = "Bottom Kerning Lock";
+        title: "glyphcraftInfoBoxKerning.title" = "Kerning";
+        left_kern: "glyphcraftInfoBoxKerning.leftKern" = "Left Kerning";
+        right_kern: "glyphcraftInfoBoxKerning.rightKern" = "Right Kerning";
+        top_kern: "glyphcraftInfoBoxKerning.topKern" = "Top Kerning";
+        bottom_kern: "glyphcraftInfoBoxKerning.bottomKern" = "Bottom Kerning";
+        left_lock: "glyphcraftInfoBoxKerning.leftLock" = "Left Kerning Lock";
+        right_lock: "glyphcraftInfoBoxKerning.rightLock" = "Right Kerning Lock";
+        top_lock: "glyphcraftInfoBoxKerning.topLock" = "Top Kerning Lock";
+        bottom_lock: "glyphcraftInfoBoxKerning.bottomLock" = "Bottom Kerning Lock";
         /// The lock of the glyph before the edited one, in text mode.
-        preceding_lock: "fontcraftInfoBoxKerning.precedingLock" = "Preceding Glyph Lock";
+        preceding_lock: "glyphcraftInfoBoxKerning.precedingLock" = "Preceding Glyph Lock";
         /// The group of the glyph before the edited one that faces it.
-        preceding_group: "fontcraftInfoBoxKerning.precedingGroup" = "Preceding Glyph Group";
+        preceding_group: "glyphcraftInfoBoxKerning.precedingGroup" = "Preceding Glyph Group";
         /// Tooltip of a closed lock.
-        closed: "fontcraftInfoBoxKerning.closed" = "Kerning goes to the group; click to make this glyph an exception";
+        closed: "glyphcraftInfoBoxKerning.closed" = "Kerning goes to the group; click to make this glyph an exception";
         /// Tooltip of an open lock.
-        open: "fontcraftInfoBoxKerning.open" = "This glyph is an exception; click to kern it through its group again";
+        open: "glyphcraftInfoBoxKerning.open" = "This glyph is an exception; click to kern it through its group again";
         /// Tooltip of a lock without a group.
-        ungrouped: "fontcraftInfoBoxKerning.ungrouped" = "No kerning group on this side";
+        ungrouped: "glyphcraftInfoBoxKerning.ungrouped" = "No kerning group on this side";
     }
 }
 

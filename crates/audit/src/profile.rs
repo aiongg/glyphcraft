@@ -20,8 +20,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Array, Dict, Number, Str, Value as PValue};
-use fontcraft_model::{Font, fc_keys};
+use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PValue};
+use glyphcraft_model::{Font, fc_keys};
 
 use crate::{CHECKS, CheckSpec, Config, Profile, Severity, TOO_MANY_RESULTS, find, matches_pattern};
 

@@ -41,25 +41,25 @@ craft::ui::words! {
     /// The words of the sidebar.
     pub struct SidebarWords {
         /// The entry tree's name.
-        entries: "fontcraftSidebar.entries" = "Sidebar Entries";
+        entries: "glyphcraftSidebar.entries" = "Sidebar Entries";
         /// The check mark of an entry whose glyph set the font has in full.
-        complete: "fontcraftSidebar.complete" = "Complete";
+        complete: "glyphcraftSidebar.complete" = "Complete";
         /// The actions menu and its rows.
-        actions: "fontcraftSidebar.actions" = "Actions";
-        add_smart: "fontcraftSidebar.addSmartFilter" = "Add Smart Filter…";
-        add_list: "fontcraftSidebar.addListFilter" = "Add List Filter…";
-        add_folder: "fontcraftSidebar.addFolder" = "Add Folder";
-        edit_filter: "fontcraftSidebar.editFilter" = "Edit Filter…";
-        remove_filter: "fontcraftSidebar.removeFilter" = "Remove Filter";
-        show_missing: "fontcraftSidebar.showMissing" = "Show Missing Glyphs…";
+        actions: "glyphcraftSidebar.actions" = "Actions";
+        add_smart: "glyphcraftSidebar.addSmartFilter" = "Add Smart Filter…";
+        add_list: "glyphcraftSidebar.addListFilter" = "Add List Filter…";
+        add_folder: "glyphcraftSidebar.addFolder" = "Add Folder";
+        edit_filter: "glyphcraftSidebar.editFilter" = "Edit Filter…";
+        remove_filter: "glyphcraftSidebar.removeFilter" = "Remove Filter";
+        show_missing: "glyphcraftSidebar.showMissing" = "Show Missing Glyphs…";
         /// An entry's context menu, and why its rows are off.
-        row_menu: "fontcraftSidebar.rowMenu" = "Entry Menu";
-        nothing_missing: "fontcraftSidebar.nothingMissing" = "The entry does not know its full glyph set, or the font has all of it";
-        no_editor: "fontcraftSidebar.noEditor" = "Folders have no editor";
+        row_menu: "glyphcraftSidebar.rowMenu" = "Entry Menu";
+        nothing_missing: "glyphcraftSidebar.nothingMissing" = "The entry does not know its full glyph set, or the font has all of it";
+        no_editor: "glyphcraftSidebar.noEditor" = "Folders have no editor";
         /// The name of a new folder.
-        new_folder: "fontcraftSidebar.newFolder" = "New Folder";
+        new_folder: "glyphcraftSidebar.newFolder" = "New Folder";
         /// Without an open font.
-        no_font: "fontcraftSidebar.noFont" = "No font is open";
+        no_font: "glyphcraftSidebar.noFont" = "No font is open";
     }
 }
 

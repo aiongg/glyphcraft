@@ -5,25 +5,25 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::macros::Macro;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::macros::Macro;
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 
-fn app() -> FontCraftApp {
-    FontCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()))
+fn app() -> GlyphCraftApp {
+    GlyphCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()))
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) -> Result<Value, String> {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<Value, String> {
     app.run_now(Msg::Shell(CommandRef::with_params(id, params)), false)
 }
 
-fn ok(app: &mut FontCraftApp, id: &str, params: Value) {
+fn ok(app: &mut GlyphCraftApp, id: &str, params: Value) {
     shell(app, id, params).unwrap_or_else(|e| panic!("{id}: {e}"));
 }
 
-fn has(app: &FontCraftApp, glyph: &str) -> bool {
+fn has(app: &GlyphCraftApp, glyph: &str) -> bool {
     app.session.font().unwrap().glyph(glyph).is_some()
 }
 
@@ -34,7 +34,7 @@ const THREE: &str = "glyph.newGlyph {\"name\":\"x1\"}\nglyph.newGlyph {\"name\":
 #[test]
 fn save_writes_the_editor_as_a_macro_file_and_open_reads_it_back() {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-macro-panel-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-macro-panel-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("three.fcmacro").to_str().unwrap().to_string();
     let mut app = app();

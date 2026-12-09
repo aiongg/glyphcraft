@@ -9,17 +9,17 @@
 
 use std::cell::RefCell;
 
-use fontcraft_glyphquery::ClassResolver;
-use fontcraft_glyphquery::predicate::Predicate;
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Font, Layer, Master};
-use fontcraft_spacing::Field;
+use glyphcraft_glyphquery::ClassResolver;
+use glyphcraft_glyphquery::predicate::Predicate;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Layer, Master};
+use glyphcraft_spacing::Field;
 
 use crate::FeatureError;
 use crate::fea_variable::FeatureAxes;
 
 /// The build feature code is assembled, expanded and compiled for. Not the same as
-/// `fontcraft_model::Target`, which names what the outline compiler resolves: feature code also
+/// `glyphcraft_model::Target`, which names what the outline compiler resolves: feature code also
 /// has a variable-font target.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
@@ -99,7 +99,7 @@ pub trait TargetValues {
 
 /// Where [`MasterValues`] reads anchor positions from: `(glyph, anchor)` to the position on the
 /// master. The compiler passes propagated anchors this way, since this crate does not depend on
-/// `fontcraft-components`.
+/// `glyphcraft-components`.
 pub type AnchorSource<'a> = Box<dyn Fn(&str, &str) -> Option<(f64, f64)> + 'a>;
 
 /// [`TargetValues`] for one master: its number values, its layers' metrics through the spacing
@@ -187,7 +187,7 @@ impl TargetValues for MasterValues<'_> {
             GlyphMetric::Tsb => Field::Top,
             GlyphMetric::Bsb => Field::Bottom,
         };
-        fontcraft_spacing::metric(self.font, layer, field).ok().flatten().filter(|v| v.is_finite())
+        glyphcraft_spacing::metric(self.font, layer, field).ok().flatten().filter(|v| v.is_finite())
     }
 
     fn anchor(&self, glyph: &str, anchor: &str) -> Option<(f64, f64)> {
@@ -212,8 +212,8 @@ impl TargetValues for MasterValues<'_> {
             let mut resolver = self.classes.try_borrow_mut().map_err(|_| "the feature classes are already being read".to_string())?;
             resolver.classes(Some(wanted.as_slice())).map_err(|e| e.to_string())?
         };
-        let env = fontcraft_glyphquery::Env::new(self.font, self.data, master).map_err(|e| e.to_string())?.with_classes(classes);
-        let names = fontcraft_glyphquery::predicate::evaluate(predicate, &env).map_err(|e| e.to_string())?;
+        let env = glyphcraft_glyphquery::Env::new(self.font, self.data, master).map_err(|e| e.to_string())?.with_classes(classes);
+        let names = glyphcraft_glyphquery::predicate::evaluate(predicate, &env).map_err(|e| e.to_string())?;
         Ok(names.into_iter().filter(|n| self.font.glyph(n).is_some_and(|g| g.export)).collect())
     }
 
@@ -228,6 +228,6 @@ impl TargetValues for MasterValues<'_> {
         if let Some((_, location)) = &self.feature_axes {
             return location.clone();
         }
-        (0..self.font.axes.len()).map(|i| fontcraft_model::axes::design_value(&self.master.location, i)).collect()
+        (0..self.font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&self.master.location, i)).collect()
     }
 }

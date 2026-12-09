@@ -69,7 +69,7 @@ fn place(width: f32, ascender: f32, descender: f32, rect: Rect) -> Option<(f32, 
 pub fn paint_image(cx: &ContentPainterCx<'_>, rect: Rect, image: &PlacedImage, width: f32, ascender: f32, descender: f32) {
     let Some((scale, origin)) = place(width, ascender, descender, rect) else { return };
     let (s, x, y) = (f64::from(scale), f64::from(origin.x), f64::from(origin.y));
-    let to_screen = fontcraft_geom::Affine::new([s, 0.0, 0.0, -s, x, y]);
+    let to_screen = glyphcraft_geom::Affine::new([s, 0.0, 0.0, -s, x, y]);
     let tokens = ImageTokens::standard();
     let tokens = tokens.with_marker((rect.height() * tokens.cell_marker_share).min(tokens.marker_size));
     crate::canvas::images::draw(&cx.painter.with_clip_rect(rect), image, to_screen, &tokens);
@@ -80,7 +80,7 @@ pub fn paint(cx: &ContentPainterCx<'_>, rect: Rect, art: &CellArt, ascender: f32
     let Some((scale, origin)) = placement(art, ascender, descender, rect) else { return };
     if let Some(color) = &art.color {
         let (s, x, y) = (f64::from(scale), f64::from(origin.x), f64::from(origin.y));
-        let to_screen = fontcraft_geom::Affine::new([s, 0.0, 0.0, -s, x, y]);
+        let to_screen = glyphcraft_geom::Affine::new([s, 0.0, 0.0, -s, x, y]);
         crate::canvas::color::paint::draw(&cx.painter.with_clip_rect(rect), color, to_screen, crate::canvas::color::TEXT);
         return;
     }
@@ -124,7 +124,7 @@ pub fn strike_rect(rect: Rect, cell: &StrikeCell, shown: &StrikeShown) -> Option
 /// Draws a strike bitmap in `rect` in the painter's ink: a level of 0 is clear, the depth's top level opaque.
 pub fn paint_strike(cx: &ContentPainterCx<'_>, rect: Rect, cell: &StrikeCell, shown: &StrikeShown) {
     let Some(placed) = strike_rect(rect, cell, shown) else { return };
-    let texture = strike_texture(cx.painter.ctx(), "fontcraftStrikeCell", cell);
+    let texture = strike_texture(cx.painter.ctx(), "glyphcraftStrikeCell", cell);
     let mut mesh = Mesh::with_texture(texture);
     mesh.add_rect_with_uv(placed, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), cx.ink());
     cx.painter.with_clip_rect(rect).add(Shape::mesh(mesh));
@@ -135,13 +135,13 @@ pub fn paint_strike(cx: &ContentPainterCx<'_>, rect: Rect, cell: &StrikeCell, sh
 pub fn strike_texture(ctx: &egui::Context, kind: &'static str, cell: &StrikeCell) -> egui::TextureId {
     let (w, h) = (cell.width, cell.height);
     TextureCache::texture_with(ctx, (kind, cell.id, w, h), egui::TextureOptions::NEAREST, || {
-        let top = u16::from(fontcraft_engine::model::strike::max_level(cell.depth)).max(1);
+        let top = u16::from(glyphcraft_engine::model::strike::max_level(cell.depth)).max(1);
         let mut rgba = Vec::with_capacity(usize::from(w) * usize::from(h) * 4);
-        let probe = fontcraft_engine::model::strike::StrikeGlyph {
+        let probe = glyphcraft_engine::model::strike::StrikeGlyph {
             width: w,
             height: h,
             data: cell.data.clone(),
-            ..fontcraft_engine::model::strike::StrikeGlyph::empty("", 0)
+            ..glyphcraft_engine::model::strike::StrikeGlyph::empty("", 0)
         };
         for y in 0..h {
             for x in 0..w {

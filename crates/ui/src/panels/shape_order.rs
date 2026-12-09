@@ -31,18 +31,18 @@ craft::ui::words! {
     /// The words of the Shape Order panel.
     pub struct ShapeOrderWords {
         /// Shown without a glyph.
-        no_glyph: "fontcraftShapeOrder.noGlyph" = "Open a glyph to see its shapes";
+        no_glyph: "glyphcraftShapeOrder.noGlyph" = "Open a glyph to see its shapes";
         /// Shown for a layer without shapes.
-        empty: "fontcraftShapeOrder.empty" = "No shapes";
-        path: "fontcraftShapeOrder.path" = "Path";
-        nodes: "fontcraftShapeOrder.nodes" = "nodes";
-        open: "fontcraftShapeOrder.open" = "open";
-        component: "fontcraftShapeOrder.component" = "Component";
-        image: "fontcraftShapeOrder.image" = "Image";
-        other: "fontcraftShapeOrder.other" = "Other shape";
+        empty: "glyphcraftShapeOrder.empty" = "No shapes";
+        path: "glyphcraftShapeOrder.path" = "Path";
+        nodes: "glyphcraftShapeOrder.nodes" = "nodes";
+        open: "glyphcraftShapeOrder.open" = "open";
+        component: "glyphcraftShapeOrder.component" = "Component";
+        image: "glyphcraftShapeOrder.image" = "Image";
+        other: "glyphcraftShapeOrder.other" = "Other shape";
         /// After the count of shapes or layers left out.
-        more_shapes: "fontcraftShapeOrder.moreShapes" = "more shapes not shown";
-        more_layers: "fontcraftShapeOrder.moreLayers" = "more layers not shown";
+        more_shapes: "glyphcraftShapeOrder.moreShapes" = "more shapes not shown";
+        more_layers: "glyphcraftShapeOrder.moreLayers" = "more layers not shown";
     }
 }
 
@@ -68,7 +68,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     let sent = &mut *props.sent;
     Text::new(Label::from(glyph.to_string())).show(ui);
     for column in &model.columns {
-        Section::new(Label::from(column.title.clone())).id_salt(("fontcraftShapeOrder", column.layer.as_str())).show(ui, |ui, _| {
+        Section::new(Label::from(column.title.clone())).id_salt(("glyphcraftShapeOrder", column.layer.as_str())).show(ui, |ui, _| {
             layer_list(ui, &words, glyph, column, compat, sent);
         });
     }
@@ -90,7 +90,7 @@ fn layer_list(ui: &mut Ui, words: &ShapeOrderWords, glyph: &str, column: &ShapeC
         .header(false)
         .natural_height(true)
         .reorder(ReorderRule::new())
-        .id_salt(("fontcraftShapeOrderList", column.layer.as_str()))
+        .id_salt(("glyphcraftShapeOrderList", column.layer.as_str()))
         .show_items(ui, &source, &mut |at, icx| {
             let at = *at;
             let tint = compat.tint(at, true);

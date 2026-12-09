@@ -52,7 +52,7 @@ pub mod text;
 pub mod text_preview;
 
 use craft::ui::contract::Tracked;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 
 use super::ViewState;
 use crate::shell::axis_sweep::{AxisSweep, STEPS};
@@ -101,7 +101,7 @@ pub struct Models {
     /// What the hint layers draw (`canvas::hinting`).
     pub hint_canvas: Tracked<hint_canvas::HintCanvas>,
     hint_cache: hint_canvas::HintCache,
-    /// The files colour glyphs draw from (`fontcraft_engine::color_drawing`), shared by the canvas, its text, Font View and the
+    /// The files colour glyphs draw from (`glyphcraft_engine::color_drawing`), shared by the canvas, its text, Font View and the
     /// Space Center.
     color_files: crate::canvas::color::ColorFiles,
     /// The hint layers' colours and sizes.
@@ -261,7 +261,7 @@ impl Models {
     }
 
     /// Brings the Master Compatibility view's lines of the selected nodes up to date.
-    pub fn project_probe(&mut self, selection: &fontcraft_tools::Selection, stamp: Stamp, cx: &ProjectCx<'_>) {
+    pub fn project_probe(&mut self, selection: &glyphcraft_tools::Selection, stamp: Stamp, cx: &ProjectCx<'_>) {
         compatibility::project_probe(&mut self.compatibility, &mut self.compat_probe, selection, stamp, cx);
     }
 

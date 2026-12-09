@@ -5,8 +5,8 @@
 //! the corner fitting reads (`layers.rename`): `Width 150 Height 100`. The fields start from the layer's present name,
 //! 100 % for what it leaves out.
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::corner::{MAX_CORNER_SCALE, layer_size};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::corner::{MAX_CORNER_SCALE, layer_size};
 use serde_json::{Map, Value, json};
 
 use super::super::fields::Field;

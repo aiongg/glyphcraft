@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use super::params::{flag, quoted, string};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::models::shape_order::ShapeKind;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -33,7 +33,7 @@ pub struct ShapeOrderView {
     pub glyph: Option<String>,
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if command.id != "window.shapeOrder" {
         return Err(format!("no Shape Order command `{}`", command.id));
     }
@@ -57,7 +57,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// `ui.inspect`'s `shapeOrder`: whether the panel shows, its glyph and each layer's shapes in order.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let open = app.view.workspace.layout().panel_state(&PanelId::ShapeOrder) != craft::behavior::dock::PanelState::Hidden;
     let model = &app.models.shape_order;
     let layers: Vec<Value> = model

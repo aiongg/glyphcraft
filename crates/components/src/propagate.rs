@@ -26,7 +26,7 @@
 //!   without any of these passes nothing on.
 //! - A component of a smart glyph passes on the anchors that the glyph's pole layers propagate
 //!   for the master the component names, else the composite layer's master, interpolated at the
-//!   component's values ([`fontcraft_model::smart::interpolate_anchors`]): a pole layer drawn
+//!   component's values ([`glyphcraft_model::smart::interpolate_anchors`]): a pole layer drawn
 //!   with components gives what its components pass on, as any layer does. With one pole layer,
 //!   or pole layers that cannot be interpolated, the base's layer is read as for any component;
 //!   for a whole master, the last case is listed in [`MasterAnchors::smart_fallbacks`]. Each
@@ -75,8 +75,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_glyphdata::{Category, GlyphData, SubCategory};
-use fontcraft_model::{Anchor, Component, Font, FontInfo, Glyph, Layer, Shape, param_flag, smart};
+use glyphcraft_glyphdata::{Category, GlyphData, SubCategory};
+use glyphcraft_model::{Anchor, Component, Font, FontInfo, Glyph, Layer, Shape, param_flag, smart};
 
 use crate::{ComponentsError, MAX_ANCHOR_NAME_LEN, MAX_COMPONENT_DEPTH, MAX_LAYER_ANCHORS, MAX_LAYER_COMPONENTS};
 

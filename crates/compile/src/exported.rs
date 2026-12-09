@@ -11,9 +11,9 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_fontinfo::tokens::{TokenContext, expand, has_tokens, keys};
-use fontcraft_model::plist::Value;
-use fontcraft_model::{Font, GlyphTable, Params, Properties, PropertyValue, Resolved, Shape, Target};
+use glyphcraft_fontinfo::tokens::{TokenContext, expand, has_tokens, keys};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Font, GlyphTable, Params, Properties, PropertyValue, Resolved, Shape, Target};
 
 use crate::info::{self, Info};
 use crate::var::stat::StatInput;
@@ -258,7 +258,7 @@ fn token_problems(font: &Font, master: &str, instance: Option<usize>) -> Vec<Tok
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::{Instance, Path};
+    use glyphcraft_model::{Instance, Path};
     use skrifa::FontRef;
     use skrifa::raw::TableProvider;
 

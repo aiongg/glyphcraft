@@ -11,15 +11,15 @@
 use std::collections::HashSet;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::background::assign_masters;
-use fontcraft_engine::interp::labels::{brace_label, bracket_label};
-use fontcraft_engine::model::{Font, Glyph};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::background::assign_masters;
+use glyphcraft_engine::interp::labels::{brace_label, bracket_label};
+use glyphcraft_engine::model::{Font, Glyph};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Field, Kind, MAX_CHOICES};
 use super::spec::{After, DialogSpec, Fields, Shaped};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 const ASSIGN: &str = "path.assignBackground";
 const COPY: &str = "edit.copyLayerToLayer";
@@ -89,7 +89,7 @@ fn source_fields(session: &Session) -> Vec<Field> {
             THIS_FONT,
             "Where the outlines come from: this font (a copy of the current outlines), a font file or another open document",
         ),
-        Field::open_file("file", "File", &["fontcraft", "glyphs", "otf", "ttf"], "The font file, when Source is The File Below"),
+        Field::open_file("file", "File", &["glyphcraft", "glyphs", "otf", "ttf"], "The font file, when Source is The File Below"),
     ]
 }
 
@@ -251,7 +251,7 @@ fn compare_params(values: &Map<String, Value>) -> Map<String, Value> {
 
 /// After the person ran Compare Layers: Font View in front selects the glyphs that differ and scrolls to the first; the
 /// status line names them.
-pub fn after_run(app: &mut FontCraftApp, command: &str, result: &Value) {
+pub fn after_run(app: &mut GlyphCraftApp, command: &str, result: &Value) {
     if command != COMPARE {
         return;
     }

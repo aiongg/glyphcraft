@@ -1,4 +1,4 @@
-//! `font.instantiate` (M12.20–M12.22; `fontcraft_tables::instance`).
+//! `font.instantiate` (M12.20–M12.22; `glyphcraft_tables::instance`).
 //!
 //! Each package fills its own function below, so packages that share this module do not edit
 //! the same lines. The command runs [`instantiate`]: a compiled font goes to the binary path
@@ -11,10 +11,10 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_tables::instance::{self, AxisLimit, InstanceOptions, NamedInstance};
-use fontcraft_tables::outlines::{OutlineAction, OutlineOptions};
-use fontcraft_tables::sfnt::{SfntFont, Tag, parse_tag, tag_str};
-use fontcraft_tables::{TableOrder, WriteOptions};
+use glyphcraft_tables::instance::{self, AxisLimit, InstanceOptions, NamedInstance};
+use glyphcraft_tables::outlines::{OutlineAction, OutlineOptions};
+use glyphcraft_tables::sfnt::{SfntFont, Tag, parse_tag, tag_str};
+use glyphcraft_tables::{TableOrder, WriteOptions};
 use serde_json::{Map, Value, json};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -100,7 +100,7 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
         (Some("ufo"), _) => return Err(p.bad("`to: \"ufo\"` applies to sources only")),
         (Some(other), _) => return Err(p.bad(format!("`to` must be \"same\", \"ttf\" or \"otf\", got \"{other}\""))),
     };
-    let font = fontcraft_tables::read(&input.bytes, face)?;
+    let font = glyphcraft_tables::read(&input.bytes, face)?;
     let remove_overlaps = p.bool_or("removeOverlaps", false)?;
     let ignore_overlap_errors = p.bool_or("ignoreOverlapErrors", false)?;
     let options = InstanceOptions {
@@ -166,12 +166,12 @@ fn build_all(
                 ignore_errors: finish.ignore_overlap_errors,
                 ..OutlineOptions::new(OutlineAction::RemoveOverlaps)
             };
-            result = fontcraft_tables::outlines::repair(&result, &outline)?.font;
+            result = glyphcraft_tables::outlines::repair(&result, &outline)?.font;
         }
         if let Some(t) = finish.stamp {
             set_modified(&mut result, t);
         }
-        let bytes = fontcraft_tables::write(&result, &WriteOptions { order: TableOrder::Recommended })?;
+        let bytes = glyphcraft_tables::write(&result, &WriteOptions { order: TableOrder::Recommended })?;
         let out = match &job.named {
             Some(named) if req.output.is_none() && !req.in_place => named_path(input, req, named, finish.extension)?,
             _ => file_io::output_path(input, req, ".instance", finish.extension)?,
@@ -213,7 +213,7 @@ fn jobs(p: &Params<'_>, font: &SfntFont) -> Result<Vec<Job>> {
     if chosen == 0 {
         let mut limits = location(p)?;
         if p.bool_or("static", false)? {
-            for axis in fontcraft_tables::variations::fvar_axes(font)? {
+            for axis in glyphcraft_tables::variations::fvar_axes(font)? {
                 if !limits.iter().any(|(t, _)| *t == axis.tag) {
                     limits.push((axis.tag, AxisLimit::Drop));
                 }
@@ -227,7 +227,7 @@ fn jobs(p: &Params<'_>, font: &SfntFont) -> Result<Vec<Job>> {
     let list = instance::named_instances(font)?;
     let picked: Vec<NamedInstance> = if let Some(source) = pattern {
         // The pattern may match anywhere in the subfamily or PostScript name.
-        let re = fontcraft_glyphquery::Pattern::new(&format!(".*(?:{source}).*"), false).map_err(|e| p.bad(e.to_string()))?;
+        let re = glyphcraft_glyphquery::Pattern::new(&format!(".*(?:{source}).*"), false).map_err(|e| p.bad(e.to_string()))?;
         list.into_iter()
             .filter(|n| n.subfamily_name.as_deref().is_some_and(|s| re.is_match(s)) || n.postscript_name.as_deref().is_some_and(|s| re.is_match(s)))
             .collect()
@@ -245,8 +245,8 @@ fn jobs(p: &Params<'_>, font: &SfntFont) -> Result<Vec<Job>> {
     if picked.is_empty() {
         return Err(p.bad("no named instance matches"));
     }
-    if picked.len() > fontcraft_tables::limits::MAX_NAMED_INSTANCES {
-        return Err(p.bad(format!("one run builds at most {} instances", fontcraft_tables::limits::MAX_NAMED_INSTANCES)));
+    if picked.len() > glyphcraft_tables::limits::MAX_NAMED_INSTANCES {
+        return Err(p.bad(format!("one run builds at most {} instances", glyphcraft_tables::limits::MAX_NAMED_INSTANCES)));
     }
     Ok(picked.into_iter().map(|n| Job { limits: n.coordinates.iter().map(|(t, v)| (*t, AxisLimit::Pin(*v))).collect(), named: Some(n) }).collect())
 }
@@ -254,8 +254,8 @@ fn jobs(p: &Params<'_>, font: &SfntFont) -> Result<Vec<Job>> {
 /// `location`: per axis a number (pin), "drop" (pin at the default) or {min, default, max}.
 fn location(p: &Params<'_>) -> Result<Vec<(Tag, AxisLimit)>> {
     let Some(given) = p.opt_object("location")? else { return Ok(Vec::new()) };
-    if given.len() > fontcraft_tables::limits::MAX_AXES {
-        return Err(p.bad(format!("`location` names more than {} axes", fontcraft_tables::limits::MAX_AXES)));
+    if given.len() > glyphcraft_tables::limits::MAX_AXES {
+        return Err(p.bad(format!("`location` names more than {} axes", glyphcraft_tables::limits::MAX_AXES)));
     }
     let finite = |v: &Value, what: &str| v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| p.bad(format!("{what} must be a finite number")));
     let mut out = Vec::with_capacity(given.len());
@@ -348,7 +348,7 @@ pub(super) use source::without_axes;
 #[cfg(not(target_arch = "wasm32"))]
 mod tests {
     use super::*;
-    use fontcraft_tables::sfnt::Flavour;
+    use glyphcraft_tables::sfnt::Flavour;
 
     /// A TrueType variable font with no outlines: `head`, `maxp`, `hhea`, `hmtx` (one empty
     /// glyph), `OS/2`, a `name` table and an `fvar` with wght 100–400–900 and two named
@@ -403,12 +403,12 @@ mod tests {
         {
             font.insert(tag, data);
         }
-        fontcraft_tables::write(&font, &WriteOptions::default()).unwrap()
+        glyphcraft_tables::write(&font, &WriteOptions::default()).unwrap()
     }
 
     #[test]
     fn instantiate_writes_static_and_named_instances() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-instance-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-instance-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let input = dir.join("V.ttf");
         std::fs::write(&input, variable_font()).unwrap();
@@ -419,7 +419,7 @@ mod tests {
         let out = dir.join("V.instance.ttf");
         assert_eq!(r["results"][0]["output"], json!(out.display().to_string()), "the default output name");
         assert_eq!(r["results"][0]["static"], json!(true));
-        let font = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+        let font = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
         assert!(font.get(*b"fvar").is_none(), "a static instance has no fvar");
         assert_eq!(font.get(*b"OS/2").unwrap()[4..6], 650u16.to_be_bytes(), "usWeightClass follows wght");
         assert_eq!(std::fs::read(&input).unwrap(), before, "the input is not changed");
@@ -447,7 +447,7 @@ mod tests {
 
     #[test]
     fn a_range_gives_a_partial_instance() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-instance-partial-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-instance-partial-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let input = dir.join("V.ttf");
         std::fs::write(&input, variable_font()).unwrap();
@@ -461,8 +461,8 @@ mod tests {
             .unwrap();
         assert_eq!(r["results"][0]["static"], json!(false), "an axis left variable");
         assert_eq!(r["results"][0]["location"]["wght"], json!({ "min": 300.0, "default": 500.0, "max": 700.0 }));
-        let font = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
-        let axes = fontcraft_tables::variations::fvar_axes(&font).unwrap();
+        let font = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+        let axes = glyphcraft_tables::variations::fvar_axes(&font).unwrap();
         assert_eq!(axes.len(), 1);
         assert_eq!((axes[0].minimum, axes[0].default, axes[0].maximum), (300.0, 500.0, 700.0), "the new range and default");
         let named: Vec<f64> = instance::named_instances(&font).unwrap().iter().map(|n| n.coordinates[0].1).collect();
@@ -472,7 +472,7 @@ mod tests {
 
     #[test]
     fn a_failed_instance_leaves_existing_outputs_as_they_were() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-instance-fail-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-instance-fail-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let input = dir.join("V.ttf");
         std::fs::write(&input, variable_font()).unwrap();
@@ -494,7 +494,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_staged_link_out_of_the_write_root_is_refused() {
-        let base = std::env::temp_dir().join(format!("fontcraft-instance-link-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("glyphcraft-instance-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("out")).unwrap();
         std::fs::create_dir_all(base.join("outside")).unwrap();
@@ -515,7 +515,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn staged_outputs_through_links_out_of_the_write_root_are_refused() {
-        let base = std::env::temp_dir().join(format!("fontcraft-instance-linked-dir-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("glyphcraft-instance-linked-dir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("out")).unwrap();
         std::fs::create_dir_all(base.join("outside/Old.ufo")).unwrap();

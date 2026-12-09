@@ -1,6 +1,6 @@
 use super::*;
-use fontcraft_model::{ColorLabel, Guide, Layer};
-use fontcraft_plist::openstep;
+use glyphcraft_model::{ColorLabel, Guide, Layer};
+use glyphcraft_plist::openstep;
 
 fn value(text: &str) -> Value {
     openstep::parse(text).unwrap().root
@@ -157,7 +157,7 @@ fn version_4_coordinates_may_use_the_masters_value() {
     // A dash is not a number in version 3: the attributes stay as written.
     let l = read(text, 3);
     assert!(l.info.attrs.is_empty());
-    assert!(l.extra.get(fontcraft_model::Family::Glyphs, "attr").is_some());
+    assert!(l.extra.get(glyphcraft_model::Family::Glyphs, "attr").is_some());
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn colour_layer_attributes() {
     let text = "{\nassociatedMasterId = m01;\nattr = {\ncolorPalette = \"*\";\nunknownKey = 3;\n};\nlayerId = L1;\nwidth = 600;\n}";
     let (l, written) = round_trip(text, 3);
     assert_eq!(l.info.attrs.color_palette, Some(PaletteEntry::Foreground));
-    assert!(l.info.attrs.extra.get(fontcraft_model::Family::Glyphs, "unknownKey").is_some(), "an attribute we do not know is kept with them");
+    assert!(l.info.attrs.extra.get(glyphcraft_model::Family::Glyphs, "unknownKey").is_some(), "an attribute we do not know is kept with them");
     assert_eq!(written, text);
 }
 
@@ -302,7 +302,7 @@ fn a_background_that_would_not_write_back_stays_as_written() {
     let text = "{\nbackground = {\nanchors = (\n{\npos = (1,2);\n}\n);\n};\nlayerId = m01;\nwidth = 600;\n}";
     let (l, written) = round_trip(text, 3);
     assert!(l.info.background.is_none());
-    assert!(l.extra.get(fontcraft_model::Family::Glyphs, "background").is_some());
+    assert!(l.extra.get(glyphcraft_model::Family::Glyphs, "background").is_some());
     assert_eq!(written, text);
 }
 
@@ -348,7 +348,7 @@ fn counts_from_input_are_capped() {
 fn version_2_reports_attributes_its_names_do_not_say() {
     let mut l = read(V2_LAYER, 2);
     let glyph = |l: &Layer| {
-        let mut g = fontcraft_model::Glyph::new("a");
+        let mut g = glyphcraft_model::Glyph::new("a");
         g.layers.push(l.clone());
         vec![std::sync::Arc::new(g)]
     };
@@ -389,7 +389,7 @@ fn hints_read_from_a_ufo_are_written_in_the_versions_form() {
     }
     let ufo = Value::Dict(d);
     let mut l = Layer::new("m01", 600.0);
-    l.info.hints = vec![Hint { family: fontcraft_model::Family::Ufo, value: ufo.clone() }];
+    l.info.hints = vec![Hint { family: glyphcraft_model::Family::Ufo, value: ufo.clone() }];
     let v3 = write(&l, 3);
     assert!(v3.contains("hints = (\n{\nhorizontal = 1;\norigin = (0,0);\ntarget = (0,3);\ntype = Stem;\n}\n);"), "{v3}");
     let v2 = write(&l, 2);
@@ -411,7 +411,7 @@ fn version_2_colour_layer_names_give_their_attributes() {
 /// version 2 names the key `alignment`.
 #[test]
 fn guides_keep_their_reference_and_offset() {
-    use fontcraft_model::guide_follow::{Reference, placed_x, reference};
+    use glyphcraft_model::guide_follow::{Reference, placed_x, reference};
     let guides = "{\nangle = 8.1446;\nlockAngle = 1;\nlocked = 1;\npos = (151,402);\nshowMeasurement = 1;\n},\n{\nname = \"guide name\";\npos = (186,310);\n},\n{\nangle = 90;\norientation = right;\npos = (-74,271);\n},\n{\nangle = 90;\norientation = center;\npos = (-1000,0);\n},\n{\nangle = 90;\norientation = left;\npos = (20,0);\n}";
     let text = format!("{{\nguides = (\n{guides}\n);\nlayerId = m01;\nwidth = 459;\n}}");
     let (l, out) = round_trip(&text, 3);
@@ -435,12 +435,12 @@ fn guides_keep_their_reference_and_offset() {
     assert!(write(&back, 3).contains(guides));
 }
 
-/// A reference under the other versions' key, in the files and documents FontCraft wrote with one: version 2 takes
+/// A reference under the other versions' key, in the files and documents GlyphCraft wrote with one: version 2 takes
 /// version 3's, with its offset, and nothing else of it is written, so a guide dragged since is not read as an offset.
 #[test]
 fn a_guide_reference_under_another_versions_key_is_not_written_again() {
-    use fontcraft_model::Family;
-    use fontcraft_model::guide_follow::{Reference, placed_x, reference, set_reference};
+    use glyphcraft_model::Family;
+    use glyphcraft_model::guide_follow::{Reference, placed_x, reference, set_reference};
     let layer = |key: &str, guide: &str| format!("{{\n{key} = (\n{{\n{guide}\n}}\n);\nlayerId = m01;\nwidth = 459;\n}}");
 
     let l = read(&layer("guideLines", "angle = 90;\norientation = right;\nposition = \"{-74, 271}\";"), 2);

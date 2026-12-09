@@ -195,14 +195,14 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) {
         };
         layers::paint(&cx);
         if let Some(edit) = note.as_mut() {
-            let at = model.glyph.as_ref().and_then(|g| g.layer.info.annotations.get(edit.index)).map(|a| fontcraft_geom::Point::new(a.x, a.y));
+            let at = model.glyph.as_ref().and_then(|g| g.layer.info.annotations.get(edit.index)).map(|a| glyphcraft_geom::Point::new(a.x, a.y));
             if let Some(at) = at.map(|p| camera.to_screen(p)).filter(|p| p.x.is_finite() && p.y.is_finite()) {
                 annotation_editor::show(ui, annotation_editor::EditorProps { note: edit, at });
             }
         }
         if let Some(edit) = anchor.as_mut() {
             let at = model.glyph.as_ref().and_then(|g| g.layer.anchors.iter().find(|a| a.name == edit.anchor));
-            let at = at.map(|a| camera.to_screen(fontcraft_geom::Point::new(a.x, a.y))).filter(|p| p.x.is_finite() && p.y.is_finite());
+            let at = at.map(|a| camera.to_screen(glyphcraft_geom::Point::new(a.x, a.y))).filter(|p| p.x.is_finite() && p.y.is_finite());
             if let Some(at) = at {
                 anchor_editor::show(ui, anchor_editor::EditorProps { edit, at });
             }

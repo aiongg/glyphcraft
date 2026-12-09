@@ -12,7 +12,7 @@ use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Value, json};
 
 use super::commands::{Module, UiCommand};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -50,7 +50,7 @@ pub fn select_masters(masters: &[usize]) -> CommandRef {
     CommandRef::with_params("font.info.masters.select", json!({ "masters": masters }))
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "font.info.masters.select" => {
             let list = command.params.get("masters").and_then(Value::as_array).ok_or("`masters` is required")?;

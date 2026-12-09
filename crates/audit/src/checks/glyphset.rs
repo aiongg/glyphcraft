@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use fontcraft_model::glyphdata::{self, GlyphData, Via, parse_code_point_name};
+use glyphcraft_model::glyphdata::{self, GlyphData, Via, parse_code_point_name};
 use read_fonts::ps::cff::dict::{Entry, entries};
 use read_fonts::tables::cmap::{CmapIterLimits, CmapSubtable, PlatformId};
 use read_fonts::tables::colr::Paint;

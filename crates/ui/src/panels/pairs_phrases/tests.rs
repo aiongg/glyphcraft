@@ -9,11 +9,11 @@ use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::Fixture;
 use egui::Modifiers;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::{Props, show};
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::shell::dock::PanelId;
 
 fn shell(id: &str, params: Value) -> Msg {
@@ -21,8 +21,8 @@ fn shell(id: &str, params: Value) -> Msg {
 }
 
 /// T and V in the right group T, e and o in the left group o; @T @o −80, A V −100, L T −60; the panel open.
-fn kern_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn kern_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::run("kerning.setRightGroup", json!({"glyphs": ["T", "V"], "group": "T"})));
     app.sent.push(Msg::run("kerning.setLeftGroup", json!({"glyphs": ["e", "o"], "group": "o"})));
     for (left, right, value) in [("@T", "@o", -80), ("A", "V", -100), ("L", "T", -60)] {
@@ -34,7 +34,7 @@ fn kern_app() -> FontCraftApp {
     app
 }
 
-fn run(app: &mut FontCraftApp, id: &str, params: Value) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<(), String> {
     app.status.clear();
     app.sent.push(shell(id, params));
     app.drain();
@@ -56,8 +56,8 @@ fn kerning_load_pair_list_and_step_pair_list_walk_the_rows() {
     app.drain();
     assert_eq!(app.sent, vec![shell("kerning.showPairInEditView", json!({"left": "A", "right": "V"}))]);
     app.sent.clear();
-    let at = |app: &FontCraftApp| (app.view.kerning_review.pairs.current, app.view.kerning_review.pairs.line);
-    let step = |app: &mut FontCraftApp, params: Value| {
+    let at = |app: &GlyphCraftApp| (app.view.kerning_review.pairs.current, app.view.kerning_review.pairs.line);
+    let step = |app: &mut GlyphCraftApp, params: Value| {
         app.sent.push(shell("kerning.stepPairList", params));
         app.drain();
         std::mem::take(&mut app.sent)
@@ -89,7 +89,7 @@ fn kerning_load_pair_list_and_step_pair_list_walk_the_rows() {
 
 #[test]
 fn kerning_auto_kern_pair_list_proposes_for_review_then_applies() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     // n has 60 units each side; i 20: n i holds 80 of white against n n's 120.
     for (glyph, nodes, width) in [
         ("n", json!([{"x": 60, "y": 0}, {"x": 440, "y": 0}, {"x": 440, "y": 500}, {"x": 60, "y": 500}]), 500),
@@ -100,7 +100,7 @@ fn kerning_auto_kern_pair_list_proposes_for_review_then_applies() {
     }
     app.drain();
     let value =
-        |app: &mut FontCraftApp| app.session.query("kerning.getPair", &json!({"left": "n", "right": "i"})).unwrap()["value"].as_f64().unwrap_or(0.0);
+        |app: &mut GlyphCraftApp| app.session.query("kerning.getPair", &json!({"left": "n", "right": "i"})).unwrap()["value"].as_f64().unwrap_or(0.0);
     run(&mut app, "kerning.loadPairList", json!({"text": "n i\nnnoon\n", "list": "pairs"})).unwrap();
     run(&mut app, "kerning.autoKernPairList", json!({"list": "pairs"})).unwrap();
     let proposal = app.view.kerning_review.auto_kern.clone().expect("a proposal");
@@ -201,7 +201,7 @@ fn a_chosen_list_file_fills_the_panel() {
     assert_eq!(asked, Ok(json!({"picker": true})));
     assert_eq!(app.run_now(shell("kerning.loadPairList", json!({"reset": true, "list": "pairs"})), true), Ok(Value::Null));
 
-    let path = std::env::temp_dir().join(format!("fontcraft-ui-pairs-{}.txt", std::process::id()));
+    let path = std::env::temp_dir().join(format!("glyphcraft-ui-pairs-{}.txt", std::process::id()));
     std::fs::write(&path, "A V\nL T\n").unwrap();
     run(&mut app, "kerning.loadPairList", json!({"path": path.to_string_lossy(), "list": "pairs"})).unwrap();
     std::fs::remove_file(&path).unwrap();

@@ -1,7 +1,7 @@
 //! The Command Console's view model (`panels::command_console`).
 //!
 //! The log grows on failed commands too, which move no document revision, so this model is not part of the
-//! stamped projection: `FontCraftApp::project` calls [`project`] every time, and it rebuilds only when the log, the
+//! stamped projection: `GlyphCraftApp::project` calls [`project`] every time, and it rebuilds only when the log, the
 //! pane's start, the input line, the history or the document moved, and only while the panel shows.
 
 use std::sync::Arc;

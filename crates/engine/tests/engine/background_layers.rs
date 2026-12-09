@@ -3,10 +3,10 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use fontcraft_engine::Session;
-use fontcraft_engine::io::{SaveFormat, save};
-use fontcraft_engine::model::{Anchor, Component, Layer, LayerSide, Path, Shape};
-use fontcraft_testkit::{snapshot, temp_dir};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::io::{SaveFormat, save};
+use glyphcraft_engine::model::{Anchor, Component, Layer, LayerSide, Path, Shape};
+use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -72,7 +72,7 @@ fn selection_to_background_replaces_the_other_side_and_works_in_reverse() {
     assert_eq!(points(&l.shapes[0]), points(&Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0))));
 
     // Font View form: each glyph's foreground into its background, one undo step.
-    run(&mut s, "path.addPath", json!({"glyph": "C", "nodes": fontcraft_testkit::rect(0.0, 0.0, 50.0, 50.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "C", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 50.0, 50.0)}));
     run(&mut s, "path.selectionToBackground", json!({"glyphs": ["A", "C"]}));
     assert_eq!(layer(&s, "C").parts(LayerSide::Background).shapes.len(), 1);
     run(&mut s, "edit.undo", json!({}));
@@ -112,7 +112,7 @@ fn bad_targets_change_nothing() {
 #[test]
 fn swapping_twice_restores_the_layer() {
     let mut s = session();
-    run(&mut s, "path.addPath", json!({"glyph": "C", "nodes": fontcraft_testkit::rect(0.0, 0.0, 50.0, 50.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "C", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 50.0, 50.0)}));
     let (a, c) = (layer(&s, "A"), layer(&s, "C"));
     let r = run(&mut s, "path.swapWithBackground", json!({"glyph": "A"}));
     assert_eq!(r["selection"], json!({"glyph": "A", "layer": "m01"}));
@@ -131,7 +131,7 @@ fn swapping_twice_restores_the_layer() {
 #[test]
 fn clear_background_skips_locked_glyphs_in_a_list_and_refuses_one() {
     let mut s = session();
-    run(&mut s, "path.addPath", json!({"glyph": "B", "side": "background", "nodes": fontcraft_testkit::rect(0.0, 0.0, 5.0, 5.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "B", "side": "background", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 5.0, 5.0)}));
     lock(&mut s, "B");
     let r = run(&mut s, "path.clearBackground", json!({"glyphs": ["A", "B"]}));
     assert_eq!(r["glyphs"], json!(["A"]));
@@ -180,9 +180,9 @@ fn interpolate_blends_toward_the_background_and_skips_incompatible_layers() {
 #[test]
 fn assign_background_copies_from_another_file_by_glyph_name() {
     let dir = temp_dir("background-assign");
-    let file = dir.join("source.fontcraft");
+    let file = dir.join("source.glyphcraft");
     let mut src = Session::with_document();
-    run(&mut src, "path.addPath", json!({"glyph": "A", "nodes": fontcraft_testkit::rect(0.0, 0.0, 300.0, 300.0)}));
+    run(&mut src, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 300.0, 300.0)}));
     save(src.font().unwrap(), &file, SaveFormat::Native).unwrap();
 
     let mut s = session();
@@ -312,7 +312,7 @@ fn use_as_master_swaps_the_backup_in_and_keeps_the_old_master_content() {
     let backup = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["A"]}))["layer"].as_str().unwrap().to_string();
     let old = layer(&s, "A");
     // Draw something new in the master layer, then restore the backup.
-    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": fontcraft_testkit::rect(0.0, 0.0, 9.0, 9.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 9.0, 9.0)}));
     let edited = layer(&s, "A");
     let r = run(&mut s, "layers.useAsMaster", json!({"glyphs": ["A"], "layer": backup, "name": "before restore"}));
     let kept = r["backup"].as_str().unwrap().to_string();

@@ -1,15 +1,15 @@
 //! The Kerning window's commands: the pair list with its search options and sort, copy and paste
 //! of pairs as kerning-text, and deletion. Behaviour notes: `docs/spec/08-spacing-kerning.md`
-//! § 3.8; the format: `fontcraft_spacing::kerning_text`.
+//! § 3.8; the format: `glyphcraft_spacing::kerning_text`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::{Font, MAX_NAME_LEN};
-use fontcraft_spacing::kerning::pairs::{self, Column, EntryKind, Filter, Match, NewPair, SearchSide};
-use fontcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
-use fontcraft_spacing::kerning_text::{self, KerningText, MAX_PAIRS, MAX_TEXT_BYTES};
-use fontcraft_spacing::{metrics_source, round_half_up};
+use glyphcraft_model::{Font, MAX_NAME_LEN};
+use glyphcraft_spacing::kerning::pairs::{self, Column, EntryKind, Filter, Match, NewPair, SearchSide};
+use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
+use glyphcraft_spacing::kerning_text::{self, KerningText, MAX_PAIRS, MAX_TEXT_BYTES};
+use glyphcraft_spacing::{metrics_source, round_half_up};
 use serde_json::{Value, json};
 
 use super::shared::{MAX_KERN_VALUE, editable_master};

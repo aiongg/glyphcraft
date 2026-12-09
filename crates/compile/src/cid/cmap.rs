@@ -8,11 +8,11 @@
 //!
 //! The file is untrusted: at most [`MAX_CMAP_BYTES`] bytes and [`MAX_CMAP_CODES`] codes (a range
 //! counts every code it covers), codes of 1 to 4 bytes, CIDs up to
-//! [`fontcraft_model::cid::MAX_CID`]. A malformed file is refused with a message.
+//! [`glyphcraft_model::cid::MAX_CID`]. A malformed file is refused with a message.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_model::cid::MAX_CID;
+use glyphcraft_model::cid::MAX_CID;
 
 /// Largest CMap file read, in bytes. Adobe's largest UTF-32 CMaps are a few megabytes.
 pub const MAX_CMAP_BYTES: usize = 16 << 20;

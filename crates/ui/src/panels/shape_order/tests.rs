@@ -9,19 +9,19 @@ use craft::host::Host;
 use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::Fixture;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::{Props, show};
 use crate::app::models::shape_order::{ShapeColumn, ShapeEntry, ShapeKind, ShapeOrderModel};
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas::tokens::Tokens;
 use crate::control;
 use crate::shell::dock::PanelId;
 
 /// Masters Light and Bold; glyph `o.test` with two rectangles per master, the second master's drawn in the other
 /// order; glyph `x.test` with one rectangle. `o.test` shows in the glyph panels.
-fn two_masters() -> (FontCraftApp, [String; 2]) {
+fn two_masters() -> (GlyphCraftApp, [String; 2]) {
     let mut s = Session::with_document();
     let mut run = |id: &str, params: Value| {
         s.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"));
@@ -42,24 +42,24 @@ fn two_masters() -> (FontCraftApp, [String; 2]) {
         }
     }
     s.execute("path.addRectangle", &json!({"glyph": "x.test", "x": 0, "y": 0, "width": 10, "height": 10})).unwrap();
-    let mut app = FontCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("o.test".into())));
     app.drain();
     (app, [light, bold])
 }
 
-fn shell(app: &mut FontCraftApp, params: Value) -> Result<Value, String> {
+fn shell(app: &mut GlyphCraftApp, params: Value) -> Result<Value, String> {
     let result = app.run_now(Msg::Shell(CommandRef::with_params("window.shapeOrder", params)), false);
     app.project();
     result
 }
 
-fn inspected(app: &mut FontCraftApp) -> Value {
+fn inspected(app: &mut GlyphCraftApp) -> Value {
     control::dispatch(app, "ui.inspect", &json!({})).unwrap()["shapeOrder"].clone()
 }
 
 /// The left edges of the shapes of `layer` of `o.test`, in stacking order.
-fn lefts(app: &FontCraftApp, layer: &str) -> Vec<f64> {
+fn lefts(app: &GlyphCraftApp, layer: &str) -> Vec<f64> {
     let font = app.session.font().unwrap();
     let glyph = font.glyph("o.test").unwrap();
     let layer = glyph.layers.iter().find(|l| l.id == layer).unwrap();
@@ -67,7 +67,7 @@ fn lefts(app: &FontCraftApp, layer: &str) -> Vec<f64> {
         .shapes
         .iter()
         .map(|s| match s {
-            fontcraft_engine::model::Shape::Path(p) => p.nodes.iter().map(|n| n.x).fold(f64::INFINITY, f64::min),
+            glyphcraft_engine::model::Shape::Path(p) => p.nodes.iter().map(|n| n.x).fold(f64::INFINITY, f64::min),
             _ => f64::NAN,
         })
         .collect()

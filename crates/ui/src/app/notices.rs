@@ -21,21 +21,21 @@ craft::ui::words! {
     /// The status notices the app layer writes from a command's reply.
     pub struct ReplyNoticeWords {
         /// Before the glyphs or components a command left alone.
-        skipped: "fontcraftNotice.skipped" = "skipped";
+        skipped: "glyphcraftNotice.skipped" = "skipped";
         /// Before the new palette's number.
-        dark_palette: "fontcraftNotice.darkPalette" = "Added dark palette";
-        error: "fontcraftNotice.error" = "error";
-        errors: "fontcraftNotice.errors" = "errors";
-        warning: "fontcraftNotice.warning" = "warning";
-        warnings: "fontcraftNotice.warnings" = "warnings";
-        no_errors: "fontcraftNotice.noErrors" = "no errors";
+        dark_palette: "glyphcraftNotice.darkPalette" = "Added dark palette";
+        error: "glyphcraftNotice.error" = "error";
+        errors: "glyphcraftNotice.errors" = "errors";
+        warning: "glyphcraftNotice.warning" = "warning";
+        warnings: "glyphcraftNotice.warnings" = "warnings";
+        no_errors: "glyphcraftNotice.noErrors" = "no errors";
         /// After the number of feature entries Update added, changed or removed.
-        added: "fontcraftNotice.entriesAdded" = "added";
-        changed: "fontcraftNotice.entriesChanged" = "changed";
-        removed: "fontcraftNotice.entriesRemoved" = "removed";
-        nothing_to_update: "fontcraftNotice.nothingToUpdate" = "every automatic entry is up to date";
+        added: "glyphcraftNotice.entriesAdded" = "added";
+        changed: "glyphcraftNotice.entriesChanged" = "changed";
+        removed: "glyphcraftNotice.entriesRemoved" = "removed";
+        nothing_to_update: "glyphcraftNotice.nothingToUpdate" = "every automatic entry is up to date";
         /// After the first warning, before how many follow.
-        more_warnings: "fontcraftNotice.moreWarnings" = "more warnings";
+        more_warnings: "glyphcraftNotice.moreWarnings" = "more warnings";
     }
 }
 
@@ -70,7 +70,7 @@ pub fn notice(id: &str, reply: &Value) -> Option<String> {
 }
 
 fn label(id: &str) -> &str {
-    fontcraft_engine::find_command(id).map_or(id, |spec| spec.label)
+    glyphcraft_engine::find_command(id).map_or(id, |spec| spec.label)
 }
 
 /// `Paste Rows: skipped Filter (cannot be set on the font), …`; each key once, with its first reason.
@@ -183,11 +183,11 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::notice;
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
     /// Match Masters names the glyphs it skipped, a dark palette its number and name, and an edit its first format
     /// warning; a reply with none of them says nothing.
@@ -213,7 +213,7 @@ mod tests {
     /// Generate Dark Palette from its Font menu row adds a palette and says so in the status line.
     #[test]
     fn generate_dark_palette_reports_the_new_palette() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.session.execute("colorPalette.addColor", &json!({"color": "#FF0000"})).unwrap();
         app.sent.push(Msg::run("color.generateDarkPalette", json!({})));
         app.drain();

@@ -26,11 +26,11 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::style::TypeRole;
 use egui::Ui;
-use fontcraft_engine::shortcuts::{Chord, system};
+use glyphcraft_engine::shortcuts::{Chord, system};
 use serde_json::{Value, json};
 
 use crate::app::catalog::{Kind, definitions, kind};
-use crate::app::{FontCraftApp, Msg, shortcuts};
+use crate::app::{GlyphCraftApp, Msg, shortcuts};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::{getters, params};
 
@@ -60,15 +60,15 @@ pub struct ShortcutsState {
 craft::ui::words! {
     /// The words of the Shortcuts section.
     pub struct ShortcutSettingsWords {
-        edit: "fontcraftShortcuts.edit" = "Edit Shortcuts…";
-        reset: "fontcraftShortcuts.reset" = "Reset All";
-        import: "fontcraftShortcuts.import" = "Import…";
-        export: "fontcraftShortcuts.export" = "Export…";
-        none: "fontcraftShortcuts.none" = "Every command has its built-in shortcut.";
-        one: "fontcraftShortcuts.one" = "One command has a shortcut of your own.";
-        note: "fontcraftShortcuts.note" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Cmd, Ctrl, Alt or Shift.";
+        edit: "glyphcraftShortcuts.edit" = "Edit Shortcuts…";
+        reset: "glyphcraftShortcuts.reset" = "Reset All";
+        import: "glyphcraftShortcuts.import" = "Import…";
+        export: "glyphcraftShortcuts.export" = "Export…";
+        none: "glyphcraftShortcuts.none" = "Every command has its built-in shortcut.";
+        one: "glyphcraftShortcuts.one" = "One command has a shortcut of your own.";
+        note: "glyphcraftShortcuts.note" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Cmd, Ctrl, Alt or Shift.";
         /// Why a key cannot be given to a command.
-        fixed: "fontcraftShortcuts.fixed" = "This key cannot be changed.";
+        fixed: "glyphcraftShortcuts.fixed" = "This key cannot be changed.";
     }
 }
 
@@ -98,7 +98,7 @@ pub fn section(ui: &mut Ui, customized: usize, sent: &mut Vec<Msg>) {
     Text::new(words.note.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
 }
 
-fn run_command(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run_command(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     let open = params::flag(p, "open")?.unwrap_or(true);
     let named = params::string(p, "command")?.map(str::to_string);
@@ -123,7 +123,7 @@ fn listed(def: &CommandDef) -> bool {
     match kind(id) {
         Kind::Tool(_) => false,
         Kind::Shell => getters::find(id).is_none(),
-        Kind::Engine => fontcraft_engine::find_command(id).is_some_and(|spec| spec.journal),
+        Kind::Engine => glyphcraft_engine::find_command(id).is_some_and(|spec| spec.journal),
     }
 }
 
@@ -199,7 +199,7 @@ impl ShortcutsEditor {
         if let Some(id) = command {
             state.select(&CommandRef::new(id));
         }
-        ShortcutsEditor { id: dialog_id("fontcraft.shortcuts"), stored, keymap: None, state, outbox: Vec::new(), posted: None, close: false }
+        ShortcutsEditor { id: dialog_id("glyphcraft.shortcuts"), stored, keymap: None, state, outbox: Vec::new(), posted: None, close: false }
     }
 
     /// Takes what the settings hold. An edit the engine changed or refused shows as the settings have it.
@@ -248,7 +248,7 @@ impl StackDialog for ShortcutsEditor {
 }
 
 /// Opens the dialog while the app asks for it, posts its edits, and closes it when the app closed it.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(result) = host.take::<ShortcutsEditor>() {
         if let DialogResult::Ok(mut edits) = result {
             app.sent.append(&mut edits);

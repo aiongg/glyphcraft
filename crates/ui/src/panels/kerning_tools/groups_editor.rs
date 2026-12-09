@@ -45,33 +45,33 @@ use crate::shell::kerning_tools::{EditorSide, GroupsView, MAX_DIFFERENCE};
 craft::ui::words! {
     /// The words of the Kerning Groups Editor.
     pub struct GroupsEditorWords {
-        side: "fontcraftGroupsEditor.side" = "Side";
-        left_groups: "fontcraftGroupsEditor.leftGroups" = "Left Groups";
-        right_groups: "fontcraftGroupsEditor.rightGroups" = "Right Groups";
-        view: "fontcraftGroupsEditor.view" = "View";
-        cells: "fontcraftGroupsEditor.cells" = "Cells";
-        list: "fontcraftGroupsEditor.list" = "List";
-        stacked: "fontcraftGroupsEditor.stacked" = "Stacked";
-        groups: "fontcraftGroupsEditor.groups" = "Kerning Groups";
-        no_groups: "fontcraftGroupsEditor.noGroups" = "No groups on this side";
-        new_tag: "fontcraftGroupsEditor.newTag" = "new";
-        new_group: "fontcraftGroupsEditor.newGroup" = "New Group";
-        clear: "fontcraftGroupsEditor.clear" = "Clear Group";
-        clear_tip: "fontcraftGroupsEditor.clearTip" = "Take every member out of this group";
-        members: "fontcraftGroupsEditor.members" = "Members";
-        no_members: "fontcraftGroupsEditor.noMembers" = "Drag glyphs here to add them";
-        choose: "fontcraftGroupsEditor.choose" = "Choose or start a group";
-        remove: "fontcraftGroupsEditor.remove" = "Remove from Group";
-        stacked_members: "fontcraftGroupsEditor.stackedMembers" = "Members drawn over each other";
-        max_difference: "fontcraftGroupsEditor.maxDifference" = "Largest Profile Difference";
-        propose: "fontcraftGroupsEditor.propose" = "Propose Groups";
-        propose_tip: "fontcraftGroupsEditor.proposeTip" = "Group glyphs whose side profiles match, for review";
-        proposed: "fontcraftGroupsEditor.proposed" = "Proposed Groups";
-        skipped: "fontcraftGroupsEditor.skipped" = "skipped";
-        apply: "fontcraftGroupsEditor.apply" = "Apply";
-        discard: "fontcraftGroupsEditor.discard" = "Discard";
-        glyphs: "fontcraftGroupsEditor.glyphs" = "Glyphs (drag onto the members)";
-        no_font: "fontcraftGroupsEditor.noFont" = "No font is open";
+        side: "glyphcraftGroupsEditor.side" = "Side";
+        left_groups: "glyphcraftGroupsEditor.leftGroups" = "Left Groups";
+        right_groups: "glyphcraftGroupsEditor.rightGroups" = "Right Groups";
+        view: "glyphcraftGroupsEditor.view" = "View";
+        cells: "glyphcraftGroupsEditor.cells" = "Cells";
+        list: "glyphcraftGroupsEditor.list" = "List";
+        stacked: "glyphcraftGroupsEditor.stacked" = "Stacked";
+        groups: "glyphcraftGroupsEditor.groups" = "Kerning Groups";
+        no_groups: "glyphcraftGroupsEditor.noGroups" = "No groups on this side";
+        new_tag: "glyphcraftGroupsEditor.newTag" = "new";
+        new_group: "glyphcraftGroupsEditor.newGroup" = "New Group";
+        clear: "glyphcraftGroupsEditor.clear" = "Clear Group";
+        clear_tip: "glyphcraftGroupsEditor.clearTip" = "Take every member out of this group";
+        members: "glyphcraftGroupsEditor.members" = "Members";
+        no_members: "glyphcraftGroupsEditor.noMembers" = "Drag glyphs here to add them";
+        choose: "glyphcraftGroupsEditor.choose" = "Choose or start a group";
+        remove: "glyphcraftGroupsEditor.remove" = "Remove from Group";
+        stacked_members: "glyphcraftGroupsEditor.stackedMembers" = "Members drawn over each other";
+        max_difference: "glyphcraftGroupsEditor.maxDifference" = "Largest Profile Difference";
+        propose: "glyphcraftGroupsEditor.propose" = "Propose Groups";
+        propose_tip: "glyphcraftGroupsEditor.proposeTip" = "Group glyphs whose side profiles match, for review";
+        proposed: "glyphcraftGroupsEditor.proposed" = "Proposed Groups";
+        skipped: "glyphcraftGroupsEditor.skipped" = "skipped";
+        apply: "glyphcraftGroupsEditor.apply" = "Apply";
+        discard: "glyphcraftGroupsEditor.discard" = "Discard";
+        glyphs: "glyphcraftGroupsEditor.glyphs" = "Glyphs (drag onto the members)";
+        no_font: "glyphcraftGroupsEditor.noFont" = "No font is open";
     }
 }
 

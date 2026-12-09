@@ -1,9 +1,9 @@
-//! Custom parameters at the font, master and instance scopes: `font.customParameters.list`, `.describe`, `.add`, `.set` and `.remove`, checked through `fontcraft_fontinfo::catalog` and `fontcraft_fontinfo::value`; several targets in one undo step.
+//! Custom parameters at the font, master and instance scopes: `font.customParameters.list`, `.describe`, `.add`, `.set` and `.remove`, checked through `glyphcraft_fontinfo::catalog` and `glyphcraft_fontinfo::value`; several targets in one undo step.
 //!
 //! Rules (`docs/plans/M7.md` § 3, rows in `spec/inventory/06-font-info.toml` and
 //! `18-custom-parameters.toml`):
 //! - A known parameter's value is checked against its kind, its value list and its syntax and
-//!   stored normalised (`fontcraft_fontinfo::syntax`); a value naming a master or a palette the
+//!   stored normalised (`glyphcraft_fontinfo::syntax`); a value naming a master or a palette the
 //!   font lacks is kept and reported under `warnings`. A parameter whose entry names its scopes cannot be added elsewhere (rows read from files stay editable). A name the catalogue does not
 //!   know is kept as given, within the size limits, and listed as unknown.
 //! - A name property (`designers`, `versionString`…) added here is written to the target's
@@ -16,11 +16,11 @@
 
 use std::sync::Arc;
 
-use fontcraft_fontinfo::catalog::{self, Effect, ParamSpec};
-use fontcraft_fontinfo::value as fv;
-use fontcraft_fontinfo::{Scope, syntax, target};
-use fontcraft_model::plist::Value as Plist;
-use fontcraft_model::{Extra, Font, Localized, Param, Params, Properties, PropertyValue};
+use glyphcraft_fontinfo::catalog::{self, Effect, ParamSpec};
+use glyphcraft_fontinfo::value as fv;
+use glyphcraft_fontinfo::{Scope, syntax, target};
+use glyphcraft_model::plist::Value as Plist;
+use glyphcraft_model::{Extra, Font, Localized, Param, Params, Properties, PropertyValue};
 use serde_json::{Value, json};
 
 use super::*;
@@ -191,7 +191,7 @@ fn pick(p: &Args, params: &Params, name: &str, at: &str) -> Result<usize> {
 
 /// The value to store for `name`: checked against its entry, or only against the limits.
 fn value_for(p: &Args, spec: Option<&ParamSpec>, name: &str, json: Option<&Value>) -> Result<Plist> {
-    let bad = |e: fontcraft_fontinfo::ValueError| p.bad(e.to_string());
+    let bad = |e: glyphcraft_fontinfo::ValueError| p.bad(e.to_string());
     match (spec, json) {
         (Some(spec), Some(j)) => fv::check(spec, &fv::from_json(spec.name, j).map_err(bad)?).map_err(bad),
         (Some(spec), None) => Ok(fv::empty(spec.kind)),
@@ -204,7 +204,7 @@ fn value_for(p: &Args, spec: Option<&ParamSpec>, name: &str, json: Option<&Value
 fn property_value(p: &Args, name: &str, localized: bool, value: &Plist) -> Result<PropertyValue> {
     if localized {
         let pairs = fv::localized(value).ok_or_else(|| p.bad(format!("`{name}` takes a text per language")))?;
-        let pairs = if pairs.is_empty() { vec![(fontcraft_model::DEFAULT_LANGUAGE.to_string(), String::new())] } else { pairs };
+        let pairs = if pairs.is_empty() { vec![(glyphcraft_model::DEFAULT_LANGUAGE.to_string(), String::new())] } else { pairs };
         return Ok(PropertyValue::Localized(pairs.into_iter().map(|(language, value)| Localized { language, value, extra: Extra::new() }).collect()));
     }
     let text = match value {
@@ -212,8 +212,8 @@ fn property_value(p: &Args, name: &str, localized: bool, value: &Plist) -> Resul
         Plist::Number(_) => fv::number(value).map(|n| n.to_string()).unwrap_or_default(),
         _ => return Err(p.bad(format!("`{name}` takes a text"))),
     };
-    if text.len() > fontcraft_fontinfo::MAX_FIELD_BYTES {
-        return Err(p.bad(format!("`{name}` holds at most {} bytes", fontcraft_fontinfo::MAX_FIELD_BYTES)));
+    if text.len() > glyphcraft_fontinfo::MAX_FIELD_BYTES {
+        return Err(p.bad(format!("`{name}` holds at most {} bytes", glyphcraft_fontinfo::MAX_FIELD_BYTES)));
     }
     Ok(PropertyValue::Single(text))
 }
@@ -226,7 +226,7 @@ fn property_json(value: &PropertyValue) -> Value {
 }
 
 fn kind_name(spec: &ParamSpec) -> &'static str {
-    use fontcraft_fontinfo::ParamKind as K;
+    use glyphcraft_fontinfo::ParamKind as K;
     match spec.kind {
         K::Bool => "bool",
         K::Number => "number",
@@ -358,14 +358,14 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
                     if properties.get(name).is_some() {
                         return Err(p.bad(format!("{at} already has `{name}`: change it with font.customParameters.set")));
                     }
-                    if properties.0.len() >= fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
-                        return Err(p.bad(format!("{at} holds at most {} properties", fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE)));
+                    if properties.0.len() >= glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
+                        return Err(p.bad(format!("{at} holds at most {} properties", glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE)));
                     }
-                    properties.0.push(fontcraft_model::Property { key: name.to_string(), value: pv.clone(), extra: Extra::new() });
+                    properties.0.push(glyphcraft_model::Property { key: name.to_string(), value: pv.clone(), extra: Extra::new() });
                 }
                 None => {
-                    if params.0.len() >= fontcraft_fontinfo::MAX_PARAMS_PER_SCOPE {
-                        return Err(p.bad(format!("{at} holds at most {} custom parameters", fontcraft_fontinfo::MAX_PARAMS_PER_SCOPE)));
+                    if params.0.len() >= glyphcraft_fontinfo::MAX_PARAMS_PER_SCOPE {
+                        return Err(p.bad(format!("{at} holds at most {} custom parameters", glyphcraft_fontinfo::MAX_PARAMS_PER_SCOPE)));
                     }
                     params.0.push(Param::new(name, value.clone()));
                 }
@@ -437,10 +437,10 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                     if scope == Scope::Master {
                         return Err(p.bad(format!("`{}` is a name property, which masters do not hold", spec.name)));
                     }
-                    if properties.0.len() >= fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
-                        return Err(p.bad(format!("{at} holds at most {} properties", fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE)));
+                    if properties.0.len() >= glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
+                        return Err(p.bad(format!("{at} holds at most {} properties", glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE)));
                     }
-                    properties.0.push(fontcraft_model::Property { key: spec.name.to_string(), value: pv, extra: Extra::new() });
+                    properties.0.push(glyphcraft_model::Property { key: spec.name.to_string(), value: pv, extra: Extra::new() });
                     continue;
                 }
                 let entry = properties
@@ -452,8 +452,8 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                 continue;
             }
             if let Some(v) = value.as_ref().filter(|_| add_missing && rows_of(params, name).len() <= index.unwrap_or(0)) {
-                if params.0.len() >= fontcraft_fontinfo::MAX_PARAMS_PER_SCOPE {
-                    return Err(p.bad(format!("{at} holds at most {} custom parameters", fontcraft_fontinfo::MAX_PARAMS_PER_SCOPE)));
+                if params.0.len() >= glyphcraft_fontinfo::MAX_PARAMS_PER_SCOPE {
+                    return Err(p.bad(format!("{at} holds at most {} custom parameters", glyphcraft_fontinfo::MAX_PARAMS_PER_SCOPE)));
                 }
                 let mut param = Param::new(spec.map_or(name, |s| s.name), v.clone());
                 param.disabled = enabled == Some(false);

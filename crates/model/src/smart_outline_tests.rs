@@ -5,7 +5,7 @@ use super::*;
 use crate::{
     ComponentInfo, ComponentInfoBox, GlyphInfo, GlyphInfoBox, LayerAttrs, LayerInfo, LayerInfoBox, PartProperty, Path, SmartPole, SmartValue,
 };
-use fontcraft_geom::{PathEl, Point, Rect, Shape as _};
+use glyphcraft_geom::{PathEl, Point, Rect, Shape as _};
 
 fn pole_info(property: &str, top: bool) -> LayerInfoBox {
     LayerInfoBox::new(LayerInfo {

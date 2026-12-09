@@ -69,7 +69,7 @@ impl Generator for Class {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::Features;
+    use glyphcraft_model::Features;
 
     use super::*;
 

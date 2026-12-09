@@ -29,25 +29,25 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::table::Table;
 use egui::Ui;
-use fontcraft_engine::Session;
-use fontcraft_engine::settings::Reserved;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::settings::Reserved;
 use serde_json::{Map, Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 
 craft::ui::words! {
     /// The words of the Select Sample Text window.
     pub struct SampleStringsWords {
-        title: "fontcraftSampleStrings.title" = "Select Sample Text";
-        choose: "fontcraftSampleStrings.choose" = "Choose";
-        close: "fontcraftSampleStrings.close" = "Close";
-        pin: "fontcraftSampleStrings.pin" = "Pin";
-        pin_tip: "fontcraftSampleStrings.pinTip" = "Keep this window open after choosing a string";
-        list: "fontcraftSampleStrings.list" = "Sample strings";
-        group: "fontcraftSampleStrings.group" = "Group";
-        string: "fontcraftSampleStrings.string" = "String";
-        none: "fontcraftSampleStrings.none" = "No sample strings";
+        title: "glyphcraftSampleStrings.title" = "Select Sample Text";
+        choose: "glyphcraftSampleStrings.choose" = "Choose";
+        close: "glyphcraftSampleStrings.close" = "Close";
+        pin: "glyphcraftSampleStrings.pin" = "Pin";
+        pin_tip: "glyphcraftSampleStrings.pinTip" = "Keep this window open after choosing a string";
+        list: "glyphcraftSampleStrings.list" = "Sample strings";
+        group: "glyphcraftSampleStrings.group" = "Group";
+        string: "glyphcraftSampleStrings.string" = "String";
+        none: "glyphcraftSampleStrings.none" = "No sample strings";
     }
 }
 
@@ -174,7 +174,7 @@ const COMMANDS: &[UiCommand] = &[
     },
 ];
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let empty = Map::new();
     let p = command.params.as_object().unwrap_or(&empty);
     let id = command.id.as_str();
@@ -239,7 +239,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// `ui.inspect`'s `editText.sampleStrings`: `{open, pinned, current, groups: [{name, strings}]}`.
-pub fn reply(app: &FontCraftApp) -> Value {
+pub fn reply(app: &GlyphCraftApp) -> Value {
     let st = &app.view.text.samples;
     let groups: Vec<Value> = groups(&app.session).into_iter().map(|g| json!({"name": g.name, "strings": g.strings})).collect();
     json!({"open": st.open, "pinned": st.pinned, "current": st.current, "groups": groups})
@@ -336,7 +336,7 @@ impl StackDialog for SampleStringsDialog {
 
 /// Opens the window when the text state asks for it, posts what the person did, and closes it when a choice closed
 /// the window.
-pub fn run_dialog(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let st = app.view.text.samples.clone();
     match host.get_mut::<SampleStringsDialog>() {
         None if st.open => {
@@ -371,21 +371,21 @@ mod tests {
     use crate::app::{APP, ViewMsg};
     use crate::dialogs::find_glyphs::FindGlyphsDialog;
 
-    fn app() -> FontCraftApp {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    fn app() -> GlyphCraftApp {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
         app.drain();
         app
     }
 
-    fn shell_ok(app: &mut FontCraftApp, id: &str, params: Value) {
+    fn shell_ok(app: &mut GlyphCraftApp, id: &str, params: Value) {
         app.status.clear();
         app.sent.push(shell(id, params));
         app.drain();
         assert!(app.status.is_empty(), "{id}: {}", app.status);
     }
 
-    fn text(app: &FontCraftApp) -> Value {
+    fn text(app: &GlyphCraftApp) -> Value {
         crate::canvas::text::reply(app)["text"].clone()
     }
 

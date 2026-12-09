@@ -1,4 +1,4 @@
-//! The custom-parameter catalogue: every parameter FontCraft knows, generated from the
+//! The custom-parameter catalogue: every parameter GlyphCraft knows, generated from the
 //! inventory's `[[parameter]]` rows by `cargo xtask paramcatalog` into `catalog_data.rs` (checked
 //! in; the gate's spec step runs `--check`).
 //!

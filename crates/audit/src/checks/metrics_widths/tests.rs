@@ -1,7 +1,7 @@
 //! Each width check on a small TrueType font built here, byte by byte, and the source checks on
 //! fonts built in code.
 
-use fontcraft_model::{Font, Layer};
+use glyphcraft_model::{Font, Layer};
 
 use super::{ACCENT_NAME_PARTS, accent_base};
 use crate::checks::components::tests::{W, cmap, maxp, post, sfnt};

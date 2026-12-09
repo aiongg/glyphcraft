@@ -26,58 +26,58 @@ use egui::Ui;
 use serde_json::json;
 
 use super::extension_indexes;
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::extension_downloads;
 use crate::shell::extension_manager::{self, KINDS, MAX_QUERY_CHARS, ManagerEntry, ManagerView, STATES, Tab};
 
 craft::ui::words! {
     /// The words of the Extension Manager.
     pub struct ManagerWords {
-        title: "fontcraftExtensionManager.title" = "Extension Manager";
-        tabs: "fontcraftExtensionManager.tabs" = "Tab";
-        extensions_tab: "fontcraftExtensionManager.extensionsTab" = "Extensions";
-        indexes_tab: "fontcraftExtensionManager.indexesTab" = "Indexes";
-        preview: "fontcraftExtensionManager.preview" = "Preview";
-        preview_tip: "fontcraftExtensionManager.previewTip" = "Show the extension's screenshot";
-        preview_of: "fontcraftExtensionManager.previewOf" = "Screenshot of";
-        close_preview: "fontcraftExtensionManager.closePreview" = "Close Preview";
-        downloading: "fontcraftExtensionManager.downloading" = "Downloading…";
-        bytes: "fontcraftExtensionManager.bytes" = "bytes";
-        install_state: "fontcraftExtensionManager.installState" = "Show";
-        all: "fontcraftExtensionManager.all" = "All";
-        installed: "fontcraftExtensionManager.installed" = "Installed";
-        not_installed: "fontcraftExtensionManager.notInstalled" = "Not Installed";
-        kind: "fontcraftExtensionManager.kind" = "Kind";
-        filters: "fontcraftExtensionManager.filters" = "Filters";
-        reporters: "fontcraftExtensionManager.reporters" = "Reporters";
-        checks: "fontcraftExtensionManager.checks" = "Checks";
-        macros: "fontcraftExtensionManager.macros" = "Macros";
-        search: "fontcraftExtensionManager.search" = "Search extensions";
-        list: "fontcraftExtensionManager.list" = "Extensions";
-        name: "fontcraftExtensionManager.name" = "Name";
-        version: "fontcraftExtensionManager.version" = "Version";
-        status: "fontcraftExtensionManager.status" = "State";
-        problem: "fontcraftExtensionManager.problem" = "Problem";
-        on: "fontcraftExtensionManager.on" = "On";
-        off: "fontcraftExtensionManager.off" = "Off";
-        new_module: "fontcraftExtensionManager.newModule" = "New, off";
-        update_to: "fontcraftExtensionManager.updateTo" = "Update offered, installed:";
-        none: "fontcraftExtensionManager.none" = "No extension matches. Install a module or macro from a file, or add an extension index.";
-        website: "fontcraftExtensionManager.website" = "Website";
-        website_tip: "fontcraftExtensionManager.websiteTip" = "Open the extension's website in the browser";
-        donate: "fontcraftExtensionManager.donate" = "Donate";
-        donate_tip: "fontcraftExtensionManager.donateTip" = "Open the vendor's donation page in the browser";
-        install: "fontcraftExtensionManager.install" = "Install";
-        update: "fontcraftExtensionManager.update" = "Update";
-        remove: "fontcraftExtensionManager.remove" = "Remove";
-        switch: "fontcraftExtensionManager.switch" = "Turned on";
-        switch_tip: "fontcraftExtensionManager.switchTip" = "Run this module from its menu items, palette section or canvas drawing";
-        install_file: "fontcraftExtensionManager.installFile" = "Install from File…";
-        reload: "fontcraftExtensionManager.reload" = "Reload";
-        close: "fontcraftExtensionManager.close" = "Close";
-        safe_mode: "fontcraftExtensionManager.safeMode" = "Safe mode: modules are listed but none runs until Help › Load Extensions.";
-        failed: "fontcraftExtensionManager.failed" = "Module files that could not be loaded:";
-        select_hint: "fontcraftExtensionManager.selectHint" = "Select an extension to install, update, remove or turn it on or off.";
+        title: "glyphcraftExtensionManager.title" = "Extension Manager";
+        tabs: "glyphcraftExtensionManager.tabs" = "Tab";
+        extensions_tab: "glyphcraftExtensionManager.extensionsTab" = "Extensions";
+        indexes_tab: "glyphcraftExtensionManager.indexesTab" = "Indexes";
+        preview: "glyphcraftExtensionManager.preview" = "Preview";
+        preview_tip: "glyphcraftExtensionManager.previewTip" = "Show the extension's screenshot";
+        preview_of: "glyphcraftExtensionManager.previewOf" = "Screenshot of";
+        close_preview: "glyphcraftExtensionManager.closePreview" = "Close Preview";
+        downloading: "glyphcraftExtensionManager.downloading" = "Downloading…";
+        bytes: "glyphcraftExtensionManager.bytes" = "bytes";
+        install_state: "glyphcraftExtensionManager.installState" = "Show";
+        all: "glyphcraftExtensionManager.all" = "All";
+        installed: "glyphcraftExtensionManager.installed" = "Installed";
+        not_installed: "glyphcraftExtensionManager.notInstalled" = "Not Installed";
+        kind: "glyphcraftExtensionManager.kind" = "Kind";
+        filters: "glyphcraftExtensionManager.filters" = "Filters";
+        reporters: "glyphcraftExtensionManager.reporters" = "Reporters";
+        checks: "glyphcraftExtensionManager.checks" = "Checks";
+        macros: "glyphcraftExtensionManager.macros" = "Macros";
+        search: "glyphcraftExtensionManager.search" = "Search extensions";
+        list: "glyphcraftExtensionManager.list" = "Extensions";
+        name: "glyphcraftExtensionManager.name" = "Name";
+        version: "glyphcraftExtensionManager.version" = "Version";
+        status: "glyphcraftExtensionManager.status" = "State";
+        problem: "glyphcraftExtensionManager.problem" = "Problem";
+        on: "glyphcraftExtensionManager.on" = "On";
+        off: "glyphcraftExtensionManager.off" = "Off";
+        new_module: "glyphcraftExtensionManager.newModule" = "New, off";
+        update_to: "glyphcraftExtensionManager.updateTo" = "Update offered, installed:";
+        none: "glyphcraftExtensionManager.none" = "No extension matches. Install a module or macro from a file, or add an extension index.";
+        website: "glyphcraftExtensionManager.website" = "Website";
+        website_tip: "glyphcraftExtensionManager.websiteTip" = "Open the extension's website in the browser";
+        donate: "glyphcraftExtensionManager.donate" = "Donate";
+        donate_tip: "glyphcraftExtensionManager.donateTip" = "Open the vendor's donation page in the browser";
+        install: "glyphcraftExtensionManager.install" = "Install";
+        update: "glyphcraftExtensionManager.update" = "Update";
+        remove: "glyphcraftExtensionManager.remove" = "Remove";
+        switch: "glyphcraftExtensionManager.switch" = "Turned on";
+        switch_tip: "glyphcraftExtensionManager.switchTip" = "Run this module from its menu items, palette section or canvas drawing";
+        install_file: "glyphcraftExtensionManager.installFile" = "Install from File…";
+        reload: "glyphcraftExtensionManager.reload" = "Reload";
+        close: "glyphcraftExtensionManager.close" = "Close";
+        safe_mode: "glyphcraftExtensionManager.safeMode" = "Safe mode: modules are listed but none runs until Help › Load Extensions.";
+        failed: "glyphcraftExtensionManager.failed" = "Module files that could not be loaded:";
+        select_hint: "glyphcraftExtensionManager.selectHint" = "Select an extension to install, update, remove or turn it on or off.";
     }
 }
 
@@ -120,7 +120,7 @@ pub struct ManagerDialog {
 impl ManagerDialog {
     fn new(view: &ManagerView) -> ManagerDialog {
         let mut dialog = ManagerDialog {
-            id: dialog_id("fontcraft.extensionManager"),
+            id: dialog_id("glyphcraft.extensionManager"),
             view: ManagerView::default(),
             tab: 0,
             state: 0,
@@ -244,34 +244,34 @@ impl ManagerDialog {
         let id = entry.id.clone();
         Row::new().show(ui, |ui, _| {
             if entry.from_index {
-                let website = Button::new(words.website.clone()).tooltip(words.website_tip.clone()).id_salt("fontcraftExtensionManager.website");
+                let website = Button::new(words.website.clone()).tooltip(words.website_tip.clone()).id_salt("glyphcraftExtensionManager.website");
                 if website.show(ui).clicked() {
                     self.post_shell("pluginManager.openWebsite", json!({ "id": id }));
                 }
-                let donate = Button::new(words.donate.clone()).tooltip(words.donate_tip.clone()).id_salt("fontcraftExtensionManager.donate");
+                let donate = Button::new(words.donate.clone()).tooltip(words.donate_tip.clone()).id_salt("glyphcraftExtensionManager.donate");
                 if donate.show(ui).clicked() {
                     self.post_shell("pluginManager.openDonationPage", json!({ "id": id }));
                 }
-                let preview = Button::new(words.preview.clone()).tooltip(words.preview_tip.clone()).id_salt("fontcraftExtensionManager.preview");
+                let preview = Button::new(words.preview.clone()).tooltip(words.preview_tip.clone()).id_salt("glyphcraftExtensionManager.preview");
                 if preview.show(ui).clicked() {
                     self.post_shell("pluginManager.enlargePreview", json!({ "id": id }));
                 }
             }
             if entry.from_index
                 && !entry.installed
-                && Button::new(words.install.clone()).enabled(!entry.downloading).id_salt("fontcraftExtensionManager.install").show(ui).clicked()
+                && Button::new(words.install.clone()).enabled(!entry.downloading).id_salt("glyphcraftExtensionManager.install").show(ui).clicked()
                 && !entry.downloading
             {
                 self.posted.push(Msg::run("pluginManager.install", json!({ "id": id })));
             }
             if entry.from_index
                 && entry.update
-                && Button::new(words.update.clone()).enabled(!entry.downloading).id_salt("fontcraftExtensionManager.update").show(ui).clicked()
+                && Button::new(words.update.clone()).enabled(!entry.downloading).id_salt("glyphcraftExtensionManager.update").show(ui).clicked()
                 && !entry.downloading
             {
                 self.posted.push(Msg::run("pluginManager.install", json!({ "id": id, "version": entry.version })));
             }
-            if entry.installed && Button::new(words.remove.clone()).id_salt("fontcraftExtensionManager.remove").show(ui).clicked() {
+            if entry.installed && Button::new(words.remove.clone()).id_salt("glyphcraftExtensionManager.remove").show(ui).clicked() {
                 self.posted.push(Msg::run("pluginManager.remove", json!({ "id": id })));
             }
             if let Some(on) = entry.enabled {
@@ -302,7 +302,7 @@ impl ManagerDialog {
                 Text::new(words.downloading.clone()).shade(Shade::Muted).show(ui);
             }
         }
-        if Button::new(words.close_preview.clone()).id_salt("fontcraftExtensionManager.closePreview").show(ui).clicked() {
+        if Button::new(words.close_preview.clone()).id_salt("glyphcraftExtensionManager.closePreview").show(ui).clicked() {
             self.post_shell("pluginManager.enlargePreview", json!({}));
         }
     }
@@ -402,7 +402,7 @@ impl StackDialog for ManagerDialog {
 }
 
 /// Opens the window while the app's state asks for it, shows each change of the list, and posts what the person did.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     extension_downloads::step(app);
     extension_manager::refresh(app);
     if let Some(answer) = host.take::<ManagerDialog>() {
@@ -441,7 +441,7 @@ pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
 
 /// Posts what the window did. Install and Update of an index entry go to the downloader, which installs a local file
 /// at once and an entry on the network once its file has arrived.
-fn post(app: &mut FontCraftApp, posted: Vec<Msg>) {
+fn post(app: &mut GlyphCraftApp, posted: Vec<Msg>) {
     for msg in posted {
         let install = match &msg {
             Msg::Run(c) if c.id == "pluginManager.install" && c.params.get("dataBase64").is_none() => {

@@ -18,14 +18,14 @@ use craft::ui::patterns::form_dialogs::{CustomContext, DialogFields, FieldValue}
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::TextField;
 use egui::{Response, Ui};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Font;
-use fontcraft_engine::model::strike::{BitmapStrike, MAX_STRIKE_COORDINATE, MAX_STRIKE_PROPERTIES, MAX_STRIKE_STRING, StrikeProperty, StrikeValue};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Font;
+use glyphcraft_engine::model::strike::{BitmapStrike, MAX_STRIKE_COORDINATE, MAX_STRIKE_PROPERTIES, MAX_STRIKE_STRING, StrikeProperty, StrikeValue};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field};
 use super::spec::{DialogSpec, Fields, Shaped};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// Longest strike name the field takes, in characters.
 const MAX_NAME: usize = 1_024;
@@ -56,12 +56,12 @@ pub const SPECS: &[DialogSpec] = &[
 craft::ui::words! {
     /// The words of the Strike Properties table.
     pub struct StrikeWords {
-        name: "fontcraftStrikeProperties.name" = "Property {n}";
-        value: "fontcraftStrikeProperties.value" = "Value {n}";
-        remove: "fontcraftStrikeProperties.remove" = "Remove";
-        add: "fontcraftStrikeProperties.add" = "Add Property";
-        none: "fontcraftStrikeProperties.none" = "The strike has no properties";
-        more: "fontcraftStrikeProperties.more" = "more";
+        name: "glyphcraftStrikeProperties.name" = "Property {n}";
+        value: "glyphcraftStrikeProperties.value" = "Value {n}";
+        remove: "glyphcraftStrikeProperties.remove" = "Remove";
+        add: "glyphcraftStrikeProperties.add" = "Add Property";
+        none: "glyphcraftStrikeProperties.none" = "The strike has no properties";
+        more: "glyphcraftStrikeProperties.more" = "more";
     }
 }
 
@@ -90,7 +90,7 @@ fn fields(_: &Session) -> Vec<Field> {
 }
 
 /// The strike the window offers: the one the Bitmap Glyph Editor shows, else the font's first.
-fn window(app: &FontCraftApp) -> Map<String, Value> {
+fn window(app: &GlyphCraftApp) -> Map<String, Value> {
     let mut out = Map::new();
     let Ok(font) = app.session.font() else { return out };
     let strike = crate::app::models::bitmap_editor::shown(font, &app.view).map(|(_, s)| s).or_else(|| font.bitmap_strikes.first());
@@ -292,7 +292,7 @@ fn width_fields(_: &Session) -> Vec<Field> {
 }
 
 /// The glyph and strike the window offers: the ones the Bitmap Glyph Editor shows.
-fn width_window(app: &FontCraftApp) -> Map<String, Value> {
+fn width_window(app: &GlyphCraftApp) -> Map<String, Value> {
     let mut out = Map::new();
     let Ok(font) = app.session.font() else { return out };
     if let Some((glyph, strike)) = crate::app::models::bitmap_editor::shown(font, &app.view) {
@@ -330,10 +330,10 @@ mod tests {
     use craft::host::Host;
     use serde_json::json;
 
-    use fontcraft_engine::model::strike::{StrikeProperty, StrikeValue};
+    use glyphcraft_engine::model::strike::{StrikeProperty, StrikeValue};
 
     use super::{Edit, apply, cell_text, parse_cell, to_value};
-    use crate::app::{APP, FontCraftApp};
+    use crate::app::{APP, GlyphCraftApp};
 
     /// A cell's text becomes a typed value and shows as text that becomes the same value again.
     #[test]
@@ -359,9 +359,9 @@ mod tests {
     /// Set Bitmap Width opens on the bitmap's advance and sets it in a font without outlines.
     #[test]
     fn the_width_dialog_sets_the_advance() {
-        let mut app = FontCraftApp::with_edit_tab(fontcraft_engine::Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(glyphcraft_engine::Session::with_document(), Arc::new(Host::builder(APP).build()));
         let names: Vec<String> = app.session.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect();
-        if fontcraft_engine::cmd::bitmap_edit::has_outlines(app.session.font().unwrap()) {
+        if glyphcraft_engine::cmd::bitmap_edit::has_outlines(app.session.font().unwrap()) {
             app.session.execute("glyph.removeGlyph", &json!({"glyphs": names})).unwrap();
             app.session.execute("glyph.newGlyph", &json!({"name": "dot"})).unwrap();
         }
@@ -381,7 +381,7 @@ mod tests {
     /// The dialog opens on the strike's values and its OK sets them on that strike in one step.
     #[test]
     fn the_dialog_edits_the_strike_it_opened_on() {
-        let mut app = FontCraftApp::with_edit_tab(fontcraft_engine::Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(glyphcraft_engine::Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.session.execute("bitmap.setStrikes", &json!({"add": [{"ppem": 12}, {"ppem": 16}]})).unwrap();
         app.session.execute("bitmap.setStrikeProperties", &json!({"strike": {"ppem": 16}, "ascent": 13})).unwrap();
         let other = app.session.font().unwrap().bitmap_strikes.iter().find(|s| s.ppem == 12).unwrap().clone();

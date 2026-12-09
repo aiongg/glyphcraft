@@ -6,10 +6,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::model::fc_keys::STORED_SELECTIONS;
-use fontcraft_engine::model::{Layer, Path, Shape};
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_testkit::{snapshot, temp_dir};
+use glyphcraft_engine::model::fc_keys::STORED_SELECTIONS;
+use glyphcraft_engine::model::{Layer, Path, Shape};
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -98,9 +98,9 @@ fn a_glyph_keeps_at_most_256_stored_selections() {
 /// with a warning, and a command that would write it back cut is refused.
 #[test]
 fn an_overlong_stored_selection_is_listed_cut_and_never_written_back_cut() {
-    use fontcraft_engine::model::plist::{Array, Dict, Number, Str, Value as PValue};
+    use glyphcraft_engine::model::plist::{Array, Dict, Number, Str, Value as PValue};
     let mut s = two_masters();
-    let limit = fontcraft_engine::params::MAX_TARGETS;
+    let limit = glyphcraft_engine::params::MAX_TARGETS;
     s.edit("setup", |font| {
         let mut entry = Dict::new();
         entry.insert("name", PValue::String(Str::new("huge".to_string())));

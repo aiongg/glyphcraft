@@ -5,7 +5,7 @@
 //! | `window.bitmapEditor {open?, glyph?, strike?}` | shows or hides the window, on a named glyph and strike or on the glyph being edited and the font's first strike |
 //! | `view.setBitmapEditor {tool?, level?, outline?, grid?, pixelSize?, fit?}` | picks the tool and the shade it draws with, switches the outline guide and the pixel grid, and sets how large a pixel shows |
 //!
-//! A press on the pixel canvas starts a stroke of the current tool (`fontcraft_tools::bitmap`); the stroke previews
+//! A press on the pixel canvas starts a stroke of the current tool (`glyphcraft_tools::bitmap`); the stroke previews
 //! as `bitmap.setPixels` on a snapshot while the pointer moves, and its release keeps it as one undo step. Alt with a
 //! press in a grey strike picks the level under the pointer as the shade instead. `ui.inspect` reports the window
 //! under `bitmapEditor`.
@@ -14,8 +14,8 @@ mod canvas;
 
 use craft::behavior::dock::PanelState;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::model::strike::{BitmapStrike, StrikeGlyph, max_level};
-use fontcraft_tools::bitmap::{BitmapStroke, BitmapTool, StrokeStart, pixel_at};
+use glyphcraft_engine::model::strike::{BitmapStrike, StrikeGlyph, max_level};
+use glyphcraft_tools::bitmap::{BitmapStroke, BitmapTool, StrokeStart, pixel_at};
 use serde_json::{Map, Value, json};
 
 pub use canvas::{BitmapCanvas, PixelFrame, PixelTool};
@@ -23,7 +23,7 @@ pub use canvas::{BitmapCanvas, PixelFrame, PixelTool};
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use super::params::{flag, quoted, string};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::models::bitmap_editor::{draw_level, shown};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -127,7 +127,7 @@ pub enum BitmapInput {
     Cancel,
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         WINDOW => window(app, &command.params),
         SET => set(app, &command.params),
@@ -135,7 +135,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
     }
 }
 
-fn window(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn window(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let open = flag(p, "open")?.unwrap_or(true);
     if open {
         let font = app.session.font().map_err(|e| e.to_string())?;
@@ -169,14 +169,14 @@ fn find_strike(strikes: &[BitmapStrike], v: &Value) -> Result<(u16, u8), String>
     };
     strikes.iter().filter(|s| s.ppem == ppem && depth.is_none_or(|d| s.depth == d)).min_by_key(|s| s.depth).map(|s| (s.ppem, s.depth)).ok_or_else(
         || {
-            let label = depth.map_or_else(|| ppem.to_string(), |d| fontcraft_engine::model::strike::label(ppem, d));
+            let label = depth.map_or_else(|| ppem.to_string(), |d| glyphcraft_engine::model::strike::label(ppem, d));
             let all: Vec<String> = strikes.iter().map(BitmapStrike::label).collect();
             format!("the font has no strike {label}; its strikes: {}", all.join(", "))
         },
     )
 }
 
-fn set(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn set(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let tool = match string(p, "tool")? {
         None => None,
         Some(word) => Some(EditorTool::from_word(word).ok_or_else(|| {
@@ -226,7 +226,7 @@ fn set(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
 }
 
 /// Applies what the pixel canvas reported: starts, previews, keeps or drops a stroke.
-pub fn input(app: &mut FontCraftApp, input: BitmapInput) -> Result<(), String> {
+pub fn input(app: &mut GlyphCraftApp, input: BitmapInput) -> Result<(), String> {
     match input {
         BitmapInput::Press { at, alt } => press(app, at, alt),
         BitmapInput::Move(at) => moved(app, at),
@@ -250,7 +250,7 @@ fn strike_param((ppem, depth): (u16, u8)) -> Value {
     json!({"ppem": ppem, "depth": depth})
 }
 
-fn press(app: &mut FontCraftApp, at: [f64; 2], alt: bool) -> Result<(), String> {
+fn press(app: &mut GlyphCraftApp, at: [f64; 2], alt: bool) -> Result<(), String> {
     cancel_stroke(app);
     let EditorTool::Draw(tool) = app.view.bitmap_editor.tool else { return Ok(()) };
     let Some(pixel) = pixel_at(at[0], at[1]) else { return Ok(()) };
@@ -282,7 +282,7 @@ fn press(app: &mut FontCraftApp, at: [f64; 2], alt: bool) -> Result<(), String> 
     Ok(())
 }
 
-fn moved(app: &mut FontCraftApp, at: [f64; 2]) -> Result<(), String> {
+fn moved(app: &mut GlyphCraftApp, at: [f64; 2]) -> Result<(), String> {
     let Some(pixel) = pixel_at(at[0], at[1]) else { return Ok(()) };
     let Some((stroke, glyph, strike)) = app.view.bitmap_editor.stroke.as_mut() else { return Ok(()) };
     let before = stroke.params(glyph, strike_param(*strike));
@@ -303,7 +303,7 @@ fn moved(app: &mut FontCraftApp, at: [f64; 2]) -> Result<(), String> {
 }
 
 /// Drops a stroke in progress and puts the bitmap back as it was.
-fn cancel_stroke(app: &mut FontCraftApp) {
+fn cancel_stroke(app: &mut GlyphCraftApp) {
     if app.view.bitmap_editor.stroke.take().is_some() && app.session.interaction().is_some() {
         let _ = app.session.cancel();
     }
@@ -321,7 +321,7 @@ fn level_at(bitmap: &StrikeGlyph, depth: u8, (x, y): (i32, i32)) -> u8 {
 }
 
 /// `ui.inspect`'s `bitmapEditor`.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let open = app.view.workspace.layout().panel_state(&PanelId::BitmapEditor) != PanelState::Hidden;
     let view = &app.view.bitmap_editor;
     let shown = app.session.font().ok().and_then(|font| shown(font, &app.view));

@@ -1,11 +1,11 @@
 //! `ui.contextMenu.list` and `ui.contextMenu.invoke`: the canvas context menu, read and clicked
 //! (`app::context_menu`).
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 use serde_json::{Value, json};
 
 use super::{Method, object};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::context_menu::{self as menus, Space};
 
 pub const METHODS: &[(&str, Method)] = &[("ui.contextMenu.list", list), ("ui.contextMenu.invoke", invoke)];
@@ -13,7 +13,7 @@ pub const METHODS: &[(&str, Method)] = &[("ui.contextMenu.list", list), ("ui.con
 /// `{x?, y?, space?}` → the open canvas context menu: `{open, glyph, screen, at, hit, sections: [{context, items:
 /// [{command, label, enabled, disabled_reason?, checked?, alternate?, choices?: [{value, label, checked}]}]}]}`; `{open: false}` when none is. With `x` and
 /// `y` it first opens the menu there, as a secondary click does (`space`: `font`, the default, or `screen`).
-fn list(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn list(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.contextMenu.list";
     let p = object(M, params)?;
     let coordinate =
@@ -37,7 +37,7 @@ fn list(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
 
 /// `{command, value?}` → the item's result: runs an item of the open canvas menu as a click on it does, and closes the
 /// menu. `value` picks one of a submenu item's `choices`.
-fn invoke(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn invoke(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.contextMenu.invoke";
     let id = params.get("command").and_then(Value::as_str).ok_or(format!("{M}: `command` is required"))?.to_string();
     let value = match params.get("value") {

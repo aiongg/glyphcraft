@@ -6,13 +6,13 @@
 use serde_json::{Map, Value, json};
 
 use super::Method;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::shell::dock::PanelId;
 
 pub const METHODS: &[(&str, Method)] = &[("ui.inspect", inspect)];
 
 /// Adds a package's keys to the `ui.inspect` reply.
-pub type Inspect = fn(&FontCraftApp, &mut Map<String, Value>);
+pub type Inspect = fn(&GlyphCraftApp, &mut Map<String, Value>);
 
 /// Every package's `ui.inspect` keys, one line per package.
 pub const INSPECT: &[Inspect] = &[
@@ -47,7 +47,7 @@ pub const INSPECT: &[Inspect] = &[
 
 /// `{}` → `{tool, glyph, panels, canvas: {zoom, center, rect}, status, closing, unsaved, pendingInput}`, plus
 /// the keys of [`INSPECT`].
-fn inspect(app: &mut FontCraftApp, _: &Value) -> Result<Value, String> {
+fn inspect(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
     let canvas = &app.view.canvas;
     let rect = canvas.rect;
     let rect = if rect.is_finite() { json!([rect.min.x, rect.min.y, rect.max.x, rect.max.y]) } else { Value::Null };
@@ -69,6 +69,6 @@ fn inspect(app: &mut FontCraftApp, _: &Value) -> Result<Value, String> {
 }
 
 /// Whether `panel` shows in the dock.
-pub(super) fn shown(app: &FontCraftApp, panel: PanelId) -> bool {
+pub(super) fn shown(app: &GlyphCraftApp, panel: PanelId) -> bool {
     app.view.workspace.layout().panel_state(&panel) != craft::behavior::dock::PanelState::Hidden
 }

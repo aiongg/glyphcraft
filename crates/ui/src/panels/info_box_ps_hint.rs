@@ -25,18 +25,18 @@ use crate::app::models::hint_canvas::{PsHintBox, PsHintKind};
 craft::ui::words! {
     /// The words of the PostScript hint Info box.
     pub struct PsHintWords {
-        horizontal: "fontcraftInfoBoxPsHint.horizontal" = "Horizontal hint";
-        vertical: "fontcraftInfoBoxPsHint.vertical" = "Vertical hint";
-        ghost_top: "fontcraftInfoBoxPsHint.ghostTop" = "Top ghost hint";
-        ghost_bottom: "fontcraftInfoBoxPsHint.ghostBottom" = "Bottom ghost hint";
+        horizontal: "glyphcraftInfoBoxPsHint.horizontal" = "Horizontal hint";
+        vertical: "glyphcraftInfoBoxPsHint.vertical" = "Vertical hint";
+        ghost_top: "glyphcraftInfoBoxPsHint.ghostTop" = "Top ghost hint";
+        ghost_bottom: "glyphcraftInfoBoxPsHint.ghostBottom" = "Bottom ghost hint";
         /// After the hint's kind when more than one hint is selected.
-        selected: template "fontcraftInfoBoxPsHint.selected" = "{count} selected";
-        origin: "fontcraftInfoBoxPsHint.origin" = "Origin";
-        size: "fontcraftInfoBoxPsHint.size" = "Size";
+        selected: template "glyphcraftInfoBoxPsHint.selected" = "{count} selected";
+        origin: "glyphcraftInfoBoxPsHint.origin" = "Origin";
+        size: "glyphcraftInfoBoxPsHint.size" = "Size";
         /// The button that makes a ghost hint mark a top edge.
-        top: "fontcraftInfoBoxPsHint.top" = "↑ Top";
+        top: "glyphcraftInfoBoxPsHint.top" = "↑ Top";
         /// The button that makes a ghost hint mark a bottom edge.
-        bottom: "fontcraftInfoBoxPsHint.bottom" = "↓ Bottom";
+        bottom: "glyphcraftInfoBoxPsHint.bottom" = "↓ Bottom";
     }
 }
 

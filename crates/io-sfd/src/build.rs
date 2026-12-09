@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Array, Number, Value};
-use fontcraft_model::{
+use glyphcraft_model::plist::{Array, Number, Value};
+use glyphcraft_model::{
     Anchor, Background, ColorLabel, Component, DEFAULT_LANGUAGE, Font, Glyph, GlyphTable, LANGUAGES, Layer, Localized, MAX_COORDINATE, MAX_NAME_LEN,
     MAX_UNICODES, MetricValue, NodeKind, Param, Properties, Property, PropertyValue, Shape, Transform, UPM_RANGE, metric,
 };
@@ -272,7 +272,7 @@ fn kerning(font: &mut Font, raw: &RawFont, glyph_kerns: &[GlyphKerns], glyphs: &
     let mut table = font.kerning.ltr.clone();
     let mut pairs = 0usize;
     let mut work = 0usize;
-    let mut set = |table: &mut fontcraft_model::KernTable, first: &str, second: &str, value: f64| -> Result<()> {
+    let mut set = |table: &mut glyphcraft_model::KernTable, first: &str, second: &str, value: f64| -> Result<()> {
         // Class cells expand to one write per member pair, and a write that finds the pair
         // already set costs a lookup too, so every write counts.
         work = work.saturating_add(1);
@@ -415,8 +415,8 @@ fn int_list(items: impl IntoIterator<Item = i64>) -> Value {
     Value::Array(Array { items: items.into_iter().map(|i| Value::Number(Number::int(i))).collect(), ..Array::default() })
 }
 
-fn master_params<'a>(h: &dyn Fn(&str) -> Option<&'a str>, hn: &dyn Fn(&str) -> Option<f64>, report: &mut Report) -> fontcraft_model::Params {
-    let mut params = fontcraft_model::Params::default();
+fn master_params<'a>(h: &dyn Fn(&str) -> Option<&'a str>, hn: &dyn Fn(&str) -> Option<f64>, report: &mut Report) -> glyphcraft_model::Params {
+    let mut params = glyphcraft_model::Params::default();
     for (key, offset, param) in MASTER_PARAMS {
         let Some(v) = hn(key) else { continue };
         let relative = !offset.is_empty() && h(offset).is_some_and(|o| o == "1");
@@ -431,8 +431,8 @@ fn master_params<'a>(h: &dyn Fn(&str) -> Option<&'a str>, hn: &dyn Fn(&str) -> O
     params
 }
 
-fn font_params<'a>(h: &dyn Fn(&str) -> Option<&'a str>) -> fontcraft_model::Params {
-    let mut params = fontcraft_model::Params::default();
+fn font_params<'a>(h: &dyn Fn(&str) -> Option<&'a str>) -> glyphcraft_model::Params {
+    let mut params = glyphcraft_model::Params::default();
     if let Some(fs) = h("FSType").and_then(crate::lines::int).filter(|v| (0..=0xFFFF).contains(v)) {
         params.0.push(Param::new("fsType", int_list((0..16).filter(|b| fs & (1 << b) != 0))));
     }

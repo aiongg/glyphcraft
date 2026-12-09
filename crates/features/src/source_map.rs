@@ -9,7 +9,7 @@
 
 use std::ops::Range;
 
-use fontcraft_fea::{Diagnostic, Severity};
+use glyphcraft_fea::{Diagnostic, Severity};
 
 /// Which list of `Font::features` an entry is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -19,7 +19,7 @@ pub enum EntryKind {
     Feature,
 }
 
-/// One entry of a [`fontcraft_model::Features`]: its list and its index there.
+/// One entry of a [`glyphcraft_model::Features`]: its list and its index there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EntryRef {
     pub kind: EntryKind,

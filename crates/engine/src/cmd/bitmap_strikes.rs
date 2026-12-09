@@ -5,8 +5,8 @@
 //! adds strikes, empty or rasterised from the outlines (and from the placed PDF of a glyph without
 //! outlines), and removes strikes.
 //!
-//! The files are read and checked by `fontcraft_io_bitmap`, whose limits bound every count and
-//! size; the model's own check ([`fontcraft_model::strike`]) then runs on the edited font, so a
+//! The files are read and checked by `glyphcraft_io_bitmap`, whose limits bound every count and
+//! size; the model's own check ([`glyphcraft_model::strike`]) then runs on the edited font, so a
 //! strike that does not fit leaves the font as it was. Strikes are named by size and depth: a
 //! strike spec `{ppem, depth?}` without a depth matches every depth of that size, except when
 //! adding, where it means 1 bit per pixel.
@@ -20,12 +20,12 @@ use super::file_io::read_input_up_to;
 use super::{CommandSpec, FileParam, cmd, has_doc};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
-use fontcraft_color::AssetStore;
-use fontcraft_geom::{Affine, Point, Shape as _};
-use fontcraft_io_bitmap::{Bitmap, BitmapFont, BitmapGlyph, PcfLayout, Property, PropertyValue};
-use fontcraft_model::strike::{self, BitmapStrike, StrikeGlyph, StrikeProperty, StrikeValue};
-use fontcraft_model::{Font, Layer, MAX_NAME_LEN, metric};
-use fontcraft_tables::embedded_bitmaps::{self as embedded, GlyphIds};
+use glyphcraft_color::AssetStore;
+use glyphcraft_geom::{Affine, Point, Shape as _};
+use glyphcraft_io_bitmap::{Bitmap, BitmapFont, BitmapGlyph, PcfLayout, Property, PropertyValue};
+use glyphcraft_model::strike::{self, BitmapStrike, StrikeGlyph, StrikeProperty, StrikeValue};
+use glyphcraft_model::{Font, Layer, MAX_NAME_LEN, metric};
+use glyphcraft_tables::embedded_bitmaps::{self as embedded, GlyphIds};
 
 /// Most glyph names a result lists as left out, per file.
 const MAX_LISTED: usize = 100;
@@ -165,11 +165,11 @@ fn import_strikes(s: &mut Session, v: &Value) -> Result<Value> {
     let mut files = Vec::with_capacity(paths.len());
     let mut warnings = Vec::new();
     for path in &paths {
-        let input = read_input_up_to(Path::new(path), fontcraft_io_bitmap::MAX_FILE_BYTES)?;
-        if input.bytes.len() > fontcraft_io_bitmap::MAX_FILE_BYTES {
-            return Err(p.bad(format!("{path} is larger than {} bytes", fontcraft_io_bitmap::MAX_FILE_BYTES)));
+        let input = read_input_up_to(Path::new(path), glyphcraft_io_bitmap::MAX_FILE_BYTES)?;
+        if input.bytes.len() > glyphcraft_io_bitmap::MAX_FILE_BYTES {
+            return Err(p.bad(format!("{path} is larger than {} bytes", glyphcraft_io_bitmap::MAX_FILE_BYTES)));
         }
-        for import in fontcraft_io_bitmap::read_all(&input.bytes).map_err(|e| p.bad(format!("{path}: {e}")))? {
+        for import in glyphcraft_io_bitmap::read_all(&input.bytes).map_err(|e| p.bad(format!("{path}: {e}")))? {
             warnings.extend(import.warnings.into_iter().map(|w| format!("{path}: {w}")));
             files.push((path.to_string(), import.font));
         }
@@ -428,14 +428,14 @@ fn export_strikes(s: &mut Session, v: &Value) -> Result<Value> {
         let file = to_bitmap_font(font, strike);
         let mut file_warnings = Vec::new();
         let bytes = match format {
-            Format::Bdf => fontcraft_io_bitmap::write_bdf(&file).map(String::into_bytes),
-            Format::Pcf => fontcraft_io_bitmap::write_pcf(&file, PcfLayout::default()),
-            Format::PcfGz => fontcraft_io_bitmap::write_pcf_gz(&file, PcfLayout::default()),
-            Format::Fnt => fontcraft_io_bitmap::write_fnt(&file).map(|w| {
+            Format::Bdf => glyphcraft_io_bitmap::write_bdf(&file).map(String::into_bytes),
+            Format::Pcf => glyphcraft_io_bitmap::write_pcf(&file, PcfLayout::default()),
+            Format::PcfGz => glyphcraft_io_bitmap::write_pcf_gz(&file, PcfLayout::default()),
+            Format::Fnt => glyphcraft_io_bitmap::write_fnt(&file).map(|w| {
                 file_warnings = w.warnings;
                 w.bytes
             }),
-            Format::Pk => fontcraft_io_bitmap::write_pk(&file),
+            Format::Pk => glyphcraft_io_bitmap::write_pk(&file),
             // Written by `export_sfnt` and `export_fon` above, as one font file.
             Format::Embedded | Format::Otb | Format::Fon => return Err(p.bad("embedded, otb and fon strikes go into one font file")),
         }
@@ -463,7 +463,7 @@ fn export_fon(font: &Font, p: &Params<'_>, chosen: &[&BitmapStrike], path: Optio
     }
     let Some(path) = path else { return Err(p.bad("give `path`, the .fon file to write")) };
     let files: Vec<BitmapFont> = chosen.iter().map(|s| to_bitmap_font(font, s)).collect();
-    let written = fontcraft_io_bitmap::write_fon(&files).map_err(|e| p.bad(e.to_string()))?;
+    let written = glyphcraft_io_bitmap::write_fon(&files).map_err(|e| p.bad(e.to_string()))?;
     write_file(Path::new(path), &written.bytes)?;
     let labels: Vec<String> = chosen.iter().map(|s| s.label()).collect();
     let glyphs: usize = chosen.iter().map(|s| s.glyphs.len()).sum();
@@ -503,7 +503,7 @@ fn export_sfnt(
     }
     let (mut sfnt, ids) = match source {
         Some(file) => {
-            let limit = fontcraft_tables::limits::MAX_SFNT;
+            let limit = glyphcraft_tables::limits::MAX_SFNT;
             let input = read_input_up_to(Path::new(file), limit)?;
             if input.bytes.len() > limit {
                 return Err(p.bad(format!("{file} is larger than {limit} bytes")));
@@ -513,13 +513,13 @@ fn export_sfnt(
             if !matches!(input.bytes.get(..4), Some([0, 1, 0, 0] | [b'O', b'T', b'T', b'O'] | [b't', b'r', b'u', b'e'])) {
                 return Err(p.bad(format!("{file} is not a TrueType or OpenType font file; collections and web fonts are refused")));
             }
-            let sfnt = fontcraft_tables::read(&input.bytes, 0).map_err(|e| p.bad(format!("{file}: {e}")))?;
+            let sfnt = glyphcraft_tables::read(&input.bytes, 0).map_err(|e| p.bad(format!("{file}: {e}")))?;
             let ids = GlyphIds::from_font(&sfnt).map_err(|e| p.bad(format!("{file}: {e}")))?;
             (sfnt, ids)
         }
         None => {
-            let compiled = fontcraft_compile::compile_ttf(font, &fontcraft_compile::Options::default())?;
-            let sfnt = fontcraft_tables::read(&compiled.bytes, 0)?;
+            let compiled = glyphcraft_compile::compile_ttf(font, &glyphcraft_compile::Options::default())?;
+            let sfnt = glyphcraft_tables::read(&compiled.bytes, 0)?;
             (sfnt, GlyphIds::from_order(&compiled.glyph_order))
         }
     };
@@ -532,7 +532,7 @@ fn export_sfnt(
             (sfnt, replaced)
         }
     };
-    let bytes = fontcraft_tables::write(&out, &fontcraft_tables::WriteOptions::default())?;
+    let bytes = glyphcraft_tables::write(&out, &glyphcraft_tables::WriteOptions::default())?;
     write_file(Path::new(path), &bytes)?;
     let labels: Vec<&str> = tables.strikes.iter().map(|s| s.label.as_str()).collect();
     let glyphs: usize = tables.strikes.iter().map(|s| s.glyphs).sum();
@@ -605,9 +605,9 @@ fn to_bitmap_font(font: &Font, strike: &BitmapStrike) -> BitmapFont {
 #[cfg(not(target_arch = "wasm32"))]
 fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        fontcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
+        glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
     }
-    fontcraft_format::write_atomic(path, bytes)?;
+    glyphcraft_format::write_atomic(path, bytes)?;
     Ok(())
 }
 
@@ -735,7 +735,7 @@ pub(super) fn rasterize_glyphs(
     let mut out = BitmapStrike::new(ppem, depth);
     out.ascent = whole(font.metric_pos(master, metric::ASCENDER, upm * 0.8));
     out.descent = whole(-font.metric_pos(master, metric::DESCENDER, -upm * 0.2));
-    let style = fontcraft_render::Style { ink: [0, 0, 0, 255], background: [0, 0, 0, 0], anti_alias: true };
+    let style = glyphcraft_render::Style { ink: [0, 0, 0, 255], background: [0, 0, 0, 0], anti_alias: true };
     let mut pixels = 0u64;
     let mut bytes = 0usize;
     let label = strike::label(ppem, depth);
@@ -751,7 +751,7 @@ pub(super) fn rasterize_glyphs(
     let mut page_sizes = PageSizes::new();
     for glyph in font.glyphs.iter().filter(|g| g.export && only.is_none_or(|o| o.contains(&g.name))) {
         let Some(layer) = glyph.layer(&master.id) else { continue };
-        let outline = fontcraft_render::closed_contours(&font.outline_of(glyph, &master.id)?);
+        let outline = glyphcraft_render::closed_contours(&font.outline_of(glyph, &master.id)?);
         let mut bitmap = StrikeGlyph {
             glyph: glyph.name.clone(),
             code: None,
@@ -844,7 +844,7 @@ pub(super) fn rasterize_glyphs(
                 None => {
                     let scale = em / upm;
                     let at = Affine::new([scale, 0.0, 0.0, -scale, -(x0 as f64), y1 as f64]);
-                    fontcraft_render::render_path(&outline, at, w, h, &style).map_err(|e| p.bad(format!("glyph `{}`: {e}", glyph.name)))?
+                    glyphcraft_render::render_path(&outline, at, w, h, &style).map_err(|e| p.bad(format!("glyph `{}`: {e}", glyph.name)))?
                 }
                 Some(pdf) => match draw_placed_pdf(assets, pdf, &mut pages, (x0, y1), (w, h)) {
                     Ok(image) => image,
@@ -911,7 +911,7 @@ fn placed_pdf(
             let measured = assets
                 .read(file)
                 .map_err(|e| format!("`{file}` cannot be read: {e}"))
-                .and_then(|bytes| fontcraft_io_pdf::page_size(&bytes).map_err(|e| format!("the page cannot be read: {e}")));
+                .and_then(|bytes| glyphcraft_io_pdf::page_size(&bytes).map_err(|e| format!("the page cannot be read: {e}")));
             page_sizes.insert(file.to_string(), measured.clone());
             measured
         }
@@ -968,7 +968,7 @@ fn page_key(pdf: &PlacedPdf) -> PageKey {
 struct DrawnPages {
     /// The kept pages with their pixels, the one asked for last at the end.
     kept: Vec<(PageKey, u64)>,
-    drawn: HashMap<PageKey, std::result::Result<fontcraft_io_pdf::PdfRaster, String>>,
+    drawn: HashMap<PageKey, std::result::Result<glyphcraft_io_pdf::PdfRaster, String>>,
 }
 
 impl DrawnPages {
@@ -998,10 +998,10 @@ fn draw_placed_pdf(
     pages: &mut DrawnPages,
     (left, top): (i64, i64),
     (w, h): (u32, u32),
-) -> std::result::Result<fontcraft_render::Image, String> {
+) -> std::result::Result<glyphcraft_render::Image, String> {
     let raster = pages.drawn.entry(page_key(pdf)).or_insert_with(|| {
         let bytes = assets.read(&pdf.file).map_err(|e| format!("`{}` cannot be read: {e}", pdf.file))?;
-        fontcraft_io_pdf::render_pdf(&bytes, pdf.pixels_per_point, MAX_PDF_PAGE_PIXELS).map_err(|e| format!("the page cannot be drawn: {e}"))
+        glyphcraft_io_pdf::render_pdf(&bytes, pdf.pixels_per_point, MAX_PDF_PAGE_PIXELS).map_err(|e| format!("the page cannot be drawn: {e}"))
     });
     let raster = raster.as_ref().map_err(Clone::clone)?;
     let page = &raster.image;
@@ -1047,12 +1047,12 @@ fn draw_placed_pdf(
             }
         }
     }
-    fontcraft_render::Image::from_rgba_premultiplied(w, h, pixels).map_err(|e| e.to_string())
+    glyphcraft_render::Image::from_rgba_premultiplied(w, h, pixels).map_err(|e| e.to_string())
 }
 
 /// The pixel box of an outline, `(left, bottom, right, top)` in pixels up from the baseline;
 /// `None` when it has no area.
-fn pixel_box(outline: &fontcraft_geom::BezPath, px: &dyn Fn(f64) -> f64) -> Option<(i64, i64, i64, i64)> {
+fn pixel_box(outline: &glyphcraft_geom::BezPath, px: &dyn Fn(f64) -> f64) -> Option<(i64, i64, i64, i64)> {
     if outline.elements().is_empty() {
         return None;
     }
@@ -1069,7 +1069,7 @@ fn pixel_box(outline: &fontcraft_geom::BezPath, px: &dyn Fn(f64) -> f64) -> Opti
 
 /// The coverage of a render as rows of `depth`-bit levels, packed from the most significant
 /// bit. At 1 bit a pixel is on from half coverage; deeper levels round the coverage.
-fn pack(image: &fontcraft_render::Image, depth: u8) -> Vec<u8> {
+fn pack(image: &glyphcraft_render::Image, depth: u8) -> Vec<u8> {
     let d = u32::from(depth);
     let top = (1u32 << d) - 1;
     let stride = (image.width as usize * d as usize).div_ceil(8);
@@ -1093,8 +1093,8 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use fontcraft_color::{AssetError, AssetStore, MemoryAssets};
-    use fontcraft_model::{Font, Image};
+    use glyphcraft_color::{AssetError, AssetStore, MemoryAssets};
+    use glyphcraft_model::{Font, Image};
     use serde_json::json;
 
     use super::{RasterBudget, rasterize_strike};

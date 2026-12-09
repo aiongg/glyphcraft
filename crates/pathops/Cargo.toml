@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-pathops"
-description = "FontCraft path operations: booleans and overlap removal (L2)"
+name = "glyphcraft-pathops"
+description = "GlyphCraft path operations: booleans and overlap removal (L2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,6 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-geom.workspace = true
+glyphcraft-geom.workspace = true
 kurbo.workspace = true
 linesweeper.workspace = true

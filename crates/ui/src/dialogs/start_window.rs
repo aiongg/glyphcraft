@@ -32,32 +32,32 @@ use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::start::{self, NEW_FROM_GLYPH_SETS, SHOW_AT_LAUNCH};
 
 craft::ui::words! {
     /// The words of the Start Window.
     pub struct StartWords {
-        title: "fontcraftStart.title" = "FontCraft";
-        mode: "fontcraftStart.mode" = "Start";
-        recent: "fontcraftStart.recent" = "Recent Documents";
-        new_document: "fontcraftStart.newDocument" = "New Document";
-        open: "fontcraftStart.open" = "Open";
-        close: "fontcraftStart.close" = "Close";
-        show_in_finder: "fontcraftStart.showInFinder" = "Show in Finder";
-        show_at_launch: "fontcraftStart.showAtLaunch" = "Show window on startup";
-        version: "fontcraftStart.version" = "Version";
-        no_recent: "fontcraftStart.noRecent" = "No recent documents.";
-        search: "fontcraftStart.search" = "Search scripts";
-        scripts: "fontcraftStart.scripts" = "Scripts";
-        included: "fontcraftStart.included" = "Included";
-        include: "fontcraftStart.include" = "Include";
-        no: "fontcraftStart.no" = "No";
-        yes: "fontcraftStart.yes" = "Yes";
-        glyphs: "fontcraftStart.glyphs" = "glyphs";
-        pick_script: "fontcraftStart.pickScript" = "Click a script to see its glyph sets.";
-        no_catalog: "fontcraftStart.noCatalog" = "The glyph sets cannot be read.";
-        create: "fontcraftStart.create" = "Create Document";
+        title: "glyphcraftStart.title" = "GlyphCraft";
+        mode: "glyphcraftStart.mode" = "Start";
+        recent: "glyphcraftStart.recent" = "Recent Documents";
+        new_document: "glyphcraftStart.newDocument" = "New Document";
+        open: "glyphcraftStart.open" = "Open";
+        close: "glyphcraftStart.close" = "Close";
+        show_in_finder: "glyphcraftStart.showInFinder" = "Show in Finder";
+        show_at_launch: "glyphcraftStart.showAtLaunch" = "Show window on startup";
+        version: "glyphcraftStart.version" = "Version";
+        no_recent: "glyphcraftStart.noRecent" = "No recent documents.";
+        search: "glyphcraftStart.search" = "Search scripts";
+        scripts: "glyphcraftStart.scripts" = "Scripts";
+        included: "glyphcraftStart.included" = "Included";
+        include: "glyphcraftStart.include" = "Include";
+        no: "glyphcraftStart.no" = "No";
+        yes: "glyphcraftStart.yes" = "Yes";
+        glyphs: "glyphcraftStart.glyphs" = "glyphs";
+        pick_script: "glyphcraftStart.pickScript" = "Click a script to see its glyph sets.";
+        no_catalog: "glyphcraftStart.noCatalog" = "The glyph sets cannot be read.";
+        create: "glyphcraftStart.create" = "Create Document";
     }
 }
 
@@ -87,7 +87,7 @@ pub struct StartModel {
 
 impl StartModel {
     /// The model of the window over the app's state.
-    pub fn of(app: &FontCraftApp) -> StartModel {
+    pub fn of(app: &GlyphCraftApp) -> StartModel {
         let st = &app.view.start;
         let recent = start::recent_documents(&app.session);
         let needle = st.search.trim().to_lowercase();
@@ -262,7 +262,7 @@ pub struct StartDialog {
 
 impl StartDialog {
     pub fn new(model: StartModel) -> StartDialog {
-        StartDialog { id: dialog_id("fontcraft.start"), model, outbox: Vec::new(), close: false, open: true }
+        StartDialog { id: dialog_id("glyphcraft.start"), model, outbox: Vec::new(), close: false, open: true }
     }
 }
 
@@ -308,7 +308,7 @@ impl StackDialog for StartDialog {
 
 /// Opens the window while the app asks for it, refreshes what it shows, posts what the person did, and closes it
 /// when the app closed it.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if host.take::<StartDialog>().is_some() && app.view.start.open {
         app.sent.push(shell("window.startWindow", json!({ "open": false })));
         return;

@@ -7,35 +7,35 @@ use craft::behavior::kurbo::Point as KPoint;
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{LayerId, Painter, Pos2, Rect, vec2};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Annotation;
-use fontcraft_geom::Point;
-use fontcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Annotation;
+use glyphcraft_geom::Point;
+use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use serde_json::{Value, json};
 
 use super::tokens::OverlayTokens;
 use super::{Drawn, OverlayWords, Painted};
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas::camera::Camera;
 use crate::canvas::layers::PaintCx;
 use crate::canvas::paint::CanvasWords;
 use crate::canvas::tools::ToolInput;
 
-fn run(app: &mut FontCraftApp, id: &str, params: Value) -> Value {
+fn run(app: &mut GlyphCraftApp, id: &str, params: Value) -> Value {
     let r = app.run_now(Msg::run(id, params), false);
     assert!(r.is_ok(), "{id}: {r:?}");
     r.unwrap()
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
     app.drain();
     assert!(app.status.is_empty(), "{id}: {}", app.status);
 }
 
 /// Glyph A with a 200-unit square from (100, 100), shown at one point per unit.
-fn edit_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn edit_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
     app.drain();
     run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200}));
@@ -46,7 +46,7 @@ fn edit_app() -> FontCraftApp {
 
 const RECT: Rect = Rect { min: Pos2::ZERO, max: Pos2 { x: 1000.0, y: 800.0 } };
 
-fn drawn(app: &FontCraftApp, layer: fn(&PaintCx<'_>) -> Drawn) -> Drawn {
+fn drawn(app: &GlyphCraftApp, layer: fn(&PaintCx<'_>) -> Drawn) -> Drawn {
     let painter = Painter::new(egui::Context::default(), LayerId::background(), RECT);
     let mut view = app.view.canvas;
     view.rect = RECT;
@@ -74,12 +74,12 @@ fn texts(d: &Drawn) -> Vec<String> {
     d.labels.iter().map(|l| l.text.clone()).collect()
 }
 
-fn annotations(app: &FontCraftApp) -> Vec<Annotation> {
+fn annotations(app: &GlyphCraftApp) -> Vec<Annotation> {
     let font = app.session.font().unwrap();
     font.glyph("A").unwrap().layer(&font.masters[0].id).unwrap().info.annotations.clone()
 }
 
-fn pointer(app: &mut FontCraftApp, kind: PointerKind, x: f64, y: f64) {
+fn pointer(app: &mut GlyphCraftApp, kind: PointerKind, x: f64, y: f64) {
     app.sent.push(Msg::Tool(ToolInput::Pointer(PointerEvent { kind, pos: Point::new(x, y), mods: Modifiers::NONE })));
     app.drain();
 }
@@ -95,7 +95,7 @@ fn a_right_referenced_guide_is_drawn_from_the_right_edge() {
         run(&mut app, "guide.setProperties", json!({"glyph": "A", "guide": {"scope": scope, "index": 0}, "relativeTo": "right"}));
     }
     let t = OverlayTokens::standard();
-    let at = |app: &FontCraftApp, color: egui::Color32| -> Vec<f32> {
+    let at = |app: &GlyphCraftApp, color: egui::Color32| -> Vec<f32> {
         let d = drawn(app, super::guides::guide_shapes);
         let lines = d.shapes.iter().filter_map(|s| match s {
             egui::Shape::LineSegment { points, stroke } if stroke.color == color => Some(points[0].x.round()),
@@ -193,7 +193,7 @@ fn a_refused_component_move_says_why_in_the_status_line() {
 fn text_notes_are_typed_on_the_canvas() {
     let mut app = edit_app();
     shell(&mut app, "annotation.setTool", json!({"tool": "text"}));
-    let undo = |app: &FontCraftApp| app.session.inspect()["documents"][0]["undo"].as_array().map_or(0, Vec::len);
+    let undo = |app: &GlyphCraftApp| app.session.inspect()["documents"][0]["undo"].as_array().map_or(0, Vec::len);
     let before = undo(&app);
     pointer(&mut app, PointerKind::Down, 500.0, 500.0);
     pointer(&mut app, PointerKind::Up, 500.0, 500.0);
@@ -249,7 +249,7 @@ fn notes_and_overlays_work_on_a_backup_layer() {
         .unwrap();
     shell(&mut app, "layers.select", json!({"layer": "bk"}));
     shell(&mut app, "annotation.setTool", json!({"tool": "text"}));
-    let texts = |app: &FontCraftApp| -> Vec<Option<String>> {
+    let texts = |app: &GlyphCraftApp| -> Vec<Option<String>> {
         let glyph = app.session.font().unwrap().glyph("A").unwrap();
         glyph.layers.iter().find(|l| l.id == "bk").unwrap().info.annotations.iter().map(|a| a.text.clone()).collect()
     };
@@ -317,7 +317,7 @@ fn escape_leaves_an_existing_note_unchanged() {
 #[test]
 fn finishing_a_note_plans_its_commands() {
     use crate::canvas::annotation_editor::{NoteEdit, plan};
-    use fontcraft_engine::model::LayerSide;
+    use glyphcraft_engine::model::LayerSide;
     let note = NoteEdit {
         glyph: "A".into(),
         layer: "m01".into(),

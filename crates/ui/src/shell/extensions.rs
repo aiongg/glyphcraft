@@ -5,14 +5,14 @@
 //! `app::menus_dynamic`; dropped module files are installed by `app::dropped`.
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::plugins::Kind;
-use fontcraft_engine::settings::Reserved;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::plugins::Kind;
+use glyphcraft_engine::settings::Reserved;
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
 use super::external_changes::{self, ExternalChanges};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -50,7 +50,7 @@ fn is_reporter(session: &Session, id: &str) -> bool {
     session.extensions().registry.get(id).is_some_and(|m| m.plugin.kind() == Kind::Reporter)
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "view.showReporter" => show_reporter(app, &command.params),
         "dialog.externalChanges" => external_changes::run(app, &command.params),
@@ -59,7 +59,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// Switches the reporter `id` on or off (`on` omitted: the other way).
-fn show_reporter(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+fn show_reporter(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let id = params.get("id").and_then(Value::as_str).ok_or("give `id`: a reporter module's id")?;
     let was = app.view.extensions.reporters.iter().any(|s| s == id);
     let on = match params.get("on") {

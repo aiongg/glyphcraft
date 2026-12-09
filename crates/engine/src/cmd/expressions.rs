@@ -1,20 +1,20 @@
-//! Anchor position expressions and automatic layer recipes, on `fontcraft_geom::expr` (M13.16).
+//! Anchor position expressions and automatic layer recipes, on `glyphcraft_geom::expr` (M13.16).
 //! Rows: `anchor.setExpressions`, `anchor.positionExpressions`, `anchor.removeExpressions`,
 //! `glyph.setAutoLayerRecipe`, `recipe.directives`. Expressions and recipes are stored under the
-//! keys of `fontcraft_model::fc_keys`; the logic is `fontcraft_components::expressions` and
-//! `fontcraft_components::auto_layer`.
+//! keys of `glyphcraft_model::fc_keys`; the logic is `glyphcraft_components::expressions` and
+//! `glyphcraft_components::auto_layer`.
 //!
 //! These commands only store what they are given (and work out the anchors at once, to report
 //! what fails). Keeping anchors and automatic layers up to date after every later change is the
-//! engine's hook, `fontcraft_components::expressions::follow_changes`, which runs where
+//! engine's hook, `glyphcraft_components::expressions::follow_changes`, which runs where
 //! automatic alignment runs, inside each command's undo step.
 
 use std::collections::HashSet;
 
-use fontcraft_components::auto_layer::{has_auto_layer, layer_recipe, parse_auto_recipe, reaches, set_layer_recipe, wanted_parts};
-use fontcraft_components::expressions::{AnchorExpressions, ExprFailure, anchor_expressions, evaluate_layer, set_anchor_expressions};
-use fontcraft_geom::expr::Expr;
-use fontcraft_model::Font;
+use glyphcraft_components::auto_layer::{has_auto_layer, layer_recipe, parse_auto_recipe, reaches, set_layer_recipe, wanted_parts};
+use glyphcraft_components::expressions::{AnchorExpressions, ExprFailure, anchor_expressions, evaluate_layer, set_anchor_expressions};
+use glyphcraft_geom::expr::Expr;
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::common::Outcome;
@@ -178,7 +178,7 @@ fn remove_expressions(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     let (glyphs, single) = glyph_list(&p, font)?;
     let layers = name_set(&p, "layers", MAX_LAYER_IDS)?;
-    let anchors = name_set(&p, "anchors", fontcraft_components::MAX_LAYER_ANCHORS)?;
+    let anchors = name_set(&p, "anchors", glyphcraft_components::MAX_LAYER_ANCHORS)?;
     let mut removed = 0usize;
     let out = s.edit("Remove Anchor Expressions", |font| {
         let mut out = Outcome::default();
@@ -232,7 +232,7 @@ fn set_auto_layer_recipe(s: &mut Session, v: &Value) -> Result<Value> {
     if glyphs.is_empty() {
         return Err(p.bad("`glyphs` is empty"));
     }
-    let masters: Vec<String> = match name_set(&p, "masters", fontcraft_fontinfo::MAX_MASTERS)? {
+    let masters: Vec<String> = match name_set(&p, "masters", glyphcraft_fontinfo::MAX_MASTERS)? {
         Some(ids) => {
             if ids.is_empty() {
                 return Err(p.bad("`masters` is empty"));
@@ -272,7 +272,7 @@ fn set_auto_layer_recipe(s: &mut Session, v: &Value) -> Result<Value> {
             Some(t) => t.to_string(),
             None => match g.layers.iter().find_map(layer_recipe) {
                 Some(t) => t.to_string(),
-                None => match fontcraft_components::compose::components_for(font, &data, name) {
+                None => match glyphcraft_components::compose::components_for(font, &data, name) {
                     Ok(Some(parts)) => parts.join("+"),
                     Ok(None) => {
                         if single {

@@ -12,14 +12,14 @@
 use std::collections::BTreeMap;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::macros::natural_cmp;
-use fontcraft_engine::plugins::{Installed, Kind, ParamSpec};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::macros::natural_cmp;
+use glyphcraft_engine::plugins::{Installed, Kind, ParamSpec};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::params::string;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::menus_dynamic::RUN_FILTER;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -111,7 +111,7 @@ fn module<'s>(session: &'s Session, id: &str) -> Result<&'s Installed, String> {
         .ok_or_else(|| format!("no filter module {id:?} with parameters is installed"))
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let id = string(&command.params, "id")?.ok_or("give `id`: a filter module's id")?.to_string();
     match command.id.as_str() {
         "palette.setModuleValue" => set_value(app, &id, &command.params),
@@ -120,7 +120,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
     }
 }
 
-fn set_value(app: &mut FontCraftApp, id: &str, p: &Value) -> Result<(), String> {
+fn set_value(app: &mut GlyphCraftApp, id: &str, p: &Value) -> Result<(), String> {
     let name = string(p, "name")?.ok_or("give `name`: a parameter of the module")?;
     let value = p.get("value").ok_or("give `value`")?;
     let m = module(&app.session, id)?;
@@ -149,7 +149,7 @@ fn set_value(app: &mut FontCraftApp, id: &str, p: &Value) -> Result<(), String> 
 }
 
 /// Runs `plugin.runFilter` with the form's values, its targets taken from the selection as the Filter menu row's are.
-fn apply(app: &mut FontCraftApp, id: &str) -> Result<(), String> {
+fn apply(app: &mut GlyphCraftApp, id: &str) -> Result<(), String> {
     let m = module(&app.session, id)?;
     app.session.extensions().runnable(id, Kind::Filter)?;
     let params = values(&app.view.palette.modules, m);
@@ -167,11 +167,11 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
-    use fontcraft_engine::plugins::fixtures;
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::plugins::fixtures;
     use serde_json::{Value, json};
 
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
     const SQUARE: &str = "org.test.square";
     const SHIFT: &str = "org.test.shift";
@@ -181,7 +181,7 @@ mod tests {
     }
 
     /// Installs a filter module that turns every layer into a 100 × 100 square.
-    fn install_filter(app: &mut FontCraftApp, id: &str, name: &str, params: &str) {
+    fn install_filter(app: &mut GlyphCraftApp, id: &str, name: &str, params: &str) {
         let mut scratch = Session::with_document();
         scratch.execute("path.addPath", &json!({"glyph": "A", "nodes": square()})).unwrap();
         let font = scratch.font().unwrap();
@@ -192,14 +192,14 @@ mod tests {
         app.session.extensions_mut().registry.install_bytes(&module, None).unwrap();
     }
 
-    fn post(app: &mut FontCraftApp, msg: Msg) -> Result<(), String> {
+    fn post(app: &mut GlyphCraftApp, msg: Msg) -> Result<(), String> {
         app.status.clear();
         app.sent.push(msg);
         app.drain();
         if app.status.is_empty() { Ok(()) } else { Err(app.status.clone()) }
     }
 
-    fn shell(app: &mut FontCraftApp, id: &str, params: Value) -> Result<(), String> {
+    fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<(), String> {
         post(app, Msg::Shell(CommandRef::with_params(id, params)))
     }
 
@@ -207,7 +207,7 @@ mod tests {
     /// filter with the form on the edited glyph, as one undo step.
     #[test]
     fn a_module_section_keeps_its_form_and_applies_the_filter() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         post(&mut app, Msg::View(ViewMsg::SelectGlyph("A".into()))).unwrap();
         install_filter(&mut app, SQUARE, "Square", "{}");
         install_filter(&mut app, SHIFT, "Shift", r#"{"dx": {"type": "number", "min": -100, "max": 100, "default": 10}}"#);

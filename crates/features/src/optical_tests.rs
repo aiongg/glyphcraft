@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_fea::{CompileRequest, GlyphOrder, VirtualFiles};
-use fontcraft_model::plist::{Dict, Number, Str, Value};
-use fontcraft_model::{Axis, Font, Guide, Layer, LayerInfo, LayerInfoBox, Master, Path, Shape, Snippet};
+use glyphcraft_fea::{CompileRequest, GlyphOrder, VirtualFiles};
+use glyphcraft_model::plist::{Dict, Number, Str, Value};
+use glyphcraft_model::{Axis, Font, Guide, Layer, LayerInfo, LayerInfoBox, Master, Path, Shape, Snippet};
 use read_fonts::tables::gpos::{Gpos, PositionLookup, SinglePos};
 use read_fonts::{FontData, FontRead};
 
@@ -110,7 +110,7 @@ fn optical_bounds_from_offsets_and_guides_compile_to_lfbd_and_rtbd() {
     let text: String = entries.iter().map(|e| format!("feature {0} {{\n{1}}} {0};\n", e.name, e.code)).collect();
     let files = VirtualFiles::new("features.fea", &format!("languagesystem DFLT dflt;\n{text}")).unwrap();
     let order = GlyphOrder::new(ORDER.iter().map(|g| g.to_string()).collect()).unwrap();
-    let compiled = fontcraft_fea::compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{text}\n{d:?}"));
+    let compiled = glyphcraft_fea::compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{text}\n{d:?}"));
     let gpos = compiled.gpos.unwrap();
     assert_eq!(single_positions(&gpos, b"lfbd"), vec![(0, -20, -20), (3, -20, -20), (4, -20, -20), (5, -35, -35)]);
     assert_eq!(single_positions(&gpos, b"rtbd"), vec![(0, 0, -15), (3, 0, -15), (4, 0, -15), (5, 0, -40)]);

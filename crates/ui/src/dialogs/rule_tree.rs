@@ -26,7 +26,7 @@ use craft::ui::pickers::Select;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::TextField;
 use egui::{Response, Ui};
-use fontcraft_glyphquery::{MAX_GROUP_DEPTH, MAX_RULES};
+use glyphcraft_glyphquery::{MAX_GROUP_DEPTH, MAX_RULES};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field, format_number};
@@ -35,23 +35,23 @@ craft::ui::words! {
     /// The words of the rule rows.
     pub struct RuleTreeWords {
         /// The text before a group's Match pop-up, and the pop-up's name.
-        match_word: "fontcraftRuleTree.match" = "Match";
+        match_word: "glyphcraftRuleTree.match" = "Match";
         /// The text after the top group's Match pop-up.
-        following: "fontcraftRuleTree.following" = "of the following rules";
+        following: "glyphcraftRuleTree.following" = "of the following rules";
         /// The text after a nested group's Match pop-up.
-        these: "fontcraftRuleTree.these" = "of these rules";
-        add_rule: "fontcraftRuleTree.addRule" = "Add a rule";
-        add_group: "fontcraftRuleTree.addGroup" = "Add a nested group";
-        remove_group: "fontcraftRuleTree.removeGroup" = "Remove this group";
-        add_rule_after: "fontcraftRuleTree.addRuleAfter" = "Add a rule after this one";
-        add_group_after: "fontcraftRuleTree.addGroupAfter" = "Add a nested group after this rule";
-        remove_rule: "fontcraftRuleTree.removeRule" = "Remove this rule";
+        these: "glyphcraftRuleTree.these" = "of these rules";
+        add_rule: "glyphcraftRuleTree.addRule" = "Add a rule";
+        add_group: "glyphcraftRuleTree.addGroup" = "Add a nested group";
+        remove_group: "glyphcraftRuleTree.removeGroup" = "Remove this group";
+        add_rule_after: "glyphcraftRuleTree.addRuleAfter" = "Add a rule after this one";
+        add_group_after: "glyphcraftRuleTree.addGroupAfter" = "Add a nested group after this rule";
+        remove_rule: "glyphcraftRuleTree.removeRule" = "Remove this rule";
         /// The names of a rule's three controls.
-        property: "fontcraftRuleTree.property" = "Property";
-        comparison: "fontcraftRuleTree.comparison" = "Comparison";
-        value: "fontcraftRuleTree.value" = "Value";
+        property: "glyphcraftRuleTree.property" = "Property";
+        comparison: "glyphcraftRuleTree.comparison" = "Comparison";
+        value: "glyphcraftRuleTree.value" = "Value";
         /// A value that is no rule group.
-        not_a_group: "fontcraftRuleTree.notAGroup" = "Not a rule group";
+        not_a_group: "glyphcraftRuleTree.notAGroup" = "Not a rule group";
     }
 }
 
@@ -342,7 +342,7 @@ fn row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field: &Fi
         _ => field.default.clone(),
     };
     let mut edits = Vec::new();
-    let shown = Stack::new().id_salt(("fontcraftRuleTree", field.key.as_str())).show(ui, |ui, _| {
+    let shown = Stack::new().id_salt(("glyphcraftRuleTree", field.key.as_str())).show(ui, |ui, _| {
         group_rows(ui, &words, &field.key, &tree, &[], 0, &mut edits);
     });
     let mut next = tree.clone();

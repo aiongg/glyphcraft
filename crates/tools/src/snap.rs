@@ -9,8 +9,8 @@
 
 use std::collections::BTreeSet;
 
-use fontcraft_geom::Point;
-use fontcraft_model::NodeKind;
+use glyphcraft_geom::Point;
+use glyphcraft_model::NodeKind;
 use serde::Serialize;
 
 use crate::geometry::{dist, finite};
@@ -115,7 +115,7 @@ pub fn snap(scene: &Scene, view: &View, p: Point, moving: &Moving, distance: f64
             }
         };
         for (shape, path) in scene.layer.shapes.iter().enumerate().filter_map(|(i, s)| match s {
-            fontcraft_model::Shape::Path(path) => Some((i, path)),
+            glyphcraft_model::Shape::Path(path) => Some((i, path)),
             _ => None,
         }) {
             for (n, node) in path.nodes.iter().enumerate() {
@@ -162,7 +162,7 @@ pub fn snap(scene: &Scene, view: &View, p: Point, moving: &Moving, distance: f64
     let mut align_x: Option<(f64, Point)> = None;
     let mut align_y: Option<(f64, Point)> = None;
     for (shape, path) in scene.layer.shapes.iter().enumerate().filter_map(|(i, s)| match s {
-        fontcraft_model::Shape::Path(path) => Some((i, path)),
+        glyphcraft_model::Shape::Path(path) => Some((i, path)),
         _ => None,
     }) {
         for (n, node) in path.nodes.iter().enumerate() {
@@ -248,7 +248,7 @@ pub fn snap_along(scene: &Scene, view: &View, p: Point, axis: HoldAxis, moving: 
     };
     let paths = || {
         scene.layer.shapes.iter().enumerate().filter_map(|(i, s)| match s {
-            fontcraft_model::Shape::Path(path) => Some((i, path)),
+            glyphcraft_model::Shape::Path(path) => Some((i, path)),
             _ => None,
         })
     };
@@ -276,7 +276,7 @@ pub fn snap_along(scene: &Scene, view: &View, p: Point, axis: HoldAxis, moving: 
             }
         }
         for shape in background.iter().flat_map(|b| b.shapes.iter()) {
-            let fontcraft_model::Shape::Path(path) = shape else { continue };
+            let glyphcraft_model::Shape::Path(path) = shape else { continue };
             for node in path.nodes.iter().filter(|n| n.on_curve() == want_on_curve) {
                 consider(node.point(), None);
             }

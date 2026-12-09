@@ -24,26 +24,26 @@ use craft::ui::runtime::env::Env;
 use craft::ui::table::Table;
 use craft::ui::text::TextField;
 use egui::Ui;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 
 craft::ui::words! {
     /// The words of the Find Glyphs pop-up.
     pub struct FindGlyphsWords {
-        title: "fontcraftFindGlyphs.title" = "Find Glyphs";
-        insert: "fontcraftFindGlyphs.insert" = "Insert";
-        search: "fontcraftFindGlyphs.search" = "Search";
-        mode: "fontcraftFindGlyphs.mode" = "Search by";
-        by_name: "fontcraftFindGlyphs.name" = "Name";
-        by_unicode: "fontcraftFindGlyphs.unicode" = "Unicode";
-        by_all: "fontcraftFindGlyphs.all" = "All";
-        results: "fontcraftFindGlyphs.results" = "Results";
-        glyph: "fontcraftFindGlyphs.glyph" = "Glyph";
-        code: "fontcraftFindGlyphs.code" = "Unicode";
-        nothing: "fontcraftFindGlyphs.nothing" = "No glyph matches.";
+        title: "glyphcraftFindGlyphs.title" = "Find Glyphs";
+        insert: "glyphcraftFindGlyphs.insert" = "Insert";
+        search: "glyphcraftFindGlyphs.search" = "Search";
+        mode: "glyphcraftFindGlyphs.mode" = "Search by";
+        by_name: "glyphcraftFindGlyphs.name" = "Name";
+        by_unicode: "glyphcraftFindGlyphs.unicode" = "Unicode";
+        by_all: "glyphcraftFindGlyphs.all" = "All";
+        results: "glyphcraftFindGlyphs.results" = "Results";
+        glyph: "glyphcraftFindGlyphs.glyph" = "Glyph";
+        code: "glyphcraftFindGlyphs.code" = "Unicode";
+        nothing: "glyphcraftFindGlyphs.nothing" = "No glyph matches.";
     }
 }
 
@@ -143,7 +143,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     params: "{query?: string, mode?: \"name\" | \"unicode\" | \"all\", select?: [names], insert?: bool, open?: bool (default true)} show the Find Glyphs pop-up and search the font as glyph.search does (query and mode left out keep their value; a pop-up that opens starts with an empty query; a new search selects its first result); select picks results; insert puts the selected results, in list order, into the edit view's text at the cursor and closes the pop-up. Without parameters while Font View shows, it gives the keyboard to Font View's search field instead (fontView.focusSearch)",
 }];
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let empty = Map::new();
     let p = command.params.as_object().unwrap_or(&empty);
     if p.is_empty() && app.font_view_shows() {
@@ -208,7 +208,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// `ui.inspect`'s `editText.findGlyphs`: `{open, query, mode, results: [names], total, selected}`.
-pub fn reply(app: &FontCraftApp) -> Value {
+pub fn reply(app: &GlyphCraftApp) -> Value {
     let st = &app.view.text.find;
     json!({
         "open": st.open,
@@ -298,7 +298,7 @@ impl StackDialog for FindGlyphsDialog {
 
 /// Opens the pop-up when the text state asks for it, keeps it in step with the state, posts what the person did, and
 /// marks the state closed when the pop-up closes.
-pub fn run_dialog(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if app.view.text.find.open
         && let Err(e) = app.view.text.find.refresh(&mut app.session)
     {

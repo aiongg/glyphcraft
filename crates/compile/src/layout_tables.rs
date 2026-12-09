@@ -213,14 +213,14 @@ fn chained_context(st: &ChainedSequenceContext, work: &mut Work) -> Result<u32, 
 
 /// `usMaxContext` of the compiled layout tables. A table the compiler cannot read back stops the
 /// export, as it would stop any reader of the font.
-pub(crate) fn os2_max_context(compiled: &fontcraft_fea::Compiled) -> Result<u16, crate::CompileError> {
+pub(crate) fn os2_max_context(compiled: &glyphcraft_fea::Compiled) -> Result<u16, crate::CompileError> {
     max_context(compiled.gsub.as_deref(), compiled.gpos.as_deref(), MAX_CONTEXT_WORK)
         .map_err(|e| crate::CompileError::Table { table: "OS/2", message: format!("usMaxContext: {e}") })
 }
 
 /// The `table head` block: `fontRevision`. A revision that does not fit a 16.16 number is left
 /// out with a warning.
-pub(crate) fn apply_head(values: &fontcraft_fea::HeadValues, head: &mut Head, warnings: &mut Vec<String>) {
+pub(crate) fn apply_head(values: &glyphcraft_fea::HeadValues, head: &mut Head, warnings: &mut Vec<String>) {
     let Some(revision) = values.font_revision else { return };
     let fits = revision.is_finite() && (-32_768.0..32_768.0).contains(&revision);
     if fits {
@@ -231,7 +231,7 @@ pub(crate) fn apply_head(values: &fontcraft_fea::HeadValues, head: &mut Head, wa
 }
 
 /// The `table hhea` block: each metric it writes.
-pub(crate) fn apply_hhea(values: &fontcraft_fea::MetricsValues, hhea: &mut Hhea) {
+pub(crate) fn apply_hhea(values: &glyphcraft_fea::MetricsValues, hhea: &mut Hhea) {
     set_fword(&mut hhea.ascender, values.ascender);
     set_fword(&mut hhea.descender, values.descender);
     set_fword(&mut hhea.line_gap, values.line_gap);
@@ -241,7 +241,7 @@ pub(crate) fn apply_hhea(values: &fontcraft_fea::MetricsValues, hhea: &mut Hhea)
 }
 
 /// The `table vhea` block: each metric it writes.
-pub(crate) fn apply_vhea(values: &fontcraft_fea::MetricsValues, vhea: &mut Vhea) {
+pub(crate) fn apply_vhea(values: &glyphcraft_fea::MetricsValues, vhea: &mut Vhea) {
     set_fword(&mut vhea.ascender, values.ascender);
     set_fword(&mut vhea.descender, values.descender);
     set_fword(&mut vhea.line_gap, values.line_gap);
@@ -252,8 +252,8 @@ pub(crate) fn apply_vhea(values: &fontcraft_fea::MetricsValues, vhea: &mut Vhea)
 
 /// Whether a `table vhea` block sets anything: a font without vertical metrics then gets a
 /// warning, as it has no `vhea` table to write the values into.
-pub(crate) fn sets_vhea(values: &fontcraft_fea::MetricsValues) -> bool {
-    *values != fontcraft_fea::MetricsValues::default()
+pub(crate) fn sets_vhea(values: &glyphcraft_fea::MetricsValues) -> bool {
+    *values != glyphcraft_fea::MetricsValues::default()
 }
 
 fn set_fword(slot: &mut FWord, value: Option<i16>) {
@@ -271,7 +271,7 @@ fn set(slot: &mut i16, value: Option<i16>) {
 /// The `table OS/2` block: each field it writes. An optical size raises the table to version 5
 /// (the writer picks the version from the fields present); the other size, when the block leaves
 /// it out, is written as 0, as feaLib leaves the fields a raised version adds.
-pub(crate) fn apply_os2(values: &fontcraft_fea::Os2Values, os2: &mut Os2) {
+pub(crate) fn apply_os2(values: &glyphcraft_fea::Os2Values, os2: &mut Os2) {
     let o = values;
     if let Some(v) = o.weight_class {
         os2.us_weight_class = v;
@@ -440,7 +440,7 @@ mod tests {
     #[test]
     fn metrics_blocks_change_only_the_fields_they_write() {
         let mut hhea = Hhea { ascender: FWord::new(800), descender: FWord::new(-200), line_gap: FWord::new(90), ..Default::default() };
-        let values = fontcraft_fea::MetricsValues { ascender: Some(950), caret_offset: Some(20), caret_slope_run: Some(7), ..Default::default() };
+        let values = glyphcraft_fea::MetricsValues { ascender: Some(950), caret_offset: Some(20), caret_slope_run: Some(7), ..Default::default() };
         let rise = hhea.caret_slope_rise;
         apply_hhea(&values, &mut hhea);
         assert_eq!((hhea.caret_slope_rise, hhea.caret_slope_run), (rise, 7));
@@ -461,7 +461,7 @@ mod tests {
             ..Default::default()
         };
         let values =
-            fontcraft_fea::Os2Values { upper_optical_point_size: Some(240), fs_type: Some(0), strikeout_size: Some(0), ..Default::default() };
+            glyphcraft_fea::Os2Values { upper_optical_point_size: Some(240), fs_type: Some(0), strikeout_size: Some(0), ..Default::default() };
         os2.fs_type = 8;
         (os2.y_strikeout_size, os2.y_subscript_x_size) = (50, 650);
         apply_os2(&values, &mut os2);
@@ -474,17 +474,17 @@ mod tests {
     fn a_revision_out_of_range_is_left_out() {
         let mut head = Head { font_revision: Fixed::from_f64(1.0), ..Default::default() };
         let mut warnings = Vec::new();
-        apply_head(&fontcraft_fea::HeadValues { font_revision: Some(1e9) }, &mut head, &mut warnings);
+        apply_head(&glyphcraft_fea::HeadValues { font_revision: Some(1e9) }, &mut head, &mut warnings);
         assert_eq!((head.font_revision, warnings.len()), (Fixed::from_f64(1.0), 1));
-        apply_head(&fontcraft_fea::HeadValues { font_revision: Some(2.5) }, &mut head, &mut warnings);
+        apply_head(&glyphcraft_fea::HeadValues { font_revision: Some(2.5) }, &mut head, &mut warnings);
         assert_eq!(head.font_revision, Fixed::from_f64(2.5));
     }
 
     /// A font with a three-glyph ligature, a stylistic set with a UI name, a source name with
     /// ID 300 and, when `blocks`, the table blocks of the reference compilers' test source.
-    fn block_font(blocks: bool) -> fontcraft_model::Font {
-        use fontcraft_model::plist::Value;
-        use fontcraft_model::{Font, Param, Snippet};
+    fn block_font(blocks: bool) -> glyphcraft_model::Font {
+        use glyphcraft_model::plist::Value;
+        use glyphcraft_model::{Font, Param, Snippet};
         let mut f = Font::new("Block Sans");
         for (name, cp) in [("a", Some(0x61)), ("f", Some(0x66)), ("i", Some(0x69)), ("f_f_i", None), ("a.ss01", None)] {
             if f.glyph(name).is_none() {

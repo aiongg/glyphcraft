@@ -3,8 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_compile::{Options, compile_ttf};
-use fontcraft_model::{Font, Path as Contour, Shape};
+use glyphcraft_compile::{Options, compile_ttf};
+use glyphcraft_model::{Font, Path as Contour, Shape};
 
 use super::*;
 use crate::outline::{Match, Segment};
@@ -26,7 +26,7 @@ fn table<'a>(c: &'a compare::Comparison, tag: &str) -> &'a TableResult {
 }
 
 fn temp(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-oracle-test-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-oracle-test-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -322,10 +322,10 @@ fn a_summary_counts_tables_over_compared_sources() {
     let reports = vec![
         report(Outcome::Compared, vec![t("head", Status::Identical), t("GSUB", Status::Skipped)]),
         report(Outcome::Compared, vec![t("head", Status::Different)]),
-        report(Outcome::FontcraftFailed, vec![]),
+        report(Outcome::GlyphcraftFailed, vec![]),
     ];
     let s = summarise(&reports);
-    assert_eq!((s.sources, s.compared, s.fontcraft_built), (3, 2, 2));
+    assert_eq!((s.sources, s.compared, s.glyphcraft_built), (3, 2, 2));
     let head = &s.tables["head"];
     assert_eq!((head.identical, head.different), (1, 1));
     assert_eq!(s.tables["GSUB"].skipped, 1);
@@ -372,15 +372,15 @@ fn a_run_compares_our_build_with_the_tools_output() {
     let ours = || Ok(Ours { bytes: build(&sample(), 0), warnings: vec!["a warning".into()], hint: Hint::default() });
     let report = check(&source, "Test.ufo", &s, ours);
     assert_eq!(report.outcome, Outcome::Compared, "{report:?}");
-    assert!(report.notes.iter().any(|n| n == "FontCraft: a warning"));
+    assert!(report.notes.iter().any(|n| n == "GlyphCraft: a warning"));
     let hmtx = report.tables.iter().find(|t| t.tag == "hmtx").unwrap();
     assert_eq!(hmtx.status, Status::Different);
     assert!(report.has_differences());
     assert!(render(&report).contains("hmtx A advance: 600 | reference: 650"));
 
-    // FontCraft failing still tries the reference; FontCraft not supporting a flavour is not a failure.
+    // GlyphCraft failing still tries the reference; GlyphCraft not supporting a flavour is not a failure.
     let report = check(&source, "Test.ufo", &s, || Err(OursError::Failed("broken".into())));
-    assert_eq!(report.outcome, Outcome::FontcraftFailed);
+    assert_eq!(report.outcome, Outcome::GlyphcraftFailed);
     assert!(report.reference.is_some());
     let report = check(&source, "Test.ufo", &s, || Err(OursError::Unsupported { message: "later".into(), hint: Hint::default() }));
     assert_eq!(report.outcome, Outcome::NotCompared);
@@ -399,7 +399,7 @@ fn masters_that_share_a_name_are_compared_with_the_closest() {
     let source = dir.join("Test.glyphs");
     std::fs::write(&source, "{}").unwrap();
     // fontmake's files for three masters, two of them named Regular: the first master of the
-    // name is not the one FontCraft compiled.
+    // name is not the one GlyphCraft compiled.
     let body = format!(
         "while [ $# -gt 0 ]; do if [ \"$1\" = --output-dir ]; then mkdir -p \"$2\"; cp '{o}' \"$2/Fam-Regular.ttf\"; cp '{u}' \"$2/Fam-Regular#1.ttf\"; cp '{o}' \"$2/Fam-Bold.ttf\"; exit 0; fi; shift; done; exit 3",
         o = other_ttf.display(),
@@ -464,7 +464,7 @@ fn a_source_the_tools_do_not_read_is_refused() {
 
 #[test]
 fn outlines_with_different_points_but_the_same_coverage_are_coverage_equal() {
-    use fontcraft_model::{Node, NodeKind};
+    use glyphcraft_model::{Node, NodeKind};
     let mut ours = sample();
     ours.glyph_mut("A").unwrap().layers[0].shapes =
         vec![Shape::Path(Contour::rect(0.0, 0.0, 400.0, 400.0)), Shape::Path(Contour::rect(200.0, 200.0, 600.0, 600.0))];
@@ -563,7 +563,7 @@ fn variable_locations_are_masters_instances_and_midpoints_and_each_is_compared()
 fn variable_layout_font() -> Font {
     use std::sync::Arc;
 
-    use fontcraft_model::{Anchor, Axis, Glyph, GlyphTable, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning};
+    use glyphcraft_model::{Anchor, Axis, Glyph, GlyphTable, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning};
     let mut f = Font::new("Var Layout");
     f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
     f.masters = Arc::new(vec![
@@ -611,7 +611,8 @@ fn variable_layout_font() -> Font {
 fn variable_kerning_and_marks_vary_between_masters() {
     use skrifa::raw::types::F2Dot14;
     let font = variable_layout_font();
-    let v = fontcraft_compile::var::compile_variable(&font, None, &Options::default(), &fontcraft_compile::var::VariableOptions::default()).unwrap();
+    let v =
+        glyphcraft_compile::var::compile_variable(&font, None, &Options::default(), &glyphcraft_compile::var::VariableOptions::default()).unwrap();
     let f = skrifa::FontRef::new(&v.compiled.bytes).unwrap();
     let names: evaluate::Names = v.compiled.glyph_order.iter().enumerate().map(|(i, n)| (i as u32, n.clone())).collect();
     let kern_at = |t: f32| {
@@ -640,9 +641,9 @@ fn a_master_without_kerning_takes_the_interpolated_value() {
     use skrifa::raw::types::F2Dot14;
     let mut font = variable_layout_font();
     let mut masters = (*font.masters).clone();
-    masters.push(fontcraft_model::Master { id: "mid".into(), name: "Medium".into(), location: vec![500.0], ..fontcraft_model::Master::default() });
+    masters.push(glyphcraft_model::Master { id: "mid".into(), name: "Medium".into(), location: vec![500.0], ..glyphcraft_model::Master::default() });
     font.masters = Arc::new(masters);
-    let glyphs: Vec<Arc<fontcraft_model::Glyph>> = font
+    let glyphs: Vec<Arc<glyphcraft_model::Glyph>> = font
         .glyphs
         .iter()
         .map(|g| {
@@ -658,8 +659,9 @@ fn a_master_without_kerning_takes_the_interpolated_value() {
             Arc::new(g)
         })
         .collect();
-    font.glyphs = fontcraft_model::GlyphTable::from_glyphs(glyphs);
-    let v = fontcraft_compile::var::compile_variable(&font, None, &Options::default(), &fontcraft_compile::var::VariableOptions::default()).unwrap();
+    font.glyphs = glyphcraft_model::GlyphTable::from_glyphs(glyphs);
+    let v =
+        glyphcraft_compile::var::compile_variable(&font, None, &Options::default(), &glyphcraft_compile::var::VariableOptions::default()).unwrap();
     let f = skrifa::FontRef::new(&v.compiled.bytes).unwrap();
     let names: evaluate::Names = v.compiled.glyph_order.iter().enumerate().map(|(i, n)| (i as u32, n.clone())).collect();
     let (k, _) = evaluate::kerning(&f, &[F2Dot14::from_f32(0.5)], &names);
@@ -672,7 +674,7 @@ fn a_master_without_kerning_takes_the_interpolated_value() {
 fn variable_feature_font() -> Font {
     use std::sync::Arc;
 
-    use fontcraft_model::{AxisRule, Features, Glyph, GlyphTable, Layer, NumberDef, Snippet};
+    use glyphcraft_model::{AxisRule, Features, Glyph, GlyphTable, Layer, NumberDef, Snippet};
     let mut f = variable_layout_font();
     f.numbers =
         Arc::new(vec![NumberDef { name: "gap".into(), extra: Default::default() }, NumberDef { name: "fixed".into(), extra: Default::default() }]);
@@ -715,7 +717,8 @@ fn variable_feature_code_compiles_to_feature_variations_and_deltas() {
     use skrifa::raw::TableProvider;
     use skrifa::raw::types::F2Dot14;
     let font = variable_feature_font();
-    let v = fontcraft_compile::var::compile_variable(&font, None, &Options::default(), &fontcraft_compile::var::VariableOptions::default()).unwrap();
+    let v =
+        glyphcraft_compile::var::compile_variable(&font, None, &Options::default(), &glyphcraft_compile::var::VariableOptions::default()).unwrap();
     let f = skrifa::FontRef::new(&v.compiled.bytes).unwrap();
     let names: evaluate::Names = v.compiled.glyph_order.iter().enumerate().map(|(i, n)| (i as u32, n.clone())).collect();
     // A condition that can never match drops its rules with a warning that names the feature.
@@ -751,16 +754,17 @@ fn variable_token_expressions_vary_between_masters_and_table_tokens_read_the_ori
     let mut font = variable_feature_font();
     let mut features = (*font.features).clone();
     features.prefixes =
-        vec![fontcraft_model::Snippet { name: "Prefix".into(), code: "table hhea { CaretOffset $gap; } hhea;".into(), ..Default::default() }];
+        vec![glyphcraft_model::Snippet { name: "Prefix".into(), code: "table hhea { CaretOffset $gap; } hhea;".into(), ..Default::default() }];
     // `gap` is 10 in Light (wght 100) and 30 in Bold (900).
-    features.features = vec![fontcraft_model::Snippet {
+    features.features = vec![glyphcraft_model::Snippet {
         name: "kern".into(),
         code: "pos o T ${100 - gap};\npos o o ${gap / 2};\npos V V ${(gap + 5) * 2};\npos T T $gap;".into(),
         ..Default::default()
     }];
     font.features = Arc::new(features);
     // The table token is expanded at the origin: written as is, the feature compiler refuses it.
-    let v = fontcraft_compile::var::compile_variable(&font, None, &Options::default(), &fontcraft_compile::var::VariableOptions::default()).unwrap();
+    let v =
+        glyphcraft_compile::var::compile_variable(&font, None, &Options::default(), &glyphcraft_compile::var::VariableOptions::default()).unwrap();
     let f = skrifa::FontRef::new(&v.compiled.bytes).unwrap();
     let names: evaluate::Names = v.compiled.glyph_order.iter().enumerate().map(|(i, n)| (i as u32, n.clone())).collect();
     let kern_at = |t: f32| {

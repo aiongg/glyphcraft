@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-oracle"
-description = "FontCraft oracle harness: compiled fonts compared table by table with a reference compiler's (L3)"
+name = "glyphcraft-oracle"
+description = "GlyphCraft oracle harness: compiled fonts compared table by table with a reference compiler's (L3)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,16 +15,16 @@ workspace = true
 oracle = []
 
 [dependencies]
-fontcraft-geom.workspace = true
-fontcraft-pathops.workspace = true
-fontcraft-tables.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-pathops.workspace = true
+glyphcraft-tables.workspace = true
 serde.workspace = true
 skrifa.workspace = true
 toml = "1"
 
 [dev-dependencies]
-fontcraft-compile.workspace = true
-fontcraft-engine.workspace = true
-fontcraft-features.workspace = true
-fontcraft-model.workspace = true
-fontcraft-spacing.workspace = true
+glyphcraft-compile.workspace = true
+glyphcraft-engine.workspace = true
+glyphcraft-features.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-spacing.workspace = true

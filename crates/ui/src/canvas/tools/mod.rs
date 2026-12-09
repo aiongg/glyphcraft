@@ -1,4 +1,4 @@
-//! The pointer tools on the canvas: `fontcraft_tools::Toolbox` behind the canvas's active-tool slot.
+//! The pointer tools on the canvas: `glyphcraft_tools::Toolbox` behind the canvas's active-tool slot.
 //!
 //! [`bridge::ToolBridge`] sits in the slot. Craft's `ToolHost` hands it the canvas's press, drags, hover and keys, and
 //! it posts each one in the edited glyph's font units as `Msg::Tool`. `drain` passes them to [`apply::input`], which
@@ -17,12 +17,12 @@ pub mod tokens;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::glyphdata::GlyphData;
-use fontcraft_engine::model::{Font, Layer, LayerSide, Master};
-use fontcraft_tools::extra_nodes::{MAX_CROSSING_POINT_WORK, extra_nodes_within};
-use fontcraft_tools::toolbox::Keyboard;
-use fontcraft_tools::{KeyEvent, Modifiers, Overlay, PointerEvent, Scene, Selection, Toolbox};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::glyphdata::GlyphData;
+use glyphcraft_engine::model::{Font, Layer, LayerSide, Master};
+use glyphcraft_tools::extra_nodes::{MAX_CROSSING_POINT_WORK, extra_nodes_within};
+use glyphcraft_tools::toolbox::Keyboard;
+use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, PointerEvent, Scene, Selection, Toolbox};
 
 use crate::app::ViewState;
 use crate::shell::masters;
@@ -47,7 +47,7 @@ pub struct Target {
 }
 
 impl Target {
-    /// The target's layer: a master, special or backup layer. [`Glyph::layer`](fontcraft_engine::model::Glyph::layer)
+    /// The target's layer: a master, special or backup layer. [`Glyph::layer`](glyphcraft_engine::model::Glyph::layer)
     /// finds master layers only.
     pub fn layer_in<'f>(&self, font: &'f Font) -> Option<&'f Layer> {
         font.glyph(&self.glyph)?.layers.iter().find(|l| l.id == self.layer)

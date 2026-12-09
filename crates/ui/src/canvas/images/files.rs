@@ -1,12 +1,12 @@
 //! The decoded files of placed images, shared by the canvas and Font View cells.
 //!
 //! - Bytes come from the session's asset store (`Session::assets`), never from a file opened here, and are decoded by
-//!   `fontcraft_imagery` within its limits ([`imagery::MAX_FILE_BYTES`], [`imagery::MAX_SIDE`],
+//!   `glyphcraft_imagery` within its limits ([`imagery::MAX_FILE_BYTES`], [`imagery::MAX_SIDE`],
 //!   [`imagery::MAX_PIXELS`]).
 //! - A file's header is read first ([`HEADER_BYTES`]): it gives the format and the pixel size, so a file that is too
 //!   large, a format kept as a reference only (PSD, SVG) and a file that cannot be read are known without decoding
 //!   anything.
-//! - A PDF's first page is drawn by `fontcraft_io_pdf`, whose limits on file size, streams, decompression, operators
+//! - A PDF's first page is drawn by `glyphcraft_io_pdf`, whose limits on file size, streams, decompression, operators
 //!   and drawing work run before and while it parses. The page is drawn once per file and read revision, at
 //!   [`PDF_PIXELS_PER_POINT`] and at most [`MAX_KEPT_SIDE`] pixels on a side, never per frame. Its size in the
 //!   image's own space is the page's size in whole points, as the engine measures it, so a PDF lands at one point
@@ -23,8 +23,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use craft::host::Host;
-use fontcraft_engine::color::AssetStore;
-use fontcraft_engine::imagery::{self, ImageFormat, Rgba8};
+use glyphcraft_engine::color::AssetStore;
+use glyphcraft_engine::imagery::{self, ImageFormat, Rgba8};
 
 /// Bytes read from the start of a file for its format and pixel size.
 pub const HEADER_BYTES: usize = 1 << 20;
@@ -201,7 +201,7 @@ impl ImageFiles {
         self.running.insert(path.to_string());
         let (store, file, out, wake) = (Arc::clone(assets), path.to_string(), Arc::clone(&self.landing), wake.cloned());
         let job = move || {
-            let loaded = fontcraft_engine::guard::catch_panic(|| decode(store.as_ref(), &file))
+            let loaded = glyphcraft_engine::guard::catch_panic(|| decode(store.as_ref(), &file))
                 .unwrap_or_else(|e| Loaded::Failed(format!("the image could not be decoded ({e})")));
             out.lock().unwrap_or_else(PoisonError::into_inner).push((file, revision, loaded));
             if let Some(ctx) = wake {
@@ -269,9 +269,9 @@ pub fn decode(assets: &dyn AssetStore, path: &str) -> Loaded {
     }
 }
 
-/// The first page of the PDF in `bytes`, drawn within `fontcraft_io_pdf`'s limits.
+/// The first page of the PDF in `bytes`, drawn within `glyphcraft_io_pdf`'s limits.
 fn pdf(bytes: &[u8]) -> Loaded {
-    let (w, h) = match fontcraft_io_pdf::page_size(bytes) {
+    let (w, h) = match glyphcraft_io_pdf::page_size(bytes) {
         Ok(size) => size,
         Err(e) => return Loaded::Failed(format!("the PDF page cannot be read: {e}")),
     };
@@ -281,7 +281,7 @@ fn pdf(bytes: &[u8]) -> Loaded {
     let fit = f64::from(MAX_KEPT_SIDE) / longest;
     let ppp = if fit.is_finite() && fit > 0.0 { PDF_PIXELS_PER_POINT.min(fit) } else { PDF_PIXELS_PER_POINT };
     let max_pixels = u64::from(MAX_KEPT_SIDE) * u64::from(MAX_KEPT_SIDE);
-    match fontcraft_io_pdf::render_pdf(bytes, ppp, max_pixels) {
+    match glyphcraft_io_pdf::render_pdf(bytes, ppp, max_pixels) {
         Ok(drawn) if whole(&drawn.image) => Loaded::Ready { pixels: Pixels(Arc::new(shrink(drawn.image, MAX_KEPT_SIDE))), size },
         Ok(_) => Loaded::Failed("the PDF page has no pixels to draw".into()),
         Err(e) => Loaded::Failed(format!("the PDF page cannot be drawn: {e}")),

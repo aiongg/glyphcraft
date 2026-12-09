@@ -14,11 +14,11 @@
 
 use std::collections::BTreeSet;
 
-use fontcraft_engine::cmd::external_changes::{DiskChange, changed_on_disk};
+use glyphcraft_engine::cmd::external_changes::{DiskChange, changed_on_disk};
 use serde_json::{Value, json};
 
 use super::commands::UiCommand;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// The engine command every action runs.
 const REVIEW: &str = "file.reviewExternalChanges";
@@ -88,7 +88,7 @@ pub struct Item {
 }
 
 /// The focus hook: when the window has just regained focus, look for files changed on disk.
-pub fn on_focus(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn on_focus(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
         check(app);
     }
@@ -96,7 +96,7 @@ pub fn on_focus(app: &mut FontCraftApp, ctx: &egui::Context) {
 
 /// Opens the dialog for the documents whose files changed since they were last read or written and that were not
 /// asked about in that state already. Returns how many fonts it lists.
-pub fn check(app: &mut FontCraftApp) -> usize {
+pub fn check(app: &mut GlyphCraftApp) -> usize {
     let fresh: Vec<DiskChange> = changed_on_disk(&app.session).into_iter().filter(|c| !app.view.extensions.external.seen.contains(c)).collect();
     if fresh.is_empty() {
         return 0;
@@ -114,7 +114,7 @@ pub fn check(app: &mut FontCraftApp) -> usize {
 
 /// Reviews each of `docs` and opens the dialog for those whose files changed something the document does not have.
 /// A file that was only touched refreshes its stamp in the review and is not listed.
-fn open_for(app: &mut FontCraftApp, docs: &[u64]) -> usize {
+fn open_for(app: &mut GlyphCraftApp, docs: &[u64]) -> usize {
     let mut found = Vec::new();
     for &doc in docs {
         match review(app, doc, json!({})) {
@@ -143,7 +143,7 @@ fn open_for(app: &mut FontCraftApp, docs: &[u64]) -> usize {
 }
 
 /// Runs `file.reviewExternalChanges` on the document with this id.
-fn review(app: &mut FontCraftApp, doc: u64, mut params: Value) -> Result<Value, String> {
+fn review(app: &mut GlyphCraftApp, doc: u64, mut params: Value) -> Result<Value, String> {
     let index = app.session.documents().iter().position(|d| d.id == doc).ok_or("the document was closed")?;
     if let Some(o) = params.as_object_mut() {
         o.insert("font".into(), json!(index));
@@ -159,7 +159,7 @@ fn index(params: &Value, key: &str) -> Result<Option<usize>, String> {
 }
 
 /// Runs one `dialog.externalChanges` request.
-pub fn run(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+pub fn run(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let result = act(app, params);
     if let Err(e) = &result {
         app.view.extensions.external.note = Some(e.clone());
@@ -169,7 +169,7 @@ pub fn run(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
     result
 }
 
-fn act(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let action = params.get("action").and_then(Value::as_str);
     match action {
         None => {
@@ -374,26 +374,26 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
 
     use super::*;
     use crate::app::Msg;
 
-    fn shell(app: &mut FontCraftApp, params: Value) -> Result<Value, String> {
+    fn shell(app: &mut GlyphCraftApp, params: Value) -> Result<Value, String> {
         app.run_now(Msg::Shell(CommandRef::with_params(COMMAND.id, params)), false)
     }
 
-    fn keys(app: &FontCraftApp) -> Vec<String> {
+    fn keys(app: &GlyphCraftApp) -> Vec<String> {
         app.view.extensions.external.lines.iter().filter_map(|l| if let Line::Item(i) = l { Some(i.key.clone()) } else { None }).collect()
     }
 
     #[test]
     fn a_file_changed_on_disk_opens_the_dialog_once_and_accepts_the_ticked_items() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-ui-next-external-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-next-external-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("Test.glyphspackage");
-        let mut app = FontCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
         app.run_now(Msg::run("file.new", json!({})), false).unwrap();
         app.run_now(Msg::run("file.saveAs", json!({ "path": path })), false).unwrap();
         assert_eq!(check(&mut app), 0, "nothing changed yet");

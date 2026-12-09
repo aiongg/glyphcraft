@@ -1,7 +1,7 @@
 # Writing the UI (`crates/ui`)
 
-FontCraft's UI is the crate `fontcraft-ui` (layer L6) on the craft framework. The desktop app
-`apps/fontcraft` runs it.
+GlyphCraft's UI is the crate `glyphcraft-ui` (layer L6) on the craft framework. The desktop app
+`apps/glyphcraft` runs it.
 
 This page is the contract for panel writers. The worked example is the Metrics panel:
 `crates/ui/src/panels/glyph_metrics.rs` and its view model in `crates/ui/src/app/models/glyph.rs`.
@@ -10,7 +10,7 @@ This page is the contract for panel writers. The worked example is the Metrics p
 
 | Path | Holds |
 |---|---|
-| `app/mod.rs` | `FontCraftApp`: the `Session`, the `Arc<Host>`, `ViewState`, `drain()` and `project()` |
+| `app/mod.rs` | `GlyphCraftApp`: the `Session`, the `Arc<Host>`, `ViewState`, `drain()` and `project()` |
 | `app/msg.rs` | `Msg` and `ViewMsg`: what views send |
 | `app/catalog.rs` | the command catalog, the menu bar and each command's enabled state |
 | `app/models/<area>.rs` | view models (`Tracked<T>`) and their `project` function, one file per area |
@@ -32,9 +32,9 @@ A package adds its own file and one line; it never edits another package's file.
 
 | Layer | Owns | Never touches |
 |---|---|---|
-| Engine (`fontcraft-engine`) | documents, commands, undo, revisions | egui, craft-ui |
-| App layer (`FontCraftApp`) | the session, view state, view models, the message queue | how a panel lays out |
-| Views (`fn view(&mut Props, &mut Ui)`) | nothing: they read props and push messages | `Session`, `FontCraftApp`, other panels |
+| Engine (`glyphcraft-engine`) | documents, commands, undo, revisions | egui, craft-ui |
+| App layer (`GlyphCraftApp`) | the session, view state, view models, the message queue | how a panel lays out |
+| Views (`fn view(&mut Props, &mut Ui)`) | nothing: they read props and push messages | `Session`, `GlyphCraftApp`, other panels |
 
 `drain()` is the only code that runs `Session::execute`. It runs after the frame. A failed command
 changes nothing and puts its message in the status line. `project()` may read the session and run
@@ -52,13 +52,13 @@ queries through `Session::query`, which refuses edits.
    craft::ui::words! {
        pub struct KerningWords {
            /// The pair field.
-           pair: "fontcraftKerning.pair" = "Pair";
+           pair: "glyphcraftKerning.pair" = "Pair";
        }
    }
    let words = Env::of(ui).words::<KerningWords>();
    ```
 
-   Keys are `fontcraft<Panel>.camelCase`: the macro wants `module.camelCase`. Text names no other
+   Keys are `glyphcraft<Panel>.camelCase`: the macro wants `module.camelCase`. Text names no other
    product (`cargo xtask brands`).
 3. **View model.** In `app/models/<area>.rs`, a `#[derive(PlainData, Clone, Debug, Default, PartialEq)]`
    struct and `pub fn project(model: &mut Tracked<T>, cx: &mut ProjectCx<'_>)`. Write it with
@@ -78,7 +78,7 @@ queries through `Session::query`, which refuses edits.
 
    Props fields are plain values, `String`, `Label`, `CommandRef`, `&T` of these, `&Tracked<T>`,
    `Vec`, `Option`, `BTreeMap` and `&mut Vec<Msg>`. No `Cell`, `RefCell`, `Mutex`, atomics, `dyn`,
-   closures, `&Session` or `&FontCraftApp`.
+   closures, `&Session` or `&GlyphCraftApp`.
 5. **Register.** Add `pub mod <panel>;` to `panels/mod.rs`. In `Panels::body` (`shell/dock.rs`),
    add its arm (the match has no fallback, so a panel without a body does not compile):
    `PanelId::Dimensions => panels::dimensions::show(ui, Props { model: &self.models.dimensions, sent: self.sent })`.
@@ -120,7 +120,7 @@ rules for what a typed text sets: a number, a key, or for an emptied field the c
 Commands take explicit targets in their parameters: the glyph and the layer it shows, never the first master by
 default (`shell::masters::current_master` and `shown_layer` give the master and layer the window shows). Post on commit (`events.committed()`), not on
 every keystroke. Menu rows, keys and the tool rail fire commands through the same catalog; a
-fired command becomes one of these messages in `FontCraftApp::output`.
+fired command becomes one of these messages in `GlyphCraftApp::output`.
 
 A new shell command goes in its module's `COMMANDS` slice (`shell/window.rs` is the example). A
 new module adds one `Module` line to `shell::commands::MODULES`.
@@ -147,7 +147,7 @@ assert_eq!(*posted.borrow(), vec![Msg::run("spacing.setWidth", json!({"glyphs": 
 ```
 
 Find controls by their label or role, never by position or size. App-layer behaviour (a message
-to a command, a projection, the close decision) is a plain test on `FontCraftApp::new`
+to a command, a projection, the close decision) is a plain test on `GlyphCraftApp::new`
 (`app/tests.rs`).
 
 ## The other seams
@@ -164,9 +164,9 @@ to a command, a projection, the close decision) is a plain test on `FontCraftApp
   projected `models.canvas` (the edited glyph in font units, resolved once per engine revision) with
   `models.canvas_tokens` (colours and sizes; the appearance settings feed them). A paint layer is one
   line in `canvas::layers::LAYERS` and a `fn(&PaintCx)` in `canvas/paint/<layer>.rs`; drawing uses
-  `PaintCx::painter`. Colour glyphs are `canvas/color/`: content comes from `fontcraft_render::color::artwork`
+  `PaintCx::painter`. Colour glyphs are `canvas/color/`: content comes from `glyphcraft_render::color::artwork`
   (and iColor and svg layer files, read once per document through `ColorFiles`) for the edited glyph, the text's
-  other glyphs and Font View cells, and `color::paint::draw` draws it on any painter. The active-tool slot is `FontCraftApp::active_tool`, a `canvas::ActiveTool`
+  other glyphs and Font View cells, and `color::paint::draw` draws it on any painter. The active-tool slot is `GlyphCraftApp::active_tool`, a `canvas::ActiveTool`
   (a craft `CanvasTool` that also hands over the commands its gestures made): craft's `ToolHost`
   runs it on the canvas's pass, after the layers. View commands and display toggles are
   `shell/view.rs`. Guides, grids, measurement labels, annotations, display aids, the auto-meter, audit markers
@@ -191,7 +191,7 @@ to a command, a projection, the close decision) is a plain test on `FontCraftApp
   (`shell/tabs.rs`, `EditTabs`) holds the tabs, the showing one (`None`: Font View) and the closed ones (at most
   `MAX_CLOSED_TABS`; at most `MAX_TABS` open). The edit-view fields of `ViewState` (`glyph`, `canvas`, `text`'s text,
   layout options and features, `layers`' master, picked layers and row selection, `edit_background`,
-  `preview.area_open`) and the selection in `FontCraftApp::tools` are the *live* tab's: the showing tab, or while
+  `preview.area_open`) and the selection in `GlyphCraftApp::tools` are the *live* tab's: the showing tab, or while
   Font View shows, the tab shown last. The other tabs keep their copy in `EditTab::state`, and `tabs::show` swaps
   the two, so projections, the canvas and the tools read the live fields and never look at tabs. Code that opens
   glyphs for editing calls `tabs::edit_glyphs` (the tab holding exactly those glyphs, else a new one),
@@ -200,7 +200,7 @@ to a command, a projection, the close decision) is a plain test on `FontCraftApp
   command or the drain may have switched the active document): the live tab's state goes back into its tab, the set is
   put away for its document, and the new document's set comes back with its live tab made live. A window, and each
   document opened into it, opens on Font View with no Edit View tab; a closed document's tabs are dropped. Tests of
-  the edit view start from `FontCraftApp::with_edit_tab` (and `TestApp`, which uses it): the app with one Edit View tab
+  the edit view start from `GlyphCraftApp::with_edit_tab` (and `TestApp`, which uses it): the app with one Edit View tab
   showing the font's first glyph. `shell/tabs/upkeep.rs` keeps the tabs in step with the document: File › Open (and a
   URL that opens a file) adds a tab per display string behind Font View, Save and Save As write the open tabs into
   the display strings first, and after each engine command renamed glyphs keep their places in the tabs and removed
@@ -208,7 +208,7 @@ to a command, a projection, the close decision) is a plain test on `FontCraftApp
 - **Numbered shortcuts.** A shortcut that stands for a numbered series runs one command with the number as a
   parameter: Cmd+1 to Cmd+9 run `view.selectMaster {master}`, Cmd+Alt+2 to Cmd+Alt+9 run `view.showTab {index}`.
   `shell/numbered_keys.rs` lists them; `app::catalog` gives each its own catalog definition through
-  `craft_ext::ui::runtime::commands::param_def`, and `FontCraftApp::output` takes fired commands through
+  `craft_ext::ui::runtime::commands::param_def`, and `GlyphCraftApp::output` takes fired commands through
   `fired_command`. craft's keymap routes them like every other shortcut, so a focused text field keeps the chords it
   types with, and a menu row or tooltip that names the command with the same parameters shows the chord. `ui.key`
   reads the same list. A handler of its own for unbound chords would have needed its own focus rules and could not
@@ -232,57 +232,57 @@ to a command, a projection, the close decision) is a plain test on `FontCraftApp
   Features menu and, at its end, the writing direction, kerning mode and zoom controls (`panels/edit_bar.rs`), read
   from the live tab each frame (`shell::bars::edit_state`).
 - **Tools.** The slot holds `canvas::tools::bridge::ToolBridge`. It posts the canvas's press, drags,
-  hover and keys as `Msg::Tool`; `drain` runs `fontcraft_tools::Toolbox` on them
+  hover and keys as `Msg::Tool`; `drain` runs `glyphcraft_tools::Toolbox` on them
   (`canvas/tools/apply.rs`) and applies its answer before the next message, so each event sees what
-  the one before it did. The selection lives in `FontCraftApp::tools` (the engine never stores it);
+  the one before it did. The selection lives in `GlyphCraftApp::tools` (the engine never stores it);
   the selection and the tool's overlays paint as layers (`canvas/tools/overlays.rs`). A menu or key
   command run without parameters gets its targets from the selection (`canvas/tools/targets.rs`).
 - **Space Center preview.** `panels/space_center/preview.rs` is a second craft `Canvas` whose document is the laid-out
   text in points. Its view and its tool (`shell::space_center::drag::SpacePreview`) live in
-  `FontCraftApp::space_preview` and reach the panel through the dock, as the edit view's tool does. Painting hands
+  `GlyphCraftApp::space_preview` and reach the panel through the dock, as the edit view's tool does. Painting hands
   the tool each glyph's box (`PreviewFrame`); the tool's edits become messages: a selection, one command or one
   `command.batch` per drag, a nudge per arrow.
 - **Bitmap Glyph Editor.** `panels/bitmap_editor.rs` is a craft `Canvas` whose document is the strike's pixel box in
   points, as the Space Center preview's is. Its view and pointer tool (`shell::bitmap_editor::BitmapCanvas`) live in
-  `FontCraftApp::bitmap_canvas` and reach the panel through the dock. The tool reports presses, drags and releases in
-  strike pixels as `ViewMsg::Bitmap`; `shell::bitmap_editor::input` runs the stroke (`fontcraft_tools::bitmap`) as a
+  `GlyphCraftApp::bitmap_canvas` and reach the panel through the dock. The tool reports presses, drags and releases in
+  strike pixels as `ViewMsg::Bitmap`; `shell::bitmap_editor::input` runs the stroke (`glyphcraft_tools::bitmap`) as a
   session interaction: `bitmap.setPixels` previewed while the pointer moves, one undo step on release.
 - **Dialogs.** `dialogs::run` gets the window's `DialogHost` every pass. A module opens its dialog
   when app state asks for it and takes the answer on a later pass (`dialogs/unsaved.rs` is the
   example: the close question). A form over one command's parameters is a spec instead
   (below).
 - **Control channel.** `control::dispatch(app, method, params)` looks the method up in
-  `control::MODULES`. A method that changes the engine runs it through `FontCraftApp::run_now`,
+  `control::MODULES`. A method that changes the engine runs it through `GlyphCraftApp::run_now`,
   the path `drain` takes, and returns the command's result; `engine.execute` uses
-  `FontCraftApp::run_request`, a run of `Origin::Control`, after which no follow-up question opens. A package whose methods are not built
+  `GlyphCraftApp::run_request`, a run of `Origin::Control`, after which no follow-up question opens. A package whose methods are not built
   yet is in `control::LATER`, which names it in the error; the package removes its line when it adds
   its module. `ui.inspect` keys come from `control::INSPECT`, `ui.set` switches from
   `control::SWITCHES`, one line per package each. `ui.click {id}` runs `ui.dialog.click`.
-  `apps/fontcraft --control PORT` listens on the loopback port (`docs/control-protocol.md`);
+  `apps/glyphcraft --control PORT` listens on the loopback port (`docs/control-protocol.md`);
   window input is replied to once the frames have carried it.
 - **Control-driven tests.** `crate::testing::TestApp` runs the whole app headless at 1280 × 800:
   `t.ok(method, params)` returns a request's result, `t.error(…)` its error, and window input
   (`ui.click`, `ui.drag`, `ui.move`, `ui.wheel`) has run when they return.
 - **File pickers.** A command listed in `app::files::PICKED` (engine or shell) that arrives without its path opens
   the host's picker; the answer posts the command again with the path.
-- **User settings.** The settings live in the session's settings store. `apps/fontcraft` supplies an
+- **User settings.** The settings live in the session's settings store. `apps/glyphcraft` supplies an
   `app::user_store::UserStore` that reads them from the settings folder when the window opens and takes them back
   when they change (checked once per frame; written half a second later and as the window closes: `config.toml`).
   The dock's layout goes the same way (`shell/kept_layout.rs`, `ui.json`). `crates/ui` reads and writes no files itself,
   except that `run` gives craft's placement store its file (`window.json`).
-- **Network and the system.** `apps/fontcraft` hands over `Options::fetch` (a blocking HTTPS GET for the
+- **Network and the system.** `apps/glyphcraft` hands over `Options::fetch` (a blocking HTTPS GET for the
   Extension Manager's indexes, entry files and screenshots, run on the host's jobs by `shell/extension_downloads.rs`)
-  and `Options::opener` (`FontCraftApp::opener`: links in the browser, files in the file manager). Tests set fakes; the
+  and `Options::opener` (`GlyphCraftApp::opener`: links in the browser, files in the file manager). Tests set fakes; the
   browser build has neither, and what needs them says so.
-- **Startup.** `apps/fontcraft` hands over the desktop's facts in `Options`: `clock` (the system clock),
+- **Startup.** `apps/glyphcraft` hands over the desktop's facts in `Options`: `clock` (the system clock),
   `settings_dir` (the snippets and the extension folders), `safe_mode` (`--safe-mode`) and `launch` (a file or
-  `fontcraft://show/` URL from the command line). `app/startup.rs` applies them once when the window opens and polls
-  the extension folders each frame through `FontCraftApp::folder_poll`, which tests and the browser build leave unset.
+  `glyphcraft://show/` URL from the command line). `app/startup.rs` applies them once when the window opens and polls
+  the extension folders each frame through `GlyphCraftApp::folder_poll`, which tests and the browser build leave unset.
 - **Closing.** `app/close.rs` keeps the question asked before unsaved work closes (the close box,
   `app.quit`, File › Close): one document at a time, then the window or the document closes.
   `dialogs/unsaved.rs` shows it; `window.closePrompt` answers it from the control channel.
-- **Frame hook.** `FontCraftApp::frame_hook` (`app/preview_host.rs`) runs once per frame in
-  `logic`. `apps/fontcraft` puts External Preview's server there; `preview_host` holds the
+- **Frame hook.** `GlyphCraftApp::frame_hook` (`app/preview_host.rs`) runs once per frame in
+  `logic`. `apps/glyphcraft` puts External Preview's server there; `preview_host` holds the
   web server for the TrueType preview page.
 
 ## Dialog specs
@@ -300,7 +300,7 @@ pub const SPECS: &[DialogSpec] = &[
     DialogSpec::new("dialog.renameKerningGroup", "Rename Kerning Group", "kerning.renameGroup", Fields::Fixed(fields)),
 ];
 
-fn fields(_: &fontcraft_engine::Session) -> Vec<Field> {
+fn fields(_: &glyphcraft_engine::Session) -> Vec<Field> {
     vec![Field::text("name", "Name", 64, "the new group name")]
 }
 ```
@@ -312,7 +312,7 @@ Then add `mod kerning_questions;` and one line to `dialogs::SPECS`. The spec's `
 |---|---|
 | `Fields` | `Filter` (the filter's `filter.list` schema), `Fixed(fn(&Session) -> Vec<Field>)`, `Targeted(fn(&mut Session, &targets) -> Result<Vec<Field>, String>)` (fields that depend on what the command acts on), `Shaped(Shaped)` (fields turned into the parameters: `given`, `params`, `link`), `TargetedShaped(targeted, params)` (both), `Tabs(&[Tab])` (one dialog per tab; values come back when a tab shows again) |
 | `Mode` | `Preview` (default): every change previews on the font as it was at open; OK is one undo step; Cancel puts the font back. `.run_on_ok()`: nothing runs while open; OK runs the command once; a failure keeps the dialog open |
-| Builders | `.buttons(ok, cancel)` captions (empty: the common words), `.message(line)`, `.third(Third)` (a third answer to the field `key`), `.actions(&[Action])` (queries whose `text` goes to the clipboard), `.after(After)` (a follow-up question asked when `After::command`'s result calls for it; never opened from its own menu item), `.from_window(fn(&FontCraftApp) -> Map)` (parameters the window supplies when the dialog opens without them: what the canvas shows), `.annotate(fn(&Session, &params) -> Map)` (values for a `Shaped` dialog's fields that are no parameter, read after every change: a preview of what OK will do, as Rename Glyphs by Name List's Renames list) |
+| Builders | `.buttons(ok, cancel)` captions (empty: the common words), `.message(line)`, `.third(Third)` (a third answer to the field `key`), `.actions(&[Action])` (queries whose `text` goes to the clipboard), `.after(After)` (a follow-up question asked when `After::command`'s result calls for it; never opened from its own menu item), `.from_window(fn(&GlyphCraftApp) -> Map)` (parameters the window supplies when the dialog opens without them: what the canvas shows), `.annotate(fn(&Session, &params) -> Map)` (values for a `Shaped` dialog's fields that are no parameter, read after every change: a preview of what OK will do, as Rename Glyphs by Name List's Renames list) |
 
 Fields (`dialogs/fields.rs`): `Field::number`, `integer`, `bool`, `lock`, `text`, `text_area`,
 `choice`, `multi`, `folder`, `open_file`, `save_file`, `order`, `rows`, `select_list`, and `custom` for a kind the package
@@ -337,9 +337,9 @@ How it runs:
 
 | Piece | Does |
 |---|---|
-| `form.rs` | `FontCraftApp::dialogs.open`: the open dialog. `open`, `set`, `confirm`, `cancel`, `click`, `key`, `type_text`, `switch_tab`, `run_action`, `inspect`. With `drain`, the only code that drives the engine: the interaction (`begin`, `preview`, `commit`, `cancel`) and OK's run, whose result decides whether the dialog stays open |
+| `form.rs` | `GlyphCraftApp::dialogs.open`: the open dialog. `open`, `set`, `confirm`, `cancel`, `click`, `key`, `type_text`, `switch_tab`, `run_action`, `inspect`. With `drain`, the only code that drives the engine: the interaction (`begin`, `preview`, `commit`, `cancel`) and OK's run, whose result decides whether the dialog stays open |
 | `host.rs` | `SpecDialog` on the window's `DialogHost`: shows the app's dialog, refreshes it when its revision moves, and turns what the person does into the same `form.rs` calls |
-| `after.rs` | a command the person fires with no parameters opens its dialog on the targets `FontCraftApp::with_targets` gives it (`FontCraftApp::fire`); a follow-up opens after the person's run of its command (`Origin::Person`, in `drain`) or from a run-on-OK OK |
+| `after.rs` | a command the person fires with no parameters opens its dialog on the targets `GlyphCraftApp::with_targets` gives it (`GlyphCraftApp::fire`); a follow-up opens after the person's run of its command (`Origin::Person`, in `drain`) or from a run-on-OK OK |
 | `control/dialogs.rs` | `ui.dialog.inspect`, `set`, `confirm`, `cancel`, `click {id}`, `key {key, shift?}`, `text {text}`. `ui.click {id}`, `ui.key` and `ui.text` hand dialog input to `click`, `key` and `text` |
 
 In the window the dialog has the keys of craft's `FormDialog`: Enter is OK unless the focused
@@ -364,7 +364,7 @@ only; each module's doc names the craft file the piece is meant for.
 | `craft_ext::ui::menu::{MarkedEntry::danger, danger_icon}` | a danger flag on `Entry` and a danger tone on `MenuItem` | items that remove something: the canvas menu's Delete Guide and hint removals, Remove Filter, the Features sidebar's Delete |
 | `craft_ext::ui::menu::PickMarked` (`pick_marked`) | `Menu::pick` over entries with those states | the Features sidebar and Font View sidebar context menus |
 | `craft_ext::ui::contract::RequestMods` (`mods`, `held_mods`) | a `mods` field on `ContextMenuRequest` | Font View's glyph menu: Alt held at the click makes the swatches colour the layer |
-| `craft_ext::platform::open` (`Opener`, `open_url`, `reveal`) | checked, wasm-safe forms of `craft::platform::open::{open_external, reveal}` | `FontCraftApp::opener`: Show in Finder, the Extension Manager's Website and Donate and its folder buttons; `apps/fontcraft` hands over `Opener::system()`, tests a fake |
+| `craft_ext::platform::open` (`Opener`, `open_url`, `reveal`) | checked, wasm-safe forms of `craft::platform::open::{open_external, reveal}` | `GlyphCraftApp::opener`: Show in Finder, the Extension Manager's Website and Donate and its folder buttons; `apps/glyphcraft` hands over `Opener::system()`, tests a fake |
 | `craft_ext::ui::text::{HighlightText, Highlight}` (`highlight_text`) | a `highlight` option on `TextOptions` that the text widget's layouter turns into sections | Font Info › Features: the code editor's syntax colours and the underlined ranges of the compile's diagnostics |
 | `craft_ext::ui::text::{FieldSelection, TextSelection}` (`selection`, `last_selection`, `select`) | a `selection` on `EditResponse` and a `TextField::selection` prop | Text Preview: the Selection Direction items of the text's context menu; Font Info › Features: a snippet replaces the code field's selection |
 | `craft_ext::ui::text::{AsyncCompleter, CompletionQuery, CompletionAnswer}` (`kept`, `take_query`, `answer`) | a `Completer` that may answer in a later pass | Font Info › Features: the code editor's name completion, asked through `ViewMsg::FeatureCompletion` and answered by the projection with `font.features.complete` |
@@ -383,10 +383,10 @@ the focused list one pass after it fired.
 
 Paste outside a text field takes no craft-ext piece: craft gives the platform's paste event only to a focused
 component that lists Paste and turns it into the Cmd+V chord elsewhere, dropping its text. `app::clipboard` therefore
-reads the system clipboard through craft's own `craft::platform::clipboard` (`FontCraftApp::clipboard_reader`, which
-`apps/fontcraft` sets to `clipboard::system_text`); tests and the browser build have no reader and ask the window
+reads the system clipboard through craft's own `craft::platform::clipboard` (`GlyphCraftApp::clipboard_reader`, which
+`apps/glyphcraft` sets to `clipboard::system_text`); tests and the browser build have no reader and ask the window
 for a paste event. craft's system clipboard reads no PDF, so the drawing apps' PDF comes through
-`FontCraftApp::clipboard_flavours` (`app::clipboard::ClipboardFlavours`), which `apps/fontcraft/src/clipboard/`
+`GlyphCraftApp::clipboard_flavours` (`app::clipboard::ClipboardFlavours`), which `apps/glyphcraft/src/clipboard/`
 implements per platform and runs off the window's thread.
 
 ## Forbidden in UI code

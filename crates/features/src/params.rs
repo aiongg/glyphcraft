@@ -22,8 +22,8 @@
 
 use std::collections::HashSet;
 
-use fontcraft_model::plist::Value;
-use fontcraft_model::{Features, Params, Snippet};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Features, Params, Snippet};
 
 use crate::FeatureError;
 

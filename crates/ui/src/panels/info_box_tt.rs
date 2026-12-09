@@ -37,35 +37,35 @@ use crate::dialogs::tt::deltas::{self, Outcome};
 craft::ui::words! {
     /// The words of the Instructor's Info box.
     pub struct TtBoxWords {
-        title: "fontcraftInfoBoxTt.title" = "TrueType Instructor";
-        ppm: "fontcraftInfoBoxTt.ppm" = "PPM";
-        smaller: "fontcraftInfoBoxTt.smaller" = "−";
-        smaller_tip: "fontcraftInfoBoxTt.smallerTip" = "Smaller pixel size (,)";
-        larger: "fontcraftInfoBoxTt.larger" = "+";
-        larger_tip: "fontcraftInfoBoxTt.largerTip" = "Larger pixel size (.)";
-        intent: "fontcraftInfoBoxTt.intent" = "Rendering intent";
-        grayscale: "fontcraftInfoBoxTt.grayscale" = "Grayscale";
-        cleartype: "fontcraftInfoBoxTt.cleartype" = "ClearType";
-        directwrite: "fontcraftInfoBoxTt.directwrite" = "DirectWrite";
-        vertical: "fontcraftInfoBoxTt.vertical" = "↕";
-        vertical_tip: "fontcraftInfoBoxTt.verticalTip" = "Vertical hinting: points move up and down. Click for horizontal (X)";
-        horizontal: "fontcraftInfoBoxTt.horizontal" = "↔";
-        horizontal_tip: "fontcraftInfoBoxTt.horizontalTip" = "Horizontal hinting: points move left and right. Click for vertical (X)";
-        zone: "fontcraftInfoBoxTt.zone" = "Zone";
-        stem: "fontcraftInfoBoxTt.stem" = "Stem";
-        auto: "fontcraftInfoBoxTt.auto" = "Auto";
-        no_zone: "fontcraftInfoBoxTt.noZone" = "No Zone";
-        no_stem: "fontcraftInfoBoxTt.noStem" = "No Stem";
-        round: "fontcraftInfoBoxTt.round" = "Round";
-        up: "fontcraftInfoBoxTt.up" = "Up";
-        up_tip: "fontcraftInfoBoxTt.upTip" = "Round up (right in the horizontal direction)";
-        down: "fontcraftInfoBoxTt.down" = "Down";
-        down_tip: "fontcraftInfoBoxTt.downTip" = "Round down (left in the horizontal direction)";
-        no_rounding: "fontcraftInfoBoxTt.noRounding" = "None";
-        no_rounding_tip: "fontcraftInfoBoxTt.noRoundingTip" = "No rounding";
-        gdi: "fontcraftInfoBoxTt.gdi" = "GDI";
-        gdi_tip: "fontcraftInfoBoxTt.gdiTip" = "Round only in GDI ClearType";
-        deltas: "fontcraftInfoBoxTt.deltas" = "Deltas";
+        title: "glyphcraftInfoBoxTt.title" = "TrueType Instructor";
+        ppm: "glyphcraftInfoBoxTt.ppm" = "PPM";
+        smaller: "glyphcraftInfoBoxTt.smaller" = "−";
+        smaller_tip: "glyphcraftInfoBoxTt.smallerTip" = "Smaller pixel size (,)";
+        larger: "glyphcraftInfoBoxTt.larger" = "+";
+        larger_tip: "glyphcraftInfoBoxTt.largerTip" = "Larger pixel size (.)";
+        intent: "glyphcraftInfoBoxTt.intent" = "Rendering intent";
+        grayscale: "glyphcraftInfoBoxTt.grayscale" = "Grayscale";
+        cleartype: "glyphcraftInfoBoxTt.cleartype" = "ClearType";
+        directwrite: "glyphcraftInfoBoxTt.directwrite" = "DirectWrite";
+        vertical: "glyphcraftInfoBoxTt.vertical" = "↕";
+        vertical_tip: "glyphcraftInfoBoxTt.verticalTip" = "Vertical hinting: points move up and down. Click for horizontal (X)";
+        horizontal: "glyphcraftInfoBoxTt.horizontal" = "↔";
+        horizontal_tip: "glyphcraftInfoBoxTt.horizontalTip" = "Horizontal hinting: points move left and right. Click for vertical (X)";
+        zone: "glyphcraftInfoBoxTt.zone" = "Zone";
+        stem: "glyphcraftInfoBoxTt.stem" = "Stem";
+        auto: "glyphcraftInfoBoxTt.auto" = "Auto";
+        no_zone: "glyphcraftInfoBoxTt.noZone" = "No Zone";
+        no_stem: "glyphcraftInfoBoxTt.noStem" = "No Stem";
+        round: "glyphcraftInfoBoxTt.round" = "Round";
+        up: "glyphcraftInfoBoxTt.up" = "Up";
+        up_tip: "glyphcraftInfoBoxTt.upTip" = "Round up (right in the horizontal direction)";
+        down: "glyphcraftInfoBoxTt.down" = "Down";
+        down_tip: "glyphcraftInfoBoxTt.downTip" = "Round down (left in the horizontal direction)";
+        no_rounding: "glyphcraftInfoBoxTt.noRounding" = "None";
+        no_rounding_tip: "glyphcraftInfoBoxTt.noRoundingTip" = "No rounding";
+        gdi: "glyphcraftInfoBoxTt.gdi" = "GDI";
+        gdi_tip: "glyphcraftInfoBoxTt.gdiTip" = "Round only in GDI ClearType";
+        deltas: "glyphcraftInfoBoxTt.deltas" = "Deltas";
     }
 }
 

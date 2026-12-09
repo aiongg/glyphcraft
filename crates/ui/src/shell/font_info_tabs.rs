@@ -13,11 +13,11 @@ use std::sync::Arc;
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::model::{Features, Snippet};
+use glyphcraft_engine::model::{Features, Snippet};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::clipboard::PasteKind;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -290,7 +290,7 @@ pub struct CheckedDraft {
 /// After a run of `id` the person asked for: an inserted snippet leaves the caret after itself; an error jumped to shows
 /// its entry with the faulty code selected; a feature's specification opens in the browser; new code is compiled in the
 /// background.
-pub fn after_run(app: &mut crate::app::FontCraftApp, id: &str, reply: &Value) {
+pub fn after_run(app: &mut crate::app::GlyphCraftApp, id: &str, reply: &Value) {
     crate::shell::feature_work::after_run(app, id);
     match id {
         "font.features.insertSnippet" => place_caret(app, reply),
@@ -307,7 +307,7 @@ pub fn after_run(app: &mut crate::app::FontCraftApp, id: &str, reply: &Value) {
 }
 
 /// Shows the entry of `font.features.jumpToError`'s reply; the code editor then selects the range it names.
-fn show_error(app: &mut FontCraftApp, reply: &Value) {
+fn show_error(app: &mut GlyphCraftApp, reply: &Value) {
     let Some(key) = reply.get("entry").and_then(EntryKey::from_json) else { return };
     let Ok(font) = app.session.font() else { return };
     let Some(code) = key.snippet(&font.features).map(|e| e.code.as_str()) else { return };
@@ -324,7 +324,7 @@ fn show_error(app: &mut FontCraftApp, reply: &Value) {
 }
 
 /// The caret goes after the inserted snippet.
-fn place_caret(app: &mut FontCraftApp, reply: &Value) {
+fn place_caret(app: &mut GlyphCraftApp, reply: &Value) {
     let caret = reply.get("caret").and_then(Value::as_u64).and_then(|c| usize::try_from(c).ok());
     if let (Some(key), Some(caret)) = (EntryKey::from_json(reply), caret) {
         app.view.font_info.features.caret = Some((key, caret));
@@ -389,7 +389,7 @@ pub fn select_exports(instances: &[usize]) -> CommandRef {
     CommandRef::with_params("font.info.exports.select", json!({ "instances": instances }))
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     app.session.font().map_err(|e| e.to_string())?;
     let params = &command.params;
     match command.id.as_str() {

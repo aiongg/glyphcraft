@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-engine-core"
-description = "FontCraft engine core: errors, parameters, settings, the clock and the panic guard (L5)"
+name = "glyphcraft-engine-core"
+description = "GlyphCraft engine core: errors, parameters, settings, the clock and the panic guard (L5)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,14 +11,14 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-model.workspace = true
-fontcraft-format.workspace = true
-fontcraft-compile.workspace = true
-fontcraft-io-glyphs.workspace = true
-fontcraft-io-ufo.workspace = true
-fontcraft-decompile.workspace = true
-fontcraft-tables.workspace = true
-fontcraft-proof.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-format.workspace = true
+glyphcraft-compile.workspace = true
+glyphcraft-io-glyphs.workspace = true
+glyphcraft-io-ufo.workspace = true
+glyphcraft-decompile.workspace = true
+glyphcraft-tables.workspace = true
+glyphcraft-proof.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

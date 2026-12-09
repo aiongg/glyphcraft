@@ -5,17 +5,17 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::strike::StrikeGlyph;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::strike::StrikeGlyph;
 use serde_json::{Value, json};
 
 use super::BitmapInput;
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
 /// A font with a black-and-white strike of 12 and a 2-bit strike of 12, glyph A holding one pixel at (1, 1) in the
 /// first.
-fn app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.session.execute("bitmap.setStrikes", &json!({"add": [{"ppem": 12}, {"ppem": 12, "depth": 2}]})).unwrap();
     app.session
         .execute("bitmap.setPixels", &json!({"glyph": "A", "strike": {"ppem": 12, "depth": 1}, "pixels": [{"x": 1, "y": 1, "value": 1}]}))
@@ -24,16 +24,16 @@ fn app() -> FontCraftApp {
     app
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) -> Result<Value, String> {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<Value, String> {
     app.run_now(Msg::Shell(CommandRef::with_params(id, params)), false)
 }
 
-fn ok(app: &mut FontCraftApp, id: &str, params: Value) {
+fn ok(app: &mut GlyphCraftApp, id: &str, params: Value) {
     shell(app, id, params).unwrap_or_else(|e| panic!("{id}: {e}"));
 }
 
 /// Feeds the canvas inputs as the panel posts them, at pixel centres.
-fn gesture(app: &mut FontCraftApp, steps: &[BitmapInput]) {
+fn gesture(app: &mut GlyphCraftApp, steps: &[BitmapInput]) {
     for step in steps {
         app.sent.push(Msg::View(ViewMsg::Bitmap(*step)));
     }
@@ -44,7 +44,7 @@ fn at(x: i32, y: i32) -> [f64; 2] {
     [f64::from(x) + 0.5, f64::from(y) + 0.5]
 }
 
-fn bitmap(app: &FontCraftApp, depth: u8) -> StrikeGlyph {
+fn bitmap(app: &GlyphCraftApp, depth: u8) -> StrikeGlyph {
     let font = app.session.font().unwrap();
     let strike = font.bitmap_strikes.iter().find(|s| s.ppem == 12 && s.depth == depth).unwrap();
     strike.glyph("A").unwrap().clone()
@@ -55,7 +55,7 @@ fn level(b: &StrikeGlyph, depth: u8, x: i32, y: i32) -> u8 {
     super::level_at(b, depth, (x, y))
 }
 
-fn undo(app: &mut FontCraftApp) {
+fn undo(app: &mut GlyphCraftApp) {
     app.session.execute("edit.undo", &json!({})).unwrap();
 }
 
@@ -129,7 +129,7 @@ fn a_grey_strike_draws_the_chosen_shade() {
 /// The window refuses a font without strikes, a glyph or strike the font lacks, and an unknown tool.
 #[test]
 fn the_commands_refuse_what_the_font_lacks() {
-    let mut bare = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut bare = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     assert!(shell(&mut bare, "window.bitmapEditor", json!({})).unwrap_err().contains("no bitmap strikes"));
     let mut app = app();
     assert!(shell(&mut app, "window.bitmapEditor", json!({"glyph": "nope"})).unwrap_err().contains("no glyph"));

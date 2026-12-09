@@ -8,22 +8,22 @@
 //! anchor, a part repeats, or no anchor pairs are left out. The rules then rebuild those glyphs in
 //! every master, and each component's position is compared with the stored one.
 //!
-//! `cargo test -p fontcraft-engine --test engine corpus_construction:: -- --ignored --nocapture`.
-//! `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
+//! `cargo test -p glyphcraft-engine --test engine corpus_construction:: -- --ignored --nocapture`.
+//! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use fontcraft_components::propagate::effective_anchors_with;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Font, Shape, Transform};
+use glyphcraft_components::propagate::effective_anchors_with;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Font, Shape, Transform};
 use serde_json::json;
 
 const MAX_GLYPHS: usize = 200;
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 /// The offset of a plain move, `None` for any other transform.
@@ -37,7 +37,7 @@ fn offset(t: &Transform) -> Option<(f64, f64)> {
 
 /// A rule rebuilding `glyph` from its first master's components, or `None` when the rule format
 /// cannot say how its marks attach.
-fn rule_for(font: &Font, data: &fontcraft_engine::model::glyphdata::GlyphData, glyph: &str) -> Option<String> {
+fn rule_for(font: &Font, data: &glyphcraft_engine::model::glyphdata::GlyphData, glyph: &str) -> Option<String> {
     let master = font.masters.first()?.id.clone();
     let g = font.glyph(glyph)?;
     let layer = g.layer(&master)?;
@@ -84,7 +84,7 @@ fn corpus_construction_rebuilds_inter_accents() {
         eprintln!("corpus_construction: {} is missing; run `cargo xtask corpus --fetch`", path.display());
         return;
     }
-    let (font, _) = fontcraft_engine::io::open(&path, None).unwrap();
+    let (font, _) = glyphcraft_engine::io::open(&path, None).unwrap();
     let mut s = Session::new();
     s.add_document(font.clone(), None).unwrap();
     let data = s.glyph_data().unwrap();

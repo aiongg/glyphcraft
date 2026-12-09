@@ -12,11 +12,11 @@
 use std::collections::{BTreeSet, HashMap};
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::cmd::status;
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::cmd::status;
+use glyphcraft_engine::model::Font;
 use serde_json::{Map, Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::hinting::glyphs_layer;
 use crate::shell::masters;
 
@@ -113,7 +113,7 @@ pub enum GlyphAction {
 }
 
 /// The glyph menu for `glyphs`, opening at `screen`. Names the font lacks are left out.
-pub fn open(app: &FontCraftApp, glyphs: &[String], screen: [f32; 2]) -> GlyphMenu {
+pub fn open(app: &GlyphCraftApp, glyphs: &[String], screen: [f32; 2]) -> GlyphMenu {
     let Ok(font) = app.session.font() else { return GlyphMenu { screen, ..GlyphMenu::default() } };
     let glyphs: Vec<String> = glyphs.iter().filter(|n| font.glyph(n).is_some()).take(MAX_MENU_GLYPHS).cloned().collect();
     let used: BTreeSet<&str> = font.glyphs.iter().flat_map(|g| g.info.tags.iter().map(String::as_str)).collect();
@@ -164,7 +164,7 @@ fn status_items(font: &Font, glyphs: &[String]) -> Vec<StatusItem> {
 
 /// The layer the Alt swatches colour: in the edit view for one glyph the layer it shows (the Layers panel's pick, else its
 /// layer of the current master); for several and in Font View the current master's.
-fn menu_layer(app: &FontCraftApp, font: &Font, glyphs: &[String]) -> Option<String> {
+fn menu_layer(app: &GlyphCraftApp, font: &Font, glyphs: &[String]) -> Option<String> {
     let layers = &app.view.layers;
     if !app.font_view_shows()
         && let [one] = glyphs

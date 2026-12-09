@@ -8,7 +8,7 @@
 //! half of `featureCode.ifdefVariable` and `.ifndefVariable`.
 //!
 //! One pass over the text, without recursion, braces and brackets at most
-//! [`fontcraft_fea::MAX_NESTING_DEPTH`] deep. For a static target `#ifdef VARIABLE` blocks are
+//! [`glyphcraft_fea::MAX_NESTING_DEPTH`] deep. For a static target `#ifdef VARIABLE` blocks are
 //! removed and `#ifndef VARIABLE` blocks kept; for the variable target the reverse. Any other
 //! symbol, `#else`, a nested block or a stray `#endif` is an error at the directive. A block
 //! without `#endif` ends where its enclosing block closes, or at the end of the code. Runs after
@@ -39,7 +39,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use fontcraft_fea::{Diagnostic, MAX_DIAGNOSTICS, MAX_NESTING_DEPTH, Severity};
+use glyphcraft_fea::{Diagnostic, MAX_DIAGNOSTICS, MAX_NESTING_DEPTH, Severity};
 
 use crate::source_map::OffsetMap;
 
@@ -218,7 +218,7 @@ fn anonymous_end(code: &str, tok: Tok, tried: &mut bool) -> Option<usize> {
     if code.get(tok.end..).is_some_and(|rest| rest.trim_start().starts_with(';')) {
         return None;
     }
-    let end = fontcraft_fea::anonymous_block(code, tok.start).map(|span| span.end);
+    let end = glyphcraft_fea::anonymous_block(code, tok.start).map(|span| span.end);
     *tried = end.is_none();
     end
 }

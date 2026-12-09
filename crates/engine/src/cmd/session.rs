@@ -68,7 +68,7 @@ fn batch(s: &mut Session, p: &Value) -> Result<Value> {
 /// batch names them.
 pub(super) fn one_step_naming_files<T>(s: &mut Session, label: &str, command: &str, f: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
     let outermost = s.batch_is_idle();
-    let (outcome, written) = fontcraft_format::written::collect(|| s.one_step(label, f));
+    let (outcome, written) = glyphcraft_format::written::collect(|| s.one_step(label, f));
     if !outermost || written.count == 0 {
         return outcome;
     }
@@ -84,7 +84,7 @@ pub(super) fn one_step_naming_files<T>(s: &mut Session, label: &str, command: &s
 }
 
 /// The names of the files written, and how many more there are.
-fn files_named(written: &fontcraft_format::written::Written) -> String {
+fn files_named(written: &glyphcraft_format::written::Written) -> String {
     /// Most files named.
     const MAX_NAMED: usize = 20;
     let mut names: Vec<String> = written.files.iter().take(MAX_NAMED).map(|f| f.display().to_string()).collect();

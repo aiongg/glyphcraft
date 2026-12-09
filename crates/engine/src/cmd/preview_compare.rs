@@ -13,10 +13,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_geom::{Affine, BezPath};
-use fontcraft_model::Font;
-use fontcraft_render::color::composite_image;
-use fontcraft_render::{DEFAULT_EM_PIXELS, Style, render_path, span};
+use glyphcraft_geom::{Affine, BezPath};
+use glyphcraft_model::Font;
+use glyphcraft_render::color::composite_image;
+use glyphcraft_render::{DEFAULT_EM_PIXELS, Style, render_path, span};
 use serde_json::{Value, json};
 
 use super::preview::{MAX_RENDER_GLYPHS, PADDING, Scale, picture_size, scale_param};
@@ -236,7 +236,7 @@ fn compare(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let (width, height) = picture_size(&p, (x * scale + 2.0 * PADDING).ceil(), ((high - low) * scale + 2.0 * PADDING).ceil())?;
     let to_pixels = Affine::translate((PADDING, PADDING + high * scale)) * Affine::scale_non_uniform(scale, -scale);
-    let failed = |e: fontcraft_render::RenderError| p.bad(e.to_string());
+    let failed = |e: glyphcraft_render::RenderError| p.bad(e.to_string());
     let style = |ink: [u8; 4], background: [u8; 4]| Style { ink, background, anti_alias: true };
     let mut image = render_path(&plain, to_pixels, width, height, &style(UNCHANGED, [255; 4])).map_err(failed)?;
     for (path, ink) in [(&old, BEFORE), (&new, AFTER)] {

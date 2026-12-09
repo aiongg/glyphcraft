@@ -3,23 +3,23 @@
 //! Rows: `font.instance.addForEachMaster`, `font.instance.toMaster`,
 //! `font.instance.addVariableFontSetting`, `font.master.addFromOtherFont`,
 //! `file.generateInstances`, `open.fontsAsMasters`, `switching.renameGlyphsAtExport` (static
-//! half). Generate Instances creates at most `fontcraft_interp::MAX_GENERATED_INSTANCES`
+//! half). Generate Instances creates at most `glyphcraft_interp::MAX_GENERATED_INSTANCES`
 //! documents per run.
 //!
 //! Instance as Master and Generate Instances interpolate through
-//! [`fontcraft_interp::instance::instance_font_with_notes`], the function static export uses, so
+//! [`glyphcraft_interp::instance::instance_font_with_notes`], the function static export uses, so
 //! a master made from an instance holds exactly what that instance exports. Rename Glyphs at
-//! export is applied by the compiler's export filters (`fontcraft_compile::export_params`); a
+//! export is applied by the compiler's export filters (`glyphcraft_compile::export_params`); a
 //! generated document keeps its instance's parameters, so it exports the same way.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, MAX_MASTERS, target};
-use fontcraft_interp::instance::{instance_font_with_notes, options_for};
-use fontcraft_interp::{Designspace, GlyphSources, MAX_GENERATED_INSTANCES};
-use fontcraft_model::axes::design_value;
-use fontcraft_model::{Font, Instance, Kerning, Layer, Master, MetricValue};
+use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, MAX_MASTERS, target};
+use glyphcraft_interp::instance::{instance_font_with_notes, options_for};
+use glyphcraft_interp::{Designspace, GlyphSources, MAX_GENERATED_INSTANCES};
+use glyphcraft_model::axes::design_value;
+use glyphcraft_model::{Font, Instance, Kerning, Layer, Master, MetricValue};
 use serde_json::json;
 
 use super::*;
@@ -81,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Generate Instances",
             ["File"],
             None,
-            "{instances?: [id|name|index], open?: bool = true, destination?: folder} interpolate static instances of the active document (default: every active one) and make a document of each: one master, named after the instance, with the instance's outlines, metrics, kerning and features and no special layers, and the instance itself as the only export. open: open the documents in the session (the last one becomes active). destination: also save each document into this folder (created when missing), named Family-Style with the extension of the active document's format (.fontcraft for a document that has none; a UFO for a designspace), replacing a file of that name. Every instance is interpolated before anything is opened or written. At most 256 instances per run → {documents: [{instance, title?, index?, path?, warnings}]}",
+            "{instances?: [id|name|index], open?: bool = true, destination?: folder} interpolate static instances of the active document (default: every active one) and make a document of each: one master, named after the instance, with the instance's outlines, metrics, kerning and features and no special layers, and the instance itself as the only export. open: open the documents in the session (the last one becomes active). destination: also save each document into this folder (created when missing), named Family-Style with the extension of the active document's format (.glyphcraft for a document that has none; a UFO for a designspace), replacing a file of that name. Every instance is interpolated before anything is opened or written. At most 256 instances per run → {documents: [{instance, title?, index?, path?, warnings}]}",
             has_doc,
             generate_instances
         )
@@ -92,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 // ── Shared ──────────────────────────────────────────────────────────────────────────────────────
 
-fn interp_error(p: &Params, e: fontcraft_interp::InterpError) -> EngineError {
+fn interp_error(p: &Params, e: glyphcraft_interp::InterpError) -> EngineError {
     p.bad(e.to_string())
 }
 
@@ -607,7 +607,7 @@ fn save_all(p: &Params, source: &Font, dir: &std::path::Path, made: &[(String, F
         return Err(p.bad(format!("{} is a file: give a folder", dir.display())));
     }
     let format = generated_format(source);
-    fontcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
+    glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
     let mut taken = HashSet::new();
     let mut out = Vec::with_capacity(made.len());
     for (name, f, _) in made {

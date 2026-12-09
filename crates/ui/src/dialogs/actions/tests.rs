@@ -5,46 +5,46 @@
 use std::sync::Arc;
 
 use craft::host::Host;
-use fontcraft_engine::Session;
-use fontcraft_model::Font;
+use glyphcraft_engine::Session;
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::{GlyphScope, actions, matching, names_param};
-use crate::app::{APP, FontCraftApp};
+use crate::app::{APP, GlyphCraftApp};
 use crate::control;
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::handle(app, &json!({"id": 1, "method": method, "params": params}))
 }
 
 /// Runs `dialog.actions` with `params` and returns the window as `ui.inspect` reports it.
-fn exec(app: &mut FontCraftApp, params: Value) -> Value {
+fn exec(app: &mut GlyphCraftApp, params: Value) -> Value {
     let r = call(app, "engine.execute", json!({"command": "dialog.actions", "params": params}));
     assert_eq!(r["ok"], true, "{params} {r}");
     call(app, "ui.inspect", json!({}))["result"]["actions"].clone()
 }
 
-fn refused(app: &mut FontCraftApp, params: Value) -> String {
+fn refused(app: &mut GlyphCraftApp, params: Value) -> String {
     let r = call(app, "engine.execute", json!({"command": "dialog.actions", "params": params}));
     assert_eq!(r["ok"], false, "{params} {r}");
     r["error"].as_str().unwrap_or_default().to_string()
 }
 
-fn run(app: &mut FontCraftApp, command: &str, params: Value) {
+fn run(app: &mut GlyphCraftApp, command: &str, params: Value) {
     app.session.execute(command, &params).unwrap();
 }
 
-fn font(app: &FontCraftApp) -> Font {
+fn font(app: &GlyphCraftApp) -> Font {
     app.session.font().unwrap().clone()
 }
 
-fn masters(app: &FontCraftApp) -> Vec<String> {
+fn masters(app: &GlyphCraftApp) -> Vec<String> {
     app.session.font().unwrap().masters.iter().map(|m| m.id.clone()).collect()
 }
 
 /// Two masters; A and B each hold two overlapping squares on both; A and B are selected in Font View.
-fn app_with_outlines() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn app_with_outlines() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     run(&mut app, "font.master.add", json!({"name": "Bold"}));
     for master in masters(&app) {
         for glyph in ["A", "B"] {
@@ -97,7 +97,7 @@ fn dialog_actions_runs_three_actions_as_their_commands_do() {
 
 #[test]
 fn dialog_actions_saves_a_set_that_script_run_runs_to_the_same_font() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-actions-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-actions-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("tidy.fcmacro").to_str().unwrap().to_string();
     let _ = std::fs::remove_file(&path);
@@ -186,7 +186,7 @@ fn dialog_actions_scopes_give_their_glyphs_and_layers() {
     // A command that takes one `layer` runs once per layer.
     let one_layer = actions()
         .iter()
-        .map(|a| fontcraft_engine::find_command(a.id).unwrap())
+        .map(|a| glyphcraft_engine::find_command(a.id).unwrap())
         .find(|s| !names_param(s.params, "layers") && !names_param(s.params, "allMasters") && names_param(s.params, "layer"));
     if let Some(spec) = one_layer {
         let r = exec(&mut app, json!({"command": spec.id, "layers": "masters"}));

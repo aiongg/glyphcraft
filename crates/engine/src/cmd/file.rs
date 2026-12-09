@@ -7,7 +7,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 
-use fontcraft_model::Font;
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::*;
@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Open…",
             ["File"],
             Some("Cmd+O"),
-            "{path: string, face?: number, keepGlyphNames?: bool, layer?: string} open a font as a new document, recognising it by content: a .fontcraft file, a .glyphs file (format versions 2 to 4), a .glyphspackage folder, a UFO folder (versions 2 and 3), a .designspace file with the UFOs it names (one document, a master per source), or a compiled font (TrueType, OpenType with CFF, a collection member chosen by face, WOFF, WOFF2). A compiled font opens view-only: save it with Save As to a source format. A collection of several fonts needs face (collection.list gives the members); each member opens as its own document, titled with its family and style. A UFOZ is saved back as a UFOZ. GlyphData*.xml files beside the source and in an Info folder beside it add to the glyph data for this document, unless the font's Ignore custom GlyphData file parameter is on. A UFO or designspace has its composites aligned automatically as it opens, so their metrics follow their bases (aligned counts the glyphs that changed); with the user setting user.disableAutomaticAlignmentForImportedFiles on, the font's Disable Automatic Alignment option is switched on instead. A UFO, designspace or compiled font has its glyphs renamed to the nice names the glyph data gives their names (`uni0041` becomes `A`), keeping their places and code points (renamed counts them); a glyph whose name feature code or other text uses keeps it, with a warning. keepGlyphNames (default: the user setting user.keepGlyphNamesFromImportedFiles) or the font's Use Custom Naming option keeps the file's names. layer reads another glyph layer of a UFO, UFOZ or designspace in place of the default one, for each glyph that has it (its outlines, anchors and advance): the name of a UFO layer, default, or processed for the layer of processed glyphs that PostScript tools write beside it, which may be missing. warnings lists what reading the file left out (the tables of a compiled font that are not read, the parts of a source that could not be read) and the glyph data files that could not be used. A .fontcraftproject file opens as a project, as project.open does, with its reply → {title, path, format, version?, glyphs, masters, viewOnly, face?, aligned, renamed, warnings}",
+            "{path: string, face?: number, keepGlyphNames?: bool, layer?: string} open a font as a new document, recognising it by content: a .glyphcraft file, a .glyphs file (format versions 2 to 4), a .glyphspackage folder, a UFO folder (versions 2 and 3), a .designspace file with the UFOs it names (one document, a master per source), or a compiled font (TrueType, OpenType with CFF, a collection member chosen by face, WOFF, WOFF2). A compiled font opens view-only: save it with Save As to a source format. A collection of several fonts needs face (collection.list gives the members); each member opens as its own document, titled with its family and style. A UFOZ is saved back as a UFOZ. GlyphData*.xml files beside the source and in an Info folder beside it add to the glyph data for this document, unless the font's Ignore custom GlyphData file parameter is on. A UFO or designspace has its composites aligned automatically as it opens, so their metrics follow their bases (aligned counts the glyphs that changed); with the user setting user.disableAutomaticAlignmentForImportedFiles on, the font's Disable Automatic Alignment option is switched on instead. A UFO, designspace or compiled font has its glyphs renamed to the nice names the glyph data gives their names (`uni0041` becomes `A`), keeping their places and code points (renamed counts them); a glyph whose name feature code or other text uses keeps it, with a warning. keepGlyphNames (default: the user setting user.keepGlyphNamesFromImportedFiles) or the font's Use Custom Naming option keeps the file's names. layer reads another glyph layer of a UFO, UFOZ or designspace in place of the default one, for each glyph that has it (its outlines, anchors and advance): the name of a UFO layer, default, or processed for the layer of processed glyphs that PostScript tools write beside it, which may be missing. warnings lists what reading the file left out (the tables of a compiled font that are not read, the parts of a source that could not be read) and the glyph data files that could not be used. A .glyphcraftproject file opens as a project, as project.open does, with its reply → {title, path, format, version?, glyphs, masters, viewOnly, face?, aligned, renamed, warnings}",
             always,
             open
         ).files(const { &[FileParam::read("path")] }),
@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save As…",
             ["File"],
             Some("Cmd+Shift+S"),
-            "{path: string, format?: \"fontcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, force?: bool, smartComponents?: \"components\"|\"outlines\", strict?: bool} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3). A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. compress: gzip a .fontcraft file (default: as it was opened). smartComponents (UFO, UFOZ and designspace): keep smart components as components with their values in the glyph lib (default), or draw them as outlines interpolated from the smart glyph's pole layers; the document keeps its components. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
+            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, force?: bool, smartComponents?: \"components\"|\"outlines\", strict?: bool} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3). A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. compress: gzip a .glyphcraft file (default: as it was opened). smartComponents (UFO, UFOZ and designspace): keep smart components as components with their values in the glyph lib (default), or draw them as outlines interpolated from the smart glyph's pole layers; the document keeps its components. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
             has_doc,
             save_as
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -126,7 +126,7 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
     // Every reader checks the font it returns.
     s.push_document(font, Some(path.clone()));
     if native {
-        s.doc_mut()?.set_file_format(fontcraft_model::SourceFormat::Native);
+        s.doc_mut()?.set_file_format(glyphcraft_model::SourceFormat::Native);
     }
     if !glyph_data.is_empty() {
         let files: Vec<(&str, &[u8])> = glyph_data.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
@@ -143,8 +143,8 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = s.doc()?;
     let save_format = crate::io::SaveFormat::of_source(doc.file_format());
     let format = match doc.file_format() {
-        fontcraft_model::SourceFormat::Binary => Some("binary"),
-        fontcraft_model::SourceFormat::Ufoz => Some("ufoz"),
+        glyphcraft_model::SourceFormat::Binary => Some("binary"),
+        glyphcraft_model::SourceFormat::Ufoz => Some("ufoz"),
         _ => save_format.map(|f| f.name()),
     };
     let version = doc.font.source.glyphs_version.or(doc.font.source.ufo_version);
@@ -200,7 +200,7 @@ const PROCESSED_LAYER: &str = "com.adobe.type.processedglyphs"; // brand-ok: a l
 fn with_layer(p: &Params, mut font: Font, name: &str) -> Result<Font> {
     if !matches!(
         font.source.format,
-        fontcraft_model::SourceFormat::Ufo | fontcraft_model::SourceFormat::Ufoz | fontcraft_model::SourceFormat::Designspace
+        glyphcraft_model::SourceFormat::Ufo | glyphcraft_model::SourceFormat::Ufoz | glyphcraft_model::SourceFormat::Designspace
     ) {
         return Err(p.bad("`layer` applies to a UFO, UFOZ or designspace"));
     }
@@ -211,7 +211,7 @@ fn with_layer(p: &Params, mut font: Font, name: &str) -> Result<Font> {
     };
     let mut found = false;
     for i in 0..font.glyphs.len() {
-        let others: Vec<fontcraft_model::Layer> = font
+        let others: Vec<glyphcraft_model::Layer> = font
             .glyphs
             .as_arcs()
             .get(i)
@@ -354,7 +354,7 @@ pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format
 /// its own file, when that is a UFO, does not already.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn parked_export_loss(doc: &crate::DocState) -> Option<Value> {
-    let own_ufo = fontcraft_model::is_ufo_family(doc.file_format());
+    let own_ufo = glyphcraft_model::is_ufo_family(doc.file_format());
     doc.ext::<crate::io::ParkedFiles>().filter(|k| !own_ufo && k.left_out_of(doc.font.source.format)).map(crate::io::ParkedFiles::loss)
 }
 
@@ -389,7 +389,7 @@ pub(super) fn smart_choice(font: &Font, outlines: bool) -> (Option<Font>, Vec<Va
     if !outlines {
         return (None, Vec::new());
     }
-    let (drawn, report) = fontcraft_model::smart::draw_smart_components(font);
+    let (drawn, report) = glyphcraft_model::smart::draw_smart_components(font);
     let mut losses = Vec::new();
     if report.drawn > 0 {
         losses.push(json!({ "family": "glyphs", "entries": report.drawn, "what": "smart components written as outlines (the document keeps them as components)" }));
@@ -434,16 +434,16 @@ fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
     let path = std::path::PathBuf::from(p.str("path")?);
     let format = match p.opt_str("format")? {
         Some(f) => SaveFormat::parse(f).ok_or_else(|| {
-            p.bad(format!("`format` must be \"fontcraft\", \"glyphs\", \"glyphspackage\", \"ufo\", \"ufoz\" or \"designspace\", got \"{f}\""))
+            p.bad(format!("`format` must be \"glyphcraft\", \"glyphs\", \"glyphspackage\", \"ufo\", \"ufoz\" or \"designspace\", got \"{f}\""))
         })?,
         None => SaveFormat::of_path(&path)
-            .ok_or_else(|| p.bad("give a `format`, or a path ending in .fontcraft, .glyphs, .glyphspackage, .ufo, .ufoz or .designspace"))?,
+            .ok_or_else(|| p.bad("give a `format`, or a path ending in .glyphcraft, .glyphs, .glyphspackage, .ufo, .ufoz or .designspace"))?,
     };
     let version = p.opt_int("version", 2, 4)?.map(|v| v as u32);
     if let Some(compress) = p.get("compress") {
         let compress = compress.as_bool().ok_or_else(|| p.bad("`compress` must be true or false"))?;
         if format != SaveFormat::Native && compress {
-            return Err(p.bad("only a .fontcraft file can be compressed"));
+            return Err(p.bad("only a .glyphcraft file can be compressed"));
         }
         // Not an edit: how the file is stored, kept with the document.
         let doc = s.doc_mut()?;
@@ -501,7 +501,7 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
         losses.extend(parked.clone());
         refuse_losses(&p, "UFO", &losses)?;
     }
-    fontcraft_format::output::create_dir_all(&destination).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", destination.display())))?;
+    glyphcraft_format::output::create_dir_all(&destination).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", destination.display())))?;
     let (named, name_losses) = if production { super::import_naming::production_copy(written, &data) } else { (written.clone(), Vec::new()) };
     let mut exported = crate::io::export_ufos(&named, &masters, &destination)?;
     exported.losses.extend(parked);
@@ -529,7 +529,7 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
     let title = p.opt_str("title")?.map(|t| t.chars().filter(|c| !c.is_control()).take(MAX_RECOVERED_TITLE).collect::<String>());
     // The native reader checks the font it returns; anything else in the recovery folder is refused.
     let bytes = crate::io::read_file(&copy)?;
-    let font = fontcraft_format::load(&bytes)?;
+    let font = glyphcraft_format::load(&bytes)?;
     let free = original.filter(|path| super::shared::find_open(s, path).is_none());
     // Stamped before it is read, so a change made meanwhile shows. A file that cannot be read here is not compared with.
     let base = free.as_deref().and_then(|path| {

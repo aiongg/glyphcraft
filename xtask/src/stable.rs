@@ -1,5 +1,5 @@
 //! `cargo xtask roundtrip --mode stable`: what the writer wrote, read and written again, is the
-//! same bytes (`roundtrip.noOpSaveIsByteIdentical` for files FontCraft saved).
+//! same bytes (`roundtrip.noOpSaveIsByteIdentical` for files GlyphCraft saved).
 //!
 //! Every sample is read into a `Font` and written, and that output is read and written once
 //! more, in memory. A designspace is written with its UFOs; one whose masters are not UFOs in the
@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
-use fontcraft_io_ufo::{designspace, ufo};
+use glyphcraft_io_ufo::{designspace, ufo};
 
 use crate::roundtrip::{Kind, Outcome, Sample, first_difference, read_tree, tree_difference};
 
@@ -59,8 +59,8 @@ fn read_text(path: &Path) -> Result<String, String> {
 
 fn glyphs(path: &Path) -> Result<Pair, String> {
     let once = |text: &str, what: &str| -> Result<String, String> {
-        let font = fontcraft_io_glyphs::read(text).map_err(|e| format!("reading {what}: {e}"))?;
-        fontcraft_io_glyphs::write(&font).map_err(|e| format!("writing {what}: {e}"))
+        let font = glyphcraft_io_glyphs::read(text).map_err(|e| format!("reading {what}: {e}"))?;
+        glyphcraft_io_glyphs::write(&font).map_err(|e| format!("writing {what}: {e}"))
     };
     let first = once(&read_text(path)?, "the original")?;
     let second = once(&first, "our output")?;
@@ -69,8 +69,8 @@ fn glyphs(path: &Path) -> Result<Pair, String> {
 
 fn package(path: &Path) -> Result<Pair, String> {
     let once = |files: &Tree, what: &str| -> Result<Tree, String> {
-        let font = fontcraft_io_glyphs::read_package(files).map_err(|e| format!("reading {what}: {e}"))?;
-        fontcraft_io_glyphs::write_package(&font).map_err(|e| format!("writing {what}: {e}"))
+        let font = glyphcraft_io_glyphs::read_package(files).map_err(|e| format!("reading {what}: {e}"))?;
+        glyphcraft_io_glyphs::write_package(&font).map_err(|e| format!("writing {what}: {e}"))
     };
     let first = once(&read_tree(path)?, "the original")?;
     let second = once(&first, "our output")?;

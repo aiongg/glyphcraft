@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::status::{StatusDef, definitions, effective_status, stored_status};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::status::{StatusDef, definitions, effective_status, stored_status};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -44,7 +44,7 @@ fn saved_state(s: &Session) -> (Vec<StatusDef>, Vec<Option<i64>>) {
 
 #[test]
 fn font_set_status_definitions_and_glyph_set_status_survive_glyphs_and_ufo() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-status-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-status-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let with_statuses = || {

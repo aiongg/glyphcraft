@@ -15,17 +15,17 @@
 use std::collections::HashMap;
 
 use craft::ui::contract::PlainData;
-use fontcraft_engine::cmd::smart::is_toggle;
-use fontcraft_engine::components::align::{AlignMode, aligned_components};
-use fontcraft_engine::components::propagate::{base_layer, effective_anchors_with};
-use fontcraft_engine::model::attach::{Attachment, CapHint, SegmentHint, attachment};
-use fontcraft_engine::model::corner::{CornerAlignment, CornerHint, CornerTarget, corner_hint, is_corner};
-use fontcraft_engine::model::glyphdata::GlyphData;
-use fontcraft_engine::model::smart::pole_layers;
-use fontcraft_engine::model::{Component, Font, Glyph, Hint, Layer, LayerSide, MAX_PART_PROPERTIES, PartProperty, Path, Shape, Transform};
-use fontcraft_geom::BezPath;
-use fontcraft_tools::Selection;
-use fontcraft_tools::attachment;
+use glyphcraft_engine::cmd::smart::is_toggle;
+use glyphcraft_engine::components::align::{AlignMode, aligned_components};
+use glyphcraft_engine::components::propagate::{base_layer, effective_anchors_with};
+use glyphcraft_engine::model::attach::{Attachment, CapHint, SegmentHint, attachment};
+use glyphcraft_engine::model::corner::{CornerAlignment, CornerHint, CornerTarget, corner_hint, is_corner};
+use glyphcraft_engine::model::glyphdata::GlyphData;
+use glyphcraft_engine::model::smart::pole_layers;
+use glyphcraft_engine::model::{Component, Font, Glyph, Hint, Layer, LayerSide, MAX_PART_PROPERTIES, PartProperty, Path, Shape, Transform};
+use glyphcraft_geom::BezPath;
+use glyphcraft_tools::Selection;
+use glyphcraft_tools::attachment;
 
 /// Most components before the selected one whose anchors the anchor menu reads.
 const MAX_ANCHOR_SOURCES: usize = 64;
@@ -524,7 +524,7 @@ pub fn attachment_bands(font: &Font, layer: &Layer) -> Vec<AttachmentBand> {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_engine::model::Transform;
+    use glyphcraft_engine::model::Transform;
 
     use super::values;
 

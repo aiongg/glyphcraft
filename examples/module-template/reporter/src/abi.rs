@@ -1,4 +1,4 @@
-//! The FontCraft module ABI, version 1: the four functions the host calls. This file is the same
+//! The GlyphCraft module ABI, version 1: the four functions the host calls. This file is the same
 //! in every template; copy it unchanged and write the module's behaviour in `lib.rs`.
 //!
 //! The host loads the module once and calls `fc_abi_version` and `fc_manifest`. For each run it
@@ -7,7 +7,7 @@
 //! so the memory handed out here is never freed.
 //!
 //! A returned `i64` packs a length (high 32 bits) and an address (low 32 bits) of UTF-8 JSON in
-//! the module's memory. Reference: `docs/plugins.md` in the FontCraft repository.
+//! the module's memory. Reference: `docs/plugins.md` in the GlyphCraft repository.
 
 /// The ABI version this file implements.
 const ABI_VERSION: i32 = 1;

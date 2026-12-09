@@ -2,14 +2,14 @@
 //!
 //! The colours and the handle size that Settings › Appearance lists come from the user's settings
 //! (`appearance.color.<item>.light`/`.dark`, `appearance.handleSize`); their defaults are the setting defaults in
-//! `fontcraft_engine::settings`. The set used is the one of the appearance the canvas is drawn in
+//! `glyphcraft_engine::settings`. The set used is the one of the appearance the canvas is drawn in
 //! (`app::appearance`); the colours no setting covers have a light and a dark value here. Node, handle and anchor sizes scale with the handle-size step.
 //! `appearance.guideOpacity` fades metric lines, their names, alignment zones and guides.
 
 use egui::Color32;
-use fontcraft_engine::color::export;
-use fontcraft_engine::model::Master;
-use fontcraft_engine::settings::UserSettings;
+use glyphcraft_engine::color::export;
+use glyphcraft_engine::model::Master;
+use glyphcraft_engine::settings::UserSettings;
 
 /// The master custom parameters that colour the canvas while their master is the active one.
 pub const MASTER_BACKGROUND: &str = "Master Background Color";

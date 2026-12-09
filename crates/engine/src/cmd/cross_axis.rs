@@ -20,18 +20,18 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
-use fontcraft_model::{
+use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
+use glyphcraft_model::{
     Anchor, Component, Font, Glyph, GlyphTable, Kerning, Layer, MAX_COORDINATE, Master, NodeKind, Path, Shape, Transform, fc_keys,
 };
-use fontcraft_tables::sfnt::parse_tag;
+use glyphcraft_tables::sfnt::parse_tag;
 use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::params::{Params, kind};
 
 /// Most cross-axis mappings a font holds (the `avar` builder's own limit).
-pub const MAX_CROSS_AXIS_MAPPINGS: usize = fontcraft_tables::variations::MAX_CROSS_AXIS_MAPPINGS;
+pub const MAX_CROSS_AXIS_MAPPINGS: usize = glyphcraft_tables::variations::MAX_CROSS_AXIS_MAPPINGS;
 /// Longest description of a mapping or of the list, in bytes.
 pub const MAX_DESCRIPTION_LEN: usize = 4_096;
 /// Largest `amount` of Interpolate Fonts either way, in percent.
@@ -157,12 +157,12 @@ pub fn mappings(font: &Font) -> CrossAxisMappings {
 
 /// The font's cross-axis mappings as the `avar` version 2 builder takes them. A tag that is not
 /// a valid table tag leaves its mapping out.
-pub fn avar_mappings(font: &Font) -> Vec<fontcraft_tables::variations::CrossAxisMapping> {
+pub fn avar_mappings(font: &Font) -> Vec<glyphcraft_tables::variations::CrossAxisMapping> {
     let side = |s: &[(String, f64)]| s.iter().map(|(t, v)| parse_tag(t).ok().map(|tag| (tag, *v))).collect::<Option<Vec<_>>>();
     mappings(font)
         .mappings
         .iter()
-        .filter_map(|m| Some(fontcraft_tables::variations::CrossAxisMapping { input: side(&m.input)?, output: side(&m.output)? }))
+        .filter_map(|m| Some(glyphcraft_tables::variations::CrossAxisMapping { input: side(&m.input)?, output: side(&m.output)? }))
         .collect()
 }
 
@@ -528,7 +528,7 @@ fn interpolate_kerning(a: &Kerning, ma: &str, b: &Kerning, mb: &str, t: f64) -> 
     let mut blend = Blend { t, bad: None };
     let mut out = a.clone();
     for (slot, ta, tb) in [(&mut out.ltr, &a.ltr, &b.ltr), (&mut out.rtl, &a.rtl, &b.rtl), (&mut out.vertical, &a.vertical, &b.vertical)] {
-        let pairs = |table: &fontcraft_model::KernTable, master: &str| -> Vec<(String, String, f64)> {
+        let pairs = |table: &glyphcraft_model::KernTable, master: &str| -> Vec<(String, String, f64)> {
             table
                 .0
                 .iter()
@@ -540,20 +540,20 @@ fn interpolate_kerning(a: &Kerning, ma: &str, b: &Kerning, mb: &str, t: f64) -> 
         let (pa, pb) = (pairs(ta, ma), pairs(tb, mb));
         let in_b: HashMap<(&str, &str), f64> = pb.iter().map(|(f, s, v)| ((f.as_str(), s.as_str()), *v)).collect();
         let in_a: HashSet<(&str, &str)> = pa.iter().map(|(f, s, _)| (f.as_str(), s.as_str())).collect();
-        let mut firsts: Vec<fontcraft_model::KernFirst> = Vec::with_capacity(pa.len() + pb.len());
+        let mut firsts: Vec<glyphcraft_model::KernFirst> = Vec::with_capacity(pa.len() + pb.len());
         for (f, s, v) in &pa {
             let w = in_b.get(&(f.as_str(), s.as_str())).copied().unwrap_or(0.0);
-            firsts.push(fontcraft_model::KernFirst { first: f.clone(), seconds: vec![(s.clone(), blend.at(*v, w))] });
+            firsts.push(glyphcraft_model::KernFirst { first: f.clone(), seconds: vec![(s.clone(), blend.at(*v, w))] });
         }
         for (f, s, w) in &pb {
             if !in_a.contains(&(f.as_str(), s.as_str())) {
-                firsts.push(fontcraft_model::KernFirst { first: f.clone(), seconds: vec![(s.clone(), blend.at(0.0, *w))] });
+                firsts.push(glyphcraft_model::KernFirst { first: f.clone(), seconds: vec![(s.clone(), blend.at(0.0, *w))] });
             }
         }
         *slot = if firsts.is_empty() {
-            fontcraft_model::KernTable::default()
+            glyphcraft_model::KernTable::default()
         } else {
-            fontcraft_model::KernTable::new(vec![fontcraft_model::MasterKerning { master: ma.to_string(), firsts }])
+            glyphcraft_model::KernTable::new(vec![glyphcraft_model::MasterKerning { master: ma.to_string(), firsts }])
         };
     }
     blend.check("the kerning")?;

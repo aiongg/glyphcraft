@@ -1,4 +1,4 @@
-//! Drawing colour art: vector artwork rasterised by `fontcraft_render::color::artwork` into one texture per glyph and
+//! Drawing colour art: vector artwork rasterised by `glyphcraft_render::color::artwork` into one texture per glyph and
 //! zoom step, iColor images as textured quads. The canvas layers ([`paint`], [`text`]) and Font View cells draw
 //! through [`draw`].
 //!
@@ -12,9 +12,9 @@
 use craft::ui::primitives::TextureCache;
 use egui::epaint::Vertex;
 use egui::{Color32, ColorImage, Mesh, Painter, Pos2, Rect, Shape, TextureOptions, pos2};
-pub use fontcraft_engine::color_drawing::raster::{MAX_GLYPH_PAINT_WORK, MAX_PAINT_WORK, PAINT_WORK_PER_PIXEL, rasterise};
-use fontcraft_geom::{Affine, Point};
-use fontcraft_render::color::artwork::{self, Item};
+pub use glyphcraft_engine::color_drawing::raster::{MAX_GLYPH_PAINT_WORK, MAX_PAINT_WORK, PAINT_WORK_PER_PIXEL, rasterise};
+use glyphcraft_geom::{Affine, Point};
+use glyphcraft_render::color::artwork::{self, Item};
 
 use super::{Bitmap, ColorArt, Content};
 use crate::canvas::layers::PaintCx;
@@ -28,7 +28,7 @@ pub const MAX_TEXTURE_SIDE: f64 = 4096.0;
 const UNTINTED: Color32 = Color32::WHITE;
 
 /// The texture's pixels per font unit for a canvas at `scale` pixels per font unit, and its width and height.
-pub fn texture_scale(scale: f64, bounds: fontcraft_geom::Rect) -> Option<(f64, u32, u32)> {
+pub fn texture_scale(scale: f64, bounds: glyphcraft_geom::Rect) -> Option<(f64, u32, u32)> {
     if !(scale.is_finite() && scale > 0.0) {
         return None;
     }
@@ -79,7 +79,7 @@ fn draw_items(painter: &Painter, key: u64, items: &[Item], to_screen: Affine, pl
         let (pixels, _) = rasterise(items, to_pixels, width, height, plain);
         ColorImage::from_rgba_premultiplied([width as usize, height as usize], &pixels)
     };
-    let texture = TextureCache::texture_with(painter.ctx(), ("fontcraftColor", key, scale.to_bits()), TextureOptions::LINEAR, image);
+    let texture = TextureCache::texture_with(painter.ctx(), ("glyphcraftColor", key, scale.to_bits()), TextureOptions::LINEAR, image);
     textured_quad(painter, texture, corners);
 }
 
@@ -105,7 +105,7 @@ fn draw_bitmap(painter: &Painter, bitmap: &Bitmap, to_screen: Affine) {
         return;
     }
     let size = [image.width as usize, image.height as usize];
-    let key = ("fontcraftColorBitmap", std::sync::Arc::as_ptr(image) as usize, image.width, image.height);
+    let key = ("glyphcraftColorBitmap", std::sync::Arc::as_ptr(image) as usize, image.width, image.height);
     let texture = TextureCache::texture_with(painter.ctx(), key, TextureOptions::LINEAR, || ColorImage::from_rgba_unmultiplied(size, &image.pixels));
     textured_quad(painter, texture, corners);
 }

@@ -22,8 +22,8 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Align2, FontId, Pos2, Rect, Shape, Stroke, Vec2, vec2};
-use fontcraft_geom::Point;
-use fontcraft_tools::{Key, KeyEvent, PointerEvent, PointerKind};
+use glyphcraft_geom::Point;
+use glyphcraft_tools::{Key, KeyEvent, PointerEvent, PointerKind};
 use serde_json::json;
 
 use super::camera::Camera;
@@ -34,7 +34,7 @@ use super::tokens::CompatTokens;
 use super::tools::tokens::ToolTokens;
 use crate::app::models::compatibility::{CompatibilityModel, EndDrag, LinkEnd, LinkKind, SegmentState};
 use crate::app::models::incompatibility::Bar;
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 /// A press this module took.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,21 +64,21 @@ fn end_reach(t: &CompatTokens) -> f32 {
 }
 
 /// The document the window edits and its revision.
-fn document(app: &FontCraftApp) -> Option<(u64, u64)> {
+fn document(app: &GlyphCraftApp) -> Option<(u64, u64)> {
     app.session.active().map(|d| (d.id, d.revision))
 }
 
-fn edited_glyph(app: &FontCraftApp) -> Option<&str> {
+fn edited_glyph(app: &GlyphCraftApp) -> Option<&str> {
     super::tools::edited_glyph(app.session.font().ok()?, &app.view)
 }
 
 /// Whether the glyph and the state of the document `drag` began in are still the edited ones.
-fn still_there(app: &FontCraftApp, drag: &EndDrag) -> bool {
+fn still_there(app: &GlyphCraftApp, drag: &EndDrag) -> bool {
     document(app) == drag.document && edited_glyph(app) == Some(drag.glyph.as_str())
 }
 
 /// With the tools' own (`tools::apply::sync`): a line end's drag ends when what it would change is no longer there.
-pub fn sync(app: &mut FontCraftApp) {
+pub fn sync(app: &mut GlyphCraftApp) {
     if matches!(&app.compat_press, Some(Press::End(drag)) if !still_there(app, drag)) {
         app.compat_press = None;
     }
@@ -86,7 +86,7 @@ pub fn sync(app: &mut FontCraftApp) {
 
 /// Forgets the last pointer position once the mouse has left the canvas. A position the control channel sent stays, as
 /// the window never saw that pointer come.
-fn forget_pointer(app: &mut FontCraftApp) {
+fn forget_pointer(app: &mut GlyphCraftApp) {
     let Some(ctx) = &app.window else { return };
     let hovered = ctx.input(|i| i.pointer.hover_pos()).is_some_and(|at| app.view.canvas.rect.contains(at));
     let left = std::mem::replace(&mut app.compat_hovered, hovered) && !hovered;
@@ -96,7 +96,7 @@ fn forget_pointer(app: &mut FontCraftApp) {
 }
 
 /// After the projections: the dragged line end and the difference under the pointer.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     forget_pointer(app);
     if app.models.compatibility.layers.is_empty() {
         app.compat_pointer = None;
@@ -113,7 +113,7 @@ pub fn refresh(app: &mut FontCraftApp) {
 }
 
 /// Escape ends a line end's drag without a swap.
-pub fn key(app: &mut FontCraftApp, ev: &KeyEvent) -> Option<Vec<String>> {
+pub fn key(app: &mut GlyphCraftApp, ev: &KeyEvent) -> Option<Vec<String>> {
     let ends = ev.pressed && ev.key == Key::Escape && app.compat_press.is_some();
     if ends {
         app.compat_press = None;
@@ -170,7 +170,7 @@ pub fn paint_reason(cx: &PaintCx<'_>) {
 
 /// What a pointer event does here before the tools see it: a press on a bar or a line end and what follows until the
 /// release. Returns the errors; `None` when the event is the tools'.
-pub fn pointer(app: &mut FontCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
+pub fn pointer(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
     if !app.models.compatibility.layers.is_empty() && ev.pos.x.is_finite() && ev.pos.y.is_finite() {
         app.compat_pointer = Some(ev.pos);
     }
@@ -197,14 +197,14 @@ pub fn pointer(app: &mut FontCraftApp, ev: &PointerEvent) -> Option<Vec<String>>
     }
 }
 
-fn down(app: &mut FontCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
+fn down(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
     let taken = pressed(app, ev);
     app.compat_taken = taken.is_some();
     taken
 }
 
 /// Under the other tools a press near a bar or an end is the tool's: it draws, pans or zooms there.
-fn pressed(app: &mut FontCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
+fn pressed(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
     let pointing = super::text::text_mode(&app.view) || app.tools.toolbox.active_id() == "select";
     if !pointing || app.tools.toolbox.busy() || app.session.interaction().is_some() {
         return None;
@@ -226,7 +226,7 @@ fn pressed(app: &mut FontCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
 }
 
 /// Moves a dragged line end to the pointer and finds the end it would swap with.
-fn drag_end(app: &mut FontCraftApp, ev: &PointerEvent) {
+fn drag_end(app: &mut GlyphCraftApp, ev: &PointerEvent) {
     let camera = super::tools::apply::camera(app);
     let Some(Press::End(drag)) = app.compat_press.as_mut() else { return };
     if !(ev.pos.x.is_finite() && ev.pos.y.is_finite()) {
@@ -245,7 +245,7 @@ fn drag_end(app: &mut FontCraftApp, ev: &PointerEvent) {
 }
 
 /// A dragged line end released: on another shape's end the two shapes of that layer swap, one undo step.
-fn drop_end(app: &mut FontCraftApp, ev: &PointerEvent) -> Vec<String> {
+fn drop_end(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Vec<String> {
     drag_end(app, ev);
     let Some(Press::End(drag)) = app.compat_press.take() else { return Vec::new() };
     let Some(onto) = drag.onto.filter(|_| drag.moved) else { return Vec::new() };
@@ -257,7 +257,7 @@ fn drop_end(app: &mut FontCraftApp, ev: &PointerEvent) -> Vec<String> {
     app.apply_msg(Msg::run("glyph.swapShapes", swap)).err().into_iter().collect()
 }
 
-fn release(app: &mut FontCraftApp, press: Press, ev: &PointerEvent) -> Vec<String> {
+fn release(app: &mut GlyphCraftApp, press: Press, ev: &PointerEvent) -> Vec<String> {
     let Press::Bar(bar) = press else { return Vec::new() };
     let camera = super::tools::apply::camera(app);
     let on_it = bar_rect(&camera, &bar, &app.models.canvas_tokens.compat).is_some_and(|r| r.expand(2.0).contains(camera.to_screen(ev.pos)));
@@ -381,15 +381,15 @@ mod tests {
     use craft::ui::runtime::commands::CommandRef;
     use egui::epaint::ColorMode;
     use egui::{LayerId, Painter, Pos2, Rect, Shape};
-    use fontcraft_engine::Session;
-    use fontcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
+    use glyphcraft_engine::Session;
+    use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
     use serde_json::json;
 
     use super::super::camera::Camera;
     use super::super::layers::PaintCx;
     use super::super::paint::CanvasWords;
     use crate::app::models::compatibility::SegmentState;
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
     use crate::canvas::tools::ToolInput;
 
     const RECT: Rect = Rect { min: Pos2::ZERO, max: Pos2 { x: 1280.0, y: 800.0 } };
@@ -401,8 +401,8 @@ mod tests {
     /// Two masters of `n`; the second master's square has one node more, so its segments do not match from there.
     #[test]
     fn show_master_compatibility_places_every_master_and_colours_the_segments() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
-        let run = |app: &mut FontCraftApp, id: &str, params: serde_json::Value| app.session.execute(id, &params).unwrap();
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let run = |app: &mut GlyphCraftApp, id: &str, params: serde_json::Value| app.session.execute(id, &params).unwrap();
         run(&mut app, "font.master.add", json!({}));
         run(&mut app, "glyph.newGlyph", json!({"name": "n.test"}));
         let font = app.session.font().unwrap();
@@ -456,36 +456,36 @@ mod tests {
         assert!(app.models.compatibility.layers.is_empty(), "off again");
     }
 
-    fn pointer(app: &mut FontCraftApp, kind: PointerKind, at: [f64; 2]) {
-        let pos = fontcraft_geom::Point::new(at[0], at[1]);
+    fn pointer(app: &mut GlyphCraftApp, kind: PointerKind, at: [f64; 2]) {
+        let pos = glyphcraft_geom::Point::new(at[0], at[1]);
         app.sent.push(Msg::Tool(ToolInput::Pointer(PointerEvent { kind, pos, mods: Modifiers::NONE })));
         app.drain();
         assert!(app.status.is_empty(), "{}", app.status);
     }
 
     /// The left edges of the paths of a layer of `n.test`, in order.
-    fn lefts(app: &FontCraftApp, layer: &str) -> Vec<f64> {
+    fn lefts(app: &GlyphCraftApp, layer: &str) -> Vec<f64> {
         lefts_of(app, "n.test", layer)
     }
 
-    fn lefts_of(app: &FontCraftApp, glyph: &str, layer: &str) -> Vec<f64> {
+    fn lefts_of(app: &GlyphCraftApp, glyph: &str, layer: &str) -> Vec<f64> {
         let glyph = app.session.font().unwrap().glyph(glyph).unwrap();
         let shapes = &glyph.layers.iter().find(|l| l.id == layer).unwrap().shapes;
-        let left = |s: &fontcraft_engine::model::Shape| match s {
-            fontcraft_engine::model::Shape::Path(p) => p.nodes.iter().map(|n| n.x).fold(f64::INFINITY, f64::min),
+        let left = |s: &glyphcraft_engine::model::Shape| match s {
+            glyphcraft_engine::model::Shape::Path(p) => p.nodes.iter().map(|n| n.x).fold(f64::INFINITY, f64::min),
             _ => f64::NAN,
         };
         shapes.iter().map(left).collect()
     }
 
-    fn run(app: &mut FontCraftApp, id: &str, params: serde_json::Value) {
+    fn run(app: &mut GlyphCraftApp, id: &str, params: serde_json::Value) {
         app.session.execute(id, &params).unwrap();
     }
 
     /// The Master Compatibility view of `n.test` and the ids of its two masters: two squares a master, the second master's
     /// in the other order.
-    fn crossed() -> (FontCraftApp, String, String) {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    fn crossed() -> (GlyphCraftApp, String, String) {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         run(&mut app, "font.master.add", json!({}));
         run(&mut app, "glyph.newGlyph", json!({"name": "n.test"}));
         let font = app.session.font().unwrap();
@@ -522,7 +522,7 @@ mod tests {
         assert_eq!(app.models.compatibility.drag.as_ref().and_then(|d| d.onto), Some(1));
         pointer(&mut app, PointerKind::Up, to);
         assert_eq!((lefts(&app, &m0), lefts(&app, &m1)), (vec![0.0, 400.0], vec![0.0, 400.0]), "the other master only");
-        let x = |app: &FontCraftApp, link: usize, end: usize| app.models.compatibility.links[link].ends[end].at[0];
+        let x = |app: &GlyphCraftApp, link: usize, end: usize| app.models.compatibility.links[link].ends[end].at[0];
         assert!(x(&app, 0, 1) < x(&app, 1, 1), "the crossing is gone");
         app.sent.push(Msg::run("edit.undo", json!({})));
         app.drain();
@@ -537,12 +537,12 @@ mod tests {
         pointer(&mut app, PointerKind::Up, [from[0], from[1] + 300.0]);
         assert_eq!(lefts(&app, &m1), [400.0, 0.0]);
 
-        app.tools.selection = fontcraft_tools::Selection::new();
+        app.tools.selection = glyphcraft_tools::Selection::new();
         app.tools.selection.points.insert((0, 0));
         app.drain();
         let probe = app.models.compatibility.probe.clone();
         assert_eq!((probe.len(), probe[0].ends.len()), (1, 2), "the selected node's line");
-        app.tools.selection = fontcraft_tools::Selection::new();
+        app.tools.selection = glyphcraft_tools::Selection::new();
         app.drain();
         assert!(app.models.compatibility.probe.is_empty());
     }
@@ -558,17 +558,17 @@ mod tests {
                 run(&mut app, "path.addRectangle", json!({"glyph": "m.test", "layer": layer, "x": x, "y": 0, "width": 100, "height": 100}));
             }
         }
-        let ends = |app: &FontCraftApp| [0, 1].map(|link| app.models.compatibility.links[link].ends[1].at);
-        let event = |kind, at: [f64; 2]| PointerEvent { kind, pos: fontcraft_geom::Point::new(at[0], at[1]), mods: Modifiers::NONE };
-        let select = |app: &mut FontCraftApp, glyph: &str| app.sent.push(Msg::View(ViewMsg::SelectGlyph(glyph.into())));
-        let drag = |app: &mut FontCraftApp| {
+        let ends = |app: &GlyphCraftApp| [0, 1].map(|link| app.models.compatibility.links[link].ends[1].at);
+        let event = |kind, at: [f64; 2]| PointerEvent { kind, pos: glyphcraft_geom::Point::new(at[0], at[1]), mods: Modifiers::NONE };
+        let select = |app: &mut GlyphCraftApp, glyph: &str| app.sent.push(Msg::View(ViewMsg::SelectGlyph(glyph.into())));
+        let drag = |app: &mut GlyphCraftApp| {
             let [from, to] = ends(app);
             pointer(app, PointerKind::Down, from);
             pointer(app, PointerKind::Drag, to);
             assert_eq!(app.models.compatibility.drag.as_ref().and_then(|d| d.onto), Some(1));
             to
         };
-        let unchanged = |app: &FontCraftApp| {
+        let unchanged = |app: &GlyphCraftApp| {
             assert!(app.compat_press.is_none());
             assert_eq!((lefts(app, &m1), lefts_of(app, "m.test", &m1)), (vec![400.0, 0.0], vec![0.0, 400.0]));
         };

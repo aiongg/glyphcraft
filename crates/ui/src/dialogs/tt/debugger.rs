@@ -27,7 +27,7 @@ use craft::ui::text::{NumberField, TextField};
 use egui::{Pos2, Rect, Stroke, Ui};
 use serde_json::{Map, Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 /// The shell command that opens the window and runs its actions.
 pub const ID: &str = "window.ttDebugger";
@@ -43,57 +43,57 @@ craft::ui::words! {
     /// The words of the TrueType Debugger.
     pub struct DebuggerWords {
         /// The window's title.
-        title: "fontcraftTtDebugger.title" = "TrueType Debugger";
+        title: "glyphcraftTtDebugger.title" = "TrueType Debugger";
         /// The glyph field.
-        glyph: "fontcraftTtDebugger.glyph" = "Glyph";
+        glyph: "glyphcraftTtDebugger.glyph" = "Glyph";
         /// The size field.
-        ppem: "fontcraftTtDebugger.ppem" = "PPEM";
+        ppem: "glyphcraftTtDebugger.ppem" = "PPEM";
         /// The intent pop-up.
-        intent: "fontcraftTtDebugger.intent" = "Rendering";
+        intent: "glyphcraftTtDebugger.intent" = "Rendering";
         /// The grayscale intent.
-        grayscale: "fontcraftTtDebugger.grayscale" = "Grayscale";
+        grayscale: "glyphcraftTtDebugger.grayscale" = "Grayscale";
         /// The ClearType intent.
-        cleartype: "fontcraftTtDebugger.cleartype" = "GDI ClearType";
+        cleartype: "glyphcraftTtDebugger.cleartype" = "GDI ClearType";
         /// The DirectWrite intent.
-        directwrite: "fontcraftTtDebugger.directwrite" = "DirectWrite";
+        directwrite: "glyphcraftTtDebugger.directwrite" = "DirectWrite";
         /// The Start action.
-        start: "fontcraftTtDebugger.start" = "Start";
+        start: "glyphcraftTtDebugger.start" = "Start";
         /// The Into action.
-        into: "fontcraftTtDebugger.into" = "Into";
+        into: "glyphcraftTtDebugger.into" = "Into";
         /// The Over action.
-        over: "fontcraftTtDebugger.over" = "Over";
+        over: "glyphcraftTtDebugger.over" = "Over";
         /// The Out action.
-        out: "fontcraftTtDebugger.out" = "Out";
+        out: "glyphcraftTtDebugger.out" = "Out";
         /// The Continue action.
-        go_on: "fontcraftTtDebugger.continue" = "Continue";
+        go_on: "glyphcraftTtDebugger.continue" = "Continue";
         /// The Stop action.
-        stop: "fontcraftTtDebugger.stop" = "Stop";
+        stop: "glyphcraftTtDebugger.stop" = "Stop";
         /// Shown before the first step.
-        idle: "fontcraftTtDebugger.idle" = "Choose a glyph and press Start.";
+        idle: "glyphcraftTtDebugger.idle" = "Choose a glyph and press Start.";
         /// The program list's title.
-        program: "fontcraftTtDebugger.program" = "Glyph program";
+        program: "glyphcraftTtDebugger.program" = "Glyph program";
         /// An empty glyph program.
-        no_program: "fontcraftTtDebugger.noProgram" = "The glyph has no instructions.";
+        no_program: "glyphcraftTtDebugger.noProgram" = "The glyph has no instructions.";
         /// The tooltip of an instruction line.
-        breakpoint_tip: "fontcraftTtDebugger.breakpointTip" = "Click to set or clear a breakpoint";
+        breakpoint_tip: "glyphcraftTtDebugger.breakpointTip" = "Click to set or clear a breakpoint";
         /// The glyph pane's name.
-        pane: "fontcraftTtDebugger.pane" = "Glyph pixels";
+        pane: "glyphcraftTtDebugger.pane" = "Glyph pixels";
         /// The inspector sections.
-        stack: "fontcraftTtDebugger.stack" = "Stack";
-        graphics_state: "fontcraftTtDebugger.graphicsState" = "Graphics state";
-        points: "fontcraftTtDebugger.points" = "Points";
-        phantom: "fontcraftTtDebugger.phantom" = "Phantom points";
-        twilight: "fontcraftTtDebugger.twilight" = "Twilight points";
-        storage: "fontcraftTtDebugger.storage" = "Storage";
-        cvt: "fontcraftTtDebugger.cvt" = "Control values";
+        stack: "glyphcraftTtDebugger.stack" = "Stack";
+        graphics_state: "glyphcraftTtDebugger.graphicsState" = "Graphics state";
+        points: "glyphcraftTtDebugger.points" = "Points";
+        phantom: "glyphcraftTtDebugger.phantom" = "Phantom points";
+        twilight: "glyphcraftTtDebugger.twilight" = "Twilight points";
+        storage: "glyphcraftTtDebugger.storage" = "Storage";
+        cvt: "glyphcraftTtDebugger.cvt" = "Control values";
         /// The summary of rows past the limit.
-        more: template "fontcraftTtDebugger.more" = "… {count} more";
+        more: template "glyphcraftTtDebugger.more" = "… {count} more";
         /// Status lines.
-        failed: template "fontcraftTtDebugger.failed" = "Step {step}: {error}";
-        hinting_off: "fontcraftTtDebugger.hintingOff" = "The font's programs turn hinting off at this size; the glyph program does not run.";
-        finished: template "fontcraftTtDebugger.finished" = "Finished after {step} steps";
-        next: template "fontcraftTtDebugger.next" = "Step {step}, call depth {depth}: next {instruction} at {pc}{place}";
-        in_program: template "fontcraftTtDebugger.inProgram" = " in the {program} program";
+        failed: template "glyphcraftTtDebugger.failed" = "Step {step}: {error}";
+        hinting_off: "glyphcraftTtDebugger.hintingOff" = "The font's programs turn hinting off at this size; the glyph program does not run.";
+        finished: template "glyphcraftTtDebugger.finished" = "Finished after {step} steps";
+        next: template "glyphcraftTtDebugger.next" = "Step {step}, call depth {depth}: next {instruction} at {pc}{place}";
+        in_program: template "glyphcraftTtDebugger.inProgram" = " in the {program} program";
     }
 }
 
@@ -129,7 +129,7 @@ impl DebuggerState {
 }
 
 /// Runs `window.ttDebugger` with `params`: opens or closes the window, changes what it debugs and steps.
-pub fn command(app: &mut FontCraftApp, params: &Value, current: Option<String>) -> Result<(), String> {
+pub fn command(app: &mut GlyphCraftApp, params: &Value, current: Option<String>) -> Result<(), String> {
     let st = &mut app.tt.debugger;
     st.generation = st.generation.wrapping_add(1);
     if params.get("open").and_then(Value::as_bool) == Some(false) {
@@ -447,7 +447,7 @@ impl StackDialog for DebuggerDialog {
     type Result = ();
 
     fn id(&self) -> DialogId {
-        dialog_id("fontcraftTtDebugger")
+        dialog_id("glyphcraftTtDebugger")
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {

@@ -24,15 +24,15 @@ use crate::app::{Msg, ViewMsg};
 craft::ui::words! {
     /// The words of the Related Glyphs & Characters panel.
     pub struct RelatedWords {
-        alternates: "fontcraftRelated.alternates" = "Alternates";
-        components: "fontcraftRelated.components" = "Components";
-        used_by: "fontcraftRelated.usedBy" = "Used as Component In";
-        decomposes_into: "fontcraftRelated.decomposesInto" = "Decomposes Into";
-        contained_in: "fontcraftRelated.containedIn" = "Contained In";
+        alternates: "glyphcraftRelated.alternates" = "Alternates";
+        components: "glyphcraftRelated.components" = "Components";
+        used_by: "glyphcraftRelated.usedBy" = "Used as Component In";
+        decomposes_into: "glyphcraftRelated.decomposesInto" = "Decomposes Into";
+        contained_in: "glyphcraftRelated.containedIn" = "Contained In";
         /// Shown without a glyph.
-        no_glyph: "fontcraftRelated.noGlyph" = "No glyph selected";
+        no_glyph: "glyphcraftRelated.noGlyph" = "No glyph selected";
         /// Shown when every list is empty.
-        nothing: "fontcraftRelated.nothing" = "Nothing related";
+        nothing: "glyphcraftRelated.nothing" = "Nothing related";
     }
 }
 
@@ -96,17 +96,17 @@ mod tests {
     use craft::host::Host;
     use craft::ui::contract::Tracked;
     use craft::ui::testing::Fixture;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::{Props, show};
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
     use crate::shell::dock::PanelId;
 
     /// The starter font plus `circumflexcomb`, `Acircumflex` (A + circumflexcomb) and `Acircumflex.ss01` (a component
     /// of Acircumflex), with Acircumflex shown and the panel open.
-    fn app() -> FontCraftApp {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    fn app() -> GlyphCraftApp {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         for (name, unicode) in [("circumflexcomb", Some("0302")), ("Acircumflex", Some("00C2")), ("Acircumflex.ss01", None)] {
             app.sent.push(Msg::run("glyph.newGlyph", json!({ "name": name })));
             if let Some(u) = unicode {

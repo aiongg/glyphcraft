@@ -18,7 +18,7 @@
 # - The nine [[parameter]] rows at the end were requested for this file although the appendix
 #   inventory (18-custom-parameters.toml) holds rows with the same names. Merge, do not keep
 #   both; the rows here carry the scope the Interpolation chapter states.
-# - Rows with status "inferred" are FontCraft design (headless equivalents of UI gestures, or
+# - Rows with status "inferred" are GlyphCraft design (headless equivalents of UI gestures, or
 #   queries an agent needs); rows with status "memory" are recalled from the reference app and
 #   are not stated in the handbook chapter.
 
@@ -272,7 +272,7 @@ milestone = "M7"
 summary = "The Weight Class and Width Class of an instance are stored separately from its axis coordinates; changing one never changes the other."
 ref = "Interpolation › Setting up Instances › Static Instances"
 status = "handbook"
-notes = "Documented, not yet observed. fontmake writes an instance's Weight Class to usWeightClass (350 in the planning probe); fontc builds no static instance. FontCraft writes a static instance's location on the weight axis to usWeightClass, as fontmake does, and without a weight axis its Weight Class, as the handbook says; the width the same way (M7.8). M7 plan § 4: M7.7 (test that editing one leaves the other)."
+notes = "Documented, not yet observed. fontmake writes an instance's Weight Class to usWeightClass (350 in the planning probe); fontc builds no static instance. GlyphCraft writes a static instance's location on the weight axis to usWeightClass, as fontmake does, and without a weight axis its Weight Class, as the handbook says; the width the same way (M7.8). M7 plan § 4: M7.7 (test that editing one leaves the other)."
 
 [[behavior]]
 id = "variableFontSetting.wholeFontParameters"
@@ -354,7 +354,7 @@ milestone = "M9"
 summary = "In Edit View a glyph whose layers are incompatible shows a red bar above its ascender line."
 ref = "Interpolation › Outline Compatibility › Identifying Incompatible Outlines"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs (paint_bars) from crates/ui/src/app/models/incompatibility.rs, over every glyph of the tab whose layers cannot interpolate, hidden while Enforce Compatibility Check is present and off. The first difference of each pair of layers, with the layers' names, shows beside the pointer over the bar, and in the status line while that glyph is edited and there is no error or notice to show. A click on the bar edits its glyph and turns Show Master Compatibility on, under the Select and Text tools; under the others the press is the tool's."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs (paint_bars) from crates/ui/src/app/models/incompatibility.rs, over every glyph of the tab whose layers cannot interpolate, hidden while Enforce Compatibility Check is present and off. The first difference of each pair of layers, with the layers' names, shows beside the pointer over the bar, and in the status line while that glyph is edited and there is no error or notice to show. A click on the bar edits its glyph and turns Show Master Compatibility on, under the Select and Text tools; under the others the press is the tool's."
 guesses = [
   "The bar spans the glyph's advance a few screen points above the ascender, a few points high. Settle by measuring it in a screenshot of the reference app.",
   "The reason under the pointer, in the status line, and the click on the bar are ours; the handbook gives the bar no action. Settle by hovering and clicking the bar in the reference app.",
@@ -370,7 +370,7 @@ milestone = "M9"
 summary = "A built-in Smart Filter named Incompatible masters lists every glyph whose masters cannot interpolate. Requires a glyph predicate for master compatibility in the smart-filter engine."
 ref = "Interpolation › Outline Compatibility › Identifying Incompatible Outlines"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: fontcraft_glyphquery::default_filters gives the Filters section this filter (rule Master Compatible is false) until the user changes the section; the first change stores it with the rest, so it can be renamed or removed."
+notes = "Documented, not yet observed. GlyphCraft: glyphcraft_glyphquery::default_filters gives the Filters section this filter (rule Master Compatible is false) until the user changes the section; the first change stores it with the rest, so it can be renamed or removed."
 guesses = [
   "The filter lists incompatible glyphs even while Enforce Compatibility Check is off, which hides only the red indicators. Settle by turning the parameter off in the reference app and selecting the filter.",
 ]
@@ -414,7 +414,7 @@ status = "inferred"
 guesses = [
   "The 20° warning measures the angle of each segment's chord from its start node to its end node; settle with the Master Compatibility view on a segment that turns by 19° and 21°.",
 ]
-notes = "FontCraft does not yet warn about crossing shape correspondences; the command reports shape count and kind, node count, segment type, component glyph and anchor differences, and the angle warnings."
+notes = "GlyphCraft does not yet warn about crossing shape correspondences; the command reports shape count and kind, node count, segment type, component glyph and anchor differences, and the angle warnings."
 observe = [
   "In F5 (incompatible), open the glyphs whose segment turns by 19° and by 21° between masters: note the segment colours of each.",
 ]
@@ -470,7 +470,7 @@ milestone = "M9"
 summary = "Shows every path and component of every layer of the current glyph and lets the shapes be rearranged until all layers use the same order. The exact layout and whether it colours shapes like Master Compatibility view are not described."
 ref = "Interpolation › Outline Compatibility › Reordering Shapes"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/panels/shape_order.rs, shown by window.shapeOrder. One column per master layer, each followed by its master's intermediate and alternate layers; numbered thumbnails in stacking order, each shape in a colour that follows its index over the dim layer. Dropping a thumbnail on another in the same column runs glyph.setShapeOrder for that layer. The window follows the glyph being edited unless it is opened on a named glyph. In crates/ui it is the dock panel `shapeOrder` (crates/ui/src/panels/shape_order.rs): one section per layer in the same order, each a list of rows with the thumbnail and the shape's index and kind; a row dropped between two others, or moved with the list's reorder keys, runs glyph.setShapeOrder; the tints are the Master Compatibility view's."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/panels/shape_order.rs, shown by window.shapeOrder. One column per master layer, each followed by its master's intermediate and alternate layers; numbered thumbnails in stacking order, each shape in a colour that follows its index over the dim layer. Dropping a thumbnail on another in the same column runs glyph.setShapeOrder for that layer. The window follows the glyph being edited unless it is opened on a named glyph. In crates/ui it is the dock panel `shapeOrder` (crates/ui/src/panels/shape_order.rs): one section per layer in the same order, each a list of rows with the thumbnail and the shape's index and kind; a row dropped between two others, or moved with the list's reorder keys, runs glyph.setShapeOrder; the tints are the Master Compatibility view's."
 guesses = [
   "The window opens from Window › Shape Order; Filter › Shape Order keeps the one-layer dialog. Choosing Filter › Shape Order in the reference app opens the all-layers window, so the two may have to merge.",
   "Columns run left to right, one per layer, thumbnails top to bottom with shape 0 on top; seeing the window would settle the layout.",
@@ -492,7 +492,7 @@ milestone = "M9"
 summary = "Toggles an Edit View mode that draws the current glyph's paths, components and anchors for all masters at once with correspondence lines and compatibility colours."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The toggle is a shell command (crates/ui/src/canvas/compatibility.rs)."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The toggle is a shell command (crates/ui/src/canvas/compatibility.rs)."
 guesses = [
   "Shape tints cycle through the twelve colour-label colours by shape index, as the Shape Order window's do; settle by observing the view with thirteen shapes.",
 ]
@@ -520,7 +520,7 @@ milestone = "M9"
 summary = "The Edit View overlay switched on by Show Master Compatibility. It visualises shape order, start nodes, anchors and per-segment compatibility across masters and allows fixing mismatched correspondences by dragging line ends."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph."
 guesses = [
   "The edited layer stays in place and every other source layer is drawn beside it in source order (master layers, then intermediate layers), each starting a quarter em after the previous layer's advance and a twelfth of an em higher, so the connecting lines slant. Settle by opening the view on a glyph with three masters.",
   "Shape tints are drawn as wide translucent strokes along each shape's outline and components also get a checkered fill. Settle by comparing a screenshot of the reference app's view.",
@@ -536,7 +536,7 @@ milestone = "M9"
 summary = "Each path and component is tinted according to its position in the shape order, so the shape with index n has the same colour on every master; components additionally get a checkered pattern. The palette itself is not specified."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. A component's fill is a checkered pattern in its tint (crates/ui/src/canvas/paint/checker.rs)."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. A component's fill is a checkered pattern in its tint (crates/ui/src/canvas/paint/checker.rs)."
 guesses = [
   "The checkered squares are 8 screen points wide and do not scale with the glyph. Settle by zooming in on a component in the reference app's view.",
 ]
@@ -548,7 +548,7 @@ milestone = "M9"
 summary = "On the current layer only, each path shows its shape order index next to its start node, and each component shows its index at its centre."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph."
 guesses = [
   "Indices count from 1, as the texts that name a difference count shapes. Settle by reading the first shape's label in the reference app.",
 ]
@@ -560,7 +560,7 @@ milestone = "M9"
 summary = "Slanted lines join each start node, each shape centre and each anchor to its counterpart on the other masters; anchor lines are dashed. Selecting points draws the lines for those points too."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. Start nodes are each path's first on-curve node; a component's centre is the centre of its outline's bounds."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. Start nodes are each path's first on-curve node; a component's centre is the centre of its outline's bounds."
 guesses = [
   "Lines join the layers of one group in the order they are drawn, one segment between each neighbouring pair; at most 4,000 segments are drawn. Settle by watching the lines with three masters.",
 ]
@@ -572,9 +572,9 @@ milestone = "M9"
 summary = "Segments are green when compatible; yellow when compatible but their angle differs between masters by more than 20°, a hint that a node is missing; red when incompatible because the other master has no such segment or the types differ (curve against line). After a missing node all following segments of that path turn red."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. A segment is red when another layer of its group lacks the path or when the first node whose kind, count or closedness differs is the segment's end or one of its handles, so every later segment is red too; otherwise it is yellow when its chord turns by more than 20 degrees against another layer of the group."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. A segment is red when another layer of its group lacks the path or when the first node whose kind, count or closedness differs is the segment's end or one of its handles, so every later segment is red too; otherwise it is yellow when its chord turns by more than 20 degrees against another layer of the group."
 guesses = [
-  "The angle compared is the chord from the segment's first on-curve node to its last, with the threshold fixed at 20 degrees, as `fontcraft_interp::compat` measures its warnings. Settle by bending one segment's handles on one master and watching when it turns yellow.",
+  "The angle compared is the chord from the segment's first on-curve node to its last, with the threshold fixed at 20 degrees, as `glyphcraft_interp::compat` measures its warnings. Settle by bending one segment's handles on one master and watching when it turns yellow.",
 ]
 
 [[behavior]]
@@ -584,7 +584,7 @@ milestone = "M9"
 summary = "For a path, component or anchor that one master lacks, the connecting line runs to that master's (0, 0)."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph."
 
 [[behavior]]
 id = "masterCompatibility.redMismatchLabels"
@@ -593,7 +593,7 @@ milestone = "M9"
 summary = "Components that reference different glyphs and anchors with different names across masters are labelled in red text."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. Component base glyphs are written in red on every layer when the layers of a group disagree on them; an anchor name is written in red on the layers that have it when another layer of the group lacks it."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. Component base glyphs are written in red on every layer when the layers of a group disagree on them; an anchor name is written in red on the layers that have it when another layer of the group lacks it."
 
 [[behavior]]
 id = "masterCompatibility.dragLineEnds"
@@ -602,7 +602,7 @@ milestone = "M9"
 summary = "The ends of connecting lines on layers other than the current one can be dragged onto the end of another line; the two correspondences swap, which reorders shapes (or start nodes) on that layer."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The draggable ends are dots, the one under the pointer has a ring, and the press goes to the view before the tool. Dropping an end within three end radii of another shape's line end on the same layer runs glyph.swapShapes on that layer with the two shapes' indices, one undo step; Escape ends the drag, as another glyph, layer or document and an edit do. Under the tools other than Select and Text the press is the tool's."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The draggable ends are dots, the one under the pointer has a ring, and the press goes to the view before the tool. Dropping an end within three end radii of another shape's line end on the same layer runs glyph.swapShapes on that layer with the two shapes' indices, one undo step; Escape ends the drag, as another glyph, layer or document and an edit do. Under the tools other than Select and Text the press is the tool's."
 guesses = [
   "Only the ends of shape lines (start nodes and component centres) can be dragged; anchor and selected-point lines cannot, and start nodes are not moved within a path. Settle by dragging an anchor line's end in the reference app.",
 ]
@@ -618,7 +618,7 @@ milestone = "M9"
 summary = "Selecting nodes on the current layer shows where the corresponding nodes fall on the other masters, the stated way to locate the cause of a segment mismatch. No command adds or removes the missing node automatically."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. Each selected point of the edited layer gets a line to the node with the same shape and node index on the other layers of its group, to (0, 0) where a layer lacks it; at most 4,000 lines (project_probe in crates/ui/src/app/models/compatibility.rs). The status line names the difference of the segment or line end under the pointer, while it has no error or notice to show."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. Each selected point of the edited layer gets a line to the node with the same shape and node index on the other layers of its group, to (0, 0) where a layer lacks it; at most 4,000 lines (project_probe in crates/ui/src/app/models/compatibility.rs). The status line names the difference of the segment or line end under the pointer, while it has no error or notice to show."
 guesses = [
   "The status line's text is ours. Settle by pointing at a red segment in the reference app's view.",
 ]
@@ -630,7 +630,7 @@ milestone = "M9"
 summary = "Layers can be formally compatible yet interpolate badly when same-index shapes sit in different places on different masters; the view exposes this as crossing connecting lines. Fixes: Correct Path Direction, the Shape Order window, or dragging a line end to the right shape."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The lines of same-index shapes cross; dragging an end to the right shape (masterCompatibility.dragLineEnds) uncrosses them."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The lines of same-index shapes cross; dragging an end to the right shape (masterCompatibility.dragLineEnds) uncrosses them."
 
 [[behavior]]
 id = "masterCompatibility.alternateLayersOffset"
@@ -639,7 +639,7 @@ milestone = "M9"
 summary = "Master Compatibility view also shows intermediate and alternate layers; alternate layers form their own group, separated from the master layers by a gap, because they need only match each other."
 ref = "Interpolation › Switching Shapes › Alternate Layers"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. Each alternate set is a group of its own, drawn after the main sources with three quarters of an em more gap; lines and colours compare a layer only with its own group."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. Each alternate set is a group of its own, drawn after the main sources with three quarters of an em more gap; lines and colours compare a layer only with its own group."
 
 # ───────────────────────────────────────────────────────────────────────────────
 # Intermediate (brace) layers and virtual masters
@@ -763,7 +763,7 @@ milestone = "M9"
 summary = "In a variable font an intermediate layer adds variation data only for its own glyph; static instances interpolate that glyph with the extra support point. Components that reference a glyph with intermediate layers are decomposed in variable export by default (Decompose Brace Layers, appendix)."
 ref = "Interpolation › Intermediate Layers; Appendix › Custom Parameters › Decompose Brace Layers"
 status = "handbook"
-notes = "Observed with both oracles on a probe (fontc's `IntermediateLayer.glyphs` plus a composite of `H`): a composite whose base glyph has intermediate layers stays a composite with no variation data of its own. FontCraft keeps such composites as the oracles do, and decomposes them only when Decompose Brace Layers is on (docs/plans/M9.md § 7, question 4 (a), decided by the orchestrator on the owner's behalf); the handbook's default is to decompose them (docs/spec/40-compile.md § 4a)."
+notes = "Observed with both oracles on a probe (fontc's `IntermediateLayer.glyphs` plus a composite of `H`): a composite whose base glyph has intermediate layers stays a composite with no variation data of its own. GlyphCraft keeps such composites as the oracles do, and decomposes them only when Decompose Brace Layers is on (docs/plans/M9.md § 7, question 4 (a), decided by the orchestrator on the owner's behalf); the handbook's default is to decompose them (docs/spec/40-compile.md § 4a)."
 
 [[behavior]]
 id = "virtualMaster.concept"
@@ -803,7 +803,7 @@ milestone = "M9"
 summary = "Editor opened by clicking the value of a Virtual Master parameter; coordinates are entered as for a real master and confirmed with OK. Several virtual masters need several parameters."
 ref = "Interpolation › Intermediate Layers › Virtual Masters"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/dialogs/interp/location.rs, a dialog of font.customParameters.set on an existing Virtual Master row of the font (dialog.open {dialog: \"dialog.virtualMaster\", params: {index}}; index picks the row when there are several). One number field per axis, keyed by the axis name; OK writes an entry for every axis, ordered by axis name. The parameter list does not open it from a click on the value yet."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/dialogs/interp/location.rs, a dialog of font.customParameters.set on an existing Virtual Master row of the font (dialog.open {dialog: \"dialog.virtualMaster\", params: {index}}; index picks the row when there are several). One number field per axis, keyed by the axis name; OK writes an entry for every axis, ordered by axis name. The parameter list does not open it from a click on the value yet."
 guesses = [
   "An axis the stored value leaves out starts at the first master's coordinate; adding a Virtual Master in the reference app would show its starting values.",
 ]
@@ -915,7 +915,7 @@ milestone = "M9"
 summary = "Alternate layers are per glyph, and one must be added under each master so the alternate shape can itself interpolate across the whole designspace; all carry the same range."
 ref = "Interpolation › Switching Shapes › Alternate Layers"
 status = "handbook"
-notes = "The handbook asks for one alternate layer under every master and does not say what happens without one. Both oracles (fontc `glyphs2fontir/src/source.rs`, glyphsLib `builder/bracket_layers.py`) take the master layer where a range set has no layer under a master, and `fontcraft_interp::sources` does the same."
+notes = "The handbook asks for one alternate layer under every master and does not say what happens without one. Both oracles (fontc `glyphs2fontir/src/source.rs`, glyphsLib `builder/bracket_layers.py`) take the master layer where a range set has no layer under a master, and `glyphcraft_interp::sources` does the same."
 
 [[behavior]]
 id = "alternateLayer.bracketLabel"
@@ -1002,7 +1002,7 @@ milestone = "M9"
 summary = "In a variable font, alternate layers are switched on by an OpenType feature whose substitution applies only inside the stated region (a feature variation). The feature is chosen by the Feature for Feature Variations parameter; without it a default is used (the chapter says rlig, the appendix says rvrn). Compiling the alternate outlines as extra glyphs that the feature swaps in is our implementation choice, following fontc and fonttools."
 ref = "Interpolation › Switching Shapes › Alternate Layers"
 status = "handbook"
-notes = "Both oracles default to `rvrn` (fontc `glyphs2fontir/src/source.rs` `make_feature_variations`, glyphsLib `builder/bracket_layers.py`); fontc's comment notes the reference's own tutorial says `rlig`. FontCraft's default is `rvrn` (docs/plans/M9.md § 7, question 2 (a), decided by the orchestrator on the owner's behalf). M9.8b: `compile_variable` builds the alternate glyphs and merges the feature variations into the feature code's GSUB; the variable measure's GSUB variations, kerning and marks match both oracles on the corpus sources with alternate layers, except where a layer has axis rules with every bound empty: both oracles make such a layer an alternate set covering the whole designspace (BlankAlternateLayers, ReverseBracketLayers, ReverseBracketLayersMirror), where FontCraft reads it as the `[]` partner of a master layer with a range (`alternateLayer.onMasterLayer`)."
+notes = "Both oracles default to `rvrn` (fontc `glyphs2fontir/src/source.rs` `make_feature_variations`, glyphsLib `builder/bracket_layers.py`); fontc's comment notes the reference's own tutorial says `rlig`. GlyphCraft's default is `rvrn` (docs/plans/M9.md § 7, question 2 (a), decided by the orchestrator on the owner's behalf). M9.8b: `compile_variable` builds the alternate glyphs and merges the feature variations into the feature code's GSUB; the variable measure's GSUB variations, kerning and marks match both oracles on the corpus sources with alternate layers, except where a layer has axis rules with every bound empty: both oracles make such a layer an alternate set covering the whole designspace (BlankAlternateLayers, ReverseBracketLayers, ReverseBracketLayersMirror), where GlyphCraft reads it as the `[]` partner of a master layer with a range (`alternateLayer.onMasterLayer`)."
 observe = [
   "In F2 (special layers), export the variable font with no Feature for Feature Variations parameter and read GSUB: note the feature that holds the `dollar` swap (rvrn or rlig).",
 ]
@@ -1049,7 +1049,7 @@ milestone = "M9"
 summary = "In Edit View, inserts every master layer of the current glyph into the tab's text, followed by its intermediate and alternate layers, so all can be seen and edited side by side."
 ref = "Interpolation › Editing Multiple Masters › Show All Masters"
 status = "handbook"
-notes = "Built in M9.28 (crates/ui/src/shell/show_all_masters.rs). A text item can have its own layer (`fontcraft_textlayout::Text::set_layer`): the Edit View and the previews space and draw the item with it, and while the item is the edited one (the cursor is before it) its layer is the active layer, which the canvas draws and the tools edit (`canvas::text::sync_layer`). Tabs keep the item layers while another tab shows; edits elsewhere in the text move them with their items. Display strings do not hold them, so a saved document's tabs open without them. Color, backup and other layers are not inserted."
+notes = "Built in M9.28 (crates/ui/src/shell/show_all_masters.rs). A text item can have its own layer (`glyphcraft_textlayout::Text::set_layer`): the Edit View and the previews space and draw the item with it, and while the item is the edited one (the cursor is before it) its layer is the active layer, which the canvas draws and the tools edit (`canvas::text::sync_layer`). Tabs keep the item layers while another tab shows; edits elsewhere in the text move them with their items. Display strings do not hold them, so a saved document's tabs open without them. Color, backup and other layers are not inserted."
 guesses = [
   "The layers go after the edited glyph, which stays, masters first and then the intermediate and alternate layers in the order of the Layers panel; settle by choosing the menu item with one glyph in a tab of the reference app and counting the glyphs.",
   "The cursor stays before the edited glyph, so it stays the edited one; settle in the reference app.",
@@ -1074,7 +1074,7 @@ milestone = "M9"
 summary = "Toggle. While on, switching to another layer the edited one interpolates with keeps the corresponding nodes and shapes selected, matched by index. It has an effect only when the glyph's layers are compatible."
 ref = "Interpolation › Editing Multiple Masters › Keep Layer Selection in Sync"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/canvas/tools/apply.rs, run before the tools see each frame; crates/ui/src/shell/compatibility.rs (carried), run when the tools' target layer changes."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/tools/apply.rs, run before the tools see each frame; crates/ui/src/shell/compatibility.rs (carried), run when the tools' target layer changes."
 guesses = [
   "The selection is carried between two layers of one glyph that interpolate with each other (the master and intermediate layers, or the layers of one alternate set), when the glyph is compatible; nodes, shapes and anchors that resolve on the new layer are kept, guides and annotations are dropped. Settle by switching from a master to an intermediate layer, and between two alternate layers, with the option on.",
 ]
@@ -1089,7 +1089,7 @@ params = "{glyph: name, location: {tag: number}, master?: id} → {glyph, layer,
 area = "interpolation"
 milestone = "M9"
 summary = "Adds an intermediate layer to a glyph at a location in internal coordinates, drawn as the glyph interpolates there, as one undo step; instances at that location stay as they were. Our own command: the headless form of adding a source in the Glyph Sources panel (palette.glyphSources)."
-ref = "FontCraft (no counterpart in the handbook)"
+ref = "GlyphCraft (no counterpart in the handbook)"
 status = "inferred"
 own = true
 notes = "crates/engine/src/cmd/special_layers.rs. A location beyond the masters and virtual masters, or where a source of the glyph already is (an inactive one included), is refused. The new layer holds every axis' coordinate and goes after the last layer of its master; hints, guides and the background are not copied."
@@ -1108,7 +1108,7 @@ params = "{glyph: name | glyphs: [name], layer?: id | layers?: [id], location?: 
 area = "interpolation"
 milestone = "M9"
 summary = "Replaces the content of a master, intermediate or backup layer with the interpolation of the glyph's other sources at that layer's location, as one undo step; used to seed a new master or intermediate layer. Our own command: the handbook copy has no such item."
-ref = "FontCraft (no counterpart in the handbook)"
+ref = "GlyphCraft (no counterpart in the handbook)"
 status = "inferred"
 own = true
 notes = "Verified by the M9 planning pass: the handbook copy names no Re-Interpolate item in the Layers palette, its actions menu or the context menu, so the row is our own. Whether the reference app has such an item is a check for the reference app (docs/plans/M9.md § 8)."
@@ -1199,7 +1199,7 @@ milestone = "M9"
 summary = "Headless form of dragging a knob or handle: sets the intermediate point (one position), the two handles (two positions) or the rotation centre (one position, on a rotation) of a node's interpolation curve."
 ref = "Interpolation › Higher-Order Interpolation › Editing Interpolation Curves"
 status = "inferred"
-notes = "Built in M9.30 (`crates/engine/src/cmd/hoi.rs`). Targets: `glyph`, `layer`, `points` ([shape, node] on that layer) and `axis`; `toward` (up, the default, or down) picks the span from the layer to its neighbour up or down the axis, the next layer with the same coordinates on the other axes. The curve is kept in the node of the span's lower layer, the same [shape, node] on both layers. A font with no axis or fewer than two masters is refused. Documented in the handbook, not yet observed. Two positions are the lower and the upper handle in glyph coordinates, stored as times and amplitudes relative to the line between the node's two positions (`fontcraft_interp::hoi::handles_to_timing`); a node at the same place on both layers is refused. The positions are `positions`, since `points` names the nodes."
+notes = "Built in M9.30 (`crates/engine/src/cmd/hoi.rs`). Targets: `glyph`, `layer`, `points` ([shape, node] on that layer) and `axis`; `toward` (up, the default, or down) picks the span from the layer to its neighbour up or down the axis, the next layer with the same coordinates on the other axes. The curve is kept in the node of the span's lower layer, the same [shape, node] on both layers. A font with no axis or fewer than two masters is refused. Documented in the handbook, not yet observed. Two positions are the lower and the upper handle in glyph coordinates, stored as times and amplitudes relative to the line between the node's two positions (`glyphcraft_interp::hoi::handles_to_timing`); a node at the same place on both layers is refused. The positions are `positions`, since `points` names the nodes."
 guesses = [
   "A curve belongs to the node of the lower layer of a span, so editing the span down from a layer (`toward` down) changes the layer below; settle by bending a node toward the layer below in the reference app and saving.",
   "One position on a node that is not a rotation makes it an intermediate point, as dragging a knob on a straight line does; settle by dragging the knob of a Handles node in the reference app.",
@@ -1218,7 +1218,7 @@ milestone = "M9"
 summary = "With an intermediate point selected in the HOI tool, Return replaces it with two handles for finer control of the curve. Shortcut active only inside the tool."
 ref = "Interpolation › Higher-Order Interpolation › Editing Interpolation Curves"
 status = "handbook"
-notes = "Built in M9.30 (`crates/engine/src/cmd/hoi.rs`). Targets: `glyph`, `layer`, `points` ([shape, node] on that layer) and `axis`; `toward` (up, the default, or down) picks the span from the layer to its neighbour up or down the axis, the next layer with the same coordinates on the other axes. The curve is kept in the node of the span's lower layer, the same [shape, node] on both layers. A font with no axis or fewer than two masters is refused. Documented in the handbook, not yet observed. The handles are those of the cubic equal to the intermediate-point curve (`fontcraft_interp::hoi::point_to_handles`), so the path does not change. Nodes without an intermediate point are left alone; a selection with none is refused."
+notes = "Built in M9.30 (`crates/engine/src/cmd/hoi.rs`). Targets: `glyph`, `layer`, `points` ([shape, node] on that layer) and `axis`; `toward` (up, the default, or down) picks the span from the layer to its neighbour up or down the axis, the next layer with the same coordinates on the other axes. The curve is kept in the node of the span's lower layer, the same [shape, node] on both layers. A font with no axis or fewer than two masters is refused. Documented in the handbook, not yet observed. The handles are those of the cubic equal to the intermediate-point curve (`glyphcraft_interp::hoi::point_to_handles`), so the path does not change. Nodes without an intermediate point are left alone; a selection with none is refused."
 observe = [
   "Press Return on an intermediate point in the reference app and compare the instance halfway before and after: equal means the conversion keeps the path.",
 ]
@@ -1238,7 +1238,7 @@ milestone = "M9"
 summary = "Info-box button that moves a rotation knob to the centre of the bounding box of the node's path, which is also where a new rotation centre starts."
 ref = "Interpolation › Higher-Order Interpolation › Editing Interpolation Curves"
 status = "handbook"
-notes = "Built in M9.30 (`crates/engine/src/cmd/hoi.rs`). Targets: `glyph`, `layer`, `points` ([shape, node] on that layer) and `axis`; `toward` (up, the default, or down) picks the span from the layer to its neighbour up or down the axis, the next layer with the same coordinates on the other axes. The curve is kept in the node of the span's lower layer, the same [shape, node] on both layers. A font with no axis or fewer than two masters is refused. Documented in the handbook, not yet observed. It sets the centre to automatic (`rc = auto`), the midpoint of the centres of the path's bounding boxes on the two layers (`fontcraft_interp::hoi::auto_center`). Nodes without a rotation are left alone; a selection with none is refused."
+notes = "Built in M9.30 (`crates/engine/src/cmd/hoi.rs`). Targets: `glyph`, `layer`, `points` ([shape, node] on that layer) and `axis`; `toward` (up, the default, or down) picks the span from the layer to its neighbour up or down the axis, the next layer with the same coordinates on the other axes. The curve is kept in the node of the span's lower layer, the same [shape, node] on both layers. A font with no axis or fewer than two masters is refused. Documented in the handbook, not yet observed. It sets the centre to automatic (`rc = auto`), the midpoint of the centres of the path's bounding boxes on the two layers (`glyphcraft_interp::hoi::auto_center`). Nodes without a rotation are left alone; a selection with none is refused."
 observe = [
   "Press the centre-bounds button in the reference app's HOI Info box, save, and read the node's `rc`.",
 ]
@@ -1332,7 +1332,7 @@ milestone = "M9"
 summary = "Ordinary interpolation moves each node along a straight line between its positions on two layers at constant speed. HOI replaces the straight line with a curve and thereby may also change the speed profile."
 ref = "Interpolation › Higher-Order Interpolation"
 status = "handbook"
-notes = "Built in M9.29 (`fontcraft_interp::hoi`): a node without a curve, and a Handles curve with the default handles (times 1/3, amplitudes 0), moves in a straight line at constant speed; a glyph without curves interpolates exactly as it did before curves were evaluated. A curve acts on the span between the layer whose node keeps it and the next layer up along its axis that has the same coordinates on the other axes. Its deviation from the straight line is added to the linear result, weighted by the sum of the two layers' interpolation weights, so on a grid of masters it fades linearly along the other axes. Documented in the handbook, not yet observed."
+notes = "Built in M9.29 (`glyphcraft_interp::hoi`): a node without a curve, and a Handles curve with the default handles (times 1/3, amplitudes 0), moves in a straight line at constant speed; a glyph without curves interpolates exactly as it did before curves were evaluated. A curve acts on the span between the layer whose node keeps it and the next layer up along its axis that has the same coordinates on the other axes. Its deviation from the straight line is added to the linear result, weighted by the sum of the two layers' interpolation weights, so on a grid of masters it fades linearly along the other axes. Documented in the handbook, not yet observed."
 guesses = [
   "A curve acts only on its own axis span, weighted by the share its two layers have in the interpolation, and every other axis stays linear; settle by previewing an instance between two curved spans of a two-axis font in the reference app.",
   "Outside its span (an extrapolated instance) a curve adds nothing; settle by exporting an instance beyond the masters of a font with a curve.",
@@ -1367,7 +1367,7 @@ milestone = "M9"
 summary = "Three non-linear types exist: a curve through one intermediate point, a curve steered by two handles, and a rotation about a centre point whose default is the centre of the path's bounding box. Each node may use a different type."
 ref = "Interpolation › Higher-Order Interpolation › Editing Interpolation Curves"
 status = "handbook"
-notes = "The file format stores HOI per node: GlyphsSDK's version 4 description (Apache-2.0) gives the node attribute `hoi`, keyed by axis tag and kept in the lower node of a span, holding an intermediate point (`ip`), a rotation centre and direction (`rc`, `rd`) or a Bézier timing (`tl`, `tu`, `al`, `au`). No corpus source uses it, neither oracle reads it, and no source documents how a variable font encodes it. M9 reads, keeps and writes this data so files round-trip (docs/plans/M9.md § 7, question 5 (b), decided by the orchestrator on the owner's behalf); editing it, drawing it and using it at export are M13's. Built in M9.25: `fontcraft_model::hoi` holds it on the node (`NodeInfo.hoi`, one entry per axis tag, at most `MAX_AXIS_VALUES`, every number finite and within the coordinate range); the version 4 reader types it only when writing it back gives the same text, and keeps anything else as written. Version 2 and 3 files have no equivalent: writing one leaves the data out and reports it. A UFO keeps it as `hoi` with the node's other attribute keys in glyphsLib's `com.schriftgestaltung.Glyphs.nodeUserData.<path>.<node>` lib key; the native file keeps it on the node. Documented in the format description, not yet observed in a file the reference app saved. Built in M9.29 (`fontcraft_interp::hoi::position`): at the fraction `s` of the span, a Point curve is the quadratic Bézier through the intermediate point at `s` = 0.5; Handles (the stored Bézier timing) is the cubic from the lower node through its two handles to the upper node at parameter `s`; Rotation turns about its centre. Static instances, the preview of instances, `interpolation.interpolateGlyph` and re-interpolated layers follow the curves; variable fonts follow them through added sources (M9.33, `hoi.appliesToAllExports`). `point_to_handles` gives the handles of the cubic equal to a Point curve, for converting it with Return."
+notes = "The file format stores HOI per node: GlyphsSDK's version 4 description (Apache-2.0) gives the node attribute `hoi`, keyed by axis tag and kept in the lower node of a span, holding an intermediate point (`ip`), a rotation centre and direction (`rc`, `rd`) or a Bézier timing (`tl`, `tu`, `al`, `au`). No corpus source uses it, neither oracle reads it, and no source documents how a variable font encodes it. M9 reads, keeps and writes this data so files round-trip (docs/plans/M9.md § 7, question 5 (b), decided by the orchestrator on the owner's behalf); editing it, drawing it and using it at export are M13's. Built in M9.25: `glyphcraft_model::hoi` holds it on the node (`NodeInfo.hoi`, one entry per axis tag, at most `MAX_AXIS_VALUES`, every number finite and within the coordinate range); the version 4 reader types it only when writing it back gives the same text, and keeps anything else as written. Version 2 and 3 files have no equivalent: writing one leaves the data out and reports it. A UFO keeps it as `hoi` with the node's other attribute keys in glyphsLib's `com.schriftgestaltung.Glyphs.nodeUserData.<path>.<node>` lib key; the native file keeps it on the node. Documented in the format description, not yet observed in a file the reference app saved. Built in M9.29 (`glyphcraft_interp::hoi::position`): at the fraction `s` of the span, a Point curve is the quadratic Bézier through the intermediate point at `s` = 0.5; Handles (the stored Bézier timing) is the cubic from the lower node through its two handles to the upper node at parameter `s`; Rotation turns about its centre. Static instances, the preview of instances, `interpolation.interpolateGlyph` and re-interpolated layers follow the curves; variable fonts follow them through added sources (M9.33, `hoi.appliesToAllExports`). `point_to_handles` gives the handles of the cubic equal to a Point curve, for converting it with Return."
 observe = [
   "Drag a knob in the HOI tool, then preview the instance halfway between the two layers: note whether the node lies on the intermediate point (a curve through it) or short of it (a control point).",
 ]
@@ -1387,7 +1387,7 @@ milestone = "M9"
 summary = "When the two node positions and the chosen centre do not admit a true circular arc (unequal radii), the rotation is approximated; the method is not described."
 ref = "Interpolation › Higher-Order Interpolation › Editing Interpolation Curves"
 status = "handbook"
-notes = "Built in M9.29 (`fontcraft_interp::hoi`): the angle and the radius about the centre both change linearly with the axis fraction, which is a circular arc when the radii are equal and a spiral between the two positions otherwise. Automatic direction takes the smaller angle; Clockwise and Counterclockwise force the sense. An automatic centre, and a rotation that names none, turn about the midpoint of the centres of the path's bounding boxes on the two layers. Documented in the handbook, not yet observed."
+notes = "Built in M9.29 (`glyphcraft_interp::hoi`): the angle and the radius about the centre both change linearly with the axis fraction, which is a circular arc when the radii are equal and a spiral between the two positions otherwise. Automatic direction takes the smaller angle; Clockwise and Counterclockwise force the sense. An automatic centre, and a rotation that names none, turn about the midpoint of the centres of the path's bounding boxes on the two layers. Documented in the handbook, not yet observed."
 observe = [
   "Give a node a rotation whose centre is nearer one of its two positions, then preview the instance halfway: note the node's distance from the centre and its angle.",
 ]
@@ -1405,7 +1405,7 @@ milestone = "M13"
 summary = "The timing graph plots progress against axis position for the selected curve: a straight diagonal from bottom-left to top-right for linear motion, shallow stretches where the node moves slowly and steep ones where it moves fast. It is derived from the curve and read-only; a white dot animates at constant speed beside a green dot that follows the graph."
 ref = "Interpolation › Higher-Order Interpolation › Interpolation Timing"
 status = "handbook"
-notes = "Moved from M9 to M13 by the M9 plan (docs/plans/M9.md § 7, question 5 (b), decided by the orchestrator on the owner's behalf). The graph's function is built in M9.29: `fontcraft_interp::hoi::timing` and `timing_graph` give the fraction of the curve's length travelled at each axis fraction, measured on a 64-segment polyline; the diagonal for a straight line at constant speed. The Info box shows the graph for the one selected node whose curve has a layer above it on the curve's axis (crates/ui/src/panels/hoi_timing.rs, M9.32): the diagonal faint behind the curve. A linear node's graph is the diagonal (`hoi_of` samples it at 64 points). The dots are drawn while Animate Axis runs (`view.animateAxis`, M9.37): white along the bottom at constant speed, green on the graph."
+notes = "Moved from M9 to M13 by the M9 plan (docs/plans/M9.md § 7, question 5 (b), decided by the orchestrator on the owner's behalf). The graph's function is built in M9.29: `glyphcraft_interp::hoi::timing` and `timing_graph` give the fraction of the curve's length travelled at each axis fraction, measured on a 64-segment polyline; the diagonal for a straight line at constant speed. The Info box shows the graph for the one selected node whose curve has a layer above it on the curve's axis (crates/ui/src/panels/hoi_timing.rs, M9.32): the diagonal faint behind the curve. A linear node's graph is the diagonal (`hoi_of` samples it at 64 points). The dots are drawn while Animate Axis runs (`view.animateAxis`, M9.37): white along the bottom at constant speed, green on the graph."
 guesses = [
   "The dots run only while Animate Axis does and take its sweep as their clock, whichever axis it is on, and the green dot sits on the graph; the handbook has both always moving and does not say where the green one is drawn.",
   "Progress is the fraction of the curve's length travelled; settle by comparing the graph of a Handles curve with zero amplitudes and of a Point curve in the reference app.",
@@ -1421,7 +1421,7 @@ milestone = "M9"
 summary = "HOI curves must be honoured by both the static instance interpolator and the variable font compiler. How the reference encodes them in a variable font is not documented."
 ref = "Interpolation › Higher-Order Interpolation"
 status = "handbook"
-notes = "Static half built in M9.29: static instances (`fontcraft_interp::instance::instance_font`, `InterpOptions::hoi`) follow the curves. Variable half built in M9.33 (`crates/compile/src/var/hoi.rs`), TrueType and CFF2: a glyph whose nodes keep curves gets added sources, drawn as the static instance there, along each curved span (the fewest of 32 equal steps that keep every curved node within 0.5 unit between them) and, where the font would otherwise differ from the instance, at the same axis value beside the span. Composites that hold such a glyph as contours get its sources too. Advances and vertical metrics keep the glyph's own sources; PostScript hints are interpolated at the added ones. Limits: 192 added sources per glyph, 256 locations per font; past them the glyph moves in straight lines, with a warning. Documented in the handbook, not yet observed."
+notes = "Static half built in M9.29: static instances (`glyphcraft_interp::instance::instance_font`, `InterpOptions::hoi`) follow the curves. Variable half built in M9.33 (`crates/compile/src/var/hoi.rs`), TrueType and CFF2: a glyph whose nodes keep curves gets added sources, drawn as the static instance there, along each curved span (the fewest of 32 equal steps that keep every curved node within 0.5 unit between them) and, where the font would otherwise differ from the instance, at the same axis value beside the span. Composites that hold such a glyph as contours get its sources too. Advances and vertical metrics keep the glyph's own sources; PostScript hints are interpolated at the added ones. Limits: 192 added sources per glyph, 256 locations per font; past them the glyph moves in straight lines, with a warning. Documented in the handbook, not yet observed."
 guesses = [
   "A variable font follows the curves through sampled intermediate sources (sparse regions), where the reference may encode them otherwise; settle with the observe step on this row.",
 ]
@@ -1440,7 +1440,7 @@ milestone = "M9"
 summary = "A variable font stores the outlines of one origin master in full and every other master as differences from it. The origin is the first master in the Masters tab unless a Variable Font Origin parameter names another."
 ref = "Interpolation › Variable Font Options › Variable Font Origin"
 status = "handbook"
-notes = "Both oracles pick a different default when no parameter names the origin: the master named by the words all master names share (Regular when none), else the first (fontc `glyphs-reader/src/font.rs` `default_master_idx`, glyphsLib `find_base_style`). FontCraft follows the handbook's first-master rule (docs/plans/M9.md § 7, question 3 (a), decided by the orchestrator on the owner's behalf); the difference from both oracles is in docs/spec/40-compile.md § 4a, and the variable-font measure allow-lists `fvar` defaults and `glyf` where the origins differ."
+notes = "Both oracles pick a different default when no parameter names the origin: the master named by the words all master names share (Regular when none), else the first (fontc `glyphs-reader/src/font.rs` `default_master_idx`, glyphsLib `find_base_style`). GlyphCraft follows the handbook's first-master rule (docs/plans/M9.md § 7, question 3 (a), decided by the orchestrator on the owner's behalf); the difference from both oracles is in docs/spec/40-compile.md § 4a, and the variable-font measure allow-lists `fvar` defaults and `glyf` where the origins differ."
 observe = [
   "In F4 (three named masters), export the variable font without Variable Font Origin and read `fvar`: note whether the default is Light (the first master) or Regular.",
 ]
@@ -1488,7 +1488,7 @@ milestone = "M9"
 summary = "The external range of each exported axis is the span of the masters' Axis Location values, while the internal range is the span of their Axes Coordinates. Between masters the internal-to-external relation is piecewise linear through the master pairs unless Axis Mappings says otherwise."
 ref = "Interpolation › Variable Font Options › Axis Location; Appendix › Custom Parameters › Axis Mappings"
 status = "handbook"
-notes = "Observed with fontmake 3.12.1 on fontc's `glyphs2/AxisMappingsBeyondMasters.glyphs`: an Axis Mappings parameter that reaches beyond the masters widens `fvar` to its ends (wght 300 to 900); fontc 1.0.0 keeps the masters' span (400 to 700), and fontc's later source follows fontmake. FontCraft follows fontmake."
+notes = "Observed with fontmake 3.12.1 on fontc's `glyphs2/AxisMappingsBeyondMasters.glyphs`: an Axis Mappings parameter that reaches beyond the masters widens `fvar` to its ends (wght 300 to 900); fontc 1.0.0 keeps the masters' span (400 to 700), and fontc's later source follows fontmake. GlyphCraft follows fontmake."
 
 [[panel]]
 id = "dialog.axisLocation"
@@ -1500,7 +1500,7 @@ milestone = "M9"
 summary = "Editor opened by clicking the value of an Axis Location parameter on a master; assigns each axis the coordinate the master represents in variable fonts. Layout is not described beyond that."
 ref = "Interpolation › Variable Font Options › Axis Location"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/dialogs/interp/location.rs, a dialog of font.customParameters.set on an existing Axis Location row of a master or instance (dialog.open {dialog: \"dialog.axisLocation\", params: {scope, targets}}). It has one number field per axis, keyed by the axis name; OK writes an entry for every axis, ordered by axis name. The parameter list does not open it from a click on the value yet."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/dialogs/interp/location.rs, a dialog of font.customParameters.set on an existing Axis Location row of a master or instance (dialog.open {dialog: \"dialog.axisLocation\", params: {scope, targets}}). It has one number field per axis, keyed by the axis name; OK writes an entry for every axis, ordered by axis name. The parameter list does not open it from a click on the value yet."
 guesses = [
   "An axis the stored value leaves out starts at the master's or instance's internal coordinate; opening an empty Axis Location in the reference app would show its starting values.",
 ]
@@ -1578,7 +1578,7 @@ milestone = "M9"
 summary = "Three-pane editor opened by clicking the value of an Axis Mappings parameter: axes, the mapping table of the selected axis, and a graphical editor of the same points."
 ref = "Interpolation › Variable Font Options › Axis Mappings"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/dialogs/axis_mappings.rs, opened by axisMappings.showDialog (the font's mappings, or a variable font setting's). Every edit is one axisMappings.* command; the edits made while the dialog is open are previewed together as one command.batch, OK keeps them as one undo step and Cancel gives back the font it opened on. Repeated moves of one point merge into one step. The arrow keys move the selected point while no field or list has focus; a focused coordinate field steps its own value with them, and a focused list moves its selection. Page Down, Page Up, Home and End select the graph's points and Delete or Backspace removes the selected one under the same condition. In the graph a click on a point selects it, a click on the line adds a point there, and a drag moves a point's external value, which the font takes once, when the drag ends."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/dialogs/axis_mappings.rs, opened by axisMappings.showDialog (the font's mappings, or a variable font setting's). Every edit is one axisMappings.* command; the edits made while the dialog is open are previewed together as one command.batch, OK keeps them as one undo step and Cancel gives back the font it opened on. Repeated moves of one point merge into one step. The arrow keys move the selected point while no field or list has focus; a focused coordinate field steps its own value with them, and a focused list moves its selection. Page Down, Page Up, Home and End select the graph's points and Delete or Backspace removes the selected one under the same condition. In the graph a click on a point selects it, a click on the line adds a point there, and a drag moves a point's external value, which the font takes once, when the drag ends."
 guesses = [
   "Page Down, Page Up, Home and End select a point and Delete or Backspace removes it while no field or list has focus; the documentation names the arrow keys only.",
   "The graph puts internal coordinates across and external ones up, so dragging a point up or down changes its external value; seeing the dialog would settle the orientation.",
@@ -1695,7 +1695,7 @@ milestone = "M9"
 summary = "By default the style attributes are derived from the instances: their names and axis coordinates are analysed to obtain per-axis value names. The derivation algorithm is not documented and must be designed and compared against the reference."
 ref = "Interpolation › Variable Font Options › Style Attributes Table"
 status = "handbook"
-notes = "Both oracles reproduce the derivation from the exported fonts they observed: fontc `glyphs2fontir/src/stat.rs` follows glyphsLib `builder/stat.py` (both Apache-2.0, no note of being derived from the reference app's source). FontCraft ports fontc's (docs/plans/M9.md § 3)."
+notes = "Both oracles reproduce the derivation from the exported fonts they observed: fontc `glyphs2fontir/src/stat.rs` follows glyphsLib `builder/stat.py` (both Apache-2.0, no note of being derived from the reference app's source). GlyphCraft ports fontc's (docs/plans/M9.md § 3)."
 observe = [
   "In F6 (style names), export the variable fonts of both documents (without and with an `ital` axis), dump `STAT` and compare it with fontc's for the same sources.",
 ]

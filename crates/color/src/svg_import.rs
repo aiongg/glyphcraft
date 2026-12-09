@@ -21,7 +21,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_geom::Affine;
+use glyphcraft_geom::Affine;
 use usvg::roxmltree;
 
 use crate::svg::matrix;
@@ -257,7 +257,7 @@ fn external_url(text: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_geom::Affine;
+    use glyphcraft_geom::Affine;
 
     use super::import;
     use crate::strike::pick_size;

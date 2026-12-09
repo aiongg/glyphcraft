@@ -9,12 +9,12 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_geom::{Point, Rect, Segment, bounds, round_to_grid};
-use fontcraft_io_pdf as io_pdf;
-use fontcraft_io_svg::clipboard::{self, Fragment, FragmentGuide, FragmentShape, GuideScope as FragmentScope};
-use fontcraft_io_svg::{Placement, glyph_name_for_file, looks_like_eps, looks_like_svg, read_eps, read_svg, shapes_to_svg};
-use fontcraft_model::guide_follow::{place_x, placed_x};
-use fontcraft_model::{Component, Font, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_NAME_LEN, NodeKind, Path, Shape, Transform, metric};
+use glyphcraft_geom::{Point, Rect, Segment, bounds, round_to_grid};
+use glyphcraft_io_pdf as io_pdf;
+use glyphcraft_io_svg::clipboard::{self, Fragment, FragmentGuide, FragmentShape, GuideScope as FragmentScope};
+use glyphcraft_io_svg::{Placement, glyph_name_for_file, looks_like_eps, looks_like_svg, read_eps, read_svg, shapes_to_svg};
+use glyphcraft_model::guide_follow::{place_x, placed_x};
+use glyphcraft_model::{Component, Font, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_NAME_LEN, NodeKind, Path, Shape, Transform, metric};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};

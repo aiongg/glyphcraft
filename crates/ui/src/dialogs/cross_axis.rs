@@ -29,28 +29,28 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::{NumberField, TextField};
 use egui::Ui;
-use fontcraft_engine::cmd::cross_axis::{CrossAxisMapping, CrossAxisMappings, mappings};
-use fontcraft_model::Font;
+use glyphcraft_engine::cmd::cross_axis::{CrossAxisMapping, CrossAxisMappings, mappings};
+use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 
 craft::ui::words! {
     /// The words of the Cross-Axis Mappings window.
     pub struct CrossAxisWords {
-        title: "fontcraftCrossAxis.title" = "Cross-Axis Mappings";
-        description: "fontcraftCrossAxis.description" = "Description";
-        mapping: "fontcraftCrossAxis.mapping" = "Mapping";
-        axes: "fontcraftCrossAxis.axes" = "Axes";
-        input: "fontcraftCrossAxis.input" = "Input";
-        output: "fontcraftCrossAxis.output" = "Output";
-        remove: "fontcraftCrossAxis.remove" = "−";
-        remove_tip: "fontcraftCrossAxis.removeTip" = "Remove this mapping";
-        add: "fontcraftCrossAxis.add" = "New Cross-Axis Mapping";
-        apply: "fontcraftCrossAxis.apply" = "Apply";
-        revert: "fontcraftCrossAxis.revert" = "Revert";
-        no_axes: "fontcraftCrossAxis.noAxes" = "The font has no axes.";
+        title: "glyphcraftCrossAxis.title" = "Cross-Axis Mappings";
+        description: "glyphcraftCrossAxis.description" = "Description";
+        mapping: "glyphcraftCrossAxis.mapping" = "Mapping";
+        axes: "glyphcraftCrossAxis.axes" = "Axes";
+        input: "glyphcraftCrossAxis.input" = "Input";
+        output: "glyphcraftCrossAxis.output" = "Output";
+        remove: "glyphcraftCrossAxis.remove" = "−";
+        remove_tip: "glyphcraftCrossAxis.removeTip" = "Remove this mapping";
+        add: "glyphcraftCrossAxis.add" = "New Cross-Axis Mapping";
+        apply: "glyphcraftCrossAxis.apply" = "Apply";
+        revert: "glyphcraftCrossAxis.revert" = "Revert";
+        no_axes: "glyphcraftCrossAxis.noAxes" = "The font has no axes.";
     }
 }
 
@@ -74,7 +74,7 @@ pub struct CrossAxisState {
     pub open: bool,
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if command.id != ID {
         return Err(format!("no cross-axis command `{}`", command.id));
     }
@@ -88,7 +88,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// The `crossAxisMappings` key of `ui.inspect`: whether the window shows and the active font's mappings.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let mut value = app.session.font().map_or_else(|_| json!({}), |font| mappings(font).to_json());
     if let Value::Object(m) = &mut value {
         m.insert("open".into(), json!(app.view.cross_axis.open));
@@ -248,7 +248,7 @@ pub struct CrossAxisDialog {
 impl CrossAxisDialog {
     pub fn new(model: CrossModel) -> Self {
         let draft = model.read_draft();
-        CrossAxisDialog { id: dialog_id("fontcraftCrossAxis"), model, draft, outbox: Vec::new(), closing: false, open: true }
+        CrossAxisDialog { id: dialog_id("glyphcraftCrossAxis"), model, draft, outbox: Vec::new(), closing: false, open: true }
     }
 }
 
@@ -283,7 +283,7 @@ pub fn view(ui: &mut Ui, m: &CrossModel, draft: &mut Draft, sent: &mut Vec<Msg>)
     Stack::new().show(ui, |ui, _| {
         let typed = TextField::new(words.description.clone(), Bind::given(draft.description.clone()))
             .limit(MAX_DESCRIPTION)
-            .id_salt("fontcraftCrossAxis.description")
+            .id_salt("glyphcraftCrossAxis.description")
             .show(ui);
         if let Some(text) = typed.events.value() {
             draft.description = text.clone();
@@ -332,7 +332,7 @@ fn card_view(
 ) {
     let number = i.saturating_add(1);
     Row::new().show(ui, |ui, _| {
-        let out = Disclosure::new(Bind::given(card.open)).label(words.axes.clone()).id_salt(("fontcraftCrossAxis.open", i)).show(ui);
+        let out = Disclosure::new(Bind::given(card.open)).label(words.axes.clone()).id_salt(("glyphcraftCrossAxis.open", i)).show(ui);
         if let Some(open) = out.events.committed() {
             card.open = *open;
             if craft_ext::ui::contract::held_mods(ui.ctx()).alt {
@@ -343,12 +343,12 @@ fn card_view(
         let typed = TextField::new(name.clone(), Bind::given(card.description.clone()))
             .placeholder(name)
             .limit(MAX_DESCRIPTION)
-            .id_salt(("fontcraftCrossAxis.cardDescription", i))
+            .id_salt(("glyphcraftCrossAxis.cardDescription", i))
             .show(ui);
         if let Some(text) = typed.events.value() {
             card.description = text.clone();
         }
-        if Button::new(words.remove.clone()).tooltip(words.remove_tip.clone()).id_salt(("fontcraftCrossAxis.remove", i)).show(ui).clicked() {
+        if Button::new(words.remove.clone()).tooltip(words.remove_tip.clone()).id_salt(("glyphcraftCrossAxis.remove", i)).show(ui).clicked() {
             *remove = Some(i);
         }
     });
@@ -364,14 +364,14 @@ fn card_view(
                     Row::new().show(ui, |ui, _| {
                         let tick = Checkbox::new(Bind::given(cell.on))
                             .label(Label::from(axis.clone()))
-                            .id_salt(("fontcraftCrossAxis.on", i, side.as_str(), k))
+                            .id_salt(("glyphcraftCrossAxis.on", i, side.as_str(), k))
                             .show(ui);
                         if let Some(on) = tick.events.committed() {
                             cell.on = *on;
                         }
                         let field = NumberField::new(Label::from(format!("{axis} {}", side.as_str())), Bind::given(Some(cell.value)))
                             .enabled(cell.on)
-                            .id_salt(("fontcraftCrossAxis.value", i, side.as_str(), k))
+                            .id_salt(("glyphcraftCrossAxis.value", i, side.as_str(), k))
                             .show(ui);
                         if let Some(Some(v)) = field.edit.events.committed()
                             && v.is_finite()
@@ -386,7 +386,7 @@ fn card_view(
 }
 
 /// Opens, refreshes or closes the window to match [`CrossAxisState`] and the active font, and posts Apply.
-pub fn run_dialog(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if host.take::<CrossAxisDialog>().is_some() && app.view.cross_axis.open {
         app.sent.push(Msg::Shell(CommandRef::with_params(ID, json!({"open": false}))));
     }
@@ -418,18 +418,18 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::testing::Fixture;
-    use fontcraft_engine::Session;
-    use fontcraft_model::Axis;
+    use glyphcraft_engine::Session;
+    use glyphcraft_model::Axis;
 
     use super::*;
     use crate::app::APP;
     use crate::control;
 
-    fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+    fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
         control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
     }
 
-    fn variable_app() -> FontCraftApp {
+    fn variable_app() -> GlyphCraftApp {
         let mut font = Font::new("Cross");
         font.axes = Arc::new(vec![
             Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() },
@@ -438,10 +438,10 @@ mod tests {
         Arc::make_mut(&mut font.masters)[0].location = vec![400.0, 100.0];
         let mut session = Session::new();
         session.add_document(font, None).unwrap();
-        FontCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()))
+        GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()))
     }
 
-    fn model(app: &FontCraftApp) -> CrossModel {
+    fn model(app: &GlyphCraftApp) -> CrossModel {
         let doc = app.session.active().unwrap();
         CrossModel::of(&doc.font, (doc.id, doc.revision))
     }
@@ -488,10 +488,10 @@ mod tests {
 
     #[test]
     fn window_cross_axis_mappings_needs_a_document() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         call(&mut app, "engine.execute", json!({"command": ID, "params": {}}));
         assert_eq!(call(&mut app, "ui.inspect", json!({}))["crossAxisMappings"]["mappings"], json!([]));
-        let mut empty = FontCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(APP).build()));
+        let mut empty = GlyphCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(APP).build()));
         assert!(control::dispatch(&mut empty, "engine.execute", &json!({"command": ID, "params": {}})).is_err(), "no document, no window");
         assert!(!empty.view.cross_axis.open);
     }

@@ -1,6 +1,6 @@
 //! Painted paths as glyph paths: placement, contours, smooth nodes and the stroke width.
 
-use fontcraft_model::{Dimension, MAX_COORDINATE, Node, NodeKind, Path};
+use glyphcraft_model::{Dimension, MAX_COORDINATE, Node, NodeKind, Path};
 
 use crate::content::{PageDrawing, Painted, Pt, Seg};
 use crate::{MAX_PDF_NODES, MAX_PDF_PATHS, PdfError, Placement};

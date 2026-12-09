@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_geom::{Point, Vec2};
+use glyphcraft_geom::{Point, Vec2};
 
 use crate::contour::{Contour, Node, NodeKind, RNode, Ring, round_to_grid};
 use crate::graph::{Graph, Rewired, assemble};
@@ -254,7 +254,7 @@ mod tests {
     use super::*;
     use crate::coverage_difference;
     use crate::fixtures::rect;
-    use fontcraft_geom::{BezPath, Shape};
+    use glyphcraft_geom::{BezPath, Shape};
 
     fn bez(cs: &[Contour]) -> Vec<BezPath> {
         cs.iter().map(|c| c.to_bez().unwrap()).collect()

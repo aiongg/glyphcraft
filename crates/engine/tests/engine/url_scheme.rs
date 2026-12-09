@@ -1,10 +1,10 @@
-//! The URL scheme (`url.open`): fontcraft://show/ URLs open files and list the glyph layers to
+//! The URL scheme (`url.open`): glyphcraft://show/ URLs open files and list the glyph layers to
 //! show; every other URL is refused and changes nothing.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -12,7 +12,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-url-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-url-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -65,10 +65,10 @@ fn url_show_example_opens_two_files_with_their_layers() {
     // The reference's own example: two files, repeated layers on the first glyph, a production
     // name in the second file.
     let dir = temp("example");
-    let (one, master, backup) = write_font(&dir, "One.fontcraft");
-    let (two, master2, _) = write_font(&dir, "Two.fontcraft");
+    let (one, master, backup) = write_font(&dir, "One.glyphcraft");
+    let (two, master2, _) = write_font(&dir, "Two.glyphcraft");
     let url = format!(
-        "fontcraft://show/?path={}&glyph=A&layer={backup}&layer={master}&glyph=B&path={}&glyph=Gbreve&production=uni01F4",
+        "glyphcraft://show/?path={}&glyph=A&layer={backup}&layer={master}&glyph=B&path={}&glyph=Gbreve&production=uni01F4",
         enc(&one),
         enc(&two)
     );
@@ -90,10 +90,10 @@ fn url_show_example_opens_two_files_with_their_layers() {
 #[test]
 fn url_show_production_names_and_default_layer() {
     let dir = temp("production");
-    let (path, master, _) = write_font(&dir, "Font.fontcraft");
+    let (path, master, _) = write_font(&dir, "Font.glyphcraft");
     let mut s = Session::new();
     // A glyph without a production name of its own is found by its name; G by uni01F4.
-    let url = format!("fontcraft://show?path={}&production=uni01F4&production=B&glyph=c", enc(&path));
+    let url = format!("glyphcraft://show?path={}&production=uni01F4&production=B&glyph=c", enc(&path));
     let reply = run(&mut s, "url.open", json!({ "url": url }));
     assert_eq!(layers(&reply)[0], [pair("G", &master), pair("B", &master), pair("c", &master)]);
     let _ = std::fs::remove_dir_all(&dir);
@@ -102,12 +102,12 @@ fn url_show_production_names_and_default_layer() {
 #[test]
 fn url_show_does_not_reopen_an_open_file() {
     let dir = temp("open");
-    let (path, master, _) = write_font(&dir, "Open.fontcraft");
+    let (path, master, _) = write_font(&dir, "Open.glyphcraft");
     let mut s = Session::new();
     run(&mut s, "file.open", json!({ "path": path }));
     run(&mut s, "glyph.newGlyph", json!({ "name": "A.alt" }));
     run(&mut s, "file.new", json!({}));
-    let url = format!("fontcraft://show/?path={}&glyph=A.alt", enc(&path));
+    let url = format!("glyphcraft://show/?path={}&glyph=A.alt", enc(&path));
     let reply = run(&mut s, "url.open", json!({ "url": url }));
     // No second copy; the unsaved glyph is still there and becomes the active document's.
     assert_eq!(s.documents().len(), 2);
@@ -122,12 +122,12 @@ fn url_show_percent_decodes_values() {
     let root = temp("decode");
     let dir = root.join("Schrift ü+1");
     std::fs::create_dir_all(&dir).unwrap();
-    let (path, _, backup) = write_font(&dir, "My Font.fontcraft");
+    let (path, _, backup) = write_font(&dir, "My Font.glyphcraft");
     let mut s = Session::new();
     // The scheme and action in capitals, a literal `+` kept as a plus sign, lower-case hex digits.
     let first = backup.bytes().next().unwrap();
     let layer = format!("%{first:02x}{}", backup.get(1..).unwrap());
-    let url = format!("FontCraft://SHOW/?path={}&glyph=%41&layer={layer}", enc(&path).replace("%2B", "+"));
+    let url = format!("GlyphCraft://SHOW/?path={}&glyph=%41&layer={layer}", enc(&path).replace("%2B", "+"));
     let reply = run(&mut s, "url.open", json!({ "url": url }));
     assert_eq!(layers(&reply)[0], [pair("A", &backup)]);
     assert_eq!(s.doc().unwrap().path.as_deref(), Some(path.as_path()));
@@ -137,10 +137,10 @@ fn url_show_percent_decodes_values() {
 #[test]
 fn url_show_skips_unknown_glyphs_and_layers_with_warnings() {
     let dir = temp("unknown");
-    let (path, master, _) = write_font(&dir, "Font.fontcraft");
+    let (path, master, _) = write_font(&dir, "Font.glyphcraft");
     let mut s = Session::new();
     let url = format!(
-        "fontcraft://show/?glyph=A&path={}&layer=early&glyph=A&glyph=nosuch&layer=x&glyph=B&layer=nolayer&layer={master}&colour=red&path=relative/Font.fontcraft&glyph=A",
+        "glyphcraft://show/?glyph=A&path={}&layer=early&glyph=A&glyph=nosuch&layer=x&glyph=B&layer=nolayer&layer={master}&colour=red&path=relative/Font.glyphcraft&glyph=A",
         enc(&path)
     );
     let reply = run(&mut s, "url.open", json!({ "url": url }));
@@ -157,25 +157,25 @@ fn url_show_skips_unknown_glyphs_and_layers_with_warnings() {
 #[test]
 fn url_show_refuses_other_urls_and_changes_nothing() {
     let dir = temp("refuse");
-    let (path, _, _) = write_font(&dir, "Font.fontcraft");
+    let (path, _, _) = write_font(&dir, "Font.glyphcraft");
     let p = enc(&path);
     let mut s = Session::new();
     let refused = [
-        format!("fontcraft://run/?command=file.save&path={p}"),
-        format!("fontcraft://show/extra?path={p}"),
-        format!("fontcraft:show?path={p}"),
+        format!("glyphcraft://run/?command=file.save&path={p}"),
+        format!("glyphcraft://show/extra?path={p}"),
+        format!("glyphcraft:show?path={p}"),
         format!("https://show/?path={p}"),
-        format!("fontcraft://show/?path={p}#top"),
-        format!("fontcraft://show/?path={p}&glyph=%4"),
-        format!("fontcraft://show/?path={p}&glyph=%ZZ"),
-        format!("fontcraft://show/?path={p}&glyph=%FF"),
-        format!("fontcraft://show/?path={p}&glyph=A%00"),
-        format!("fontcraft://show/?path={p}&glyph=A B"),
-        format!("fontcraft://show/?path={p}&glyph={}", "A".repeat(64 * 1024)),
-        format!("fontcraft://show/?{}", "path=/x&".repeat(65)),
-        format!("fontcraft://show/?path={p}&glyph=A{}", "&layer=x".repeat(65)),
-        "fontcraft://show/".to_string(),
-        "fontcraft://show/?path=/no/such/dir/Font.fontcraft".to_string(),
+        format!("glyphcraft://show/?path={p}#top"),
+        format!("glyphcraft://show/?path={p}&glyph=%4"),
+        format!("glyphcraft://show/?path={p}&glyph=%ZZ"),
+        format!("glyphcraft://show/?path={p}&glyph=%FF"),
+        format!("glyphcraft://show/?path={p}&glyph=A%00"),
+        format!("glyphcraft://show/?path={p}&glyph=A B"),
+        format!("glyphcraft://show/?path={p}&glyph={}", "A".repeat(64 * 1024)),
+        format!("glyphcraft://show/?{}", "path=/x&".repeat(65)),
+        format!("glyphcraft://show/?path={p}&glyph=A{}", "&layer=x".repeat(65)),
+        "glyphcraft://show/".to_string(),
+        "glyphcraft://show/?path=/no/such/dir/Font.glyphcraft".to_string(),
     ];
     for url in refused {
         let shown: String = url.chars().take(80).collect();
@@ -189,7 +189,7 @@ fn url_show_refuses_other_urls_and_changes_nothing() {
 #[test]
 fn url_open_takes_the_request_as_files() {
     let dir = temp("files");
-    let (path, master, backup) = write_font(&dir, "Font.fontcraft");
+    let (path, master, backup) = write_font(&dir, "Font.glyphcraft");
     let mut s = Session::new();
     let reply = run(
         &mut s,

@@ -1,7 +1,7 @@
 //! MATH and BASE data (M13.47): `font.setMathData` and `font.setBaselines`.
 //!
-//! The math data lives where glyphsLib and ufo2ft read it (`fontcraft_compile::math` has the
-//! table of keys), so `.glyphs` and UFO sources keep it and both FontCraft and the reference
+//! The math data lives where glyphsLib and ufo2ft read it (`glyphcraft_compile::math` has the
+//! table of keys), so `.glyphs` and UFO sources keep it and both GlyphCraft and the reference
 //! compilers write the same `MATH` table:
 //!
 //! | Data | `.glyphs`, native | UFO |
@@ -19,19 +19,19 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use fontcraft_compile::math::{
+use glyphcraft_compile::math::{
     CONSTANTS_KEY, EXTENDED_SHAPE_KEY, GlyphVariants, ITALIC_ANCHOR, KERN_SIDES, KernSide, MAX_KERN_POINTS, MAX_MATH_VALUE, MAX_PARTS, MAX_VARIANTS,
     Part, TOP_ACCENT_ANCHOR, VARIANTS_KEY, is_constant, is_extended_shape, kern_side, number_value, stored_constants, stored_variants,
 };
-use fontcraft_model::plist::{Array, Dict, Number, Str, Value as PValue};
-use fontcraft_model::{Anchor, Font, MAX_GLYPHS, Snippet, is_ufo_family};
+use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PValue};
+use glyphcraft_model::{Anchor, Font, MAX_GLYPHS, Snippet, is_ufo_family};
 use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::params::{Params, kind};
 
 /// The math data types the dialogs and agents read.
-pub use fontcraft_compile::math::{GlyphVariants as MathVariants, KernSide as MathKernSide, Part as AssemblyPart};
+pub use glyphcraft_compile::math::{GlyphVariants as MathVariants, KernSide as MathKernSide, Part as AssemblyPart};
 
 /// The prefix `font.setBaselines` adds when no entry holds a `BASE` block.
 pub const BASE_ENTRY: &str = "Baselines";

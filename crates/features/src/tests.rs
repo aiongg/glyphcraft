@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::Font;
-use fontcraft_spacing::kerning::{Direction, GroupSide, KernIndex};
+use glyphcraft_model::Font;
+use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex};
 use read_fonts::tables::gpos::{PairPos, PositionSubtables};
 use read_fonts::tables::layout::LookupFlag;
 use read_fonts::{FontRef, TableProvider};
@@ -275,7 +275,7 @@ fn a_font_without_pairs_gets_no_table() {
 fn the_feature_writer_setting_decides_which_kern_features_are_written() {
     use crate::kern_tags;
     let tags = |text: Option<&str>| {
-        let value = text.map(|t| fontcraft_model::plist::openstep::parse_value(t).unwrap());
+        let value = text.map(|t| glyphcraft_model::plist::openstep::parse_value(t).unwrap());
         let mut warnings = Vec::new();
         (kern_tags(value.as_ref(), &mut warnings), warnings.len())
     };

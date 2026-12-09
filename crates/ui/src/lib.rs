@@ -1,8 +1,8 @@
-//! FontCraft's user interface on the craft framework (`docs/ui.md`).
+//! GlyphCraft's user interface on the craft framework (`docs/ui.md`).
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`app`] | `FontCraftApp`: the engine session, the host, the command catalog, the message queue and the view models |
+//! | [`app`] | `GlyphCraftApp`: the engine session, the host, the command catalog, the message queue and the view models |
 //! | [`shell`] | the window: title and menu bar, tool rail, options and status bars, the dock and its `PanelId`s |
 //! | [`panels`] | one module per panel: its props, its view function and its words |
 //! | [`canvas`] | the document area: the camera, the paint layers and the slot for the active tool |
@@ -21,7 +21,7 @@ pub mod shell;
 #[cfg(test)]
 pub mod testing;
 
-pub use app::FontCraftApp;
+pub use app::GlyphCraftApp;
 /// The browser and file-manager calls the desktop app hands over in [`Options`].
 pub use craft_ext::platform::open::Opener;
 
@@ -36,7 +36,7 @@ pub struct Options {
     /// The control channel's listener (`--control PORT`), bound before the window opens.
     pub control: Option<std::net::TcpListener>,
     /// The folders control requests may read from and write to.
-    pub roots: Option<std::sync::Arc<fontcraft_engine::file_access::AutomationRoots>>,
+    pub roots: Option<std::sync::Arc<glyphcraft_engine::file_access::AutomationRoots>>,
     /// Work done each frame beside the UI (External Preview's server).
     pub frame_hook: Option<MakeFrameHook>,
     /// The web server for the TrueType preview page.
@@ -61,7 +61,7 @@ pub struct Options {
     /// Lists the extension modules but runs none (`--safe-mode`).
     pub safe_mode: bool,
     /// The clock behind Last Changed stamps (the system clock on the desktop).
-    pub clock: Option<fontcraft_engine::Clock>,
+    pub clock: Option<glyphcraft_engine::Clock>,
     /// The file or URL named on the command line, opened in place of the Start Window or a new font.
     pub launch: Option<app::startup::Launch>,
     /// The window's title-bar, taskbar and Dock icon; `None` leaves the platform's default.
@@ -80,7 +80,7 @@ pub fn run(options: Options) -> Result<(), String> {
     const WINDOW: [f32; 2] = [1280.0, 800.0];
     const WINDOW_MIN: [f32; 2] = [640.0, 480.0];
     let placement = Arc::new(Mutex::new(window_store(options.settings_dir.as_deref())));
-    let spec = AppSpec::new("fontcraft", "FontCraft", Defaults::new(WINDOW, WINDOW_MIN)).placement(Arc::clone(&placement));
+    let spec = AppSpec::new("glyphcraft", "GlyphCraft", Defaults::new(WINDOW, WINDOW_MIN)).placement(Arc::clone(&placement));
     let icon = options.icon.clone();
     let ran = craft_ext::ui::shell::app::run(spec, icon, move |ctx| open_window(ctx, options)).map_err(|e| e.to_string());
     // The runtime writes the placement once a second; this writes what moved since.
@@ -114,8 +114,8 @@ fn window_store(settings_dir: Option<&std::path::Path>) -> craft::window::restor
 /// The app of the desktop window on `ctx`, set up from `options`: the settings read, the extension folders opened,
 /// the first document or the Start Window, and the control channel listening.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn open_window(ctx: &egui::Context, options: Options) -> FontCraftApp {
-    let mut app = FontCraftApp::open(ctx);
+pub fn open_window(ctx: &egui::Context, options: Options) -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::open(ctx);
     app.session.set_clock(options.clock);
     app.control.roots = options.roots;
     app.frame_hook = options.frame_hook.map(|make| make(ctx));

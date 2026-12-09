@@ -4,29 +4,29 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Component, Font, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Component, Font, Shape};
 use serde_json::{Value, json};
 
 use crate::app::clipboard::{self, PasteKind};
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::control;
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-fn inspect(app: &mut FontCraftApp) -> Value {
+fn inspect(app: &mut GlyphCraftApp) -> Value {
     call(app, "ui.dialog.inspect", json!({}))
 }
 
-fn open(app: &mut FontCraftApp, dialog: &str, params: Value) -> Value {
+fn open(app: &mut GlyphCraftApp, dialog: &str, params: Value) -> Value {
     crate::dialogs::form::open_command(app, &json!({"dialog": dialog, "params": params})).unwrap()
 }
 
 /// Glyphs A, B and C, with a 200-unit square in A, A shown in the glyph panels.
-fn square_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn square_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     for name in ["A", "B", "C"] {
         app.session.execute("glyph.newGlyph", &json!({ "name": name })).ok();
     }
@@ -37,7 +37,7 @@ fn square_app() -> FontCraftApp {
 }
 
 /// [`square_app`] where B uses A as a component and C's left metrics key is `=A`.
-fn referenced_app() -> FontCraftApp {
+fn referenced_app() -> GlyphCraftApp {
     let mut app = square_app();
     app.session
         .edit("references", |f| {
@@ -49,15 +49,15 @@ fn referenced_app() -> FontCraftApp {
     app
 }
 
-fn font(app: &FontCraftApp) -> Arc<Font> {
+fn font(app: &GlyphCraftApp) -> Arc<Font> {
     app.session.doc().unwrap().font.clone()
 }
 
-fn shapes(app: &FontCraftApp, glyph: &str) -> usize {
+fn shapes(app: &GlyphCraftApp, glyph: &str) -> usize {
     font(app).glyph(glyph).map_or(0, |g| g.layers[0].shapes.len())
 }
 
-fn direct(start: fn() -> FontCraftApp, command: &str, params: Value) -> Arc<Font> {
+fn direct(start: fn() -> GlyphCraftApp, command: &str, params: Value) -> Arc<Font> {
     let mut app = start();
     app.session.execute(command, &params).unwrap();
     font(&app)
@@ -175,7 +175,7 @@ fn a_paste_far_outside_the_glyph_asks_to_move_it() {
 }
 
 /// [`square_app`] with Font View showing and `glyphs` selected in it.
-fn font_view_app(glyphs: &[&str]) -> FontCraftApp {
+fn font_view_app(glyphs: &[&str]) -> GlyphCraftApp {
     let mut app = square_app();
     app.sent.push(Msg::Shell(CommandRef::with_params("fontView.setSelection", json!({ "glyphs": glyphs }))));
     app.sent.push(Msg::Shell(CommandRef::new("fontView.show")));

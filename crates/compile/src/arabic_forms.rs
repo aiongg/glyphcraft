@@ -11,7 +11,7 @@
 
 use std::ops::RangeInclusive;
 
-use fontcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::glyphdata::GlyphData;
 
 /// Arabic Presentation Forms-A (from its first Arabic character) and Forms-B.
 pub const RANGES: [RangeInclusive<u32>; 2] = [0xFB50..=0xFDFF, 0xFE70..=0xFEFF];

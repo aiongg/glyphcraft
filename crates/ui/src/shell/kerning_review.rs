@@ -3,22 +3,22 @@
 //! the edited pair through its kerning group (`kerning.stepGroupMember`).
 //!
 //! The panel keeps two work lists, pairs and phrases, each the built-in list until a list is loaded
-//! ([`fontcraft_engine::cmd::pair_list`] reads them). The mode picks the list shown; `auto` shows pairs while the edit
+//! ([`glyphcraft_engine::cmd::pair_list`] reads them). The mode picks the list shown; `auto` shows pairs while the edit
 //! view is in text mode and phrases otherwise. A stepped pair row goes into the edit view in place of the pair at the
 //! current glyph (`kerning.showPairInEditView`); a phrase row replaces its text, one line at a time
 //! (`editView.setText`).
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::cmd::pair_list::{MAX_PAIR_LIST_BYTES, PairListRow, builtin, parse_pair_list, read_pair_list_file};
-use fontcraft_engine::model::Font;
-use fontcraft_spacing::kerning::{Position, facing, members};
+use glyphcraft_engine::cmd::pair_list::{MAX_PAIR_LIST_BYTES, PairListRow, builtin, parse_pair_list, read_pair_list_file};
+use glyphcraft_engine::model::Font;
+use glyphcraft_spacing::kerning::{Position, facing, members};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::dock::{self, PanelId};
 use super::params::{flag, quoted, rows as row_list, string};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 /// Glyphs a phrase line may put in the edit view.
 const MAX_LINE_GLYPHS: usize = 1_000;
@@ -146,7 +146,7 @@ impl KerningReviewState {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "kerning.loadPairList" => load(app, p),
@@ -164,7 +164,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// The list a command names with `list`, else the one shown.
-fn list_arg(app: &FontCraftApp, p: &Value) -> Result<bool, String> {
+fn list_arg(app: &GlyphCraftApp, p: &Value) -> Result<bool, String> {
     match string(p, "list")? {
         None => Ok(app.view.kerning_review.shows_pairs(crate::canvas::text::text_mode(&app.view))),
         Some("pairs") => Ok(true),
@@ -173,7 +173,7 @@ fn list_arg(app: &FontCraftApp, p: &Value) -> Result<bool, String> {
     }
 }
 
-fn load(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn load(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let pairs = list_arg(app, p)?;
     let reset = flag(p, "reset")?.unwrap_or(false);
     let (rows, source) = match (string(p, "path")?, string(p, "text")?, reset) {
@@ -220,7 +220,7 @@ fn target(rows: &[PairListRow], current: Option<usize>, line: usize, forward: bo
     }
 }
 
-fn step(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn step(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let pairs = list_arg(app, p)?;
     let rows = app.view.kerning_review.list(pairs).rows(pairs);
     if let Some(picked) = row_list(p, "select", rows.len())? {
@@ -334,7 +334,7 @@ fn show_row(font: &Font, row: &PairListRow, line: usize) -> Result<Vec<Msg>, Str
 
 /// Replaces one glyph of the pair at the edit view's current glyph with the next or previous member of its kerning
 /// group on the side facing the pair.
-fn step_member(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn step_member(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let position = match string(p, "side")? {
         Some("left") => Position::First,
         Some("right") => Position::Second,
@@ -400,7 +400,7 @@ fn row_pairs(font: &Font, all: &[PairListRow], wanted: Vec<usize>) -> Result<Vec
 }
 
 /// The pairs of the Pairs & Phrases panel's pair list: its selected rows, else every row.
-pub fn listed_pairs(app: &FontCraftApp) -> Result<Vec<(String, String)>, String> {
+pub fn listed_pairs(app: &GlyphCraftApp) -> Result<Vec<(String, String)>, String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     let wl = app.view.kerning_review.list(true);
     let all = wl.rows(true);
@@ -408,7 +408,7 @@ pub fn listed_pairs(app: &FontCraftApp) -> Result<Vec<(String, String)>, String>
     Ok(row_pairs(font, &all, wanted)?.into_iter().map(|(_, l, r)| (l, r)).collect())
 }
 
-fn auto_kern(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn auto_kern(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let apply = flag(p, "apply")?.unwrap_or(false);
     if flag(p, "discard")?.unwrap_or(false) {
         if apply {

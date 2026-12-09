@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
-use fontcraft_engine::Session;
-use fontcraft_engine::settings::Reserved;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::settings::Reserved;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -22,7 +22,7 @@ fn fails(s: &mut Session, id: &str, p: Value) -> String {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-export-profiles-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-export-profiles-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -201,7 +201,7 @@ fn save_export_profile_keeps_built_in_profiles_read_only() {
     assert_eq!(s.settings(), &before);
 
     // The settings file keeps the profile.
-    let (reloaded, problems) = fontcraft_engine::settings::UserSettings::load(&s.settings().to_json());
+    let (reloaded, problems) = glyphcraft_engine::settings::UserSettings::load(&s.settings().to_json());
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(reloaded.reserved::<Value>(Reserved::ExportProfiles).unwrap().unwrap()[0]["name"], "Mine");
 
@@ -220,7 +220,7 @@ fn export_with_profiles_writes_cbdt_tables_when_the_profile_asks_for_them() {
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
     s.edit("icolor layer", |font| {
         let mut a = font.glyph_mut("A")?;
-        let mut l = fontcraft_model::Layer::new("m01", 600.0);
+        let mut l = glyphcraft_model::Layer::new("m01", 600.0);
         l.id = "x1".into();
         a.layers.push(l);
         Ok(())
@@ -309,7 +309,7 @@ fn export_artwork_writes_svg_png_and_pdf_per_glyph() {
 fn colour_glyph(s: &mut Session, name: &str, (x0, y0, x1, y1): (f64, f64, f64, f64)) {
     s.edit("Add Color Layer", |font| {
         let mut g = font.glyph_mut(name)?;
-        let mut l = fontcraft_engine::model::Layer::new("m01", 600.0);
+        let mut l = glyphcraft_engine::model::Layer::new("m01", 600.0);
         l.id = "color".into();
         l.info.attrs.full_color = true;
         g.layers.push(l);
@@ -321,19 +321,19 @@ fn colour_glyph(s: &mut Session, name: &str, (x0, y0, x1, y1): (f64, f64, f64, f
 }
 
 /// The PNG picture of glyph `name`'s colour layer at 200 pixels per em, decoded (straight RGBA).
-fn colour_png(s: &mut Session, id: &str, name: &str) -> (fontcraft_engine::imagery::Rgba8, Value) {
+fn colour_png(s: &mut Session, id: &str, name: &str) -> (glyphcraft_engine::imagery::Rgba8, Value) {
     let out = run(s, id, json!({"glyphs": [name], "layer": "color", "format": "png", "pixelsPerEm": 200}));
     let data = base64::engine::general_purpose::STANDARD.decode(out["files"][0]["dataBase64"].as_str().unwrap()).unwrap();
-    (fontcraft_engine::imagery::decode_rgba(&data, 1 << 24).unwrap(), out)
+    (glyphcraft_engine::imagery::decode_rgba(&data, 1 << 24).unwrap(), out)
 }
 
-fn px(img: &fontcraft_engine::imagery::Rgba8, x: u32, y: u32) -> [u8; 4] {
+fn px(img: &glyphcraft_engine::imagery::Rgba8, x: u32, y: u32) -> [u8; 4] {
     let at = ((y * img.width + x) * 4) as usize;
     img.pixels[at..at + 4].try_into().unwrap()
 }
 
 /// The pixel box (left, top, right, bottom, inclusive) of the pixels `keep` accepts.
-fn pixel_box(img: &fontcraft_engine::imagery::Rgba8, keep: impl Fn([u8; 4]) -> bool) -> (u32, u32, u32, u32) {
+fn pixel_box(img: &glyphcraft_engine::imagery::Rgba8, keep: impl Fn([u8; 4]) -> bool) -> (u32, u32, u32, u32) {
     let mut b = (u32::MAX, u32::MAX, 0, 0);
     for y in 0..img.height {
         for x in 0..img.width {
@@ -402,7 +402,7 @@ fn artwork_tiles_a_pattern_image_over_the_fill_and_reports_one_it_cannot_read() 
     let dir = temp("pattern");
     // 400 by 1 image pixels, one per font unit: red then green.
     let pixels: Vec<u8> = (0..400).flat_map(|x| if x < 200 { [255, 0, 0, 255] } else { [0, 255, 0, 255] }).collect();
-    let png = fontcraft_render::Image::from_rgba_premultiplied(400, 1, pixels).unwrap().png().unwrap();
+    let png = glyphcraft_render::Image::from_rgba_premultiplied(400, 1, pixels).unwrap().png().unwrap();
     let file = dir.join("stripes.png");
     std::fs::write(&file, png).unwrap();
 

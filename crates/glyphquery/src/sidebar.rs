@@ -27,9 +27,9 @@ use crate::{
     Env, MAX_ENTRIES, MAX_FILTER_NAME_BYTES, MAX_GROUP_ENTRIES, MAX_GROUP_NESTING, MAX_GROUPS_BYTES, MAX_LANGUAGE_CHARACTERS, MAX_LANGUAGES,
     MAX_PATH_SEGMENTS, QueryError, Subject, fail, short,
 };
-use fontcraft_glyphdata::{Category, GlyphData, SubCategory};
-use fontcraft_model::{data_props, glyph_order};
-use fontcraft_plist::Value as Plist;
+use glyphcraft_glyphdata::{Category, GlyphData, SubCategory};
+use glyphcraft_model::{data_props, glyph_order};
+use glyphcraft_plist::Value as Plist;
 
 /// The scripts the Languages section lists until the user chooses others. Scripts the font has
 /// glyphs for are listed as well.
@@ -214,9 +214,9 @@ pub fn parse_groups(text: &str, data: &GlyphData) -> Result<(Groups, Vec<String>
     }
     let trimmed = text.trim_start_matches('\u{feff}').trim_start();
     let root = if trimmed.starts_with('<') {
-        fontcraft_plist::xmlplist::parse(text).map(|d| d.root)
+        glyphcraft_plist::xmlplist::parse(text).map(|d| d.root)
     } else {
-        fontcraft_plist::openstep::parse(text).map(|d| d.root)
+        glyphcraft_plist::openstep::parse(text).map(|d| d.root)
     }
     .map_err(|e| QueryError(format!("the groups file cannot be read: {e}")))?;
     let Plist::Dict(dict) = root else { return fail("a groups file holds a dictionary with `categories` and `languages` lists") };

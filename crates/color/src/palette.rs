@@ -25,8 +25,8 @@
 //!   palette types and labels. [`store_dark`] stores a palette for dark backgrounds in that form.
 //! - Pure functions; an edit that fails returns an error and changes nothing.
 
-use fontcraft_model::plist::{Array, Dict, Layout, Num, Number, Str, Value};
-use fontcraft_model::{Font, Param};
+use glyphcraft_model::plist::{Array, Dict, Layout, Num, Number, Str, Value};
+use glyphcraft_model::{Font, Param};
 
 use crate::{ColorError, MAX_PALETTE_ROWS, MAX_PALETTES};
 
@@ -528,7 +528,7 @@ mod tests {
 
     use std::sync::Arc;
 
-    use fontcraft_model::plist::openstep;
+    use glyphcraft_model::plist::openstep;
 
     use super::*;
 

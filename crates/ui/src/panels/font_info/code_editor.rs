@@ -55,7 +55,7 @@ use craft_ext::ui::text::{
 };
 use egui::text::CCursor;
 use egui::{Align2, Color32, FontId, Galley, Rect, Response, Sense, Shape, Stroke, TextStyle, Ui, pos2, vec2};
-use fontcraft_engine::features::edit::{HighlightKind, highlight};
+use glyphcraft_engine::features::edit::{HighlightKind, highlight};
 use serde_json::{Value, json};
 
 use super::code_find::{self, FindAction};
@@ -67,14 +67,14 @@ use crate::shell::font_info_tabs::{CompletionAsk, EntryKey, EntryKind, FeatureDr
 craft::ui::words! {
     /// The words of the feature code editor.
     pub struct CodeEditorWords {
-        code: "fontcraftFeatureCode.code" = "Feature Code";
-        automatic_hint: "fontcraftFeatureCode.automaticHint" = "Generated automatically: turn off Generate Feature Automatically to edit the code";
-        line: "fontcraftFeatureCode.line" = "Line";
-        fix: "fontcraftFeatureCode.fix" = "Fix";
-        fix_tip: "fontcraftFeatureCode.fixTip" = "Make the suggested correction";
-        problems: "fontcraftFeatureCode.problems" = "Problems on line";
-        fixable: "fontcraftFeatureCode.fixable" = "a fix is available";
-        details: "fontcraftFeatureCode.details" = "Problem details";
+        code: "glyphcraftFeatureCode.code" = "Feature Code";
+        automatic_hint: "glyphcraftFeatureCode.automaticHint" = "Generated automatically: turn off Generate Feature Automatically to edit the code";
+        line: "glyphcraftFeatureCode.line" = "Line";
+        fix: "glyphcraftFeatureCode.fix" = "Fix";
+        fix_tip: "glyphcraftFeatureCode.fixTip" = "Make the suggested correction";
+        problems: "glyphcraftFeatureCode.problems" = "Problems on line";
+        fixable: "glyphcraftFeatureCode.fixable" = "a fix is available";
+        details: "glyphcraftFeatureCode.details" = "Problem details";
     }
 }
 
@@ -109,7 +109,7 @@ pub fn view(ui: &mut Ui, entry: &EntryPane, room: Room) -> CodeOut {
     let row = ui.ctx().fonts_mut(|fonts| fonts.row_height(&TextStyle::Monospace.resolve(ui.style()))).max(1.0);
     let height = (room.height - used - room.under).max(MIN_CODE_LINES * row);
     let mut out = CodeOut::default();
-    let salt = ("fontcraftFeatureCode.box", entry.key.kind.name(), entry.key.index, entry.key.name.as_str());
+    let salt = ("glyphcraftFeatureCode.box", entry.key.kind.name(), entry.key.index, entry.key.name.as_str());
     super::features_tab::scroll_box(ui, salt, height, |ui| out = field(ui, entry, action, height));
     sent.append(&mut out.sent);
     CodeOut { sent, ..out }
@@ -126,11 +126,11 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
     let key = &entry.key;
     let mut sent = Vec::new();
     // The field's own line height, learnt from how tall it showed: it belongs to the field's style.
-    let line_id = egui::Id::unique("fontcraftFeatureCode.line");
+    let line_id = egui::Id::unique("glyphcraftFeatureCode.line");
     let number_font = TextStyle::Monospace.resolve(ui.style());
     let line = ui.ctx().data(|d| d.get_temp::<f32>(line_id)).unwrap_or_else(|| 1.5 * ui.ctx().fonts_mut(|f| f.row_height(&number_font)));
     let lines = lines_in(height, line);
-    let edit_id = egui::Id::unique(("fontcraftFeatureCode.edit", key.kind.name(), key.index, key.name.as_str()));
+    let edit_id = egui::Id::unique(("glyphcraftFeatureCode.edit", key.kind.name(), key.index, key.name.as_str()));
     let pending: Option<PendingEdit> = ui.ctx().data_mut(|d| {
         let pending = d.get_temp::<PendingEdit>(edit_id);
         d.remove::<PendingEdit>(edit_id);
@@ -142,9 +142,9 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         .sizing(Sizing::FillWidth)
         .limit(None)
         .enabled(!entry.automatic)
-        .id_salt(("fontcraftFeatureCode", key.kind.name(), key.index, key.name.as_str()));
+        .id_salt(("glyphcraftFeatureCode", key.kind.name(), key.index, key.name.as_str()));
     let completer =
-        AsyncCompleter::kept(ui.ctx(), egui::Id::unique(("fontcraftFeatureCode.complete", key.kind.name(), key.index, key.name.as_str())));
+        AsyncCompleter::kept(ui.ctx(), egui::Id::unique(("glyphcraftFeatureCode.complete", key.kind.name(), key.index, key.name.as_str())));
     if let Some(c) = &entry.completion {
         let items = c.items.iter().map(|i| Completion::new(i.label.clone(), i.label.clone())).collect();
         let range = c.items.first().map_or(c.position..c.position, |i| i.start..i.end);
@@ -189,7 +189,7 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
     }
     let env = Env::of(ui);
     let mut typed: Option<String> = None;
-    let runs_id = out.response.id.with("fontcraftFeatureCode.runs");
+    let runs_id = out.response.id.with("glyphcraftFeatureCode.runs");
     let focused = text_focused(ui.ctx(), out.response.id);
     let caret = out.selection(ui.ctx()).filter(|s| focused && s.is_empty()).map(|s| s.caret);
     let found: &[(usize, usize)] = entry.find.as_ref().map(|f| f.here.as_slice()).unwrap_or_default();
@@ -266,7 +266,7 @@ fn follow_selection(ui: &mut Ui, field: &Response, entry: &EntryPane, shown: &st
         }
         sent.push(Msg::View(ViewMsg::FeatureJumped));
     }
-    let seen_id = field.id.with("fontcraftFeatureCode.seenSelection");
+    let seen_id = field.id.with("glyphcraftFeatureCode.seenSelection");
     let now = field.last_selection(&ctx);
     let before = ctx.data(|d| d.get_temp::<Option<TextSelection>>(seen_id));
     if before != Some(now) {
@@ -693,7 +693,7 @@ fn gutter_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
 
 /// The id under which the code field `field` keeps the line whose details are open.
 fn open_line_id(field: &Response) -> egui::Id {
-    field.id.with("fontcraftFeatureCode.details")
+    field.id.with("glyphcraftFeatureCode.details")
 }
 
 /// Paints the gutter left of the code field `field` (`width` wide): the line numbers, and for each line with
@@ -750,7 +750,7 @@ fn gutter(
         if mark.fixable {
             label = format!("{label} ({})", words.fixable.as_str());
         }
-        let response = ui.interact(icon.intersect(clip), field.id.with(("fontcraftFeatureCode.mark", mark.line)), Sense::click());
+        let response = ui.interact(icon.intersect(clip), field.id.with(("glyphcraftFeatureCode.mark", mark.line)), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
         if response.clicked() {
             let opened = open != Some(mark.line);

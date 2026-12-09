@@ -26,35 +26,35 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::text::{NumberField, TextField};
 use egui::{ColorImage, Ui};
-use fontcraft_geom::{Affine, BezPath};
-use fontcraft_render::{Style, render_path};
+use glyphcraft_geom::{Affine, BezPath};
+use glyphcraft_render::{Style, render_path};
 use serde_json::{Map, Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 
 craft::ui::words! {
     /// The words of the Overlay Fonts dialog.
     pub struct OverlayWords {
-        title: "fontcraftOverlay.title" = "Overlay Fonts";
-        font: "fontcraftOverlay.font" = "Font";
-        color: "fontcraftOverlay.color" = "Colour";
-        opacity: "fontcraftOverlay.opacity" = "Opacity";
-        scale: "fontcraftOverlay.scale" = "Scale";
-        offset_x: "fontcraftOverlay.offsetX" = "Offset X";
-        offset_y: "fontcraftOverlay.offsetY" = "Offset Y";
-        remove: "fontcraftOverlay.remove" = "Remove";
-        add: "fontcraftOverlay.add" = "Add Source";
-        output: "fontcraftOverlay.output" = "Output";
-        color_layers: "fontcraftOverlay.colorLayers" = "Colour Layers";
-        masters: "fontcraftOverlay.masters" = "Masters";
-        glyphs: "fontcraftOverlay.glyphs" = "Preview Glyphs";
-        preview: "fontcraftOverlay.preview" = "Preview";
-        overlay: "fontcraftOverlay.overlay" = "Overlay";
+        title: "glyphcraftOverlay.title" = "Overlay Fonts";
+        font: "glyphcraftOverlay.font" = "Font";
+        color: "glyphcraftOverlay.color" = "Colour";
+        opacity: "glyphcraftOverlay.opacity" = "Opacity";
+        scale: "glyphcraftOverlay.scale" = "Scale";
+        offset_x: "glyphcraftOverlay.offsetX" = "Offset X";
+        offset_y: "glyphcraftOverlay.offsetY" = "Offset Y";
+        remove: "glyphcraftOverlay.remove" = "Remove";
+        add: "glyphcraftOverlay.add" = "Add Source";
+        output: "glyphcraftOverlay.output" = "Output";
+        color_layers: "glyphcraftOverlay.colorLayers" = "Colour Layers";
+        masters: "glyphcraftOverlay.masters" = "Masters";
+        glyphs: "glyphcraftOverlay.glyphs" = "Preview Glyphs";
+        preview: "glyphcraftOverlay.preview" = "Preview";
+        overlay: "glyphcraftOverlay.overlay" = "Overlay";
         /// Before the new document's title in the status line.
-        made: "fontcraftOverlay.made" = "Overlay Fonts made";
+        made: "glyphcraftOverlay.made" = "Overlay Fonts made";
         /// After the new font's glyph count.
-        glyph_count: "fontcraftOverlay.glyphCount" = "glyphs";
+        glyph_count: "glyphcraftOverlay.glyphCount" = "glyphs";
     }
 }
 
@@ -249,7 +249,7 @@ pub struct OverlayState {
 
 /// The settings the dialog opens with: one source per open document, and the shown glyph (else the active font's
 /// first three) to preview.
-fn defaults(app: &FontCraftApp) -> Settings {
+fn defaults(app: &GlyphCraftApp) -> Settings {
     let sources = (0..app.session.documents().len().min(MAX_DEFAULT_SOURCES)).map(|i| Source::new(i, i)).collect();
     let glyphs = match &app.view.glyph {
         Some(glyph) => glyph.clone(),
@@ -274,7 +274,7 @@ fn given(params: &Value, mut base: Settings) -> Settings {
     base
 }
 
-fn run_command(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run_command(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = &command.params;
     if params.get("run").and_then(Value::as_bool) == Some(true) {
         let settings = given(params, app.view.overlay_fonts.settings.clone());
@@ -303,7 +303,7 @@ fn run_command(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), Strin
 }
 
 /// Asks `font.overlayPreview` for the open dialog's settings, unless the preview already shows them.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     let state = &app.view.overlay_fonts;
     if !state.open {
         return;
@@ -387,7 +387,7 @@ pub struct OverlayDialog {
 }
 
 impl OverlayDialog {
-    fn new(app: &FontCraftApp) -> OverlayDialog {
+    fn new(app: &GlyphCraftApp) -> OverlayDialog {
         let state = &app.view.overlay_fonts;
         let documents =
             app.session.documents().iter().enumerate().take(MAX_SOURCES).map(|(i, d)| Entry::new(i.to_string(), d.title.clone())).collect();
@@ -426,22 +426,22 @@ impl StackDialog for OverlayDialog {
                 for (at, source) in settings.sources.iter_mut().enumerate() {
                     let _ = Row::new().show(ui, |ui, _| {
                         Select::new(words.font.clone(), Bind::bound(&mut source.font), documents.as_slice())
-                            .id_salt(("fontcraftOverlay.font", at))
+                            .id_salt(("glyphcraftOverlay.font", at))
                             .show(ui);
                         TextField::new(words.color.clone(), Bind::bound(&mut source.color))
                             .limit(MAX_COLOR_CHARS)
-                            .id_salt(("fontcraftOverlay.color", at))
+                            .id_salt(("glyphcraftOverlay.color", at))
                             .show(ui);
                         let numbers = [
-                            (&words.opacity, &mut source.opacity, "fontcraftOverlay.opacity"),
-                            (&words.scale, &mut source.scale, "fontcraftOverlay.scale"),
-                            (&words.offset_x, &mut source.dx, "fontcraftOverlay.offsetX"),
-                            (&words.offset_y, &mut source.dy, "fontcraftOverlay.offsetY"),
+                            (&words.opacity, &mut source.opacity, "glyphcraftOverlay.opacity"),
+                            (&words.scale, &mut source.scale, "glyphcraftOverlay.scale"),
+                            (&words.offset_x, &mut source.dx, "glyphcraftOverlay.offsetX"),
+                            (&words.offset_y, &mut source.dy, "glyphcraftOverlay.offsetY"),
                         ];
                         for (label, value, salt) in numbers {
                             NumberField::new(label.clone(), Bind::bound(value)).id_salt((salt, at)).show(ui);
                         }
-                        if Button::new(words.remove.clone()).id_salt(("fontcraftOverlay.remove", at)).show(ui).clicked() {
+                        if Button::new(words.remove.clone()).id_salt(("glyphcraftOverlay.remove", at)).show(ui).clicked() {
                             remove = Some(at);
                         }
                     });
@@ -475,7 +475,7 @@ impl StackDialog for OverlayDialog {
 
 /// Opens the dialog while the app state asks for it, hands its changes to the app state (which previews them), gives
 /// it each new preview, and posts Overlay.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(answer) = host.take::<OverlayDialog>() {
         app.view.overlay_fonts.open = false;
         if let DialogResult::Ok(settings) = answer {
@@ -508,11 +508,11 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::picture;
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
     fn shell(params: serde_json::Value) -> Msg {
         Msg::Shell(CommandRef::with_params("dialog.overlayFonts", params))
@@ -521,7 +521,7 @@ mod tests {
     /// Overlay Fonts previews the stacked outlines in their colours, and Overlay makes the new document.
     #[test]
     fn overlay_fonts_previews_then_makes_the_font() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.session.execute("glyph.newGlyph", &json!({"name": "A"})).ok();
         app.session.execute("path.addRectangle", &json!({"glyph": "A", "x": 100, "y": 0, "width": 300, "height": 500})).unwrap();
         let layers = json!([{"font": 0, "color": "#FF0000FF"}, {"font": 0, "color": "#0000FF80", "offset": [40, 0]}]);

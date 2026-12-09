@@ -21,8 +21,8 @@
 
 use std::collections::VecDeque;
 
-use fontcraft_geom::{BezPath, PathEl, Point, Vec2};
-use fontcraft_model::{Font, Glyph, Layer, NodeKind, Path, Shape, axes};
+use glyphcraft_geom::{BezPath, PathEl, Point, Vec2};
+use glyphcraft_model::{Font, Glyph, Layer, NodeKind, Path, Shape, axes};
 
 use crate::services::{CompatIssue, CompatKind, CompatibilityReport, MAX_COMPAT_ISSUES};
 use crate::{GlyphCtx, Hit, Location, MAX_LAYER_NODES, MAX_LAYER_SHAPES, Nth, Params, Sink, SourceCtx, Threshold, num};

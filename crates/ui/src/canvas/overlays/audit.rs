@@ -14,9 +14,9 @@
 //! `audit.run`, minus the stale ones.
 
 use egui::{Color32, Pos2, Rect, Shape, Stroke, Vec2};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Layer, Path, Shape as ModelShape};
-use fontcraft_geom::{Point, Segment, segments};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Layer, Path, Shape as ModelShape};
+use glyphcraft_geom::{Point, Segment, segments};
 use serde_json::{Value, json};
 
 use super::Drawn;

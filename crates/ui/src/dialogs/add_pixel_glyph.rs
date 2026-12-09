@@ -27,27 +27,27 @@ mod tests {
     use craft::behavior::kurbo::Point as KPoint;
     use craft::host::Host;
     use egui::{Pos2, Rect, vec2};
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::{Value, json};
 
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
     use crate::control;
 
-    fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+    fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
         control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
     }
 
-    fn font(app: &FontCraftApp) -> Arc<fontcraft_model::Font> {
+    fn font(app: &GlyphCraftApp) -> Arc<glyphcraft_model::Font> {
         app.session.doc().unwrap().font.clone()
     }
 
-    fn undo_steps(app: &FontCraftApp) -> usize {
+    fn undo_steps(app: &GlyphCraftApp) -> usize {
         app.session.doc().unwrap().history.undo.len()
     }
 
     /// A font with a 50-unit grid; with `edit`, the empty glyph `o` is shown on the canvas with the Pixel tool.
-    fn app(edit: bool) -> FontCraftApp {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    fn app(edit: bool) -> GlyphCraftApp {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.session.execute("glyph.newGlyph", &json!({"name": "o"})).ok();
         app.session.execute("font.settings.set", &json!({"gridSpacing": 50})).unwrap();
         if edit {

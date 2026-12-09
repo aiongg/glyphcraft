@@ -1,8 +1,8 @@
 //! Behaviour tests for the bounding-box knobs and the Rotate and Scale tools: gestures in,
 //! interactions and transform commands out.
 
-use fontcraft_geom::{BezPath, Point, Rect};
-use fontcraft_model::{Anchor, Component, Layer, Path, Shape};
+use glyphcraft_geom::{BezPath, Point, Rect};
+use glyphcraft_model::{Anchor, Component, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 use crate::bbox::{Grab, Knob, selection_box, shown_box};

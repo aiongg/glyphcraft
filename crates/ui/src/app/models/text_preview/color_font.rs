@@ -1,6 +1,6 @@
 //! The colour font Text Preview draws colour glyphs from (`color.preview.textPreview`): the shown master, or the
 //! instance the style pop-up names, compiled with its colour tables and export switches, and each colour glyph drawn
-//! from that font through `fontcraft_render::color`.
+//! from that font through `glyphcraft_render::color`.
 //!
 //! - Only a font with colour layers is compiled. It is built through the host's jobs, at once when the preview first
 //!   needs one for a document and style, then each time the document changes and editing has paused for
@@ -13,11 +13,11 @@
 use std::sync::{Arc, Mutex};
 
 use craft::host::Host;
-use fontcraft_engine::Session;
-use fontcraft_engine::color::export::has_color_layers;
-use fontcraft_engine::compile::{AssetsRef, Flavour, Options};
-use fontcraft_model::{Font, Target};
-use fontcraft_render::color::{ColorOptions, ColorRenderer, FrameBudget, Painted};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::color::export::has_color_layers;
+use glyphcraft_engine::compile::{AssetsRef, Flavour, Options};
+use glyphcraft_model::{Font, Target};
+use glyphcraft_render::color::{ColorOptions, ColorRenderer, FrameBudget, Painted};
 
 use super::shaping::{REBUILD_PAUSE, build_options};
 
@@ -57,7 +57,7 @@ pub struct ColorFont {
 /// What [`ColorFont::glyph`] gives for one glyph.
 pub enum Drawing {
     /// Drawn in colour.
-    Color(Arc<fontcraft_render::color::GlyphRaster>),
+    Color(Arc<glyphcraft_render::color::GlyphRaster>),
     /// Drawn as its outline, with why when the glyph has colour that is not drawn.
     Outline(Option<Arc<str>>),
     /// Not drawn yet: the budget is spent. Drawn as its outline until a later projection.
@@ -90,7 +90,7 @@ fn colour_options(session: &Session) -> Options {
 }
 
 fn build(font: &Font, target: &Target, options: &Options) -> BuildResult {
-    let compiled = fontcraft_engine::compile::compile(font, target, Flavour::TrueType, options)
+    let compiled = glyphcraft_engine::compile::compile(font, target, Flavour::TrueType, options)
         .map_err(|e| format!("The colour glyphs are drawn as outlines: {e}"))?;
     Ok(Arc::new(Built { bytes: Arc::from(compiled.bytes), glyph_order: compiled.glyph_order }))
 }
@@ -101,7 +101,7 @@ fn start(host: &Host, font: Arc<Font>, target: Target, options: Options) -> Land
     let landing: Landing = Arc::default();
     let out = landing.clone();
     let job = move || {
-        let result = fontcraft_engine::guard::catch_panic(|| build(&font, &target, &options))
+        let result = glyphcraft_engine::guard::catch_panic(|| build(&font, &target, &options))
             .unwrap_or_else(|e| Err(format!("The colour glyphs are drawn as outlines: the font could not be built ({e})")));
         if let Ok(mut slot) = out.lock() {
             *slot = Some(result);

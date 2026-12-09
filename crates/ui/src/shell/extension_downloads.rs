@@ -19,11 +19,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use base64::Engine as _;
 use egui::ColorImage;
-use fontcraft_engine::extension_index::{Location, MAX_INDEX_BYTES, MAX_INDEXES, MAX_SCREENSHOT_BYTES, SOURCES_SETTING, parse_sources, redact};
-use fontcraft_engine::imagery;
+use glyphcraft_engine::extension_index::{Location, MAX_INDEX_BYTES, MAX_INDEXES, MAX_SCREENSHOT_BYTES, SOURCES_SETTING, parse_sources, redact};
+use glyphcraft_engine::imagery;
 use serde_json::{Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::extension_manager::{Shot, find_entry};
 
 /// A blocking HTTPS GET: the URL (which may carry credentials), the largest body accepted, and the language for
@@ -121,12 +121,12 @@ impl std::fmt::Debug for Downloads {
 }
 
 /// The text of the user's index list.
-pub fn sources_setting(app: &FontCraftApp) -> String {
+pub fn sources_setting(app: &GlyphCraftApp) -> String {
     app.session.settings().get(SOURCES_SETTING).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
 
 /// Puts `text` under the Extension Manager's lists and in the status line.
-fn problem(app: &mut FontCraftApp, text: String) {
+fn problem(app: &mut GlyphCraftApp, text: String) {
     let text: String = text.chars().take(MAX_PROBLEM_CHARS).collect();
     app.status = text.clone();
     let view = &mut app.view.extensions.manager;
@@ -136,7 +136,7 @@ fn problem(app: &mut FontCraftApp, text: String) {
 
 /// The parameters of `pluginManager.reloadIndexes` with the HTTPS indexes downloaded so far, by position in the
 /// list, and records the list they were made for.
-pub fn reload_params(app: &mut FontCraftApp) -> Value {
+pub fn reload_params(app: &mut GlyphCraftApp) -> Value {
     let text = sources_setting(app);
     let sources = parse_sources(&text);
     let fetched: Vec<Value> = app.view.extensions.downloads.with(|i| {
@@ -151,14 +151,14 @@ pub fn reload_params(app: &mut FontCraftApp) -> Value {
 }
 
 /// Posts a reading of the indexes with the HTTPS ones downloaded so far.
-pub fn queue_reload(app: &mut FontCraftApp) {
+pub fn queue_reload(app: &mut GlyphCraftApp) {
     let params = reload_params(app);
     app.sent.push(Msg::run("pluginManager.reloadIndexes", params));
 }
 
 /// Takes finished downloads, then reads the indexes again when the index list changed while a window shows it.
 /// Runs every pass, so downloads finish while the windows are closed too.
-pub fn step(app: &mut FontCraftApp) {
+pub fn step(app: &mut GlyphCraftApp) {
     poll(app);
     let settings = &app.view.settings;
     let shown = app.view.extensions.manager.open || (settings.open && crate::shell::settings::current(settings) == "addons");
@@ -168,7 +168,7 @@ pub fn step(app: &mut FontCraftApp) {
 }
 
 /// After an engine command ran: a reading of the indexes keeps its report and starts the downloads it calls for.
-pub fn after_run(app: &mut FontCraftApp, id: &str, params: &Value, reply: &Value) {
+pub fn after_run(app: &mut GlyphCraftApp, id: &str, params: &Value, reply: &Value) {
     if id != "pluginManager.reloadIndexes" {
         return;
     }
@@ -225,7 +225,7 @@ pub fn after_run(app: &mut FontCraftApp, id: &str, params: &Value, reply: &Value
 
 /// Installs the entry `id` (in `version`, else the first listed): at once when its file is local, else after
 /// downloading it. A module that is off stays off.
-pub fn install_entry(app: &mut FontCraftApp, id: &str, version: Option<&str>) {
+pub fn install_entry(app: &mut GlyphCraftApp, id: &str, version: Option<&str>) {
     let found = app.session.extensions().indexes.iter().find_map(|l| l.index.find(id, version).map(|e| (e.clone(), l.source.clone())));
     let Some((entry, index)) = found else {
         problem(app, format!("no extension index offers {id:?}"));
@@ -246,7 +246,7 @@ pub fn install_entry(app: &mut FontCraftApp, id: &str, version: Option<&str>) {
 
 /// Posts the install of `id` (with the downloaded bytes when there are some) and, for a module that was off, its
 /// switch back off.
-fn post_install(app: &mut FontCraftApp, id: &str, version: &str, bytes: Option<Vec<u8>>, keep_off: bool) {
+fn post_install(app: &mut GlyphCraftApp, id: &str, version: &str, bytes: Option<Vec<u8>>, keep_off: bool) {
     let mut params = json!({ "id": id, "version": version });
     if let (Some(bytes), Some(o)) = (bytes, params.as_object_mut()) {
         o.insert("dataBase64".into(), json!(base64::engine::general_purpose::STANDARD.encode(bytes)));
@@ -259,7 +259,7 @@ fn post_install(app: &mut FontCraftApp, id: &str, version: &str, bytes: Option<V
 }
 
 /// Reads or downloads the screenshot of the entry `id` and shows it in the window when it is decoded.
-pub fn show_screenshot(app: &mut FontCraftApp, id: &str) -> Result<(), String> {
+pub fn show_screenshot(app: &mut GlyphCraftApp, id: &str) -> Result<(), String> {
     let (entry, index) = find_entry(&app.session, id).ok_or_else(|| format!("no extension index offers {id:?}"))?;
     let shot = entry.screenshot.as_deref().ok_or_else(|| format!("{id:?} has no screenshot"))?;
     let location = Location::of_source(&index)?.resolve(shot);
@@ -278,9 +278,9 @@ pub fn show_screenshot(app: &mut FontCraftApp, id: &str) -> Result<(), String> {
         let bytes = match (&location, fetch) {
             (Location::Https(url), Some(fetch)) => fetch(url, MAX_SCREENSHOT_BYTES, LANGUAGE),
             (Location::Https(url), None) => Err(format!("{} is on the network, and this build cannot download", redact(url))),
-            (Location::Local(path), _) => fontcraft_engine::extensions::read_module_file(path).map_err(|e| format!("{}: {e}", path.display())),
+            (Location::Local(path), _) => glyphcraft_engine::extensions::read_module_file(path).map_err(|e| format!("{}: {e}", path.display())),
         };
-        let image = bytes.and_then(|b| fontcraft_engine::guard::catch_panic(|| decode_screenshot(&b)).unwrap_or_else(Err));
+        let image = bytes.and_then(|b| glyphcraft_engine::guard::catch_panic(|| decode_screenshot(&b)).unwrap_or_else(Err));
         Done::Screenshot(id, image)
     });
     Ok(())
@@ -300,7 +300,7 @@ fn decode_screenshot(bytes: &[u8]) -> Result<Arc<ColorImage>, String> {
 }
 
 /// The fetch, or `None` after saying that this build cannot download `url`.
-fn network(app: &mut FontCraftApp, url: &str) -> Option<FetchFn> {
+fn network(app: &mut GlyphCraftApp, url: &str) -> Option<FetchFn> {
     let fetch = app.view.extensions.downloads.fetch;
     if fetch.is_none() {
         problem(app, format!("{} is on the network, and this build cannot download", redact(url)));
@@ -308,7 +308,7 @@ fn network(app: &mut FontCraftApp, url: &str) -> Option<FetchFn> {
     fetch
 }
 
-fn start_index(app: &mut FontCraftApp, location: &str, url: &str) {
+fn start_index(app: &mut GlyphCraftApp, location: &str, url: &str) {
     let Some(fetch) = network(app, url) else { return };
     let (location, url) = (location.to_string(), url.to_string());
     spawn(app, Job::Index(location.clone()), move || Done::Index(location, fetch(&url, MAX_INDEX_BYTES, LANGUAGE)));
@@ -316,7 +316,7 @@ fn start_index(app: &mut FontCraftApp, location: &str, url: &str) {
 
 /// Runs `work` on the host's jobs unless the same job runs already or [`MAX_DOWNLOADS`] run; the window wakes when it
 /// is done.
-fn spawn(app: &mut FontCraftApp, job: Job, work: impl FnOnce() -> Done + Send + 'static) {
+fn spawn(app: &mut GlyphCraftApp, job: Job, work: impl FnOnce() -> Done + Send + 'static) {
     let downloads = app.view.extensions.downloads.clone();
     let admitted = downloads.with(|i| {
         if i.running.contains(&job) || i.running.len() >= MAX_DOWNLOADS {
@@ -348,7 +348,7 @@ fn spawn(app: &mut FontCraftApp, job: Job, work: impl FnOnce() -> Done + Send + 
 
 /// Handles the downloads that finished: keeps arrived indexes and reads the indexes again, installs downloaded entry
 /// files, shows screenshots. Returns whether anything finished.
-pub fn poll(app: &mut FontCraftApp) -> bool {
+pub fn poll(app: &mut GlyphCraftApp) -> bool {
     let done = app.view.extensions.downloads.with(|i| std::mem::take(&mut i.done));
     if done.is_empty() {
         return false;
@@ -395,22 +395,22 @@ mod tests {
 
     use craft::host::{Host, InlineJobs};
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
-    use fontcraft_engine::extensions;
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::extensions;
 
     use super::*;
 
-    const MACRO: &[u8] = br#"{"format": "fontcraft.macro", "version": 1, "title": "Tighten", "description": "Tightens spacing.", "steps": []}"#;
+    const MACRO: &[u8] = br#"{"format": "glyphcraft.macro", "version": 1, "title": "Tighten", "description": "Tightens spacing.", "steps": []}"#;
     const BASE: &str = "https://user:secret@example.test/ext";
 
     fn index(entries: Vec<Value>) -> Vec<u8> {
-        serde_json::to_vec(&json!({"format": "fontcraft.extensions", "version": 1, "entries": entries})).unwrap()
+        serde_json::to_vec(&json!({"format": "glyphcraft.extensions", "version": 1, "entries": entries})).unwrap()
     }
 
     fn entry(id: &str, url: &str, bytes: &[u8]) -> Value {
         json!({
             "id": id, "kind": "macro", "version": "1", "titles": {"en": id}, "descriptions": {"en": "a test entry"}, "vendor": "Test Foundry", "url": url,
-            "size": bytes.len(), "sha256": fontcraft_engine::extension_index::checksum(bytes), "screenshot": "shot.png",
+            "size": bytes.len(), "sha256": glyphcraft_engine::extension_index::checksum(bytes), "screenshot": "shot.png",
         })
     }
 
@@ -426,12 +426,12 @@ mod tests {
         if body.len() > max { Err("too large".into()) } else { Ok(body) }
     }
 
-    fn app_with_folders(tag: &str) -> (FontCraftApp, std::path::PathBuf) {
+    fn app_with_folders(tag: &str) -> (GlyphCraftApp, std::path::PathBuf) {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let data = std::env::temp_dir().join(format!("fontcraft-ui-next-downloads-{tag}-{}-{nanos}", std::process::id()));
+        let data = std::env::temp_dir().join(format!("glyphcraft-ui-next-downloads-{tag}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&data).unwrap();
         let host = Host::builder(crate::app::APP).jobs(Arc::new(InlineJobs)).build();
-        let mut app = FontCraftApp::with_edit_tab(Session::new(), Arc::new(host));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::new(), Arc::new(host));
         assert!(extensions::open_folders(app.session.extensions_mut(), Some(&data), false).is_empty());
         (app, data)
     }

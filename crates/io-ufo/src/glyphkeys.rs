@@ -35,11 +35,11 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use fontcraft_model::{
+use glyphcraft_model::{
     Annotation, Family, Font, Glyph, Hint, Layer, MAX_ANNOTATIONS, MAX_COORDINATE, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, Master, PaletteEntry,
     PartProperty, UserData,
 };
-use fontcraft_plist::{Array, Dict, Num, Number, Str, Value};
+use glyphcraft_plist::{Array, Dict, Num, Number, Str, Value};
 
 use crate::libkeys::sorted_keys;
 use crate::shapekeys;
@@ -388,7 +388,7 @@ fn is_nonspacing_mark(g: &Glyph) -> bool {
 /// Whether a width read as 0 with an `originalWidth` is that width: the glyph's classification,
 /// where it states one, is a non-spacing mark's (glyphsLib also asks its glyph data, which the
 /// model does not have yet).
-fn may_be_nonspacing_mark(i: &fontcraft_model::GlyphInfo) -> bool {
+fn may_be_nonspacing_mark(i: &glyphcraft_model::GlyphInfo) -> bool {
     i.category.as_deref().is_none_or(|c| c == "Mark") && i.sub_category.as_deref().is_none_or(|c| c == "Nonspacing")
 }
 
@@ -525,12 +525,12 @@ pub(crate) fn entries(c: &Glif<'_>) -> Written {
 }
 
 /// The width of a background's GLIF that a `.glyphs` file states in the background's user data.
-pub(crate) fn background_width(b: &fontcraft_model::Background) -> Option<f64> {
+pub(crate) fn background_width(b: &glyphcraft_model::Background) -> Option<f64> {
     b.extra.get(Family::Glyphs, "userData").and_then(Value::as_dict).and_then(|d| d.get(BACKGROUND_WIDTH)).and_then(coordinate)
 }
 
 /// The keys of a background's lib that are not its user data: those [`read`] typed.
-pub(crate) fn background_typed(b: &fontcraft_model::Background, key: &str) -> bool {
+pub(crate) fn background_typed(b: &glyphcraft_model::Background, key: &str) -> bool {
     b.extra.get(Family::Ufo, UNTYPED).is_none() && (BACKGROUND_KEYS.contains(&key) || shapekeys::is_background_key(key))
 }
 
@@ -882,7 +882,7 @@ fn apply(g: &mut Glyph, default_id: &str, excluded: &HashSet<At>) -> Vec<At> {
 }
 
 /// One of the image's three keys into its field.
-fn image_key(img: &mut fontcraft_model::Image, k: &str, v: &Value) -> Option<()> {
+fn image_key(img: &mut glyphcraft_model::Image, k: &str, v: &Value) -> Option<()> {
     match k {
         CROP => {
             let items = &v.as_array()?.items;
@@ -1070,7 +1070,7 @@ pub(crate) fn last_change_lost(font: &Font, g: &Glyph) -> bool {
 }
 
 /// Whether a layer's image opacity, crop or lock does not come back.
-pub(crate) fn image_lost(i: &fontcraft_model::Image) -> bool {
+pub(crate) fn image_lost(i: &glyphcraft_model::Image) -> bool {
     i.alpha == Some(DEFAULT_ALPHA) || i.crop == Some([0.0; 4])
 }
 
@@ -1087,7 +1087,7 @@ pub(crate) fn untyped_user_data(lib: &Dict, typed: impl Fn(&str) -> bool) -> Use
 mod tests {
     use super::*;
     use crate::{designspace, ufo};
-    use fontcraft_model::{Background, Image, Path, Shape};
+    use glyphcraft_model::{Background, Image, Path, Shape};
     use std::sync::Arc;
 
     fn text(files: &crate::Files, path: &str) -> String {
@@ -1095,7 +1095,7 @@ mod tests {
     }
 
     fn v3(text: &str) -> Value {
-        fontcraft_plist::openstep::parse_value(text).unwrap()
+        glyphcraft_plist::openstep::parse_value(text).unwrap()
     }
 
     /// A one-master font as read from a `.glyphs` source, with data for every glyph and layer key.
@@ -1124,7 +1124,7 @@ mod tests {
                 width: 0.0,
                 extra: Default::default(),
             }];
-            let transform = fontcraft_model::Transform::Matrix([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+            let transform = glyphcraft_model::Transform::Matrix([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
             l.info.image =
                 Some(Image { path: Some("A.png".into()), transform, crop: Some([0.0, 0.0, 140.0, 160.0]), locked: true, ..Default::default() });
             l.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
@@ -1277,7 +1277,7 @@ mod tests {
     #[test]
     fn a_designspace_takes_glyph_data_from_the_default_source() {
         let mut font = glyphs_font();
-        Arc::make_mut(&mut font.axes).push(fontcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![700.0]);
         Arc::make_mut(&mut font.masters)[0].location = vec![400.0];

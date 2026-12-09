@@ -2,13 +2,13 @@
 //! § 5).
 //!
 //! The stroke's samples are fitted with cubic curves within about one screen point
-//! ([`fontcraft_geom::fit::fit_polyline`]), so the path follows the hand closely and has many
+//! ([`glyphcraft_geom::fit::fit_polyline`]), so the path follows the hand closely and has many
 //! nodes. A stroke that ends where it began, within the hit tolerance, gives a closed path. On
 //! release one `path.addPath` adds the path: one undo step.
 
-use fontcraft_geom::fit::{MAX_FIT_POINTS, fit_polyline};
-use fontcraft_geom::{BezPath, PathEl, Point};
-use fontcraft_model::{Node, NodeKind};
+use glyphcraft_geom::fit::{MAX_FIT_POINTS, fit_polyline};
+use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_model::{Node, NodeKind};
 use serde_json::{Value, json};
 
 use crate::draw::params;

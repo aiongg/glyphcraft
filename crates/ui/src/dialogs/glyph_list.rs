@@ -1,6 +1,6 @@
 //! The glyph picker of the parameters that name glyphs (Keep Glyphs, Rename Glyphs, glyphOrder, Instance Preview, Local
 //! Interpolation…): the value as text, and a search field over the font's glyphs. Ticking a glyph adds it to the value in
-//! the parameter's own form (`fontcraft_engine::fontinfo::names::with_glyph`), unticking removes it. OK posts one
+//! the parameter's own form (`glyphcraft_engine::fontinfo::names::with_glyph`), unticking removes it. OK posts one
 //! `font.customParameters.set`; it is off while the command would refuse the value.
 
 use std::sync::Arc;
@@ -14,22 +14,22 @@ use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
 use egui::Ui;
-use fontcraft_engine::fontinfo::{names, value as fv};
+use glyphcraft_engine::fontinfo::{names, value as fv};
 use serde_json::{Value, json};
 
 use super::os2_bits::stored_value;
 use crate::app::models::font_info::plain_text;
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::font_info::param_value::refusal;
 use crate::shell::font_info::{InfoDialog, Target};
 
 craft::ui::words! {
     /// The words of the glyph picker of a parameter.
     pub struct GlyphListWords {
-        value: "fontcraftGlyphList.value" = "Glyphs";
-        search: "fontcraftGlyphList.search" = "Search";
-        more: "fontcraftGlyphList.more" = "More glyphs match. Type more of the name.";
-        none: "fontcraftGlyphList.none" = "No glyph matches.";
+        value: "glyphcraftGlyphList.value" = "Glyphs";
+        search: "glyphcraftGlyphList.search" = "Search";
+        more: "glyphcraftGlyphList.more" = "More glyphs match. Type more of the name.";
+        none: "glyphcraftGlyphList.none" = "No glyph matches.";
     }
 }
 
@@ -119,7 +119,7 @@ impl StackDialog for GlyphListDialog {
 }
 
 /// Opens the picker a row asked for, and posts what OK stored.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(InfoDialog::Glyphs { target, name, index }) = app.view.font_info.request.clone() {
         app.view.font_info.request = None;
         let stored = stored_value(app, &target, &name, index);

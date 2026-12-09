@@ -1,4 +1,4 @@
-//! A headless app for tests that drive FontCraft through the control channel.
+//! A headless app for tests that drive GlyphCraft through the control channel.
 //!
 //! [`TestApp`] runs the real app (`ShellApp`'s `logic`, `ui` and `output`) frame by frame on a context with the
 //! craft runtime installed, at 1280 × 800 points, with no window. [`TestApp::call`] sends one control request
@@ -19,10 +19,10 @@ use craft::ui::runtime::frame::take_output;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::app::ShellApp;
 use craft::ui::testing::Frames;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp};
+use crate::app::{APP, GlyphCraftApp};
 
 #[cfg(test)]
 pub mod native;
@@ -34,7 +34,7 @@ const MAX_INPUT_FRAMES: usize = 64;
 
 /// The app and the frames it runs on.
 pub struct TestApp {
-    pub app: FontCraftApp,
+    pub app: GlyphCraftApp,
     pub frames: Frames,
 }
 
@@ -45,7 +45,7 @@ impl Default for TestApp {
 }
 
 impl TestApp {
-    /// The app over a new font with one Edit View tab showing (`FontCraftApp::with_edit_tab`), after its first frame.
+    /// The app over a new font with one Edit View tab showing (`GlyphCraftApp::with_edit_tab`), after its first frame.
     pub fn new() -> TestApp {
         TestApp::with(Session::with_document())
     }
@@ -53,7 +53,7 @@ impl TestApp {
     /// The app over `session` with one Edit View tab showing, after its first frame.
     pub fn with(session: Session) -> TestApp {
         let host = Arc::new(Host::builder(APP).build());
-        let app = FontCraftApp::with_edit_tab(session, host);
+        let app = GlyphCraftApp::with_edit_tab(session, host);
         TestApp::over(Frames::new(), app)
     }
 
@@ -65,7 +65,7 @@ impl TestApp {
     }
 
     /// `app` on `frames`, after its first frame.
-    fn over(mut frames: Frames, app: FontCraftApp) -> TestApp {
+    fn over(mut frames: Frames, app: GlyphCraftApp) -> TestApp {
         frames.screen(egui::vec2(SCREEN[0], SCREEN[1]));
         frames.host(Arc::clone(&app.host));
         let mut test = TestApp { app, frames };

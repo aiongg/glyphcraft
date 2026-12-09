@@ -9,7 +9,7 @@ use crate::{Diagnostic, MAX_INCLUDE_FILES, MAX_PATH_BYTES, Severity};
 
 /// The root file and the files it may include, by path. Paths are `/`-separated and relative;
 /// an include statement names them as written here (`classes/Uppercase.fea`). The assembler in
-/// `fontcraft-features` makes one file per prefix, class and feature and a root file that
+/// `glyphcraft-features` makes one file per prefix, class and feature and a root file that
 /// includes them in order.
 ///
 /// Includes that name no file here are read from [`VirtualFiles::include_dir`] when it is set

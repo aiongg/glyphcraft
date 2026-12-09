@@ -30,10 +30,10 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
 
 - **Batch 27 (20 branches merged): where it stands.** What each package does is in `ROADMAP.md`, Shipped so far, batch 27.
   - Measures are not run: each package's plan section has the commands. First the oracle runs of M2.10 and M3.31
-    (`fontcraft-cli oracle --corpus --against fontmake`, TrueType and CFF; the numbers below may be older than the code) and the variable run of M9.38.
+    (`glyphcraft-cli oracle --corpus --against fontmake`, TrueType and CFF; the numbers below may be older than the code) and the variable run of M9.38.
     `crates/oracle` allow-list rows "Open corners (M6)" for `/OpenCorners.ufo` go when that run shows no difference.
   - Check on a desktop: the window's move, resize and maximise come back; an unplugged monitor; an empty
-    `FONTCRAFT_SETTINGS_DIR` writes nothing; Print to a printer; Show All Masters and the Higher-Order Interpolation tool
+    `GLYPHCRAFT_SETTINGS_DIR` writes nothing; Print to a printer; Show All Masters and the Higher-Order Interpolation tool
     (nothing of either has been seen); the timing graph's dots run while Animate Axis does.
   - Known gaps: interpolatable masters of a font with inactive sources (M2.9 with M9.37) are untested; previews close
     open corners on the resolved outline, so a mirrored component's ears show; window tools cannot be stopped by a cancel;
@@ -43,7 +43,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
     `Session::set_user_glyph_data`.
 
 - **M12.81 (FontBakery verdict measure): built and run.** `python3 -I crates/audit/crosscheck/fontbakery_verdicts.py
-  --cli target/release/fontcraft-cli --corpus <main checkout>/corpus --out <dir>` (FontBakery 1.1.0 as a uv tool,
+  --cli target/release/glyphcraft-cli --corpus <main checkout>/corpus --out <dir>` (FontBakery 1.1.0 as a uv tool,
   the afdko uv tool's fontTools for WOFF, fontc for the sources; reports are reused unless `--fresh`). Last run: 394
   fonts, 252 checks; both flag 8,676, both clean 65,698, data 8,161, on purpose 3,682, ours 69 in 26 groups.
   The table, the on-purpose list and the open groups are in `docs/spec/21-qa.md` § 9. Fixed:
@@ -73,7 +73,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   `a_cap_follows_its_nodes_through_node_edits` (engine `attach_cap`),
   `segment_components_and_brushes_follow_their_nodes_through_node_edits` (engine `attach_segment`).
 - **Where M13.42 stands (cap, segment and brush interface): built.** Canvas:
-  `fontcraft_tools::attachment` knows `Segment` and `Brush`, every kind is selectable, `marks` fits segments
+  `glyphcraft_tools::attachment` knows `Segment` and `Brush`, every kind is selectable, `marks` fits segments
   (band from the inserted nodes, else the host segment) and brushes (the path fitting adds after the shapes);
   `copied_kind` picks the kind Copy takes. UI: `models::components::{SegmentBox, segment_box, segments_on_nodes}`,
   `cap_box` also for a selected cap; `info_box_component::segment_part`; shell commands
@@ -81,7 +81,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   `segmentGlyph`, `addBrush`, `brushGlyph` (`dialogs/glyph_picker.rs`); context menu `PICKS` (the four Add items
   open their picker directly instead of `dialog.open`, which had no dialog for them), `item_state::{visible,
   selected_attachments, decompose_kind}`; `targets::corner_targets` hands Copy and Cut one kind's list; the app
-  clipboard passes `points` for `fontcraft-attachments` text. Engine: `cmd/attach_clipboard.rs` (copy, paste onto
+  clipboard passes `points` for `glyphcraft-attachments` text. Engine: `cmd/attach_clipboard.rs` (copy, paste onto
   segments, Cut refusal), hooked into `cmd/clipboard.rs`; `corner::mode_name` is `pub(super)`. Tests, passing:
   tools `caps_segments_and_brushes_are_marked_and_selected_by_a_click`; ui `canvas/tools/attach_tests.rs` (5),
   `segment_and_brush_parts_open_the_picker_and_the_glyph`; engine
@@ -125,7 +125,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   floats as its own OS window; `ui.inspect` lists it under `windows`, and `ui.click` on its Exports tab switches the
   tab (X.fix100). Under Xvfb with no window manager the click does not give that window the keyboard (`focused` stays
   false and `ui.text` types nothing): the smoke gave it the X input focus with `XSetInputFocus` (a ctypes script), after
-  which `ui.click` in the code field, `ui.key` and `ui.text` reached it. Not a FontCraft bug; on a desktop the window
+  which `ui.click` in the code field, `ui.key` and `ui.text` reached it. Not a GlyphCraft bug; on a desktop the window
   manager grants the focus. Features tab: typing `sub O by Hx;` shows, after the pause, the error disc, the line
   number and the dimmed `glyph not in font` after the line; the draft check carries no fixes, so the wrench appears
   once the code is stored (the field loses the keyboard) and compiled. The disc opens the popover with `Line 2: glyph
@@ -257,7 +257,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
     level?, outline?, grid?}` (new rows), `BitmapEditorView` in `ViewState::bitmap_editor`, and `input`, which runs
     a stroke as a session interaction (`begin`, `preview` per pointer move, `commit` on release, `cancel` for a
     shift back to its start); Alt with a press in a grey strike picks the level. `ui.inspect` key `bitmapEditor`.
-    `shell/bitmap_editor/canvas.rs`: `BitmapCanvas` (in `FontCraftApp::bitmap_canvas`, through the dock as the
+    `shell/bitmap_editor/canvas.rs`: `BitmapCanvas` (in `GlyphCraftApp::bitmap_canvas`, through the dock as the
     Space Center preview's) and its `CanvasTool` `PixelTool`, which reports `ViewMsg::Bitmap(BitmapInput)` in strike
     pixels through `PixelFrame`.
   - `app/models/bitmap_editor.rs` and `panels/bitmap_editor.rs` (`PanelId::BitmapEditor`, a window): the top row
@@ -298,7 +298,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
     M14.4c (the About text) is merged and built; seen light and dark, its licence list scrolls: `dialogs/about.rs` is a plain
     `StackDialog` (craft's `HostedAbout` has no room for a list) with the version, a graphics line from
     `backend_text(app.graphics)`, and NOTICE plus a line per ASSETS.md row (`include_str!`) in a 16-line scrolling
-    list. `FontCraftApp::graphics` stays `None`: craft's `shell::app::run` gives the app neither eframe's
+    list. `GlyphCraftApp::graphics` stays `None`: craft's `shell::app::run` gives the app neither eframe's
     `CreationContext` nor its `Frame`, so the adapter cannot be read (decision 0009 lists the gap). Tests:
     `dialogs::about::tests` (a frame test of the version and NOTICE's copyright line; the fallback text).
 
@@ -358,7 +358,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
     `app/models/text_preview/exported.rs` reads files on host jobs (`io::read_file`, `io::open`, `check`, a
     `PreviewShaper` from the file's bytes), at most 64, once a second, again only when size or mtime changed;
     `project_exported` draws the chosen file without the document's kerning or colour. `crates/ui` depends on
-    `fontcraft-decompile` (for `to_sfnt`). Test
+    `glyphcraft-decompile` (for `to_sfnt`). Test
     `the_preview_shows_the_last_export_and_a_folder_and_follows_changes` (writes into the temp folder).
   - Left: no folder chooser in the Text Preview (a folder comes only through the command); the waterfall picks the
     nearest master by optical size, it does not interpolate.
@@ -382,24 +382,24 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
 - **Where M3.43 and M3.42 stand.** Merged and built; the gate is green. Seen in the window: a Greek glyph with a
   master `ascender` parameter `greek: 705` draws its ascender at 705 and no zone at 800; local guides referenced to
   the right and to both follow `spacing.setWidth`.
-  - M3.43: `fontcraft_model::shown_metrics` (`shown_metrics`, `script_param`, `param_number`, `shown_pos`) gives a
+  - M3.43: `glyphcraft_model::shown_metrics` (`shown_metrics`, `script_param`, `param_number`, `shown_pos`) gives a
     glyph's metric lines once: the master's metrics with a per-script `ascender`, `capHeight` or `descender` in place
     of the master's line (keeping its overshoot, so the zone moves), `smallCapHeight` for a small cap, and a
     `shoulderHeight` line. `guide.displayLines`, the canvas model (`app::models::canvas::metric_lines`, lines and
     zones) and `Scene::from_font_side` (`metric_lines`: baseline plus the plain descender, x-height, cap height and
     ascender) all read it. The script is the glyph's effective one (`shown_metrics::glyph_script`: stored, else the
-    glyph data's); each caller passes the session's glyph data (`None` reads the built-in database). Component markers: `fontcraft_tools::component_markers` (on-curve points of the
+    glyph data's); each caller passes the session's glyph data (`None` reads the built-in database). Component markers: `glyphcraft_tools::component_markers` (on-curve points of the
     components that do not move, within `COMPONENT_MARKER_REACH` = 4 snap distances, at most 64), kept on the Select
     tool's drag and drawn as `OverlayKind::ComponentNode` dots (`ToolTokens::component_marker`). Tests: a model unit
     test, one more assertion in the engine's `display_lines_follow_font_info_and_parameters`, a canvas test
     `a_greek_ascender_replaces_the_masters_line_in_a_greek_glyph` (lines, zones, scene, snap), a tools test
     `a_drag_near_a_component_shows_its_nodes_as_markers`.
-  - M3.42, M3.45: `fontcraft_model::guide_follow` (`reference`, `set_reference`, `placed_x`, `place_x`, `follow_width`) holds the
+  - M3.42, M3.45: `glyphcraft_model::guide_follow` (`reference`, `set_reference`, `placed_x`, `place_x`, `follow_width`) holds the
     sidebearing reference (the `.glyphs` key `orientation`, `alignment` in version 2) that `guide.*` and `tools::guide_drag` read. `follow_width`
     moves a version 2 document's local guides set to both, foreground and background, after a width change with the contents in
     place, by the fraction (half the change from a width of 0). Called from the spacing right
     sidebearing, width and nudge paths, metrics keys (`Change::Width`), Auto Space (plan and value setters), Transform
-    Metrics, automatic alignment (`fontcraft_components::align::align_layer_cached`), the metrics import, copying
+    Metrics, automatic alignment (`glyphcraft_components::align::align_layer_cached`), the metrics import, copying
     metrics from a glyph set, the stem filters, derived glyphs and colour layers following the master width. A left
     sidebearing change moves every guide with the outline, as before. `font.scaleUpm` scales guides and widths
     together and does not call it. Left: global guides counted from the right edge or the centre of each glyph
@@ -435,7 +435,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
     once the frames have passed and, for an idle wait, the window input is idle and no other reply waits (at least
     `IDLE_FRAMES` = 2 frames), or at the timeout with `timedOut: true`. Headless `handle` refuses it.
     `control.methods` lists `ui.screenshot` and `ui.wait` (`WINDOW_METHODS`). The event ring
-    (`Control::events`, `EVENT_RING` = 1,000) gets command entries from `FontCraftApp::apply` (queries and shell
+    (`Control::events`, `EVENT_RING` = 1,000) gets command entries from `GlyphCraftApp::apply` (queries and shell
     getters left out), error entries for other failures and for file chooser failures in `drain`, and document
     (opened, saved, closed) and dialog (opened, closed) entries from `events::observe` at the end of every drain,
     which compares with what it saw last. Tests: `control/tests.rs` (`events_record_commands_and_documents`,
@@ -515,7 +515,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
     `Param::enabled_when`, `params()` leaves the lock out, `inspect` reports `enabled`. Hatch Outline copies the
     layer to its background before writing (`filter.rs`, `BACK_UP_FIRST`, through `background::copy_side`). Repeat
     Last Filter drops `points`/`segments` for a filter without a node selection. In text mode
-    `FontCraftApp::with_targets` gives a filter the selected glyphs as `glyphs` (`app::targets::text_selection`).
+    `GlyphCraftApp::with_targets` gives a filter the selected glyphs as `glyphs` (`app::targets::text_selection`).
 
 - **Where M14.2, M14.6, M6.20 and M3.20 stand.** Merged on `master` from `w-M6.20` (which held `w-M14.2`), built,
   gate green with 4,854 tests, pushed. Fixes: X.integ126 (compile), X.integ127 (corner hits only for the Select tool
@@ -619,7 +619,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   `{tool: "draw", previous: "select"}`, `tool.list` reports `draw` active, and an unknown tool id is refused with the
   list of tool ids. It has:
   - Placed PDF images drawn from their first page in Edit View and Font View cells (`canvas/images/files.rs`):
-    `fontcraft-io-pdf` is a dependency of `crates/ui`; the page is drawn on the host's jobs once per file and read
+    `glyphcraft-io-pdf` is a dependency of `crates/ui`; the page is drawn on the host's jobs once per file and read
     revision, at 4 pixels per point and at most 4,096 pixels on a side, and a file io-pdf refuses shows the
     missing-image marker.
   - `palette.toggleSection` (`shell/window.rs`): minimizes or expands the dock group of a Palette panel.
@@ -630,8 +630,8 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   - 1014 of 1065 commands live; M3 has 187 of 187.
   - The `[patch.crates-io]` egui entries cargo reports unused stay: they mirror `craft::egui_fork::PACKAGES`.
 - **Where UI.49 and UI.50 stand.** Merged on `master` and pushed; the gate (`cargo xtask ci`) is green with 4,808
-  tests (the removed window's tests went with it). The desktop app is the package and binary `fontcraft` in
-  `apps/fontcraft`, on egui and eframe 0.37; it starts, answers `engine.execute` on the control channel, and keeps
+  tests (the removed window's tests went with it). The desktop app is the package and binary `glyphcraft` in
+  `apps/glyphcraft`, on egui and eframe 0.37; it starts, answers `engine.execute` on the control channel, and keeps
   running when the file named on the command line does not exist (checked headless under Xvfb). Parity reads the
   window's shell commands; keys the window takes in one place only (Escape in the edit view, the Instructor's keys,
   the Kerning list's Up and Down, Cmd+1, Cmd+Alt+2) are listed in `shell::commands::SCOPED_KEYS`. 997 of 1056
@@ -682,7 +682,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   tests, not in the app. Built and run on Linux x86-64 and on macOS 15 (Apple Silicon:
   the window builds with no changes and opens; a font opens). Windows was not compiled. Still to check on the Mac:
   the quit prompt with unsaved work, the Open chooser and drop, X.pdf3's pasteboard PDF.
-- **The window.** `apps/fontcraft` on `crates/ui`, built on the Craft suite's craft framework (pinned at
+- **The window.** `apps/glyphcraft` on `crates/ui`, built on the Craft suite's craft framework (pinned at
   `a5f2a11`, craft-libs main; egui 0.37 from the suite's fork). Its parts have headless tests only, and none has been tried in the
   running window. Conventions for writing it are in `docs/ui.md`. UI.49 (on `w-UI.49`, not yet built) removes
   `crates/ui-egui`, its desktop app and the vendored egui-winit 0.36, and points `cargo xtask parity` at the
@@ -770,7 +770,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   | Variable fonts against fontc and fontmake | fontc 103 equal, 35 different, 20 failed (was 101, 37, 20); fontmake 106, 36, 16 (was 104, 38, 16) |
   | Feature automation | unchanged from the sections below |
   | Measurement over a heavy line (M3.21, X.fix73) | 200 large glyphs measured up to the element limit, the rest left out, not refused; an edit to one glyph measures that glyph again only |
-  | Custom parameter value checks (M7.21) | 64 parameters checked (10 before); every corpus value passes but three in fontc's test sources (`docs/spec/18-custom-parameters.md` › What FontCraft checks) |
+  | Custom parameter value checks (M7.21) | 64 parameters checked (10 before); every corpus value passes but three in fontc's test sources (`docs/spec/18-custom-parameters.md` › What GlyphCraft checks) |
 
   The fifteenth batch (depth wave 1) changed no compile output, so no oracle or AFDKO measure ran again; the
   `.glyphs` native round trip stays 122/1/118/4. The fourteenth batch ran every AFDKO measure again at `601ebf0` (tx, makeotf, CID keys, rotatefont, cffsubr, the
@@ -787,7 +787,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
     itself reaches 91.6% on Oswald's zone row, so the 99% target is ours (M10.21c).
   - Auto-spacing (M13.20): after X.tune1 the median error is 5% to 12.5% on Oswald and 30% to 75% on Inter
     (target 10%). This method's best fit to the sources' own spacing is about 60% on Inter, so a different
-    model is needed. Speed is met. Measure: `cargo test --release -p fontcraft-engine --test engine
+    model is needed. Speed is met. Measure: `cargo test --release -p glyphcraft-engine --test engine
     corpus_autospace:: -- --ignored --nocapture`.
   - FontDame conversion (M12.13, M12.13b): 24 of 28 equal. The other 4 (chained-glyph `GSUB` and `GPOS`,
     `gdefmarkattach`, `gdefmarkfilter`) cannot be expressed alike in both syntaxes and are written down in
@@ -818,7 +818,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   | M12.74 | subset of 10 corpus sources, compiled, against the compiled font's subset (`--no-layout-closure`) |
   | M12.78, M12.36 | page counts against AFDKO's proof tool on Oswald; 20 corpus PDF proofs read back |
   | M12.69 | tx dumps of the merged font against mergefonts' (needs AFDKO's tools) |
-  | M9.34 | Match Masters on the corpus, target 95%: `cargo test --release -p fontcraft-engine --test engine match_masters:: -- --ignored --nocapture` |
+  | M9.34 | Match Masters on the corpus, target 95%: `cargo test --release -p glyphcraft-engine --test engine match_masters:: -- --ignored --nocapture` |
   | M13.21b | the kerning audit on the corpus, and `GPOS` of variable Inter before and after Match Kerning: `kerning_audit::` in the same binary |
   | M1.11, X.fix82 | a node drag timed on a large colour UFO with the format warnings on |
   | M12.75 | SVG fonts against `tx -svg -gn2` |
@@ -995,7 +995,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
     stay out of Unicode and an import takes one strike per size; Detect Composites' Latin-copy rule does not
     depend on glyph order, and its suffix comparison is charged to the work limit.
   - Instance UFOs keep a style-map style outside the four RIBBI names in the lib
-    (`com.fontcraft.styleMapStyleName`), not in `fontinfo.plist`, because ufoLib with validation and fontc refuse
+    (`com.glyphcraft.styleMapStyleName`), not in `fontinfo.plist`, because ufoLib with validation and fontc refuse
     it there. fontmake writes it to `fontinfo.plist`; we differ on purpose (X.fix72).
   - A designspace without axes: masters build; instances come from one source only; a stated location is
     refused. The writer leaves out `<location>` and always writes `<axis-subsets>` for variable-font instances,
@@ -1042,7 +1042,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
     TrueType and corner hints on a split stay and are unlinked (X.fix78, X.fix79, a guess).
   - The new window: one audit step per frame (UI.17); Return in a dialog field confirms the dialog (UI.7); fired
     dialogs open on the Font View selection and runs over the control channel ask no follow-up questions (X.fix84);
-    canvas tools edit the layer the Layers panel shows (X.fix83). Its control server keeps FontCraft's own transport
+    canvas tools edit the layer the Layers panel shows (X.fix83). Its control server keeps GlyphCraft's own transport
     without a token, so MCP attach is unchanged; the suite's server needs a token (see "Waiting on the owner").
 - **New dependencies between crates:** `engine` and `textlayout` depend on `shaping`, `ui-egui` on `io-pdf` (all internal); `hinting` re-exports `ttasm`; `engine` re-exports `fea`. This batch: `engine` depends on `io-pdf` (PDF page sizes), `io-bitmap` (strikes); `render` on `container`, which holds the gzip reader; `textlayout` on `icu_properties` (line breaking); `tables` takes `miniz_oxide` as a dev-dependency. `io-bitmap` depends on `container` for gzip (`.pcf.gz`, `.bdf.gz`). The fourteenth batch: `sha2` is a workspace dependency (the PDF cache key; it was in the lock through lopdf); the desktop app starts the platform's clipboard tools.
 - **New crates and dependencies:** `craft-quit` from the suite's craft-libs, pinned by git commit, with its
@@ -1051,12 +1051,12 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   HTTPS downloads in the desktop app only. `craft-print` is a workspace dependency and is not in the
   lock file until M12.36 uses it (that needs network).
 - **Known failures:** none in the gate. `pathops` `random_paths_through_every_operation_never_panic` can miss its one-second limit per case when the machine is loaded; it passes on a quiet machine.
-- **New crates and dependencies of the sixteenth batch:** `crates/engine-core` (errors, guard, clock, parameters, settings) and `crates/ui` (the new window), with `apps/fontcraft`; the craft-next framework from the suite's craft-libs, pinned by git commit; icu 2.3.0 across the workspace, with the glyph-data comparison against glyphs-reader moved into an excluded crate under `xtask`; `tools` depends on `components` and `pathops`, `proof` on `decompile` (and lopdf), `engine` on `textlayout`, `ui` on `spacing` and `textlayout`; `apps/fontcraft` takes clipboard-win on Windows and objc2-app-kit and objc2-foundation on macOS (X.pdf3); the CLI takes `log`.
+- **New crates and dependencies of the sixteenth batch:** `crates/engine-core` (errors, guard, clock, parameters, settings) and `crates/ui` (the new window), with `apps/glyphcraft`; the craft-next framework from the suite's craft-libs, pinned by git commit; icu 2.3.0 across the workspace, with the glyph-data comparison against glyphs-reader moved into an excluded crate under `xtask`; `tools` depends on `components` and `pathops`, `proof` on `decompile` (and lopdf), `engine` on `textlayout`, `ui` on `spacing` and `textlayout`; `apps/glyphcraft` takes clipboard-win on Windows and objc2-app-kit and objc2-foundation on macOS (X.pdf3); the CLI takes `log`.
 - Test layout: the gate runs the tests with cargo nextest (all test binaries in parallel,
   doctests apart). The command sweep is 16 tests (4 states times 4 chunks, chunked by a stable
   hash of the command id), and one randomised pathops test reserves 8 threads
   (`.config/nextest.toml`). The engine's integration tests are modules of one binary
-  (`crates/engine/tests/engine/`; `cargo test -p fontcraft-engine --test engine <filter>`), and
+  (`crates/engine/tests/engine/`; `cargo test -p glyphcraft-engine --test engine <filter>`), and
   the decompile, io-glyphs, io-ufo and plist tests are one binary each. Speed measures and oracle
   runs use `--profile measure` (release without link-time optimisation); see
   `docs/development.md`.
@@ -1066,8 +1066,8 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   of static instances equal fontmake's in 1,678 compared values and differ in 120 (three
   allow-listed causes). Automatic entries regenerated over the corpus: 69 equal, 23 different
   (stale sources, older reference forms, samples), 3 removed
-  (`cargo test --release -p fontcraft-features --test corpus_auto -- --ignored --nocapture`).
-- Variable fonts (`fontcraft-cli oracle --corpus --variable`; `--instances` for static instances)
+  (`cargo test --release -p glyphcraft-features --test corpus_auto -- --ignored --nocapture`).
+- Variable fonts (`glyphcraft-cli oracle --corpus --variable`; `--instances` for static instances)
   are compared with fontc's or fontmake's at masters, virtual masters, instances and midpoints
   between masters. Over 158 sources: against fontc 103 equal, 35 different, 20 failed; against
   fontmake 106, 36, 16 (before the eleventh batch: 101/37/20 and 104/38/16; before M9.12: 100/37/21 and 103/38/17; before the variable compile all
@@ -1092,7 +1092,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   location, instances between masters included. A number token varies only in metric statements
   and takes the origin value elsewhere; two masters at one location with different token values
   are an error. Variable values in table blocks (`fea.var.tableValues`) are not built.
-- CFF2 variable fonts (M9.13; `fontcraft-cli compile --variable --format otf`, or `--format
+- CFF2 variable fonts (M9.13; `glyphcraft-cli compile --variable --format otf`, or `--format
   variable-cff2`, and `file.exportVariable {outlines: "cff2"}`; the Export dialog writes
   TrueType): blended charstrings, specialised and subroutinised when that makes them smaller
   (M12.25c), with blended hints (M12.25d), for intermediate and alternate layers too (M12.25e), one
@@ -1106,7 +1106,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   with five rounding modes and the minimum distance, point delta) and a per-size `prep`; each
   handbook behaviour is tested in skrifa's interpreter. M10.19 writes them into exports.
   The handbook's rounding-threshold example contradicts its stated default (0.09375 lifts
-  6.45 px to 7, the example says 6); FontCraft follows the default, and a trial check is listed.
+  6.45 px to 7, the example says 6); GlyphCraft follows the default, and a trial check is listed.
   14 commands edit instructions against `TouchedState`, which replays the touched points per
   direction: Snap Point, Set Snap Zone, Stem, Reverse, Set Stem Reference, Make Triple Hint, Set
   Instruction Rounding, Shift Points, Interpolate, Delta, Set Delta Cells, Delete Instructions,
@@ -1115,7 +1115,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   dissolves broken triple hints. Each command is one undo step, a refusal leaves the font
   pointer-equal, and the command sweep passes.
 - Oswald's variable origin: the oracles choose the master named "Regular" (glyphsLib's rule);
-  the handbook says the first master unless Variable Font Origin is set. FontCraft follows the
+  the handbook says the first master unless Variable Font Origin is set. GlyphCraft follows the
   handbook, and Oswald is allow-listed.
 - An Edit View text-mode frame with 200 composites takes 5.9 ms (target 16 ms).
 - Hint upkeep (M10.3) costs 3.1 µs per edit on Inter for a glyph without hints and 83 µs with
@@ -1123,7 +1123,7 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
 - CFF exports carry stem hints, masks, flex and the source's manual PostScript hints (M10.14).
   fontTools decodes 43 exported fonts with 0 warnings; skrifa's PostScript hinter draws every
   glyph; the CFF oracle against fontmake has 0 different glyphs (1,838 same).
-- TrueType export carries instructions (M10.18, M10.19). `fontcraft_hinting::glyph_program`
+- TrueType export carries instructions (M10.18, M10.19). `glyphcraft_hinting::glyph_program`
   compiles a layer's instructions plus the exported point map to `glyf` bytecode: Snap (zones,
   named-zone distance, five rounding modes), Stem (Auto, named, No Stem), Shift and Interpolate
   with rounding, Delta before IUP, triple hints keeping a pixel between stems, diagonals
@@ -1142,10 +1142,10 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   warnings. Oracle baselines are unchanged (static against fontmake: 2,360 compared, 2,202 the
   same; variable against fontc: 101/37/20). Left: `cvar` and special layers' own instructions.
 - Atomic file writes (X.suite1) go through the Craft suite's `craft-atomic` library, taken from
-  craft-libs and pinned by git commit; `fontcraft_format::write_atomic` keeps its signature.
+  craft-libs and pinned by git commit; `glyphcraft_format::write_atomic` keeps its signature.
   Native builds only: the browser build refuses to write. Saving over a read-only file is
   refused and the original kept; the folder is flushed after the rename.
-  `docs/decisions/0008-shared-suite-libraries.md` lists which suite libraries FontCraft adopts
+  `docs/decisions/0008-shared-suite-libraries.md` lists which suite libraries GlyphCraft adopts
   and when (`craft-quit`, `craft-settings`, `craft-print`, `craft-ui`; not `craft-cms`).
 - Paint attributes are typed in `.glyphs` versions 2 to 4 (M11.5 part 1). Writing version 3 and
   saving a UFO report what they cannot hold. All 23 corpus colour sources keep their colour keys.
@@ -1172,14 +1172,14 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   Edit View were looked at, and the screenshots of each M3, M4 and M5 UI package were reviewed.
   The Font Info window, the M13 dialogs and M6.10's component display have frame tests and no screenshot review yet. macOS
   and Windows have **not** been built.
-- The repository is private at `github.com/aiongg/fontcraft`. There is no hosted CI (the gate
+- The repository is `github.com/aiongg/glyphcraft`. There is no hosted CI (the gate
   runs locally) and no release.
 
 ### Automation file roots
 
-`fontcraft-cli mcp` takes `--automation-read-root DIR` and `--automation-write-root DIR`. The
+`glyphcraft-cli mcp` takes `--automation-read-root DIR` and `--automation-write-root DIR`. The
 desktop app's control channel takes the same two flags, or the variables
-`FONTCRAFT_AUTOMATION_READ_ROOT` and `FONTCRAFT_AUTOMATION_WRITE_ROOT`. Without them, file access
+`GLYPHCRAFT_AUTOMATION_READ_ROOT` and `GLYPHCRAFT_AUTOMATION_WRITE_ROOT`. Without them, file access
 is unrestricted. Read and write roots are separate. While a root is in force, every declared file
 parameter, every implicit place (export folders, packages, snippet folders, screenshots) and every
 linked file is checked against it, and a linked file outside the read root reads as missing.
@@ -1215,7 +1215,7 @@ linked file is checked against it, and a linked file outside the read root reads
 4. **The measures that missed** have depth packages: M10.21c (the TrueType autohinter's misses and a measure over
    more than 7 sources) and M13.20b (auto-spacing by shape classes). Detect Composites on Inter stays at 78.1%
    against 95% (M13.15c); the rest needs anchor or source hints, and no package is queued. Measure: `cargo test
-   --release -p fontcraft-engine --test engine detect:: -- --ignored --nocapture`.
+   --release -p glyphcraft-engine --test engine detect:: -- --ignored --nocapture`.
 5. **The close builders, last:** M6.19 (after M6.24), M7.20, M8.24, M9.26, M10.32, M11.20, M12.65, M13.61. The
    other packages the first plans left are in the waves: M12.36 (built), M13.40 to M13.42 (waves 4 to 6), and
    M13.59 in a spare slot of wave 11 or 12. M12.1a to M12.1c are built.
@@ -1251,7 +1251,7 @@ linked file is checked against it, and a linked file outside the read root reads
 9. **The measures not yet run:** ttxn and tx for the normalised dump, sfntdiff, cu2qu, ttfcomponentizer,
    otfautohint for the `autohint` shell and over the corpus (M10.33), and the
    § 5 measures of M6 (M6.22; mark attachment is run), M7 (names are run) and M8 (M8.34). M6's commands:
-   `cargo test -p fontcraft-oracle --features oracle --test marks -- --ignored`;
+   `cargo test -p glyphcraft-oracle --features oracle --test marks -- --ignored`;
    `crates/engine/tests/engine/corpus_propagation.rs` (it reads a JSON file of glyphsLib's results made outside
    the repository), `corpus_composition.rs`, `corpus_alignment.rs`.
 
@@ -1272,7 +1272,7 @@ recorded):
 - M8.15: prefix-defined classes cannot be previewed, and `markClass` shows only through
   definitions; M8.19 compiles the preview font apart from `features.compile`; one compile for both is open.
 - M7.14: the Save and Close buttons should run `project.save` and `project.close`, and
-  `file.open` should route `.fontcraftproject` to `project.open`; `Session::inspect` does not
+  `file.open` should route `.glyphcraftproject` to `project.open`; `Session::inspect` does not
   list projects; project edits are not undo steps; `.glyphsproject` waits for a reference sample.
 - M6.14: each automatic composite copies the glyph list, so composing very many glyphs at once is
   quadratic; compose without the per-glyph copy.
@@ -1300,7 +1300,7 @@ The first waves of M9 to M12, as built (ROADMAP.md › What is real: the first w
 | M9 | M9.2, M9.3, M9.4, M9.5, M9.6, M9.7, M9.8, M9.8b, M9.9, M9.10, M9.11, M9.12, M9.13, M9.14, M9.19: axes and mappings, glyph sources and compatibility, the variable tables and `STAT`, feature variations, opening variable fonts, the compare commands, static instances between and beyond masters, the variable TrueType compile, variable kerning and marks, alternate layers in variable fonts, the oracle harness for variable fonts, variable feature syntax lowered and compiled (M9.11, M9.12), variable fonts with CFF2 outlines (M9.13) | hints, subroutines and specialisation in CFF2, variable values in table blocks, designspace instance info and `<rules>`, the axis, instance and master commands and the UI |
 | M10 | M10.2, M10.3, M10.6, M10.7, M10.8 to M10.14, M10.16, M10.17, M10.20, M10.23: typed hints and settings, the otfautohint port (agrees with the AFDKO 5.0.1 oracle scripts; each master gets an overlap-free outline), the TrueType assembler, `gasp`, hinted previews, node-reference upkeep, CFF hints at export, the TrueType font programs (`cvt `, `fpgm`, `prep`), the touched-state model and 14 instruction-editing commands; M10.18 and M10.19: glyph programs compiled from manual instructions and written into static and variable TrueType exports | PostScript autohinting at export and flex for hand-hinted glyphs (M10.15), the TrueType autohinter (M10.21), instruction deltas in variable fonts; upkeep on background layers and for corner and cap hints |
 | M11 | M11.2 to M11.5 (part 1), M11.9, M11.12: palettes, colour layers, path attributes, typed paint attributes in `.glyphs` files, the `SVG ` table at export, images | `COLR`, `CPAL`, `sbix`, `CBDT` |
-| M12 | M12.2, 3, 4, 11, 12, 15, 16, 17, 27, 28, 31, 33, 35, 37, 43, 44, 45, 46, 48, 50, 53 to 60: the table tools, 157 checks, profiles and report export, the audit runner over sources, compiled fonts and families (`fontcraft-cli check`), subset by pyftsubset's options | the audit runner's follow-ups above; the other corpus measures |
+| M12 | M12.2, 3, 4, 11, 12, 15, 16, 17, 27, 28, 31, 33, 35, 37, 43, 44, 45, 46, 48, 50, 53 to 60: the table tools, 157 checks, profiles and report export, the audit runner over sources, compiled fonts and families (`glyphcraft-cli check`), subset by pyftsubset's options | the audit runner's follow-ups above; the other corpus measures |
 
 Every command that takes an `outputDir` creates it when missing. Type 1 PFA files whose
 CharStrings open with `dup /CharStrings` after the subroutines read.
@@ -1327,7 +1327,7 @@ Requests the integrations left for the builder packages:
 | M12.17 | `VARC`, compressed `SVG ` documents and composite bitmaps (M12.19c); several pyftsubset options; subsetting sources |
 | M13.2 | module commands, export filters and check modules call the runtime; installing a module by dropping a file on the window or File › Open, and web storage of modules, are open |
 | M12 checks | the engine's external-validator and source-file services (both answer Unavailable) need the components or glyph-data dependency; a font-wide work budget for rasterising in the file checks and for static instancing in the variable-font checks |
-| M12 tools | `tables.list` splitting a WOFF2 collection by face; glyph renames in a source's feature code (`font.renameGlyphs` lists the glyphs still named there); commands to delete tabular and redundant kerning pairs and to clear info fields; `fontcraft-cli proof` defaults to PDF and exits with status 4 until M12.36; `metrics --location` waits for M12.20; dehint refuses sources until M10's model is used; outline repairs refuse CFF and `gvar` fonts except rounding |
+| M12 tools | `tables.list` splitting a WOFF2 collection by face; glyph renames in a source's feature code (`font.renameGlyphs` lists the glyphs still named there); commands to delete tabular and redundant kerning pairs and to clear info fields; `glyphcraft-cli proof` defaults to PDF and exits with status 4 until M12.36; `metrics --location` waits for M12.20; dehint refuses sources until M10's model is used; outline repairs refuse CFF and `gvar` fonts except rounding |
 
 Open from M10: otfautohint keeps every input point through its overlap union, so a glyph such
 as a plus sign is hinted as if its overlaps were still there; what the port should do there is
@@ -1446,7 +1446,7 @@ Decisions that hold:
 
 M1 and M2 are done (`docs/plans/M1.md`, `docs/plans/M2.md`). M2 left on purpose: CFF subroutines (done at export in M12.26), the compile plan's `features` section, the CLI's `--name-by`, `--output-layout` and pattern
 instance selection, and one reader case (a designspace master missing a metric before one it
-states reads it as 0). `fontcraft-cli oracle --corpus` (fontc, or fontmake with `--format otf`)
+states reads it as 0). `glyphcraft-cli oracle --corpus` (fontc, or fontmake with `--format otf`)
 measures the compiler; `crates/oracle/allow.toml` holds every accepted difference with its reason.
 
 Before you start: `cargo xtask corpus --fetch` (about 300 MB) if `corpus/` is missing, and the
@@ -1473,7 +1473,7 @@ atomic failure; WebAssembly plug-ins and no Python; no compiled fonts in the rep
   and focus do not restack there and a floating window can still cover the dialog.
 
 - **Seen in the X.fix98 smoke.**
-  - About FontCraft showed NOTICE's hard line breaks as list rows, so sentences broke mid-row. Fixed, not yet built
+  - About GlyphCraft showed NOTICE's hard line breaks as list rows, so sentences broke mid-row. Fixed, not yet built
     (X.fix99a): each NOTICE paragraph is one row that wraps at the dialog's width; ASSETS.md rows stay one a row.
   - `ui.key Escape` left About open (`handled: false`; its Close button worked). Fixed, not yet built (X.fix99b):
     while a modal dialog shows (`DialogState::modal`, read from egui's top modal layer each frame), `ui.key` sends
@@ -1560,8 +1560,8 @@ Windows for the clipboard's PDF.
 
 One question from the sixteenth batch:
 
-- **The suite's token-authenticated control protocol.** The craft-next control server requires a token; FontCraft's
-  control channel has none, and the window keeps FontCraft's transport so MCP attach works unchanged. Adopting
+- **The suite's token-authenticated control protocol.** The craft-next control server requires a token; GlyphCraft's
+  control channel has none, and the window keeps GlyphCraft's transport so MCP attach works unchanged. Adopting
   the suite's protocol changes the protocol and the MCP backend. Adopt it, and when?
 
 MCP and the control channel are unrestricted unless `--automation-read-root` and
@@ -1600,7 +1600,7 @@ Append one terse entry per session: what landed, numbers, what is still open.
   plan. `crates/plist`: lossless XML tree and XML property lists. `crates/io-ufo`: GLIF, UFO 2
   and 3, designspace, UFOZ read; kept spellings used only while they still mean what the model
   holds. Corpus: 19,453 GLIF, 125 UFOs, 59 designspace documents with their UFOs, all identical
-  through the model and through `.fontcraft`. Engine: open, save, save as, `file.exportUfo`;
+  through the model and through `.glyphcraft`. Engine: open, save, save as, `file.exportUfo`;
   CLI `convert` to `.ufo`/`.designspace`. Oswald converted to designspace and compiled by fontc
   matches its `.glyphs` build in 822 of 850 glyphs at ExtraLight (the rest explained). Open:
   glyphsLib lib keys, non-master layers to UFO, UFO 2 kerning groups (plan § M1.4).
@@ -1617,11 +1617,11 @@ Append one terse entry per session: what landed, numbers, what is still open.
   measures: slanted component matrices decompose; version 2 name parameters, instance names and
   palettes; virtual masters widen axis ranges; loss reports list the data UFO file records hold,
   not the records. Next: M2.0 and M2.1.
-- **2026-10-08, M2.0, the oracle harness.** New crate `crates/oracle` (L3) and `fontcraft-cli
+- **2026-10-08, M2.0, the oracle harness.** New crate `crates/oracle` (L3) and `glyphcraft-cli
   oracle` (`--corpus`, `--against fontc|fontmake`, `--format ttf|otf`, `--json`): both builds
   static at the same master, fixed timestamp, read back and compared per table, normalised;
   source-reading differences apart; allow-list with reasons. Corpus set 354 sources: fontc built
-  334, fontmake 330 (TrueType) and 331 (CFF), FontCraft 313; 300 compared with fontc (per-table
+  334, fontmake 330 (TrueType) and 331 (CFF), GlyphCraft 313; 300 compared with fontc (per-table
   numbers in the plan). glyphsLib does not read `.glyphs` version 4 (8 of 16 files, none with
   outlines); fontc writes vendor `NONE`. 24 tests (20 in the gate, 4 opt-in). Next: M2.1.
 - **2026-10-08, M2.1, pipeline and resolved projection.** `Font::resolve(&Target)` in the model
@@ -1630,7 +1630,7 @@ Append one terse entry per session: what landed, numbers, what is still open.
   warning, non-exported glyphs inlined, cycles and depth refused, `.notdef` drawn as fontc draws
   it, composites kept (mixed glyphs and transforms beyond ±2 decomposed), cu2qu at 0.001 em,
   contours reversed, half-up rounding, composite boxes and `maxp` limits. Oracle against fontc:
-  FontCraft builds 347 of 354 (was 313), 332 compared (was 300); glyf identical 218 and
+  GlyphCraft builds 347 of 354 (was 313), 332 compared (was 300); glyf identical 218 and
   equivalent 18 (was 2 and 0), head 277 (22), maxp 275 (58), hmtx 171 + 132 (1 + 14). 406 tests.
   Next: M2.2.
 - **2026-10-08, M2.2.** Core tables derived as fontc 1.0.0 derives them (`crates/compile/src/info.rs`,
@@ -1834,7 +1834,7 @@ Append one terse entry per session: what landed, numbers, what is still open.
   Speed on Inter (load 14 to 19): out-of-sync full scan 53.5 ms (50), after editing `n` 7.4 ms
   (2), both missed; every other target met. Inter's `Tcommaaccent` (U+0162) and `uni021A`:
   the references write `uni021A` and `uni021A.1` because they ignore Inter's `disablesNiceNames`;
-  FontCraft keeps the source names as documented. M5 is done but those two speed targets.
+  GlyphCraft keeps the source names as documented. M5 is done but those two speed targets.
 - **2026-10-11, M5.fix4 and M5.fix5, review fixes on M5's close.** M5.fix4: generated kerning
   unless the source has a hand-written `kern` feature; a dialog that does not open leaves the
   drag running. M5.fix5: a `kern` feature is found with `useExtension`, and a kern block with only
@@ -1897,7 +1897,7 @@ Append one terse entry per session: what landed, numbers, what is still open.
   `GDEF` lookup by lookup (fontmake 25 of 26, 82 of 88, 47 of 55; fontc 29 of 46, 80 of 91, 42 of
   68), the mark writer, UFO `GDEF` classes, feature includes that may climb out of the source
   folder; the name table and OS/2 of static instances as fontmake builds them (1,678 equal, 120
-  different), the `;FontCraft <version>` stamp; one engine test binary, one binary each for
+  different), the `;GlyphCraft <version>` stamp; one engine test binary, one binary each for
   decompile, io-glyphs, io-ufo and plist, and the `measure` profile; Edit View's component and
   anchor display and gestures (200-composite frame 5.9 ms). Fixes: the web build compiles; every
   export path and the code editor read includes from the source's include folder; `.glyphs` 3
@@ -1910,11 +1910,11 @@ Append one terse entry per session: what landed, numbers, what is still open.
   M12.17, M13.2; the follow-ups M13.15, token expansion in `plan::postscript_name` and
   `plan::file_stem`, corner-component selection; the skeleton pass for waves 2 to 5.
 - **2026-10-13, batch 6: M9.10, M9.4, M9.5, M9.9, M9.8b and X.fix19.** Integrated: the oracle
-  harness for variable fonts (`fontcraft-cli oracle --corpus --variable`, and `--instances`
+  harness for variable fonts (`glyphcraft-cli oracle --corpus --variable`, and `--instances`
   against `fontmake -i`); static instances between and beyond masters (`interp::instance_font`;
   extrapolated instances named in the export report and allow-listed against fontmake, which
   clamps); the variable TrueType compile (`compile_variable`, `file.exportVariable`,
-  `fontcraft-cli compile --variable`; Oswald 0.19 s, Inter Roman about 1.3 to 1.6 s); variable
+  `glyphcraft-cli compile --variable`; Oswald 0.19 s, Inter Roman about 1.3 to 1.6 s); variable
   kerning and mark positions (new dependency `fontdrasil` in `crates/fea`); alternate layers in
   variable fonts (`.BRACKET.varAltNN` glyphs, feature variations merged into the feature code's
   `GSUB`). Review fixes (X.fix19): oversized `gvar` tuples and deltas past 16 bits are refused
@@ -1959,10 +1959,10 @@ Append one terse entry per session: what landed, numbers, what is still open.
   WOFF and WOFF2 files, and several files or a folder as a family; binary findings name the
   source field; preconditions, glyph selections, profile resolution and the ignore list apply,
   with ignored results counted apart and left out of the exit status; `audit.checkOutlines`,
-  `audit.checkInterpolation`, `audit.compareFamily` and `fontcraft-cli check` with `outlines`,
+  `audit.checkInterpolation`, `audit.compareFamily` and `glyphcraft-cli check` with `outlines`,
   `family` and `interpolation` take the reference tools' option names and exit with 0, 1, 2, 3 or
   4); 3,676 corpus runs over 4 profiles and 919 files, no crash, 70 sources refused as unreadable.
-  Subset (`font.subset`, `fontcraft-cli subset`, pyftsubset's option names; selections by text,
+  Subset (`font.subset`, `glyphcraft-cli subset`, pyftsubset's option names; selections by text,
   code points, glyph names, glyph ids and `*`; closure through `cmap`, `glyf` components and CFF
   `seac`; core tables only, layout, variation and colour tables dropped with a stated reason;
   no new dependency): over 340 corpus fonts and 4 selections the glyph map equals pyftsubset's
@@ -2027,7 +2027,7 @@ Append one terse entry per session: what landed, numbers, what is still open.
   M13.15, token expansion in `plan::postscript_name` and `plan::file_stem`,
   corner-component selection; the skeleton pass for waves 2 to 5.
 - **2026-10-13, batch 10: M9.13, M10.17, M10.6, M10.7 and X.fix24.** Integrated: variable fonts
-  with CFF2 outlines from `fontcraft-cli compile --variable --format otf` (or `--format
+  with CFF2 outlines from `glyphcraft-cli compile --variable --format otf` (or `--format
   variable-cff2`) and `file.exportVariable {outlines: "cff2"}`, with blended charstrings
   (`vsindex`, blends split at the 513-value stack limit), one Font DICT with a blended Private
   DICT, the item variation store, `hmtx` with `HVAR`, `post` 2.0 and `maxp` 0.5; no hints (a
@@ -2038,7 +2038,7 @@ Append one terse entry per session: what landed, numbers, what is still open.
   measure is unchanged (fontc 101/37/20). M10.17: `hinting::tt_font` builds `cvt `, a
   seven-function `fpgm` library and a per-size `prep`, each handbook behaviour tested in
   skrifa's interpreter, written from the TrueType specification and the handbook; export wiring
-  is M10.19; the handbook's rounding-threshold example contradicts its default and FontCraft
+  is M10.19; the handbook's rounding-threshold example contradicts its default and GlyphCraft
   follows the default (a trial check is listed). M10.6 and M10.7: the `TouchedState` model and 14
   commands (Snap Point, Set Snap Zone, Stem, Reverse, Set Stem Reference, Make Triple Hint, Set
   Instruction Rounding, Shift Points, Interpolate, Delta, Set Delta Cells, Delete Instructions,
@@ -2063,7 +2063,7 @@ Append one terse entry per session: what landed, numbers, what is still open.
   `plan::postscript_name` and `plan::file_stem`, corner-component selection; the skeleton pass
   for waves 2 to 5.
 - **2026-10-13, batch 11: M10.18, M10.19, X.suite1 and X.fix25.** Integrated: glyph programs
-  (`fontcraft_hinting::glyph_program`) that compile a layer's TrueType instructions plus the
+  (`glyphcraft_hinting::glyph_program`) that compile a layer's TrueType instructions plus the
   exported point map to `glyf` bytecode (Snap through zones, named-zone distance and five
   rounding modes; Stem with Auto, named and No Stem; Shift and Interpolate with rounding; Delta
   before IUP; triple hints keeping a pixel between stems; diagonals preserved unless
@@ -2079,7 +2079,7 @@ Append one terse entry per session: what landed, numbers, what is still open.
   with 0 errors; fontTools reads them without warnings. X.suite1: `write_atomic` goes through
   the Craft suite's `craft-atomic` (craft-libs, pinned by git commit; native builds only); a
   read-only file is refused and kept; the folder is flushed after the rename; decision 0008
-  records which suite libraries FontCraft adopts and when. X.fix25 (review fixes): a linear point
+  records which suite libraries GlyphCraft adopts and when. X.fix25 (review fixes): a linear point
   map, unhinted variable exports of instructed sources write plain points, off-curve nodes next
   to removed nodes are left unmapped with a warning, the PostScript instance-hint rule is
   documented and tested with a CFF instance test. Round trips (`.glyphs` 122/1/118/4,
@@ -2287,7 +2287,12 @@ Append one terse entry per session: what landed, numbers, what is still open.
   Open: build and gate `w-UI.51`; the smaller follow-ups in "Where to start" item 2.
 - **2026-11-26, app icon.** The icon (an engraved ibis) is in `assets/app-icon/` with
   `packaging/icons.sh` to regenerate it and `cargo xtask ico` to pack the `.ico`. The window sets it at
-  runtime (`apps/fontcraft/src/app_icon.rs`, through `Options::icon`), and `build.rs` embeds the
+  runtime (`apps/glyphcraft/src/app_icon.rs`, through `Options::icon`), and `build.rs` embeds the
   `.ico` in the Windows exe. Seen in the macOS Dock on an unbundled run. Still open: no `.desktop` file
   or app bundle yet; Wayland docks show the icon only with a `.desktop` file named after the app id
-  (`fontcraft`).
+  (`glyphcraft`).
+- **2026-12-09, the name.** The app is GlyphCraft (`docs/charter.md`, open decision O2); FontCraft is
+  the name of a separate font manager app. Crates, binaries, the app id, the file extensions
+  (`.glyphcraft`, `.glyphcraftproject`), the format key, the URL scheme (`glyphcraft://`), the icon
+  files and `GLYPHCRAFT_CORPUS` all carry the name. The repository is `github.com/aiongg/glyphcraft`.
+  The full gate passed.

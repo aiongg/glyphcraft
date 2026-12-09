@@ -33,8 +33,8 @@
 use std::collections::BTreeMap;
 use std::f64::consts::FRAC_PI_4;
 
-use fontcraft_geom::{CubicBez, ParamCurve, Point, QuadBez, Vec2};
-use fontcraft_model::{Node, NodeKind};
+use glyphcraft_geom::{CubicBez, ParamCurve, Point, QuadBez, Vec2};
+use glyphcraft_model::{Node, NodeKind};
 use serde_json::{Map, Value, json};
 
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
@@ -484,7 +484,7 @@ impl DrawTool {
     fn draws_quadratic(&self, scene: &Scene) -> bool {
         self.drawing
             .and_then(|d| scene.layer.shapes.get(d.shape))
-            .and_then(|shape| fontcraft_model::curve_type::quadratic_curves(std::slice::from_ref(shape)))
+            .and_then(|shape| glyphcraft_model::curve_type::quadratic_curves(std::slice::from_ref(shape)))
             .unwrap_or_else(|| scene.draws_quadratic())
     }
 

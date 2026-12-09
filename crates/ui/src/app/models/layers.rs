@@ -3,12 +3,12 @@
 use std::collections::{HashMap, HashSet};
 
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::Session;
-use fontcraft_engine::color::layers::{self as color_layers, ColorLayerKind};
-use fontcraft_engine::color::palette as color_palette;
-use fontcraft_engine::interp::labels::{brace_label, bracket_label};
-use fontcraft_engine::model::{Font, Layer, Master, PaletteEntry};
-use fontcraft_geom::{Affine, PathEl, Shape as _};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::color::layers::{self as color_layers, ColorLayerKind};
+use glyphcraft_engine::color::palette as color_palette;
+use glyphcraft_engine::interp::labels::{brace_label, bracket_label};
+use glyphcraft_engine::model::{Font, Layer, Master, PaletteEntry};
+use glyphcraft_geom::{Affine, PathEl, Shape as _};
 use serde_json::{Value, json};
 
 use super::ProjectCx;
@@ -361,7 +361,7 @@ fn palette_zero(font: &Font, master: &str) -> Vec<[u8; 4]> {
 
 /// The commands whose context names the Layers rows, with why each cannot run now.
 fn row_menu(session: &Session) -> Vec<RowCommand> {
-    fontcraft_engine::command_specs()
+    glyphcraft_engine::command_specs()
         .iter()
         .filter(|spec| spec.context.contains(&ROW_CONTEXT))
         .map(|spec| RowCommand { id: spec.id.to_string(), label: spec.label.to_string(), refused: (spec.enabled)(session).err() })
@@ -394,7 +394,7 @@ fn glyph_icon(font: &Font, master: &Master, name: &str) -> Option<MasterIcon> {
 
 /// The built-in icon `name` (`MASTER_ICONS`, row by row).
 pub fn builtin(name: &str) -> Option<MasterIcon> {
-    let at = fontcraft_engine::cmd::masters::MASTER_ICONS.iter().position(|n| *n == name)?;
+    let at = glyphcraft_engine::cmd::masters::MASTER_ICONS.iter().position(|n| *n == name)?;
     let (weight, width) = (u8::try_from(at / ICON_WIDTHS).ok()?, u8::try_from(at % ICON_WIDTHS).ok()?);
     Some(MasterIcon::Builtin { weight, width })
 }
@@ -412,8 +412,8 @@ fn glyph_outline(font: &Font, glyph: &str, master: &str) -> Option<MasterIcon> {
         Affine::translate((0.5, 0.5)) * Affine::scale_non_uniform(scale, -scale) * Affine::translate((-bounds.center().x, -bounds.center().y));
     let mut contours: Vec<Vec<[f32; 2]>> = Vec::new();
     let mut count = 0usize;
-    let point = |p: fontcraft_geom::Point| [p.x as f32, p.y as f32];
-    fontcraft_geom::flatten(&(to_unit * path), 0.002, |el| {
+    let point = |p: glyphcraft_geom::Point| [p.x as f32, p.y as f32];
+    glyphcraft_geom::flatten(&(to_unit * path), 0.002, |el| {
         count += 1;
         if count > MAX_ICON_POINTS {
             return;
@@ -444,17 +444,17 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::{MasterIcon, icon};
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
     /// A master without an icon of its own shows the glyph its Master Icon Glyph Name names, in the switcher's model
     /// too; its own icon wins, and a name that is no glyph leaves the Regular icon.
     #[test]
     fn master_icon_glyph_name_draws_the_glyph_for_a_master_without_an_icon() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let mut run = |id: &str, params: serde_json::Value| app.run_now(Msg::run(id, params), false).unwrap();
         run("font.master.add", json!({"name": "Bold"}));
         run("path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 300, "height": 600}));

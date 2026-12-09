@@ -14,13 +14,13 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
 use craft::host::Host;
-use fontcraft_engine::Session;
-use fontcraft_engine::color::AssetStore;
-use fontcraft_engine::compile::preview::instance_layout_font;
-use fontcraft_engine::preview_shapers::{build_options, shaper_of};
-use fontcraft_model::Font;
-use fontcraft_textlayout::shaping::Tag;
-use fontcraft_textlayout::{Direction, PreviewShaper, Text};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::color::AssetStore;
+use glyphcraft_engine::compile::preview::instance_layout_font;
+use glyphcraft_engine::preview_shapers::{build_options, shaper_of};
+use glyphcraft_model::Font;
+use glyphcraft_textlayout::shaping::Tag;
+use glyphcraft_textlayout::{Direction, PreviewShaper, Text};
 
 use crate::canvas::color::{ColorArt, ColorFiles, Mode, Sources, content, has_color};
 use crate::canvas::text::features::Features;
@@ -195,7 +195,7 @@ fn start(job: Job, session: &Session, host: &Host) -> Result<(Option<InstanceKey
     };
     let building = key.is_some();
     let run = move || {
-        let done = fontcraft_engine::guard::catch_panic(work).unwrap_or_else(|e| building.then(|| Err(e.to_string())));
+        let done = glyphcraft_engine::guard::catch_panic(work).unwrap_or_else(|e| building.then(|| Err(e.to_string())));
         if let Ok(mut slot) = out.lock() {
             *slot = Some(done);
         }

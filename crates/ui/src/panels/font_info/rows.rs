@@ -25,8 +25,8 @@ use craft::ui::sections::Section;
 use craft_ext::ui::list::{CollectionEdits as _, EditCommand};
 use egui::layers::ShapeIdx;
 use egui::{Context, Id, Pos2, Rect, Sense, Ui};
-use fontcraft_engine::fontinfo::Scope;
-use fontcraft_engine::model::{DEFAULT_LANGUAGE, LANGUAGES};
+use glyphcraft_engine::fontinfo::Scope;
+use glyphcraft_engine::model::{DEFAULT_LANGUAGE, LANGUAGES};
 use serde_json::{Map, Value as Json, json};
 
 use super::FontInfoWords;
@@ -77,7 +77,7 @@ pub fn language_entries() -> Vec<Entry<String>> {
 }
 
 fn claim_key() -> Id {
-    Id::unique("fontcraftFontInfo.rows.claim")
+    Id::unique("glyphcraftFontInfo.rows.claim")
 }
 
 /// Whether the selected rows take the edit commands now: they show, and nothing has the keyboard.
@@ -130,7 +130,7 @@ fn select(ui: &mut Ui, rows: &[RowModel], at: usize, places: (Rect, Rect), fill:
         let pass = ui.ctx().cumulative_pass_nr();
         ui.ctx().data_mut(|d| d.insert_temp(claim_key(), pass));
     }
-    let id = Id::unique(("fontcraftFontInfo.rows.label", target.scope.name(), row.sort == RowSort::Param, row.key.as_str(), row.occurrence));
+    let id = Id::unique(("glyphcraftFontInfo.rows.label", target.scope.name(), row.sort == RowSort::Param, row.key.as_str(), row.occurrence));
     let response = ui.interact(label.intersect(ui.clip_rect()), id, Sense::CLICK);
     if !response.clicked() {
         return;

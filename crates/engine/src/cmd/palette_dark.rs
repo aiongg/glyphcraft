@@ -1,5 +1,5 @@
 //! Generate Dark Palette (M13.65): a palette for dark backgrounds derived from an existing one
-//! ([`fontcraft_color::dark`]: OKLab lightness inverted, hue and alpha kept), appended to the
+//! ([`glyphcraft_color::dark`]: OKLab lightness inverted, hue and alpha kept), appended to the
 //! palettes, named and marked for dark backgrounds so that `CPAL` version 1 flags it.
 //!
 //! Rows: `color.generateDarkPalette`, `color.palette.multiplePalettes`.
@@ -9,9 +9,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_color::dark::dark_palette;
-use fontcraft_color::palette::{self, COLOR_PALETTES_PARAM};
-use fontcraft_model::ModelError;
+use glyphcraft_color::dark::dark_palette;
+use glyphcraft_color::palette::{self, COLOR_PALETTES_PARAM};
+use glyphcraft_model::ModelError;
 use serde_json::{Value, json};
 
 use super::palette::{current, index, owner};
@@ -66,6 +66,6 @@ fn generate_dark_palette(s: &mut Session, raw: &Value) -> Result<Value> {
         "palettes": next.palettes().len(),
         "rows": next.rows(),
         "name": name,
-        "colors": dark.iter().map(fontcraft_color::Rgba::hex).collect::<Vec<_>>(),
+        "colors": dark.iter().map(glyphcraft_color::Rgba::hex).collect::<Vec<_>>(),
     }))
 }

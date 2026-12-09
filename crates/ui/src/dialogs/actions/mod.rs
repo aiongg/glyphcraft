@@ -26,15 +26,15 @@ use std::sync::Arc;
 
 use craft::ui::dialog::DialogHost;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::CommandSpec;
-use fontcraft_engine::macros::{self, MAX_MACRO_STEPS, MAX_MACRO_TEXT, Macro, Step};
-use fontcraft_engine::params::TargetKind;
-use fontcraft_model::{Font, MAX_GLYPHS, MAX_NAME_LEN};
+use glyphcraft_engine::CommandSpec;
+use glyphcraft_engine::macros::{self, MAX_MACRO_STEPS, MAX_MACRO_TEXT, Macro, Step};
+use glyphcraft_engine::params::TargetKind;
+use glyphcraft_model::{Font, MAX_GLYPHS, MAX_NAME_LEN};
 use serde_json::{Map, Value, json};
 
 use super::fields::{self, Field, Kind};
 use super::spec::{Fields, Mode, Shaped};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::models::font_view::{CellArt, flatten};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::masters;
@@ -279,7 +279,7 @@ pub fn is_action(spec: &CommandSpec) -> bool {
 pub fn actions() -> Vec<ActionEntry> {
     let order = crate::app::catalog::MENU_ORDER;
     let rank = |spec: &CommandSpec| spec.menu.first().and_then(|m| order.iter().position(|o| o == m)).unwrap_or(order.len());
-    let mut list: Vec<(usize, ActionEntry)> = fontcraft_engine::command_specs()
+    let mut list: Vec<(usize, ActionEntry)> = glyphcraft_engine::command_specs()
         .iter()
         .filter(|s| is_action(s))
         .map(|s| {
@@ -299,7 +299,7 @@ pub fn matching<'a>(list: &'a [ActionEntry], search: &str) -> impl Iterator<Item
 
 /// The command of the action `id`.
 pub fn action_spec(id: &str) -> Result<&'static CommandSpec, String> {
-    let spec = fontcraft_engine::find_command(id).ok_or_else(|| format!("unknown command `{id}`"))?;
+    let spec = glyphcraft_engine::find_command(id).ok_or_else(|| format!("unknown command `{id}`"))?;
     if is_action(spec) { Ok(spec) } else { Err(format!("`{id}` is not an action: an action is an editing command that takes `glyphs`")) }
 }
 
@@ -335,7 +335,7 @@ pub fn check_json(spec: &CommandSpec, text: &str) -> Result<Map<String, Value>, 
 }
 
 /// The fields of `spec`'s own dialog, when it has one that previews and whose fields this window can draw.
-pub fn form_for(session: &fontcraft_engine::Session, spec: &CommandSpec) -> Option<Form> {
+pub fn form_for(session: &glyphcraft_engine::Session, spec: &CommandSpec) -> Option<Form> {
     let dialog = super::for_command(spec.id)?;
     if dialog.mode != Mode::Preview || dialog.follow_up {
         return None;
@@ -370,7 +370,7 @@ fn drawable(field: &Field) -> bool {
 }
 
 /// Chooses the action `id`: its dialog's fields with their first values, or an empty JSON object.
-fn choose(app: &mut FontCraftApp, st: &mut ActionsState, id: &str) -> Result<(), String> {
+fn choose(app: &mut GlyphCraftApp, st: &mut ActionsState, id: &str) -> Result<(), String> {
     let spec = action_spec(id)?;
     st.form = form_for(&app.session, spec);
     st.json = if st.form.is_some() { String::new() } else { "{}".to_string() };
@@ -379,7 +379,7 @@ fn choose(app: &mut FontCraftApp, st: &mut ActionsState, id: &str) -> Result<(),
 }
 
 /// `params`: the action's parameters in the command's shape, replacing the ones it had.
-fn replace_params(app: &FontCraftApp, st: &mut ActionsState, spec: &CommandSpec, given: &Map<String, Value>) -> Result<(), String> {
+fn replace_params(app: &GlyphCraftApp, st: &mut ActionsState, spec: &CommandSpec, given: &Map<String, Value>) -> Result<(), String> {
     match &mut st.form {
         Some(form) => {
             let values = match form.shaped {
@@ -430,7 +430,7 @@ fn change_params(st: &mut ActionsState, spec: &CommandSpec, changes: &Map<String
 }
 
 /// The glyphs of the scope, in font order for a category or the font.
-pub fn scope_glyphs(app: &mut FontCraftApp, scope: GlyphScope, category: &str) -> Result<Vec<String>, String> {
+pub fn scope_glyphs(app: &mut GlyphCraftApp, scope: GlyphScope, category: &str) -> Result<Vec<String>, String> {
     let names: Vec<String> = match scope {
         GlyphScope::Glyph => {
             // The glyph behind Font View is not the shown one.
@@ -473,7 +473,7 @@ pub fn scope_glyphs(app: &mut FontCraftApp, scope: GlyphScope, category: &str) -
 }
 
 /// The layer ids of the layer scope for `glyphs`.
-pub fn scope_layers(app: &FontCraftApp, scope: GlyphScope, layers: LayerScope, glyphs: &[String]) -> Result<Vec<String>, String> {
+pub fn scope_layers(app: &GlyphCraftApp, scope: GlyphScope, layers: LayerScope, glyphs: &[String]) -> Result<Vec<String>, String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     let active = active_layer(app, font, scope, glyphs).ok_or("the font has no master")?;
     let mut out = vec![active];
@@ -497,7 +497,7 @@ pub fn scope_layers(app: &FontCraftApp, scope: GlyphScope, layers: LayerScope, g
 }
 
 /// The active layer: the layer the shown glyph is shown in when the scope is that glyph, else the current master.
-fn active_layer(app: &FontCraftApp, font: &Font, scope: GlyphScope, glyphs: &[String]) -> Option<String> {
+fn active_layer(app: &GlyphCraftApp, font: &Font, scope: GlyphScope, glyphs: &[String]) -> Option<String> {
     if scope == GlyphScope::Glyph
         && !app.font_view_shows()
         && let Some(glyph) = glyphs.first().and_then(|g| font.glyph(g))
@@ -555,7 +555,7 @@ impl Plan {
 }
 
 /// The chosen action with its parameters, glyphs and layers.
-pub fn plan(app: &mut FontCraftApp, st: &ActionsState) -> Result<Plan, String> {
+pub fn plan(app: &mut GlyphCraftApp, st: &ActionsState) -> Result<Plan, String> {
     let id = st.command.as_deref().ok_or("choose an action first")?;
     let spec = action_spec(id)?;
     let params = st.params(spec)?;
@@ -565,7 +565,7 @@ pub fn plan(app: &mut FontCraftApp, st: &ActionsState) -> Result<Plan, String> {
 }
 
 /// Runs `steps` as one undo step labelled `label`.
-fn run_steps(app: &mut FontCraftApp, label: &str, steps: &[Step]) -> Result<Value, String> {
+fn run_steps(app: &mut GlyphCraftApp, label: &str, steps: &[Step]) -> Result<Value, String> {
     match steps {
         [] => Err(format!("{label}: the layer scope names no layer")),
         [one] => app.session.execute(&one.command, &one.params).map_err(|e| e.to_string()),
@@ -574,7 +574,7 @@ fn run_steps(app: &mut FontCraftApp, label: &str, steps: &[Step]) -> Result<Valu
 }
 
 /// Runs the chosen action on the scope as one undo step.
-fn run_action(app: &mut FontCraftApp, st: &ActionsState) -> Result<Value, String> {
+fn run_action(app: &mut GlyphCraftApp, st: &ActionsState) -> Result<Value, String> {
     let plan = plan(app, st)?;
     let steps = plan.steps(&plan.glyphs, st.layers);
     run_steps(app, plan.spec.label, &steps)
@@ -582,7 +582,7 @@ fn run_action(app: &mut FontCraftApp, st: &ActionsState) -> Result<Value, String
 
 /// The chosen action as set steps: `glyphs` and, for a command that takes them, `layers` are the macro's built-in
 /// arguments; other layer parameters are fixed from the scope now. A scope without glyphs still gives its layers.
-fn set_steps(app: &mut FontCraftApp, st: &ActionsState) -> Result<Vec<Step>, String> {
+fn set_steps(app: &mut GlyphCraftApp, st: &ActionsState) -> Result<Vec<Step>, String> {
     let id = st.command.as_deref().ok_or("choose an action first")?;
     let spec = action_spec(id)?;
     let params = st.params(spec)?;
@@ -609,7 +609,7 @@ fn set_macro(st: &ActionsState) -> Map<String, Value> {
 }
 
 /// Runs the action set on the scope.
-fn run_set(app: &mut FontCraftApp, st: &ActionsState) -> Result<Value, String> {
+fn run_set(app: &mut GlyphCraftApp, st: &ActionsState) -> Result<Value, String> {
     if st.set.is_empty() {
         return Err("the action set is empty: add an action first".into());
     }
@@ -621,7 +621,7 @@ fn run_set(app: &mut FontCraftApp, st: &ActionsState) -> Result<Value, String> {
 }
 
 /// Writes the action set: as `name`.fcmacro in the Macros folder, or to `path`.
-fn save_set(app: &mut FontCraftApp, st: &ActionsState, name: Option<&str>, path: Option<&str>, replace: bool) -> Result<Value, String> {
+fn save_set(app: &mut GlyphCraftApp, st: &ActionsState, name: Option<&str>, path: Option<&str>, replace: bool) -> Result<Value, String> {
     if st.set.is_empty() {
         return Err("the action set is empty: add an action first".into());
     }
@@ -641,7 +641,7 @@ fn save_set(app: &mut FontCraftApp, st: &ActionsState, name: Option<&str>, path:
 }
 
 /// Reads a macro of the Macros folder (by path or title) or a macro file into the set.
-fn open_set(app: &FontCraftApp, st: &mut ActionsState, spec: &str) -> Result<(), String> {
+fn open_set(app: &GlyphCraftApp, st: &mut ActionsState, spec: &str) -> Result<(), String> {
     let m = match app.session.extensions().find_macro(spec) {
         Some((_, m)) => m.clone(),
         None => {
@@ -661,7 +661,7 @@ fn open_set(app: &FontCraftApp, st: &mut ActionsState, spec: &str) -> Result<(),
 }
 
 /// What the preview and the status line depend on, apart from the font's contents.
-fn preview_key(app: &FontCraftApp) -> u64 {
+fn preview_key(app: &GlyphCraftApp) -> u64 {
     let st = &app.view.actions;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     if let Some(doc) = app.session.active() {
@@ -675,7 +675,7 @@ fn preview_key(app: &FontCraftApp) -> u64 {
 
 /// Computes the status line and the preview again when what they depend on changed. Nothing is computed while a
 /// dialog or another interaction runs; the last ones stay.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     let st = &app.view.actions;
     if !st.open || st.command.is_none() {
         if st.shown.key.is_some() {
@@ -717,7 +717,7 @@ pub fn refresh(app: &mut FontCraftApp) {
 }
 
 /// The status line: `Round Corners: 2 glyphs, layers Regular and Bold (1 step)`.
-fn summary(app: &FontCraftApp, plan: &Plan, steps: usize) -> String {
+fn summary(app: &GlyphCraftApp, plan: &Plan, steps: usize) -> String {
     let Ok(font) = app.session.font() else { return "no document is open".into() };
     let names: Vec<&str> = plan.layers.iter().map(|id| font.masters.iter().find(|m| m.id == *id).map_or(id.as_str(), |m| m.name.as_str())).collect();
     let layers = match names.as_slice() {
@@ -731,7 +731,7 @@ fn summary(app: &FontCraftApp, plan: &Plan, steps: usize) -> String {
 
 /// Runs the action on the preview glyph inside an interaction, keeps the font before and after, and cancels the
 /// interaction.
-fn compute_preview(app: &mut FontCraftApp, st: &ActionsState, plan: &Plan, shown: &mut Shown) {
+fn compute_preview(app: &mut GlyphCraftApp, st: &ActionsState, plan: &Plan, shown: &mut Shown) {
     let glyph = st.preview_glyph.clone().filter(|g| plan.glyphs.contains(g)).or_else(|| plan.glyphs.first().cloned()).unwrap_or_default();
     let Ok(font) = app.session.font() else {
         shown.error = Some("no document is open".into());
@@ -798,7 +798,7 @@ pub fn preview_art(shown: &Shown) -> [Option<CellArt>; 2] {
 }
 
 /// The `ui.inspect` keys: the window's state under `actions`.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let st = &app.view.actions;
     let spec = st.command.as_deref().and_then(|id| action_spec(id).ok());
     let mut out = json!({
@@ -875,7 +875,7 @@ fn asked(params: &Value, key: &str) -> bool {
     params.get(key).is_some_and(|v| !matches!(v, Value::Bool(false) | Value::Null))
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if command.id != ID {
         return Err(format!("no actions command `{}`", command.id));
     }
@@ -987,7 +987,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// The dialog module: opens, refreshes or closes the window to match [`ActionsState`] and posts what the person did.
-pub fn run_dialog(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if host.take::<ActionsDialog>().is_some() && app.view.actions.open {
         app.sent.push(crate::app::Msg::Shell(CommandRef::with_params(ID, json!({"open": false}))));
     }

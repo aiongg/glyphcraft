@@ -12,13 +12,13 @@
 //! characters `\n` are a line break.
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::settings::Reserved;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::settings::Reserved;
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::params;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub use crate::dialogs::sample_strings::{Group, MAX_GROUPS, MAX_NAME_CHARS, MAX_STRING_BYTES, MAX_STRINGS, default_groups, groups};
 
@@ -82,7 +82,7 @@ pub const USER_SETTINGS: &str = "userSettings";
 
 /// The sections, in the reference's order.
 pub const SECTIONS: &[Section] = &[
-    Section { id: "updates", label: "Updates", available: false, unavailable: "FontCraft does not look for new versions by itself." },
+    Section { id: "updates", label: "Updates", available: false, unavailable: "GlyphCraft does not look for new versions by itself." },
     Section { id: "appearance", label: "Appearance", available: true, unavailable: "" },
     Section { id: USER_SETTINGS, label: "User Settings", available: true, unavailable: "" },
     Section { id: "sampleStrings", label: "Sample Strings", available: true, unavailable: "" },
@@ -111,7 +111,7 @@ pub fn current(st: &SettingsState) -> &'static str {
 }
 
 /// `ui.inspect`'s `settings`.
-pub fn inspect(app: &FontCraftApp, out: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let st = &app.view.settings;
     let sections: Vec<Value> = SECTIONS
         .iter()
@@ -161,7 +161,7 @@ fn group_index(groups: &[Group], p: &Value) -> Result<usize, String> {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "app.settings" => settings(app, p),
@@ -209,7 +209,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
     }
 }
 
-fn settings(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let open = params::flag(p, "open")?.unwrap_or(true);
     let section = match params::string(p, "section")? {
         None => None,
@@ -245,20 +245,20 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::{MAX_GROUPS, MAX_NAME_CHARS, MAX_STRING_BYTES, MAX_STRINGS, default_groups, groups};
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
-    fn shell(app: &mut FontCraftApp, id: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
+    fn shell(app: &mut GlyphCraftApp, id: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
         app.run_now(Msg::Shell(CommandRef::with_params(id, params)), false)
     }
 
     /// The sample-string commands write the settings within their limits, and Default brings the built-in groups back.
     #[test]
     fn sample_string_commands_edit_and_reset_the_groups() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         assert_eq!(groups(&app.session), default_groups());
         let before = default_groups().len();
         shell(&mut app, "settings.addSampleStringGroup", json!({"name": "Mine", "strings": ["abc"]})).unwrap();
@@ -280,7 +280,7 @@ mod tests {
     /// The group and string limits hold for adding and setting, and a refused command leaves the groups as they were.
     #[test]
     fn sample_string_commands_keep_to_the_limits() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         assert!(shell(&mut app, "settings.addSampleStringGroup", json!({"name": "  "})).is_err(), "a blank name");
         let long_name = "n".repeat(MAX_NAME_CHARS + 1);
         assert!(shell(&mut app, "settings.addSampleStringGroup", json!({"name": long_name})).is_err(), "a long name");
@@ -307,7 +307,7 @@ mod tests {
     /// `app.settings` opens on an available section and refuses one that is not built.
     #[test]
     fn settings_opens_on_available_sections_only() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         shell(&mut app, "app.settings", json!({"section": "sharing"})).unwrap();
         assert!(app.view.settings.open);
         assert_eq!(super::current(&app.view.settings), "sharing");

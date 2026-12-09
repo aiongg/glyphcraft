@@ -1,4 +1,4 @@
-//! FontCraft proof sheets (L3; rows `proof`, `font.proof`, format `proof-html`,
+//! GlyphCraft proof sheets (L3; rows `proof`, `font.proof`, format `proof-html`,
 //! `proofing.webfontPreview`).
 //!
 //! [`proof`] lays a compiled font's glyphs out on pages and writes them as SVG (one document per
@@ -190,7 +190,7 @@ pub enum ProofError {
     BadOptions(String),
     /// The font could not be read.
     #[error(transparent)]
-    Tables(#[from] fontcraft_tables::TablesError),
+    Tables(#[from] glyphcraft_tables::TablesError),
 }
 
 /// Makes the proof of the compiled font `bytes` (face `face` of a collection).

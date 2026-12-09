@@ -13,8 +13,8 @@
 //! Every layout is interpolated before anything is compiled, and the fonts go through the
 //! compile's staged writes, so a run that fails writes nothing.
 
-use fontcraft_compile::Flavour;
-use fontcraft_model::Font;
+use glyphcraft_compile::Flavour;
+use glyphcraft_model::Font;
 use serde_json::Value;
 
 use super::compile::Job;
@@ -49,8 +49,8 @@ impl Layouts {
         let indices: Vec<usize> = jobs
             .iter()
             .filter_map(|j| match &j.target {
-                fontcraft_model::Target::Instance(i) => Some(*i),
-                fontcraft_model::Target::Master(_) => None,
+                glyphcraft_model::Target::Instance(i) => Some(*i),
+                glyphcraft_model::Target::Master(_) => None,
             })
             .collect();
         if indices.is_empty() {
@@ -59,7 +59,7 @@ impl Layouts {
         let Some(input) = path else {
             return Err(p.bad("`interpolateBinaryLayout` finds the compiled masters beside the source's file, and the document has no file"));
         };
-        let ds = fontcraft_interp::Designspace::new(font).map_err(|e| p.bad(e.to_string()))?;
+        let ds = glyphcraft_interp::Designspace::new(font).map_err(|e| p.bad(e.to_string()))?;
         let mut by_flavour = Vec::with_capacity(flavours.len());
         for &flavour in flavours {
             let ext = if flavour == Flavour::TrueType { "ttf" } else { "otf" };
@@ -81,7 +81,7 @@ impl Layouts {
     /// The compiled font `bytes` of `job` in `flavour`, with the layout of an instance replaced.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn replace(&self, p: &Params<'_>, job: &Job, flavour: Flavour, bytes: Vec<u8>) -> Result<Vec<u8>> {
-        let fontcraft_model::Target::Instance(index) = &job.target else { return Ok(bytes) };
+        let glyphcraft_model::Target::Instance(index) = &job.target else { return Ok(bytes) };
         match self.by_flavour.iter().find(|(f, _)| *f == flavour) {
             Some((_, layout)) => layout.replace(p, *index, &bytes),
             None => Err(EngineError::Internal(format!("no layout was interpolated for {} fonts", super::compile::format_name(flavour)))),
@@ -97,7 +97,7 @@ impl Layouts {
 #[cfg(test)]
 mod tests {
     use super::super::instance::layout::tests::glyphs_source_with;
-    use fontcraft_tables::sfnt::Tag;
+    use glyphcraft_tables::sfnt::Tag;
     use serde_json::json;
 
     const GPOS: Tag = *b"GPOS";
@@ -109,7 +109,7 @@ mod tests {
     /// interpolated from the compiled masters; the masters built beside it keep their own.
     #[test]
     fn compile_interpolates_the_instances_layout_from_compiled_masters() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-compile-layout-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-compile-layout-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("masters")).unwrap();
         std::fs::create_dir_all(dir.join("master_ttf")).unwrap();
@@ -132,9 +132,9 @@ mod tests {
             let f = built["fonts"].as_array().unwrap().iter().find(|f| f["instance"] == json!(label)).unwrap();
             let to = dir.join("master_ttf").join(format!("{stem}.ttf"));
             std::fs::rename(f["files"][0]["path"].as_str().unwrap(), &to).unwrap();
-            masters.push(fontcraft_tables::read(&std::fs::read(&to).unwrap(), 0).unwrap());
+            masters.push(glyphcraft_tables::read(&std::fs::read(&to).unwrap(), 0).unwrap());
         }
-        let expected = fontcraft_tables::interpolate_layout::interpolate_gpos(&masters, 0, &[0.75, 0.25]).unwrap().unwrap();
+        let expected = glyphcraft_tables::interpolate_layout::interpolate_gpos(&masters, 0, &[0.75, 0.25]).unwrap().unwrap();
 
         let (font, _) = crate::io::open(&input, None).unwrap();
         let mut s = crate::Session::new();
@@ -148,7 +148,7 @@ mod tests {
             .unwrap();
         let file = |label: &str| {
             let f = r["fonts"].as_array().unwrap().iter().find(|f| f["instance"] == json!(label)).unwrap();
-            fontcraft_tables::read(&std::fs::read(f["files"][0]["path"].as_str().unwrap()).unwrap(), 0).unwrap()
+            glyphcraft_tables::read(&std::fs::read(f["files"][0]["path"].as_str().unwrap()).unwrap(), 0).unwrap()
         };
         let regular = file("Regular");
         assert_eq!(regular.get(GPOS), Some(expected.as_slice()), "the instance's GPOS is interpolated from the compiled masters");
@@ -159,7 +159,7 @@ mod tests {
         let own = s
             .execute("font.compile", &json!({ "formats": ["ttf"], "instances": ["Regular"], "destination": dir.join("own").display().to_string() }))
             .unwrap();
-        let own = fontcraft_tables::read(&std::fs::read(own["fonts"][0]["files"][0]["path"].as_str().unwrap()).unwrap(), 0).unwrap();
+        let own = glyphcraft_tables::read(&std::fs::read(own["fonts"][0]["files"][0]["path"].as_str().unwrap()).unwrap(), 0).unwrap();
         assert_ne!(own.get(GPOS), Some(expected.as_slice()), "without the option the source's own kerning");
 
         let missing = dir.join("missing");
@@ -180,7 +180,7 @@ mod tests {
     /// not after its file.
     #[test]
     fn an_unnamed_glyphs_source_compiles_to_unnamed_font_files() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-compile-unnamed-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-compile-unnamed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let input = dir.join("kerning_test.glyphs");

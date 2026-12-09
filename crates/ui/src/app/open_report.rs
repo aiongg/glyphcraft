@@ -10,7 +10,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Map, Value, json};
 
-use super::FontCraftApp;
+use super::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params;
 
@@ -76,7 +76,7 @@ pub struct DocumentNotice {
 }
 
 /// The notice bar of the active document; `None` hides the bar.
-pub fn notice(app: &FontCraftApp) -> Option<DocumentNotice> {
+pub fn notice(app: &GlyphCraftApp) -> Option<DocumentNotice> {
     let doc = app.session.active()?;
     let reports = &app.view.open_report;
     let notice = DocumentNotice { view_only: doc.view_only(), warnings: reports.warnings(doc.id).len() };
@@ -86,7 +86,7 @@ pub fn notice(app: &FontCraftApp) -> Option<DocumentNotice> {
 
 /// After command `id` ran: keeps the report of a document just opened, and closes the notice of one just saved, whose
 /// next open is from its new file.
-pub fn after_run(app: &mut FontCraftApp, id: &str, reply: &Value) {
+pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) {
     let Some(doc) = app.session.active().map(|d| d.id) else { return };
     let reports = &mut app.view.open_report;
     match id {
@@ -104,7 +104,7 @@ pub fn after_run(app: &mut FontCraftApp, id: &str, reply: &Value) {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     let dismiss = params::flag(p, "dismiss")?.unwrap_or(false);
     let show = params::flag(p, "show")?.unwrap_or(!dismiss);
@@ -124,7 +124,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// `ui.inspect`'s `openReport`.
-pub fn inspect(app: &FontCraftApp, out: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let doc = app.session.active();
     let warnings = doc.map(|d| app.view.open_report.warnings(d.id)).unwrap_or_default();
     let state = json!({
@@ -137,7 +137,7 @@ pub fn inspect(app: &FontCraftApp, out: &mut Map<String, Value>) {
 }
 
 /// Drops the list of a document that was closed.
-pub fn prune(app: &mut FontCraftApp) {
+pub fn prune(app: &mut GlyphCraftApp) {
     let gone = app.view.open_report.showing.is_some_and(|doc| app.session.documents().iter().all(|d| d.id != doc));
     if gone {
         app.view.open_report.close();

@@ -4,38 +4,38 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use craft::host::Host;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Font, Layer};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Font, Layer};
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 use crate::control;
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-fn font(app: &FontCraftApp) -> Arc<Font> {
+fn font(app: &GlyphCraftApp) -> Arc<Font> {
     app.session.doc().unwrap().font.clone()
 }
 
-fn undo_steps(app: &FontCraftApp) -> usize {
+fn undo_steps(app: &GlyphCraftApp) -> usize {
     app.session.doc().unwrap().history.undo.len()
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-import-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-import-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-fn plain() -> FontCraftApp {
-    FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
+fn plain() -> GlyphCraftApp {
+    GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
 }
 
 /// Masters Regular and m02 Bold; A drawn on the first; A–V −40 on the first and −70 on m02.
-fn two_masters() -> FontCraftApp {
+fn two_masters() -> GlyphCraftApp {
     let mut app = plain();
     app.session
         .edit("setup", |font| {
@@ -104,7 +104,7 @@ fn the_metrics_file_tab_opens_on_the_current_master_and_equals_the_command() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-fn form_open(app: &mut FontCraftApp, params: Value) -> Value {
+fn form_open(app: &mut GlyphCraftApp, params: Value) -> Value {
     crate::dialogs::form::open_command(app, &params).unwrap()
 }
 

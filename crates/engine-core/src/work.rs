@@ -10,14 +10,14 @@
 //! step of a batch, a filter of an export) can be cancelled too, but only the outermost command reports progress and
 //! seals ([`enter`]).
 //!
-//! The compiler, below this crate, asks through [`fontcraft_compile::stop`] whether the work was cancelled.
+//! The compiler, below this crate, asks through [`glyphcraft_compile::stop`] whether the work was cancelled.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use fontcraft_compile::stop;
+use glyphcraft_compile::stop;
 
 use crate::{EngineError, Result};
 

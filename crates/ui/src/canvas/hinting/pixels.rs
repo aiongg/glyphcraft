@@ -21,10 +21,10 @@ use std::sync::Arc;
 
 use craft::ui::primitives::TextureCache;
 use egui::{Color32, ColorImage, Pos2, Rect, Stroke, TextureOptions};
-use fontcraft_engine::compile::{self, DataRef, Flavour, Options};
-use fontcraft_engine::model::{Font, GlyphTable, MAX_COMPONENT_DEPTH, Shape as ModelShape, Target};
-use fontcraft_geom::{Affine, BezPath, Point};
-use fontcraft_render::hinted::{HintedRenderer, Intent};
+use glyphcraft_engine::compile::{self, DataRef, Flavour, Options};
+use glyphcraft_engine::model::{Font, GlyphTable, MAX_COMPONENT_DEPTH, Shape as ModelShape, Target};
+use glyphcraft_geom::{Affine, BezPath, Point};
+use glyphcraft_render::hinted::{HintedRenderer, Intent};
 
 use super::{RenderingIntent, clamp_ppm};
 use crate::canvas::layers::PaintCx;
@@ -119,7 +119,7 @@ fn glyph_closure(font: &Font, glyph: &str) -> Result<BTreeSet<String>, String> {
                 }
             }
             for hint in &layer.info.hints {
-                if let Ok(Some(corner)) = fontcraft_engine::model::corner::corner_hint(hint) {
+                if let Ok(Some(corner)) = glyphcraft_engine::model::corner::corner_hint(hint) {
                     frontier.push((corner.name, depth + 1));
                 }
             }
@@ -247,7 +247,7 @@ impl Cache {
 }
 
 /// The compile options a preview uses: the session's glyph data.
-pub fn options(session: &fontcraft_engine::Session) -> Options {
+pub fn options(session: &glyphcraft_engine::Session) -> Options {
     Options { glyph_data: DataRef(session.glyph_data().ok()), ..Options::default() }
 }
 
@@ -273,7 +273,7 @@ pub fn backdrop(cx: &PaintCx<'_>) {
             .collect();
         ColorImage::from_rgba_premultiplied([p.width as usize, p.height as usize], &rgba)
     };
-    let texture = TextureCache::texture_with(cx.painter.ctx(), ("fontcraftTtPixels", preview.key), TextureOptions::NEAREST, image);
+    let texture = TextureCache::texture_with(cx.painter.ctx(), ("glyphcraftTtPixels", preview.key), TextureOptions::NEAREST, image);
     cx.painter.image(texture, rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
 }
 

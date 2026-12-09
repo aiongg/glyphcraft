@@ -15,21 +15,21 @@ use craft::ui::table::Table;
 use egui::Ui;
 use serde_json::{Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
 
 craft::ui::words! {
     /// The words of the Add Field picker.
     pub struct FieldPickerWords {
-        title: "fontcraftFieldPicker.title" = "Add Field";
-        add: "fontcraftFieldPicker.add" = "Add";
-        list: "fontcraftFieldPicker.list" = "Fields";
-        field: "fontcraftFieldPicker.field" = "Field";
-        key: "fontcraftFieldPicker.key" = "Key";
-        localizable: "fontcraftFieldPicker.localizable" = "Localizable";
-        yes: "fontcraftFieldPicker.yes" = "Yes";
-        all_there: "fontcraftFieldPicker.allThere" = "Every field is already there.";
-        loading: "fontcraftFieldPicker.loading" = "Loading…";
+        title: "glyphcraftFieldPicker.title" = "Add Field";
+        add: "glyphcraftFieldPicker.add" = "Add";
+        list: "glyphcraftFieldPicker.list" = "Fields";
+        field: "glyphcraftFieldPicker.field" = "Field";
+        key: "glyphcraftFieldPicker.key" = "Key";
+        localizable: "glyphcraftFieldPicker.localizable" = "Localizable";
+        yes: "glyphcraftFieldPicker.yes" = "Yes";
+        all_there: "glyphcraftFieldPicker.allThere" = "Every field is already there.";
+        loading: "glyphcraftFieldPicker.loading" = "Loading…";
     }
 }
 
@@ -160,7 +160,7 @@ impl StackDialog for FieldPicker {
 }
 
 /// Opens the picker a row asked for, fills its list, and posts what Add picked.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(InfoDialog::FieldPicker(target)) = &app.view.font_info.request {
         let picker = FieldPicker::new(target.clone());
         app.view.font_info.request = None;

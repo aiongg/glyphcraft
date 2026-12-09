@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::cross_axis::{CrossAxisMapping, CrossAxisMappings, avar_mappings, mappings};
-use fontcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::cross_axis::{CrossAxisMapping, CrossAxisMappings, avar_mappings, mappings};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -97,7 +97,7 @@ fn font_set_cross_axis_mappings_survive_designspace_and_glyphs() {
     assert_eq!(avar.len(), 2);
     assert_eq!(avar[0].output, vec![(*b"wdth", 87.5)]);
 
-    let dir = std::env::temp_dir().join(format!("fontcraft-cross-axis-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cross-axis-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for (file, params) in [("Cross.designspace", json!({})), ("Cross.glyphs", json!({"version": 3}))] {
@@ -116,7 +116,7 @@ fn font_set_cross_axis_mappings_survive_designspace_and_glyphs() {
     let mut s = with_mappings();
     run(&mut s, "font.setCrossAxisMappings", json!({"mappings": []}));
     assert!(mappings(s.font().unwrap()).is_empty());
-    assert!(s.font().unwrap().info.user_data.get(fontcraft_model::fc_keys::CROSS_AXIS_MAPPINGS).is_none());
+    assert!(s.font().unwrap().info.user_data.get(glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS).is_none());
     let cleared = s.doc().unwrap().font.clone();
     run(&mut s, "font.setCrossAxisMappings", json!({"mappings": []}));
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &cleared));
@@ -217,7 +217,7 @@ fn font_interpolate_fonts_refuses_incompatible_fonts_with_the_first_difference()
     {
         let mut a = extra_node.glyph_mut("A").unwrap();
         let Shape::Path(p) = &mut a.layers[0].shapes[0] else { panic!() };
-        p.nodes.push(fontcraft_model::Node::new(300.0, 750.0, fontcraft_model::NodeKind::Line));
+        p.nodes.push(glyphcraft_model::Node::new(300.0, 750.0, glyphcraft_model::NodeKind::Line));
     }
     let (mut s, a, b) = two_fonts(simple_font("Base", 1.0, 800.0, 0.0), extra_node);
     let e = refused(&mut s, "font.interpolateFonts", json!({"a": a, "b": b, "amount": 50}));

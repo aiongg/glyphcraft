@@ -49,44 +49,44 @@ use crate::panels::font_view::cells;
 craft::ui::words! {
     /// The words of the Actions window.
     pub struct ActionsWords {
-        title: "fontcraftActions.title" = "Actions";
-        search: "fontcraftActions.search" = "Search Actions";
-        list: "fontcraftActions.list" = "Actions";
-        action: "fontcraftActions.action" = "Action";
-        menu: "fontcraftActions.menu" = "Menu";
-        none_found: "fontcraftActions.noneFound" = "No action matches the search.";
-        choose: "fontcraftActions.choose" = "Choose an action from the list.";
-        parameters: "fontcraftActions.parameters" = "Parameters (JSON)";
-        scope: "fontcraftActions.scope" = "Scope";
-        current_glyph: "fontcraftActions.currentGlyph" = "Current Glyph";
-        selected_glyphs: "fontcraftActions.selectedGlyphs" = "Selected Glyphs";
-        category_scope: "fontcraftActions.categoryScope" = "Category";
-        whole_font: "fontcraftActions.wholeFont" = "Whole Font";
-        category: "fontcraftActions.category" = "Category Name";
-        layers: "fontcraftActions.layers" = "Layers";
-        active_layer: "fontcraftActions.activeLayer" = "Active Layer";
-        visible_layers: "fontcraftActions.visibleLayers" = "Visible Layers";
-        all_masters: "fontcraftActions.allMasters" = "All Masters";
-        preview: "fontcraftActions.preview" = "Preview";
-        wireframe: "fontcraftActions.wireframe" = "Wireframe";
-        before: "fontcraftActions.before" = "Before";
-        after: "fontcraftActions.after" = "After";
-        nothing: "fontcraftActions.nothing" = "Nothing to show";
-        run: "fontcraftActions.run" = "Run";
-        add: "fontcraftActions.add" = "Add to Set";
-        set: "fontcraftActions.set" = "Action Set";
-        set_title: "fontcraftActions.setTitle" = "Title";
-        steps: "fontcraftActions.steps" = "Steps";
-        step: "fontcraftActions.step" = "Step";
-        empty_set: "fontcraftActions.emptySet" = "Add actions to build a set.";
-        remove: "fontcraftActions.remove" = "Remove";
-        clear: "fontcraftActions.clear" = "Clear";
-        name: "fontcraftActions.name" = "Name or path";
-        save: "fontcraftActions.save" = "Save";
-        save_tip: "fontcraftActions.saveTip" = "A name saves into the Macros folder; a path saves to that file";
-        open: "fontcraftActions.open" = "Open";
-        open_tip: "fontcraftActions.openTip" = "A macro of the Macros folder, or a macro file";
-        run_set: "fontcraftActions.runSet" = "Run Set";
+        title: "glyphcraftActions.title" = "Actions";
+        search: "glyphcraftActions.search" = "Search Actions";
+        list: "glyphcraftActions.list" = "Actions";
+        action: "glyphcraftActions.action" = "Action";
+        menu: "glyphcraftActions.menu" = "Menu";
+        none_found: "glyphcraftActions.noneFound" = "No action matches the search.";
+        choose: "glyphcraftActions.choose" = "Choose an action from the list.";
+        parameters: "glyphcraftActions.parameters" = "Parameters (JSON)";
+        scope: "glyphcraftActions.scope" = "Scope";
+        current_glyph: "glyphcraftActions.currentGlyph" = "Current Glyph";
+        selected_glyphs: "glyphcraftActions.selectedGlyphs" = "Selected Glyphs";
+        category_scope: "glyphcraftActions.categoryScope" = "Category";
+        whole_font: "glyphcraftActions.wholeFont" = "Whole Font";
+        category: "glyphcraftActions.category" = "Category Name";
+        layers: "glyphcraftActions.layers" = "Layers";
+        active_layer: "glyphcraftActions.activeLayer" = "Active Layer";
+        visible_layers: "glyphcraftActions.visibleLayers" = "Visible Layers";
+        all_masters: "glyphcraftActions.allMasters" = "All Masters";
+        preview: "glyphcraftActions.preview" = "Preview";
+        wireframe: "glyphcraftActions.wireframe" = "Wireframe";
+        before: "glyphcraftActions.before" = "Before";
+        after: "glyphcraftActions.after" = "After";
+        nothing: "glyphcraftActions.nothing" = "Nothing to show";
+        run: "glyphcraftActions.run" = "Run";
+        add: "glyphcraftActions.add" = "Add to Set";
+        set: "glyphcraftActions.set" = "Action Set";
+        set_title: "glyphcraftActions.setTitle" = "Title";
+        steps: "glyphcraftActions.steps" = "Steps";
+        step: "glyphcraftActions.step" = "Step";
+        empty_set: "glyphcraftActions.emptySet" = "Add actions to build a set.";
+        remove: "glyphcraftActions.remove" = "Remove";
+        clear: "glyphcraftActions.clear" = "Clear";
+        name: "glyphcraftActions.name" = "Name or path";
+        save: "glyphcraftActions.save" = "Save";
+        save_tip: "glyphcraftActions.saveTip" = "A name saves into the Macros folder; a path saves to that file";
+        open: "glyphcraftActions.open" = "Open";
+        open_tip: "glyphcraftActions.openTip" = "A macro of the Macros folder, or a macro file";
+        run_set: "glyphcraftActions.runSet" = "Run Set";
     }
 }
 
@@ -162,7 +162,7 @@ impl ActionsModel {
             .iter()
             .enumerate()
             .map(|(i, step)| {
-                let label = fontcraft_engine::find_command(&step.command).map_or(step.command.as_str(), |c| c.label);
+                let label = glyphcraft_engine::find_command(&step.command).map_or(step.command.as_str(), |c| c.label);
                 StepRow { label: format!("{}. {label}", i + 1), params: step.params.to_string() }
             })
             .collect();
@@ -220,7 +220,7 @@ impl StackDialog for ActionsDialog {
     type Result = ();
 
     fn id(&self) -> DialogId {
-        dialog_id("fontcraftActions")
+        dialog_id("glyphcraftActions")
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {

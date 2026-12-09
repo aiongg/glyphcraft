@@ -1,4 +1,4 @@
-//! Detect Composites and Detect Component, on `fontcraft_pathops::matcher` (M13.15). Rows:
+//! Detect Composites and Detect Component, on `glyphcraft_pathops::matcher` (M13.15). Rows:
 //! `font.detectComposites`, `path.detectComponent` (`spec/inventory/90-secondary.toml`).
 //!
 //! A base glyph is one whose layer (the same layer id as the target's) holds closed paths and no
@@ -30,14 +30,14 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use fontcraft_components::AnchorCache;
-use fontcraft_components::compose;
-use fontcraft_geom::{Affine, Point};
-use fontcraft_hinting::Renumbered;
-use fontcraft_model::glyphdata::{Case, Category, GlyphData, Info, SubCategory};
-use fontcraft_model::{Alignment, Component, Font, Glyph, Layer, LayerSide, Node, NodeKind, Path, Shape, Transform};
-use fontcraft_pathops::matcher::{MAX_PATTERN_NODES, Match, MatchOptions, Signature, match_outline_within, signature};
-use fontcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
+use glyphcraft_components::AnchorCache;
+use glyphcraft_components::compose;
+use glyphcraft_geom::{Affine, Point};
+use glyphcraft_hinting::Renumbered;
+use glyphcraft_model::glyphdata::{Case, Category, GlyphData, Info, SubCategory};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, LayerSide, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_pathops::matcher::{MAX_PATTERN_NODES, Match, MatchOptions, Signature, match_outline_within, signature};
+use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, grid};
@@ -405,7 +405,7 @@ fn settle_alignment(font: &Font, glyph: &Glyph, layer: &mut Layer, created: &[us
         _ => None,
     };
     for _ in 0..MAX_ALIGN_PASSES {
-        let aligned = match fontcraft_components::align::align_layer_cached(font, glyph, layer, cache) {
+        let aligned = match glyphcraft_components::align::align_layer_cached(font, glyph, layer, cache) {
             Ok(Some(aligned)) => aligned,
             Ok(None) => return,
             Err(_) => break,

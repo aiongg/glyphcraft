@@ -15,7 +15,7 @@ and compare.
   `.woff`, `.woff2`, `.ttc`, `.pfb` and the rest.
 - **Tests build fonts in code** (the model's constructors, the testkit's fixtures, later
   `write-fonts` for binaries with specific table contents).
-- **Small source fixtures written for FontCraft** (a ten-line `.glyphs` exercising one rule) may be
+- **Small source fixtures written for GlyphCraft** (a ten-line `.glyphs` exercising one rule) may be
   committed under a crate's `tests/data/`, each with a row in `ASSETS.md`.
 - **Real fonts come from a pinned corpus**: openly licensed families and the reference compilers'
   own test data, named by repository and commit in `xtask/corpus.toml`, fetched into the

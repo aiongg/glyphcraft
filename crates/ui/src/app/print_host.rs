@@ -1,6 +1,6 @@
 //! What the desktop app plugs into the UI for printing: the system's printers and their queue.
 //!
-//! The UI crate starts no process and no thread; the app supplies a [`PrintHost`] (`apps/fontcraft`, over the suite's
+//! The UI crate starts no process and no thread; the app supplies a [`PrintHost`] (`apps/glyphcraft`, over the suite's
 //! print service). Without one (the browser build, tests) the Print dialog saves PDF files only.
 
 use std::sync::mpsc::Receiver;

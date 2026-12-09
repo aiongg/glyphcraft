@@ -10,7 +10,7 @@
 //! defaults of `GlobalMetricsBuilder::populate_defaults` and the static metadata both front ends
 //! fill. The model is shaped like the `.glyphs` format, and a UFO's font information reaches it
 //! as the same properties and custom parameters (`crates/io-ufo/src/fontinfo.rs`); where the two
-//! front ends derive a value differently, [`fontcraft_model::is_ufo_family`] picks the rule.
+//! front ends derive a value differently, [`glyphcraft_model::is_ufo_family`] picks the rule.
 //!
 //! A static instance of a `.glyphs` source, which fontc does not build, is named as fontmake names
 //! it: the style-linked names of glyphsLib's `build_stylemap_names` and instance builder
@@ -28,8 +28,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_model::plist::{Num, Value};
-use fontcraft_model::{DEFAULT_LANGUAGE, Params, PropertyValue, Resolved, is_ufo_family, language_id};
+use glyphcraft_model::plist::{Num, Value};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Params, PropertyValue, Resolved, is_ufo_family, language_id};
 use write_fonts::tables::head::Flags;
 use write_fonts::tables::os2::SelectionFlags;
 use write_fonts::types::Tag;
@@ -152,7 +152,7 @@ pub(crate) fn float(v: &Value) -> Option<f64> {
 /// A yes-or-no parameter, read as the model reads it when it merges a master's parameters over
 /// the font's.
 pub(crate) fn boolean(v: &Value) -> Option<bool> {
-    fontcraft_model::param_flag(v)
+    glyphcraft_model::param_flag(v)
 }
 
 /// A list of integers; a value that is not one is no list.
@@ -1093,7 +1093,7 @@ pub(crate) fn first_free_name_id(font: &Resolved, style: &str) -> u16 {
 
 /// What [`stamp_version`] appends to name ID 5.
 pub fn version_stamp() -> String {
-    format!(";FontCraft {}", fontcraft_fontinfo::tokens::APP_VERSION)
+    format!(";GlyphCraft {}", glyphcraft_fontinfo::tokens::APP_VERSION)
 }
 
 /// Appends [`version_stamp`] to the version string, unless the source gives its own.
@@ -1110,12 +1110,12 @@ pub(crate) fn stamp_version(info: &mut Info, font: &Resolved) {
 }
 
 /// Expands the text tokens (`{{{key}}}`) of the names the compile reads, in the context of the
-/// master and instance being built ([`fontcraft_fontinfo::tokens::expand`]): the family and style
+/// master and instance being built ([`glyphcraft_fontinfo::tokens::expand`]): the family and style
 /// names, every text property in every language, and every text parameter, as glyphsLib expands
 /// an instance's names and parameters. A token that names nothing stays as written, with a
 /// warning. Without the source font (a resolved font compiled alone) nothing is expanded.
-pub(crate) fn expand_tokens(source: Option<&fontcraft_model::Font>, font: &mut Resolved, warnings: &mut Vec<String>) {
-    use fontcraft_fontinfo::tokens::{TokenContext, expand, has_tokens};
+pub(crate) fn expand_tokens(source: Option<&glyphcraft_model::Font>, font: &mut Resolved, warnings: &mut Vec<String>) {
+    use glyphcraft_fontinfo::tokens::{TokenContext, expand, has_tokens};
     let Some(source) = source else { return };
     let instance = font.instance.and_then(|i| source.instances.get(i));
     let master = source.masters.iter().find(|m| m.id == font.master);

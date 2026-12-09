@@ -31,7 +31,7 @@ use crate::CompileError;
 /// The most glyphs a metrics variation table indexes.
 pub const MAX_GLYPHS: usize = u16::MAX as usize + 1;
 /// The most deltas of one value (one per region of its variation model).
-pub const MAX_DELTAS: usize = fontcraft_geom::variation::MAX_MASTERS;
+pub const MAX_DELTAS: usize = glyphcraft_geom::variation::MAX_MASTERS;
 
 /// `region` as the store writes it, refused when it has the wrong number of axes or a coordinate
 /// outside −1…1.
@@ -171,7 +171,7 @@ pub fn build_vvar(axis_count: u16, advances: &[VarValue], origins: Option<&[VarV
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_geom::variation::RegionAxis;
+    use glyphcraft_geom::variation::RegionAxis;
 
     use super::*;
 

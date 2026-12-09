@@ -3,7 +3,7 @@ not part of the gate.
 
 For every source given (.glyphs, .glyphspackage, .designspace):
 
-1. `fontcraft-cli compile SOURCE --variable --format otf` builds our CFF2 fonts (specialised and
+1. `glyphcraft-cli compile SOURCE --variable --format otf` builds our CFF2 fonts (specialised and
    subroutinised);
 2. fontmake builds `-o variable-cff2` twice: with its defaults (specialised by fontTools,
    subroutinised by cffsubr) and with `--optimize-cff 1` (specialised only);
@@ -16,7 +16,7 @@ For every source given (.glyphs, .glyphspackage, .designspace):
 Usage (with the fontmake tool environment's Python, which has fontTools; fontmake is taken from
 the same folder):
 
-    python -I crates/cff/crosscheck/cff2_export_check.py FONTCRAFT_CLI OUT_DIR SOURCE...
+    python -I crates/cff/crosscheck/cff2_export_check.py GLYPHCRAFT_CLI OUT_DIR SOURCE...
 """
 
 import io

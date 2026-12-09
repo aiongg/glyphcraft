@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use fontcraft_geom::Point;
-use fontcraft_model::NodeKind;
+use glyphcraft_geom::Point;
+use glyphcraft_model::NodeKind;
 
 use crate::contour::{SegKind, angle_between, dist_to_line, dist_to_segment};
 use crate::{Hit, LayerInput, Nth, Params, Sink, Threshold, num};

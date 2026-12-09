@@ -9,24 +9,24 @@ use craft::host::Host;
 use craft::ui::dialog::DialogHost;
 use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::control;
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-fn fails(app: &mut FontCraftApp, method: &str, params: Value) -> String {
+fn fails(app: &mut GlyphCraftApp, method: &str, params: Value) -> String {
     control::dispatch(app, method, &params).expect_err(&format!("{method} should fail"))
 }
 
 /// Glyph A with a 200-unit square, shown in the glyph panels.
-fn square_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn square_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.session.execute("glyph.newGlyph", &json!({"name": "A"})).ok();
     app.session.execute("path.addRectangle", &json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200})).unwrap();
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
@@ -34,15 +34,15 @@ fn square_app() -> FontCraftApp {
     app
 }
 
-fn font(app: &FontCraftApp) -> Arc<Font> {
+fn font(app: &GlyphCraftApp) -> Arc<Font> {
     app.session.doc().unwrap().font.clone()
 }
 
-fn undo_steps(app: &FontCraftApp) -> usize {
+fn undo_steps(app: &GlyphCraftApp) -> usize {
     app.session.doc().unwrap().history.undo.len()
 }
 
-fn open_round_corners(app: &mut FontCraftApp) -> Value {
+fn open_round_corners(app: &mut GlyphCraftApp) -> Value {
     super::form::open_command(app, &json!({"dialog": "dialog.filterRoundCorners"})).unwrap()
 }
 
@@ -104,7 +104,7 @@ fn the_preview_changes_the_font_but_not_the_history_and_cancel_puts_it_back() {
 fn number_fields_follow_the_field_rules() {
     let mut app = square_app();
     open_round_corners(&mut app);
-    let radius = |app: &mut FontCraftApp| call(app, "ui.dialog.inspect", json!({}))["params"]["radius"].as_f64().unwrap();
+    let radius = |app: &mut GlyphCraftApp| call(app, "ui.dialog.inspect", json!({}))["params"]["radius"].as_f64().unwrap();
 
     // A click gives the field the keyboard with its text selected; Return takes what was typed and leaves the dialog
     // open.
@@ -161,7 +161,7 @@ fn every_filter_with_parameters_has_a_dialog_and_bad_requests_are_errors() {
     }
     assert_eq!(super::find("dialog.filterRoundCorners").map(|d| d.command), Some("filter.roundCorners"));
 
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     for (method, params) in [
         ("ui.dialog.set", json!({"field": "radius", "value": 1})),
         ("ui.dialog.confirm", json!({})),
@@ -200,7 +200,7 @@ fn a_fired_filter_opens_its_dialog() {
 #[test]
 fn filter_dialogs_remember_their_last_ok_and_the_lock_ties_vertical_to_horizontal() {
     let mut app = square_app();
-    let open = |app: &mut FontCraftApp| super::form::open_command(app, &json!({"dialog": "dialog.filterOffsetCurve"})).unwrap();
+    let open = |app: &mut GlyphCraftApp| super::form::open_command(app, &json!({"dialog": "dialog.filterOffsetCurve"})).unwrap();
     let field =
         |v: &Value, id: &str| v["fields"].as_array().unwrap().iter().find(|f| f["id"] == id).cloned().unwrap_or_else(|| panic!("no {id}: {v}"));
 

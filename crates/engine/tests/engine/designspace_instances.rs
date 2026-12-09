@@ -5,10 +5,10 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_compile::{Flavour, Options, compile};
-use fontcraft_io_ufo::Files;
-use fontcraft_io_ufo::designspace;
-use fontcraft_model::Target;
+use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_io_ufo::Files;
+use glyphcraft_io_ufo::designspace;
+use glyphcraft_model::Target;
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
 
@@ -197,11 +197,11 @@ fn designspace_rules_swap_glyphs_in_static_instances_and_vary_the_variable_font(
     assert_eq!((x_max(&bold.bytes, &bold.glyph_order, "A"), x_max(&bold.bytes, &bold.glyph_order, "A.alt")), (650, 350));
 
     // fontmake's variable font: `rvrn` substitutes A.alt for A from normalized 0.75 (design 600).
-    let vf = fontcraft_compile::var::compile_variable(
+    let vf = glyphcraft_compile::var::compile_variable(
         &font,
         None,
         &Options { remove_overlap: false, ..Options::default() },
-        &fontcraft_compile::var::VariableOptions::default(),
+        &glyphcraft_compile::var::VariableOptions::default(),
     )
     .unwrap();
     let built = FontRef::new(&vf.compiled.bytes).unwrap();

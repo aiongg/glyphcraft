@@ -34,12 +34,12 @@ use craft::ui::runtime::env::Env;
 use craft::ui::table::Table;
 use craft::ui::text::TextField;
 use egui::Ui;
-use fontcraft_engine::model::attach;
+use glyphcraft_engine::model::attach;
 use serde_json::{Map, Value, json};
 
 use crate::app::models::Stamp;
 use crate::app::models::components::{caps_on_nodes, corners_on_nodes, segments_on_nodes, selected_components};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools::scene;
 use crate::canvas::tools::targets::{selected_extra_nodes, selected_segments};
 use crate::shell::commands::{Module, UiCommand};
@@ -49,18 +49,18 @@ use crate::shell::params::{flag, quoted, string};
 craft::ui::words! {
     /// The words of the component glyph picker.
     pub struct GlyphPickerWords {
-        component: "fontcraftGlyphPicker.component" = "Choose Component";
-        base: "fontcraftGlyphPicker.base" = "Choose Base Glyph";
-        corner: "fontcraftGlyphPicker.corner" = "Choose Corner Component";
-        cap: "fontcraftGlyphPicker.cap" = "Choose Cap Component";
-        segment: "fontcraftGlyphPicker.segment" = "Choose Segment Component";
-        brush: "fontcraftGlyphPicker.brush" = "Choose Brush";
-        search: "fontcraftGlyphPicker.search" = "Search";
-        results: "fontcraftGlyphPicker.results" = "Glyphs";
-        name: "fontcraftGlyphPicker.name" = "Name";
-        unicode: "fontcraftGlyphPicker.unicode" = "Unicode";
-        choose: "fontcraftGlyphPicker.choose" = "Choose";
-        nothing: "fontcraftGlyphPicker.nothing" = "No glyph matches";
+        component: "glyphcraftGlyphPicker.component" = "Choose Component";
+        base: "glyphcraftGlyphPicker.base" = "Choose Base Glyph";
+        corner: "glyphcraftGlyphPicker.corner" = "Choose Corner Component";
+        cap: "glyphcraftGlyphPicker.cap" = "Choose Cap Component";
+        segment: "glyphcraftGlyphPicker.segment" = "Choose Segment Component";
+        brush: "glyphcraftGlyphPicker.brush" = "Choose Brush";
+        search: "glyphcraftGlyphPicker.search" = "Search";
+        results: "glyphcraftGlyphPicker.results" = "Glyphs";
+        name: "glyphcraftGlyphPicker.name" = "Name";
+        unicode: "glyphcraftGlyphPicker.unicode" = "Unicode";
+        choose: "glyphcraftGlyphPicker.choose" = "Choose";
+        nothing: "glyphcraftGlyphPicker.nothing" = "No glyph matches";
     }
 }
 
@@ -196,7 +196,7 @@ impl PickerState {
             params.insert(self.purpose.key().into(), json!(name));
             params
         };
-        if let Some(spec) = fontcraft_engine::find_command(self.purpose.command()).filter(|_| !self.each.is_empty()) {
+        if let Some(spec) = glyphcraft_engine::find_command(self.purpose.command()).filter(|_| !self.each.is_empty()) {
             return Ok(Msg::Run(crate::app::targets::batch(spec, self.each.iter().map(pick))));
         }
         Ok(Msg::run(self.purpose.command(), Value::Object(pick(&self.targets))))
@@ -204,7 +204,7 @@ impl PickerState {
 }
 
 /// Searches again when the purpose's list, the query or the font changed; a new search highlights its first result.
-fn refresh(app: &mut FontCraftApp, st: &mut PickerState) {
+fn refresh(app: &mut GlyphCraftApp, st: &mut PickerState) {
     let key = (st.purpose, st.query.clone(), Stamp::of(&app.session, 0));
     if st.searched.as_ref() == Some(&key) {
         return;
@@ -215,7 +215,7 @@ fn refresh(app: &mut FontCraftApp, st: &mut PickerState) {
 }
 
 /// The results for `query`, how many matched, and the refusal.
-fn search(app: &mut FontCraftApp, purpose: Purpose, query: &str) -> (Vec<Found>, usize, Option<String>) {
+fn search(app: &mut GlyphCraftApp, purpose: Purpose, query: &str) -> (Vec<Found>, usize, Option<String>) {
     if let Some(prefix) = purpose.prefix() {
         let Ok(font) = app.session.font() else { return (Vec::new(), 0, Some("no document is open".into())) };
         let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
@@ -261,7 +261,7 @@ fn search(app: &mut FontCraftApp, purpose: Purpose, query: &str) -> (Vec<Found>,
 }
 
 /// The targets of `purpose` from `p`, else from the canvas selection.
-fn targets(app: &FontCraftApp, p: &Value, purpose: Purpose) -> Result<Map<String, Value>, String> {
+fn targets(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<Map<String, Value>, String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     // The glyph behind Font View is not being edited.
     let edit_view = !app.font_view_shows();
@@ -306,7 +306,7 @@ fn targets(app: &FontCraftApp, p: &Value, purpose: Purpose) -> Result<Map<String
             if picked.is_empty() {
                 return Err("select a component, or give `component` or `components`".into());
             }
-            if let Some(i) = picked.iter().find(|&&i| !matches!(layer.shapes.get(i), Some(fontcraft_engine::model::Shape::Component(_)))) {
+            if let Some(i) = picked.iter().find(|&&i| !matches!(layer.shapes.get(i), Some(glyphcraft_engine::model::Shape::Component(_)))) {
                 return Err(format!("shape {i} is not a component of the layer"));
             }
             m.insert("components".into(), json!(picked));
@@ -388,7 +388,7 @@ fn targets(app: &FontCraftApp, p: &Value, purpose: Purpose) -> Result<Map<String
 
 /// A picker opened for `purpose` with the parameters `p`: on every glyph of Font View's selection or of the text
 /// selection when it adds components and `p` names no glyph, else on one ([`targets`]).
-fn open(app: &FontCraftApp, p: &Value, purpose: Purpose) -> Result<PickerState, String> {
+fn open(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<PickerState, String> {
     let adds = matches!(purpose, Purpose::AddComponent | Purpose::AddComponentAllMasters);
     let names_glyph = ["glyph", "layer"].iter().any(|k| p.get(*k).is_some_and(|v| !v.is_null()));
     if adds && !names_glyph {
@@ -408,9 +408,9 @@ fn open(app: &FontCraftApp, p: &Value, purpose: Purpose) -> Result<PickerState, 
 
 /// The selected hints of `layer` that `is` accepts, in selection order.
 fn selected_kind(
-    layer: &fontcraft_engine::model::Layer,
-    selection: Option<&fontcraft_tools::Selection>,
-    is: impl Fn(&fontcraft_engine::model::Hint) -> bool,
+    layer: &glyphcraft_engine::model::Layer,
+    selection: Option<&glyphcraft_tools::Selection>,
+    is: impl Fn(&glyphcraft_engine::model::Hint) -> bool,
 ) -> Vec<usize> {
     selection.map(|s| s.hints.iter().copied().filter(|&i| layer.info.hints.get(i).is_some_and(&is)).collect()).unwrap_or_default()
 }
@@ -431,7 +431,7 @@ fn has_targets(p: &Value) -> bool {
         .any(|k| p.get(*k).is_some_and(|v| !v.is_null()))
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if command.id != COMMAND {
         return Err(format!("no picker command `{}`", command.id));
     }
@@ -476,7 +476,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// A command fired from a menu without the glyph to add opens the picker instead of running.
-pub fn fired(app: &mut FontCraftApp, id: &str, params: &Value) -> bool {
+pub fn fired(app: &mut GlyphCraftApp, id: &str, params: &Value) -> bool {
     let purpose = match id {
         "glyph.addComponent" => Purpose::AddComponent,
         "glyph.addComponentAllMasters" => Purpose::AddComponentAllMasters,
@@ -581,7 +581,7 @@ impl StackDialog for GlyphPicker {
 }
 
 /// Opens the picker while the app asks for it, hands typing and highlighting to the app's state, and runs the pick.
-pub fn run_dialog(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let Some(mut st) = app.view.components.picker.clone() else {
         // Closed by its command: the dialog closes on its next pass.
         if let Some(picker) = host.get_mut::<GlyphPicker>() {
@@ -634,15 +634,15 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
     /// The picker searches as the query changes and a pick posts the purpose's command with the highlighted glyph.
     #[test]
     fn a_pick_adds_the_highlighted_component() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         for name in ["acutecomb", "Aacute"] {
             app.run_now(Msg::run("glyph.newGlyph", json!({ "name": name })), false).expect("a new glyph");
         }

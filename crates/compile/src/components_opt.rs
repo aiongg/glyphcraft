@@ -38,10 +38,10 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use fontcraft_geom::{Affine, BezPath, PathEl, Point};
-use fontcraft_interp::GlyphSources;
-use fontcraft_model::plist::Value;
-use fontcraft_model::{
+use glyphcraft_geom::{Affine, BezPath, PathEl, Point};
+use glyphcraft_interp::GlyphSources;
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{
     Font, MAX_COMPONENT_DEPTH, ModelError, Resolved, ResolvedComponent, ResolvedGlyph, Shape, SourceFormat, is_ufo_family, param_flag,
 };
 
@@ -147,7 +147,7 @@ impl OpenCorners {
         }
         let allowed = self.work.get().min(MAX_GLYPH_FILL_WORK);
         let mut left = allowed;
-        let filled = fontcraft_pathops::erase_invisible_corners_within(outline, &mut left);
+        let filled = glyphcraft_pathops::erase_invisible_corners_within(outline, &mut left);
         self.work.set(self.work.get().saturating_sub(allowed.saturating_sub(left)));
         filled
     }
@@ -185,7 +185,7 @@ pub(crate) fn uneven_open_corners<'a>(
         let Some(glyph) = font.glyph(&source.glyph) else { continue };
         let mut first: Option<Vec<Vec<bool>>> = None;
         for layer in source.main.iter().filter_map(|s| glyph.layers.iter().find(|l| l.id == s.layer_id)) {
-            let mut work = fontcraft_pathops::MAX_CORNER_WORK;
+            let mut work = glyphcraft_pathops::MAX_CORNER_WORK;
             let kept: Vec<Vec<bool>> = layer.shapes.iter().map(|shape| kept_points(shape, &mut work)).collect();
             if *first.get_or_insert_with(|| kept.clone()) != kept {
                 out.insert(source.glyph.clone());
@@ -201,7 +201,7 @@ pub(crate) fn uneven_open_corners<'a>(
 fn kept_points(shape: &Shape, work: &mut usize) -> Vec<bool> {
     let Shape::Path(path) = shape else { return Vec::new() };
     let Ok(contour) = path.to_contour() else { return Vec::new() };
-    let Some(erased) = fontcraft_pathops::erase_invisible_corners_within(&contour, work) else { return Vec::new() };
+    let Some(erased) = glyphcraft_pathops::erase_invisible_corners_within(&contour, work) else { return Vec::new() };
     let key = |p: Point| (p.x.to_bits(), p.y.to_bits());
     let left: HashSet<(u64, u64)> = erased.elements().iter().filter_map(PathEl::end_point).map(key).collect();
     contour.elements().iter().filter_map(PathEl::end_point).map(|p| left.contains(&key(p))).collect()

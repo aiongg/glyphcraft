@@ -7,7 +7,7 @@
 Compiling a font source to OpenType is most of the engineering risk: dozens of tables, each with
 rules that fonts in the wild depend on. A Rust compiler exists (fontc 1.0.0, from the Google Fonts
 team) on the same table-writing crates the sibling apps already use. The question was whether
-FontCraft depends on it, copies its approach, or writes its own.
+GlyphCraft depends on it, copies its approach, or writes its own.
 
 ## What was checked (2026-10-07)
 
@@ -30,7 +30,7 @@ FontCraft depends on it, copies its approach, or writes its own.
 
 ## Decision
 
-1. **FontCraft owns its compile pipeline**: one pure function per table over our resolved model,
+1. **GlyphCraft owns its compile pipeline**: one pure function per table over our resolved model,
    in the `compile` crate, writing through `write-fonts` where it has the table and through our
    own crates where it does not (`cff`, `ttinstr`, `container`).
 2. **fontc is an oracle from the first day.** Every corpus source that both can compile is

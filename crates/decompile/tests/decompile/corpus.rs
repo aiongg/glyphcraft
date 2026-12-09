@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_geom::{BezPath, Shape as _};
+use glyphcraft_geom::{BezPath, Shape as _};
 use skrifa::MetadataProvider;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::prelude::{LocationRef, Size};
@@ -64,7 +64,7 @@ fn corpus_fonts_open_and_their_outlines_match() {
     let (mut opened, mut glyphs, mut refused, mut mismatches) = (0, 0usize, Vec::new(), Vec::new());
     for path in &all {
         let bytes = std::fs::read(path).unwrap();
-        let d = match fontcraft_decompile::decompile(&bytes, None) {
+        let d = match glyphcraft_decompile::decompile(&bytes, None) {
             Ok(d) => d,
             Err(e) => {
                 refused.push(format!("{}: {e}", path.display()));

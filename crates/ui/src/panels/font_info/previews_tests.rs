@@ -10,7 +10,7 @@ use craft::host::Host;
 use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::Fixture;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::json;
 
 use super::feature_previews::{PreviewWords, preview_lines, token_at};
@@ -18,7 +18,7 @@ use super::{Props, show};
 use crate::app::models::font_features::{EntryPane, ExpandedModel, FeaturesModel, PreviewModel};
 use crate::app::models::font_info::FontInfoModel;
 use crate::app::models::font_view::CellArt;
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::shell::feature_work::step;
 use crate::shell::font_info::FontInfoTab;
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, ExpandTarget, ExpandedView, PreviewAsk};
@@ -68,9 +68,9 @@ fn class(n: usize) -> PreviewModel {
 
 /// A font of two masters (`gap` 10 and 30) and an instance halfway, its Features tab open on `code`, in an automatic
 /// feature `liga`.
-fn app(code: &str) -> FontCraftApp {
+fn app(code: &str) -> GlyphCraftApp {
     let host = Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build();
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
     for (id, params) in [
         ("font.numbers.add", json!({ "name": "gap", "values": { "m01": 10 } })),
         ("font.features.addFeature", json!({ "tag": "liga", "automatic": false, "code": code })),
@@ -92,7 +92,7 @@ fn app(code: &str) -> FontCraftApp {
 }
 
 /// Asks the preview of characters `start..end` of the code and gives what the projection answers.
-fn asked(app: &mut FontCraftApp, name: &str, token: bool) -> PreviewModel {
+fn asked(app: &mut GlyphCraftApp, name: &str, token: bool) -> PreviewModel {
     let ask = PreviewAsk { key: liga(), name: name.into(), start: 0, end: 1, token };
     app.sent.push(Msg::View(ViewMsg::FeaturePreview(Some(ask))));
     app.drain();
@@ -187,11 +187,11 @@ fn the_expanded_code_is_the_querys() {
     step(&mut app, 1.0);
     step(&mut app, 1.1);
     app.drain();
-    let query = |app: &mut FontCraftApp| {
+    let query = |app: &mut GlyphCraftApp| {
         let r = app.session.query("font.features.expandCode", &json!({})).unwrap();
         r["code"].as_str().unwrap().to_string()
     };
-    let shown = |app: &FontCraftApp| app.models.font_info.features.expanded.clone().expect("the view");
+    let shown = |app: &GlyphCraftApp| app.models.font_info.features.expanded.clone().expect("the view");
     let first = shown(&app);
     assert_eq!(*first.code, query(&mut app));
     assert!(first.code.contains("pos a 10;") && !first.busy, "{first:?}");

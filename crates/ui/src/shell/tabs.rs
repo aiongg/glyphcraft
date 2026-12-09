@@ -2,7 +2,7 @@
 //! (`tabs.windowHoldsFontViewPlusEditTabs`).
 //!
 //! The edit-view fields of [`ViewState`] (the shown glyph, the canvas view, the text, the master and the layers
-//! picked, Edit Background, whether the Preview Area shows) and the canvas selection in [`FontCraftApp::tools`] are the state of one tab: the *live*
+//! picked, Edit Background, whether the Preview Area shows) and the canvas selection in [`GlyphCraftApp::tools`] are the state of one tab: the *live*
 //! tab, which is the showing tab or, while Font View shows, the tab shown last. Every other tab keeps its own copy in
 //! [`EditTab::state`]; showing a tab swaps the two ([`show`]). Projections, the canvas and the tools read the live
 //! fields only.
@@ -22,12 +22,12 @@ use std::collections::BTreeMap;
 use craft::behavior::CanvasView;
 use craft::behavior::kurbo::Point;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::model::Font;
-use fontcraft_textlayout::{Item, MAX_ITEMS, Text};
+use glyphcraft_engine::model::Font;
+use glyphcraft_textlayout::{Item, MAX_ITEMS, Text};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
-use crate::app::{FontCraftApp, ViewState};
+use crate::app::{GlyphCraftApp, ViewState};
 use crate::canvas::text::TabText;
 use crate::canvas::tools::ParkedSelection;
 
@@ -209,7 +209,7 @@ impl EditTabs {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = command.params.as_object().cloned().unwrap_or_default();
     let positions = app.view.tabs.positions();
     let current = app.view.tabs.position();
@@ -276,7 +276,7 @@ fn position(p: &Map<String, Value>, key: &str, positions: usize) -> Result<Optio
 }
 
 /// `view.newTab`: the glyphs the parameters name, else the showing tab's edited glyph, else Font View's selection.
-fn new_tab(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+fn new_tab(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let text = {
         let font = app.session.font().map_err(|e| e.to_string())?;
         let items = match crate::canvas::text::commands::items(font, p)? {
@@ -300,7 +300,7 @@ fn new_tab(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String>
 
 /// Opens `glyphs` for editing (Font View's double-click, Return and Cmd+Down): an open tab whose text is exactly
 /// these glyphs shows, else a new tab opens with them.
-pub(crate) fn edit_glyphs(app: &mut FontCraftApp, glyphs: &[String]) -> Result<(), String> {
+pub(crate) fn edit_glyphs(app: &mut GlyphCraftApp, glyphs: &[String]) -> Result<(), String> {
     let text = glyph_text(app, glyphs)?;
     let view = &app.view;
     let holding = view.tabs.tabs.iter().find(|t| holds(if view.tabs.live == Some(t.id) { &view.text.text } else { &t.state.text.text }, glyphs));
@@ -314,13 +314,13 @@ pub(crate) fn edit_glyphs(app: &mut FontCraftApp, glyphs: &[String]) -> Result<(
 }
 
 /// Opens `glyphs` in a new tab (`url.show`).
-pub(crate) fn open_glyphs(app: &mut FontCraftApp, glyphs: &[String]) -> Result<(), String> {
+pub(crate) fn open_glyphs(app: &mut GlyphCraftApp, glyphs: &[String]) -> Result<(), String> {
     let text = glyph_text(app, glyphs)?;
     open(app, text)
 }
 
 /// A tab text of `glyphs`, each a glyph of the font.
-fn glyph_text(app: &FontCraftApp, glyphs: &[String]) -> Result<TabText, String> {
+fn glyph_text(app: &GlyphCraftApp, glyphs: &[String]) -> Result<TabText, String> {
     if glyphs.is_empty() {
         return Err("no glyph is selected".into());
     }
@@ -336,7 +336,7 @@ fn glyph_text(app: &FontCraftApp, glyphs: &[String]) -> Result<TabText, String> 
 
 /// Shows `glyph` in the edit view: in the showing tab, or while Font View shows, in the tab shown last; in a new tab
 /// when none is open.
-pub(crate) fn show_glyph(app: &mut FontCraftApp, glyph: String) -> Result<(), String> {
+pub(crate) fn show_glyph(app: &mut GlyphCraftApp, glyph: String) -> Result<(), String> {
     match app.view.tabs.active.or(app.view.tabs.live) {
         Some(id) => {
             show(app, Some(id));
@@ -349,7 +349,7 @@ pub(crate) fn show_glyph(app: &mut FontCraftApp, glyph: String) -> Result<(), St
 
 /// Brings an Edit View tab to the front: the showing one, while Font View shows the tab shown last, else the last of
 /// the strip. `false` when no tab is open.
-pub(crate) fn bring_edit_view(app: &mut FontCraftApp) -> bool {
+pub(crate) fn bring_edit_view(app: &mut GlyphCraftApp) -> bool {
     let tabs = &app.view.tabs;
     if tabs.active.is_some() {
         return true;
@@ -365,7 +365,7 @@ fn holds(text: &Text, glyphs: &[String]) -> bool {
 }
 
 /// Adds a tab with `text` at the end of the strip and shows it. It draws in the master of the tab it was opened from.
-fn open(app: &mut FontCraftApp, text: TabText) -> Result<(), String> {
+fn open(app: &mut GlyphCraftApp, text: TabText) -> Result<(), String> {
     if app.view.tabs.tabs.len() >= MAX_TABS {
         return Err(format!("at most {MAX_TABS} tabs can be open"));
     }
@@ -392,7 +392,7 @@ fn first_glyph(text: &TabText) -> Option<String> {
 /// Adds a tab that shows the font's first glyph, as a tab with no state of its own does, and shows it: the start
 /// the tests of the edit view build on.
 #[cfg(test)]
-pub(crate) fn open_blank(app: &mut FontCraftApp) {
+pub(crate) fn open_blank(app: &mut GlyphCraftApp) {
     let tabs = &mut app.view.tabs;
     let id = tabs.next_id;
     tabs.next_id = tabs.next_id.saturating_add(1);
@@ -401,7 +401,7 @@ pub(crate) fn open_blank(app: &mut FontCraftApp) {
 }
 
 /// Shows the tab `to` (`None`: Font View).
-pub(crate) fn show(app: &mut FontCraftApp, to: Option<u64>) {
+pub(crate) fn show(app: &mut GlyphCraftApp, to: Option<u64>) {
     let to = to.filter(|id| app.view.tabs.index(*id).is_some());
     if let Some(id) = to {
         make_live(app, id);
@@ -411,7 +411,7 @@ pub(crate) fn show(app: &mut FontCraftApp, to: Option<u64>) {
 }
 
 /// Makes tab `id`'s state the live one; the state live until now goes back to its tab.
-fn make_live(app: &mut FontCraftApp, id: u64) {
+fn make_live(app: &mut GlyphCraftApp, id: u64) {
     if app.view.tabs.live == Some(id) {
         return;
     }
@@ -427,7 +427,7 @@ fn make_live(app: &mut FontCraftApp, id: u64) {
 
 /// Keeps the tabs on the active document's set (module doc): the set shown until now goes back to its document while
 /// that document is open and is dropped with it otherwise. Returns whether another document's set shows now.
-pub(crate) fn follow_document(app: &mut FontCraftApp) -> bool {
+pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
     let active = app.session.active().map(|d| d.id);
     let open: Vec<u64> = app.session.documents().iter().map(|d| d.id).collect();
     app.view.tabs.others.retain(|id, _| open.contains(id));
@@ -492,7 +492,7 @@ pub(crate) fn follow_document(app: &mut FontCraftApp) -> bool {
 }
 
 /// Takes the edit-view fields out of the view state, leaving fresh ones.
-fn take_live(app: &mut FontCraftApp) -> TabState {
+fn take_live(app: &mut GlyphCraftApp) -> TabState {
     let view = &mut app.view;
     view.layers.item = None;
     TabState {
@@ -508,7 +508,7 @@ fn take_live(app: &mut FontCraftApp) -> TabState {
     }
 }
 
-fn put_live(app: &mut FontCraftApp, state: TabState) {
+fn put_live(app: &mut GlyphCraftApp, state: TabState) {
     let view = &mut app.view;
     view.glyph = state.glyph;
     view.canvas = state.canvas;
@@ -524,7 +524,7 @@ fn put_live(app: &mut FontCraftApp, state: TabState) {
 
 /// Closes the tab at index `at` of [`EditTabs::tabs`] and keeps it for Reopen Last Closed Tab. When it was showing,
 /// the tab to its left shows, or Font View when it was the first.
-fn close(app: &mut FontCraftApp, at: usize) {
+fn close(app: &mut GlyphCraftApp, at: usize) {
     let Some(id) = app.view.tabs.tabs.get(at).map(|t| t.id) else { return };
     // Font View keeps drawing in the master of the tab shown last.
     let mut master = app.view.layers.master.clone();
@@ -576,7 +576,7 @@ fn parked_glyph(font: Option<&Font>, state: &TabState) -> Option<String> {
 
 /// `ui.inspect`'s `tabs` (each `{id, position, glyphs, edited, master, zoom, center, selection}`), `activeTab` (an
 /// index into `tabs`; `null` while Font View shows) and `closedTabs` (how many Reopen Last Closed Tab can bring back).
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let font = app.session.font().ok();
     let view = &app.view;
     let master_of = |id: Option<&String>| -> Option<String> {

@@ -1,8 +1,8 @@
 //! The app layer: the only code that changes the engine.
 //!
-//! Views post [`Msg`]s into [`FontCraftApp::sent`]. After the frame, [`FontCraftApp::drain`] applies them: engine
+//! Views post [`Msg`]s into [`GlyphCraftApp::sent`]. After the frame, [`GlyphCraftApp::drain`] applies them: engine
 //! commands through `Session::execute` (errors go to the status line), shell commands through their module's handler,
-//! view messages into [`ViewState`]. Then [`FontCraftApp::project`] refreshes the view models when the engine or the
+//! view messages into [`ViewState`]. Then [`GlyphCraftApp::project`] refreshes the view models when the engine or the
 //! view state moved.
 
 pub mod appearance;
@@ -50,7 +50,7 @@ use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::app::ShellApp;
 use craft::ui::shell::embed::CloseDecision;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use self::catalog::{Catalog, Kind, TOOL_PREFIX};
@@ -60,7 +60,7 @@ pub use self::msg::{Msg, Preview, ViewMsg};
 use crate::shell::dock::{self, PanelId};
 
 /// The app's identity for the host: the settings folder name, the display name and the version.
-pub const APP: AppInfo = AppInfo { id: "fontcraft", name: "FontCraft", version: env!("CARGO_PKG_VERSION") };
+pub const APP: AppInfo = AppInfo { id: "glyphcraft", name: "GlyphCraft", version: env!("CARGO_PKG_VERSION") };
 
 /// Who started a run. The question a command's result asks ([`crate::dialogs::spec::After`]) opens only after the
 /// person's own run.
@@ -75,7 +75,7 @@ pub enum Origin {
 
 /// View and window state: what no engine command changes.
 pub struct ViewState {
-    /// The current tool's id (`fontcraft_tools::TOOLS`).
+    /// The current tool's id (`glyphcraft_tools::TOOLS`).
     pub tool: &'static str,
     /// The tool each rail slot showed last.
     pub tools_last_used: Tracked<LastUsed<&'static str>>,
@@ -168,7 +168,7 @@ pub struct ViewState {
     /// Whether the Cross-Axis Mappings window shows (`dialogs::cross_axis`).
     pub cross_axis: crate::dialogs::cross_axis::CrossAxisState,
     /// Whether the window resolves to the dark appearance: the system's mode, as the theme reads it
-    /// ([`FontCraftApp::set_system_dark`]).
+    /// ([`GlyphCraftApp::set_system_dark`]).
     pub system_dark: bool,
 }
 
@@ -227,13 +227,13 @@ impl Default for ViewState {
 }
 
 /// The app: the engine session, the host services, the command catalog, view state and view models.
-pub struct FontCraftApp {
+pub struct GlyphCraftApp {
     pub session: Session,
     /// The host services (language, settings, jobs, files); the same `Arc` goes into every frame.
     pub host: Arc<Host>,
     root: RootEnv,
     pub catalog: Catalog,
-    /// The tool rail's slots, one per tool group of `fontcraft_tools::TOOLS`.
+    /// The tool rail's slots, one per tool group of `glyphcraft_tools::TOOLS`.
     pub tool_slots: Tracked<Vec<ToolSlot<&'static str>>>,
     /// What the dock reads of each panel, made at the first pass (`shell::dock`).
     pub dock_specs: Option<Tracked<dock::DockSpecs>>,
@@ -254,7 +254,7 @@ pub struct FontCraftApp {
     pub compat_taken: bool,
     /// Where the pointer last was over the canvas, in the edited glyph's font units, while the Master Compatibility view
     /// is on.
-    pub compat_pointer: Option<fontcraft_geom::Point>,
+    pub compat_pointer: Option<glyphcraft_geom::Point>,
     /// The mouse was over the canvas at the last projection, by the window.
     pub compat_hovered: bool,
     /// The decoded image files and the image drag in progress (`canvas::images`).
@@ -307,7 +307,7 @@ pub struct FontCraftApp {
     pub folder_poll: Option<startup::FolderPoll>,
     /// Where the browser build keeps the modules and macros it installs ([`web_store`]); the desktop app has none.
     pub web_extensions: web_store::WebExtensions,
-    /// The graphics adapter the window draws with, for About FontCraft; `None` while the framework does not report it
+    /// The graphics adapter the window draws with, for About GlyphCraft; `None` while the framework does not report it
     /// (and in tests).
     pub graphics: Option<crate::dialogs::about::Graphics>,
     /// The copies of unsaved work (`recovery`); without a host nothing is copied (tests, the browser).
@@ -329,15 +329,15 @@ pub struct FontCraftApp {
     file_panels: Option<craft::dialogs::service::FilePanels>,
 }
 
-impl FontCraftApp {
+impl GlyphCraftApp {
     /// The app for the desktop window of `ctx`: no document yet ([`startup::launch`] opens the first), the system file
     /// pickers.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn open(ctx: &egui::Context) -> FontCraftApp {
+    pub fn open(ctx: &egui::Context) -> GlyphCraftApp {
         let ctx = ctx.clone();
         let (files, panels) = craft::dialogs::service::FileService::new(craft::host::Wake::new(move || ctx.request_repaint()));
         let host = Host::builder(APP).jobs(craft::host::default_jobs()).files(Arc::new(files)).build();
-        let mut app = FontCraftApp::new(Session::new(), Arc::new(host));
+        let mut app = GlyphCraftApp::new(Session::new(), Arc::new(host));
         app.file_panels = Some(panels);
         app
     }
@@ -345,10 +345,10 @@ impl FontCraftApp {
     /// The app over `session` with `host`; no window needed (tests, other front ends). What the user runs here may
     /// export where an Export Folder parameter climbs out of the destination (`Session::set_export_outside`); the
     /// control channel turns that off for its requests.
-    pub fn new(mut session: Session, host: Arc<Host>) -> FontCraftApp {
+    pub fn new(mut session: Session, host: Arc<Host>) -> GlyphCraftApp {
         session.set_export_outside(true);
         session.set_window_commands(shortcuts::window_commands());
-        let mut app = FontCraftApp {
+        let mut app = GlyphCraftApp {
             session,
             host,
             root: appearance::root(),
@@ -414,8 +414,8 @@ impl FontCraftApp {
     /// The app as [`Self::new`] gives it, with one Edit View tab showing the font's first glyph: the start the tests
     /// of the edit view build on.
     #[cfg(test)]
-    pub fn with_edit_tab(session: Session, host: Arc<Host>) -> FontCraftApp {
-        let mut app = FontCraftApp::new(session, host);
+    pub fn with_edit_tab(session: Session, host: Arc<Host>) -> GlyphCraftApp {
+        let mut app = GlyphCraftApp::new(session, host);
         crate::shell::tabs::open_blank(&mut app);
         app.project();
         app
@@ -433,7 +433,7 @@ impl FontCraftApp {
         crate::canvas::anchor_editor::finish(self);
         let mut failed = Vec::new();
         for command in self.picks.poll(&self.host, &mut failed) {
-            self.sent.push(FontCraftApp::route(command));
+            self.sent.push(GlyphCraftApp::route(command));
         }
         for error in &failed {
             self.control.events.error(error);
@@ -512,7 +512,7 @@ impl FontCraftApp {
         let result = self.apply_now(msg, ask_files, origin);
         match command {
             Some(id) => {
-                let query = fontcraft_engine::find_command(&id).is_some_and(|spec| !spec.journal) || crate::shell::getters::find(&id).is_some();
+                let query = glyphcraft_engine::find_command(&id).is_some_and(|spec| !spec.journal) || crate::shell::getters::find(&id).is_some();
                 if !query {
                     let revision = self.session.active().map(|d| d.revision);
                     self.control.events.command(&id, result.as_ref().map(|_| ()).map_err(String::as_str), revision);
@@ -556,7 +556,7 @@ impl FontCraftApp {
                 let before = self.session.active().map(|d| (d.id, Arc::clone(&d.font)));
                 let work = if origin == Origin::Control { self.control.work.take() } else { None };
                 let result = match work {
-                    Some(work) => fontcraft_engine::work::with(work.token, work.report, || self.session.execute(&command.id, &params)),
+                    Some(work) => glyphcraft_engine::work::with(work.token, work.report, || self.session.execute(&command.id, &params)),
                     None => self.session.execute(&command.id, &params),
                 };
                 let reply = match result {
@@ -742,7 +742,7 @@ impl FontCraftApp {
     }
 }
 
-impl FontCraftApp {
+impl GlyphCraftApp {
     /// A command the person fired (menu item, shortcut): posts what [`Self::fired`] gives, or leaves its failure in
     /// the status line.
     pub(crate) fn fire(&mut self, command: CommandRef) {
@@ -762,7 +762,7 @@ impl FontCraftApp {
         if close::fired(self, &command) || crate::shell::start::fired(self, &command) {
             return Ok(None);
         }
-        let msg = match FontCraftApp::route(command) {
+        let msg = match GlyphCraftApp::route(command) {
             Msg::Run(fired) => {
                 // Text mode's Edit menu acts on the text.
                 if let Some(result) = crate::canvas::text::edit::fired(self, &fired) {
@@ -795,7 +795,7 @@ impl FontCraftApp {
 
 /// What the status line says when a glyph command is fired with no glyph shown and none selected in Font View.
 pub(crate) fn select_glyph_first(id: &str) -> String {
-    let label = fontcraft_engine::find_command(id).map_or(id, |spec| spec.label);
+    let label = glyphcraft_engine::find_command(id).map_or(id, |spec| spec.label);
     format!("{label}: select a glyph first")
 }
 
@@ -810,7 +810,7 @@ fn with_command_id(id: Option<String>, error: String) -> String {
 /// One rail slot per tool group, in toolbar order; a tool without a group has a slot of its own.
 fn tool_slots() -> Vec<ToolSlot<&'static str>> {
     let mut slots: Vec<(&'static str, Vec<RailTool<&'static str>>)> = Vec::new();
-    for tool in fontcraft_tools::TOOLS {
+    for tool in glyphcraft_tools::TOOLS {
         let rail_tool = RailTool::new(tool.id, CommandRef::new(format!("{TOOL_PREFIX}{}", tool.id)));
         match slots.iter_mut().find(|(group, _)| !tool.group.is_empty() && *group == tool.group) {
             Some((_, tools)) => tools.push(rail_tool),
@@ -820,7 +820,7 @@ fn tool_slots() -> Vec<ToolSlot<&'static str>> {
     slots.into_iter().zip(0u32..).map(|((_, tools), id)| ToolSlot::new(id, tools)).collect()
 }
 
-impl ShellApp for FontCraftApp {
+impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
         FrameInput::new(self.root.clone()).host(Arc::clone(&self.host)).commands(self.catalog.input())
     }

@@ -19,7 +19,7 @@
 //! - Add Global Guide replaces Add Guide, Expand Outline for All Masters replaces Expand Outline, and a node command's
 //!   form "in All Masters" replaces it, while Alt is held ([`ContextItem::alternate`]).
 //! - While the layer's PostScript hints show, the hint items join the menu ([`HINT_ITEMS`]); a click on a hint's badge
-//!   or marker selects that hint first. Their parameters come from `fontcraft_tools::hint_drag::menu_params`.
+//!   or marker selects that hint first. Their parameters come from `glyphcraft_tools::hint_drag::menu_params`.
 //! - While the TrueType Instructor is the active tool, the node and path sections start with the instructions added on
 //!   the selected points: Snap Point, Stem, Shift Points, Interpolate and Delta (their rows name those menus in
 //!   `context`, and their `when` the Instructor; a command whose `when` names another tool is left out). Each is greyed
@@ -54,21 +54,21 @@ pub mod item_state;
 mod tests;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::hinting::settings::main_master;
-use fontcraft_engine::hinting::{Direction, NodeRef, StemRef, TouchedState, TtInstruction, TtKind, TtPoint, ZoneRef, tt_instructions};
-use fontcraft_engine::model::LayerSide;
-use fontcraft_engine::params::TargetKind;
-use fontcraft_engine::{CommandSpec, command_specs, find_command};
-use fontcraft_geom::Point;
-use fontcraft_tools::hoi::Kind;
-use fontcraft_tools::tt_instructor;
-use fontcraft_tools::{Hit, HitResult, Item, Scene, Selection, guide_drag, hint_drag, hit_test_with_corners};
+use glyphcraft_engine::hinting::settings::main_master;
+use glyphcraft_engine::hinting::{Direction, NodeRef, StemRef, TouchedState, TtInstruction, TtKind, TtPoint, ZoneRef, tt_instructions};
+use glyphcraft_engine::model::LayerSide;
+use glyphcraft_engine::params::TargetKind;
+use glyphcraft_engine::{CommandSpec, command_specs, find_command};
+use glyphcraft_geom::Point;
+use glyphcraft_tools::hoi::Kind;
+use glyphcraft_tools::tt_instructor;
+use glyphcraft_tools::{Hit, HitResult, Item, Scene, Selection, guide_drag, hint_drag, hit_test_with_corners};
 use serde_json::{Map, Value, json};
 
 use self::glyph_menu::GlyphMenu;
 use self::item_state::GUIDE_PROPERTIES;
 use crate::app::models::hint_canvas::{BadgeKind, Choice, TtMark};
-use crate::app::{FontCraftApp, Msg, targets};
+use crate::app::{GlyphCraftApp, Msg, targets};
 use crate::canvas::hinting::SelectedInstructions;
 use crate::canvas::tools::{self, apply};
 
@@ -399,7 +399,7 @@ impl Space {
 
 /// The edited glyph's scene and the selection, as the tools see them; the PostScript hints come from the hint canvas
 /// model and the interpolation paths from the canvas model.
-pub(crate) fn scene_of(app: &FontCraftApp) -> Option<(Scene<'_>, &Selection)> {
+pub(crate) fn scene_of(app: &GlyphCraftApp) -> Option<(Scene<'_>, &Selection)> {
     let font = app.session.font().ok()?;
     let mut scene = tools::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref())?;
     scene.ps_hints = app.models.hint_canvas.ps.clone();
@@ -408,13 +408,13 @@ pub(crate) fn scene_of(app: &FontCraftApp) -> Option<(Scene<'_>, &Selection)> {
 }
 
 /// The glyph the canvas edits.
-pub fn scene_glyph(app: &FontCraftApp) -> Option<String> {
+pub fn scene_glyph(app: &GlyphCraftApp) -> Option<String> {
     scene_of(app).map(|(scene, _)| scene.glyph)
 }
 
 /// Opens the canvas context menu for a click at `at`: selects the clicked object when it is not selected, then lists
 /// the commands for it. Does nothing while a tool is dragging or a dialog is open.
-pub fn open_canvas(app: &mut FontCraftApp, at: Point, space: Space) -> Result<(), String> {
+pub fn open_canvas(app: &mut GlyphCraftApp, at: Point, space: Space) -> Result<(), String> {
     if !(at.x.is_finite() && at.y.is_finite()) || at.x.abs() > MAX_COORDINATE || at.y.abs() > MAX_COORDINATE {
         return Err(format!("the point must be finite and within {MAX_COORDINATE} either way"));
     }
@@ -487,7 +487,7 @@ pub fn open_canvas(app: &mut FontCraftApp, at: Point, space: Space) -> Result<()
 }
 
 /// Opens the canvas menu in text mode: its items act on the glyphs of the text selection, else on the edited glyph.
-fn open_on_text(app: &mut FontCraftApp, screen: [f32; 2], pos: Point) -> Result<(), String> {
+fn open_on_text(app: &mut GlyphCraftApp, screen: [f32; 2], pos: Point) -> Result<(), String> {
     let glyph = scene_glyph(app).ok_or("no glyph is being edited")?;
     let font = app.session.font().map_err(|e| e.to_string())?;
     let mut seen = std::collections::HashSet::new();
@@ -506,7 +506,7 @@ fn glyph_item(id: &str) -> bool {
 
 /// Whether a click at `pos` (font units) lies on the edited side's shown image, locked or not. An unlocked image
 /// becomes the selection.
-fn image_hit(app: &mut FontCraftApp, pos: Point) -> bool {
+fn image_hit(app: &mut GlyphCraftApp, pos: Point) -> bool {
     let Some((_, geom, on)) = crate::canvas::images::current(app) else { return false };
     if !on || !geom.covers(pos) {
         return false;
@@ -518,7 +518,7 @@ fn image_hit(app: &mut FontCraftApp, pos: Point) -> bool {
 }
 
 /// Whether image item `id` shows: Unlock Image on a locked image, the crop items on an unlocked one.
-fn image_item_visible(app: &FontCraftApp, id: &str) -> bool {
+fn image_item_visible(app: &GlyphCraftApp, id: &str) -> bool {
     match (id, crate::canvas::images::current(app).map(|(_, geom, _)| geom.locked)) {
         (_, None) => false,
         ("image.unlock", Some(locked)) => locked,
@@ -527,7 +527,7 @@ fn image_item_visible(app: &FontCraftApp, id: &str) -> bool {
 }
 
 /// Opens the canvas menu on instruction `index`'s badge: the instruction becomes the selection unless it is selected.
-fn open_on_instruction(app: &mut FontCraftApp, index: usize, screen: [f32; 2], pos: Point) -> Result<(), String> {
+fn open_on_instruction(app: &mut GlyphCraftApp, index: usize, screen: [f32; 2], pos: Point) -> Result<(), String> {
     let tt = app.models.hint_canvas.tt.as_ref().ok_or("the Instructor shows no instructions")?;
     let (glyph, layer) = (tt.glyph.clone(), tt.layer.clone());
     let state = &mut app.view.hinting.instructor;
@@ -542,12 +542,12 @@ fn open_on_instruction(app: &mut FontCraftApp, index: usize, screen: [f32; 2], p
 }
 
 /// Whether the TrueType Instructor is the active tool.
-fn instructor_active(app: &FontCraftApp) -> bool {
+fn instructor_active(app: &GlyphCraftApp) -> bool {
     app.view.tool == crate::canvas::hinting::INSTRUCTOR
 }
 
 /// `kinds` with the Instructor's section last while that tool is active.
-fn with_instructor(app: &FontCraftApp, mut kinds: Vec<&'static str>) -> Vec<&'static str> {
+fn with_instructor(app: &GlyphCraftApp, mut kinds: Vec<&'static str>) -> Vec<&'static str> {
     if instructor_active(app) && !kinds.contains(&TT_INSTRUCTOR) {
         kinds.push(TT_INSTRUCTOR);
     }
@@ -555,7 +555,7 @@ fn with_instructor(app: &FontCraftApp, mut kinds: Vec<&'static str>) -> Vec<&'st
 }
 
 /// The Interpolation submenu of the knobs picked with the Higher-Order Interpolation tool; `None` without one.
-fn hoi_section(app: &FontCraftApp) -> Option<Section> {
+fn hoi_section(app: &GlyphCraftApp) -> Option<Section> {
     let spans = app.models.canvas.hoi.as_ref()?.by_key();
     let mut kinds = app.tools.toolbox.hoi_picks().iter().filter_map(|k| spans.get(&k.key())).map(|s| s.kind);
     let first = kinds.next()?;
@@ -584,7 +584,7 @@ fn hoi_section(app: &FontCraftApp) -> Option<Section> {
 }
 
 /// The TrueType Instructor's view items, checked as their state is.
-fn instructor_section(app: &FontCraftApp) -> Section {
+fn instructor_section(app: &GlyphCraftApp) -> Section {
     let state = &app.view.hinting.instructor;
     let scale = app.models.hinting_waterfall.scale();
     let command = |id: &&'static str| {
@@ -610,7 +610,7 @@ fn instructor_section(app: &FontCraftApp) -> Section {
 }
 
 /// The messages an item of the Instructor section posts: a toggle sets the state its check mark does not show.
-fn instructor_steps(app: &FontCraftApp, id: &str) -> Option<Vec<Msg>> {
+fn instructor_steps(app: &GlyphCraftApp, id: &str) -> Option<Vec<Msg>> {
     if let Some(&(_, _, scale)) = PREVIEW_SCALES.iter().find(|(item, _, _)| *item == id) {
         return Some(vec![shell(crate::app::models::hinting::SCALE_COMMAND, json!({ "scale": scale }))]);
     }
@@ -646,7 +646,7 @@ pub fn kinds(scene: &Scene, selection: &Selection, hit: Option<&HitResult>) -> V
         None if !selection.anchors.is_empty() => Some(ANCHOR),
         None if !selection.shapes.is_empty() => Some(COMPONENT),
         None if !scene.ps_hints.selected(selection).is_empty() => Some(HINT),
-        None if !fontcraft_tools::attachment::items(scene, selection).is_empty() => Some(NODE),
+        None if !glyphcraft_tools::attachment::items(scene, selection).is_empty() => Some(NODE),
         None => None,
     };
     object.into_iter().chain([CANVAS]).collect()
@@ -704,7 +704,7 @@ fn candidates(hints_shown: bool, instructor: bool, tool: &str) -> Vec<Candidate>
 
 /// The sections of a context menu showing `kinds`, in that order. A command listed for several of them appears only
 /// in the first.
-pub fn sections(app: &FontCraftApp, kinds: &[&'static str]) -> Vec<Section> {
+pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
     let scene = scene_of(app);
     let hints_shown = scene.as_ref().is_some_and(|(s, _)| s.ps_hints.shown);
     let all = candidates(hints_shown, crate::canvas::hinting::badges::instructor_shows(app), app.view.tool);
@@ -748,7 +748,7 @@ pub fn sections(app: &FontCraftApp, kinds: &[&'static str]) -> Vec<Section> {
     out
 }
 
-fn item(app: &FontCraftApp, at: Option<&(Scene<'_>, &Selection)>, c: &Candidate) -> ContextItem {
+fn item(app: &GlyphCraftApp, at: Option<&(Scene<'_>, &Selection)>, c: &Candidate) -> ContextItem {
     let selection = at.map(|(_, s)| *s);
     let check = match c.spec {
         Some(spec) => (spec.enabled)(&app.session)
@@ -774,7 +774,7 @@ fn item(app: &FontCraftApp, at: Option<&(Scene<'_>, &Selection)>, c: &Candidate)
 }
 
 /// Set Stem Reference's choices for the selected instructions.
-fn stem_choices(app: &FontCraftApp) -> Vec<ItemChoice> {
+fn stem_choices(app: &GlyphCraftApp) -> Vec<ItemChoice> {
     let (Some(tt), Ok(font)) = (app.models.hint_canvas.tt.as_ref(), app.session.font()) else { return Vec::new() };
     let chosen = app.view.hinting.instructor.selected_in(&tt.glyph, &tt.layer);
     crate::app::models::hint_canvas::stem_choices(font, &tt.glyph, &tt.layer, &chosen)
@@ -800,7 +800,7 @@ fn hint_ready(selection: Option<&Selection>, id: &str) -> Result<(), String> {
 
 /// The instruction items need selected instructions of the edited layer: Reverse and Set Stem Reference Stem
 /// instructions only, Make Triple Hint three vertical Stem instructions outside any triple hint.
-fn instruction_ready(app: &FontCraftApp, id: &str) -> Result<(), String> {
+fn instruction_ready(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
     if !INSTRUCTION_ITEMS.contains(&id) {
         return Ok(());
     }
@@ -827,8 +827,8 @@ fn instruction_ready(app: &FontCraftApp, id: &str) -> Result<(), String> {
 /// are not both touched, Shift Points one touched origin and untouched targets, Interpolate two touched references
 /// and an untouched target, Delta a point of the main master's layer in the vertical direction. Touched means touched
 /// in the Instructor's direction by the layer's instructions, as the commands check it
-/// (`fontcraft_hinting::TouchedState`), and the reason is the commands' own where they give one.
-fn point_ready(app: &FontCraftApp, at: Option<&(Scene<'_>, &Selection)>, id: &str) -> Result<(), String> {
+/// (`glyphcraft_hinting::TouchedState`), and the reason is the commands' own where they give one.
+fn point_ready(app: &GlyphCraftApp, at: Option<&(Scene<'_>, &Selection)>, id: &str) -> Result<(), String> {
     if !POINT_ITEMS.contains(&id) {
         return Ok(());
     }
@@ -922,12 +922,12 @@ fn tt_point(p: &tt_instructor::HintPoint) -> TtPoint {
 }
 
 /// Whether glyph `glyph` exports.
-fn edited_exports(app: &FontCraftApp, glyph: &str) -> Option<bool> {
+fn edited_exports(app: &GlyphCraftApp, glyph: &str) -> Option<bool> {
     app.session.font().ok()?.glyph(glyph).map(|g| g.export)
 }
 
 /// Whether a shell command of [`UI_CONTEXT`], or Guide Properties…, can run now.
-fn ui_enabled(app: &FontCraftApp, id: &str) -> Result<(), String> {
+fn ui_enabled(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
     let selection = &app.tools.selection;
     match id {
         "path.focusOnSelectedPath" if selection.points.is_empty() => Err("select a point of the paths to focus on first".into()),
@@ -939,7 +939,7 @@ fn ui_enabled(app: &FontCraftApp, id: &str) -> Result<(), String> {
 
 /// The parameters item `id` of `menu` runs with: the targets from the selection (for a hint item, from
 /// `hint_drag::menu_params`), plus what the click adds.
-pub fn params_for(app: &mut FontCraftApp, menu: &CanvasMenu, id: &str) -> Value {
+pub fn params_for(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str) -> Value {
     if id == GUIDE_PROPERTIES {
         return guide_properties(app).unwrap_or(Value::Null);
     }
@@ -1061,7 +1061,7 @@ pub fn params_for(app: &mut FontCraftApp, menu: &CanvasMenu, id: &str) -> Value 
 }
 
 /// The `dialog.open` parameters of Guide Properties… for the one selected guide.
-fn guide_properties(app: &FontCraftApp) -> Option<Value> {
+fn guide_properties(app: &GlyphCraftApp) -> Option<Value> {
     let (scene, selection) = scene_of(app)?;
     let r = *selection.guides.iter().next()?;
     let g = guide_drag::guide(&scene, r)?;
@@ -1074,7 +1074,7 @@ fn shell(id: &str, params: Value) -> Msg {
 
 /// The messages item `id` of `menu` posts, in order: the item's command (or the dialog that asks for its choice),
 /// then for a new guide the selection of that guide.
-pub fn steps_for(app: &mut FontCraftApp, menu: &CanvasMenu, id: &str) -> Vec<Msg> {
+pub fn steps_for(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str) -> Vec<Msg> {
     if id == GUIDE_PROPERTIES {
         let params = params_for(app, menu, id);
         return vec![shell("dialog.open", params)];
@@ -1097,13 +1097,13 @@ pub fn steps_for(app: &mut FontCraftApp, menu: &CanvasMenu, id: &str) -> Vec<Msg
     if id == SMART_GLYPH_SETTINGS {
         let base = match menu.hit.as_ref().map(|h| &h.hit) {
             Some(Hit::Component { shape }) => scene_of(app).and_then(|(scene, _)| match scene.layer.shapes.get(*shape) {
-                Some(fontcraft_engine::model::Shape::Component(c)) => Some(c.glyph.clone()),
+                Some(glyphcraft_engine::model::Shape::Component(c)) => Some(c.glyph.clone()),
                 _ => None,
             }),
             _ => None,
         };
         let params = base.map_or_else(|| json!({}), |glyph| json!({ "glyph": glyph }));
-        return vec![FontCraftApp::route(CommandRef::with_params(id, params))];
+        return vec![GlyphCraftApp::route(CommandRef::with_params(id, params))];
     }
     let params = params_for(app, menu, id);
     if let Some((_, purpose)) = PICKS.iter().find(|(item, _)| *item == id) {
@@ -1119,7 +1119,7 @@ pub fn steps_for(app: &mut FontCraftApp, menu: &CanvasMenu, id: &str) -> Vec<Msg
         "guide.addGlobal" => scene_of(app).map(|(scene, _)| json!({"scope": "global", "index": scene.global_guides.len()})),
         _ => None,
     };
-    let mut out = vec![FontCraftApp::route(CommandRef::with_params(id, params))];
+    let mut out = vec![GlyphCraftApp::route(CommandRef::with_params(id, params))];
     if let Some(guide) = new_guide {
         out.push(shell("selection.set", json!({ "guides": [guide] })));
     }
@@ -1134,7 +1134,7 @@ pub fn steps_for(app: &mut FontCraftApp, menu: &CanvasMenu, id: &str) -> Vec<Msg
 /// gives its result. The item is checked as the menu would draw it now: a menu whose glyph changed, or that a dialog
 /// covers, closes; an item that is gone or disabled is refused and leaves the menu open. Returns the first step's
 /// result: the item's command, or the dialog that asks for it.
-pub fn invoke(app: &mut FontCraftApp, id: &str, run: fn(&mut FontCraftApp, Msg) -> Result<Value, String>) -> Result<Value, String> {
+pub fn invoke(app: &mut GlyphCraftApp, id: &str, run: fn(&mut GlyphCraftApp, Msg) -> Result<Value, String>) -> Result<Value, String> {
     invoke_choice(app, id, None, run)
 }
 
@@ -1142,10 +1142,10 @@ pub fn invoke(app: &mut FontCraftApp, id: &str, run: fn(&mut FontCraftApp, Msg) 
 /// its command gets (Set Stem Reference's `stem`). A choice for a plain item, or one the submenu does not hold, is
 /// refused and leaves the menu open.
 pub fn invoke_choice(
-    app: &mut FontCraftApp,
+    app: &mut GlyphCraftApp,
     id: &str,
     choice: Option<&str>,
-    run: fn(&mut FontCraftApp, Msg) -> Result<Value, String>,
+    run: fn(&mut GlyphCraftApp, Msg) -> Result<Value, String>,
 ) -> Result<Value, String> {
     let menu = app.context_menus.canvas.clone().ok_or("no context menu is open")?;
     let same = still(app, &menu);
@@ -1212,30 +1212,30 @@ fn one_transaction(mut steps: Vec<Msg>, label: &str) -> (bool, Vec<Msg>) {
 }
 
 /// Whether the canvas still edits what `menu` was opened on.
-pub fn still(app: &FontCraftApp, menu: &CanvasMenu) -> bool {
+pub fn still(app: &GlyphCraftApp, menu: &CanvasMenu) -> bool {
     scene_of(app).is_some_and(|(scene, _)| scene.glyph == menu.glyph) && tools::target(&app.session, &app.view) == menu.target
 }
 
 /// The messages a submenu item posts for `value`: its command with the value under the key the submenu chooses. The
 /// Interpolation submenu's command runs once per side of the layer the picked knobs are on.
-fn choice_steps(app: &mut FontCraftApp, menu: &CanvasMenu, id: &str, value: &str) -> Vec<Msg> {
+fn choice_steps(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str, value: &str) -> Vec<Msg> {
     if id == INTERPOLATION {
         let picks = app.tools.toolbox.hoi_picks();
         let runs = scene_of(app)
-            .map(|(scene, _)| fontcraft_tools::hoi::invocations(&scene, picks, id, &[("type", json!(value))], |_| true))
+            .map(|(scene, _)| glyphcraft_tools::hoi::invocations(&scene, picks, id, &[("type", json!(value))], |_| true))
             .unwrap_or_default();
-        return runs.into_iter().map(|i| FontCraftApp::route(CommandRef::with_params(i.id, i.params))).collect();
+        return runs.into_iter().map(|i| GlyphCraftApp::route(CommandRef::with_params(i.id, i.params))).collect();
     }
     let mut params = params_for(app, menu, id);
     if let Some(m) = params.as_object_mut() {
         m.insert("stem".into(), json!(value));
     }
-    vec![FontCraftApp::route(CommandRef::with_params(id, params))]
+    vec![GlyphCraftApp::route(CommandRef::with_params(id, params))]
 }
 
 /// The canvas menu's colour swatches: the edited glyph's colour label, or with Alt the active layer's. With glyphs of the
 /// text selected, theirs, or with Alt that of the layer each shows.
-pub fn color_steps(app: &FontCraftApp, menu: &CanvasMenu, color: Option<u8>, layer: bool) -> Vec<Msg> {
+pub fn color_steps(app: &GlyphCraftApp, menu: &CanvasMenu, color: Option<u8>, layer: bool) -> Vec<Msg> {
     if !menu.glyphs.is_empty() {
         if !layer {
             let glyph_menu = GlyphMenu { glyphs: menu.glyphs(), ..GlyphMenu::default() };

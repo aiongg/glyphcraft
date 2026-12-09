@@ -3,8 +3,8 @@
 //! Only Differences changes.
 
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::cmd::encodings::compare_table;
-use fontcraft_model::Font;
+use glyphcraft_engine::cmd::encodings::compare_table;
+use glyphcraft_model::Font;
 use serde_json::Value;
 
 use super::{ProjectCx, set};
@@ -61,7 +61,7 @@ pub fn project(model: &mut Tracked<CompareListModel>, cx: &mut ProjectCx<'_>) {
         return;
     }
     let st = &cx.view.compare_in_list;
-    let docs: Vec<(usize, &fontcraft_engine::DocState)> =
+    let docs: Vec<(usize, &glyphcraft_engine::DocState)> =
         st.docs.iter().filter_map(|id| cx.session.documents().iter().enumerate().find(|(_, d)| d.id == *id)).collect();
     let built: Vec<(u64, u64)> = docs.iter().map(|(_, d)| (d.id, d.revision)).collect();
     let positions: Vec<usize> = docs.iter().map(|(i, _)| *i).collect();

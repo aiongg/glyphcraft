@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 use crate::testing::TestApp;
 
 /// Glyph A: one closed curve whose rightmost point lies between its nodes (a missing extreme, a warning with a
@@ -22,35 +22,35 @@ fn audited_session() -> Session {
     session
 }
 
-fn audited_app() -> FontCraftApp {
-    FontCraftApp::with_edit_tab(audited_session(), Arc::new(Host::builder(APP).build()))
+fn audited_app() -> GlyphCraftApp {
+    GlyphCraftApp::with_edit_tab(audited_session(), Arc::new(Host::builder(APP).build()))
 }
 
-fn call(app: &mut FontCraftApp, id: &str, params: Value) {
+fn call(app: &mut GlyphCraftApp, id: &str, params: Value) {
     if let Err(e) = app.run_now(Msg::Shell(CommandRef::with_params(id, params)), false) {
         panic!("{id}: {e}");
     }
 }
 
-fn refused(app: &mut FontCraftApp, id: &str, params: Value) -> String {
+fn refused(app: &mut GlyphCraftApp, id: &str, params: Value) -> String {
     app.run_now(Msg::Shell(CommandRef::with_params(id, params)), false).expect_err(id)
 }
 
-fn panel(app: &FontCraftApp) -> Value {
+fn panel(app: &GlyphCraftApp) -> Value {
     super::panel_json(app)
 }
 
-fn id_of(app: &FontCraftApp, check: &str, glyph: &str) -> String {
+fn id_of(app: &GlyphCraftApp, check: &str, glyph: &str) -> String {
     let run = app.view.font_audit.run.clone().unwrap();
     run.items.iter().find(|i| i.check == check && i.glyph.as_deref() == Some(glyph)).unwrap_or_else(|| panic!("no {check} on {glyph}")).id.clone()
 }
 
-fn has(app: &FontCraftApp, check: &str, glyph: &str) -> bool {
+fn has(app: &GlyphCraftApp, check: &str, glyph: &str) -> bool {
     let run = app.view.font_audit.run.clone().unwrap();
     run.items.iter().any(|i| i.check == check && i.glyph.as_deref() == Some(glyph) && !i.ignored)
 }
 
-fn undo_len(app: &FontCraftApp) -> usize {
+fn undo_len(app: &GlyphCraftApp) -> usize {
     app.session.doc().unwrap().history.undo.len()
 }
 
@@ -225,7 +225,7 @@ fn export_report_writes_the_listed_run() {
     let mut app = audited_app();
     call(&mut app, "audit.panel.run", json!({"profile": "outlines"}));
     let listed = panel(&app)["run"].clone();
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-audit-export-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-audit-export-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let js = dir.join("report.json");
     call(&mut app, "audit.panel.exportReport", json!({"path": js.to_string_lossy(), "format": "json"}));
@@ -238,13 +238,13 @@ fn export_report_writes_the_listed_run() {
 
 // ── The Audit Profile dialog ────────────────────────────────────────────────────────────────────
 
-fn app_with_house() -> FontCraftApp {
+fn app_with_house() -> GlyphCraftApp {
     let mut app = audited_app();
     app.session.execute("audit.profile.save", &json!({"profile": "house", "label": "House", "include": ["outlines"]})).unwrap();
     app
 }
 
-fn shown(app: &mut FontCraftApp, id: &str) -> Value {
+fn shown(app: &mut GlyphCraftApp, id: &str) -> Value {
     app.session.query("audit.profile.show", &json!({"profile": id})).unwrap()
 }
 

@@ -25,8 +25,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
-use fontcraft_model::{
+use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
+use glyphcraft_model::{
     Color, ColorStop, Extend, Family, Font, Glyph, Gradient, GradientKind, Layer, Node, NodeKind, PaletteEntry, Path, Shape, ShapeAttrs,
 };
 use skrifa::MetadataProvider;
@@ -47,8 +47,8 @@ pub const MAX_PALETTE_ROWS: usize = 65_534;
 pub const MAX_PALETTE_COLORS: usize = 1 << 20;
 /// Most colour layers of one glyph, or layer glyphs in one full-colour layer.
 pub const MAX_COLOR_LAYERS: usize = 1_024;
-/// Most stops of one gradient (`fontcraft_model::MAX_GRADIENT_STOPS`).
-pub const MAX_STOPS: usize = fontcraft_model::MAX_GRADIENT_STOPS;
+/// Most stops of one gradient (`glyphcraft_model::MAX_GRADIENT_STOPS`).
+pub const MAX_STOPS: usize = glyphcraft_model::MAX_GRADIENT_STOPS;
 /// Most painter calls over every colour glyph; past it the remaining glyphs keep their outlines.
 pub const MAX_PAINT_CALLS: usize = 4_000_000;
 /// Most nodes copied into colour layers over the whole font.
@@ -798,7 +798,7 @@ fn remove_layer_glyphs(font: &mut Font, names: &[String], used: &HashSet<u32>, b
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-    use fontcraft_compile::{Options, compile_ttf};
+    use glyphcraft_compile::{Options, compile_ttf};
 
     use super::*;
 
@@ -830,7 +830,7 @@ mod tests {
 
     #[test]
     fn cpal_version_1_types_and_labels_open_as_the_version_4_dictionary() {
-        let dict = fontcraft_model::plist::openstep::parse(
+        let dict = glyphcraft_model::plist::openstep::parse(
             "{names = {\"0\" = Ink;}; palettes = ({backgroundStyle = (light); colors = ((1,0,0,1),(0,0,1,0.502)); name = Day;},{backgroundStyle = (dark); colors = ((0,1,0,1),(0.0392,0.0784,0.1176,0.1569)); name = Night;});}",
         )
         .unwrap()
@@ -1003,7 +1003,7 @@ mod tests {
         assert_eq!(group_bounds(&[Shape::Path(quad)]), [0.0, 0.0, 100.0, 50.0]);
     }
 
-    /// What FontCraft's COLR version 1 writer makes of a full-colour layer opens back to the same
+    /// What GlyphCraft's COLR version 1 writer makes of a full-colour layer opens back to the same
     /// paints: gradient positions are fractions of the curve bounds of each layer glyph's outline
     /// on both sides.
     #[test]
@@ -1012,7 +1012,7 @@ mod tests {
         let master = f.masters[0].id.clone();
         Arc::make_mut(&mut f.info).params.set(COLOR_PALETTES, palettes_value(&[vec![[255, 0, 0, 255], [0, 0, 255, 255]]]));
         let linear = |start: (f64, f64), end: (f64, f64), first: u16| Gradient {
-            kind: GradientKind::Linear { start: fontcraft_geom::Point::new(start.0, start.1), end: fontcraft_geom::Point::new(end.0, end.1) },
+            kind: GradientKind::Linear { start: glyphcraft_geom::Point::new(start.0, start.1), end: glyphcraft_geom::Point::new(end.0, end.1) },
             stops: vec![ColorStop { offset: 0.0, color: color(first, 1.0) }, ColorStop { offset: 1.0, color: color(1 - first, 0.5) }],
             extend: Extend::Reflect,
         };
@@ -1021,7 +1021,7 @@ mod tests {
         let n = Node::new;
         let curved = linear((0.0, 0.0), (1.0, 1.0), 1);
         let conic = Gradient {
-            kind: GradientKind::Conic { center: fontcraft_geom::Point::new(0.5, 0.5), start_angle: 30.0, angle: 90.0, control_radius: 0.5 },
+            kind: GradientKind::Conic { center: glyphcraft_geom::Point::new(0.5, 0.5), start_angle: 30.0, angle: 90.0, control_radius: 0.5 },
             stops: vec![ColorStop { offset: 0.0, color: color(0, 1.0) }, ColorStop { offset: 1.0, color: color(1, 0.5) }],
             extend: Extend::Pad,
         };

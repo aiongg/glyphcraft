@@ -10,9 +10,9 @@
 //!
 //! Firing one of these commands from its menu without parameters opens its dialog.
 
-use fontcraft_engine::Session;
-use fontcraft_engine::interp::MAX_COORDINATE;
-use fontcraft_engine::model::{Font, MAX_NAME_LEN};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::interp::MAX_COORDINATE;
+use glyphcraft_engine::model::{Font, MAX_NAME_LEN};
 use serde_json::{Map, Value, json};
 
 use super::super::fields::{Field, Kind, MAX_CHOICES, MAX_FIELDS};

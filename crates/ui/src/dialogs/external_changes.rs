@@ -18,30 +18,30 @@ use craft::ui::table::Table;
 use egui::Ui;
 use serde_json::{Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::external_changes::{COMMAND, ExternalChanges, Item, Line};
 
 craft::ui::words! {
     /// The words of the External Changes dialog.
     pub struct ExternalChangesWords {
-        title: "fontcraftExternalChanges.title" = "External Changes";
-        changed_one: "fontcraftExternalChanges.changedOne" = "was changed on disk by another program.";
-        changed_many: "fontcraftExternalChanges.changedMany" = "open fonts were changed on disk by another program:";
-        unsaved: "fontcraftExternalChanges.unsaved" = "Unsaved edits are kept; only the changes made on disk are offered.";
-        review: "fontcraftExternalChanges.review" = "Review…";
-        reject_all: "fontcraftExternalChanges.rejectAll" = "Reject All";
-        update_all: "fontcraftExternalChanges.updateAll" = "Update All";
-        accept_selected: "fontcraftExternalChanges.acceptSelected" = "Accept Selected";
-        fonts: "fontcraftExternalChanges.fonts" = "Font";
-        items: "fontcraftExternalChanges.items" = "Changed items";
-        section: "fontcraftExternalChanges.section" = "Part";
-        item: "fontcraftExternalChanges.item" = "Item";
-        none: "fontcraftExternalChanges.none" = "Nothing to accept.";
-        text: "fontcraftExternalChanges.text" = "the file's lines (+) and the document's (−)";
-        text_list: "fontcraftExternalChanges.textList" = "Stored text";
-        op: "fontcraftExternalChanges.op" = "Change";
-        line: "fontcraftExternalChanges.line" = "Line";
-        hint: "fontcraftExternalChanges.hint" = "Untick what to keep as it is; activate an item to see its glyph's text.";
+        title: "glyphcraftExternalChanges.title" = "External Changes";
+        changed_one: "glyphcraftExternalChanges.changedOne" = "was changed on disk by another program.";
+        changed_many: "glyphcraftExternalChanges.changedMany" = "open fonts were changed on disk by another program:";
+        unsaved: "glyphcraftExternalChanges.unsaved" = "Unsaved edits are kept; only the changes made on disk are offered.";
+        review: "glyphcraftExternalChanges.review" = "Review…";
+        reject_all: "glyphcraftExternalChanges.rejectAll" = "Reject All";
+        update_all: "glyphcraftExternalChanges.updateAll" = "Update All";
+        accept_selected: "glyphcraftExternalChanges.acceptSelected" = "Accept Selected";
+        fonts: "glyphcraftExternalChanges.fonts" = "Font";
+        items: "glyphcraftExternalChanges.items" = "Changed items";
+        section: "glyphcraftExternalChanges.section" = "Part";
+        item: "glyphcraftExternalChanges.item" = "Item";
+        none: "glyphcraftExternalChanges.none" = "Nothing to accept.";
+        text: "glyphcraftExternalChanges.text" = "the file's lines (+) and the document's (−)";
+        text_list: "glyphcraftExternalChanges.textList" = "Stored text";
+        op: "glyphcraftExternalChanges.op" = "Change";
+        line: "glyphcraftExternalChanges.line" = "Line";
+        hint: "glyphcraftExternalChanges.hint" = "Untick what to keep as it is; activate an item to see its glyph's text.";
     }
 }
 
@@ -75,7 +75,7 @@ pub struct ExternalDialog {
 impl ExternalDialog {
     fn new(state: &ExternalChanges) -> ExternalDialog {
         let mut dialog = ExternalDialog {
-            id: dialog_id("fontcraft.externalChanges"),
+            id: dialog_id("glyphcraft.externalChanges"),
             state: ExternalChanges::default(),
             items: Vec::new(),
             ticked: Selection::default(),
@@ -260,8 +260,8 @@ impl StackDialog for ExternalDialog {
 
 /// Opens the dialog while the app's state asks for it, shows each change of that state, and posts what the person
 /// did as `dialog.externalChanges` actions.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
-    let post = |app: &mut FontCraftApp, requests: Vec<Value>| {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    let post = |app: &mut GlyphCraftApp, requests: Vec<Value>| {
         for params in requests {
             app.sent.push(Msg::Shell(CommandRef::with_params(COMMAND.id, params)));
         }

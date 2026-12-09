@@ -1,5 +1,5 @@
 //! The TTFZones and TTFStems editors: a master's TT zones (or TT stems), or the font's family TT zones, as rows, each
-//! control running one of the TT definition commands (`hint.tt.*`, `fontcraft_engine::cmd::hint_tt_defs`).
+//! control running one of the TT definition commands (`hint.tt.*`, `glyphcraft_engine::cmd::hint_tt_defs`).
 //!
 //! | Control | Command |
 //! |---|---|
@@ -39,9 +39,9 @@ use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::text::{NumberField, TextField};
 use egui::Ui;
-use fontcraft_engine::hinting::settings::{TTF_STEMS, TTF_ZONES, family_tt_zones, main_master};
-use fontcraft_engine::hinting::{DeltaDir, Deltas, HintSettings, TtStem, TtZone};
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::hinting::settings::{TTF_STEMS, TTF_ZONES, family_tt_zones, main_master};
+use glyphcraft_engine::hinting::{DeltaDir, Deltas, HintSettings, TtStem, TtZone};
+use glyphcraft_engine::model::Font;
 use serde_json::{Map, Value, json};
 
 use super::deltas::{self, Cell, Click, Column, DeltaTable, Outcome};
@@ -56,78 +56,78 @@ craft::ui::words! {
     /// The words of the TTFZones and TTFStems editors.
     pub struct ZonesWords {
         /// Shown under the title off the main master.
-        main_only: "fontcraftTtfZones.mainOnly" = "Deltas and filters are set on the main master.";
+        main_only: "glyphcraftTtfZones.mainOnly" = "Deltas and filters are set on the main master.";
         /// Shown under the family zones' title while TTFFamilyZonesThreshold is set and the counts match.
-        family: "fontcraftTtfZones.family" = "Family zones: every master uses them up to TTFFamilyZonesThreshold.";
+        family: "glyphcraftTtfZones.family" = "Family zones: every master uses them up to TTFFamilyZonesThreshold.";
         /// Shown under the family zones' title when the counts differ.
-        family_count: template "fontcraftTtfZones.familyCount" =
+        family_count: template "glyphcraftTtfZones.familyCount" =
             "Not applied: {family} family zones, {master} zones in the main master. The numbers must be the same.";
         /// Shown under the family zones' title when the counts match and the threshold is missing.
-        family_threshold: "fontcraftTtfZones.familyThreshold" = "Not applied: the font has no TTFFamilyZonesThreshold parameter.";
+        family_threshold: "glyphcraftTtfZones.familyThreshold" = "Not applied: the font has no TTFFamilyZonesThreshold parameter.";
         /// The family zones' title.
-        family_title: "fontcraftTtfZones.familyTitle" = "Font";
+        family_title: "glyphcraftTtfZones.familyTitle" = "Font";
         /// The Name caption and field.
-        name: "fontcraftTtfZones.name" = "Name";
+        name: "glyphcraftTtfZones.name" = "Name";
         /// The Position caption and field.
-        position: "fontcraftTtfZones.position" = "Position";
+        position: "glyphcraftTtfZones.position" = "Position";
         /// The Size caption and field.
-        size: "fontcraftTtfZones.size" = "Size";
+        size: "glyphcraftTtfZones.size" = "Size";
         /// The Align caption and pop-up.
-        align: "fontcraftTtfZones.align" = "Align";
+        align: "glyphcraftTtfZones.align" = "Align";
         /// The Align entry for no alignment.
-        none: "fontcraftTtfZones.none" = "None";
+        none: "glyphcraftTtfZones.none" = "None";
         /// The empty zone list.
-        no_zones: "fontcraftTtfZones.noZones" = "No TT zones: add one with +, or get the PostScript ones.";
+        no_zones: "glyphcraftTtfZones.noZones" = "No TT zones: add one with +, or get the PostScript ones.";
         /// The empty stem list.
-        no_stems: "fontcraftTtfZones.noStems" = "No TT stems: add one with +, or get the PostScript ones.";
+        no_stems: "glyphcraftTtfZones.noStems" = "No TT stems: add one with +, or get the PostScript ones.";
         /// The tooltip of a row's number.
-        select_tip: "fontcraftTtfZones.selectTip" = "Select this row";
+        select_tip: "glyphcraftTtfZones.selectTip" = "Select this row";
         /// A Y stem's orientation button.
-        y_stem: "fontcraftTtfZones.yStem" = "↕";
+        y_stem: "glyphcraftTtfZones.yStem" = "↕";
         /// An X stem's orientation button.
-        x_stem: "fontcraftTtfZones.xStem" = "↔";
+        x_stem: "glyphcraftTtfZones.xStem" = "↔";
         /// The tooltip of a Y stem's orientation button.
-        y_stem_tip: "fontcraftTtfZones.yStemTip" = "Y stem: the thickness of a horizontal stroke. Click for an X stem";
+        y_stem_tip: "glyphcraftTtfZones.yStemTip" = "Y stem: the thickness of a horizontal stroke. Click for an X stem";
         /// The tooltip of an X stem's orientation button.
-        x_stem_tip: "fontcraftTtfZones.xStemTip" = "X stem: the thickness of a vertical stroke. Click for a Y stem";
+        x_stem_tip: "glyphcraftTtfZones.xStemTip" = "X stem: the thickness of a vertical stroke. Click for a Y stem";
         /// A row's delta button.
-        deltas: "fontcraftTtfZones.deltas" = "Δ";
+        deltas: "glyphcraftTtfZones.deltas" = "Δ";
         /// The tooltip of a row's delta button.
-        deltas_tip: "fontcraftTtfZones.deltasTip" = "Deltas by pixel size";
+        deltas_tip: "glyphcraftTtfZones.deltasTip" = "Deltas by pixel size";
         /// A row's filter button.
-        filter: "fontcraftTtfZones.filter" = "Filter";
+        filter: "glyphcraftTtfZones.filter" = "Filter";
         /// The tooltip of a row's filter button.
-        filter_tip: "fontcraftTtfZones.filterTip" = "The glyphs this entry applies to";
+        filter_tip: "glyphcraftTtfZones.filterTip" = "The glyphs this entry applies to";
         /// The plus button.
-        plus: "fontcraftTtfZones.plus" = "+";
+        plus: "glyphcraftTtfZones.plus" = "+";
         /// The tooltip of the plus button.
-        plus_tip: "fontcraftTtfZones.plusTip" = "Add an entry to every master";
+        plus_tip: "glyphcraftTtfZones.plusTip" = "Add an entry to every master";
         /// The minus button.
-        minus: "fontcraftTtfZones.minus" = "−";
+        minus: "glyphcraftTtfZones.minus" = "−";
         /// The tooltip of the minus button.
-        minus_tip: "fontcraftTtfZones.minusTip" = "Remove the selected entry from every master";
+        minus_tip: "glyphcraftTtfZones.minusTip" = "Remove the selected entry from every master";
         /// The Get PS zones button.
-        get_ps_zones: "fontcraftTtfZones.getPsZones" = "Get PS zones";
+        get_ps_zones: "glyphcraftTtfZones.getPsZones" = "Get PS zones";
         /// The Get PS stems button.
-        get_ps_stems: "fontcraftTtfZones.getPsStems" = "Get PS stems";
+        get_ps_stems: "glyphcraftTtfZones.getPsStems" = "Get PS stems";
         /// The tooltip of the Get PS button.
-        get_ps_tip: "fontcraftTtfZones.getPsTip" = "Replace this master's entries with its PostScript ones";
+        get_ps_tip: "glyphcraftTtfZones.getPsTip" = "Replace this master's entries with its PostScript ones";
         /// The Done button.
-        done: "fontcraftTtfZones.done" = "Done";
+        done: "glyphcraftTtfZones.done" = "Done";
         /// The filter sheet's title.
-        filter_title: "fontcraftTtfZones.filterTitle" = "Glyph Filter";
+        filter_title: "glyphcraftTtfZones.filterTitle" = "Glyph Filter";
         /// The filter sheet's explanation.
-        filter_note: "fontcraftTtfZones.filterNote" = "The entry applies to the glyphs this predicate matches; empty applies it to every glyph.";
+        filter_note: "glyphcraftTtfZones.filterNote" = "The entry applies to the glyphs this predicate matches; empty applies it to every glyph.";
         /// The filter sheet's predicate field.
-        predicate: "fontcraftTtfZones.predicate" = "Predicate";
+        predicate: "glyphcraftTtfZones.predicate" = "Predicate";
         /// The filter sheet's OK.
-        ok: "fontcraftTtfZones.ok" = "OK";
+        ok: "glyphcraftTtfZones.ok" = "OK";
         /// The filter sheet's Clear.
-        clear: "fontcraftTtfZones.clear" = "Clear";
+        clear: "glyphcraftTtfZones.clear" = "Clear";
         /// The filter sheet's Cancel.
-        cancel: "fontcraftTtfZones.cancel" = "Cancel";
+        cancel: "glyphcraftTtfZones.cancel" = "Cancel";
         /// The Delta table's title.
-        deltas_of: template "fontcraftTtfZones.deltasOf" = "Deltas of {name}";
+        deltas_of: template "glyphcraftTtfZones.deltasOf" = "Deltas of {name}";
     }
 }
 
@@ -645,7 +645,7 @@ impl StackDialog for DefinitionsDialog {
     type Result = ();
 
     fn id(&self) -> DialogId {
-        dialog_id("fontcraftTtfDefinitions")
+        dialog_id("glyphcraftTtfDefinitions")
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {

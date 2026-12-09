@@ -1,6 +1,6 @@
 //! Kerning sides: the command spelling (`A`, `@X`) and the stored spelling (`A`, `@MMK_L_X`).
 
-use fontcraft_model::{KernGroups, MAX_NAME_LEN, side_group};
+use glyphcraft_model::{KernGroups, MAX_NAME_LEN, side_group};
 
 use super::groups::{GroupNameError, check_group_name};
 use super::{Direction, Position};

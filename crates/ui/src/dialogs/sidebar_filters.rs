@@ -15,9 +15,9 @@
 //! away adds them all. Each change previews the new glyphs; Generate is one undo step and Cancel puts back the font the
 //! dialog opened on.
 
-use fontcraft_engine::Session;
-use fontcraft_engine::settings::Reserved;
-use fontcraft_glyphquery::{Filter, RuleTree, default_filters, filter_at};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::settings::Reserved;
+use glyphcraft_glyphquery::{Filter, RuleTree, default_filters, filter_at};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Field, MAX_LIST_ROWS};

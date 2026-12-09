@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::{Font, KernGroups};
-use fontcraft_spacing::kerning::{GroupSide, Lock, Position, check_group_name, group_list, locks, shortcut_edit, stored_pair};
+use glyphcraft_model::{Font, KernGroups};
+use glyphcraft_spacing::kerning::{GroupSide, Lock, Position, check_group_name, group_list, locks, shortcut_edit, stored_pair};
 use serde_json::{Value, json};
 
 use super::shared::{MAX_KERN_VALUE, direction, editable_master};

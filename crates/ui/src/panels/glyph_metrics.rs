@@ -17,13 +17,13 @@ craft::ui::words! {
     /// The words of the Metrics panel.
     pub struct MetricsWords {
         /// The section title.
-        metrics: "fontcraftMetrics.title" = "Metrics";
+        metrics: "glyphcraftMetrics.title" = "Metrics";
         /// The advance width field.
-        width: "fontcraftMetrics.width" = "Width";
+        width: "glyphcraftMetrics.width" = "Width";
         /// The left sidebearing field.
-        left: "fontcraftMetrics.left" = "LSB";
+        left: "glyphcraftMetrics.left" = "LSB";
         /// The right sidebearing field.
-        right: "fontcraftMetrics.right" = "RSB";
+        right: "glyphcraftMetrics.right" = "RSB";
     }
 }
 

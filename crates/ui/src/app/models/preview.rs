@@ -27,15 +27,15 @@ use std::sync::Arc;
 
 use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::preview::{MAX_RENDER_GLYPHS, preview_range};
-use fontcraft_engine::cmd::preview_line::MAX_FEATURES;
-use fontcraft_engine::cmd::stroke::OpenCorners;
-use fontcraft_engine::interp_cache::view_master_id;
-use fontcraft_engine::model::Font;
-use fontcraft_engine::prelude::*;
-use fontcraft_geom::{Affine, BezPath};
-use fontcraft_textlayout::{Direction, Item, Layout, Options, PreviewShaper, Shaping, Text, tag};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::preview::{MAX_RENDER_GLYPHS, preview_range};
+use glyphcraft_engine::cmd::preview_line::MAX_FEATURES;
+use glyphcraft_engine::cmd::stroke::OpenCorners;
+use glyphcraft_engine::interp_cache::view_master_id;
+use glyphcraft_engine::model::Font;
+use glyphcraft_engine::prelude::*;
+use glyphcraft_geom::{Affine, BezPath};
+use glyphcraft_textlayout::{Direction, Item, Layout, Options, PreviewShaper, Shaping, Text, tag};
 
 use super::ProjectCx;
 use super::preview_shaping::{InstanceKey, LineColors, PreviewCache};
@@ -242,7 +242,7 @@ fn build(session: &mut Session, view: &ViewState, target: Target, with: &mut Lin
         cursive: true,
         ..Default::default()
     };
-    let master_layout = fontcraft_textlayout::layout(font, &master, &text, &layout_options).ok()?;
+    let master_layout = glyphcraft_textlayout::layout(font, &master, &text, &layout_options).ok()?;
     let mut model = PreviewModel {
         shown: true,
         rtl: dir == Direction::Rtl,
@@ -286,7 +286,7 @@ fn build(session: &mut Session, view: &ViewState, target: Target, with: &mut Lin
             let mut text = text;
             // An instance has no masters' layers: every item shows the glyph in the instance.
             text.clear_layers();
-            let layout = fontcraft_textlayout::layout(&instance_view, &at, &text, &single).ok()?;
+            let layout = glyphcraft_textlayout::layout(&instance_view, &at, &text, &single).ok()?;
             let corners = OpenCorners::of(&instance_view);
             let outline = |name: &str, _: Option<&str>| instance_view.outline(name, &at).ok().map(|o| corners.filled(&at, name, &o).unwrap_or(o));
             let mut colors = color.view(session, &instance_view, &at, &drawn, with);
@@ -300,7 +300,7 @@ fn build(session: &mut Session, view: &ViewState, target: Target, with: &mut Lin
             let at = there.masters.first()?.id.clone();
             let mut text = text;
             text.clear_layers();
-            let layout = fontcraft_textlayout::layout(&there, &at, &text, &single).ok()?;
+            let layout = glyphcraft_textlayout::layout(&there, &at, &text, &single).ok()?;
             let mut colors = color.view(session, &there, &at, &drawn, with);
             let art = |_: usize, name: &str, _: Option<&str>| colors.as_mut()?.art(name, None);
             fill_line(&mut model, &text, &layout, edited, is_text, |name, _| there.outline(name, &at).ok(), art);

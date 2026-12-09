@@ -1,8 +1,8 @@
 //! The Measurement tool, the annotation sub-tools and snapping to guides and the background:
 //! gestures in, actions out.
 
-use fontcraft_geom::Point;
-use fontcraft_model::{Annotation, Background, Extra, Guide, Layer, Path, Shape};
+use glyphcraft_geom::Point;
+use glyphcraft_model::{Annotation, Background, Extra, Guide, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 use crate::annotate::{AnnotateTool, handle};

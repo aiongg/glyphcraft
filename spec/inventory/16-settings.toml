@@ -2,7 +2,7 @@
 # Source: Glyphs 4 Handbook, chapter "Settings" (https://handbook.glyphsapp.com/single-page/)
 # Date: 2026-10-07
 # All wording is our own. Setting ids are <section>.<name>. Rows with status "inferred" are
-# FontCraft design; rows with status "memory" are recalled and not confirmed by this chapter.
+# GlyphCraft design; rows with status "memory" are recalled and not confirmed by this chapter.
 
 # --- Settings window ---
 
@@ -18,9 +18,9 @@ milestone = "M14"
 summary = "Opens the settings window, optionally on a given section. In the reference it sits in the application menu."
 ref = "Settings (chapter introduction)"
 status = "handbook"
-notes = "FontCraft (M14.1, crates/ui/src/dialogs/settings.rs): with no section the window opens on the section last shown, else on User Settings. A section that is not built yet is refused with its reason and changes nothing. open: false closes the window and first writes any text still being typed in a field. The result lists the sections in order with whether each is available."
+notes = "GlyphCraft (M14.1, crates/ui/src/dialogs/settings.rs): with no section the window opens on the section last shown, else on User Settings. A section that is not built yet is refused with its reason and changes nothing. open: false closes the window and first writes any text still being typed in a field. The result lists the sections in order with whether each is available."
 guesses = [
-  "Settings… is the last item of the Edit menu on every platform, because FontCraft draws its own menu bar and has no application menu; the reference puts it in the application menu on macOS.",
+  "Settings… is the last item of the Edit menu on every platform, because GlyphCraft draws its own menu bar and has no application menu; the reference puts it in the application menu on macOS.",
   "The window reopens on the section last shown; the handbook does not say which section it opens on.",
 ]
 
@@ -53,7 +53,7 @@ milestone = "M4"
 summary = "Writes one preference by setting id, with the same validation and side effects as changing it in the settings window. Not in the reference; proposed for agents and the CLI."
 ref = "Settings (whole chapter)"
 status = "inferred"
-notes = "Moved from M14 by the M4 plan, which the owner accepted (docs/plans/M4.md § 7 question 6), with settings.get. It accepts the [[setting]] ids FontCraft implements (crates/engine-core/src/settings.rs, SETTINGS), checks the value against the row's kind, and takes null for the default. The ids other commands write are refused. Limits: 1,024 ids, 1 MB per value, 64 levels of nesting, 8 MB per settings file; a settings file that cannot be read gives the defaults and a report. The desktop app reads the store from the [settings] table of config.toml in its settings folder at start (one quoted key per setting id; a value TOML cannot hold, such as a list with a null, is written as { json = \"…\" }) and writes it half a second after the last change (apps/fontcraft/src/settings_file.rs, X.suite3); the previous version is config.toml.bak, which is used when config.toml is not TOML, and the damaged file is kept as config.broken-<time>.toml. The first start without a config.toml imports settings.json, which stays as it is. FONTCRAFT_SETTINGS_DIR replaces the folder; set but empty, it keeps the settings in memory. The folder's Info/GlyphData*.xml files are the user's custom glyph data."
+notes = "Moved from M14 by the M4 plan, which the owner accepted (docs/plans/M4.md § 7 question 6), with settings.get. It accepts the [[setting]] ids GlyphCraft implements (crates/engine-core/src/settings.rs, SETTINGS), checks the value against the row's kind, and takes null for the default. The ids other commands write are refused. Limits: 1,024 ids, 1 MB per value, 64 levels of nesting, 8 MB per settings file; a settings file that cannot be read gives the defaults and a report. The desktop app reads the store from the [settings] table of config.toml in its settings folder at start (one quoted key per setting id; a value TOML cannot hold, such as a list with a null, is written as { json = \"…\" }) and writes it half a second after the last change (apps/glyphcraft/src/settings_file.rs, X.suite3); the previous version is config.toml.bak, which is used when config.toml is not TOML, and the damaged file is kept as config.broken-<time>.toml. The first start without a config.toml imports settings.json, which stays as it is. GLYPHCRAFT_SETTINGS_DIR replaces the folder; set but empty, it keeps the settings in memory. The folder's Info/GlyphData*.xml files are the user's custom glyph data."
 guesses = [
   "Our own command; the reference has no headless access to settings, so there is nothing to settle.",
 ]
@@ -71,7 +71,7 @@ milestone = "M14"
 summary = "Application-wide preferences window with seven sections, shown in the order listed."
 ref = "Settings (chapter introduction)"
 status = "handbook"
-notes = "FontCraft (M14.1): a section switcher on the left in the handbook's order and the chosen section's body on the right. Sections that are not built yet (Updates, Appearance, Sample Strings, Sharing, Shortcuts) are greyed, with the reason as hover text. Each section is a Section entry whose body other packages fill; a body reads settings and changes them only through settings.set or its own commands. FontCraft labels the Addons section Extensions (see settings.addons). The order is documented but not yet observed."
+notes = "GlyphCraft (M14.1): a section switcher on the left in the handbook's order and the chosen section's body on the right. Sections that are not built yet (Updates, Appearance, Sample Strings, Sharing, Shortcuts) are greyed, with the reason as hover text. Each section is a Section entry whose body other packages fill; a body reads settings and changes them only through settings.set or its own commands. GlyphCraft labels the Addons section Extensions (see settings.addons). The order is documented but not yet observed."
 guesses = [
   "Sections that are not built yet stay in the switcher, greyed with the reason, so the order matches the reference; the reference has no such state.",
 ]
@@ -83,10 +83,10 @@ observe = [
 id = "settings.menuItemNameOnOlderSystem"
 area = "ui-chrome"
 milestone = "M14"
-summary = "On macOS 12 the menu item that opens the window is labelled Preferences instead of Settings…; the shortcut is the same. On other platforms FontCraft follows the platform's convention for the item name and place."
+summary = "On macOS 12 the menu item that opens the window is labelled Preferences instead of Settings…; the shortcut is the same. On other platforms GlyphCraft follows the platform's convention for the item name and place."
 ref = "Settings (chapter introduction)"
 status = "handbook"
-notes = "FontCraft (M14.1) labels the item Settings… on every platform and puts it at the end of the Edit menu (app.settings): the menu bar is drawn by the app, not by the system, so there is no application menu and no macOS 12 label."
+notes = "GlyphCraft (M14.1) labels the item Settings… on every platform and puts it at the end of the Edit menu (app.settings): the menu bar is drawn by the app, not by the system, so there is no application menu and no macOS 12 label."
 guesses = [
   "One label and place on every platform, Settings… in the Edit menu, as many Linux and Windows applications do; a native macOS menu bar would move it to the application menu.",
 ]
@@ -98,7 +98,7 @@ milestone = "M14"
 summary = "Preferences are kept when a newer version is installed or an older one is reinstalled."
 ref = "Settings › Updates"
 status = "handbook"
-notes = "FontCraft (X.suite3): ids and values a version does not know stay in config.toml when it saves; a config.toml with a newer schema_version is read but never written; settings.json, the file of earlier versions, is imported once and left in place, so an older version still finds its settings."
+notes = "GlyphCraft (X.suite3): ids and values a version does not know stay in config.toml when it saves; a config.toml with a newer schema_version is read but never written; settings.json, the file of earlier versions, is imported once and left in place, so an older version still finds its settings."
 
 [[behavior]]
 id = "window.frameKept"
@@ -107,9 +107,9 @@ milestone = "M14"
 summary = "The window opens with the size, the place and the maximised state it had last, and with the same panels open or closed, the Palette included. A place off every connected monitor, or a size larger than the monitor, is brought back within reach."
 ref = "Settings (chapter introduction)"
 status = "inferred"
-notes = "FontCraft (X.suite3): the framework's placement store keeps the window's place in window.json of the settings folder, and the dock's layout is kept in ui.json (crates/ui/src/shell/kept_layout.rs). The framework lists no monitors, so the runner staged in craft-ext (ui::shell::app) lists them and moves the window back onto one when it opened out of reach. Where the platform hides window places (Wayland), only the size and the maximised state come back."
+notes = "GlyphCraft (X.suite3): the framework's placement store keeps the window's place in window.json of the settings folder, and the dock's layout is kept in ui.json (crates/ui/src/shell/kept_layout.rs). The framework lists no monitors, so the runner staged in craft-ext (ui::shell::app) lists them and moves the window back onto one when it opened out of reach. Where the platform hides window places (Wayland), only the size and the maximised state come back."
 guesses = [
-  "One frame and one layout for the application, not one per document: FontCraft shows every document in one window. Settle by closing two documents' windows at different places in the reference app and opening both again.",
+  "One frame and one layout for the application, not one per document: GlyphCraft shows every document in one window. Settle by closing two documents' windows at different places in the reference app and opening both again.",
   "Panels that float in windows of their own are closed at the next start and open at their usual place, and a window in full screen opens as a window; no source says what the reference app reopens.",
 ]
 observe = [
@@ -215,7 +215,7 @@ milestone = "M14"
 summary = "Section that sets how Font View and Edit View are drawn."
 ref = "Settings › Appearance"
 status = "handbook"
-notes = "FontCraft (M14.2, dialogs/settings_appearance.rs): Display Unicode Value, the two Always use Light Mode checkboxes, the handle size as three segments, then a table with one row per colour and a Light and a Dark well in each row, then Standard (settings.resetColors). Every control writes its setting with settings.set; a well takes a colour from its picker or as #RRGGBB or #RRGGBBAA text, and text that is not a colour changes nothing. The column of the appearance the canvas is drawn in is marked In use. Text View Width and Display Mark Cloud are left out until their behaviour exists (M5.30, the mark cloud)."
+notes = "GlyphCraft (M14.2, dialogs/settings_appearance.rs): Display Unicode Value, the two Always use Light Mode checkboxes, the handle size as three segments, then a table with one row per colour and a Light and a Dark well in each row, then Standard (settings.resetColors). Every control writes its setting with settings.set; a well takes a colour from its picker or as #RRGGBB or #RRGGBBAA text, and text that is not a colour changes nothing. The column of the appearance the canvas is drawn in is marked In use. Text View Width and Display Mark Cloud are left out until their behaviour exists (M5.30, the mark cloud)."
 guesses = [
   "The wells sit in a table with the light set left and the dark set right, one row per item, in the handbook's order.",
   "The handle size is a three-way choice, Small, Regular and Large; the handbook names the control only.",
@@ -252,7 +252,7 @@ milestone = "M14"
 summary = "Draws Font View content with the light appearance even when the system runs in dark mode; window chrome still follows the system."
 ref = "Settings › Appearance"
 status = "handbook"
-notes = "FontCraft (M14.2): while it is on and the window is dark, Font View is drawn in a light scope of the theme; the window chrome, panels and sidebars stay dark."
+notes = "GlyphCraft (M14.2): while it is on and the window is dark, Font View is drawn in a light scope of the theme; the window chrome, panels and sidebars stay dark."
 guesses = [
   "Always use Light Mode changes the view's content, not the window chrome.",
   "Off by default; the handbook gives no default.",
@@ -272,7 +272,7 @@ milestone = "M14"
 summary = "Draws Edit View content with the light appearance even when the system runs in dark mode; window chrome still follows the system."
 ref = "Settings › Appearance"
 status = "handbook"
-notes = "FontCraft (M14.2): while it is on and the window is dark, Edit View is drawn in a light scope of the theme, and the canvas uses the light colour set; the window chrome, panels and sidebars stay dark."
+notes = "GlyphCraft (M14.2): while it is on and the window is dark, Edit View is drawn in a light scope of the theme, and the canvas uses the light colour set; the window chrome, panels and sidebars stay dark."
 guesses = [
   "Always use Light Mode changes the view's content, not the window chrome.",
   "Off by default; the handbook gives no default.",
@@ -315,7 +315,7 @@ status = "handbook"
 notes = "Documented, not yet observed. The canvas scales node, handle, start-arrow, duplicate-ring, metric-highlight, Extra Node and anchor sizes by the step (`crates/ui/src/canvas/tokens.rs`)."
 guesses = [
   "Three steps, small, regular and large, at 0.75, 1 and 1.5 times the regular sizes; the handbook lists no steps. Settled by opening the reference's Appearance settings and measuring a node at each step.",
-  "The appearance colour settings default to the canvas colours FontCraft drew before they existed, the same value for light and dark; the handbook states no defaults. Settled by reading the reference's colour wells after Standard.",
+  "The appearance colour settings default to the canvas colours GlyphCraft drew before they existed, the same value for light and dark; the handbook states no defaults. Settled by reading the reference's colour wells after Standard.",
 ]
 
 [[setting]]
@@ -527,7 +527,7 @@ ref = "Settings › Appearance"
 status = "handbook"
 notes = "Moved from M14 to M5 by the M5 plan, which the owner accepted (docs/plans/M5.md § 7 question 5): Edit View draws kerned gaps from M5 (`kerning.highlightColors`), and the value lives in the user settings store of M4. The settings window stays M14. Built in M3.23: a live colour setting; text mode tints each kerned gap with the canvas token it feeds (`crates/ui/src/canvas/tokens.rs`)."
 guesses = [
-  "The default is the tint FontCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.",
+  "The default is the tint GlyphCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.",
 ]
 
 [[setting]]
@@ -543,7 +543,7 @@ ref = "Settings › Appearance"
 status = "handbook"
 notes = "Moved from M14 to M5 by the M5 plan, which the owner accepted (docs/plans/M5.md § 7 question 5): Edit View draws kerned gaps from M5 (`kerning.highlightColors`), and the value lives in the user settings store of M4. The settings window stays M14. Built in M3.23: a live colour setting; text mode tints each kerned gap with the canvas token it feeds (`crates/ui/src/canvas/tokens.rs`)."
 guesses = [
-  "The default is the tint FontCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.",
+  "The default is the tint GlyphCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.",
 ]
 
 [[setting]]
@@ -623,7 +623,7 @@ ref = "Settings › Appearance"
 status = "handbook"
 notes = "Moved from M14 to M5 by the M5 plan, which the owner accepted (docs/plans/M5.md § 7 question 5): Edit View draws kerned gaps from M5 (`kerning.highlightColors`), and the value lives in the user settings store of M4. The settings window stays M14. Built in M3.23: a live colour setting; text mode tints each kerned gap with the canvas token it feeds (`crates/ui/src/canvas/tokens.rs`)."
 guesses = [
-  "The default is the tint FontCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.",
+  "The default is the tint GlyphCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.",
 ]
 
 [[setting]]
@@ -639,7 +639,7 @@ ref = "Settings › Appearance"
 status = "handbook"
 notes = "Moved from M14 to M5 by the M5 plan, which the owner accepted (docs/plans/M5.md § 7 question 5): Edit View draws kerned gaps from M5 (`kerning.highlightColors`), and the value lives in the user settings store of M4. The settings window stays M14. Built in M3.23: a live colour setting; text mode tints each kerned gap with the canvas token it feeds (`crates/ui/src/canvas/tokens.rs`)."
 guesses = [
-  "The default is the tint FontCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.",
+  "The default is the tint GlyphCraft drew before the setting existed, the same for light and dark: light blue `#8cc8f590` for negative and yellow `#f5dc46a0` for positive kerning; the handbook names only the hues. Settled by reading the reference's colour wells after Standard.",
 ]
 
 [[command]]
@@ -654,7 +654,7 @@ milestone = "M14"
 summary = "Returns every colour of the Appearance section, in both the light and the dark set, to its built-in default."
 ref = "Settings › Appearance"
 status = "handbook"
-notes = "FontCraft (M14.2): an engine command, because the colours are user settings. It returns every appearance.color.* id, light and dark, to its default in one command and names the ids it reset; the handle size, opacity and the switches stay."
+notes = "GlyphCraft (M14.2): an engine command, because the colours are user settings. It returns every appearance.color.* id, light and dark, to its default in one command and names the ids it reset; the handle size, opacity and the switches stay."
 
 [[behavior]]
 id = "appearance.colorsPerSystemAppearance"
@@ -663,7 +663,7 @@ milestone = "M14"
 summary = "Each customisable colour is stored twice, once for the light and once for the dark appearance; the set in use follows the appearance the view is actually drawn in (including the Always use Light Mode overrides)."
 ref = "Settings › Appearance"
 status = "handbook"
-notes = "FontCraft (M14.2, app/appearance.rs): the window follows the system's light or dark mode through the theme; the canvas takes the dark set while it is drawn dark and the light set otherwise, Always use Light Mode for Edit View included. The dark defaults of the canvas (#1e1e1e) and the foreground stroke (#e6e6e6) differ from the light ones; the other items share one default."
+notes = "GlyphCraft (M14.2, app/appearance.rs): the window follows the system's light or dark mode through the theme; the canvas takes the dark set while it is drawn dark and the light set otherwise, Always use Light Mode for Edit View included. The dark defaults of the canvas (#1e1e1e) and the foreground stroke (#e6e6e6) differ from the light ones; the other items share one default."
 
 [[behavior]]
 id = "appearance.markCloudOnAnchorSelection"
@@ -702,7 +702,7 @@ milestone = "M14"
 summary = "Section with import behaviour, interface language, file-saving and crash-report preferences."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "FontCraft (M14.1, settings_window/user.rs): the five checkboxes and the Name and Email fields in this order, each writing its user.* setting with settings.set. A field writes its text when it loses focus (Return, a click elsewhere) or the window closes; a refused value leaves the setting as it was. A dim line under each control says what it does in FontCraft. Every checkbox is off by default."
+notes = "GlyphCraft (M14.1, settings_window/user.rs): the five checkboxes and the Name and Email fields in this order, each writing its user.* setting with settings.set. A field writes its text when it loses focus (Return, a click elsewhere) or the window closes; a refused value leaves the setting as it was. A dim line under each control says what it does in GlyphCraft. Every checkbox is off by default."
 guesses = [
   "Every checkbox is off by default; the handbook gives no defaults.",
 ]
@@ -722,7 +722,7 @@ milestone = "M14"
 summary = "When on, glyphs keep the names found in an opened file; when off, names are converted to the app's default naming scheme on import. Intended for round trips with other tools."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "FontCraft (M14.1): a live setting (settings.set, default off) with its checkbox in Settings › User Settings. Documented, not yet observed. With it on, file.open keeps the glyph names of a UFO, designspace or compiled font instead of renaming them to nice names (M1.9, open.appliesNamingScheme); the keepGlyphNames parameter of file.open overrides it for one file."
+notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox in Settings › User Settings. Documented, not yet observed. With it on, file.open keeps the glyph names of a UFO, designspace or compiled font instead of renaming them to nice names (M1.9, open.appliesNamingScheme); the keepGlyphNames parameter of file.open overrides it for one file."
 
 [[setting]]
 id = "user.disableAutomaticAlignmentForImportedFiles"
@@ -748,9 +748,9 @@ milestone = "M14"
 summary = "Forces the interface to English regardless of the system language. Takes effect after the app is restarted."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "FontCraft (M14.1): a live setting (settings.set, default off) with its checkbox. The interface is English only, so the setting is stored without effect."
+notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox. The interface is English only, so the setting is stored without effect."
 guesses = [
-  "Disable Localization is stored and does nothing, because FontCraft has no translations yet.",
+  "Disable Localization is stored and does nothing, because GlyphCraft has no translations yet.",
 ]
 
 [[setting]]
@@ -764,9 +764,9 @@ milestone = "M14"
 summary = "Turns on the system's versioned-document saving: documents are saved automatically on close and earlier versions can be browsed. Off means a file is only written on an explicit save, so opening and closing never modifies it."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "FontCraft (M14.1): a live setting (settings.set, default off) with its checkbox. FontCraft has no version history, so files are written only on an explicit save whatever the setting says."
+notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox. GlyphCraft has no version history, so files are written only on an explicit save whatever the setting says."
 guesses = [
-  "Use Versions is stored and does nothing, because the system's version browser is a macOS service FontCraft does not use.",
+  "Use Versions is stored and does nothing, because the system's version browser is a macOS service GlyphCraft does not use.",
 ]
 
 [[setting]]
@@ -780,9 +780,9 @@ milestone = "M14"
 summary = "When on, diagnostic data is sent to the developers after a crash."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "FontCraft (M14.1): a live setting (settings.set, default off) with its checkbox. FontCraft sends no crash reports (that needs a hosted service), so the setting is stored without effect."
+notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox. GlyphCraft sends no crash reports (that needs a hosted service), so the setting is stored without effect."
 guesses = [
-  "Send Crash Reports and its two contact fields are stored and do nothing, because FontCraft has no crash-report service.",
+  "Send Crash Reports and its two contact fields are stored and do nothing, because GlyphCraft has no crash-report service.",
 ]
 
 [[setting]]
@@ -796,7 +796,7 @@ milestone = "M14"
 summary = "Name attached to crash reports so the developers can reply. Exact field label not confirmed."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "FontCraft (M14.1): a live text setting (settings.set, at most 4,096 bytes, default empty) with its field. Stored without effect, as user.sendCrashReports."
+notes = "GlyphCraft (M14.1): a live text setting (settings.set, at most 4,096 bytes, default empty) with its field. Stored without effect, as user.sendCrashReports."
 
 [[setting]]
 id = "user.crashReportEmail"
@@ -809,7 +809,7 @@ milestone = "M14"
 summary = "Email address attached to crash reports so the developers can reply. Exact field label not confirmed."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "FontCraft (M14.1): a live text setting (settings.set, at most 4,096 bytes, default empty) with its field labelled Email. The address is not checked. Stored without effect, as user.sendCrashReports."
+notes = "GlyphCraft (M14.1): a live text setting (settings.set, at most 4,096 bytes, default empty) with its field labelled Email. The address is not checked. Stored without effect, as user.sendCrashReports."
 
 [[behavior]]
 id = "user.localizationNeedsRestart"
@@ -818,7 +818,7 @@ milestone = "M14"
 summary = "Changing Disable Localization shows no effect until the next launch; the UI should say so next to the option."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "FontCraft (M14.1): the line under the checkbox says the change takes effect after FontCraft restarts."
+notes = "GlyphCraft (M14.1): the line under the checkbox says the change takes effect after GlyphCraft restarts."
 
 [[behavior]]
 id = "user.versionsAutosaveOnClose"
@@ -1014,7 +1014,7 @@ milestone = "M13"
 summary = "Section that controls streaming the current Edit View to a companion viewer app on a phone or tablet."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "FontCraft (docs/plans/M13.md, M13.71): the section holds the Enable External Preview switch (`settings.set` on `sharing.enableExternalPreview`), the page's address to type on the device, and the devices waiting for an answer with Accept and Refuse (`sharing.status`, `sharing.answerDevice`). A device that asks while the Settings window is closed gets a notice with Accept, Refuse and Later (crates/ui/src/dialogs/settings.rs)."
+notes = "GlyphCraft (docs/plans/M13.md, M13.71): the section holds the Enable External Preview switch (`settings.set` on `sharing.enableExternalPreview`), the page's address to type on the device, and the devices waiting for an answer with Accept and Refuse (`sharing.status`, `sharing.answerDevice`). A device that asks while the Settings window is closed gets a notice with Accept, Refuse and Later (crates/ui/src/dialogs/settings.rs)."
 guesses = [
   "The section shows the page's address, because there is no companion app that finds the computer by itself.",
   "Reset shows while at least one device is trusted.",
@@ -1031,7 +1031,7 @@ milestone = "M13"
 summary = "Lets a companion viewer app on a device in the same local network connect and mirror the active Edit View. Default not stated."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "FontCraft: while on, the desktop app serves External Preview on a free port of every IPv4 interface, under a random path (apps/fontcraft/src/external_preview.rs); turning it off closes the port and forgets the address, the waiting and the refused devices. Turning it on is refused while automation roots are in force. Headless nothing is served."
+notes = "GlyphCraft: while on, the desktop app serves External Preview on a free port of every IPv4 interface, under a random path (apps/glyphcraft/src/external_preview.rs); turning it off closes the port and forgets the address, the waiting and the refused devices. Turning it on is refused while automation roots are in force. Headless nothing is served."
 guesses = [
   "Off by default; the handbook does not say.",
   "The port and the random path are new each time the preview is turned on.",
@@ -1049,7 +1049,7 @@ milestone = "M13"
 summary = "Empties the list of devices that were approved for external preview, so each has to be confirmed again. The button only exists once at least one connection has been made."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "FontCraft: an engine command, because the trusted devices are a user setting (`sharing.trustedDevices`). Returns how many devices it forgot. Documented, not yet observed."
+notes = "GlyphCraft: an engine command, because the trusted devices are a user setting (`sharing.trustedDevices`). Returns how many devices it forgot. Documented, not yet observed."
 
 [[command]]
 id = "sharing.status"
@@ -1064,7 +1064,7 @@ summary = "Reports whether External Preview is on, the page's address while the 
 ref = "Settings › Sharing"
 status = "inferred"
 own = true
-notes = "FontCraft's own command, for the Sharing section and for agents."
+notes = "GlyphCraft's own command, for the Sharing section and for agents."
 
 [[command]]
 id = "sharing.answerDevice"
@@ -1079,7 +1079,7 @@ summary = "Answers a device waiting to see External Preview: trust keeps it trus
 ref = "Settings › Sharing"
 status = "inferred"
 own = true
-notes = "FontCraft's form of the confirmation the reference asks for on the computer. At most 64 devices are trusted (the oldest go first) and 8 wait at once. Trusting is refused while automation roots are in force, so a confined agent cannot open the font to the network."
+notes = "GlyphCraft's form of the confirmation the reference asks for on the computer. At most 64 devices are trusted (the oldest go first) and 8 wait at once. Trusting is refused while automation roots are in force, so a confined agent cannot open the font to the network."
 guesses = [
   "A refused device is turned away until the preview is turned off; it is not remembered across launches.",
 ]
@@ -1091,7 +1091,7 @@ milestone = "M13"
 summary = "The computer and the viewing device must be on the same network; the viewer lists reachable computers and the user picks one."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "FontCraft: the device opens the address the Sharing section shows in any browser; nothing is announced on the network, so there is no list to pick from."
+notes = "GlyphCraft: the device opens the address the Sharing section shows in any browser; nothing is announced on the network, so there is no list to pick from."
 
 [[behavior]]
 id = "sharing.confirmConnectionOnHost"
@@ -1100,7 +1100,7 @@ milestone = "M13"
 summary = "A first connection attempt from a device must be confirmed on the computer; confirmed devices are remembered as trusted."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "FontCraft: a device that is not trusted gets a page asking it to wait, which reloads every 2 seconds, and is listed until `sharing.answerDevice` answers it. Trusted devices are kept in the user's settings. Documented, not yet observed."
+notes = "GlyphCraft: a device that is not trusted gets a page asking it to wait, which reloads every 2 seconds, and is listed until `sharing.answerDevice` answers it. Trusted devices are kept in the user's settings. Documented, not yet observed."
 guesses = [
   "Devices are known by their IP address, so a device that gets a new address must be confirmed again; what the reference keys them by is not documented.",
 ]
@@ -1112,7 +1112,7 @@ milestone = "M13"
 summary = "The viewer shows the Edit View that is currently active, and every edit appears there immediately."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "FontCraft: the page shows the active tab's glyphs filled, on one line, in the tab's master, shaped with the tab's features and in colour while Edit View draws in colour, drawn by `preview.render` as SVG at most 4 times a second, and reloads itself every second with a meta refresh, with no script. It follows tab switches. With Font View showing, the page says so. Documented, not yet observed."
+notes = "GlyphCraft: the page shows the active tab's glyphs filled, on one line, in the tab's master, shaped with the tab's features and in colour while Edit View draws in colour, drawn by `preview.render` as SVG at most 4 times a second, and reloads itself every second with a meta refresh, with no script. It follows tab switches. With Font View showing, the page says so. Documented, not yet observed."
 guesses = [
   "The page reloads every second.",
   "The tab is drawn filled on one line, as the preview line draws it, not with nodes, metrics or line breaks.",
@@ -1129,7 +1129,7 @@ milestone = "M13"
 summary = "In the viewer: two-finger pinch zooms, one-finger drag pans, touch-and-hold returns to the viewer's menu."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "FontCraft: the page is plain HTML, so the browser's own pinch zoom and scrolling apply; there is no viewer menu to return to."
+notes = "GlyphCraft: the page is plain HTML, so the browser's own pinch zoom and scrolling apply; there is no viewer menu to return to."
 
 [[behavior]]
 id = "sharing.troubleshooting"
@@ -1140,13 +1140,13 @@ ref = "Settings › Sharing"
 status = "handbook"
 
 [[behavior]]
-id = "sharing.fontcraftEquivalent"
+id = "sharing.glyphcraftEquivalent"
 area = "proofing"
 milestone = "M13"
-summary = "FontCraft has no companion app; any browser on the network opens a read-only page of the active Edit View after the device is confirmed on the computer."
+summary = "GlyphCraft has no companion app; any browser on the network opens a read-only page of the active Edit View after the device is confirmed on the computer."
 ref = "Settings › Sharing"
 status = "inferred"
-notes = "apps/fontcraft/src/external_preview.rs, on the HTTP server of apps/fontcraft/src/preview_server.rs (one request per connection, capped headers, connections and request rate)."
+notes = "apps/glyphcraft/src/external_preview.rs, on the HTTP server of apps/glyphcraft/src/preview_server.rs (one request per connection, capped headers, connections and request rate)."
 
 # --- Addons ---
 
@@ -1164,9 +1164,9 @@ milestone = "M13"
 summary = "Section that configures how scripts, plug-ins and modules run and where the Plugin Manager finds them."
 ref = "Settings › Addons"
 status = "handbook"
-notes = "FontCraft (docs/plans/M13.md, M13.10; M14.1): a Settings › Extensions section (app.settings {section: \"addons\"}) with the paths of the Macros and Modules folders, the standard-error log switch, the list of extension indexes with an automatic-updates switch per index, and a button that opens the Extension Manager. There is no Python version field. The Extension Manager's Indexes tab draws the same body, in both windows (`crates/ui`: `dialogs/extension_indexes.rs`); each folder has a Show button that opens it in the file manager."
+notes = "GlyphCraft (docs/plans/M13.md, M13.10; M14.1): a Settings › Extensions section (app.settings {section: \"addons\"}) with the paths of the Macros and Modules folders, the standard-error log switch, the list of extension indexes with an automatic-updates switch per index, and a button that opens the Extension Manager. There is no Python version field. The Extension Manager's Indexes tab draws the same body, in both windows (`crates/ui`: `dialogs/extension_indexes.rs`); each folder has a Show button that opens it in the file manager."
 guesses = [
-  "The section is called Extensions, because FontCraft has no add-on kinds that need Python; the reference calls it Addons.",
+  "The section is called Extensions, because GlyphCraft has no add-on kinds that need Python; the reference calls it Addons.",
 ]
 observe = [
   "Screenshot Settings › Addons in the trial and list its controls in order, with defaults.",
@@ -1183,7 +1183,7 @@ milestone = "M13"
 summary = "Sends log output of scripts and plug-ins to the operating system's console instead of the Macro Panel console; meant for debugging when the Macro Panel cannot be reached."
 ref = "Settings › Addons › Console Output"
 status = "handbook"
-notes = "FontCraft (M13.9): Also Write Extension Log to Standard Error. Module log lines and macro step results always go to the Command Console; with this on they are also written to standard error, for debugging when the window cannot be reached. The desktop app writes each log entry once, as one line starting `fontcraft: `, while the setting is on; entries logged while it is off are not written later."
+notes = "GlyphCraft (M13.9): Also Write Extension Log to Standard Error. Module log lines and macro step results always go to the Command Console; with this on they are also written to standard error, for debugging when the window cannot be reached. The desktop app writes each log entry once, as one line starting `glyphcraft: `, while the setting is on; entries logged while it is off are not written later."
 guesses = [
   "With the setting on, the log still shows in the Command Console as well as on standard error, where the handbook says the reference sends it to the system console instead; keeping both loses nothing and the switch stays off by default.",
 ]
@@ -1199,7 +1199,7 @@ milestone = "M13"
 summary = "Extra extension repositories listed in addition to the main one, one entry per line. An entry is an HTTPS URL (HTTP Basic credentials allowed) or a full local file path."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "FontCraft (M13.10): the list of extension indexes, one full local path or HTTPS URL per line, read in order, edited in the Extension Manager's Indexes tab until the Settings window exists (M14). A line starting with `manual ` turns automatic updates off for that index. At most 64 indexes and 4,096 bytes of text. HTTPS URLs are fetched by the desktop app (docs/plans/M13.md § 7 question 5)."
+notes = "GlyphCraft (M13.10): the list of extension indexes, one full local path or HTTPS URL per line, read in order, edited in the Extension Manager's Indexes tab until the Settings window exists (M14). A line starting with `manual ` turns automatic updates off for that index. At most 64 indexes and 4,096 bytes of text. HTTPS URLs are fetched by the desktop app (docs/plans/M13.md § 7 question 5)."
 guesses = [
   "The per-index automatic-updates switch is kept in the same text as a `manual ` prefix, so the list stays one setting; the reference has no such switch.",
 ]
@@ -1212,10 +1212,10 @@ section = "Export"
 values = ""
 area = "hinting-tt"
 milestone = "M10"
-summary = "FontCraft: the full path of the ttfautohint program that autohinted TrueType exports may run. A document's TTFAutohint binary path parameter asks for the run, and it runs only when the parameter names this same file."
+summary = "GlyphCraft: the full path of the ttfautohint program that autohinted TrueType exports may run. A document's TTFAutohint binary path parameter asks for the run, and it runs only when the parameter names this same file."
 ref = "Appendix › Custom Parameters › TTFAutohint binary path"
 status = "inferred"
-notes = "FontCraft's own setting; the reference app has none. Empty by default, so no document runs a program until the user names one. Set with settings.set until the Settings window exists (M14); fontcraft-cli compile takes it as --ttfautohint PATH. settings.set refuses it while automation roots are in force (crates/engine/src/external_autohint.rs)."
+notes = "GlyphCraft's own setting; the reference app has none. Empty by default, so no document runs a program until the user names one. Set with settings.set until the Settings window exists (M14); glyphcraft-cli compile takes it as --ttfautohint PATH. settings.set refuses it while automation roots are in force (crates/engine/src/external_autohint.rs)."
 guesses = [
   "A document may only ask for the user's trusted ttfautohint program, unlike the reference app, which runs the program the parameter names; we chose this for safety because a document from elsewhere could otherwise run any program on the user's machine.",
 ]
@@ -1227,7 +1227,7 @@ milestone = "M13"
 summary = "One main repository, available to every user, is always listed; alternates are added to it, never replace it."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "FontCraft lists no main index (docs/plans/M13.md § 7 question 5): only the indexes the user adds are read, which departs from the reference."
+notes = "GlyphCraft lists no main index (docs/plans/M13.md § 7 question 5): only the indexes the user adds are read, which departs from the reference."
 
 [[behavior]]
 id = "addons.repo.httpBasicAuth"
@@ -1236,7 +1236,7 @@ milestone = "M13"
 summary = "An alternate repository URL may require a user name and password, sent with HTTP Basic authentication over HTTPS."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "FontCraft (M13.10): an HTTPS index URL may carry a user name and password in its user-information part (`https://user:password@host/index.json`); they are sent as HTTP Basic credentials, also for entry files and screenshots beside the index, and never written to the log or to command results, which show the URL without them. The desktop app hands them to the downloader on its standard input, not on its command line."
+notes = "GlyphCraft (M13.10): an HTTPS index URL may carry a user name and password in its user-information part (`https://user:password@host/index.json`); they are sent as HTTP Basic credentials, also for entry files and screenshots beside the index, and never written to the log or to command results, which show the URL without them. The desktop app hands them to the downloader on its standard input, not on its command line."
 guesses = [
   "Credentials are taken from the URL itself and stored with the setting, not in the operating system's keychain; the reference's storage is not described.",
 ]
@@ -1248,7 +1248,7 @@ milestone = "M13"
 summary = "A full file path in place of a URL makes a local repository definition usable."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "FontCraft (M13.10): a line holding an absolute path reads that index file from disk; module and macro URLs inside it may be paths relative to the index."
+notes = "GlyphCraft (M13.10): a line holding an absolute path reads that index file from disk; module and macro URLs inside it may be paths relative to the index."
 
 [[behavior]]
 id = "addons.repo.definitionStructure"
@@ -1257,7 +1257,7 @@ milestone = "M13"
 summary = "A repository definition is one property-list-style dictionary with a packages dictionary holding up to three lists: plugins, scripts and modules. Each entry has titles, url, path, descriptions and screenshot; further fields exist in the main repository file."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "FontCraft (M13.10): an index is JSON, not a property list: `{\"format\": \"fontcraft.extensions\", \"version\": 1, \"entries\": [...]}`, one list for every kind, each entry naming its kind. Reference indexes are not read, since their entries are Python extensions."
+notes = "GlyphCraft (M13.10): an index is JSON, not a property list: `{\"format\": \"glyphcraft.extensions\", \"version\": 1, \"entries\": [...]}`, one list for every kind, each entry naming its kind. Reference indexes are not read, since their entries are Python extensions."
 
 [[behavior]]
 id = "addons.repo.entryFields"
@@ -1266,7 +1266,7 @@ milestone = "M13"
 summary = "Entry fields: titles and descriptions are dictionaries keyed by language code (en, …); url points at the extension's repository and path names the item inside it, e.g. a bundle (both read off the example, not explained); screenshot is an image URL."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "FontCraft (M13.10): entry fields `id`, `kind` (filter, reporter, check, macro), `version`, `titles` and `descriptions` keyed by language code, `vendor`, `url` (the `.wasm` or `.fcmacro` file: an https:// URL, or a path, relative to a local index), `sha256`, `size`, `homepage` and `funding` (https:// or http:// links), `screenshot`. Unknown fields are ignored. A bad entry refuses the whole index with the entry's number. Limits: 16 MiB per index, 10,000 entries, 4,096 characters per string, sizes up to the module or macro file limit."
+notes = "GlyphCraft (M13.10): entry fields `id`, `kind` (filter, reporter, check, macro), `version`, `titles` and `descriptions` keyed by language code, `vendor`, `url` (the `.wasm` or `.fcmacro` file: an https:// URL, or a path, relative to a local index), `sha256`, `size`, `homepage` and `funding` (https:// or http:// links), `screenshot`. Unknown fields are ignored. A bad entry refuses the whole index with the entry's number. Limits: 16 MiB per index, 10,000 entries, 4,096 characters per string, sizes up to the module or macro file limit."
 
 [[behavior]]
 id = "addons.repo.optionalLists"
@@ -1275,7 +1275,7 @@ milestone = "M13"
 summary = "Lists that are not used may be omitted, e.g. a scripts-only repository has no plugins or modules key."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "FontCraft (M13.10): an index holds one `entries` list; an index with no entries, or without the key, is valid."
+notes = "GlyphCraft (M13.10): an index holds one `entries` list; an index with no entries, or without the key, is valid."
 
 [[behavior]]
 id = "addons.repo.localizedScreenshot"
@@ -1284,7 +1284,7 @@ milestone = "M13"
 summary = "The screenshot is fetched with an Accept-Language header, so a server can answer with a localised image."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "FontCraft (M13.10): screenshots are fetched with an Accept-Language header naming the interface language (English until the interface is translated), as the reference does."
+notes = "GlyphCraft (M13.10): screenshots are fetched with an Accept-Language header naming the interface language (English until the interface is translated), as the reference does."
 
 # --- Shortcuts ---
 
@@ -1304,7 +1304,7 @@ milestone = "M14"
 summary = "Section for viewing and recording keyboard shortcuts of actions."
 ref = "Settings › Shortcuts"
 status = "handbook"
-notes = "FontCraft (M14.23): the section says how many commands have a shortcut of the user's own and has Edit Shortcuts…, Reset All, Import… and Export…; the list itself is the Keyboard Shortcuts dialog (settings.editShortcuts). The framework's dialog has no body that a window of ours could hold."
+notes = "GlyphCraft (M14.23): the section says how many commands have a shortcut of the user's own and has Edit Shortcuts…, Reset All, Import… and Export…; the list itself is the Keyboard Shortcuts dialog (settings.editShortcuts). The framework's dialog has no body that a window of ours could hold."
 
 [[setting]]
 id = "shortcuts.custom"
@@ -1317,7 +1317,7 @@ milestone = "M14"
 summary = "The user's shortcut overrides: a map from action (command id) to a key combination or to none. Actions without an entry use their built-in shortcut."
 ref = "Settings › Shortcuts"
 status = "handbook"
-notes = "FontCraft (M14.22): stored as shortcuts.custom in the settings file, a list of {command, shortcut} with an empty shortcut for none. Written by settings.setShortcut, settings.removeShortcut and settings.resetShortcut. An entry that cannot be read is left out with a notice; one for a command the build does not have is kept."
+notes = "GlyphCraft (M14.22): stored as shortcuts.custom in the settings file, a list of {command, shortcut} with an empty shortcut for none. Written by settings.setShortcut, settings.removeShortcut and settings.resetShortcut. An entry that cannot be read is left out with a notice; one for a command the build does not have is kept."
 
 [[command]]
 id = "settings.recordShortcut"
@@ -1395,7 +1395,7 @@ params = "{path?: string, shortcuts?: [{command, shortcut}]} → {imported, prob
 area = "ui-chrome"
 milestone = "M14"
 summary = "Replaces the user's shortcuts by a set, from a file settings.exportShortcuts wrote or given inline. Entries that cannot be read, that the system keeps, or that a fixed key has are left out and named. The Keyboard Shortcuts dialog hands its edits over with it."
-ref = "FontCraft design"
+ref = "GlyphCraft design"
 status = "inferred"
 own = true
 
@@ -1409,7 +1409,7 @@ params = "{path: string} → {path, exported}"
 area = "ui-chrome"
 milestone = "M14"
 summary = "Writes the user's shortcuts as a JSON file, {shortcuts: [{command, shortcut}]}."
-ref = "FontCraft design"
+ref = "GlyphCraft design"
 status = "inferred"
 own = true
 
@@ -1538,12 +1538,12 @@ milestone = "M13"
 summary = "Installed scripts appear as actions, so a script can be given a shortcut here."
 ref = "Extensions › Scripts › Run Scripts"
 status = "handbook"
-notes = "FontCraft: a macro is run by script.run with its name, and the shortcut editor (M14) lists each macro as such an entry; it needs shortcut entries that carry parameters, which the M14 plan has to provide."
+notes = "GlyphCraft: a macro is run by script.run with its name, and the shortcut editor (M14) lists each macro as such an entry; it needs shortcut entries that carry parameters, which the M14 plan has to provide."
 
 [[behavior]]
 id = "shortcuts.oneRegistry"
 area = "ui-chrome"
 milestone = "M14"
-summary = "FontCraft derives the action list from the command registry: every command with a label is listed under its menu or noun prefix, and the stored override map is keyed by command id. The engine and the window read the overrides in one place, so keys, menus, tooltips, the command palette and the control channel agree."
+summary = "GlyphCraft derives the action list from the command registry: every command with a label is listed under its menu or noun prefix, and the stored override map is keyed by command id. The engine and the window read the overrides in one place, so keys, menus, tooltips, the command palette and the control channel agree."
 ref = "Settings › Shortcuts"
 status = "inferred"

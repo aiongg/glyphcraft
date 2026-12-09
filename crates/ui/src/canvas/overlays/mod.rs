@@ -30,28 +30,28 @@ pub mod tokens;
 use std::collections::BTreeMap;
 
 use egui::{Align2, Color32, FontId, Pos2};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Font, Guide, LayerSide, Master, Shape};
-use fontcraft_geom::{BezPath, Point};
-use fontcraft_tools::{Action, Output, Overlay, OverlayKind, PointerKind};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Font, Guide, LayerSide, Master, Shape};
+use glyphcraft_geom::{BezPath, Point};
+use glyphcraft_tools::{Action, Output, Overlay, OverlayKind, PointerKind};
 use serde_json::{Value, json};
 
 use super::tools::{Target, ToolInput};
-use crate::app::{FontCraftApp, ViewState};
+use crate::app::{GlyphCraftApp, ViewState};
 
 craft::ui::words! {
     /// The words the overlays paint.
     pub struct OverlayWords {
         /// The badge in the canvas's corner while Lock Outline is on.
-        locked: "fontcraftOverlays.locked" = "Outline locked";
+        locked: "glyphcraftOverlays.locked" = "Outline locked";
         /// The name of the field that edits a text note on the canvas.
-        note: "fontcraftOverlays.note" = "Note";
+        note: "glyphcraftOverlays.note" = "Note";
         /// The name of the field that names an anchor on the canvas.
-        anchor: "fontcraftOverlays.anchor" = "Anchor Name";
+        anchor: "glyphcraftOverlays.anchor" = "Anchor Name";
         /// Under that field: no name was typed.
-        anchor_empty: "fontcraftOverlays.anchorEmpty" = "Type a name, or press Escape to keep the old one";
+        anchor_empty: "glyphcraftOverlays.anchorEmpty" = "Type a name, or press Escape to keep the old one";
         /// Under that field: the layer has an anchor of the typed name.
-        anchor_taken: "fontcraftOverlays.anchorTaken" = "Another anchor of this layer has this name";
+        anchor_taken: "glyphcraftOverlays.anchorTaken" = "Another anchor of this layer has this name";
     }
 }
 
@@ -127,7 +127,7 @@ pub struct Switches {
     pub beam: bool,
     /// The beam's height per document id, in font units; a document without one uses half the x-height.
     pub beam_heights: BTreeMap<u64, f64>,
-    pub suggest: fontcraft_tools::suggestions::Switches,
+    pub suggest: glyphcraft_tools::suggestions::Switches,
     pub stem_widths: bool,
     pub counter_widths: bool,
     pub corner_angles: bool,
@@ -170,7 +170,7 @@ pub struct OverlayData {
     /// The global guides whose filter leaves the edited glyph out.
     pub out_of_scope: Vec<usize>,
     /// The crossings of each measurement guide with the outline.
-    pub guide_rulers: Vec<(fontcraft_tools::GuideRef, guides::Ruler)>,
+    pub guide_rulers: Vec<(glyphcraft_tools::GuideRef, guides::Ruler)>,
     /// The Measurement tool's coordinates of the edited layer.
     pub coordinates: Option<guides::Coordinates>,
     /// The measurement ruler's ends and crossings.
@@ -233,7 +233,7 @@ struct BaseKey {
 pub const CORNER_ZOOM: f64 = 1.5;
 
 /// Brings [`Overlays::data`] up to date and finishes a text note the editor closed. Runs after `drain`.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     super::annotation_editor::finish(app);
     let Some(target) = super::tools::target(&app.session, &app.view) else {
         app.overlays.data = OverlayData { switches: app.overlays.switches.clone(), ..OverlayData::default() };
@@ -426,7 +426,7 @@ fn query(session: &mut Session, id: &str, params: Value) -> Option<Value> {
 
 /// What the overlays take from the tools' input: the pointer for the quick measurement, and a double-click on a text
 /// note for its editor. Runs after the toolbox saw the input.
-pub fn after_input(app: &mut FontCraftApp, input: &ToolInput) {
+pub fn after_input(app: &mut GlyphCraftApp, input: &ToolInput) {
     match input {
         ToolInput::Pointer(ev) => {
             match ev.kind {
@@ -478,7 +478,7 @@ const OUTLINE_TARGETS: &[&str] = &["points", "shapes", "paths", "segments", "com
 
 /// `out` without its outline edits while Lock Outline is on; the status line says why they were dropped. Commands run
 /// by name (menus, the control channel, agents) do not pass here and still edit the outline.
-pub fn unless_locked(app: &mut FontCraftApp, mut out: Output) -> Output {
+pub fn unless_locked(app: &mut GlyphCraftApp, mut out: Output) -> Output {
     if !app.overlays.switches.lock_outline {
         return out;
     }

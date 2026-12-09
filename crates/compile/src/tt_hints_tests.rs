@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_hinting::tt::delta_column_key;
-use fontcraft_hinting::{DeltaDir, Direction, NodeRef, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, set_tt_instructions};
-use fontcraft_model::plist::{Array, Number, Str, Value};
-use fontcraft_model::{Font, Node, NodeKind, Param, Path, Shape, Target};
+use glyphcraft_hinting::tt::delta_column_key;
+use glyphcraft_hinting::{DeltaDir, Direction, NodeRef, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, set_tt_instructions};
+use glyphcraft_model::plist::{Array, Number, Str, Value};
+use glyphcraft_model::{Font, Node, NodeKind, Param, Path, Shape, Target};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, Engine, HintingInstance, HintingOptions, OutlinePen, SmoothMode, Target as Intent};
 use skrifa::raw::TableProvider;
@@ -134,15 +134,15 @@ fn hinted_glyphs_export_with_their_programs_and_maxp_covers_them() {
     assert_eq!(font.head().unwrap().flags().bits() & 0x000C, 0x000C, "programs depend on whole-pixel sizes");
     let fpgm = font.table_data(skrifa::Tag::new(b"fpgm")).unwrap();
     let prep = font.table_data(skrifa::Tag::new(b"prep")).unwrap();
-    let functions = fontcraft_ttasm::FunctionTable::from_fpgm(fpgm.as_bytes()).unwrap();
-    let mut need = fontcraft_ttasm::analyse(fpgm.as_bytes(), &functions).unwrap();
-    need.merge(&fontcraft_ttasm::analyse(prep.as_bytes(), &functions).unwrap());
+    let functions = glyphcraft_ttasm::FunctionTable::from_fpgm(fpgm.as_bytes()).unwrap();
+    let mut need = glyphcraft_ttasm::analyse(fpgm.as_bytes(), &functions).unwrap();
+    need.merge(&glyphcraft_ttasm::analyse(prep.as_bytes(), &functions).unwrap());
     // `maxSizeOfInstructions` counts glyph programs only.
     need.max_size_of_instructions = 0;
     for name in ["o", "H"] {
         let p = program(&font, gid(&out, name));
         assert!(!p.is_empty(), "{name} has a program");
-        need.merge(&fontcraft_ttasm::analyse(p, &functions).unwrap());
+        need.merge(&glyphcraft_ttasm::analyse(p, &functions).unwrap());
     }
     assert!(program(&font, gid(&out, ".notdef")).is_empty());
     let maxp = font.maxp().unwrap();
@@ -205,7 +205,7 @@ fn imported_tables_are_written_as_they_are() {
     assert_eq!(font.table_data(skrifa::Tag::new(b"cvt ")).unwrap().as_bytes(), [0, 10, 0xFF, 0xEC]);
     assert_eq!(
         font.table_data(skrifa::Tag::new(b"fpgm")).unwrap().as_bytes(),
-        fontcraft_ttasm::assemble("PUSHB[ ] 0\nFDEF[ ]\nPOP[ ]\nENDF[ ]").unwrap()
+        glyphcraft_ttasm::assemble("PUSHB[ ] 0\nFDEF[ ]\nPOP[ ]\nENDF[ ]").unwrap()
     );
     assert!(program(&font, gid(&out, "o")).is_empty(), "manual instructions need our fpgm");
     assert!(font.maxp().unwrap().max_function_defs().unwrap() >= 1);
@@ -216,7 +216,7 @@ fn imported_tables_are_written_as_they_are() {
 /// instance `Medium` at 150.
 fn two_masters() -> Font {
     let mut f = hinted_font();
-    f.axes = std::sync::Arc::new(vec![fontcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = std::sync::Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
     let masters = std::sync::Arc::make_mut(&mut f.masters);
     masters[0].location = vec![100.0];
     let mut bold = masters[0].clone();
@@ -232,7 +232,7 @@ fn two_masters() -> Font {
         layer.info.hints.clear();
         g.layers.push(layer);
     }
-    let inst = fontcraft_model::Instance { name: "Medium".into(), location: vec![150.0], ..Default::default() };
+    let inst = glyphcraft_model::Instance { name: "Medium".into(), location: vec![150.0], ..Default::default() };
     f.instances = std::sync::Arc::new(vec![inst]);
     f
 }
@@ -354,7 +354,7 @@ fn with_own_programs(i: &str, j: &str) -> Font {
         let mut g = f.glyph_mut(name).unwrap();
         g.layers[0].width = 300.0;
         g.layers[0].shapes.push(Shape::Path(Path::rect(100.0, 0.0, 200.0, 700.0)));
-        fontcraft_hinting::imported::set_imported_program(&mut g.layers[0], text.into());
+        glyphcraft_hinting::imported::set_imported_program(&mut g.layers[0], text.into());
     }
     f
 }
@@ -362,7 +362,7 @@ fn with_own_programs(i: &str, j: &str) -> Font {
 #[test]
 fn own_programs_are_kept_when_the_instructor_tables_cannot_be_built() {
     let mut f = with_own_programs("SVTCA[0]", "SVTCA[1]");
-    std::sync::Arc::make_mut(&mut f.info).params.0.push(Param::new(fontcraft_hinting::settings::TTF_ZONES, Value::String(Str::new("bad"))));
+    std::sync::Arc::make_mut(&mut f.info).params.0.push(Param::new(glyphcraft_hinting::settings::TTF_ZONES, Value::String(Str::new("bad"))));
     let out = compile_ttf(&f, &Options::default()).unwrap();
     assert!(out.warnings.iter().any(|w| w.contains("family TT zones cannot be read")), "{:?}", out.warnings);
     let font = FontRef::new(&out.bytes).unwrap();
@@ -392,7 +392,7 @@ fn x_and_h(options: &str, control: &str) -> Font {
     }
     let params = &mut std::sync::Arc::make_mut(&mut f.info).params.0;
     for (name, text) in
-        [(fontcraft_hinting::settings::TTF_AUTOHINT_OPTIONS, options), (fontcraft_hinting::settings::TTF_AUTOHINT_CONTROL_INSTRUCTIONS, control)]
+        [(glyphcraft_hinting::settings::TTF_AUTOHINT_OPTIONS, options), (glyphcraft_hinting::settings::TTF_AUTOHINT_CONTROL_INSTRUCTIONS, control)]
     {
         if !text.is_empty() {
             params.push(Param::new(name, Value::String(Str::new(text))));
@@ -489,10 +489,10 @@ fn autohint_hints_a_glyph_with_components_as_its_outline_and_leaves_composites_a
     f.add_glyph("xx", Vec::new(), 600.0).unwrap();
     {
         let mut g = f.glyph_mut("xdot").unwrap();
-        g.layers[0].shapes.push(Shape::Component(fontcraft_model::Component::new("x", 0.0, 0.0)));
+        g.layers[0].shapes.push(Shape::Component(glyphcraft_model::Component::new("x", 0.0, 0.0)));
         g.layers[0].shapes.push(Shape::Path(Path::rect(200.0, 600.0, 300.0, 700.0)));
     }
-    f.glyph_mut("xx").unwrap().layers[0].shapes.push(Shape::Component(fontcraft_model::Component::new("x", 0.0, 0.0)));
+    f.glyph_mut("xx").unwrap().layers[0].shapes.push(Shape::Component(glyphcraft_model::Component::new("x", 0.0, 0.0)));
     let out = compile_ttf(&f, &autohinted()).unwrap();
     let font = FontRef::new(&out.bytes).unwrap();
     assert!(!program(&font, gid(&out, "xdot")).is_empty(), "the mixed glyph is hinted as its outline");
@@ -511,7 +511,7 @@ fn with_hint_composites_a_composite_is_hinted_as_one_outline() {
     let font = |options: &str| {
         let mut f = x_and_h(options, "");
         f.add_glyph("xx", Vec::new(), 600.0).unwrap();
-        f.glyph_mut("xx").unwrap().layers[0].shapes.push(Shape::Component(fontcraft_model::Component::new("x", 0.0, 100.0)));
+        f.glyph_mut("xx").unwrap().layers[0].shapes.push(Shape::Component(glyphcraft_model::Component::new("x", 0.0, 100.0)));
         f
     };
     let out = compile_ttf(&font("--composites"), &autohinted()).unwrap();
@@ -547,7 +547,7 @@ fn control_instruction_point_shifts_move_points_after_iup() {
     let plain = compile_ttf(&x_and_h("", ""), &autohinted()).unwrap();
     runs_everywhere(&shifted.bytes);
     let font = FontRef::new(&shifted.bytes).unwrap();
-    let text = fontcraft_hinting::ttasm::disassemble(program(&font, gid(&shifted, "x"))).unwrap();
+    let text = glyphcraft_hinting::ttasm::disassemble(program(&font, gid(&shifted, "x"))).unwrap();
     let iup = text.rfind("IUP").unwrap();
     assert!(text.get(iup..).unwrap().contains("SVTCA[0]"), "the shifts follow IUP: {text}");
     for ppem in [11u16, 12, 13] {
@@ -576,7 +576,7 @@ fn add_crossing(f: &mut Font) {
 
 #[test]
 fn a_static_export_moves_an_instruction_on_an_extra_node_to_the_crossing_point() {
-    use fontcraft_hinting::PointMap;
+    use glyphcraft_hinting::PointMap;
     let mut f = hinted_font();
     add_crossing(&mut f);
     let out = compile_ttf(&f, &Options::default()).unwrap();

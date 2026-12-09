@@ -16,10 +16,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-use fontcraft_components::ComponentIndex;
-use fontcraft_components::align::{self, AlignMode};
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Component, Font, Layer, Shape, Transform};
+use glyphcraft_components::ComponentIndex;
+use glyphcraft_components::align::{self, AlignMode};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Component, Font, Layer, Shape, Transform};
 use serde_json::{Map, Value, json};
 
 use super::common::in_range;
@@ -410,7 +410,7 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{Glyph, Path};
+    use glyphcraft_model::{Glyph, Path};
 
     use super::*;
 

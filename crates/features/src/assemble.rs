@@ -30,8 +30,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 
-use fontcraft_fea::{Diagnostic, Limits, MAX_DIAGNOSTICS, MAX_INCLUDE_FILES, Severity, VirtualFiles};
-use fontcraft_model::{DEFAULT_LANGUAGE, Features, Font, Localized, Snippet, language_id};
+use glyphcraft_fea::{Diagnostic, Limits, MAX_DIAGNOSTICS, MAX_INCLUDE_FILES, Severity, VirtualFiles};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Features, Font, Localized, Snippet, language_id};
 
 use crate::fea_variable::{LowerTarget, VariableSyntax};
 use crate::source_map::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, OffsetMap, SourceMap};

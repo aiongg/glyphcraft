@@ -4,9 +4,9 @@
 //! [`crate::layout()`] places by: a glyph without a vertical width advances by the ascender minus
 //! the descender, and one without a vertical origin hangs from the ascender.
 
-use fontcraft_model::{Font, Layer, metric};
-use fontcraft_shaping::VerticalMetrics;
-use fontcraft_spacing::metrics_source;
+use glyphcraft_model::{Font, Layer, metric};
+use glyphcraft_shaping::VerticalMetrics;
+use glyphcraft_spacing::metrics_source;
 
 use crate::shape::PreviewShaper;
 

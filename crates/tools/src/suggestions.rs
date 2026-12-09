@@ -18,8 +18,8 @@
 //! apply to the edited glyph, the master's distances) into a [`Suggest`] carried by the scene.
 //! The work per pointer event is bounded by [`MAX_SEGMENTS`] and [`MAX_CENTRELINE_EDGES`].
 
-use fontcraft_geom::{Piece, Point, Segment};
-use fontcraft_model::{MAX_COORDINATE, Node};
+use glyphcraft_geom::{Piece, Point, Segment};
+use glyphcraft_model::{MAX_COORDINATE, Node};
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::{bounds, dist, finite, usable};
@@ -277,7 +277,7 @@ fn handle_suggestion(scene: &Scene, (s, n): (usize, usize), p: Point, tol: f64) 
 fn still_segments(scene: &Scene, moving: &Moving) -> Vec<Segment> {
     let mut out = Vec::new();
     for (shape, s) in scene.layer.shapes.iter().enumerate() {
-        let fontcraft_model::Shape::Path(path) = s else { continue };
+        let glyphcraft_model::Shape::Path(path) = s else { continue };
         if moving.shapes.contains(&shape) {
             continue;
         }
@@ -361,7 +361,7 @@ fn guidelines(scene: &Scene, view: &View, moving: &Moving, p: Point) -> Vec<Guid
     }
     // Handle directions: each handle that stays put, from the node it belongs to.
     for (shape, s) in scene.layer.shapes.iter().enumerate() {
-        let fontcraft_model::Shape::Path(path) = s else { continue };
+        let glyphcraft_model::Shape::Path(path) = s else { continue };
         if moving.shapes.contains(&shape) {
             continue;
         }
@@ -539,7 +539,7 @@ fn stem_suggestion(scene: &Scene, dragged: Dragged<'_>, target: Point, tol: f64)
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::{Guide, Layer, Node, NodeKind, Path, Shape};
+    use glyphcraft_model::{Guide, Layer, Node, NodeKind, Path, Shape};
     use serde_json::Value;
 
     use super::*;

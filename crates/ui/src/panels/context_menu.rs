@@ -25,36 +25,36 @@ craft::ui::words! {
     /// The words of the context menus.
     pub struct ContextMenuWords {
         /// The canvas menu's name.
-        canvas: "fontcraftContextMenu.canvas" = "Canvas Menu";
+        canvas: "glyphcraftContextMenu.canvas" = "Canvas Menu";
         /// The glyph menu's name.
-        glyph: "fontcraftContextMenu.glyph" = "Glyph Menu";
+        glyph: "glyphcraftContextMenu.glyph" = "Glyph Menu";
         /// The swatches' submenu: the glyph's colour, or the layer's with Alt.
-        glyph_color: "fontcraftContextMenu.glyphColor" = "Glyph Color";
-        layer_color: "fontcraftContextMenu.layerColor" = "Layer Color";
+        glyph_color: "glyphcraftContextMenu.glyphColor" = "Glyph Color";
+        layer_color: "glyphcraftContextMenu.layerColor" = "Layer Color";
         /// The cross that clears the colour.
-        no_color: "fontcraftContextMenu.noColor" = "No Color";
+        no_color: "glyphcraftContextMenu.noColor" = "No Color";
         /// The glyph menu's export check item.
-        exports: "fontcraftContextMenu.exports" = "Exports";
+        exports: "glyphcraftContextMenu.exports" = "Exports";
         /// The Tags submenu and its last item.
-        tags: "fontcraftContextMenu.tags" = "Tags";
-        more_tags: "fontcraftContextMenu.moreTags" = "More Tags…";
+        tags: "glyphcraftContextMenu.tags" = "Tags";
+        more_tags: "glyphcraftContextMenu.moreTags" = "More Tags…";
         /// The Status submenu and its item that clears the stored status.
-        status: "fontcraftContextMenu.status" = "Status";
-        no_status: "fontcraftContextMenu.noStatus" = "No Status";
+        status: "glyphcraftContextMenu.status" = "Status";
+        no_status: "glyphcraftContextMenu.noStatus" = "No Status";
         /// The Copy Glyph Names submenu and its formats.
-        copy_names: "fontcraftContextMenu.copyNames" = "Copy Glyph Names";
-        space_separated: "fontcraftContextMenu.spaceSeparated" = "Space Separated";
-        one_per_line: "fontcraftContextMenu.onePerLine" = "One per Line";
-        comma_separated: "fontcraftContextMenu.commaSeparated" = "Comma Separated";
-        slashed: "fontcraftContextMenu.slashed" = "Slashed";
-        python_list: "fontcraftContextMenu.pythonList" = "Python List";
-        unicodes: "fontcraftContextMenu.unicodes" = "Unicodes";
+        copy_names: "glyphcraftContextMenu.copyNames" = "Copy Glyph Names";
+        space_separated: "glyphcraftContextMenu.spaceSeparated" = "Space Separated";
+        one_per_line: "glyphcraftContextMenu.onePerLine" = "One per Line";
+        comma_separated: "glyphcraftContextMenu.commaSeparated" = "Comma Separated";
+        slashed: "glyphcraftContextMenu.slashed" = "Slashed";
+        python_list: "glyphcraftContextMenu.pythonList" = "Python List";
+        unicodes: "glyphcraftContextMenu.unicodes" = "Unicodes";
         /// The Hinting submenu and its items.
-        hinting: "fontcraftContextMenu.hinting" = "Hinting";
-        autohint_tt: "fontcraftContextMenu.autohintTrueType" = "Autohint TrueType";
-        remove_tt: "fontcraftContextMenu.removeTrueTypeHints" = "Remove TrueType Hints";
-        autohint_ps: "fontcraftContextMenu.autohintPostScript" = "Autohint PostScript";
-        remove_ps: "fontcraftContextMenu.removePostScriptHints" = "Remove PostScript Hints";
+        hinting: "glyphcraftContextMenu.hinting" = "Hinting";
+        autohint_tt: "glyphcraftContextMenu.autohintTrueType" = "Autohint TrueType";
+        remove_tt: "glyphcraftContextMenu.removeTrueTypeHints" = "Remove TrueType Hints";
+        autohint_ps: "glyphcraftContextMenu.autohintPostScript" = "Autohint PostScript";
+        remove_ps: "glyphcraftContextMenu.removePostScriptHints" = "Remove PostScript Hints";
     }
 }
 
@@ -186,7 +186,7 @@ pub fn glyph_menu(ui: &mut Ui, opener: &Response, menu: &GlyphMenu) -> Answer {
     let mut open = true;
     let at = egui::pos2(menu.screen[0], menu.screen[1]);
     let shown = Menu::context(words.glyph.clone(), opener)
-        .id_salt("fontcraftContextMenu.glyphMenu")
+        .id_salt("glyphcraftContextMenu.glyphMenu")
         .anchor(Anchor::Point(at))
         .open(Bind::bound(&mut open))
         .show(ui, |ui, _| {

@@ -6,17 +6,17 @@ use std::sync::Arc;
 
 use craft::host::{Host, InlineJobs};
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::prelude::*;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::prelude::*;
 use serde_json::{Value, json};
 
 use crate::app::models::text_preview::{Page, PageDirection, fail_color_font, set_now};
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 
 /// A new font whose preview fonts build at once, on the calling thread; the Text Preview open.
-fn app() -> FontCraftApp {
+fn app() -> GlyphCraftApp {
     let host = Host::builder(APP).jobs(Arc::new(InlineJobs)).build();
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
     for (glyph, x) in [("A", 50), ("V", 100)] {
         exec(&mut app, "path.addRectangle", json!({"glyph": glyph, "x": x, "y": 0, "width": 400, "height": 700}));
     }
@@ -25,15 +25,15 @@ fn app() -> FontCraftApp {
     app
 }
 
-fn exec(app: &mut FontCraftApp, id: &str, params: Value) -> Value {
+fn exec(app: &mut GlyphCraftApp, id: &str, params: Value) -> Value {
     app.run_now(Msg::run(id, params), false).unwrap_or_else(|e| panic!("{id}: {e}"))
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) -> Result<Value, String> {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<Value, String> {
     app.run_now(Msg::Shell(CommandRef::with_params(id, params)), false)
 }
 
-fn page(app: &FontCraftApp) -> Arc<Page> {
+fn page(app: &GlyphCraftApp) -> Arc<Page> {
     app.models.text_preview.view.page.clone().expect("a placed page")
 }
 
@@ -45,7 +45,7 @@ fn xs(p: &Page) -> Vec<f64> {
     p.glyphs.iter().map(|g| g.x).collect()
 }
 
-fn width(app: &FontCraftApp, glyph: &str) -> f64 {
+fn width(app: &GlyphCraftApp, glyph: &str) -> f64 {
     app.session.font().unwrap().glyph(glyph).unwrap().layers[0].width
 }
 
@@ -148,7 +148,7 @@ fn a_vertical_pair_moves_the_shaped_column_once() {
     let mut app = app();
     shell(&mut app, "textPreview.setText", json!({"text": "AV"})).unwrap();
     shell(&mut app, "textPreview.setLayoutOrientation", json!({"orientation": "vertical"})).unwrap();
-    let drop = |app: &FontCraftApp| {
+    let drop = |app: &GlyphCraftApp| {
         let p = page(app);
         assert_eq!(p.shaped, 1, "the column is shaped: {:?}", app.models.text_preview.view.message);
         p.glyphs[0].y - p.glyphs[1].y
@@ -242,7 +242,7 @@ fn insert_pattern_puts_a_token_into_the_search() {
 /// reads a file again once it changes on disk; the document source brings the open document back.
 #[test]
 fn the_preview_shows_the_last_export_and_a_folder_and_follows_changes() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-text-preview-exported-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-text-preview-exported-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut app = app();

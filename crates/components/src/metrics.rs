@@ -33,8 +33,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use fontcraft_geom::{BezPath, Shape as _};
-use fontcraft_model::{Font, Glyph, GlyphTable, Layer, Shape};
+use glyphcraft_geom::{BezPath, Shape as _};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, Shape};
 
 use crate::ComponentsError;
 use crate::align::{align_layer_cached, alignment_off, find_layer, plan_layer};

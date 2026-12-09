@@ -7,7 +7,7 @@
 //! VectorCraft's `crates/plugins/src/wat.rs` (MIT OR Apache-2.0, the same owner; see `NOTICE`)
 //! with the exports renamed to `fc_*`.
 //!
-//! The helpers read JSON as FontCraft writes it (no spaces, keys in field order) and are not
+//! The helpers read JSON as GlyphCraft writes it (no spaces, keys in field order) and are not
 //! general parsers: [`HELPERS`] finds a byte pattern, reads a number (whole part only) and writes
 //! a whole number. A key pattern such as `"x":` never matches inside a JSON string, since quotes
 //! there are escaped.

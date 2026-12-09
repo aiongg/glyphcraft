@@ -16,9 +16,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_model::attach::{BRUSH_HINT, CAP_HINT, SEGMENT_HINT};
-use fontcraft_model::corner::CORNER_HINT;
-use fontcraft_model::{Font, Glyph, GlyphTable, MAX_COMPONENT_DEPTH, Shape, SourceFormat};
+use glyphcraft_model::attach::{BRUSH_HINT, CAP_HINT, SEGMENT_HINT};
+use glyphcraft_model::corner::CORNER_HINT;
+use glyphcraft_model::{Font, Glyph, GlyphTable, MAX_COMPONENT_DEPTH, Shape, SourceFormat};
 use serde_json::Value;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -336,8 +336,8 @@ fn loss_reports_differ(_: &Font, _: &Font) -> bool {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-    use fontcraft_model::Family;
-    use fontcraft_model::plist::{Str, Value as Plist};
+    use glyphcraft_model::Family;
+    use glyphcraft_model::plist::{Str, Value as Plist};
 
     /// A key read from another format that a UFO has no place for is named once: when the edit
     /// adds it, not again after.
@@ -363,7 +363,7 @@ mod tests {
             font.add_glyph(&name, Vec::new(), 500.0).unwrap();
             font.glyph_mut(&name).unwrap().extra.push(Family::Glyphs, "widthMetricsKey", Plist::String(Str::new("=H")));
         }
-        font.glyph_mut("I").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Component(fontcraft_model::Component::new("A", 0.0, 0.0)));
+        font.glyph_mut("I").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Component(glyphcraft_model::Component::new("A", 0.0, 0.0)));
         font
     }
 
@@ -402,7 +402,7 @@ mod tests {
     fn a_font_level_edit_compares_the_whole_fonts() {
         let before = large();
         let mut after = before.clone();
-        Arc::make_mut(&mut after.masters).push(fontcraft_model::Master { id: "m02".into(), name: "Bold".into(), ..Default::default() });
+        Arc::make_mut(&mut after.masters).push(glyphcraft_model::Master { id: "m02".into(), name: "Bold".into(), ..Default::default() });
         assert!(scoped(&before, &after).is_none());
     }
 }

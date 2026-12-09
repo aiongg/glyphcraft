@@ -9,12 +9,12 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_engine::model::{Font, param_flag};
-use fontcraft_textlayout::{Charmap, Item, MAX_ITEMS, Text, parse_prefix};
+use glyphcraft_engine::model::{Font, param_flag};
+use glyphcraft_textlayout::{Charmap, Item, MAX_ITEMS, Text, parse_prefix};
 use serde_json::Value;
 
 use super::{EditTab, MAX_TABS, TabState, first_glyph, parked_glyph, take_live};
-use crate::app::{FontCraftApp, ViewState};
+use crate::app::{GlyphCraftApp, ViewState};
 use crate::canvas::text::TabText;
 
 /// The tab texts for a document's display strings, at most `room` of them, and a warning for each string that was
@@ -47,7 +47,7 @@ pub fn tabs_from_display_strings(font: &Font, strings: &[String], room: usize) -
 
 /// Opens one Edit View tab per display string of the active document, after the open tabs and up to [`MAX_TABS`];
 /// the showing tab, or Font View, stays showing. Returns the warnings, which also go to the log.
-pub(crate) fn open_display_strings(app: &mut FontCraftApp) -> Vec<String> {
+pub(crate) fn open_display_strings(app: &mut GlyphCraftApp) -> Vec<String> {
     let room = MAX_TABS.saturating_sub(app.view.tabs.tabs.len());
     let (texts, warnings) = match app.session.font() {
         Ok(font) => tabs_from_display_strings(font, &font.display_strings, room),
@@ -116,7 +116,7 @@ fn shows_text(text: &Text, shown: &str) -> bool {
 
 /// Writes the active document's open tabs into its display strings, before a save. It makes no undo step and does
 /// not mark the document modified.
-pub(crate) fn store_display_strings(app: &mut FontCraftApp) {
+pub(crate) fn store_display_strings(app: &mut GlyphCraftApp) {
     let Ok(font) = app.session.font() else { return };
     let strings = display_strings(font, &app.view);
     if let Err(e) = app.session.set_display_strings(strings) {
@@ -148,7 +148,7 @@ pub fn renames(id: &str, params: &Value, reply: &Value) -> Vec<(String, String)>
 /// the active document and in Font View's selection, and removed glyphs leave its tabs. `before` is the active
 /// document's id and font before the command; `switched` says whether another document's tabs show now, whose tabs
 /// were put away unchanged.
-pub(crate) fn after_command(app: &mut FontCraftApp, id: &str, params: &Value, reply: &Value, before: Option<(u64, Arc<Font>)>, switched: bool) {
+pub(crate) fn after_command(app: &mut GlyphCraftApp, id: &str, params: &Value, reply: &Value, before: Option<(u64, Arc<Font>)>, switched: bool) {
     let Some((doc, font)) = app.session.active().map(|d| (d.id, Arc::clone(&d.font))) else { return };
     let old = match before {
         Some((was, old)) if was == doc && !switched && !Arc::ptr_eq(&old, &font) => old,
@@ -167,7 +167,7 @@ pub(crate) fn after_command(app: &mut FontCraftApp, id: &str, params: &Value, re
 }
 
 /// Points the tabs and Font View's selection at glyph `new` where they named `old`.
-fn rename(app: &mut FontCraftApp, old: &str, new: &str) {
+fn rename(app: &mut GlyphCraftApp, old: &str, new: &str) {
     let rename_name = |name: &mut String| {
         if name == old {
             *name = new.to_string();
@@ -202,7 +202,7 @@ fn rename(app: &mut FontCraftApp, old: &str, new: &str) {
 
 /// Drops the glyphs `gone` names from every tab; a tab left without glyphs closes and is forgotten (module doc).
 /// While the showing tab closes this way, Font View shows.
-fn remove(app: &mut FontCraftApp, gone: &dyn Fn(&str) -> bool) {
+fn remove(app: &mut GlyphCraftApp, gone: &dyn Fn(&str) -> bool) {
     let live = app.view.tabs.live;
     let mut emptied = Vec::new();
     let mut changed = false;
@@ -249,7 +249,7 @@ fn leave(text: &mut Text, glyph: &mut Option<String>, gone: &dyn Fn(&str) -> boo
 
 /// Removes tab `id` without keeping it for Reopen Last Closed Tab. While it was showing, Font View shows, in the
 /// master the tab drew in.
-fn forget(app: &mut FontCraftApp, id: u64) {
+fn forget(app: &mut GlyphCraftApp, id: u64) {
     let Some(at) = app.view.tabs.index(id) else { return };
     if app.view.tabs.live == Some(id) {
         let state = take_live(app);

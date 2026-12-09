@@ -40,8 +40,8 @@
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
-use fontcraft_geom::Shape as _;
-use fontcraft_model::{Font, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN, metric};
+use glyphcraft_geom::Shape as _;
+use glyphcraft_model::{Font, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN, metric};
 
 use crate::kerning::pairs::stored_pairs;
 use crate::kerning::{Direction, KernIndex, Position, Side, facing};
@@ -70,7 +70,7 @@ pub const START: &str = "StartFontMetrics";
 /// The format version [`write`] states.
 pub const VERSION: &str = "4.1";
 
-/// A parsed AFM text: the parts FontCraft reads and writes.
+/// A parsed AFM text: the parts GlyphCraft reads and writes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Afm {
     pub font_name: Option<String>,

@@ -3,7 +3,7 @@
 //! projection drops it.
 
 use egui::{Align2, FontId, Pos2, Rect, Stroke};
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 
 use super::super::layers::PaintCx;
 

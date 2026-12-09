@@ -14,9 +14,9 @@ use std::fmt::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Font, Layer, NodeKind, Path as ModelPath, Shape as ModelShape};
-use fontcraft_geom::{BezPath, PathEl, Point, Rect, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Font, Layer, NodeKind, Path as ModelPath, Shape as ModelShape};
+use glyphcraft_geom::{BezPath, PathEl, Point, Rect, Shape};
 use serde_json::json;
 
 use crate::roundtrip::{self, Kind};
@@ -137,7 +137,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let mut detail = Detail::default();
     for sample in &sources {
         let path = corpus.join(&sample.path);
-        let opened = catch_unwind(|| fontcraft_engine::io::open(&path, None));
+        let opened = catch_unwind(|| glyphcraft_engine::io::open(&path, None));
         let font = match opened {
             Ok(Ok((font, _))) => font,
             Ok(Err(e)) => {

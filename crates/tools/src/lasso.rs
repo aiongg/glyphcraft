@@ -2,7 +2,7 @@
 //! anchors inside it become the selection. `Shift` toggles them in the selection, `Alt` takes
 //! on-curve nodes only and components too. A click without a drag selects like the Select tool's click.
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 
 use crate::MAX_LASSO_POINTS;
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};

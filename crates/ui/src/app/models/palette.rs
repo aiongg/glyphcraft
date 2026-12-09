@@ -4,10 +4,10 @@
 //! so [`project`] runs on every projection and skips the work while the stamp, the selection and the tool stay.
 
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::cmd::stroke::stroke_style;
-use fontcraft_engine::features::marks::contextual::anchor_context;
-use fontcraft_engine::model::{Dimension, Font, Shape};
-use fontcraft_tools::Selection;
+use glyphcraft_engine::cmd::stroke::stroke_style;
+use glyphcraft_engine::features::marks::contextual::anchor_context;
+use glyphcraft_engine::model::{Dimension, Font, Shape};
+use glyphcraft_tools::Selection;
 use serde_json::{Map, Value, json};
 
 use super::cell_marks::label_rgb;
@@ -47,7 +47,7 @@ impl Targets {
 
     /// The message that runs `id` on the targets with the keys of `extra` added, as one undo step.
     pub fn run(&self, id: &str, extra: Value) -> Msg {
-        match fontcraft_engine::find_command(id).filter(|_| !self.more.is_empty()) {
+        match glyphcraft_engine::find_command(id).filter(|_| !self.more.is_empty()) {
             Some(spec) => Msg::Run(batch(spec, std::iter::once(&self.json).chain(&self.more).map(|set| joined(set, &extra)))),
             None => Msg::run(id, self.with(extra)),
         }
@@ -270,7 +270,7 @@ struct OneStroke {
     fill: bool,
 }
 
-fn one_stroke(path: &fontcraft_engine::model::Path) -> Option<OneStroke> {
+fn one_stroke(path: &glyphcraft_engine::model::Path) -> Option<OneStroke> {
     let attrs = &path.info.attrs;
     // A size stored as an expression cannot be shown or edited here.
     let style = stroke_style(attrs).ok()??;
@@ -291,7 +291,7 @@ fn one_stroke(path: &fontcraft_engine::model::Path) -> Option<OneStroke> {
 }
 
 /// The Stroke model of `paths` in `scene`.
-fn stroke_model(scene: &fontcraft_tools::Scene<'_>, paths: &[usize], targets: Option<Map<String, Value>>) -> StrokeModel {
+fn stroke_model(scene: &glyphcraft_tools::Scene<'_>, paths: &[usize], targets: Option<Map<String, Value>>) -> StrokeModel {
     let Some(mut targets) = targets.filter(|_| !paths.is_empty()) else { return StrokeModel::default() };
     targets.remove("points");
     targets.insert("shapes".into(), json!(paths));
@@ -321,7 +321,7 @@ fn stroke_model(scene: &fontcraft_tools::Scene<'_>, paths: &[usize], targets: Op
 }
 
 /// What the models are projected from.
-type Seen = (Stamp, Selection, Option<Vec<usize>>, bool, Vec<fontcraft_tools::hoi::Knob>);
+type Seen = (Stamp, Selection, Option<Vec<usize>>, bool, Vec<glyphcraft_tools::hoi::Knob>);
 
 /// The models of the Info box and the Palette sections.
 #[derive(Default)]
@@ -409,7 +409,7 @@ impl Edit {
         let selection = tools.selection.clone();
         let targets: Vec<(&'static str, Map<String, Value>)> = TARGETED
             .iter()
-            .filter_map(|id| fontcraft_engine::find_command(id).map(|spec| (*id, targets::selection_targets(&scene, &selection, spec))))
+            .filter_map(|id| glyphcraft_engine::find_command(id).map(|spec| (*id, targets::selection_targets(&scene, &selection, spec))))
             .collect();
         let mut paths: Vec<usize> = selection.points.iter().map(|&(s, _)| s).chain(selection.shapes.iter().copied()).collect();
         paths.sort_unstable();
@@ -440,7 +440,7 @@ fn has_lists(targets: &Map<String, Value>) -> bool {
         .any(|k| targets.get(*k).and_then(Value::as_array).is_some_and(|l| !l.is_empty()))
 }
 
-fn info_box(cx: &mut ProjectCx<'_>, edit: Option<&Edit>, knobs: &[fontcraft_tools::hoi::Knob]) -> InfoBoxModel {
+fn info_box(cx: &mut ProjectCx<'_>, edit: Option<&Edit>, knobs: &[glyphcraft_tools::hoi::Knob]) -> InfoBoxModel {
     let Some(edit) = edit else { return InfoBoxModel::default() };
     let selected = text_selection_glyphs(cx);
     let glyph = if selected.len() > 1 { shared_glyph_box(cx, edit, selected) } else { glyph_box(cx, edit) };
@@ -713,7 +713,7 @@ fn transform(cx: &ProjectCx<'_>, edit: Option<&Edit>) -> TransformModel {
             .and_then(|e| e.targets("transform.mirrorHorizontal"))
             .filter(|t| t.contains_key("corners"))
             .map(Targets::of),
-        cjk: cjk_glyph.is_some_and(|glyph| fontcraft_engine::cmd::transform::layer_center_origin(&*cx.session, &glyph)),
+        cjk: cjk_glyph.is_some_and(|glyph| glyphcraft_engine::cmd::transform::layer_center_origin(&*cx.session, &glyph)),
     }
 }
 

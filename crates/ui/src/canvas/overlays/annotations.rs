@@ -1,5 +1,5 @@
 //! Annotations on the edited layer, under View › Show Annotations (`view.showAnnotations`). The geometry is the
-//! Annotation tool's ([`fontcraft_tools::annotate`]), so what is drawn is what the tool hits.
+//! Annotation tool's ([`glyphcraft_tools::annotate`]), so what is drawn is what the tool hits.
 //!
 //! | Kind | Drawn as |
 //! |---|---|
@@ -7,20 +7,20 @@
 //! | arrow | a line from its tail to its tip, with a head at the tip |
 //! | circle | a ring of its diameter around its position |
 //! | plus, minus | the sign at its position |
-//! | a type FontCraft does not know | a dot and the type's name |
+//! | a type GlyphCraft does not know | a dot and the type's name |
 //! | selected | its handle (a filled dot) and a ring at its position, `annotation_selected` |
 
 use egui::{Align2, FontId, Pos2, Rect, Shape, Stroke, StrokeKind};
-use fontcraft_engine::model::Annotation;
-use fontcraft_tools::View;
-use fontcraft_tools::annotate::{Kind, MARK_RADIUS, arrow_tail, diameter, handle, text_box};
+use glyphcraft_engine::model::Annotation;
+use glyphcraft_tools::View;
+use glyphcraft_tools::annotate::{Kind, MARK_RADIUS, arrow_tail, diameter, handle, text_box};
 
 use super::Drawn;
 use super::tokens::OverlayTokens;
 use crate::canvas::layers::PaintCx;
 
 /// Most annotations drawn.
-const MAX_DRAWN: usize = fontcraft_engine::model::MAX_ANNOTATIONS;
+const MAX_DRAWN: usize = glyphcraft_engine::model::MAX_ANNOTATIONS;
 
 fn view(cx: &PaintCx<'_>) -> View {
     crate::canvas::tools::apply::tools_view(&cx.camera)
@@ -85,7 +85,7 @@ pub fn annotation_shapes(cx: &PaintCx<'_>) -> Drawn {
     let stroke = Stroke::new(t.annotation_width, t.annotation);
     let r = MARK_RADIUS as f32;
     for (index, a) in glyph.layer.info.annotations.iter().enumerate().take(MAX_DRAWN) {
-        let at = cx.camera.to_screen(fontcraft_geom::Point::new(a.x, a.y));
+        let at = cx.camera.to_screen(glyphcraft_geom::Point::new(a.x, a.y));
         if !usable(at) {
             continue;
         }

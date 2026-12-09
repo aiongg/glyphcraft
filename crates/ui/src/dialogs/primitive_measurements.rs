@@ -7,12 +7,12 @@
 //! (`dialog.open {command: "path.addEllipse"}`). The click is the shape's bottom-left corner, as in `path.addRectangle`
 //! and `path.addEllipse` without `fromCenter`.
 
-use fontcraft_model::MAX_COORDINATE;
+use glyphcraft_model::MAX_COORDINATE;
 use serde_json::{Map, Value};
 
 use super::fields::Field;
 use super::spec::{DialogSpec, Fields};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// What the Primitives tool's click asks for.
 pub const CLICK: &str = "dialog.primitiveMeasurements";
@@ -26,7 +26,7 @@ pub const ELLIPSE: DialogSpec = DialogSpec::new(CLICK, "Add Ellipse", "path.addE
 
 pub const SPECS: &[DialogSpec] = &[RECTANGLE, ELLIPSE];
 
-fn fields(_: &fontcraft_engine::Session) -> Vec<Field> {
+fn fields(_: &glyphcraft_engine::Session) -> Vec<Field> {
     let max = 2.0 * MAX_COORDINATE;
     vec![
         Field::number("width", "Width", 1.0, max, DEFAULT_SIZE, "The shape's width in font units, to the right of the click"),
@@ -46,7 +46,7 @@ pub fn for_click(params: &Value) -> Option<(DialogSpec, Map<String, Value>)> {
 }
 
 /// Opens the dialog the Primitives tool's click asks for.
-pub fn open_for_click(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+pub fn open_for_click(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let (dialog, given) = for_click(params).ok_or_else(|| format!("{CLICK}: the click names no glyph"))?;
     super::form::open(app, &dialog, &given).map(drop)
 }
@@ -56,21 +56,21 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::{Value, json};
 
     use super::{CLICK, for_click};
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
     use crate::control;
     use crate::dialogs;
 
-    fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+    fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
         control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
     }
 
     /// Glyph A with a square, shown in the glyph panels.
-    fn app() -> FontCraftApp {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    fn app() -> GlyphCraftApp {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.session.execute("glyph.newGlyph", &json!({"name": "A"})).ok();
         app.session.execute("path.addRectangle", &json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200})).unwrap();
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
@@ -78,7 +78,7 @@ mod tests {
         app
     }
 
-    fn font(app: &FontCraftApp) -> Arc<fontcraft_model::Font> {
+    fn font(app: &GlyphCraftApp) -> Arc<glyphcraft_model::Font> {
         app.session.doc().unwrap().font.clone()
     }
 
@@ -120,8 +120,8 @@ mod tests {
     #[test]
     fn a_primitives_click_asks_for_the_size() {
         let mut app = app();
-        let out = fontcraft_tools::Output::with(fontcraft_tools::Action::Run {
-            invocation: fontcraft_tools::Invocation::new(CLICK, json!({"glyph": "A", "x": 10, "y": 20, "shape": "ellipse"})),
+        let out = glyphcraft_tools::Output::with(glyphcraft_tools::Action::Run {
+            invocation: glyphcraft_tools::Invocation::new(CLICK, json!({"glyph": "A", "x": 10, "y": 20, "shape": "ellipse"})),
         });
         let errors = crate::canvas::tools::apply::apply(&mut app, out);
         assert!(errors.is_empty(), "{errors:?}");

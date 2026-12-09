@@ -27,33 +27,33 @@ const NOTE_LINES: usize = 3;
 craft::ui::words! {
     /// The words of the Selection Info panel besides the inspector's.
     pub struct SelectionInfoWords {
-        no_selection: "fontcraftSelectionInfo.noSelection" = "No glyph is selected";
-        color: "fontcraftSelectionInfo.color" = "Color";
-        layer_color: "fontcraftSelectionInfo.layerColor" = "Layer Color";
-        case: "fontcraftSelectionInfo.case" = "Case";
-        direction: "fontcraftSelectionInfo.direction" = "Direction";
-        sort_name: "fontcraftSelectionInfo.sortName" = "Sort Name";
+        no_selection: "glyphcraftSelectionInfo.noSelection" = "No glyph is selected";
+        color: "glyphcraftSelectionInfo.color" = "Color";
+        layer_color: "glyphcraftSelectionInfo.layerColor" = "Layer Color";
+        case: "glyphcraftSelectionInfo.case" = "Case";
+        direction: "glyphcraftSelectionInfo.direction" = "Direction";
+        sort_name: "glyphcraftSelectionInfo.sortName" = "Sort Name";
         /// The sort name's check box.
-        custom_sort_name: "fontcraftSelectionInfo.customSortName" = "Use a custom sort name";
-        note: "fontcraftSelectionInfo.note" = "Note";
-        left_key: "fontcraftSelectionInfo.leftKey" = "Left Metrics Key";
-        right_key: "fontcraftSelectionInfo.rightKey" = "Right Metrics Key";
-        width_key: "fontcraftSelectionInfo.widthKey" = "Width Metrics Key";
+        custom_sort_name: "glyphcraftSelectionInfo.customSortName" = "Use a custom sort name";
+        note: "glyphcraftSelectionInfo.note" = "Note";
+        left_key: "glyphcraftSelectionInfo.leftKey" = "Left Metrics Key";
+        right_key: "glyphcraftSelectionInfo.rightKey" = "Right Metrics Key";
+        width_key: "glyphcraftSelectionInfo.widthKey" = "Width Metrics Key";
         /// No colour label.
-        no_color: "fontcraftSelectionInfo.noColor" = "None";
+        no_color: "glyphcraftSelectionInfo.noColor" = "None";
         /// The twelve colour labels, in index order.
-        red: "fontcraftSelectionInfo.red" = "Red";
-        orange: "fontcraftSelectionInfo.orange" = "Orange";
-        brown: "fontcraftSelectionInfo.brown" = "Brown";
-        yellow: "fontcraftSelectionInfo.yellow" = "Yellow";
-        light_green: "fontcraftSelectionInfo.lightGreen" = "Light Green";
-        dark_green: "fontcraftSelectionInfo.darkGreen" = "Dark Green";
-        cyan: "fontcraftSelectionInfo.cyan" = "Cyan";
-        blue: "fontcraftSelectionInfo.blue" = "Blue";
-        purple: "fontcraftSelectionInfo.purple" = "Purple";
-        pink: "fontcraftSelectionInfo.pink" = "Pink";
-        light_gray: "fontcraftSelectionInfo.lightGray" = "Light Gray";
-        dark_gray: "fontcraftSelectionInfo.darkGray" = "Dark Gray";
+        red: "glyphcraftSelectionInfo.red" = "Red";
+        orange: "glyphcraftSelectionInfo.orange" = "Orange";
+        brown: "glyphcraftSelectionInfo.brown" = "Brown";
+        yellow: "glyphcraftSelectionInfo.yellow" = "Yellow";
+        light_green: "glyphcraftSelectionInfo.lightGreen" = "Light Green";
+        dark_green: "glyphcraftSelectionInfo.darkGreen" = "Dark Green";
+        cyan: "glyphcraftSelectionInfo.cyan" = "Cyan";
+        blue: "glyphcraftSelectionInfo.blue" = "Blue";
+        purple: "glyphcraftSelectionInfo.purple" = "Purple";
+        pink: "glyphcraftSelectionInfo.pink" = "Pink";
+        light_gray: "glyphcraftSelectionInfo.lightGray" = "Light Gray";
+        dark_gray: "glyphcraftSelectionInfo.darkGray" = "Dark Gray";
     }
 }
 

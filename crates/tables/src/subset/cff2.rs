@@ -3,7 +3,7 @@
 //! (`desubroutinize`) or remove the unused ones and renumber the calls, or, without `hinting`,
 //! remove the hints. Ported from fontTools' `subset/cff.py` and `cffLib/transforms.py` (MIT
 //! License, Copyright 2013 Google, Inc.); the table work is in
-//! [`fontcraft_cff::subr::subset_table`].
+//! [`glyphcraft_cff::subr::subset_table`].
 //!
 //! A `CFF2` subset keeps the variation store, every `vsindex` and blend, and each kept Font DICT
 //! with its Private DICT and local subroutines. `.notdef` (unless its outline is kept) and the
@@ -11,7 +11,7 @@
 //! Without `hinting`, a font with hints comes back without subroutines; the reference keeps the
 //! used ones there. A font without hints keeps its used subroutines either way.
 
-use fontcraft_cff::subr::{SubrError, SubrMode, TableSubset, subset_table_noted};
+use glyphcraft_cff::subr::{SubrError, SubrMode, TableSubset, subset_table_noted};
 
 use super::Plan;
 use crate::dehint::{DehintOptions, GaspMode, dehint};

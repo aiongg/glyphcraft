@@ -5,31 +5,31 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::{Column, ViewMode, incompatible_notice};
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 
-fn app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     shell(&mut app, "fontView.show", json!({}));
     app
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.status.clear();
     app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
     app.drain();
 }
 
 /// The shown glyphs' names, in display order.
-fn shown(app: &FontCraftApp) -> Vec<String> {
+fn shown(app: &GlyphCraftApp) -> Vec<String> {
     let m = &app.models.font_view;
     m.visible.iter().filter_map(|&i| m.name(i)).map(str::to_string).collect()
 }
 
-fn selected(app: &FontCraftApp) -> Vec<String> {
+fn selected(app: &GlyphCraftApp) -> Vec<String> {
     let m = &app.models.font_view;
     m.selected.iter().filter_map(|&i| m.name(i)).map(str::to_string).collect()
 }
@@ -130,7 +130,7 @@ fn hint_commands_take_the_selected_glyphs() {
         let refused = fired_on(&mut app, id);
         assert!(refused.as_ref().is_err_and(|e| e.ends_with("select a glyph first")), "{id}: {refused:?}");
     }
-    let main = fontcraft_engine::hinting::settings::main_master(app.session.font().unwrap());
+    let main = glyphcraft_engine::hinting::settings::main_master(app.session.font().unwrap());
     shell(&mut app, "fontView.setSelection", json!({"glyphs": ["A", "B"]}));
     for id in GLYPH_COMMANDS {
         let fired: serde_json::Value = serde_json::from_str(&fired_on(&mut app, id).unwrap()).unwrap();
@@ -202,7 +202,7 @@ fn dialogs_target_the_view_in_front() {
 }
 
 /// The glyph names in what firing `id` posts, or the status line when it posted nothing.
-fn fired_on(app: &mut FontCraftApp, id: &str) -> Result<String, String> {
+fn fired_on(app: &mut GlyphCraftApp, id: &str) -> Result<String, String> {
     app.status.clear();
     app.sent.clear();
     app.fire(CommandRef::new(id));
@@ -294,13 +294,13 @@ fn a_strike_replaces_the_outlines_in_the_cells() {
 #[test]
 fn cells_mark_the_state_of_their_glyphs() {
     use crate::app::models::cell_marks::{CellMarks, UnicodeMark, label_rgb};
-    use fontcraft_engine::model::ColorLabel;
+    use glyphcraft_engine::model::ColorLabel;
 
     let mut app = app();
-    let marks = |app: &FontCraftApp, name: &str| -> CellMarks {
+    let marks = |app: &GlyphCraftApp, name: &str| -> CellMarks {
         app.models.font_view.rows.iter().find(|r| r.name == name).map(|r| r.marks.clone()).expect("the row")
     };
-    let edit = |app: &mut FontCraftApp, id: &str, params: Value| {
+    let edit = |app: &mut GlyphCraftApp, id: &str, params: Value| {
         app.session.execute(id, &params).unwrap();
         app.drain();
     };
@@ -372,7 +372,7 @@ fn select_all_deselect_and_invert_work_on_the_visible_glyphs() {
 #[test]
 fn added_glyphs_become_the_selection() {
     let mut app = app();
-    let run = |app: &mut FontCraftApp, id: &str, params: Value| {
+    let run = |app: &mut GlyphCraftApp, id: &str, params: Value| {
         app.status.clear();
         app.sent.push(Msg::run(id, params));
         app.drain();
@@ -421,7 +421,7 @@ fn a_refused_list_value_stays_in_its_cell() {
     let mut app = app();
     shell(&mut app, "fontView.setViewMode", json!({"mode": "list"}));
     shell(&mut app, "fontView.setSelection", json!({"glyphs": ["A"]}));
-    let edit = |app: &mut FontCraftApp, text: &str| {
+    let edit = |app: &mut GlyphCraftApp, text: &str| {
         let draft = CellDraft { glyph: "A".into(), column: Column::Unicode, text: text.into(), error: None };
         app.sent.push(Msg::View(crate::app::ViewMsg::FontViewCell(Some(draft))));
         app.sent.push(Msg::run("glyph.setUnicodes", json!({"glyphs": ["A"], "unicodes": [text]})));

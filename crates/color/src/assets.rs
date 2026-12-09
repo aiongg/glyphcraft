@@ -1,15 +1,15 @@
 //! Where image and SVG bytes come from (`docs/plans/M11.md` § 3 › Where image bytes come from).
 //!
 //! The compiler and the UI never open files themselves: they ask an [`AssetStore`] for the bytes
-//! of a stored path (an [`fontcraft_model::Image::path`], relative to the document's folder, or
+//! of a stored path (an [`glyphcraft_model::Image::path`], relative to the document's folder, or
 //! absolute until an unsaved document is first saved). The store resolves and caches.
 //!
 //! | Store | Where | Used by |
 //! |---|---|---|
-//! | `fontcraft_engine::assets::FsAssets` | files beside the document, cached by path and modification time | the desktop app, the CLI |
+//! | `glyphcraft_engine::assets::FsAssets` | files beside the document, cached by path and modification time | the desktop app, the CLI |
 //! | [`MemoryAssets`] | bytes held in memory | tests, the web build (uploaded files) |
 //!
-//! This keeps `fontcraft-compile` and the UI building for wasm and makes export reproducible in
+//! This keeps `glyphcraft-compile` and the UI building for wasm and makes export reproducible in
 //! tests.
 
 use std::collections::BTreeMap;

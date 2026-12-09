@@ -15,16 +15,16 @@
 //! Delete or Backspace with instructions selected runs `hint.tt.deleteInstructions` ([`key`]).
 
 use egui::{Align2, Color32, FontId, Pos2, Shape, Stroke, Vec2};
-use fontcraft_engine::hinting::tt_instructions;
-use fontcraft_geom::Point;
-use fontcraft_tools::tt_instructor::TtDirection;
-use fontcraft_tools::{Key, KeyEvent, PointerEvent, PointerKind};
+use glyphcraft_engine::hinting::tt_instructions;
+use glyphcraft_geom::Point;
+use glyphcraft_tools::tt_instructor::TtDirection;
+use glyphcraft_tools::{Key, KeyEvent, PointerEvent, PointerKind};
 use serde_json::json;
 
 use super::tokens::HintTokens;
 use super::{BadgeDrag, INSTRUCTOR, SelectedInstructions};
 use crate::app::models::hint_canvas::{BadgeKind, TtCanvas, TtMark};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::camera::Camera;
 use crate::canvas::layers::PaintCx;
 use crate::canvas::tools::tokens::ToolTokens;
@@ -227,7 +227,7 @@ fn drop_point(tt: &TtCanvas, camera: &Camera, at: Pos2) -> Option<((usize, usize
 }
 
 /// The Instructor's picture while the Instructor is the chosen tool, on the foreground, with no gesture running.
-fn active(app: &FontCraftApp) -> Option<&TtCanvas> {
+fn active(app: &GlyphCraftApp) -> Option<&TtCanvas> {
     if app.view.tool != INSTRUCTOR || app.view.edit_background {
         return None;
     }
@@ -235,7 +235,7 @@ fn active(app: &FontCraftApp) -> Option<&TtCanvas> {
 }
 
 /// Takes the Instructor's pointer input that belongs to a badge. `None` when the event goes on to the tool.
-pub fn pointer(app: &mut FontCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
+pub fn pointer(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
     let camera = crate::canvas::tools::apply::camera(app);
     let at = camera.to_screen(ev.pos);
     if let Some(mut drag) = app.view.hinting.drag {
@@ -266,7 +266,7 @@ pub fn pointer(app: &mut FontCraftApp, ev: &PointerEvent) -> Option<Vec<String>>
 
 /// The instruction whose badge of the current direction lies under `at` (screen points), the topmost one, while the
 /// Instructor is active.
-fn badge_hit(app: &FontCraftApp, camera: &Camera, at: Pos2) -> Option<usize> {
+fn badge_hit(app: &GlyphCraftApp, camera: &Camera, at: Pos2) -> Option<usize> {
     let tt = active(app)?;
     let t = HintTokens::standard();
     let direction = app.view.hinting.instructor.direction;
@@ -279,17 +279,17 @@ fn badge_hit(app: &FontCraftApp, camera: &Camera, at: Pos2) -> Option<usize> {
 
 /// The instruction whose badge a click at `at` (screen points) lands on, as a press on it would take it: the context
 /// menu's hit test.
-pub fn badge_at(app: &FontCraftApp, at: Pos2) -> Option<usize> {
+pub fn badge_at(app: &GlyphCraftApp, at: Pos2) -> Option<usize> {
     badge_hit(app, &crate::canvas::tools::apply::camera(app), at)
 }
 
 /// The Instructor is the active tool and its badges show.
-pub fn instructor_shows(app: &FontCraftApp) -> bool {
+pub fn instructor_shows(app: &GlyphCraftApp) -> bool {
     active(app).is_some()
 }
 
 /// The end of a press on a badge: a click selects, a drop on a node or handle moves the instruction there.
-fn release(app: &mut FontCraftApp, drag: BadgeDrag, camera: &Camera, at: Pos2) -> Vec<String> {
+fn release(app: &mut GlyphCraftApp, drag: BadgeDrag, camera: &Camera, at: Pos2) -> Vec<String> {
     let Some(tt) = active(app) else { return Vec::new() };
     let msg = if drag.moved {
         let Some((node, _)) = drop_point(tt, camera, at) else { return Vec::new() };
@@ -311,7 +311,7 @@ fn release(app: &mut FontCraftApp, drag: BadgeDrag, camera: &Camera, at: Pos2) -
 /// Delete or Backspace with no modifier, while the Instructor is active and instructions of the edited layer are
 /// selected: `hint.tt.deleteInstructions` on them, then no instruction is selected, since the positions after them
 /// change. `None` for any other key, so it goes on to the tool.
-pub fn key(app: &mut FontCraftApp, ev: &KeyEvent) -> Option<Vec<String>> {
+pub fn key(app: &mut GlyphCraftApp, ev: &KeyEvent) -> Option<Vec<String>> {
     let m = ev.mods;
     if !ev.pressed || !matches!(ev.key, Key::Delete | Key::Backspace) || m.shift || m.alt || m.cmd || m.ctrl || app.tools.toolbox.busy() {
         return None;

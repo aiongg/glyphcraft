@@ -25,28 +25,28 @@ use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Map, Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::kerning_window::format_value;
 use crate::shell::kerning_window::{Conflict, Question};
 
 craft::ui::words! {
     /// The words of the Kerning window's questions.
     pub struct KerningQuestionWords {
-        rename_title: "fontcraftKerningQuestion.renameTitle" = "Rename Kerning Group";
-        rename_message: "fontcraftKerningQuestion.renameMessage" = "Rename the group in the whole font, or only for the selected pair?";
-        new_name: "fontcraftKerningQuestion.newName" = "New name for the group";
-        all_pairs: "fontcraftKerningQuestion.allPairs" = "All Pairs";
-        this_pair: "fontcraftKerningQuestion.thisPair" = "This Pair";
-        paste_title: "fontcraftKerningQuestion.pasteTitle" = "Paste Kerning: existing pairs";
-        paste_message: "fontcraftKerningQuestion.pasteMessage" = "Some pasted pairs exist in this master with other values.";
-        conflicts: "fontcraftKerningQuestion.conflicts" = "Existing pairs";
-        listed_first: "fontcraftKerningQuestion.listedFirst" = "pairs exist with other values; listed:";
-        left: "fontcraftKerningQuestion.left" = "Left";
-        right: "fontcraftKerningQuestion.right" = "Right";
-        pasted: "fontcraftKerningQuestion.pasted" = "Pasted";
-        existing: "fontcraftKerningQuestion.existing" = "Now";
-        overwrite: "fontcraftKerningQuestion.overwrite" = "Overwrite";
-        keep_existing: "fontcraftKerningQuestion.keepExisting" = "Keep Existing";
+        rename_title: "glyphcraftKerningQuestion.renameTitle" = "Rename Kerning Group";
+        rename_message: "glyphcraftKerningQuestion.renameMessage" = "Rename the group in the whole font, or only for the selected pair?";
+        new_name: "glyphcraftKerningQuestion.newName" = "New name for the group";
+        all_pairs: "glyphcraftKerningQuestion.allPairs" = "All Pairs";
+        this_pair: "glyphcraftKerningQuestion.thisPair" = "This Pair";
+        paste_title: "glyphcraftKerningQuestion.pasteTitle" = "Paste Kerning: existing pairs";
+        paste_message: "glyphcraftKerningQuestion.pasteMessage" = "Some pasted pairs exist in this master with other values.";
+        conflicts: "glyphcraftKerningQuestion.conflicts" = "Existing pairs";
+        listed_first: "glyphcraftKerningQuestion.listedFirst" = "pairs exist with other values; listed:";
+        left: "glyphcraftKerningQuestion.left" = "Left";
+        right: "glyphcraftKerningQuestion.right" = "Right";
+        pasted: "glyphcraftKerningQuestion.pasted" = "Pasted";
+        existing: "glyphcraftKerningQuestion.existing" = "Now";
+        overwrite: "glyphcraftKerningQuestion.overwrite" = "Overwrite";
+        keep_existing: "glyphcraftKerningQuestion.keepExisting" = "Keep Existing";
     }
 }
 
@@ -194,7 +194,7 @@ impl StackDialog for PasteConflict {
 }
 
 /// Opens the question the window asked, and runs the command its answer names.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     match app.view.kerning.question.take() {
         Some(Question::Rename(params)) => {
             host.open(RenameGroup::new(params));

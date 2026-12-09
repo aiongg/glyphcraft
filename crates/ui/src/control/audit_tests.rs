@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::plist::{Number, Value as Plist};
-use fontcraft_engine::model::{Alignment, Component, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::plist::{Number, Value as Plist};
+use glyphcraft_engine::model::{Alignment, Component, Shape};
 use serde_json::{Value, json};
 
 use crate::testing::TestApp;
@@ -51,12 +51,12 @@ fn flawed() -> Session {
 
 #[test]
 fn a_flawed_font_is_audited_fixed_and_exported_again() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-audit-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-audit-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let at = |name: &str| dir.join(name).to_str().unwrap().to_string();
     let mut t = TestApp::with(flawed());
-    run(&mut t, "file.saveAs", json!({"path": at("original.fontcraft")}));
+    run(&mut t, "file.saveAs", json!({"path": at("original.glyphcraft")}));
     run(&mut t, "file.exportStatic", json!({"destination": at("before.ttf"), "timestamp": 0}));
 
     // The export clips on Windows; the source shows every fault.
@@ -81,7 +81,7 @@ fn a_flawed_font_is_audited_fixed_and_exported_again() {
     let again = run(&mut t, "audit.run", json!({"profile": "strict", "checks": CHECKS}));
     assert_eq!(checks_of(&again), Vec::<String>::new(), "{again}");
 
-    run(&mut t, "file.saveAs", json!({"path": at("fixed.fontcraft")}));
+    run(&mut t, "file.saveAs", json!({"path": at("fixed.glyphcraft")}));
     run(&mut t, "file.exportStatic", json!({"destination": at("after.ttf"), "timestamp": 0}));
     let export = run(&mut t, "audit.run", json!({"target": at("after.ttf"), "profile": "universal", "checks": CHECKS}));
     assert_eq!(checks_of(&export), Vec::<String>::new(), "{export}");
@@ -93,7 +93,7 @@ fn a_flawed_font_is_audited_fixed_and_exported_again() {
     let ascent = fields.iter().find(|f| f["name"].as_str().unwrap().replace('_', "").eq_ignore_ascii_case("usWinAscent")).unwrap();
     assert_eq!(ascent["value"].as_str().map(str::to_string).unwrap_or_else(|| ascent["value"].to_string()), "700");
 
-    let diff = run(&mut t, "source.diff", json!({"a": at("original.fontcraft"), "b": at("fixed.fontcraft")}));
+    let diff = run(&mut t, "source.diff", json!({"a": at("original.glyphcraft"), "b": at("fixed.glyphcraft")}));
     let changed: Vec<&str> = diff["changes"].as_array().unwrap().iter().filter_map(|c| c["glyph"].as_str()).collect();
     for glyph in ["B", "D", "acutecomb"] {
         assert!(changed.contains(&glyph), "{glyph}: {diff}");

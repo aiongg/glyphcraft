@@ -4,7 +4,7 @@
 use craft::theme::Srgba;
 use craft::ui::runtime::env::{Env, Label};
 use egui::{Color32, Sense, Shape, Ui, vec2};
-use fontcraft_geom::Affine;
+use glyphcraft_geom::Affine;
 
 use crate::app::models::instance_preview::InstancePreview;
 use crate::canvas::paint::{fill::nonzero, flatten};

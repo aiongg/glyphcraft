@@ -1,6 +1,6 @@
 """Sorts the differences of the source round trip into cosmetic and data changes.
 
-`cargo xtask roundtrip --mode model --out OUT` writes what FontCraft makes of every corpus source;
+`cargo xtask roundtrip --mode model --out OUT` writes what GlyphCraft makes of every corpus source;
 this script compares each `.glyphs` file and `.glyphspackage` there with the original in two ways:
 as property lists (every key, also those glyphsLib does not read) and as glyphsLib objects (what
 the data means). Each file ends in one class:

@@ -5,23 +5,23 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::cmd::CommandSpec;
-use fontcraft_engine::command_specs;
-use fontcraft_engine::shortcuts::Custom;
-use fontcraft_textlayout::{Item, KerningMode, Layout};
-use fontcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
+use glyphcraft_engine::cmd::CommandSpec;
+use glyphcraft_engine::command_specs;
+use glyphcraft_engine::shortcuts::Custom;
+use glyphcraft_textlayout::{Item, KerningMode, Layout};
+use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use serde_json::{Value, json};
 
 use super::WritingDirection;
 use crate::app::models::text as model;
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools::ToolInput;
 
 /// Where the engine's commands say a shortcut works in text mode.
 const TEXT_MODE: &str = "textMode";
 
 /// Hands one event to text mode. Returns the errors, in order.
-pub fn input(app: &mut FontCraftApp, input: ToolInput) -> Vec<String> {
+pub fn input(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
     let result = match input {
         ToolInput::Pointer(ev) => pointer(app, ev),
         ToolInput::Key(ev) => key(app, ev),
@@ -42,7 +42,7 @@ pub fn takes_key(ev: &KeyEvent) -> bool {
 }
 
 /// Escape in edit mode that no tool took: back to text mode, the cursor before the edited glyph.
-pub fn escape_to_text(app: &mut FontCraftApp, ev: &KeyEvent) -> Option<Result<(), String>> {
+pub fn escape_to_text(app: &mut GlyphCraftApp, ev: &KeyEvent) -> Option<Result<(), String>> {
     let m = ev.mods;
     if !ev.pressed || ev.key != Key::Escape || m.cmd || m.ctrl || m.alt || m.shift || super::text_mode(&app.view) {
         return None;
@@ -50,12 +50,12 @@ pub fn escape_to_text(app: &mut FontCraftApp, ev: &KeyEvent) -> Option<Result<()
     Some(shell(app, "editView.toggleTextMode", json!({"mode": "text"})))
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) -> Result<(), String> {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<(), String> {
     app.apply_msg(Msg::Shell(CommandRef::with_params(id, params)))
 }
 
 /// The layout of the text as it is now: the projected one while nothing changed since, else a fresh one.
-fn layout(app: &mut FontCraftApp) -> Option<Arc<Layout>> {
+fn layout(app: &mut GlyphCraftApp) -> Option<Arc<Layout>> {
     let current = model::key(&app.session, &app.view);
     match (&app.models.text.layout, &app.models.text.key) {
         (Some(layout), Some(key)) if current.as_ref() == Some(key) => Some(layout.clone()),
@@ -66,7 +66,7 @@ fn layout(app: &mut FontCraftApp) -> Option<Arc<Layout>> {
     }
 }
 
-fn pointer(app: &mut FontCraftApp, ev: PointerEvent) -> Result<(), String> {
+fn pointer(app: &mut GlyphCraftApp, ev: PointerEvent) -> Result<(), String> {
     if ev.kind == PointerKind::Move || !app.models.text.shown {
         return Ok(());
     }
@@ -112,7 +112,7 @@ fn pointer(app: &mut FontCraftApp, ev: PointerEvent) -> Result<(), String> {
 
 /// Cmd+Ctrl+Alt with a press or a drag, while the measurement line shows: moves the line to the pointer's height
 /// above the baseline of the line under it. (x, y) is in text coordinates. `None` when the event is not the line's.
-fn measurement_pointer(app: &mut FontCraftApp, layout: &Layout, ev: &PointerEvent, x: f64, y: f64) -> Option<Result<(), String>> {
+fn measurement_pointer(app: &mut GlyphCraftApp, layout: &Layout, ev: &PointerEvent, x: f64, y: f64) -> Option<Result<(), String>> {
     let m = ev.mods;
     if !(m.cmd && m.ctrl && m.alt) || app.models.text.measurement.is_none() {
         return None;
@@ -124,7 +124,7 @@ fn measurement_pointer(app: &mut FontCraftApp, layout: &Layout, ev: &PointerEven
     }
     let line = layout.placed.get(layout.hit(x, y)).or(layout.placed.last()).map_or(0, |p| p.line);
     let base = layout.lines.get(line).map_or(0.0, |l| l.baseline);
-    let height = (y - base).round().clamp(-fontcraft_engine::model::MAX_COORDINATE, fontcraft_engine::model::MAX_COORDINATE);
+    let height = (y - base).round().clamp(-glyphcraft_engine::model::MAX_COORDINATE, glyphcraft_engine::model::MAX_COORDINATE);
     if !height.is_finite() {
         return Some(Ok(()));
     }
@@ -132,7 +132,7 @@ fn measurement_pointer(app: &mut FontCraftApp, layout: &Layout, ev: &PointerEven
 }
 
 /// A key in text mode: the Text tool's keys (`docs/spec/08` § 1.3 and § 3.4). Releases do nothing.
-fn key(app: &mut FontCraftApp, ev: KeyEvent) -> Result<(), String> {
+fn key(app: &mut GlyphCraftApp, ev: KeyEvent) -> Result<(), String> {
     if !ev.pressed {
         return Ok(());
     }
@@ -211,7 +211,7 @@ fn parse_shortcut(text: &str) -> Option<(Key, Modifiers)> {
 }
 
 /// Types `chars` at the cursor, in place of the selection.
-pub fn type_chars(app: &mut FontCraftApp, chars: &str) -> Result<(), String> {
+pub fn type_chars(app: &mut GlyphCraftApp, chars: &str) -> Result<(), String> {
     if chars.is_empty() {
         return Ok(());
     }
@@ -219,7 +219,7 @@ pub fn type_chars(app: &mut FontCraftApp, chars: &str) -> Result<(), String> {
 }
 
 /// Backspace (`forward` false) or Delete: removes the selection, else the item before or after the cursor.
-fn delete(app: &mut FontCraftApp, forward: bool) -> Result<(), String> {
+fn delete(app: &mut GlyphCraftApp, forward: bool) -> Result<(), String> {
     let text = &app.view.text.text;
     let (selection, cursor, len) = (text.selection(), text.cursor(), text.len());
     let range = if !selection.is_empty() {
@@ -235,7 +235,7 @@ fn delete(app: &mut FontCraftApp, forward: bool) -> Result<(), String> {
     shell(app, "editView.insertText", json!({"chars": "", "replace": [range.start, range.end]}))
 }
 
-fn select_all(app: &mut FontCraftApp) -> Result<(), String> {
+fn select_all(app: &mut GlyphCraftApp) -> Result<(), String> {
     let len = app.view.text.text.len();
     shell(app, "editView.setCursor", json!({"index": len, "anchor": 0}))
 }
@@ -280,7 +280,7 @@ pub fn word_boundary(items: &[Item], from: usize, forward: bool) -> usize {
 /// Alt with an arrow along the line: the cursor moves to the end of the word after it or the start of the word
 /// before it. Without Shift it starts from the selection's edge on the arrow's side and collapses the selection; with
 /// Shift the selection follows the cursor. Alt with an arrow across lines does nothing.
-fn move_by_word(app: &mut FontCraftApp, key: Key, extend: bool) -> Result<(), String> {
+fn move_by_word(app: &mut GlyphCraftApp, key: Key, extend: bool) -> Result<(), String> {
     let state = &app.view.text;
     let Some(forward) = along_line(state.direction, key) else { return Ok(()) };
     let (cursor, selection) = (state.text.cursor(), state.text.selection());
@@ -297,7 +297,7 @@ fn move_by_word(app: &mut FontCraftApp, key: Key, extend: bool) -> Result<(), St
 
 /// Cmd with an arrow across the line (Up and Down; in top-to-bottom text Right and Left): the cursor to the start (`end`
 /// false) or the end of the text. With Shift the selection runs from where it was anchored to there.
-fn to_text_end(app: &mut FontCraftApp, end: bool, extend: bool) -> Result<(), String> {
+fn to_text_end(app: &mut GlyphCraftApp, end: bool, extend: bool) -> Result<(), String> {
     let text = &app.view.text.text;
     let (cursor, selection) = (text.cursor(), text.selection());
     let anchor = if cursor == selection.start { selection.end } else { selection.start };
@@ -309,7 +309,7 @@ fn to_text_end(app: &mut FontCraftApp, end: bool, extend: bool) -> Result<(), St
 /// An arrow key: along the line in the writing direction (right to left: Left steps forward in the text), or to the
 /// nearest place on the line before or after. Without Shift a selection collapses to its end on the arrow's side;
 /// with Shift the selection follows the cursor.
-fn move_cursor(app: &mut FontCraftApp, key: Key, extend: bool) -> Result<(), String> {
+fn move_cursor(app: &mut GlyphCraftApp, key: Key, extend: bool) -> Result<(), String> {
     let state = &app.view.text;
     let (cursor, len, selection) = (state.text.cursor(), state.text.len(), state.text.selection());
     let anchor = if cursor == selection.start { selection.end } else { selection.start };
@@ -340,7 +340,7 @@ fn next_line(key: Key) -> bool {
 
 /// The cursor place on the next line (`Down`; in vertical text the next column, `Left`) or the previous one nearest
 /// to the cursor along the line. Past the last line: the end of the text; before the first: its start.
-fn across_lines(app: &mut FontCraftApp, key: Key) -> Option<usize> {
+fn across_lines(app: &mut GlyphCraftApp, key: Key) -> Option<usize> {
     let layout = layout(app)?;
     let state = &app.view.text;
     let cursor = state.text.cursor();
@@ -364,7 +364,7 @@ fn across_lines(app: &mut FontCraftApp, key: Key) -> Option<usize> {
 /// as the text shows it, so in right-to-left text the left pair is the current glyph and the one after it, and in
 /// top-to-bottom text the glyph above and the current one; it is off in no-kerning mode. The pair is kerned in the
 /// master the line kerns it in ([`super::EditText::pair_master`]).
-fn shortcut(app: &mut FontCraftApp, id: &'static str) -> Result<(), String> {
+fn shortcut(app: &mut GlyphCraftApp, id: &'static str) -> Result<(), String> {
     let state = &app.view.text;
     let font = app.session.font().map_err(|e| e.to_string())?;
     let kerning = id.starts_with("kerning.");

@@ -2,7 +2,7 @@
 //! with Line. Each node keeps the off-curve nodes of the segment that ends at it, so changing a
 //! node's successor never splits a segment's data.
 
-use fontcraft_geom::Vec2;
+use glyphcraft_geom::Vec2;
 
 use crate::contour::{Contour, DIRECTION_EPSILON, Node, NodeKind, RNode, Ring};
 

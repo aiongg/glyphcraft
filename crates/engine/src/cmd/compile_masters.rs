@@ -4,10 +4,10 @@
 //!
 //! Row: `compile.outputFormats`.
 
-use fontcraft_compile::var::interpolatable::{self, MasterSource};
-use fontcraft_compile::{Flavour, Options};
-use fontcraft_model::{Font, Target};
-use fontcraft_tables::convert::{ConvertOptions, ConvertTarget, convert_with};
+use glyphcraft_compile::var::interpolatable::{self, MasterSource};
+use glyphcraft_compile::{Flavour, Options};
+use glyphcraft_model::{Font, Target};
+use glyphcraft_tables::convert::{ConvertOptions, ConvertTarget, convert_with};
 use serde_json::{Value, json};
 
 use super::compile::{Container, MAX_FONTS, Report, Request, Sink, format_name, outlines_name, stem};
@@ -32,9 +32,9 @@ pub(super) fn masters_format(flavour: Flavour) -> &'static str {
 /// hints kept, the glyph names in `post` format 2. Subroutinised again when the CFF table is.
 /// `notes` receives what CFF2 cannot hold.
 pub(super) fn to_cff2(bytes: &[u8], options: &Options, notes: &mut Vec<String>) -> Result<Vec<u8>> {
-    let failed = |e: fontcraft_tables::TablesError| EngineError::Internal(format!("converting the compiled font to CFF2: {e}"));
-    let font = fontcraft_tables::read(bytes, 0).map_err(failed)?;
-    let subroutinize = font.get(*b"CFF ").is_some_and(fontcraft_compile::cff::has_subroutines);
+    let failed = |e: glyphcraft_tables::TablesError| EngineError::Internal(format!("converting the compiled font to CFF2: {e}"));
+    let font = glyphcraft_tables::read(bytes, 0).map_err(failed)?;
+    let subroutinize = font.get(*b"CFF ").is_some_and(glyphcraft_compile::cff::has_subroutines);
     let wanted =
         ConvertOptions { subroutinize: Some(subroutinize), max_subrs: Some(options.cff.max_subrs), ..ConvertOptions::new(ConvertTarget::Cff2) };
     let converted = convert_with(&font, &wanted).map_err(failed)?;
@@ -79,7 +79,7 @@ fn file_name(req: &Request, stem: &str, flavour: Flavour, container: Container) 
 /// has its master's, with the location as fontmake appends it.
 fn names(font: &Font, title: &str, source: &MasterSource, req: &Request) -> Result<(String, String, &'static str)> {
     let target = Target::Master(source.master.clone());
-    let resolved = fontcraft_compile::drawing::resolve(font, &target)?;
+    let resolved = glyphcraft_compile::drawing::resolve(font, &target)?;
     let label = font.masters.iter().find(|m| m.id == source.master).map(|m| m.name.clone()).unwrap_or_default();
     let stem = stem(font, &target, &resolved, &req.options, title, req.naming.postscript_names);
     Ok(match &source.intermediate {

@@ -13,10 +13,10 @@ use std::collections::BTreeMap;
 
 use craft::behavior::dock::PanelState;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::interp::{AxisInfo, Designspace};
-use fontcraft_engine::model::Font;
-use fontcraft_engine::model::axes::design_value;
-use fontcraft_engine::prelude::*;
+use glyphcraft_engine::interp::{AxisInfo, Designspace};
+use glyphcraft_engine::model::Font;
+use glyphcraft_engine::model::axes::design_value;
+use glyphcraft_engine::prelude::*;
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
@@ -24,7 +24,7 @@ use super::dock::PanelId;
 use super::params::{flag, string};
 use super::preview::{Shows, Target};
 use crate::app::models::preview::{instance_index, is_static};
-use crate::app::{FontCraftApp, ViewState};
+use crate::app::{GlyphCraftApp, ViewState};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -152,7 +152,7 @@ fn followed(view: &ViewState) -> bool {
 }
 
 /// Moves the sweep once per frame and asks for the next frame.
-pub fn logic(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let Some(sweep) = &app.view.preview.sweep else { return };
     let document = app.session.active().map(|d| d.id);
     let there = document == Some(sweep.document) && app.session.font().is_ok_and(|f| f.axes.iter().any(|a| a.tag == sweep.axis));
@@ -171,7 +171,7 @@ pub fn logic(app: &mut FontCraftApp, ctx: &egui::Context) {
     ctx.request_repaint_after(std::time::Duration::from_secs_f64(FRAME));
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "view.animateAxis" => animate(app, command),
         "view.setLocation" => set_location(app, command),
@@ -179,7 +179,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
     }
 }
 
-fn set_location(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn set_location(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     let target = match string(p, "target")? {
         None => followed_target(&app.view),
@@ -235,7 +235,7 @@ fn set_location(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), Stri
     Ok(())
 }
 
-fn animate(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn animate(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let given = string(&command.params, "axis")?.map(str::to_string);
     let running = app.view.preview.sweep.as_ref().map(|s| s.axis.clone());
     let same = running.is_some() && (given.is_none() || given == running);

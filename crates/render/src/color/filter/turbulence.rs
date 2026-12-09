@@ -12,10 +12,10 @@
 //!   whole number of cycles over it, and the lattice wraps at its right and bottom edges.
 //! - Channel values are `(sum · 255 + 255) / 2` for `fractalNoise` and `sum · 255` for
 //!   `turbulence`, clamped to 0 to 255, in the primitive's colour space, then premultiplied.
-//! - Octaves are at most `fontcraft_color::svg_filter::MAX_TURBULENCE_OCTAVES`, so a pixel's
+//! - Octaves are at most `glyphcraft_color::svg_filter::MAX_TURBULENCE_OCTAVES`, so a pixel's
 //!   work is bounded.
 
-use fontcraft_geom::{Affine, Point, Rect};
+use glyphcraft_geom::{Affine, Point, Rect};
 
 use super::put;
 

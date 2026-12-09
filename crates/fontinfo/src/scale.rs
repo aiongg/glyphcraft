@@ -24,11 +24,11 @@
 
 use std::sync::Arc;
 
-use fontcraft_geom::{grid_step, round_to_grid};
-use fontcraft_model::{
+use glyphcraft_geom::{grid_step, round_to_grid};
+use glyphcraft_model::{
     Anchor, Annotation, Dimension, Font, Glyph, Guide, Hint, Image, KernTable, Layer, Params, Shape, ShapeAttrs, Transform, metric,
 };
-use fontcraft_plist::{Number, Str, Value};
+use glyphcraft_plist::{Number, Str, Value};
 
 use crate::error::ScaleError;
 
@@ -369,7 +369,7 @@ fn number_text(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_model::{AlignmentZone, Background, Component, KernFirst, LayerInfo, MasterKerning, Param, Path, Rare, StemDef};
+    use glyphcraft_model::{AlignmentZone, Background, Component, KernFirst, LayerInfo, MasterKerning, Param, Path, Rare, StemDef};
 
     fn font() -> Font {
         let mut font = Font::new("Scale");
@@ -397,7 +397,7 @@ mod tests {
         let m = &mut Arc::make_mut(&mut font.masters)[0];
         m.stem_values = vec![83.0];
         m.zones = vec![AlignmentZone { pos: 550.0, size: 13.0 }];
-        font.kerning = Arc::new(fontcraft_model::Kerning {
+        font.kerning = Arc::new(glyphcraft_model::Kerning {
             ltr: KernTable(vec![MasterKerning {
                 master: "m01".into(),
                 firsts: vec![KernFirst { first: "A".into(), seconds: vec![("B".into(), -37.0)] }],
@@ -446,9 +446,9 @@ mod tests {
         let info = Arc::make_mut(&mut font.info);
         info.params.0.push(Param::new("typoAscender", Value::Number(Number::int(100))));
         info.params.0.push(Param::new("Scale to UPM", Value::Number(Number::int(2048))));
-        let mut place = fontcraft_plist::Dict::new();
+        let mut place = glyphcraft_plist::Dict::new();
         place.insert("place", Value::String(Str::new("{10, 21}")));
-        let hint = Hint { family: fontcraft_model::Family::Glyphs, value: Value::Dict(place) };
+        let hint = Hint { family: glyphcraft_model::Family::Glyphs, value: Value::Dict(place) };
         font.glyph_mut("A").unwrap().layer_mut("m01").unwrap().info.hints.push(hint);
         let big = scale_font(&font, 2000).unwrap();
         assert_eq!(big.info.params.get("typoAscender"), Some(&Value::Number(Number::int(200))));

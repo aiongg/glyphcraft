@@ -10,7 +10,7 @@
 //! | On | `plugin.setEnabled` |
 //! | Install from File… | `plugin.installFromFile` without `path`: the file picker asks for a module or macro |
 //! | Reload | `pluginManager.reloadIndexes`, then the list is made again |
-//! | Website, Donate | `pluginManager.openWebsite`, `pluginManager.openDonationPage`: the entry's link in the browser, through `FontCraftApp::opener` |
+//! | Website, Donate | `pluginManager.openWebsite`, `pluginManager.openDonationPage`: the entry's link in the browser, through `GlyphCraftApp::opener` |
 //! | Preview | `pluginManager.enlargePreview`: the entry's screenshot, read or downloaded, under the list |
 //! | Indexes tab | the extension folders (Show: `file.showInFinder`), the log switch and the index list, each change a `settings.set` ([`IndexesModel`]; Settings › Extensions shows the same body) |
 //!
@@ -24,13 +24,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::extension_index::{Entry, IndexSource, MAX_INDEXES, parse_sources, redact};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::extension_index::{Entry, IndexSource, MAX_INDEXES, parse_sources, redact};
 use serde_json::{Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::extension_downloads::{self, sources_setting};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -225,7 +225,7 @@ pub struct IndexesModel {
 }
 
 /// The Indexes tab's model from the settings, the extension state and the downloads.
-pub fn indexes_model(app: &FontCraftApp) -> IndexesModel {
+pub fn indexes_model(app: &GlyphCraftApp) -> IndexesModel {
     let ext = app.session.extensions();
     let folder = |p: &Option<PathBuf>| p.as_ref().map(|p| p.display().to_string());
     let sources: Vec<IndexSource> = parse_sources(&sources_setting(app)).into_iter().take(MAX_INDEXES).collect();
@@ -325,7 +325,7 @@ impl ManagerView {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = &command.params;
     let text = |key: &str| params.get(key).and_then(Value::as_str);
     let view = &mut app.view.extensions.manager;
@@ -385,7 +385,7 @@ pub fn find_entry(session: &Session, id: &str) -> Option<(Entry, String)> {
 }
 
 /// Opens the entry's website or donation page with the app's opener, which takes only http(s) links.
-fn open_link(app: &mut FontCraftApp, command: &str, params: &Value) -> Result<(), String> {
+fn open_link(app: &mut GlyphCraftApp, command: &str, params: &Value) -> Result<(), String> {
     let id = params.get("id").and_then(Value::as_str).ok_or("give the entry's `id`")?;
     let (entry, _) = find_entry(&app.session, id).ok_or_else(|| format!("no extension index offers {id:?}"))?;
     let (link, what) = if command == "pluginManager.openWebsite" { (entry.homepage, "website") } else { (entry.funding, "donation page") };
@@ -412,7 +412,7 @@ fn fingerprint(session: &Session) -> u64 {
 }
 
 /// Marks the rows whose file is downloading; the list changes only when a mark does.
-fn mark_downloads(app: &mut FontCraftApp) {
+fn mark_downloads(app: &mut GlyphCraftApp) {
     let downloads = app.view.extensions.downloads.clone();
     let view = &mut app.view.extensions.manager;
     let mut moved = false;
@@ -427,7 +427,7 @@ fn mark_downloads(app: &mut FontCraftApp) {
 }
 
 /// Makes the list again while the window is open and the extensions or the filters changed since it was made.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     if !app.view.extensions.manager.open {
         return;
     }
@@ -479,16 +479,16 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::plugins::fixtures;
+    use glyphcraft_engine::plugins::fixtures;
 
     use super::*;
     use crate::app::Msg;
 
-    fn shell(app: &mut FontCraftApp, id: &str, params: Value) -> Result<Value, String> {
+    fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<Value, String> {
         app.run_now(Msg::Shell(CommandRef::with_params(id, params)), false)
     }
 
-    fn ids(app: &FontCraftApp) -> Vec<String> {
+    fn ids(app: &GlyphCraftApp) -> Vec<String> {
         app.view.extensions.manager.entries.iter().map(|e| e.id.clone()).collect()
     }
 
@@ -496,7 +496,7 @@ mod tests {
     /// and removal the engine commands make.
     #[test]
     fn extension_manager_lists_filters_and_follows_the_switch_and_removal() {
-        let mut app = FontCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
         for (id, kind) in [("box", "reporter"), ("square", "filter")] {
             let manifest = format!(r#"{{"id":"{id}","name":"{id} module","version":"2","kind":"{kind}","description":"draws a {id}"}}"#);
             let output = if kind == "filter" { json!({"shapes": []}) } else { json!({}) };
@@ -538,11 +538,11 @@ mod tests {
     /// they say why.
     #[test]
     fn extension_manager_opens_website_and_donation_links() {
-        use fontcraft_engine::extension_index::Index;
-        use fontcraft_engine::extensions::LoadedIndex;
+        use glyphcraft_engine::extension_index::Index;
+        use glyphcraft_engine::extensions::LoadedIndex;
 
-        let mut app = FontCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
-        let bytes = serde_json::to_vec(&json!({"format": "fontcraft.extensions", "version": 1, "entries": [{
+        let mut app = GlyphCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
+        let bytes = serde_json::to_vec(&json!({"format": "glyphcraft.extensions", "version": 1, "entries": [{
             "id": "tighten", "kind": "macro", "version": "1", "titles": {"en": "Tighten"}, "descriptions": {}, "vendor": "Test Foundry", "url": "tighten.fcmacro", "size": 10,
             "sha256": "0".repeat(64), "homepage": "https://example.com/home", "funding": "https://example.com/give money",
         }]}))

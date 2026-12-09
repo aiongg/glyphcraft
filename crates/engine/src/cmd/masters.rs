@@ -1,4 +1,4 @@
-//! Master commands: `font.master.list`, `.get`, `.set`, `.add`, `.duplicate`, `.remove`, `.reorder` and `.setIcon`, addressed through `fontcraft_fontinfo::target`.
+//! Master commands: `font.master.list`, `.get`, `.set`, `.add`, `.duplicate`, `.remove`, `.reorder` and `.setIcon`, addressed through `glyphcraft_fontinfo::target`.
 //!
 //! A master's data lives in three places: the [`Master`] itself, the layers tied to it in every
 //! glyph (its master layer and the special layers whose `master` is its id), and its entries in
@@ -9,8 +9,8 @@
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
-use fontcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target, value};
-use fontcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, metric};
+use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target, value};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, metric};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -695,7 +695,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// One warning for each parameter, at any level, whose value names one of `gone` by id or name.
 fn naming_params(font: &Font, gone: &[&Master]) -> Vec<String> {
-    let names_one = |prm: &fontcraft_model::Param| -> Option<String> {
+    let names_one = |prm: &glyphcraft_model::Param| -> Option<String> {
         if !PARAMS_NAMING_A_MASTER.contains(&prm.name.as_str()) {
             return None;
         }

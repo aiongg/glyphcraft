@@ -326,7 +326,7 @@ milestone = "M4"
 summary = "Deletes the selected glyphs after a confirmation dialog (Remove / Cancel). Applies to glyphs selected in Font View, to the glyph being edited in Edit View and to a Text-tool selection; the minus button at the bottom left of Font View does the same. Follow-up choices cover glyphs used as components and metrics keys that point at a deleted glyph."
 ref = "Font View › Deleting Glyphs"
 status = "handbook"
-notes = "The answers are parameters: without a needed `components` or `metricsKeys` answer the command refuses and names it; `confirm: false` changes nothing and returns what the dialog asks about (removeGlyph.confirm). Kerning pairs that name a removed glyph stay, as obsolete pairs until Clean Up removes them (kerning.obsoletePairs). Group membership leaves with the glyph. Documented, not yet observed. Release notes: deleting glyphs also clears width keys that name them (version 3, build 3091, updates.glyphsapp.com/Glyphs3.4-3434.html); FontCraft covers every metric field."
+notes = "The answers are parameters: without a needed `components` or `metricsKeys` answer the command refuses and names it; `confirm: false` changes nothing and returns what the dialog asks about (removeGlyph.confirm). Kerning pairs that name a removed glyph stay, as obsolete pairs until Clean Up removes them (kerning.obsoletePairs). Group membership leaves with the glyph. Documented, not yet observed. Release notes: deleting glyphs also clears width keys that name them (version 3, build 3091, updates.glyphsapp.com/Glyphs3.4-3434.html); GlyphCraft covers every metric field."
 guesses = [
   "Decompose replaces each component of a removed glyph with that glyph's shapes from the matching layer; components inside it that point at glyphs that stay remain components. Settled by observation.",
   "A metrics key points at a glyph when its formula starts with that glyph's name (=H, =|H, =O-4); the longest leading name that is a glyph wins, since names may contain hyphens. Settled by observation.",
@@ -376,7 +376,7 @@ milestone = "M4"
 summary = "Opens the Glyph Info window: a searchable, sortable table of every entry in the glyph database."
 ref = "Font View › Names & Unicode › Glyph Info Database"
 status = "handbook"
-notes = "The tutorial \"Adding glyphs to your font\" (glyphsapp.com/learn) lists the columns: glyph name, Unicode value, category, subcategory, script and composition. Multiple rows are selected with Shift or Cmd. The composition column is left out until M6 provides decomposition data. Documented, not yet observed. FontCraft: crates/ui/src/shell/glyph_info.rs; the table shows what glyphData.search returns for the search field and the sorted column, so the window and the headless query agree. Add to Font runs glyphInfo.addToFont with the selected names. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html): Next and Previous buttons (version 3, build 3169). Version 4 redesigned the window: better search, more information and the character shown in any installed font (news page \"Glyphs 4: Create. Love the process.\")."
+notes = "The tutorial \"Adding glyphs to your font\" (glyphsapp.com/learn) lists the columns: glyph name, Unicode value, category, subcategory, script and composition. Multiple rows are selected with Shift or Cmd. The composition column is left out until M6 provides decomposition data. Documented, not yet observed. GlyphCraft: crates/ui/src/shell/glyph_info.rs; the table shows what glyphData.search returns for the search field and the sorted column, so the window and the headless query agree. Add to Font runs glyphInfo.addToFont with the selected names. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html): Next and Previous buttons (version 3, build 3169). Version 4 redesigned the window: better search, more information and the character shown in any installed font (news page \"Glyphs 4: Create. Love the process.\")."
 guesses = [
   "The table adds a Description column (ours). Settled by observing the window.",
   "With an empty search field the table lists the whole database in the sorted order, up to the search's limit of 10,000 rows (the CJK ideographs past it are reached by searching). Settled by observing the window when it opens.",
@@ -875,7 +875,7 @@ milestone = "M4"
 summary = "Our query: returns the name each glyph will carry in an exported font, applying the per-glyph override, the database value, then the suffix and ligature rules, and falling back to the nice name."
 ref = "Font View › Glyph Properties › Production Name; fontc glyphs-reader glyphdata.rs"
 status = "inferred"
-notes = "Moved from M2 by the M4 plan, which the owner accepted (docs/plans/M4.md § 7 question 6): production names need the glyph database (M4); the M2 compiler writes source names. The resolution without the glyph's own override is GlyphData::production_name in crates/glyphdata (M4.1); the command reads the effective property of fontcraft_model::glyph_props (M4.2), so the glyph's own override comes first (M4.3)."
+notes = "Moved from M2 by the M4 plan, which the owner accepted (docs/plans/M4.md § 7 question 6): production names need the glyph database (M4); the M2 compiler writes source names. The resolution without the glyph's own override is GlyphData::production_name in crates/glyphdata (M4.1); the command reads the effective property of glyphcraft_model::glyph_props (M4.2), so the glyph's own override comes first (M4.3)."
 guesses = [
   "Our own query for agents; its answers must equal the names the oracles write (fontc and fontmake with production names on).",
 ]
@@ -1412,7 +1412,7 @@ milestone = "M4"
 summary = "Filters Font View by writing script and by language coverage sets. Only a short default list of scripts is shown, plus any script present in the font; custom entries can come from Groups.plist."
 ref = "Font View › Filtering Font View › Languages; Custom Categories & Languages"
 status = "handbook"
-notes = "Languages and their characters come from the Unicode CLDR exemplar characters (Unicode License v3), grouped by script and turned into glyph names through FontCraft's glyph database; they give the missing-glyph badges. This is the owner's decision (docs/plans/M4.md § 7 question 3): the reference's language lists are app data we may not use. Hyperglot is not used (GPL-3.0). Source: CLDR release-48-2 (commit 1129998), every common/main locale with its own main exemplar set, English names from en.xml; compiled by `cargo xtask glyphsets --generate` into crates/glyphdata/data/sets.bin (pins in xtask/glyphsets.toml). A language entry's path is languages/<script>/<locale id>, the id with `-` between subtags (de, sr-Latn, zh-Hant)."
+notes = "Languages and their characters come from the Unicode CLDR exemplar characters (Unicode License v3), grouped by script and turned into glyph names through GlyphCraft's glyph database; they give the missing-glyph badges. This is the owner's decision (docs/plans/M4.md § 7 question 3): the reference's language lists are app data we may not use. Hyperglot is not used (GPL-3.0). Source: CLDR release-48-2 (commit 1129998), every common/main locale with its own main exemplar set, English names from en.xml; compiled by `cargo xtask glyphsets --generate` into crates/glyphdata/data/sets.bin (pins in xtask/glyphsets.toml). A language entry's path is languages/<script>/<locale id>, the id with `-` between subtags (de, sr-Latn, zh-Hant)."
 guesses = [
   "A language requires its CLDR main exemplar characters only; the auxiliary, index, numbers and punctuation sets are not counted. Settled by comparing a language's badge total in the reference with its CLDR sets.",
   "CLDR lists letters in lowercase, so each character's single-character uppercase form is added (ß gets none; Georgian gets no Mtavruli capitals). Settled by observing whether the reference's badge for a Latin-script language counts capitals.",
@@ -1629,7 +1629,7 @@ milestone = "M5"
 summary = "Second dialog of glyph deletion, shown when metrics keys of remaining glyphs point at a deleted glyph."
 ref = "Font View › Deleting Glyphs"
 status = "handbook"
-notes = "FontCraft asks this as the `metricsKeys` pop-up menu of dialog.removeGlyph: Dissolve those keys (the default, the reference's Remove) runs glyph.removeGlyph with `metricsKeys: \"dissolve\"`, Keep them with `metricsKeys: \"keep\"`. The question names the glyphs whose keys point at a removed glyph. Documented, not yet observed."
+notes = "GlyphCraft asks this as the `metricsKeys` pop-up menu of dialog.removeGlyph: Dissolve those keys (the default, the reference's Remove) runs glyph.removeGlyph with `metricsKeys: \"dissolve\"`, Keep them with `metricsKeys: \"keep\"`. The question names the glyphs whose keys point at a removed glyph. Documented, not yet observed."
 
 [[panel]]
 id = "dialog.findAndReplaceGlyphNames"
@@ -1864,7 +1864,7 @@ milestone = "M9"
 summary = "A red top-left corner marks a glyph whose layers are not all compatible for interpolation."
 ref = "Font View › Grid View"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/panels/font_view/cells.rs, a triangle in the cell's top-left corner, hidden while Enforce Compatibility Check is present and off. The reason (the first difference of each pair of layers) is the cell's tooltip, and the status line's text while that glyph alone is selected. crates/ui/src/app/models/incompatibility.rs checks a large font in slices, the cells in view first; a cell not checked yet has no corner."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/panels/font_view/cells.rs, a triangle in the cell's top-left corner, hidden while Enforce Compatibility Check is present and off. The reason (the first difference of each pair of layers) is the cell's tooltip, and the status line's text while that glyph alone is selected. crates/ui/src/app/models/incompatibility.rs checks a large font in slices, the cells in view first; a cell not checked yet has no corner."
 guesses = [
   "The corner's legs are a seventh of the cell, 6 to 14 points, and it appears in Grid View only. Settle by comparing a screenshot of the reference app's grid at the smallest and the largest cell size, and its List View.",
 ]
@@ -2342,7 +2342,7 @@ milestone = "M4"
 summary = "A sidebar entry with a known full set shows a grey badge with glyphs present and glyphs expected when some are missing, a checkmark when all are present, and a plain count when no expected total is known."
 ref = "Font View › Filtering Font View › Categories; Adding From the Sidebar"
 status = "handbook"
-notes = "The expected glyphs are glyph names: a glyph with the character but another name counts as missing (developer's answer in the thread \"Sidebar 'Missing Glyphs' - conceptual flaw\", forum.glyphsapp.com/t/5422, 2016-11-21, version 2; Unicode lists were then only considered). FontCraft counts a glyph that has the character too (05 question 21)."
+notes = "The expected glyphs are glyph names: a glyph with the character but another name counts as missing (developer's answer in the thread \"Sidebar 'Missing Glyphs' - conceptual flaw\", forum.glyphsapp.com/t/5422, 2016-11-21, version 2; Unicode lists were then only considered). GlyphCraft counts a glyph that has the character too (05 question 21)."
 observe = [
   "In a font whose euro glyph is named Euro (with U+20AC), read the badge of Symbol › Currency or a language that needs it: is the glyph counted as missing?",
 ]
@@ -2356,7 +2356,7 @@ milestone = "M4"
 summary = "In Font View, edit.copy (Cmd+C) puts the selected glyphs, with all their data, on the clipboard so they can be pasted into another font file."
 ref = "Font View › Copying Glyphs Between Files"
 status = "handbook"
-notes = "edit.copy with `glyphs` returns the glyphs whole as JSON text (format fontcraft-glyphs) with the masters they belong to, the master shown and each master layer's side bearings, for edit.paste and edit.pasteSpecial. Documented, not yet observed."
+notes = "edit.copy with `glyphs` returns the glyphs whole as JSON text (format glyphcraft-glyphs) with the masters they belong to, the master shown and each master layer's side bearings, for edit.paste and edit.pasteSpecial. Documented, not yet observed."
 
 [[behavior]]
 id = "fontView.paste.glyphs"
@@ -2516,7 +2516,7 @@ milestone = "M4"
 summary = "Each database record carries: nice name, production name, Unicode value, components of composites, default anchors, marks shown in the mark cloud, script, category and subcategory. The published GlyphData.xml adds case, direction, description, alternative names and a legacy Unicode value."
 ref = "Font View › Names & Unicode › Glyph Info Database; GlyphsInfo GlyphData.xml"
 status = "handbook"
-notes = "FontCraft's built-in database is GlyphsInfo's GlyphData.xml and GlyphData_Ideographs.xml at a pinned commit, with the Adobe Glyph List and the Unicode Character Database for names GlyphsInfo lacks. This is the owner's decision (docs/plans/M4.md § 7 question 2): it is the only open data with the reference's names, categories and production names, and fontc and glyphsLib read the same file. Components, anchors and mark-cloud marks are not in the published data and stay empty unless custom data gives them. M4.1 bundles the data, with the AGL and Unicode 17.0 properties, as crates/glyphdata/data/glyphdata.bin (cargo xtask glyphdata --generate)."
+notes = "GlyphCraft's built-in database is GlyphsInfo's GlyphData.xml and GlyphData_Ideographs.xml at a pinned commit, with the Adobe Glyph List and the Unicode Character Database for names GlyphsInfo lacks. This is the owner's decision (docs/plans/M4.md § 7 question 2): it is the only open data with the reference's names, categories and production names, and fontc and glyphsLib read the same file. Components, anchors and mark-cloud marks are not in the published data and stay empty unless custom data gives them. M4.1 bundles the data, with the AGL and Unicode 17.0 properties, as crates/glyphdata/data/glyphdata.bin (cargo xtask glyphdata --generate)."
 
 [[behavior]]
 id = "glyphData.xmlAttributes"
@@ -2700,7 +2700,7 @@ notes = "crates/glyphdata reads custom files (GlyphData::with_custom): files lat
 guesses = [
   "A custom record replaces the built-in record of the same name as a whole: fields it leaves out are empty, not taken from the built-in record. Settled by observation.",
   "A file over a limit (16 MB, 200,000 records, 1,024 bytes per attribute value, two levels of elements) or with an entity declaration is rejected as a whole, as a file with broken XML is (note); attributes the format does not define are skipped with a warning.",
-  "The user's files are read once, when the window opens; a changed file applies at the next launch. FontCraft reads no system-wide folder.",
+  "The user's files are read once, when the window opens; a changed file applies at the next launch. GlyphCraft reads no system-wide folder.",
   "Beside a source file and in the Info folder beside it, every file named GlyphData*.xml is read, in name order, those beside the file first; at most 32 files of the user's and 32 of a document's. The reference also reads the user's Info folder and, from 4.0 build 3837, a system-wide one; the order between several files is not documented.",
 ]
 observe = [
@@ -2745,7 +2745,7 @@ milestone = "M4"
 summary = "For an underscore-joined name each part is resolved to its production name, or kept if it is already an AGLFN name; if any part is unknown, no production name is synthesised. If at least one part is a uniXXXX name and no part lies beyond the BMP, the parts collapse to uni followed by all the four-digit values; otherwise the parts are joined with underscores. The dot suffix is re-attached at the end."
 ref = "fontc glyphs-reader glyphdata.rs"
 status = "docs"
-notes = "Moved from M2 by the M4 plan, which the owner accepted (docs/plans/M4.md § 7 question 6): production names need the glyph database (M4). Built in crates/glyphdata (M4.1). A part whose production name has a dot (uni0C2D.half in bh_a-telugu) is joined as fontc joins it (uni0C2D.half0C05); glyphsLib uses the cleaned glyph name instead. The post-name comparison of M4.2 (docs/plans/M4.md › M4.2 results) finds no such ligature in the corpus, so the oracles do not settle it there; FontCraft follows fontc, the oracle for the reference's format. `cargo xtask glyphdata --check` agrees with fontc's glyphs-reader 1.0.0 on every name of its set and with glyphsLib 6.15.0 apart from the causes in crates/glyphdata/crosscheck/allow.toml."
+notes = "Moved from M2 by the M4 plan, which the owner accepted (docs/plans/M4.md § 7 question 6): production names need the glyph database (M4). Built in crates/glyphdata (M4.1). A part whose production name has a dot (uni0C2D.half in bh_a-telugu) is joined as fontc joins it (uni0C2D.half0C05); glyphsLib uses the cleaned glyph name instead. The post-name comparison of M4.2 (docs/plans/M4.md › M4.2 results) finds no such ligature in the corpus, so the oracles do not settle it there; GlyphCraft follows fontc, the oracle for the reference's format. `cargo xtask glyphdata --check` agrees with fontc's glyphs-reader 1.0.0 on every name of its set and with glyphsLib 6.15.0 apart from the causes in crates/glyphdata/crosscheck/allow.toml."
 guesses = [
   "A ligature part whose production name has a dot is joined as fontc joins it (bh_a-telugu → uni0C2D.half0C05), not replaced by the cleaned glyph name as glyphsLib does. Settled by exporting such a ligature from the reference app.",
 ]
@@ -3010,7 +3010,7 @@ milestone = "M4"
 summary = "Glyph-menu and Path-menu commands run from Font View act on every selected glyph, on the layer of the current master. Commands marked as master-wide act on all masters when Option is held."
 ref = "Font View › Batch-Processing › Batch Commands"
 status = "handbook"
-notes = "The shell fills `glyphs` from the Font View selection, and the layer parameter with Font View's master (`layer?`, `layers?`, `master?`, where the default is the first master), for every command whose targets include glyphs (`crates/ui/src/app/targets.rs`). A command on nodes, paths or one layer refuses with \"<label>: edit a glyph first\"; the glyph of the tab behind Font View is never a target, and the glyph panels show the one selected glyph, or nothing while several or none are selected (M4.35). Option for all masters is not wired to the key yet; the ForAllMasters commands do it. In `crates/ui`, a glyph command fired from the window (menu, shortcut, context menu, ui.menu.invoke) with no glyph in the edit view and nothing selected in Font View changes nothing and puts \"<label>: select a glyph first\" in the status line, as its dialog does (`FontCraftApp::fired`); Paste of a drawing refuses the same way, and a command whose `glyphs` default to every glyph refuses too. Commands with explicit parameters (`engine.execute`, the CLI) are unaffected."
+notes = "The shell fills `glyphs` from the Font View selection, and the layer parameter with Font View's master (`layer?`, `layers?`, `master?`, where the default is the first master), for every command whose targets include glyphs (`crates/ui/src/app/targets.rs`). A command on nodes, paths or one layer refuses with \"<label>: edit a glyph first\"; the glyph of the tab behind Font View is never a target, and the glyph panels show the one selected glyph, or nothing while several or none are selected (M4.35). Option for all masters is not wired to the key yet; the ForAllMasters commands do it. In `crates/ui`, a glyph command fired from the window (menu, shortcut, context menu, ui.menu.invoke) with no glyph in the edit view and nothing selected in Font View changes nothing and puts \"<label>: select a glyph first\" in the status line, as its dialog does (`GlyphCraftApp::fired`); Paste of a drawing refuses the same way, and a command whose `glyphs` default to every glyph refuses too. Commands with explicit parameters (`engine.execute`, the CLI) are unaffected."
 guesses = [
   "With no glyph shown and nothing selected, a glyph command refuses with a status message instead of acting on the font's first glyph or on every glyph; whether the reference greys such menu items out would settle it.",
 ]
@@ -3133,7 +3133,7 @@ milestone = "M3"
 summary = "Path → Remove Overlap (Cmd+Shift+O) merges overlapping paths in all selected glyphs; with Option on all masters."
 ref = "Font View › Batch-Processing › Batch Commands"
 status = "handbook"
-notes = "FontCraft: the `glyphs` form of path.removeOverlap (and path.removeOverlapForAllMasters); locked glyphs and layers that cannot be done, one taking longer than 5 s included, are listed in `skipped`."
+notes = "GlyphCraft: the `glyphs` form of path.removeOverlap (and path.removeOverlapForAllMasters); locked glyphs and layers that cannot be done, one taking longer than 5 s included, are listed in `skipped`."
 
 [[behavior]]
 id = "fontView.batch.transformations"
@@ -3267,7 +3267,7 @@ ref = "Font View › Filtering Font View › Search Field"
 status = "handbook"
 notes = "Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html): the search takes more than one name part (version 3, build 3201), and a search by character also finds its unencoded alternates (build 3193). How the parts are separated and combined is not stated."
 guesses = [
-  "A plain term matches names and notes by substring; it matches a code point when it is four to six hexadecimal digits (optionally after U+ or 0x) equal to it, and a character when it is that one character. Shorter hexadecimal terms such as FE only match names, so a term like a does not also find every code point containing A. The reference also takes several name parts and finds the unencoded alternates of a character (note), which FontCraft does not yet (05 question 22). Settled by observing a search for 00FE and for FE.",
+  "A plain term matches names and notes by substring; it matches a code point when it is four to six hexadecimal digits (optionally after U+ or 0x) equal to it, and a character when it is that one character. Shorter hexadecimal terms such as FE only match names, so a term like a does not also find every code point containing A. The reference also takes several name parts and finds the unencoded alternates of a character (note), which GlyphCraft does not yet (05 question 22). Settled by observing a search for 00FE and for FE.",
 ]
 observe = [
   "Search `FE`, `00FE`, `U+00FE`, `þ`, `thorn alt` and `þ` in a font with thorn and thorn.alt: note the glyphs found each time.",
@@ -3475,7 +3475,7 @@ milestone = "M9"
 summary = "Rule Master Compatible is true when the glyph's master layers can be interpolated."
 ref = "Font View › Filtering Font View › Smart Filters"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: the engine computes the incompatible glyphs with the same check as interpolation.checkCompatibility (its default scope, special layers included) and hands them to the rule (Env::with_incompatible); the predicate key masterCompatible reads the same set. The window asks with knownCompatibility: while a large font is still being checked, glyphs without an answer count as compatible, and the lists are made again when the last answer is in."
+notes = "Documented, not yet observed. GlyphCraft: the engine computes the incompatible glyphs with the same check as interpolation.checkCompatibility (its default scope, special layers included) and hands them to the rule (Env::with_incompatible); the predicate key masterCompatible reads the same set. The window asks with knownCompatibility: while a large font is still being checked, glyphs without an answer count as compatible, and the lists are made again when the last answer is in."
 
 [[behavior]]
 id = "smartFilter.rule.exportGlyph"
@@ -3519,7 +3519,7 @@ milestone = "M10"
 summary = "Rule Has PostScript Hints is true when the layer of the selected master carries manually placed PostScript hints."
 ref = "Font View › Filtering Font View › Smart Filters"
 status = "handbook"
-notes = "Documented, not yet observed. Implemented (M10.31) as property `hasPostScriptHints`, predicate spelling `layer.hasPostScriptHints`. A PostScript hint is a stored hint whose type is a stem, a top ghost or a bottom ghost, by name or by the number older files store: the hints the CFF export writes for the glyph (`fontcraft_hinting::ps::has_ps_hints`)."
+notes = "Documented, not yet observed. Implemented (M10.31) as property `hasPostScriptHints`, predicate spelling `layer.hasPostScriptHints`. A PostScript hint is a stored hint whose type is a stem, a top ghost or a bottom ghost, by name or by the number older files store: the hints the CFF export writes for the glyph (`glyphcraft_hinting::ps::has_ps_hints`)."
 
 [[behavior]]
 id = "smartFilter.rule.hasTrueTypeHints"
@@ -3528,7 +3528,7 @@ milestone = "M10"
 summary = "Rule Has TrueType Hints is true when the layer of the selected master carries manually placed TrueType hints."
 ref = "Font View › Filtering Font View › Smart Filters"
 status = "handbook"
-notes = "Documented, not yet observed. Implemented (M10.31) as property `hasTrueTypeHints`, predicate spelling `layer.hasTrueTypeHints`. A TrueType hint is a stored Snap, Stem, Shift, Interpolate or Delta instruction that names the points its type needs: the instructions the Instructor and the TrueType export read (`fontcraft_hinting::tt::tt_instructions`)."
+notes = "Documented, not yet observed. Implemented (M10.31) as property `hasTrueTypeHints`, predicate spelling `layer.hasTrueTypeHints`. A TrueType hint is a stored Snap, Stem, Shift, Interpolate or Delta instruction that names the points its type needs: the instructions the Instructor and the TrueType export read (`glyphcraft_hinting::tt::tt_instructions`)."
 guesses = ["A TrueType hint left without its points (its nodes were deleted, so it is never compiled) does not count; a reference font with such a hint, filtered by this rule, would show whether it does."]
 observe = ["T3: add a TrueType Stem to a glyph, delete one of its two nodes, then add a smart filter Has TrueType Hints is true; note whether the glyph is shown."]
 
@@ -3578,7 +3578,7 @@ milestone = "M9"
 summary = "Rule Has Special Layers is true when the glyph has any special layer (the layer kinds beyond plain master and backup layers, as defined in the layers chapter)."
 ref = "Font View › Filtering Font View › Smart Filters"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: true when any layer is an intermediate, alternate, colour or smart-glyph layer, the same test as the predicate key hasSpecialLayers."
+notes = "Documented, not yet observed. GlyphCraft: true when any layer is an intermediate, alternate, colour or smart-glyph layer, the same test as the predicate key hasSpecialLayers."
 
 [[behavior]]
 id = "smartFilter.rule.hasCustomGlyphInfo"
@@ -3772,7 +3772,7 @@ milestone = "M4"
 summary = "Without a custom order, glyphs are ordered by sort name, where a glyph's sort name is its own override, else the database value, else its glyph name. The same order is used in Font View and in exported fonts."
 ref = "Font View › Glyph Order; Sort Name; GlyphsSDK GlyphsFileFormatv3.md; tutorials \"Alter the glyph order in Font view\" and \"Roll your own glyph data\" (glyphsapp.com/learn)"
 status = "handbook"
-notes = "The tutorials say the default orders glyphs alphabetically within their category, and that glyph data can change it with sortName. Documented, not yet observed. The owner chose to keep a file's stored order and place new glyphs by the sort key (docs/plans/M4.md § 7 question 5); the key follows the release notes and the tutorial where they say (script first, alphabetical within a category, a sort name in the name's place), the rest is our guess (below). The key is GlyphData::sort_key in crates/glyphdata; fontcraft_model::glyph_order gives the order and fontcraft_model::insertion_index a new glyph's place (glyph.newGlyph uses it). Export reads the same order (Font::resolve, M4.2). Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html and updates.glyphsapp.com/Glyphs3.4-3434.html): glyphs sort by script first (4.0, build 3844); Font View puts punctuation and numbers in a group per script (version 3, builds 3327 and 3328; 4.0, build 3826). The tutorial \"Roll your own glyph data\" says a sort name takes the place of the name in the alphabetical order within the category (`Az` moves AE behind the accented A) (05 question 23). With a glyphOrder parameter, glyphs it does not name follow the listed ones, sorted (developer's answer, thread \"Alternate glyph position/order in font window\", forum.glyphsapp.com/t/27889, 2023-11-16)."
+notes = "The tutorials say the default orders glyphs alphabetically within their category, and that glyph data can change it with sortName. Documented, not yet observed. The owner chose to keep a file's stored order and place new glyphs by the sort key (docs/plans/M4.md § 7 question 5); the key follows the release notes and the tutorial where they say (script first, alphabetical within a category, a sort name in the name's place), the rest is our guess (below). The key is GlyphData::sort_key in crates/glyphdata; glyphcraft_model::glyph_order gives the order and glyphcraft_model::insertion_index a new glyph's place (glyph.newGlyph uses it). Export reads the same order (Font::resolve, M4.2). Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html and updates.glyphsapp.com/Glyphs3.4-3434.html): glyphs sort by script first (4.0, build 3844); Font View puts punctuation and numbers in a group per script (version 3, builds 3327 and 3328; 4.0, build 3826). The tutorial \"Roll your own glyph data\" says a sort name takes the place of the name in the alphabetical order within the category (`Az` moves AE behind the accented A) (05 question 23). With a glyphOrder parameter, glyphs it does not name follow the listed ones, sorted (developer's answer, thread \"Alternate glyph position/order in font window\", forum.glyphsapp.com/t/27889, 2023-11-16)."
 guesses = [
   "An opened file keeps its stored glyph order, which is the order the oracles compile; only glyphs added later, renamed, or given a sort name move to the place the sort key gives. Settled by observing where the reference puts a new glyph (05 question 2).",
   "The published data has no sort names and the order of the scripts and of the categories is not documented, so these parts of the key are ours: the scripts in the order Latin, Greek, Cyrillic, the others by name, then glyphs without one; in a script the categories in the order Letter, Number, Punctuation, Symbol, Separator, Mark, then glyphs without one; suffixed glyphs after the run of base glyphs, or right after their base with Keep Alternates Next to Base Glyph on (05 question 23).",
@@ -3882,7 +3882,7 @@ milestone = "M3"
 summary = "Moves every node, handle, anchor and component offset of the targeted layers to the nearest position on the font's grid (whole units unless the grid spacing says otherwise). In Edit View, with a selection, it rounds only the selected points."
 ref = "Font View › Batch-Processing; Font Info › Other Settings (grid)"
 status = "handbook"
-notes = "The handbook's grid section says the command rounds the selected points; documented, not yet observed. FontCraft: with `points` or `segments` (the window passes the Edit View selection) only those nodes move, with the handles next to each selected on-curve node and every node of each selected segment. `incompatible` is always empty, as path.tidyUpPaths returns it: rounding adds, removes or retypes no point."
+notes = "The handbook's grid section says the command rounds the selected points; documented, not yet observed. GlyphCraft: with `points` or `segments` (the window passes the Edit View selection) only those nodes move, with the handles next to each selected on-curve node and every node of each selected segment. `incompatible` is always empty, as path.tidyUpPaths returns it: rounding adds, removes or retypes no point."
 guesses = [
   "A font whose grid is off (spacing 0) rounds to whole units.",
   "With a selection, the handles next to a selected on-curve node are rounded with it.",
@@ -3976,7 +3976,7 @@ observe = [
 ]
 
 # ───────────────────── Glyph Data Editor (M12 planning pass, our own rows) ─────────────────────
-# What the reference vendor's free glyph-data companion tool does, folded into FontCraft: a
+# What the reference vendor's free glyph-data companion tool does, folded into GlyphCraft: a
 # window over crates/glyphdata that creates and edits custom GlyphData.xml files.
 
 [[panel]]

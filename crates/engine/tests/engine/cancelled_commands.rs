@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use fontcraft_engine::{EngineError, Result, Session, work};
-use fontcraft_testkit::rect;
+use glyphcraft_engine::{EngineError, Result, Session, work};
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -16,7 +16,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-cancelled-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cancelled-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -93,7 +93,7 @@ fn an_accepted_cancel_undoes_a_command_that_could_have_written_files_but_did_not
 fn a_cancel_after_files_or_extensions_changed_is_too_late() {
     let dir = folder("extensions");
     let mut s = Session::with_document();
-    assert!(fontcraft_engine::extensions::open_folders(s.extensions_mut(), Some(&dir), false).is_empty());
+    assert!(glyphcraft_engine::extensions::open_folders(s.extensions_mut(), Some(&dir), false).is_empty());
     run(&mut s, "script.recordMacro", json!({"action": "start"}));
     run(&mut s, "glyph.newGlyph", json!({"name": "one.test"}));
     let (result, accepted) = cancelled_at_the_clock(&mut s, "script.recordMacro", &json!({"action": "stop", "name": "Kept"}));
@@ -123,14 +123,14 @@ fn a_macro_that_fails_or_is_cancelled_names_the_files_its_steps_wrote() {
             {"command": "glyph.newGlyph", "params": last},
         ]}})
     };
-    let failed = s.execute("script.run", &script("kept.fontcraft", json!({"name": 7}))).unwrap_err().to_string();
-    assert!(failed.contains("stay: ") && failed.contains("kept.fontcraft"), "{failed}");
-    assert!(dir.join("kept.fontcraft").exists());
+    let failed = s.execute("script.run", &script("kept.glyphcraft", json!({"name": 7}))).unwrap_err().to_string();
+    assert!(failed.contains("stay: ") && failed.contains("kept.glyphcraft"), "{failed}");
+    assert!(dir.join("kept.glyphcraft").exists());
     assert_eq!(s.inspect(), before);
 
-    let (result, _) = cancelled_at_the_clock(&mut s, "script.run", &script("also-kept.fontcraft", json!({"name": "one.test"})));
+    let (result, _) = cancelled_at_the_clock(&mut s, "script.run", &script("also-kept.glyphcraft", json!({"name": "one.test"})));
     let cancelled = result.unwrap_err().to_string();
-    assert!(cancelled.contains("stay: ") && cancelled.contains("also-kept.fontcraft"), "{cancelled}");
+    assert!(cancelled.contains("stay: ") && cancelled.contains("also-kept.glyphcraft"), "{cancelled}");
     assert_eq!(s.inspect(), before);
     std::fs::remove_dir_all(&dir).unwrap();
 }

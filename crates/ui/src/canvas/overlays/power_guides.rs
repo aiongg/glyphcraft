@@ -6,15 +6,15 @@
 //! | markers (`guide.addMarkers`) | short ticks across the guide, `guide_marker_tick` each side |
 //! | a power guide (`guide.makePowerGuide`) | a rhombus at its knob, and a faint dashed line from each node it holds to the guide |
 //!
-//! The data is the guide's (`fontcraft_model::guide_data`). Colours are the guide's own where it has one, else
+//! The data is the guide's (`glyphcraft_model::guide_data`). Colours are the guide's own where it has one, else
 //! `guide_local` or `guide_global`. A global guide's links to the edited glyph show while its master layer's
 //! foreground is edited; links to other glyphs never show here.
 
 use egui::{Color32, Pos2, Shape, Stroke};
-use fontcraft_engine::model::guide_data::{self, Link};
-use fontcraft_engine::model::guide_follow::placed_x;
-use fontcraft_engine::model::{Guide, Layer, Shape as ModelShape};
-use fontcraft_geom::{Point, Vec2};
+use glyphcraft_engine::model::guide_data::{self, Link};
+use glyphcraft_engine::model::guide_follow::placed_x;
+use glyphcraft_engine::model::{Guide, Layer, Shape as ModelShape};
+use glyphcraft_geom::{Point, Vec2};
 
 use super::Drawn;
 use super::guides::{clip, parse_color};
@@ -134,28 +134,28 @@ mod tests {
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
     use egui::{LayerId, Painter, Pos2, Rect, Shape};
-    use fontcraft_engine::Session;
-    use fontcraft_geom::Point;
+    use glyphcraft_engine::Session;
+    use glyphcraft_geom::Point;
     use serde_json::{Value, json};
 
     use super::super::tokens::OverlayTokens;
     use super::super::{OverlayWords, Painted};
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
     use crate::canvas::camera::Camera;
     use crate::canvas::layers::PaintCx;
     use crate::canvas::paint::CanvasWords;
 
     const RECT: Rect = Rect { min: Pos2::ZERO, max: Pos2 { x: 1000.0, y: 800.0 } };
 
-    fn run(app: &mut FontCraftApp, id: &str, params: Value) {
+    fn run(app: &mut GlyphCraftApp, id: &str, params: Value) {
         let r = app.run_now(Msg::run(id, params), false);
         assert!(r.is_ok(), "{id}: {r:?}");
     }
 
     /// Glyph A with a 200-unit square from (100, 100) and a level guide along its top edge, shown at one point per
     /// unit.
-    fn app() -> FontCraftApp {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    fn app() -> GlyphCraftApp {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
         app.drain();
         run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200}));
@@ -165,13 +165,13 @@ mod tests {
         app
     }
 
-    fn camera(app: &FontCraftApp) -> Camera {
+    fn camera(app: &GlyphCraftApp) -> Camera {
         let mut view = app.view.canvas;
         view.rect = RECT;
         Camera::new(view, app.models.canvas.glyph.as_ref().map_or(0.0, |g| g.ascender))
     }
 
-    fn drawn(app: &FontCraftApp) -> Vec<Shape> {
+    fn drawn(app: &GlyphCraftApp) -> Vec<Shape> {
         let painter = Painter::new(egui::Context::default(), LayerId::background(), RECT);
         let (words, overlay_words) = (CanvasWords::default(), OverlayWords::default());
         let cx = PaintCx {

@@ -4,9 +4,9 @@
 //! projection and skips the work while the stamp and the selection stay.
 
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::color::palette::{self as color_palette, Palettes};
-use fontcraft_engine::model::{Color, Dimension, GradientKind, Shape, ShapeAttrs};
-use fontcraft_tools::Selection;
+use glyphcraft_engine::color::palette::{self as color_palette, Palettes};
+use glyphcraft_engine::model::{Color, Dimension, GradientKind, Shape, ShapeAttrs};
+use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
 
 use super::palette::Targets;
@@ -140,7 +140,7 @@ fn attributes(cx: &ProjectCx<'_>, selection: &Selection) -> Option<AttributesMod
     if attrs.is_empty() {
         return None;
     }
-    let spec = fontcraft_engine::find_command("attributes.setFillColor")?;
+    let spec = glyphcraft_engine::find_command("attributes.setFillColor")?;
     let mut t = targets::selection_targets(&scene, selection, spec);
     t.remove("points");
     t.insert("shapes".into(), json!(paths));
@@ -155,7 +155,7 @@ fn attributes(cx: &ProjectCx<'_>, selection: &Selection) -> Option<AttributesMod
                 .collect()
         })
         .unwrap_or_default();
-    let shadow = |s: Option<&fontcraft_engine::model::Shadow>| s.map(|s| ShadowLine { blur: s.blur, x: s.offset[0], y: s.offset[1] });
+    let shadow = |s: Option<&glyphcraft_engine::model::Shadow>| s.map(|s| ShadowLine { blur: s.blur, x: s.offset[0], y: s.offset[1] });
     let first = attrs.first();
     Some(AttributesModel {
         targets: Some(Targets { json: Value::Object(t).to_string(), ..Default::default() }),

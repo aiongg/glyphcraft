@@ -19,9 +19,9 @@
 #![forbid(unsafe_code)]
 
 /// The container crate, for callers that wrap fonts as well as open them.
-pub use fontcraft_container as container;
-pub use fontcraft_container::woff::WoffTable;
-pub use fontcraft_container::woff2::Woff2Directory;
+pub use glyphcraft_container as container;
+pub use glyphcraft_container::woff::WoffTable;
+pub use glyphcraft_container::woff2::Woff2Directory;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -37,8 +37,8 @@ pub mod type1;
 pub mod variable;
 pub use gpos_kern::{MAX_CLASS_RECORDS, MAX_KERN_PAIRS};
 
-use fontcraft_model::plist::{Array, Dict, Layout, Str, Value};
-use fontcraft_model::{
+use glyphcraft_model::plist::{Array, Dict, Layout, Str, Value};
+use glyphcraft_model::{
     Component, Family, Font, Glyph, GlyphTable, Layer, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Path, Shape, Source,
     SourceFormat, Transform, metric,
 };
@@ -51,7 +51,7 @@ use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::StringId;
 
 /// Largest uncompressed font accepted, in bytes (WOFF and WOFF2 data is decompressed up to this).
-pub use fontcraft_container::MAX_SFNT;
+pub use glyphcraft_container::MAX_SFNT;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DecompileError {
@@ -62,35 +62,35 @@ pub enum DecompileError {
     #[error("the collection has no font number {face}")]
     NoSuchFace { face: u32 },
     #[error(transparent)]
-    Model(#[from] fontcraft_model::ModelError),
+    Model(#[from] glyphcraft_model::ModelError),
     /// A function whose package has not been written yet.
     #[error("{0} is not available yet")]
     NotYetImplemented(&'static str),
 }
 
-fn container(e: fontcraft_container::Error) -> DecompileError {
+fn container(e: glyphcraft_container::Error) -> DecompileError {
     DecompileError::Unreadable(e.to_string())
 }
 
 /// The table directory of a WOFF 1 file, in directory order.
 pub fn woff_directory(woff: &[u8]) -> Result<Vec<WoffTable>, DecompileError> {
-    fontcraft_container::woff::directory(woff).map_err(container)
+    glyphcraft_container::woff::directory(woff).map_err(container)
 }
 
-/// The sfnt a WOFF 1 file wraps (`fontcraft_container::woff::decode`).
+/// The sfnt a WOFF 1 file wraps (`glyphcraft_container::woff::decode`).
 pub fn woff_to_sfnt(woff: &[u8]) -> Result<Vec<u8>, DecompileError> {
-    fontcraft_container::woff::decode(woff).map(|u| u.sfnt).map_err(container)
+    glyphcraft_container::woff::decode(woff).map(|u| u.sfnt).map_err(container)
 }
 
 /// The header and table directory of a WOFF2 file.
 pub fn woff2_directory(woff2: &[u8]) -> Result<Woff2Directory, DecompileError> {
-    fontcraft_container::woff2::directory(woff2).map_err(container)
+    glyphcraft_container::woff2::directory(woff2).map_err(container)
 }
 
 /// The sfnt (or collection) inside `bytes`: WOFF and WOFF2 files are unwrapped, anything else is
-/// returned as it is (`fontcraft_container::to_sfnt`).
+/// returned as it is (`glyphcraft_container::to_sfnt`).
 pub fn to_sfnt(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>, DecompileError> {
-    fontcraft_container::to_sfnt(bytes).map_err(container)
+    glyphcraft_container::to_sfnt(bytes).map_err(container)
 }
 
 /// A document read from a compiled font, and what was left out.
@@ -323,7 +323,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     let version_minor = ((revision.fract() * 1000.0).round()).clamp(0.0, f64::from(u16::MAX)) as u16;
 
     // The glyph order, as the reference records it for an opened binary.
-    let mut extra = fontcraft_model::Extra::new();
+    let mut extra = glyphcraft_model::Extra::new();
     let mut param = Dict::new();
     param.insert("name", Value::String("glyphOrder".into()));
     param.insert(

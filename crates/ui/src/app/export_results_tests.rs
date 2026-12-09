@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::{Group, reveal_msg};
@@ -10,7 +10,7 @@ use crate::app::Msg;
 use crate::testing::TestApp;
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-results-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-results-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

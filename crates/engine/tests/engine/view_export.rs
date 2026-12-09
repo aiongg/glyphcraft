@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use base64::Engine as _;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, p: Value) -> Value {
@@ -52,7 +52,7 @@ fn window_contents_export_as_filled_pdf_and_editing_svg() {
     assert_eq!(svg.matches("stroke=\"#2fa86b\"").count(), 2, "{svg}");
 
     // PDF: filled glyphs, each marked with its name, at the size asked for.
-    let dir = std::env::temp_dir().join(format!("fontcraft-window-export-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-window-export-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("window.pdf");
     let out = run(&mut s, json!({"text": "A/A\n/A", "format": "pdf", "size": 100, "path": file}));

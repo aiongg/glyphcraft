@@ -21,17 +21,17 @@ craft::ui::words! {
     /// The words of the Hinting Preview.
     pub struct WaterfallWords {
         /// The scale control.
-        scale: "fontcraftHintingWaterfall.scale" = "Scale";
+        scale: "glyphcraftHintingWaterfall.scale" = "Scale";
         /// The 1x scale.
-        one: "fontcraftHintingWaterfall.one" = "1×";
+        one: "glyphcraftHintingWaterfall.one" = "1×";
         /// The 2x scale.
-        two: "fontcraftHintingWaterfall.two" = "2×";
+        two: "glyphcraftHintingWaterfall.two" = "2×";
         /// The 4x scale.
-        four: "fontcraftHintingWaterfall.four" = "4×";
+        four: "glyphcraftHintingWaterfall.four" = "4×";
         /// Shown without a glyph.
-        no_glyph: "fontcraftHintingWaterfall.noGlyph" = "No glyph to preview.";
+        no_glyph: "glyphcraftHintingWaterfall.noGlyph" = "No glyph to preview.";
         /// The rows cannot be drawn.
-        failed: template "fontcraftHintingWaterfall.failed" = "The Hinting Preview cannot be drawn: {error}";
+        failed: template "glyphcraftHintingWaterfall.failed" = "The Hinting Preview cannot be drawn: {error}";
     }
 }
 
@@ -87,7 +87,7 @@ fn pixels(ui: &mut Ui, key: u64, row: &WaterfallRow, scale: u8) {
         return;
     }
     let image = || ColorImage::from_rgba_premultiplied([row.width as usize, row.height as usize], &row.pixels);
-    let texture = TextureCache::texture_with(ui.ctx(), ("fontcraftHintingWaterfall", key, row.ppem), TextureOptions::NEAREST, image);
+    let texture = TextureCache::texture_with(ui.ctx(), ("glyphcraftHintingWaterfall", key, row.ppem), TextureOptions::NEAREST, image);
     // White is the identity tint: the texture's own colours show.
     ui.painter().image(texture, rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
 }

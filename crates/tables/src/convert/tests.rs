@@ -5,7 +5,7 @@
 
 use super::outline::{Seg, TtContour, encode_simple};
 use super::*;
-use fontcraft_cff::PathOp;
+use glyphcraft_cff::PathOp;
 
 pub(super) fn be16(v: u16) -> [u8; 2] {
     v.to_be_bytes()
@@ -98,15 +98,15 @@ pub(super) fn cff_font() -> SfntFont {
         PathOp::CurveTo((250.0, 600.0), (300.0, 500.0), (300.0, 350.0)),
         PathOp::CurveTo((300.0, 200.0), (250.0, 100.0), (100.0, 100.0)),
     ];
-    let cff = fontcraft_cff::Font {
+    let cff = glyphcraft_cff::Font {
         name: "Test-Regular".into(),
         glyphs: vec![
-            fontcraft_cff::Glyph { name: ".notdef".into(), advance: 500.0, path: Vec::new(), hints: None },
-            fontcraft_cff::Glyph { name: "O".into(), advance: 500.0, path: o, hints: None },
+            glyphcraft_cff::Glyph { name: ".notdef".into(), advance: 500.0, path: Vec::new(), hints: None },
+            glyphcraft_cff::Glyph { name: "O".into(), advance: 500.0, path: o, hints: None },
         ],
-        ..fontcraft_cff::Font::default()
+        ..glyphcraft_cff::Font::default()
     };
-    font.insert(*b"CFF ", fontcraft_cff::build(&cff).unwrap().table);
+    font.insert(*b"CFF ", glyphcraft_cff::build(&cff).unwrap().table);
     let (post, _) = post_table(None, PostFormat::NoNames, &[]).unwrap();
     font.insert(*b"post", post);
     font
@@ -357,7 +357,7 @@ fn cid_keying_draws_seac_glyphs_out() {
         cs(&[(&[100.0, 150.5, 20.0, 65.0, 194.0], 14)]),
     ];
     font.insert(CFF, cff_table::test_table(&[".notdef", "A", "acute", "Aacute"], charstrings, &[]));
-    let ros = fontcraft_cff::cid::Ros { registry: "Adobe".into(), ordering: "Identity".into(), supplement: 0 };
+    let ros = glyphcraft_cff::cid::Ros { registry: "Adobe".into(), ordering: "Identity".into(), supplement: 0 };
     let result =
         convert_with(&font, &ConvertOptions { cid_keyed: Some(ros), subroutinize: Some(false), ..ConvertOptions::new(ConvertTarget::Cff) }).unwrap();
     let keyed = result.font.unwrap();
@@ -498,16 +498,16 @@ fn nested_subroutines_past_the_memory_limit_are_refused_by_the_converter() {
 }
 
 /// Measures a full CJK font against the charstring memory and point limits, and prints the peaks:
-/// `FONTCRAFT_CJK_FONT=/path/to/font.otf cargo test -p fontcraft-tables --lib a_full_cjk_font -- --ignored --nocapture`.
+/// `GLYPHCRAFT_CJK_FONT=/path/to/font.otf cargo test -p glyphcraft-tables --lib a_full_cjk_font -- --ignored --nocapture`.
 /// A variable CFF2 font is read by the instancer; a CFF or static CFF2 font is converted to
 /// TrueType and to the other CFF flavour.
 #[test]
-#[ignore = "reads the CJK font named by FONTCRAFT_CJK_FONT"]
+#[ignore = "reads the CJK font named by GLYPHCRAFT_CJK_FONT"]
 fn a_full_cjk_font_fits_the_charstring_and_point_limits() {
     use crate::limits::{CHARSTRING_PEAK, MAX_CHARSTRING_MEMORY};
     use std::cell::Cell;
-    let Some(path) = std::env::var_os("FONTCRAFT_CJK_FONT") else {
-        eprintln!("FONTCRAFT_CJK_FONT is not set: nothing measured");
+    let Some(path) = std::env::var_os("GLYPHCRAFT_CJK_FONT") else {
+        eprintln!("GLYPHCRAFT_CJK_FONT is not set: nothing measured");
         return;
     };
     // MAX_CHARSTRING_MEMORY on a 32-bit target, which the font must fit twice over.
@@ -585,7 +585,7 @@ fn optimizing_for_speed_leaves_no_subroutines_and_refuses_subroutinizing() {
     let ttf = truetype_font();
     let options = ConvertOptions { optimize_for_speed: true, ..ConvertOptions::new(ConvertTarget::Cff) };
     let otf = convert_with(&ttf, &options).unwrap().font.unwrap();
-    let s = fontcraft_cff::subr::charstrings_of_table(otf.get(CFF).unwrap(), false).unwrap();
+    let s = glyphcraft_cff::subr::charstrings_of_table(otf.get(CFF).unwrap(), false).unwrap();
     assert!(s.global_subrs.is_empty() && s.local_subrs.iter().all(|l| l.is_empty()));
     let both = ConvertOptions { subroutinize: Some(true), ..options };
     assert!(matches!(convert_with(&ttf, &both), Err(TablesError::BadOptions(_))));

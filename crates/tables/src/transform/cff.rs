@@ -58,7 +58,7 @@ pub(super) fn scale_upem_within(data: &[u8], cff2: bool, factor: f64, max_bytes:
     if !factor.is_finite() || factor <= 0.0 {
         return Err(TablesError::BadOptions(format!("{factor} is not a scale factor")));
     }
-    let flat = fontcraft_cff::subr::desubroutinize_table_within(data, cff2, max_bytes).map_err(subr_error)?;
+    let flat = glyphcraft_cff::subr::desubroutinize_table_within(data, cff2, max_bytes).map_err(subr_error)?;
     let mut memory = CharstringMemory::new(max_bytes);
     memory.charge(flat.len())?;
     let mut table = Table::read(&flat, cff2)?;
@@ -163,8 +163,8 @@ pub(super) fn in_glyph(e: TablesError, gid: usize) -> TablesError {
     }
 }
 
-pub(super) fn subr_error(e: fontcraft_cff::subr::SubrError) -> TablesError {
-    use fontcraft_cff::subr::SubrError;
+pub(super) fn subr_error(e: glyphcraft_cff::subr::SubrError) -> TablesError {
+    use glyphcraft_cff::subr::SubrError;
     match e {
         SubrError::Invalid(m) => TablesError::Invalid(format!("the CFF data is damaged: {m}")),
         SubrError::Unsupported(m) => TablesError::Unsupported(m),

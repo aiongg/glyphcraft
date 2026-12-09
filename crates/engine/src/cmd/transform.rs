@@ -14,14 +14,14 @@ use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use fontcraft_geom::{Affine, Point, Rect, Shape as _, Vec2, round_point};
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::guide_follow::{can_place, edit_placed, placed, placed_x};
-use fontcraft_model::{
+use glyphcraft_geom::{Affine, Point, Rect, Shape as _, Vec2, round_point};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::guide_follow::{can_place, edit_placed, placed, placed_x};
+use glyphcraft_model::{
     Font, Guide, Layer, LayerParts, LayerSide, MAX_COORDINATE, MAX_GLYPHS, Master, Metrics, Node, NodeKind, Shape, Transform, metric,
 };
-use fontcraft_pathops as po;
-use fontcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
+use glyphcraft_pathops as po;
+use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
 use serde_json::{Map, Value, json};
 
 use super::common::{grid, in_range, master_metrics};
@@ -550,7 +550,7 @@ fn shape_box(font: &Font, master: &str, shape: &Shape) -> Option<Rect> {
     match shape {
         Shape::Path(p) => match p.to_bez() {
             Ok(b) if !b.elements().is_empty() => Some(b.bounding_box()),
-            _ => fontcraft_geom::bounds(p.nodes.iter().map(Node::point)),
+            _ => glyphcraft_geom::bounds(p.nodes.iter().map(Node::point)),
         },
         Shape::Component(c) => match font.component_outline(c, master) {
             Ok(b) if !b.elements().is_empty() => Some(b.bounding_box()),
@@ -576,21 +576,21 @@ fn union(a: Option<Rect>, b: Option<Rect>) -> Option<Rect> {
 /// points and whole shapes, then anchors, guides and annotations. For a whole layer, the shapes
 /// alone, or the anchors when it has no shapes.
 pub fn selection_box(font: &Font, master: &Master, parts: LayerParts, sel: &Selection) -> Option<Rect> {
-    let points = fontcraft_geom::bounds(sel.named_points.iter().filter_map(|(s, n)| parts.node(*s, *n)).map(Node::point));
+    let points = glyphcraft_geom::bounds(sel.named_points.iter().filter_map(|(s, n)| parts.node(*s, *n)).map(Node::point));
     let shapes = sel.shapes.iter().filter_map(|i| parts.shapes.get(*i)).filter_map(|s| shape_box(font, &master.id, s)).reduce(|a, b| a.union(b));
-    let anchors = fontcraft_geom::bounds(sel.anchors.iter().filter_map(|i| parts.anchors.get(*i)).map(|a| Point::new(a.x, a.y)));
+    let anchors = glyphcraft_geom::bounds(sel.anchors.iter().filter_map(|i| parts.anchors.get(*i)).map(|a| Point::new(a.x, a.y)));
     let main = union(points, shapes);
     if sel.whole_layer {
         return main.or(anchors);
     }
-    let guides = fontcraft_geom::bounds(
+    let guides = glyphcraft_geom::bounds(
         sel.local_guides
             .iter()
             .filter_map(|i| parts.guides.get(*i))
             .chain(sel.global_guides.iter().filter_map(|i| master.guides.get(*i)))
             .map(|g| Point::new(placed_x(g, parts.width), g.y)),
     );
-    let notes = fontcraft_geom::bounds(sel.annotations.iter().filter_map(|i| parts.annotations.get(*i)).map(|a| Point::new(a.x, a.y)));
+    let notes = glyphcraft_geom::bounds(sel.annotations.iter().filter_map(|i| parts.annotations.get(*i)).map(|a| Point::new(a.x, a.y)));
     union(union(main, anchors), union(guides, notes))
 }
 
@@ -1426,7 +1426,7 @@ fn align_in(font: &mut Font, p: &Params, t: &Targets, axis: AlignAxis, origin: O
     if positions.len() < 2 {
         return Ok(none());
     }
-    let Some(bounds) = fontcraft_geom::bounds(positions.iter().copied()) else { return Ok(none()) };
+    let Some(bounds) = glyphcraft_geom::bounds(positions.iter().copied()) else { return Ok(none()) };
     let on_x = match axis {
         AlignAxis::X => true,
         AlignAxis::Y => false,

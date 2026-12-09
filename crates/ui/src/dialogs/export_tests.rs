@@ -5,23 +5,23 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use craft::host::{Host, PickKind, Picked, ScriptedFiles};
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::control;
 use crate::dialogs::form;
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-fn fails(app: &mut FontCraftApp, method: &str, params: Value) -> String {
+fn fails(app: &mut GlyphCraftApp, method: &str, params: Value) -> String {
     control::dispatch(app, method, &params).expect_err(&format!("{method} should fail"))
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-export-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-export-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
@@ -33,10 +33,10 @@ fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 }
 
 /// Glyph A with a square, shown in the glyph panels; the host's chooser answers with `answers`.
-fn drawn_with(answers: Vec<Picked>) -> (FontCraftApp, Arc<ScriptedFiles>) {
+fn drawn_with(answers: Vec<Picked>) -> (GlyphCraftApp, Arc<ScriptedFiles>) {
     let chooser = Arc::new(ScriptedFiles::answering(answers));
     let host = Host::builder(APP).files(chooser.clone()).build();
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
     app.session.execute("glyph.newGlyph", &json!({"name": "A"})).ok();
     app.session.execute("path.addRectangle", &json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200})).unwrap();
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
@@ -44,11 +44,11 @@ fn drawn_with(answers: Vec<Picked>) -> (FontCraftApp, Arc<ScriptedFiles>) {
     (app, chooser)
 }
 
-fn drawn() -> FontCraftApp {
+fn drawn() -> GlyphCraftApp {
     drawn_with(Vec::new()).0
 }
 
-fn export(app: &mut FontCraftApp, params: Value) -> Value {
+fn export(app: &mut GlyphCraftApp, params: Value) -> Value {
     call(app, "engine.execute", json!({"command": "file.export", "params": params}));
     call(app, "ui.dialog.inspect", json!({}))
 }

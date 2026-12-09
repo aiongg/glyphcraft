@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-compile"
-description = "FontCraft font compiler: source model to OpenType binaries (L3)"
+name = "glyphcraft-compile"
+description = "GlyphCraft font compiler: source model to OpenType binaries (L3)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,21 +11,21 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-autohint.workspace = true
-fontcraft-cff.workspace = true
-fontcraft-color.workspace = true
-fontcraft-components.workspace = true
-fontcraft-fea.workspace = true
-fontcraft-features.workspace = true
-fontcraft-fontinfo.workspace = true
-fontcraft-geom.workspace = true
-fontcraft-interp.workspace = true
-fontcraft-hinting.workspace = true
-fontcraft-imagery.workspace = true
-fontcraft-model.workspace = true
-fontcraft-pathops.workspace = true
-fontcraft-spacing.workspace = true
-fontcraft-ttasm.workspace = true
+glyphcraft-autohint.workspace = true
+glyphcraft-cff.workspace = true
+glyphcraft-color.workspace = true
+glyphcraft-components.workspace = true
+glyphcraft-fea.workspace = true
+glyphcraft-features.workspace = true
+glyphcraft-fontinfo.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-interp.workspace = true
+glyphcraft-hinting.workspace = true
+glyphcraft-imagery.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-pathops.workspace = true
+glyphcraft-spacing.workspace = true
+glyphcraft-ttasm.workspace = true
 read-fonts.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true

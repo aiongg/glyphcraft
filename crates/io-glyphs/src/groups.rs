@@ -10,8 +10,8 @@
 
 use std::borrow::Cow;
 
-use fontcraft_model::{Font, Group, Snippet, UserData};
-use fontcraft_plist::{Str, Value};
+use glyphcraft_model::{Font, Group, Snippet, UserData};
+use glyphcraft_plist::{Str, Value};
 
 use crate::design::same_text;
 use crate::{list, string};

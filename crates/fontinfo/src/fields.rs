@@ -10,7 +10,7 @@
 //! `font.info.setLocalizedValue`, `font.properties`, `master.properties`, `instance.properties`
 //! (M7.3).
 
-use fontcraft_model::{DEFAULT_LANGUAGE, MAX_NAME_LEN, language_id};
+use glyphcraft_model::{DEFAULT_LANGUAGE, MAX_NAME_LEN, language_id};
 
 use crate::catalog::Scopes;
 use crate::error::ValueError;

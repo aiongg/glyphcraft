@@ -9,15 +9,15 @@
 //! these commands; they have no shortcut of their own, so the letters stay the tools' elsewhere.
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::hinting::settings::main_master;
-use fontcraft_engine::hinting::{MAX_LAYER_HINTS, PsHint, ps_hints, tt_instructions};
-use fontcraft_engine::model::{Font, Layer};
-use fontcraft_tools::tt_instructor::TtDirection;
-use fontcraft_tools::{Item, Selection};
+use glyphcraft_engine::hinting::settings::main_master;
+use glyphcraft_engine::hinting::{MAX_LAYER_HINTS, PsHint, ps_hints, tt_instructions};
+use glyphcraft_engine::model::{Font, Layer};
+use glyphcraft_tools::tt_instructor::TtDirection;
+use glyphcraft_tools::{Item, Selection};
 use serde_json::Value;
 
 use super::{MAX_PPM, MIN_PPM, RenderingIntent, ReviewState, SelectedInstructions, clamp_ppm, hinting_direction, ps_marks};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -130,7 +130,7 @@ fn text<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = &command.params;
     match command.id.as_str() {
         "view.showHints" => {
@@ -209,7 +209,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// `hint.ps.selectNextHint` and `hint.ps.selectPreviousHint`.
-fn step(app: &mut FontCraftApp, forward: bool) -> Result<(), String> {
+fn step(app: &mut GlyphCraftApp, forward: bool) -> Result<(), String> {
     crate::canvas::tools::apply::sync(app);
     let marks = ps_marks(&mut app.session, &app.view);
     if !marks.shown {
@@ -232,7 +232,7 @@ enum Mode {
     Toggle,
 }
 
-fn select_instructions(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+fn select_instructions(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let Some(Value::Array(given)) = params.get("instructions") else {
         return Err("`instructions` must be a list of positions in the instruction list".into());
     };
@@ -309,7 +309,7 @@ fn direction_name(horizontal: bool) -> &'static str {
 }
 
 /// `hint.ps.reviewHints`.
-fn review(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+fn review(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     if flag(params, "open")? == Some(false) {
         app.view.hinting.review.open = false;
         return Ok(());

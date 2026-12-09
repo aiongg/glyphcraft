@@ -1,4 +1,4 @@
-# The command-line tool suite: `fontcraft-cli`
+# The command-line tool suite: `glyphcraft-cli`
 
 Design of the subcommand set, its shared conventions, the mapping from every option of the reference
 command-line tools (AFDKO, fontTools, fontmake, fontc) to ours, what is left out, and how each subcommand
@@ -8,7 +8,7 @@ is tested against a reference tool. Rows: `spec/inventory/20-cli.toml` (`[[cli]]
 Shape of the command line:
 
 ```
-fontcraft-cli <subcommand> [<action>] <inputs>... [options]
+glyphcraft-cli <subcommand> [<action>] <inputs>... [options]
 ```
 
 Thirty top-level subcommands replace roughly seventy reference programs and scripts. Subcommands that bundle
@@ -128,7 +128,7 @@ be piped. A run with `-o -` prints its messages on standard error. A binary resu
 was asked for, the run stops with a usage error. This allows pipelines such as
 
 ```
-fontcraft-cli subset Font.ttf --text-file page.txt -o - | fontcraft-cli woff compress - -o Font.woff2
+glyphcraft-cli subset Font.ttf --text-file page.txt -o - | glyphcraft-cli woff compress - -o Font.woff2
 ```
 
 ### Several inputs (`cli.global.batch`, `.responseFiles`)
@@ -174,7 +174,7 @@ a file. Each line carries the level, the input it concerns and, for compiled fon
 name, so interleaved output from parallel jobs stays attributable:
 
 ```
-fontcraft-cli: warning: Font.ttf: no 'GPOS' table
+glyphcraft-cli: warning: Font.ttf: no 'GPOS' table
 ```
 
 `--color auto|always|never` colours the level names. `--timing` prints per-stage times at the end;
@@ -251,7 +251,7 @@ Commands defined in other inventory files and reused here: `autohint.ps.run`, `a
 Each section gives the usage line, behaviour the options alone do not convey, and the mapping from reference options to ours. The full option list with one-line meanings is the `options` field of the matching `[[cli]]` row in `spec/inventory/20-cli.toml`. Every subcommand also takes the global options described under *Conventions*.
 
 `cargo xtask cli-options` counts the mapping tables against what the binary accepts
-(`fontcraft-cli commands --cli --json`) and writes `docs/cli-options.md`. It reads each **Ours** cell this way:
+(`glyphcraft-cli commands --cli --json`) and writes `docs/cli-options.md`. It reads each **Ours** cell this way:
 
 - Options are the words that start with `--`, and `-x` with one letter. `same` means the reference option's
   own spelling. `--no-x` is accepted when `--x` is a switch.
@@ -267,7 +267,7 @@ Each section gives the usage line, behaviour the options alone do not convey, an
 Compiles sources into binary fonts: static TTF or OTF per instance or master and variable TTF (gvar) or CFF2, each plain or wrapped as WOFF or WOFF2, static CFF2, and interpolatable masters. Sources are a native project, a .glyphs file or package, a designspace or a UFO; later also a bare outline font (CFF, CFF2, TrueType, Type 1) that receives the remaining OpenType tables from a feature file and name data. Without --format a source with one master yields a static TTF and one with several masters and an axis a variable TTF.
 
 ```
-fontcraft-cli compile SOURCE... [--format FMT]... [--container plain|woff|woff2]... [-o PATH | --output-dir DIR] [options]
+glyphcraft-cli compile SOURCE... [--format FMT]... [--container plain|woff|woff2]... [-o PATH | --output-dir DIR] [options]
 ```
 
 **What it does.** `compile` is the one entry point for every route from source to binary. The route is
@@ -495,10 +495,10 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 
 ### `oracle`
 
-Development aid for differential testing: compiles each source with FontCraft and with a reference compiler found on PATH (or takes an already built reference font), normalises both results and reports per table how similar they are. With --corpus it runs over a list of source repositories and writes a JSON and HTML summary. It is a shell around font.compile and font.diff and is not needed to produce fonts.
+Development aid for differential testing: compiles each source with GlyphCraft and with a reference compiler found on PATH (or takes an already built reference font), normalises both results and reports per table how similar they are. With --corpus it runs over a list of source repositories and writes a JSON and HTML summary. It is a shell around font.compile and font.diff and is not needed to produce fonts.
 
 ```
-fontcraft-cli oracle SOURCE... --against fontmake|fontc|makeotf|FONT [--output-dir DIR] [options]
+glyphcraft-cli oracle SOURCE... --against fontmake|fontc|makeotf|FONT [--output-dir DIR] [options]
 ```
 
 `oracle` exists so that the comparison method in the *Oracles* section can be run with one command by a
@@ -543,7 +543,7 @@ run with `--rebuild ours` reports it again instead of rebuilding.
 Writes the contents of a font as text: every table or chosen tables, as TTX-compatible XML, JSON, a readable report or hex. Tables can be shown in named views (raw fields, a friendlier listing, feature-file syntax, kerning pairs and so on), and the font program can be listed per glyph. A Type 1 font is dumped as its decrypted, readable text.
 
 ```
-fontcraft-cli dump FONT... [-t TAG[=VIEW]]... [-x TAG]... [--format ttx|json|text|hex] [--split tables|glyphs] [-o PATH]
+glyphcraft-cli dump FONT... [-t TAG[=VIEW]]... [-x TAG]... [--format ttx|json|text|hex] [--split tables|glyphs] [-o PATH]
 ```
 
 **Formats.** `ttx` writes the XML dialect of fontTools so that dumps from either tool can be compared and
@@ -653,7 +653,7 @@ Engine command: `font.dumpTables`.
 Prints a one-screen description of a font or source: format and flavour, names, version, units per em, glyph count, vertical metrics, style flags, tables with sizes, cmap subtables, layout scripts and features, variation axes and named instances, colour and hinting presence, and the members of a collection. For a designspace or other source it lists masters and instances with their indices.
 
 ```
-fontcraft-cli info INPUT... [--section NAME,...] [--json]
+glyphcraft-cli info INPUT... [--section NAME,...] [--json]
 ```
 
 The output is text, one block per input: the path, then each section with its fields indented
@@ -694,7 +694,7 @@ Engine command: `font.inspect`.
 Group of actions that treat a font as a set of opaque tables: list the directory, pull tables out as raw bytes, put raw tables in, remove tables, verify and repair checksums, merge tables from an XML dump, and rewrite the file in the recommended table order. Without an action it lists.
 
 ```
-fontcraft-cli tables list|extract|add|delete|edit|copy|checksum|import|reorder FONT [args]
+glyphcraft-cli tables list|extract|add|delete|edit|copy|checksum|import|reorder FONT [args]
 ```
 
 All editing actions rewrite the whole file: tables are copied in the order the OpenType specification
@@ -713,7 +713,7 @@ between members stay shared unless the edited member changes them.
 Lists the table directory: sfnt version, number of tables, and for each table its tag, checksum, offset and length, in file order. For a collection it lists every member and marks shared tables; for WOFF/WOFF2 it adds the compressed length.
 
 ```
-fontcraft-cli tables list FONT... [--sort file|tag|size] [--face N|all] [--json]
+glyphcraft-cli tables list FONT... [--sort file|tag|size] [--face N|all] [--json]
 ```
 
 The text output gives, per font or collection member, a line with the path, format, sfnt version
@@ -734,7 +734,7 @@ Engine command: `tables.list`.
 Copies the raw bytes of the named tables to files. The default file name is the font's name without its extension, a period and the tag; TAG=FILE names the file explicitly. The font is not changed.
 
 ```
-fontcraft-cli tables extract FONT TAG[=FILE]... [--output-dir DIR]
+glyphcraft-cli tables extract FONT TAG[=FILE]... [--output-dir DIR]
 ```
 
 Engine command: `tables.extract`.
@@ -748,7 +748,7 @@ Engine command: `tables.extract`.
 Adds each named table from a file of raw bytes, replacing a table of the same tag if the font has one, and rewrites the font with fresh checksums.
 
 ```
-fontcraft-cli tables add FONT TAG=FILE... [-o OUT | --in-place]
+glyphcraft-cli tables add FONT TAG=FILE... [-o OUT | --in-place]
 ```
 
 Engine command: `tables.add`.
@@ -762,7 +762,7 @@ Engine command: `tables.add`.
 Removes the named tables and rewrites the font with fresh checksums. Naming a table the font does not have is a warning, not an error.
 
 ```
-fontcraft-cli tables delete FONT TAG... [-o OUT | --in-place]
+glyphcraft-cli tables delete FONT TAG... [-o OUT | --in-place]
 ```
 
 Engine command: `tables.delete`.
@@ -776,7 +776,7 @@ Engine command: `tables.delete`.
 Performs extraction, deletion and addition in one pass over the file, always in that order regardless of how the options are written, so a table can be saved, removed and replaced in a single call.
 
 ```
-fontcraft-cli tables edit FONT [--extract TAG[=FILE],...] [--delete TAG,...] [--add TAG=FILE,...] [-o OUT | --in-place]
+glyphcraft-cli tables edit FONT [--extract TAG[=FILE],...] [--delete TAG,...] [--add TAG=FILE,...] [-o OUT | --in-place]
 ```
 
 Engine command: `tables.edit`.
@@ -793,7 +793,7 @@ Engine command: `tables.edit`.
 Copies the named tables from one font into another without an intermediate file; it is tables add with the bytes read from the first font. The written font is TO (or OUT).
 
 ```
-fontcraft-cli tables copy FROM TO TAG... [-o OUT | --in-place]
+glyphcraft-cli tables copy FROM TO TAG... [-o OUT | --in-place]
 ```
 
 Engine command: `tables.add`.
@@ -807,7 +807,7 @@ Engine command: `tables.add`.
 Verifies every table checksum and the whole-font checksum adjustment in head and reports mismatches; exit status 1 when any is wrong. With --fix it rewrites the font with correct values, which also reorders tables and recomputes the directory search fields.
 
 ```
-fontcraft-cli tables checksum FONT... [--fix] [-o OUT | --in-place]
+glyphcraft-cli tables checksum FONT... [--fix] [-o OUT | --in-place]
 ```
 
 Engine command: `tables.checksum`.
@@ -822,7 +822,7 @@ Engine command: `tables.checksum`.
 Compiles the tables found in one or more XML dumps and places them in an existing font, replacing tables of the same tag and leaving all others untouched. Useful for patching metadata tables with a hand-edited dump.
 
 ```
-fontcraft-cli tables import FONT DUMP.ttx... [-o OUT | --in-place]
+glyphcraft-cli tables import FONT DUMP.ttx... [-o OUT | --in-place]
 ```
 
 Engine command: `tables.importTtx`.
@@ -838,7 +838,7 @@ Engine command: `tables.importTtx`.
 Rewrites the font with its tables in the order the OpenType specification recommends for its flavour, or in an explicit order; tables not named keep their relative order after the named ones.
 
 ```
-fontcraft-cli tables reorder FONT [--order recommended|TAG,...] [-o OUT | --in-place]
+glyphcraft-cli tables reorder FONT [--order recommended|TAG,...] [-o OUT | --in-place]
 ```
 
 Engine command: `tables.reorder`.
@@ -856,7 +856,7 @@ with their names. It is our own subcommand, after the reference vendor's free ta
 Table Viewer window shows the same tree and compares two fonts through `diff`.
 
 ```
-fontcraft-cli tables show FONT [TAG...] [--path PATH] [--depth N] [--offsets] [--format json|text]
+glyphcraft-cli tables show FONT [TAG...] [--path PATH] [--depth N] [--offsets] [--format json|text]
 ```
 
 - `--path GPOS.lookupList.lookups[3]` narrows the output to one record or field.
@@ -874,7 +874,7 @@ fonts built in code.
 Group of actions on the glyph set as a list: show index, name, CID and code points; rename glyphs; change the glyph order. Subsetting is the separate subcommand subset. Without an action it lists.
 
 ```
-fontcraft-cli glyphs list|rename|reorder FONT [args]
+glyphcraft-cli glyphs list|rename|reorder FONT [args]
 ```
 
 | Reference tool | Reference option | Ours | Note |
@@ -886,7 +886,7 @@ fontcraft-cli glyphs list|rename|reorder FONT [args]
 Lists the glyphs in glyph order with index, name, code points and optionally advance, bounding box and kind (empty, simple or composite). The default is spot's `-n` listing of index and name, `[GID]=<NAME>` items wrapped into lines; `--one-per-line` puts one item on each line (spot `-nc`); `--columns` prints one `glyph[GID] {FIELD,...}` row per glyph (tx `-dump -4`); `--json` prints the engine result.
 
 ```
-fontcraft-cli glyphs list FONT [--one-per-line | --columns COLS] [--glyphs SELECTOR] [--exclude-glyphs SELECTOR] [--names source --goadb FILE] [--json]
+glyphcraft-cli glyphs list FONT [--one-per-line | --columns COLS] [--glyphs SELECTOR] [--exclude-glyphs SELECTOR] [--names source --goadb FILE] [--json]
 ```
 
 Engine command: `font.listGlyphs`.
@@ -903,7 +903,7 @@ Engine command: `font.listGlyphs`.
 Renames glyphs everywhere they are referenced: outline table, post or CFF names, and for sources also components, kerning, groups and feature code. Names come from a GOADB (source name to final name), a two-column map, the production-name rules, or pairs on the command line. Renaming two glyphs to the same name is an error.
 
 ```
-fontcraft-cli glyphs rename FONT (--goadb FILE | --map FILE | --production-names | OLD=NEW...) [-o OUT | --in-place]
+glyphcraft-cli glyphs rename FONT (--goadb FILE | --map FILE | --production-names | OLD=NEW...) [-o OUT | --in-place]
 ```
 
 Engine command: `font.renameGlyphs`.
@@ -920,7 +920,7 @@ Engine command: `font.renameGlyphs`.
 Changes the glyph order of a font and rewrites everything indexed by glyph: outlines, metrics, cmap, coverage and class tables in GDEF/GSUB/GPOS, variation data, colour tables. The new order must contain every glyph exactly once, except that glyphs left unnamed keep their relative order at the end; .notdef stays at index 0.
 
 ```
-fontcraft-cli glyphs reorder FONT (--order-file FILE | --goadb FILE | --sort KEY | NAME...) [-o OUT | --in-place]
+glyphcraft-cli glyphs reorder FONT (--order-file FILE | --goadb FILE | --sort KEY | NAME...) [-o OUT | --in-place]
 ```
 
 Engine command: `font.reorderGlyphs`.
@@ -936,7 +936,7 @@ Engine command: `font.reorderGlyphs`.
 Reports glyph metrics computed from the outlines: per glyph the identity, advance width and exact bounding box, optionally side bearings, the font-wide bounding box with the glyphs that set each edge, the kerning pair list, and shape statistics (area, centre of mass, slant). It can also write an AFM file.
 
 ```
-fontcraft-cli metrics FONT... [--format text|json|csv|afm] [--precision integer|real] [--aggregate-bbox] [--kerning] [--statistics] [--glyphs SELECTOR]
+glyphcraft-cli metrics FONT... [--format text|json|csv|afm] [--precision integer|real] [--aggregate-bbox] [--kerning] [--statistics] [--glyphs SELECTOR]
 ```
 
 Bounding boxes are computed from the curves themselves, not from control points, so they are exact; the
@@ -972,7 +972,7 @@ Engine command: `font.reportMetrics`.
 Rewrites a font or source in another format while keeping its content: between outline flavours (CFF, CFF2, TrueType), between container and bare forms (OTF, bare CFF, Type 1 PFA/PFB, decrypted Type 1 text, TTX XML), from binary to UFO, and between source formats (native, .glyphs, UFO 2/3, designspace). Converting to the format the input already has re-reads and re-writes it, which normalises the file.
 
 ```
-fontcraft-cli convert INPUT... --to FORMAT [-o PATH | --output-dir DIR] [options]
+glyphcraft-cli convert INPUT... --to FORMAT [-o PATH | --output-dir DIR] [options]
 ```
 
 **Scope.** `convert` never changes what the font *is*: the glyph set, metrics, layout behaviour and names
@@ -1142,7 +1142,7 @@ Engine command: `font.convert`.
 Reduces a font to chosen glyphs and removes everything that becomes unreachable: cmap entries, layout rules, variation data, names, hint tables. The kept set starts from glyph names, glyph indices, code points or text, and is closed over components and over the substitutions of the retained layout features. Defaults follow pyftsubset, which aims at small web fonts; each trimming step can be switched off.
 
 ```
-fontcraft-cli subset FONT... [GLYPH...] [--unicodes LIST] [--text STRING] [--glyphs LIST] [--gids LIST] [options] [-o OUT]
+glyphcraft-cli subset FONT... [GLYPH...] [--unicodes LIST] [--text STRING] [--glyphs LIST] [--gids LIST] [options] [-o OUT]
 ```
 
 **Glyph set.** The initial set is the union of every selection option. It is then closed over: composite
@@ -1188,10 +1188,10 @@ compatibility.
 **Variable components.** The closure follows `glyf` components and `VARC` components in one work list.
 pyftsubset closes over `VARC` first and `glyf` second, so when only a `glyf` composite reaches a `VARC`
 glyph, it keeps that glyph without the glyphs its variable components name, and then fails to write the
-table. FontCraft keeps those glyphs too, so the subset can be written. A subset that never mixes the two
+table. GlyphCraft keeps those glyphs too, so the subset can be written. A subset that never mixes the two
 tables this way keeps the same glyphs as pyftsubset.
 
-**Sources.** `subset` also works on `.glyphs`, `.glyphspackage`, `.fontcraft`, UFO and designspace
+**Sources.** `subset` also works on `.glyphs`, `.glyphspackage`, `.glyphcraft`, UFO and designspace
 input, and writes the result in the same format (`FONT.subset.EXT`). The selection options work as on a
 compiled font; `--gids` counts positions in the glyph order, and `--export-flags` keeps only the glyphs
 the source exports. The closure adds `.notdef` (when the source has one), the components of every layer
@@ -1276,7 +1276,7 @@ Engine command: `font.subset`.
 Produces an instance of a variable design: from a variable font, a static font or a variable font with fewer or narrower axes; from a designspace or other multi-master source, interpolated UFO or binary instances. Each axis can be pinned to a value, limited to a range, dropped at its default or left alone.
 
 ```
-fontcraft-cli instance INPUT [AXIS=LOC...] [--named REGEX | --all | --index LIST] [--static] [--to same|ttf|otf|ufo] [-o OUT | --output-dir DIR]
+glyphcraft-cli instance INPUT [AXIS=LOC...] [--named REGEX | --all | --index LIST] [--static] [--to same|ttf|otf|ufo] [-o OUT | --output-dir DIR]
 ```
 
 **Variable font in, font out.** With every axis pinned (or `--static`) the result is a static font:
@@ -1308,14 +1308,14 @@ point where the old default lands and at the segment map's interior points, when
 pinned axis whose final coordinate no longer depends on another axis leaves `fvar` and `avar`, and the
 variation tables are instanced at that coordinate; any other pinned axis stays as a hidden axis whose
 range is the pinned value. The instancer also drops variation regions the new ranges cannot reach and
-re-packs the store; neither changes a value, and FontCraft does neither.
+re-packs the store; neither changes a value, and GlyphCraft does neither.
 
 **`VARC`.** An axis a `VARC` table uses (in its variation regions, its axis-range conditions or its axis
 index lists) cannot be pinned or limited; the instance is refused with a message, as varLib.instancer
 refuses it. Other axes can be, and the table's axis indexes are renumbered when axes leave `fvar`. Its
 variation data does not change.
 
-**Variable `COLR`.** varLib.instancer leaves `COLR` as it is. FontCraft instances it as the instancer
+**Variable `COLR`.** varLib.instancer leaves `COLR` as it is. GlyphCraft instances it as the instancer
 instances `GDEF`: the store is rebased, and each varied field of a paint, colour stop or clip box takes
 the delta the location folds into the default, rounded, in the field's own units. A static instance, or
 a partial one that leaves no region, drops the store and the delta-set index map and sets every
@@ -1393,7 +1393,7 @@ Engine command: `font.instantiate`.
 Combines several fonts into one. Font-wide data comes from the first font; glyphs are added from the others, optionally only those listed in a per-font map file that can also rename them. Depending on --layout, the cmap and layout tables of all fonts are merged as well, or only the first font's are kept. The output has the format of the first font unless --to says otherwise.
 
 ```
-fontcraft-cli merge FONT [--map FILE] [--glyphs LIST] FONT [--map FILE] ... -o OUT [options]
+glyphcraft-cli merge FONT [--map FILE] [--glyphs LIST] FONT [--map FILE] ... -o OUT [options]
 ```
 
 Two reference tools merge in different ways and `merge` covers both.
@@ -1436,7 +1436,7 @@ observed.
 
 | Option | What `merge` does |
 |---|---|
-| inputs | Type 1 fonts and bare CFF tables are read as CFF fonts. When the first FONT is one, the result is a bare CFF table (FontCraft writes no Type 1). |
+| inputs | Type 1 fonts and bare CFF tables are read as CFF fonts. When the first FONT is one, the result is a bare CFF table (GlyphCraft writes no Type 1). |
 | CID-keyed result | Made when `--cid-info` is given, a map has numeric output names, or the first font is CID-keyed. Glyphs are addressed by CID and sorted by CID; CID 0 (`.notdef`) must be among them. A name-keyed font needs a map; a CID-keyed font without one keeps its CIDs. `--duplicates rename` is refused. |
 | Font DICTs | Each input Font DICT becomes one Font DICT of the result with its own Private DICT, so charstrings, widths and hints are copied unchanged. A name-keyed font gives one, a CID-keyed font one for each Font DICT the merge takes glyphs from. |
 | `--cid-info` | A cidfontinfo file (`Key value` lines, text in parentheses). Required: FontName, FullName, FamilyName, Weight, version, Registry, Ordering, Supplement, AdobeCopyright. Optional: Trademark, XUID. Other keys are ignored. Without the file, a CID-keyed first font gives the ROS and name; otherwise the result is `Adobe-Identity-0`, named after the first font. |
@@ -1451,7 +1451,7 @@ The CFF-only options are refused on TrueType fonts; map headers are ignored ther
 
 **Variable fonts.** fontTools' merge has no rule for variation tables: it drops them and keeps the
 default outlines. `merge` keeps variable TrueType fonts variable when they share their axes. The rules
-are FontCraft's own:
+are GlyphCraft's own:
 
 | Table | Rule |
 |---|---|
@@ -1495,7 +1495,7 @@ Engine command: `font.merge`.
 Applies one affine transformation to every glyph of a font (rotation, shift, scale, slant or an explicit matrix), or changes the units per em and scales the whole font to match. A per-glyph table can rename glyphs and set individual offsets and advance widths, which is how rotated copies of Latin glyphs are produced for vertical CJK text.
 
 ```
-fontcraft-cli transform FONT [--rotate DEG] [--translate X,Y] [--scale SX[,SY]] [--slant DEG] [--matrix A,B,C,D,E,F] [--upem N] [--glyph-table FILE] [--widths auto|keep|transform|em] [-o OUT]
+glyphcraft-cli transform FONT [--rotate DEG] [--translate X,Y] [--scale SX[,SY]] [--slant DEG] [--matrix A,B,C,D,E,F] [--upem N] [--glyph-table FILE] [--widths auto|keep|transform|em] [-o OUT]
 ```
 
 **Hints.** PostScript stem hints survive rotations by multiples of 90° (horizontal and vertical stems
@@ -1537,7 +1537,7 @@ Engine command: `font.transform`.
 Re-encodes parts of an existing binary font more compactly, or more simply for speed, without changing how it renders or shapes: CFF subroutines and operator forms, CFF default and nominal widths, class-kerning subtable layout, shared variation-store data, gvar delta optimisation, implied on-curve points and table order. Without options it applies every lossless size optimisation.
 
 ```
-fontcraft-cli optimize FONT... [--for size|speed] [--subroutinize | --desubroutinize] [--cff-widths] [--charstrings specialize|generalize] [--gpos-compaction N] [--varstore] [--gvar-iup] [options] [-o OUT]
+glyphcraft-cli optimize FONT... [--for size|speed] [--subroutinize | --desubroutinize] [--cff-widths] [--charstrings specialize|generalize] [--gpos-compaction N] [--varstore] [--gvar-iup] [options] [-o OUT]
 ```
 
 Every step is behaviour-preserving: rendering at any size and location and shaping of any text are the
@@ -1581,7 +1581,7 @@ Engine command: `font.optimize`.
 Group of actions on OpenType collections (.ttc, .otc): list the member fonts and the tables they share, build a collection from separate fonts, and split a collection into separate fonts. Without an action it lists.
 
 ```
-fontcraft-cli collection list|pack|unpack FILE... [args]
+glyphcraft-cli collection list|pack|unpack FILE... [args]
 ```
 
 | Reference tool | Reference option | Ours | Note |
@@ -1593,7 +1593,7 @@ fontcraft-cli collection list|pack|unpack FILE... [args]
 Lists each member of a collection with its index, PostScript name, outline flavour and tables, marking the tables whose data is shared with another member. Writes nothing.
 
 ```
-fontcraft-cli collection list FILE.ttc [--json]
+glyphcraft-cli collection list FILE.ttc [--json]
 ```
 
 Engine command: `collection.list`.
@@ -1608,7 +1608,7 @@ Engine command: `collection.list`.
 Builds a collection from two or more fonts in the order given. Tables whose bytes are identical in several fonts are stored once. A table can also be forced to come from one font for all members.
 
 ```
-fontcraft-cli collection pack FONT FONT... -o OUT.ttc [--share-table TAG=INDEX]... [--no-share]
+glyphcraft-cli collection pack FONT FONT... -o OUT.ttc [--share-table TAG=INDEX]... [--no-share]
 ```
 
 Engine command: `collection.pack`.
@@ -1626,7 +1626,7 @@ Engine command: `collection.pack`.
 Writes each member of a collection as a separate font named after its PostScript name (or the collection name plus -fontN when it has none) with .ttf or .otf according to its outlines, or only the member chosen with --face. Shared tables are copied into every font that uses them.
 
 ```
-fontcraft-cli collection unpack FILE.ttc [--face N|NAME] [--output-dir DIR]
+glyphcraft-cli collection unpack FILE.ttc [--face N|NAME] [--output-dir DIR]
 ```
 
 Engine command: `collection.unpack`.
@@ -1643,7 +1643,7 @@ Engine command: `collection.unpack`.
 Group of two actions that wrap fonts in the web containers WOFF 1.0 and WOFF2 and unwrap them again. The font inside is not altered apart from the table transforms WOFF2 defines.
 
 ```
-fontcraft-cli woff compress|decompress FONT... [options]
+glyphcraft-cli woff compress|decompress FONT... [options]
 ```
 
 | Reference tool | Reference option | Ours | Note |
@@ -1655,7 +1655,7 @@ fontcraft-cli woff compress|decompress FONT... [options]
 Compresses a TrueType or OpenType font, or a collection, into WOFF2 (default) or WOFF 1.0. The default output name replaces the extension with .woff2 or .woff.
 
 ```
-fontcraft-cli woff compress FONT... [--format woff2|woff] [--no-glyf-transform] [--hmtx-transform] [--metadata FILE] [--private-data FILE] [-o OUT]
+glyphcraft-cli woff compress FONT... [--format woff2|woff] [--no-glyf-transform] [--hmtx-transform] [--metadata FILE] [--private-data FILE] [-o OUT]
 ```
 
 Engine command: `woff.compress`.
@@ -1676,7 +1676,7 @@ Engine command: `woff.compress`.
 Unwraps a WOFF or WOFF2 file into the plain font or collection it contains, named with .ttf, .otf or .ttc according to the content. Metadata and private blocks can be saved separately.
 
 ```
-fontcraft-cli woff decompress FONT.woff2|FONT.woff... [-o OUT]
+glyphcraft-cli woff decompress FONT.woff2|FONT.woff... [-o OUT]
 ```
 
 Engine command: `woff.decompress`.
@@ -1700,7 +1700,7 @@ reference decoder.
 Compares two fonts table by table and says which tables differ and how: presence, byte equality, the first differing offset, a hex diff, or a text diff of the decoded tables. Normalisation modes hide differences that do not change behaviour, for comparing two versions of a font or the output of two compilers. A and B may also be two folders, or a font and a folder, in which case fonts with the same file name are paired.
 
 ```
-fontcraft-cli diff A B [--summary | --detail LEVEL] [-t TAG]... [-x TAG]... [--normalize none|dump|compiler] [--context N] [--output-dir DIR]
+glyphcraft-cli diff A B [--summary | --detail LEVEL] [-t TAG]... [-x TAG]... [--normalize none|dump|compiler] [--context N] [--output-dir DIR]
 ```
 
 **Procedure.** (1) Pair the tables by tag and report tables present on one side only. (2) Compare bytes;
@@ -1770,12 +1770,12 @@ Engine command: `font.diff`.
 
 ### `sources`
 
-Two actions on source files (`.glyphs`, `.glyphspackage`, `.fontcraft`, UFO, designspace), after
+Two actions on source files (`.glyphs`, `.glyphspackage`, `.glyphcraft`, UFO, designspace), after
 the reference vendor's free source-comparison tool. Sources of different formats can be compared.
 
 ```
-fontcraft-cli sources diff A B [--parts LIST] [--glyphs LIST] [--tolerance UNITS] [--format text|json]
-fontcraft-cli sources merge BASE OTHER (--take ID,... | --take-all) [--parts LIST] [--glyphs LIST] (-o OUT | --in-place)
+glyphcraft-cli sources diff A B [--parts LIST] [--glyphs LIST] [--tolerance UNITS] [--format text|json]
+glyphcraft-cli sources merge BASE OTHER (--take ID,... | --take-all) [--parts LIST] [--glyphs LIST] (-o OUT | --in-place)
 ```
 
 - Parts: `glyphs`, `info` (Font Info fields), `masters`, `instances`, `axes`, `kerning` (pairs and
@@ -1798,7 +1798,7 @@ window that does the same for the open document (`window.sourceDiff`,
 Group of whole-font outline repairs and conversions that work on sources and on binary fonts alike: merge overlapping contours, set contour direction, add extreme points, round coordinates, convert between cubic and quadratic curves, and turn repeated shapes into components or components back into contours. Finding problems without changing anything is 'check outlines'.
 
 ```
-fontcraft-cli outlines remove-overlaps|direction|extremes|round|to-quadratic|to-cubic|componentize|decompose INPUT... [args]
+glyphcraft-cli outlines remove-overlaps|direction|extremes|round|to-quadratic|to-cubic|componentize|decompose INPUT... [args]
 ```
 
 Each action applies, glyph by glyph, the same geometry as the editor command named in the table and
@@ -1842,7 +1842,7 @@ doing it in the sources.
 Merges overlapping contours and overlapping components of each glyph into a single non-overlapping outline. Composite glyphs whose components overlap are decomposed first. In a binary font, hints of glyphs that changed are dropped unless told otherwise.
 
 ```
-fontcraft-cli outlines remove-overlaps INPUT [GLYPH...] [--keep-hinting] [--ignore-errors] [--keep-unused-subroutines] [-o OUT]
+glyphcraft-cli outlines remove-overlaps INPUT [GLYPH...] [--keep-hinting] [--ignore-errors] [--keep-unused-subroutines] [-o OUT]
 ```
 
 Engine command: `outlines.removeOverlaps`.
@@ -1864,7 +1864,7 @@ Engine command: `outlines.removeOverlaps`.
 Sets the winding of every contour from how contours nest: outer contours counter-clockwise and inner ones clockwise for PostScript outlines, the opposite for TrueType, or simply reverses every contour.
 
 ```
-fontcraft-cli outlines direction INPUT... [--flavour postscript|truetype|reverse] [-o OUT]
+glyphcraft-cli outlines direction INPUT... [--flavour postscript|truetype|reverse] [-o OUT]
 ```
 
 Engine command: `outlines.correctDirection`.
@@ -1879,7 +1879,7 @@ Engine command: `outlines.correctDirection`.
 Inserts on-curve points where curves reach a horizontal or vertical extreme, without changing the shape, skipping extremes that would leave a segment shorter than the threshold.
 
 ```
-fontcraft-cli outlines extremes INPUT... [--min-segment N] [-o OUT]
+glyphcraft-cli outlines extremes INPUT... [--min-segment N] [-o OUT]
 ```
 
 Engine command: `outlines.addExtremes`.
@@ -1889,7 +1889,7 @@ Engine command: `outlines.addExtremes`.
 Rounds point coordinates, component offsets, anchors and advance widths to integers or to a coarser grid. The reference tools round by default and offer options to keep decimals; this action applies the rounding as a separate step.
 
 ```
-fontcraft-cli outlines round INPUT... [--grid N] [-o OUT]
+glyphcraft-cli outlines round INPUT... [--grid N] [-o OUT]
 ```
 
 Engine command: `outlines.roundCoordinates`.
@@ -1904,7 +1904,7 @@ Engine command: `outlines.roundCoordinates`.
 Converts cubic curves to quadratic splines within an error bound, in sources (UFO in place or to a new UFO) or in a font. With --interpolatable several masters are converted together so that every master gets the same number of points per segment.
 
 ```
-fontcraft-cli outlines to-quadratic INPUT... [--max-error EM] [--mixed] [--interpolatable] [--keep-direction] [-o OUT | --output-dir DIR]
+glyphcraft-cli outlines to-quadratic INPUT... [--max-error EM] [--mixed] [--interpolatable] [--keep-direction] [-o OUT | --output-dir DIR]
 ```
 
 Engine command: `outlines.convertCurves`.
@@ -1927,7 +1927,7 @@ Engine command: `outlines.convertCurves`.
 Converts quadratic splines of a TrueType font to cubic curves where one cubic can replace several quadratic segments within the error bound, writing a glyf format 1 font with mixed curves; with --all-cubic every curve becomes cubic.
 
 ```
-fontcraft-cli outlines to-cubic INPUT... [--max-error EM] [--all-cubic] [-o OUT | --output-dir DIR]
+glyphcraft-cli outlines to-cubic INPUT... [--max-error EM] [--all-cubic] [-o OUT | --output-dir DIR]
 ```
 
 Engine command: `outlines.convertCurves`.
@@ -1947,7 +1947,7 @@ Engine command: `outlines.convertCurves`.
 Replaces contours of TrueType glyphs with component references. With a reference source, each glyph that the source builds purely from components that are only shifted gets the same components in the font, after a check (our addition) that they reproduce its points; the first component is flagged to supply the metrics when its advance equals the composite's. With --detect, glyphs whose outline is exactly the union of other glyphs' outlines at integer offsets are found without a source.
 
 ```
-fontcraft-cli outlines componentize FONT.ttf [--reference UFO | --detect] [-o OUT]
+glyphcraft-cli outlines componentize FONT.ttf [--reference UFO | --detect] [-o OUT]
 ```
 
 Engine command: `outlines.componentize`.
@@ -1964,7 +1964,7 @@ Engine command: `outlines.componentize`.
 Replaces component references with the contours they stand for. In a TrueType font the decomposed glyphs lose their instructions. Options restrict the action to nested components (flattening to one level) or to components with a transform.
 
 ```
-fontcraft-cli outlines decompose INPUT... [--nested-only] [--transformed-only] [-o OUT | --output-dir DIR]
+glyphcraft-cli outlines decompose INPUT... [--nested-only] [--transformed-only] [-o OUT | --output-dir DIR]
 ```
 
 Engine command: `outlines.decompose`.
@@ -1984,7 +1984,7 @@ Engine command: `outlines.decompose`.
 Adds hints automatically. For CFF, CFF2, Type 1 and cubic UFO input it runs the PostScript autohinter, which derives stem hints, hint masks, counter hints and flex from each glyph and the font's alignment zones and standard stems. For TrueType fonts it runs the TrueType autohinter with the given option string. Several masters can be hinted together so that their hints stay compatible.
 
 ```
-fontcraft-cli autohint INPUT... [-o OUT...] [--glyphs LIST] [--all] [--reference FONT] [--allow-changes] [--report-only] [options]
+glyphcraft-cli autohint INPUT... [-o OUT...] [--glyphs LIST] [--all] [--reference FONT] [--allow-changes] [--report-only] [options]
 ```
 
 The hinting algorithm, its inputs and each option's effect are specified with the PostScript hinting
@@ -2060,7 +2060,7 @@ hinting inventories).
 Reports the stem widths found in a font's glyphs, most frequent first, as the basis for choosing standard stem values; with --zones it reports the heights of glyph tops and bottoms instead, as the basis for choosing alignment zones. The font is not changed.
 
 ```
-fontcraft-cli stems INPUT... [--zones] [--all-stems] [--glyphs LIST] [-o BASEPATH]
+glyphcraft-cli stems INPUT... [--zones] [--all-stems] [--glyphs LIST] [-o BASEPATH]
 ```
 
 Each report lists a value (a stem width, or a y coordinate), the number of glyphs in which it occurs and
@@ -2087,7 +2087,7 @@ Engine commands: `autohint.ps.reportStems`, `autohint.ps.reportZones` (with `--z
 Removes hinting. From CFF outlines it removes stem hints, hint masks and flex; from TrueType glyphs their instructions; and unless told otherwise the font-wide hinting data as well. Hint-related leftovers in other tables are cleaned up. In a source it clears manual and stored automatic hints.
 
 ```
-fontcraft-cli dehint INPUT... [--glyphs LIST] [--keep-font-hints] [--hinting-tables TAG,...] [-o OUT]
+glyphcraft-cli dehint INPUT... [--glyphs LIST] [--keep-font-hints] [--hinting-tables TAG,...] [-o OUT]
 ```
 
 For TrueType fonts removing instructions also resets what depends on them. As pyftsubset does: the
@@ -2112,7 +2112,7 @@ Engine command: `hints.remove`.
 Runs the quality checks of a profile on sources or binary fonts and prints the findings; several files or a folder are also checked as a family. Three action words give the classic single-purpose audits with the option sets of their reference tools: outlines, family and interpolation. Nothing is changed unless --fix is given. Exit status 1 when a finding reaches the --fail-on severity.
 
 ```
-fontcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--fix] [--report PATH] [options]
+glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--fix] [--report PATH] [options]
 ```
 
 The check registry, the profiles, the result document and the repairs are specified in
@@ -2143,7 +2143,7 @@ Engine commands: `audit.run`, `audit.fix`, `audit.export`, `audit.list`, `audit.
 Examines glyph outlines for overlapping contours, coincident points, collinear line segments, curves that are really straight lines, contours too small to matter and glyphs without contours, in a source or a binary font. With --fix it repairs what it reports. This is the classic AFDKO outline check with the same options and defaults.
 
 ```
-fontcraft-cli check outlines INPUT... [--fix] [--no-overlap-checks] [--no-basic-checks] [--min-area N] [--tolerance N] [--glyphs LIST] [--all] [-o OUT]
+glyphcraft-cli check outlines INPUT... [--fix] [--no-overlap-checks] [--no-basic-checks] [--min-area N] [--tolerance N] [--glyphs LIST] [--all] [-o OUT]
 ```
 
 Tests, their order, the repair procedure and the hash cache are specified in `docs/spec/21-qa.md`
@@ -2184,7 +2184,7 @@ Engine commands: `audit.checkOutlines`, `audit.clearCache`.
 Examines all OpenType fonts in a folder, or the fonts listed, as families and reports problems within each font and inconsistencies between them: naming and style linking, weight and width classes, vertical metrics, underline, embedding permissions, hint zones, script and feature coverage. Optional reports tabulate menu names, global metrics, PANOSE values and feature coverage side by side.
 
 ```
-fontcraft-cli check family DIR|FONT... [--tolerance N] [--menu-names] [--metrics] [--panose] [--layout] [--single LIST] [--family LIST] [--no-hints]
+glyphcraft-cli check family DIR|FONT... [--tolerance N] [--menu-names] [--metrics] [--panose] [--layout] [--single LIST] [--family LIST] [--no-hints]
 ```
 
 Fonts are grouped twice, as the reference does: by name ID 1 into style-linked groups of at most four
@@ -2235,7 +2235,7 @@ Engine commands: `audit.compareFamily`, and for the four reports `audit.report.m
 Tests whether the masters of a design interpolate cleanly: same glyphs, closed contours, same number of contours and points with the same curve types, contours in the same order, the same start point on each contour, and no kinks or weight anomalies appearing between masters. Input is one variable font, designspace or multi-master source, or several fonts or UFOs that are the masters.
 
 ```
-fontcraft-cli check interpolation INPUT... [--glyphs LIST] [--tolerance F] [--kinkiness F] [--show-all] [--ignore-missing] [--master NAME]... [--report PATH]
+glyphcraft-cli check interpolation INPUT... [--glyphs LIST] [--tolerance F] [--kinkiness F] [--show-all] [--ignore-missing] [--master NAME]... [--report PATH]
 ```
 
 Problem types, in the reference's order of severity: missing glyph, open path, path count, node count,
@@ -2273,7 +2273,7 @@ Engine command: `audit.checkInterpolation`.
 Draws proof sheets of a font's glyphs as PDF, SVG or HTML: overview palettes, one-glyph pages with points, coordinates and metrics, hint and alignment-zone overlays, size waterfalls, side-by-side comparison of several fonts, and sheets that show what layout features and the cmap do. Input may be a binary font, a Type 1 font or a source.
 
 ```
-fontcraft-cli proof FONT... [--layout NAME] [--format pdf|svg|html] [--glyphs LIST] [--size PT | --glyphs-per-page N] [-o OUT] [options]
+glyphcraft-cli proof FONT... [--layout NAME] [--format pdf|svg|html] [--glyphs LIST] [--size PT | --glyphs-per-page N] [-o OUT] [options]
 ```
 
 **Layouts and their reference presets.**
@@ -2332,7 +2332,7 @@ of each page.
 
 **Low-level parameters.** The reference script exposes nearly eighty drawing parameters (page title font
 and size, tile paddings, colours of zones, em box, hints and labels, label fonts and sizes, metadata block
-placement, error-log columns). `--set` takes, under their reference names, the ones FontCraft draws: the
+placement, error-log columns). `--set` takes, under their reference names, the ones GlyphCraft draws: the
 element switches (em box, glyph, hints, zones, baseline, centre marks, advance box and ticks, contour and
 point labels, the metrics lines), label sizes, paddings, colours and the page title. It refuses the
 others by name, and `--list-settings` lists what it takes with defaults. Values are numbers, `0`/`1`
@@ -2408,7 +2408,7 @@ Engine command: `font.proof`.
 Group of actions on OpenType layout: list scripts, languages and features; compile feature code into a font; turn a font's layout tables back into feature code; check feature code without building; convert other layout source syntaxes; and print layout rules in a normalised form for comparison. Without an action it lists.
 
 ```
-fontcraft-cli features list|compile|decompile|lint|convert|normalize INPUT [args]
+glyphcraft-cli features list|compile|decompile|lint|convert|normalize INPUT [args]
 ```
 
 | Reference tool | Reference option | Ours | Note |
@@ -2420,7 +2420,7 @@ fontcraft-cli features list|compile|decompile|lint|convert|normalize INPUT [args
 Lists, for GSUB and GPOS, every script and language system with its features, and optionally the lookups each feature uses with their types. Shows at a glance whether a feature is registered for all the language systems it should be.
 
 ```
-fontcraft-cli features list FONT [--table GSUB|GPOS] [--lookups] [--face N|NAME] [--json]
+glyphcraft-cli features list FONT [--table GSUB|GPOS] [--lookups] [--face N|NAME] [--json]
 ```
 
 `--face` picks a face of a collection by number, full name (name ID 4) or PostScript name (name ID 6).
@@ -2438,7 +2438,7 @@ Engine command: `layout.listFeatures`.
 Compiles layout source into the tables of an existing font, replacing the tables it builds and leaving the rest of the font alone. Source is OpenType feature code by default; Monotype FontDame text and Microsoft VOLT projects are also accepted.
 
 ```
-fontcraft-cli features compile FEATURES --font FONT [-o OUT] [--tables TAG,...] [--debug-lookups] [--include-dir DIR] [--syntax fea|mti|volt]
+glyphcraft-cli features compile FEATURES --font FONT [-o OUT] [--tables TAG,...] [--debug-lookups] [--include-dir DIR] [--syntax fea|mti|volt]
 ```
 
 `features compile` is for patching layout into a finished font; building a font from source uses
@@ -2489,7 +2489,7 @@ of an open document for preview; both use the same compiler.
 Writes the layout tables of a binary font as OpenType feature code: language systems, glyph and mark classes, lookups and the features that reference them. The result is meant to be readable and to compile back to equivalent tables.
 
 ```
-fontcraft-cli features decompile FONT [--table GSUB|GPOS|GDEF|BASE,...] [--features TAG,...] [--show-extensions] [-o OUT.fea]
+glyphcraft-cli features decompile FONT [--table GSUB|GPOS|GDEF|BASE,...] [--features TAG,...] [--show-extensions] [-o OUT.fea]
 ```
 
 Structure of the output: `languagesystem` statements for every script/language pair; glyph class
@@ -2517,7 +2517,7 @@ Engine command: `layout.decompileFeatures`.
 Parses and validates feature code without writing a font: syntax, unknown glyphs and classes, rules a lookup type cannot hold, unreachable rules, lookups too large for their offsets, glyphs given conflicting GDEF classes. Exit status 1 when there are errors.
 
 ```
-fontcraft-cli features lint FEATURES [--font FONT | --glyph-order FILE] [--include-dir DIR] [--warnings default|all]
+glyphcraft-cli features lint FEATURES [--font FONT | --glyph-order FILE] [--include-dir DIR] [--warnings default|all]
 ```
 
 Engine command: `layout.lintFeatures`.
@@ -2532,7 +2532,7 @@ Engine command: `layout.lintFeatures`.
 Translates layout source between syntaxes without compiling into a font: a VOLT project or a font carrying VOLT source tables to feature code, and FontDame text to feature code or to an XML table dump.
 
 ```
-fontcraft-cli features convert INPUT --to fea|ttx [-o OUT] [--table GSUB|GPOS|GDEF,...]
+glyphcraft-cli features convert INPUT --to fea|ttx [-o OUT] [--table GSUB|GPOS|GDEF,...]
 ```
 
 Engine command: `layout.convertSyntax`.
@@ -2551,7 +2551,7 @@ Engine command: `layout.convertSyntax`.
 Prints the effective layout rules of a font in a canonical text form that does not depend on how the compiler arranged lookups and subtables, so that two builds can be compared with a text diff. Covers GPOS kerning, mark attachment and cursive attachment, and the GDEF ligature-caret list. GSUB is accepted but prints no rules, as in otl-normalizer 1.0.0.
 
 ```
-fontcraft-cli features normalize FONT [--table gpos|gsub|gdef|all] [--location AXIS=VALUE,...] [--face N|NAME] [-o OUT] [--no-clobber]
+glyphcraft-cli features normalize FONT [--table gpos|gsub|gdef|all] [--location AXIS=VALUE,...] [--face N|NAME] [-o OUT] [--no-clobber]
 ```
 
 The method is described under *Oracles › Layout normalisation*. In short: rules are grouped by feature
@@ -2573,7 +2573,7 @@ Engine command: `layout.normalize`.
 Group of utilities for the variation data of a variable font or designspace: write an avar table from a designspace's axis maps, derive an avar that spaces an axis evenly by measurement, convert coordinates between user, design and normalised space, add advance-variation tables, and show or plot how the masters partition the design space.
 
 ```
-fontcraft-cli variations build-avar|plan-avar|map|build-hvar|model|plot INPUT [args]
+glyphcraft-cli variations build-avar|plan-avar|map|build-hvar|model|plot INPUT [args]
 ```
 
 | Reference tool | Reference option | Ours | Note |
@@ -2585,7 +2585,7 @@ fontcraft-cli variations build-avar|plan-avar|map|build-hvar|model|plot INPUT [a
 Builds the avar table of a variable font from the axis mappings of a designspace (per-axis maps, and cross-axis mappings as avar version 2) and stores it in the font. Without a designspace it rebuilds avar from the font's own data, which normalises it.
 
 ```
-fontcraft-cli variations build-avar FONT [DESIGNSPACE] [-o OUT]
+glyphcraft-cli variations build-avar FONT [DESIGNSPACE] [-o OUT]
 ```
 
 Engine command: `variations.buildAvar`.
@@ -2601,7 +2601,7 @@ Engine command: `variations.buildAvar`.
 Computes an avar mapping from measurements of the font itself so that equal steps of an axis give evenly progressing results: it samples the weight, width, slant or optical-size axis, measures the glyphs at each sample, and solves for the positions at which the requested values are reached. The mapping is written into the font and can be printed as a designspace fragment.
 
 ```
-fontcraft-cli variations plan-avar FONT [--weights LIST] [--widths LIST] [--slants LIST] [--sizes LIST] [--samples N] [--glyphs LIST] [--pins AXIS=FROM:TO,...] [--design-limits AXIS=MIN:DEF:MAX] [--sanitize] [--plot FILE] [-o OUT]
+glyphcraft-cli variations plan-avar FONT [--weights LIST] [--widths LIST] [--slants LIST] [--sizes LIST] [--samples N] [--glyphs LIST] [--pins AXIS=FROM:TO,...] [--design-limits AXIS=MIN:DEF:MAX] [--sanitize] [--plot FILE] [-o OUT]
 ```
 
 Engine command: `variations.planAvar`.
@@ -2624,7 +2624,7 @@ Engine command: `variations.planAvar`.
 Converts a location between coordinate spaces of a variable font: user values through fvar normalisation and the avar table to final normalised coordinates, or back. Useful for checking what an avar mapping does at a given point.
 
 ```
-fontcraft-cli variations map FONT [AXIS=VALUE...] [--from user|normalized] [--to normalized|user] [--all-axes]
+glyphcraft-cli variations map FONT [AXIS=VALUE...] [--from user|normalized] [--to normalized|user] [--all-axes]
 ```
 
 Engine command: `variations.mapCoordinates`.
@@ -2641,7 +2641,7 @@ Engine command: `variations.mapCoordinates`.
 Adds an HVAR table to a variable TrueType font that lacks one, computing advance-width deltas from the phantom points in gvar, so that text engines need not process outlines to get advances. When the font has vertical metrics it adds VVAR as well.
 
 ```
-fontcraft-cli variations build-hvar FONT [--no-vvar] [--replace] [-o OUT]
+glyphcraft-cli variations build-hvar FONT [--no-vvar] [--replace] [-o OUT]
 ```
 
 Engine command: `variations.buildHvar`.
@@ -2656,7 +2656,7 @@ Engine command: `variations.buildHvar`.
 Shows how a set of master locations is turned into a variation model: the locations normalised to -1..1, the order in which masters are processed, and for each master the region of design space (its support) in which its deltas apply.
 
 ```
-fontcraft-cli variations model (DESIGNSPACE | --locations LOC...) [--json]
+glyphcraft-cli variations model (DESIGNSPACE | --locations LOC...) [--json]
 ```
 
 Engine command: `variations.describeModel`.
@@ -2672,7 +2672,7 @@ Engine command: `variations.describeModel`.
 Draws the supports of a variation model as charts, one per master: for one axis a curve of the master's influence along the axis, for two axes a surface, so that gaps and unexpected overlaps between masters can be seen.
 
 ```
-fontcraft-cli variations plot (DESIGNSPACE | FONT | --locations LOC...) [-o OUT.svg]
+glyphcraft-cli variations plot (DESIGNSPACE | FONT | --locations LOC...) [-o OUT.svg]
 ```
 
 Engine command: `variations.plot`.
@@ -2687,11 +2687,11 @@ Engine command: `variations.plot`.
 Dispatches any registered engine command by id with a JSON parameter object and prints its JSON result, which makes every editor feature scriptable from a shell. A script file runs a sequence of commands, and session mode keeps documents open while commands arrive as JSON lines on standard input. Needed from the first milestone, since it is how the vertical slice is exercised headless.
 
 ```
-fontcraft-cli run COMMAND-ID [--params JSON | --params-file FILE | KEY=VALUE...] [--document PATH] [--save] | run --script FILE | run --session
+glyphcraft-cli run COMMAND-ID [--params JSON | --params-file FILE | KEY=VALUE...] [--document PATH] [--save] | run --script FILE | run --session
 ```
 
 A script file holds one step per line: `ID {JSON}` runs an engine command on the open document, and a
-complete `fontcraft-cli SUBCOMMAND …` line runs a subcommand on its own. The run stops at the first
+complete `glyphcraft-cli SUBCOMMAND …` line runs a subcommand on its own. The run stops at the first
 failing step (exit status 5 when earlier steps succeeded) unless `--keep-going` is given.
 
 `run` is the generic door; every other subcommand is a convenience in front of it. A command that is
@@ -2714,22 +2714,22 @@ script developed against `run --session` works against a running editor and the 
 Lists the command registry: id, label, kind, menu path, shortcut and summary of every command, filtered by a pattern, kind or area; --describe prints one command's parameter documentation. This is how a person or an agent discovers what 'run' can dispatch.
 
 ```
-fontcraft-cli commands [PATTERN] [--kind engine|ui] [--area AREA] [--describe ID] [--json]
+glyphcraft-cli commands [PATTERN] [--kind engine|ui] [--area AREA] [--describe ID] [--json]
 ```
 
 Engine command: `commands.list`.
 
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|
-| fonttools help | (no arguments) | commands --cli (and fontcraft-cli help) |  |
+| fonttools help | (no arguments) | commands --cli (and glyphcraft-cli help) |  |
 | afdko | `-a / --all` | commands --cli |  |
 
 ### `mcp`
 
-Runs a Model Context Protocol server that exposes the command registry as tools, one tool per engine command with its parameter schema, plus resources for open documents. Agents then drive FontCraft headless exactly as the CLI does.
+Runs a Model Context Protocol server that exposes the command registry as tools, one tool per engine command with its parameter schema, plus resources for open documents. Agents then drive GlyphCraft headless exactly as the CLI does.
 
 ```
-fontcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow PATTERN]... [--deny PATTERN]...
+glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow PATTERN]... [--deny PATTERN]...
 ```
 
 ### `bench`
@@ -2737,7 +2737,7 @@ fontcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--list
 Times a subcommand: runs it several times on the given inputs, discards its outputs, and reports the minimum, median and spread of wall time and peak memory together with the per-stage breakdown. It can run reference tools found on PATH on the same input for a side-by-side figure.
 
 ```
-fontcraft-cli bench [--runs N] [--warmup N] [--compare COMMAND]... [--stages] [--save FILE] [--baseline FILE] [--threshold PCT] [--json] SUBCOMMAND [ARGS...]
+glyphcraft-cli bench [--runs N] [--warmup N] [--compare COMMAND]... [--stages] [--save FILE] [--baseline FILE] [--threshold PCT] [--json] SUBCOMMAND [ARGS...]
 ```
 
 | Reference tool | Reference option | Ours | Note |
@@ -2750,7 +2750,7 @@ fontcraft-cli bench [--runs N] [--warmup N] [--compare COMMAND]... [--stages] [-
 Prints a shell completion script for the named shell to standard output. Completions cover subcommands, actions, option names and enumerated option values.
 
 ```
-fontcraft-cli completion bash|zsh|fish|powershell
+glyphcraft-cli completion bash|zsh|fish|powershell
 ```
 
 | Reference tool | Reference option | Ours | Note |
@@ -2762,7 +2762,7 @@ fontcraft-cli completion bash|zsh|fish|powershell
 Prints the list of subcommands with one line each, or the full reference of one subcommand: usage, options with defaults, examples and the engine command it runs. --all prints every subcommand's reference in one stream.
 
 ```
-fontcraft-cli help [SUBCOMMAND [ACTION]] [--all]
+glyphcraft-cli help [SUBCOMMAND [ACTION]] [--all]
 ```
 
 | Reference tool | Reference option | Ours | Note |
@@ -2805,7 +2805,7 @@ multiple-master snapshots, CID-keyed sources with CMap resources, FontMenuNameDB
 | makeotf | automatic writing of current.fpr after every run | Hidden state next to the source makes builds depend on history. --save-options writes the file when asked. |
 | makeotf | XUID project-file key | Type 1 era unique identifier that current guidelines say to leave out. |
 | otfautohint | --test | Switches the reference into the mode its own test-suite needs. |
-| makeinstancesufo | --use-varlib | Choice between two interpolation libraries of the reference. FontCraft has one interpolation model (the OpenType variation model) and reports where a designspace relies on behaviour only the other library had. |
+| makeinstancesufo | --use-varlib | Choice between two interpolation libraries of the reference. GlyphCraft has one interpolation model (the OpenType variation model) and reports where a designspace relies on behaviour only the other library had. |
 | makeinstancesufo | default designspace file name font.designspace | The input is always given explicitly. |
 | sfntedit | temporary file sfntedit.tmp in the working directory | In-place edits use a temporary file beside the target instead, so the working directory need not be writable. |
 | proofpdf | requirement that label and title fonts are PostScript base fonts | Labels are set in a bundled open font; --set pageTitleFont and similar accept any installed font. |
@@ -3026,7 +3026,7 @@ before implementation.
    PDF/HTML report of the reference has no counterpart yet.
    **Answered:** recorded in `21-qa.md` § 6; the illustrated report stays out of M12 (`21-qa.md` question 10).
 10. **Adobe CMap resources.** makeotf finds default CMap files in its installed shared data. Decide
-    whether FontCraft bundles the cmap-resources files or requires `--cmap-*` paths.
+    whether GlyphCraft bundles the cmap-resources files or requires `--cmap-*` paths.
    **Answer (`docs/plans/M12.md` § 7, question 6):** CMap files given by path in M12; whether data is bundled is decided with M7's ROS row.
 11. **Type 1 output.** PFA/PFB writing is kept for parity with `tx` and `mergefonts` workflows. Decide
     whether it is in scope for 1.0 or reading alone suffices.

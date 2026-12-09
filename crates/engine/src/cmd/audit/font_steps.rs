@@ -6,9 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use fontcraft_audit::data::tags;
-use fontcraft_model::glyphdata::{Category, GlyphData};
-use fontcraft_spacing::kerning::{Direction, KernIndex, Position, Side, Step, facing};
+use glyphcraft_audit::data::tags;
+use glyphcraft_model::glyphdata::{Category, GlyphData};
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side, Step, facing};
 
 use super::*;
 use crate::prelude::*;

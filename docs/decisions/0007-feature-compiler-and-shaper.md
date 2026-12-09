@@ -5,21 +5,21 @@ the owner's behalf). Review when fea-rs releases on the workspace's `write-fonts
 
 ## Context
 
-Decision 0002 makes fea-rs FontCraft's feature compiler. Its released version, 1.0.0, is built
+Decision 0002 makes fea-rs GlyphCraft's feature compiler. Its released version, 1.0.0, is built
 on `write-fonts` 0.52; the workspace uses 0.54 for M2's table builders. fontc's main branch is
 on 0.54 but unreleased, and its parse interface is still changing.
 
 fea-rs panics on some invalid input and can run out of memory on some valid input (large class
-products, long ligatures, deep nesting). FontCraft must never crash on a font file or on code a
+products, long ligatures, deep nesting). GlyphCraft must never crash on a font file or on code a
 user types.
 
 Edit View and Text Preview need text shaping. The reference app's Text Preview uses the operating
-system's shaper, which does not exist on every platform FontCraft runs on, nor on wasm.
+system's shaper, which does not exist on every platform GlyphCraft runs on, nor on wasm.
 
 ## Decision
 
 1. **fea-rs 1.0.0 from crates.io, inside a new standalone crate `fea`.** `fea` depends on no
-   FontCraft crate and is the only crate that sees `write-fonts` 0.52 (a renamed dependency).
+   GlyphCraft crate and is the only crate that sees `write-fonts` 0.52 (a renamed dependency).
    Compiled tables leave it as bytes, which `compile` adds as raw tables. Generated kerning and
    mark lookups enter it in neutral types of its own and reach fea-rs through its
    `FeatureProvider`. Variable data enters through `fea`'s own `FeaVariations` interface, adapted

@@ -4,7 +4,7 @@
 //! `{"id": 1, "ok": true, "result": {…}}` or `{"id": 1, "ok": false, "error": "…"}`.
 //!
 //! Each module lists its methods in a slice and adds one line to [`MODULES`]. A method reads the app directly; a
-//! method that changes the engine goes through [`FontCraftApp::run_now`], the path `drain` takes, so it gets the
+//! method that changes the engine goes through [`GlyphCraftApp::run_now`], the path `drain` takes, so it gets the
 //! command's result. A method whose package is not built yet is in [`LATER`] and answers with an error naming it.
 //!
 //! Hosts:
@@ -48,17 +48,17 @@ pub(crate) mod tt_tests;
 use std::sync::Arc;
 
 use craft::ui::runtime::windows::WindowHost;
-use fontcraft_engine::file_access::{self, AutomationRoots};
-use fontcraft_engine::guard;
+use glyphcraft_engine::file_access::{self, AutomationRoots};
+use glyphcraft_engine::guard;
 use serde_json::{Value, json};
 
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub use inspect::INSPECT;
 pub use window_input::{SWITCHES, Switch};
 
 /// Runs one method with its parameters and returns its result, or the error the client gets.
-pub type Method = fn(&mut FontCraftApp, &Value) -> Result<Value, String>;
+pub type Method = fn(&mut GlyphCraftApp, &Value) -> Result<Value, String>;
 
 /// Every module's methods.
 pub const MODULES: &[&[(&str, Method)]] = &[
@@ -128,8 +128,8 @@ impl Control {
 /// What cancels the engine command a request names, and takes its progress. Nothing else the request's answer runs is
 /// cancelled: what was fired before it is the person's.
 pub struct Work {
-    pub token: Arc<fontcraft_engine::work::Token>,
-    pub report: Option<fontcraft_engine::work::Report>,
+    pub token: Arc<glyphcraft_engine::work::Token>,
+    pub report: Option<glyphcraft_engine::work::Report>,
 }
 
 /// Where control-channel window input stands. The commands it fires run in the `drain` after the pass that
@@ -162,7 +162,7 @@ enum Answer {
 
 /// Answers one request now. Never panics: a bug becomes an error reply and the app keeps running. A screenshot
 /// gets an error: this entry point has no window to capture.
-pub fn handle(app: &mut FontCraftApp, request: &Value) -> Value {
+pub fn handle(app: &mut GlyphCraftApp, request: &Value) -> Value {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let Some(method) = request.get("method").and_then(Value::as_str) else {
         return with_id(reply(Err("a request is a JSON object with a string `method`".into())), &id);
@@ -199,7 +199,7 @@ fn with_id(reply: Value, id: &Value) -> Value {
 
 /// Runs `method` with the automation roots in force. A client of the control channel exports inside the
 /// destination it names, whatever the app allows the user.
-fn answer(app: &mut FontCraftApp, method: &str, params: &Value) -> Answer {
+fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     app.control.queued = 0;
     let roots = app.control.roots.clone();
     file_access::confine(roots.as_ref(), || {
@@ -232,7 +232,7 @@ fn answer(app: &mut FontCraftApp, method: &str, params: &Value) -> Answer {
 /// Frames a host that draws its own draws before [`handle`] answers a request: none, or enough for the windows'
 /// elements to be read.
 #[cfg(test)]
-pub(crate) fn frames_before(app: &FontCraftApp, method: &str, params: &Value) -> u64 {
+pub(crate) fn frames_before(app: &GlyphCraftApp, method: &str, params: &Value) -> u64 {
     match &app.window {
         Some(ctx) if elements::reads(method, params) => {
             elements::activate(ctx);
@@ -245,19 +245,19 @@ pub(crate) fn frames_before(app: &FontCraftApp, method: &str, params: &Value) ->
 /// Whether the request answered last has another round to run once frames have been drawn. Its reply is the last
 /// round's.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) fn unfinished(app: &FontCraftApp) -> bool {
+pub(crate) fn unfinished(app: &GlyphCraftApp) -> bool {
     app.control.stage.is_some()
 }
 
 /// Runs a request [`answer`] put off, with the automation roots in force.
-fn run(app: &mut FontCraftApp, method: &str, params: &Value) -> Result<Value, String> {
+fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
     app.control.queued = 0;
     let roots = app.control.roots.clone();
     file_access::confine(roots.as_ref(), || run_confined(app, method, params))
 }
 
 /// Runs `method`, exporting inside the destination it names.
-fn run_confined(app: &mut FontCraftApp, method: &str, params: &Value) -> Result<Value, String> {
+fn run_confined(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
     let outside = app.session.export_outside();
     app.session.set_export_outside(false);
     let result = guard::catch_panic(|| dispatch(app, method, params));
@@ -272,7 +272,7 @@ fn run_confined(app: &mut FontCraftApp, method: &str, params: &Value) -> Result<
 }
 
 /// Runs the method `name`.
-pub fn dispatch(app: &mut FontCraftApp, name: &str, params: &Value) -> Result<Value, String> {
+pub fn dispatch(app: &mut GlyphCraftApp, name: &str, params: &Value) -> Result<Value, String> {
     let method = MODULES.iter().flat_map(|methods| methods.iter()).find(|(n, _)| *n == name).map(|(_, m)| *m);
     if let Some(method) = method {
         return method(app, params);
@@ -290,7 +290,7 @@ pub fn method_names() -> Vec<&'static str> {
 
 /// The control channel's work before the frame: notes the window for window input and, in the desktop app,
 /// answers the requests that arrived.
-pub fn logic(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     app.control.window = Some(WindowHost::of(ctx));
     #[cfg(not(target_arch = "wasm32"))]
     server::logic(app, ctx);
@@ -298,7 +298,7 @@ pub fn logic(app: &mut FontCraftApp, ctx: &egui::Context) {
 
 /// The control channel's work at the end of a UI pass: screenshots due are issued, and replies waiting on window
 /// input go out once the input has run.
-pub fn after_ui(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn after_ui(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if app.control.input == Input::InFlight && WindowHost::of(ctx).injected_idle_at_pass_end() {
         app.control.input = Input::LastDrain;
     }
@@ -306,9 +306,9 @@ pub fn after_ui(app: &mut FontCraftApp, ctx: &egui::Context) {
     server::after_ui(app, ctx);
 }
 
-/// `FontCraftApp::drain` for the frame. While control-channel window input is in flight, and in the drain after it
+/// `GlyphCraftApp::drain` for the frame. While control-channel window input is in flight, and in the drain after it
 /// ran, what it fired runs as a request does: inside the automation roots, exporting inside the destination.
-pub fn drain(app: &mut FontCraftApp) {
+pub fn drain(app: &mut GlyphCraftApp) {
     if app.control.input == Input::Idle {
         app.drain();
         return;

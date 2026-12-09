@@ -5,11 +5,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_io_ufo::{Files, designspace, ufo};
-use fontcraft_model::{Axis, Component, Font, Node, NodeKind, Path as Contour, Shape};
+use glyphcraft_io_ufo::{Files, designspace, ufo};
+use glyphcraft_model::{Axis, Component, Font, Node, NodeKind, Path as Contour, Shape};
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-norad-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-norad-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -38,7 +38,7 @@ fn sample() -> Font {
                 Node::new(100.0, 200.0, NodeKind::Curve),
             ],
         )));
-        l.anchors.push(fontcraft_model::Anchor::new("top", 50.0, 700.0));
+        l.anchors.push(glyphcraft_model::Anchor::new("top", 50.0, 700.0));
     }
     font.glyph_mut("B").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Component(Component::new("A", 20.5, 0.0)));
     font
@@ -217,7 +217,7 @@ fn a_ufo1_opens_as_the_ufo3_norad_converts_it_to() {
             l.anchors.iter().map(|a| (&a.name, a.x, a.y)).collect::<Vec<_>>(),
             m.anchors.iter().map(|a| (&a.name, a.x, a.y)).collect::<Vec<_>>()
         );
-        let shapes = |l: &fontcraft_model::Layer| {
+        let shapes = |l: &glyphcraft_model::Layer| {
             l.shapes
                 .iter()
                 .map(|s| match s {

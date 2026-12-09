@@ -1,9 +1,9 @@
 //! Font Info and whole-font queries.
 
-use fontcraft_fontinfo::fields as fontinfo_fields;
-use fontcraft_fontinfo::{Scope, target, warnings as warn};
-use fontcraft_geom::Shape as _;
-use fontcraft_model::{StyleClass, metric};
+use glyphcraft_fontinfo::fields as fontinfo_fields;
+use glyphcraft_fontinfo::{Scope, target, warnings as warn};
+use glyphcraft_geom::Shape as _;
+use glyphcraft_model::{StyleClass, metric};
 use serde_json::{Map, Value, json};
 
 use super::font_fields::{fields_json, params_json, params_of, properties, property_value_json, scope_of, set_field, target_of, targets_of};
@@ -200,9 +200,9 @@ fn list_glyphs(s: &mut Session, p: &Value) -> Result<Value> {
             }
             if columns.as_ref().is_some_and(|cols| cols.contains(&"kind")) {
                 let shapes = l.map(|l| l.shapes.as_slice()).unwrap_or_default();
-                let kind = if shapes.iter().any(|s| matches!(s, fontcraft_model::Shape::Component(_))) {
+                let kind = if shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Component(_))) {
                     "composite"
-                } else if shapes.iter().any(|s| matches!(s, fontcraft_model::Shape::Path(_))) {
+                } else if shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Path(_))) {
                     "simple"
                 } else {
                     "empty"
@@ -233,7 +233,7 @@ fn source_names(p: &Params) -> Result<Option<std::collections::HashMap<String, S
 
 /// The glyph ids `glyphs` names, less those `excludeGlyphs` names (never .notdef); `None` when
 /// neither is given.
-fn chosen_glyphs(p: &Params, font: &fontcraft_model::Font) -> Result<Option<std::collections::BTreeSet<usize>>> {
+fn chosen_glyphs(p: &Params, font: &glyphcraft_model::Font) -> Result<Option<std::collections::BTreeSet<usize>>> {
     let include = selector_items(p, "glyphs")?;
     let exclude = selector_items(p, "excludeGlyphs")?;
     if include.is_none() && exclude.is_none() {
@@ -334,23 +334,23 @@ fn selector_items(p: &Params, key: &str) -> Result<Option<Vec<String>>> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn read_goadb(p: &Params, path: &str) -> Result<fontcraft_tables::goadb::Goadb> {
+fn read_goadb(p: &Params, path: &str) -> Result<glyphcraft_tables::goadb::Goadb> {
     let bytes = crate::io::read_file(std::path::Path::new(path))?;
     let text = String::from_utf8(bytes).map_err(|_| p.bad(format!("`goadb`: {path} is not UTF-8 text")))?;
-    fontcraft_tables::goadb::parse(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|e| p.bad(format!("`goadb`: {e}")))
+    glyphcraft_tables::goadb::parse(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|e| p.bad(format!("`goadb`: {e}")))
 }
 
 #[cfg(target_arch = "wasm32")]
-fn read_goadb(_: &Params, _: &str) -> Result<fontcraft_tables::goadb::Goadb> {
+fn read_goadb(_: &Params, _: &str) -> Result<glyphcraft_tables::goadb::Goadb> {
     Err(crate::EngineError::Unsupported("reading a file by path in the browser".into()))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn open_file(path: &str, face: Option<u32>) -> Result<fontcraft_model::Font> {
+fn open_file(path: &str, face: Option<u32>) -> Result<glyphcraft_model::Font> {
     crate::io::open(std::path::Path::new(path), face).map(|(font, _)| font)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn open_file(_: &str, _: Option<u32>) -> Result<fontcraft_model::Font> {
+fn open_file(_: &str, _: Option<u32>) -> Result<glyphcraft_model::Font> {
     Err(crate::EngineError::Unsupported("reading a file by path in the browser".into()))
 }

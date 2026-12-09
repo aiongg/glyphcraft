@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::params::{quoted, string};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -22,7 +22,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     params: "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers",
 }];
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if app.view.tabs.font_view_shows() {
         return Err("Show All Masters works in an Edit View tab: open a glyph first".into());
     }
@@ -81,30 +81,30 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
-    use fontcraft_engine::model::Shape;
-    use fontcraft_geom::Shape as _;
-    use fontcraft_tools::{Key, KeyEvent, Modifiers};
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::model::Shape;
+    use glyphcraft_geom::Shape as _;
+    use glyphcraft_tools::{Key, KeyEvent, Modifiers};
     use serde_json::{Value, json};
 
     use super::*;
     use crate::app::{APP, Msg, ViewMsg};
     use crate::canvas::tools::ToolInput;
 
-    fn try_shell(app: &mut FontCraftApp, id: &str, params: Value) -> Result<(), String> {
+    fn try_shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<(), String> {
         app.status.clear();
         app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
         app.drain();
         if app.status.is_empty() { Ok(()) } else { Err(app.status.clone()) }
     }
 
-    fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+    fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
         try_shell(app, id, params).unwrap_or_else(|e| panic!("{id}: {e}"));
     }
 
     /// Glyph `n` edited; its layer of the first master is 600 wide with a stem of 100, of the second 900 with a stem of
     /// 300; the second master also has an intermediate layer `mid` and a backup.
-    fn app() -> (FontCraftApp, String, String) {
+    fn app() -> (GlyphCraftApp, String, String) {
         let mut s = Session::with_document();
         let mut run = |id: &str, params: Value| s.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"));
         run("font.axes.add", json!({"name": "Weight", "tag": "wght"}));
@@ -130,18 +130,18 @@ mod tests {
         })
         .unwrap();
         s.execute("layers.setIntermediate", &json!({"glyph": "n", "layer": "mid", "coordinates": {"wght": 70}})).unwrap();
-        let mut app = FontCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("n".into())));
         app.drain();
         (app, ids[0].clone(), ids[1].clone())
     }
 
-    fn own(app: &FontCraftApp) -> Vec<Option<String>> {
+    fn own(app: &GlyphCraftApp) -> Vec<Option<String>> {
         let text = &app.view.text.text;
         (0..text.len()).map(|i| text.layer(i).map(str::to_string)).collect()
     }
 
-    fn active(app: &FontCraftApp) -> String {
+    fn active(app: &GlyphCraftApp) -> String {
         app.tools.target().unwrap().layer.clone()
     }
 

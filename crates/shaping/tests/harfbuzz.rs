@@ -1,9 +1,9 @@
 //! Measure (M8 plan § 5, shaping against HarfBuzz): every request of `expected.tsv`, written by
 //! `crates/shaping/crosscheck/harfbuzz.py` from HarfBuzz, gives the same glyphs, clusters,
 //! advances and offsets here. The fonts stand beside it; the engine test `shaping_fonts` writes
-//! FontCraft's builds of the corpus sources there, and any other font may join them.
+//! GlyphCraft's builds of the corpus sources there, and any other font may join them.
 //!
-//! `FONTCRAFT_HB_DIR=<folder> cargo test -p fontcraft-shaping --test harfbuzz -- --ignored
+//! `GLYPHCRAFT_HB_DIR=<folder> cargo test -p glyphcraft-shaping --test harfbuzz -- --ignored
 //! --nocapture`; `HB_LIST=<n>` lists more than 20 differing requests.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
 
@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_shaping::{Direction, FeatureSetting, ShapeRequest, ShapedGlyph, ShapingFont, Tag, shape};
+use glyphcraft_shaping::{Direction, FeatureSetting, ShapeRequest, ShapedGlyph, ShapingFont, Tag, shape};
 
 fn tag(text: &str) -> Tag {
     let bytes = text.as_bytes();
@@ -95,10 +95,10 @@ fn class(ours: &[ShapedGlyph], theirs: &[ShapedGlyph]) -> Option<&'static str> {
 }
 
 #[test]
-#[ignore = "compares with HarfBuzz's output in FONTCRAFT_HB_DIR: the M8 shaping measure"]
+#[ignore = "compares with HarfBuzz's output in GLYPHCRAFT_HB_DIR: the M8 shaping measure"]
 fn shaping_equals_harfbuzz() {
-    let Some(dir) = std::env::var_os("FONTCRAFT_HB_DIR").map(PathBuf::from) else {
-        eprintln!("skipped: set FONTCRAFT_HB_DIR to the folder with expected.tsv");
+    let Some(dir) = std::env::var_os("GLYPHCRAFT_HB_DIR").map(PathBuf::from) else {
+        eprintln!("skipped: set GLYPHCRAFT_HB_DIR to the folder with expected.tsv");
         return;
     };
     let list: usize = std::env::var("HB_LIST").ok().and_then(|v| v.parse().ok()).unwrap_or(20);

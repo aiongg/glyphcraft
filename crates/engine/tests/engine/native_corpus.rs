@@ -1,6 +1,6 @@
 //! `roundtrip.nativeLosslessFromGlyphs`: every `.glyphs` source the reference app saved (outside
 //! fontc's hand-made test data and the format document's hand-arranged sample) survives being
-//! saved as `.fontcraft` and written back, byte for byte. Skipped when `corpus/` is absent.
+//! saved as `.glyphcraft` and written back, byte for byte. Skipped when `corpus/` is absent.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
@@ -36,10 +36,10 @@ fn glyphs_sources_survive_the_native_format() {
             continue;
         }
         checked += 1;
-        let font = fontcraft_io_glyphs::read(&text).unwrap();
-        let native = fontcraft_engine::format::save(&font).unwrap();
-        let back = fontcraft_engine::format::load(&native).unwrap();
-        if fontcraft_io_glyphs::write(&back).unwrap() != text {
+        let font = glyphcraft_io_glyphs::read(&text).unwrap();
+        let native = glyphcraft_engine::format::save(&font).unwrap();
+        let back = glyphcraft_engine::format::load(&native).unwrap();
+        if glyphcraft_io_glyphs::write(&back).unwrap() != text {
             failures.push(path.display().to_string());
         }
     }

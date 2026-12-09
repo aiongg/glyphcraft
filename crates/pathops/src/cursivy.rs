@@ -8,7 +8,7 @@
 //! take half of it, get back the thickness they had upright. Straight segments stay on the plain
 //! shear, which keeps the horizontal width of a vertical stem.
 
-use fontcraft_geom::{Point, Vec2};
+use glyphcraft_geom::{Point, Vec2};
 
 use crate::PathOpError;
 use crate::contour::{Contour, DIRECTION_EPSILON, Node, Piece, Ring, Seg};
@@ -293,7 +293,7 @@ mod tests {
     use super::*;
     use crate::contour::NodeKind;
     use crate::fixtures::rect;
-    use fontcraft_geom::{Affine, BezPath, ParamCurveNearest as _};
+    use glyphcraft_geom::{Affine, BezPath, ParamCurveNearest as _};
 
     /// An ellipse of four cubic quarters, counter-clockwise from the right, or clockwise.
     fn ellipse(rx: f64, ry: f64, ccw: bool) -> Contour {
@@ -347,7 +347,7 @@ mod tests {
         let (outer_after, inner_after) = (after[0].to_bez().unwrap(), after[1].to_bez().unwrap());
         let mut out = Vec::new();
         for (s, sa) in outer.segments().zip(outer_after.segments()) {
-            let (fontcraft_geom::PathSeg::Cubic(c), fontcraft_geom::PathSeg::Cubic(ca)) = (s, sa) else { continue };
+            let (glyphcraft_geom::PathSeg::Cubic(c), glyphcraft_geom::PathSeg::Cubic(ca)) = (s, sa) else { continue };
             let (p, pa) = (Piece::Cubic(c), Piece::Cubic(ca));
             let off = |t: f64| {
                 let d = unit(direction_at(&p, t)).unwrap_or(Vec2::ZERO);

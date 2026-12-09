@@ -7,26 +7,26 @@ use std::sync::Arc;
 use craft::host::Host;
 use craft::ui::dialog::DialogHost;
 use craft::ui::testing::Fixture;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::control;
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-fn fails(app: &mut FontCraftApp, method: &str, params: Value) -> String {
+fn fails(app: &mut GlyphCraftApp, method: &str, params: Value) -> String {
     control::dispatch(app, method, &params).expect_err(&format!("{method} should fail"))
 }
 
-fn open(app: &mut FontCraftApp, params: Value) -> Value {
+fn open(app: &mut GlyphCraftApp, params: Value) -> Value {
     super::super::form::open_command(app, &params).unwrap()
 }
 
-fn font(app: &FontCraftApp) -> Arc<Font> {
+fn font(app: &GlyphCraftApp) -> Arc<Font> {
     app.session.doc().unwrap().font.clone()
 }
 
@@ -35,8 +35,8 @@ fn value(shown: &Value, key: &str) -> Value {
 }
 
 /// `glyph` with the paths `paths` (each a list of corner points), shown in the glyph panels.
-fn drawn(glyph: &str, paths: &[&[(i32, i32)]]) -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn drawn(glyph: &str, paths: &[&[(i32, i32)]]) -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.session.execute("glyph.newGlyph", &json!({"name": glyph})).ok();
     for nodes in paths {
         let nodes: Vec<Value> = nodes.iter().map(|(x, y)| json!({"x": x, "y": y})).collect();
@@ -52,7 +52,7 @@ const H: &[(i32, i32)] =
     &[(0, 0), (80, 0), (80, 300), (520, 300), (520, 0), (600, 0), (600, 700), (520, 700), (520, 360), (80, 360), (80, 700), (0, 700)];
 
 /// Opens `dialog`, sets `fields`, presses OK; the result must equal running `command` with `params` on the same glyph.
-fn same_as_command(app: fn() -> FontCraftApp, dialog: &str, fields: Value, command: &str, params: Value) {
+fn same_as_command(app: fn() -> GlyphCraftApp, dialog: &str, fields: Value, command: &str, params: Value) {
     let mut by_dialog = app();
     let before = font(&by_dialog);
     open(&mut by_dialog, json!({"dialog": dialog}));
@@ -151,8 +151,8 @@ fn each_stem_filter_dialog_gives_its_commands_font() {
     );
 }
 
-fn dotted() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn dotted() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     let square = |x: i32, y: i32| -> Vec<Value> {
         [(x, y), (x + 40, y), (x + 40, y + 40), (x, y + 40)].iter().map(|(x, y)| json!({"x": x, "y": y})).collect()
     };

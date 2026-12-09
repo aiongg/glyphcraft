@@ -3,25 +3,25 @@
 //! `tool.drawCircle`), and `tool.select {tool}`, which makes a named pointer tool current.
 //!
 //! `tool.select` is also the Select tool's own command: fired without `tool`, from its toolbar button or key, it makes
-//! the Select tool current. `FontCraftApp::route` runs it as a tool command whenever `tool` names a tool; only a
+//! the Select tool current. `GlyphCraftApp::route` runs it as a tool command whenever `tool` names a tool; only a
 //! `tool` that names none reaches [`run`], which refuses it with the list of tools.
 //!
 //! While Font View shows, Select All, Deselect All and Invert Selection act on its visible glyphs
-//! (`FontCraftApp::select_in_font_view`). The other selection commands refuse there, unless they name the glyph whose
+//! (`GlyphCraftApp::select_in_font_view`). The other selection commands refuse there, unless they name the glyph whose
 //! selection they change, so the selection of the tab behind Font View stays as it is.
 //!
 //! The selection belongs to the edited glyph's layer (decision 0004: the engine never stores it), so these are shell
 //! commands. Each takes the edited glyph as given; `glyph` and `layer`, when given, must name it.
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_geom::Point;
-use fontcraft_tools::geometry::rect_corners;
-use fontcraft_tools::selection::{in_region, invert, select_all, step};
-use fontcraft_tools::{MAX_LASSO_POINTS, Scene, SelectMode, Selection};
+use glyphcraft_geom::Point;
+use glyphcraft_tools::geometry::rect_corners;
+use glyphcraft_tools::selection::{in_region, invert, select_all, step};
+use glyphcraft_tools::{MAX_LASSO_POINTS, Scene, SelectMode, Selection};
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
-use crate::app::{FontCraftApp, Msg, ViewMsg};
+use crate::app::{GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas::tools::{apply, scene};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -116,7 +116,7 @@ enum Change {
     Focus(Vec<usize>),
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = &command.params;
     match command.id.as_str() {
         "tool.drawRectangle" | "tool.drawCircle" => {
@@ -159,7 +159,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 
 /// The stored selection `name` of the edited glyph, as the engine maps it onto the edited layer
 /// (`edit.getStoredSelections`).
-fn recall(app: &mut FontCraftApp, params: &Value) -> Result<Selection, String> {
+fn recall(app: &mut GlyphCraftApp, params: &Value) -> Result<Selection, String> {
     let name = string(params, "name")?.ok_or("`name` is required")?;
     apply::sync(app);
     let query = {

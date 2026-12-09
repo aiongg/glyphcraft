@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::model::Font;
-use fontcraft_engine::model::strike::{BitmapStrike, StrikeGlyph, max_level};
+use glyphcraft_engine::model::Font;
+use glyphcraft_engine::model::strike::{BitmapStrike, StrikeGlyph, max_level};
 
 use super::ProjectCx;
 use super::font_view::{CellArt, StrikeCell, StrikeShown, flatten};
@@ -53,7 +53,7 @@ pub struct BitmapEditorModel {
 
 /// The glyph and strike the window shows: the ones it was opened on while the font has them, else the glyph the
 /// glyph panels show and the font's first strike.
-pub fn shown<'f>(font: &'f Font, view: &ViewState) -> Option<(&'f fontcraft_engine::model::Glyph, &'f BitmapStrike)> {
+pub fn shown<'f>(font: &'f Font, view: &ViewState) -> Option<(&'f glyphcraft_engine::model::Glyph, &'f BitmapStrike)> {
     let state = &view.bitmap_editor;
     let glyph = state.glyph.as_deref().and_then(|n| font.glyph(n)).map(|g| &**g).or_else(|| masters::shown_glyph(font, view))?;
     let strike = state
@@ -84,7 +84,7 @@ fn editor(font: &Font, view: &ViewState) -> BitmapEditorModel {
         show_outline: state.outline,
         show_grid: state.grid,
         pixel_size: state.pixel_size,
-        has_outlines: fontcraft_engine::cmd::bitmap_edit::has_outlines(font),
+        has_outlines: glyphcraft_engine::cmd::bitmap_edit::has_outlines(font),
         has_strikes: !font.bitmap_strikes.is_empty(),
         ..BitmapEditorModel::default()
     };

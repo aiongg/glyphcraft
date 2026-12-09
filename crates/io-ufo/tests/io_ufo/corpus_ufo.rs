@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_io_ufo::{Files, ufo};
+use glyphcraft_io_ufo::{Files, ufo};
 
 fn ufos(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -83,7 +83,7 @@ fn ufos_round_trip_through_the_model() {
             Err(e) => failed.push((ufolib, format!("{rel}: {e}"))),
         }
     }
-    let all_lines = std::env::var_os("FONTCRAFT_ALL").is_some();
+    let all_lines = std::env::var_os("GLYPHCRAFT_ALL").is_some();
     eprintln!("{} UFOs: {same} identical, {} different, {} failed", all.len(), different.len(), failed.len());
     for (u, d) in different.iter().filter(|(u, _)| all_lines || *u) {
         eprintln!("  different{}: {d}", if *u { " (ufoLib)" } else { "" });

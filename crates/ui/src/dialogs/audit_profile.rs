@@ -35,7 +35,7 @@ use craft::ui::text::{NumberField, TextField};
 use egui::Ui;
 use serde_json::{Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::widgets::{self, NumberEdit};
 use crate::shell::font_audit::profile::{self, MAX_ENTRIES, MAX_TEXT, ProfileDraft, base_of, thresholds_of};
 use crate::shell::font_audit::run::GROUPS;
@@ -43,33 +43,33 @@ use crate::shell::font_audit::run::GROUPS;
 craft::ui::words! {
     /// The words of the Audit Profile dialog.
     pub struct AuditProfileWords {
-        title: "fontcraftAuditProfile.title" = "Audit Profile";
-        read_only: "fontcraftAuditProfile.readOnly" = "Built-in profiles cannot be changed; Duplicate makes an editable copy.";
-        name: "fontcraftAuditProfile.name" = "Name";
-        label: "fontcraftAuditProfile.label" = "Label";
-        storage: "fontcraftAuditProfile.storage" = "Storage";
-        user: "fontcraftAuditProfile.user" = "My Profiles";
-        project: "fontcraftAuditProfile.project" = "This Font";
-        starts_from: "fontcraftAuditProfile.startsFrom" = "Starts From";
-        checks: "fontcraftAuditProfile.checks" = "Checks";
-        of: "fontcraftAuditProfile.of" = "of";
-        run_count: "fontcraftAuditProfile.runCount" = "run";
-        search: "fontcraftAuditProfile.search" = "Search";
-        runs: "fontcraftAuditProfile.runs" = "Run";
-        check: "fontcraftAuditProfile.check" = "Check";
-        group: "fontcraftAuditProfile.group" = "Group";
-        severity: "fontcraftAuditProfile.severity" = "Severity";
-        default_severity: "fontcraftAuditProfile.defaultSeverity" = "Default";
-        fail: "fontcraftAuditProfile.fail" = "Fail";
-        warn: "fontcraftAuditProfile.warn" = "Warn";
-        info: "fontcraftAuditProfile.info" = "Info";
-        thresholds: "fontcraftAuditProfile.thresholds" = "Thresholds of";
-        no_thresholds: "fontcraftAuditProfile.noThresholds" = "This check has no thresholds.";
-        default_value: "fontcraftAuditProfile.defaultValue" = "default";
-        values: "fontcraftAuditProfile.values" = "Project values of this font";
-        duplicate: "fontcraftAuditProfile.duplicate" = "Duplicate";
-        delete: "fontcraftAuditProfile.delete" = "Delete";
-        save: "fontcraftAuditProfile.save" = "Save";
+        title: "glyphcraftAuditProfile.title" = "Audit Profile";
+        read_only: "glyphcraftAuditProfile.readOnly" = "Built-in profiles cannot be changed; Duplicate makes an editable copy.";
+        name: "glyphcraftAuditProfile.name" = "Name";
+        label: "glyphcraftAuditProfile.label" = "Label";
+        storage: "glyphcraftAuditProfile.storage" = "Storage";
+        user: "glyphcraftAuditProfile.user" = "My Profiles";
+        project: "glyphcraftAuditProfile.project" = "This Font";
+        starts_from: "glyphcraftAuditProfile.startsFrom" = "Starts From";
+        checks: "glyphcraftAuditProfile.checks" = "Checks";
+        of: "glyphcraftAuditProfile.of" = "of";
+        run_count: "glyphcraftAuditProfile.runCount" = "run";
+        search: "glyphcraftAuditProfile.search" = "Search";
+        runs: "glyphcraftAuditProfile.runs" = "Run";
+        check: "glyphcraftAuditProfile.check" = "Check";
+        group: "glyphcraftAuditProfile.group" = "Group";
+        severity: "glyphcraftAuditProfile.severity" = "Severity";
+        default_severity: "glyphcraftAuditProfile.defaultSeverity" = "Default";
+        fail: "glyphcraftAuditProfile.fail" = "Fail";
+        warn: "glyphcraftAuditProfile.warn" = "Warn";
+        info: "glyphcraftAuditProfile.info" = "Info";
+        thresholds: "glyphcraftAuditProfile.thresholds" = "Thresholds of";
+        no_thresholds: "glyphcraftAuditProfile.noThresholds" = "This check has no thresholds.";
+        default_value: "glyphcraftAuditProfile.defaultValue" = "default";
+        values: "glyphcraftAuditProfile.values" = "Project values of this font";
+        duplicate: "glyphcraftAuditProfile.duplicate" = "Duplicate";
+        delete: "glyphcraftAuditProfile.delete" = "Delete";
+        save: "glyphcraftAuditProfile.save" = "Save";
     }
 }
 
@@ -298,7 +298,7 @@ fn selected_part(ui: &mut Ui, words: &AuditProfileWords, d: &mut ProfileDraft) {
                     Text::new(value.map_or_else(|| "--".to_string(), widgets::format_number)).show(ui);
                     return;
                 }
-                let field = NumberField::new(t.name.clone(), Bind::given(value)).id_salt(("fontcraftAuditProfile.threshold", t.name.as_str()));
+                let field = NumberField::new(t.name.clone(), Bind::given(value)).id_salt(("glyphcraftAuditProfile.threshold", t.name.as_str()));
                 match widgets::clearable(ui, field, value) {
                     Some(NumberEdit::Set(v)) => d.set_threshold(&t.name, Some(v)),
                     Some(NumberEdit::Clear) => d.set_threshold(&t.name, None),
@@ -324,7 +324,8 @@ fn values_part(ui: &mut Ui, words: &AuditProfileWords, d: &mut ProfileDraft) {
                     Checkbox::new(Bind::given(on)).label(v.name.clone()).show(ui).events.committed().map(|b| json!(*b))
                 }
                 "whole number" => {
-                    let field = NumberField::new(v.name.clone(), Bind::given(now.as_f64())).id_salt(("fontcraftAuditProfile.value", v.name.as_str()));
+                    let field =
+                        NumberField::new(v.name.clone(), Bind::given(now.as_f64())).id_salt(("glyphcraftAuditProfile.value", v.name.as_str()));
                     match widgets::clearable(ui, field, now.as_f64()) {
                         Some(NumberEdit::Set(n)) => Some(json!(n.round() as i64)),
                         Some(NumberEdit::Clear) => Some(Value::Null),
@@ -404,13 +405,13 @@ impl StackDialog for ProfileDialog {
     }
 }
 
-fn close(app: &mut FontCraftApp, action: &str) {
+fn close(app: &mut GlyphCraftApp, action: &str) {
     app.sent.push(Msg::Shell(CommandRef::with_params(profile::CLOSE, json!({ "action": action }))));
 }
 
 /// Opens the dialog while the app has a draft and closes it when the draft is gone; takes the person's changes into
 /// the app's draft and the commands' changes into the dialog; posts what the buttons ask.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     // The dialog closes only through the command, which drops the draft.
     let _ = host.take::<ProfileDialog>();
     let Some(app_draft) = app.view.font_audit.draft.clone() else {

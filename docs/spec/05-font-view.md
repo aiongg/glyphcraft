@@ -100,7 +100,7 @@ value on every selected glyph; the Exports checkbox shows a line.
 Every database-backed property except Unicode (production name, script, category, subcategory,
 case, direction, sort name) is *unset* in the file unless the user overrides it; an unset property
 is resolved live from the database. Unicode values are different: the source formats store them on
-every encoded glyph, so FontCraft stores them too, sets them from the database when a glyph is
+every encoded glyph, so GlyphCraft stores them too, sets them from the database when a glyph is
 created or its base name changes, and compares them with the database for the badge. A glyph with
 at least one override carries the black info badge and matches the smart-filter rule *Has Custom
 Glyph Info*. `glyph.updateGlyphInfo` (Glyph → Update Glyph Info) re-derives the selected glyphs'
@@ -267,10 +267,10 @@ The tab-separated form used for editing the data lists these columns: `unicode`,
 These five match the handbook's "components, anchors, marks" and the sort-name property, but their
 values are not in the public data. The tutorial "Roll your own glyph data" documents them as XML
 attributes too (`sortName`, `sortNameKeep`, `decompose`, `anchors`, and `marks`, called `accents`
-in version 2), so a custom `GlyphData.xml` may carry them and FontCraft reads them there. The same
+in version 2), so a custom `GlyphData.xml` may carry them and GlyphCraft reads them there. The same
 tutorial says a missing `direction` is filled from an internal list of directions per script
-(a Hebrew glyph is right to left without the attribute); FontCraft keeps that list as data of its
-own: the scripts Unicode writes right to left are RTL. FontCraft must either author them or derive them (for example
+(a Hebrew glyph is right to left without the attribute); GlyphCraft keeps that list as data of its
+own: the scripts Unicode writes right to left are RTL. GlyphCraft must either author them or derive them (for example
 `decompose` from Unicode canonical decomposition). See Open questions.
 
 Naming scheme of nice names: Adobe Glyph List names where they exist, adjusted in places; otherwise
@@ -467,7 +467,7 @@ Related rules:
 Name → text, per the AGL specification: drop everything from the first `.`; split the rest at `_`;
 map each part by (a) the glyph list, (b) `uni` followed by one or more groups of four uppercase hex
 digits, none a surrogate, (c) `u` followed by four to six uppercase hex digits naming a scalar
-value; a part matching none maps to nothing. FontCraft uses AGLFN membership to decide whether a
+value; a part matching none maps to nothing. GlyphCraft uses AGLFN membership to decide whether a
 nice name can be exported as is, and the AGL mapping for the category fallback in §4.2.
 
 ### 4.6 Glyph Info window
@@ -482,7 +482,7 @@ A custom `GlyphData.xml` changes properties for every file on the machine; per-g
 change them for one file. A `GlyphData.xml` beside a source file, or in an `Info` folder beside it,
 applies to that file unless its *Ignore custom GlyphData file* parameter is set. Custom records
 complement the built-in ones: a custom file may hold only the glyphs it changes. A file that is
-not well-formed XML is ignored as a whole (tutorial "Roll your own glyph data"); FontCraft also
+not well-formed XML is ignored as a whole (tutorial "Roll your own glyph data"); GlyphCraft also
 reports it.
 
 ## 5. Selection and batch processing
@@ -633,7 +633,7 @@ Everything here goes through the bottom-left actions menu, or by direct manipula
 **Where filters live.** The tutorial "Adding glyphs to your font" says sidebar entries, filters
 included, are available in all files; "Custom sidebar entries in Font View" says the reference
 keeps them in one `CustomFilter.plist` in its application support folder, and that a file named
-`CustomFilter <title>.plist` beside a source adds a per-file section. FontCraft keeps filters in the
+`CustomFilter <title>.plist` beside a source adds a per-file section. GlyphCraft keeps filters in the
 user settings (`settings.get`, `settings.set`; M4). Per-file filter files are not read in M4: their
 smart filters are predicates over the reference's scripting properties, which no source lists.
 
@@ -641,7 +641,7 @@ smart filters are predicates over the reference's scripting properties, which no
 `Groups*.plist` files (old-style property lists) in the application's `Info` folder: a
 `categories` and a `languages` list of entries, each with a `name`, an optional `icon`, a `script`
 or `predicate`, and either a `subGroup` list of entries or a `list` of glyph names (a character in
-place of a name means its code-point name). FontCraft reads the same files from its own settings
+place of a name means its code-point name). GlyphCraft reads the same files from its own settings
 folder.
 
 ## 7. Glyph order
@@ -660,7 +660,7 @@ orders glyphs alphabetically within their category; glyph data can set a `sortNa
 `sortNameKeep` for *Keep Alternates Next to Base Glyph*); and a `glyphOrder` line written `**Title**`
 shows as a section header in Font View. From version 4 the reference sorts by script first, with the
 numbers and the punctuation of each script in a group of their own (question 23). The published
-data has no sort names, so FontCraft's key is its own (`glyphOrder.default` guesses). An opened file keeps its stored order, which is also the
+data has no sort names, so GlyphCraft's key is its own (`glyphOrder.default` guesses). An opened file keeps its stored order, which is also the
 order the oracles compile; a glyph added, renamed or given a sort name later takes the place the key
 gives it.
 
@@ -682,20 +682,20 @@ written tutorial and are documented, not yet observed. "Ours" answers are best g
 the named row's `guesses`; an observation settles them. Questions marked ▶ are worth a tutorial
 video (`docs/plans/M4.md` § 7).
 
-FontCraft does what every answer below says (M4, `docs/plans/M4.md` § 5 › Results). Still open:
+GlyphCraft does what every answer below says (M4, `docs/plans/M4.md` § 5 › Results). Still open:
 the decomposition, anchor and mark data of question 1 (M6), the full Selection Info layout of
 question 15, question 16 (M6) and question 20 (M11).
 
 M4.20 (2026-11-25) read the reference's tutorials, release notes ("What's new in Glyphs",
 updates.glyphsapp.com), scripting documentation (docu.glyphsapp.com) and forum answers for every row
 with guesses. What they settle is in the rows' `notes` with the source; questions 21 to 25 list where
-FontCraft differs. Every guess left that the reference could settle has a step in `observe`.
+GlyphCraft differs. Every guess left that the reference could settle has a step in `observe`.
 
 1. **Database fields not in the public data.** `sortName`, `sortNameKeep`, `decompose`, `anchors`
    and `accents` exist as columns but ship with no values in GlyphsInfo. What does the reference
    use, and can we derive equivalents (Unicode decomposition, our own anchor tables) well enough for
    Create Composite, Set Anchors, the mark cloud and the default glyph order to match?
-   **Partly answered (source):** a custom `GlyphData.xml` may carry all five, and FontCraft reads
+   **Partly answered (source):** a custom `GlyphData.xml` may carry all five, and GlyphCraft reads
    them there (§ 4.1). The built-in values stay unpublished. For M4 only the sort key matters
    (question 2). Decomposition, anchors and marks stay open for M6 (open decision D6).
    **Answered for M6 (the owner's answer to `docs/plans/M6.md` § 7, question 3 (a)):** Create
@@ -766,7 +766,7 @@ FontCraft differs. Every guess left that the reference could settle has a step i
     unmatched files are listed in the result and create no glyph (`fontView.image.batchByFileName`).
 21. **Missing glyphs: by name or by character.** **Answered (source, version 2):** by glyph name; a
     glyph that has the character under another name counts as missing (forum.glyphsapp.com/t/5422,
-    a developer's answer of 2016). FontCraft also counts a glyph that has the expected code point.
+    a developer's answer of 2016). GlyphCraft also counts a glyph that has the expected code point.
     Code change: `Catalog::present` in `crates/glyphquery/src/sidebar.rs` (the name alone). The
     source is old and the code point rule serves fonts with other naming schemes, so observe first
     (`fontView.sidebar.missingBadge`).
@@ -784,7 +784,7 @@ FontCraft differs. Every guess left that the reference could settle has a step i
 24. **The user's glyph data files.** **Answered (tutorial, release notes):** the user's Info folder
     and, from build 3837, a system-wide one are read. The window reads `GlyphData*.xml` and
     `Groups*.plist` in the `Info` folder of its settings folder at launch
-    (`Session::load_user_info`, `glyphData.customFile`). FontCraft has no system-wide folder.
+    (`Session::load_user_info`, `glyphData.customFile`). GlyphCraft has no system-wide folder.
 25. **Features of the release notes without a row.** The detail view between grid and list
     (build 3831), the note as a tooltip (3835), the Unicode information popover (3841), the option
     that hides sidebar counts (3852), CJK blocks in the sidebar (3845), the smart filter rules

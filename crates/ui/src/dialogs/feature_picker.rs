@@ -18,21 +18,21 @@ use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::InfoDialog;
 
 craft::ui::words! {
     /// The words of the Add Feature picker.
     pub struct FeaturePickerWords {
-        title: "fontcraftFeaturePicker.title" = "Add Feature";
-        add: "fontcraftFeaturePicker.add" = "Add";
-        search: "fontcraftFeaturePicker.search" = "Search features";
-        list: "fontcraftFeaturePicker.list" = "Features";
-        tag: "fontcraftFeaturePicker.tag" = "Tag";
-        name: "fontcraftFeaturePicker.name" = "Name";
-        in_font: "fontcraftFeaturePicker.inFont" = "In the font";
-        none: "fontcraftFeaturePicker.none" = "No registered feature matches.";
-        loading: "fontcraftFeaturePicker.loading" = "Loading…";
+        title: "glyphcraftFeaturePicker.title" = "Add Feature";
+        add: "glyphcraftFeaturePicker.add" = "Add";
+        search: "glyphcraftFeaturePicker.search" = "Search features";
+        list: "glyphcraftFeaturePicker.list" = "Features";
+        tag: "glyphcraftFeaturePicker.tag" = "Tag";
+        name: "glyphcraftFeaturePicker.name" = "Name";
+        in_font: "glyphcraftFeaturePicker.inFont" = "In the font";
+        none: "glyphcraftFeaturePicker.none" = "No registered feature matches.";
+        loading: "glyphcraftFeaturePicker.loading" = "Loading…";
     }
 }
 
@@ -145,7 +145,7 @@ impl StackDialog for FeaturePicker {
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
         let words = Env::of(ui).words::<FeaturePickerWords>();
-        let list_id = ui.make_persistent_id("fontcraftFeaturePicker.list");
+        let list_id = ui.make_persistent_id("glyphcraftFeaturePicker.list");
         let FeaturePicker { query, listed, choices, error, selection, activated, open, .. } = self;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(selection)).opened(Bind::bound(open)).ok_label(words.add.clone()).show(
             ui,
@@ -205,7 +205,7 @@ impl StackDialog for FeaturePicker {
 }
 
 /// Opens the picker the Features tab asked for, fills its list for the search text, and posts what Add picked.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if app.view.font_info.request == Some(InfoDialog::FeaturePicker) {
         app.view.font_info.request = None;
         host.open(FeaturePicker::default());

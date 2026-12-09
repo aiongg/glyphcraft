@@ -25,8 +25,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
-use fontcraft_model::{
+use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
+use glyphcraft_model::{
     AlignmentZone, Component, Family, Font, FontInfo, Glyph, GlyphTable, Hint, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MetricDef, MetricValue,
     Shape, Source, SourceFormat, StemDef, Transform, UPM_RANGE, metric,
 };
@@ -1440,14 +1440,14 @@ pub(crate) fn layer_hints(g: &PsGlyph) -> Vec<Hint> {
         } else {
             ("Stem", (pos, delta))
         };
-        if out.len() < fontcraft_model::MAX_LAYER_HINTS && seen.insert((horizontal, kind, place.0.to_bits(), place.1.to_bits())) {
+        if out.len() < glyphcraft_model::MAX_LAYER_HINTS && seen.insert((horizontal, kind, place.0.to_bits(), place.1.to_bits())) {
             out.push(hint(horizontal, kind, place));
         }
     }
     out
 }
 
-fn draw(ops: &[PsOp]) -> Vec<fontcraft_model::Path> {
+fn draw(ops: &[PsOp]) -> Vec<glyphcraft_model::Path> {
     let mut pen = CubicPen::default();
     let f = |v: f64| v as f32;
     for op in ops {
@@ -1478,7 +1478,7 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         names.push(name);
     }
 
-    let data = fontcraft_model::glyphdata::GlyphData::new().ok();
+    let data = glyphcraft_model::glyphdata::GlyphData::new().ok();
     if data.is_none() {
         warnings.push("the glyph database could not be loaded: no code points were assigned".into());
     }
@@ -1565,7 +1565,7 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
     let version = top.version.as_deref().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(1.0);
 
     // The glyph order, as an opened binary records it.
-    let mut extra = fontcraft_model::Extra::new();
+    let mut extra = glyphcraft_model::Extra::new();
     let mut param = Dict::new();
     param.insert("name", Value::String("glyphOrder".into()));
     param.insert(
@@ -1690,9 +1690,9 @@ mod tests {
 
     #[test]
     fn repeated_long_names_stay_unique_and_within_the_name_limit() {
-        let long = "a".repeat(fontcraft_model::MAX_NAME_LEN);
+        let long = "a".repeat(glyphcraft_model::MAX_NAME_LEN);
         // Two long names that differ only in their last byte share one numbering.
-        let other = format!("{}b", "a".repeat(fontcraft_model::MAX_NAME_LEN - 1));
+        let other = format!("{}b", "a".repeat(glyphcraft_model::MAX_NAME_LEN - 1));
         let mut glyphs = Vec::new();
         for name in [long.as_str(), other.as_str(), "a"] {
             glyphs.extend((0..3_000).map(|_| PsGlyph { name: name.to_string(), ..Default::default() }));
@@ -1702,7 +1702,7 @@ mod tests {
         assert_eq!(font.glyphs.len(), 9_000);
         let names: HashSet<&str> = font.glyphs.iter().map(|g| g.name.as_str()).collect();
         assert_eq!(names.len(), 9_000);
-        assert!(names.iter().all(|n| n.len() <= fontcraft_model::MAX_NAME_LEN));
+        assert!(names.iter().all(|n| n.len() <= glyphcraft_model::MAX_NAME_LEN));
         assert!(names.contains("a.2999"));
     }
 }

@@ -8,8 +8,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Component, Family, Glyph, Layer, Path as Outline, Shape, Snippet};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Component, Family, Glyph, Layer, Path as Outline, Shape, Snippet};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -17,7 +17,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-import-naming-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-import-naming-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -158,7 +158,7 @@ fn export_ufo_writes_production_names_and_the_document_keeps_its_own() {
 }
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 /// Compiled fonts under `dir`, at most `depth` folders down.
@@ -182,7 +182,7 @@ fn binaries(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 
 /// Every corpus binary that opens with its own names also opens with nice names, with as many
 /// glyphs and a font that passes the model's checks.
-/// `cargo test -p fontcraft-engine --test engine import_naming:: -- --ignored`.
+/// `cargo test -p glyphcraft-engine --test engine import_naming:: -- --ignored`.
 #[test]
 #[ignore = "needs the fetched corpus"]
 fn every_corpus_binary_still_opens_with_nice_names() {

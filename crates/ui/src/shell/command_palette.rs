@@ -11,18 +11,18 @@ use craft::ui::runtime::commands::{ClipItem, Commands as _};
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 craft::ui::words! {
     /// The words of the command palette.
     pub struct PaletteWords {
         /// The palette's name.
-        title: "fontcraftPalette.title" = "Commands";
+        title: "glyphcraftPalette.title" = "Commands";
     }
 }
 
 /// Shows the palette while it is open and hands text the console copied to the clipboard.
-pub fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut FontCraftApp) {
+pub fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
     let surfaces = &mut app.view.commands;
     if let Some(text) = surfaces.console.copy_out.take() {
         cx.clipboard().put(&[ClipItem::Text(text.into())]);

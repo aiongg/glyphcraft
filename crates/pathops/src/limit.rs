@@ -60,7 +60,7 @@ pub fn run_with_time_limit<T: Send + 'static>(limit: Duration, f: impl FnOnce() 
     use std::sync::mpsc::{RecvTimeoutError, sync_channel};
     let (tx, rx) = sync_channel(1);
     let _worker = std::thread::Builder::new()
-        .name("fontcraft-pathops".into())
+        .name("glyphcraft-pathops".into())
         .spawn(move || {
             let _ = tx.send(catch_panic(f));
         })

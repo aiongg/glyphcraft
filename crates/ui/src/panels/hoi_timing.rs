@@ -19,9 +19,9 @@ use crate::canvas::hoi::tokens::HoiTokens;
 craft::ui::words! {
     /// The words of the timing graph.
     pub struct TimingWords {
-        title: "fontcraftHoiTiming.title" = "Interpolation Timing";
-        graph: "fontcraftHoiTiming.graph" = "Timing graph: position along the span across, share of the path travelled up";
-        axis: "fontcraftHoiTiming.axis" = "Axis";
+        title: "glyphcraftHoiTiming.title" = "Interpolation Timing";
+        graph: "glyphcraftHoiTiming.graph" = "Timing graph: position along the span across, share of the path travelled up";
+        axis: "glyphcraftHoiTiming.axis" = "Axis";
     }
 }
 
@@ -30,7 +30,7 @@ const DIAGONAL_SHARE: f32 = 0.3;
 
 pub fn view(ui: &mut Ui, graph: &TimingGraph, clock: Option<f64>) {
     let words = Env::of(ui).words::<TimingWords>();
-    Section::new(words.title.clone()).id_salt("fontcraftHoiTiming").show(ui, |ui, _| {
+    Section::new(words.title.clone()).id_salt("glyphcraftHoiTiming").show(ui, |ui, _| {
         Text::new(format!("{} {}", words.axis.as_str(), graph.axis)).show(ui);
         let points = graph.points.clone();
         Picture::painter(words.graph.clone(), ThumbAspect::SQUARE, move |cx, rect| paint(&cx.painter, cx.ink(), rect, &points, clock))

@@ -8,19 +8,19 @@
 //! | reference point | a crosshair, `transform_origin` | other tools, while the Transformations section works about the reference point |
 //!
 //! [`refresh`] works out what to draw when the document, the selection, the tool or the origin changed; positions come
-//! from [`fontcraft_tools::bbox`], so the box and its knobs are where the Select tool finds them. Text mode draws none.
+//! from [`glyphcraft_tools::bbox`], so the box and its knobs are where the Select tool finds them. Text mode draws none.
 //! A selected image has a box of its own (`canvas::images`).
 
 use egui::{Pos2, Rect as ScreenRect, Shape, Stroke, Vec2};
-use fontcraft_geom::{Point, Rect};
-use fontcraft_tools::Selection;
-use fontcraft_tools::bbox::{center, drawn_box, knob_points, selection_box, shown_box};
+use glyphcraft_geom::{Point, Rect};
+use glyphcraft_tools::Selection;
+use glyphcraft_tools::bbox::{center, drawn_box, knob_points, selection_box, shown_box};
 
 use super::layers::PaintCx;
 use super::paint::screen;
 use super::tools::tokens::ToolTokens;
 use super::tools::{Target, scene, target};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::shell::palette::OriginMode;
 
 /// The point a transformation is about.
@@ -58,7 +58,7 @@ pub struct MarksKey {
 }
 
 /// Brings `ToolView::marks` up to date. Runs after each drain.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     let target = target(&app.session, &app.view).filter(|_| !super::text::text_mode(&app.view));
     let Some(target) = target else {
         app.tools.marks_key = None;
@@ -88,7 +88,7 @@ pub fn refresh(app: &mut FontCraftApp) {
     app.tools.marks_key = Some(key);
 }
 
-fn marks(app: &mut FontCraftApp, key: &MarksKey) -> Marks {
+fn marks(app: &mut GlyphCraftApp, key: &MarksKey) -> Marks {
     app.tools.smart.update(&app.session, &app.view, &app.tools.selection);
     let mut out = Marks { handles: app.tools.smart.handles.iter().map(|h| h.at).collect(), ..Marks::default() };
     let freehand = matches!(key.tool, "rotate" | "scale");

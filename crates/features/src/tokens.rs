@@ -25,10 +25,10 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use fontcraft_fea::{Diagnostic, Severity};
+use glyphcraft_fea::{Diagnostic, Severity};
 
 use crate::source_map::{EntryKind, OffsetMap};
-use fontcraft_glyphquery::predicate::Predicate;
+use glyphcraft_glyphquery::predicate::Predicate;
 
 use crate::fea_variable::FeatureAxes;
 use crate::target::{GlyphMetric, Target};

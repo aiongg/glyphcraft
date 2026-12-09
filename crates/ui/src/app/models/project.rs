@@ -8,10 +8,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::fontinfo::Scope;
-use fontcraft_engine::fontinfo::rows::RowKind;
-use fontcraft_engine::model::Font;
-use fontcraft_engine::project::ProjectDoc;
+use glyphcraft_engine::fontinfo::Scope;
+use glyphcraft_engine::fontinfo::rows::RowKind;
+use glyphcraft_engine::model::Font;
+use glyphcraft_engine::project::ProjectDoc;
 
 use super::font_exports::{ExportEntry, ExportFields, fields, is_variable, shown_selection};
 use super::font_info::{MAX_SHOWN, RowModel, rows};

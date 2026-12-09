@@ -4,13 +4,13 @@
 use craft::behavior::dock::PanelState;
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use super::params::{flag, quoted, string, strings};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// Longest query, in characters: four bytes each stay within the search's byte limit.
 pub const MAX_QUERY_CHARS: usize = 64;
@@ -86,7 +86,7 @@ pub fn search_names(session: &mut Session, query: &str, sort_by: Option<Column>)
     Ok(results.iter().filter_map(|r| r.get("name").and_then(Value::as_str)).map(str::to_string).collect())
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if command.id != "window.glyphInfo" {
         return Err(format!("no glyph info command `{}`", command.id));
     }

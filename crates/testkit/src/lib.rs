@@ -1,4 +1,4 @@
-//! FontCraft test helpers.
+//! GlyphCraft test helpers.
 //!
 //! - [`Fixture`]: sessions in known states (no document, a new font, a font with drawn glyphs).
 //! - [`junk_values`] / [`junk_params`]: hostile parameter values for sweeping the command registry.
@@ -14,12 +14,12 @@
 
 use std::path::PathBuf;
 
-pub use fontcraft_engine::Session;
+pub use glyphcraft_engine::Session;
 pub use serde_json::{Value, json};
 
 /// A per-process temporary directory for test output (created on first use).
 pub fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-testkit-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-testkit-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create temp dir");
     dir
 }
@@ -211,7 +211,7 @@ pub fn catch_quiet<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     std::panic::set_hook(Box::new(|_| {}));
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
     std::panic::set_hook(previous);
-    result.map_err(|payload| fontcraft_engine::guard::panic_message(payload.as_ref()))
+    result.map_err(|payload| glyphcraft_engine::guard::panic_message(payload.as_ref()))
 }
 
 /// The invariants every command must leave true. `Err` describes the first one broken.

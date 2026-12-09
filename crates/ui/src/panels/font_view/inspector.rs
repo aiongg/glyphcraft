@@ -34,22 +34,22 @@ craft::ui::words! {
     /// The words of the glyph inspector and the Selection Info panel.
     pub struct InspectorWords {
         /// The inspector's title.
-        title: "fontcraftInspector.title" = "Glyph Properties";
+        title: "glyphcraftInspector.title" = "Glyph Properties";
         /// The placeholder of a field whose glyphs differ.
-        multiple: "fontcraftInspector.multiple" = "Multiple Values";
-        name: "fontcraftInspector.name" = "Name";
-        kerning: "fontcraftInspector.kerning" = "Kerning";
-        left_group: "fontcraftInspector.leftGroup" = "Left Group";
-        right_group: "fontcraftInspector.rightGroup" = "Right Group";
-        exports: "fontcraftInspector.exports" = "Exports";
-        unicode: "fontcraftInspector.unicode" = "Unicode";
+        multiple: "glyphcraftInspector.multiple" = "Multiple Values";
+        name: "glyphcraftInspector.name" = "Name";
+        kerning: "glyphcraftInspector.kerning" = "Kerning";
+        left_group: "glyphcraftInspector.leftGroup" = "Left Group";
+        right_group: "glyphcraftInspector.rightGroup" = "Right Group";
+        exports: "glyphcraftInspector.exports" = "Exports";
+        unicode: "glyphcraftInspector.unicode" = "Unicode";
         /// The disclosure of the extra rows.
-        details: "fontcraftInspector.details" = "Show Extra Glyph Properties";
-        production_name: "fontcraftInspector.productionName" = "Production Name";
-        script: "fontcraftInspector.script" = "Script";
-        category: "fontcraftInspector.category" = "Category";
-        sub_category: "fontcraftInspector.subCategory" = "Subcategory";
-        tags: "fontcraftInspector.tags" = "Tags";
+        details: "glyphcraftInspector.details" = "Show Extra Glyph Properties";
+        production_name: "glyphcraftInspector.productionName" = "Production Name";
+        script: "glyphcraftInspector.script" = "Script";
+        category: "glyphcraftInspector.category" = "Category";
+        sub_category: "glyphcraftInspector.subCategory" = "Subcategory";
+        tags: "glyphcraftInspector.tags" = "Tags";
     }
 }
 

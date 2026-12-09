@@ -10,12 +10,12 @@
 
 use std::path::PathBuf;
 
-use fontcraft_engine::assets::MAX_ADD_IMAGE_FILES;
-use fontcraft_engine::imagery::ImageFormat;
-use fontcraft_engine::model::LayerSide;
+use glyphcraft_engine::assets::MAX_ADD_IMAGE_FILES;
+use glyphcraft_engine::imagery::ImageFormat;
+use glyphcraft_engine::model::LayerSide;
 use serde_json::{Map, Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools;
 
 /// Whether the file name says it is an image Add Image places.
@@ -34,7 +34,7 @@ fn image_paths<'a>(paths: impl Iterator<Item = &'a std::path::Path>) -> Vec<Stri
 
 /// Takes the image files dropped on the canvas out of this frame's input and places them. Runs in `logic`, after the
 /// font and extension files are taken; while Font View shows, the files are left for its cells.
-pub fn take(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn take(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if app.font_view_shows() {
         return;
     }
@@ -55,7 +55,7 @@ pub fn take(app: &mut FontCraftApp, ctx: &egui::Context) {
 }
 
 /// The `glyph.addImage` parameters for `paths` dropped on the canvas; `None` without an image or an edited glyph.
-pub fn canvas_params(app: &FontCraftApp, paths: &[PathBuf]) -> Option<Value> {
+pub fn canvas_params(app: &GlyphCraftApp, paths: &[PathBuf]) -> Option<Value> {
     let files = image_paths(paths.iter().map(PathBuf::as_path));
     let target = tools::target(&app.session, &app.view)?;
     let font = app.session.font().ok()?;

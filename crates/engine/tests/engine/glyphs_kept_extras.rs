@@ -6,12 +6,12 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Shape;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Shape;
 use serde_json::{Value, json};
 
 /// The prefix of the keys under which the reader keeps a value's layout.
-const LAYOUT: &str = "com.fontcraft.glyphsLayout.";
+const LAYOUT: &str = "com.glyphcraft.glyphsLayout.";
 
 /// `A` with its code point spelled with a leading zero, and the guide lists of the master and of
 /// `A`'s layer on one line.
@@ -107,7 +107,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-kept-extras-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-kept-extras-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -172,20 +172,20 @@ fn a_native_save_leaves_out_layouts_an_edit_made_stale() {
     std::fs::write(&source, V3).unwrap();
     let mut s = open(&source);
     // Untouched, both guide lists' layouts travel in the native file.
-    run(&mut s, "file.saveAs", json!({ "path": dir.join("Before.fontcraft") }));
-    assert_eq!(read(&dir.join("Before.fontcraft")).matches(LAYOUT).count(), 2);
+    run(&mut s, "file.saveAs", json!({ "path": dir.join("Before.glyphcraft") }));
+    assert_eq!(read(&dir.join("Before.glyphcraft")).matches(LAYOUT).count(), 2);
 
     run(&mut s, "guide.add", json!({ "glyph": "A", "x": 200 }));
-    run(&mut s, "file.saveAs", json!({ "path": dir.join("Layer.fontcraft") }));
-    assert_eq!(read(&dir.join("Layer.fontcraft")).matches(LAYOUT).count(), 1, "the master's layout still holds");
+    run(&mut s, "file.saveAs", json!({ "path": dir.join("Layer.glyphcraft") }));
+    assert_eq!(read(&dir.join("Layer.glyphcraft")).matches(LAYOUT).count(), 1, "the master's layout still holds");
 
     run(&mut s, "guide.addGlobal", json!({ "x": 200 }));
-    run(&mut s, "file.saveAs", json!({ "path": dir.join("After.fontcraft") }));
-    let native = read(&dir.join("After.fontcraft"));
+    run(&mut s, "file.saveAs", json!({ "path": dir.join("After.glyphcraft") }));
+    let native = read(&dir.join("After.glyphcraft"));
     assert!(!native.contains(LAYOUT), "{native}");
     // The native file reads back to the same font: both write the same `.glyphs` text.
     run(&mut s, "file.saveAs", json!({ "path": dir.join("After.glyphs") }));
-    let mut back = open(&dir.join("After.fontcraft"));
+    let mut back = open(&dir.join("After.glyphcraft"));
     assert_eq!(back.font().unwrap().masters[0].guides.len(), 2);
     assert_eq!(back.font().unwrap().glyph("A").unwrap().layers[0].info.guides.len(), 2);
     run(&mut back, "file.saveAs", json!({ "path": dir.join("Back.glyphs") }));

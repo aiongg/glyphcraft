@@ -1,13 +1,13 @@
-//! The switches of `fontcraft_format::output`, in a process of their own.
+//! The switches of `glyphcraft_format::output`, in a process of their own.
 #![allow(clippy::unwrap_used)]
 
-use fontcraft_format::output::*;
-use fontcraft_format::write_atomic;
+use glyphcraft_format::output::*;
+use glyphcraft_format::write_atomic;
 
 /// The switches are the process's, so one test goes through all of them.
 #[test]
 fn a_dry_run_records_and_a_held_place_keeps() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-output-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-output-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let old = dir.join("old.ttf");
     std::fs::write(&old, b"old").unwrap();

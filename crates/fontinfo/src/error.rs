@@ -1,7 +1,7 @@
 //! The crate's error types, one per area. Each message is written for the user: commands return it
 //! as their refusal, unchanged.
 
-use fontcraft_model::ModelError;
+use glyphcraft_model::ModelError;
 
 /// Why a parameter value or a field value was refused ([`crate::value`], [`crate::fields`]).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

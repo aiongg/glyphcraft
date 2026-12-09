@@ -2,10 +2,10 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_geom::Shape as _;
-use fontcraft_model::{Axis, Component, Font, Layer, Path, Shape};
-use fontcraft_testkit::snapshot;
+use glyphcraft_engine::Session;
+use glyphcraft_geom::Shape as _;
+use glyphcraft_model::{Axis, Component, Font, Layer, Path, Shape};
+use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
 const ID: &str = "component.setInstanceLocation";
@@ -73,7 +73,7 @@ fn a_component_is_pinned_located_and_reset() {
     let (r, w) = run(&mut s, json!({"glyph": "host", "layerName": "old"}));
     assert_eq!((r["pinned"].as_str(), w), (Some("backup"), 200.0));
     // Export writes the interpolated outline; the stored component stays.
-    let (drawn, report) = fontcraft_model::pinned::draw_pinned_components(&s.font().unwrap().clone());
+    let (drawn, report) = glyphcraft_model::pinned::draw_pinned_components(&s.font().unwrap().clone());
     assert_eq!((report.drawn, report.kept.len()), (2, 0), "{:?}", report.kept);
     assert_eq!(drawn.outline("host", "m01").unwrap().bounding_box().width(), 200.0);
     let (_, w) = run(&mut s, json!({"glyph": "host", "location": {}}));

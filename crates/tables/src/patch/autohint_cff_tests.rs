@@ -1,9 +1,9 @@
 //! `autohint_cff` on CFF fonts built in code, hinted by the autohinter as an export runs it.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use fontcraft_cff::subr::{TableRewrite, rewrite_table};
-use fontcraft_cff::{CharstringHints, Font, Glyph, Number, PathOp, PrivateDict, StemHint};
-use fontcraft_compile::cff_hints::{autohint_dict, autohinted};
+use glyphcraft_cff::subr::{TableRewrite, rewrite_table};
+use glyphcraft_cff::{CharstringHints, Font, Glyph, Number, PathOp, PrivateDict, StemHint};
+use glyphcraft_compile::cff_hints::{autohint_dict, autohinted};
 use read_fonts::ps::cff::CffFontRef;
 use read_fonts::ps::cs::CommandSink;
 use read_fonts::types::{Fixed, GlyphId};
@@ -70,7 +70,7 @@ fn stem(x: f64, y: f64, w: f64, h: f64) -> Vec<PathOp> {
 }
 
 fn cff_font(glyphs: Vec<Glyph>, private: PrivateDict) -> SfntFont {
-    let built = fontcraft_cff::build(&Font { name: "Test".into(), private, glyphs, ..Font::default() }).unwrap();
+    let built = glyphcraft_cff::build(&Font { name: "Test".into(), private, glyphs, ..Font::default() }).unwrap();
     let mut font = SfntFont::new(Flavour::Cff);
     font.insert(*b"CFF ", built.table);
     font

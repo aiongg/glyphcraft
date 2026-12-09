@@ -18,13 +18,13 @@ mod wire_tests;
 
 use craft::ui::dialog::DialogHost;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::hinting::settings::main_master;
+use glyphcraft_engine::hinting::settings::main_master;
 use serde_json::Value;
 
 use self::debugger::{DebuggerDialog, DebuggerState};
 use self::instructions::{InstructionsDialog, Program, Request};
 use self::zones::{DefinitionsDialog, Kind, List, Place};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
 
 /// The hinting dialogs' app state.
@@ -90,7 +90,7 @@ const COMMANDS: &[UiCommand] = &[
     UiCommand { id: preview_address::ID, label: "Show Preview Address…", menu: &[], shortcut: None, params: preview_address::PARAMS },
 ];
 
-fn shell(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn shell(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = if command.params.is_null() { Value::Object(Default::default()) } else { command.params.clone() };
     match command.id.as_str() {
         debugger::ID => {
@@ -103,7 +103,7 @@ fn shell(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
                 return Ok(());
             }
             let target = match params.get("target") {
-                Some(target) => fontcraft_engine::cmd::tt_assembly::ProgramTarget::from_json(target)?.to_json(),
+                Some(target) => glyphcraft_engine::cmd::tt_assembly::ProgramTarget::from_json(target)?.to_json(),
                 None => serde_json::json!({ "glyph": shown_glyph(app).ok_or("no glyph is shown: give `target`")? }),
             };
             let master = params.get("master").and_then(Value::as_str).map(str::to_string);
@@ -143,12 +143,12 @@ fn shell(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// The name of the glyph the glyph panels show.
-fn shown_glyph(app: &FontCraftApp) -> Option<String> {
+fn shown_glyph(app: &GlyphCraftApp) -> Option<String> {
     crate::shell::masters::shown_glyph(app.session.font().ok()?, &app.view).map(|g| g.name.clone())
 }
 
 /// Opens what was asked for, refreshes the open dialogs and posts what they queued.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     for ask in std::mem::take(&mut app.tt.asks) {
         match ask {
             Ask::Instructions(request) => _ = host.open(InstructionsDialog::new(request)),
@@ -186,7 +186,7 @@ pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
 }
 
 /// Opens, refreshes or closes the debugger window to match [`DebuggerState`].
-fn debugger_window(host: &mut DialogHost, app: &mut FontCraftApp) {
+fn debugger_window(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let st = &app.tt.debugger;
     match host.get_mut::<DebuggerDialog>() {
         Some(dialog) => {
@@ -207,14 +207,14 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::*;
     use crate::app::{APP, Msg};
 
-    fn app() -> FontCraftApp {
-        FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
+    fn app() -> GlyphCraftApp {
+        GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
     }
 
     /// The open commands queue their dialog; a bad target or master is refused and queues nothing.

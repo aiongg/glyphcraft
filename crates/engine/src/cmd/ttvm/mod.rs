@@ -3,7 +3,7 @@
 //!
 //! Ported from skrifa 0.48.0 (fontations, <https://github.com/googlefonts/fontations>, MIT OR
 //! Apache-2.0), `src/outline/glyf/hint`: the interpreter itself, unchanged in behaviour, so the
-//! debugger's points match what the hinted preview draws. FontCraft's additions are `debug.rs`
+//! debugger's points match what the hinted preview draws. GlyphCraft's additions are `debug.rs`
 //! (glyph loading, the stepping driver), `engine/snapshot.rs` (stopping and state capture),
 //! `outlines.rs` and `target.rs` (the parts of skrifa's glyph loader and hinting options the
 //! interpreter reads). Indexing was replaced by checked access.

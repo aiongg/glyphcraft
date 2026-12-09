@@ -12,8 +12,8 @@
 //! | Lock Outline | a framed badge in the canvas's top right corner, `lock_badge` |
 
 use egui::{Align2, Color32, Pos2, Rect, Shape, Stroke, StrokeKind};
-use fontcraft_engine::model::Shape as ModelShape;
-use fontcraft_geom::{CubicBez, ParamCurveArclen, Piece, Point, Segment, segments};
+use glyphcraft_engine::model::Shape as ModelShape;
+use glyphcraft_geom::{CubicBez, ParamCurveArclen, Piece, Point, Segment, segments};
 
 use super::tokens::OverlayTokens;
 use super::{Drawn, num};
@@ -69,7 +69,7 @@ pub fn aid_shapes(cx: &PaintCx<'_>) -> Drawn {
                         tunni(cx, &mut out, cb, &t);
                     }
                     if let Some(cb) = cubic.filter(|_| sw.curve_tension)
-                        && let Some((first, second)) = fontcraft_engine::pathops::tension::tension(cb)
+                        && let Some((first, second)) = glyphcraft_engine::pathops::tension::tension(cb)
                     {
                         label(cx, &mut out, cb.p1, Offset::AboveRight, format!("{}%", num(first.round())), t.tension, &mut budget);
                         label(cx, &mut out, cb.p2, Offset::AboveRight, format!("{}%", num(second.round())), t.tension, &mut budget);
@@ -100,7 +100,7 @@ pub fn aid_shapes(cx: &PaintCx<'_>) -> Drawn {
                 if ix.components {
                     let at = mark
                         .filter(|m| !m.outline.elements().is_empty())
-                        .map(|m| fontcraft_geom::Shape::bounding_box(&m.outline).center())
+                        .map(|m| glyphcraft_geom::Shape::bounding_box(&m.outline).center())
                         .unwrap_or_else(|| c.affine() * Point::ZERO);
                     label(cx, &mut out, at, Offset::Center, s.to_string(), t.index_component, &mut budget);
                 }
@@ -133,7 +133,7 @@ fn tunni(cx: &PaintCx<'_>, out: &mut Drawn, cb: CubicBez, t: &OverlayTokens) {
     let stroke = Stroke::new(cx.tokens.handle_line_width, t.tunni);
     let dash = cx.tokens.handle_radius * 2.0;
     out.shapes.extend(Shape::dashed_line(&[a, b], stroke, dash, dash));
-    if let Some(p) = fontcraft_tools::drag_aids::tunni_point(cb).and_then(|p| screen(cx, p)) {
+    if let Some(p) = glyphcraft_tools::drag_aids::tunni_point(cb).and_then(|p| screen(cx, p)) {
         out.shapes.push(Shape::circle_filled(p, cx.tokens.handle_radius, t.tunni));
     }
 }
@@ -171,10 +171,10 @@ fn beam(cx: &PaintCx<'_>, out: &mut Drawn, glyph: &crate::app::models::canvas::E
 
 /// The left and right sidebearings of `outline` measured at height `y`: from 0 to the first crossing, and from the
 /// last crossing to `width`. `None` where the line misses the outline.
-pub fn sidebearings_at(outline: &fontcraft_geom::BezPath, width: f64, y: f64) -> Option<(f64, f64)> {
+pub fn sidebearings_at(outline: &glyphcraft_geom::BezPath, width: f64, y: f64) -> Option<(f64, f64)> {
     let mut lo = f64::INFINITY;
     let mut hi = f64::NEG_INFINITY;
-    for contour in crate::canvas::paint::flatten(outline, fontcraft_geom::Affine::IDENTITY) {
+    for contour in crate::canvas::paint::flatten(outline, glyphcraft_geom::Affine::IDENTITY) {
         for pair in contour.windows(2) {
             let [a, b] = pair else { continue };
             let (ay, by) = (f64::from(a.y), f64::from(b.y));

@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers};
-use fontcraft_engine::hinting::settings::main_master;
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::hinting::settings::main_master;
+use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
 use super::deltas;

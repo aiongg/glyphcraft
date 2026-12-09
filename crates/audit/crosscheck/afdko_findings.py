@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the findings of AFDKO's checkers with FontCraft's, finding by finding, over the corpus.
+"""Compare the findings of AFDKO's checkers with GlyphCraft's, finding by finding, over the corpus.
 
 Oracles: AFDKO 5.0.1 (Apache-2.0): checkoutlinesufo and comparefamily. The script runs them and
 reads what they print; it copies no code of theirs.
@@ -14,7 +14,7 @@ Measures (`--measure`, both by default):
             reports in either tool; the checks of a test come from the tables of
             docs/spec/21-qa.md. A finding that names no font counts for the font "-".
 
-    python3 -I crates/audit/crosscheck/afdko_findings.py --cli target/release/fontcraft-cli \\
+    python3 -I crates/audit/crosscheck/afdko_findings.py --cli target/release/glyphcraft-cli \\
         --corpus corpus --out DIR [--measure NAME ...] [--jobs 4] [--limit N] [--match TEXT]
         [--reference-only] [--fresh]
 
@@ -122,7 +122,7 @@ def test_tables() -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     group = None
     for line in SPEC.read_text("utf-8").splitlines():
-        if m := re.match(r"\| (single-face|family) test \| FontCraft check", line):
+        if m := re.match(r"\| (single-face|family) test \| GlyphCraft check", line):
             group = "single" if m.group(1) == "single-face" else "family"
         elif group and (m := re.match(r"\| (\d+) \| (.*) \|$", line)):
             out[f"{group} {m.group(1)}"] = [f"check.{c}" for c in re.findall(r"`([A-Za-z0-9.]+)`", m.group(2))]
@@ -234,7 +234,7 @@ class Family:
 
 
 h.MEASURES = {"outlines": Outlines(), "family": Family()}
-h.TITLE = "FontCraft's findings against AFDKO's checkers"
+h.TITLE = "GlyphCraft's findings against AFDKO's checkers"
 # (measure, pattern on "result name: detail", reason) of each difference that is explained; every
 # reason is also in docs/spec/21-qa.md § 9.
 h.EXPECTED = [

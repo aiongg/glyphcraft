@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::{Anchor, Axis, Component, Font, Glyph, Instance, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, Instance, Layer, Master, Node, NodeKind, Path, Shape};
 
 use super::*;
 use crate::{AuditContext, AuditServices, CompatibilityReport, Config, LayerReport, NoServices, Unavailable, audit_glyph, audit_source, find};

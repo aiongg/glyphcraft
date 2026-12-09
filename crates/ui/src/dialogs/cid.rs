@@ -8,9 +8,9 @@
 //!
 //! Showing a sub-font's glyphs and its hinting values have no field: `show` and `private` stay with the command.
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::MAX_NAME_LEN;
-use fontcraft_engine::model::cid::{CidFont, is_cid_keyed};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::MAX_NAME_LEN;
+use glyphcraft_engine::model::cid::{CidFont, is_cid_keyed};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Field, Kind, MAX_CHOICES};

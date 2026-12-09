@@ -13,12 +13,12 @@
 use std::collections::{HashMap, HashSet};
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::CommandSpec;
-use fontcraft_engine::params::TargetKind;
+use glyphcraft_engine::CommandSpec;
+use glyphcraft_engine::params::TargetKind;
 use serde_json::{Map, Value, json};
 
 use super::font_view::MAX_BATCH_GLYPHS;
-use super::{FontCraftApp, ViewState, select_glyph_first};
+use super::{GlyphCraftApp, ViewState, select_glyph_first};
 use crate::app::context_menu::item_state;
 use crate::canvas::tools::targets::{LayerParam, layer_param, with_targets};
 use crate::canvas::{hinting, text};
@@ -53,7 +53,7 @@ pub(crate) enum Acting {
 }
 
 /// What fired commands act on now.
-pub(crate) fn acting(app: &FontCraftApp) -> Acting {
+pub(crate) fn acting(app: &GlyphCraftApp) -> Acting {
     let view = &app.view;
     if view.tabs.font_view_shows() {
         return if view.font_view.selected.is_empty() { Acting::Nothing } else { Acting::FontView };
@@ -65,12 +65,12 @@ pub(crate) fn acting(app: &FontCraftApp) -> Acting {
 
 /// The glyphs fired commands act on when those are more than the edited glyph: Font View's selection, or the text
 /// selection. Empty otherwise.
-pub(crate) fn chosen_glyphs(font: &fontcraft_engine::model::Font, view: &ViewState) -> Vec<GlyphLayers> {
+pub(crate) fn chosen_glyphs(font: &glyphcraft_engine::model::Font, view: &ViewState) -> Vec<GlyphLayers> {
     if view.tabs.font_view_shows() { font_view_selection(font, view) } else { text_selection(font, view) }
 }
 
 /// Font View's selected glyphs, in the current master.
-fn font_view_selection(font: &fontcraft_engine::model::Font, view: &ViewState) -> Vec<GlyphLayers> {
+fn font_view_selection(font: &glyphcraft_engine::model::Font, view: &ViewState) -> Vec<GlyphLayers> {
     let Some(master) = masters::current_master(font, &view.layers) else { return Vec::new() };
     let glyphs: Vec<String> = view.font_view.selected.iter().filter(|n| font.glyph(n).is_some()).take(MAX_BATCH_GLYPHS).cloned().collect();
     if glyphs.is_empty() {
@@ -81,7 +81,7 @@ fn font_view_selection(font: &fontcraft_engine::model::Font, view: &ViewState) -
 
 /// The glyphs of the text selection while text mode shows it, grouped by the layer their items show, both in text order.
 /// Empty with only a cursor, outside text mode, and while the canvas shows a glyph that is not the text's.
-pub(crate) fn text_selection(font: &fontcraft_engine::model::Font, view: &ViewState) -> Vec<GlyphLayers> {
+pub(crate) fn text_selection(font: &glyphcraft_engine::model::Font, view: &ViewState) -> Vec<GlyphLayers> {
     if !text::text_mode(view) || view.tabs.font_view_shows() || !text::shows_text(font, view) {
         return Vec::new();
     }
@@ -118,13 +118,13 @@ pub(crate) fn takes_glyphs(spec: &CommandSpec) -> bool {
 /// step per glyph. A command that takes no glyphs, or was given parameters, stays as it is; a `PER_GLYPH` command
 /// keeps the parameters it was given unless they name a glyph. The hint commands on glyphs take the main master's layers
 /// ([`hint_command`]).
-pub(crate) fn on_glyphs(command: CommandRef, font: &fontcraft_engine::model::Font, groups: &[GlyphLayers]) -> CommandRef {
+pub(crate) fn on_glyphs(command: CommandRef, font: &glyphcraft_engine::model::Font, groups: &[GlyphLayers]) -> CommandRef {
     let given = match &command.params {
         Value::Null => Map::new(),
         Value::Object(m) => m.clone(),
         _ => return command,
     };
-    let Some(spec) = fontcraft_engine::find_command(&command.id).filter(|_| !groups.is_empty()) else { return command };
+    let Some(spec) = glyphcraft_engine::find_command(&command.id).filter(|_| !groups.is_empty()) else { return command };
     if hinting::GLYPH_COMMANDS.contains(&spec.id) && given.is_empty() {
         return hint_command(command, font, groups);
     }
@@ -157,7 +157,7 @@ pub(crate) fn on_glyphs(command: CommandRef, font: &fontcraft_engine::model::Fon
 }
 
 /// `command`, one of [`hinting::GLYPH_COMMANDS`], on the glyphs of `groups`, each once, with [`hinting::glyphs_layer`].
-fn hint_command(command: CommandRef, font: &fontcraft_engine::model::Font, groups: &[GlyphLayers]) -> CommandRef {
+fn hint_command(command: CommandRef, font: &glyphcraft_engine::model::Font, groups: &[GlyphLayers]) -> CommandRef {
     let mut seen = HashSet::new();
     let glyphs: Vec<&str> = groups.iter().flat_map(|group| &group.glyphs).map(String::as_str).filter(|glyph| seen.insert(*glyph)).collect();
     let mut m = Map::new();
@@ -223,14 +223,14 @@ pub(crate) fn target_sets(command: &CommandRef, id: &str) -> Vec<Map<String, Val
     steps.iter().filter(|s| s.get("command").and_then(Value::as_str) == Some(id)).filter_map(|s| s.get("params").and_then(object)).collect()
 }
 
-impl FontCraftApp {
+impl GlyphCraftApp {
     /// `command` with the targets it acts on filled in (module doc), when it takes targets and was given none. While
     /// Font View is in front with nothing selected, it stays as it is.
     pub(crate) fn with_targets(&mut self, command: CommandRef) -> CommandRef {
         if self.view.tabs.font_view_shows() {
             return self.with_font_view_targets(command);
         }
-        if fontcraft_engine::find_command(&command.id).is_some_and(takes_glyphs)
+        if glyphcraft_engine::find_command(&command.id).is_some_and(takes_glyphs)
             && let Ok(font) = self.session.font()
         {
             let groups = text_selection(font, &self.view);
@@ -266,7 +266,7 @@ impl FontCraftApp {
     /// chosen, or it acts on parts of one glyph and Font View is in front. `None` for a command that names its own
     /// targets, that takes none, and without an open font, where it says so itself.
     pub(crate) fn refused(&self, fired: &CommandRef, targeted: &CommandRef) -> Option<String> {
-        let spec = fontcraft_engine::find_command(&fired.id)?;
+        let spec = glyphcraft_engine::find_command(&fired.id)?;
         if !is_empty(&fired.params) || targeted.id != fired.id || self.session.font().is_err() {
             return None;
         }

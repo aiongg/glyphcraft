@@ -10,7 +10,7 @@
 //!   path relative to the new file ([`rebase_image_paths`], built on [`relative_to`]). Undo steps
 //!   keep the paths of the folder they were made in; undo and redo rewrite them for the
 //!   document's current folder ([`rebased`]).
-//! - [`FsAssets`] reads regular files at most [`fontcraft_color::MAX_ASSET_BYTES`] long and
+//! - [`FsAssets`] reads regular files at most [`glyphcraft_color::MAX_ASSET_BYTES`] long and
 //!   caches their bytes by absolute path and modification time, at most [`MAX_CACHE_BYTES`] in
 //!   all, least recently used evicted. The cache is shared by every store of one session.
 //! - [`Session::assets`] gives the store of the active document: the file store on the desktop
@@ -26,9 +26,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use fontcraft_color::{AssetError, AssetStore, MAX_ASSET_BYTES, MemoryAssets};
+use glyphcraft_color::{AssetError, AssetStore, MAX_ASSET_BYTES, MemoryAssets};
 #[cfg(not(target_arch = "wasm32"))]
-use fontcraft_model::{Layer, Shape};
+use glyphcraft_model::{Layer, Shape};
 
 use crate::Session;
 
@@ -348,7 +348,7 @@ fn normalize(path: &Path) -> Option<PathBuf> {
 /// saved at `old_path` (`None`: never saved): each becomes relative to the new file's folder.
 /// Nothing changes when the folder stays the same. Returns how many paths changed.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn rebase_image_paths(font: &mut fontcraft_model::Font, old_path: Option<&Path>, new_path: &Path) -> usize {
+pub fn rebase_image_paths(font: &mut glyphcraft_model::Font, old_path: Option<&Path>, new_path: &Path) -> usize {
     let folder = |p: &Path| std::path::absolute(p).ok().and_then(|p| p.parent().map(Path::to_path_buf));
     let Some(new_base) = folder(new_path) else { return 0 };
     let old_base = old_path.and_then(folder);
@@ -381,18 +381,18 @@ pub fn rebase_image_paths(font: &mut fontcraft_model::Font, old_path: Option<&Pa
 /// from before a save into another folder (an undo step, a batch's starting point). The same
 /// font when nothing changes.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn rebased(font: Arc<fontcraft_model::Font>, old_path: Option<&Path>, new_path: Option<&Path>) -> Arc<fontcraft_model::Font> {
+pub(crate) fn rebased(font: Arc<glyphcraft_model::Font>, old_path: Option<&Path>, new_path: Option<&Path>) -> Arc<glyphcraft_model::Font> {
     let Some(new_path) = new_path else { return font };
     if old_path == Some(new_path) {
         return font;
     }
-    let mut copy = fontcraft_model::Font::clone(&font);
+    let mut copy = glyphcraft_model::Font::clone(&font);
     if rebase_image_paths(&mut copy, old_path, new_path) == 0 { font } else { Arc::new(copy) }
 }
 
 /// The web build stores uploaded file names, which no save rewrites.
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn rebased(font: Arc<fontcraft_model::Font>, _: Option<&Path>, _: Option<&Path>) -> Arc<fontcraft_model::Font> {
+pub(crate) fn rebased(font: Arc<glyphcraft_model::Font>, _: Option<&Path>, _: Option<&Path>) -> Arc<glyphcraft_model::Font> {
     font
 }
 
@@ -405,8 +405,8 @@ fn has_image(layer: &Layer) -> bool {
 
 /// Every image of `layer`: the placed image, the background's, and image shapes on both sides.
 #[cfg(not(target_arch = "wasm32"))]
-fn images_mut(layer: &mut Layer) -> Vec<&mut fontcraft_model::Image> {
-    fn shape_image(s: &mut Shape) -> Option<&mut fontcraft_model::Image> {
+fn images_mut(layer: &mut Layer) -> Vec<&mut glyphcraft_model::Image> {
+    fn shape_image(s: &mut Shape) -> Option<&mut glyphcraft_model::Image> {
         match s {
             Shape::Image(i) => Some(&mut **i),
             _ => None,

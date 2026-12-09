@@ -11,7 +11,7 @@
 //! Ported from glyphsLib 6.15.0 `builder/variable_features.py` (Apache-2.0, see `NOTICE`): the
 //! value-record, anchor and scalar forms it recognises, its scope rules for `condition`, the
 //! user-coordinate mapping, the overlay order and the text it writes. The overlay itself is
-//! `fontcraft_interp::overlay`, a port of fontTools' `overlayFeatureVariations`;
+//! `glyphcraft_interp::overlay`, a port of fontTools' `overlayFeatureVariations`;
 //! `fixed_shortest` ports fontTools' `nearestMultipleShortestRepr` (misc/fixedTools.py, MIT
 //! License, see `NOTICE`).
 //!
@@ -42,9 +42,9 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use fontcraft_geom::variation::{VariationModel, normalize_value};
-use fontcraft_interp::overlay::{AxisSpan, OverlayRule, RegionBox, overlay};
-use fontcraft_model::{AxisRange, Font};
+use glyphcraft_geom::variation::{VariationModel, normalize_value};
+use glyphcraft_interp::overlay::{AxisSpan, OverlayRule, RegionBox, overlay};
+use glyphcraft_model::{AxisRange, Font};
 
 use crate::source_map::OffsetMap;
 
@@ -53,13 +53,13 @@ pub const MAX_CONDITION_SETS: usize = 4_096;
 /// Most alternatives one variable value may list.
 pub const MAX_VALUE_ALTERNATIVES: usize = 64;
 /// Most axes one condition or variable value may name.
-pub const MAX_CONDITION_AXES: usize = fontcraft_model::MAX_AXIS_VALUES;
+pub const MAX_CONDITION_AXES: usize = glyphcraft_model::MAX_AXIS_VALUES;
 /// Most `condition` statements one feature block may hold.
 pub const MAX_CONDITIONS: usize = 64;
 /// Longest feature text lowered, and longest output, in bytes.
 pub const MAX_CODE_BYTES: usize = 16 * 1024 * 1024;
 /// Deepest brace nesting read.
-pub const MAX_NESTING_DEPTH: usize = fontcraft_fea::MAX_NESTING_DEPTH;
+pub const MAX_NESTING_DEPTH: usize = glyphcraft_fea::MAX_NESTING_DEPTH;
 /// Longest value record or anchor (`<` to `>`) read for variable values, in bytes.
 pub const MAX_VALUE_RECORD_BYTES: usize = 4_096;
 /// Most refusals reported for one text.
@@ -88,7 +88,7 @@ impl FeatureAxis {
         if self.map.is_empty() {
             return v;
         }
-        fontcraft_model::axes::Mapping::new(self.map.clone(), self.external.default).to_user(v)
+        glyphcraft_model::axes::Mapping::new(self.map.clone(), self.external.default).to_user(v)
     }
 }
 
@@ -111,7 +111,7 @@ pub struct FeatureAxes {
 
 impl FeatureAxes {
     /// The axes and masters of `font`, with the axis maps and ranges the designspace export
-    /// derives (`fontcraft_model::axes::mapping`).
+    /// derives (`glyphcraft_model::axes::mapping`).
     pub fn from_font(font: &Font) -> FeatureAxes {
         let axes = font
             .axes
@@ -119,8 +119,8 @@ impl FeatureAxes {
             .enumerate()
             .take(MAX_CONDITION_AXES)
             .map(|(i, axis)| {
-                let mapping = fontcraft_model::axes::mapping(font, i);
-                let external = fontcraft_model::axes::range(font, i);
+                let mapping = glyphcraft_model::axes::mapping(font, i);
+                let external = glyphcraft_model::axes::range(font, i);
                 let internal = AxisRange {
                     minimum: mapping.to_design(external.minimum),
                     default: mapping.to_design(external.default),
@@ -135,7 +135,7 @@ impl FeatureAxes {
             .iter()
             .map(|m| FeatureMaster {
                 name: m.name.clone(),
-                location: (0..axes.len()).map(|i| fontcraft_model::axes::design_value(&m.location, i)).collect(),
+                location: (0..axes.len()).map(|i| glyphcraft_model::axes::design_value(&m.location, i)).collect(),
                 numbers: font
                     .numbers
                     .iter()
@@ -453,7 +453,7 @@ impl VariableSyntax {
                 }
                 let here: Vec<(usize, f64)> = at.iter().copied().enumerate().collect();
                 let fail =
-                    |e: fontcraft_geom::variation::VariationError| refusal(range.clone(), format!("the variable value cannot be evaluated: {e}"));
+                    |e: glyphcraft_geom::variation::VariationError| refusal(range.clone(), format!("the variable value cannot be evaluated: {e}"));
                 let model = VariationModel::new(&locations, false).map_err(fail)?;
                 let values = model.interpolate(&normalized(&here), &masters).map_err(fail)?;
                 Ok(values.iter().map(|v| integer_text(*v)).collect())
@@ -709,7 +709,7 @@ impl VariableSyntax {
         }
         rules.reverse();
         let rules: Vec<OverlayRule<Vec<usize>>> = rules.into_iter().map(|(region, payload)| OverlayRule { boxes: vec![region], payload }).collect();
-        let records = overlay(&rules, fontcraft_interp::MAX_OVERLAY_WORK)
+        let records = overlay(&rules, glyphcraft_interp::MAX_OVERLAY_WORK)
             .map_err(|e| refusal(whole.clone(), format!("the conditions of feature `{tag}` cannot be combined: {e}")))?;
 
         // The overlay skips single-point overlaps; a region inside a broader one goes first.

@@ -41,8 +41,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::glyphdata::{GlyphData, validate};
-use fontcraft_model::{Font, GlyphTable, Layer, MAX_NAME_LEN, RenameReport, Renamed, Shape, rename_glyphs};
+use glyphcraft_model::glyphdata::{GlyphData, validate};
+use glyphcraft_model::{Font, GlyphTable, Layer, MAX_NAME_LEN, RenameReport, Renamed, Shape, rename_glyphs};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -582,7 +582,7 @@ fn rename_by_namelist(s: &mut Session, v: &Value) -> Result<Value> {
     let label = "Rename Glyphs by Name List";
     let report =
         if update { s.edit(label, |font| Ok(rename_glyphs(font, &pairs)?))? } else { s.edit(label, |font| rename_names_only(font, &pairs))? };
-    let refs = |list: &[fontcraft_model::GlyphReference]| Value::Array(list.iter().map(|x| json!({"name": x.name, "place": x.place})).collect());
+    let refs = |list: &[glyphcraft_model::GlyphReference]| Value::Array(list.iter().map(|x| json!({"name": x.name, "place": x.place})).collect());
     let renamed: Vec<Value> = report.renamed.iter().map(|r| json!({"from": r.from, "to": r.to})).collect();
     Ok(json!({"renamed": renamed, "updated": refs(&report.updated), "stillUsed": refs(&report.still_used)}))
 }
@@ -649,7 +649,7 @@ fn layer_value(font: &Font, layer: &Layer, property: &str) -> Value {
     let count = |f: fn(&Shape) -> usize| json!(layer.shapes.iter().map(f).sum::<usize>());
     match property {
         "width" => measured(layer.width),
-        "lsb" | "rsb" => match fontcraft_spacing::measure::bounds(font, layer) {
+        "lsb" | "rsb" => match glyphcraft_spacing::measure::bounds(font, layer) {
             Ok(Some(r)) if property == "lsb" => measured(r.x0),
             Ok(Some(r)) => measured(layer.width - r.x1),
             _ => Value::Null,

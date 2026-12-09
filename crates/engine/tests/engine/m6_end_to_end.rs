@@ -4,21 +4,21 @@
 //! exported with the composites, advances and mark attachment the commands asked for.
 //!
 //! [`inter_speed`] (ignored) is the plan's speed measure:
-//! `cargo test --release -p fontcraft-engine --test engine m6_end_to_end:: -- --ignored
-//! --nocapture`; `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
+//! `cargo test --release -p glyphcraft-engine --test engine m6_end_to_end:: -- --ignored
+//! --nocapture`; `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use fontcraft_components::align::{align_layer_cached, aligned_placement};
-use fontcraft_components::compose::components_for;
-use fontcraft_components::index::ComponentIndex;
-use fontcraft_components::metrics::realign_glyphs;
-use fontcraft_components::propagate::{AnchorCache, effective_anchors_for_master};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::glyphdata::GlyphData;
-use fontcraft_engine::model::{Layer, Shape};
+use glyphcraft_components::align::{align_layer_cached, aligned_placement};
+use glyphcraft_components::compose::components_for;
+use glyphcraft_components::index::ComponentIndex;
+use glyphcraft_components::metrics::realign_glyphs;
+use glyphcraft_components::propagate::{AnchorCache, effective_anchors_for_master};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::glyphdata::GlyphData;
+use glyphcraft_engine::model::{Layer, Shape};
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
 use skrifa::raw::TableProvider;
@@ -61,7 +61,7 @@ fn rect(s: &mut Session, glyph: &str, layer: &str, x: f64, y: f64, width: f64, h
 
 #[test]
 fn an_agent_builds_composites_and_exports_them() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-m6-end-to-end-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-m6-end-to-end-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
@@ -210,13 +210,13 @@ fn timed<T>(what: &str, limit: f64, f: impl Fn() -> T) -> bool {
 #[test]
 #[ignore = "speed measure on Inter Roman; run with --release --ignored"]
 fn inter_speed() {
-    let corpus = std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
+    let corpus = std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
     let path = corpus.join("inter/src/Inter-Roman.glyphspackage");
     if !path.exists() {
         eprintln!("skipped: {} is not fetched", path.display());
         return;
     }
-    let (font, _) = fontcraft_engine::io::open(&path, None).unwrap();
+    let (font, _) = glyphcraft_engine::io::open(&path, None).unwrap();
     let data = GlyphData::new().unwrap();
     let master = font.masters[0].id.clone();
     let mut ok = vec![timed("reverse index", 10.0, || ComponentIndex::new(&font))];

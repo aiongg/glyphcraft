@@ -3,9 +3,9 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::io::{SaveFormat, save, save_losses};
-use fontcraft_io_ufo::Files;
-use fontcraft_testkit::temp_dir;
+use glyphcraft_engine::io::{SaveFormat, save, save_losses};
+use glyphcraft_io_ufo::Files;
+use glyphcraft_testkit::temp_dir;
 
 fn plist(body: &str) -> Vec<u8> {
     format!(
@@ -96,7 +96,7 @@ fn ufo() -> Files {
 
 #[test]
 fn jpeg_and_tiff_images_are_saved_as_png_files_with_the_same_pixels() {
-    let font = fontcraft_io_ufo::ufo::read(&ufo()).unwrap();
+    let font = glyphcraft_io_ufo::ufo::read(&ufo()).unwrap();
     let dir = temp_dir("ufo-images").join("Pictures.ufo");
     let saved = save(&font, &dir, SaveFormat::Ufo).unwrap();
     let losses = serde_json::to_string(&saved.losses).unwrap();
@@ -110,12 +110,12 @@ fn jpeg_and_tiff_images_are_saved_as_png_files_with_the_same_pixels() {
         let text = std::fs::read_to_string(dir.join("glyphs").join(glif)).unwrap();
         assert!(text.contains(&format!("fileName=\"{png}\"")), "{text}");
         let bytes = std::fs::read(dir.join("images").join(png)).unwrap();
-        assert_eq!(fontcraft_imagery::sniff(&bytes).unwrap().format, fontcraft_imagery::ImageFormat::Png);
-        let want = fontcraft_imagery::decode_rgba(&original, fontcraft_imagery::MAX_PIXELS).unwrap();
-        let got = fontcraft_imagery::decode_rgba(&bytes, fontcraft_imagery::MAX_PIXELS).unwrap();
+        assert_eq!(glyphcraft_imagery::sniff(&bytes).unwrap().format, glyphcraft_imagery::ImageFormat::Png);
+        let want = glyphcraft_imagery::decode_rgba(&original, glyphcraft_imagery::MAX_PIXELS).unwrap();
+        let got = glyphcraft_imagery::decode_rgba(&bytes, glyphcraft_imagery::MAX_PIXELS).unwrap();
         assert_eq!((got.width, got.height, got.pixels), (want.width, want.height, want.pixels), "{png}");
     }
-    let back = fontcraft_engine::io::open(&dir, None).unwrap().0;
+    let back = glyphcraft_engine::io::open(&dir, None).unwrap().0;
     let path = back.glyph("a").unwrap().layers[0].info.image.as_ref().unwrap().path.clone();
     assert_eq!(path.as_deref(), Some("photo.png"));
 }
@@ -124,13 +124,13 @@ fn jpeg_and_tiff_images_are_saved_as_png_files_with_the_same_pixels() {
 /// save makes, and names an image file no decoder reads.
 #[test]
 fn the_loss_report_counts_jpeg_and_tiff_images_as_png() {
-    let font = fontcraft_io_ufo::ufo::read(&ufo()).unwrap();
+    let font = glyphcraft_io_ufo::ufo::read(&ufo()).unwrap();
     let losses = serde_json::to_string(&save_losses(&font, SaveFormat::Ufo)).unwrap();
     assert!(!losses.contains("image files"), "{losses}");
 
     let mut files = ufo();
     files.insert("images/photo.jpg".into(), b"not an image".to_vec());
-    let font = fontcraft_io_ufo::ufo::read(&files).unwrap();
+    let font = glyphcraft_io_ufo::ufo::read(&files).unwrap();
     let losses = serde_json::to_string(&save_losses(&font, SaveFormat::Ufo)).unwrap();
     assert!(losses.contains("image files"), "{losses}");
 }

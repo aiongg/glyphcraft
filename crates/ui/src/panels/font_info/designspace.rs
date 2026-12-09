@@ -39,15 +39,15 @@ use crate::shell::font_info_tabs::select_exports;
 craft::ui::words! {
     /// The words of the Designspace section.
     pub struct DesignspaceWords {
-        title: "fontcraftDesignspace.title" = "Designspace";
-        map: "fontcraftDesignspace.map" = "Designspace map";
-        across: "fontcraftDesignspace.across" = "Across";
-        up: "fontcraftDesignspace.up" = "Up";
-        table: "fontcraftDesignspace.table" = "Masters and instances";
-        name: "fontcraftDesignspace.name" = "Name";
-        external: "fontcraftDesignspace.external" = "External";
-        more: "fontcraftDesignspace.more" = "more problems";
-        none: "fontcraftDesignspace.none" = "The font has no master.";
+        title: "glyphcraftDesignspace.title" = "Designspace";
+        map: "glyphcraftDesignspace.map" = "Designspace map";
+        across: "glyphcraftDesignspace.across" = "Across";
+        up: "glyphcraftDesignspace.up" = "Up";
+        table: "glyphcraftDesignspace.table" = "Masters and instances";
+        name: "glyphcraftDesignspace.name" = "Name";
+        external: "glyphcraftDesignspace.external" = "External";
+        more: "glyphcraftDesignspace.more" = "more problems";
+        none: "glyphcraftDesignspace.none" = "The font has no master.";
     }
 }
 
@@ -80,7 +80,7 @@ fn external_key(axis: usize) -> ColumnKey {
 pub fn view(ui: &mut Ui, model: &DesignspaceModel, sent: &mut Vec<Msg>) {
     let Some(shown) = model.shown else { return };
     let words = Env::of(ui).words::<DesignspaceWords>();
-    Section::new(words.title.clone()).id_salt("fontcraftDesignspace").show(ui, |ui, _| {
+    Section::new(words.title.clone()).id_salt("glyphcraftDesignspace").show(ui, |ui, _| {
         if model.axes.len() > 2 {
             axis_choice(ui, model, &words.across, shown.0, "across", sent);
             axis_choice(ui, model, &words.up, shown.1, "up", sent);
@@ -325,7 +325,7 @@ fn table(ui: &mut Ui, model: &DesignspaceModel, words: &DesignspaceWords, sent: 
                     row = row.cell(internal_key(i), number(value));
                 } else {
                     let label = format!("{} {}", p.name, axis.name);
-                    let field = NumberField::new(label, Bind::given(Some(value))).id_salt(("fontcraftDesignspace.value", *at, i));
+                    let field = NumberField::new(label, Bind::given(Some(value))).id_salt(("glyphcraftDesignspace.value", *at, i));
                     let (typed, kind) = (&typed, p.kind);
                     row = row.cell_field(internal_key(i), field, move |out| {
                         if let Some(Some(v)) = out.edit.events.committed()
@@ -353,15 +353,15 @@ mod tests {
     use craft::host::Host;
     use craft::ui::testing::Fixture;
     use egui::{Pos2, Rect, Vec2};
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::{Value, json};
 
     use super::{Frame, hit, place, view};
     use crate::app::models::designspace::{DesignspaceModel, PointKind};
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
     /// Weight and Width with Thin (100, 100), Black (900, 100) and Thin Narrow (100, 60), and an instance between.
-    fn app() -> FontCraftApp {
+    fn app() -> GlyphCraftApp {
         let mut s = Session::with_document();
         let mut run = |id: &str, params: Value| {
             s.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"));
@@ -374,13 +374,13 @@ mod tests {
             run("font.master.setAxisLocation", json!({"masters": [i], "location": at}));
         }
         run("font.instance.add", json!({"styleName": "Between", "axes": {"wght": 500, "wdth": 80}}));
-        let mut app = FontCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::Shell(craft::ui::runtime::commands::CommandRef::with_params("font.info.selectTab", json!({"tab": "masters"}))));
         app.drain();
         app
     }
 
-    fn model(app: &FontCraftApp) -> DesignspaceModel {
+    fn model(app: &GlyphCraftApp) -> DesignspaceModel {
         app.models.font_info.masters_tab.designspace.clone()
     }
 
@@ -408,7 +408,7 @@ mod tests {
     #[test]
     fn a_shared_location_is_named_until_the_master_moves() {
         let mut app = app();
-        let shared = |app: &FontCraftApp| model(app).problems.iter().any(|p| p.code == "masters-share-location");
+        let shared = |app: &GlyphCraftApp| model(app).problems.iter().any(|p| p.code == "masters-share-location");
         assert!(!shared(&app), "{:?}", model(&app).problems);
         app.run_now(Msg::run("font.master.duplicate", json!({"masters": [1]})), false).unwrap();
         app.drain();

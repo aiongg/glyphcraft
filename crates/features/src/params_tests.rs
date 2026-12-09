@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_model::plist::{Array, Value};
-use fontcraft_model::{Features, Param, Params, Snippet};
+use glyphcraft_model::plist::{Array, Value};
+use glyphcraft_model::{Features, Param, Params, Snippet};
 
 use super::*;
 

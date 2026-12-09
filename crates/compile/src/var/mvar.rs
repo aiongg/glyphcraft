@@ -56,7 +56,7 @@ pub fn build_mvar(axis_count: u16, values: &[(Tag, VarValue)]) -> Result<Option<
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_geom::variation::RegionAxis;
+    use glyphcraft_geom::variation::RegionAxis;
     use write_fonts::dump_table;
 
     use super::super::Region;

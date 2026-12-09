@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-io-svg"
-description = "FontCraft SVG outlines (reading into paths, writing paths) and the clipboard fragment format (L3)"
+name = "glyphcraft-io-svg"
+description = "GlyphCraft SVG outlines (reading into paths, writing paths) and the clipboard fragment format (L3)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,8 +11,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-geom.workspace = true
-fontcraft-model.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-model.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

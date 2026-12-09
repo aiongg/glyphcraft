@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::Method;
 use super::engine::command_ref;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::menu_alternates::alternate_label;
 
 pub const METHODS: &[(&str, Method)] = &[("ui.menu.list", list), ("ui.menu.invoke", invoke)];
@@ -14,7 +14,7 @@ pub const METHODS: &[(&str, Method)] = &[("ui.menu.list", list), ("ui.menu.invok
 /// alternateOf?}]}]`: every menu of the bar with its items, submenus flattened into `path`. A row with an Option
 /// alternate names it in `alternate`, and the alternate follows it as an item of its own with `alternateOf`: what the
 /// row reads and runs while Alt is held.
-fn list(app: &mut FontCraftApp, _: &Value) -> Result<Value, String> {
+fn list(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
     let menus: Vec<Value> = app
         .catalog
         .menu
@@ -32,7 +32,7 @@ fn list(app: &mut FontCraftApp, _: &Value) -> Result<Value, String> {
 /// Most submenu levels read; the menus are built from command paths, which are short.
 const MAX_DEPTH: usize = 8;
 
-fn flatten(app: &FontCraftApp, nodes: &[Node], path: &mut Vec<String>, out: &mut Vec<Value>) {
+fn flatten(app: &GlyphCraftApp, nodes: &[Node], path: &mut Vec<String>, out: &mut Vec<Value>) {
     if path.len() > MAX_DEPTH {
         return;
     }
@@ -68,8 +68,8 @@ fn flatten(app: &FontCraftApp, nodes: &[Node], path: &mut Vec<String>, out: &mut
 
 /// One item of the `ui.menu.list` reply: the command `id` under `label` at `path`, greyed out unless `enabled`; a
 /// greyed item says why (the engine's reason, else the row's `tooltip`).
-fn menu_entry(app: &FontCraftApp, id: &str, label: &str, path: &[String], enabled: bool, tooltip: Option<&str>) -> Value {
-    let spec = fontcraft_engine::find_command(id);
+fn menu_entry(app: &GlyphCraftApp, id: &str, label: &str, path: &[String], enabled: bool, tooltip: Option<&str>) -> Value {
+    let spec = glyphcraft_engine::find_command(id);
     let built_in = spec.and_then(|s| s.shortcut).or_else(|| crate::shell::commands::find(id).and_then(|(_, c)| c.shortcut));
     let shortcut = app.catalog.shortcut(id, built_in);
     let check = spec.map(|s| (s.enabled)(&app.session));
@@ -98,12 +98,12 @@ fn in_menu(nodes: &[Node], id: &str, depth: usize) -> bool {
         })
 }
 
-/// `{command, params?}`: runs a menu item as a click on it does ([`FontCraftApp::fired`]), and returns the command's
+/// `{command, params?}`: runs a menu item as a click on it does ([`GlyphCraftApp::fired`]), and returns the command's
 /// result. A click that opens a dialog instead of running returns `{dialog: id}`; one that asks a question of its own
 /// (unsaved changes, a glyph picker) or edits text returns null. A command that takes its path from the file picker
 /// opens the picker and returns `{picker: true}`. A row's Option alternate is invoked by its own id, as a click with
 /// Alt held runs it. An id in no menu is an error.
-fn invoke(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn invoke(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.menu.invoke";
     let command = command_ref(M, params)?;
     if !app.catalog.menu.menus.iter().any(|menu| in_menu(&menu.children, &command.id, 0)) {

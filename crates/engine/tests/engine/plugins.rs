@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
-use fontcraft_engine::Session;
-use fontcraft_engine::extension_index::{Entry, EntryKind, Index};
-use fontcraft_engine::extensions::{self, LoadedIndex};
-use fontcraft_plugins::{fixtures, sha256, wat};
-use fontcraft_testkit::{rect, temp_dir};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::extension_index::{Entry, EntryKind, Index};
+use glyphcraft_engine::extensions::{self, LoadedIndex};
+use glyphcraft_plugins::{fixtures, sha256, wat};
+use glyphcraft_testkit::{rect, temp_dir};
 use serde_json::{Value, json};
 
 const ID: &str = "org.test.fixed";

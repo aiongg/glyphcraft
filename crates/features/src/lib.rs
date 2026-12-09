@@ -1,4 +1,4 @@
-//! FontCraft features (L2): the generated pair kerning a compiled font gets, as a `GPOS` table,
+//! GlyphCraft features (L2): the generated pair kerning a compiled font gets, as a `GPOS` table,
 //! the mark writer ([`marks`], M6.17), and feature code made ready for the compiler (M8).
 //!
 //! Feature code, for one [`Target`] (`docs/plans/M8.md` § 3, `docs/spec/12-feature-code.md` § 1):
@@ -12,7 +12,7 @@
 //! | The variable syntax lowered (variable target) | [`variable`] | M9.11 |
 //! | Entries assembled into virtual files with a source map | [`assemble`], [`source_map`] | M8.3 |
 //! | Implicit features in neutral form | [`implicit`] | M8.7 |
-//! | Compiling | `fontcraft_fea::compile` | M8.2 |
+//! | Compiling | `glyphcraft_fea::compile` | M8.2 |
 //!
 //! Beside the pipeline: editor helpers ([`edit`], M8.15), snippets ([`snippets`], M8.16) and the
 //! registered feature tags ([`registry`], M8.14). Every pass reads untrusted code within
@@ -85,8 +85,8 @@ mod writers;
 use std::collections::HashMap;
 
 pub use assemble::{Assembly, assemble};
-use fontcraft_model::Font;
-use fontcraft_spacing::kerning::KernIndex;
+use glyphcraft_model::Font;
+use glyphcraft_spacing::kerning::KernIndex;
 pub use source_map::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, OffsetMap, SourceMap};
 pub use target::{GlyphMetric, MasterValues, Target, TargetValues};
 use write_fonts::tables::gpos::Gpos;
@@ -197,9 +197,9 @@ pub struct KernRequest<'a> {
     pub tags: KernTags,
     pub limits: KernLimits,
     /// The feature code's language systems, as (script, language) in code order
-    /// ([`fontcraft_fea::FirstPass::language_systems`]); empty without feature code.
+    /// ([`glyphcraft_fea::FirstPass::language_systems`]); empty without feature code.
     pub language_systems: &'a [(Tag, Tag)],
-    /// The feature code's `GSUB` alone ([`fontcraft_fea::FirstPass::gsub`]): unencoded glyphs it
+    /// The feature code's `GSUB` alone ([`glyphcraft_fea::FirstPass::gsub`]): unencoded glyphs it
     /// reaches take the scripts and directions of the glyphs they come from.
     pub gsub: Option<&'a [u8]>,
     /// The variable font's masters, `master` (the origin) first: every master's pairs are
@@ -254,7 +254,7 @@ pub fn kern_feature(req: &KernRequest) -> Result<KernFeature, FeatureError> {
 /// `req.master`'s kerning in the feature compiler's neutral form, with the warnings: each lookup
 /// that skips marks gets a mark filtering set of the spacing marks when the font has any, as
 /// fontc writes it beside a `GDEF` table.
-pub fn kern_lookups(req: &KernRequest) -> Result<(fontcraft_fea::GeneratedLookups, Vec<String>), FeatureError> {
+pub fn kern_lookups(req: &KernRequest) -> Result<(glyphcraft_fea::GeneratedLookups, Vec<String>), FeatureError> {
     let (kerns, warnings) = kern_rules(req)?;
     let mut spacing_marks: Vec<GlyphId16> = req
         .glyphs
@@ -264,22 +264,22 @@ pub fn kern_lookups(req: &KernRequest) -> Result<(fontcraft_fea::GeneratedLookup
         .filter_map(|(i, _)| u16::try_from(i).ok().map(GlyphId16::new))
         .collect();
     spacing_marks.sort_unstable();
-    let mut out = fontcraft_fea::GeneratedLookups { axes: req.variable.map(|v| v.axes().to_vec()).unwrap_or_default(), ..Default::default() };
+    let mut out = glyphcraft_fea::GeneratedLookups { axes: req.variable.map(|v| v.axes().to_vec()).unwrap_or_default(), ..Default::default() };
     for lookup in kerns.lookups {
         let (flags, filter_set) = match (lookup.ignore_marks, spacing_marks.is_empty()) {
-            (true, true) => (fontcraft_fea::LookupFlags::IGNORE_MARKS, None),
+            (true, true) => (glyphcraft_fea::LookupFlags::IGNORE_MARKS, None),
             (true, false) => (0, Some(spacing_marks.clone())),
             (false, _) => (0, None),
         };
-        out.lookups.push(fontcraft_fea::GeneratedLookup {
+        out.lookups.push(glyphcraft_fea::GeneratedLookup {
             class: String::new(),
-            flags: fontcraft_fea::LookupFlags(flags),
+            flags: glyphcraft_fea::LookupFlags(flags),
             filter_set,
-            rules: fontcraft_fea::GeneratedRules::Pair { glyph_pairs: lookup.glyph_pairs, class_pairs: lookup.class_pairs },
+            rules: glyphcraft_fea::GeneratedRules::Pair { glyph_pairs: lookup.glyph_pairs, class_pairs: lookup.class_pairs },
         });
     }
     for (key, indices) in kerns.features {
-        out.features.insert(fontcraft_fea::FeatureKey { feature: key.feature, script: key.script, language: key.language }, indices);
+        out.features.insert(glyphcraft_fea::FeatureKey { feature: key.feature, script: key.script, language: key.language }, indices);
     }
     Ok((out, warnings))
 }

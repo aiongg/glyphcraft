@@ -1,5 +1,5 @@
 use crate::sfnt::{Flavour, SfntFont, TableOrder, WriteOptions, read, write};
-use fontcraft_container::sfnt as csfnt;
+use glyphcraft_container::sfnt as csfnt;
 
 /// A `head` table long enough to hold `checkSumAdjustment`, with the magic number set.
 fn head() -> Vec<u8> {

@@ -11,12 +11,12 @@ use craft::ui::dialog::{DialogResult, DialogStack, StackDialog};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers};
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::json;
 
 use super::{Props, param_value, show};
 use crate::app::models::font_info::{Editor, FieldWarning, FontInfoModel, RowModel, RowSort};
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 use crate::dialogs::os2_bits::{BitSet, Os2BitsDialog, toggle};
 use crate::shell::dock::PanelId;
 use crate::shell::font_info::{FontInfoTab, Target};
@@ -170,9 +170,9 @@ fn a_rows_label_selects_it_and_the_rows_take_the_edit_commands() {
     click(&mut fixture, "note", Modifiers::COMMAND);
     click(&mut fixture, "trademark", Modifiers::SHIFT);
     let wanted = [
-        select_rows(fontcraft_engine::fontinfo::Scope::Font, &[key("note")], "set"),
-        select_rows(fontcraft_engine::fontinfo::Scope::Font, &[key("note")], "toggle"),
-        select_rows(fontcraft_engine::fontinfo::Scope::Font, &[key("vendorID"), key("note"), key("trademark")], "add"),
+        select_rows(glyphcraft_engine::fontinfo::Scope::Font, &[key("note")], "set"),
+        select_rows(glyphcraft_engine::fontinfo::Scope::Font, &[key("note")], "toggle"),
+        select_rows(glyphcraft_engine::fontinfo::Scope::Font, &[key("vendorID"), key("note"), key("trademark")], "add"),
     ];
     let wanted: Vec<Msg> = wanted.into_iter().map(Msg::Shell).collect();
     assert_eq!(*posted.borrow(), wanted);
@@ -256,7 +256,7 @@ fn the_bits_dialog_answers_ok_with_the_checked_bits() {
 /// `font.info` shows the panel on the tab asked for, and the view model follows it.
 #[test]
 fn font_info_shows_the_panel_on_a_tab() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::Shell(CommandRef::with_params("font.info", json!({ "tab": "other" }))));
     app.drain();
     assert!(app.status.is_empty(), "{}", app.status);

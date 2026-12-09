@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-interp"
-description = "FontCraft interpolation: the designspace, glyph sources, compatibility, static instances and alternate-layer ranges (L2)"
+name = "glyphcraft-interp"
+description = "GlyphCraft interpolation: the designspace, glyph sources, compatibility, static instances and alternate-layer ranges (L2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,6 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-geom.workspace = true
-fontcraft-model.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-model.workspace = true
 thiserror.workspace = true

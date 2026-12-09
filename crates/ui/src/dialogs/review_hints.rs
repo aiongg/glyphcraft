@@ -23,11 +23,11 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::Ui;
-use fontcraft_engine::hinting::ps_hints;
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::hinting::ps_hints;
+use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::hinting::ReviewState;
 use crate::canvas::hinting::commands::{hints_of, layer, neighbour};
 use crate::panels::widgets;
@@ -35,19 +35,19 @@ use crate::panels::widgets;
 craft::ui::words! {
     /// The words of the Review Hints dialog.
     pub struct ReviewWords {
-        title: "fontcraftReviewHints.title" = "Review Hints";
-        horizontal: "fontcraftReviewHints.horizontal" = "Horizontal";
-        vertical: "fontcraftReviewHints.vertical" = "Vertical";
-        position: "fontcraftReviewHints.position" = "Position";
-        width: "fontcraftReviewHints.width" = "Width";
-        previous: "fontcraftReviewHints.previous" = "Previous";
-        next: "fontcraftReviewHints.next" = "Next";
-        create: "fontcraftReviewHints.create" = "Create";
-        remove: "fontcraftReviewHints.remove" = "Remove";
-        done: "fontcraftReviewHints.done" = "Done";
+        title: "glyphcraftReviewHints.title" = "Review Hints";
+        horizontal: "glyphcraftReviewHints.horizontal" = "Horizontal";
+        vertical: "glyphcraftReviewHints.vertical" = "Vertical";
+        position: "glyphcraftReviewHints.position" = "Position";
+        width: "glyphcraftReviewHints.width" = "Width";
+        previous: "glyphcraftReviewHints.previous" = "Previous";
+        next: "glyphcraftReviewHints.next" = "Next";
+        create: "glyphcraftReviewHints.create" = "Create";
+        remove: "glyphcraftReviewHints.remove" = "Remove";
+        done: "glyphcraftReviewHints.done" = "Done";
         /// Before the reviewed hint's place among the hints of the direction.
-        hint: template "fontcraftReviewHints.hint" = "Hint {at} of {count}";
-        none: "fontcraftReviewHints.none" = "The layer has no hints in this direction.";
+        hint: template "glyphcraftReviewHints.hint" = "Hint {at} of {count}";
+        none: "glyphcraftReviewHints.none" = "The layer has no hints in this direction.";
     }
 }
 
@@ -177,7 +177,7 @@ impl StackDialog for ReviewDialog {
     type Result = ();
 
     fn id(&self) -> DialogId {
-        dialog_id("fontcraftReviewHints")
+        dialog_id("glyphcraftReviewHints")
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
@@ -194,7 +194,7 @@ impl StackDialog for ReviewDialog {
 }
 
 /// Opens the dialog while the review state is open, refreshes it, posts what it queued and records its closing.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if host.take::<ReviewDialog>().is_some() {
         app.view.hinting.review.open = false;
         app.view_changed();

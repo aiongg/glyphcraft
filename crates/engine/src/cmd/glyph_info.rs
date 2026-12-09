@@ -5,15 +5,15 @@
 //!
 //! Every setter takes `glyphs` and changes them all in one undo step. A `null` (or empty) value
 //! returns a database-backed property to what the glyph data says. Renames go through
-//! [`fontcraft_model::rename_glyphs`], so references follow, and the renamed glyphs move to the
+//! [`glyphcraft_model::rename_glyphs`], so references follow, and the renamed glyphs move to the
 //! place the default sort order gives them.
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_model::glyphdata::{
+use glyphcraft_model::glyphdata::{
     Case, Category, Direction, GlyphData, Info, MAX_NAME_BYTES, MAX_QUERY_BYTES, MAX_RESULTS, NameProblem, Record, SortBy, SubCategory, Via, validate,
 };
-use fontcraft_model::{
+use glyphcraft_model::{
     ColorLabel, Font, GlyphInfo, MAX_GLYPH_TAGS, MAX_NAME_LEN, Prop, RenameReport, glyph_order, glyph_props, keeps_alternates, place_by_sort_key,
     rename_glyphs,
 };
@@ -375,7 +375,7 @@ fn apply_renames(font: &mut Font, data: &GlyphData, pairs: &[(String, String)], 
 
 fn report_json(r: &RenameReport) -> (Value, Value, Value) {
     let renamed = Value::Array(r.renamed.iter().map(|x| json!({"from": x.from, "to": x.to})).collect());
-    let refs = |list: &[fontcraft_model::GlyphReference]| Value::Array(list.iter().map(|x| json!({"name": x.name, "place": x.place})).collect());
+    let refs = |list: &[glyphcraft_model::GlyphReference]| Value::Array(list.iter().map(|x| json!({"name": x.name, "place": x.place})).collect());
     (renamed, refs(&r.updated), refs(&r.still_used))
 }
 
@@ -418,8 +418,8 @@ fn find_and_replace(s: &mut Session, v: &Value) -> Result<Value> {
     let fold = !p.bool_or("matchCase", true)?;
     let pattern = match (p.bool_or("regex", false)?, find.is_empty()) {
         (_, true) => None,
-        (true, false) => Some(fontcraft_glyphquery::Replacement::new(find, replace, fold).map_err(|e| p.bad(format!("`find`: {e}")))?),
-        (false, false) if fold => Some(fontcraft_glyphquery::Replacement::literal(find, replace, true).map_err(|e| p.bad(format!("`find`: {e}")))?),
+        (true, false) => Some(glyphcraft_glyphquery::Replacement::new(find, replace, fold).map_err(|e| p.bad(format!("`find`: {e}")))?),
+        (false, false) if fold => Some(glyphcraft_glyphquery::Replacement::literal(find, replace, true).map_err(|e| p.bad(format!("`find`: {e}")))?),
         (false, false) => None,
     };
     let data = s.glyph_data()?;

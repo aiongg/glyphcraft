@@ -6,10 +6,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::model::plist::Value as PValue;
-use fontcraft_engine::model::{Guide, Shape, metric};
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_testkit::{rect, snapshot};
+use glyphcraft_engine::model::plist::Value as PValue;
+use glyphcraft_engine::model::{Guide, Shape, metric};
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_testkit::{rect, snapshot};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -175,9 +175,9 @@ fn the_ruler_crosses_two_contours_and_merges_overlaps() {
     s.edit("component", |font| {
         let mut g = font.glyph_mut("D")?;
         // Alignment off keeps the component where it is drawn after the next command.
-        let mut c = fontcraft_engine::model::Component::new("C", 200.0, 0.0);
-        c.info = fontcraft_engine::model::ComponentInfoBox::new(fontcraft_engine::model::ComponentInfo {
-            alignment: fontcraft_engine::model::Alignment::Disabled,
+        let mut c = glyphcraft_engine::model::Component::new("C", 200.0, 0.0);
+        c.info = glyphcraft_engine::model::ComponentInfoBox::new(glyphcraft_engine::model::ComponentInfo {
+            alignment: glyphcraft_engine::model::Alignment::Disabled,
             ..Default::default()
         });
         g.layers[0].shapes.push(Shape::Component(c));
@@ -224,7 +224,7 @@ fn display_lines_follow_font_info_and_parameters() {
         info.settings.grid_sub_division = Some(2.0);
         let m = Arc::make_mut(&mut font.masters).first_mut().unwrap();
         m.params.set("ascender", PValue::String("greek: 705".into()));
-        m.params.set("CJK Grid", PValue::Number(fontcraft_engine::model::plist::Number::int(4)));
+        m.params.set("CJK Grid", PValue::Number(glyphcraft_engine::model::plist::Number::int(4)));
         m.params.set("CJK Guide", PValue::String("han:10".into()));
         font.glyph_mut("A")?.info.script = Some("greek".into());
         font.glyph_mut("B")?.info.script = Some("han".into());
@@ -368,8 +368,8 @@ fn dimensions_are_noted_per_master() {
 
     // A field kept as text stays text; clearing every field removes the user-data key.
     s.edit("text", |font| {
-        let mut d = fontcraft_engine::model::plist::Dict::new();
-        let mut m = fontcraft_engine::model::plist::Dict::new();
+        let mut d = glyphcraft_engine::model::plist::Dict::new();
+        let mut m = glyphcraft_engine::model::plist::Dict::new();
         m.insert("HH", PValue::String("80".into()));
         d.insert("m01", PValue::Dict(m));
         Arc::make_mut(&mut font.info).user_data.0.insert("GSDimensionPlugin.Dimensions", PValue::Dict(d));
@@ -433,7 +433,7 @@ fn the_ruler_and_the_coordinates_cover_every_placed_glyph() {
 
 #[test]
 fn a_long_line_of_large_glyphs_is_measured_up_to_the_element_limit() {
-    use fontcraft_engine::model::Path;
+    use glyphcraft_engine::model::Path;
     let mut s = Session::with_document();
     // `A`: 700 squares apart, about 3,500 outline elements, so 200 of them pass the 500,000
     // element limit of one measurement.

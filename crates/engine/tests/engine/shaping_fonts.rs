@@ -1,5 +1,5 @@
 //! First step of the shaping measure (M8 plan § 5, shaping against HarfBuzz): writes the fonts
-//! FontCraft shapes with, and the sample lines of their sources, to a folder. The second step is
+//! GlyphCraft shapes with, and the sample lines of their sources, to a folder. The second step is
 //! `crates/shaping/crosscheck/harfbuzz.py`, the third `crates/shaping/tests/harfbuzz.rs`.
 //!
 //! Per source `NAME`:
@@ -11,19 +11,19 @@
 //! - `NAME.txt`: the source's display strings as characters, one line each, a glyph typed by
 //!   name as its code point or private-use code point.
 //!
-//! `FONTCRAFT_HB_DIR=<folder> cargo test -p fontcraft-engine --test engine shaping_fonts:: --
-//! --ignored --nocapture`; `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's
-//! `corpus/`), `FONTCRAFT_HB_SOURCES` other sources, separated by `:`.
+//! `GLYPHCRAFT_HB_DIR=<folder> cargo test -p glyphcraft-engine --test engine shaping_fonts:: --
+//! --ignored --nocapture`; `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's
+//! `corpus/`), `GLYPHCRAFT_HB_SOURCES` other sources, separated by `:`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::compile::preview::{PreviewFont, layout_fonts_with};
-use fontcraft_engine::compile::{Options, compile_ttf};
-use fontcraft_engine::model::Font;
-use fontcraft_textlayout::{Item, MAX_ITEMS, parse};
+use glyphcraft_engine::compile::preview::{PreviewFont, layout_fonts_with};
+use glyphcraft_engine::compile::{Options, compile_ttf};
+use glyphcraft_engine::model::Font;
+use glyphcraft_textlayout::{Item, MAX_ITEMS, parse};
 
 const SOURCES: &[&str] = &[
     "inter/src/Inter-Roman.glyphspackage",
@@ -63,25 +63,25 @@ fn write_pua(path: &Path, font: &PreviewFont) {
 }
 
 #[test]
-#[ignore = "first step of the shaping measure: writes fonts to FONTCRAFT_HB_DIR"]
+#[ignore = "first step of the shaping measure: writes fonts to GLYPHCRAFT_HB_DIR"]
 fn write_the_fonts_and_sample_lines() {
-    let Some(dir) = std::env::var_os("FONTCRAFT_HB_DIR").map(PathBuf::from) else {
-        eprintln!("skipped: set FONTCRAFT_HB_DIR to the folder to write to");
+    let Some(dir) = std::env::var_os("GLYPHCRAFT_HB_DIR").map(PathBuf::from) else {
+        eprintln!("skipped: set GLYPHCRAFT_HB_DIR to the folder to write to");
         return;
     };
     std::fs::create_dir_all(&dir).unwrap();
-    let corpus = std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
-    let sources: Vec<PathBuf> = match std::env::var("FONTCRAFT_HB_SOURCES") {
+    let corpus = std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
+    let sources: Vec<PathBuf> = match std::env::var("GLYPHCRAFT_HB_SOURCES") {
         Ok(list) => list.split(':').map(PathBuf::from).collect(),
         Err(_) => SOURCES.iter().map(|s| corpus.join(s)).collect(),
     };
     let mut written = 0;
     for source in sources {
-        let Ok((font, _)) = fontcraft_engine::io::open(&source, None) else {
+        let Ok((font, _)) = glyphcraft_engine::io::open(&source, None) else {
             eprintln!("skipped: {} cannot be read", source.display());
             continue;
         };
-        let Some(master) = fontcraft_engine::model::axes::origin(&font).or_else(|| font.masters.first()).map(|m| m.id.clone()) else { continue };
+        let Some(master) = glyphcraft_engine::model::axes::origin(&font).or_else(|| font.masters.first()).map(|m| m.id.clone()) else { continue };
         let name = source.file_stem().unwrap().to_string_lossy().replace(' ', "");
         let build = match layout_fonts_with(&font, &master, &Options::default()) {
             Ok(b) => b,

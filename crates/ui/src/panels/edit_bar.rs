@@ -21,7 +21,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::NumberField;
 use egui::Ui;
-use fontcraft_textlayout::KerningMode;
+use glyphcraft_textlayout::KerningMode;
 use serde_json::json;
 
 use super::widgets;
@@ -32,24 +32,24 @@ use crate::canvas::text::WritingDirection;
 craft::ui::words! {
     /// The words of the Edit View's status bar controls.
     pub struct EditBarWords {
-        left_to_right: "fontcraftEditBar.leftToRight" = "Left to Right";
-        right_to_left: "fontcraftEditBar.rightToLeft" = "Right to Left";
-        top_to_bottom: "fontcraftEditBar.topToBottom" = "Top to Bottom";
+        left_to_right: "glyphcraftEditBar.leftToRight" = "Left to Right";
+        right_to_left: "glyphcraftEditBar.rightToLeft" = "Right to Left";
+        top_to_bottom: "glyphcraftEditBar.topToBottom" = "Top to Bottom";
         /// The kerning mode button's name.
-        kerning: "fontcraftEditBar.kerning" = "Kerning Mode";
-        kerning_none: "fontcraftEditBar.kerningNone" = "No kerning (click for kerning)";
-        kerning_on: "fontcraftEditBar.kerningOn" = "Kerning (click for locked kerning)";
-        kerning_locked: "fontcraftEditBar.kerningLocked" = "Locked kerning (click for no kerning)";
-        zoom_out: "fontcraftEditBar.zoomOut" = "Zoom Out";
-        zoom_in: "fontcraftEditBar.zoomIn" = "Zoom In";
+        kerning: "glyphcraftEditBar.kerning" = "Kerning Mode";
+        kerning_none: "glyphcraftEditBar.kerningNone" = "No kerning (click for kerning)";
+        kerning_on: "glyphcraftEditBar.kerningOn" = "Kerning (click for locked kerning)";
+        kerning_locked: "glyphcraftEditBar.kerningLocked" = "Locked kerning (click for no kerning)";
+        zoom_out: "glyphcraftEditBar.zoomOut" = "Zoom Out";
+        zoom_in: "glyphcraftEditBar.zoomIn" = "Zoom In";
         /// The zoom field's name.
-        zoom: "fontcraftEditBar.zoom" = "Zoom";
+        zoom: "glyphcraftEditBar.zoom" = "Zoom";
         /// The unit after the zoom value: display points per 1000 units.
-        zoom_unit: "fontcraftEditBar.zoomUnit" = "pt";
+        zoom_unit: "glyphcraftEditBar.zoomUnit" = "pt";
         /// The Higher-Order Interpolation tool's axis pop-up.
-        hoi_axis: "fontcraftEditBar.hoiAxis" = "Interpolation Axis";
-        preview: "fontcraftEditBar.preview" = "Preview Area";
-        preview_tip: "fontcraftEditBar.previewTip" = "Show or hide the Preview Area";
+        hoi_axis: "glyphcraftEditBar.hoiAxis" = "Interpolation Axis";
+        preview: "glyphcraftEditBar.preview" = "Preview Area";
+        preview_tip: "glyphcraftEditBar.previewTip" = "Show or hide the Preview Area";
     }
 }
 
@@ -79,7 +79,7 @@ pub fn preview_button(ui: &mut Ui, props: Props<'_>) {
         .label(words.preview.clone())
         .tooltip(words.preview_tip.clone())
         .selected(props.bar.preview_area)
-        .id_salt("fontcraftEditBar.preview")
+        .id_salt("glyphcraftEditBar.preview")
         .show(ui);
     if out.clicked() {
         props.sent.push(shell("view.togglePreviewArea", json!({})));
@@ -101,7 +101,7 @@ pub fn end_controls(ui: &mut Ui, props: Props<'_>) {
             .label(label.clone())
             .tooltip(label.clone())
             .selected(bar.direction == direction)
-            .id_salt(("fontcraftEditBar.direction", direction.name()))
+            .id_salt(("glyphcraftEditBar.direction", direction.name()))
             .show(ui);
         if out.clicked() && bar.direction != direction {
             sent.push(shell("editView.setWritingDirection", json!({ "direction": direction.name() })));
@@ -113,7 +113,7 @@ pub fn end_controls(ui: &mut Ui, props: Props<'_>) {
         KerningMode::Kerning => ("link", &words.kerning_on),
         KerningMode::Locked => ("lock", &words.kerning_locked),
     };
-    let out = IconButton::new(IconId::new(icon)).label(words.kerning.clone()).tooltip(tip.clone()).id_salt("fontcraftEditBar.kerning").show(ui);
+    let out = IconButton::new(IconId::new(icon)).label(words.kerning.clone()).tooltip(tip.clone()).id_salt("glyphcraftEditBar.kerning").show(ui);
     if out.clicked() {
         sent.push(shell("kerning.setMode", json!({})));
     }
@@ -153,7 +153,7 @@ mod tests {
 
     use craft::ui::testing::Fixture;
     use egui::{Key, Modifiers};
-    use fontcraft_textlayout::KerningMode;
+    use glyphcraft_textlayout::KerningMode;
     use serde_json::json;
 
     use super::{EditBar, Props, end_controls, preview_button, shell};

@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-geom"
-description = "FontCraft geometry: points, transforms and curves (L0)"
+name = "glyphcraft-geom"
+description = "GlyphCraft geometry: points, transforms and curves (L0)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

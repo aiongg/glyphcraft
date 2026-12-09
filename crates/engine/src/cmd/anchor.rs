@@ -11,13 +11,13 @@
 //! Anchor names are unique on each side of a layer: adding an anchor under a taken name appends
 //! underscores until it is free, and renaming to a taken name is refused. A locked anchor refuses
 //! being placed, aligned or removed. The default anchors come from
-//! `fontcraft_components::default_anchors`.
+//! `glyphcraft_components::default_anchors`.
 
 use std::collections::{BTreeSet, HashSet};
 
-use fontcraft_components::{MAX_ANCHOR_NAME_LEN, MAX_LAYER_ANCHORS};
-use fontcraft_geom::{Affine, Point, Vec2, round_to_grid};
-use fontcraft_model::{Anchor, Font, LayerSide, MAX_COORDINATE, Shape};
+use glyphcraft_components::{MAX_ANCHOR_NAME_LEN, MAX_LAYER_ANCHORS};
+use glyphcraft_geom::{Affine, Point, Vec2, round_to_grid};
+use glyphcraft_model::{Anchor, Font, LayerSide, MAX_COORDINATE, Shape};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, grid, in_range, master_metrics};
@@ -367,7 +367,7 @@ fn default_anchors(s: &mut Session, p: &Params, label: &str, reset: bool, all_ma
                         changed = true;
                     }
                 }
-                let new = fontcraft_components::default_anchors::default_anchors(font, &data, name, id).map_err(|e| p.bad(e.to_string()))?;
+                let new = glyphcraft_components::default_anchors::default_anchors(font, &data, name, id).map_err(|e| p.bad(e.to_string()))?;
                 if new.is_empty() {
                     continue;
                 }
@@ -455,7 +455,7 @@ fn align_component(font: &mut Font, p: &Params, t: &Targets, shape: usize) -> Re
     if c.info.locked {
         return Err(p.bad(format!("component {shape} is locked: unlock it to move it")));
     }
-    if t.side == LayerSide::Foreground && fontcraft_components::align::component_alignment(font, r.layer, shape).is_some() {
+    if t.side == LayerSide::Foreground && glyphcraft_components::align::component_alignment(font, r.layer, shape).is_some() {
         return Err(p.bad(format!("component {shape} is placed by automatic alignment: turn alignment off for it to move it")));
     }
     let pinned = font.glyph(&c.glyph).and_then(|g| c.pinned_layer(g));

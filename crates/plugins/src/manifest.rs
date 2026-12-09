@@ -1,7 +1,7 @@
 //! The module manifest (`fc_manifest`) and its parameter schema.
 //!
 //! Ported from VectorCraft's `crates/plugins/src/manifest.rs` (MIT OR Apache-2.0, the same
-//! owner; see `NOTICE`), with FontCraft's three kinds, the `capabilities` list and range checks
+//! owner; see `NOTICE`), with GlyphCraft's three kinds, the `capabilities` list and range checks
 //! on defaults.
 //!
 //! The manifest is UTF-8 JSON of at most [`MAX_MANIFEST_BYTES`]:

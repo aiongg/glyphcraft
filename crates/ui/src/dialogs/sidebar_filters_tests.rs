@@ -9,29 +9,29 @@ use craft::host::Host;
 use craft::ui::dialog::DialogHost;
 use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp};
+use crate::app::{APP, GlyphCraftApp};
 use crate::control;
 use crate::dialogs::form;
 
-fn app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.session.execute("glyph.newGlyph", &json!({"name": "A"})).ok();
     app
 }
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-fn open(app: &mut FontCraftApp, params: Value) -> Value {
+fn open(app: &mut GlyphCraftApp, params: Value) -> Value {
     form::open_command(app, &params).unwrap_or_else(|e| panic!("dialog.open {params}: {e}"))
 }
 
-fn set(app: &mut FontCraftApp, key: &str, value: Value) -> Value {
+fn set(app: &mut GlyphCraftApp, key: &str, value: Value) -> Value {
     call(app, "ui.dialog.set", json!({"field": key, "value": value}))
 }
 
@@ -39,16 +39,16 @@ fn field(shown: &Value, key: &str) -> Value {
     shown["fields"].as_array().and_then(|l| l.iter().find(|f| f["id"] == key)).cloned().unwrap_or_else(|| panic!("no field {key}: {shown}"))
 }
 
-fn setting(app: &FontCraftApp, id: &str) -> Value {
+fn setting(app: &GlyphCraftApp, id: &str) -> Value {
     app.session.settings().get(id).unwrap()
 }
 
-fn font(app: &FontCraftApp) -> Arc<Font> {
+fn font(app: &GlyphCraftApp) -> Arc<Font> {
     app.session.doc().unwrap().font.clone()
 }
 
 /// The app with its window's dialog host in a Fixture.
-fn window(app: &Rc<RefCell<FontCraftApp>>) -> Fixture {
+fn window(app: &Rc<RefCell<GlyphCraftApp>>) -> Fixture {
     let host = Rc::new(RefCell::new(DialogHost::new()));
     let shown = Rc::clone(app);
     let mut fixture = Fixture::new(move |ui| {
@@ -193,7 +193,7 @@ fn missing_glyphs_selects_rows_and_generate_gives_the_font_its_command_gives() {
     assert_eq!(field(&opened, "glyphs")["value"], json!(["Q.ss01", "Z.alt"]), "every missing glyph starts selected");
 
     let mut fixture = window(&app);
-    let selected = |app: &Rc<RefCell<FontCraftApp>>| field(&form::inspect(&app.borrow()), "glyphs")["value"].clone();
+    let selected = |app: &Rc<RefCell<GlyphCraftApp>>| field(&form::inspect(&app.borrow()), "glyphs")["value"].clone();
     press(&mut fixture, "Z.alt", Modifiers::NONE);
     assert_eq!(selected(&app), json!(["Z.alt"]), "a click selects one row");
     press(&mut fixture, "Q.ss01", Modifiers::SHIFT);

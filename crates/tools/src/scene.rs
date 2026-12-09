@@ -2,10 +2,10 @@
 
 use std::borrow::Cow;
 
-use fontcraft_components::align::{AlignMode, component_alignment};
-use fontcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Component, Font, Guide, Layer, LayerSide, Node, Path, Shape, metric};
+use glyphcraft_components::align::{AlignMode, component_alignment};
+use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Component, Font, Guide, Layer, LayerSide, Node, Path, Shape, metric};
 
 use crate::MAX_COMPONENT_POINTS;
 use crate::geometry::{bounds, usable, winding};
@@ -209,7 +209,7 @@ impl<'a> Scene<'a> {
         if let Ok(master) = font.master(&layer.master) {
             scene.global_guides = &master.guides;
             // The lines the canvas draws for this glyph, per-script parameters applied.
-            let shown = fontcraft_model::shown_metrics::shown_metrics(font, master, g, data);
+            let shown = glyphcraft_model::shown_metrics::shown_metrics(font, master, g, data);
             let snapped = [metric::DESCENDER, metric::X_HEIGHT, metric::CAP_HEIGHT, metric::ASCENDER];
             let mut lines = vec![0.0];
             lines.extend(shown.iter().filter(|m| m.is_plain() && snapped.contains(&m.kind.as_str()) && m.y.is_finite()).map(|m| m.y));
@@ -235,7 +235,7 @@ impl<'a> Scene<'a> {
 
     /// Whether new curves are quadratic: as the layer's own curves, else as the font's.
     pub fn draws_quadratic(&self) -> bool {
-        fontcraft_model::curve_type::quadratic_curves(&self.layer.shapes).unwrap_or_else(|| self.font.is_some_and(Font::draws_quadratic))
+        glyphcraft_model::curve_type::quadratic_curves(&self.layer.shapes).unwrap_or_else(|| self.font.is_some_and(Font::draws_quadratic))
     }
 
     /// Adds the outline of the component at shape index `shape`, already placed in the layer.
@@ -344,7 +344,7 @@ impl<'a> Scene<'a> {
 
     /// Where a guide of the scene, local or global, lies in this layer.
     pub fn knob(&self, g: &Guide) -> Point {
-        Point::new(fontcraft_model::guide_follow::placed_x(g, self.layer.width), g.y)
+        Point::new(glyphcraft_model::guide_follow::placed_x(g, self.layer.width), g.y)
     }
 
     /// Whether the shape at `shape` can be hit and selected (path focus).

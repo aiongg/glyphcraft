@@ -15,7 +15,7 @@
 //!   undo step. Removing the last point of an axis removes the axis's entry (identity).
 //! - A mapping read at export that breaks the rules is ignored with a warning (identity).
 
-use fontcraft_model::Font;
+use glyphcraft_model::Font;
 
 use crate::designspace::{Designspace, Space};
 use crate::{InterpError, MAX_COORDINATE, MAX_MAPPING_POINTS};
@@ -44,7 +44,7 @@ pub fn edited_points(font: &Font, tag: &str, edit: &MappingEdit) -> Result<Vec<(
     let axis = font.axes.iter().position(|a| a.tag == tag).ok_or_else(|| InterpError::UnknownAxis(tag.to_string()))?;
     let mut points = match crate::params::axis_mappings(font)?.into_iter().find(|(t, _)| t == tag) {
         Some((_, points)) => points,
-        None => fontcraft_model::axes::mapping(font, axis).into_pairs(),
+        None => glyphcraft_model::axes::mapping(font, axis).into_pairs(),
     };
     let no_point = |index: usize| InterpError::BadMapping { axis: tag.to_string(), reason: format!("there is no point number {}", index + 1) };
     let given = |v: f64, which: &str| {

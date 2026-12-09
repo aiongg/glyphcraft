@@ -52,7 +52,7 @@ pub(crate) const PROMPTS: &[Prompt] = &[
                 required: false,
                 completion: None,
             },
-            Arg { name: "file", description: "Where to save the source (a .fontcraft, .glyphs or .ufo path).", required: false, completion: None },
+            Arg { name: "file", description: "Where to save the source (a .glyphcraft, .glyphs or .ufo path).", required: false, completion: None },
         ],
         commands: &[
             "file.new",
@@ -223,9 +223,9 @@ fn start_family(a: &Args) -> String {
     let file = a
         .get("file")
         .map(|f| format!("Save it with file.saveAs {{path: {f}}}."))
-        .unwrap_or_else(|| "Save it with file.saveAs, choosing a path ending in .fontcraft, .glyphs or .ufo.".to_string());
+        .unwrap_or_else(|| "Save it with file.saveAs, choosing a path ending in .glyphcraft, .glyphs or .ufo.".to_string());
     format!(
-        "Start a new type family named {family} in FontCraft.\n\n\
+        "Start a new type family named {family} in GlyphCraft.\n\n\
          1. Run file.new {{familyName: {family}}}. It opens a font with one Regular master and the starting glyph set.\n\
          2. Set the family's names and version with font.info.set {{values: {{familyName, versionMajor, versionMinor}}}}.\n\
          3. Read the master with font.master.list, then set ascender, cap height, x-height and descender with font.master.setMetric.\n\

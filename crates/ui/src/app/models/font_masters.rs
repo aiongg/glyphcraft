@@ -5,10 +5,10 @@
 //! reads as zero, and a short location reads the model's default coordinate.
 
 use craft::ui::contract::PlainData;
-use fontcraft_engine::fontinfo::rows::RowKind;
-use fontcraft_engine::fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, Scope};
-use fontcraft_engine::model::axes::design_value;
-use fontcraft_engine::model::{Font, metric};
+use glyphcraft_engine::fontinfo::rows::RowKind;
+use glyphcraft_engine::fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, Scope};
+use glyphcraft_engine::model::axes::design_value;
+use glyphcraft_engine::model::{Font, metric};
 
 use super::font_info::{MAX_SHOWN, RowModel, builtin, rows};
 use super::layers::{MasterIcon, icon};
@@ -112,7 +112,7 @@ pub fn project(font: &Font, view: &MastersTabView, exports: Option<&[usize]>) ->
     let chosen: Vec<_> = selected.iter().filter_map(|i| font.masters.get(*i)).collect();
     let first = chosen.first().copied();
     let metric_value = |at: usize| {
-        let value = |m: &&fontcraft_engine::model::Master| m.metric_values.get(at).copied().unwrap_or_default();
+        let value = |m: &&glyphcraft_engine::model::Master| m.metric_values.get(at).copied().unwrap_or_default();
         (shared(chosen.iter().map(|m| value(m).pos)), shared(chosen.iter().map(|m| value(m).over)))
     };
     MastersTabModel {

@@ -23,8 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use fontcraft_glyphdata::GlyphData;
-use fontcraft_glyphdata::sets::{GlyphSet, Language, SetGlyph, Sets};
+use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_glyphdata::sets::{GlyphSet, Language, SetGlyph, Sets};
 use toml::Table;
 
 use crate::glyphdata::GitPin;
@@ -455,33 +455,33 @@ fn languages(root: &Path, data: &GlyphData, notes: &mut Vec<String>) -> Result<V
 
 // ── Glyph sets ──────────────────────────────────────────────────────────────────────────────────
 
-fn plist_text(v: &fontcraft_plist::Value) -> Option<String> {
+fn plist_text(v: &glyphcraft_plist::Value) -> Option<String> {
     match v {
-        fontcraft_plist::Value::String(s) => Some(s.as_str().to_string()),
-        fontcraft_plist::Value::Number(n) => n.spelling().map(str::to_string),
+        glyphcraft_plist::Value::String(s) => Some(s.as_str().to_string()),
+        glyphcraft_plist::Value::Number(n) => n.spelling().map(str::to_string),
         _ => None,
     }
 }
 
 /// A `unicode` value of a format-3 source: a decimal number, or a list of them.
-fn plist_code_points(v: &fontcraft_plist::Value) -> Result<Vec<u32>, String> {
-    let one = |v: &fontcraft_plist::Value| match v.as_num() {
-        Some(fontcraft_plist::Num::Int(i)) => {
+fn plist_code_points(v: &glyphcraft_plist::Value) -> Result<Vec<u32>, String> {
+    let one = |v: &glyphcraft_plist::Value| match v.as_num() {
+        Some(glyphcraft_plist::Num::Int(i)) => {
             u32::try_from(i).ok().filter(|cp| char::from_u32(*cp).is_some()).ok_or(format!("{i} is not a code point"))
         }
         _ => Err("a unicode value is not a number".to_string()),
     };
     match v {
-        fontcraft_plist::Value::Array(a) => a.items.iter().map(one).collect(),
+        glyphcraft_plist::Value::Array(a) => a.items.iter().map(one).collect(),
         other => one(other).map(|cp| vec![cp]),
     }
 }
 
 fn glyph_set(path: &Path, pin: &SetPin, data: &GlyphData, notes: &mut Vec<String>) -> Result<GlyphSet, String> {
     let text = read(path)?;
-    let doc = fontcraft_plist::openstep::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let doc = glyphcraft_plist::openstep::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     let version = doc.root.as_dict().and_then(|d| d.get(".formatVersion")).and_then(|v| v.as_num());
-    if !matches!(version, Some(fontcraft_plist::Num::Int(3))) {
+    if !matches!(version, Some(glyphcraft_plist::Num::Int(3))) {
         return Err(format!("{}: expected a format-3 source", path.display()));
     }
     let items = doc.root.as_dict().and_then(|d| d.get("glyphs")).and_then(|v| v.as_array()).ok_or(format!("{}: no glyphs", path.display()))?;

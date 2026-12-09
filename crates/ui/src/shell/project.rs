@@ -2,7 +2,7 @@
 //! Copy and Paste of instances, and the Add Custom Parameter picker's request. A project that opens or is created
 //! shows in the panel ([`after_run`]). Row: `window.project`.
 //!
-//! Copy (`window.project.copy`) puts the selected entries on the clipboard as `fontcraft-instances` JSON and keeps
+//! Copy (`window.project.copy`) puts the selected entries on the clipboard as `glyphcraft-instances` JSON and keeps
 //! what it copied. Paste (`window.project.paste`) asks the window for the clipboard's text and, when it is still the
 //! text Copy wrote, duplicates the copied entries after the selection with `project.duplicateInstances`. A copied
 //! entry that changed or went since is left out; other text, or entries copied in another project, paste nothing.
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::clipboard::PasteKind;
 use crate::app::models::font_exports::shown_selection;
 
@@ -24,7 +24,7 @@ pub const MODULE: Module = Module { commands: COMMANDS, run };
 /// Most selected entries kept per project.
 const MAX_SELECTED: usize = 4096;
 /// The `format` of the clipboard text Copy writes for project instances.
-pub const INSTANCES_FORMAT: &str = "fontcraft-instances";
+pub const INSTANCES_FORMAT: &str = "glyphcraft-instances";
 pub const COPY: &str = "window.project.copy";
 pub const PASTE: &str = "window.project.paste";
 pub const ADD_PARAMETER: &str = "window.project.addCustomParameter";
@@ -42,7 +42,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Copy Project Instances",
         menu: &[],
         shortcut: None,
-        params: "{project?: id (default: the project the panel shows)} put the selected entries of the instance list (the first with none selected) on the clipboard as fontcraft-instances JSON",
+        params: "{project?: id (default: the project the panel shows)} put the selected entries of the instance list (the first with none selected) on the clipboard as glyphcraft-instances JSON",
     },
     UiCommand {
         id: PASTE,
@@ -86,7 +86,7 @@ pub fn select(project: u64, instances: &[usize]) -> CommandRef {
     CommandRef::with_params("window.project.select", json!({ "project": project, "instances": instances }))
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         COPY => return copy(app, &command.params),
         PASTE => return paste(app, &command.params),
@@ -140,7 +140,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// After `file.newProject` or `project.open`: the project shows in the Project panel, which opens when hidden.
-pub fn after_run(app: &mut FontCraftApp, command: &str, reply: &Value) {
+pub fn after_run(app: &mut GlyphCraftApp, command: &str, reply: &Value) {
     if command != "file.newProject" && command != "project.open" {
         return;
     }
@@ -153,7 +153,7 @@ pub fn after_run(app: &mut FontCraftApp, command: &str, reply: &Value) {
 }
 
 /// The project a Copy, Paste or picker request acts on (`project`, else the one the panel shows) and its entry count.
-fn target_project(app: &FontCraftApp, params: &Value) -> Result<(u64, usize), String> {
+fn target_project(app: &GlyphCraftApp, params: &Value) -> Result<(u64, usize), String> {
     let docs = app.session.projects();
     let doc = match params.get("project") {
         None | Some(Value::Null) => app.view.project.shown.and_then(|id| docs.iter().find(|d| d.id == id)).or_else(|| docs.last()),
@@ -167,12 +167,12 @@ fn target_project(app: &FontCraftApp, params: &Value) -> Result<(u64, usize), St
 }
 
 /// Puts the selected entries (the first with none selected) on the clipboard and keeps what was copied.
-fn copy(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+fn copy(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let (project, count) = target_project(app, params)?;
     let wanted = app.view.project.selected.get(&project).cloned().unwrap_or_default();
     let picked = shown_selection(&wanted, count);
     let doc = app.session.projects().iter().find(|d| d.id == project).ok_or_else(|| format!("no open project {project}"))?;
-    let copied: Vec<&fontcraft_engine::model::Instance> = picked.iter().filter_map(|k| doc.data.instances.get(*k)).collect();
+    let copied: Vec<&glyphcraft_engine::model::Instance> = picked.iter().filter_map(|k| doc.data.instances.get(*k)).collect();
     if copied.is_empty() {
         return Err("Copy: the project has no instances".into());
     }
@@ -186,7 +186,7 @@ fn copy(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
 
 /// Without `text`, asks the window for the clipboard's text, which comes back as `text`. With it, duplicates the
 /// copied entries that are still in the project after the selection, when `text` is what Copy wrote there.
-fn paste(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+fn paste(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let (project, count) = target_project(app, params)?;
     let Some(text) = params.get("text").and_then(Value::as_str) else {
         app.clipboard.request = Some(PasteKind::ProjectInstances(project));
@@ -227,14 +227,14 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
 
     use super::*;
     use crate::app::Msg;
     use crate::dialogs::custom_parameter_picker::project_adds;
 
-    fn project_app(names: &[&str]) -> (FontCraftApp, u64) {
-        let mut app = FontCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
+    fn project_app(names: &[&str]) -> (GlyphCraftApp, u64) {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
         app.run_now(Msg::run("file.new", json!({})), false).unwrap();
         app.run_now(Msg::run("file.newProject", json!({})), false).unwrap();
         for name in names {
@@ -244,11 +244,11 @@ mod tests {
         (app, id)
     }
 
-    fn names(app: &FontCraftApp) -> Vec<String> {
+    fn names(app: &GlyphCraftApp) -> Vec<String> {
         app.session.projects().last().unwrap().data.instances.iter().map(|i| i.name.clone()).collect()
     }
 
-    fn shell(app: &mut FontCraftApp, id: &str, params: Value) -> Result<Value, String> {
+    fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<Value, String> {
         app.run_now(Msg::Shell(CommandRef::with_params(id, params)), false)
     }
 

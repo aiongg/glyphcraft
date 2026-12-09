@@ -6,8 +6,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_testkit::temp_dir;
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

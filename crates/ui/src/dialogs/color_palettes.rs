@@ -27,12 +27,12 @@ use craft::ui::patterns::form_dialogs::{CustomContext, DialogFields, FieldValue}
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
 use egui::{Response, Ui};
-use fontcraft_engine::color::palette::{self as color_palette, Palettes, Rgba};
+use glyphcraft_engine::color::palette::{self as color_palette, Palettes, Rgba};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field, Kind};
 use super::spec::{DialogSpec, Fields, Shaped};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::panels::attributes::{color_field, srgba};
 use crate::shell::commands::{Module, UiCommand};
 
@@ -46,13 +46,13 @@ const LABEL: &str = "Color Palettes";
 craft::ui::words! {
     /// The words of the colour palettes editor.
     pub struct PaletteWords {
-        table: "fontcraftColorPalettes.table" = "Palettes";
-        cell: "fontcraftColorPalettes.cell" = "Palette {palette}, colour {index}";
-        color: "fontcraftColorPalettes.color" = "Colour";
-        add_color: "fontcraftColorPalettes.addColor" = "Add Color";
-        remove_color: "fontcraftColorPalettes.removeColor" = "Remove Color";
-        add_palette: "fontcraftColorPalettes.addPalette" = "Add Palette";
-        remove_palette: "fontcraftColorPalettes.removePalette" = "Remove Palette";
+        table: "glyphcraftColorPalettes.table" = "Palettes";
+        cell: "glyphcraftColorPalettes.cell" = "Palette {palette}, colour {index}";
+        color: "glyphcraftColorPalettes.color" = "Colour";
+        add_color: "glyphcraftColorPalettes.addColor" = "Add Color";
+        remove_color: "glyphcraftColorPalettes.removeColor" = "Remove Color";
+        add_palette: "glyphcraftColorPalettes.addPalette" = "Add Palette";
+        remove_palette: "glyphcraftColorPalettes.removePalette" = "Remove Palette";
     }
 }
 
@@ -75,7 +75,7 @@ pub const COMMANDS: &[UiCommand] = &[UiCommand {
 
 pub const MODULE: Module = Module { commands: COMMANDS, run: run_command };
 
-fn run_command(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run_command(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let mut given = Map::new();
     if let Some(edits) = command.params.get(EDITS) {
         given.insert(EDITS.into(), edits.clone());
@@ -104,7 +104,7 @@ fn parse_table(table: &Value) -> Result<Palettes, String> {
     Palettes::new(rows).map_err(|e| e.to_string())
 }
 
-fn fields(session: &fontcraft_engine::Session) -> Vec<Field> {
+fn fields(session: &glyphcraft_engine::Session) -> Vec<Field> {
     let palettes = session.font().ok().and_then(|f| color_palette::read(f, None).ok()).unwrap_or_default();
     vec![Field::custom(
         EDITS,
@@ -117,7 +117,7 @@ fn fields(session: &fontcraft_engine::Session) -> Vec<Field> {
 }
 
 /// The editor opens only on palettes it can read; `edits` is its one parameter.
-fn given(session: &fontcraft_engine::Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+fn given(session: &glyphcraft_engine::Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let font = session.font().map_err(|e| e.to_string())?;
     color_palette::read(font, None).map_err(|e| format!("the font's Color Palettes cannot be edited: {e}"))?;
     if let Some(key) = p.keys().find(|k| *k != EDITS) {
@@ -282,7 +282,7 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
         let chosen = out.chosen.first().map(|at| (at % count, at / count));
         if let Some((palette, index)) = chosen {
             let c = palettes.get(palette, index).map(|c| [c.r, c.g, c.b, c.a]);
-            if let Some(picked) = color_field(ui, &words.color, c, ("fontcraftColorPalettes.color", palette, index)) {
+            if let Some(picked) = color_field(ui, &words.color, c, ("glyphcraftColorPalettes.color", palette, index)) {
                 let hex = crate::app::models::color::hex(picked);
                 edit = Some(json!({"command": "colorPalette.setColor", "params": {"palette": palette, "index": index, "color": hex}}));
             }
@@ -321,15 +321,15 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
-    use fontcraft_engine::color::palette as color_palette;
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::color::palette as color_palette;
     use serde_json::json;
 
     use super::added;
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
     use crate::dialogs::form;
 
-    fn palettes(app: &FontCraftApp) -> Vec<Vec<String>> {
+    fn palettes(app: &GlyphCraftApp) -> Vec<Vec<String>> {
         let p = color_palette::read(app.session.font().unwrap(), None).unwrap_or_default();
         p.palettes().iter().map(|l| l.iter().map(|c| c.hex()).collect()).collect()
     }
@@ -338,7 +338,7 @@ mod tests {
     /// apply is refused.
     #[test]
     fn the_editor_stages_edits_and_runs_them_on_ok() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         for c in ["#FF0000", "#00FF00"] {
             app.run_now(Msg::run("colorPalette.addColor", json!({"color": c})), false).unwrap();
         }

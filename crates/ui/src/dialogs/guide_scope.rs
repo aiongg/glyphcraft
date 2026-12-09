@@ -7,8 +7,8 @@
 //! every glyph. A stored filter opens as one Custom rule holding its text. Rules that do not compile set nothing; the
 //! Predicate line says so.
 
-use fontcraft_engine::Session;
-use fontcraft_glyphquery::RuleTree;
+use glyphcraft_engine::Session;
+use glyphcraft_glyphquery::RuleTree;
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field};
@@ -111,33 +111,33 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
-    use fontcraft_engine::model::LayerSide;
-    use fontcraft_tools::selection::{GuideRef, GuideScope};
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::model::LayerSide;
+    use glyphcraft_tools::selection::{GuideRef, GuideScope};
     use serde_json::{Value, json};
 
     use super::{DIALOG, given, params};
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
     use crate::canvas::overlays::guides::out_of_scope;
     use crate::canvas::tools::Target;
     use crate::dialogs::form;
 
     /// Glyphs A and B, one global guide; A in Edit View with the guide selected.
-    fn app() -> (FontCraftApp, String) {
+    fn app() -> (GlyphCraftApp, String) {
         let mut s = Session::with_document();
         let mut run = |id: &str, params: Value| {
             s.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"));
         };
         run("guide.addGlobal", json!({"y": 300}));
         let master = s.font().unwrap().masters[0].id.clone();
-        let mut app = FontCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
         app.drain();
         app.tools.selection.guides.insert(GuideRef { scope: GuideScope::Global, index: 0 });
         (app, master)
     }
 
-    fn hidden_in(app: &FontCraftApp, glyph: &str, layer: &str) -> Vec<usize> {
+    fn hidden_in(app: &GlyphCraftApp, glyph: &str, layer: &str) -> Vec<usize> {
         let target = Target { glyph: glyph.into(), layer: layer.into(), side: LayerSide::Foreground };
         out_of_scope(&app.session, app.session.font().unwrap(), &target)
     }
@@ -160,7 +160,7 @@ mod tests {
     #[test]
     fn a_stored_filter_opens_as_a_custom_rule() {
         let rule = json!({"all": [{"property": "glyphName", "op": "is", "value": "A"}]});
-        let stored = fontcraft_glyphquery::RuleTree::from_json(&rule).unwrap().compile().unwrap().to_string();
+        let stored = glyphcraft_glyphquery::RuleTree::from_json(&rule).unwrap().compile().unwrap().to_string();
         let mut p = serde_json::Map::new();
         p.insert("guide".into(), json!({"scope": "global", "index": 0}));
         p.insert("filter".into(), json!(stored));

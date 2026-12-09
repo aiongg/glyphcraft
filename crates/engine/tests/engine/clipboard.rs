@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Anchor, Component, Guide, Node, NodeKind, Path, Shape};
-use fontcraft_testkit::{snapshot, temp_dir};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Anchor, Component, Guide, Node, NodeKind, Path, Shape};
+use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -156,7 +156,7 @@ fn a_partly_selected_path_is_copied_as_open_paths() {
 fn cut_copies_then_deletes_as_one_undo_step() {
     let mut s = session();
     let v = run(&mut s, "edit.cut", json!({"glyph": "A", "shapes": [0], "anchors": ["top"]}));
-    assert!(v["json"].as_str().unwrap().contains("fontcraft-clipboard"));
+    assert!(v["json"].as_str().unwrap().contains("glyphcraft-clipboard"));
     assert!(v["svg"].as_str().unwrap().contains("<path"));
     let a = s.font().unwrap().glyph("A").unwrap().layer("m01").unwrap().clone();
     assert_eq!(a.shapes.len(), 2);
@@ -238,15 +238,15 @@ fn hostile_clipboard_text_fails_with_a_message_and_changes_nothing() {
     let deep = svg(&format!("{}{}", "<g>".repeat(10_000), "</g>".repeat(10_000)));
     let huge = svg(r#"<rect width="1e300" height="10"/>"#);
     let long = svg(&format!(r#"<path d="M0 0{}Z"/>"#, " L1 1".repeat(2_100_000)));
-    let self_component = r#"{"format": "fontcraft-clipboard", "version": 1, "shapes": [{"component": {"glyph": "C"}}]}"#;
+    let self_component = r#"{"format": "glyphcraft-clipboard", "version": 1, "shapes": [{"component": {"glyph": "C"}}]}"#;
     let cases = [
         json!({"glyph": "C", "svg": deep}),
         json!({"glyph": "C", "svg": huge}),
         json!({"glyph": "C", "svg": long}),
         json!({"glyph": "C", "svg": "<svg"}),
         json!({"glyph": "C", "svg": svg("")}),
-        json!({"glyph": "C", "json": r#"{"format": "fontcraft-clipboard", "version": 99}"#}),
-        json!({"glyph": "C", "json": r#"{"format": "fontcraft-clipboard", "version": 1, "shapes": [{"path": {"closed": true, "nodes": [{"x": 1e300, "y": 0, "type": "line"}]}}]}"#}),
+        json!({"glyph": "C", "json": r#"{"format": "glyphcraft-clipboard", "version": 99}"#}),
+        json!({"glyph": "C", "json": r#"{"format": "glyphcraft-clipboard", "version": 1, "shapes": [{"path": {"closed": true, "nodes": [{"x": 1e300, "y": 0, "type": "line"}]}}]}"#}),
         json!({"glyph": "C", "json": self_component}),
         json!({"glyph": "C", "text": "hello"}),
         json!({"glyph": "C"}),

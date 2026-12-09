@@ -1,6 +1,6 @@
 //! The Space Center preview's drags and arrow keys.
 //!
-//! [`SpaceTool`] is the preview canvas's tool. Its state lives in `FontCraftApp::space_preview` and reaches the panel
+//! [`SpaceTool`] is the preview canvas's tool. Its state lives in `GlyphCraftApp::space_preview` and reaches the panel
 //! through the dock, as the edit view's active tool does. Each pass the preview hands it a [`PreviewFrame`]: where
 //! every glyph of the text sits and how the preview maps to the screen. The tool records [`SpaceEdit`]s; the preview
 //! turns them into commands with the model's matrix columns.
@@ -22,7 +22,7 @@ use craft::keymap::Mods;
 use craft::ui::canvas::{CanvasTool, ToolAction, ToolClaims, ToolContext, ToolKey, ToolPath, ToolPointer};
 use craft::ui::primitives::Draw;
 use egui::{Pos2, Rect};
-use fontcraft_tools::Modifiers;
+use glyphcraft_tools::Modifiers;
 use serde_json::{Value, json};
 
 use crate::app::Msg;
@@ -214,7 +214,7 @@ struct Dragging {
     at: Pos2,
 }
 
-/// The preview canvas's view and tool, in `FontCraftApp::space_preview`.
+/// The preview canvas's view and tool, in `GlyphCraftApp::space_preview`.
 #[derive(Clone, Debug)]
 pub struct SpacePreview {
     /// The preview canvas's view: its scroll position. The preview shows glyphs at the Space Center's size, so the

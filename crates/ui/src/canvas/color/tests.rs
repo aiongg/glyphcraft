@@ -4,17 +4,17 @@
 use std::sync::Arc;
 
 use craft::host::Host;
-use fontcraft_engine::Session;
-use fontcraft_engine::color::MemoryAssets;
-use fontcraft_geom::{Affine, BezPath, Point};
-use fontcraft_model::{Extend, Font, Glyph, Gradient, GradientKind, Image, Layer, Path, Shape};
-use fontcraft_render::color::artwork::{Drawable, Item, Leaf};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::color::MemoryAssets;
+use glyphcraft_geom::{Affine, BezPath, Point};
+use glyphcraft_model::{Extend, Font, Glyph, Gradient, GradientKind, Image, Layer, Path, Shape};
+use glyphcraft_render::color::artwork::{Drawable, Item, Leaf};
 use serde_json::{Value, json};
 
 use super::knobs::{End, invocation, knobs};
 use super::paint::{rasterise, texture_scale};
 use super::{ColorFiles, Content, Mode, Sources, TEXT, content, text_colors};
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
 /// A 2 × 2 PNG, every pixel opaque red.
 const RED_PNG: [u8; 74] = [
@@ -52,7 +52,7 @@ fn painting_past_the_work_budget_fills_the_outlines_plainly() {
 
 #[test]
 fn the_texture_scale_steps_by_half_octaves_and_stays_within_its_limits() {
-    let b = fontcraft_geom::Rect::new(0.0, 0.0, 500.0, 500.0);
+    let b = glyphcraft_geom::Rect::new(0.0, 0.0, 500.0, 500.0);
     let (s, w, _) = texture_scale(0.9, b).unwrap();
     assert!((s - 1.0).abs() < 1e-9 && w == 500, "0.9 rounds up to the step at 1: {s}");
     let (s, w, h) = texture_scale(1000.0, b).unwrap();
@@ -60,19 +60,19 @@ fn the_texture_scale_steps_by_half_octaves_and_stays_within_its_limits() {
     assert!(texture_scale(f64::NAN, b).is_none());
 }
 
-fn app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
     app.drain();
     app
 }
 
-fn run(app: &mut FontCraftApp, id: &str, params: Value) -> Value {
+fn run(app: &mut GlyphCraftApp, id: &str, params: Value) -> Value {
     app.run_now(Msg::run(id, params), false).unwrap_or_else(|e| panic!("{id}: {e}"))
 }
 
 /// Adds a full-colour layer to `glyph` holding a 200-unit square at (100, 100) filled red; its id.
-fn red_square_layer(app: &mut FontCraftApp, glyph: &str) -> String {
+fn red_square_layer(app: &mut GlyphCraftApp, glyph: &str) -> String {
     let master = app.session.font().unwrap().masters[0].id.clone();
     run(app, "layers.addBackupLayer", json!({"glyphs": [glyph], "master": master}));
     let layer = app.session.font().unwrap().glyph(glyph).unwrap().layers.iter().find(|l| !l.is_master_layer()).unwrap().id.clone();
@@ -161,13 +161,13 @@ fn icolor_and_svg_layers_draw_their_files() {
     icolor.id = "icolor".into();
     icolor.info.attrs.sbix_size = Some(64);
     icolor.info.image =
-        Some(Image { path: Some("red.png".into()), transform: fontcraft_model::Transform::translate(10.0, 20.0), ..Image::default() });
+        Some(Image { path: Some("red.png".into()), transform: glyphcraft_model::Transform::translate(10.0, 20.0), ..Image::default() });
     let mut svg_layer = Layer::new("m01", 600.0);
     svg_layer.id = "svg".into();
     svg_layer.info.attrs.svg = true;
     svg_layer.info.image = Some(Image { path: Some("green.svg".into()), ..Image::default() });
     glyph.layers.extend([icolor.clone(), svg_layer.clone()]);
-    let mode = Mode::Layers { master: "m01".into(), kind: fontcraft_engine::color::layers::ColorLayerKind::IColor(64) };
+    let mode = Mode::Layers { master: "m01".into(), kind: glyphcraft_engine::color::layers::ColorLayerKind::IColor(64) };
 
     match content(&font, &glyph, &mode, Some(&icolor), &mut src) {
         Some(Content::Bitmap { bitmap, place }) => {

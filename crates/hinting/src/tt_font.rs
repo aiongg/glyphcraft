@@ -43,7 +43,7 @@
 //! [`STEM_DOWN`], [`STEM_NO_ROUNDING`] and [`STEM_GDI_ONLY`] (rounded under GDI ClearType only);
 //! every mode keeps at least the minimum distance.
 
-use fontcraft_ttasm::{FunctionTable, ProgramLimits, analyse, assemble};
+use glyphcraft_ttasm::{FunctionTable, ProgramLimits, analyse, assemble};
 
 use crate::settings::{TtStem, TtZone};
 use crate::{DeltaDir, HintSettings, HintingError, MAX_CVT_ENTRIES, Rounding};

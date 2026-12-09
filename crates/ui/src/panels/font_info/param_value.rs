@@ -3,7 +3,7 @@
 //! entry or language, or a summary with an Edit button for a value that has a dialog of its own.
 //!
 //! An edit leaves as an [`Edit`]: the row turns it into a command. A typed parameter value goes through the check
-//! the command runs (`fontcraft_fontinfo::value::check`) first: a refused value stays in its field, its message shows
+//! the command runs (`glyphcraft_fontinfo::value::check`) first: a refused value stays in its field, its message shows
 //! under the row, and nothing is sent.
 
 use craft::behavior::IconId;
@@ -17,7 +17,7 @@ use craft::ui::runtime::env::{Env, Label, Message};
 use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::HighlightText as _;
 use egui::Ui;
-use fontcraft_engine::fontinfo::{catalog, value as fv};
+use glyphcraft_engine::fontinfo::{catalog, value as fv};
 use serde_json::{Map, Value as Json, json};
 
 use super::FontInfoWords;

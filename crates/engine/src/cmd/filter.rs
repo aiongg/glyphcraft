@@ -1,5 +1,5 @@
 //! The Filter menu: one `filter.*` command for each filter of
-//! [`fontcraft_pathops::filters::registry`], `filter.apply` (any filter by name, with the
+//! [`glyphcraft_pathops::filters::registry`], `filter.apply` (any filter by name, with the
 //! arguments of its export string or its command's parameters), `filter.list` and
 //! `filter.repeatLastFilter` (`docs/spec/11-filters.md`).
 //!
@@ -17,12 +17,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_geom::Point;
-use fontcraft_model::{Font, Layer, LayerSide, Node, NodeKind, Path, Shape};
-use fontcraft_pathops::filters::{
+use glyphcraft_geom::Point;
+use glyphcraft_model::{Font, Layer, LayerSide, Node, NodeKind, Path, Shape};
+use glyphcraft_pathops::filters::{
     self, Args, Context, Filter, FilterString, Input, MAX_ITEMS, MAX_SCOPE_NAMES, MasterMetrics, Param, ParamKind, Slot, Value as Arg,
 };
-use fontcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
+use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::{Map, Value, json};
 
 use super::common::{each_layer, grid, in_range, master_metrics, scope};

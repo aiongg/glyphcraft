@@ -1,14 +1,14 @@
 //! Which stored hints count as manual hints for Has Hints, Has PostScript Hints and Has TrueType
 //! Hints (`smartFilter.rule.hasHints` and the two after it) and their predicate spellings.
 //!
-//! The test is the one the export applies (`fontcraft_hinting::ps` and `fontcraft_hinting::tt`,
+//! The test is the one the export applies (`glyphcraft_hinting::ps` and `glyphcraft_hinting::tt`,
 //! which this crate sits below): a PostScript hint is a stem or ghost by its `type`, written as a
 //! name or as the number older files use; a TrueType hint is an instruction of one of the five
 //! types whose stored value names every point its type needs. Corner components, caps and other
 //! drawing parts stored among the hints are none of these.
 
-use fontcraft_model::{Hint, Layer};
-use fontcraft_plist::{Dict, Num, Value};
+use glyphcraft_model::{Hint, Layer};
+use glyphcraft_plist::{Dict, Num, Value};
 
 /// The kind of manual hint a stored hint is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

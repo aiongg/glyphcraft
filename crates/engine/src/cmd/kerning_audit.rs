@@ -28,10 +28,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::Font;
-use fontcraft_spacing::SIDEBEARING_RANGE;
-use fontcraft_spacing::kerning::pairs::stored_pairs;
-use fontcraft_spacing::kerning::{Direction, KernIndex, Position, Side, Step, Table, facing};
+use glyphcraft_model::Font;
+use glyphcraft_spacing::SIDEBEARING_RANGE;
+use glyphcraft_spacing::kerning::pairs::stored_pairs;
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side, Step, Table, facing};
 use serde_json::{Map, Value, json};
 
 use super::autokern::{Kit, MAX_PAIRS, horizontal, linked, read_pairs};

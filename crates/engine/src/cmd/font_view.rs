@@ -3,15 +3,15 @@
 //! the Languages list (kept in the user settings, so they change no document and make no undo
 //! step), and the glyphs a sidebar entry expects that the font lacks.
 //!
-//! The evaluation is `fontcraft_glyphquery`'s. It is given the built-in language sets (CLDR
+//! The evaluation is `glyphcraft_glyphquery`'s. It is given the built-in language sets (CLDR
 //! exemplar characters grouped by script, [`crate::glyph_data::language_sets`]) and the entries of
 //! the user's `Groups*.plist` files ([`crate::Session::user_groups`]).
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_glyphquery::{self as gq, Catalog, Env, Expected, Filter, Groups, LanguageIndex, Matcher, RuleTree, Search, Selection};
-use fontcraft_model::{Glyph, MAX_GLYPHS, data_props, insert_by_sort_key};
+use glyphcraft_glyphquery::{self as gq, Catalog, Env, Expected, Filter, Groups, LanguageIndex, Matcher, RuleTree, Search, Selection};
+use glyphcraft_model::{Glyph, MAX_GLYPHS, data_props, insert_by_sort_key};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -289,7 +289,7 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
 fn out_of_sync(s: &mut Session) -> Result<HashSet<String>> {
     let font = s.doc()?.font.clone();
     let sync = s.metrics_sync()?;
-    Ok(sync.all(&font).filter(|f| matches!(f.problem, fontcraft_spacing::Problem::OutOfSync { .. })).map(|f| f.glyph.clone()).collect())
+    Ok(sync.all(&font).filter(|f| matches!(f.problem, glyphcraft_spacing::Problem::OutOfSync { .. })).map(|f| f.glyph.clone()).collect())
 }
 
 /// The glyphs an entry expects that the font lacks, and how many it expects in all.

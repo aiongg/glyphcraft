@@ -10,13 +10,13 @@
 use std::path::{Component, Path, PathBuf};
 
 #[cfg(not(target_arch = "wasm32"))]
-use fontcraft_format::output;
+use glyphcraft_format::output;
 
 use crate::params::Params;
 use crate::{EngineError, Result};
 
 /// Largest input file read, in bytes.
-pub const MAX_INPUT: usize = fontcraft_tables::limits::MAX_SFNT;
+pub const MAX_INPUT: usize = glyphcraft_tables::limits::MAX_SFNT;
 
 /// What an input file holds, recognised by its first bytes, never by its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,8 +57,8 @@ impl InputKind {
 
 /// The kind of `bytes`.
 pub fn detect(bytes: &[u8]) -> InputKind {
-    use fontcraft_container::Kind;
-    match fontcraft_container::sniff(bytes) {
+    use glyphcraft_container::Kind;
+    match glyphcraft_container::sniff(bytes) {
         Some(Kind::TrueType) => return InputKind::TrueType,
         Some(Kind::Cff) => return InputKind::Cff,
         Some(Kind::Collection) => return InputKind::Collection,
@@ -193,7 +193,7 @@ pub fn write_output(path: &Path, bytes: &[u8], req: &OutputRequest) -> Result<()
         return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
     }
     let created = create_output_dir(req)?;
-    let written = fontcraft_format::write_atomic(path, bytes);
+    let written = glyphcraft_format::write_atomic(path, bytes);
     if written.is_err() {
         remove_created(&created);
     }
@@ -411,7 +411,7 @@ pub fn commit(staged: &[Staged]) -> Result<()> {
             let before = if i == 0 { String::new() } else { format!("; the {i} outputs before it were written") };
             return Err(EngineError::Io(format!("cannot write {}: {e}{before}", s.target.display())));
         }
-        fontcraft_format::written::record(&s.target);
+        glyphcraft_format::written::record(&s.target);
     }
     Ok(())
 }
@@ -477,7 +477,7 @@ mod tests {
         let in_place = OutputRequest { in_place: true, ..OutputRequest::default() };
         assert_eq!(output_path(input, &in_place, ".subset", None).unwrap(), input);
 
-        let tmp = std::env::temp_dir().join(format!("fontcraft-file-io-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("glyphcraft-file-io-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
         let target = tmp.join("B.ttf");
         std::fs::write(&target, b"old").unwrap();

@@ -4,7 +4,7 @@
 //! Glyph as Image (`dialog.glyphAsImage`, `filter.glyphAsImage`) is a command rather than a `filter.list` filter: its
 //! fields are written here. It writes files, so nothing runs until Export; an empty folder asks the chooser first.
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 
 use super::fields::Field;
 use super::spec::{DialogSpec, Fields};
@@ -32,18 +32,18 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
     use crate::control;
 
     /// Filter › Glyph as Image opens its dialog on the shown glyph; Export writes one picture per glyph.
     #[test]
     fn glyph_as_image_asks_then_writes_the_pictures() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-ui-glyph-as-image-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-glyph-as-image-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.session.execute("glyph.newGlyph", &json!({"name": "A"})).ok();
         app.session.execute("path.addRectangle", &json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200})).unwrap();
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));

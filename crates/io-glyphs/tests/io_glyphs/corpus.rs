@@ -38,7 +38,7 @@ fn reference_written_sources_round_trip_through_the_model() {
             continue;
         }
         checked += 1;
-        match fontcraft_io_glyphs::read(&text).and_then(|f| fontcraft_io_glyphs::write(&f)) {
+        match glyphcraft_io_glyphs::read(&text).and_then(|f| glyphcraft_io_glyphs::write(&f)) {
             Ok(out) if out == text => {}
             Ok(_) => failures.push(format!("{}: different", path.display())),
             Err(e) => failures.push(format!("{}: {e}", path.display())),
@@ -64,7 +64,7 @@ fn packages(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn files_of(dir: &Path, root: &Path, out: &mut fontcraft_io_glyphs::Files) {
+fn files_of(dir: &Path, root: &Path, out: &mut glyphcraft_io_glyphs::Files) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -86,14 +86,14 @@ fn reference_written_packages_round_trip_through_the_model() {
     packages(&corpus, &mut all);
     let (mut checked, mut failures) = (0, Vec::new());
     for dir in &all {
-        let mut files = fontcraft_io_glyphs::Files::new();
+        let mut files = glyphcraft_io_glyphs::Files::new();
         files_of(dir, dir, &mut files);
         let head = files.get("fontinfo.plist").map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
         if !head.lines().take(3).any(|l| l.starts_with(".appVersion = ")) {
             continue;
         }
         checked += 1;
-        match fontcraft_io_glyphs::read_package(&files).and_then(|f| fontcraft_io_glyphs::write_package(&f)) {
+        match glyphcraft_io_glyphs::read_package(&files).and_then(|f| glyphcraft_io_glyphs::write_package(&f)) {
             Ok(out) if out == files => {}
             Ok(out) => {
                 let first = files.iter().find(|(k, v)| out.get(*k) != Some(*v)).map_or("an extra file", |(k, _)| k.as_str());
@@ -115,11 +115,11 @@ fn a_package_and_a_single_file_of_the_same_font_read_the_same() {
         return;
     }
     for version in ["3", "4"] {
-        let single = fontcraft_io_glyphs::read(&std::fs::read_to_string(fixtures.join(format!("Andika Mini {version}.glyphs"))).unwrap()).unwrap();
+        let single = glyphcraft_io_glyphs::read(&std::fs::read_to_string(fixtures.join(format!("Andika Mini {version}.glyphs"))).unwrap()).unwrap();
         let dir = fixtures.join(format!("Andika Mini {version}.glyphspackage"));
-        let mut files = fontcraft_io_glyphs::Files::new();
+        let mut files = glyphcraft_io_glyphs::Files::new();
         files_of(&dir, &dir, &mut files);
-        let mut package = fontcraft_io_glyphs::read_package(&files).unwrap();
+        let mut package = glyphcraft_io_glyphs::read_package(&files).unwrap();
         assert!(package.files.is_empty(), "version {version}: side files left over: {:?}", package.files.0.keys().collect::<Vec<_>>());
         package.source = single.source.clone();
         // The fixtures' single files carry each glyph's last-change date and their packages do
@@ -136,12 +136,12 @@ fn a_package_and_a_single_file_of_the_same_font_read_the_same() {
         let differs = first_difference(&package, &single);
         assert!(differs.is_none(), "version {version}: the package reads differently from the single file: {}", differs.unwrap_or_default());
         // And the package read back writes the package's files.
-        assert!(fontcraft_io_glyphs::write_package(&package).unwrap() == files, "version {version}: the package does not write back");
+        assert!(glyphcraft_io_glyphs::write_package(&package).unwrap() == files, "version {version}: the package does not write back");
     }
 }
 
 /// The first part in which two fonts differ, for test messages.
-fn first_difference(a: &fontcraft_model::Font, b: &fontcraft_model::Font) -> Option<String> {
+fn first_difference(a: &glyphcraft_model::Font, b: &glyphcraft_model::Font) -> Option<String> {
     macro_rules! part {
         ($($f:ident),*) => {
             $(if a.$f != b.$f {

@@ -12,7 +12,7 @@
 //!   with it, and closing the document drops them.
 //!
 //! An area reaches its state through an extension trait on [`Session`] or [`DocState`]
-//! (`fontcraft_engine::prelude`) rather than through these calls directly.
+//! (`glyphcraft_engine::prelude`) rather than through these calls directly.
 
 use std::any::{Any, TypeId};
 use std::collections::HashMap;

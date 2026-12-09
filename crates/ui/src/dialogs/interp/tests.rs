@@ -5,31 +5,31 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::control;
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-fn open(app: &mut FontCraftApp, dialog: &str, params: Value) -> Result<Value, String> {
+fn open(app: &mut GlyphCraftApp, dialog: &str, params: Value) -> Result<Value, String> {
     super::super::form::open_command(app, &json!({"dialog": dialog, "params": params}))
 }
 
-fn font(app: &FontCraftApp) -> Arc<Font> {
+fn font(app: &GlyphCraftApp) -> Arc<Font> {
     app.session.doc().unwrap().font.clone()
 }
 
-fn undo_steps(app: &FontCraftApp) -> usize {
+fn undo_steps(app: &GlyphCraftApp) -> usize {
     app.session.doc().unwrap().history.undo.len()
 }
 
 /// Masters Light (wght 30) and Bold (wght 120); glyph `n` with a rectangle per master, shown in the glyph panels.
-fn two_masters() -> FontCraftApp {
+fn two_masters() -> GlyphCraftApp {
     let mut s = Session::with_document();
     let mut run = |id: &str, params: Value| {
         s.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"));
@@ -43,7 +43,7 @@ fn two_masters() -> FontCraftApp {
     for (id, width) in ids.iter().zip([100, 300]) {
         s.execute("path.addRectangle", &json!({"glyph": "n.test", "layer": id, "x": 50, "y": 0, "width": width, "height": 500})).unwrap();
     }
-    let mut app = FontCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("n.test".into())));
     app.drain();
     app
@@ -155,7 +155,7 @@ fn the_metric_icon_and_variation_dialogs_give_the_font_their_commands_give() {
 /// it; the font needs no axes (`corner.scaleInterpolatesWithIntermediateLayers`).
 #[test]
 fn a_corner_glyph_s_layer_is_given_a_size() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.session.execute("glyph.newGlyph", &json!({"name": "_corner.s"})).unwrap();
     app.session
         .edit("setup", |font| {
@@ -166,7 +166,7 @@ fn a_corner_glyph_s_layer_is_given_a_size() {
         })
         .unwrap();
     app.drain();
-    let edit = |app: &mut FontCraftApp| {
+    let edit = |app: &mut GlyphCraftApp| {
         let command =
             CommandRef::with_params("layers.editSpecialLayerSettings", json!({"glyph": "_corner.s", "layer": "wide", "part": "intermediate"}));
         app.apply_msg(Msg::Shell(command)).unwrap();
@@ -175,7 +175,7 @@ fn a_corner_glyph_s_layer_is_given_a_size() {
     call(&mut app, "ui.dialog.set", json!({"field": "width", "value": 150}));
     let done = call(&mut app, "ui.dialog.confirm", json!({}));
     assert_eq!(done["params"]["name"], json!("Width 150 Height 100"), "{done}");
-    let name = |app: &FontCraftApp| font(app).glyph("_corner.s").unwrap().layers.iter().find(|l| l.id == "wide").unwrap().info.name.clone();
+    let name = |app: &GlyphCraftApp| font(app).glyph("_corner.s").unwrap().layers.iter().find(|l| l.id == "wide").unwrap().info.name.clone();
     assert_eq!(name(&app).as_deref(), Some("Width 150 Height 100"));
     edit(&mut app);
     call(&mut app, "ui.dialog.set", json!({"field": "height", "value": 80}));

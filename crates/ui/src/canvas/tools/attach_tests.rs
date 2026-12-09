@@ -9,29 +9,29 @@ use craft::behavior::kurbo::Point as KPoint;
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Pos2, Rect, vec2};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Layer, Shape};
-use fontcraft_geom::ParamCurve as _;
-use fontcraft_tools::{Item, Selection};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Layer, Shape};
+use glyphcraft_geom::ParamCurve as _;
+use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
 use crate::app::context_menu::item_state;
 use crate::app::models::components::{attachment_bands, cap_box, corner_box, segment_box};
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
 /// The hint indices of the three attachments [`attach_app`] adds.
 const CAP: usize = 0;
 const SEGMENT: usize = 1;
 const BRUSH: usize = 2;
 
-fn run(app: &mut FontCraftApp, id: &str, params: Value) {
+fn run(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::run(id, params));
     app.drain();
     assert!(app.status.is_empty(), "{id}: {}", app.status);
 }
 
 /// Runs a shell command, then what it posted (a picker's pick posts its command for the next drain).
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
     app.drain();
     if !app.sent.is_empty() {
@@ -40,25 +40,25 @@ fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
     assert!(app.status.is_empty(), "{id}: {}", app.status);
 }
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     crate::control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-fn layer(app: &FontCraftApp) -> Layer {
+fn layer(app: &GlyphCraftApp) -> Layer {
     let font = app.session.font().unwrap();
     font.glyph("A").unwrap().layer(&font.masters[0].id).unwrap().clone()
 }
 
-fn undo_steps(app: &FontCraftApp) -> usize {
+fn undo_steps(app: &GlyphCraftApp) -> usize {
     app.session.inspect()["documents"][0]["undo"].as_array().map_or(0, Vec::len)
 }
 
-fn selection(app: &FontCraftApp) -> Value {
+fn selection(app: &GlyphCraftApp) -> Value {
     serde_json::to_value(&app.tools.selection).unwrap()
 }
 
 /// Adds glyph `name` with one path of `nodes` and the anchors `anchors`.
-fn add_glyph(app: &mut FontCraftApp, name: &str, closed: bool, nodes: &[(f64, f64)], anchors: &[(&str, f64, f64)]) {
+fn add_glyph(app: &mut GlyphCraftApp, name: &str, closed: bool, nodes: &[(f64, f64)], anchors: &[(&str, f64, f64)]) {
     run(app, "glyph.newGlyph", json!({ "name": name }));
     let nodes: Vec<Value> = nodes.iter().map(|&(x, y)| json!({"x": x, "y": y})).collect();
     run(app, "path.addPath", json!({"glyph": name, "closed": closed, "nodes": nodes}));
@@ -70,8 +70,8 @@ fn add_glyph(app: &mut FontCraftApp, name: &str, closed: bool, nodes: &[(f64, f6
 /// Glyph A with a 200-unit square (nodes (100, 100), (300, 100), (300, 300), (100, 300)): `_cap.flag` with Fit on its
 /// top segment (hint 0), `_segment.wave` on its bottom segment (hint 1) and `_brush.bar` on its right segment (hint 2),
 /// shown at one point per unit. `_segment.peak` and `_brush.wide` are spare glyphs of their kinds.
-fn attach_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn attach_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     add_glyph(&mut app, "_cap.flag", false, &[(0.0, 20.0), (-60.0, -30.0), (100.0, -30.0), (100.0, 20.0)], &[("origin", 0.0, 0.0)]);
     let ends = [("start", 0.0, 0.0), ("end", 200.0, 0.0)];
     add_glyph(&mut app, "_segment.wave", false, &[(0.0, 0.0), (100.0, 60.0), (200.0, 0.0)], &ends);
@@ -92,7 +92,7 @@ fn attach_app() -> FontCraftApp {
 
 /// A point on attachment `hint`'s fitted outline at least 20 units from every node of the layer, in font units: a click
 /// there hits the attachment and no node.
-fn attach_point(app: &FontCraftApp, hint: usize) -> (f64, f64) {
+fn attach_point(app: &GlyphCraftApp, hint: usize) -> (f64, f64) {
     let font = app.session.font().unwrap();
     let scene = super::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None).unwrap();
     let mark = scene.attachments.iter().find(|m| m.hint == hint).unwrap_or_else(|| panic!("attachment {hint} is fitted"));
@@ -112,7 +112,7 @@ fn attach_point(app: &FontCraftApp, hint: usize) -> (f64, f64) {
         .unwrap_or_else(|| panic!("attachment {hint} has no point away from the nodes"))
 }
 
-fn click(app: &mut FontCraftApp, (x, y): (f64, f64), mods: Value) {
+fn click(app: &mut GlyphCraftApp, (x, y): (f64, f64), mods: Value) {
     let events = json!([{"kind": "down", "x": x, "y": y, "mods": mods}, {"kind": "up", "x": x, "y": y, "mods": mods}]);
     call(app, "ui.pointer", json!({ "events": events }));
 }
@@ -168,7 +168,7 @@ fn an_extra_node_takes_a_corner_from_the_menu() {
     let st = app.view.components.picker.clone().expect("the picker opens");
     assert_eq!((st.targets.get("extraNodes"), st.targets.get("points")), (Some(&json!([[300.0, 150.0]])), None));
     shell(&mut app, crate::dialogs::glyph_picker::COMMAND, json!({"select": "_corner.s", "pick": true}));
-    let corner = layer(&app).info.hints.iter().position(fontcraft_engine::model::corner::is_corner).expect("a corner");
+    let corner = layer(&app).info.hints.iter().position(glyphcraft_engine::model::corner::is_corner).expect("a corner");
     let font = app.session.font().unwrap();
     let scene = super::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None).unwrap();
     assert!(scene.attachments.iter().any(|m| m.hint == corner), "the corner is marked where it is drawn");
@@ -186,11 +186,11 @@ fn several_corners_share_the_info_box() {
     add_glyph(&mut app, "_corner.s", false, &[(0.0, 40.0), (0.0, 0.0), (40.0, 0.0)], &[("origin", 0.0, 0.0)]);
     run(&mut app, "cornerComponent.add", json!({"glyph": "A", "points": [[0, 0], [0, 1], [0, 2], [0, 3]], "corner": "_corner.s"}));
     let corners: Vec<usize> =
-        layer(&app).info.hints.iter().enumerate().filter(|(_, h)| fontcraft_engine::model::corner::is_corner(h)).map(|(i, _)| i).collect();
+        layer(&app).info.hints.iter().enumerate().filter(|(_, h)| glyphcraft_engine::model::corner::is_corner(h)).map(|(i, _)| i).collect();
     assert_eq!(corners.len(), 4);
     run(&mut app, "cornerComponent.setScale", json!({"glyph": "A", "corners": [corners[0]], "scaleX": 80}));
     shell(&mut app, "selection.set", json!({ "hints": corners }));
-    let shown = |app: &FontCraftApp| corner_box(app.session.font().unwrap(), "A", &layer(app), &app.tools.selection).unwrap();
+    let shown = |app: &GlyphCraftApp| corner_box(app.session.font().unwrap(), "A", &layer(app), &app.tools.selection).unwrap();
     let b = shown(&app);
     assert_eq!((b.corners, b.name.as_deref(), b.scale), (corners.clone(), Some("_corner.s"), [None, Some(100.0)]));
     let before = undo_steps(&app);
@@ -301,7 +301,7 @@ fn a_copied_attachment_pastes_only_onto_segments() {
     let r = call(&mut app, "ui.key", json!({"key": "c", "cmd": true}));
     assert_eq!(r["command"], "edit.copy", "{r}");
     let text = app.clipboard.out.clone().expect("the copy reached the clipboard");
-    assert!(text.contains("fontcraft-attachments"), "{text}");
+    assert!(text.contains("glyphcraft-attachments"), "{text}");
 
     let before = layer(&app);
     shell(&mut app, "selection.set", json!({"points": [[0, 3]]}));

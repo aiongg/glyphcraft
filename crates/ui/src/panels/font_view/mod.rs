@@ -41,36 +41,36 @@ craft::ui::words! {
     /// The words of Font View.
     pub struct FontViewWords {
         /// The grid's and the list's name.
-        glyphs: "fontcraftFontView.glyphs" = "Glyphs";
+        glyphs: "glyphcraftFontView.glyphs" = "Glyphs";
         /// The search field.
-        search: "fontcraftFontView.search" = "Search";
+        search: "glyphcraftFontView.search" = "Search";
         /// The mode buttons' group, and each mode.
-        view: "fontcraftFontView.view" = "View";
-        grid_view: "fontcraftFontView.gridView" = "Grid View";
-        list_view: "fontcraftFontView.listView" = "List View";
+        view: "glyphcraftFontView.view" = "View";
+        grid_view: "glyphcraftFontView.gridView" = "Grid View";
+        list_view: "glyphcraftFontView.listView" = "List View";
         /// The plus and minus buttons.
-        new_glyph: "fontcraftFontView.newGlyph" = "New Glyph";
-        remove_glyph: "fontcraftFontView.removeGlyph" = "Remove Glyph";
+        new_glyph: "glyphcraftFontView.newGlyph" = "New Glyph";
+        remove_glyph: "glyphcraftFontView.removeGlyph" = "Remove Glyph";
         /// The cell size slider.
-        cell_size: "fontcraftFontView.cellSize" = "Cell Size";
+        cell_size: "glyphcraftFontView.cellSize" = "Cell Size";
         /// The status row's counts.
-        selected: "fontcraftFontView.selected" = "selected";
-        shown: "fontcraftFontView.shown" = "shown";
-        in_font: "fontcraftFontView.inFont" = "in font";
+        selected: "glyphcraftFontView.selected" = "selected";
+        shown: "glyphcraftFontView.shown" = "shown";
+        in_font: "glyphcraftFontView.inFont" = "in font";
         /// What assistive technology reads after the name of a glyph whose layers cannot interpolate.
-        incompatible: "fontcraftFontView.incompatible" = "incompatible layers";
+        incompatible: "glyphcraftFontView.incompatible" = "incompatible layers";
         /// After how many selected glyphs the search or the sidebar hides, and the button that shows every glyph.
-        hidden: "fontcraftFontView.hidden" = "of the selected hidden";
-        show_all: "fontcraftFontView.showAll" = "Show All";
+        hidden: "glyphcraftFontView.hidden" = "of the selected hidden";
+        show_all: "glyphcraftFontView.showAll" = "Show All";
         /// The grid or list of a font with no glyph shown.
-        no_glyphs: "fontcraftFontView.noGlyphs" = "No glyphs";
+        no_glyphs: "glyphcraftFontView.noGlyphs" = "No glyphs";
         /// Without an open font.
-        no_font: "fontcraftFontView.noFont" = "File › New to start a font";
+        no_font: "glyphcraftFontView.noFont" = "File › New to start a font";
         /// What the badges of a grid cell say.
-        badge_annotation: "fontcraftFontView.badgeAnnotation" = "Annotation on this master's layer";
-        badge_custom: "fontcraftFontView.badgeCustom" = "Custom glyph properties";
-        badge_not_exported: "fontcraftFontView.badgeNotExported" = "Not exported";
-        badge_out_of_sync: "fontcraftFontView.badgeOutOfSync" = "Metrics keys out of sync";
+        badge_annotation: "glyphcraftFontView.badgeAnnotation" = "Annotation on this master's layer";
+        badge_custom: "glyphcraftFontView.badgeCustom" = "Custom glyph properties";
+        badge_not_exported: "glyphcraftFontView.badgeNotExported" = "Not exported";
+        badge_out_of_sync: "glyphcraftFontView.badgeOutOfSync" = "Metrics keys out of sync";
     }
 }
 

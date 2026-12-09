@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::interp::labels::{brace_label, bracket_label};
-use fontcraft_engine::model::{Font, Glyph, Layer, Shape};
+use glyphcraft_engine::interp::labels::{brace_label, bracket_label};
+use glyphcraft_engine::model::{Font, Glyph, Layer, Shape};
 
 use super::ProjectCx;
 use super::font_view::{CellArt, flatten};

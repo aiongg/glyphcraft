@@ -20,7 +20,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use fontcraft_model::{Font, Glyph, Shape};
+use glyphcraft_model::{Font, Glyph, Shape};
 
 /// See the module doc.
 #[derive(Clone, Debug, Default)]

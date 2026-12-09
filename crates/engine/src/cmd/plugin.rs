@@ -3,7 +3,7 @@
 //! `pluginManager.install`, `pluginManager.remove`, `pluginManager.list`, `plugin.uninstall`,
 //! `plugin.runFilter`, `plugin.info`, `app.launchWithoutPlugins`, `plugin.lockedPathsAndGlyphs`,
 //! `app.info`. The registry, the folders and the switches are in `crate::extensions`; the host is
-//! `fontcraft_plugins`.
+//! `glyphcraft_plugins`.
 //!
 //! Installing validates the file first (a module is loaded: manifest, ABI version, no imports,
 //! limits; a macro is parsed), then writes it into the Modules or Macros folder, then lists it:
@@ -21,11 +21,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_model::{Font, Layer};
-use fontcraft_plugins::error::{LIMITS_TABLE, MAX_INSTALLED, MAX_MODULE_BYTES};
-use fontcraft_plugins::export_filter;
-use fontcraft_plugins::layer_json::{FilterOutput, LayerInput, NodeRef};
-use fontcraft_plugins::{Kind, Limits, ParamSpec, Plugin, sha256};
+use glyphcraft_model::{Font, Layer};
+use glyphcraft_plugins::error::{LIMITS_TABLE, MAX_INSTALLED, MAX_MODULE_BYTES};
+use glyphcraft_plugins::export_filter;
+use glyphcraft_plugins::layer_json::{FilterOutput, LayerInput, NodeRef};
+use glyphcraft_plugins::{Kind, Limits, ParamSpec, Plugin, sha256};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -258,7 +258,7 @@ fn install_module(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>,
     registry.install(plugin, Some(file.clone())).map_err(|e| p.bad(e.to_string()))?;
     registry.set_file(&id, Some(file.clone()), hash).map_err(|e| p.bad(e.to_string()))?;
     crate::work::seal()?;
-    fontcraft_format::output::create_dir_all(&dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
+    glyphcraft_format::output::create_dir_all(&dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
     let target = dir.join(&file);
     extensions::write_file(&target, bytes).map_err(EngineError::Io)?;
     let ext = s.extensions_mut();
@@ -322,7 +322,7 @@ fn install_macro(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>, 
         return Err(p.bad(format!("{} exists: pass replace: true to overwrite it", target.display())));
     }
     crate::work::seal()?;
-    fontcraft_format::output::create_dir_all(&dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
+    glyphcraft_format::output::create_dir_all(&dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
     extensions::write_file(&target, bytes).map_err(EngineError::Io)?;
     let title = m.title.clone();
     s.extensions_mut().put_macro(file.clone(), m);
@@ -336,7 +336,7 @@ fn save_switches(s: &Session) -> Option<String> {
     extensions::save_switches(dir, &ext.module_switches).err().map(|e| format!("the module switches were not saved: {e}"))
 }
 
-fn installed_json(m: &fontcraft_plugins::Manifest, file: Option<&str>, path: Option<&Path>, replaced: bool, warning: Option<String>) -> Value {
+fn installed_json(m: &glyphcraft_plugins::Manifest, file: Option<&str>, path: Option<&Path>, replaced: bool, warning: Option<String>) -> Value {
     let mut out = json!({
         "kind": m.kind.name(), "id": m.id, "name": m.name, "version": m.version,
         "file": file, "path": path.map(|p| p.display().to_string()), "enabled": true, "replaced": replaced,

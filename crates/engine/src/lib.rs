@@ -1,4 +1,4 @@
-//! FontCraft engine (L5): a [`Session`] of open fonts, their undo history, and the command
+//! GlyphCraft engine (L5): a [`Session`] of open fonts, their undo history, and the command
 //! registry. **Every user-visible action is a command** ([`cmd::CommandSpec`]): the UI, the CLI,
 //! the control channel and the MCP server all call [`Session::execute`] with a command id and JSON
 //! parameters, and get JSON back.
@@ -6,7 +6,7 @@
 //! Three properties hold for every command, and `tests/engine/command_sweep.rs` checks them:
 //! - it never panics, whatever the parameters and the document state;
 //! - when it returns `Err`, the session is exactly as it was before the call;
-//! - when it returns `Ok`, every open font still passes [`fontcraft_model::Font::check`].
+//! - when it returns `Ok`, every open font still passes [`glyphcraft_model::Font::check`].
 //!
 //! How they are kept: fonts change only through [`Session::edit`], which works on a copy and
 //! swaps it in after the checks pass; around that, [`Session::execute`] snapshots the session
@@ -52,23 +52,23 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
-pub use fontcraft_color as color;
-pub use fontcraft_compile as compile;
-pub use fontcraft_components as components;
-pub use fontcraft_container as container;
-pub use fontcraft_engine_core::{Clock, EngineError, Result, check_unlocked, clock, guard, params, settings, work};
-pub use fontcraft_fea as fea;
-pub use fontcraft_features as features;
-pub use fontcraft_fontinfo as fontinfo;
-pub use fontcraft_format as format;
-pub use fontcraft_hinting as hinting;
-pub use fontcraft_imagery as imagery;
-pub use fontcraft_interp as interp;
-pub use fontcraft_model as model;
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Font, PropsCache};
-pub use fontcraft_pathops as pathops;
-pub use fontcraft_plugins as plugins;
+pub use glyphcraft_color as color;
+pub use glyphcraft_compile as compile;
+pub use glyphcraft_components as components;
+pub use glyphcraft_container as container;
+pub use glyphcraft_engine_core::{Clock, EngineError, Result, check_unlocked, clock, guard, params, settings, work};
+pub use glyphcraft_fea as fea;
+pub use glyphcraft_features as features;
+pub use glyphcraft_fontinfo as fontinfo;
+pub use glyphcraft_format as format;
+pub use glyphcraft_hinting as hinting;
+pub use glyphcraft_imagery as imagery;
+pub use glyphcraft_interp as interp;
+pub use glyphcraft_model as model;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, PropsCache};
+pub use glyphcraft_pathops as pathops;
+pub use glyphcraft_plugins as plugins;
 use serde_json::{Value, json};
 
 /// The registered name of the language a name's language tag (`model::LANGUAGES`) stands for: `DEU` is German.
@@ -78,11 +78,11 @@ pub fn language_name(tag: &str) -> Option<&'static str> {
     for (to, from) in padded.iter_mut().zip(bytes) {
         *to = *from;
     }
-    if bytes.len() > padded.len() { None } else { fontcraft_audit::data::tags::language_name(padded) }
+    if bytes.len() > padded.len() { None } else { glyphcraft_audit::data::tags::language_name(padded) }
 }
 
 /// The extension traits through which the command areas reach their state on a [`Session`] or a
-/// [`DocState`] ([`slots`]): `use fontcraft_engine::prelude::*;`.
+/// [`DocState`] ([`slots`]): `use glyphcraft_engine::prelude::*;`.
 pub mod prelude {
     pub(crate) use crate::cmd::audit::DocAuditExt;
     pub use crate::feature_state::SessionFeaturesExt;
@@ -99,15 +99,15 @@ pub const JOURNAL_LIMIT: usize = 10_000;
 const MAX_DEPTH: u32 = 16;
 
 /// `new` with the automatic layers, anchor expressions and composites that follow its changes
-/// since `old` brought up to date (`fontcraft_components::expressions::follow_changes`, which
-/// ends in `fontcraft_components::metrics::realign`), checked as every edit is; `None` when nothing
+/// since `old` brought up to date (`glyphcraft_components::expressions::follow_changes`, which
+/// ends in `glyphcraft_components::metrics::realign`), checked as every edit is; `None` when nothing
 /// moves. `what` names the command or interaction in the error. The glyphs re-aligned get
 /// `stamp` as their last change, as edited glyphs do.
 fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, stamp: Option<&str>) -> Result<Option<Arc<Font>>> {
     if Arc::ptr_eq(old, new) {
         return Ok(None);
     }
-    let mut next = fontcraft_components::expressions::follow_changes(old, Font::clone(new))
+    let mut next = glyphcraft_components::expressions::follow_changes(old, Font::clone(new))
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
     if next.same_as(new) {
         return Ok(None);
@@ -122,23 +122,23 @@ fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, stamp: Option<&str>) 
 }
 
 /// `new` with the hint node references of each layer whose nodes changed since `old` kept on
-/// the same nodes (`fontcraft_hinting::remap`); `None` when none needs to change. Remove Overlap
+/// the same nodes (`glyphcraft_hinting::remap`); `None` when none needs to change. Remove Overlap
 /// moves TrueType instructions on removed nodes to the nearest node it created.
 fn hint_upkeep(
     what: &str,
     old: &Arc<Font>,
     new: &Arc<Font>,
-    skip: &fontcraft_hinting::Renumbered,
-    report: &mut fontcraft_hinting::RemapReport,
+    skip: &glyphcraft_hinting::Renumbered,
+    report: &mut glyphcraft_hinting::RemapReport,
 ) -> Result<Option<Arc<Font>>> {
     if Arc::ptr_eq(old, new) {
         return Ok(None);
     }
     let mode = match what {
-        "path.removeOverlap" | "path.removeOverlapForAllMasters" => fontcraft_hinting::RemapMode::OverlapRemoval,
-        _ => fontcraft_hinting::RemapMode::Edit,
+        "path.removeOverlap" | "path.removeOverlapForAllMasters" => glyphcraft_hinting::RemapMode::OverlapRemoval,
+        _ => glyphcraft_hinting::RemapMode::Edit,
     };
-    let (next, found) = fontcraft_hinting::remap_after_edit(old, Font::clone(new), mode, skip)
+    let (next, found) = glyphcraft_hinting::remap_after_edit(old, Font::clone(new), mode, skip)
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the hints on the changed nodes cannot be kept: {e}")))?;
     if found.is_empty() && next.glyphs.as_arcs().iter().zip(new.glyphs.as_arcs()).all(|(a, b)| Arc::ptr_eq(a, b)) {
         return Ok(None);
@@ -156,7 +156,7 @@ fn hint_upkeep(
 /// object holding only the report. An array or scalar result is returned as it is and the report
 /// is dropped: wrapping it in an object would change the result type its callers parse, and the
 /// upkeep itself is already done and in the undo step.
-fn with_hint_upkeep(v: Value, upkeep: fontcraft_hinting::RemapReport) -> Value {
+fn with_hint_upkeep(v: Value, upkeep: glyphcraft_hinting::RemapReport) -> Value {
     if upkeep.is_empty() {
         return v;
     }
@@ -277,13 +277,13 @@ impl DocState {
     /// native for a document opened from a native file, else the one its font was read from. A
     /// native file can hold a font read from another format (`font.source`), which decides other
     /// things (the metrics' defaults, what a UFO's components mean) and stays.
-    pub fn file_format(&self) -> fontcraft_model::SourceFormat {
+    pub fn file_format(&self) -> glyphcraft_model::SourceFormat {
         self.ext::<SavedAs>().map_or(self.font.source.format, |s| s.0)
     }
 
     /// Records the format of the document's file, with what the file looks like now.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn set_file_format(&mut self, format: fontcraft_model::SourceFormat) {
+    pub(crate) fn set_file_format(&mut self, format: glyphcraft_model::SourceFormat) {
         self.set_ext(SavedAs(format));
         self.stamp = self.path.as_deref().and_then(|p| io::document_stamp(p, &self.saved, format));
     }
@@ -292,7 +292,7 @@ impl DocState {
     /// gives it a source file (`open.compiledIsViewOnly`): a compiled font, or a source of a
     /// format that is only read.
     pub fn view_only(&self) -> bool {
-        self.file_format() == fontcraft_model::SourceFormat::Binary
+        self.file_format() == glyphcraft_model::SourceFormat::Binary
     }
 
     /// The member of a font collection the document was opened from.
@@ -304,7 +304,7 @@ impl DocState {
 /// The format a document was last saved in, and native for one opened from a native file
 /// ([`DocState::file_format`]).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) struct SavedAs(pub fontcraft_model::SourceFormat);
+pub(crate) struct SavedAs(pub glyphcraft_model::SourceFormat);
 
 /// The collection member a document was opened from ([`DocState::collection_face`]).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -319,7 +319,7 @@ pub struct Session {
     depth: u32,
     /// The layer sides the running command renumbered the hints of itself
     /// ([`Session::hints_renumbered`]); the hint upkeep leaves them alone.
-    renumbered: fontcraft_hinting::Renumbered,
+    renumbered: glyphcraft_hinting::Renumbered,
     untitled: u32,
     next_id: u64,
     /// While `command.batch` runs: the font of each document it changed, as it was before.
@@ -329,7 +329,7 @@ pub struct Session {
     /// The user's custom glyph data files.
     user_glyph_data: glyph_data::CustomData,
     /// The entries of the user's `Groups*.plist` files.
-    user_groups: Option<Arc<fontcraft_glyphquery::Groups>>,
+    user_groups: Option<Arc<glyphcraft_glyphquery::Groups>>,
     /// Counts the changes to the user's glyph data, the glyph data beside a source and the
     /// user's groups, which change what the sidebar lists without a new document revision.
     glyph_data_revision: u64,
@@ -338,7 +338,7 @@ pub struct Session {
     /// Each open document's effective glyph properties, by document id.
     props: HashMap<u64, Arc<PropsCache>>,
     /// The language sets named through the glyph data last asked for.
-    language_index: Option<Arc<fontcraft_glyphquery::LanguageIndex>>,
+    language_index: Option<Arc<glyphcraft_glyphquery::LanguageIndex>>,
     /// The command areas' session state ([`slots`]).
     slots: slots::SessionSlots,
     /// The file cache and in-memory files behind [`Session::assets`].
@@ -495,7 +495,7 @@ impl Session {
         let Some(doc) = self.docs.last_mut() else { return };
         doc.recovered = true;
         if native {
-            doc.set_ext(SavedAs(fontcraft_model::SourceFormat::Native));
+            doc.set_ext(SavedAs(glyphcraft_model::SourceFormat::Native));
         }
         (doc.saved, doc.stamp) = match original {
             Some((font, stamp)) => (Arc::new(font), Some(stamp)),
@@ -824,8 +824,8 @@ impl Session {
         let snapshot = spec.journal.then(|| (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone()));
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
-        self.renumbered = fontcraft_hinting::Renumbered::default();
-        let (outcome, written) = fontcraft_format::written::collect(|| guard::catch_panic(|| (spec.run)(self, params)));
+        self.renumbered = glyphcraft_hinting::Renumbered::default();
+        let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic(|| (spec.run)(self, params)));
         self.depth = 0;
         let result = match outcome {
             Ok(r) => r
@@ -879,7 +879,7 @@ impl Session {
     ///
     /// Then the hint node references of every layer whose nodes the command changed are kept on
     /// the same nodes ([`hint_upkeep`]); what that removed or unlinked is returned.
-    fn realign_after(&mut self, id: &str, before: Option<&[DocState]>) -> Result<fontcraft_hinting::RemapReport> {
+    fn realign_after(&mut self, id: &str, before: Option<&[DocState]>) -> Result<glyphcraft_hinting::RemapReport> {
         let skip = std::mem::take(&mut self.renumbered);
         let mut upkeep = skip.report.clone();
         let Some(before) = before else { return Ok(upkeep) };
@@ -902,7 +902,7 @@ impl Session {
     /// Tells the session that the running command renumbered the hints of the layer sides in
     /// `done` itself, for the edit it made: the hint upkeep after the command leaves them alone,
     /// and `done.report` is returned with its own. Steps of a command add to the same list.
-    pub(crate) fn hints_renumbered(&mut self, done: fontcraft_hinting::Renumbered) {
+    pub(crate) fn hints_renumbered(&mut self, done: glyphcraft_hinting::Renumbered) {
         self.renumbered.extend(done);
     }
 

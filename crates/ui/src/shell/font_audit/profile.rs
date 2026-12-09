@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use super::run::MAX_CHECKS;
 use super::{flag, quoted, refresh_profiles, string};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 pub const OPEN: &str = "audit.editProfile";
 pub const CLOSE: &str = "audit.closeProfileDialog";
@@ -248,7 +248,7 @@ fn copy_id(id: &str, taken: &[String]) -> String {
 
 // ── Reading the engine ──────────────────────────────────────────────────────────────────────────
 
-fn catalogue(app: &mut FontCraftApp) -> Vec<CheckRow> {
+fn catalogue(app: &mut GlyphCraftApp) -> Vec<CheckRow> {
     let Ok(v) = app.session.query("audit.list", &json!({})) else { return Vec::new() };
     let text = |c: &Value, key: &str| c.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
     v.get("checks")
@@ -270,7 +270,7 @@ fn catalogue(app: &mut FontCraftApp) -> Vec<CheckRow> {
 }
 
 /// The checks the profiles `include` run, together.
-pub fn base_of(app: &mut FontCraftApp, include: &[String]) -> BTreeSet<String> {
+pub fn base_of(app: &mut GlyphCraftApp, include: &[String]) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for p in include.iter().take(MAX_ENTRIES) {
         if let Ok(v) = app.session.query("audit.profile.show", &json!({"profile": p})) {
@@ -281,7 +281,7 @@ pub fn base_of(app: &mut FontCraftApp, include: &[String]) -> BTreeSet<String> {
 }
 
 /// The thresholds of `check`, as `audit.describe` gives them.
-pub fn thresholds_of(app: &mut FontCraftApp, check: &str) -> Vec<Threshold> {
+pub fn thresholds_of(app: &mut GlyphCraftApp, check: &str) -> Vec<Threshold> {
     let Ok(v) = app.session.query("audit.describe", &json!({"check": check})) else { return Vec::new() };
     let number = |t: &Value, key: &str| t.get(key).and_then(Value::as_f64).filter(|n| n.is_finite());
     v.get("thresholds")
@@ -303,7 +303,7 @@ pub fn thresholds_of(app: &mut FontCraftApp, check: &str) -> Vec<Threshold> {
         .unwrap_or_default()
 }
 
-fn project_values(app: &mut FontCraftApp) -> Vec<ProjectValue> {
+fn project_values(app: &mut GlyphCraftApp) -> Vec<ProjectValue> {
     if app.session.active().is_none() {
         return Vec::new();
     }
@@ -323,7 +323,7 @@ fn project_values(app: &mut FontCraftApp) -> Vec<ProjectValue> {
 
 // ── Commands ────────────────────────────────────────────────────────────────────────────────────
 
-pub fn open(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+pub fn open(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let profile = match string(p, "profile")? {
         Some(id) if !id.is_empty() && id.len() <= super::MAX_PROFILE_ID => id,
         Some(_) => return Err(format!("`profile` must be a profile id of 1 to {} bytes", super::MAX_PROFILE_ID)),
@@ -404,7 +404,7 @@ pub fn open(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String
     Ok(())
 }
 
-pub fn close(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+pub fn close(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let action = string(p, "action")?.unwrap_or_else(|| "cancel".into());
     let draft = app.view.font_audit.draft.clone().ok_or("the Audit Profile dialog is not open")?;
     match action.as_str() {

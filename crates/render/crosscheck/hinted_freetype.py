@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Compare FontCraft's hinted outlines with FreeType's, glyph by glyph and size by size.
+"""Compare GlyphCraft's hinted outlines with FreeType's, glyph by glyph and size by size.
 
 Oracle: FreeType's TrueType interpreter (version 40), through `freetype-py`. The fonts are
 
   * the corpus's compiled TrueType fonts with glyph programs (each distinct `glyf` once),
-  * FontCraft's exports of the corpus sources that carry TrueType instructions, and of a synthetic
+  * GlyphCraft's exports of the corpus sources that carry TrueType instructions, and of a synthetic
     font with every instruction type, direction and rounding mode, when --cli is given,
-  * FontCraft's autohinted builds left by `crates/hinting/crosscheck/tt_autohint.py` (--autohinted DIR).
+  * GlyphCraft's autohinted builds left by `crates/hinting/crosscheck/tt_autohint.py` (--autohinted DIR).
 
-    cargo build --release -p fontcraft-render --example hinted_dump
+    cargo build --release -p glyphcraft-render --example hinted_dump
     ENV/bin/python -I crates/render/crosscheck/hinted_freetype.py --corpus corpus --out DIR \
-        --dump target/release/examples/hinted_dump --cli target/release/fontcraft-cli
+        --dump target/release/examples/hinted_dump --cli target/release/glyphcraft-cli
 
 Each font's grid-fitted outlines at 8 to 72 PPM are compared in two intents: grayscale with
 FreeType's default mode, DirectWrite with its LCD mode (FreeType 2.13 has no mode without symmetric
@@ -147,7 +147,7 @@ def compare(args, path: Path, glyphs: int) -> dict:
                 theirs = ""
             counts[v] += 1
             if v in ("differs", "failed") and len(examples) < 20:
-                examples.append({"ppem": size, "gid": int(gid), "fontcraft": ours[:400], "freetype": theirs[:400], "message": message})
+                examples.append({"ppem": size, "gid": int(gid), "glyphcraft": ours[:400], "freetype": theirs[:400], "message": message})
         if dump.wait(TIMEOUT_S) != 0:
             counts["dump failed"] += 1
             messages[(dump.stderr.read().strip().splitlines() or ["?"])[-1][:120]] += 1
@@ -156,7 +156,7 @@ def compare(args, path: Path, glyphs: int) -> dict:
 
 
 def exports(args) -> list[Path]:
-    """FontCraft's TrueType exports of the corpus sources and the synthetic font (not autohinted)."""
+    """GlyphCraft's TrueType exports of the corpus sources and the synthetic font (not autohinted)."""
     out = []
     fixture = args.out / "HintFixture.glyphs"
     fixture.write_text(synthetic())

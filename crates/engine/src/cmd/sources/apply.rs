@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use fontcraft_model::{Font, Glyph, GlyphTable, KernFirst, KernTable, MasterKerning, Shape};
+use glyphcraft_model::{Font, Glyph, GlyphTable, KernFirst, KernTable, MasterKerning, Shape};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -59,7 +59,7 @@ pub(super) fn apply(a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Resu
                 removed_masters.insert(a.masters.get(i).ok_or_else(|| stale(c))?.id.clone());
             }
         }
-        let added = |m: &fontcraft_model::Master| {
+        let added = |m: &glyphcraft_model::Master| {
             let mut m = m.clone();
             m.id = diff.masters.a_id(&m.id);
             m

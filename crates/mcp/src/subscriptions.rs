@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 use std::hash::{Hash as _, Hasher as _};
 
-use fontcraft_engine::file_access;
-use fontcraft_engine::guard;
+use glyphcraft_engine::file_access;
+use glyphcraft_engine::guard;
 use serde_json::{Value, json};
 
 use crate::resources::{self, Resource};

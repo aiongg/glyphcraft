@@ -1,17 +1,17 @@
 //! Cap components (`capComponent.*`): attach a cap glyph to the two nodes that end a stroke,
 //! decompose it, swap its glyph, scale it, choose its alignment and turn Fit on or off.
 //!
-//! A cap component is a `Cap` hint on the layer (`fontcraft_model::attach`); outline resolution
+//! A cap component is a `Cap` hint on the layer (`glyphcraft_model::attach`); outline resolution
 //! fits it into the path. Commands address caps by their position in the layer's hint list
 //! (`caps: [indices]`) and nodes in the model's order (`points: [[shape, node]]`); the hint
 //! counts a closed path's nodes in the file's order, start node last, as a corner's does. Caps
 //! live on the foreground only. An edit keeps every other key of the stored hint and its
 //! spelling.
 
-use fontcraft_model::attach::{self, CAP_FIT_BIT, CAP_PREFIX, CapHint, MAX_CAP_SCALE};
-use fontcraft_model::corner::CornerAlignment;
-use fontcraft_model::plist::{Dict, Number, Str, Value as Plist};
-use fontcraft_model::{Font, Hint, LayerSide, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
+use glyphcraft_model::attach::{self, CAP_FIT_BIT, CAP_PREFIX, CapHint, MAX_CAP_SCALE};
+use glyphcraft_model::corner::CornerAlignment;
+use glyphcraft_model::plist::{Dict, Number, Str, Value as Plist};
+use glyphcraft_model::{Font, Hint, LayerSide, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
 use serde_json::{Value, json};
 
 use super::corner::{file_index, pair, parse_mode, set_entry};
@@ -139,7 +139,7 @@ fn check_factor(p: &Params, key: &str, f: f64) -> Result<()> {
 
 /// The cap on the two nodes `a` and `b` (model order) of path `shape`: its path and file-order
 /// first node, the earlier of the two in path order.
-fn cap_target(p: &Params, layer: &fontcraft_model::Layer, (sa, a): (usize, usize), (sb, b): (usize, usize)) -> Result<(usize, usize)> {
+fn cap_target(p: &Params, layer: &glyphcraft_model::Layer, (sa, a): (usize, usize), (sb, b): (usize, usize)) -> Result<(usize, usize)> {
     if sa != sb {
         return Err(p.bad(format!("`points`: [{sa}, {a}] and [{sb}, {b}] lie on two paths; a cap sits on two nodes of one path")));
     }

@@ -42,8 +42,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_geom::Point;
-use fontcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_geom::Point;
+use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE, Shape, Transform};
 
 use crate::propagate::{AnchorCache, EffectiveAnchor, base_layer as base_layer_of};
 use crate::{ComponentsError, MAX_ALIGN_WORK, MAX_LAYER_COMPONENTS};
@@ -192,7 +192,7 @@ pub fn align_layer_cached(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut
     if let Some(w) = plan.width {
         let before = out.width;
         out.width = w;
-        fontcraft_model::guide_follow::follow_width(&mut out, before, fontcraft_model::guide_follow::BothGuides::of(font));
+        glyphcraft_model::guide_follow::follow_width(&mut out, before, glyphcraft_model::guide_follow::BothGuides::of(font));
     }
     Ok(Some(out))
 }
@@ -249,10 +249,10 @@ fn is_number(font: &Font, name: &str) -> bool {
     if let Some(category) = g.info.category.as_deref() {
         return category == "Number";
     }
-    fontcraft_model::glyphdata::GlyphData::new()
+    glyphcraft_model::glyphdata::GlyphData::new()
         .ok()
         .and_then(|data| data.lookup(name, &g.unicodes).category)
-        .is_some_and(|c| c.value == fontcraft_model::glyphdata::Category::Number)
+        .is_some_and(|c| c.value == glyphcraft_model::glyphdata::Category::Number)
 }
 
 /// One component as the layout leaves it.

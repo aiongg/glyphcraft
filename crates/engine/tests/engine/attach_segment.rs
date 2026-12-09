@@ -1,15 +1,15 @@
 //! Segment component and brush commands (M13.41): `segmentComponent.add`, `decompose` and
 //! `setGlyph`, `brush.add` on several segments and on end nodes, `decompose` and `setGlyph`,
 //! their refusals, Set Anchors on segment and brush glyphs, and the hints' `.glyphs` round trip.
-//! The bending itself is tested in `fontcraft_model::attach`.
+//! The bending itself is tested in `glyphcraft_model::attach`.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_geom::PathEl;
-use fontcraft_model::attach::{Attachment, SegmentHint, attachment};
-use fontcraft_model::{Anchor, Font, Node, NodeKind, Path, Shape};
-use fontcraft_testkit::snapshot;
+use glyphcraft_engine::Session;
+use glyphcraft_geom::PathEl;
+use glyphcraft_model::attach::{Attachment, SegmentHint, attachment};
+use glyphcraft_model::{Anchor, Font, Node, NodeKind, Path, Shape};
+use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -177,14 +177,14 @@ fn segment_and_brush_hints_round_trip_through_a_glyphs_file() {
     run(&mut s, "segmentComponent.add", json!({"glyph": "box", "segments": [[0, 0]], "segmentGlyph": "_segment.wave"}));
     run(&mut s, "brush.add", json!({"glyph": "zig", "segments": [[0, 2]], "brush": "_brush.bar"}));
     let font = s.font().unwrap();
-    let text = fontcraft_io_glyphs::write(font).unwrap();
+    let text = glyphcraft_io_glyphs::write(font).unwrap();
     assert!(text.contains("type = Segment;") && text.contains("type = Brush;"), "{text}");
-    let back = fontcraft_io_glyphs::read(&text).unwrap();
+    let back = glyphcraft_io_glyphs::read(&text).unwrap();
     for glyph in ["box", "zig"] {
         let hints = |f: &Font| f.glyph(glyph).unwrap().layer("m01").unwrap().info.hints.clone();
         assert_eq!(hints(&back), hints(font), "{glyph}");
     }
-    assert_eq!(fontcraft_io_glyphs::write(&back).unwrap(), text);
+    assert_eq!(glyphcraft_io_glyphs::write(&back).unwrap(), text);
 }
 
 /// A copied segment component goes onto the segments whose two end nodes are selected, and a copied
@@ -198,7 +198,7 @@ fn copied_segment_components_and_brushes_paste_onto_selected_segments() {
     let r = run(&mut s, "edit.copy", json!({"glyph": "box", "segmentComponents": [0]}));
     assert_eq!(r["segmentComponents"], json!(1));
     let text = r["json"].as_str().unwrap().to_string();
-    assert!(text.contains("fontcraft-attachments"), "{text}");
+    assert!(text.contains("glyphcraft-attachments"), "{text}");
     // The top segment runs from model node 2 to model node 3, which the file numbers 2.
     let r = run(&mut s, "edit.paste", json!({"glyph": "box", "json": text, "points": [[0, 2], [0, 3]]}));
     assert_eq!((r["pasted"].clone(), r["flavour"].clone(), r["segmentComponents"].clone()), (json!(1), json!("segmentComponents"), json!([1])));

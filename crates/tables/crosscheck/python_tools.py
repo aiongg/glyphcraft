@@ -29,7 +29,7 @@ A case is one font, UFO or pair of fonts; it gives one result per table, glyph s
   reference  the reference tool refused the input or failed
   failed     our command refused an input the reference tool accepts
 
-    python3 -I crates/tables/crosscheck/python_tools.py --cli target/release/fontcraft-cli \\
+    python3 -I crates/tables/crosscheck/python_tools.py --cli target/release/glyphcraft-cli \\
         --corpus corpus --out DIR [--measure NAME ...] [--jobs 4] [--limit N] [--match TEXT]
         [--reference-only] [--fresh]
 
@@ -714,7 +714,7 @@ def report(out: Path, results: list[dict], cli) -> str:
 
 def main(doc: str = __doc__) -> int:
     ap = argparse.ArgumentParser(description=doc.split("\n\n")[0])
-    ap.add_argument("--cli", type=Path, default=REPO / "target/release/fontcraft-cli")
+    ap.add_argument("--cli", type=Path, default=REPO / "target/release/glyphcraft-cli")
     ap.add_argument("--corpus", type=Path, default=REPO / "corpus")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--measure", nargs="*", choices=list(MEASURES), default=list(MEASURES))

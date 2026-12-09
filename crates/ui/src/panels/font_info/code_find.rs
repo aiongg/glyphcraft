@@ -24,22 +24,22 @@ use crate::app::{Msg, ViewMsg};
 craft::ui::words! {
     /// The words of the feature code editor's find bar.
     pub struct CodeFindWords {
-        find: "fontcraftFeatureFind.find" = "Find";
-        replace_with: "fontcraftFeatureFind.replaceWith" = "Replace with";
-        replace: "fontcraftFeatureFind.replace" = "Replace";
-        replace_all: "fontcraftFeatureFind.replaceAll" = "Replace All";
-        previous: "fontcraftFeatureFind.previous" = "Previous";
-        next: "fontcraftFeatureFind.next" = "Next";
-        match_case: "fontcraftFeatureFind.matchCase" = "Match Case";
-        whole_word: "fontcraftFeatureFind.wholeWord" = "Whole Word";
-        regex: "fontcraftFeatureFind.regex" = "Regular Expression";
-        scope: "fontcraftFeatureFind.scope" = "Search in";
-        this_entry: "fontcraftFeatureFind.thisEntry" = "This Entry";
-        all_entries: "fontcraftFeatureFind.allEntries" = "All Entries";
-        close: "fontcraftFeatureFind.close" = "Close Find";
-        no_matches: "fontcraftFeatureFind.noMatches" = "No matches";
-        matches: "fontcraftFeatureFind.matches" = "matches";
-        here: "fontcraftFeatureFind.here" = "here";
+        find: "glyphcraftFeatureFind.find" = "Find";
+        replace_with: "glyphcraftFeatureFind.replaceWith" = "Replace with";
+        replace: "glyphcraftFeatureFind.replace" = "Replace";
+        replace_all: "glyphcraftFeatureFind.replaceAll" = "Replace All";
+        previous: "glyphcraftFeatureFind.previous" = "Previous";
+        next: "glyphcraftFeatureFind.next" = "Next";
+        match_case: "glyphcraftFeatureFind.matchCase" = "Match Case";
+        whole_word: "glyphcraftFeatureFind.wholeWord" = "Whole Word";
+        regex: "glyphcraftFeatureFind.regex" = "Regular Expression";
+        scope: "glyphcraftFeatureFind.scope" = "Search in";
+        this_entry: "glyphcraftFeatureFind.thisEntry" = "This Entry";
+        all_entries: "glyphcraftFeatureFind.allEntries" = "All Entries";
+        close: "glyphcraftFeatureFind.close" = "Close Find";
+        no_matches: "glyphcraftFeatureFind.noMatches" = "No matches";
+        matches: "glyphcraftFeatureFind.matches" = "matches";
+        here: "glyphcraftFeatureFind.here" = "here";
     }
 }
 
@@ -73,7 +73,7 @@ pub fn bar(ui: &mut Ui, entry: &EntryPane, sent: &mut Vec<Msg>) -> Option<FindAc
             .placeholder(words.find.clone())
             .limit(MAX_QUERY_CHARS)
             .submits()
-            .id_salt("fontcraftFeatureFind.query")
+            .id_salt("glyphcraftFeatureFind.query")
             .show(ui);
         if state.focus {
             let _ = focus::request(ui.ctx(), FocusTarget::Id(query.response.id));
@@ -86,13 +86,13 @@ pub fn bar(ui: &mut Ui, entry: &EntryPane, sent: &mut Vec<Msg>) -> Option<FindAc
             action = Some(FindAction::Next);
         }
         Text::new(count_text(found, &words)).shade(Shade::Muted).show(ui);
-        if Button::new(words.previous.clone()).enabled(any).id_salt("fontcraftFeatureFind.previous").show(ui).clicked() && any {
+        if Button::new(words.previous.clone()).enabled(any).id_salt("glyphcraftFeatureFind.previous").show(ui).clicked() && any {
             action = Some(FindAction::Previous);
         }
-        if Button::new(words.next.clone()).enabled(any).id_salt("fontcraftFeatureFind.next").show(ui).clicked() && any {
+        if Button::new(words.next.clone()).enabled(any).id_salt("glyphcraftFeatureFind.next").show(ui).clicked() && any {
             action = Some(FindAction::Next);
         }
-        if Button::new(words.close.clone()).id_salt("fontcraftFeatureFind.close").show(ui).clicked() {
+        if Button::new(words.close.clone()).id_salt("glyphcraftFeatureFind.close").show(ui).clicked() {
             closed = true;
         }
     });
@@ -100,17 +100,17 @@ pub fn bar(ui: &mut Ui, entry: &EntryPane, sent: &mut Vec<Msg>) -> Option<FindAc
         let with = TextField::new(words.replace_with.clone(), Bind::given(state.replacement.clone()))
             .placeholder(words.replace_with.clone())
             .limit(MAX_REPLACEMENT_CHARS)
-            .id_salt("fontcraftFeatureFind.replacement")
+            .id_salt("glyphcraftFeatureFind.replacement")
             .show(ui);
         if let Some(r) = with.events.value() {
             next.replacement = r.clone();
         }
         let here = !entry.automatic && !found.here.is_empty();
-        if Button::new(words.replace.clone()).enabled(here).id_salt("fontcraftFeatureFind.replaceOne").show(ui).clicked() && here {
+        if Button::new(words.replace.clone()).enabled(here).id_salt("glyphcraftFeatureFind.replaceOne").show(ui).clicked() && here {
             action = Some(FindAction::Replace);
         }
         let all = any && (state.all_entries || !entry.automatic);
-        if Button::new(words.replace_all.clone()).enabled(all).id_salt("fontcraftFeatureFind.replaceAll").show(ui).clicked() && all {
+        if Button::new(words.replace_all.clone()).enabled(all).id_salt("glyphcraftFeatureFind.replaceAll").show(ui).clicked() && all {
             action = Some(FindAction::ReplaceAll);
         }
     });

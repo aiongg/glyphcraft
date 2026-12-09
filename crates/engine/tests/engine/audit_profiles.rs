@@ -6,9 +6,9 @@
 
 use std::path::PathBuf;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::clock::fixed_clock;
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::clock::fixed_clock;
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -35,7 +35,7 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-audit-profiles-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-profiles-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -213,7 +213,7 @@ fn defaults_and_settings_take_document_over_profile_over_built_in() {
 #[test]
 fn ignore_entries_and_project_settings_survive_save_and_reopen_in_each_format() {
     let dir = temp("formats");
-    for ext in ["fontcraft", "glyphs", "ufo"] {
+    for ext in ["glyphcraft", "glyphs", "ufo"] {
         let mut s = Session::with_document();
         s.set_clock(Some(fixed_clock(1_760_000_000)));
         let ignored = run(
@@ -325,7 +325,7 @@ fn clearing_the_cache_drops_the_kept_run() {
 
 #[test]
 fn a_user_store_with_an_unreadable_profile_is_not_written_back() {
-    use fontcraft_engine::settings::Reserved;
+    use glyphcraft_engine::settings::Reserved;
     let mut s = Session::with_document();
     let stored = json!({"default": "kept", "profiles": [{"id": "kept", "include": ["outlines"]}, {"id": "not an id"}]});
     s.settings_mut().set_reserved(Reserved::AuditProfiles, &stored).unwrap();

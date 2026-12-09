@@ -1,7 +1,7 @@
 //! The command catalog, the menu bar and the enabled state of every command.
 //!
-//! Engine commands come from `fontcraft_engine::command_specs()`: label, menu path, default shortcut and `enabled`.
-//! Shell commands come from `shell::commands::MODULES`, tools from `fontcraft_tools::TOOLS`, the shortcuts that run a
+//! Engine commands come from `glyphcraft_engine::command_specs()`: label, menu path, default shortcut and `enabled`.
+//! Shell commands come from `shell::commands::MODULES`, tools from `glyphcraft_tools::TOOLS`, the shortcuts that run a
 //! command with a number from `shell::numbered_keys`. All of them reach the framework as one `AppCatalog`, so keys,
 //! menu rows and the tool rail fire them the same way.
 //!
@@ -14,9 +14,9 @@ use craft::keymap::keymap::Overrides;
 use craft::menu::{ItemKind, MenuBar, Row};
 use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandKind, CommandRef, CommandState, CommandStates, Scope};
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::CommandSpec;
-use fontcraft_engine::shortcuts::Custom;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::CommandSpec;
+use glyphcraft_engine::shortcuts::Custom;
 use serde_json::Value;
 
 use crate::shell::commands::{self as shell_commands, UiCommand};
@@ -37,7 +37,7 @@ pub const SELECT_TOOL: &str = "tool.select";
 /// `textMode` and `tool:<id>` (that tool current) only in the edit view. A command with no `when`, or one that names a
 /// panel or a dialog, works everywhere: the panel or dialog that has the keyboard keeps its own keys.
 pub fn shortcut_works(id: &str, font_view: bool, tool: &str) -> bool {
-    let when = fontcraft_engine::cmd::command_specs().iter().find(|spec| spec.id == id).and_then(|spec| spec.when);
+    let when = glyphcraft_engine::cmd::command_specs().iter().find(|spec| spec.id == id).and_then(|spec| spec.when);
     match when {
         Some("fontView") => font_view,
         Some("editView" | "textMode") => !font_view,
@@ -134,7 +134,7 @@ impl Catalog {
 
     /// Asks every engine command's `enabled` rule again; called when the engine moved.
     pub fn refresh(&mut self, session: &Session) {
-        let specs = fontcraft_engine::cmd::command_specs();
+        let specs = glyphcraft_engine::cmd::command_specs();
         let enabled: Vec<bool> = specs.iter().map(|spec| (spec.enabled)(session).is_ok()).collect();
         let input = self.app.clone().map_or_else(CommandInput::new, |app| CommandInput::new().catalog(app));
         let mut states = CommandStates::new();
@@ -148,7 +148,7 @@ impl Catalog {
 
     /// The commands the open document and the selection allow now.
     pub fn allowed(&self) -> std::collections::BTreeSet<String> {
-        let specs = fontcraft_engine::cmd::command_specs().iter().enumerate();
+        let specs = glyphcraft_engine::cmd::command_specs().iter().enumerate();
         let engine = specs.filter(|(at, spec)| self.enabled.get(*at).copied().unwrap_or(true) && !self.greyed.iter().any(|(id, _)| *id == spec.id));
         let shell = shell_commands::MODULES.iter().flat_map(|m| m.commands.iter()).map(|c| c.id.to_string());
         engine.map(|(_, spec)| spec.id.to_string()).chain(shell).collect()
@@ -274,7 +274,7 @@ impl Catalog {
 
 /// What the command `id` is.
 pub fn kind(id: &str) -> Kind {
-    if let Some(tool) = id.strip_prefix(TOOL_PREFIX).and_then(|name| fontcraft_tools::tool::TOOLS.iter().find(|t| t.id == name)) {
+    if let Some(tool) = id.strip_prefix(TOOL_PREFIX).and_then(|name| glyphcraft_tools::tool::TOOLS.iter().find(|t| t.id == name)) {
         return Kind::Tool(tool.id);
     }
     if shell_commands::find(id).is_some() { Kind::Shell } else { Kind::Engine }
@@ -288,8 +288,8 @@ pub fn chosen_tool(own: &'static str, command: &CommandRef) -> Result<&'static s
     }
     match command.params.get("tool") {
         None | Some(Value::Null) => Ok(own),
-        Some(Value::String(id)) => fontcraft_tools::tool::TOOLS.iter().find(|t| t.id == id.as_str()).map(|t| t.id).ok_or_else(|| {
-            let known: Vec<&str> = fontcraft_tools::tool::TOOLS.iter().map(|t| t.id).collect();
+        Some(Value::String(id)) => glyphcraft_tools::tool::TOOLS.iter().find(|t| t.id == id.as_str()).map(|t| t.id).ok_or_else(|| {
+            let known: Vec<&str> = glyphcraft_tools::tool::TOOLS.iter().map(|t| t.id).collect();
             format!("no tool `{id}`; the tools are {}", known.join(", "))
         }),
         Some(_) => Err("`tool` must be a tool id (tool.list names them)".into()),
@@ -299,7 +299,7 @@ pub fn chosen_tool(own: &'static str, command: &CommandRef) -> Result<&'static s
 /// The definitions the keymap knows: commands, numbered keys and tools.
 pub(crate) fn definitions() -> Vec<CommandDef> {
     let mut defs = Vec::new();
-    for spec in fontcraft_engine::cmd::command_specs() {
+    for spec in glyphcraft_engine::cmd::command_specs() {
         defs.push(engine_def(spec));
     }
     for module in shell_commands::MODULES {
@@ -314,7 +314,7 @@ pub(crate) fn definitions() -> Vec<CommandDef> {
             defs.push(craft_ext::ui::runtime::commands::param_def(CommandDef::new(key.command, key.label, Scope::app()).with_default(binding)));
         }
     }
-    for tool in fontcraft_tools::tool::TOOLS {
+    for tool in glyphcraft_tools::tool::TOOLS {
         let group = (!tool.group.is_empty()).then(|| tool.group.to_string());
         defs.push(
             CommandDef::new(CommandRef::new(format!("{TOOL_PREFIX}{}", tool.id)), tool.label, Scope::app())
@@ -375,7 +375,7 @@ impl MenuStates<'_> {
 /// for the engine command at index `at` of `command_specs()`; a row the selection greys out carries why as its tooltip.
 fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, recent: &[Row], extra: &[Row]) -> MenuBar {
     let mut rows = Vec::new();
-    for (at, spec) in fontcraft_engine::cmd::command_specs().iter().enumerate() {
+    for (at, spec) in glyphcraft_engine::cmd::command_specs().iter().enumerate() {
         if spec.menu.is_empty() || super::menu_alternates::alternate_of(spec.id).is_some() || super::menu_alternates::row_taken_by_dialog(spec.id) {
             continue;
         }

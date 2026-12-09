@@ -4,9 +4,9 @@ locally; not part of the gate.
 For every font that holds `mort` or `morx` (under the paths given, by default corpus/), and for
 the fonts `--build` writes, each of those tables is checked twice:
 
-    dump:  `fontcraft-cli dump FONT -t TAG -o OURS` against `ttx -t TAG -o THEIRS`: the table
+    dump:  `glyphcraft-cli dump FONT -t TAG -o OURS` against `ttx -t TAG -o THEIRS`: the table
            elements must be equal line for line, comments included.
-    read:  `fontcraft-cli tables import FONT THEIRS -o OUT` against fontTools' compile of THEIRS
+    read:  `glyphcraft-cli tables import FONT THEIRS -o OUT` against fontTools' compile of THEIRS
            into the same font: the table's bytes must be equal.
 
 The corpus holds no font with either table, so `--build N` writes N fonts of each table with
@@ -17,7 +17,7 @@ script writes. A random table fontTools refuses to compile is skipped and counte
     VENV/bin/python -I crates/tables/crosscheck/morph.py [--cli PATH] [--build N] OUT_DIR [FONT_OR_DIR ...]
 
 VENV needs fontTools 4.66.1 (the fontmake tool environment has it). PATH defaults to
-target/release/fontcraft-cli.
+target/release/glyphcraft-cli.
 """
 
 import argparse
@@ -166,7 +166,7 @@ def fonts_in(paths):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cli", default="target/release/fontcraft-cli")
+    ap.add_argument("--cli", default="target/release/glyphcraft-cli")
     ap.add_argument("--build", type=int, default=0)
     ap.add_argument("out_dir")
     ap.add_argument("fonts", nargs="*")

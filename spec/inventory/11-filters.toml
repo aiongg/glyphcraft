@@ -3,7 +3,7 @@
 #         plus the "Filter" / "PreFilter" entries of its Appendix "Custom Parameters" for the
 #         export-string syntax, and one shortcut from the "Font View" chapter.
 # Date: 2026-10-07
-# All wording is our own. Rows with status "inferred" are FontCraft design, not reference facts.
+# All wording is our own. Rows with status "inferred" are GlyphCraft design, not reference facts.
 # Note: Transform Metrics, Transformations, Interpolate with Background, Add Extremes and Remove
 # Overlap live in the Glyph / Path menus of the reference but are documented as filters; they are
 # listed here under filter.* ids with their real menu in `menu`.
@@ -76,7 +76,7 @@ milestone = "M13"
 summary = "Filters installed through the Plugin Manager appear in the Filter menu next to the built-in ones and can be used as export-time custom parameters in the same way."
 ref = "Filters (chapter introduction)"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft (M13.4, M13.6): installed filter modules are listed in the Filter menu below a separator and are accepted by id or name in the Filter and PreFilter export parameters (see `filter.customParameter.thirdParty`); the menu and the export run a module on a layer through the same code, so they give the same outline."
+notes = "Documented, not yet observed. GlyphCraft (M13.4, M13.6): installed filter modules are listed in the Filter menu below a separator and are accepted by id or name in the Filter and PreFilter export parameters (see `filter.customParameter.thirdParty`); the menu and the export run a module on a layer through the same code, so they give the same outline."
 observe = [
   "Install a free filter plug-in from the Plugin Manager and relaunch: note where it appears in the Filter menu (below a separator, sorted with the built-in filters, or in a submenu) and whether its item ends with an ellipsis.",
 ]
@@ -130,7 +130,7 @@ milestone = "M3"
 summary = "Every filter command accepts explicit glyph names and layer ids so that it works without a UI selection; when both are omitted the UI targeting rules above apply. A layers list may name several masters, which removes the need to re-run per master."
 ref = "Filters › Applying Filters › Filter Menu"
 status = "inferred"
-notes = "FontCraft: a filter command takes one glyph or a glyphs list (the shell fills them from its selection) and the first master's layer unless layer or layers is given. With glyphs, a locked glyph or a missing layer is skipped and listed; with one glyph it is an error. filter.apply without glyph or glyphs runs on every glyph."
+notes = "GlyphCraft: a filter command takes one glyph or a glyphs list (the shell fills them from its selection) and the first master's layer unless layer or layers is given. With glyphs, a locked glyph or a missing layer is skipped and listed; with one glyph it is an error. filter.apply without glyph or glyphs runs on every glyph."
 guesses = [
   "Filters change paths only, not components, and a run over many glyphs is one undo step (11-filters open questions).",
 ]
@@ -359,7 +359,7 @@ milestone = "M3"
 summary = "With the lock button engaged the Horizontal value is applied to both axes and the Vertical field is ignored."
 ref = "Filters › Built-in Filters › Offset Curve"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: the lock is the dialog's; in the command and the export string a vertical distance left out is the horizontal one, and the string written by FontCraft always holds both values. M3.33: the dialog's lock copies the Horizontal value into Vertical and greys it while closed; tested in filter_dialogs_remember_their_last_ok_and_the_lock_ties_vertical_to_horizontal."
+notes = "Documented, not yet observed. GlyphCraft: the lock is the dialog's; in the command and the export string a vertical distance left out is the horizontal one, and the string written by GlyphCraft always holds both values. M3.33: the dialog's lock copies the Horizontal value into Vertical and greys it while closed; tested in filter_dialogs_remember_their_last_ok_and_the_lock_ties_vertical_to_horizontal."
 
 [[behavior]]
 id = "filter.offsetCurve.makeStroke"
@@ -368,7 +368,7 @@ milestone = "M3"
 summary = "Make Stroke offsets to both sides of the path and joins the two results into a stroke outline; this is the way to get an outlined (hollow) version of a closed shape. It is destructive, unlike stroke styles on paths."
 ref = "Filters › Built-in Filters › Offset Curve"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: each side is measured with the same pen as the offset; the two sides are joined with sharp outer corners and the overlaps of each path, then of all paths, removed. A closed path gives two paths: an outer one and a counter."
+notes = "Documented, not yet observed. GlyphCraft: each side is measured with the same pen as the offset; the two sides are joined with sharp outer corners and the overlaps of each path, then of all paths, removed. A closed path gives two paths: an outer one and a counter."
 guesses = [
   "Each side of a stroke reaches the full distances at position 50, so the stroke is twice the distance wide.",
 ]
@@ -724,7 +724,7 @@ milestone = "M3"
 summary = "Dialog for a one-off affine transformation of the selection or of selected layers. While it is open the canvas shows the result; Cancel puts the outlines back as they were."
 ref = "Filters › Built-in Filters › Transformations › Transformations"
 status = "observed"
-notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 1:49–2:24: fields Translate X and Y, an Origin pop-up (set to baseline), Scale horizontal and vertical with a lock, a Slant field whose label carries a pop-up arrow, Cancel and OK, and a round \"…\" button at the bottom left. The glyph is drawn transformed while the dialog is open and returns to its old shape after Cancel. FontCraft's dialog has these controls in that order: under the heading Translate X and Y; the Origin pop-up; under Scale Horizontal and Vertical and a lock button (closed: the two scale fields hold the same value); under Slant a Kind pop-up (Slant or Cursivy, see path.transformations.slantVsCursivy) and the Angle field. It runs path.transformations with `translate` and `scale` objects, leaving out a translation of 0 and a scale of 100 %. The \"…\" menu runs Copy Filter Parameter and Copy PreFilter Parameter and puts the text on the system clipboard (ui.click with copyFilterParameter or copyPreFilterParameter)."
+notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 1:49–2:24: fields Translate X and Y, an Origin pop-up (set to baseline), Scale horizontal and vertical with a lock, a Slant field whose label carries a pop-up arrow, Cancel and OK, and a round \"…\" button at the bottom left. The glyph is drawn transformed while the dialog is open and returns to its old shape after Cancel. GlyphCraft's dialog has these controls in that order: under the heading Translate X and Y; the Origin pop-up; under Scale Horizontal and Vertical and a lock button (closed: the two scale fields hold the same value); under Slant a Kind pop-up (Slant or Cursivy, see path.transformations.slantVsCursivy) and the Angle field. It runs path.transformations with `translate` and `scale` objects, leaving out a translation of 0 and a scale of 100 %. The \"…\" menu runs Copy Filter Parameter and Copy PreFilter Parameter and puts the text on the system clipboard (ui.click with copyFilterParameter or copyPreFilterParameter)."
 
 [[command]]
 id = "path.transformations.copyFilterParameter"
@@ -798,7 +798,7 @@ milestone = "M3"
 summary = "Slant is a plain shear with no compensation. Clicking the Slant label offers Cursivy, a shear with optical correction of the curves."
 ref = "Filters › Built-in Filters › Transformations › Transformations"
 status = "handbook"
-notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 1:53–2:47: the Slant label carries a pop-up arrow; the pop-up is not opened. A plain 10° slant is copied as Slant:10;SlantCorrection:0. FontCraft's dialog shows the choice as a Slant Kind pop-up field beside the Slant field, since its field labels are plain text."
+notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 1:53–2:47: the Slant label carries a pop-up arrow; the pop-up is not opened. A plain 10° slant is copied as Slant:10;SlantCorrection:0. GlyphCraft's dialog shows the choice as a Slant Kind pop-up field beside the Slant field, since its field labels are plain text."
 guesses = [
   "Cursivy is our construction (docs/spec/11-filters.md › Cursivy): each curve moves along its normal by half the stroke's thickness times what the slant changes it by, from the master's first vertical and first horizontal stem; a stroke keeps its upright thickness at the diagonals, tops and bottoms and a stem's horizontal width at the sides.",
   "Straight segments, open paths, corner nodes and nodes between a straight segment and a curve keep the plain slant.",
@@ -813,7 +813,7 @@ observe = [
 id = "path.transformations.cursivyNeedsStems"
 area = "drawing"
 milestone = "M3"
-summary = "Cursivy only works when the master has horizontal and vertical stem values in Font Info › Masters › Stems. FontCraft should refuse with a clear error when they are missing (the source does not say what the reference does)."
+summary = "Cursivy only works when the master has horizontal and vertical stem values in Font Info › Masters › Stems. GlyphCraft should refuse with a clear error when they are missing (the source does not say what the reference does)."
 ref = "Filters › Built-in Filters › Transformations › Transformations"
 status = "handbook"
 
@@ -887,7 +887,7 @@ milestone = "M3"
 summary = "Unions overlapping closed paths into non-overlapping outlines. Works on the selected paths, or on all paths of the layer when nothing is selected or when several glyphs are targeted. Filter-registry entry for the Path menu command; the shortcut is given in the Font View and Reusing Shapes chapters."
 ref = "Filters › Built-in Filters › Remove Overlap; Font View chapter (shortcut)"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 11:24–11:30: the Path menu lists Remove Overlap with Cmd+Shift+O. 15:06–15:10 and 30:18–30:19: overlapping shapes are merged into one after Select All (partly visible; the command is not seen). FontCraft: nonzero union by the pathops crate; new points are rounded to the grid; components stay. With `glyphs`, a locked glyph or a layer the operation cannot finish is listed in `skipped` and left as it was; with one `glyph` it is an error."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 11:24–11:30: the Path menu lists Remove Overlap with Cmd+Shift+O. 15:06–15:10 and 30:18–30:19: overlapping shapes are merged into one after Select All (partly visible; the command is not seen). GlyphCraft: nonzero union by the pathops crate; new points are rounded to the grid; components stay. With `glyphs`, a locked glyph or a layer the operation cannot finish is listed in `skipped` and left as it was; with one `glyph` it is an error."
 guesses = [
   "Every path operation runs each glyph layer under a 5 s time limit, single-glyph commands included; a layer that runs out of time is skipped with `glyphs` and an error with one `glyph` (docs/plans/M3.md › M3.6, rule 8).",
   "A point the merge leaves on a straight line is dropped; a node that already lay on a straight line of its path stays, and so does a path's start point. The booleans follow the same rule.",
@@ -947,7 +947,7 @@ milestone = "M7"
 summary = "A Filter custom parameter on an instance (export) holds one filter string; at export the named filter runs on that instance's glyphs after composites have been decomposed."
 ref = "Appendix › Custom Parameters › Filter"
 status = "handbook"
-notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 2:34–2:47 and 4:44–5:15: pasting in an instance's custom parameters adds a Filter entry holding the copied Transformations string, and the exported instance is slanted. Not shown: when it runs relative to decomposition. fontmake honours Filter on masters and instances with ufo2ft filter names only; fontc ignores it. FontCraft (M7.10): at export every composite of the target master is decomposed first, then each Filter string runs through `filter.apply`."
+notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 2:34–2:47 and 4:44–5:15: pasting in an instance's custom parameters adds a Filter entry holding the copied Transformations string, and the exported instance is slanted. Not shown: when it runs relative to decomposition. fontmake honours Filter on masters and instances with ufo2ft filter names only; fontc ignores it. GlyphCraft (M7.10): at export every composite of the target master is decomposed first, then each Filter string runs through `filter.apply`."
 observe = [
   "In font C (m7-export), put Filter `Transformations;Slant:10` on an instance and export a TTF; read the exported TTF with ttx: note whether Aacute stays a composite and whether the slant reaches its outlines.",
 ]
@@ -959,7 +959,7 @@ milestone = "M7"
 summary = "PreFilter takes the same strings as Filter but runs before decomposition, so components are still intact. It is honoured for static fonts only."
 ref = "Appendix › Custom Parameters › PreFilter"
 status = "handbook"
-notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 0:54–1:30: PreFilter entries Decompose and RemoveOverlap are added to an instance. Their timing and the static-only limit are not shown. fontmake treats PreFilter as Filter; fontc ignores it. FontCraft (M7.10): PreFilter strings run on the target master's layers with components in place, before Scale to UPM and before decomposition; every export is static until M9."
+notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 0:54–1:30: PreFilter entries Decompose and RemoveOverlap are added to an instance. Their timing and the static-only limit are not shown. fontmake treats PreFilter as Filter; fontc ignores it. GlyphCraft (M7.10): PreFilter strings run on the target master's layers with components in place, before Scale to UPM and before decomposition; every export is static until M9."
 
 [[behavior]]
 id = "filter.customParameter.syntax"
@@ -995,9 +995,9 @@ milestone = "M13"
 summary = "Plug-in filters define their own argument strings and are not guaranteed to understand include: and exclude:."
 ref = "Appendix › Custom Parameters › Filter"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft (M13.4): the export string's first item names an installed filter module by id, else by name (exact, then ASCII case ignored); a built-in filter of the same name wins. `key:value` items become named parameters and bare values become parameters `0`, `1`, … in order, as the reference's plug-in documentation describes (GlyphsSDK, Python Templates › Filter, Apache-2.0); a module whose manifest declares no such names takes bare values in its declaration order. Values are typed by the manifest (booleans as 1 or 0) and clamped like any module parameters. `include:` and `exclude:` are applied by FontCraft before the module runs, so every module understands them. The module runs on the target master's layers through the same code as `plugin.runFilter`, all layers in one edit. A name that is neither a built-in filter nor an installed module, a module that is turned off, or modules in safe mode refuse the export with a message naming the module; parameters the module cannot take, or a module that fails on a glyph, are warnings and that string changes nothing."
+notes = "Documented, not yet observed. GlyphCraft (M13.4): the export string's first item names an installed filter module by id, else by name (exact, then ASCII case ignored); a built-in filter of the same name wins. `key:value` items become named parameters and bare values become parameters `0`, `1`, … in order, as the reference's plug-in documentation describes (GlyphsSDK, Python Templates › Filter, Apache-2.0); a module whose manifest declares no such names takes bare values in its declaration order. Values are typed by the manifest (booleans as 1 or 0) and clamped like any module parameters. `include:` and `exclude:` are applied by GlyphCraft before the module runs, so every module understands them. The module runs on the target master's layers through the same code as `plugin.runFilter`, all layers in one edit. A name that is neither a built-in filter nor an installed module, a module that is turned off, or modules in safe mode refuse the export with a message naming the module; parameters the module cannot take, or a module that fails on a glyph, are warnings and that string changes nothing."
 guesses = [
-  "FontCraft applies include and exclude itself for module filters, where the reference leaves it to each plug-in; settled by nothing in the reference, since our modules cannot see glyph lists.",
+  "GlyphCraft applies include and exclude itself for module filters, where the reference leaves it to each plug-in; settled by nothing in the reference, since our modules cannot see glyph lists.",
   "A filter string whose name matches no built-in filter and no installed module refuses the export instead of being skipped with a warning, since the font would come out without a filter its source asks for; settled by exporting from the reference app a font whose Filter parameter names a plug-in that is not installed.",
   "A module that fails on one glyph at export leaves every glyph of that string unchanged and reports a warning, as the Filter menu's run changes nothing when a module fails; settled by nothing in the reference, whose plug-ins run their own code.",
   "Bare values go to the parameters named 0, 1 and so on when the manifest declares such names, and otherwise to the parameters in declaration order; settled by the reference's plug-in documentation once a manifest-like declaration exists there.",
@@ -1033,7 +1033,7 @@ milestone = "M7"
 summary = "Export string: HatchOutlineFilter; OriginX: x; OriginY: y; StepWidth: distance; Angle: angle; Offset: thickness (keyed arguments)."
 ref = "Appendix › Custom Parameters › Filter"
 status = "handbook"
-notes = "FontCraft (ours, not yet observed): `Offset: thickness` turns Offset Path on with that thickness; without `Offset`, or with `Offset: 0`, the lines stay open paths. Written strings carry all four other keys, and `Offset` only when Offset Path is on. Run at export by the engine's export stage (M7.10)."
+notes = "GlyphCraft (ours, not yet observed): `Offset: thickness` turns Offset Path on with that thickness; without `Offset`, or with `Offset: 0`, the lines stay open paths. Written strings carry all four other keys, and `Offset` only when Offset Path is on. Run at export by the engine's export stage (M7.10)."
 
 [[behavior]]
 id = "filter.customParameter.offsetCurve"
@@ -1060,7 +1060,7 @@ milestone = "M7"
 summary = "Export string: Roughenizer; segmentlength; x; y; angle. The fourth value (angle) has no counterpart in the dialog description of the Filters chapter."
 ref = "Appendix › Custom Parameters › Filter"
 status = "handbook"
-notes = "FontCraft reads angle as the turn of the move box in degrees counter-clockwise (optional, default 0); the handbook does not say what it does. The seed has no slot, so an export string always uses the default seed 0. Run at export by the engine's export stage (M7.10)."
+notes = "GlyphCraft reads angle as the turn of the move box in degrees counter-clockwise (optional, default 0); the handbook does not say what it does. The seed has no slot, so an export string always uses the default seed 0. Run at export by the engine's export stage (M7.10)."
 
 [[behavior]]
 id = "filter.customParameter.roundCorners"
@@ -1111,7 +1111,7 @@ notes = "Extrude has no export string until a written source shows its form (own
 id = "filter.customParameter.sameRegistryAsCommands"
 area = "path-ops"
 milestone = "M7"
-summary = "FontCraft parses a filter string into the params of the matching filter.* command and runs it through the command registry, so menu, CLI, MCP and export all share one implementation per filter."
+summary = "GlyphCraft parses a filter string into the params of the matching filter.* command and runs it through the command registry, so menu, CLI, MCP and export all share one implementation per filter."
 ref = "Appendix › Custom Parameters › Filter"
 status = "inferred"
 notes = "Done for the menu, CLI and MCP in M3.12; export runs each string through `filter.apply` in a session that holds the export copy (M7.10)."

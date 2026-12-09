@@ -1,5 +1,5 @@
 //! `color.describeExport`: which colour tables an export of an instance writes and why, with the
-//! problems, from `fontcraft_color::export::plan`.
+//! problems, from `glyphcraft_color::export::plan`.
 //!
 //! Rows: `color.describeExport`.
 //!
@@ -8,12 +8,12 @@
 //! instance's parameters, the tables, the glyphs and layers each table is made from, and every
 //! warning or refusal the export would report.
 
-use fontcraft_color::export::{
+use glyphcraft_color::export::{
     self, ColrVersion, CpalPlan, ExportPlan, Problem, ProblemKind, SvgSource, Switches, plan_between_masters, plan_master, read_switches,
 };
-use fontcraft_color::paint::shape_refs;
-use fontcraft_color::strike::Strike;
-use fontcraft_model::{Font, Target};
+use glyphcraft_color::paint::shape_refs;
+use glyphcraft_color::strike::Strike;
+use glyphcraft_model::{Font, Target};
 use serde_json::{Value, json};
 
 use super::*;
@@ -96,7 +96,7 @@ fn jobs(p: &Params, font: &Font) -> Result<Vec<Job>> {
     }
 }
 
-/// The plan of one export, as `fontcraft_color::export::plan` makes it, with the CBDT option.
+/// The plan of one export, as `glyphcraft_color::export::plan` makes it, with the CBDT option.
 fn plan_for(font: &Font, job: &Job, cbdt: bool) -> (Option<Switches>, Option<String>, ExportPlan) {
     let mut switches = match read_switches(font, &job.target) {
         Ok(s) => s,
@@ -157,7 +157,7 @@ fn switches_json(s: &Switches) -> Value {
 }
 
 /// The ids of the layers a glyph's paint draws, each once, bottom first.
-fn layer_ids(paint: &fontcraft_color::Paint) -> Vec<String> {
+fn layer_ids(paint: &glyphcraft_color::Paint) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for r in shape_refs(paint) {
         if !out.contains(&r.layer) {

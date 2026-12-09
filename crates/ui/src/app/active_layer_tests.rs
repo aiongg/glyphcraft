@@ -6,15 +6,15 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{ColorLabel, Layer};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{ColorLabel, Layer};
 use serde_json::{Value, json};
 
 use super::context_menu::glyph_menu::{self, GlyphAction};
-use super::{APP, FontCraftApp, Msg, ViewMsg, clipboard};
+use super::{APP, GlyphCraftApp, Msg, ViewMsg, clipboard};
 use crate::control;
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
     app.drain();
     assert!(app.status.is_empty(), "{id}: {}", app.status);
@@ -22,8 +22,8 @@ fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
 
 /// Glyph A edited, with a square; a second master `m02` with a layer in every glyph, and a backup layer `bk` of the
 /// first master in A.
-fn two_master_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn two_master_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     for name in ["A", "B"] {
         app.session.execute("glyph.newGlyph", &json!({ "name": name })).ok();
     }
@@ -51,7 +51,7 @@ fn two_master_app() -> FontCraftApp {
     app
 }
 
-fn first_master(app: &FontCraftApp) -> String {
+fn first_master(app: &GlyphCraftApp) -> String {
     app.session.font().unwrap().masters[0].id.clone()
 }
 

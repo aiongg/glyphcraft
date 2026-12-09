@@ -52,7 +52,7 @@ fn palette_button(ui: &mut Ui, shows: bool, sent: &mut Vec<crate::app::Msg>) {
         .label(words.palette.clone())
         .tooltip(tip)
         .selected(shows)
-        .id_salt("fontcraftShell.palette")
+        .id_salt("glyphcraftShell.palette")
         .show(ui);
     if out.clicked() {
         sent.push(crate::app::Msg::Shell(toggle));
@@ -82,13 +82,13 @@ pub fn notice(ui: &mut Ui, notice: &crate::app::open_report::DocumentNotice, sen
     let _ = Bar::new(chrome.notice.clone(), BarKind::Status)
         .trailing(move |ui, _| {
             let report = |params: serde_json::Value| crate::app::Msg::Shell(CommandRef::with_params("file.openReport", params));
-            if view_only && Button::new(labels.save_as.clone()).id_salt("fontcraftShell.notice.saveAs").show(ui).clicked() {
+            if view_only && Button::new(labels.save_as.clone()).id_salt("glyphcraftShell.notice.saveAs").show(ui).clicked() {
                 end.push(crate::app::Msg::run("file.saveAs", serde_json::json!({})));
             }
-            if listed && Button::new(labels.show.clone()).id_salt("fontcraftShell.notice.show").show(ui).clicked() {
+            if listed && Button::new(labels.show.clone()).id_salt("glyphcraftShell.notice.show").show(ui).clicked() {
                 end.push(report(serde_json::json!({})));
             }
-            let close = IconButton::new(IconId::new("close")).label(labels.close.clone()).id_salt("fontcraftShell.notice.close");
+            let close = IconButton::new(IconId::new("close")).label(labels.close.clone()).id_salt("glyphcraftShell.notice.close");
             if close.show(ui).clicked() {
                 end.push(report(serde_json::json!({ "dismiss": true })));
             }
@@ -102,13 +102,13 @@ pub fn notice(ui: &mut Ui, notice: &crate::app::open_report::DocumentNotice, sen
 craft::ui::words! {
     /// The words of the bar over a view-only document or one whose open gave warnings.
     pub struct NoticeBarWords {
-        view_only: "fontcraftNoticeBar.viewOnly" = "View only: this file's format is read but not written. Save As writes the font to a source format.";
-        one_warning: "fontcraftNoticeBar.oneWarning" = "Opening it gave one warning.";
+        view_only: "glyphcraftNoticeBar.viewOnly" = "View only: this file's format is read but not written. Save As writes the font to a source format.";
+        one_warning: "glyphcraftNoticeBar.oneWarning" = "Opening it gave one warning.";
         /// After their number.
-        warnings: "fontcraftNoticeBar.warnings" = "warnings came from opening it.";
-        save_as: "fontcraftNoticeBar.saveAs" = "Save As…";
-        show: "fontcraftNoticeBar.show" = "Show Warnings…";
-        close: "fontcraftNoticeBar.close" = "Close Notice";
+        warnings: "glyphcraftNoticeBar.warnings" = "warnings came from opening it.";
+        save_as: "glyphcraftNoticeBar.saveAs" = "Save As…";
+        show: "glyphcraftNoticeBar.show" = "Show Warnings…";
+        close: "glyphcraftNoticeBar.close" = "Close Notice";
     }
 }
 
@@ -129,7 +129,7 @@ pub struct StatusProps<'a> {
 }
 
 /// What the Edit View's controls show, read from the live tab; `None` while Font View is the showing tab.
-pub fn edit_state(app: &crate::app::FontCraftApp) -> Option<EditBar> {
+pub fn edit_state(app: &crate::app::GlyphCraftApp) -> Option<EditBar> {
     if app.font_view_shows() {
         return None;
     }

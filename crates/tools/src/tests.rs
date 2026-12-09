@@ -1,7 +1,7 @@
 //! Behaviour tests: gestures in, actions out.
 
-use fontcraft_geom::{BezPath, Point};
-use fontcraft_model::{Alignment, Anchor, Component, Font, Guide, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_geom::{BezPath, Point};
+use glyphcraft_model::{Alignment, Anchor, Component, Font, Guide, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 use crate::event::PointerKind::{DoubleClick, Down, Drag, Move, Up};

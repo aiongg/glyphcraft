@@ -75,7 +75,7 @@ def main():
         names.add(f.name)
         fonts.append(f)
 
-    cmd = ["cargo", "run", "-q", "--release", "-p", "fontcraft-cff", "--example", "subr_measure", "--",
+    cmd = ["cargo", "run", "-q", "--release", "-p", "glyphcraft-cff", "--example", "subr_measure", "--",
            "--reference", str(ref_dir), "--out", str(ours_dir)] + [str(f) for f in fonts]
     table = subprocess.run(cmd, cwd=ROOT, check=True, capture_output=True, text=True).stdout
     (out_dir / "measure.tsv").write_text(table)

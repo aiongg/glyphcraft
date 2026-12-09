@@ -6,11 +6,11 @@
 //! | badge | a gray box beside the hint with its origin and size (a ghost: its position and an arrow, up for a top ghost, down for a bottom one); orange while selected, ringed red when the hint has warnings |
 //! | markers | blue, at the edges: a circle at the origin, a triangle at the other edge pointing away from it; filled when that end is linked to a node |
 //!
-//! The marks are placed by `fontcraft_tools::hint_drag::HintMarks`, the same placement the Select tool hits.
+//! The marks are placed by `glyphcraft_tools::hint_drag::HintMarks`, the same placement the Select tool hits.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, StrokeKind};
-use fontcraft_geom::Point;
-use fontcraft_tools::hint_drag::{End, HintKind, HintMarks};
+use glyphcraft_geom::Point;
+use glyphcraft_tools::hint_drag::{End, HintKind, HintMarks};
 
 use crate::canvas::layers::PaintCx;
 use crate::canvas::tools::apply::tools_view;

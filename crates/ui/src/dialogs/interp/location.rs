@@ -11,12 +11,12 @@
 //! master's (Virtual Master). OK writes an entry for every axis, in axis order. `<axis name>: number` in the
 //! parameters sets a field.
 
-use fontcraft_engine::Session;
-use fontcraft_engine::fontinfo::target;
-use fontcraft_engine::interp::MAX_COORDINATE;
-use fontcraft_engine::model::axes::{AXIS_LOCATION, VIRTUAL_MASTER, design_value};
-use fontcraft_engine::model::plist::Value as Plist;
-use fontcraft_engine::model::{Font, Params};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::fontinfo::target;
+use glyphcraft_engine::interp::MAX_COORDINATE;
+use glyphcraft_engine::model::axes::{AXIS_LOCATION, VIRTUAL_MASTER, design_value};
+use glyphcraft_engine::model::plist::Value as Plist;
+use glyphcraft_engine::model::{Font, Params};
 use serde_json::{Map, Value, json};
 
 use super::super::fields::{Field, MAX_FIELDS};

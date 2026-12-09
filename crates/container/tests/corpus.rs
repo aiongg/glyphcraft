@@ -10,8 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_container::sfnt::{self, Table};
-use fontcraft_container::{Extras, woff, woff2};
+use glyphcraft_container::sfnt::{self, Table};
+use glyphcraft_container::{Extras, woff, woff2};
 use read_fonts::tables::glyf::Glyph;
 use read_fonts::types::GlyphId;
 use read_fonts::{FontRef, TableProvider};

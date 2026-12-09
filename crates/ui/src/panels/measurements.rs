@@ -17,16 +17,16 @@ use crate::app::models::glyph_sections::MeasurementsModel;
 craft::ui::words! {
     /// The words of the Measurements panel.
     pub struct MeasurementsWords {
-        no_master: "fontcraftMeasurements.noMaster" = "No font master";
-        empty: "fontcraftMeasurements.empty" = "No metrics or stems defined";
+        no_master: "glyphcraftMeasurements.noMaster" = "No font master";
+        empty: "glyphcraftMeasurements.empty" = "No metrics or stems defined";
         /// A metric without a name or label.
-        metric: "fontcraftMeasurements.metric" = "Metric";
+        metric: "glyphcraftMeasurements.metric" = "Metric";
         /// A stem without a name.
-        stem: "fontcraftMeasurements.stem" = "Stem";
+        stem: "glyphcraftMeasurements.stem" = "Stem";
         /// After a metric's name: its overshoot field.
-        zone: "fontcraftMeasurements.zone" = "zone";
-        recalculate: "fontcraftMeasurements.recalculate" = "Recalculate";
-        recalculate_tip: "fontcraftMeasurements.recalculateTip" = "Measure these values again from the master's outlines";
+        zone: "glyphcraftMeasurements.zone" = "zone";
+        recalculate: "glyphcraftMeasurements.recalculate" = "Recalculate";
+        recalculate_tip: "glyphcraftMeasurements.recalculateTip" = "Measure these values again from the master's outlines";
     }
 }
 
@@ -90,17 +90,17 @@ mod tests {
     use craft::ui::contract::Tracked;
     use craft::ui::testing::Fixture;
     use egui::{Key, Modifiers};
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::{Props, show};
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
     use crate::shell::dock::PanelId;
 
     /// The panel lists the shown master's metrics; typing a height posts `font.master.setMetric` for that master.
     #[test]
     fn a_typed_metric_height_posts_set_metric() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::View(ViewMsg::TogglePanel(PanelId::Measurements)));
         app.drain();
         let model = Tracked::new((*app.models.measurements).clone());

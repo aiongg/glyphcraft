@@ -5,7 +5,7 @@
 //! [`super::SPECS`]. The framework does the rest: `dialog.open`, the menu item of the command, the live preview, OK and
 //! Cancel, the window's dialog and the control channel's `ui.dialog.*`.
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Map, Value};
 
 use super::fields::Field;
@@ -155,7 +155,7 @@ pub struct Tab {
 
 /// Parameters read from the window's view state (the edited glyph, the current master); see
 /// [`DialogSpec::from_window`].
-pub type FromWindow = fn(&crate::app::FontCraftApp) -> Map<String, Value>;
+pub type FromWindow = fn(&crate::app::GlyphCraftApp) -> Map<String, Value>;
 
 /// Values for fields that are no parameter (a preview of what OK will do), from the session and the command's
 /// parameters; run when the dialog opens and after every change. Only a [`Fields::Shaped`] dialog has such fields: its

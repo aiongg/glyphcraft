@@ -3,7 +3,7 @@
 //!
 //! The text goes to the shaper as characters: a typed character as itself, a glyph typed by name
 //! as its code point, or as the private-use code point the preview font gave it when it has none
-//! (`fontcraft_compile::preview`), so substitutions reach glyphs typed by name too. Only the
+//! (`glyphcraft_compile::preview`), so substitutions reach glyphs typed by name too. Only the
 //! features active in the tab apply: every other feature of the font is turned off, the shaper's
 //! defaults for the script included. Localized Forms turns `locl` on and sets the OpenType script
 //! and language tags. An active positional feature (`init`, `medi`, …) of a joining script is left
@@ -27,11 +27,11 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-use fontcraft_model::Font;
-use fontcraft_shaping::{FeatureSetting, MAX_FEATURES, ShapeError, ShapeRequest, ShapingFont, Tag};
+use glyphcraft_model::Font;
+use glyphcraft_shaping::{FeatureSetting, MAX_FEATURES, ShapeError, ShapeRequest, ShapingFont, Tag};
 
 use crate::text::{Item, Text};
-use fontcraft_spacing::kerning::Direction;
+use glyphcraft_spacing::kerning::Direction;
 
 /// The `locl` feature tag, which Localized Forms turns on.
 pub const LOCL: Tag = Tag::new(b"locl");
@@ -88,7 +88,7 @@ impl PreviewShaper {
             ids.entry(name.clone()).or_insert(gid);
         }
         let mut reverse = HashMap::with_capacity(private_use.len());
-        for &(cp, gid) in private_use.iter().take(fontcraft_shaping::MAX_PRIVATE_USE) {
+        for &(cp, gid) in private_use.iter().take(glyphcraft_shaping::MAX_PRIVATE_USE) {
             reverse.entry(gid).or_insert(cp);
         }
         let mut tags: Vec<Tag> = Vec::new();
@@ -289,11 +289,11 @@ impl Run {
             return;
         }
         let direction = match request.direction {
-            Direction::Ltr => fontcraft_shaping::Direction::LeftToRight,
-            Direction::Rtl => fontcraft_shaping::Direction::RightToLeft,
-            Direction::Vertical => fontcraft_shaping::Direction::TopToBottom,
+            Direction::Ltr => glyphcraft_shaping::Direction::LeftToRight,
+            Direction::Rtl => glyphcraft_shaping::Direction::RightToLeft,
+            Direction::Vertical => glyphcraft_shaping::Direction::TopToBottom,
         };
-        for script in fontcraft_shaping::script::itemize(&self.text) {
+        for script in glyphcraft_shaping::script::itemize(&self.text) {
             let Some(slice) = self.text.get(script.range.clone()) else { continue };
             let joining: Vec<FeatureSetting>;
             let features = if JOINING_SCRIPTS.iter().any(|s| script.script == Tag::new(s)) {
@@ -312,7 +312,7 @@ impl Run {
                 advances: None,
                 vertical: None,
             };
-            let mut glyphs = match fontcraft_shaping::shape(&shaper.font, &shape_request) {
+            let mut glyphs = match glyphcraft_shaping::shape(&shaper.font, &shape_request) {
                 Ok(g) => g,
                 Err(e) => {
                     error.get_or_insert_with(|| e.to_string());
@@ -320,7 +320,7 @@ impl Run {
                 }
             };
             // Back to logical order.
-            if direction == fontcraft_shaping::Direction::RightToLeft {
+            if direction == glyphcraft_shaping::Direction::RightToLeft {
                 glyphs.reverse();
             }
             let end = self.local(script.range.end);

@@ -1,4 +1,4 @@
-//! TrueType autohinting of glyphs in the font (`fontcraft_hinting::autohint_glyph`): the
+//! TrueType autohinting of glyphs in the font (`glyphcraft_hinting::autohint_glyph`): the
 //! autohinter's Snap and Stem instructions stored on the layers as TrueType instructions, which
 //! from then on count as manual ones.
 //!
@@ -13,20 +13,20 @@
 
 use std::collections::HashSet;
 
-use fontcraft_compile::Options;
-use fontcraft_compile::points::point_indexes;
-use fontcraft_hinting::control::{self, ControlInstructions};
-use fontcraft_hinting::settings::main_master;
-use fontcraft_hinting::tt::delta_column_key;
-use fontcraft_hinting::{AutoGlyph, HintSettings, PointMap, TtAutohintOptions, TtInstruction, autohint_glyph, set_tt_instructions};
-use fontcraft_model::{Font, Target};
+use glyphcraft_compile::Options;
+use glyphcraft_compile::points::point_indexes;
+use glyphcraft_hinting::control::{self, ControlInstructions};
+use glyphcraft_hinting::settings::main_master;
+use glyphcraft_hinting::tt::delta_column_key;
+use glyphcraft_hinting::{AutoGlyph, HintSettings, PointMap, TtAutohintOptions, TtInstruction, autohint_glyph, set_tt_instructions};
+use glyphcraft_model::{Font, Target};
 use serde_json::{Value, json};
 
 use super::*;
 use crate::params::{Params, TargetKind};
 
 /// Most glyphs one run hints. The autohinter bounds the work per glyph by its node limit
-/// (`fontcraft_hinting::tt_auto::MAX_AUTOHINT_NODES`).
+/// (`glyphcraft_hinting::tt_auto::MAX_AUTOHINT_NODES`).
 const MAX_GLYPHS_PER_RUN: usize = 1 << 20;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -170,7 +170,7 @@ fn hint_layers(p: &Params, font: &Font, glyphs: &[String], master: &str, setting
         match autohint_glyph(&input) {
             Ok(mut h) => {
                 out.warnings.extend(h.warnings);
-                h.instructions.extend(fontcraft_hinting::shifts_as_deltas(&h.shifts, column.as_deref(), &mut out.warnings));
+                h.instructions.extend(glyphcraft_hinting::shifts_as_deltas(&h.shifts, column.as_deref(), &mut out.warnings));
                 // Checked on a copy, so a layer that cannot take them is skipped, not the run refused.
                 if let Err(e) = set_tt_instructions(&mut layer.clone(), &h.instructions) {
                     out.skipped.push(json!({"glyph": name, "reason": e.to_string()}));

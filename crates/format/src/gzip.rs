@@ -36,7 +36,7 @@ pub fn compress(data: &[u8]) -> Vec<u8> {
 
 /// The data a gzip stream holds, at most [`MAX_BYTES`].
 pub fn decompress(bytes: &[u8]) -> Result<Vec<u8>, FormatError> {
-    let bad = |what: &str| FormatError::NotFontcraft(format!("gzip: {what}"));
+    let bad = |what: &str| FormatError::NotGlyphcraft(format!("gzip: {what}"));
     let flags = *bytes.get(3).ok_or_else(|| bad("the header is cut short"))?;
     if bytes.get(2) != Some(&8) {
         return Err(bad("not deflate-compressed"));
@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn data_round_trips_and_damage_is_caught() {
-        let data = b"{\"format\": \"fontcraft\"}\n".repeat(100);
+        let data = b"{\"format\": \"glyphcraft\"}\n".repeat(100);
         let z = compress(&data);
         assert!(is_gzip(&z) && z.len() < data.len());
         assert_eq!(decompress(&z).unwrap(), data);

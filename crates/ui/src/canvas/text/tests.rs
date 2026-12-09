@@ -9,15 +9,15 @@ use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use egui::epaint::ColorMode;
 use egui::{Color32, LayerId, Painter, Pos2, Rect, Shape};
-use fontcraft_engine::Session;
-use fontcraft_spacing::kerning::GroupSide;
-use fontcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
+use glyphcraft_engine::Session;
+use glyphcraft_spacing::kerning::GroupSide;
+use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use serde_json::{Value, json};
 
 use super::paint::{behind_shapes, cursor_shapes, glyph_shapes};
 use super::tokens::TextTokens;
 use crate::app::models::text::members_shown;
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas::camera::Camera;
 use crate::canvas::layers::PaintCx;
 use crate::canvas::paint::CanvasWords;
@@ -26,42 +26,42 @@ use crate::canvas::tools::ToolInput;
 const RECT: Rect = Rect { min: Pos2::ZERO, max: Pos2 { x: 1280.0, y: 800.0 } };
 
 /// Glyph A shown, the canvas at 0.25 points per unit.
-fn text_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn text_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
     app.drain();
     app.view.canvas = CanvasView::new(RECT, KPoint::new(300.0, 400.0), 0.25);
     app
 }
 
-fn try_post(app: &mut FontCraftApp, msg: Msg) -> Result<(), String> {
+fn try_post(app: &mut GlyphCraftApp, msg: Msg) -> Result<(), String> {
     app.status.clear();
     app.sent.push(msg);
     app.drain();
     if app.status.is_empty() { Ok(()) } else { Err(app.status.clone()) }
 }
 
-fn try_shell(app: &mut FontCraftApp, id: &str, params: Value) -> Result<(), String> {
+fn try_shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<(), String> {
     try_post(app, Msg::Shell(CommandRef::with_params(id, params)))
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     try_shell(app, id, params).unwrap_or_else(|e| panic!("{id}: {e}"));
 }
 
-fn run(app: &mut FontCraftApp, id: &str, params: Value) {
+fn run(app: &mut GlyphCraftApp, id: &str, params: Value) {
     try_post(app, Msg::run(id, params)).unwrap_or_else(|e| panic!("{id}: {e}"));
 }
 
-fn key(app: &mut FontCraftApp, key: Key, mods: Modifiers) {
+fn key(app: &mut GlyphCraftApp, key: Key, mods: Modifiers) {
     try_post(app, Msg::Tool(ToolInput::Key(KeyEvent::press(key, mods)))).unwrap();
 }
 
-fn get(app: &FontCraftApp) -> Value {
+fn get(app: &GlyphCraftApp) -> Value {
     super::reply(app)
 }
 
-fn items(app: &FontCraftApp) -> Value {
+fn items(app: &GlyphCraftApp) -> Value {
     get(app)["items"].clone()
 }
 
@@ -171,7 +171,7 @@ fn alt_arrows_move_by_word_and_cmd_up_down_to_the_ends_of_the_text() {
     try_post(&mut app, Msg::View(ViewMsg::SelectTool(super::TEXT_TOOL))).unwrap();
     shell(&mut app, "editView.setText", json!({"glyphs": ["H", "o", "space", "H", "o", "space", "H", "o"]}));
     shell(&mut app, "editView.setCursor", json!({"index": 0}));
-    let at = |app: &FontCraftApp| (get(app)["cursor"].clone(), get(app)["selection"].clone());
+    let at = |app: &GlyphCraftApp| (get(app)["cursor"].clone(), get(app)["selection"].clone());
 
     key(&mut app, Key::Right, alt);
     assert_eq!(at(&app), (json!(2), json!([2, 2])), "Alt+Right: to the end of the first word");
@@ -201,7 +201,7 @@ fn alt_arrows_move_by_word_and_cmd_up_down_to_the_ends_of_the_text() {
 fn the_text_view_width_is_in_thousandths_of_an_em() {
     use crate::app::models::text::{TEXT_VIEW_WIDTH, line_width};
 
-    let mut font = fontcraft_engine::model::Font::new("Wide");
+    let mut font = glyphcraft_engine::model::Font::new("Wide");
     font.units_per_em = 2048;
     let mut session = Session::new();
     session.add_document(font, None).unwrap();
@@ -211,11 +211,11 @@ fn the_text_view_width_is_in_thousandths_of_an_em() {
     assert_eq!(line_width(session.settings(), 2048), 1024.0);
     assert!(session.execute("settings.set", &json!({"id": TEXT_VIEW_WIDTH, "value": 0})).is_err(), "a width of nothing is refused");
 
-    let mut app = FontCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
     app.drain();
     shell(&mut app, "editView.setText", json!({"glyphs": ["A", "B", "A", "B", "A", "B", "A", "B"]}));
-    let lines = |app: &FontCraftApp| app.models.text.layout.as_ref().map_or(0, |l| l.lines.len());
+    let lines = |app: &GlyphCraftApp| app.models.text.layout.as_ref().map_or(0, |l| l.lines.len());
     assert!(lines(&app) > 1, "eight glyphs do not fit half an em");
     run(&mut app, "settings.set", json!({"id": TEXT_VIEW_WIDTH, "value": 100_000}));
     assert_eq!(lines(&app), 1, "a hundred em holds them on one line");
@@ -226,7 +226,7 @@ fn the_text_view_width_is_in_thousandths_of_an_em() {
 fn typing_keeps_the_cursor_in_view() {
     let mut app = text_app();
     try_post(&mut app, Msg::View(ViewMsg::SelectTool(super::TEXT_TOOL))).unwrap();
-    let cursor_x = |app: &FontCraftApp| {
+    let cursor_x = |app: &GlyphCraftApp| {
         let [[x, _], _] = app.models.text.cursor.expect("a cursor");
         app.view.canvas.to_screen(KPoint::new(x, 0.0)).x
     };
@@ -252,7 +252,7 @@ fn set_text_fits_the_new_text() {
 }
 
 /// A tool event at the text point (x, y), as the canvas posts it: in the edited glyph's units.
-fn pointer(app: &mut FontCraftApp, kind: PointerKind, x: f64, y: f64, mods: Modifiers) {
+fn pointer(app: &mut GlyphCraftApp, kind: PointerKind, x: f64, y: f64, mods: Modifiers) {
     let [ox, oy] = app.models.text.origin;
     try_post(app, Msg::Tool(ToolInput::Pointer(PointerEvent::new(kind, x - ox, y - oy, mods)))).unwrap();
 }
@@ -284,7 +284,7 @@ fn clicks_place_the_cursor_drags_select_and_a_double_click_edits() {
 }
 
 /// The shapes `layer` paints for `app`'s canvas.
-fn painted(app: &FontCraftApp, layer: fn(&PaintCx<'_>) -> Vec<Shape>) -> Vec<Shape> {
+fn painted(app: &GlyphCraftApp, layer: fn(&PaintCx<'_>) -> Vec<Shape>) -> Vec<Shape> {
     let painter = Painter::new(egui::Context::default(), LayerId::background(), RECT);
     let top = app.models.canvas.glyph.as_ref().map_or(0.0, |g| g.ascender);
     let words = CanvasWords::default();
@@ -351,7 +351,7 @@ fn the_text_layers_draw_the_other_glyphs_the_kerned_gaps_and_the_cursor() {
 }
 
 /// T and F in the right group T; o, c and e in the left group o.
-fn grouped_app() -> FontCraftApp {
+fn grouped_app() -> GlyphCraftApp {
     let mut app = text_app();
     run(&mut app, "kerning.setRightGroup", json!({"glyphs": ["T", "F"], "group": "T"}));
     run(&mut app, "kerning.setLeftGroup", json!({"glyphs": ["o", "c", "e"], "group": "o"}));
@@ -379,8 +379,8 @@ fn step_group_member_walks_one_side_of_the_edited_pair_through_its_group() {
     shell(&mut app, "editView.setText", json!({"glyphs": ["T", "o"]}));
     shell(&mut app, "editView.setCursor", json!({"index": 1}));
     let font = app.session.font().unwrap().clone();
-    let lefts: Vec<String> = fontcraft_spacing::kerning::members(&font, GroupSide::Left, "o").into_iter().map(str::to_string).collect();
-    let rights: Vec<String> = fontcraft_spacing::kerning::members(&font, GroupSide::Right, "T").into_iter().map(str::to_string).collect();
+    let lefts: Vec<String> = glyphcraft_spacing::kerning::members(&font, GroupSide::Left, "o").into_iter().map(str::to_string).collect();
+    let rights: Vec<String> = glyphcraft_spacing::kerning::members(&font, GroupSide::Right, "T").into_iter().map(str::to_string).collect();
     let after = |list: &[String], glyph: &str| {
         let at = list.iter().position(|g| g == glyph).unwrap();
         list[(at + 1) % list.len()].clone()
@@ -448,7 +448,7 @@ fn a_kerning_key_in_text_mode_kerns_the_pair_at_the_cursor() {
     shell(&mut app, "editView.setCursor", json!({"index": 1}));
     let mods = Modifiers { ctrl: true, alt: true, ..Modifiers::NONE };
     assert_eq!(super::input::text_mode_command(&Default::default(), Key::Left, mods), Some("kerning.increaseLeft"));
-    let revision = |app: &FontCraftApp| app.session.active().unwrap().revision;
+    let revision = |app: &GlyphCraftApp| app.session.active().unwrap().revision;
     let before = revision(&app);
     key(&mut app, Key::Left, mods);
     assert_ne!(revision(&app), before, "the pair before the cursor is kerned");
@@ -468,7 +468,7 @@ fn a_kerning_key_writes_to_the_master_the_pair_is_kerned_in() {
             m.name = "Bold".into();
             Arc::make_mut(&mut font.masters).push(m);
             for name in ["A", "V"] {
-                font.glyph_mut(name)?.layers.push(fontcraft_engine::model::Layer::new("m02", 600.0));
+                font.glyph_mut(name)?.layers.push(glyphcraft_engine::model::Layer::new("m02", 600.0));
             }
             Ok(())
         })
@@ -478,11 +478,11 @@ fn a_kerning_key_writes_to_the_master_the_pair_is_kerned_in() {
     shell(&mut app, "editView.toggleTextMode", json!({"mode": "text"}));
     assert!(app.view.text.text.set_layer(0, Some("m02")) && app.view.text.text.set_layer(1, Some("m02")));
     shell(&mut app, "editView.setCursor", json!({"index": 1}));
-    let pair = |app: &mut FontCraftApp, master: &str| {
+    let pair = |app: &mut GlyphCraftApp, master: &str| {
         app.session.query("kerning.getPair", &json!({"left": "A", "right": "V", "master": master})).unwrap()["value"].as_f64()
     };
-    let shown = |app: &FontCraftApp| app.models.text.layout.as_ref().unwrap().placed[1].kern;
-    let field = |app: &FontCraftApp| app.models.palette.info_box.kerning.as_ref().unwrap().edges[0].pair.as_ref().and_then(|p| p.value);
+    let shown = |app: &GlyphCraftApp| app.models.text.layout.as_ref().unwrap().placed[1].kern;
+    let field = |app: &GlyphCraftApp| app.models.palette.info_box.kerning.as_ref().unwrap().edges[0].pair.as_ref().and_then(|p| p.value);
     let before = pair(&mut app, &first);
     key(&mut app, Key::Left, Modifiers { ctrl: true, alt: true, shift: true, ..Modifiers::NONE });
     assert_eq!(pair(&mut app, &first), before, "the tab's master keeps its kerning");
@@ -510,7 +510,7 @@ fn the_spacing_and_kerning_keys_act_along_the_column_in_top_to_bottom_text() {
     shell(&mut app, "editView.toggleTextMode", json!({"mode": "text"}));
     shell(&mut app, "editView.setWritingDirection", json!({"direction": "ttb"}));
     shell(&mut app, "editView.setCursor", json!({"index": 1}));
-    let sides = |app: &mut FontCraftApp| {
+    let sides = |app: &mut GlyphCraftApp| {
         let m = app.session.query("spacing.getMetrics", &json!({"glyph": "V"})).unwrap();
         let side = |key: &str| m[key].as_f64().unwrap_or_else(|| panic!("{key} in {m}"));
         (side("top"), side("bottom"), side("left"))
@@ -531,7 +531,7 @@ fn the_spacing_and_kerning_keys_act_along_the_column_in_top_to_bottom_text() {
     }
     assert_eq!(sides(&mut app).2, start.2, "the horizontal metrics stay");
 
-    let kern = |app: &mut FontCraftApp, left: &str, right: &str| {
+    let kern = |app: &mut GlyphCraftApp, left: &str, right: &str| {
         let query = json!({"left": left, "right": right, "direction": "vertical"});
         app.session.query("kerning.getPair", &query).unwrap()["value"].as_f64().unwrap_or(0.0)
     };
@@ -622,7 +622,7 @@ fn a_filter_in_text_mode_changes_the_selected_glyphs() {
     let opened = crate::dialogs::form::open_command(&mut app, &json!({"dialog": "dialog.filterRoundCorners"})).unwrap();
     assert_eq!(opened["params"]["glyphs"], json!(["A", "V", "O"]));
     crate::dialogs::form::confirm(&mut app).unwrap();
-    let nodes = |app: &mut FontCraftApp, g: &str| {
+    let nodes = |app: &mut GlyphCraftApp, g: &str| {
         app.session.query("layer.inspect", &json!({"glyph": g})).unwrap()["shapes"][0]["nodes"].as_array().map_or(0, Vec::len)
     };
     for g in ["A", "V", "O"] {

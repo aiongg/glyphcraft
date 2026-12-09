@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::dock::{self, PanelId};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::sidebar::{MAX_ENTRIES, MAX_OPEN_STATES, entries_of, is_all, path_of, path_value};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -63,7 +63,7 @@ const COMMANDS: &[UiCommand] = &[
     },
 ];
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     let flag = |key: &str| -> Result<Option<bool>, String> {
         match p.get(key) {
@@ -123,19 +123,19 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 
 /// With Edit View showing and one global guide selected alone on the canvas: the guide's address and its stored
 /// filter, which the guide scope dialog opens with (`guides.globalScopeFilter`).
-fn global_guide_scope(app: &FontCraftApp) -> Option<Map<String, Value>> {
+fn global_guide_scope(app: &GlyphCraftApp) -> Option<Map<String, Value>> {
     if app.view.tabs.font_view_shows() {
         return None;
     }
     let selection = &app.tools.selection;
     let mut guides = selection.guides.iter();
     let (&r, None) = (guides.next()?, guides.next()) else { return None };
-    if r.scope != fontcraft_tools::selection::GuideScope::Global || !selection.points.is_empty() || !selection.shapes.is_empty() {
+    if r.scope != glyphcraft_tools::selection::GuideScope::Global || !selection.points.is_empty() || !selection.shapes.is_empty() {
         return None;
     }
     let font = app.session.font().ok()?;
     let scene = crate::canvas::tools::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref())?;
-    let g = fontcraft_tools::guide_drag::guide(&scene, r)?;
+    let g = glyphcraft_tools::guide_drag::guide(&scene, r)?;
     let mut given = scene.target();
     given.insert("guide".into(), json!({"scope": r.scope.as_str(), "index": r.index}));
     given.insert("filter".into(), json!(g.filter.clone().unwrap_or_default()));
@@ -144,7 +144,7 @@ fn global_guide_scope(app: &FontCraftApp) -> Option<Map<String, Value>> {
 
 /// The command Info for Selection stands for in Edit View's edit mode: Smart Component Settings with a smart component
 /// selected, Smart Glyph Settings with nothing selected in a smart glyph (one with properties, or named for one).
-fn smart_settings(app: &FontCraftApp) -> Option<&'static str> {
+fn smart_settings(app: &GlyphCraftApp) -> Option<&'static str> {
     if app.view.tabs.font_view_shows() || crate::canvas::text::text_mode(&app.view) {
         return None;
     }
@@ -160,7 +160,7 @@ fn smart_settings(app: &FontCraftApp) -> Option<&'static str> {
     crate::canvas::smart::any_smart(font, layer.parts(target.side).shapes, &selection.shapes).then_some("smartComponent.showSettings")
 }
 
-fn select_entries(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn select_entries(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let list = p.get("entries").and_then(Value::as_array).ok_or("`entries` must be a list of sidebar paths")?;
     if list.len() > MAX_ENTRIES {
         return Err(format!("`entries` holds {} paths; at most {MAX_ENTRIES} are allowed", list.len()));
@@ -204,7 +204,7 @@ fn select_entries(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
 /// Shift-click on `clicked`: the entries of its section from the last one selected there to it, in the order the
 /// sidebar lists them, with the other sections' entries kept. Without a selected entry in that section, the clicked
 /// one is added.
-fn range(app: &FontCraftApp, current: &[Vec<String>], clicked: &[String]) -> Vec<Vec<String>> {
+fn range(app: &GlyphCraftApp, current: &[Vec<String>], clicked: &[String]) -> Vec<Vec<String>> {
     let section = clicked.first().cloned().unwrap_or_default();
     let mut next = current.to_vec();
     let Some(anchor) = current.iter().rev().find(|c| c.first() == Some(&section)).cloned() else {
@@ -226,7 +226,7 @@ fn range(app: &FontCraftApp, current: &[Vec<String>], clicked: &[String]) -> Vec
 
 /// Makes `entries` Font View's sidebar selection once the engine has accepted the query they make, and deselects
 /// the glyphs the view no longer shows. A refused query changes nothing.
-fn apply(app: &mut FontCraftApp, entries: Vec<Vec<String>>) -> Result<(), String> {
+fn apply(app: &mut GlyphCraftApp, entries: Vec<Vec<String>>) -> Result<(), String> {
     let value = (!entries.is_empty()).then(|| Value::Array(entries.iter().map(|p| path_value(p)).collect()));
     let mut query = Map::new();
     if let Some(v) = &value {

@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::{Font, Glyph, GlyphInfo, param_flag};
+use glyphcraft_model::{Font, Glyph, GlyphInfo, param_flag};
 
 /// Seconds since the Unix epoch, or `None` when the time is not known.
 pub type Clock = Arc<dyn Fn() -> Option<i64> + Send + Sync>;

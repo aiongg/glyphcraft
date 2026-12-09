@@ -76,10 +76,10 @@ use craft::ui::dialog::DialogHost;
 use serde_json::Value;
 
 use self::spec::{DialogSpec, Fields};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// Opens and answers one kind of dialog.
-pub type Module = fn(&mut DialogHost, &mut FontCraftApp);
+pub type Module = fn(&mut DialogHost, &mut GlyphCraftApp);
 
 /// Every dialog module.
 pub const MODULES: &[Module] = &[
@@ -147,7 +147,7 @@ pub const SPECS: &[&[DialogSpec]] = &[
 ];
 
 /// Runs every dialog module for this pass.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     for module in MODULES {
         module(host, app);
     }
@@ -199,7 +199,7 @@ fn generated_id(command: &str) -> String {
 /// The filter commands in the Filter menu that take parameters, with their labels.
 fn filters_with_params() -> Vec<(&'static str, &'static str)> {
     let entries = filter_list();
-    fontcraft_engine::command_specs()
+    glyphcraft_engine::command_specs()
         .iter()
         .filter(|c| c.id.starts_with("filter.") && c.menu == ["Filter"])
         .filter(|c| {
@@ -214,7 +214,7 @@ fn filters_with_params() -> Vec<(&'static str, &'static str)> {
 /// The entries of `filter.list`. It reads no document, so a scratch session answers it and the app's session (perhaps
 /// inside an interaction) is left alone.
 fn filter_list() -> Vec<Value> {
-    let mut scratch = fontcraft_engine::Session::new();
+    let mut scratch = glyphcraft_engine::Session::new();
     let Ok(all) = scratch.execute("filter.list", &Value::Null) else { return Vec::new() };
     all.get("filters").and_then(Value::as_array).cloned().unwrap_or_default()
 }

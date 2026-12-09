@@ -1,7 +1,7 @@
 //! Path menu and the headless forms of the drawing tools.
 
-use fontcraft_geom::round_point;
-use fontcraft_model::{Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_geom::round_point;
+use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 use super::*;

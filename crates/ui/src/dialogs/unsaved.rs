@@ -8,13 +8,13 @@ use craft::ui::runtime::commands::CommandRef;
 use serde_json::json;
 
 use crate::app::close::{Answer, Item, Purpose};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 /// The question as the dialog shows it: the document and how many are left.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Shown(Option<(Item, usize)>);
 
-fn post(app: &mut FontCraftApp, answer: Answer) {
+fn post(app: &mut GlyphCraftApp, answer: Answer) {
     let word = match answer {
         Answer::Save => "save",
         Answer::DontSave => "dontSave",
@@ -24,7 +24,7 @@ fn post(app: &mut FontCraftApp, answer: Answer) {
     app.sent.push(Msg::Shell(CommandRef::with_params("window.closePrompt", json!({ "answer": word }))));
 }
 
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(result) = host.take::<UnsavedChangesDialog>() {
         app.view.unsaved_shown = Shown::default();
         let answer = match result {

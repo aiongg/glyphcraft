@@ -1,8 +1,8 @@
 //! Small plane-geometry helpers the tools share. Every function accepts any input, NaN
 //! included, and answers without panicking.
 
-use fontcraft_geom::Point;
-use fontcraft_model::MAX_COORDINATE;
+use glyphcraft_geom::Point;
+use glyphcraft_model::MAX_COORDINATE;
 
 /// Both coordinates are numbers within the model's coordinate limit.
 pub fn usable(p: Point) -> bool {

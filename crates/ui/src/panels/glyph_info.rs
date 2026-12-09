@@ -34,24 +34,24 @@ use crate::shell::glyph_info::{Column, MAX_QUERY_CHARS, MAX_ROWS};
 craft::ui::words! {
     /// The words of the Glyph Info panel.
     pub struct GlyphInfoWords {
-        search: "fontcraftGlyphInfo.search" = "Search name, character or code point";
-        table: "fontcraftGlyphInfo.table" = "Glyph data";
-        none: "fontcraftGlyphInfo.none" = "No matches";
-        name: "fontcraftGlyphInfo.name" = "Name";
-        unicode: "fontcraftGlyphInfo.unicode" = "Unicode";
-        category: "fontcraftGlyphInfo.category" = "Category";
-        sub_category: "fontcraftGlyphInfo.subCategory" = "Subcategory";
-        script: "fontcraftGlyphInfo.script" = "Script";
-        description: "fontcraftGlyphInfo.description" = "Description";
+        search: "glyphcraftGlyphInfo.search" = "Search name, character or code point";
+        table: "glyphcraftGlyphInfo.table" = "Glyph data";
+        none: "glyphcraftGlyphInfo.none" = "No matches";
+        name: "glyphcraftGlyphInfo.name" = "Name";
+        unicode: "glyphcraftGlyphInfo.unicode" = "Unicode";
+        category: "glyphcraftGlyphInfo.category" = "Category";
+        sub_category: "glyphcraftGlyphInfo.subCategory" = "Subcategory";
+        script: "glyphcraftGlyphInfo.script" = "Script";
+        description: "glyphcraftGlyphInfo.description" = "Description";
         /// After the number of matches.
-        matches: "fontcraftGlyphInfo.matches" = "matches";
+        matches: "glyphcraftGlyphInfo.matches" = "matches";
         /// After the number of selected rows.
-        selected: "fontcraftGlyphInfo.selected" = "selected";
+        selected: "glyphcraftGlyphInfo.selected" = "selected";
         /// Before the row limit when the search found more rows than the table lists.
-        first: "fontcraftGlyphInfo.first" = "The first";
-        add: "fontcraftGlyphInfo.add" = "Add to Font";
-        add_tip: "fontcraftGlyphInfo.addTip" = "Add the selected glyphs to the font";
-        no_font: "fontcraftGlyphInfo.noFont" = "Open a font first";
+        first: "glyphcraftGlyphInfo.first" = "The first";
+        add: "glyphcraftGlyphInfo.add" = "Add to Font";
+        add_tip: "glyphcraftGlyphInfo.addTip" = "Add the selected glyphs to the font";
+        no_font: "glyphcraftGlyphInfo.noFont" = "Open a font first";
     }
 }
 

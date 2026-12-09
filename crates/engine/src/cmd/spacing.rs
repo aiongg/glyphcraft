@@ -4,9 +4,9 @@
 //! [`set_metric`]. Behaviour notes: `docs/spec/08-spacing-kerning.md`
 //! § 1 and § 2.
 
-use fontcraft_model::guide_follow::{BothGuides, follow_width};
-use fontcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MetricsKeys};
-use fontcraft_spacing::{self as spacing, Entry, Field, Scope, WIDTH_RANGE};
+use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MetricsKeys};
+use glyphcraft_spacing::{self as spacing, Entry, Field, Scope, WIDTH_RANGE};
 use serde_json::{Map, Value, json};
 
 use super::common::in_range;
@@ -275,7 +275,7 @@ fn set_offset(p: &Params, font: &mut Font, name: &str, layer: &str, field: Field
             }
         }
     }
-    let derived = fontcraft_components::metrics::derived_metrics(font, name, layer).ok().flatten();
+    let derived = glyphcraft_components::metrics::derived_metrics(font, name, layer).ok().flatten();
     Ok(derived.and_then(|d| match field {
         Field::Left => d.lsb,
         Field::Right => d.rsb,
@@ -394,7 +394,7 @@ fn get_derived_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     if !spacing::derives_metrics(font, l) {
         return Ok(out);
     }
-    let derived = match fontcraft_components::metrics::derived_metrics(font, name, &id) {
+    let derived = match glyphcraft_components::metrics::derived_metrics(font, name, &id) {
         Ok(Some(d)) => d,
         Ok(None) => return Ok(out),
         Err(e) => {

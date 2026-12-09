@@ -1,4 +1,4 @@
-//! `ToolBridge`: the canvas's active tool. It turns what craft's `ToolHost` hands it into `fontcraft_tools` events in
+//! `ToolBridge`: the canvas's active tool. It turns what craft's `ToolHost` hands it into `glyphcraft_tools` events in
 //! the edited glyph's font units and posts them as `Msg::Tool`; the toolbox runs in `drain` (`super::apply`).
 //!
 //! The press, drags and release of the primary button are the toolbox's `down`, `drag` and `up`; a second press in a
@@ -9,7 +9,7 @@ use craft::behavior::{CancelReason, PointerButton};
 use craft::keymap::{Chord, Key as CKey, Mods};
 use craft::ui::canvas::{CanvasTool, ToolAction, ToolClaims, ToolContext, ToolKey, ToolPath, ToolPointer};
 use craft::ui::primitives::Draw;
-use fontcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
+use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 
 use super::ToolInput;
 use crate::app::Msg;
@@ -240,6 +240,6 @@ impl ActiveTool for ToolBridge {
     }
 
     fn set_tool(&mut self, tool: &'static str) {
-        self.instructor = tool == fontcraft_tools::tt_instructor::ID;
+        self.instructor = tool == glyphcraft_tools::tt_instructor::ID;
     }
 }

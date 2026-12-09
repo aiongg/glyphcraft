@@ -59,7 +59,7 @@ tab text and start editing it). Offset edits do nothing while the component is a
 - Escape leaves the field without moving to another;
 - Up/Down change the value by 1, with Shift by 10.
 
-**How FontCraft builds it (M3.15, our choices where the handbook is silent).**
+**How GlyphCraft builds it (M3.15, our choices where the handbook is silent).**
 
 - The selection part sits at the foot of the canvas, centred, and shows only while something
   is selected; the glyph part is M5.
@@ -73,7 +73,7 @@ tab text and start editing it). Offset edits do nothing while the component is a
 
 **Unicode browser.** The arrow next to the Unicode value opens the code point in an external
 app (UnicodeChecker in the reference). If the app is missing, the reference shows a download
-link; the first launch needs an OS permission. FontCraft must choose a portable equivalent.
+link; the first launch needs an OS permission. GlyphCraft must choose a portable equivalent.
 
 ## Zooming and panning
 
@@ -93,7 +93,7 @@ link; the first launch needs an OS permission. FontCraft must choose a portable 
 The zoom value is the size in display points at which 1000 units are drawn (300 means a
 500-unit path is 150 points long; actual size is 1000). A display point is density independent.
 
-FontCraft's view commands take positions in the edited glyph's font units. `view.scrollTo`
+GlyphCraft's view commands take positions in the edited glyph's font units. `view.scrollTo`
 `{x, y}` names the point shown at the window's centre and `{dx, dy}` moves the content by screen
 points; `view.zoomToRect` fits a rectangle with 8% of the window free on each side, as
 `view.zoomToActiveLayer` does. The wheel and gestures run the same commands.
@@ -162,7 +162,7 @@ Rules:
 - Assigning the font to itself, or selecting all glyphs and running Selection to Background,
   snapshots the current outlines for later comparison.
 
-FontCraft's rules where the handbook says nothing (our decisions):
+GlyphCraft's rules where the handbook says nothing (our decisions):
 
 | Command | Rule |
 |---|---|
@@ -173,7 +173,7 @@ FontCraft's rules where the handbook says nothing (our decisions):
 | Assign Background | Writes the master layers' backgrounds. Masters are matched by name, then by position; a source with fewer masters gives its first. Without `file` the source is the open font itself |
 | All of them | With one glyph, a locked glyph or a missing layer is an error. With a `glyphs` list (Font View) such glyphs are skipped and listed in `skipped` |
 
-How FontCraft draws the background and other layers (our decisions):
+How GlyphCraft draws the background and other layers (our decisions):
 
 - Show Background draws the background's paths and components as a thin red outline behind the
   edited layer and the filled glyphs. Show Nodes › In Background adds its nodes and handles, drawn
@@ -247,7 +247,7 @@ much text. Controls: style pop-up (`textPreview.setStyle`), size field
 Insert Pattern (`textPreview.insertPattern`, Cmd+Ctrl+Alt+P).
 
 The reference shapes this text with the operating system's engine, so it is a true preview of
-all features, and draws unsupported characters in a fallback font. Until M8, FontCraft lays the
+all features, and draws unsupported characters in a fallback font. Until M8, GlyphCraft lays the
 text out with the Edit View text layout (Unicode mapping, the document's kerning, the writing
 direction) and draws characters the font lacks in the interface font (the owner's decision,
 `docs/plans/M5.md` § 7 question 6). A shaping engine comes with M8's features.
@@ -306,7 +306,7 @@ How `measure.ruler` finds crossings (our design):
   line crosses all of them. Their outlines are merged together, so glyphs that touch or overlap
   measure as one shape. Each crossing names the placement it belongs to.
 
-How FontCraft's Measurement tool behaves (our decisions where the handbook is silent):
+How GlyphCraft's Measurement tool behaves (our decisions where the handbook is silent):
 
 - The labels and the ruler cover every glyph of the tab's text, at most the 200 nearest the edited
   glyph. Past 500,000 outline elements in all, the farthest glyphs are left out (`truncated`);
@@ -360,7 +360,7 @@ arrow keys move the selected ones by 1, Shift 10, Cmd 100 units (`annotation.mov
 removes them (`annotation.delete`). Data commands: `annotation.add`, `annotation.update`,
 `annotation.list`.
 
-How FontCraft stores and edits them (our decisions where the handbook is silent):
+How GlyphCraft stores and edits them (our decisions where the handbook is silent):
 
 | Type | Stored as | Values | Default from `annotation.add` |
 |---|---|---|---|
@@ -391,7 +391,7 @@ gives no sizes):
   every zoom.
 - A circle's position is its centre; its handle is the bottom of the circle, and dragging it
   sets the diameter to twice the handle's distance from the centre.
-- Plus and minus signs are 16 points across on screen. A type FontCraft does not know is drawn
+- Plus and minus signs are 16 points across on screen. A type GlyphCraft does not know is drawn
   as a dot with its name.
 - A click on empty canvas with a drawing sub-tool runs `annotation.add` with the command's
   defaults. A click on an existing annotation selects it instead, with any sub-tool. Dragging an
@@ -427,7 +427,7 @@ their image. Images are skipped at export unless a bitmap colour font (sbix) is 
 **Masters.** Edit View draws in the selected master. `view.selectMaster`: Cmd+1 to Cmd+9 or
 the master icons in the toolbar. Picking a master layer in the Layers palette changes only the
 edited or selected glyphs.
-FontCraft: the master belongs to the tab, and a new tab takes the master of the tab it was
+GlyphCraft: the master belongs to the tab, and a new tab takes the master of the tab it was
 opened from. Selecting a master drops the per-glyph layers chosen in the Layers section. The
 toolbar icons wait for M9. See `docs/spec/04-palette.md` › Layers for the active layer.
 
@@ -522,7 +522,7 @@ the active Edit View tab and is blank otherwise.
     arrow at 45°. `annotation.add` applies them when the caller gives no value, so a tool click
     and the command give the same annotation. The Annotation tool's key is `A`, as its row says.
 12. Image crop: coordinate space of the stored rectangle; meaning of "layer bounds"; whether a
-    layer can hold more than one image; which formats FontCraft decodes natively (PDF, PSD).
+    layer can hold more than one image; which formats GlyphCraft decodes natively (PDF, PSD).
     **Answered for M11 (format, ours):** the crop is stored as origin and size, taken in image
     pixels from the bottom-left corner; layer bounds are 0 to the advance width by descender to
     ascender; a layer holds one image (Add Image replaces it), and the version 4 format's image

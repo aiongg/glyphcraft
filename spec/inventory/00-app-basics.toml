@@ -1,6 +1,6 @@
 # Application-wide commands and rules that no handbook chapter owns: the Edit menu's undo and
 # clipboard commands, closing and quitting, and the commands agents use to discover the others.
-# Written for FontCraft on 2026-10-07. The menu items and shortcuts are the platform conventions
+# Written for GlyphCraft on 2026-10-07. The menu items and shortcuts are the platform conventions
 # every document app follows (status "memory": to be checked against the running reference app);
 # the agent-facing commands are our own design (status "inferred").
 
@@ -13,7 +13,7 @@ kind = "engine"
 params = "{} → {undone: label, revision}"
 area = "ui-chrome"
 milestone = "M0"
-summary = "Reverts the last change of the active document and moves it to the redo list. FontCraft keeps one history per document; the reference keeps one per glyph, with font-level changes outside it (docs/spec/00-open-decisions.md, D4)."
+summary = "Reverts the last change of the active document and moves it to the redo list. GlyphCraft keeps one history per document; the reference keeps one per glyph, with font-level changes outside it (docs/spec/00-open-decisions.md, D4)."
 ref = "platform convention"
 status = "memory"
 guesses = [
@@ -122,7 +122,7 @@ milestone = "M3"
 summary = "Inserts a JSON fragment, SVG or PDF into the layer at the original coordinates (or at `at`), rounds them to the grid (paste.roundsToGrid) and reports when the result lies far outside the glyph box (paste.outOfBoundsCorrection): more than half an em outside it, with the move that brings the box's bottom left to the origin as the suggested correction (our choices; the handbook gives neither). Paste Special and Paste After are separate commands (edit.pasteSpecial, edit.pasteAfter). The handbook names Edit › Paste for outlines from vector apps (paste.vectorOutlines); the flavours are our design."
 ref = "Edit View › Duplicating Paths; Import & Export › Vector Drawing Applications"
 status = "inferred"
-notes = "Shell (M3.8): Cmd+V in Edit View runs this with the system clipboard's text as `text` on the edited layer, as the person's run, so dialog.pastedOutlineBounds can follow. Edit › Paste asks the platform for the clipboard text first. In Font View, Cmd+V runs it with the clipboard text when that text holds copied glyphs (from this document or another); other text is not pasted there, and the status bar says why. Clipboard text over 16 MiB is refused with a message. `pdf` is a drawing app's PDF clipboard data as base64, read by `fontcraft-io-pdf` (first page, outlines only, a stroked path's line width kept as its stroke width); over 64 MiB it is refused with a message, and io-pdf's own limits refuse hostile files. On the canvas the desktop window reads the system clipboard's PDF (`ClipboardFlavours` in `crates/ui/src/app/clipboard.rs`; the desktop app reads it in `apps/fontcraft/src/clipboard/`, through the system clipboard's own interface on Windows and macOS, and through `wl-paste` or `xclip` on Linux and BSD) and passes it as `pdf` when the clipboard's text is neither our fragment nor SVG, and when Edit › Paste or the paste key finds no text. The read runs off the window's thread; a later frame pastes into the glyph that was edited when the read started, or pastes the text when the clipboard holds no PDF. Paste Special and Font View never read the PDF. The browser has no reader and pastes text only."
+notes = "Shell (M3.8): Cmd+V in Edit View runs this with the system clipboard's text as `text` on the edited layer, as the person's run, so dialog.pastedOutlineBounds can follow. Edit › Paste asks the platform for the clipboard text first. In Font View, Cmd+V runs it with the clipboard text when that text holds copied glyphs (from this document or another); other text is not pasted there, and the status bar says why. Clipboard text over 16 MiB is refused with a message. `pdf` is a drawing app's PDF clipboard data as base64, read by `glyphcraft-io-pdf` (first page, outlines only, a stroked path's line width kept as its stroke width); over 64 MiB it is refused with a message, and io-pdf's own limits refuse hostile files. On the canvas the desktop window reads the system clipboard's PDF (`ClipboardFlavours` in `crates/ui/src/app/clipboard.rs`; the desktop app reads it in `apps/glyphcraft/src/clipboard/`, through the system clipboard's own interface on Windows and macOS, and through `wl-paste` or `xclip` on Linux and BSD) and passes it as `pdf` when the clipboard's text is neither our fragment nor SVG, and when Edit › Paste or the paste key finds no text. The read runs off the window's thread; a later frame pastes into the glyph that was edited when the read started, or pastes the text when the clipboard holds no PDF. Paste Special and Font View never read the PDF. The browser has no reader and pastes text only."
 guesses = [
   "Paste reads our JSON clipboard format, SVG or PDF; which other clipboard data the reference accepts is not documented.",
   "A pasted PDF keeps one font unit per point with its page's bottom-left corner on the glyph's origin, as a pasted SVG keeps its own coordinates; pasting a PDF of known geometry from a drawing app into the reference would settle it.",
@@ -173,7 +173,7 @@ guesses = [
 
 [[command]]
 id = "app.quit"
-label = "Quit FontCraft"
+label = "Quit GlyphCraft"
 menu = ["File"]
 shortcut = "Cmd+Q"
 kind = "ui"
@@ -183,7 +183,7 @@ milestone = "M14"
 summary = "Quits after asking about each document with unsaved changes. Background saves and exports finish first."
 ref = "platform convention"
 status = "inferred"
-notes = "M14.3: the menu item (File › Quit FontCraft in the window's menu bar), Cmd+Q and `ui.menu.invoke` open window.closePrompt when a document or project has unsaved changes, and quit at once when none has. On macOS the app menu's Quit closes the window, which asks the same question (craft-quit's app menu); a close the app lets through quits through the platform. Run as a command, it refuses unsaved work unless discard is true, naming the documents; discard leaves only the work unsaved at that moment, and work changed before the window closes is asked about. Once the app decided to quit, control requests wait, so none changes a document the window then closes with. Saves and exports run on the window's thread, so none is running when the command runs."
+notes = "M14.3: the menu item (File › Quit GlyphCraft in the window's menu bar), Cmd+Q and `ui.menu.invoke` open window.closePrompt when a document or project has unsaved changes, and quit at once when none has. On macOS the app menu's Quit closes the window, which asks the same question (craft-quit's app menu); a close the app lets through quits through the platform. Run as a command, it refuses unsaved work unless discard is true, naming the documents; discard leaves only the work unsaved at that moment, and work changed before the window closes is asked about. Once the app decided to quit, control requests wait, so none changes a document the window then closes with. Saves and exports run on the window's thread, so none is running when the command runs."
 guesses = [
   "Quit is listed at the end of the File menu in the window's own menu bar on every platform; on macOS it is also in the app menu.",
 ]
@@ -225,14 +225,14 @@ params = "{answer?: \"proceed\" | \"cancel\", faces?: [number], smartComponents?
 area = "import-export"
 milestone = "M1"
 summary = "The question a person's Save, Save As or Export UFO asks before it leaves data out (roundtrip.lossReport), or File › Open… asks about the fonts of a collection (ttc.open). With `answer`, answers it as its buttons do. Nothing is written or opened before the answer, and a request that names the file command never asks."
-ref = "FontCraft addition"
+ref = "GlyphCraft addition"
 status = "docs"
 
 [[behavior]]
 id = "window.titleShowsDocument"
 area = "ui-chrome"
 milestone = "M14"
-summary = "The window title names the active document and says Edited while it has unsaved changes: \"Name — Edited\". Off macOS the app's name follows (\"Name — Edited — FontCraft\"); with no document open the title is \"FontCraft\"."
+summary = "The window title names the active document and says Edited while it has unsaved changes: \"Name — Edited\". Off macOS the app's name follows (\"Name — Edited — GlyphCraft\"); with no document open the title is \"GlyphCraft\"."
 ref = "platform convention"
 status = "inferred"
 guesses = [
@@ -244,20 +244,20 @@ observe = [
 
 [[command]]
 id = "app.about"
-label = "About FontCraft"
+label = "About GlyphCraft"
 menu = ["Help"]
 shortcut = ""
 kind = "ui"
 params = "{} show the version, the graphics backend and the licences"
 area = "ui-chrome"
 milestone = "M14"
-summary = "Shows the version, the licences of FontCraft and of everything it ships, and the graphics adapter in use."
+summary = "Shows the version, the licences of GlyphCraft and of everything it ships, and the graphics adapter in use."
 ref = "platform convention"
 status = "inferred"
-notes = "M14.4c, `crates/ui/src/dialogs/about.rs`, from Help › About FontCraft (Help on every platform): the name, a one-line description, the version, a graphics line and the licences: NOTICE as written, then a line per row of the ASSETS.md table (path, author, licence), both read in at compile time, in a list sixteen lines high that scrolls. The graphics line names wgpu, the only renderer the window is built with; it would add the backend and adapter, but the framework's app runner passes neither its creation context nor its frame to the app (eframe only logs the adapter), so on the desktop it says the adapter is not reported, and on the web that it draws in the browser with WebGPU or WebGL. A plain dialog of the window replaces the framework's About dialog, which has no room for a scrolling list."
+notes = "M14.4c, `crates/ui/src/dialogs/about.rs`, from Help › About GlyphCraft (Help on every platform): the name, a one-line description, the version, a graphics line and the licences: NOTICE as written, then a line per row of the ASSETS.md table (path, author, licence), both read in at compile time, in a list sixteen lines high that scrolls. The graphics line names wgpu, the only renderer the window is built with; it would add the backend and adapter, but the framework's app runner passes neither its creation context nor its frame to the app (eframe only logs the adapter), so on the desktop it says the adapter is not reported, and on the web that it draws in the browser with WebGPU or WebGL. A plain dialog of the window replaces the framework's About dialog, which has no room for a scrolling list."
 guesses = [
   "The licences are listed in full inside the About dialog rather than in a separate Acknowledgements window; the reference app's About window is not described in the sources.",
-  "About FontCraft sits in the Help menu on every platform: the window has no macOS application menu to put it in, where the reference app keeps it; a macOS build with the native menu bar would move it there.",
+  "About GlyphCraft sits in the Help menu on every platform: the window has no macOS application menu to put it in, where the reference app keeps it; a macOS build with the native menu bar would move it there.",
 ]
 
 [[command]]
@@ -287,7 +287,7 @@ params = "{} → {documents: [{index, active, title, path, modified, revision, f
 area = "automation"
 milestone = "M0"
 summary = "Summarises the open documents. `revision` grows with every change, so an agent can tell whether a document changed since it last looked, whoever changed it."
-ref = "FontCraft design (docs/control-protocol.md)"
+ref = "GlyphCraft design (docs/control-protocol.md)"
 status = "inferred"
 own = true
 
@@ -301,7 +301,7 @@ params = "{label?: string, steps: [{command: id, params?: object}]} → {results
 area = "automation"
 milestone = "M1"
 summary = "Runs several commands as one transaction and one undo step: if any step fails, none of them takes effect. The building block of actions, scripts and multi-step agent edits."
-ref = "FontCraft design, following the sibling apps"
+ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
 own = true
 
@@ -315,7 +315,7 @@ params = "{index?: number, path?: string} make an open document the active one, 
 area = "ui-chrome"
 milestone = "M1"
 summary = "Makes another open document the one commands act on, chosen by its position among the open documents or by its file. The Window menu's rows and the document pop-up run it (window.documentsMenu); agents call it to switch between fonts. The window shows the document with the tabs, the tab in front and the Font View selection it had when it was last shown."
-ref = "FontCraft design, following the sibling apps"
+ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
 own = true
 
@@ -329,11 +329,11 @@ params = "{} → {title, index}"
 area = "ui-chrome"
 milestone = "M14"
 summary = "Makes the open document after the active one, in the order they were opened, the active one; after the last comes the first. With one document open it stays active."
-ref = "FontCraft design; macOS's key for the next window of an app"
+ref = "GlyphCraft design; macOS's key for the next window of an app"
 status = "inferred"
 own = true
 guesses = [
-  "FontCraft shows every document in one window, so the key that steps through an app's windows on macOS steps through the documents. Off macOS Cmd is Ctrl. macOS itself may take the key before an app with one window sees it; the menu row works there.",
+  "GlyphCraft shows every document in one window, so the key that steps through an app's windows on macOS steps through the documents. Off macOS Cmd is Ctrl. macOS itself may take the key before an app with one window sees it; the menu row works there.",
   "The key steps through fonts; projects are reached from the Window menu and the document pop-up.",
 ]
 observe = [
@@ -350,7 +350,7 @@ params = "{} → {title, index}"
 area = "ui-chrome"
 milestone = "M14"
 summary = "Makes the open document before the active one the active one; before the first comes the last."
-ref = "FontCraft design; macOS's key for the previous window of an app"
+ref = "GlyphCraft design; macOS's key for the previous window of an app"
 status = "inferred"
 own = true
 
@@ -364,10 +364,10 @@ params = "{key?: string, answer?: \"recover\" | \"discard\" | \"later\"} → {pe
 area = "ui-chrome"
 milestone = "M14"
 summary = "Copies of documents with unsaved changes are kept in a recovery folder of the app's own while they are open: at most every 30 seconds, and when the window loses the focus. Saving or closing a document, or closing the window after answering for it, removes its copy. After a run that ended any other way, the next start asks about each copy it left, with the time it was written: Recover opens it as a document with unsaved changes, Discard removes it, Escape keeps it for the next start. No copy is ever written into the user's own file, and a recovered document's Save asks before it replaces that file. A copy that cannot be written is reported once, tried again every 30 seconds and stops nothing."
-ref = "FontCraft design, following the sibling apps"
+ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
 own = true
-notes = "FontCraft (M14.24): crates/ui/src/app/recovery.rs decides, apps/fontcraft/src/recovery.rs writes on a thread of its own, through the framework's recovery store, whose lock per run keeps two windows apart. At most 32 documents and 2 GB; a copy first asked about more than 14 days ago and not written since is removed, one never asked about is kept. Only plain files of the app's own names are offered, removed or written. Projects have no copies, and the browser build keeps none."
+notes = "GlyphCraft (M14.24): crates/ui/src/app/recovery.rs decides, apps/glyphcraft/src/recovery.rs writes on a thread of its own, through the framework's recovery store, whose lock per run keeps two windows apart. At most 32 documents and 2 GB; a copy first asked about more than 14 days ago and not written since is removed, one never asked about is kept. Only plain files of the app's own names are offered, removed or written. Projects have no copies, and the browser build keeps none."
 guesses = [
   "The interval of 30 seconds, the limits and the folder (the platform's state folder) are ours; the reference leaves recovery to the system's versioned documents.",
   "Each copy is asked about in a question of its own with its age, rather than in one list.",
@@ -386,7 +386,7 @@ params = "{path: string, original?: string, title?: string} → {title, path, gl
 area = "import-export"
 milestone = "M14"
 summary = "Opens a copy of unsaved work as a document with unsaved changes. Save goes to the file the work came from, and is refused until it is forced, since that file may hold something else by now. The file as it is when the work is recovered is what later changes on disk are told from; one that cannot be read then is compared with nothing. Glyph data beside it is read, as when it is opened. When that file is open already, the copy opens without a file."
-ref = "FontCraft design"
+ref = "GlyphCraft design"
 status = "inferred"
 own = true
 
@@ -395,12 +395,12 @@ id = "window.documentsMenu"
 area = "ui-chrome"
 milestone = "M14"
 summary = "The Window menu ends with the open documents: the fonts in the order they were opened, then the projects. The active font is checked, a document with unsaved changes says Edited after its name, and names that repeat show their folder. Choosing a font shows it; choosing a project shows it in the Project panel. While two or more documents are open, a button at the title bar's end opens the same list."
-ref = "FontCraft design; platform convention"
+ref = "GlyphCraft design; platform convention"
 status = "inferred"
 own = true
 guesses = [
   "The menu lists 32 documents itself and the rest in a More Documents submenu; no source says how long the reference's Window menu grows.",
-  "The document pop-up is ours: the reference shows a window per document, FontCraft one window.",
+  "The document pop-up is ours: the reference shows a window per document, GlyphCraft one window.",
 ]
 observe = [
   "Open the Window menu with three fonts open, one of them changed: note their order, the check mark and how the changed one is marked.",
@@ -411,7 +411,7 @@ id = "file.openTwiceActivates"
 area = "import-export"
 milestone = "M1"
 summary = "Opening a file that is already open makes its document the active one instead of opening a second copy, so two documents never write the same file."
-ref = "FontCraft design"
+ref = "GlyphCraft design"
 status = "inferred"
 
 [[behavior]]
@@ -419,7 +419,7 @@ id = "commands.batchIsOneUndoStep"
 area = "automation"
 milestone = "M1"
 summary = "The edits of all steps of a command batch are one undo step per document they changed, labelled with the batch's label. Undo and redo cannot be steps of a batch."
-ref = "FontCraft design"
+ref = "GlyphCraft design"
 status = "inferred"
 own = true
 
@@ -428,7 +428,7 @@ id = "commands.failedCommandChangesNothing"
 area = "automation"
 milestone = "M0"
 summary = "A command that returns an error leaves every document, its history and the journal exactly as they were. The engine snapshots before each top-level command and restores on error or on an internal failure."
-ref = "FontCraft design (docs/architecture.md › Commands)"
+ref = "GlyphCraft design (docs/architecture.md › Commands)"
 status = "inferred"
 own = true
 
@@ -446,7 +446,7 @@ id = "commands.explicitTargets"
 area = "automation"
 milestone = "M0"
 summary = "Every engine command can name what it acts on (glyphs, layer, nodes, paths) in its parameters. The UI fills those from its selection; agents and the CLI pass them. No engine command depends on UI state."
-ref = "FontCraft design (docs/architecture.md › Commands)"
+ref = "GlyphCraft design (docs/architecture.md › Commands)"
 status = "inferred"
 own = true
 
@@ -455,7 +455,7 @@ id = "commands.queriesNotJournaled"
 area = "automation"
 milestone = "M0"
 summary = "Commands that only read are queries: they are not recorded in the journal and do not create undo steps."
-ref = "FontCraft design"
+ref = "GlyphCraft design"
 status = "inferred"
 own = true
 
@@ -464,7 +464,7 @@ id = "shortcuts.platformMapping"
 area = "ui-chrome"
 milestone = "M14"
 summary = "Shortcuts are stored in Mac notation. On Windows and Linux, Cmd maps to Ctrl and Alt stays Alt; a shortcut that already uses Ctrl together with Cmd gets a documented alternative, since the two would collide. The mapping table lives with the shortcut editor."
-ref = "FontCraft design, following the sibling apps"
+ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
 
 [[command]]
@@ -477,7 +477,7 @@ params = "{dialog: id | command: id, params?: {…}} → the open dialog as ui.d
 area = "ui-chrome"
 milestone = "M3"
 summary = "Opens a command's dialog, by the dialog's id or by the command it runs. Parameters of its fields set their first values; the others (glyph, glyphs, layer, points…) say what it acts on, else the selection does. A menu item whose command has a dialog opens it the same way. Agents fill it with ui.dialog.set and close it with ui.dialog.confirm or ui.dialog.cancel."
-ref = "FontCraft design (decision 0004, item 6)"
+ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true
 
@@ -486,7 +486,7 @@ id = "dialog.livePreview"
 area = "ui-chrome"
 milestone = "M3"
 summary = "A dialog is a form over its command's parameters. Every change of a field shows the command's result on the canvas at once, computed from the font as it was when the dialog opened, without an undo step. OK keeps the last preview as one undo step labelled with the dialog's title; Cancel puts back the font the dialog opened on. Filling the dialog and pressing OK gives the same font as running the command with the same parameters. Every filter with parameters has a dialog generated from its filter.list schema. While a dialog is open the rest of the app takes no editing input."
-ref = "FontCraft design (decision 0004, item 6)"
+ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 guesses = [
   "Every filter dialog previews its result live and OK keeps it as one undo step; a tutorial video shows this for Transformations only.",

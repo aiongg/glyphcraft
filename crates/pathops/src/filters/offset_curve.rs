@@ -24,7 +24,7 @@
 //! from [`crate::stroker`], which path strokes share. Beyond [`MITER_LIMIT`] a corner is
 //! bevelled, or with Keep Compatible the mitre is shortened.
 
-use fontcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
+use glyphcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
 
 use super::round_corners::fill_sides;
 use super::{Args, Context, Filter, Input, Item, Param, ParamKind, Slot, Value};
@@ -813,7 +813,7 @@ mod tests {
     use super::*;
     use crate::filters::FilterString;
     use crate::fixtures::rect;
-    use fontcraft_geom::Rect;
+    use glyphcraft_geom::Rect;
 
     /// Handle length of a quarter circle drawn as one cubic, as a fraction of its radius.
     const KAPPA: f64 = 0.552_284_749_830_793_4;

@@ -7,10 +7,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_compile::{Flavour, Options, compile};
-use fontcraft_engine::Session;
-use fontcraft_model::plist::{Number, Value as Plist};
-use fontcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Instance, Layer, Path, Shape, Target};
+use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_engine::Session;
+use glyphcraft_model::plist::{Number, Value as Plist};
+use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Instance, Layer, Path, Shape, Target};
 use serde_json::{Value, json};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;

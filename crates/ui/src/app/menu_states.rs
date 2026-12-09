@@ -5,7 +5,7 @@
 //!
 //! | Window state | Rows greyed out | Why (the row's tooltip, `disabled_reason` in `ui.menu.list`) |
 //! |---|---|---|
-//! | No glyph chosen ([`FontCraftApp::targets_chosen`]) | every command that takes targets | `<label>: select a glyph first`, the refusal firing it gives |
+//! | No glyph chosen ([`GlyphCraftApp::targets_chosen`]) | every command that takes targets | `<label>: select a glyph first`, the refusal firing it gives |
 //! | Font View in front with glyphs selected | commands that act on one layer or its nodes, paths, anchors… and not on whole glyphs | `edit a glyph first`, `edit a glyph and select … first` |
 //! | A glyph in the edit view | commands whose objects the canvas selection does not supply ([`item_state::supplies`]) | `select … first` |
 //!
@@ -19,9 +19,9 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use craft::behavior::dock::PanelState;
-use fontcraft_engine::CommandSpec;
+use glyphcraft_engine::CommandSpec;
 
-use super::FontCraftApp;
+use super::GlyphCraftApp;
 use super::context_menu::{item_state, scene_of};
 use crate::canvas::Display;
 use crate::canvas::overlays::Switches;
@@ -85,7 +85,7 @@ const PICKER_ROWS: &[&str] =
 
 /// Brings the menu bar's check marks and greyed rows up to date; the bar is rebuilt only when one changed. The greyed
 /// rows are worked out again only when what they read moved, and not while a tool drags.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     let checks = checks(app);
     app.catalog.set_checks(checks);
     if app.tools.toolbox.busy() {
@@ -99,7 +99,7 @@ pub fn refresh(app: &mut FontCraftApp) {
 }
 
 /// What the greyed rows read: the documents, the view state, what is chosen and the canvas selection.
-fn greyed_key(app: &FontCraftApp) -> u64 {
+fn greyed_key(app: &GlyphCraftApp) -> u64 {
     let mut h = DefaultHasher::new();
     app.session.documents().len().hash(&mut h);
     app.session.active().map(|d| (d.id, d.revision)).hash(&mut h);
@@ -116,7 +116,7 @@ fn greyed_key(app: &FontCraftApp) -> u64 {
 }
 
 /// Every engine menu row the selection greys out, with why.
-pub fn greyed(app: &FontCraftApp) -> Vec<(&'static str, String)> {
+pub fn greyed(app: &GlyphCraftApp) -> Vec<(&'static str, String)> {
     if app.session.font().is_err() {
         return Vec::new();
     }
@@ -126,7 +126,7 @@ pub fn greyed(app: &FontCraftApp) -> Vec<(&'static str, String)> {
     let text_mode = crate::canvas::text::text_mode(&app.view);
     let image = canvas.is_some() && crate::canvas::images::is_selected(app);
     let mut out = Vec::new();
-    for spec in fontcraft_engine::cmd::command_specs() {
+    for spec in glyphcraft_engine::cmd::command_specs() {
         if spec.menu.is_empty() || spec.targets.is_empty() || exempt(app, spec, text_mode) {
             continue;
         }
@@ -151,12 +151,12 @@ pub fn greyed(app: &FontCraftApp) -> Vec<(&'static str, String)> {
 }
 
 /// Whether something other than the selection answers for the row of `spec` when it is fired.
-fn exempt(app: &FontCraftApp, spec: &CommandSpec, text_mode: bool) -> bool {
+fn exempt(app: &GlyphCraftApp, spec: &CommandSpec, text_mode: bool) -> bool {
     EDIT_ROWS.contains(&spec.id) || PICKER_ROWS.contains(&spec.id) || (text_mode && spec.id == "edit.delete") || app.catalog.has_dialog(spec.id)
 }
 
 /// Each switch of [`SWITCHES`] that the window has, and whether it is on.
-pub fn checks(app: &FontCraftApp) -> Vec<(&'static str, bool)> {
+pub fn checks(app: &GlyphCraftApp) -> Vec<(&'static str, bool)> {
     // `flag` and `switch` hand out the field a command flips; copies keep the state untouched.
     let mut display = app.view.display;
     let mut switches = app.overlays.switches.clone();
@@ -165,7 +165,7 @@ pub fn checks(app: &FontCraftApp) -> Vec<(&'static str, bool)> {
 
 /// The state of the switch `id` flips; `None` for a command that is no switch. Edit Background reads the edit view's
 /// side, Power Nudge the user setting, the panel switches whether their panel shows.
-fn checked(app: &FontCraftApp, display: &mut Display, switches: &mut Switches, id: &str) -> Option<bool> {
+fn checked(app: &GlyphCraftApp, display: &mut Display, switches: &mut Switches, id: &str) -> Option<bool> {
     if let Some(on) = crate::shell::view::flag(display, id) {
         return Some(*on);
     }
@@ -184,7 +184,7 @@ fn checked(app: &FontCraftApp, display: &mut Display, switches: &mut Switches, i
         "view.showMetricsBeam" => app.overlays.switches.beam,
         "view.setSpacingCutOff" => app.view.space_center.cut_off.on,
         "path.editBackground" => app.view.edit_background,
-        "path.togglePowerNudge" => app.session.settings().get_bool(fontcraft_tools::drag_aids::POWER_NUDGE_SETTING).unwrap_or(false),
+        "path.togglePowerNudge" => app.session.settings().get_bool(glyphcraft_tools::drag_aids::POWER_NUDGE_SETTING).unwrap_or(false),
         "window.palette" => crate::shell::window::palette_shows(app),
         "window.previewPanel" => shows(PanelId::Preview),
         "view.animateAxis" => app.view.preview.sweep.is_some(),
@@ -201,14 +201,14 @@ mod tests {
     use craft::host::Host;
     use craft::menu::{Item, ItemKind, Node};
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::SWITCHES;
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
-    fn app() -> FontCraftApp {
-        FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
+    fn app() -> GlyphCraftApp {
+        GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
     }
 
     fn find<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Item> {
@@ -220,11 +220,11 @@ mod tests {
     }
 
     /// The menu bar row that runs `id`.
-    fn row<'a>(app: &'a FontCraftApp, id: &str) -> Option<&'a Item> {
+    fn row<'a>(app: &'a GlyphCraftApp, id: &str) -> Option<&'a Item> {
         app.catalog.menu.menus.iter().find_map(|menu| find(&menu.children, id))
     }
 
-    fn check(app: &FontCraftApp, id: &str) -> Option<bool> {
+    fn check(app: &GlyphCraftApp, id: &str) -> Option<bool> {
         match row(app, id)?.kind {
             ItemKind::Check(on) => Some(on),
             _ => None,
@@ -259,13 +259,13 @@ mod tests {
         assert_eq!(check(&app, "view.zoomIn"), None, "a plain command shows no mark");
     }
 
-    fn shell(app: &mut FontCraftApp, id: &str, params: serde_json::Value) {
+    fn shell(app: &mut GlyphCraftApp, id: &str, params: serde_json::Value) {
         app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
         app.drain();
     }
 
     /// Whether the row of `id` can be chosen, and the tooltip that says why not.
-    fn state(app: &FontCraftApp, id: &str) -> (bool, Option<String>) {
+    fn state(app: &GlyphCraftApp, id: &str) -> (bool, Option<String>) {
         let row = row(app, id).unwrap_or_else(|| panic!("{id} has a menu row"));
         (row.enabled, row.tooltip.clone())
     }
@@ -304,7 +304,7 @@ mod tests {
         assert!(app.targets_chosen());
         assert!(state(&app, "path.removeOverlap").0, "it acts on the edited glyph");
         assert_eq!(state(&app, "path.spacePoints"), (false, Some("select nodes first".into())));
-        app.tools.selection = fontcraft_tools::Selection::from_items([fontcraft_tools::Item::Point(0, 0), fontcraft_tools::Item::Point(0, 2)]);
+        app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0), glyphcraft_tools::Item::Point(0, 2)]);
         app.drain();
         assert_eq!(state(&app, "path.spacePoints"), (true, None), "the selected nodes supply it");
     }

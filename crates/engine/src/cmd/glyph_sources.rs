@@ -4,15 +4,15 @@
 //! Rows: `glyph.setSourceActive`, `view.showSourceInfluence`; `palette.glyphSources` reads
 //! [`influence`].
 //!
-//! A source is a master, intermediate or alternate layer (`fontcraft_interp::sources`). The
-//! inactive mark is the layer's user data `com.fontcraft.sourceInactive`; instances, previews and
+//! A source is a master, intermediate or alternate layer (`glyphcraft_interp::sources`). The
+//! inactive mark is the layer's user data `com.glyphcraft.sourceInactive`; instances, previews and
 //! exports skip a marked layer. The origin master's layer always takes part.
 
-use fontcraft_interp::instance::source_weights;
-use fontcraft_interp::labels::special_label;
-use fontcraft_interp::sources::{is_inactive, set_inactive};
-use fontcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, Source};
-use fontcraft_model::{Font, Layer};
+use glyphcraft_interp::instance::source_weights;
+use glyphcraft_interp::labels::special_label;
+use glyphcraft_interp::sources::{is_inactive, set_inactive};
+use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, Source};
+use glyphcraft_model::{Font, Layer};
 use serde_json::{Map, Value, json};
 
 use super::common::in_range;

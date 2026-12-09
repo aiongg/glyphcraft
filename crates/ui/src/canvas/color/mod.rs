@@ -14,11 +14,11 @@
 //! | a master layer with a Master Color (a layered font) | every glyph filled in the Master Color of each shown master (that one and those whose layer eye is on in the edited glyph), the first master on top |
 //! | any other layer | nothing in colour |
 //!
-//! What a glyph draws (`fontcraft_engine::color_drawing`, [`content`]):
+//! What a glyph draws (`glyphcraft_engine::color_drawing`, [`content`]):
 //!
 //! | Kind | Drawn |
 //! |---|---|
-//! | palette and full-colour layers | the paint graph through `fontcraft_render::color::artwork`: fills, gradients, strokes, and the shadows, inner shadows and pattern images of full-colour paths; references to other colour glyphs followed as the compiled font draws them |
+//! | palette and full-colour layers | the paint graph through `glyphcraft_render::color::artwork`: fills, gradients, strokes, and the shadows, inner shadows and pattern images of full-colour paths; references to other colour glyphs followed as the compiled font draws them |
 //! | svg layer | the file's outlines in their colours and gradients |
 //! | iColor layer | its image, placed by the layer's image transform |
 //!
@@ -39,7 +39,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use craft::ui::contract::PlainData;
-pub use fontcraft_engine::color_drawing::{
+pub use glyphcraft_engine::color_drawing::{
     Bitmap, ColorArt, ColorFiles, Content, MASTER_COLOR_DARK, Mode, PlacedColor, Sources, TEXT, cell_color, cell_mode, content, has_color,
     master_color, mode, stamp,
 };
@@ -78,7 +78,7 @@ pub fn project(cx: &ProjectCx<'_>, files: &mut ColorFiles) -> Option<ColorPictur
 pub type TextPlace<'a> = (&'a str, Option<&'a str>, [f64; 2]);
 
 /// The glyphs of the edit view's text drawn in colour. The drawing of each name and layer is found once.
-pub fn text_colors(session: &fontcraft_engine::Session, view: &ViewState, files: &mut ColorFiles, glyphs: &[TextPlace<'_>]) -> Vec<PlacedColor> {
+pub fn text_colors(session: &glyphcraft_engine::Session, view: &ViewState, files: &mut ColorFiles, glyphs: &[TextPlace<'_>]) -> Vec<PlacedColor> {
     files.follow(session.active().map(|d| d.id));
     let Ok(font) = session.font() else { return Vec::new() };
     let Some(edited) = crate::canvas::tools::edited_glyph(font, view).and_then(|name| font.glyph(name)) else { return Vec::new() };

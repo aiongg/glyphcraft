@@ -1,8 +1,8 @@
 //! Behaviour of composition and default anchors (M6.3): `docs/spec/09-reusing-shapes.md` § 2.1,
 //! the rows named in `compose.rs` and `default_anchors.rs`.
 
-use fontcraft_glyphdata::{GlyphData, Record};
-use fontcraft_model::{Anchor, Component, Font, Node, NodeKind, Path, Shape, metric};
+use glyphcraft_glyphdata::{GlyphData, Record};
+use glyphcraft_model::{Anchor, Component, Font, Node, NodeKind, Path, Shape, metric};
 
 use crate::ComponentsError;
 use crate::compose::{components_for, composite_glyph};

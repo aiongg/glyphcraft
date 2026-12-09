@@ -30,9 +30,9 @@
 //!
 //! Anchors centred on the outline follow the italic angle about the outline's middle height.
 
-use fontcraft_geom::{BezPath, Rect, Shape as _};
-use fontcraft_glyphdata::{Case, Category, Direction, GlyphData, SubCategory};
-use fontcraft_model::{Anchor, Font, Glyph, Layer, Shape, metric};
+use glyphcraft_geom::{BezPath, Rect, Shape as _};
+use glyphcraft_glyphdata::{Case, Category, Direction, GlyphData, SubCategory};
+use glyphcraft_model::{Anchor, Font, Glyph, Layer, Shape, metric};
 
 use crate::compose::{case_of, category_of};
 use crate::{ComponentsError, MAX_ANCHOR_NAME_LEN, MAX_LAYER_ANCHORS};
@@ -66,7 +66,7 @@ enum Role {
 
 /// The anchor names a glyph called `glyph` should have.
 pub fn default_anchor_names(font: &Font, data: &GlyphData, glyph: &str) -> Vec<String> {
-    if glyph.is_empty() || glyph.len() > fontcraft_model::MAX_NAME_LEN {
+    if glyph.is_empty() || glyph.len() > glyphcraft_model::MAX_NAME_LEN {
         return Vec::new();
     }
     let (base, _) = data.split_suffix(glyph);
@@ -113,7 +113,7 @@ pub fn default_anchors(font: &Font, data: &GlyphData, glyph: &str, layer: &str) 
 }
 
 fn finite(v: f64) -> f64 {
-    if v.is_finite() { v.clamp(-fontcraft_model::MAX_COORDINATE, fontcraft_model::MAX_COORDINATE) } else { 0.0 }
+    if v.is_finite() { v.clamp(-glyphcraft_model::MAX_COORDINATE, glyphcraft_model::MAX_COORDINATE) } else { 0.0 }
 }
 
 fn dedup(names: Vec<String>) -> Vec<String> {

@@ -15,16 +15,16 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Vec2};
-use fontcraft_engine::model::{Font, Glyph, Layer, LayerSide};
-use fontcraft_engine::plugins::layer_json::LayerInput;
-use fontcraft_engine::plugins::reporter::{CacheKey, Drawing, PathCommand, Primitive, Rgba, StrokeStyle, layer_key};
-use fontcraft_engine::plugins::{Error, Kind, Limits, Plugin};
-use fontcraft_geom::{PathEl, Point};
+use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide};
+use glyphcraft_engine::plugins::layer_json::LayerInput;
+use glyphcraft_engine::plugins::reporter::{CacheKey, Drawing, PathCommand, Primitive, Rgba, StrokeStyle, layer_key};
+use glyphcraft_engine::plugins::{Error, Kind, Limits, Plugin};
+use glyphcraft_geom::{PathEl, Point};
 use serde_json::{Map, Value};
 
 use super::layers::PaintCx;
 use super::overlays::tokens::OverlayTokens;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// Most screen points the shown drawings of one frame flatten into, all paths together.
 pub const MAX_DRAWN_POINTS: usize = 1_000_000;
@@ -52,7 +52,7 @@ pub struct ReporterDrawing {
 }
 
 /// Brings `OverlayData::reporters` up to date with the shown reporters and the edited layer. Runs after `drain`.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     let drawn = drawings(app);
     if app.overlays.data.reporters != drawn {
         app.overlays.data.reporters = drawn;
@@ -61,7 +61,7 @@ pub fn refresh(app: &mut FontCraftApp) {
 
 /// The drawings of the shown reporters that may run, in install order: from the cache, or run now. Records each run's
 /// error in the extensions' view state.
-fn drawings(app: &mut FontCraftApp) -> Vec<ReporterDrawing> {
+fn drawings(app: &mut GlyphCraftApp) -> Vec<ReporterDrawing> {
     if app.view.extensions.reporters.is_empty() {
         return Vec::new();
     }
@@ -287,7 +287,7 @@ fn contours(cx: &PaintCx<'_>, commands: &[PathCommand], budget: &mut Budget) -> 
     let extent = (max.x - min.x).max(max.y - min.y);
     let tolerance = TOLERANCE.max(extent / EXTENT_STEPS);
     let mut out: Vec<Contour> = Vec::new();
-    fontcraft_geom::flatten(els, tolerance, |el| {
+    glyphcraft_geom::flatten(els, tolerance, |el| {
         if budget.points == 0 {
             return;
         }
@@ -324,9 +324,9 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
-    use fontcraft_engine::plugins::fixtures;
-    use fontcraft_engine::settings::{Reserved, UserSettings};
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::plugins::fixtures;
+    use glyphcraft_engine::settings::{Reserved, UserSettings};
     use serde_json::json;
 
     use super::*;
@@ -334,20 +334,20 @@ mod tests {
 
     const BOX: &str = "box";
 
-    fn install_reporter(app: &mut FontCraftApp, output: &Value) {
+    fn install_reporter(app: &mut GlyphCraftApp, output: &Value) {
         let manifest = format!(r#"{{"id":"{BOX}","name":"Box","version":"1","kind":"reporter"}}"#);
         app.session.extensions_mut().registry.install_bytes(&fixtures::returning(&manifest, &output.to_string()), None).unwrap();
     }
 
-    fn editing_a() -> FontCraftApp {
-        let mut app = FontCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
+    fn editing_a() -> GlyphCraftApp {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
         app.run_now(Msg::run("file.new", json!({})), false).unwrap();
         app.run_now(Msg::run("glyph.newGlyph", json!({"name": "A"})), false).ok();
         app.run_now(Msg::View(crate::app::ViewMsg::SelectGlyph("A".into())), false).unwrap();
         app
     }
 
-    fn show(app: &mut FontCraftApp, on: bool) {
+    fn show(app: &mut GlyphCraftApp, on: bool) {
         app.run_now(Msg::Shell(CommandRef::with_params("view.showReporter", json!({"id": BOX, "on": on}))), false).unwrap();
         app.project();
     }

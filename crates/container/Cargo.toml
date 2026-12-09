@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-container"
-description = "FontCraft font containers: WOFF and WOFF2 wrapping and unwrapping of sfnt fonts (L0, standalone)"
+name = "glyphcraft-container"
+description = "GlyphCraft font containers: WOFF and WOFF2 wrapping and unwrapping of sfnt fonts (L0, standalone)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

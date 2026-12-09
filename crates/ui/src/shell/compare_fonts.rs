@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use super::params::quoted;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// The categories in the panel's order: the `category` of `compareFonts.diff`.
 pub const CATEGORIES: [&str; 4] = ["fontInfo", "masterMetrics", "glyph", "kerning"];
@@ -64,7 +64,7 @@ pub struct CompareFontsState {
     pub selected: Option<SelectedRow>,
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "edit.compareFonts" => open(app, &command.params),
         "compareFonts.setView" => set_view(app, &command.params),
@@ -73,17 +73,17 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// Whether the Compare Fonts panel shows.
-pub fn shows(app: &FontCraftApp) -> bool {
+pub fn shows(app: &GlyphCraftApp) -> bool {
     app.view.workspace.layout().panel_state(&PanelId::CompareFonts) != craft::behavior::dock::PanelState::Hidden
 }
 
 /// The position of the open document `document` (a session id).
-pub fn position(app: &FontCraftApp, document: u64) -> Option<usize> {
+pub fn position(app: &GlyphCraftApp, document: u64) -> Option<usize> {
     app.session.documents().iter().position(|d| d.id == document)
 }
 
 /// `side` while its document is open; a master the document no longer has becomes its first.
-fn still_open(app: &FontCraftApp, side: Option<&CompareSide>) -> Option<CompareSide> {
+fn still_open(app: &GlyphCraftApp, side: Option<&CompareSide>) -> Option<CompareSide> {
     let side = side?;
     let doc = app.session.documents().iter().find(|d| d.id == side.document)?;
     let master = if doc.font.masters.iter().any(|m| m.id == side.master) { side.master.clone() } else { String::new() };
@@ -91,7 +91,7 @@ fn still_open(app: &FontCraftApp, side: Option<&CompareSide>) -> Option<CompareS
 }
 
 /// The sides the panel first opens on.
-fn default_sides(app: &FontCraftApp) -> Option<(CompareSide, CompareSide)> {
+fn default_sides(app: &GlyphCraftApp) -> Option<(CompareSide, CompareSide)> {
     let docs = app.session.documents();
     let active = app.session.active().or_else(|| docs.first())?;
     let left = CompareSide { document: active.id, master: String::new() };
@@ -108,7 +108,7 @@ pub fn side_value(index: usize, master: &str) -> Value {
 }
 
 /// One side's parameters for `compareFonts.diff`: what the command was given, the rest from `side`.
-fn side_params(app: &FontCraftApp, given: Option<&Value>, side: &CompareSide) -> Value {
+fn side_params(app: &GlyphCraftApp, given: Option<&Value>, side: &CompareSide) -> Value {
     let given = match given.filter(|v| !v.is_null()) {
         None => None,
         Some(Value::Object(m)) => Some(m),
@@ -141,7 +141,7 @@ fn side_params(app: &FontCraftApp, given: Option<&Value>, side: &CompareSide) ->
 }
 
 /// A side as `compareFonts.diff` resolved it (`{document: position, master: id}`).
-fn resolved(app: &FontCraftApp, v: Option<&Value>) -> Option<CompareSide> {
+fn resolved(app: &GlyphCraftApp, v: Option<&Value>) -> Option<CompareSide> {
     let v = v?;
     let index = usize::try_from(v.get("document")?.as_u64()?).ok()?;
     let doc = app.session.documents().get(index)?;
@@ -149,7 +149,7 @@ fn resolved(app: &FontCraftApp, v: Option<&Value>) -> Option<CompareSide> {
 }
 
 /// Resolves the sides with `compareFonts.diff`, which refuses a side it cannot find; a refused side changes nothing.
-fn open(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn open(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let (left_default, right_default) = default_sides(app).ok_or("no document is open")?;
     let st = &app.view.compare_fonts;
     let left = still_open(app, st.left.as_ref()).unwrap_or(left_default);
@@ -189,7 +189,7 @@ fn category(v: &Value, what: &str) -> Result<String, String> {
     Ok(c)
 }
 
-fn set_view(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn set_view(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let selected = match p.get("selected") {
         None => None,
         Some(Value::Null) => Some(None),
@@ -228,7 +228,7 @@ fn set_view(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
 }
 
 /// The panel as `ui.inspect` reports it, under `compareFonts`.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let st = &app.view.compare_fonts;
     let model = &app.models.compare_fonts;
     let side = |s: &Option<CompareSide>| s.as_ref().and_then(|s| position(app, s.document).map(|i| side_value(i, &s.master)));
@@ -254,8 +254,8 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
-    use fontcraft_engine::model::{Font, Layer, Master};
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::model::{Font, Layer, Master};
 
     use super::*;
     use crate::app::{APP, Msg};
@@ -265,14 +265,14 @@ mod tests {
     }
 
     /// "Untitled" (A 600 wide) and "Other" (A 640 wide, x-height 520), Untitled active.
-    fn two_documents() -> FontCraftApp {
+    fn two_documents() -> GlyphCraftApp {
         let mut session = Session::with_document();
         let mut other = Font::new("Other");
         other.glyph_mut("A").unwrap().layer_mut("m01").unwrap().width = 640.0;
         other.set_metric_pos("m01", "x-height", 520.0).unwrap();
         session.add_document(other, None).unwrap();
         session.execute("document.activate", &json!({"index": 0})).unwrap();
-        FontCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()))
+        GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()))
     }
 
     #[test]
@@ -318,7 +318,7 @@ mod tests {
         f.glyph_mut("A").unwrap().layers.push(Layer::new("m02", 700.0));
         let mut session = Session::new();
         session.add_document(f, None).unwrap();
-        let mut app = FontCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
         app.run_now(shell("edit.compareFonts", json!({})), false).unwrap();
         let st = &app.view.compare_fonts;
         assert_eq!((st.left.as_ref().unwrap().master.as_str(), st.right.as_ref().unwrap().master.as_str()), ("m01", "m02"));

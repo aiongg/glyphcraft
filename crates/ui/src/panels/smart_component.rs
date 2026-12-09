@@ -26,9 +26,9 @@ craft::ui::words! {
     /// The words of the Smart Component controls.
     pub struct SmartComponentWords {
         /// Nothing to show.
-        nothing: "fontcraftSmartComponent.nothing" = "Select a smart component";
+        nothing: "glyphcraftSmartComponent.nothing" = "Select a smart component";
         /// The undo label of a change to several components.
-        label: "fontcraftSmartComponent.label" = "Set Smart Component Value";
+        label: "glyphcraftSmartComponent.label" = "Set Smart Component Value";
     }
 }
 

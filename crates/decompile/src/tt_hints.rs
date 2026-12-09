@@ -1,7 +1,7 @@
 //! TrueType hinting of an opened font: `cvt ` is stored as the cvt Table parameter and `prep`
 //! and `fpgm` as assembly text in the prep and fpgm Table Assembly parameters on every master;
 //! glyph programs go to layer user data with an outline fingerprint
-//! (`fontcraft_hinting::imported`) and are written back at export while the outline is
+//! (`glyphcraft_hinting::imported`) and are written back at export while the outline is
 //! unchanged; `gasp` becomes the gasp Table parameter of the font (`docs/plans/M10.md` § 3 ›
 //! Imported hinting).
 //!
@@ -10,7 +10,7 @@
 //! | What the font holds | What the document gets |
 //! |---|---|
 //! | `cvt ` | the cvt Table parameter: the values as text, separated by commas |
-//! | `fpgm`, `prep` | the fpgm and prep Table Assembly parameters ([`fontcraft_ttasm::disassemble`], which [`fontcraft_ttasm::assemble`] turns back into the same bytes) |
+//! | `fpgm`, `prep` | the fpgm and prep Table Assembly parameters ([`glyphcraft_ttasm::disassemble`], which [`glyphcraft_ttasm::assemble`] turns back into the same bytes) |
 //! | a glyph program (simple or composite glyph) | the layer's imported program and outline fingerprint |
 //! | `gasp` | the gasp Table parameter of the font, {largest PPM: flags} |
 //!
@@ -22,11 +22,11 @@
 
 use std::sync::Arc;
 
-use fontcraft_hinting::MAX_CVT_ENTRIES;
-use fontcraft_hinting::imported::set_imported_program;
-use fontcraft_hinting::settings::{CVT_TABLE, FPGM_TABLE_ASSEMBLY, GASP_TABLE, MAX_GASP_RANGES, PREP_TABLE_ASSEMBLY};
-use fontcraft_model::plist::{Dict, Number, Str, Value};
-use fontcraft_model::{Font, Layer, Shape};
+use glyphcraft_hinting::MAX_CVT_ENTRIES;
+use glyphcraft_hinting::imported::set_imported_program;
+use glyphcraft_hinting::settings::{CVT_TABLE, FPGM_TABLE_ASSEMBLY, GASP_TABLE, MAX_GASP_RANGES, PREP_TABLE_ASSEMBLY};
+use glyphcraft_model::plist::{Dict, Number, Str, Value};
+use glyphcraft_model::{Font, Layer, Shape};
 use skrifa::raw::tables::glyf::Glyph as RawGlyph;
 use skrifa::raw::types::{GlyphId, Tag};
 use skrifa::raw::{FontRef, TableProvider};
@@ -94,8 +94,8 @@ fn font_programs(sfnt: &FontRef) -> Result<FontPrograms, String> {
     for (tag, slot) in [(b"fpgm", &mut out.fpgm), (b"prep", &mut out.prep)] {
         let Some(data) = sfnt.table_data(Tag::new(tag)) else { continue };
         let name = String::from_utf8_lossy(tag);
-        let text = fontcraft_ttasm::disassemble(data.as_bytes()).map_err(|e| format!("the {name} table cannot be read ({e})"))?;
-        if text.len() > fontcraft_ttasm::MAX_PROGRAM_TEXT {
+        let text = glyphcraft_ttasm::disassemble(data.as_bytes()).map_err(|e| format!("the {name} table cannot be read ({e})"))?;
+        if text.len() > glyphcraft_ttasm::MAX_PROGRAM_TEXT {
             return Err(format!("the {name} table is longer than a parameter holds"));
         }
         *slot = Some(text);
@@ -167,7 +167,7 @@ fn import_glyph_programs(sfnt: &FontRef, font: &mut Font, has_tables: bool, warn
             continue;
         }
         let Some(name) = font.glyphs.as_arcs().get(gid).map(|g| g.name.clone()) else { continue };
-        let text = match fontcraft_ttasm::disassemble(program) {
+        let text = match glyphcraft_ttasm::disassemble(program) {
             Ok(t) => t,
             Err(_) => {
                 unreadable.push(name);
@@ -204,9 +204,9 @@ fn import_glyph_programs(sfnt: &FontRef, font: &mut Font, has_tables: bool, warn
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_compile::{Compiled, Options, compile_ttf};
-    use fontcraft_hinting::imported::{ImportedProgram, imported_program, set_imported_program};
-    use fontcraft_model::{Component, Path, Transform};
+    use glyphcraft_compile::{Compiled, Options, compile_ttf};
+    use glyphcraft_hinting::imported::{ImportedProgram, imported_program, set_imported_program};
+    use glyphcraft_model::{Component, Path, Transform};
 
     use super::*;
 
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn an_opened_hinted_font_reexports_its_hinting_byte_for_byte() {
         let first = compile_ttf(&opened(), &Options::default()).unwrap();
-        let asm = |t: &str| fontcraft_ttasm::assemble(t).unwrap();
+        let asm = |t: &str| glyphcraft_ttasm::assemble(t).unwrap();
         assert_eq!(program(&first, "H"), asm(H_PROGRAM));
         assert_eq!(program(&first, "Hcomp"), asm(COMPOSITE_PROGRAM));
         assert_eq!(table(&first, b"cvt "), [0, 10, 0xFF, 0xEC]);
@@ -315,7 +315,7 @@ mod tests {
         let out = compile_ttf(&f, &Options::default()).unwrap();
         assert!(program(&out, "H").is_empty());
         assert!(out.warnings.iter().any(|w| w.contains("`H`") && w.contains("outlines changed")), "{:?}", out.warnings);
-        assert_eq!(program(&out, "Hcomp"), fontcraft_ttasm::assemble(COMPOSITE_PROGRAM).unwrap());
+        assert_eq!(program(&out, "Hcomp"), glyphcraft_ttasm::assemble(COMPOSITE_PROGRAM).unwrap());
         assert_eq!(table(&out, b"fpgm"), table(&first, b"fpgm"));
     }
 

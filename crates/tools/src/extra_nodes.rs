@@ -14,9 +14,9 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use fontcraft_geom::{Piece, Point};
-use fontcraft_model::{Layer, Shape};
-use fontcraft_pathops::geometry_helpers::{MAX_CROSSING_SEGMENTS, MAX_CROSSING_WORK, segment_crossing_pairs_within};
+use glyphcraft_geom::{Piece, Point};
+use glyphcraft_model::{Layer, Shape};
+use glyphcraft_pathops::geometry_helpers::{MAX_CROSSING_SEGMENTS, MAX_CROSSING_WORK, segment_crossing_pairs_within};
 
 use crate::geometry::dist;
 use crate::segment::{self, Segment};
@@ -204,7 +204,7 @@ fn crossings(segments: &[Segment], mut work: usize) -> Vec<ExtraNode> {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::{Component, Node, NodeKind, Path};
+    use glyphcraft_model::{Component, Node, NodeKind, Path};
 
     use super::*;
 

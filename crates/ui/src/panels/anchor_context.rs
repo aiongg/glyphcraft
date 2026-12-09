@@ -7,7 +7,7 @@ use craft::ui::display::{Shade, Text};
 use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
 use egui::Ui;
-use fontcraft_engine::features::marks::contextual::MAX_CONTEXT_BYTES;
+use glyphcraft_engine::features::marks::contextual::MAX_CONTEXT_BYTES;
 use serde_json::json;
 
 use crate::app::Msg;
@@ -16,8 +16,8 @@ use crate::app::models::palette::AnchorContextModel;
 craft::ui::words! {
     /// The words of the Anchor Context section.
     pub struct AnchorContextWords {
-        context: "fontcraftAnchorContext.context" = "Context";
-        none: "fontcraftAnchorContext.none" = "Select one anchor whose name starts with *";
+        context: "glyphcraftAnchorContext.context" = "Context";
+        none: "glyphcraftAnchorContext.none" = "Select one anchor whose name starts with *";
     }
 }
 

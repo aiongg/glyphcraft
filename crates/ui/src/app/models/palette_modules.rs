@@ -5,7 +5,7 @@
 //! the work while the extensions' revision, safe mode and the forms stay.
 
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::plugins::{Kind, ParamSpec};
+use glyphcraft_engine::plugins::{Kind, ParamSpec};
 use serde_json::Value;
 
 use super::ProjectCx;
@@ -60,7 +60,7 @@ pub struct ModulesModels {
 }
 
 pub fn project(models: &mut ModulesModels, cx: &mut ProjectCx<'_>) {
-    let session: &fontcraft_engine::Session = cx.session;
+    let session: &glyphcraft_engine::Session = cx.session;
     let ext = session.extensions();
     let key = (ext.revision(), ext.safe_mode, cx.view.palette.modules.clone());
     if models.seen.as_ref() == Some(&key) {

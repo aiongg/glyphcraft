@@ -1,4 +1,4 @@
-//! The project compile of `font.compile` (M12.40; `fontcraft_compile::makeotf`): the project
+//! The project compile of `font.compile` (M12.40; `glyphcraft_compile::makeotf`): the project
 //! file, the option words, the `fontinfo` file, the FontMenuNameDB, the GlyphOrderAndAliasDB and
 //! the feature file named in the parameters, or found beside the source with `projectDefaults`,
 //! read and parsed here and applied by the compile crate. Every path a project file names is
@@ -7,9 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_compile::cid::{CidOptions, MAX_CMAP_BYTES};
-use fontcraft_compile::makeotf::{self, GlyphAlias, Prepared, Project};
-use fontcraft_model::Font;
+use glyphcraft_compile::cid::{CidOptions, MAX_CMAP_BYTES};
+use glyphcraft_compile::makeotf::{self, GlyphAlias, Prepared, Project};
+use glyphcraft_model::Font;
 
 use crate::Result;
 use crate::params::Params;
@@ -113,7 +113,7 @@ pub(super) fn read(p: &Params, source: Option<&Path>) -> Result<Option<(Project,
     };
     let aliases = match goadb {
         Some((path, key)) => {
-            let table = fontcraft_tables::goadb::parse(&text(p, key, &path)?).map_err(|e| p.bad(format!("{key}: {e}")))?;
+            let table = glyphcraft_tables::goadb::parse(&text(p, key, &path)?).map_err(|e| p.bad(format!("{key}: {e}")))?;
             Some(
                 table
                     .entries
@@ -176,7 +176,7 @@ pub(super) fn output_path(p: &Params) -> Result<Option<PathBuf>> {
 /// Applies `project` to `font` and sets the compile options it decides: the finishing steps,
 /// subroutinising unless `subroutinize` is given, and overlaps kept, as the reference never
 /// removes them, unless `outlines.removeOverlaps` is given.
-pub(super) fn prepare(p: &Params, project: &Project, font: &Font, options: &mut fontcraft_compile::Options) -> Result<Prepared> {
+pub(super) fn prepare(p: &Params, project: &Project, font: &Font, options: &mut glyphcraft_compile::Options) -> Result<Prepared> {
     let prepared = project.prepare(font).map_err(|e| p.bad(e.to_string()))?;
     options.project = Some(prepared.finish.clone());
     if project.features.is_some() {

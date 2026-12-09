@@ -13,8 +13,8 @@
 //! - [`classify`] says which parts are bases and which are marks, from the glyph's category in
 //!   the font, else in the glyph database.
 
-use fontcraft_glyphdata::GlyphData;
-use fontcraft_model::{Font, MAX_NAME_LEN};
+use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_model::{Font, MAX_NAME_LEN};
 
 use crate::compose::is_mark;
 use crate::{ComponentsError, MAX_RECIPE_BYTES, MAX_RECIPE_PARTS};
@@ -83,7 +83,7 @@ fn check_name(name: &str, what: &str) -> Result<(), ComponentsError> {
     if name.len() > MAX_NAME_LEN {
         return Err(ComponentsError::LimitExceeded { what: "bytes in a glyph name", limit: MAX_NAME_LEN });
     }
-    fontcraft_glyphdata::validate(name, false).map_err(|e| ComponentsError::BadRecipe(format!("{what} `{name}`: {e}")))
+    glyphcraft_glyphdata::validate(name, false).map_err(|e| ComponentsError::BadRecipe(format!("{what} `{name}`: {e}")))
 }
 
 /// The role of each part of `recipe`, parallel to `recipe.parts`: a part whose glyph has the

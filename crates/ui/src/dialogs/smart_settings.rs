@@ -23,12 +23,12 @@ use craft::ui::pickers::Select;
 use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
 use egui::Ui;
-use fontcraft_engine::model::{Font, Glyph, Layer, LayerSide, MAX_PART_PROPERTIES};
+use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, MAX_PART_PROPERTIES};
 use serde_json::json;
 
 use crate::app::models::Stamp;
 use crate::app::models::components::{SmartModel, smart_model};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::smart_component::controls;
 use crate::panels::widgets;
 use crate::shell::components::{SettingsTab, SmartGlyphView, SmartTargets};
@@ -36,22 +36,22 @@ use crate::shell::components::{SettingsTab, SmartGlyphView, SmartTargets};
 craft::ui::words! {
     /// The words of the smart settings windows.
     pub struct SmartSettingsWords {
-        glyph_title: "fontcraftSmartSettings.glyphTitle" = "Smart Glyph Settings";
-        component_title: "fontcraftSmartSettings.componentTitle" = "Smart Component Settings";
-        close: "fontcraftSmartSettings.close" = "Close";
-        tab: "fontcraftSmartSettings.tab" = "Tab";
-        properties: "fontcraftSmartSettings.properties" = "Properties";
-        layers: "fontcraftSmartSettings.layers" = "Layers";
-        name: "fontcraftSmartSettings.name" = "Name";
-        minimum: "fontcraftSmartSettings.minimum" = "Minimum";
-        maximum: "fontcraftSmartSettings.maximum" = "Maximum";
-        remove: "fontcraftSmartSettings.remove" = "−";
-        remove_tip: "fontcraftSmartSettings.removeTip" = "Remove the property";
-        add: "fontcraftSmartSettings.add" = "+";
-        add_tip: "fontcraftSmartSettings.addTip" = "Add a property";
-        layer: "fontcraftSmartSettings.layer" = "Layer";
-        no_properties: "fontcraftSmartSettings.noProperties" = "The glyph has no properties: add one on the Properties tab";
-        missing: "fontcraftSmartSettings.missing" = "The glyph is gone";
+        glyph_title: "glyphcraftSmartSettings.glyphTitle" = "Smart Glyph Settings";
+        component_title: "glyphcraftSmartSettings.componentTitle" = "Smart Component Settings";
+        close: "glyphcraftSmartSettings.close" = "Close";
+        tab: "glyphcraftSmartSettings.tab" = "Tab";
+        properties: "glyphcraftSmartSettings.properties" = "Properties";
+        layers: "glyphcraftSmartSettings.layers" = "Layers";
+        name: "glyphcraftSmartSettings.name" = "Name";
+        minimum: "glyphcraftSmartSettings.minimum" = "Minimum";
+        maximum: "glyphcraftSmartSettings.maximum" = "Maximum";
+        remove: "glyphcraftSmartSettings.remove" = "−";
+        remove_tip: "glyphcraftSmartSettings.removeTip" = "Remove the property";
+        add: "glyphcraftSmartSettings.add" = "+";
+        add_tip: "glyphcraftSmartSettings.addTip" = "Add a property";
+        layer: "glyphcraftSmartSettings.layer" = "Layer";
+        no_properties: "glyphcraftSmartSettings.noProperties" = "The glyph has no properties: add one on the Properties tab";
+        missing: "glyphcraftSmartSettings.missing" = "The glyph is gone";
     }
 }
 
@@ -283,13 +283,13 @@ fn read_components(font: &Font, t: &SmartTargets) -> SmartModel {
 
 /// Opens and closes both windows as the view state asks, reads the font again when it changed, and posts what the
 /// person changed.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let stamp = Stamp::of(&app.session, 0);
     run_glyph(host, app, stamp);
     run_component(host, app, stamp);
 }
 
-fn run_glyph(host: &mut DialogHost, app: &mut FontCraftApp, stamp: Stamp) {
+fn run_glyph(host: &mut DialogHost, app: &mut GlyphCraftApp, stamp: Stamp) {
     let Some(view) = app.view.components.smart_glyph.clone() else {
         if let Some(d) = host.get_mut::<SmartGlyphDialog>() {
             d.open = false;
@@ -328,7 +328,7 @@ fn run_glyph(host: &mut DialogHost, app: &mut FontCraftApp, stamp: Stamp) {
     }
 }
 
-fn run_component(host: &mut DialogHost, app: &mut FontCraftApp, stamp: Stamp) {
+fn run_component(host: &mut DialogHost, app: &mut GlyphCraftApp, stamp: Stamp) {
     let Some(targets) = app.view.components.smart_component.clone() else {
         if let Some(d) = host.get_mut::<SmartComponentDialog>() {
             d.open = false;

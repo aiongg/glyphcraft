@@ -1,11 +1,11 @@
 //! Diagnostic timings on the largest corpus family (Inter, two packages of thousands of glyphs).
-//! `cargo test --release -p fontcraft-io-glyphs --test io_glyphs timing:: -- --ignored --nocapture`.
+//! `cargo test --release -p glyphcraft-io-glyphs --test io_glyphs timing:: -- --ignored --nocapture`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::Path;
 use std::time::Instant;
 
-fn read_tree(dir: &Path, root: &Path, out: &mut fontcraft_io_glyphs::Files) {
+fn read_tree(dir: &Path, root: &Path, out: &mut glyphcraft_io_glyphs::Files) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -24,15 +24,15 @@ fn inter_timings() {
         return;
     }
     let t = Instant::now();
-    let mut files = fontcraft_io_glyphs::Files::new();
+    let mut files = glyphcraft_io_glyphs::Files::new();
     read_tree(&dir, &dir, &mut files);
     let bytes: usize = files.values().map(Vec::len).sum();
     let disk = t.elapsed();
     let t = Instant::now();
-    let font = fontcraft_io_glyphs::read_package(&files).unwrap();
+    let font = glyphcraft_io_glyphs::read_package(&files).unwrap();
     let read = t.elapsed();
     let t = Instant::now();
-    let out = fontcraft_io_glyphs::write_package(&font).unwrap();
+    let out = glyphcraft_io_glyphs::write_package(&font).unwrap();
     let write = t.elapsed();
     assert_eq!(out.len(), files.len());
     // An undo snapshot and an edit of one glyph: the glyph pointer list is copied once.
@@ -50,7 +50,7 @@ fn inter_timings() {
     // The out-of-sync cache: the first full scan, then the update after a width edit to `n`
     // (which many metrics keys read) and after a rename of `a`.
     let mut font = std::sync::Arc::new(font);
-    let mut cache = fontcraft_spacing::SyncCache::default();
+    let mut cache = glyphcraft_spacing::SyncCache::default();
     let t = Instant::now();
     cache.update(&font);
     let sync_first = t.elapsed();
@@ -60,7 +60,7 @@ fn inter_timings() {
     cache.update(&font);
     let sync_width = t.elapsed();
     let width_glyphs = cache.computed() - computed;
-    fontcraft_model::rename_glyphs(std::sync::Arc::make_mut(&mut font), &[("a".into(), "a.renamed".into())]).unwrap();
+    glyphcraft_model::rename_glyphs(std::sync::Arc::make_mut(&mut font), &[("a".into(), "a.renamed".into())]).unwrap();
     let computed = cache.computed();
     let t = Instant::now();
     cache.update(&font);

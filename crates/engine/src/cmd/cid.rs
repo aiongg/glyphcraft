@@ -1,6 +1,6 @@
 //! CID-keyed fonts (M13.50). Rows: `cid.convertToCid`, `cid.flatten`, `cid.editSubfonts`.
 //!
-//! The CID-keyed state lives in the source as `fontcraft_model::cid` describes: the character
+//! The CID-keyed state lives in the source as `glyphcraft_model::cid` describes: the character
 //! collection (ROS), each glyph's CID and the sub-fonts with their glyphs and hinting values.
 //!
 //! | Command | What it does |
@@ -11,19 +11,19 @@
 //!
 //! # CMap files
 //!
-//! CMap files are read by the compile crate's reader ([`fontcraft_compile::cid::parse_cmap`]),
+//! CMap files are read by the compile crate's reader ([`glyphcraft_compile::cid::parse_cmap`]),
 //! the one the CID-keyed build uses. Only Unicode CMaps (named `Uni…`, or unnamed) can be used,
 //! because glyphs are encoded by code point. The file is untrusted: at most
 //! [`super::encodings::MAX_FILE_BYTES`] bytes are read, and the reader caps the codes at
-//! [`fontcraft_compile::cid::MAX_CMAP_CODES`].
+//! [`glyphcraft_compile::cid::MAX_CMAP_CODES`].
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_compile::cid::{CMap, CodeKind, parse_cmap};
-use fontcraft_model::cid::{self, CidFont, MAX_CID, MAX_SUBFONTS, MAX_SUPPLEMENT, Ros, SubFont};
-use fontcraft_model::plist::{Array, Num, Number, Str, Value as PValue};
-use fontcraft_model::{Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, MAX_GLYPHS, Shape, rename_glyphs};
+use glyphcraft_compile::cid::{CMap, CodeKind, parse_cmap};
+use glyphcraft_model::cid::{self, CidFont, MAX_CID, MAX_SUBFONTS, MAX_SUPPLEMENT, Ros, SubFont};
+use glyphcraft_model::plist::{Array, Num, Number, Str, Value as PValue};
+use glyphcraft_model::{Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, MAX_GLYPHS, Shape, rename_glyphs};
 use serde_json::{Map, Value, json};
 
 use super::*;

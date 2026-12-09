@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-textlayout"
-description = "FontCraft text layout: text items, display strings, layout and hit testing (L2)"
+name = "glyphcraft-textlayout"
+description = "GlyphCraft text layout: text items, display strings, layout and hit testing (L2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,11 +11,11 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-model.workspace = true
-fontcraft-spacing.workspace = true
-fontcraft-shaping.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-spacing.workspace = true
+glyphcraft-shaping.workspace = true
 icu_properties.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-fontcraft-io-glyphs.workspace = true
+glyphcraft-io-glyphs.workspace = true

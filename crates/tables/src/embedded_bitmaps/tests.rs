@@ -1,6 +1,6 @@
 #![allow(clippy::string_slice)]
 
-use fontcraft_model::strike::{BitmapStrike, StrikeGlyph};
+use glyphcraft_model::strike::{BitmapStrike, StrikeGlyph};
 
 use super::*;
 use crate::ttx::{DumpOptions, ImportOptions, dump, import};

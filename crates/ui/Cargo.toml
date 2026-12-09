@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-ui"
-description = "FontCraft user interface on the craft framework: app layer, shell and panel views (L6)"
+name = "glyphcraft-ui"
+description = "GlyphCraft user interface on the craft framework: app layer, shell and panel views (L6)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,17 +11,17 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-engine.workspace = true
-fontcraft-decompile.workspace = true
-fontcraft-geom.workspace = true
-fontcraft-glyphquery.workspace = true
-fontcraft-tools.workspace = true
-fontcraft-model.workspace = true
-fontcraft-render.workspace = true
-fontcraft-spacing.workspace = true
-fontcraft-textlayout.workspace = true
-fontcraft-craft-ext.workspace = true
-fontcraft-io-pdf.workspace = true
+glyphcraft-engine.workspace = true
+glyphcraft-decompile.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-glyphquery.workspace = true
+glyphcraft-tools.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-render.workspace = true
+glyphcraft-spacing.workspace = true
+glyphcraft-textlayout.workspace = true
+glyphcraft-craft-ext.workspace = true
+glyphcraft-io-pdf.workspace = true
 base64.workspace = true
 craft = { workspace = true, features = ["ui-app", "keymap", "menu", "tracked", "settings", "platform", "quit", "automation", "color-ui", "window"] }
 egui.workspace = true

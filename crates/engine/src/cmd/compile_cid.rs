@@ -1,10 +1,10 @@
-//! The CID-keyed parameters of `font.compile` (M12.41; `fontcraft_compile::cid`): the CMap files
+//! The CID-keyed parameters of `font.compile` (M12.41; `glyphcraft_compile::cid`): the CMap files
 //! named by `cidCmap` and `cidMacCmap`, read here, and the Macintosh `cmap` ids. The compile
 //! crate parses the files and uses them only when the font is CID-keyed. The Unicode Variation
 //! Sequences file `uvsFile` is read here too and serves every font.
 
-use fontcraft_compile::Options;
-use fontcraft_compile::cid::{CidOptions, MAX_CMAP_BYTES};
+use glyphcraft_compile::Options;
+use glyphcraft_compile::cid::{CidOptions, MAX_CMAP_BYTES};
 
 use crate::Result;
 use crate::params::Params;

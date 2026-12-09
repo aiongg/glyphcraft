@@ -3,7 +3,7 @@
 //! the same name, and the tokens that name nothing under the rows that hold them.
 
 use craft::ui::contract::PlainData;
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::model::Font;
 use serde_json::Value;
 
 use super::ProjectCx;

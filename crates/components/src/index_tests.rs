@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Shape};
+use glyphcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Shape};
 
 use crate::ComponentIndex;
 

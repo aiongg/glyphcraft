@@ -1,8 +1,8 @@
 //! Paths read as segments with node addresses, tolerant of malformed node lists, and the
 //! geometry the checks share.
 
-use fontcraft_geom::{BezPath, ParamCurve as _, Point, Rect, Shape as _, Vec2};
-use fontcraft_model::{Layer, MAX_COORDINATE, NodeKind, Path, Shape};
+use glyphcraft_geom::{BezPath, ParamCurve as _, Point, Rect, Shape as _, Vec2};
+use glyphcraft_model::{Layer, MAX_COORDINATE, NodeKind, Path, Shape};
 
 /// Pieces a curve is cut into where a check needs points along it (length, deviation,
 /// crossings).

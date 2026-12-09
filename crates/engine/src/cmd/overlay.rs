@@ -30,11 +30,11 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_color::layers::{self, ColorLayerKind};
-use fontcraft_color::palette::{self, COLOR_PALETTES_PARAM, Change, Palettes, Rgba};
-use fontcraft_fontinfo::{MAX_MASTERS, target};
-use fontcraft_geom::Affine;
-use fontcraft_model::{
+use glyphcraft_color::layers::{self, ColorLayerKind};
+use glyphcraft_color::palette::{self, COLOR_PALETTES_PARAM, Change, Palettes, Rgba};
+use glyphcraft_fontinfo::{MAX_MASTERS, target};
+use glyphcraft_geom::Affine;
+use glyphcraft_model::{
     Anchor, Font, Glyph, GlyphTable, KernContext, KernGroups, Kerning, Layer, LayerAttrs, MAX_COORDINATE, MAX_GLYPHS, PaletteEntry, Shape,
 };
 use serde_json::{Value, json};
@@ -207,10 +207,10 @@ fn placed(p: &Params, src: &Source, name: &str, budget: &mut usize) -> Result<Op
     let Some(glyph) = src.font.glyph(name) else { return Ok(None) };
     let Some(layer) = glyph.layer(&src.master) else { return Ok(None) };
     // Caps and corners are fitted as the outline draws them.
-    let cornered = fontcraft_model::attach::insert_attachments(&src.font, layer)
+    let cornered = glyphcraft_model::attach::insert_attachments(&src.font, layer)
         .ok()
         .flatten()
-        .or_else(|| fontcraft_model::corner::insert_corners(&src.font, layer).ok().flatten());
+        .or_else(|| glyphcraft_model::corner::insert_corners(&src.font, layer).ok().flatten());
     let shapes = cornered.as_deref().unwrap_or(&layer.shapes);
     let flat = super::decompose::decompose_where(&src.font, layer, shapes, |_: &str| true)
         .map_err(|e| p.bad(format!("glyph `{name}` of `{}`: {e}", src.title)))?;

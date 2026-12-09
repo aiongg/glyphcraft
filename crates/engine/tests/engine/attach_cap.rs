@@ -1,15 +1,15 @@
 //! Cap component commands (M13.40): `capComponent.add` on two neighbouring nodes, `decompose`,
 //! `setFit`, `setGlyph`, `setScale` and `setAlignment`, their refusals, and the hint's `.glyphs`
-//! round trip. The fitting itself is tested in `fontcraft_model::attach`.
+//! round trip. The fitting itself is tested in `glyphcraft_model::attach`.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_geom::Vec2;
-use fontcraft_model::attach::{CapHint, cap_hint};
-use fontcraft_model::corner::CornerAlignment;
-use fontcraft_model::{Anchor, Font, Node, NodeKind, Path, Shape};
-use fontcraft_testkit::snapshot;
+use glyphcraft_engine::Session;
+use glyphcraft_geom::Vec2;
+use glyphcraft_model::attach::{CapHint, cap_hint};
+use glyphcraft_model::corner::CornerAlignment;
+use glyphcraft_model::{Anchor, Font, Node, NodeKind, Path, Shape};
+use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -179,12 +179,12 @@ fn the_cap_hint_round_trips_through_a_glyphs_file() {
     run(&mut s, "capComponent.setAlignment", json!({"glyph": "l", "caps": [0], "mode": "both"}));
     run(&mut s, "capComponent.setScale", json!({"glyph": "l", "caps": [0], "scaleX": 150, "scaleY": 75}));
     let font = s.font().unwrap();
-    let text = fontcraft_io_glyphs::write(font).unwrap();
+    let text = glyphcraft_io_glyphs::write(font).unwrap();
     assert!(text.contains("type = Cap;"), "{text}");
-    let back = fontcraft_io_glyphs::read(&text).unwrap();
+    let back = glyphcraft_io_glyphs::read(&text).unwrap();
     let hints = |f: &Font| f.glyph("l").unwrap().layer("m01").unwrap().info.hints.clone();
     assert_eq!(hints(&back), hints(font));
-    assert_eq!(fontcraft_io_glyphs::write(&back).unwrap(), text);
+    assert_eq!(glyphcraft_io_glyphs::write(&back).unwrap(), text);
 }
 
 /// A copied cap keeps its glyph, scale, alignment and Fit, and goes onto the straight segment whose

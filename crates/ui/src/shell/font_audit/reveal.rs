@@ -3,12 +3,12 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_model::{Layer, Shape};
+use glyphcraft_model::{Layer, Shape};
 use serde_json::{Map, Value, json};
 
 use super::run::{Item, Run};
 use super::{check_catalogue, current_glyph, quoted, string};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// Smallest side of the area a reveal zooms to, in font units.
 const MIN_REVEAL_SPAN: f64 = 200.0;
@@ -16,12 +16,12 @@ const MIN_REVEAL_SPAN: f64 = 200.0;
 const REVEAL_MARGIN: f64 = 1.5;
 
 /// Runs a shell or engine command at once, as a menu item would.
-fn run(app: &mut FontCraftApp, id: &str, params: Value) -> Result<(), String> {
-    app.apply_msg(FontCraftApp::route(CommandRef::with_params(id, params)))
+fn run(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<(), String> {
+    app.apply_msg(GlyphCraftApp::route(CommandRef::with_params(id, params)))
 }
 
 /// The panel's run: its own, else the document's last `audit.run`, which becomes the panel's.
-fn ensure_run(app: &mut FontCraftApp) -> Result<Arc<Run>, String> {
+fn ensure_run(app: &mut GlyphCraftApp) -> Result<Arc<Run>, String> {
     if let Some(run) = &app.view.font_audit.run {
         return Ok(Arc::clone(run));
     }
@@ -83,7 +83,7 @@ fn selection(layer: &Layer, item: &Item) -> Option<(Vec<[usize; 2]>, Vec<usize>)
     (!points.is_empty() || !shapes.is_empty()).then_some((points, shapes))
 }
 
-fn reveal_glyph(app: &mut FontCraftApp, index: usize, item: &Item, glyph: &str) -> Result<Value, String> {
+fn reveal_glyph(app: &mut GlyphCraftApp, index: usize, item: &Item, glyph: &str) -> Result<Value, String> {
     let doc_id = app.session.documents().get(index).map(|d| d.id).ok_or("the font of this result is no longer open")?;
     if app.session.active().map(|d| d.id) != Some(doc_id) {
         run(app, "document.activate", json!({"index": index}))?;
@@ -112,7 +112,7 @@ fn reveal_glyph(app: &mut FontCraftApp, index: usize, item: &Item, glyph: &str) 
 }
 
 /// Reveals result `id` of the panel's run.
-pub fn reveal(app: &mut FontCraftApp, p: &Map<String, Value>, id: &str) -> Result<(), String> {
+pub fn reveal(app: &mut GlyphCraftApp, p: &Map<String, Value>, id: &str) -> Result<(), String> {
     let run = ensure_run(app)?;
     if let Some(asked) = string(p, "runId")?
         && run.run_id.as_deref() != Some(asked.as_str())
@@ -154,16 +154,16 @@ pub fn reveal(app: &mut FontCraftApp, p: &Map<String, Value>, id: &str) -> Resul
     Ok(())
 }
 
-fn run_index(app: &mut FontCraftApp, index: usize) -> Result<(), String> {
+fn run_index(app: &mut GlyphCraftApp, index: usize) -> Result<(), String> {
     run(app, "document.activate", json!({"index": index}))
 }
 
-fn run_cmd(app: &mut FontCraftApp, id: &str, params: Value) -> Result<(), String> {
+fn run_cmd(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<(), String> {
     run(app, id, params)
 }
 
 /// Reveals the listed result after (`forward`) or before the current one, wrapping.
-pub fn step(app: &mut FontCraftApp, p: &Map<String, Value>, forward: bool) -> Result<(), String> {
+pub fn step(app: &mut GlyphCraftApp, p: &Map<String, Value>, forward: bool) -> Result<(), String> {
     let glyph_scope = match string(p, "scope")?.as_deref() {
         None | Some("font") => false,
         Some("glyph") => true,

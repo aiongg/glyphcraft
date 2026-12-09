@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::plist::Value as PValue;
-use fontcraft_engine::model::{
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::plist::Value as PValue;
+use glyphcraft_engine::model::{
     Alignment, Component, ComponentInfo, ComponentInfoBox, Instance, Node, NodeKind, Param, Params, Path as Contour, Shape,
 };
 use serde_json::{Value, json};
@@ -25,7 +25,7 @@ fn text(value: &str) -> PValue {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-export-steps-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-export-steps-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -201,7 +201,7 @@ fn add_extremes_at_export() {
     let mut s = font();
     s.edit("arch", |font| {
         let n = |x: f64, y: f64, kind: NodeKind| Node::new(x, y, kind);
-        let arch = fontcraft_engine::model::Path::new(
+        let arch = glyphcraft_engine::model::Path::new(
             true,
             vec![n(0.0, 0.0, NodeKind::Line), n(0.0, 400.0, NodeKind::OffCurve), n(400.0, 400.0, NodeKind::OffCurve), n(400.0, 0.0, NodeKind::Curve)],
         );
@@ -321,7 +321,7 @@ fn export_folder_places_each_instance_and_refuses_an_absolute_path() {
 #[test]
 #[ignore = "the corpus font's instance lies between masters and its glyph `A.ss01` has incompatible layers, so the instance cannot be interpolated"]
 fn the_corpus_source_with_a_filter_parameter_exports() {
-    let corpus = std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
+    let corpus = std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
     let path = corpus.join("glyphssdk/GlyphsFileFormat/GlyphsFileFormatv3.glyphs");
     if !path.exists() {
         return;
@@ -350,7 +350,7 @@ fn linked_sources_are_read_once_per_export() {
 // ── filter modules named by Filter and PreFilter (M13.4) ──────────────────────────────────────────
 
 fn returning_module(manifest: &str, output: &str) -> Vec<u8> {
-    fontcraft_plugins::fixtures::returning(manifest, output)
+    glyphcraft_plugins::fixtures::returning(manifest, output)
 }
 
 /// A filter module `Square` (named "Test Square", with an integer parameter `dx`) that turns any
@@ -359,7 +359,7 @@ fn square_module() -> Vec<u8> {
     let n = |x: f64, y: f64| Node::new(x, y, NodeKind::Line);
     let square = Shape::Path(Contour::new(true, vec![n(0.0, 0.0), n(300.0, 0.0), n(300.0, 300.0), n(0.0, 300.0)]));
     let output = json!({"shapes": [square], "log": ["squared"]});
-    returning_module(&fontcraft_plugins::wat::manifest("Square", "filter", r#"{"dx":{"type":"int"}}"#), &output.to_string())
+    returning_module(&glyphcraft_plugins::wat::manifest("Square", "filter", r#"{"dx":{"type":"int"}}"#), &output.to_string())
 }
 
 /// [`font`] with the `Square` module installed in the session.
@@ -438,7 +438,7 @@ fn filter_custom_parameter_third_party_an_unknown_or_unavailable_module_refuses_
 #[test]
 fn filter_custom_parameter_third_party_bad_parameters_and_a_failing_module_are_warnings() {
     let mut s = font_with_square();
-    let failing = returning_module(&fontcraft_plugins::wat::manifest("Broken", "filter", "{}"), r#"{"error":"cannot do this"}"#);
+    let failing = returning_module(&glyphcraft_plugins::wat::manifest("Broken", "filter", "{}"), r#"{"error":"cannot do this"}"#);
     s.extensions_mut().registry.install_bytes(&failing, None).unwrap();
     add_param(&mut s, false, "Filter", text("Square; size:3"));
     add_param(&mut s, false, "Filter", text("Broken; include:O"));

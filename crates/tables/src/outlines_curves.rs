@@ -227,15 +227,15 @@ fn qu2cu_contour(ops: Vec<Op>, max_err: f64, all_cubic: bool) -> std::result::Re
         if run.is_empty() {
             return Ok(());
         }
-        let curves = fontcraft_geom::qu2cu::quadratic_to_curves(run, max_err, all_cubic).map_err(|e| e.to_string())?;
+        let curves = glyphcraft_geom::qu2cu::quadratic_to_curves(run, max_err, all_cubic).map_err(|e| e.to_string())?;
         run.clear();
         for c in curves {
             match c {
-                fontcraft_geom::qu2cu::Curve::Cubic([_, a, b, end]) => {
+                glyphcraft_geom::qu2cu::Curve::Cubic([_, a, b, end]) => {
                     made += 1;
                     out.push(Op::Cubic(vec![a, b], end));
                 }
-                fontcraft_geom::qu2cu::Curve::Quadratic([_, a, end]) => out.push(Op::Quad(vec![a], Some(end))),
+                glyphcraft_geom::qu2cu::Curve::Quadratic([_, a, end]) => out.push(Op::Quad(vec![a], Some(end))),
             }
         }
         Ok(())
@@ -296,9 +296,9 @@ fn cu2qu_contour(ops: Vec<Op>, max_err: f64, mixed: bool) -> std::result::Result
         match &op {
             Op::Cubic(offs, end) => {
                 let (Some(start), [a, b]) = (current, offs.as_slice()) else { return Err("a cubic curve does not start at a point".into()) };
-                let pt = |p: P| fontcraft_geom::Point::new(p.0, p.1);
-                let cubic = fontcraft_geom::CubicBez::new(pt(start), pt(*a), pt(*b), pt(*end));
-                let spline = fontcraft_geom::cubics_to_quadratic_splines(&[cubic], max_err)
+                let pt = |p: P| glyphcraft_geom::Point::new(p.0, p.1);
+                let cubic = glyphcraft_geom::CubicBez::new(pt(start), pt(*a), pt(*b), pt(*end));
+                let spline = glyphcraft_geom::cubics_to_quadratic_splines(&[cubic], max_err)
                     .and_then(|mut s| s.pop())
                     .ok_or_else(|| format!("no quadratic spline of at most 100 pieces comes within {max_err} units of a curve"))?;
                 let points = spline.points();

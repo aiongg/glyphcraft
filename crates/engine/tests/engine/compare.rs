@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Anchor, Component, Font, Master, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Anchor, Component, Font, Master, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -161,7 +161,7 @@ fn compare_fonts_use_left_refuses_a_value_the_giving_side_lacks_and_changes_noth
 fn compare_fonts_compares_two_masters_of_one_document() {
     let mut f = Font::new("Two");
     Arc::make_mut(&mut f.masters).push(Master { id: "m02".into(), name: "Bold".into(), ..Default::default() });
-    f.glyph_mut("A").unwrap().layers.push(fontcraft_engine::model::Layer::new("m02", 700.0));
+    f.glyph_mut("A").unwrap().layers.push(glyphcraft_engine::model::Layer::new("m02", 700.0));
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
     let pair = json!({"left": {"master": "Regular"}, "right": {"master": "Bold"}});

@@ -15,14 +15,14 @@ pub mod tokens;
 use craft::ui::runtime::commands::CommandRef;
 use egui::epaint::CircleShape;
 use egui::{Pos2, Rect, Shape, Stroke};
-use fontcraft_engine::model::Font;
-use fontcraft_geom::Point;
-use fontcraft_tools::hoi::{ID, Kind, Span};
+use glyphcraft_engine::model::Font;
+use glyphcraft_geom::Point;
+use glyphcraft_tools::hoi::{ID, Kind, Span};
 use serde_json::{Map, Value, json};
 
 use self::tokens::HoiTokens;
 use super::layers::PaintCx;
-use crate::app::{FontCraftApp, ViewState};
+use crate::app::{GlyphCraftApp, ViewState};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params::{quoted, string};
 
@@ -46,7 +46,7 @@ pub struct HoiView {
     pub axis: Option<String>,
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     let tag = string(&command.params, "axis")?.ok_or("`axis` (an axis tag) is required")?;
     if !font.axes.iter().any(|a| a.tag == tag) {
@@ -85,7 +85,7 @@ pub struct AxisChoice {
 const MAX_AXES: usize = 200;
 
 /// The axis pop-up, while the tool is the current one in an Edit View tab and the font has an axis.
-pub fn axis_choice(app: &FontCraftApp) -> Option<AxisChoice> {
+pub fn axis_choice(app: &GlyphCraftApp) -> Option<AxisChoice> {
     if !active(&app.view) || app.font_view_shows() {
         return None;
     }
@@ -96,7 +96,7 @@ pub fn axis_choice(app: &FontCraftApp) -> Option<AxisChoice> {
 }
 
 /// `ui.inspect`'s `hoi` key: `null` while another tool is current.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let font = app.session.font().ok().filter(|_| active(&app.view));
     let value = font.map(|font| json!({"axis": axis(font, &app.view), "picked": app.tools.toolbox.hoi_picks()}));
     state.insert("hoi".into(), value.unwrap_or(Value::Null));

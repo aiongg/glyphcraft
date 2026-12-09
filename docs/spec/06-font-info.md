@@ -88,7 +88,7 @@ Data that applies to every exported file. Panel `fontInfo.font`; optional fields
 - Major and minor part separated by a period; 1.000 in a new file. Stepper buttons change the minor
   part (`font.info.stepVersion`).
 - Export writes both to `head.fontRevision` and builds name ID 5 as `Version <major>.<minor>`, a
-  semicolon, and the exporting application's name and build. FontCraft writes its own name there.
+  semicolon, and the exporting application's name and build. GlyphCraft writes its own name there.
 - A `versionString` parameter replaces the generated string; some applications need it to begin
   with `Version <major>.<minor>` (`fontInfo.version.headAndNameId5`).
 

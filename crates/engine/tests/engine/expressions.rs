@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Anchor, Font, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Anchor, Font, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -120,7 +120,7 @@ fn glyph_set_auto_layer_recipe_fills_in_when_the_missing_part_is_added() {
     assert_eq!(components(s.font().unwrap(), "aacute"), ["a", "acutecomb"], "an ordinary layer keeps what it holds");
 }
 
-fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut fontcraft_io_glyphs::Files) {
+fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut glyphcraft_io_glyphs::Files) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -133,7 +133,7 @@ fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut fontcraft_
 
 /// The cost of the engine's follow-up hook after a one-glyph edit on Inter Roman (no anchor
 /// expressions or automatic layers): the hook alone, and the whole command around it.
-/// `cargo test --release -p fontcraft-engine --test engine expressions:: -- --ignored --nocapture`.
+/// `cargo test --release -p glyphcraft-engine --test engine expressions:: -- --ignored --nocapture`.
 #[test]
 #[ignore = "speed measure"]
 fn follow_changes_per_edit_on_inter() {
@@ -141,9 +141,9 @@ fn follow_changes_per_edit_on_inter() {
     if !dir.is_dir() {
         return;
     }
-    let mut files = fontcraft_io_glyphs::Files::new();
+    let mut files = glyphcraft_io_glyphs::Files::new();
     read_tree(&dir, &dir, &mut files);
-    let font = fontcraft_io_glyphs::read_package(&files).unwrap();
+    let font = glyphcraft_io_glyphs::read_package(&files).unwrap();
     let mut s = Session::new();
     s.add_document(font, None).unwrap();
     const EDITS: u32 = 200;
@@ -155,11 +155,11 @@ fn follow_changes_per_edit_on_inter() {
         command += t.elapsed();
         let after: Arc<Font> = s.doc().unwrap().font.clone();
         let t = std::time::Instant::now();
-        let out = fontcraft_components::expressions::follow_changes(&before, Font::clone(&after)).unwrap();
+        let out = glyphcraft_components::expressions::follow_changes(&before, Font::clone(&after)).unwrap();
         hook += t.elapsed();
         assert!(out.same_as(&after));
         let t = std::time::Instant::now();
-        let _ = fontcraft_components::metrics::realign(&before, Font::clone(&after)).unwrap();
+        let _ = glyphcraft_components::metrics::realign(&before, Font::clone(&after)).unwrap();
         realign += t.elapsed();
     }
     println!(

@@ -11,7 +11,7 @@
 //!   of the tables; exporting a strike as BDF takes the codes from the glyphs.
 //! - A glyph listed twice in one strike keeps its first image. A strike whose size and depth
 //!   repeat an earlier one, a strike at a depth or size the model has no place for, and a strike
-//!   that breaks a model limit ([`fontcraft_model::strike`]) are left out with a warning; so is
+//!   that breaks a model limit ([`glyphcraft_model::strike`]) are left out with a warning; so is
 //!   every image that cannot be read.
 //! - The colour tables (`CBLC`, `CBDT`) are not read here.
 //!
@@ -24,7 +24,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_model::strike::{self, BitmapStrike, MAX_ALL_STRIKES_BYTES, MAX_STRIKE_BYTES, MAX_STRIKES, StrikeGlyph};
+use glyphcraft_model::strike::{self, BitmapStrike, MAX_ALL_STRIKES_BYTES, MAX_STRIKE_BYTES, MAX_STRIKES, StrikeGlyph};
 use skrifa::raw::tables::bitmap::{BigGlyphMetrics, BitmapContent, BitmapDataFormat, BitmapLocation, BitmapMetrics, BitmapSize, IndexSubtable};
 use skrifa::raw::tables::ebdt::Ebdt;
 use skrifa::raw::tables::eblc::Eblc;

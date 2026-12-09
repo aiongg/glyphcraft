@@ -50,7 +50,7 @@ pub mod write;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::{DEFAULT_LANGUAGE, Extra, Features, Localized, Snippet};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Features, Localized, Snippet};
 use skrifa::raw::types::Tag;
 use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::StringId;

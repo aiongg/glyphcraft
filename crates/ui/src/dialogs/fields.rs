@@ -518,7 +518,7 @@ fn select_rows(ui: &mut Ui, fields: &mut DialogFields, field: &Field, rows: &[St
     let out = List::<usize>::new(Label::from(field.label.clone()))
         .max_rows(LIST_ROWS)
         .selection(Bind::bound(&mut picked))
-        .id_salt(("fontcraftDialogList", field.key.as_str()))
+        .id_salt(("glyphcraftDialogList", field.key.as_str()))
         .show_items(ui, &source, &mut |at, _| ListRow::new(rows.get(*at).cloned().unwrap_or_default()));
     let after: HashSet<usize> = picked.items.iter().copied().collect();
     if after != before.iter().copied().collect::<HashSet<_>>() {
@@ -542,7 +542,7 @@ fn order_rows(ui: &mut Ui, fields: &mut DialogFields, field: &Field, labels: &[S
     let out = List::<usize>::new(Label::from(field.label.clone()))
         .max_rows(LIST_ROWS)
         .reorder(ReorderRule::new())
-        .id_salt(("fontcraftDialogOrder", field.key.as_str()))
+        .id_salt(("glyphcraftDialogOrder", field.key.as_str()))
         .show_items(ui, &source, &mut |at, icx| ListRow::new(text(at)).state(icx.row.clone()));
     let mut moved_to: Option<Vec<usize>> = None;
     for event in &out.events {

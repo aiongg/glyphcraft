@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Anchor, Component, Font, Layer, Path, Shape, metric};
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Anchor, Component, Font, Layer, Path, Shape, metric};
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 
-use fontcraft_model::{Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape};
 
 /// A segment whose end lies closer than this to the point before it is dropped.
 const MERGE_DISTANCE: f64 = 1.0;

@@ -19,14 +19,14 @@ use std::ops::RangeInclusive;
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_model::{Font, MAX_COORDINATE, MAX_NAME_LEN};
+use glyphcraft_model::{Font, MAX_COORDINATE, MAX_NAME_LEN};
 use serde_json::{Map, Value, json};
 
 use self::text::{Context, Input, MAX_TEXT_CHARS, Resolved, Row};
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use super::params::{self, quoted};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -301,7 +301,7 @@ pub fn band(font: &Font, master: &str, cut: &CutOff) -> (f64, f64) {
     (bottom.min(top), bottom.max(top))
 }
 
-pub fn shows(app: &FontCraftApp) -> bool {
+pub fn shows(app: &GlyphCraftApp) -> bool {
     app.view.workspace.layout().panel_state(&PanelId::SpaceCenter) != craft::behavior::dock::PanelState::Hidden
 }
 
@@ -330,7 +330,7 @@ fn is_null(p: &Value, key: &str) -> bool {
     p.get(key).is_some_and(Value::is_null)
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = if command.params.is_null() { Value::Object(Map::new()) } else { command.params.clone() };
     match command.id.as_str() {
         "window.spaceCenter" => window(app, &p),
@@ -349,7 +349,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
     }
 }
 
-fn window(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn window(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     // Every parameter is checked before anything changes.
     let open = params::flag(p, "open")?.unwrap_or(true);
     let mut next = app.view.space_center.clone();
@@ -391,7 +391,7 @@ fn window(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn cut_off(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn cut_off(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let current = app.view.space_center.cut_off;
     let (new_bottom, new_top) = (height(p, "bottom")?, height(p, "top")?);
     // Heights alone turn the band on; nothing at all toggles it, as the menu item does.
@@ -411,7 +411,7 @@ fn cut_off(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn set_display(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn set_display(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     // Every parameter is checked before anything changes.
     let mut next = app.view.space_center.display.clone();
     for key in DISPLAY_FLAGS {
@@ -457,7 +457,7 @@ fn set_display(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
 }
 
 /// A matrix entry: the value is evaluated against the font as it is now, and the setter runs on the next drain.
-fn set_value(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn set_value(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let column = p.get("column").and_then(Value::as_u64).and_then(|c| usize::try_from(c).ok()).ok_or("`column` (a column index) is required")?;
     let row = params::string(p, "row")?.ok_or("`row` (\"width\", \"left\" or \"right\") is required")?;
     let row = Row::of_id(row).ok_or_else(|| format!("`row` must be width, left or right, got \"{}\"", quoted(row)))?;
@@ -474,7 +474,7 @@ fn set_value(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
 }
 
 /// `ui.inspect`'s `spaceCenter` key.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let sc = &app.view.space_center;
     let font = app.session.font().ok();
     let (master, r) = match font.and_then(|f| resolved(f, &app.view, sc)) {

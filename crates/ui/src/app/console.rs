@@ -2,18 +2,18 @@
 //!
 //! A console line is either a command id followed by its JSON parameters (`glyph.newGlyph {"name": "a"}`) or a
 //! run-style line as the command-line tool takes it (`run --cmd ID --params JSON`, the pair repeated; a leading
-//! `fontcraft-cli` is allowed). [`run_line`] runs it as a menu or an agent would run the same commands, and every
+//! `glyphcraft-cli` is allowed). [`run_line`] runs it as a menu or an agent would run the same commands, and every
 //! outcome lands in the session's command log, which the console's pane shows.
 //!
 //! Console input is untrusted: a line holds at most [`MAX_LINE_BYTES`], the history [`MAX_HISTORY`] lines and
 //! [`MAX_HISTORY_BYTES`] in all, and a run-style line [`MAX_LINE_COMMANDS`] commands.
 
 use craft::ui::menu::search::{HelpEntry, SearchIndex};
-use fontcraft_engine::log::CommandLog;
+use glyphcraft_engine::log::CommandLog;
 use serde_json::{Value, json};
 
 use super::catalog::{self, Kind};
-use super::{FontCraftApp, Msg, ViewMsg};
+use super::{GlyphCraftApp, Msg, ViewMsg};
 
 /// Longest line the console runs, in bytes.
 pub const MAX_LINE_BYTES: usize = 1 << 20;
@@ -74,7 +74,7 @@ pub struct ConsoleState {
     pub editor: String,
     /// The title, description, arguments and required modules of the macro file opened last; its steps are the
     /// editor's lines, so this holds none.
-    pub editor_macro: fontcraft_engine::macros::Macro,
+    pub editor_macro: glyphcraft_engine::macros::Macro,
 }
 
 impl ConsoleState {
@@ -137,7 +137,7 @@ impl Suggestion {
 /// Every command id with its parameters doc, sorted by id: engine commands and shell commands.
 pub fn command_docs() -> Vec<(&'static str, &'static str)> {
     let shell = crate::shell::commands::MODULES.iter().flat_map(|m| m.commands.iter().map(|c| (c.id, c.params)));
-    let mut docs: Vec<(&'static str, &'static str)> = fontcraft_engine::command_specs().iter().map(|c| (c.id, c.params)).chain(shell).collect();
+    let mut docs: Vec<(&'static str, &'static str)> = glyphcraft_engine::command_specs().iter().map(|c| (c.id, c.params)).chain(shell).collect();
     docs.sort_unstable_by(|a, b| a.0.cmp(b.0));
     docs.dedup_by(|a, b| a.0 == b.0);
     docs
@@ -235,7 +235,7 @@ fn words(line: &str) -> Vec<(usize, &str)> {
 
 /// Whether `words` start a run-style line.
 fn is_run_line(words: &[(usize, &str)]) -> bool {
-    matches!(words, [(_, "run"), ..] | [(_, "fontcraft-cli"), (_, "run"), ..])
+    matches!(words, [(_, "run"), ..] | [(_, "glyphcraft-cli"), (_, "run"), ..])
 }
 
 /// Completes the end of `line`: the history (newest first) and then every command id while the line is empty,
@@ -389,7 +389,7 @@ pub fn parse_line(line: &str) -> Result<Vec<(String, Value)>, String> {
     }
     let mut steps: Vec<(String, Value, bool)> = Vec::new();
     let mut it = shell_words(line)?.into_iter().peekable();
-    if it.peek().is_some_and(|w| w == "fontcraft-cli") {
+    if it.peek().is_some_and(|w| w == "glyphcraft-cli") {
         it.next();
     }
     it.next(); // `run`
@@ -430,7 +430,7 @@ pub fn parse_line(line: &str) -> Result<Vec<(String, Value)>, String> {
 /// as one `command.batch` (one transaction and one undo step: if one fails, none takes effect), so it may name
 /// engine commands only. Outcomes the session's log does not record itself (shell commands, tools, lines that
 /// cannot be read) are logged here, so the pane shows every outcome.
-pub fn run_line(app: &mut FontCraftApp, line: &str) -> Result<Value, String> {
+pub fn run_line(app: &mut GlyphCraftApp, line: &str) -> Result<Value, String> {
     if line.len() > MAX_LINE_BYTES {
         return Err(format!("a console line has at most {MAX_LINE_BYTES} bytes"));
     }
@@ -500,7 +500,7 @@ pub fn pane_text(log: &CommandLog, from: u64) -> String {
 
 /// The command palette's entries: every engine and shell command that has a menu row, with its menu path.
 pub fn palette_entries() -> Vec<HelpEntry> {
-    let engine = fontcraft_engine::command_specs().iter().filter(|s| !s.menu.is_empty()).map(|s| (s.id, s.label, s.menu));
+    let engine = glyphcraft_engine::command_specs().iter().filter(|s| !s.menu.is_empty()).map(|s| (s.id, s.label, s.menu));
     let shell =
         crate::shell::commands::MODULES.iter().flat_map(|m| m.commands.iter()).filter(|c| !c.menu.is_empty()).map(|c| (c.id, c.label, c.menu));
     engine.chain(shell).map(|(id, label, menu)| HelpEntry::new(id, label).with_path(menu.iter().copied())).collect()
@@ -514,7 +514,7 @@ mod tests {
     #[test]
     fn lines_parse_into_commands() {
         assert_eq!(parse_line("glyph.newGlyph {\"name\": \"a\"}").unwrap(), vec![("glyph.newGlyph".to_string(), json!({"name": "a"}))]);
-        let run = parse_line("fontcraft-cli run --cmd glyph.newGlyph --params '{\"name\": \"b c\"}' --cmd edit.undo").unwrap();
+        let run = parse_line("glyphcraft-cli run --cmd glyph.newGlyph --params '{\"name\": \"b c\"}' --cmd edit.undo").unwrap();
         assert_eq!(run, vec![("glyph.newGlyph".to_string(), json!({"name": "b c"})), ("edit.undo".to_string(), json!({}))]);
         assert!(parse_line("").unwrap().is_empty());
         assert!(parse_line("glyph.newGlyph [1]").unwrap_err().contains("JSON object"));
@@ -549,11 +549,11 @@ mod tests {
 
         use craft::host::Host;
         use craft::ui::runtime::commands::CommandRef;
-        use fontcraft_engine::Session;
+        use glyphcraft_engine::Session;
 
         use crate::app::APP;
 
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let console = |params: Value| Msg::Shell(CommandRef::with_params(CONSOLE_COMMAND, params));
         let line = "glyph.newGlyph {\"name\": \"a.alt\"}";
         app.sent.push(console(json!({})));

@@ -30,7 +30,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_container::gzip::GunzipError;
+use glyphcraft_container::gzip::GunzipError;
 
 use super::super::Plan;
 use crate::reorder::be::{Data, put_u16, put_u32, to_u16, to_u32};
@@ -481,15 +481,15 @@ pub(crate) fn subset(plan: &Plan, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
 
 // ── gzip (RFC 1952) ──
 
-use fontcraft_container::gzip::MAGIC as GZIP_MAGIC;
-pub(super) use fontcraft_container::gzip::gzip;
+use glyphcraft_container::gzip::MAGIC as GZIP_MAGIC;
+pub(super) use glyphcraft_container::gzip::gzip;
 #[cfg(test)]
-pub(super) use fontcraft_container::gzip::{crc_table, crc32};
+pub(super) use glyphcraft_container::gzip::{crc_table, crc32};
 
 /// The data of the gzip stream `src`, at most `left` bytes (`limit` is the table's whole
 /// budget, for the message).
 fn gunzip(src: &[u8], left: usize, limit: usize) -> Result<Vec<u8>> {
-    fontcraft_container::gzip::gunzip(src, left).map_err(|e| match e {
+    glyphcraft_container::gzip::gunzip(src, left).map_err(|e| match e {
         GunzipError::TooLarge => TablesError::TooLarge { what: "the inflated SVG documents", limit },
         GunzipError::Invalid(what) => TablesError::invalid(format!("a gzip-compressed SVG document cannot be read: {what}")),
     })

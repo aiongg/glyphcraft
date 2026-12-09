@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::interp::params::ENFORCE_COMPATIBILITY_CHECK;
-use fontcraft_engine::model::plist::Value as Plist;
-use fontcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
-use fontcraft_engine::prelude::*;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::interp::params::ENFORCE_COMPATIBILITY_CHECK;
+use glyphcraft_engine::model::plist::Value as Plist;
+use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
+use glyphcraft_engine::prelude::*;
 use serde_json::{Value, json};
 
 fn rect(x0: f64, w: f64) -> Shape {

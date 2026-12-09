@@ -1,17 +1,17 @@
 //! Font View's view state and List View's columns, and what the app layer does for Font View: what
 //! follows a command it ran (the glyphs it added selected and scrolled to, how many it added, renamed and skipped, the
 //! compatibility notice of Tidy up and Round Coordinates). Edit › Select All, Deselect All and Invert Selection act on
-//! the visible glyphs while Font View shows ([`FontCraftApp::select_in_font_view`]).
+//! the visible glyphs while Font View shows ([`GlyphCraftApp::select_in_font_view`]).
 
 use std::collections::{HashMap, HashSet};
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
-use fontcraft_engine::model::glyph_order;
+use glyphcraft_engine::model::glyph_order;
 use serde_json::{Map, Value, json};
 
-use super::FontCraftApp;
+use super::GlyphCraftApp;
 use super::models::ProjectCx;
 use super::notices;
 
@@ -276,15 +276,15 @@ craft::ui::words! {
     /// The status notices the app layer writes after a command.
     pub struct NoticeWords {
         /// After Tidy up Paths or Round Coordinates, before the glyphs whose masters no longer interpolate.
-        incompatible: "fontcraftNotice.incompatible" = "No longer compatible across masters";
+        incompatible: "glyphcraftNotice.incompatible" = "No longer compatible across masters";
         /// Before the locked glyphs a command on several glyphs left out.
-        locked: "fontcraftNotice.locked" = "Locked, left as they were";
+        locked: "glyphcraftNotice.locked" = "Locked, left as they were";
         /// After a command that added glyphs, each after a count.
-        added: "fontcraftNotice.added" = "added";
-        replaced: "fontcraftNotice.replaced" = "replaced";
-        existing: "fontcraftNotice.existing" = "already in the font";
-        renamed: "fontcraftNotice.renamed" = "renamed";
-        left_out: "fontcraftNotice.leftOut" = "skipped";
+        added: "glyphcraftNotice.added" = "added";
+        replaced: "glyphcraftNotice.replaced" = "replaced";
+        existing: "glyphcraftNotice.existing" = "already in the font";
+        renamed: "glyphcraftNotice.renamed" = "renamed";
+        left_out: "glyphcraftNotice.leftOut" = "skipped";
     }
 }
 
@@ -338,7 +338,7 @@ fn listed(what: &str, names: &[&str]) -> String {
 
 /// The status message for `reply` of a command that ran on several glyphs: the locked ones among those it lists under
 /// `skipped`, as names or as objects with a `glyph`.
-pub(super) fn locked_notice(font: &fontcraft_engine::model::Font, reply: &Value) -> Option<String> {
+pub(super) fn locked_notice(font: &glyphcraft_engine::model::Font, reply: &Value) -> Option<String> {
     let batched = reply.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let skipped = std::iter::once(reply).chain(batched).filter_map(|r| r.get("skipped").and_then(Value::as_array)).flatten();
     let mut seen = HashSet::new();
@@ -408,7 +408,7 @@ pub fn added_notice(id: &str, reply: &Value) -> Option<String> {
     if said.is_empty() {
         return None;
     }
-    let label = fontcraft_engine::find_command(id).map_or(id, |spec| spec.label);
+    let label = glyphcraft_engine::find_command(id).map_or(id, |spec| spec.label);
     Some(format!("{label}: {}", said.join(", ")))
 }
 
@@ -424,7 +424,7 @@ fn selection_after(id: &str, visible: Vec<String>, selected: &[String]) -> Vec<S
     }
 }
 
-impl FontCraftApp {
+impl GlyphCraftApp {
     /// Whether Font View is the document area's showing tab.
     pub fn font_view_shows(&self) -> bool {
         self.view.tabs.font_view_shows()

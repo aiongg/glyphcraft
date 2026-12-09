@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::predicate::{Attr, CASE_VALUES, Expr, Flag, LayerAttr, Literal, Op, Test, parse_predicate};
 use crate::{MAX_GROUP_DEPTH, MAX_RULES, MAX_VALUE_BYTES, QueryError, fail, short};
-use fontcraft_glyphdata::{Category, SubCategory};
+use glyphcraft_glyphdata::{Category, SubCategory};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupKind {

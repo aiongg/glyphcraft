@@ -14,15 +14,15 @@
 //! After Component from Selection the new glyph is edited ([`after_run`]).
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::model::attach::{Attachment, attachment};
-use fontcraft_engine::model::corner::corner_hint;
-use fontcraft_engine::model::{Font, Layer, LayerSide, Shape};
+use glyphcraft_engine::model::attach::{Attachment, attachment};
+use glyphcraft_engine::model::corner::corner_hint;
+use glyphcraft_engine::model::{Font, Layer, LayerSide, Shape};
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
 use super::masters::shown_layer;
 use super::params::{flag, quoted, string};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::models::components::{MAX_SMART_COMPONENTS, smart_model};
 use crate::canvas::tools::scene;
 
@@ -119,7 +119,7 @@ pub struct ComponentsView {
     pub smart_component: Option<SmartTargets>,
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "component.editBaseGlyph" => edit_base_glyph(app, p),
@@ -142,7 +142,7 @@ fn index(p: &Value, key: &str) -> Result<Option<usize>, String> {
 }
 
 /// The edited glyph and the layer the canvas shows.
-fn edited(app: &FontCraftApp) -> Result<(String, String, LayerSide), String> {
+fn edited(app: &GlyphCraftApp) -> Result<(String, String, LayerSide), String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     let scene = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref()).ok_or("no glyph is being edited")?;
     Ok((scene.glyph.clone(), scene.layer_id.clone(), scene.side))
@@ -150,7 +150,7 @@ fn edited(app: &FontCraftApp) -> Result<(String, String, LayerSide), String> {
 
 /// The layer `layer` of `glyph`, else the edited one when `glyph` is the edited glyph, else the one it shows (the
 /// Layers panel's pick, else its layer of the current master).
-fn layer_of<'f>(app: &FontCraftApp, font: &'f Font, glyph: &str, layer: Option<&str>) -> Result<&'f Layer, String> {
+fn layer_of<'f>(app: &GlyphCraftApp, font: &'f Font, glyph: &str, layer: Option<&str>) -> Result<&'f Layer, String> {
     let g = font.glyph(glyph).ok_or_else(|| format!("no glyph is named `{}`", quoted(glyph)))?;
     if let Some(id) = layer {
         return g.layers.iter().find(|l| l.id == id).ok_or_else(|| format!("glyph `{glyph}` has no layer `{}`", quoted(id)));
@@ -163,11 +163,11 @@ fn layer_of<'f>(app: &FontCraftApp, font: &'f Font, glyph: &str, layer: Option<&
 }
 
 /// Edits `glyph`. The selection of the glyph left goes with it.
-fn edit(app: &mut FontCraftApp, glyph: String) {
+fn edit(app: &mut GlyphCraftApp, glyph: String) {
     app.view.glyph = Some(glyph);
 }
 
-fn edit_base_glyph(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn edit_base_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     let base = match string(p, "glyph")? {
         Some(name) => name.to_string(),
@@ -197,7 +197,7 @@ fn edit_base_glyph(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn edit_corner_glyph(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn edit_corner_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let corner = index(p, "corner")?.ok_or("give `corner`, the corner's index in the layer's hint list")?;
     let font = app.session.font().map_err(|e| e.to_string())?;
     let glyph = match string(p, "glyph")? {
@@ -221,7 +221,7 @@ fn edit_corner_glyph(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
 
 /// `segmentComponent.editGlyph` (`brush` false) and `brush.editGlyph`: edits the glyph of the attachment the
 /// parameters name.
-fn edit_stroke_glyph(app: &mut FontCraftApp, p: &Value, brush: bool) -> Result<(), String> {
+fn edit_stroke_glyph(app: &mut GlyphCraftApp, p: &Value, brush: bool) -> Result<(), String> {
     let (key, noun) = if brush { ("brush", "brush") } else { ("segmentComponent", "segment component") };
     let at = index(p, key)?.ok_or_else(|| format!("give `{key}`, the {noun}'s index in the layer's hint list"))?;
     let font = app.session.font().map_err(|e| e.to_string())?;
@@ -242,7 +242,7 @@ fn edit_stroke_glyph(app: &mut FontCraftApp, p: &Value, brush: bool) -> Result<(
     Ok(())
 }
 
-fn show_users(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn show_users(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let glyph = match string(p, "glyph")? {
         Some(g) => g.to_string(),
         None => edited(app)?.0,
@@ -259,7 +259,7 @@ fn show_users(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
     crate::shell::commands::run(app, &CommandRef::with_params("view.newTab", serde_json::json!({ "glyphs": glyphs })))
 }
 
-fn show_smart_glyph(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn show_smart_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if flag(p, "open")? == Some(false) {
         app.view.components.smart_glyph = None;
         return Ok(());
@@ -288,7 +288,7 @@ fn show_smart_glyph(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn show_smart_component(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn show_smart_component(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if flag(p, "open")? == Some(false) {
         app.view.components.smart_component = None;
         return Ok(());
@@ -340,7 +340,7 @@ fn show_smart_component(app: &mut FontCraftApp, p: &Value) -> Result<(), String>
 }
 
 /// After Component from Selection succeeds on the edited glyph, the new glyph is edited, as the person would go on.
-pub fn after_run(app: &mut FontCraftApp, id: &str, result: &Value) {
+pub fn after_run(app: &mut GlyphCraftApp, id: &str, result: &Value) {
     if id != "glyph.componentFromSelection" {
         return;
     }

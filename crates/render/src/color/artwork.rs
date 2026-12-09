@@ -2,7 +2,7 @@
 //! graph, with the image-only effects of full-colour paths. Rows: `color.fullColor.imageOnlyEffects`,
 //! `glyph.exportArtwork`, `filter.glyphAsImage`.
 //!
-//! [`collect`] turns a glyph's paint graph ([`fontcraft_color::paint`]) into [`Item`]s in font
+//! [`collect`] turns a glyph's paint graph ([`glyphcraft_color::paint`]) into [`Item`]s in font
 //! units, bottom first; [`rasterize`] draws them into an image. References to other colour
 //! glyphs are followed as the compiled font draws them. The caller supplies the outline code
 //! (strokes expanded, components resolved, masks applied) and reads pattern image files, so this
@@ -23,12 +23,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_color::paint::{self, ColorLine, ColorRef, MasterPaints, Paint, ShapeRef};
-use fontcraft_color::palette::{self, FOREGROUND_INDEX};
-use fontcraft_color::{MAX_PAINT_DEPTH, Rgba};
-use fontcraft_geom::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
-use fontcraft_imagery::Rgba8;
-use fontcraft_model::{Color, Extend, Font, Glyph, Layer, Shadow, Shape, ShapeAttrs};
+use glyphcraft_color::paint::{self, ColorLine, ColorRef, MasterPaints, Paint, ShapeRef};
+use glyphcraft_color::palette::{self, FOREGROUND_INDEX};
+use glyphcraft_color::{MAX_PAINT_DEPTH, Rgba};
+use glyphcraft_geom::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
+use glyphcraft_imagery::Rgba8;
+use glyphcraft_model::{Color, Extend, Font, Glyph, Layer, Shadow, Shape, ShapeAttrs};
 
 use super::filter::blur;
 use crate::{Image, RenderError, Style, check_size, render_path};

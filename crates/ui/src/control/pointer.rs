@@ -11,13 +11,13 @@
 use craft::keymap::{Key as WindowKey, Mods};
 use craft::ui::runtime::commands::{Binding, CommandRef};
 use egui::ViewportId;
-use fontcraft_engine::shortcuts::Custom;
-use fontcraft_geom::Point;
-use fontcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind, TOOLS};
+use glyphcraft_engine::shortcuts::Custom;
+use glyphcraft_geom::Point;
+use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind, TOOLS};
 use serde_json::{Value, json};
 
 use super::Method;
-use crate::app::{FontCraftApp, Msg, ViewMsg};
+use crate::app::{GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas::tools::{ToolInput, apply};
 
 pub const METHODS: &[(&str, Method)] = &[("ui.pointer", pointer), ("ui.key", key), ("ui.tool.select", tool_select), ("ui.tool.list", tool_list)];
@@ -26,7 +26,7 @@ pub const METHODS: &[(&str, Method)] = &[("ui.pointer", pointer), ("ui.key", key
 const MAX_MODIFIER_NAMES: usize = 8;
 
 /// The tools' state after a method, with the errors it met; the last error also goes to the status line.
-fn finish(app: &mut FontCraftApp, errors: Vec<String>) -> Value {
+fn finish(app: &mut GlyphCraftApp, errors: Vec<String>) -> Value {
     if let Some(last) = errors.last() {
         app.status = last.clone();
     }
@@ -62,7 +62,7 @@ fn modifiers(method: &str, value: Option<&Value>) -> Result<Modifiers, String> {
 
 /// `{events: [{kind: down | drag | up | move | doubleclick, x, y, space?: font | screen, mods?}]}`: drive the active
 /// tool like the mouse. Positions are the edited glyph's font units unless `space` is `screen` (window points).
-fn pointer(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn pointer(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.pointer";
     let events = params.get("events").and_then(Value::as_array).ok_or_else(|| format!("{M}: `events` (a list of pointer events) is required"))?;
     if events.len() > apply::MAX_POINTER_EVENTS {
@@ -112,7 +112,7 @@ fn chord_text(name: &str, mods: Modifiers) -> String {
 /// The engine or shell command whose shortcut (the user's own, else its built-in one) is `chord` and works while Font View shows (`font_view`) with `tool`
 /// current (`catalog::shortcut_works`), then the numbered shortcuts with their parameters.
 fn shortcut_command(chord: &Binding, custom: &Custom, font_view: bool, tool: &str) -> Option<CommandRef> {
-    let engine = fontcraft_engine::cmd::command_specs()
+    let engine = glyphcraft_engine::cmd::command_specs()
         .iter()
         .filter(|spec| crate::app::catalog::shortcut_works(spec.id, font_view, tool))
         .filter_map(|spec| Some((spec.id, custom.shortcut(spec.id, spec.shortcut)?)));
@@ -128,7 +128,7 @@ fn shortcut_command(chord: &Binding, custom: &Custom, font_view: bool, tool: &st
 /// `{key, shift?, alt?, cmd?, ctrl?, mods?, action?: tap | press | release}`: a key as the keyboard gives it, the
 /// tools' keys first, then the menu shortcuts that work where the window is. While Font View shows, its own keys and
 /// the characters no shortcut there takes go to the window, for the grid or list that has the keyboard.
-fn key(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn key(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.key";
     let name =
         params.get("key").and_then(Value::as_str).ok_or_else(|| format!("{M}: `key` (a key name such as `v`, `ArrowLeft`, `Escape`) is required"))?;
@@ -203,7 +203,7 @@ fn key(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
                     errors.push(e);
                     Vec::new()
                 }
-                None => match FontCraftApp::route(fired) {
+                None => match GlyphCraftApp::route(fired) {
                     Msg::Run(c) => {
                         let targeted = app.with_targets(c.clone());
                         match app.refused(&c, &targeted).filter(|_| font_view) {
@@ -247,7 +247,7 @@ fn key(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
 /// steps queued; `None` without a window or for a key the window has no name for.
 ///
 /// [`WindowHost::key_window`]: craft::ui::runtime::windows::WindowHost::key_window
-fn to_window(app: &mut FontCraftApp, name: &str, mods: Modifiers, press: bool, release: bool) -> Option<usize> {
+fn to_window(app: &mut GlyphCraftApp, name: &str, mods: Modifiers, press: bool, release: bool) -> Option<usize> {
     let host = app.control.window.clone()?;
     let key = WindowKey::parse(name)?;
     let held = Mods { cmd: mods.cmd, ctrl: mods.ctrl, alt: mods.alt, shift: mods.shift };
@@ -264,7 +264,7 @@ fn to_window(app: &mut FontCraftApp, name: &str, mods: Modifiers, press: bool, r
 
 /// A key for the text field that has the keyboard, queued on its window as the keyboard sends it; a character with no
 /// Cmd, Ctrl or Alt is typed too → `{queued, handled, field: true}`, `handled` false for a key the window has no name for.
-fn field_key(app: &mut FontCraftApp, name: &str, mods: Modifiers, press: bool, release: bool) -> Result<Value, String> {
+fn field_key(app: &mut GlyphCraftApp, name: &str, mods: Modifiers, press: bool, release: bool) -> Result<Value, String> {
     let host = app.control.window.clone().ok_or("ui.key: a text field's keys need the window")?;
     let viewport = host.key_window();
     let key = WindowKey::parse(name);
@@ -290,7 +290,7 @@ fn field_key(app: &mut FontCraftApp, name: &str, mods: Modifiers, press: bool, r
 
 /// A key Font View takes (`keys::takes`), queued on the window for the grid or the list that has the keyboard →
 /// `{queued, handled: true, fontView: true}`.
-fn font_view_key(app: &mut FontCraftApp, key: WindowKey, mods: Modifiers, press: bool, release: bool) -> Result<Value, String> {
+fn font_view_key(app: &mut GlyphCraftApp, key: WindowKey, mods: Modifiers, press: bool, release: bool) -> Result<Value, String> {
     let host = app.control.window.clone().ok_or("ui.key: Font View's keys need the window: the desktop app or a test frame")?;
     let mut held = Mods::NONE;
     held.shift = mods.shift;
@@ -314,7 +314,7 @@ fn typed_char(name: &str, mods: Modifiers) -> Option<String> {
 
 /// A character typed while Font View shows that no shortcut there takes, queued on the window as the keyboard types
 /// it: the grid or list that has the keyboard selects by name (type-ahead) → `{queued, handled: true, fontView: true}`.
-fn font_view_typed(app: &mut FontCraftApp, typed: String, mods: Modifiers, press: bool, release: bool) -> Result<Value, String> {
+fn font_view_typed(app: &mut GlyphCraftApp, typed: String, mods: Modifiers, press: bool, release: bool) -> Result<Value, String> {
     let host = app.control.window.clone().ok_or("ui.key: Font View's keys need the window: the desktop app or a test frame")?;
     let key = WindowKey::parse(&typed);
     let mut held = Mods::NONE;
@@ -336,7 +336,7 @@ fn font_view_typed(app: &mut FontCraftApp, typed: String, mods: Modifiers, press
 }
 
 /// `{tool}`: make a pointer tool current → `{tool, previous}`.
-fn tool_select(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn tool_select(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     let id = params.get("tool").and_then(Value::as_str).ok_or("ui.tool.select: `tool` (a tool id, see ui.tool.list) is required")?;
     let tool = TOOLS.iter().find(|t| t.id == id).ok_or_else(|| {
         let known: Vec<&str> = TOOLS.iter().map(|t| t.id).collect();
@@ -349,6 +349,6 @@ fn tool_select(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> 
 }
 
 /// `{}` → `{active, tools: [{id, label, shortcut, group}]}`.
-fn tool_list(app: &mut FontCraftApp, _: &Value) -> Result<Value, String> {
+fn tool_list(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
     Ok(app.tools.toolbox.list())
 }

@@ -14,10 +14,10 @@
 
 use std::path::Path as FilePath;
 
-use fontcraft_color::MAX_PALETTE_ROWS;
-use fontcraft_color::layers::{self, ColorLayerKind, DEFAULT_ICOLOR_SIZE, ICOLOR_SIZES};
-use fontcraft_geom::{Point, Rect, Shape as _};
-use fontcraft_model::{Font, Image, Layer, MAX_COORDINATE, NodeKind, PaletteEntry, Shape, Transform};
+use glyphcraft_color::MAX_PALETTE_ROWS;
+use glyphcraft_color::layers::{self, ColorLayerKind, DEFAULT_ICOLOR_SIZE, ICOLOR_SIZES};
+use glyphcraft_geom::{Point, Rect, Shape as _};
+use glyphcraft_model::{Font, Image, Layer, MAX_COORDINATE, NodeKind, PaletteEntry, Shape, Transform};
 use serde_json::{Value, json};
 
 use super::shared::check_path_text;
@@ -379,7 +379,7 @@ fn path_bounds(layer: &Layer) -> Option<Rect> {
     for shape in &layer.shapes {
         let Shape::Path(path) = shape else { continue };
         let on_curve = path.nodes.iter().filter(|n| n.kind != NodeKind::OffCurve).map(|n| Point::new(n.x, n.y));
-        let mut boxes: Vec<Rect> = fontcraft_geom::bounds(on_curve).into_iter().collect();
+        let mut boxes: Vec<Rect> = glyphcraft_geom::bounds(on_curve).into_iter().collect();
         if let Ok(bez) = path.to_bez() {
             boxes.extend(bez.segments().map(|seg| seg.bounding_box()));
         }

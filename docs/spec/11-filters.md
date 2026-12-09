@@ -33,7 +33,7 @@ and lists installed filter plug-ins next to them. Every filter can be run in two
 `filter.repeatLastFilter`, Cmd+R. Applies the last used filter again to the current target. The
 source gives the shortcut only.
 
-How FontCraft runs it (our design, unconfirmed): the last filter is the last `filter.*` command of
+How GlyphCraft runs it (our design, unconfirmed): the last filter is the last `filter.*` command of
 the registry, or `filter.apply`, in the session journal. It runs again with the same settings, on
 the targets the repeat names, without a dialog. The command is disabled until a filter has run.
 The window fills those targets from the current selection, as for any filter: selected nodes and
@@ -68,7 +68,7 @@ Background, Add Extremes and Remove Overlap (Path).
   filter name with export-string arguments.
 - `filter.list` returns the filter registry with parameter schemas.
 
-How FontCraft builds them:
+How GlyphCraft builds them:
 
 | Piece | Where | What it does |
 |---|---|---|
@@ -99,7 +99,7 @@ Sweeps the glyph shape along a vector to make a solid shadow body.
 With `dontSubtract` off the original outline is subtracted from the swept shape, so only the shadow
 remains; on, the result is the whole swept shape. Reads and writes the layer's paths.
 
-How FontCraft runs it (our design, documented behaviour not yet observed):
+How GlyphCraft runs it (our design, documented behaviour not yet observed):
 
 - The swept shape is the original area plus the band each piece of a closed path covers as it
   moves. Curves are split where they run parallel to the sweep, so each band is a simple area.
@@ -124,7 +124,7 @@ Fills the glyph shape with parallel strokes.
 
 The open-path output exists so that other filters or plug-ins can process the lines further.
 
-How FontCraft runs it (our design, documented behaviour not yet observed):
+How GlyphCraft runs it (our design, documented behaviour not yet observed):
 
 - The hatched area is the filled area of the closed paths, by the nonzero rule. Open paths,
   single-node paths and components stay as they are.
@@ -157,7 +157,7 @@ Changes stem thickness by moving the outline, or turns paths into strokes.
 "Left" and "right" are relative to path direction. A non-destructive equivalent exists as a stroke
 style on paths; this filter bakes the result.
 
-How FontCraft runs it (our design, documented behaviour not yet observed):
+How GlyphCraft runs it (our design, documented behaviour not yet observed):
 
 - The pen: a point whose path runs in unit direction `t` moves by `(−t.y · horizontal, t.x · vertical)`
   times a side factor. Vertical edges move by `horizontal`, horizontal edges by `vertical`, and equal
@@ -185,7 +185,7 @@ Two steps: split every segment into straight pieces of roughly `segmentLength`, 
 node by a random amount no larger than `horizontal` in x and `vertical` in y. We add an optional
 `seed` so headless runs are reproducible (not in the reference).
 
-How FontCraft runs it (our design, documented behaviour not yet observed):
+How GlyphCraft runs it (our design, documented behaviour not yet observed):
 
 - A segment of length `L` is cut into `max(1, round(L / segmentLength))` equal pieces, measured
   along the curve. Curves become polylines: the result has line nodes only. A layer that would
@@ -209,7 +209,7 @@ Rounds corners with `radius`.
 - `visualCorrections`: the radius is reduced at acute corners and increased at obtuse ones so the
   rounding looks even.
 
-How FontCraft runs it (our design, documented behaviour not yet observed):
+How GlyphCraft runs it (our design, documented behaviour not yet observed):
 
 - A rounded corner becomes two smooth nodes joined by a cubic close to a circular arc. Each node
   is `radius / tan(a / 2)` units (straight-line distance) from a corner of inner angle `a`. A curved
@@ -234,7 +234,7 @@ Rounds stem endings and adds a matching overshoot. Stem recognition uses the mas
 values (Font Info › Masters › Stems). The chapter describes no dialog fields; the export string has
 one optional `stem` value.
 
-How FontCraft runs it (our design, documented behaviour not yet observed):
+How GlyphCraft runs it (our design, documented behaviour not yet observed):
 
 - A stem ending is a straight segment between two corners that point out of the filled area. The
   segments on either side are straight and parallel (within 5°). The ending is at most the stem
@@ -282,7 +282,7 @@ selected.
   Origin baseline gives `Transformations;Slant:10;SlantCorrection:0;Origin:4;`: no spaces, a
   semicolon after every item, and fields at their neutral value left out.
 
-How FontCraft runs it (our design, unconfirmed):
+How GlyphCraft runs it (our design, unconfirmed):
 
 - The map scales, then slants, about the origin, then translates.
 - The default origin is the baseline. A metrics origin sits at half the advance width.
@@ -307,7 +307,7 @@ How FontCraft runs it (our design, unconfirmed):
 #### Cursivy (our construction)
 
 The sources say only that Cursivy is an optically corrected slant and that it reads the master's
-stems. FontCraft builds it as follows (`crates/pathops/src/cursivy.rs`).
+stems. GlyphCraft builds it as follows (`crates/pathops/src/cursivy.rs`).
 
 What a plain slant does to a stroke. With `t = tan(slant)`, the shear maps (x, y) to (x + t·y, y).
 Take a stroke whose outline has the normal `n = (cos φ, sin φ)` upright. Its sides stay parallel,

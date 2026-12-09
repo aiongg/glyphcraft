@@ -22,7 +22,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use fontcraft_model::{Alignment, Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Alignment, Font, Glyph, Layer, Shape};
 use regex::{Regex, RegexBuilder};
 
 use crate::hints::{self, HintFamily};
@@ -294,7 +294,7 @@ pub const CASE_VALUES: &[&str] = &["noCase", "upper", "lower", "smallCaps", "min
 pub const DIRECTION_VALUES: &[&str] = &["LTR", "RTL", "BIDI", "VTR", "VTL"];
 
 /// Glyph properties of the reference's scripting interface that describe editor state or need
-/// work FontCraft does not do while filtering.
+/// work GlyphCraft does not do while filtering.
 const NOT_YET: &[&str] = &[
     "mastersCompatible",
     "changeCount",
@@ -759,7 +759,7 @@ fn cubic_extremes([p0, p1, p2, p3]: [f64; 4]) -> Vec<f64> {
 impl Test {
     fn value<'s>(&self, s: &'s Subject, env: &Env) -> Val<'s> {
         use LayerAttr as L;
-        use fontcraft_model::ColorLabel;
+        use glyphcraft_model::ColorLabel;
         let g = s.glyph;
         let colour = |c: Option<ColorLabel>| match c {
             Some(ColorLabel::Index(i)) => Some(f64::from(i)),

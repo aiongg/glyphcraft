@@ -13,10 +13,10 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::shell::embed::CloseDecision;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
-use super::{FontCraftApp, Msg};
+use super::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params;
 
@@ -26,7 +26,7 @@ const NAMED_IN_ERRORS: usize = 5;
 pub const COMMANDS: &[UiCommand] = &[
     UiCommand {
         id: "app.quit",
-        label: "Quit FontCraft",
+        label: "Quit GlyphCraft",
         menu: &["File"],
         shortcut: Some("Cmd+Q"),
         params: "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true; in the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
@@ -136,7 +136,7 @@ impl ClosePrompt {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "app.quit" => {
@@ -166,7 +166,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 /// A command the person fired from a menu item or shortcut: `app.quit` or `file.close` with unsaved work to ask
 /// about opens the question and returns true. Any other command, nothing unsaved or `discard: true` returns false
 /// and runs as given.
-pub fn fired(app: &mut FontCraftApp, command: &CommandRef) -> bool {
+pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if command.params.get("discard").and_then(Value::as_bool) == Some(true) {
         return false;
     }
@@ -194,7 +194,7 @@ pub fn fired(app: &mut FontCraftApp, command: &CommandRef) -> bool {
 
 /// The window was asked to close (close box, the system): with unsaved work the close is held and the question asks
 /// about each document.
-pub fn close_requested(app: &mut FontCraftApp) -> CloseDecision {
+pub fn close_requested(app: &mut GlyphCraftApp) -> CloseDecision {
     let prompt = &app.closing;
     // Once every document is answered, only work changed since is asked about.
     let left: Vec<Item> = unsaved(&app.session).into_iter().filter(|i| !(prompt.approved && prompt.discarded.contains(i))).collect();
@@ -214,7 +214,7 @@ pub fn close_requested(app: &mut FontCraftApp) -> CloseDecision {
 /// After every `drain`: a save the question started through the save picker, or that asked about data the format
 /// leaves out, either wrote the document, and the
 /// question moves on, or did not (cancelled picker or question, failed save), and closing stops.
-pub fn after_drain(app: &mut FontCraftApp) {
+pub fn after_drain(app: &mut GlyphCraftApp) {
     let Some(item) = app.closing.saving else {
         prune(app);
         return;
@@ -276,7 +276,7 @@ fn named(session: &Session, items: &[Item]) -> String {
 }
 
 /// Opens the question for `purpose` about `queue`, unless it is already asking before quitting.
-fn start(app: &mut FontCraftApp, purpose: Purpose, queue: Vec<Item>) {
+fn start(app: &mut GlyphCraftApp, purpose: Purpose, queue: Vec<Item>) {
     if purpose == Purpose::Quit && app.closing.purpose() == Some(Purpose::Quit) {
         return;
     }
@@ -287,13 +287,13 @@ fn start(app: &mut FontCraftApp, purpose: Purpose, queue: Vec<Item>) {
     ask(app, purpose, queue);
 }
 
-fn ask(app: &mut FontCraftApp, purpose: Purpose, queue: Vec<Item>) {
+fn ask(app: &mut GlyphCraftApp, purpose: Purpose, queue: Vec<Item>) {
     app.closing.asking = Some(Asking { purpose, queue });
     show_first(app);
 }
 
 /// Makes the document asked about the active one, so the person sees it.
-fn show_first(app: &mut FontCraftApp) {
+fn show_first(app: &mut GlyphCraftApp) {
     let Some((Item::Font(id), _, _)) = app.closing.current(&app.session) else { return };
     // A failure goes to the status line; the question still asks.
     if let Err(e) = activate(app, id) {
@@ -302,7 +302,7 @@ fn show_first(app: &mut FontCraftApp) {
 }
 
 /// Makes the document `id` the active one.
-pub(super) fn activate(app: &mut FontCraftApp, id: u64) -> Result<(), String> {
+pub(super) fn activate(app: &mut GlyphCraftApp, id: u64) -> Result<(), String> {
     if app.session.active().is_some_and(|d| d.id == id) {
         return Ok(());
     }
@@ -311,7 +311,7 @@ pub(super) fn activate(app: &mut FontCraftApp, id: u64) -> Result<(), String> {
 }
 
 /// Drops the documents that were closed or saved meanwhile; with none left the question is done.
-fn prune(app: &mut FontCraftApp) {
+fn prune(app: &mut GlyphCraftApp) {
     let Some(asking) = app.closing.asking.as_mut() else { return };
     let before = asking.queue.first().copied();
     asking.queue.retain(|i| is_unsaved(&app.session, *i));
@@ -328,7 +328,7 @@ fn prune(app: &mut FontCraftApp) {
 
 /// Every document asked about before quitting is answered: the window closes, unless a document not answered
 /// Don't Save has unsaved changes by now, which is asked about next.
-fn quit_or_ask(app: &mut FontCraftApp) {
+fn quit_or_ask(app: &mut GlyphCraftApp) {
     let left: Vec<Item> = unsaved(&app.session).into_iter().filter(|i| !app.closing.discarded.contains(i)).collect();
     if left.is_empty() {
         quit(app);
@@ -337,7 +337,7 @@ fn quit_or_ask(app: &mut FontCraftApp) {
     }
 }
 
-fn quit(app: &mut FontCraftApp) {
+fn quit(app: &mut GlyphCraftApp) {
     let prompt = &mut app.closing;
     prompt.asking = None;
     prompt.saving = None;
@@ -345,12 +345,12 @@ fn quit(app: &mut FontCraftApp) {
     prompt.close_window = true;
 }
 
-fn cancel(app: &mut FontCraftApp) {
+fn cancel(app: &mut GlyphCraftApp) {
     app.closing.asking = None;
     app.closing.keep_window();
 }
 
-fn answer(app: &mut FontCraftApp, answer: Answer, strict: bool) -> Result<(), String> {
+fn answer(app: &mut GlyphCraftApp, answer: Answer, strict: bool) -> Result<(), String> {
     let from_window = std::mem::take(&mut app.closing.from_window);
     let was_open = app.closing.is_open();
     if app.closing.saving.is_some() {
@@ -396,7 +396,7 @@ fn answer(app: &mut FontCraftApp, answer: Answer, strict: bool) -> Result<(), St
 }
 
 /// `item` was answered: File › Close closes it, and the question moves to the next document.
-fn advance(app: &mut FontCraftApp, item: Item, answer: Answer) -> Result<(), String> {
+fn advance(app: &mut GlyphCraftApp, item: Item, answer: Answer) -> Result<(), String> {
     let Some(purpose) = app.closing.purpose() else { return Ok(()) };
     if answer == Answer::DontSave && purpose == Purpose::Quit && !app.closing.discarded.contains(&item) {
         app.closing.discarded.push(item);
@@ -437,7 +437,7 @@ fn needs_file(session: &Session, item: Item) -> Option<&'static str> {
 
 /// Saves `item`, which has a file, as File › Save does; with `strict` given, as a command that gives it does. False:
 /// the save asks a question first (`app/file_questions.rs`).
-fn save(app: &mut FontCraftApp, item: Item, strict: Option<bool>) -> Result<bool, String> {
+fn save(app: &mut GlyphCraftApp, item: Item, strict: Option<bool>) -> Result<bool, String> {
     match item {
         Item::Font(id) => {
             activate(app, id)?;
@@ -455,7 +455,7 @@ fn save(app: &mut FontCraftApp, item: Item, strict: Option<bool>) -> Result<bool
 }
 
 /// Asks the save picker for `item`'s file; the question waits for its answer ([`after_drain`]).
-fn save_with_picker(app: &mut FontCraftApp, item: Item) -> Result<(), String> {
+fn save_with_picker(app: &mut GlyphCraftApp, item: Item) -> Result<(), String> {
     let command = match item {
         Item::Font(id) => {
             activate(app, id)?;
@@ -472,12 +472,12 @@ fn save_with_picker(app: &mut FontCraftApp, item: Item) -> Result<(), String> {
 }
 
 /// `ui.inspect`'s `closePrompt`.
-pub fn inspect(app: &FontCraftApp, out: &mut serde_json::Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, out: &mut serde_json::Map<String, Value>) {
     out.insert("closePrompt".into(), state(app));
 }
 
 /// The question as `ui.inspect` reports it.
-pub fn state(app: &FontCraftApp) -> Value {
+pub fn state(app: &GlyphCraftApp) -> Value {
     let Some(asking) = &app.closing.asking else {
         return json!({ "open": false, "purpose": null, "document": null, "kind": null, "remaining": [] });
     };
@@ -505,20 +505,20 @@ mod tests {
     use craft::ui::runtime::commands::CommandRef;
     use craft::ui::shell::app::ShellApp;
     use craft::ui::shell::embed::CloseDecision;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
-    fn app_with_two_edited_fonts() -> FontCraftApp {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    fn app_with_two_edited_fonts() -> GlyphCraftApp {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.run_now(Msg::run("glyph.newGlyph", json!({"name": "a.one"})), false).unwrap();
         app.run_now(Msg::run("file.new", json!({})), false).unwrap();
         app.run_now(Msg::run("glyph.newGlyph", json!({"name": "a.two"})), false).unwrap();
         app
     }
 
-    fn answer(app: &mut FontCraftApp, answer: &str) -> Result<serde_json::Value, String> {
+    fn answer(app: &mut GlyphCraftApp, answer: &str) -> Result<serde_json::Value, String> {
         app.run_now(Msg::Shell(CommandRef::with_params("window.closePrompt", json!({ "answer": answer }))), false)
     }
 

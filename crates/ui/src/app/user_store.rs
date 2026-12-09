@@ -11,10 +11,10 @@
 use std::time::Duration;
 
 use craft::behavior::dock::Workspace;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::Value;
 
-use super::FontCraftApp;
+use super::GlyphCraftApp;
 use crate::shell::dock::PanelId;
 use crate::shell::kept_layout::{self, ClosedPalette};
 
@@ -53,7 +53,7 @@ pub type KeptLayout = (Workspace<PanelId>, ClosedPalette);
 
 /// Reads the store into the session and the window, before the window first asks a setting (the Start Window's Show at
 /// Launch). The last problem goes to the status line, every one to the log.
-pub fn load(app: &mut FontCraftApp) {
+pub fn load(app: &mut GlyphCraftApp) {
     let Some(store) = app.user_store.as_mut() else { return };
     let mut problems = store.load(&mut app.session);
     let (layout, unread) = store.load_layout();
@@ -83,7 +83,7 @@ pub fn load(app: &mut FontCraftApp) {
 
 /// Hands the store the settings and the layout when they changed, and lets it write; a failure goes to the status line
 /// and is tried again on the next change. The time until the store has more to write.
-pub fn save(app: &mut FontCraftApp) -> Option<Duration> {
+pub fn save(app: &mut GlyphCraftApp) -> Option<Duration> {
     take_changes(app)?;
     let (problem, again) = app.user_store.as_mut()?.tick();
     report(app, problem);
@@ -91,7 +91,7 @@ pub fn save(app: &mut FontCraftApp) -> Option<Duration> {
 }
 
 /// Writes what the store has not written yet, as the window closes.
-pub fn flush(app: &mut FontCraftApp) {
+pub fn flush(app: &mut GlyphCraftApp) {
     if take_changes(app).is_none() {
         return;
     }
@@ -100,7 +100,7 @@ pub fn flush(app: &mut FontCraftApp) {
 }
 
 /// Hands the store the settings and the layout when they changed; `None` without a store.
-fn take_changes(app: &mut FontCraftApp) -> Option<()> {
+fn take_changes(app: &mut GlyphCraftApp) -> Option<()> {
     let store = app.user_store.as_mut()?;
     let view = &app.view;
     if let Some((workspace, palette)) = &mut app.kept_layout
@@ -117,7 +117,7 @@ fn take_changes(app: &mut FontCraftApp) -> Option<()> {
     Some(())
 }
 
-fn report(app: &mut FontCraftApp, problem: Option<String>) {
+fn report(app: &mut GlyphCraftApp, problem: Option<String>) {
     if let Some(problem) = problem {
         log::error!("{problem}");
         app.status = problem;
@@ -176,7 +176,7 @@ mod tests {
     /// while nothing changes.
     #[test]
     fn stored_settings_load_at_open_and_changes_are_written() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let store = Memory::default();
         app.user_store = Some(Box::new(store.clone()));
         load(&mut app);
@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn the_layout_is_handed_to_the_store_and_comes_back() {
         let open = |store: &Memory| {
-            let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+            let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
             app.user_store = Some(Box::new(store.clone()));
             load(&mut app);
             app

@@ -12,9 +12,9 @@
 //! it. Add Other Font's checkbox words are `<document position>/<master index>`: `ui.dialog.set {field: "sources",
 //! value: ["1/0"]}` ticks the first master of the second document.
 
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::masters::MASTER_ICONS;
-use fontcraft_engine::model::{MAX_NAME_LEN, metric};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::masters::MASTER_ICONS;
+use glyphcraft_engine::model::{MAX_NAME_LEN, metric};
 use serde_json::{Map, Value, json};
 
 use super::super::fields::{Field, Kind, MAX_CHOICES};

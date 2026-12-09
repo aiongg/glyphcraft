@@ -11,7 +11,7 @@
 //! As in fontc (`fontbe` `avar.rs`, Apache-2.0), an axis whose points all map to themselves at
 //! F2Dot14 precision writes the required (−1, −1), (0, 0), (1, 1) map.
 
-use fontcraft_interp::Designspace;
+use glyphcraft_interp::Designspace;
 use write_fonts::tables::avar::{Avar, AxisValueMap, SegmentMaps};
 use write_fonts::types::F2Dot14;
 
@@ -19,7 +19,7 @@ use super::VarAxes;
 use crate::CompileError;
 
 /// The most points of one segment map (the map's own limit, plus the three required points).
-pub const MAX_SEGMENT_POINTS: usize = fontcraft_interp::error::MAX_MAPPING_POINTS + 3;
+pub const MAX_SEGMENT_POINTS: usize = glyphcraft_interp::error::MAX_MAPPING_POINTS + 3;
 
 fn avar_error(message: String) -> CompileError {
     CompileError::Table { table: "avar", message }
@@ -104,8 +104,8 @@ pub fn build_avar(axes: &VarAxes) -> Result<Option<Avar>, CompileError> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::plist::{Dict, Number, Str, Value};
-    use fontcraft_model::{Axis, AxisRange, Font, Master};
+    use glyphcraft_model::plist::{Dict, Number, Str, Value};
+    use glyphcraft_model::{Axis, AxisRange, Font, Master};
     use write_fonts::dump_table;
     use write_fonts::types::Tag;
 
@@ -140,10 +140,10 @@ mod tests {
             }
             let mut outer = Dict::new();
             outer.insert("wght", Value::Dict(inner));
-            info.params.set(fontcraft_model::axes::AXIS_MAPPINGS, Value::Dict(outer));
+            info.params.set(glyphcraft_model::axes::AXIS_MAPPINGS, Value::Dict(outer));
         }
         if let Some(k) = origin {
-            info.params.set(fontcraft_model::axes::ORIGIN, Value::String(Str::new(format!("m{k}"))));
+            info.params.set(glyphcraft_model::axes::ORIGIN, Value::String(Str::new(format!("m{k}"))));
         }
         f
     }
@@ -222,7 +222,7 @@ mod tests {
     }
 
     // A designspace axis 100–900 (default 400) whose map covers only 300–700. fontc 1.0.0 and
-    // fontmake 3.12.1 both refuse it (the map must reach the axis ends). FontCraft reads the map
+    // fontmake 3.12.1 both refuse it (the map must reach the axis ends). GlyphCraft reads the map
     // past its ends as fontTools' `piecewiseLinearMap` does, so the internal ends are -160 and 350,
     // and writes what fontTools' normalization gives (`docs/spec/40-compile.md` § 4a).
     #[test]

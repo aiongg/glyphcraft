@@ -2,16 +2,16 @@
 //! corpus measure: one master of every compatible glyph scrambled with a fixed seed, then
 //! matched back.
 //!
-//! Measure: `cargo test --release -p fontcraft-engine --test engine match_masters:: -- --ignored --nocapture`.
-//! `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
+//! Measure: `cargo test --release -p glyphcraft-engine --test engine match_masters:: -- --ignored --nocapture`.
+//! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -197,7 +197,7 @@ fn relocate_start_points_starts_closed_paths_nearest_the_bottom_left() {
 // ── Corpus measure ──────────────────────────────────────────────────────────────────────────────
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| FsPath::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| FsPath::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 /// xorshift64*: the same scramble on every run.

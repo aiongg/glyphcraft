@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Node, NodeKind, Path, Shape};
-use fontcraft_engine::prelude::*;
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_geom::Shape as _;
-use fontcraft_testkit::{oval, rect, snapshot};
+use glyphcraft_engine::model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::prelude::*;
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_geom::Shape as _;
+use glyphcraft_testkit::{oval, rect, snapshot};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

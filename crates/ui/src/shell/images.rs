@@ -1,13 +1,13 @@
 //! Reveal Image File (`image.revealFile`): the file of a layer's placed image in the system's file manager, through
-//! `FontCraftApp::opener`. The image Info box's arrow runs it (`panels::info_box_image`).
+//! `GlyphCraftApp::opener`. The image Info box's arrow runs it (`panels::info_box_image`).
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::model::LayerSide;
+use glyphcraft_engine::model::LayerSide;
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
 use super::params;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::canvas::images::side_image;
 use crate::canvas::tools;
 
@@ -21,14 +21,14 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "image.revealFile" => reveal(app, &command.params),
         other => Err(format!("unknown command `{other}`")),
     }
 }
 
-fn reveal(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn reveal(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let given = params::string(p, "glyph")?;
     let target = tools::target(&app.session, &app.view).filter(|_| !app.font_view_shows());
     let glyph = match given {

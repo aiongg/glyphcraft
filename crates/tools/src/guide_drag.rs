@@ -14,8 +14,8 @@
 //! A locked guide does none of these. Neither does a local guide of a locked glyph; a global
 //! guide belongs to the master, so a glyph lock leaves it free.
 
-use fontcraft_geom::Point;
-use fontcraft_model::{Guide, Layer};
+use glyphcraft_geom::Point;
+use glyphcraft_model::{Guide, Layer};
 use serde_json::{Map, Value, json};
 
 use crate::event::Modifiers;
@@ -72,7 +72,7 @@ fn target(scene: &Scene, r: GuideRef) -> Map<String, Value> {
 
 /// The sidebearing reference as `guide.setProperties` takes it.
 fn relative_to(g: &Guide) -> &'static str {
-    fontcraft_model::guide_follow::reference(g).name()
+    glyphcraft_model::guide_follow::reference(g).name()
 }
 
 /// The parameters the properties dialog opens with: the guide's address and its present
@@ -196,7 +196,7 @@ impl GuideDrag {
         }
         self.last_sent = Some(sent);
         // A power guide carries its linked nodes along, which only `guide.movePowerGuide` does.
-        let power = self.mode == Mode::Move && guide(cx.scene, self.guide).is_some_and(fontcraft_model::guide_data::is_power_guide);
+        let power = self.mode == Mode::Move && guide(cx.scene, self.guide).is_some_and(glyphcraft_model::guide_data::is_power_guide);
         let id = if power { "guide.movePowerGuide" } else { "guide.setProperties" };
         Some(Invocation::new(id, Value::Object(params)))
     }

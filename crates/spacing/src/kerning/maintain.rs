@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::{Font, KernFirst, KernGroups, MasterKerning, side_group};
+use glyphcraft_model::{Font, KernFirst, KernGroups, MasterKerning, side_group};
 
 use super::groups::{GroupNameError, check_group_name};
 use super::sides::{GroupSide, Side, facing};

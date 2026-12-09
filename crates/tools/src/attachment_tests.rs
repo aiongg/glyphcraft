@@ -2,10 +2,10 @@
 //! components and brushes, click and `Shift`-click, the marquee leaving them out, and the
 //! selection keeping them through an edit.
 
-use fontcraft_geom::{ParamCurve, Point, Shape as _};
-use fontcraft_model::attach::{Attachment, CapHint, SegmentHint};
-use fontcraft_model::corner::{CornerHint, CornerTarget};
-use fontcraft_model::{Anchor, Font, Node, NodeKind, Path, Shape};
+use glyphcraft_geom::{ParamCurve, Point, Shape as _};
+use glyphcraft_model::attach::{Attachment, CapHint, SegmentHint};
+use glyphcraft_model::corner::{CornerHint, CornerTarget};
+use glyphcraft_model::{Anchor, Font, Node, NodeKind, Path, Shape};
 
 use crate::attachment::{AttachmentKind, copied_kind, selected, selected_corners};
 use crate::event::PointerKind::{Down, Drag, Up};

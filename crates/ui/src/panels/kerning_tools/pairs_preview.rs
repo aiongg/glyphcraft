@@ -37,27 +37,27 @@ use crate::shell::kerning_tools::{PreviewSort, SIZES};
 craft::ui::words! {
     /// The words of the Kerning Pairs Preview.
     pub struct PairsPreviewWords {
-        sort: "fontcraftPairsPreview.sort" = "Sort";
-        first: "fontcraftPairsPreview.first" = "First Glyph";
-        second: "fontcraftPairsPreview.second" = "Second Glyph";
-        value: "fontcraftPairsPreview.value" = "Size of Value";
-        size: "fontcraftPairsPreview.size" = "Size";
-        pairs: "fontcraftPairsPreview.pairs" = "Kerning Pairs";
-        every_pair: "fontcraftPairsPreview.everyPair" = "every pair";
-        pairs_of: "fontcraftPairsPreview.pairsOf" = "pairs of";
-        show_all: "fontcraftPairsPreview.showAll" = "Show All";
-        empty: "fontcraftPairsPreview.empty" = "No kerning pairs";
-        no_font: "fontcraftPairsPreview.noFont" = "No font is open";
-        pair_value: "fontcraftPairsPreview.pairValue" = "Pair Value";
-        minus_ten: "fontcraftPairsPreview.minusTen" = "−10";
-        minus_one: "fontcraftPairsPreview.minusOne" = "−1";
-        plus_one: "fontcraftPairsPreview.plusOne" = "+1";
-        plus_ten: "fontcraftPairsPreview.plusTen" = "+10";
-        was: "fontcraftPairsPreview.was" = "was";
-        new_pair: "fontcraftPairsPreview.newPair" = "new";
-        combinations: "fontcraftPairsPreview.combinations" = "Combinations of";
-        no_pair: "fontcraftPairsPreview.noPair" = "no pair";
-        too_many: "fontcraftPairsPreview.tooMany" = "Too many combinations to list:";
+        sort: "glyphcraftPairsPreview.sort" = "Sort";
+        first: "glyphcraftPairsPreview.first" = "First Glyph";
+        second: "glyphcraftPairsPreview.second" = "Second Glyph";
+        value: "glyphcraftPairsPreview.value" = "Size of Value";
+        size: "glyphcraftPairsPreview.size" = "Size";
+        pairs: "glyphcraftPairsPreview.pairs" = "Kerning Pairs";
+        every_pair: "glyphcraftPairsPreview.everyPair" = "every pair";
+        pairs_of: "glyphcraftPairsPreview.pairsOf" = "pairs of";
+        show_all: "glyphcraftPairsPreview.showAll" = "Show All";
+        empty: "glyphcraftPairsPreview.empty" = "No kerning pairs";
+        no_font: "glyphcraftPairsPreview.noFont" = "No font is open";
+        pair_value: "glyphcraftPairsPreview.pairValue" = "Pair Value";
+        minus_ten: "glyphcraftPairsPreview.minusTen" = "−10";
+        minus_one: "glyphcraftPairsPreview.minusOne" = "−1";
+        plus_one: "glyphcraftPairsPreview.plusOne" = "+1";
+        plus_ten: "glyphcraftPairsPreview.plusTen" = "+10";
+        was: "glyphcraftPairsPreview.was" = "was";
+        new_pair: "glyphcraftPairsPreview.newPair" = "new";
+        combinations: "glyphcraftPairsPreview.combinations" = "Combinations of";
+        no_pair: "glyphcraftPairsPreview.noPair" = "no pair";
+        too_many: "glyphcraftPairsPreview.tooMany" = "Too many combinations to list:";
     }
 }
 

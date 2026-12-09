@@ -1,4 +1,4 @@
-//! Hinted previews: grid-fitted outlines and pixels of a glyph at a pixel size (`fontcraft_render::hinted`).
+//! Hinted previews: grid-fitted outlines and pixels of a glyph at a pixel size (`glyphcraft_render::hinted`).
 //!
 //! Rows: `hint.tt.renderPreview`, `hint.ps.renderPreview`. Both build one instance in memory
 //! through the export path (`compile::build`), so the preview shows the font File › Export would
@@ -7,11 +7,11 @@
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_compile::{Flavour, HintingOptions, Options};
-use fontcraft_geom::{BezPath, PathEl};
-use fontcraft_model::{Font, Target};
-use fontcraft_render::RenderError;
-use fontcraft_render::hinted::{HintedBitmap, HintedOutline, HintedRenderer, Intent, MAX_PPEM, MIN_PPEM};
+use glyphcraft_compile::{Flavour, HintingOptions, Options};
+use glyphcraft_geom::{BezPath, PathEl};
+use glyphcraft_model::{Font, Target};
+use glyphcraft_render::RenderError;
+use glyphcraft_render::hinted::{HintedBitmap, HintedOutline, HintedRenderer, Intent, MAX_PPEM, MIN_PPEM};
 use serde_json::{Map, Value, json};
 use skrifa::{FontRef, MetadataProvider};
 

@@ -33,64 +33,64 @@ use craft::ui::text::{NumberField, TextField};
 use egui::Ui;
 use serde_json::{Map, Value, json};
 
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::panels::kerning_window::format_value;
 use crate::shell::kerning_window::{Batch, MasterChoice};
 
 craft::ui::words! {
     /// The words of the kerning batch dialogs.
     pub struct KerningBatchWords {
-        auto_title: "fontcraftKerningBatch.autoTitle" = "Auto Kern";
-        distance_title: "fontcraftKerningBatch.distanceTitle" = "Kern to Distance";
-        remove_title: "fontcraftKerningBatch.removeTitle" = "Remove Pairs";
-        vertical_title: "fontcraftKerningBatch.verticalTitle" = "Vertical Kerning from Horizontal";
-        vertical_message: "fontcraftKerningBatch.verticalMessage" = "Replaces the vertical kerning with the kerning of the glyphs' horizontal forms. Vertical pairs deleted:";
-        pairs_from: "fontcraftKerningBatch.pairsFrom" = "Pairs";
-        from_window: "fontcraftKerningBatch.fromWindow" = "Rows Selected in the Kerning Window";
-        from_font_view: "fontcraftKerningBatch.fromFontView" = "Selected Glyphs with Each Other";
-        from_typed: "fontcraftKerningBatch.fromTyped" = "Selected Glyphs with a List";
-        from_list: "fontcraftKerningBatch.fromList" = "Pairs & Phrases List";
-        from_all: "fontcraftKerningBatch.fromAll" = "Every Stored Pair";
-        typed: "fontcraftKerningBatch.typed" = "List";
-        typed_hint: "fontcraftKerningBatch.typedHint" = "Glyph names, @groups or a filter";
-        order: "fontcraftKerningBatch.order" = "Selected Glyphs";
-        first: "fontcraftKerningBatch.first" = "First";
-        second: "fontcraftKerningBatch.second" = "Second";
-        both: "fontcraftKerningBatch.both" = "Both";
-        direction: "fontcraftKerningBatch.direction" = "Direction";
-        ltr: "fontcraftKerningBatch.ltr" = "Left to Right";
-        rtl: "fontcraftKerningBatch.rtl" = "Right to Left";
-        vertical: "fontcraftKerningBatch.vertical" = "Top to Bottom";
-        masters: "fontcraftKerningBatch.masters" = "Masters";
-        every_master: "fontcraftKerningBatch.everyMaster" = "Every Master";
-        separation: "fontcraftKerningBatch.separation" = "Target Gap";
-        minimum: "fontcraftKerningBatch.minimum" = "Smallest Value";
-        round: "fontcraftKerningBatch.round" = "Round To";
-        only_closer: "fontcraftKerningBatch.onlyCloser" = "Only Move Closer";
-        touching: "fontcraftKerningBatch.touching" = "Measure the Closest Points";
-        keep_existing: "fontcraftKerningBatch.keepExisting" = "Keep Stored Pairs";
-        distance: "fontcraftKerningBatch.distance" = "Distance";
-        smaller_than: "fontcraftKerningBatch.smallerThan" = "Smaller Than";
-        exceptions_within: "fontcraftKerningBatch.exceptionsWithin" = "Exceptions Within";
-        only_selected: "fontcraftKerningBatch.onlySelected" = "Only Pairs of the Selected Glyphs";
-        preview: "fontcraftKerningBatch.preview" = "Preview";
-        apply: "fontcraftKerningBatch.apply" = "Apply";
-        close: "fontcraftKerningBatch.close" = "Close";
-        results: "fontcraftKerningBatch.results" = "Kerning pairs";
-        use_row: "fontcraftKerningBatch.useRow" = "Apply";
-        left: "fontcraftKerningBatch.left" = "Left";
-        right: "fontcraftKerningBatch.right" = "Right";
-        master: "fontcraftKerningBatch.master" = "Master";
-        gap: "fontcraftKerningBatch.gap" = "Gap";
-        now: "fontcraftKerningBatch.now" = "Now";
-        new_value: "fontcraftKerningBatch.new" = "New";
-        class_value: "fontcraftKerningBatch.classValue" = "Class Value";
-        pairs_change: "fontcraftKerningBatch.pairsChange" = "pairs change";
-        pairs_go: "fontcraftKerningBatch.pairsGo" = "pairs are removed";
-        skipped: "fontcraftKerningBatch.skipped" = "skipped";
-        listed: "fontcraftKerningBatch.listed" = "listed";
-        done: "fontcraftKerningBatch.done" = "Applied.";
-        stale: "fontcraftKerningBatch.stale" = "The font changed since the preview; preview again.";
+        auto_title: "glyphcraftKerningBatch.autoTitle" = "Auto Kern";
+        distance_title: "glyphcraftKerningBatch.distanceTitle" = "Kern to Distance";
+        remove_title: "glyphcraftKerningBatch.removeTitle" = "Remove Pairs";
+        vertical_title: "glyphcraftKerningBatch.verticalTitle" = "Vertical Kerning from Horizontal";
+        vertical_message: "glyphcraftKerningBatch.verticalMessage" = "Replaces the vertical kerning with the kerning of the glyphs' horizontal forms. Vertical pairs deleted:";
+        pairs_from: "glyphcraftKerningBatch.pairsFrom" = "Pairs";
+        from_window: "glyphcraftKerningBatch.fromWindow" = "Rows Selected in the Kerning Window";
+        from_font_view: "glyphcraftKerningBatch.fromFontView" = "Selected Glyphs with Each Other";
+        from_typed: "glyphcraftKerningBatch.fromTyped" = "Selected Glyphs with a List";
+        from_list: "glyphcraftKerningBatch.fromList" = "Pairs & Phrases List";
+        from_all: "glyphcraftKerningBatch.fromAll" = "Every Stored Pair";
+        typed: "glyphcraftKerningBatch.typed" = "List";
+        typed_hint: "glyphcraftKerningBatch.typedHint" = "Glyph names, @groups or a filter";
+        order: "glyphcraftKerningBatch.order" = "Selected Glyphs";
+        first: "glyphcraftKerningBatch.first" = "First";
+        second: "glyphcraftKerningBatch.second" = "Second";
+        both: "glyphcraftKerningBatch.both" = "Both";
+        direction: "glyphcraftKerningBatch.direction" = "Direction";
+        ltr: "glyphcraftKerningBatch.ltr" = "Left to Right";
+        rtl: "glyphcraftKerningBatch.rtl" = "Right to Left";
+        vertical: "glyphcraftKerningBatch.vertical" = "Top to Bottom";
+        masters: "glyphcraftKerningBatch.masters" = "Masters";
+        every_master: "glyphcraftKerningBatch.everyMaster" = "Every Master";
+        separation: "glyphcraftKerningBatch.separation" = "Target Gap";
+        minimum: "glyphcraftKerningBatch.minimum" = "Smallest Value";
+        round: "glyphcraftKerningBatch.round" = "Round To";
+        only_closer: "glyphcraftKerningBatch.onlyCloser" = "Only Move Closer";
+        touching: "glyphcraftKerningBatch.touching" = "Measure the Closest Points";
+        keep_existing: "glyphcraftKerningBatch.keepExisting" = "Keep Stored Pairs";
+        distance: "glyphcraftKerningBatch.distance" = "Distance";
+        smaller_than: "glyphcraftKerningBatch.smallerThan" = "Smaller Than";
+        exceptions_within: "glyphcraftKerningBatch.exceptionsWithin" = "Exceptions Within";
+        only_selected: "glyphcraftKerningBatch.onlySelected" = "Only Pairs of the Selected Glyphs";
+        preview: "glyphcraftKerningBatch.preview" = "Preview";
+        apply: "glyphcraftKerningBatch.apply" = "Apply";
+        close: "glyphcraftKerningBatch.close" = "Close";
+        results: "glyphcraftKerningBatch.results" = "Kerning pairs";
+        use_row: "glyphcraftKerningBatch.useRow" = "Apply";
+        left: "glyphcraftKerningBatch.left" = "Left";
+        right: "glyphcraftKerningBatch.right" = "Right";
+        master: "glyphcraftKerningBatch.master" = "Master";
+        gap: "glyphcraftKerningBatch.gap" = "Gap";
+        now: "glyphcraftKerningBatch.now" = "Now";
+        new_value: "glyphcraftKerningBatch.new" = "New";
+        class_value: "glyphcraftKerningBatch.classValue" = "Class Value";
+        pairs_change: "glyphcraftKerningBatch.pairsChange" = "pairs change";
+        pairs_go: "glyphcraftKerningBatch.pairsGo" = "pairs are removed";
+        skipped: "glyphcraftKerningBatch.skipped" = "skipped";
+        listed: "glyphcraftKerningBatch.listed" = "listed";
+        done: "glyphcraftKerningBatch.done" = "Applied.";
+        stale: "glyphcraftKerningBatch.stale" = "The font changed since the preview; preview again.";
     }
 }
 
@@ -250,13 +250,13 @@ pub fn command(kind: Batch) -> &'static str {
     }
 }
 
-fn selected_glyphs(app: &FontCraftApp) -> Result<Vec<String>, String> {
+fn selected_glyphs(app: &GlyphCraftApp) -> Result<Vec<String>, String> {
     let selected = app.view.font_view.selected.clone();
     if selected.is_empty() { Err("select glyphs in Font View first".into()) } else { Ok(selected) }
 }
 
 /// The sides a typed list names: the glyphs of a filter it names, else each word as a glyph, an `@group` or a filter.
-fn typed_sides(app: &mut FontCraftApp, text: &str) -> Result<Vec<String>, String> {
+fn typed_sides(app: &mut GlyphCraftApp, text: &str) -> Result<Vec<String>, String> {
     let text = text.trim();
     if text.is_empty() {
         return Err("type glyph names, @groups or the name of a filter".into());
@@ -264,11 +264,11 @@ fn typed_sides(app: &mut FontCraftApp, text: &str) -> Result<Vec<String>, String
     if text.chars().nth(MAX_TYPED).is_some() {
         return Err(format!("the list holds at most {MAX_TYPED} characters"));
     }
-    let filter = |app: &mut FontCraftApp, name: &str| -> Option<Vec<String>> {
+    let filter = |app: &mut GlyphCraftApp, name: &str| -> Option<Vec<String>> {
         let found = app.session.query("fontView.queryGlyphs", &json!({"entries": [["filters", name]]})).ok()?;
         Some(found.get("glyphs")?.as_array()?.iter().filter_map(Value::as_str).map(str::to_string).collect())
     };
-    let is_side = |app: &FontCraftApp, word: &str| word.starts_with('@') || app.session.font().is_ok_and(|f| f.glyph(word).is_some());
+    let is_side = |app: &GlyphCraftApp, word: &str| word.starts_with('@') || app.session.font().is_ok_and(|f| f.glyph(word).is_some());
     let mut out: Vec<String> = Vec::new();
     if !is_side(app, text)
         && let Some(glyphs) = filter(app, text)
@@ -298,7 +298,7 @@ fn product(firsts: &[String], seconds: &[String], out: &mut Vec<(String, String)
 }
 
 /// The pairs `settings` name; `None` when the command takes every stored pair by itself.
-pub fn pairs(app: &mut FontCraftApp, kind: Batch, settings: &Settings) -> Result<Option<Vec<(String, String)>>, String> {
+pub fn pairs(app: &mut GlyphCraftApp, kind: Batch, settings: &Settings) -> Result<Option<Vec<(String, String)>>, String> {
     let mut out: Vec<(String, String)> = Vec::new();
     match settings.source {
         Source::Window => {
@@ -361,7 +361,7 @@ pub fn pairs(app: &mut FontCraftApp, kind: Batch, settings: &Settings) -> Result
 }
 
 /// The command's parameters for `settings`, without `apply`.
-pub fn params(app: &mut FontCraftApp, kind: Batch, settings: &Settings) -> Result<Map<String, Value>, String> {
+pub fn params(app: &mut GlyphCraftApp, kind: Batch, settings: &Settings) -> Result<Map<String, Value>, String> {
     let mut p = Map::new();
     if !settings.master.is_empty() {
         p.insert("masters".into(), json!([settings.master]));
@@ -437,7 +437,7 @@ fn changes(kind: Batch, reply: &Value) -> (Vec<Change>, usize) {
 }
 
 /// The vertical pairs each master stores itself; a linked master stores none of its own.
-fn count_vertical(app: &mut FontCraftApp, choices: &[MasterChoice]) -> Vec<(String, usize)> {
+fn count_vertical(app: &mut GlyphCraftApp, choices: &[MasterChoice]) -> Vec<(String, usize)> {
     let count = |m: &MasterChoice| {
         let listed = app.session.query("kerning.listPairs", &json!({"master": m.id, "direction": "vertical"})).ok();
         let own = listed.as_ref().filter(|v| v.get("source").and_then(Value::as_str).is_none_or(|source| source == m.id));
@@ -448,7 +448,7 @@ fn count_vertical(app: &mut FontCraftApp, choices: &[MasterChoice]) -> Vec<(Stri
 }
 
 impl BatchDialog {
-    pub fn new(kind: Batch, app: &mut FontCraftApp) -> BatchDialog {
+    pub fn new(kind: Batch, app: &mut GlyphCraftApp) -> BatchDialog {
         let choices: Vec<MasterChoice> = app
             .session
             .font()
@@ -500,7 +500,7 @@ impl BatchDialog {
     }
 
     /// Runs the command without storing anything and lists what it would change.
-    pub fn preview(&mut self, app: &mut FontCraftApp) {
+    pub fn preview(&mut self, app: &mut GlyphCraftApp) {
         self.report = None;
         self.note = match self.ask(app) {
             Ok(report) => {
@@ -511,7 +511,7 @@ impl BatchDialog {
         };
     }
 
-    fn ask(&self, app: &mut FontCraftApp) -> Result<Report, String> {
+    fn ask(&self, app: &mut GlyphCraftApp) -> Result<Report, String> {
         let params = params(app, self.kind, &self.settings)?;
         let document = app.session.active().map(|d| (d.id, d.revision)).ok_or("no font is open")?;
         let mut asked = params.clone();
@@ -524,7 +524,7 @@ impl BatchDialog {
     }
 
     /// Runs the command as previewed, the unticked rows left as they are.
-    pub fn apply(&mut self, app: &mut FontCraftApp) {
+    pub fn apply(&mut self, app: &mut GlyphCraftApp) {
         let words = KerningBatchWords::english();
         let params = if self.kind == Batch::Vertical {
             params(app, self.kind, &self.settings)
@@ -754,7 +754,7 @@ impl StackDialog for BatchDialog {
 }
 
 /// Opens the dialog a shell command asked for and does what its buttons ask.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let _ = host.take::<BatchDialog>();
     if let Some(kind) = app.view.kerning.batch.take()
         && host.get_mut::<BatchDialog>().is_none()
@@ -780,13 +780,13 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
 
     use super::*;
     use crate::app::{APP, Msg};
 
     /// T, o and c are boxes 500 wide with sidebearings of 50; o and c are in the left group o; T–@o −60, A–V −100.
-    fn app() -> FontCraftApp {
+    fn app() -> GlyphCraftApp {
         let mut s = Session::with_document();
         let mut run = |id: &str, p: Value| s.execute(id, &p).map(|_| ()).unwrap_or_else(|e| panic!("{id}: {e}"));
         for glyph in ["T", "o", "c"] {
@@ -796,16 +796,16 @@ mod tests {
         run("kerning.setLeftGroup", json!({"glyphs": ["o", "c"], "group": "o"}));
         run("kerning.setPair", json!({"left": "T", "right": "@o", "value": -60}));
         run("kerning.setPair", json!({"left": "A", "right": "V", "value": -100}));
-        FontCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()))
+        GlyphCraftApp::with_edit_tab(s, Arc::new(Host::builder(APP).build()))
     }
 
-    fn stored(app: &mut FontCraftApp) -> Vec<(String, String, f64)> {
+    fn stored(app: &mut GlyphCraftApp) -> Vec<(String, String, f64)> {
         let listed = app.session.query("kerning.listPairs", &json!({})).unwrap();
         let text = |v: &Value| v.as_str().unwrap().to_string();
         listed["pairs"].as_array().unwrap().iter().map(|p| (text(&p["left"]), text(&p["right"]), p["value"].as_f64().unwrap())).collect()
     }
 
-    fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+    fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
         app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
         app.drain();
         assert!(app.status.is_empty(), "{}", app.status);

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::{
+use glyphcraft_model::{
     Axis, Component, Font, Glyph, GlyphTable, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming, Instance, Layer, Master, Node, NodeKind,
     Param, Path, Rare, Shape, Transform,
 };
@@ -171,7 +171,7 @@ fn inactive_sources_are_left_out_of_their_glyph_and_of_its_composites() {
     for (name, id) in [("a", "black"), ("b", "brace")] {
         let mut g = f.glyph_mut(name).unwrap();
         let layer = g.layers.iter_mut().find(|l| l.id == id).unwrap();
-        fontcraft_interp::sources::set_inactive(layer, true);
+        glyphcraft_interp::sources::set_inactive(layer, true);
     }
     let v = build(&f, None);
     assert_eq!(at(&v, "a", &[("wght", 900.0)]), ((0.0, 0.0, 100.0, 700.0), 300.0), "only Thin is left");
@@ -180,7 +180,7 @@ fn inactive_sources_are_left_out_of_their_glyph_and_of_its_composites() {
     assert_eq!(at(&v, "c", &[("wght", 900.0)]).0, (0.0, 0.0, 150.0, 1050.0));
 
     std::sync::Arc::make_mut(&mut f.instances).push(Instance { name: "Black".into(), location: vec![900.0], ..Instance::default() });
-    assert_eq!(crate::needs_instance_font(&f, &fontcraft_model::Target::Instance(0)), Some(0), "an instance at the master interpolates too");
+    assert_eq!(crate::needs_instance_font(&f, &glyphcraft_model::Target::Instance(0)), Some(0), "an instance at the master interpolates too");
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn with_settings() -> Font {
     f.glyph_mut("e").unwrap().layers.retain(|l| l.id == "thin");
     let setting = |name: &str| Instance { name: name.into(), kind: Some("variable".into()), ..Instance::default() };
     let mut reduced = setting("Reduced");
-    reduced.params.0.push(Param::new("Disable Masters", fontcraft_model::plist::Value::String("Black".into())));
+    reduced.params.0.push(Param::new("Disable Masters", glyphcraft_model::plist::Value::String("Black".into())));
     f.instances = Arc::new(vec![setting("Full"), reduced]);
     f
 }
@@ -265,8 +265,8 @@ fn a_virtual_master_extends_an_axis_for_intermediate_layers() {
     for m in Arc::make_mut(&mut f.masters) {
         m.location.push(700.0);
     }
-    let entry = fontcraft_interp::params::VirtualMasterEntry { coordinates: vec![("Cap".into(), 800.0)] };
-    let params = fontcraft_interp::params::set_virtual_masters(&f.info.params, &[entry]).unwrap();
+    let entry = glyphcraft_interp::params::VirtualMasterEntry { coordinates: vec![("Cap".into(), 800.0)] };
+    let params = glyphcraft_interp::params::set_virtual_masters(&f.info.params, &[entry]).unwrap();
     Arc::make_mut(&mut f.info).params = params;
     {
         let mut b = f.glyph_mut("b").unwrap();
@@ -291,7 +291,7 @@ fn with_alternates() -> Font {
     for (master, w) in [("thin", 150.0), ("black", 350.0)] {
         let mut alt = layer(master, if master == "thin" { 300.0 } else { 500.0 }, vec![rect(w)]);
         alt.id = format!("{master}-alt");
-        alt.info.attrs.axis_rules = vec![fontcraft_model::AxisRule { min: Some(600.0), max: None }];
+        alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(600.0), max: None }];
         a.layers.push(alt);
     }
     f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
@@ -373,7 +373,7 @@ fn alternate_layers_become_glyphs_switched_by_rvrn() {
 
     // The Feature for Feature Variations parameter picks the feature.
     let mut f = with_alternates();
-    Arc::make_mut(&mut f.info).params.0.push(Param::new(featvar::FEATURE_PARAMETER, fontcraft_model::plist::Value::String("rclt".into())));
+    Arc::make_mut(&mut f.info).params.0.push(Param::new(featvar::FEATURE_PARAMETER, glyphcraft_model::plist::Value::String("rclt".into())));
     assert_eq!(variation_subs(&build(&f, None), 1.0)[0].0, "rclt");
 }
 
@@ -383,7 +383,10 @@ fn alternate_layers_become_glyphs_switched_by_rvrn() {
 #[test]
 fn a_feature_list_gives_each_feature_the_variation_lookups() {
     let mut f = with_alternates();
-    Arc::make_mut(&mut f.info).params.0.push(Param::new(featvar::FEATURE_PARAMETER, fontcraft_model::plist::Value::String("salt, rclt,salt".into())));
+    Arc::make_mut(&mut f.info)
+        .params
+        .0
+        .push(Param::new(featvar::FEATURE_PARAMETER, glyphcraft_model::plist::Value::String("salt, rclt,salt".into())));
     let v = build(&f, None);
     let font = FontRef::new(&v.compiled.bytes).unwrap();
     let gsub = font.gsub().unwrap();
@@ -400,8 +403,8 @@ fn a_feature_list_gives_each_feature_the_variation_lookups() {
 
 #[test]
 fn alternate_glyphs_join_feature_code_and_kerning() {
-    use fontcraft_features::evaluate::PairEvaluator;
-    use fontcraft_model::Snippet;
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use glyphcraft_model::Snippet;
     let mut f = with_alternates();
     Arc::make_mut(&mut f.features).features.push(Snippet { name: "ss01".into(), code: "sub o by b;".into(), ..Default::default() });
     let kerning = Arc::make_mut(&mut f.kerning);
@@ -434,7 +437,7 @@ fn touching_alternate_ranges_switch_as_the_oracles_do() {
     for (master, w) in [("thin", 300.0), ("black", 700.0)] {
         let mut alt = layer(master, w, vec![bowl(w - 50.0)]);
         alt.id = format!("{master}-alt");
-        alt.info.attrs.axis_rules = vec![fontcraft_model::AxisRule { min: Some(300.0), max: Some(600.0) }];
+        alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(300.0), max: Some(600.0) }];
         o.layers.push(alt);
     }
     f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
@@ -555,8 +558,8 @@ fn cff2_incompatible_glyphs_block_the_export() {
 
 /// A one-axis `CFF2` font of one curve glyph whose every coordinate varies over `regions`
 /// regions, each peaking at a different point of the axis.
-fn many_regions(regions: usize) -> fontcraft_cff::cff2::Cff2Font {
-    use fontcraft_cff::cff2::{Blend, BlendOp, Cff2Font, Cff2Glyph, RegionAxis};
+fn many_regions(regions: usize) -> glyphcraft_cff::cff2::Cff2Font {
+    use glyphcraft_cff::cff2::{Blend, BlendOp, Cff2Font, Cff2Glyph, RegionAxis};
     let peaks: Vec<f64> = (1..=regions).map(|i| i as f64 / regions as f64).collect();
     let region = |i: usize| {
         let peak = peaks[i];
@@ -583,7 +586,7 @@ fn cff2_blends_past_the_stack_limit_are_split() {
     use skrifa::instance::LocationRef;
     use skrifa::raw::types::F2Dot14;
     // 6 blended operands × 101 values each is past the 513-operand stack.
-    let built = fontcraft_cff::cff2::write_cff2(&many_regions(100)).unwrap();
+    let built = glyphcraft_cff::cff2::write_cff2(&many_regions(100)).unwrap();
     let mut b = write_fonts::FontBuilder::new();
     b.add_raw(skrifa::raw::types::Tag::new(b"CFF2"), built.table);
     b.add_table(&write_fonts::tables::maxp::Maxp { num_glyphs: 2, ..Default::default() }).unwrap();
@@ -602,13 +605,13 @@ fn cff2_blends_past_the_stack_limit_are_split() {
     assert_eq!(pen.0.unwrap(), (1.0, 1.0, 101.0, 101.0));
     // A region list with more regions than one blend can hold is refused before any glyph is
     // encoded.
-    let err = fontcraft_cff::cff2::write_cff2(&many_regions(600)).unwrap_err();
-    assert!(matches!(err, fontcraft_cff::cff2::Cff2Error::TooManyBlendRegions(600)), "{err}");
+    let err = glyphcraft_cff::cff2::write_cff2(&many_regions(600)).unwrap_err();
+    assert!(matches!(err, glyphcraft_cff::cff2::Cff2Error::TooManyBlendRegions(600)), "{err}");
 }
 
 #[test]
 fn cff2_stem_blends_past_the_stack_limit_leave_the_glyph_unhinted_with_a_warning() {
-    use fontcraft_cff::cff2::{Blend, BlendStem, Cff2Hints};
+    use glyphcraft_cff::cff2::{Blend, BlendStem, Cff2Hints};
     // With 500 regions a blended stem edge takes 501 operands: after the 12 plain operands of
     // the six fixed stems before it in its operator, it does not fit the 513-operand stack.
     let mut font = many_regions(500);
@@ -634,11 +637,11 @@ fn cff2_stem_blends_past_the_stack_limit_leave_the_glyph_unhinted_with_a_warning
 
 #[test]
 fn cff2_sources_without_an_outline_each_are_refused() {
-    let master = |l: f64| (vec![l], fontcraft_cff::PrivateDict::default());
+    let master = |l: f64| (vec![l], glyphcraft_cff::PrivateDict::default());
     let glyph = cff2::CubicSources {
         glyph: "a".into(),
         locations: vec![vec![0.0], vec![1.0]],
-        paths: vec![vec![fontcraft_geom::BezPath::new()]],
+        paths: vec![vec![glyphcraft_geom::BezPath::new()]],
         layers: Vec::new(),
         samples: 0,
     };
@@ -722,7 +725,7 @@ fn cff2_stems(v: &VariableFont, name: &str, wght: f32) -> (Stems, Stems, usize) 
 fn cff2_private_dict_has_the_family_blues_of_each_master() {
     let mut f = two_masters();
     let zones = |top: f64, low: f64| {
-        fontcraft_model::plist::openstep::parse_value(&format!(
+        glyphcraft_model::plist::openstep::parse_value(&format!(
             "({{pos = {top}; size = 12;}}, {{pos = 0; size = -12;}}, {{pos = {low}; size = -12;}})"
         ))
         .unwrap()
@@ -746,7 +749,7 @@ fn cff2_private_dict_has_the_family_blues_of_each_master() {
 
 #[test]
 fn cff2_blends_manual_hints_that_follow_their_nodes() {
-    use fontcraft_hinting::{Edge, NodeRef, PsHint, set_ps_hints};
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, set_ps_hints};
     let node = |p, n| Edge::Node(NodeRef::new(p, n));
     let hinted = |glyph: &str, hints: &[PsHint]| {
         let mut f = two_masters();
@@ -768,7 +771,7 @@ fn cff2_blends_manual_hints_that_follow_their_nodes() {
     let charstrings = |v: &VariableFont| {
         let font = FontRef::new(&v.compiled.bytes).unwrap();
         let table = font.table_data(skrifa::raw::types::Tag::new(b"CFF2")).unwrap();
-        fontcraft_cff::subr::charstrings_of_table(table.as_bytes(), true).unwrap().charstrings
+        glyphcraft_cff::subr::charstrings_of_table(table.as_bytes(), true).unwrap().charstrings
     };
     let a = v.compiled.glyph_order.iter().position(|g| g == "a").unwrap();
     for (gid, (x, y)) in charstrings(&v).iter().zip(charstrings(&plain)).enumerate() {
@@ -785,7 +788,7 @@ fn cff2_blends_manual_hints_that_follow_their_nodes() {
 
 #[test]
 fn cff2_blends_the_hints_of_intermediate_layers() {
-    use fontcraft_hinting::{Edge, NodeRef, PsHint, set_ps_hints};
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, set_ps_hints};
     let node = |p, n| Edge::Node(NodeRef::new(p, n));
     let hints = |top: f64| [PsHint::stem(true, node(0, 0), Edge::Value(top)), PsHint::stem(false, node(0, 0), node(0, 1))];
     let build = |brace: Option<f64>| {
@@ -817,7 +820,7 @@ fn cff2_blends_the_hints_of_intermediate_layers() {
 
 #[test]
 fn cff2_blends_the_hints_of_a_sparse_alternate_layer() {
-    use fontcraft_hinting::{Edge, NodeRef, PsHint, set_ps_hints};
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, set_ps_hints};
     // `a`'s alternate layers (150 wide in Thin, 350 in Black) plus an intermediate alternate
     // layer at wght 750, 400 wide: a source of the alternate glyph only. Thin's alternate layer
     // carries the hints; the other layers take them through their nodes.
@@ -829,7 +832,7 @@ fn cff2_blends_the_hints_of_a_sparse_alternate_layer() {
     let mut brace = layer("thin", 450.0, vec![rect(400.0)]);
     brace.id = "brace-alt".into();
     brace.info.attrs.coordinates = vec![Some(750.0)];
-    brace.info.attrs.axis_rules = vec![fontcraft_model::AxisRule { min: Some(600.0), max: None }];
+    brace.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(600.0), max: None }];
     a.layers.push(brace);
     drop(a);
     let options = Options { subroutinize: Some(false), ..Options::default() };
@@ -846,9 +849,9 @@ fn cff2_autohints_the_sources_of_a_glyph_together() {
     // in Black, which hinted alone would need none: hinted one by one the masters' hints would
     // differ in structure.
     let mut f = two_masters();
-    let list = |text: &str| fontcraft_model::plist::openstep::parse_value(text).unwrap();
+    let list = |text: &str| glyphcraft_model::plist::openstep::parse_value(text).unwrap();
     for m in Arc::make_mut(&mut f.masters).iter_mut() {
-        m.zones = vec![fontcraft_model::AlignmentZone { pos: 0.0, size: -10.0 }, fontcraft_model::AlignmentZone { pos: 700.0, size: 10.0 }];
+        m.zones = vec![glyphcraft_model::AlignmentZone { pos: 0.0, size: -10.0 }, glyphcraft_model::AlignmentZone { pos: 700.0, size: 10.0 }];
         m.params.0.push(Param::new("postscriptStemSnapH", list("(80)")));
         m.params.0.push(Param::new("postscriptStemSnapV", list("(80)")));
     }
@@ -887,9 +890,9 @@ fn cff2_exports_are_subroutinised_and_draw_as_without_subroutines() {
         |v: &VariableFont| FontRef::new(&v.compiled.bytes).unwrap().table_data(skrifa::raw::types::Tag::new(b"CFF2")).unwrap().as_bytes().to_vec();
     let (without, with) = (table(&plain), table(&subroutinised));
     assert!(with.len() < without.len(), "{} bytes with subroutines, {} without", with.len(), without.len());
-    let set = fontcraft_cff::subr::charstrings_of_table(&with, true).unwrap();
+    let set = glyphcraft_cff::subr::charstrings_of_table(&with, true).unwrap();
     assert!(!set.global_subrs.is_empty() || set.local_subrs.iter().any(|s| !s.is_empty()));
-    assert!(fontcraft_cff::subr::charstrings_of_table(&without, true).unwrap().global_subrs.is_empty());
+    assert!(glyphcraft_cff::subr::charstrings_of_table(&without, true).unwrap().global_subrs.is_empty());
     for name in &subroutinised.compiled.glyph_order {
         for w in [100.0, 300.0, 500.0, 900.0] {
             assert_eq!(drawn_at(&plain, name, w), drawn_at(&subroutinised, name, w), "`{name}` at {w}");
@@ -929,7 +932,7 @@ fn open_corners_go_only_when_every_master_has_them() {
 /// - `D`: like `A`, with an intermediate layer at 500 (1010, 90 below);
 /// - `E`: like `B`, with an intermediate layer at 500.
 fn vertical_font() -> Font {
-    use fontcraft_model::plist::{Number, Value};
+    use glyphcraft_model::plist::{Number, Value};
     let mut f = two_masters();
     let param = |name: &str, v: i64| Param::new(name, Value::Number(Number::int(v)));
     Arc::make_mut(&mut f.info).params.0.extend([param("vheaVertAscender", 500), param("vheaVertDescender", -500), param("vheaVertLineGap", 0)]);
@@ -938,8 +941,8 @@ fn vertical_font() -> Font {
     }
     // The drawn `.notdef` is as high as the master's ascender and descender are apart.
     for (id, ascender, descender) in [("thin", 800.0, -200.0), ("black", 860.0, -240.0)] {
-        f.set_metric_pos(id, fontcraft_model::metric::ASCENDER, ascender).unwrap();
-        f.set_metric_pos(id, fontcraft_model::metric::DESCENDER, descender).unwrap();
+        f.set_metric_pos(id, glyphcraft_model::metric::ASCENDER, ascender).unwrap();
+        f.set_metric_pos(id, glyphcraft_model::metric::DESCENDER, descender).unwrap();
     }
     let own = |mut l: Layer, width: f64, origin: f64| {
         l.info.vert_width = Some(width);
@@ -1056,10 +1059,10 @@ type Box4 = (f64, f64, f64, f64);
 
 /// The bounds of the nodes of `a` in a static instance at `wght`.
 fn instance_bounds(f: &Font, wght: f64) -> Box4 {
-    let designspace = fontcraft_interp::Designspace::new(f).unwrap();
-    let sources = fontcraft_interp::GlyphSources::of(f, &designspace, "a").unwrap();
-    let options = fontcraft_interp::InterpOptions::default();
-    let layer = fontcraft_interp::instance::interpolate_layer(f, &sources, &fontcraft_interp::Location(vec![wght]), &options).unwrap();
+    let designspace = glyphcraft_interp::Designspace::new(f).unwrap();
+    let sources = glyphcraft_interp::GlyphSources::of(f, &designspace, "a").unwrap();
+    let options = glyphcraft_interp::InterpOptions::default();
+    let layer = glyphcraft_interp::instance::interpolate_layer(f, &sources, &glyphcraft_interp::Location(vec![wght]), &options).unwrap();
     let Some(Shape::Path(p)) = layer.shapes.first() else { panic!("no path") };
     p.nodes.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, n| (b.0.min(n.x), b.1.min(n.y), b.2.max(n.x), b.3.max(n.y)))
 }
@@ -1105,8 +1108,8 @@ fn interpolation_curves_are_followed_along_their_span() {
 #[test]
 fn planning_curves_stops_when_cancelled_and_has_one_limit_for_the_font() {
     let f = with_curve(Some(HoiCurve::Point { x: 450.0, y: -120.0 }));
-    let designspace = fontcraft_interp::Designspace::new(&f).unwrap();
-    let sources = fontcraft_interp::GlyphSources::of(&f, &designspace, "a").unwrap();
+    let designspace = glyphcraft_interp::Designspace::new(&f).unwrap();
+    let sources = glyphcraft_interp::GlyphSources::of(&f, &designspace, "a").unwrap();
     let sources = std::collections::HashMap::from([("a".to_string(), sources)]);
     let mut notes = Vec::new();
     let planned = hoi::Samples::plan(&f, &designspace, &sources, &mut notes).unwrap();

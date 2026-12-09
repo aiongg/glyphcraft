@@ -55,46 +55,46 @@ const SHADES_PER_ROW: usize = 16;
 craft::ui::words! {
     /// The words of the Bitmap Glyph Editor.
     pub struct BitmapEditorWords {
-        no_strikes: "fontcraftBitmapEditor.noStrikes" = "The font has no bitmap strikes";
-        no_glyph: "fontcraftBitmapEditor.noGlyph" = "Open a glyph to draw its bitmap";
-        tool: "fontcraftBitmapEditor.tool" = "Tool";
-        pencil: "fontcraftBitmapEditor.pencil" = "Pencil";
-        line: "fontcraftBitmapEditor.line" = "Line";
-        shift: "fontcraftBitmapEditor.shift" = "Shift";
-        magnify: "fontcraftBitmapEditor.magnify" = "Magnify";
-        hand: "fontcraftBitmapEditor.hand" = "Hand";
-        actual_size: "fontcraftBitmapEditor.actualSize" = "Actual Size";
-        menu: "fontcraftBitmapEditor.menu" = "Bitmap Menu";
-        rectangle: "fontcraftBitmapEditor.rectangle" = "Rectangle";
-        filled_rectangle: "fontcraftBitmapEditor.filledRectangle" = "Filled Rectangle";
-        ellipse: "fontcraftBitmapEditor.ellipse" = "Ellipse";
-        filled_ellipse: "fontcraftBitmapEditor.filledEllipse" = "Filled Ellipse";
-        flip_h: "fontcraftBitmapEditor.flipH" = "Flip Horizontally";
-        flip_v: "fontcraftBitmapEditor.flipV" = "Flip Vertically";
-        rotate_cw: "fontcraftBitmapEditor.rotateCw" = "Rotate 90° Clockwise";
-        rotate_ccw: "fontcraftBitmapEditor.rotateCcw" = "Rotate 90° Counterclockwise";
-        rotate_180: "fontcraftBitmapEditor.rotate180" = "Rotate 180°";
-        set_width: "fontcraftBitmapEditor.setWidth" = "Set Width…";
+        no_strikes: "glyphcraftBitmapEditor.noStrikes" = "The font has no bitmap strikes";
+        no_glyph: "glyphcraftBitmapEditor.noGlyph" = "Open a glyph to draw its bitmap";
+        tool: "glyphcraftBitmapEditor.tool" = "Tool";
+        pencil: "glyphcraftBitmapEditor.pencil" = "Pencil";
+        line: "glyphcraftBitmapEditor.line" = "Line";
+        shift: "glyphcraftBitmapEditor.shift" = "Shift";
+        magnify: "glyphcraftBitmapEditor.magnify" = "Magnify";
+        hand: "glyphcraftBitmapEditor.hand" = "Hand";
+        actual_size: "glyphcraftBitmapEditor.actualSize" = "Actual Size";
+        menu: "glyphcraftBitmapEditor.menu" = "Bitmap Menu";
+        rectangle: "glyphcraftBitmapEditor.rectangle" = "Rectangle";
+        filled_rectangle: "glyphcraftBitmapEditor.filledRectangle" = "Filled Rectangle";
+        ellipse: "glyphcraftBitmapEditor.ellipse" = "Ellipse";
+        filled_ellipse: "glyphcraftBitmapEditor.filledEllipse" = "Filled Ellipse";
+        flip_h: "glyphcraftBitmapEditor.flipH" = "Flip Horizontally";
+        flip_v: "glyphcraftBitmapEditor.flipV" = "Flip Vertically";
+        rotate_cw: "glyphcraftBitmapEditor.rotateCw" = "Rotate 90° Clockwise";
+        rotate_ccw: "glyphcraftBitmapEditor.rotateCcw" = "Rotate 90° Counterclockwise";
+        rotate_180: "glyphcraftBitmapEditor.rotate180" = "Rotate 180°";
+        set_width: "glyphcraftBitmapEditor.setWidth" = "Set Width…";
         /// Why Set Width is off in a font with outlines.
-        width_follows: "fontcraftBitmapEditor.widthFollows" = "The width follows the outline";
-        fit: "fontcraftBitmapEditor.fit" = "Fit in Window";
-        outline: "fontcraftBitmapEditor.outline" = "Outline";
-        grid: "fontcraftBitmapEditor.grid" = "Grid";
-        recalculate: "fontcraftBitmapEditor.recalculate" = "Recalculate";
-        properties: "fontcraftBitmapEditor.properties" = "Strike Properties…";
-        shades: "fontcraftBitmapEditor.shades" = "Shades";
+        width_follows: "glyphcraftBitmapEditor.widthFollows" = "The width follows the outline";
+        fit: "glyphcraftBitmapEditor.fit" = "Fit in Window";
+        outline: "glyphcraftBitmapEditor.outline" = "Outline";
+        grid: "glyphcraftBitmapEditor.grid" = "Grid";
+        recalculate: "glyphcraftBitmapEditor.recalculate" = "Recalculate";
+        properties: "glyphcraftBitmapEditor.properties" = "Strike Properties…";
+        shades: "glyphcraftBitmapEditor.shades" = "Shades";
         /// One swatch of the Shades palette.
-        level: "fontcraftBitmapEditor.level" = "Level {n}";
-        canvas: "fontcraftBitmapEditor.canvas" = "Bitmap";
+        level: "glyphcraftBitmapEditor.level" = "Level {n}";
+        canvas: "glyphcraftBitmapEditor.canvas" = "Bitmap";
         /// Shown when the glyph has no bitmap in the strike yet.
-        empty: "fontcraftBitmapEditor.empty" = "No bitmap yet: draw to start one";
+        empty: "glyphcraftBitmapEditor.empty" = "No bitmap yet: draw to start one";
     }
 }
 
 pub struct Props<'a> {
     pub model: &'a Tracked<BitmapEditorModel>,
     pub tokens: &'a Tokens,
-    /// The pixel canvas's view and tool (`FontCraftApp::bitmap_canvas`).
+    /// The pixel canvas's view and tool (`GlyphCraftApp::bitmap_canvas`).
     pub canvas: &'a mut BitmapCanvas,
     pub sent: &'a mut Vec<Msg>,
 }
@@ -193,7 +193,7 @@ fn actual_size(ui: &mut Ui, words: &BitmapEditorWords, model: &BitmapEditorModel
 
 /// Paints `cell`'s bitmap over `rect`.
 fn paint_bitmap(painter: &Painter, rect: Rect, cell: &StrikeCell, tokens: &Tokens) {
-    let mut mesh = Mesh::with_texture(strike_texture(painter.ctx(), "fontcraftBitmapEditor", cell));
+    let mut mesh = Mesh::with_texture(strike_texture(painter.ctx(), "glyphcraftBitmapEditor", cell));
     mesh.add_rect_with_uv(rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tokens.outline);
     painter.add(Shape::mesh(mesh));
 }

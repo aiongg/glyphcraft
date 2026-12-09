@@ -18,13 +18,13 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use craft::menu::{ItemKind, Row};
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::extensions::MAX_MACRO_FOLDER_DEPTH;
-use fontcraft_engine::macros::natural_cmp;
-use fontcraft_engine::plugins::{Installed, Kind};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::extensions::MAX_MACRO_FOLDER_DEPTH;
+use glyphcraft_engine::macros::natural_cmp;
+use glyphcraft_engine::plugins::{Installed, Kind};
 use serde_json::{Map, Value, json};
 
-use super::FontCraftApp;
+use super::GlyphCraftApp;
 use super::font_view::StrikeView;
 use super::targets;
 use crate::shell::font_view::SET_STRIKE;
@@ -42,8 +42,8 @@ pub const MAX_ROWS: usize = 512;
 const SEPARATOR: &str = "---";
 
 /// Rebuilds the dynamic rows when what they show changed: the extensions' revision, safe mode or the shown reporters.
-pub fn refresh(app: &mut FontCraftApp) {
-    let FontCraftApp { session, view, catalog, .. } = app;
+pub fn refresh(app: &mut GlyphCraftApp) {
+    let GlyphCraftApp { session, view, catalog, .. } = app;
     let reporters = &view.extensions.reporters;
     let mut h = DefaultHasher::new();
     session.extensions().revision().hash(&mut h);
@@ -178,8 +178,8 @@ fn reporter_rows(session: &Session, reporters: &[String]) -> Vec<Row> {
 /// A filter or macro row's command with the selection's targets added, when its parameters name none: the targets a
 /// menu command gets (Font View's selected glyphs in its master, or the edited glyph and layer with the selected
 /// nodes). A macro takes them as `glyphs`, and in Edit View their layer as `layers`. Any other command is returned as
-/// it is. With no glyph chosen ([`FontCraftApp::targets_chosen`]) a macro runs without targets and a filter refuses.
-pub fn fill_targets(app: &mut FontCraftApp, command: CommandRef) -> Result<CommandRef, String> {
+/// it is. With no glyph chosen ([`GlyphCraftApp::targets_chosen`]) a macro runs without targets and a filter refuses.
+pub fn fill_targets(app: &mut GlyphCraftApp, command: CommandRef) -> Result<CommandRef, String> {
     let is_macro = command.id == RUN_MACRO;
     if !is_macro && command.id != RUN_FILTER {
         return Ok(command);
@@ -197,7 +197,7 @@ pub fn fill_targets(app: &mut FontCraftApp, command: CommandRef) -> Result<Comma
         params.extend(macro_targets(&sets));
         return Ok(CommandRef::with_params(command.id, Value::Object(params)));
     }
-    let Some(spec) = fontcraft_engine::find_command(RUN_FILTER) else { return Ok(command) };
+    let Some(spec) = glyphcraft_engine::find_command(RUN_FILTER) else { return Ok(command) };
     match sets.pop() {
         Some(only) if sets.is_empty() => {
             params.extend(only);

@@ -10,7 +10,7 @@
 //!
 //! Components are addressed by shape index on one layer (`component: index`,
 //! `components: [indices]`), as path commands address paths. The engine re-aligns the
-//! composites an edit touches after every command ([`fontcraft_components::metrics::realign`]),
+//! composites an edit touches after every command ([`glyphcraft_components::metrics::realign`]),
 //! so these commands only write what the user chose; aligned positions follow. An aligned
 //! component refuses a move or a position edit with a message, except the vertical part when it
 //! is aligned horizontally only; a locked component refuses every move and transform edit. The
@@ -19,14 +19,14 @@
 
 use std::collections::HashMap;
 
-use fontcraft_components::align::{self, AlignMode};
-use fontcraft_components::compose;
-use fontcraft_components::propagate::{base_layer, effective_anchors_with};
-use fontcraft_components::{ComponentIndex, MAX_ANCHOR_NAME_LEN, MAX_LAYER_COMPONENTS};
-use fontcraft_geom::round_to_grid;
-use fontcraft_hinting::Renumbered;
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Alignment, Component, Font, Layer, LayerSide, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_components::align::{self, AlignMode};
+use glyphcraft_components::compose;
+use glyphcraft_components::propagate::{base_layer, effective_anchors_with};
+use glyphcraft_components::{ComponentIndex, MAX_ANCHOR_NAME_LEN, MAX_LAYER_COMPONENTS};
+use glyphcraft_geom::round_to_grid;
+use glyphcraft_hinting::Renumbered;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Alignment, Component, Font, Layer, LayerSide, MAX_COORDINATE, Shape, Transform};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};
@@ -344,7 +344,7 @@ fn check_no_cycle(p: &Params, index: &ComponentIndex, glyph: &str, base: &str) -
     Ok(())
 }
 
-fn components_error(p: &Params, e: fontcraft_components::ComponentsError) -> crate::EngineError {
+fn components_error(p: &Params, e: glyphcraft_components::ComponentsError) -> crate::EngineError {
     p.bad(e.to_string())
 }
 
@@ -1071,7 +1071,7 @@ fn match_components(layer: &mut Layer, wanted: &[String], glyph: &str, done: &mu
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{Anchor, Glyph, Path};
+    use glyphcraft_model::{Anchor, Glyph, Path};
 
     use super::*;
 
@@ -1417,7 +1417,7 @@ mod tests {
     /// removed silently.
     #[test]
     fn set_components_renumbers_hints_and_refuses_to_remove_a_locked_component() {
-        use fontcraft_model::corner::{self, CornerHint, CornerTarget};
+        use glyphcraft_model::corner::{self, CornerHint, CornerTarget};
         let mut s = session();
         s.edit("path and hint", |f| {
             let mut g = f.glyph_mut("Acomp")?;
@@ -1449,7 +1449,7 @@ mod tests {
     /// but not its path index, so a stem hint on the path stays on its nodes.
     #[test]
     fn set_components_keeps_a_stem_hint_on_the_path_after_a_removed_component() {
-        use fontcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+        use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
         let mut s = session();
         let node = |n| Edge::Node(NodeRef::new(0, n));
         s.edit("path and stem", |f| {
@@ -1473,7 +1473,7 @@ mod tests {
     /// and the result says so.
     #[test]
     fn create_composite_unlinks_the_stem_hints_on_the_replaced_paths() {
-        use fontcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+        use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
         let mut s = session();
         s.edit("path and stem", |f| {
             let mut g = f.glyph_mut("Aacute")?;

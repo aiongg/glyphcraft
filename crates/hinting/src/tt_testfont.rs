@@ -55,8 +55,8 @@ fn font_of(programs: &FontPrograms, points: &[(i16, i16, bool)], glyph_program: 
     glyf.add_glyph(&glyph).unwrap();
     let (glyf, loca, format) = glyf.build();
 
-    let functions = fontcraft_ttasm::FunctionTable::from_fpgm(&programs.fpgm).unwrap();
-    let mut limits = fontcraft_ttasm::analyse(glyph_program, &functions).unwrap();
+    let functions = glyphcraft_ttasm::FunctionTable::from_fpgm(&programs.fpgm).unwrap();
+    let mut limits = glyphcraft_ttasm::analyse(glyph_program, &functions).unwrap();
     limits.merge(&programs.limits);
     assert!(!limits.uncertain, "the analysis should follow every program: {limits:?}");
     let n = u16::try_from(points.len()).unwrap();
@@ -110,8 +110,8 @@ fn font_of(programs: &FontPrograms, points: &[(i16, i16, bool)], glyph_program: 
 
 /// A font whose glyph 1 is the one contour of lines and quadratic curves `glyph` has on master `m01` of
 /// `model`, hinted as an autohinted export hints it.
-pub fn autohinted(model: &fontcraft_model::Font, glyph: &str, options: &TtAutohintOptions) -> Vec<u8> {
-    use fontcraft_model::Shape;
+pub fn autohinted(model: &glyphcraft_model::Font, glyph: &str, options: &TtAutohintOptions) -> Vec<u8> {
+    use glyphcraft_model::Shape;
     let mut settings = crate::HintSettings::for_master(model, "m01").unwrap();
     let measured = crate::prepare_settings(model, &mut settings, options);
     let layer = model.glyph(glyph).unwrap().layer("m01").unwrap();
@@ -138,10 +138,10 @@ pub fn autohinted(model: &fontcraft_model::Font, glyph: &str, options: &TtAutohi
 
     let mut programs = crate::font_programs(&settings, &[], "m01").unwrap();
     programs.fpgm.extend(crate::autohint_fpgm().unwrap());
-    let functions = fontcraft_ttasm::FunctionTable::from_fpgm(&programs.fpgm).unwrap();
-    programs.limits.merge(&fontcraft_ttasm::analyse(&programs.fpgm, &functions).unwrap());
+    let functions = glyphcraft_ttasm::FunctionTable::from_fpgm(&programs.fpgm).unwrap();
+    programs.limits.merge(&glyphcraft_ttasm::analyse(&programs.fpgm, &functions).unwrap());
     let (cvt, prep) = crate::autohint_prep(options, &settings, &programs.layout, &measured).unwrap();
-    programs.limits.merge(&fontcraft_ttasm::analyse(&prep, &functions).unwrap());
+    programs.limits.merge(&glyphcraft_ttasm::analyse(&prep, &functions).unwrap());
     programs.cvt.extend(cvt);
     programs.prep.extend(prep);
     let program = crate::glyph_program(&crate::GlyphContext {

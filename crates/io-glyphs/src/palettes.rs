@@ -10,8 +10,8 @@
 
 use std::borrow::Cow;
 
-use fontcraft_model::{Font, Params};
-use fontcraft_plist::{Array, Layout, Number, Value};
+use glyphcraft_model::{Font, Params};
+use glyphcraft_plist::{Array, Layout, Number, Value};
 
 use crate::list;
 

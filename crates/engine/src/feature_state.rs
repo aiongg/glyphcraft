@@ -21,11 +21,11 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use fontcraft_compile::preview::{PreviewBuild, PreviewFont};
-use fontcraft_compile::{CompileError, Options};
-use fontcraft_fea::FeatureSummary;
-use fontcraft_features::EntryDiagnostic;
-use fontcraft_model::Font;
+use glyphcraft_compile::preview::{PreviewBuild, PreviewFont};
+use glyphcraft_compile::{CompileError, Options};
+use glyphcraft_fea::FeatureSummary;
+use glyphcraft_features::EntryDiagnostic;
+use glyphcraft_model::Font;
 
 use crate::cmd::features_targets::{TargetCheck, targets_key};
 use crate::cmd::registry::SlotInit;
@@ -127,9 +127,9 @@ impl PreviewBuilds {
 }
 
 /// Both preview fonts of `master` and the code's diagnostics, from one compile of the feature
-/// code (`fontcraft_compile::preview::layout_fonts_with`).
+/// code (`glyphcraft_compile::preview::layout_fonts_with`).
 pub fn build_previews(font: &Font, master: &str, options: &Options) -> Result<PreviewBuild, CompileError> {
-    fontcraft_compile::preview::layout_fonts_with(font, master, options)
+    glyphcraft_compile::preview::layout_fonts_with(font, master, options)
 }
 
 /// Whether a document's last compile still describes it, by document id: for (revision, source hash).

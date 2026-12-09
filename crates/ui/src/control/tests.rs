@@ -2,11 +2,11 @@ use std::io::{BufRead, BufReader, Write};
 use std::sync::Arc;
 
 use craft::host::Host;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::handle;
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 use crate::testing::TestApp;
 
 /// Engine commands, the documents, the menus, refused requests and the methods of later packages, as an agent
@@ -20,9 +20,9 @@ fn the_control_protocol_drives_the_app() {
     let commands = t.ok("engine.commands", json!({}));
     let shell: usize = crate::shell::commands::MODULES.iter().map(|m| m.commands.len()).sum();
     // `tool.select` is a shell command and the Select tool's command: listed once.
-    let tools = fontcraft_tools::tool::TOOLS.iter().filter(|t| crate::shell::commands::find(&format!("tool.{}", t.id)).is_none()).count();
-    assert_eq!(tools + 1, fontcraft_tools::tool::TOOLS.len());
-    let expected = fontcraft_engine::command_specs().len() + shell + tools;
+    let tools = glyphcraft_tools::tool::TOOLS.iter().filter(|t| crate::shell::commands::find(&format!("tool.{}", t.id)).is_none()).count();
+    assert_eq!(tools + 1, glyphcraft_tools::tool::TOOLS.len());
+    let expected = glyphcraft_engine::command_specs().len() + shell + tools;
     assert_eq!(commands["commands"].as_array().map(Vec::len), Some(expected));
 
     let menus = t.ok("ui.menu.list", json!({}));
@@ -124,7 +124,7 @@ fn ui_render_draws_glyph_pixels_and_a_headless_app_has_no_screenshot() {
     // A headless agent's render of the same request is the same image.
     t.ok("engine.execute", json!({"command": "font.instance.add", "params": {"styleName": "Bold"}}));
     let args = json!({"glyphs": ["A"], "instance": 0, "showNodes": true});
-    let (command, params) = fontcraft_engine::cmd::preview_line::request(args.as_object().unwrap());
+    let (command, params) = glyphcraft_engine::cmd::preview_line::request(args.as_object().unwrap());
     let headless = t.app.session.query(command, &params).unwrap();
     assert_eq!(t.ok("ui.render", args)["png"], headless["png"]);
     for bad in [
@@ -146,7 +146,7 @@ fn ui_render_draws_glyph_pixels_and_a_headless_app_has_no_screenshot() {
 /// app's setting as it was.
 #[test]
 fn control_requests_export_inside_the_destination_and_keep_the_setting() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     assert!(app.session.export_outside());
     let _ = handle(&mut app, &json!({"id": 1, "method": "engine.execute", "params": {"command": "glyph.getInfo", "params": {}}}));
     assert!(app.session.export_outside());
@@ -155,20 +155,20 @@ fn control_requests_export_inside_the_destination_and_keep_the_setting() {
 /// Requests read and write only inside the automation roots; the person at the keyboard is not confined.
 #[test]
 fn control_requests_honour_the_automation_roots() {
-    let base = std::env::temp_dir().join(format!("fontcraft-ui-control-roots-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("glyphcraft-ui-control-roots-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     for d in ["in", "out", "outside"] {
         std::fs::create_dir_all(base.join(d)).unwrap();
     }
     let at = |p: &str| base.join(p).to_str().unwrap().to_string();
     let mut t = TestApp::new();
-    t.app.control.roots = fontcraft_engine::file_access::AutomationRoots::new(Some(&base.join("in")), Some(&base.join("out"))).unwrap();
+    t.app.control.roots = glyphcraft_engine::file_access::AutomationRoots::new(Some(&base.join("in")), Some(&base.join("out"))).unwrap();
     let save = |path: String| json!({"command": "file.saveAs", "params": {"path": path}});
 
-    assert!(t.error("engine.execute", save(at("outside/x.fontcraft"))).contains("outside the write root"));
-    assert!(!base.join("outside/x.fontcraft").exists());
-    t.ok("engine.execute", save(at("out/x.fontcraft")));
-    assert!(base.join("out/x.fontcraft").exists());
+    assert!(t.error("engine.execute", save(at("outside/x.glyphcraft"))).contains("outside the write root"));
+    assert!(!base.join("outside/x.glyphcraft").exists());
+    t.ok("engine.execute", save(at("out/x.glyphcraft")));
+    assert!(base.join("out/x.glyphcraft").exists());
     t.ok(
         "engine.execute",
         json!({"command": "path.addPath", "params": {"glyph": "A", "nodes": [{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 50, "y": 100}]}}),
@@ -180,12 +180,12 @@ fn control_requests_honour_the_automation_roots() {
     // The frame is written a frame later, outside the roots: to the path that was checked.
     let checked = std::fs::canonicalize(base.join("out")).unwrap().join("s.png");
     let roots = t.app.control.roots.clone();
-    let path = fontcraft_engine::file_access::confine(roots.as_ref(), || super::screenshot::path(&json!({"path": at("in/../out/s.png")})));
+    let path = glyphcraft_engine::file_access::confine(roots.as_ref(), || super::screenshot::path(&json!({"path": at("in/../out/s.png")})));
     assert_eq!(path.unwrap().as_deref(), checked.to_str());
     assert!(t.error("engine.execute", json!({"command": "script.run", "params": {"macro": "m"}})).contains("automation roots"));
     // The person at the keyboard is not confined.
-    t.app.run_now(Msg::run("file.saveAs", json!({"path": at("outside/y.fontcraft")})), false).unwrap();
-    assert!(base.join("outside/y.fontcraft").exists());
+    t.app.run_now(Msg::run("file.saveAs", json!({"path": at("outside/y.glyphcraft")})), false).unwrap();
+    assert!(base.join("outside/y.glyphcraft").exists());
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -234,7 +234,7 @@ fn window_input_reaches_the_frames() {
         t.error(method, bad.clone());
         assert_eq!(t.pointer(), Some(egui::pos2(640.0, 400.0)), "{method} {bad} moved the pointer");
     }
-    let mut windowless = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut windowless = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     let reply = handle(&mut windowless, &json!({"method": "ui.click", "params": {"x": 1, "y": 1}}));
     assert!(reply["error"].as_str().is_some_and(|e| e.contains("no window")), "{reply}");
 }
@@ -311,7 +311,7 @@ fn tool_select_and_tool_list_choose_and_name_the_tools() {
 /// `events.clear` empties the ring.
 #[test]
 fn events_record_commands_and_documents() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-events-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-events-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("events.glyphs").to_string_lossy().into_owned();
     let mut saved = Session::with_document();

@@ -14,7 +14,7 @@ use std::path::Path;
 use crate::parity::live_ids;
 use crate::spec::{self, Inventory, Row};
 
-/// The last built milestone. Rows of this milestone and earlier ones describe behaviour FontCraft
+/// The last built milestone. Rows of this milestone and earlier ones describe behaviour GlyphCraft
 /// already has, so they come first. Move it forward when a milestone lands.
 const LAST_BUILT: &str = "M6";
 
@@ -181,14 +181,14 @@ pub fn render(inv: &Inventory, live: &BTreeSet<&str>) -> String {
     );
     let _ = writeln!(
         out,
-        "Rows of built milestones come first, because their guesses are behaviour FontCraft already has. Within a milestone group the rows are sorted by the place in the app where the check happens, so one sitting can stay in one window. `live` after a row's status marks a command FontCraft registers today, which can be tried side by side.\n"
+        "Rows of built milestones come first, because their guesses are behaviour GlyphCraft already has. Within a milestone group the rows are sorted by the place in the app where the check happens, so one sitting can stay in one window. `live` after a row's status marks a command GlyphCraft registers today, which can be tried side by side.\n"
     );
     let _ = writeln!(out, "## How to record a result\n");
     let _ = writeln!(out, "Edit the row in `spec/inventory/*.toml`:\n");
     let _ = writeln!(out, "1. Write what the app did and the date in the row's `notes`.");
     let _ = writeln!(
         out,
-        "2. Remove each guess the observation settles. If the app does something else, change FontCraft's behaviour and the row's `summary` to match."
+        "2. Remove each guess the observation settles. If the app does something else, change GlyphCraft's behaviour and the row's `summary` to match."
     );
     let _ = writeln!(out, "3. Remove the `observe` steps you carried out.");
     let _ = writeln!(out, "4. When nothing about the row is left open, set `status = \"observed\"`.");

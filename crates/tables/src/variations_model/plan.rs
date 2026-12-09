@@ -222,7 +222,7 @@ fn piecewise_sorted(v: f64, mapping: &[(f64, f64)]) -> f64 {
 
 /// fontTools' `normalizeValue` with clamping.
 fn normalize(v: f64, (lo, de, hi): (f64, f64, f64)) -> Result<f64> {
-    fontcraft_geom::variation::normalize_value(v, lo, de, hi, false)
+    glyphcraft_geom::variation::normalize_value(v, lo, de, hi, false)
         .ok_or_else(|| TablesError::BadOptions(format!("the limits {}:{}:{} are not in order", fmt_g(lo), fmt_g(de), fmt_g(hi))))
 }
 

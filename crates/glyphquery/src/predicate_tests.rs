@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_glyphdata::GlyphData;
-use fontcraft_model::{Alignment, Anchor, Component, Font, Glyph, Hint, Layer, Node, NodeKind, Path, Shape, Snippet};
-use fontcraft_plist::{Dict, Value};
+use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Hint, Layer, Node, NodeKind, Path, Shape, Snippet};
+use glyphcraft_plist::{Dict, Value};
 
 use crate::predicate::{evaluate, parse, predicate_len, predicate_len_within};
 use crate::*;
@@ -14,7 +14,7 @@ use crate::*;
 fn hint(kind: &str) -> Hint {
     let mut d = Dict::new();
     d.insert("type", Value::String(kind.into()));
-    Hint { family: fontcraft_model::Family::Glyphs, value: Value::Dict(d) }
+    Hint { family: glyphcraft_model::Family::Glyphs, value: Value::Dict(d) }
 }
 
 fn extra_layer(id: &str, master: &str) -> Layer {
@@ -72,7 +72,7 @@ fn font() -> Font {
     edit(&mut font, "D", &|g| g.layers[0].info.hints.push(hint("Corner")));
     edit(&mut font, "E", &|g| {
         let mut l = extra_layer("colour0", "m01");
-        l.info.attrs.color_palette = Some(fontcraft_model::PaletteEntry::Index(0));
+        l.info.attrs.color_palette = Some(glyphcraft_model::PaletteEntry::Index(0));
         g.layers.push(l);
     });
     edit(&mut font, "F", &|g| {
@@ -255,11 +255,11 @@ fn colour_tokens_select_glyphs_by_their_colour_layers() {
         set(&mut l);
         font.glyph_mut(name).unwrap().layers.push(l);
     };
-    with_layer(&mut font, "E", &|l| l.info.attrs.color_palette = Some(fontcraft_model::PaletteEntry::Index(2)));
+    with_layer(&mut font, "E", &|l| l.info.attrs.color_palette = Some(glyphcraft_model::PaletteEntry::Index(2)));
     with_layer(&mut font, "G", &|l| l.info.attrs.sbix_size = Some(64));
     with_layer(&mut font, "H", &|l| l.info.attrs.full_color = true);
     with_layer(&mut font, "S", &|l| l.info.attrs.svg = true);
-    font.glyph_mut("K").unwrap().info.color = Some(fontcraft_model::ColorLabel::Index(3));
+    font.glyph_mut("K").unwrap().info.color = Some(glyphcraft_model::ColorLabel::Index(3));
     let data = data();
     let cases: &[(&str, &[&str])] = &[
         ("isColorGlyph", &["E"]),

@@ -10,14 +10,14 @@ use craft::ui::dialog::DialogHost;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers};
-use fontcraft_engine::Session;
-use fontcraft_engine::fontinfo::Scope;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::fontinfo::Scope;
 use serde_json::{Value, json};
 
 use super::param_value::Edit;
 use super::rows::{self, RowAction};
 use crate::app::models::font_info::{Editor, RowDialog, RowModel, RowSort};
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 use crate::dialogs::os2_bits::{numbers, stored_value};
 use crate::dialogs::tt::Ask;
 use crate::dialogs::tt::zones::{Kind, Place};
@@ -27,14 +27,14 @@ const ROOM: egui::Vec2 = egui::vec2(1120.0, 900.0);
 const SET: &str = "font.customParameters.set";
 
 /// A document whose font holds the parameter `name` with `value`.
-fn app_with(name: &str, value: Value) -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn app_with(name: &str, value: Value) -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.session.execute("font.customParameters.add", &json!({"scope": "font", "name": name, "value": value})).expect("the parameter is added");
     app
 }
 
 /// The app with its window's dialog host in a Fixture, after the row asked for `dialog`.
-fn window(app: &Rc<RefCell<FontCraftApp>>, dialog: &InfoDialog) -> Fixture {
+fn window(app: &Rc<RefCell<GlyphCraftApp>>, dialog: &InfoDialog) -> Fixture {
     {
         let mut app = app.borrow_mut();
         app.sent.push(Msg::Shell(CommandRef::with_params("font.info.openDialog", open_params(dialog))));
@@ -58,17 +58,17 @@ fn press(fixture: &mut Fixture, label: &str) {
 }
 
 /// The `font.customParameters.set` messages the window posted.
-fn sets(app: &Rc<RefCell<FontCraftApp>>) -> Vec<Msg> {
+fn sets(app: &Rc<RefCell<GlyphCraftApp>>) -> Vec<Msg> {
     app.borrow().sent.iter().filter(|m| m.command_id() == Some(SET)).cloned().collect()
 }
 
 /// After the posted messages ran, the font's `name` value equals the one the command gives `direct` with `value`.
-fn same_as_the_command(app: &Rc<RefCell<FontCraftApp>>, mut direct: FontCraftApp, name: &str, value: Value) {
+fn same_as_the_command(app: &Rc<RefCell<GlyphCraftApp>>, mut direct: GlyphCraftApp, name: &str, value: Value) {
     let mut app = app.borrow_mut();
     app.drain();
     assert!(app.status.is_empty(), "{}", app.status);
     direct.session.execute(SET, &json!({"scope": "font", "name": name, "index": 0, "value": value})).expect("the command takes the value");
-    let read = |app: &FontCraftApp| stored_value(app, &Target::font(), name, 0).map(|v| numbers(&v));
+    let read = |app: &GlyphCraftApp| stored_value(app, &Target::font(), name, 0).map(|v| numbers(&v));
     assert_eq!(read(&app), read(&direct));
 }
 
@@ -109,7 +109,7 @@ fn the_panose_dialog_posts_the_ten_digits() {
 /// zones.
 #[test]
 fn the_ttf_rows_open_their_editors() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     let first = app.session.font().ok().and_then(|f| f.masters.first()).map(|m| m.id.clone()).expect("a master");
     let master = Target { scope: Scope::Master, indices: vec![0] };
     let font = Target { scope: Scope::Font, indices: Vec::new() };
@@ -176,7 +176,7 @@ fn the_gasp_table_posts_its_records() {
 /// Values that name an axis or masters are menus and check boxes of the font's own.
 #[test]
 fn axis_and_master_values_are_chosen_from_the_font() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.session.execute("font.axes.add", &json!({"name": "Weight", "tag": "wght"})).expect("an axis");
     let added = app.session.execute("font.instance.add", &json!({"styleName": "Light"})).expect("an instance");
     let index = added["index"].as_u64().and_then(|i| usize::try_from(i).ok()).expect("its index");
@@ -186,7 +186,7 @@ fn axis_and_master_values_are_chosen_from_the_font() {
     }
     let font = app.session.font().expect("a font");
     let target = Target { scope: Scope::Instance, indices: vec![index] };
-    let rows = crate::app::models::font_info::rows(font, &target, fontcraft_engine::fontinfo::rows::RowKind::Param);
+    let rows = crate::app::models::font_info::rows(font, &target, glyphcraft_engine::fontinfo::rows::RowKind::Param);
     let editor = |key: &str| rows.iter().find(|r| r.key == key).map(|r| r.editor.clone()).expect(key);
     let axes: Vec<String> = font.axes.iter().map(|a| a.tag.clone()).chain(["wgth".into()]).collect();
     assert_eq!(editor("Style Name as STAT entry"), Editor::Choice { choices: axes, value: "wgth".into() });

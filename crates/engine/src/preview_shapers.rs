@@ -7,9 +7,9 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use fontcraft_compile::preview::{PreviewFont, instance_layout_font};
-use fontcraft_compile::{DataRef, Options};
-use fontcraft_textlayout::{PreviewShaper, shaping::Tag};
+use glyphcraft_compile::preview::{PreviewFont, instance_layout_font};
+use glyphcraft_compile::{DataRef, Options};
+use glyphcraft_textlayout::{PreviewShaper, shaping::Tag};
 
 use crate::feature_state::{SessionFeaturesExt as _, SharedBuild, build_previews};
 use crate::{Result, Session};

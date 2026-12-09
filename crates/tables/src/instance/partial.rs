@@ -42,7 +42,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_geom::{Point, Vec2};
+use glyphcraft_geom::{Point, Vec2};
 use read_fonts::tables::cvar::Cvar as ReadCvar;
 use read_fonts::tables::gvar::Gvar as ReadGvar;
 use read_fonts::tables::variations::{ItemVariationStore as ReadStore, Tuple};

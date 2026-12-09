@@ -6,10 +6,10 @@
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
-use fontcraft_engine::Session;
-use fontcraft_engine::extensions;
-use fontcraft_plugins::{fixtures, sha256};
-use fontcraft_testkit::temp_dir;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::extensions;
+use glyphcraft_plugins::{fixtures, sha256};
+use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 
 const ID: &str = "org.test.square";
@@ -42,7 +42,7 @@ fn entry(id: &str, version: &str, url: &str, bytes: &[u8], sha: Option<&str>) ->
 }
 
 fn write_index(path: &Path, entries: Vec<Value>) {
-    let text = json!({"format": "fontcraft.extensions", "version": 1, "entries": entries});
+    let text = json!({"format": "glyphcraft.extensions", "version": 1, "entries": entries});
     std::fs::write(path, serde_json::to_vec_pretty(&text).unwrap()).unwrap();
 }
 
@@ -111,7 +111,7 @@ fn plugin_manager_install_refuses_an_index_file_over_the_limit_unread() {
     let (mut s, _data, shelf) = setup("indexes-oversized");
     // A sparse file: over the limit on disk without writing its bytes.
     let index = shelf.join("huge.json");
-    std::fs::File::create(&index).unwrap().set_len(u64::try_from(fontcraft_engine::extension_index::MAX_INDEX_BYTES).unwrap() + 1).unwrap();
+    std::fs::File::create(&index).unwrap().set_len(u64::try_from(glyphcraft_engine::extension_index::MAX_INDEX_BYTES).unwrap() + 1).unwrap();
     let e = err(&mut s, "pluginManager.install", json!({"id": ID, "index": index.display().to_string()}));
     assert!(e.contains("larger than"), "{e}");
 }
@@ -134,7 +134,7 @@ fn plugin_manager_install_with_a_wrong_checksum_writes_nothing() {
 fn plugin_manager_reload_indexes_reads_a_fetched_https_index() {
     let (mut s, _data, _shelf) = setup("indexes-https");
     let bytes = module(ID, "4");
-    let index = json!({"format": "fontcraft.extensions", "version": 1, "entries": [entry(ID, "4", "files/square.wasm", &bytes, None)]});
+    let index = json!({"format": "glyphcraft.extensions", "version": 1, "entries": [entry(ID, "4", "files/square.wasm", &bytes, None)]});
     let fetched = base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&index).unwrap());
     set_indexes(&mut s, &["https://user:pw@example.com/ext/index.json".into()]);
     let out = run(&mut s, "pluginManager.reloadIndexes", json!({"fetched": [fetched]}));

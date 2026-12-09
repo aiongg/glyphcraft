@@ -56,10 +56,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::attach;
-use fontcraft_model::corner::{CornerTarget, corner_hint, is_corner};
-use fontcraft_model::plist::Value;
-use fontcraft_model::{Background, Font, Hint, Layer, LayerSide, Node, NodeKind, Path, Shape};
+use glyphcraft_model::attach;
+use glyphcraft_model::corner::{CornerTarget, corner_hint, is_corner};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Background, Font, Hint, Layer, LayerSide, Node, NodeKind, Path, Shape};
 
 use crate::noderef::{Syntax, put};
 use crate::{

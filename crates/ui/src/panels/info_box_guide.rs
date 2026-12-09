@@ -29,18 +29,18 @@ use crate::app::models::guide_box::GuideBox;
 craft::ui::words! {
     /// The words of the guide part of the Info box.
     pub struct GuideBoxWords {
-        local: "fontcraftGuideBox.local" = "Guide";
-        global: "fontcraftGuideBox.global" = "Global Guide";
-        x: "fontcraftGuideBox.x" = "Guide X";
-        y: "fontcraftGuideBox.y" = "Guide Y";
-        angle: "fontcraftGuideBox.angle" = "Angle";
-        lock: "fontcraftGuideBox.lock" = "Lock Angle";
-        relative: "fontcraftGuideBox.relativeTo" = "Measured From";
-        left: "fontcraftGuideBox.left" = "Left Sidebearing";
-        right: "fontcraftGuideBox.right" = "Right Sidebearing";
-        both: "fontcraftGuideBox.both" = "Both Sidebearings";
-        measurement: "fontcraftGuideBox.measurement" = "Measurement";
-        name: "fontcraftGuideBox.name" = "Guide Name";
+        local: "glyphcraftGuideBox.local" = "Guide";
+        global: "glyphcraftGuideBox.global" = "Global Guide";
+        x: "glyphcraftGuideBox.x" = "Guide X";
+        y: "glyphcraftGuideBox.y" = "Guide Y";
+        angle: "glyphcraftGuideBox.angle" = "Angle";
+        lock: "glyphcraftGuideBox.lock" = "Lock Angle";
+        relative: "glyphcraftGuideBox.relativeTo" = "Measured From";
+        left: "glyphcraftGuideBox.left" = "Left Sidebearing";
+        right: "glyphcraftGuideBox.right" = "Right Sidebearing";
+        both: "glyphcraftGuideBox.both" = "Both Sidebearings";
+        measurement: "glyphcraftGuideBox.measurement" = "Measurement";
+        name: "glyphcraftGuideBox.name" = "Guide Name";
     }
 }
 
@@ -52,7 +52,7 @@ pub fn view(ui: &mut Ui, b: &GuideBox, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<GuideBoxWords>();
     let set = |sent: &mut Vec<Msg>, extra: Value| sent.push(Msg::run("guide.setProperties", b.target.with(extra)));
     let title = if b.global { words.global.clone() } else { words.local.clone() };
-    Section::new(title).id_salt("fontcraftGuideBox").show(ui, |ui, _| {
+    Section::new(title).id_salt("glyphcraftGuideBox").show(ui, |ui, _| {
         let _ = Row::new().show(ui, |ui, _| {
             if let Some(x) = widgets::number(ui, words.x.clone(), Some(b.x)).filter(|v| v.is_finite()) {
                 set(sent, json!({ "x": x }));

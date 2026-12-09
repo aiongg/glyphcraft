@@ -180,7 +180,7 @@ impl Axis {
     /// `v` (design) normalised over the axis range in design space, clamped to it.
     fn normalize(&self, v: f64) -> Result<f64> {
         let (lo, de, hi) = (self.map_forward(self.minimum), self.map_forward(self.default), self.map_forward(self.maximum));
-        fontcraft_geom::variation::normalize_value(v, lo, de, hi, false)
+        glyphcraft_geom::variation::normalize_value(v, lo, de, hi, false)
             .ok_or_else(|| bad(format!("the axis `{}` has a minimum, default and maximum out of order", self.name)))
     }
 }

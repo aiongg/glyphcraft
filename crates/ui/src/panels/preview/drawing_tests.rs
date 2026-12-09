@@ -6,24 +6,24 @@ use std::time::{Duration, Instant};
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 use super::*;
 use crate::app::models::preview::shown_line;
-use crate::app::{APP, FontCraftApp, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, ViewMsg};
 
-fn post(app: &mut FontCraftApp, msg: Msg) -> Value {
+fn post(app: &mut GlyphCraftApp, msg: Msg) -> Value {
     app.run_now(msg, false).unwrap_or_else(|e| panic!("{e}"))
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     post(app, Msg::Shell(CommandRef::with_params(id, params)));
     app.project();
 }
 
-fn run(app: &mut FontCraftApp, id: &str, params: Value) -> Value {
+fn run(app: &mut GlyphCraftApp, id: &str, params: Value) -> Value {
     let reply = post(app, Msg::run(id, params));
     app.project();
     reply
@@ -31,8 +31,8 @@ fn run(app: &mut FontCraftApp, id: &str, params: Value) -> Value {
 
 /// Masters Thin (100) and Black (900), an instance Light (300) and one Regular (500); `a`, `b` and `a_b`, each a box;
 /// the text "ab" with `a` edited and the Preview Area open.
-fn app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.session
         .edit("setup", |font| {
             font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
@@ -70,7 +70,7 @@ fn app() -> FontCraftApp {
     app
 }
 
-fn advances(app: &FontCraftApp) -> Vec<f64> {
+fn advances(app: &GlyphCraftApp) -> Vec<f64> {
     app.models.preview_area.hits.iter().map(|h| h.advance).collect()
 }
 
@@ -111,7 +111,7 @@ fn the_line_is_shaped_with_the_tabs_features_and_an_instance_with_its_own() {
 }
 
 /// Adds a full-colour layer of `master` to `a` with a red square and a blue one; its id.
-fn two_colours(app: &mut FontCraftApp, master: &str) -> String {
+fn two_colours(app: &mut GlyphCraftApp, master: &str) -> String {
     run(app, "layers.addBackupLayer", json!({"glyphs": ["a"], "master": master}));
     let layers = &app.session.font().unwrap().glyph("a").unwrap().layers;
     let layer = layers.iter().find(|l| !l.is_master_layer() && l.master == master).unwrap().id.clone();
@@ -124,7 +124,7 @@ fn two_colours(app: &mut FontCraftApp, master: &str) -> String {
 }
 
 /// Whether the strip shows the colour somewhere.
-fn shows(app: &FontCraftApp, color: Color32) -> bool {
+fn shows(app: &GlyphCraftApp, color: Color32) -> bool {
     let model: &PreviewModel = &app.models.preview_area;
     let tokens = PreviewTokens::standard();
     let (ink, paper) = if model.options.invert { (tokens.paper, tokens.ink) } else { (tokens.ink, tokens.paper) };

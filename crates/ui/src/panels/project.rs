@@ -1,4 +1,4 @@
-//! The Project panel: one open project (`fontcraft_engine::project`), with the font link at the top, the project's
+//! The Project panel: one open project (`glyphcraft_engine::project`), with the font link at the top, the project's
 //! instance list at the left, the selected instances' fields and custom parameters at the right (as Font Info ›
 //! Exports shows an export), and the export controls at the bottom. Every control posts an engine command; the panel
 //! keeps only view state (`shell::project`).
@@ -58,35 +58,35 @@ use crate::shell::project::{ADD_PARAMETER, COPY, PASTE, select};
 craft::ui::words! {
     /// The words of the Project panel.
     pub struct ProjectWords {
-        none: "fontcraftProject.none" = "No project is open. File › New Project creates one.";
-        project: "fontcraftProject.project" = "Project";
-        edited: "fontcraftProject.edited" = "(edited)";
-        font: "fontcraftProject.font" = "Font";
-        no_font: "fontcraftProject.noFont" = "No font linked";
-        choose: "fontcraftProject.choose" = "Choose…";
-        choose_font: "fontcraftProject.chooseFont" = "Link the project to a font file";
-        font_unread: "fontcraftProject.fontUnread" = "The linked font could not be read: choose it again before exporting.";
-        no_instances: "fontcraftProject.noInstances" = "This project has no instances. Add one with the plus button, or choose a font to start from its instances.";
-        duplicate: "fontcraftProject.duplicate" = "Duplicate";
-        revert: "fontcraftProject.revert" = "Revert to the instances of the linked font";
-        choose_first: "fontcraftProject.chooseFirst" = "Choose a font first";
-        destination: "fontcraftProject.destination" = "Export Destination";
-        no_destination: "fontcraftProject.noDestination" = "Choose a folder";
-        choose_destination: "fontcraftProject.chooseDestination" = "Choose the folder the project exports into";
-        save: "fontcraftProject.save" = "Save";
-        save_tip: "fontcraftProject.saveTip" = "Save the project to its file";
-        save_as_tip: "fontcraftProject.saveAsTip" = "Choose the file to save the project to";
-        export: "fontcraftProject.export" = "Export";
-        export_tip: "fontcraftProject.exportTip" = "Export every active instance and variable font setting into the export destination";
-        blocked_font: "fontcraftProject.blockedFont" = "Choose the font to export first";
-        blocked_destination: "fontcraftProject.blockedDestination" = "Choose an export destination first";
-        blocked_never_saved: "fontcraftProject.blockedNeverSaved" = "Save the project first";
-        blocked_unsaved: "fontcraftProject.blockedUnsaved" = "Save the project's changes first";
-        close: "fontcraftProject.close" = "Close";
-        close_tip: "fontcraftProject.closeTip" = "Close the project; one with unsaved changes stays open";
-        entry_menu: "fontcraftProject.entryMenu" = "Instance";
-        copy: "fontcraftProject.copy" = "Copy";
-        paste: "fontcraftProject.paste" = "Paste";
+        none: "glyphcraftProject.none" = "No project is open. File › New Project creates one.";
+        project: "glyphcraftProject.project" = "Project";
+        edited: "glyphcraftProject.edited" = "(edited)";
+        font: "glyphcraftProject.font" = "Font";
+        no_font: "glyphcraftProject.noFont" = "No font linked";
+        choose: "glyphcraftProject.choose" = "Choose…";
+        choose_font: "glyphcraftProject.chooseFont" = "Link the project to a font file";
+        font_unread: "glyphcraftProject.fontUnread" = "The linked font could not be read: choose it again before exporting.";
+        no_instances: "glyphcraftProject.noInstances" = "This project has no instances. Add one with the plus button, or choose a font to start from its instances.";
+        duplicate: "glyphcraftProject.duplicate" = "Duplicate";
+        revert: "glyphcraftProject.revert" = "Revert to the instances of the linked font";
+        choose_first: "glyphcraftProject.chooseFirst" = "Choose a font first";
+        destination: "glyphcraftProject.destination" = "Export Destination";
+        no_destination: "glyphcraftProject.noDestination" = "Choose a folder";
+        choose_destination: "glyphcraftProject.chooseDestination" = "Choose the folder the project exports into";
+        save: "glyphcraftProject.save" = "Save";
+        save_tip: "glyphcraftProject.saveTip" = "Save the project to its file";
+        save_as_tip: "glyphcraftProject.saveAsTip" = "Choose the file to save the project to";
+        export: "glyphcraftProject.export" = "Export";
+        export_tip: "glyphcraftProject.exportTip" = "Export every active instance and variable font setting into the export destination";
+        blocked_font: "glyphcraftProject.blockedFont" = "Choose the font to export first";
+        blocked_destination: "glyphcraftProject.blockedDestination" = "Choose an export destination first";
+        blocked_never_saved: "glyphcraftProject.blockedNeverSaved" = "Save the project first";
+        blocked_unsaved: "glyphcraftProject.blockedUnsaved" = "Save the project's changes first";
+        close: "glyphcraftProject.close" = "Close";
+        close_tip: "glyphcraftProject.closeTip" = "Close the project; one with unsaved changes stays open";
+        entry_menu: "glyphcraftProject.entryMenu" = "Instance";
+        copy: "glyphcraftProject.copy" = "Copy";
+        paste: "glyphcraftProject.paste" = "Paste";
     }
 }
 
@@ -111,7 +111,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         return;
     };
     let sent = &mut *props.sent;
-    Stack::new().id_salt("fontcraftProject").fill_width().show(ui, |ui, _| {
+    Stack::new().id_salt("glyphcraftProject").fill_width().show(ui, |ui, _| {
         if model.projects.len() > 1 {
             let entries: Vec<Entry<u64>> = model.projects.iter().map(|c| Entry::new(c.id, c.title.clone())).collect();
             Field::new(words.project.clone()).show(ui, |ui, _| {
@@ -124,8 +124,8 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         Text::new(title).show(ui);
         font_row(ui, p, &words, sent);
         Row::new().show(ui, |ui, _| {
-            Stack::new().id_salt("fontcraftProject.list").show(ui, |ui, _| instance_list(ui, p, &words, &exports, sent));
-            Stack::new().id_salt("fontcraftProject.fields").fill_width().show(ui, |ui, _| {
+            Stack::new().id_salt("glyphcraftProject.list").show(ui, |ui, _| instance_list(ui, p, &words, &exports, sent));
+            Stack::new().id_salt("glyphcraftProject.fields").fill_width().show(ui, |ui, _| {
                 let Some(fields) = &p.fields else {
                     Text::new(words.no_instances.clone()).shade(Shade::Muted).show(ui);
                     return;
@@ -150,7 +150,7 @@ fn font_row(ui: &mut Ui, p: &ShownProject, words: &ProjectWords, sent: &mut Vec<
         Row::new().show(ui, |ui, _| {
             let shown = p.font.clone().map_or_else(|| words.no_font.clone(), Label::from);
             Text::new(shown).show(ui);
-            if Button::new(words.choose.clone()).tooltip(words.choose_font.clone()).id_salt("fontcraftProject.chooseFont").show(ui).clicked() {
+            if Button::new(words.choose.clone()).tooltip(words.choose_font.clone()).id_salt("glyphcraftProject.chooseFont").show(ui).clicked() {
                 sent.push(Msg::run("project.linkFont", json!({ "project": p.id })));
             }
         });
@@ -239,7 +239,7 @@ fn instance_list(ui: &mut Ui, p: &ShownProject, words: &ProjectWords, exports: &
             _ => {}
         }
     }
-    match Menu::context(words.entry_menu.clone(), &out.response).id_salt("fontcraftProject.entryMenu").pick(ui, &items).picked {
+    match Menu::context(words.entry_menu.clone(), &out.response).id_salt("glyphcraftProject.entryMenu").pick(ui, &items).picked {
         Some("copy") => sent.push(shell(COPY)),
         Some("paste") => sent.push(shell(PASTE)),
         Some("duplicate") => sent.push(Msg::run("project.duplicateInstances", json!({ "project": p.id, "instances": p.selected }))),
@@ -328,7 +328,7 @@ fn general(ui: &mut Ui, p: &ShownProject, f: &ExportFields, exports: &ExportsWor
     if !f.axes.is_empty() {
         Text::new(exports.axes.clone()).show(ui);
         for (at, ((axis, value), tag)) in f.axes.iter().zip(&p.axis_tags).enumerate() {
-            Field::new(axis.clone()).id_salt(("fontcraftProject.axis", at)).show(ui, |ui, _| {
+            Field::new(axis.clone()).id_salt(("glyphcraftProject.axis", at)).show(ui, |ui, _| {
                 let given = value.map_or(Mixed::Mixed, |v| Mixed::Same(Some(v)));
                 let typed = NumberField::new(axis.clone(), Bind::given(given)).show(ui).edit.events.committed().copied().flatten();
                 if let Some(v) = typed {
@@ -405,7 +405,7 @@ fn export_row(ui: &mut Ui, p: &ShownProject, words: &ProjectWords, sent: &mut Ve
         Row::new().show(ui, |ui, _| {
             let shown = p.destination.clone().map_or_else(|| words.no_destination.clone(), Label::from);
             Text::new(shown).show(ui);
-            let choose = Button::new(words.choose.clone()).tooltip(words.choose_destination.clone()).id_salt("fontcraftProject.chooseDestination");
+            let choose = Button::new(words.choose.clone()).tooltip(words.choose_destination.clone()).id_salt("glyphcraftProject.chooseDestination");
             if choose.show(ui).clicked() {
                 sent.push(Msg::run("project.setExportDestination", json!({ "project": p.id })));
             }

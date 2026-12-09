@@ -22,12 +22,12 @@ fn set(params: Value) -> Msg {
 
 /// A 12-pixel strike at `depth` showing glyph A with a 2 × 2 bitmap at the origin.
 fn model(depth: u8, tool: &str) -> BitmapEditorModel {
-    let top = fontcraft_engine::model::strike::max_level(depth);
+    let top = glyphcraft_engine::model::strike::max_level(depth);
     let data = if depth == 1 { vec![0xc0, 0xc0] } else { vec![0xff; usize::from(depth) / 2 * 2] };
     BitmapEditorModel {
         glyph: Some("A".into()),
         strike: Some(StrikeShown { ppem: 12, depth, ascent: 9, descent: 3, magnification: 1 }),
-        strike_label: fontcraft_engine::model::strike::label(12, depth),
+        strike_label: glyphcraft_engine::model::strike::label(12, depth),
         has_strikes: true,
         bitmap: Some(Arc::new(StrikeCell { id: 7, width: 2, height: 2, left: 0, bottom: 0, advance: 6, depth, data })),
         advance: 6,

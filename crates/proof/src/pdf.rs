@@ -36,7 +36,7 @@ pub(crate) const GLYPH_TAG: &[u8] = b"Glyph";
 /// The marked-content tag around a line of waterfall text.
 const SPAN_TAG: Name<'static> = Name(b"Span");
 /// The document information's producer.
-const PRODUCER: &str = "FontCraft";
+const PRODUCER: &str = "GlyphCraft";
 /// Contour width of an outlined glyph, in points.
 const OUTLINE_WIDTH: f64 = 0.6;
 /// Handle length of a quarter circle drawn with one cubic curve, as a fraction of the radius.

@@ -1,4 +1,4 @@
-//! Collections and WOFF: `collection.list`, `.pack`, `.unpack`, `woff.compress`, `woff.decompress` (M12.3; `fontcraft_tables::collection`, `fontcraft_container`).
+//! Collections and WOFF: `collection.list`, `.pack`, `.unpack`, `woff.compress`, `woff.decompress` (M12.3; `glyphcraft_tables::collection`, `glyphcraft_container`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web. Every output is built in memory first; a command
@@ -7,11 +7,11 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use fontcraft_container::{Extras, woff, woff2};
-use fontcraft_tables::TablesError;
-use fontcraft_tables::collection::{self, PackOptions};
-use fontcraft_tables::limits::MAX_UNPACKED;
-use fontcraft_tables::sfnt::{self, Flavour, SfntFont, Tag, WriteOptions};
+use glyphcraft_container::{Extras, woff, woff2};
+use glyphcraft_tables::TablesError;
+use glyphcraft_tables::collection::{self, PackOptions};
+use glyphcraft_tables::limits::MAX_UNPACKED;
+use glyphcraft_tables::sfnt::{self, Flavour, SfntFont, Tag, WriteOptions};
 use serde_json::{Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
@@ -89,7 +89,7 @@ fn font_input(p: &Params<'_>, path: &str) -> Result<file_io::Input> {
     Ok(input)
 }
 
-fn container_error(e: fontcraft_container::Error) -> EngineError {
+fn container_error(e: glyphcraft_container::Error) -> EngineError {
     EngineError::from(TablesError::from(e))
 }
 
@@ -99,7 +99,7 @@ fn list(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("collection.list", p)?;
     let input = font_input(&p, p.str("file")?)?;
     let members = collection::list(&input.bytes)?;
-    let sfnt = fontcraft_container::to_sfnt(&input.bytes).map_err(container_error)?;
+    let sfnt = glyphcraft_container::to_sfnt(&input.bytes).map_err(container_error)?;
     let file = skrifa::raw::FileRef::new(&sfnt).ok();
     let rows: Vec<Value> = members
         .iter()
@@ -181,8 +181,8 @@ fn pack(_: &mut Session, p: &Value) -> Result<Value> {
     if paths.is_empty() {
         return Err(p.bad("`fonts` needs at least one font"));
     }
-    if paths.len() > fontcraft_tables::limits::MAX_COLLECTION_FONTS {
-        return Err(p.bad(format!("at most {} fonts go into one collection", fontcraft_tables::limits::MAX_COLLECTION_FONTS)));
+    if paths.len() > glyphcraft_tables::limits::MAX_COLLECTION_FONTS {
+        return Err(p.bad(format!("at most {} fonts go into one collection", glyphcraft_tables::limits::MAX_COLLECTION_FONTS)));
     }
     let output = PathBuf::from(p.str("output")?);
     let share = p.bool_or("share", true)?;
@@ -210,8 +210,8 @@ fn pack(_: &mut Session, p: &Value) -> Result<Value> {
             return Err(p.bad(format!("the inputs' tables add up to more than {MAX_UNPACKED} bytes")));
         }
         fonts.extend(members);
-        if fonts.len() > fontcraft_tables::limits::MAX_COLLECTION_FONTS {
-            return Err(p.bad(format!("the inputs hold more than {} fonts", fontcraft_tables::limits::MAX_COLLECTION_FONTS)));
+        if fonts.len() > glyphcraft_tables::limits::MAX_COLLECTION_FONTS {
+            return Err(p.bad(format!("the inputs hold more than {} fonts", glyphcraft_tables::limits::MAX_COLLECTION_FONTS)));
         }
     }
     for (tag, index) in &forced {
@@ -358,7 +358,7 @@ pub(super) fn write_all(files: &[(&Path, &[u8])], req: &OutputRequest) -> Result
             for (done, existed) in written {
                 if existed {
                     kept.push(done.display().to_string());
-                } else if fontcraft_format::output::remove_file(done).is_ok() {
+                } else if glyphcraft_format::output::remove_file(done).is_ok() {
                     removed = removed.saturating_add(1);
                 } else {
                     kept.push(done.display().to_string());
@@ -416,7 +416,7 @@ fn compress(_: &mut Session, p: &Value) -> Result<Value> {
     let extras = Extras { version: None, metadata: read_block("metadata")?, private: read_block("privateData")? };
     let glyf = p.bool_or("glyfTransform", true)?;
     let hmtx = p.bool_or("hmtxTransform", false)?;
-    let plain = fontcraft_container::to_sfnt(&input.bytes).map_err(container_error)?;
+    let plain = glyphcraft_container::to_sfnt(&input.bytes).map_err(container_error)?;
     let bytes = if format == "woff2" {
         woff2::encode(&plain, &woff2::Options { transform_glyf: glyf, transform_hmtx: hmtx, extras }).map_err(container_error)?
     } else {
@@ -460,9 +460,9 @@ fn decompress(_: &mut Session, p: &Value) -> Result<Value> {
         _ => return Err(p.bad(format!("{path_text} is not a WOFF or WOFF2 file"))),
     }
     .map_err(container_error)?;
-    let ext = match fontcraft_container::sniff(&unwrapped.sfnt) {
-        Some(fontcraft_container::Kind::Collection) => "ttc",
-        Some(fontcraft_container::Kind::Cff) => "otf",
+    let ext = match glyphcraft_container::sniff(&unwrapped.sfnt) {
+        Some(glyphcraft_container::Kind::Collection) => "ttc",
+        Some(glyphcraft_container::Kind::Cff) => "otf",
         _ => "ttf",
     };
     let req = OutputRequest::from_params(&p)?;
@@ -531,7 +531,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("fontcraft-collection-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-collection-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

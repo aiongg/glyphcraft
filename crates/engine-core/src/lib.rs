@@ -1,8 +1,8 @@
-//! FontCraft engine core (L5): the parts of the engine that need no session. The engine error
+//! GlyphCraft engine core (L5): the parts of the engine that need no session. The engine error
 //! type, command parameters ([`params`]), the user's settings ([`settings`]), the clock edits
 //! are stamped with ([`clock`]), the panic guard every command runs under ([`guard`]) and the progress
 //! and cancellation of a request ([`work`]).
-//! `fontcraft-engine` re-exports each of them at the same path.
+//! `glyphcraft-engine` re-exports each of them at the same path.
 #![forbid(unsafe_code)]
 
 pub mod clock;
@@ -12,7 +12,7 @@ pub mod settings;
 pub mod work;
 
 pub use clock::Clock;
-use fontcraft_model::Glyph;
+use glyphcraft_model::Glyph;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -33,23 +33,23 @@ pub enum EngineError {
     #[error("cancelled")]
     Cancelled,
     #[error(transparent)]
-    Model(#[from] fontcraft_model::ModelError),
+    Model(#[from] glyphcraft_model::ModelError),
     #[error(transparent)]
-    Format(#[from] fontcraft_format::FormatError),
+    Format(#[from] glyphcraft_format::FormatError),
     #[error(transparent)]
-    Compile(fontcraft_compile::CompileError),
+    Compile(glyphcraft_compile::CompileError),
     #[error(transparent)]
-    Glyphs(#[from] fontcraft_io_glyphs::GlyphsError),
+    Glyphs(#[from] glyphcraft_io_glyphs::GlyphsError),
     #[error(transparent)]
-    Ufo(#[from] fontcraft_io_ufo::UfoError),
+    Ufo(#[from] glyphcraft_io_ufo::UfoError),
     #[error(transparent)]
-    Decompile(#[from] fontcraft_decompile::DecompileError),
+    Decompile(#[from] glyphcraft_decompile::DecompileError),
     #[error(transparent)]
     Settings(#[from] settings::SettingsError),
     #[error(transparent)]
-    Tables(#[from] fontcraft_tables::TablesError),
+    Tables(#[from] glyphcraft_tables::TablesError),
     #[error(transparent)]
-    Proof(#[from] fontcraft_proof::ProofError),
+    Proof(#[from] glyphcraft_proof::ProofError),
     #[error("{0}")]
     Io(String),
     #[error("not supported yet: {0}")]
@@ -72,10 +72,10 @@ impl EngineError {
     }
 }
 
-impl From<fontcraft_compile::CompileError> for EngineError {
-    fn from(e: fontcraft_compile::CompileError) -> Self {
+impl From<glyphcraft_compile::CompileError> for EngineError {
+    fn from(e: glyphcraft_compile::CompileError) -> Self {
         match e {
-            fontcraft_compile::CompileError::Cancelled => EngineError::Cancelled,
+            glyphcraft_compile::CompileError::Cancelled => EngineError::Cancelled,
             e => EngineError::Compile(e),
         }
     }

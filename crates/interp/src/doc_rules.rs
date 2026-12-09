@@ -7,14 +7,14 @@
 //! set), substitutions in order, and `processing="last"`. A static instance swaps the glyphs of
 //! each rule that holds at its location ([`swap_glyphs`], ufo2ft's `process_rules_swaps` and
 //! `swap_glyph_names`); a variable font gets them as feature variations
-//! (`fontcraft_compile::var::featvar`). Ported from fontTools' `designspaceLib`
+//! (`glyphcraft_compile::var::featvar`). Ported from fontTools' `designspaceLib`
 //! (`evaluateRule`, `evaluateConditions`; MIT) and ufo2ft's `instantiator` (MIT); see `NOTICE`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Value, xml};
-use fontcraft_model::{AxisRule, Extra, Family, Font, Glyph, Shape};
+use glyphcraft_model::plist::{Value, xml};
+use glyphcraft_model::{AxisRule, Extra, Family, Font, Glyph, Shape};
 
 /// Most rules, condition sets per rule, conditions per set and substitutions per rule read.
 pub const MAX_RULE_ITEMS: usize = 10_000;
@@ -154,7 +154,7 @@ fn condition_set(font: &Font, parent: &xml::Element, left: &mut usize, truncated
 /// states, inclusive.
 fn holds(set: &[AxisRule], location: &[f64]) -> bool {
     set.iter().enumerate().all(|(i, r)| {
-        let v = fontcraft_model::axes::design_value(location, i);
+        let v = glyphcraft_model::axes::design_value(location, i);
         r.min.is_none_or(|m| m <= v) && r.max.is_none_or(|m| v <= m)
     })
 }
@@ -210,7 +210,7 @@ pub fn apply_swaps(glyphs: &mut [Arc<Glyph>], swaps: &[(String, String)]) -> Vec
     }
     let renamed: HashMap<String, String> =
         renamed.into_iter().filter(|(from, to)| from != to).map(|(from, to)| (from.to_string(), to.to_string())).collect();
-    let moved: Vec<(usize, fontcraft_model::Layer, fontcraft_model::KernGroups)> = content
+    let moved: Vec<(usize, glyphcraft_model::Layer, glyphcraft_model::KernGroups)> = content
         .iter()
         .enumerate()
         .filter(|(i, from)| *i != **from)
@@ -252,7 +252,7 @@ pub fn apply_swaps(glyphs: &mut [Arc<Glyph>], swaps: &[(String, String)]) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_model::{Axis, Layer, Path};
+    use glyphcraft_model::{Axis, Layer, Path};
 
     fn font(doc: &str) -> Font {
         let mut f = Font::new("R");
@@ -285,7 +285,7 @@ mod tests {
             g.layers.push(l);
             Arc::new(g)
         };
-        let comp = fontcraft_model::Component::new("A", 0.0, 0.0);
+        let comp = glyphcraft_model::Component::new("A", 0.0, 0.0);
         let mut glyphs = vec![
             glyph("A", 500.0, Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0))),
             glyph("A.alt", 700.0, Shape::Path(Path::rect(0.0, 0.0, 20.0, 10.0))),
@@ -306,7 +306,7 @@ mod tests {
             g.layers.push(l);
             Arc::new(g)
         };
-        let comp = |n: &str| Shape::Component(fontcraft_model::Component::new(n, 0.0, 0.0));
+        let comp = |n: &str| Shape::Component(glyphcraft_model::Component::new(n, 0.0, 0.0));
         let start = vec![
             glyph("A", 100.0, vec![comp("C")]),
             glyph("B", 200.0, Vec::new()),
@@ -353,7 +353,7 @@ mod tests {
             .map(|i| {
                 let mut g = Glyph::new(format!("g{i}"));
                 let mut l = Layer::new("m01", i as f64);
-                l.shapes.push(Shape::Component(fontcraft_model::Component::new(format!("g{}", (i + 7) % glyphs_count), 0.0, 0.0)));
+                l.shapes.push(Shape::Component(glyphcraft_model::Component::new(format!("g{}", (i + 7) % glyphs_count), 0.0, 0.0)));
                 g.layers.push(l);
                 Arc::new(g)
             })

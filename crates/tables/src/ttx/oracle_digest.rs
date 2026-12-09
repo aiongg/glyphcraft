@@ -16,7 +16,7 @@ pub(super) fn expected(digest: &str) -> Vec<([u8; 4], usize, String)> {
 
 /// Panics, printing `got` as hex, unless it has the expected length and SHA-256.
 pub(super) fn assert_table(tag: &[u8; 4], got: &[u8], len: usize, sha: &str) {
-    if got.len() != len || fontcraft_plugins::sha256::hex(got) != sha {
+    if got.len() != len || glyphcraft_plugins::sha256::hex(got) != sha {
         let hex: String = got.iter().map(|b| format!("{b:02x}")).collect();
         panic!("table '{}' differs from what ttx compiles ({} bytes, {len} expected); ours: {hex}", String::from_utf8_lossy(tag), got.len());
     }

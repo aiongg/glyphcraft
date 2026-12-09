@@ -1,9 +1,9 @@
 //! `cvar`: deltas against fontTools' for the same masters, and a variable export whose zones
 //! differ between masters.
 
-use fontcraft_hinting::settings::family_tt_zones;
-use fontcraft_hinting::{Direction, HintSettings, NodeRef, TtInstruction, TtKind, TtPoint, ZoneRef, control_values, set_tt_instructions};
-use fontcraft_model::{Axis, Font, Path, Shape};
+use glyphcraft_hinting::settings::family_tt_zones;
+use glyphcraft_hinting::{Direction, HintSettings, NodeRef, TtInstruction, TtKind, TtPoint, ZoneRef, control_values, set_tt_instructions};
+use glyphcraft_model::{Axis, Font, Path, Shape};
 use read_fonts::tables::cvar::Cvar;
 use read_fonts::tables::variations::Tuple;
 use read_fonts::types::F2Dot14;
@@ -158,8 +158,8 @@ fn two_masters(bold_cap_height: f64) -> Font {
 /// drawn like Regular but with its cap height at 705; `medium_options` are its TTFAutohint
 /// options. Medium's region carries its difference from Regular, so it needs one of its own.
 fn three_masters(medium_options: Option<&str>) -> Font {
-    use fontcraft_model::Param;
-    use fontcraft_model::plist::{Str, Value};
+    use glyphcraft_model::Param;
+    use glyphcraft_model::plist::{Str, Value};
     let mut f = two_masters(720.0);
     let masters = std::sync::Arc::make_mut(&mut f.masters);
     let mut medium = masters[0].clone();
@@ -168,7 +168,7 @@ fn three_masters(medium_options: Option<&str>) -> Font {
     medium.location = vec![150.0];
     medium.metric_values[1].pos = 705.0;
     if let Some(text) = medium_options {
-        medium.params.0.push(Param::new(fontcraft_hinting::settings::TTF_AUTOHINT_OPTIONS, Value::String(Str::new(text))));
+        medium.params.0.push(Param::new(glyphcraft_hinting::settings::TTF_AUTOHINT_OPTIONS, Value::String(Str::new(text))));
     }
     masters.push(medium);
     for i in 0..f.glyphs.len() {
@@ -226,9 +226,9 @@ fn a_variable_font_varies_its_zones_with_cvar() {
 /// its TTFBlueFuzz, and the family zones keep applying beside them.
 #[test]
 fn an_autohinted_font_with_script_zones_keeps_cvar_and_its_family_zones() {
-    use fontcraft_hinting::settings::{TTF_BLUE_FUZZ, TTF_FAMILY_ZONES_THRESHOLD, TTF_ZONES};
-    use fontcraft_model::plist::{Number, Value, openstep};
-    use fontcraft_model::{Glyph, Layer};
+    use glyphcraft_hinting::settings::{TTF_BLUE_FUZZ, TTF_FAMILY_ZONES_THRESHOLD, TTF_ZONES};
+    use glyphcraft_model::plist::{Number, Value, openstep};
+    use glyphcraft_model::{Glyph, Layer};
     let mut f = two_masters(720.0);
     for (cp, top) in [(u32::from('x'), 500.0), (0x43F, 520.0), (0x43D, 520.0)] {
         let name = match f.glyphs.iter().find(|g| g.unicodes.contains(&cp)) {
@@ -287,7 +287,7 @@ fn an_alternate_layer_of_the_main_master_brings_its_own_instructions() {
             alt.master = master.into();
             alt.shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 250.0, 700.0))];
             alt.info.hints.clear();
-            alt.info.attrs.axis_rules = vec![fontcraft_model::AxisRule { min: Some(150.0), max: None }];
+            alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(150.0), max: None }];
             if master == "m01" {
                 set_tt_instructions(&mut alt, &[snap()]).unwrap();
             }

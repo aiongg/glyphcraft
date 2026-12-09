@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -12,7 +12,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 
 #[test]
 fn font_subset_keeps_the_selection_and_reports_the_map() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-subset-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-subset-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
@@ -30,7 +30,7 @@ fn font_subset_keeps_the_selection_and_reports_the_map() {
     assert_eq!(r["retained"], json!([".notdef", "B"]));
     assert_eq!(r["glyphMap"].as_array().unwrap().len(), 2);
     assert_eq!(std::fs::read(&ttf).unwrap(), original, "the input is never changed");
-    let font = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
     assert_eq!(u16::from_be_bytes([font.get(*b"maxp").unwrap()[4], font.get(*b"maxp").unwrap()[5]]), 2);
 
     let missing = s.execute("font.subset", &json!({ "font": ttf, "keep": {"glyphs": ["nosuch"]}, "output": dir.join("x.ttf") }));
@@ -43,7 +43,7 @@ fn font_subset_keeps_the_selection_and_reports_the_map() {
 
 #[test]
 fn font_subset_takes_the_layout_options() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-subset-layout-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-subset-layout-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
@@ -72,7 +72,7 @@ fn font_subset_takes_the_layout_options() {
 
 #[test]
 fn font_subset_writes_the_order_and_container_asked_for() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-subset-order-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-subset-order-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
@@ -81,13 +81,13 @@ fn font_subset_writes_the_order_and_container_asked_for() {
     let exported = dir.join("Exported.ttf");
     run(&mut s, "file.exportStatic", json!({ "destination": exported, "timestamp": 0 }));
     // The same font with its tables stored in reverse order.
-    let mut font = fontcraft_tables::read(&std::fs::read(&exported).unwrap(), 0).unwrap();
+    let mut font = glyphcraft_tables::read(&std::fs::read(&exported).unwrap(), 0).unwrap();
     font.order = font.tags().into_iter().rev().collect();
     let ttf = dir.join("Font.ttf");
-    std::fs::write(&ttf, fontcraft_tables::write(&font, &fontcraft_tables::WriteOptions { order: fontcraft_tables::TableOrder::Keep }).unwrap())
+    std::fs::write(&ttf, glyphcraft_tables::write(&font, &glyphcraft_tables::WriteOptions { order: glyphcraft_tables::TableOrder::Keep }).unwrap())
         .unwrap();
 
-    let order_of = |path: &std::path::Path| fontcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap().order;
+    let order_of = |path: &std::path::Path| glyphcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap().order;
     let kept = run(&mut s, "font.subset", json!({ "font": ttf, "keep": {"text": "A"}, "output": dir.join("kept.ttf") }));
     let kept = order_of(&PathBuf::from(kept["output"].as_str().unwrap()));
     let sorted = run(&mut s, "font.subset", json!({ "font": ttf, "keep": {"text": "A"}, "canonicalOrder": true, "output": dir.join("sorted.ttf") }));
@@ -115,7 +115,7 @@ fn font_subset_writes_the_order_and_container_asked_for() {
 
 #[test]
 fn font_subset_takes_the_reference_converter_selection() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-subset-select-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-subset-select-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();

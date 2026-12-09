@@ -1,15 +1,15 @@
 //! The kerning-lookup speed measure of `docs/plans/M5.md` § 5: the pair that applies to every
 //! pair of glyphs a stored pair of Inter Roman's Regular master covers (groups expanded).
-//! `cargo test --release -p fontcraft-io-glyphs --test io_glyphs kerning_lookup:: -- --ignored --nocapture`.
+//! `cargo test --release -p glyphcraft-io-glyphs --test io_glyphs kerning_lookup:: -- --ignored --nocapture`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::Instant;
 
-use fontcraft_spacing::kerning::{Direction, KernIndex, Position, Side, facing};
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side, facing};
 
-fn read_tree(dir: &Path, root: &Path, out: &mut fontcraft_io_glyphs::Files) {
+fn read_tree(dir: &Path, root: &Path, out: &mut glyphcraft_io_glyphs::Files) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -27,9 +27,9 @@ fn inter_regular_kerning_lookup() {
     if !dir.is_dir() {
         return;
     }
-    let mut files = fontcraft_io_glyphs::Files::new();
+    let mut files = glyphcraft_io_glyphs::Files::new();
     read_tree(&dir, &dir, &mut files);
-    let font = fontcraft_io_glyphs::read_package(&files).unwrap();
+    let font = glyphcraft_io_glyphs::read_package(&files).unwrap();
     let master = font.masters.iter().find(|m| m.name == "Regular").unwrap().id.clone();
 
     let t = Instant::now();

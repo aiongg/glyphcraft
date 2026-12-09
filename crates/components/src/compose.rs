@@ -7,7 +7,7 @@
 //! Contract:
 //! - [`components_for`] maps a name to its parts: the glyph database's decomposition (a custom
 //!   glyph data file first, then the Unicode canonical decomposition,
-//!   [`fontcraft_glyphdata::GlyphData::canonical_decomposition`]) turned into glyph names, the
+//!   [`glyphcraft_glyphdata::GlyphData::canonical_decomposition`]) turned into glyph names, the
 //!   name's suffix carried to the parts, the preferred-mark rules, and our own table for what
 //!   Unicode does not decompose (i, j, ligatures by name parts).
 //! - All or nothing: when a part is missing from the font the result is
@@ -35,8 +35,8 @@
 
 use std::collections::HashSet;
 
-use fontcraft_glyphdata::{Case, Category, GlyphData, MAX_DECOMPOSITION_DEPTH};
-use fontcraft_model::{Component, Font, Glyph, Layer, MAX_NAME_LEN, Shape};
+use glyphcraft_glyphdata::{Case, Category, GlyphData, MAX_DECOMPOSITION_DEPTH};
+use glyphcraft_model::{Component, Font, Glyph, Layer, MAX_NAME_LEN, Shape};
 
 use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_PARTS, align};
 

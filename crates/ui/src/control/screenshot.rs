@@ -4,7 +4,7 @@
 use std::sync::mpsc::Sender;
 
 use craft::automation::screenshot::{Finished, screenshot_reply};
-use fontcraft_engine::file_access;
+use glyphcraft_engine::file_access;
 use serde_json::{Value, json};
 
 /// The path `ui.screenshot` writes, from its params. The frame is written later, after the roots are out of force,
@@ -23,7 +23,7 @@ pub fn path(params: &Value) -> Result<Option<String>, String> {
 
 /// Answers finished captures: the PNG written or inline under `png`, with the window's pixels per point.
 pub fn finish(finished: Vec<Finished>) {
-    let mut write = |path: &str, bytes: &[u8]| fontcraft_engine::extensions::write_file(std::path::Path::new(path), bytes);
+    let mut write = |path: &str, bytes: &[u8]| glyphcraft_engine::extensions::write_file(std::path::Path::new(path), bytes);
     for shot in finished {
         let reply = match shot.result {
             Ok(image) => {

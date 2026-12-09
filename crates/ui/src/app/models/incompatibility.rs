@@ -14,15 +14,15 @@ use std::sync::Arc;
 
 use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::Session;
-use fontcraft_engine::interp_cache::KnownCompat;
-use fontcraft_engine::prelude::*;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::interp_cache::KnownCompat;
+use glyphcraft_engine::prelude::*;
 
 use super::ProjectCx;
 use super::compatibility::CompatibilityModel;
 use super::font_view::{FontViewModel, GlyphRow};
 use super::text::{MAX_DRAWN_GLYPHS, TextModel};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::shell::dock::PanelId;
 
 /// How much checking one projection does, in compared nodes: about two milliseconds.
@@ -83,7 +83,7 @@ impl Scan {
 
 /// Before the projections: checks part of the font for Font View, the sidebar and its filters, whichever show. When the
 /// last answer of several passes is in, the models are projected again.
-pub fn scan(app: &mut FontCraftApp) {
+pub fn scan(app: &mut GlyphCraftApp) {
     let sidebar = app.view.workspace.layout().panel_state(&PanelId::Sidebar) != PanelState::Hidden;
     let cells = std::mem::take(&mut app.models.compat_scan.cells);
     let waited = app.models.compat_scan.waiting;
@@ -233,13 +233,13 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
-    use fontcraft_engine::model::{Glyph, Layer, Path, Shape};
-    use fontcraft_tools::{Modifiers, PointerEvent, PointerKind};
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::model::{Glyph, Layer, Path, Shape};
+    use glyphcraft_tools::{Modifiers, PointerEvent, PointerKind};
     use serde_json::{Value, json};
 
     use super::CellCompat;
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
     use crate::canvas::tools::ToolInput;
 
     /// Masters Light (30) and Bold (120) and an instance between them; `n` has a second path on Bold, `o` matches, and
@@ -255,7 +255,7 @@ mod tests {
         run("font.master.setAxisLocation", json!({"masters": [1], "location": [120]}));
         s.edit("glyphs", |font| {
             let masters: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
-            font.instances = Arc::new(vec![fontcraft_engine::model::Instance { name: "Medium".into(), location: vec![70.0], ..Default::default() }]);
+            font.instances = Arc::new(vec![glyphcraft_engine::model::Instance { name: "Medium".into(), location: vec![70.0], ..Default::default() }]);
             let names = ["n".to_string(), "o".to_string()].into_iter().chain((0..extra).map(|i| format!("x{i}")));
             for name in names {
                 let mut g = Glyph::new(name.clone());
@@ -280,23 +280,23 @@ mod tests {
         s
     }
 
-    fn app(extra: usize) -> FontCraftApp {
-        FontCraftApp::with_edit_tab(session(extra), Arc::new(Host::builder(APP).build()))
+    fn app(extra: usize) -> GlyphCraftApp {
+        GlyphCraftApp::with_edit_tab(session(extra), Arc::new(Host::builder(APP).build()))
     }
 
-    fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+    fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
         app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
         app.drain();
         assert!(app.status.is_empty(), "{id}: {}", app.status);
     }
 
-    fn cell(app: &FontCraftApp, name: &str) -> CellCompat {
+    fn cell(app: &GlyphCraftApp, name: &str) -> CellCompat {
         let at = app.models.font_view.row_of(name).unwrap();
         app.models.font_view.rows[at].compat.clone()
     }
 
     /// Drains until no answer is missing.
-    fn settle(app: &mut FontCraftApp) {
+    fn settle(app: &mut GlyphCraftApp) {
         for _ in 0..2_000 {
             app.drain();
             if !app.models.compat_scan.waiting() {
@@ -306,11 +306,11 @@ mod tests {
         panic!("the checks come to an end");
     }
 
-    fn parameter_off(app: &mut FontCraftApp) {
+    fn parameter_off(app: &mut GlyphCraftApp) {
         app.session
             .edit("indicators off", |font| {
-                let off = fontcraft_engine::model::plist::Value::Bool(false);
-                Arc::make_mut(&mut font.info).params.set(fontcraft_engine::interp::params::ENFORCE_COMPATIBILITY_CHECK, off);
+                let off = glyphcraft_engine::model::plist::Value::Bool(false);
+                Arc::make_mut(&mut font.info).params.set(glyphcraft_engine::interp::params::ENFORCE_COMPATIBILITY_CHECK, off);
                 Ok(())
             })
             .unwrap();
@@ -391,7 +391,7 @@ mod tests {
     fn a_large_font_answers_the_cells_in_view_first_and_the_rest_in_slices() {
         let mut app = app(3_000);
         shell(&mut app, "fontView.show", json!({}));
-        let unchecked = |app: &FontCraftApp| app.models.font_view.rows.iter().filter(|r| r.compat == CellCompat::Unchecked).count();
+        let unchecked = |app: &GlyphCraftApp| app.models.font_view.rows.iter().filter(|r| r.compat == CellCompat::Unchecked).count();
         assert!(unchecked(&app) > 1_000, "one frame leaves most of the font unchecked");
         assert!(app.models.compat_scan.waiting());
         let in_view: Vec<String> = (2_950..2_990).map(|i| format!("x{i}")).collect();

@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Path, Shape};
-use fontcraft_hinting::{Direction, NodeRef, Rounding, StemRef, TtInstruction, TtKind, TtPoint, set_tt_instructions, tt_instructions};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Path, Shape};
+use glyphcraft_hinting::{Direction, NodeRef, Rounding, StemRef, TtInstruction, TtKind, TtPoint, set_tt_instructions, tt_instructions};
 use serde_json::{Value, json};
 
 fn pt(path: usize, node: usize) -> TtPoint {

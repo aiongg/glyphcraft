@@ -9,11 +9,11 @@
 use std::collections::BTreeSet;
 
 use egui::Shape as Paint;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::smart::component_anchors;
-use fontcraft_engine::model::{Component, Font, Glyph, Layer, LayerSide, Shape, SmartValue};
-use fontcraft_geom::Point;
-use fontcraft_tools::{Selection, SmartAxis, SmartHandle, SmartSize};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::smart::component_anchors;
+use glyphcraft_engine::model::{Component, Font, Glyph, Layer, LayerSide, Shape, SmartValue};
+use glyphcraft_geom::Point;
+use glyphcraft_tools::{Selection, SmartAxis, SmartHandle, SmartSize};
 
 use super::layers::PaintCx;
 use super::paint::screen;

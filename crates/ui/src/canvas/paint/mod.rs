@@ -23,7 +23,7 @@ pub mod status;
 
 use craft::behavior::kurbo::Affine;
 use egui::{Color32, Pos2, Shape, Stroke};
-use fontcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_geom::{BezPath, PathEl, Point};
 
 use super::layers::PaintCx;
 
@@ -31,11 +31,11 @@ craft::ui::words! {
     /// The words the canvas paints.
     pub struct CanvasWords {
         /// A component placeholder's label after the base glyph's name: its base glyph has no outline.
-        empty: "fontcraftCanvas.empty" = "empty";
+        empty: "glyphcraftCanvas.empty" = "empty";
         /// A component placeholder's label: no glyph has the base glyph's name.
-        missing: "fontcraftCanvas.missing" = "no such glyph";
+        missing: "glyphcraftCanvas.missing" = "no such glyph";
         /// A component placeholder's label: the base glyph contains the glyph the component is in.
-        circular: "fontcraftCanvas.circular" = "circular reference";
+        circular: "glyphcraftCanvas.circular" = "circular reference";
     }
 }
 
@@ -49,7 +49,7 @@ pub fn flatten(path: &BezPath, affine: Affine) -> Vec<Vec<Pos2>> {
     let mapped = affine * path.clone();
     let mut contours: Vec<Vec<Pos2>> = Vec::new();
     let mut count = 0usize;
-    fontcraft_geom::flatten(&mapped, 0.25, |el| {
+    glyphcraft_geom::flatten(&mapped, 0.25, |el| {
         count += 1;
         if count > MAX_FLATTEN_POINTS {
             return;

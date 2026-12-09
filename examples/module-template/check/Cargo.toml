@@ -1,10 +1,10 @@
 [package]
-name = "fontcraft-check-template"
+name = "glyphcraft-check-template"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
-description = "A FontCraft check module that reports open paths and nodes off the grid"
+description = "A GlyphCraft check module that reports open paths and nodes off the grid"
 publish = false
 
 # A crate of its own, outside any enclosing workspace.

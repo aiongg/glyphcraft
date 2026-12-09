@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::dock::{self, PanelId, PanelWords};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -58,7 +58,7 @@ const COMMANDS: &[UiCommand] = &[
 /// The submenu that lists the dock panels.
 pub const PANELS_MENU: &[&str] = &["Window", "Panels"];
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "window.togglePanel" => {
             let id = command.params.get("panel").and_then(|p| p.as_str()).ok_or("`panel` is required")?;
@@ -91,7 +91,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// `palette.toggleSection`: minimizes or expands the dock group of the panel `section`.
-fn toggle_section(app: &mut FontCraftApp, params: &Value) -> Result<(), String> {
+fn toggle_section(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let id = super::params::string(params, "section")?.ok_or("`section` (a panel id) is required")?;
     let panel = PanelId::from_id(id).filter(|p| *p != PanelId::Document).ok_or_else(|| format!("no Palette section `{id}`"))?;
     let layout = app.view.workspace.layout();
@@ -110,7 +110,7 @@ fn toggle_section(app: &mut FontCraftApp, params: &Value) -> Result<(), String> 
 }
 
 /// Whether the Palette shows: a panel is docked at the window's end edge.
-pub(crate) fn palette_shows(app: &FontCraftApp) -> bool {
+pub(crate) fn palette_shows(app: &GlyphCraftApp) -> bool {
     !palette_panels(app.view.workspace.layout()).is_empty()
 }
 
@@ -122,7 +122,7 @@ fn palette_panels(layout: &Layout<PanelId>) -> Vec<PanelId> {
 }
 
 /// Closes the Palette's panels and keeps their list, with whether each one was in front of its group.
-fn hide_palette(app: &mut FontCraftApp, shown: Vec<PanelId>) {
+fn hide_palette(app: &mut GlyphCraftApp, shown: Vec<PanelId>) {
     if shown.is_empty() {
         return;
     }
@@ -137,7 +137,7 @@ fn hide_palette(app: &mut FontCraftApp, shown: Vec<PanelId>) {
 
 /// Opens the panels the Palette last closed where each one was, the ones that were in front of their group in front
 /// again, or else the panels the default layout docks at the end edge.
-fn show_palette(app: &mut FontCraftApp) {
+fn show_palette(app: &mut GlyphCraftApp) {
     let mut wanted = std::mem::take(&mut app.view.palette.hidden);
     if wanted.is_empty() {
         wanted = palette_panels(dock::default_workspace().layout()).into_iter().map(|panel| (panel, false)).collect();
@@ -162,7 +162,7 @@ fn show_palette(app: &mut FontCraftApp) {
 }
 
 /// Rebuilds the Window menu's panel rows when a panel opened or closed.
-pub fn refresh_menu(app: &mut FontCraftApp) {
+pub fn refresh_menu(app: &mut GlyphCraftApp) {
     let layout = app.view.workspace.layout();
     let open: Vec<bool> = PanelId::ALL.iter().map(|panel| layout.panel_state(panel) != PanelState::Hidden).collect();
     let mut h = DefaultHasher::new();

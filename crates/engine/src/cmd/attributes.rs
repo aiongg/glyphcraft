@@ -15,11 +15,11 @@
 
 use std::collections::HashSet;
 
-use fontcraft_color::Rgba;
-use fontcraft_geom::{Point, Shape as _};
-use fontcraft_model::plist::{Str, Value as Plist};
-use fontcraft_model::{Color, ColorStop, Dimension, Extend, Family, Gradient, GradientKind, Layer, MAX_GRADIENT_STOPS, Path, Shadow, ShapeAttrs};
-use fontcraft_pathops::MAX_STROKE_WIDTH;
+use glyphcraft_color::Rgba;
+use glyphcraft_geom::{Point, Shape as _};
+use glyphcraft_model::plist::{Str, Value as Plist};
+use glyphcraft_model::{Color, ColorStop, Dimension, Extend, Family, Gradient, GradientKind, Layer, MAX_GRADIENT_STOPS, Path, Shadow, ShapeAttrs};
+use glyphcraft_pathops::MAX_STROKE_WIDTH;
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -192,7 +192,7 @@ pub fn style_new_path(layer: &Layer, mut path: Path) -> Path {
 /// Whether `layer` is a full-colour layer, by the colour kind a layer resolves to: a master layer,
 /// or a layer whose palette attribute takes precedence, is not one even with the full-colour flag.
 pub(super) fn is_full_color(layer: &Layer) -> bool {
-    matches!(fontcraft_color::layers::kind(layer), Some(fontcraft_color::layers::ColorLayerKind::FullColor))
+    matches!(glyphcraft_color::layers::kind(layer), Some(glyphcraft_color::layers::ColorLayerKind::FullColor))
 }
 
 /// Whether a colour is fully transparent, which the swatches show crossed out.
@@ -764,7 +764,7 @@ fn set_gradient_stop_color(s: &mut Session, value: &Value) -> Result<Value> {
 fn set_gradient_position(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("attributes.setGradientPosition", value)?;
     let relative = p.bool_or("relative", false)?;
-    let limit = if relative { MAX_RELATIVE } else { fontcraft_model::MAX_COORDINATE };
+    let limit = if relative { MAX_RELATIVE } else { glyphcraft_model::MAX_COORDINATE };
     let start = point(&p, "start", limit)?.ok_or_else(|| p.bad("`start` is required: [x, y]"))?;
     let end = point(&p, "end", limit)?;
     let t = targets(&p, s)?;

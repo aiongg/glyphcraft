@@ -17,12 +17,12 @@ use craft::keymap::Mods;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::windows::{Released, WindowAction, WindowHost};
 use egui::{Pos2, ViewportId, pos2, vec2};
-use fontcraft_tools::Modifiers;
+use glyphcraft_tools::Modifiers;
 use serde_json::{Map, Value, json};
 
 use super::Method;
 use super::inspect::shown;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::shell::dock::PanelId;
 
 pub const METHODS: &[(&str, Method)] =
@@ -47,12 +47,12 @@ const DEFAULT_DRAG_STEPS: u64 = 8;
 const LINE_POINTS: f32 = 40.0;
 
 /// The window host for window input, or the error for a host without frames.
-pub(super) fn window(app: &FontCraftApp, method: &str) -> Result<WindowHost, String> {
+pub(super) fn window(app: &GlyphCraftApp, method: &str) -> Result<WindowHost, String> {
     app.control.window.clone().ok_or_else(|| format!("{method}: no window: window input needs the desktop app or a test frame"))
 }
 
 /// The reply of a request that queued `steps` window input steps in `viewport`.
-pub(super) fn queued(app: &mut FontCraftApp, steps: usize, viewport: ViewportId) -> Value {
+pub(super) fn queued(app: &mut GlyphCraftApp, steps: usize, viewport: ViewportId) -> Value {
     app.control.queued += steps;
     json!({ "queued": steps, "window": window_name(viewport) })
 }
@@ -91,7 +91,7 @@ pub(super) fn focus_on_press(host: &WindowHost, viewport: ViewportId) {
 /// `ui.inspect` key `windows`: the app's OS windows, the main one first, each `{window, rect: [x0, y0, x1, y1],
 /// focused}` with its inner rect in main-window points, the points `ui.click` and the other window input take.
 /// Absent without frames, and while the main window has not reported where it is.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let (Some(host), Some(ctx)) = (app.control.window.as_ref(), app.window.as_ref()) else { return };
     let Some(main) = host.facts(ViewportId::ROOT) else { return };
     let origin = main.inner.min.to_vec2();
@@ -188,7 +188,7 @@ fn host_mods(m: Modifiers) -> Mods {
 /// `ui.click {x, y, button?, count?, mods?}` clicks at a window point ([`land`]); `ui.click {element, button?, count?,
 /// mods?}` clicks the middle of what shows of an element (`ui.elements`); `ui.click {id}` presses a control of the open
 /// dialog (`ui.dialog.click`).
-fn click(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn click(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.click";
     let has_point = params.get("x").is_some() || params.get("y").is_some();
     if let Some(element) = params.get("element").filter(|v| !v.is_null()) {
@@ -228,7 +228,7 @@ fn click(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
 /// `steps`, the release at (toX, toY), then the further clicks of `count` there. The whole drag goes to the window
 /// the press lands in, as a held mouse button keeps its window; the end point is in that window's points as the
 /// pointer's position there.
-fn drag(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn drag(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.drag";
     let steps = count(M, params, "steps", DEFAULT_DRAG_STEPS, MAX_DRAG_STEPS)?;
     let clicks = count(M, params, "count", 1, MAX_CLICK_COUNT)?;
@@ -252,7 +252,7 @@ fn drag(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
 }
 
 /// `ui.move {x, y}`: the pointer moves to a window point (hover).
-fn move_to(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn move_to(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.move";
     let at = point(M, params, "x", "y")?;
     let mods = host_mods(modifiers(M, params)?);
@@ -264,7 +264,7 @@ fn move_to(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
 
 /// `ui.wheel {x, y, dx?, dy?, unit?: line | point, mods?}`: a wheel turn over a window point. `dy` positive turns
 /// up (the content moves down), `dx` positive moves the content right.
-fn wheel(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn wheel(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.wheel";
     let at = point(M, params, "x", "y")?;
     let amount = |key: &str| match params.get(key) {
@@ -290,7 +290,7 @@ fn wheel(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
 
 /// `ui.resize {width, height}`: the window's inner size in points, at the next frame. A size larger than the
 /// graphics device can draw is clamped; the reply has the size asked of the window.
-fn resize(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn resize(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.resize";
     let size = |key: &str, min: f64| match params.get(key).and_then(Value::as_f64) {
         Some(v) if (min..=MAX_WINDOW).contains(&v) => Ok(v as f32),
@@ -314,7 +314,7 @@ fn resize(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
 }
 
 /// `ui.focus {}`: brings the window to the front with the keyboard.
-fn focus(app: &mut FontCraftApp, _: &Value) -> Result<Value, String> {
+fn focus(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
     let host = window(app, "ui.focus")?;
     if !host.act(ViewportId::ROOT, WindowAction::Focus) {
         return Err("ui.focus: the window cannot take the focus".into());
@@ -326,7 +326,7 @@ fn focus(app: &mut FontCraftApp, _: &Value) -> Result<Value, String> {
 /// Its keys are the command id and the short key [`set_key`] makes of it.
 pub struct Switch {
     pub command: &'static str,
-    pub on: fn(&FontCraftApp) -> bool,
+    pub on: fn(&GlyphCraftApp) -> bool,
 }
 
 /// Every package's switches, one line per package.
@@ -362,7 +362,7 @@ impl Target {
         SWITCHES.iter().flat_map(|s| s.iter()).find(|s| s.command == key || set_key(s.command) == key).map(Target::Switch)
     }
 
-    fn on(self, app: &FontCraftApp) -> bool {
+    fn on(self, app: &GlyphCraftApp) -> bool {
         match self {
             Target::Panel(panel) => shown(app, panel),
             Target::Switch(switch) => (switch.on)(app),
@@ -386,7 +386,7 @@ impl PartialEq for Switch {
 /// `ui.set {element, value}` sets an element (`elements::set`). `ui.set {key: bool, …}`: turns panels (by their id) and switches on or off with their commands. Every key is
 /// checked before the first one moves; when a command fails, the ones already moved are put back. Returns each
 /// key's value afterwards.
-fn set(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn set(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.set";
     if params.get("element").is_some_and(|v| !v.is_null()) {
         return super::elements::set(app, params);
@@ -418,7 +418,7 @@ fn set(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
         if was == *want {
             continue;
         }
-        if let Err(e) = app.run_now(FontCraftApp::route(target.toggle()), false) {
+        if let Err(e) = app.run_now(GlyphCraftApp::route(target.toggle()), false) {
             failure = Some(format!("{M}: `{key}`: {e}"));
             break;
         }
@@ -431,7 +431,7 @@ fn set(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
     if let Some(e) = failure {
         for (target, was) in moved.into_iter().rev() {
             if target.on(app) != was {
-                let _ = app.run_now(FontCraftApp::route(target.toggle()), false);
+                let _ = app.run_now(GlyphCraftApp::route(target.toggle()), false);
             }
         }
         return Err(e);

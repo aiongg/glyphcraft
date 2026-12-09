@@ -4,17 +4,17 @@
 //! written atomically, a refusal on the web.
 //!
 //! `audit.export` writes a result document (`docs/spec/21-qa.md` § 4) as JSON, or renders it as
-//! text, Markdown or HTML with `fontcraft_audit::export`. The four reports read compiled fonts
+//! text, Markdown or HTML with `glyphcraft_audit::export`. The four reports read compiled fonts
 //! by path and return the tables of the comparison tool's `-rn`, `-rm`, `-rp` and `-rf` reports
 //! as data. `audit.validatorKnownIssues` is a behaviour with no command of its own: the importer
 //! of an external validator's messages filters them with
-//! `fontcraft_audit::export::known_validator_issue`.
+//! `glyphcraft_audit::export::known_validator_issue`.
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_audit::Severity;
-use fontcraft_audit::export::{self, CheckRow, ExportFormat, FaceInfo, ReportDoc, ReportFont, ReportSummary, ResultRow};
-use fontcraft_tables::limits::{MAX_COLLECTION_FONTS, MAX_FAMILY_FONTS};
+use glyphcraft_audit::Severity;
+use glyphcraft_audit::export::{self, CheckRow, ExportFormat, FaceInfo, ReportDoc, ReportFont, ReportSummary, ResultRow};
+use glyphcraft_tables::limits::{MAX_COLLECTION_FONTS, MAX_FAMILY_FONTS};
 use serde_json::{Map, json};
 
 use super::file_io::{self, OutputRequest};
@@ -335,7 +335,7 @@ fn add_file(p: &Params, path: &Path, explicit: bool, with_layout: bool, faces: &
         }
         return Ok(());
     }
-    let sfnt = match fontcraft_container::to_sfnt(&input.bytes) {
+    let sfnt = match glyphcraft_container::to_sfnt(&input.bytes) {
         Ok(b) => b,
         Err(e) => return fail(e.to_string()),
     };

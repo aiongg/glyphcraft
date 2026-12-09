@@ -1,6 +1,6 @@
 # Compile specification
 
-What `fontcraft` must produce when it turns a source into a binary font, stage by stage and table by
+What `glyphcraft` must produce when it turns a source into a binary font, stage by stage and table by
 table. Rows live in `spec/inventory/40-tables.toml` (`[[table]]` by tag, `[[behavior]]` ids
 `compile.*`); this file explains how they fit together.
 
@@ -44,7 +44,7 @@ Input: the source model plus export options. Output: a list of errors and warnin
 ### 1.2 Instance or master preparation
 
 - Static instance: interpolate masters at the instance location first
-  (`compile.instanceInterpolation`, `fontcraft_interp::instance::instance_font`): the result is a
+  (`compile.instanceInterpolation`, `glyphcraft_interp::instance::instance_font`): the result is a
   font with one master at the instance, which resolves like an instance at a master. An instance
   at a master goes the same way when an alternate layer applies there. An instance beyond the
   masters is extrapolated and named in the export report (§ 4a). Kerning interpolates as
@@ -57,7 +57,7 @@ Input: the source model plus export options. Output: a list of errors and warnin
   unless the subset switch is off, as fontmake's `--no-subset` ignores them.
 - Source preparation, before the master is resolved, as both references do when they load a
   source: corner components are fitted into their paths, then smart components are drawn as
-  outlines (`fontcraft_compile::prepare_source`). FontCraft then writes components pinned to
+  outlines (`glyphcraft_compile::prepare_source`). GlyphCraft then writes components pinned to
   another master or layer (`masterId`) as the paths they draw, on every layer of the glyph, since
   a composite refers to its base glyph at the same location; both references ignore the pin. The
   two paths of a corner on an extra node become one outline before the corner is fitted; fontc
@@ -117,13 +117,13 @@ convert curves.
 
 ### 1.4 Glyph order and names
 
-- The `glyphOrder` parameter's glyphs, then the rest in stored order (`fontcraft_model::glyph_order`,
+- The `glyphOrder` parameter's glyphs, then the rest in stored order (`glyphcraft_model::glyph_order`,
   the order Font View shows), `.notdef` forced to id 0 and generated if absent
   (`compile.glyphOrder`, `compile.notdefFirst`, `compile.notdefSynthesis`). AFDKO-style ordering is
   an alternative mode (`compile.glyphOrderMakeotf`); CID-keyed fonts use CID order
   (`compile.cidKeyedFonts`).
 - *TrueType Keep GlyphOrder* puts `space` second in a TrueType font and keeps the rest. Without it the
-  handbook moves `NULL`, `CR` and `space` behind `.notdef`; FontCraft keeps the source's order, as both
+  handbook moves `NULL`, `CR` and `space` behind `.notdef`; GlyphCraft keeps the source's order, as both
   oracles do.
 - Compiler-made glyphs (bracket layers, colour layers) are appended (`compile.bracketLayerGlyphs`).
 - Production renaming and sanitising (`compile.productionNames`,
@@ -194,7 +194,7 @@ Built by M8.7 (`crates/compile/src/layout.rs`), for static builds:
 
 - The target's entries are prepared first: the automatic entries the font has are regenerated for
   the target's glyph set unless Update Features is off (Update adds no entry at export), then the
-  instance parameters apply. Tokens, lowering and assembly follow (`fontcraft_features`).
+  instance parameters apply. Tokens, lowering and assembly follow (`glyphcraft_features`).
 - A first pass compiles `GSUB` alone and reads what the feature writers need from the code: its
   language systems, the generated features it declares and whether each holds `# Automatic Code`,
   and the classes of a `table GDEF` block.
@@ -214,7 +214,7 @@ the font's user data or the master's UFO lib) is read as fontc reads it: without
 kerning is written; with it, only when the list has a valid kern writer entry, whose `features`
 option can limit it to `kern` or `dist`. An entry with an unknown option, or a malformed one, is
 dropped. Where fontc refuses to build (a value that is not a list, `ignoreMarks` off, a
-quantization other than 1, the legacy `kernFeatureWriter2`), FontCraft builds with the standard
+quantization other than 1, the legacy `kernFeatureWriter2`), GlyphCraft builds with the standard
 settings and warns; a value that is not a list turns the kerning off, as in fontmake.
 
 The `features` group of `font.compile` (M2.12; the command line's feature options) changes the
@@ -274,7 +274,7 @@ Only when at least one axis has a range (`compile.variableOnlyTables`).
   (a sparse master) and the other masters still give their regions. A master at a location
   another master already has adds no region and, when its values differ, gives a warning;
   fontTools refuses two masters at one location. When the masters' values do not line up (count, zone and stem names, or
-  where they come from), fontTools drops the font's hinting; FontCraft writes no cvar, keeps the
+  where they come from), fontTools drops the font's hinting; GlyphCraft writes no cvar, keeps the
   default master's hinting and warns, since those programs still fit the default outlines.
 
 ### 1.8 Assemble and checksum
@@ -368,7 +368,7 @@ fontTools does.
 | The built bytes | `postFormat: 3`, `excludeTables`, `tables` | Each static font is rewritten after its build: `post` keeps its 32-byte header as version 3, the excluded tables are left out, and the tables named are also written as raw files. Not with a variable format or a collection |
 
 fontmake's `--cff-round-tolerance`, `--optimize-cff`, `--max-subrs` and `--optimize-widths` are
-the models. FontCraft keeps the source's `defaultWidthX` and `nominalWidthX` unless asked;
+the models. GlyphCraft keeps the source's `defaultWidthX` and `nominalWidthX` unless asked;
 fontmake optimises them by default. `--erase-open-corners` and `--no-erase-open-corners` override
 what the source asks (§ 1.2). The options with no counterpart are refused with the reason; the list is in
 the `compile` row's notes.
@@ -484,26 +484,26 @@ as fontTools writes them for glyphs without hints; hint operators, masks and fle
 | Private DICT | blue values from the master's alignment zones (rounded), family blues from Family Alignment Zones, and only with them `BlueFuzz` (1), `BlueShift` (7), `BlueScale` (0.037) and `ForceBold` (§ 4a); `StemSnapH/V` sorted with `StdHW/VW` the first stem of each direction, only when both directions have stems; widths optimised unless the source sets `postscriptDefaultWidthX` or `postscriptNominalWidthX` |
 | Other tables | `maxp` 0.5; `hmtx` side bearings and `vmtx` top side bearings from the charstring bounds rounded half up; `hhea`/`vhea` extents from the bounds rounded outwards; `head` box = `FontBBox` |
 
-Where FontCraft's CFF differs from ufo2ft's on purpose:
+Where GlyphCraft's CFF differs from ufo2ft's on purpose:
 
-| What | ufo2ft | FontCraft | Why |
+| What | ufo2ft | GlyphCraft | Why |
 |---|---|---|---|
 | A full or family name that Latin-1 cannot hold | the build fails (fontTools encodes CFF strings as Latin-1) | written with `?` for those characters, and a warning | a compile does not fail over a name |
 | A font whose `name` table has no PostScript name | n/a (glyphsLib names the family `Unnamed font`) | the typographic family and subfamily joined by a hyphen | follows the M2.2 name rules (fontc's) |
 
 ufo2ft writes no `LanguageGroup` or `ExpansionFactor`, whatever the source says, and neither does
-FontCraft.
+GlyphCraft.
 
 ### 3.2 CFF2 writing (blocks variable OTF, M9)
 
-`fontcraft_cff::cff2` writes the whole table (M9.13): header, Top DICT, an empty global
+`glyphcraft_cff::cff2` writes the whole table (M9.13): header, Top DICT, an empty global
 subroutine INDEX, one Font DICT in the FDArray (no FDSelect), a Private DICT with `blend`, the
 charstrings with `blend` and `vsindex`, and the item variation store with no items. The
 charstrings are specialised as fontTools specialises a `CFF2` merge, and the export subroutinises
 the table when that makes it smaller (M12.25c), and writes blended hints (M12.25d, M12.25e). Not
 written: FDSelect for CID-keyed fonts.
 
-| What | fontmake `-o variable-cff2` | FontCraft |
+| What | fontmake `-o variable-cff2` | GlyphCraft |
 |---|---|---|
 | Charstrings | specialised (`hlineto`, `hvcurveto`…, fontTools `specializeCommands` with blended operands, up to 512 operands) and subroutinised by `tx` (cffsubr) | specialised the same way, byte for byte on the test glyphs; subroutinised by our port of compreffor's method, kept when smaller, off with Disable Subroutines or `subroutinize: false`. A subroutine may hold some operands of a `blend` while the call site holds the rest: the operand stack is shared across calls, and the call number never overflows it |
 | Blend runs | varying operands share a `blend` while the run stays below the 513-operand stack | the same; a run past the stack is split |
@@ -535,7 +535,7 @@ collections are M12. Differences from fontTools, all checked with `crates/contai
 |---|---|
 | WOFF 1 zlib streams differ (0 of 340 files byte-identical; in 57 a table one implementation shrinks is left raw by the other) | `miniz_oxide` is not zlib. A C zlib cannot build for wasm; `zlib-rs` matched zlib on 104 of 720 sampled tables, not enough to be worth a second deflate crate. Headers, directories and inflated tables are identical in all 340 |
 | WOFF2 Brotli streams differ in 154 of 340 fonts untransformed, 319 with the `glyf` transform, 316 with `hmtx` too | the `brotli` crate and the C library (1.0.9 to 1.2.0 give the same result) choose other encodings at quality 11. Headers, directories and decompressed (transformed) streams are identical in all 340 |
-| fontTools' WOFF2 output has other `head` timestamps when the source's are below 0x7C259DC0 (208 corpus fonts, mostly test fonts with zero dates) | its `head` reader reads such times as Unix time and shifts them, and its WOFF2 writer recompiles `head` to set bit 11. A container should not change dates, so FontCraft keeps them |
+| fontTools' WOFF2 output has other `head` timestamps when the source's are below 0x7C259DC0 (208 corpus fonts, mostly test fonts with zero dates) | its `head` reader reads such times as Unix time and shifts them, and its WOFF2 writer recompiles `head` to set bit 11. A container should not change dates, so GlyphCraft keeps them |
 | A damaged glyph, or a `loca` that does not fit `glyf`, leaves `glyf` and `loca` untransformed; an `hmtx` whose size does not match `hhea`, `maxp` and `loca` stays untransformed | fontTools fails or drops data there. Wrapping must not lose data |
 | A point with the cubic flag in any combination keeps `glyf` untransformed | fontTools only checks for a flag byte equal to the cubic bit alone, so a cubic point that also carries another kept flag would lose its cubic bit |
 | The rebuilt `hmtx` keeps `hhea.numberOfHMetrics` (1 of 340 fonts differs: `Oswald-Stencil.ttf`) | fontTools' reader recompiles `hmtx`, which shortens it to the fewest metrics, and leaves `hhea` as it was, so the two disagree |
@@ -573,18 +573,18 @@ head, hhea, vhea) for reuse.
 ### 3.8 Overlap removal
 
 fontc does none; fontmake calls Python libraries. Ours comes from the path-operations engine
-(`fontcraft_pathops::remove_overlap`, the operation behind Path › Remove Overlap) and is on by
+(`glyphcraft_pathops::remove_overlap`, the operation behind Path › Remove Overlap) and is on by
 default for static export.
 
 | Question | Rule |
 |---|---|
 | Which glyphs | Every glyph that has contours after decomposition. A composite keeps its components, so components that overlap each other stay (ufo2ft's `RemoveOverlapsFilter` skips glyphs without contours the same way). In CFF every glyph is decomposed first |
 | Where in the order | After decomposition, before cubic-to-quadratic conversion and the TrueType direction change (`compile.filterOrder`) |
-| Strokes and masks | Applied before, per layer, in shape order (`fontcraft_compile::drawing`): such a glyph is contours only |
+| Strokes and masks | Applied before, per layer, in shape order (`glyphcraft_compile::drawing`): such a glyph is contours only |
 | Result | The nonzero union of the closed contours, outer contours counter-clockwise; result points are not rounded until the glyph is written (rounding them first put intersection points a unit away from fontmake's in 22 more Oswald glyphs); points of the input that survive keep their exact place |
 | Open paths | Left out, with a warning naming the glyph: the union takes closed paths only |
-| Failure and hangs | Each glyph runs on a worker thread with a 5 s limit (`fontcraft_pathops::run_with_time_limit`; docs/plans/M3.md › M3.6, rule 8). A glyph that fails or runs out of time keeps its overlaps, and a warning names it. In the browser the union runs inline, without a limit |
-| Oracle | Against fontc, FontCraft builds with overlaps kept. Against fontmake both sides remove them, and outlines that differ in their points are compared by rendered coverage ("coverage-equal", `docs/testing.md`) |
+| Failure and hangs | Each glyph runs on a worker thread with a 5 s limit (`glyphcraft_pathops::run_with_time_limit`; docs/plans/M3.md › M3.6, rule 8). A glyph that fails or runs out of time keeps its overlaps, and a warning names it. In the browser the union runs inline, without a limit |
+| Oracle | Against fontc, GlyphCraft builds with overlaps kept. Against fontmake both sides remove them, and outlines that differ in their points are compared by rendered coverage ("coverage-equal", `docs/testing.md`) |
 
 Against fontmake (booleanOperations, its default backend) over the corpus comparison set, M3.7:
 
@@ -601,18 +601,18 @@ The differences that overlap removal causes are on `crates/oracle/allow.toml`, f
 | Difference | Why |
 |---|---|
 | A `glyf` or `CFF` outline whose coverage differs by less than a whole pixel anywhere and under 0.1% of the ink in total | An intersection point that falls near a half unit is rounded to the other side (327.5 written as 328 against fontmake's 327), or one engine leaves a point on a straight line where the other merges two segments |
-| `maxp.maxPoints` | The two engines leave different numbers of points where contours merge (FontCraft keeps a node drawn on a straight line, and a contour's start where the merge puts it on one, docs/plans/M3.md › M3.6, rule 7) |
+| `maxp.maxPoints` | The two engines leave different numbers of points where contours merge (GlyphCraft keeps a node drawn on a straight line, and a contour's start where the merge puts it on one, docs/plans/M3.md › M3.6, rule 7) |
 
 fontmake's overlap removal fails on five corpus sources that build with overlaps kept:
 booleanOperations takes no quadratic segments (`glyphs2/QCurve.glyphs`, `glyphs3/QCurve.glyphs`)
-and stops with an internal error on the three `DoubleComponentError` sources. FontCraft builds
+and stops with an internal error on the three `DoubleComponentError` sources. GlyphCraft builds
 all five.
 
 ---
 
 ## 4. Where the references differ
 
-| Decision | fontmake (Python) | fontc | makeotf / AFDKO | FontCraft default |
+| Decision | fontmake (Python) | fontc | makeotf / AFDKO | GlyphCraft default |
 |---|---|---|---|---|
 | Output flavours | TTF, CFF, CFF2, variable TTF and CFF2 | TrueType-flavoured static or variable only | CFF from one source; CFF2 by merging masters | all four |
 | Overlap removal | on for static, off for variable; two backends | never | not part of makeotf | on for static, off for variable; off in a project compile |
@@ -631,7 +631,7 @@ all five.
 | Unicode assignment | from source glyphs | from source glyphs | GOADB, then AGLFN, then uniXXXX names | from source glyphs |
 | cmap subtables | (0,3)+(3,1) format 4; (0,4)+(3,10) format 12 if needed | same (uses write-fonts) | adds a Mac subtable; UVS from a file | fontc rule |
 | name platforms | Windows only | Windows only | Windows + Mac unless `-omitMacNames` | Windows only; Mac records with Export Mac Name Table Entries or Compatible name Table |
-| Version string | `Version M.mmm` | same plus `;fontc <ver>` | `Version x.xxx;addfeatures <ver>`, "Development" unless `-r` | `Version M.mmm;FontCraft <ver>` from exports (the `versionStamp` option); a stated version string as written, `%d` forms filled |
+| Version string | `Version M.mmm` | same plus `;fontc <ver>` | `Version x.xxx;addfeatures <ver>`, "Development" unless `-r` | `Version M.mmm;GlyphCraft <ver>` from exports (the `versionStamp` option); a stated version string as written, `%d` forms filled |
 | Unique id | `ver;vendor;psname` | same | `x.xxx;vendor;FontName[;license]` | fontc style |
 | Static instance names and classes | glyphsLib's style-linked names (the instance's bold and italic flags and base style), its familyNames and style-map parameters; `usWeightClass` and `usWidthClass` from the location on a weight or width axis | no static instances | fontmake's, plus the keys only the handbook describes (§ 4a); without a weight or width axis, the instance's Weight Class and Width Class |
 | Vendor id default | four spaces (fontTools) | `NONE`, also for four spaces | from notice string, else `UKWN` | `NONE`, as fontc |
@@ -662,11 +662,11 @@ all five.
 Cells for fontmake marked "per fontc" restate what fontc's comments say ufo2ft does; they were not
 read in ufo2ft itself.
 
-**Variable fonts: fontc against fontmake.** The variable comparison (`fontcraft-cli oracle
+**Variable fonts: fontc against fontmake.** The variable comparison (`glyphcraft-cli oracle
 --variable`, M9.10) was run with fontc 1.0.0's variable font on one side and fontmake 3.12.1's
 on the other, at each font's default, axis ends and named instances. Of the 133 corpus sources
 both build, 112 agree in every check. The 21 others differ in these ways, which M9.5 to M9.9
-decide when FontCraft's variable font is compared with each:
+decide when GlyphCraft's variable font is compared with each:
 
 | What | fontc | fontmake | Sources |
 |---|---|---|---|
@@ -677,20 +677,20 @@ decide when FontCraft's variable font is compared with each:
 | A generated `.notdef`, and `MVAR` where masters' metrics differ | `.notdef` the same at every location; `MVAR` deltas 0 | `.notdef` and the `cpht`, `hasc`, `hcla` deltas vary with the masters (up to 800 units) | 3 (`MasterNames`, `MasterNames-Italic`, `TheBestV2NamesInAV3File`) |
 | A generated `.notdef` at a midpoint | rounded one way | one unit off | 2 (`wght_var`, `wght_var_wide_axis`) |
 | Pairs with alternate (bracket) glyphs (`BracketTestFontKerning`) | `x x.BRACKET.varAlt01` −50 | no pair | 1 |
-| Colour layer glyphs | marks attach to `A.color0`; `B.color0` advance 500, the colour layer's; the layer glyph of a glyph with a production name is named after it (`uni0311.color0`) | no attachment; advance 600, the base glyph's (0 for a non-spacing mark); the layer glyph keeps its own name (`mymark.color0`) | 3 (`COLRv0-component-anchors`, `color-and-bracket-glyph-order`, `COLRv0-marks`); FontCraft writes them as fontc does |
+| Colour layer glyphs | marks attach to `A.color0`; `B.color0` advance 500, the colour layer's; the layer glyph of a glyph with a production name is named after it (`uni0311.color0`) | no attachment; advance 600, the base glyph's (0 for a non-spacing mark); the layer glyph keeps its own name (`mymark.color0`) | 3 (`COLRv0-component-anchors`, `color-and-bracket-glyph-order`, `COLRv0-marks`); GlyphCraft writes them as fontc does |
 | Kerning of a linked master at the midpoint (`KerningLinkedMaster`) | `A B` −3.333 | −40 | 1 |
 
 ---
 
-## 4a. Where FontCraft differs from fontc
+## 4a. Where GlyphCraft differs from fontc
 
 The core tables match fontc 1.0.0 over the corpus (`docs/plans/M2.md` › M2.2) except where this
 table says otherwise. Each row is also on `crates/oracle/allow.toml` with the sources it shows in.
 
-| What | fontc | FontCraft | Why |
+| What | fontc | GlyphCraft | Why |
 |---|---|---|---|
 | A `.glyphs` master's custom parameters (`unicodeRanges`, `vendorID`, `license`, `trademark` and the other name parameters) | read from the font only; only the metric parameters come from the master | the master's in place of the font's, also in place of a font property of the same name | a static build of a master is that master's font, as glyphsLib and the reference app build it; fontmake writes the same values. `Use Typo Metrics` and `Has WWS Names` are the exception: glyphsLib adds their bit for the font's and the master's and never clears it, so a master's that is off leaves the font's on, which is also fontc's result |
-| `USE_MY_METRICS` in a multi-master source | never set: the reference is a variable font | set, as in fontc's own static builds | FontCraft builds one master statically until M9; the harness does not compare the flag against a variable reference |
+| `USE_MY_METRICS` in a multi-master source | never set: the reference is a variable font | set, as in fontc's own static builds | GlyphCraft builds one master statically until M9; the harness does not compare the flag against a variable reference |
 | Composites whose components differ between masters; curves | decomposed; converted across all masters | kept; converted per master | static build of one master until M9 |
 | Names and panose of the variable font's export settings | merged into the font's | not used | they belong to the variable font (M9) and instances (M2.5) |
 | `openTypeNameRecords` of a UFO | written as English records whatever their language | each in its own language | the records state their language |
@@ -705,17 +705,17 @@ table says otherwise. Each row is also on `crates/oracle/allow.toml` with the so
 | An `hhea` or `vhea` table block that leaves out some of its metrics | the metrics left out are written as 0 (the defaults of fea-rs's table) | the metrics left out keep their computed values | feaLib, and so fontmake, changes only the metrics the block writes, which is what the feature file specification describes; no corpus source leaves one out (`compile.feaTableOverrides`) |
 | A variable font whose feature code declares names (stylistic set labels, a `name` block with IDs of 256 and above) | the code's IDs start above the axis and instance names | the code's IDs start above the source's static names; a code name whose ID meets an axis or instance name is left out with a warning | the variable names are allocated after the layout stage (`compile.nameFeaOverrides`; M9) |
 | Marks of a UFO source in the kern writer's split | from `public.openTypeCategories` | from the glyph's stored category and subcategory | the compiler does not fill a UFO's categories from the glyph database (`compile.nonSpacingMarkWidth`); the rules with marks land in other lookups, with the same values |
-| The scripts of the generated kerning of a source whose masters kern in different directions | taken from every master's pairs: the variable font gets a script for pairs only another master has, holding only those pairs | taken from the built master's pairs | FontCraft builds one master statically until M9. In `KerningRtlOnlyMaster.glyphs` only the second master has right-to-left pairs, so a Latin pair read in `hebr` is 0 in fontc's font and the `DFLT` value in FontCraft's; `latn` and `DFLT` agree. The kern measure lists this difference (`KNOWN` in `crates/oracle/tests/kern.rs`), not the allow-list |
-| Yes-or-no custom parameters of a `.glyphs` source (`Use Typo Metrics`, `Has WWS Names`, `isFixedPitch`, `postscriptForceBold`) | on only when the value is exactly 1 | on for any number, or text that reads as a number, other than 0 (`fontcraft_model::param_flag`) | glyphsLib applies `bool(value)`, so fontmake builds a hand-written 2 as on; the reference app writes only 0 and 1. No corpus source has another value, so this row has no allow-list entry |
+| The scripts of the generated kerning of a source whose masters kern in different directions | taken from every master's pairs: the variable font gets a script for pairs only another master has, holding only those pairs | taken from the built master's pairs | GlyphCraft builds one master statically until M9. In `KerningRtlOnlyMaster.glyphs` only the second master has right-to-left pairs, so a Latin pair read in `hebr` is 0 in fontc's font and the `DFLT` value in GlyphCraft's; `latn` and `DFLT` agree. The kern measure lists this difference (`KNOWN` in `crates/oracle/tests/kern.rs`), not the allow-list |
+| Yes-or-no custom parameters of a `.glyphs` source (`Use Typo Metrics`, `Has WWS Names`, `isFixedPitch`, `postscriptForceBold`) | on only when the value is exactly 1 | on for any number, or text that reads as a number, other than 0 (`glyphcraft_model::param_flag`) | glyphsLib applies `bool(value)`, so fontmake builds a hand-written 2 as on; the reference app writes only 0 and 1. No corpus source has another value, so this row has no allow-list entry |
 | The *Decompose Components* and *Decompose Glyphs* parameters | not read (nor by fontmake) | every composite, or the listed composites, of a TrueType build become contours | the handbook describes them (`docs/plans/M6.md` › M6.16). No corpus source has them, so this row has no allow-list entry |
 | A `decomposeComponents` entry in the ufo2ft filter list | not read: only `--decompose-components` decomposes every composite | the composites the entry names become contours, as ufo2ft (fontmake) reads it | the entry is ufo2ft's filter, and fontmake applies it. No corpus source has one |
 | The `include` and `exclude` lists of a `flattenComponents` or `decomposeTransformedComponents` entry | ignored: the filter reaches every glyph | the filter reaches only the glyphs the list allows, as in ufo2ft | the lists are part of ufo2ft's filter definition. No corpus source has one |
-| Where the ufo2ft filter list is read for a `.glyphs` master that is not the default one | the default master's user data | the built master's user data, else the font's | FontCraft builds one master statically until M9, and fontmake builds each master from its own lib, where glyphsLib puts that master's user data |
+| Where the ufo2ft filter list is read for a `.glyphs` master that is not the default one | the default master's user data | the built master's user data, else the font's | GlyphCraft builds one master statically until M9, and fontmake builds each master from its own lib, where glyphsLib puts that master's user data |
 | A designspace axis whose map has points outside the axis range (range 300–700, points at 100 and 900 as well) | the points outside are written to `avar` with from-coordinates beyond −1 and 1 (−2 and nearly 2), which the format does not allow, and the masters' normalized locations come from the map's ends | the points outside are left out; the masters' locations come from the axis range. A map that is linear inside the range writes no `avar` | fontmake 3.12.1 writes the same font. Pinned by `map_points_outside_the_axis_range_are_left_out` in `crates/compile/src/var/avar.rs`. No corpus source has such a map |
 | A designspace axis whose range is wider than its map (range 100–900, map 300–700) | refused: the map must reach the axis minimum, default and maximum (fontmake 3.12.1 refuses it too) | compiled: the map is read past its ends as fontTools' `piecewiseLinearMap` reads it (the same offset as the nearest point), and the `avar` points are those fontTools' normalization gives | refusing would leave such a source with no variable font; the result is a valid table and matches what fontTools computes before its check. Pinned by `an_axis_range_wider_than_the_map_extends_the_map` |
 | Rounding of `gvar` deltas | each delta rounded on its own, so a source's coordinates can come back one unit off | region by region, each later region taken from the rounded earlier ones, as fontmake's varLib rounds them | every master and intermediate layer comes back exactly as `glyf` would store it; fontmake gives the same font (`compile.gvarIupOptimisation`) |
 | Overlap flags in a variable font | never set | `OVERLAP_SIMPLE` on every simple glyph | a variable font keeps its overlaps, and some rasterizers need the flag to draw them (`compile.overlapFlags`) |
-| Vertical phantom points of the drawn `.notdef` at an intermediate location | unchanged, as FontCraft; fontmake moves them by the ascender (−800), because the temporary font it builds for a sparse master has no OS/2 table | vary with the masters' metrics only | an artefact of fontmake's build: `.notdef` has no layer there (`compile.gvarPhantomPoints`) |
+| Vertical phantom points of the drawn `.notdef` at an intermediate location | unchanged, as GlyphCraft; fontmake moves them by the ascender (−800), because the temporary font it builds for a sparse master has no OS/2 table | vary with the masters' metrics only | an artefact of fontmake's build: `.notdef` has no layer there (`compile.gvarPhantomPoints`) |
 | Vertical origins (VVAR) of a CFF2 font with intermediate layers | no CFF2; fontmake gives every glyph without a layer at the intermediate location that sparse master's default vertical origin | interpolated from the glyph's own sources | the default belongs to other glyphs (`VVAR`) |
 | Kerning of alternate (bracket) glyphs in a variable font, for a pair between two glyphs that both have alternate layers | the pair is copied to every combination of the two glyphs and their alternate glyphs (`x x.BRACKET.varAlt01` −50 in `BracketTestFontKerning`) | copied as glyphsLib copies it, one alternate glyph at a time: (parent, x) gives (alternate, x), (x, parent) gives (x, alternate), (parent, parent) gives only (alternate, alternate) | fontmake builds the same pairs (`compile.bracketLayerGlyphs`, a guess until the reference app is checked). The variable measure counts the source as different in `GPOS` kerning against fontc |
 | Feature variations of a decreasing axis (`decreasing_axis/axis.glyphs`, whose `opsz` masters fall from 144 to 9) | `fvar` gives the axis as 144 to 9 and `avar` from-coordinates of −2, so no alternate glyph applies at any location | the axis ascends from 9 to 144, and `bar.BRACKET.varAlt01` applies inside its range | fontc's tables are outside what the format allows; fontmake does not build the source. The variable measure counts it as different against fontc |
@@ -735,7 +735,7 @@ table says otherwise. Each row is also on `crates/oracle/allow.toml` with the so
 these points (§ 7 of each plan, decided by the orchestrator on the owner's behalf). The oracle
 comparison allow-lists each difference for the corpus sources it shows in.
 
-| What | fontc | fontmake | FontCraft | Plan |
+| What | fontc | fontmake | GlyphCraft | Plan |
 |---|---|---|---|---|
 | `postscriptFullName` or `postscriptFullNames` on an instance | not read | the singular form only, written to the CFF FullName | either form sets name ID 4 and the CFF FullName (4 corpus sources differ) | M7, question 2 |
 | `styleNames`, `styleMapFamilyNames`, `styleMapStyleNames` and `compatibleFullNames` properties | not read | not read | written to the name IDs the handbook gives them (14 corpus sources hold `styleNames`) | M7, question 2 |
@@ -752,15 +752,15 @@ write them and against the handbook's default (the M2 decision, kept by M7 quest
 
 **Static instances against fontmake.** fontc builds no static instance, so fontmake is the oracle
 for their names. Over the corpus, the 135 instances that sit at a master and both compilers build (64 sources) give 1,678
-equal values and 120 different ones (name IDs 0–25 without FontCraft's version stamp, `usWeightClass`,
+equal values and 120 different ones (name IDs 0–25 without GlyphCraft's version stamp, `usWeightClass`,
 `usWidthClass`, `fsSelection`, `head.macStyle`; M7 plan § 5). Each difference has one of these
 causes; none comes from the handbook's keys, which no corpus instance at a master uses:
 
-| What | fontmake | FontCraft | Values | Sources |
+| What | fontmake | GlyphCraft | Values | Sources |
 |---|---|---|---|---|
-| A source without a family name | `Unnamed font`, glyphsLib's default | no family name, as fontc (and as FontCraft's masters) | 108 (IDs 1, 3, 4, 6, 16) | 11 |
+| A source without a family name | `Unnamed font`, glyphsLib's default | no family name, as fontc (and as GlyphCraft's masters) | 108 (IDs 1, 3, 4, 6, 16) | 11 |
 | A source without a version | 1.000 | 0.000, as fontc | 8 (IDs 3, 5) | 2 |
-| A weight axis whose masters state no user location (no Axis Location, no weight class) | every location at 400, so `usWeightClass` 400 | the location through the axis mapping FontCraft derives for the font | 4 (`usWeightClass`) | 3 |
+| A weight axis whose masters state no user location (no Axis Location, no weight class) | every location at 400, so `usWeightClass` 400 | the location through the axis mapping GlyphCraft derives for the font | 4 (`usWeightClass`) | 3 |
 
 
 **Static instances of designspace sources.** These follow fontmake's instancer (ufo2ft's
@@ -782,8 +782,8 @@ names takes ufo2ft's fallbacks, where fontmake keeps the UFO's own style-map nam
 
 A UFO instance with a style-map style other than the four differs from fontmake's. fontmake
 writes the style into `fontinfo.plist`, and ufoLib's validating reader and fontc refuse that
-file. FontCraft never writes a file the common tools refuse, so any UFO it writes keeps such a
-style in its lib, under `com.fontcraft.styleMapStyleName`, and leaves the key out of
+file. GlyphCraft never writes a file the common tools refuse, so any UFO it writes keeps such a
+style in its lib, under `com.glyphcraft.styleMapStyleName`, and leaves the key out of
 `fontinfo.plist`. Reading the UFO puts the style back, so the instance UFO compiles to the same
 names as the instance. Other tools read that UFO with the style-map style left out.
 
@@ -797,15 +797,15 @@ sits at one location: the masters build one by one, and instances build only whe
 source; with two or more, interpolation is refused, as fontTools refuses it ("Locations must be
 unique"). An open document saved as a designspace from another format holds no designspace text, so
 nothing in it states a location: it builds as a designspace without locations does. A variable export needs at least one axis.
-A designspace FontCraft writes for a font without axes has no `<location>` elements, and each
+A designspace GlyphCraft writes for a font without axes has no `<location>` elements, and each
 `<variable-font>` has an empty `<axis-subsets/>`, so fontTools opens it.
 
 **Against the handbook.** TrueType composites with overlapping or transformed components stay
 composites by default, as fontc and fontmake keep them. The texts of the Keep Overlapping
 Components and Keep Transformed Components parameters imply that the reference app decomposes
-such composites unless the parameter is set; FontCraft does not, so the two parameters change
+such composites unless the parameter is set; GlyphCraft does not, so the two parameters change
 nothing (the owner's answer to `docs/plans/M6.md` § 7, question 5). No allow-list entry is
-needed: both oracles agree with FontCraft. A compile test checks that a build with both
+needed: both oracles agree with GlyphCraft. A compile test checks that a build with both
 parameters set is byte for byte the build without them.
 
 In variable fonts, composites whose base glyph has intermediate layers stay composites, as both
@@ -826,11 +826,11 @@ references derive differently keeps fontc's value; `crates/oracle/allow.toml` li
 differences for fontmake with their reasons (`docs/plans/M2.md` › M2.3b).
 
 **Private DICT defaults, against fontmake.** When a master has alignment zones and the source
-sets no blueScale or blueFuzz parameter, FontCraft writes BlueScale 0.037 and BlueFuzz 1, the
+sets no blueScale or blueFuzz parameter, GlyphCraft writes BlueScale 0.037 and BlueFuzz 1, the
 defaults the handbook's parameter descriptions give (the answer to `docs/plans/M10.md` § 7,
 question 6). fontmake writes BlueScale as 3 / (4 × the tallest zone) and BlueFuzz 0, so every
 CFF build from such a source differs in these two Private DICT entries. Where a source sets
-blueFuzz or Family Alignment Zones, FontCraft writes them (Family Alignment Zones as FamilyBlues
+blueFuzz or Family Alignment Zones, GlyphCraft writes them (Family Alignment Zones as FamilyBlues
 and FamilyOtherBlues), and fontmake ignores both. The oracle compares the decoded outlines of a
 `CFF ` table, not its Private DICT, so these differences need no allow-list entry. The
 reference app's own export is not yet observed (`hinting.ps.blueScale`, `hinting.ps.blueFuzz`).
@@ -841,11 +841,11 @@ and writes BlueFuzz 0.
 
 The handbook limits BlueScale by the tallest zone: (largest point size at 300 dpi − 0.49) ×
 tallest zone < 240, that is BlueScale × tallest zone < 1. The default 0.037 breaks this for a
-zone of 28 units or more. FontCraft keeps the BlueScale it writes (the default or the source's
+zone of 28 units or more. GlyphCraft keeps the BlueScale it writes (the default or the source's
 value) and adds an export warning naming the zone size and the largest BlueScale it allows.
 
 **Manual PostScript hints.** No reference compiler writes a `.glyphs` source's manual hints:
-glyphsLib passes them through as lib keys and ufo2ft drops them. FontCraft writes them into the
+glyphsLib passes them through as lib keys and ufo2ft drops them. GlyphCraft writes them into the
 charstrings (`crates/compile/src/cff_hints.rs`), so a hinted glyph's charstring differs from
 fontmake's in its stem operators and masks while its outline stays the same; the oracle's
 outline comparison does not see the difference.
@@ -855,9 +855,9 @@ export, not only in a project compile (`compile.cidKeyedFonts`). Against makeotf
 same synthetic CID-keyed UFO and CMaps the CID data, sub-fonts, Private values, glyph order and
 `cmap` subtables agree. The differences:
 
-| What | makeotf | FontCraft |
+| What | makeotf | GlyphCraft |
 |---|---|---|
-| charstring coordinates | fractions kept | rounded, as every FontCraft CFF (`compile.cffRoundTolerance`) |
+| charstring coordinates | fractions kept | rounded, as every GlyphCraft CFF (`compile.cffRoundTolerance`) |
 | `defaultWidthX`, `nominalWidthX` | its own choice per sub-font | fontTools' method per sub-font |
 | no Unicode CMap given | stops | encodes the source's own code points |
 | two-byte Macintosh CMap | a Macintosh subtable (not yet observed) | no Macintosh subtable, with a warning |
@@ -896,7 +896,7 @@ corpus UFOs (no postscriptFontName, keys it does not know, components with an em
 
 These differences are ours on purpose or not yet followed:
 
-| What | makeotf | FontCraft | Why |
+| What | makeotf | GlyphCraft | Why |
 |---|---|---|---|
 | a negative advance | wrapped to a large unsigned number (-78 becomes 65458) | 0, with a warning | a negative advance is not a valid `hmtx` value |
 | a contour that starts with a line, in a component drawn in after the reader's list of path operations has grown past a multiple of 50 | the contour's move is sometimes lost, which joins it to the contour before it (`threequarters` of `Oswald-Regular-Round.ufo`) | the contour as drawn | a fault in makeotf: in `parseXMLContour` of `uforead.cpp`, the closing line can move the list, and the move is then written into the old copy |
@@ -914,7 +914,7 @@ rules: lookup types folded, extension lookups unwrapped, class rules expanded ov
 order, called lookups replaced by their own rules, and features as script, language, tag and
 lookups. 24 of the 28 tables are equal. The other 4 hold what feature code cannot say:
 
-| Test file | mtiLib | FontCraft | Why |
+| Test file | mtiLib | GlyphCraft | Why |
 |---|---|---|---|
 | `chained-glyph` (read as GSUB and as GPOS) | the lookup flag holds mark attachment class 2; there is no GDEF table | the flag without the class, a warning, and a comment in the lookup naming the class | feature code names a mark attachment class by its glyphs, and the compiler numbers the classes itself, so a class number alone has no form. Converting the GDEF file in the same run keeps the class |
 | `gdefmarkattach` | a GDEF table with a mark attachment class definition | the classes as named glyph classes (`@GDEF_MarkAttachClass1`, …); no GDEF table | the `GDEF` table block of feature code has no mark attachment classes: a compiler builds them only from the lookup flags that use them |
@@ -946,7 +946,7 @@ glyph order, with the outlines as fontTools draws them:
 | Type 1 → bare CFF, bare CFF2 | `tx -cff`, `tx -cff2` | glyph names in order, advance widths and the drawn path |
 | bare CFF → bare CFF, bare CFF2 | `tx -cff`, `tx -cff2` | glyph names in order, advance widths and the drawn path |
 
-The rules FontCraft takes from the oracles:
+The rules GlyphCraft takes from the oracles:
 
 - **Drawing.** Charstrings are drawn as fontTools' `T2OutlineExtractor` draws them: operands
   added up in 16.16 units, so fractions stay; the FontMatrix is not applied; a path without a
@@ -968,11 +968,11 @@ The rules FontCraft takes from the oracles:
 
 Differences kept:
 
-| What | Reference | FontCraft | Why |
+| What | Reference | GlyphCraft | Why |
 |---|---|---|---|
 | A `seac` glyph, CFF → CFF2 | `CFFToCFF2` leaves the four seac operands at the end of the charstring, so the glyph draws nothing | the base and the moved accent written into the charstring; the base keeps its hints when the glyph has none of its own, the accent's are dropped | CFF2 has no seac, and the reference's result loses the glyph |
 | A `seac` glyph with contours of its own, or whose base or accent is accented, CFF → TrueType | otf2ttf's pen decomposes the components without converting them, so cubic points reach `glyf` | the parts drawn out and converted with the rest of the glyph | a `glyf` table of format 0 holds quadratic curves only |
-| Merging quadratic runs, TrueType → CFF | tx merges by its own rule, which is not documented; on some glyphs of the old Oswald fonts its curves stray up to 3 % in area from the source | fontTools' qu2cu within the error bound, every curve cubic | both are valid cubic outlines; FontCraft's stay within the stated bound |
+| Merging quadratic runs, TrueType → CFF | tx merges by its own rule, which is not documented; on some glyphs of the old Oswald fonts its curves stray up to 3 % in area from the source | fontTools' qu2cu within the error bound, every curve cubic | both are valid cubic outlines; GlyphCraft's stay within the stated bound |
 | Glyph names of a TrueType font without `post` names, TrueType → CFF | tx names glyphs from the cmap with Adobe Glyph List names (`Gcommaaccent`, `ff`) and `g<gid>` otherwise | `glyphNNNNN` | tx's name table is not documented, and fontTools names the same glyphs differently again (`uni0122`, `glyph00001`); the measure compares outlines by glyph index |
 | A path operator with operands `T2OutlineExtractor` cannot draw (an `rrcurveto` with five), CFF ↔ CFF2 | `CFFToCFF2` and `CFF2ToCFF` do not check its operands | the conversion is refused with a message | every conversion reads each charstring once into operators under one memory limit, and an operator that cannot be drawn is refused as it is read |
 | A Type 1 glyph whose replacement hint set holds two overlapping stems | `tx` writes the hint masks and warns | the glyph's hints dropped, with a note | the CFF writer refuses overlapping stems in one hint mask, which the format forbids |
@@ -988,7 +988,7 @@ Differences kept:
 fontTools' `ttLib.scaleUpem` table by table. On CFF and CFF2 fonts the charstrings, Private DICT
 and Top DICT values, the metrics and the bounds match it on the test fonts. Differences kept:
 
-| What | Reference | FontCraft | Why |
+| What | Reference | GlyphCraft | Why |
 |---|---|---|---|
 | The character codes of a `seac` `endchar` | scaled with the other operands | kept | scaled codes name other glyphs, so the accented glyph shows the wrong parts |
 | A CFF2 Private DICT value with a `blend` | not checked | the whole value left unscaled, with a warning | no test font with a varying Private DICT value has been run through the reference yet |
@@ -1029,7 +1029,7 @@ AFDKO rotatefont 5.0.1 (`c/rotatefont/rotateFont.cpp`):
 
 Differences kept:
 
-| What | Reference | FontCraft | Why |
+| What | Reference | GlyphCraft | Why |
 |---|---|---|---|
 | `-rt` with an angle that is not a multiple of 90° | turns by half the angle (it converts degrees with π/360) | `rotate` turns by the full angle | the option is documented in degrees; compare with `-matrix` |
 | Output | a bare CFF or Type 1 font from the default master | the whole OpenType font: `hmtx` widths and side bearings, `head` and `hhea` extents, `CFF2` deltas | an OpenType font in, an OpenType font out |
@@ -1052,10 +1052,10 @@ or shear, kept when the widths are kept, and dropped otherwise. No reference has
 
 ## 4e. TTX import against ttx -m
 
-`tables import` (`fontcraft_tables::ttx::import`) compiles each table of a dump as fontTools'
+`tables import` (`glyphcraft_tables::ttx::import`) compiles each table of a dump as fontTools'
 `ttx -m` does. The cases around the font's own outline table, with bounds recalculation on:
 
-| Case | fontTools | FontCraft |
+| Case | fontTools | GlyphCraft |
 |---|---|---|
 | A dump with `head` or `OS/2` but no `hhea`, `vhea` or outline table, read into a CFF font | compiling `head` reads the Top DICT's FontBBox; no charstring is drawn | the same: charstrings that cannot be drawn do not stop the import |
 | The same with `hhea` or `vhea`, or into a CFF2 font | the extremes (and a CFF2 font's `head` box) draw every charstring; one that cannot be drawn fails the save | the import fails with the reason and changes nothing |
@@ -1067,7 +1067,7 @@ or shear, kept when the widths are kept, and dropped otherwise. No reference has
 ## 5. Commands and data touched
 
 This chapter defines no commands of its own. The stages are driven by the export commands in the
-import/export inventory (`file.export` and its headless equivalents) and by `fontcraft-cli`
+import/export inventory (`file.export` and its headless equivalents) and by `glyphcraft-cli`
 subcommands defined elsewhere; each stage should also be reachable as an engine query for agents
 (for example "give me the final glyph order" or "build only table X"), which the command inventory
 for the CLI area should add.

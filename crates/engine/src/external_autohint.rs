@@ -13,8 +13,8 @@
 //! bytes of output. Any refusal or failure keeps the built-in autohinter's font and reaches the
 //! user as a warning.
 
-use fontcraft_hinting::{HintSettings, TtAutohintOptions};
-use fontcraft_model::{Font, Resolved};
+use glyphcraft_hinting::{HintSettings, TtAutohintOptions};
+use glyphcraft_model::{Font, Resolved};
 
 /// The user setting that holds the trusted ttfautohint program.
 pub const SETTING: &str = "export.ttfAutohintBinary";
@@ -30,7 +30,7 @@ const MAX_ARGS: usize = 256;
 
 /// ttfautohint's options as its manual lists them: long name, short letter, whether it takes a
 /// value. Left out: the options that name files (`--reference`, `--control-file`, whose file
-/// FontCraft writes itself) and the ones that print instead of hinting (`--help`, `--version`).
+/// GlyphCraft writes itself) and the ones that print instead of hinting (`--help`, `--version`).
 const OPTIONS: [(&str, Option<char>, bool); 27] = [
     ("adjust-subglyphs", Some('p'), false),
     ("composites", Some('c'), false),
@@ -274,12 +274,12 @@ impl Scratch {
     /// with `text` in a file created inside it.
     fn with_control(text: &str) -> std::io::Result<Self> {
         use std::io::Write;
-        if fontcraft_format::output::dry_run() {
+        if glyphcraft_format::output::dry_run() {
             return Err(std::io::Error::other("a dry run writes no files"));
         }
         let mut last = None;
         for _ in 0..8 {
-            let dir = std::env::temp_dir().join(format!("fontcraft-autohint-{}-{:x}", std::process::id(), unique()));
+            let dir = std::env::temp_dir().join(format!("glyphcraft-autohint-{}-{:x}", std::process::id(), unique()));
             let mut builder = std::fs::DirBuilder::new();
             #[cfg(unix)]
             std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);

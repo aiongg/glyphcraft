@@ -1,4 +1,4 @@
-# FontCraft
+# GlyphCraft
 
 A professional font editor and command-line font tool suite: open source, written from scratch in
 Rust, and drivable by AI agents as fully as by people. It follows the conventions of the ArtCraft
@@ -23,21 +23,21 @@ commercial font editor and with the standard open font-engineering tools.
 cargo xtask ci                      # everything below, checked
 
 # headless: draw a triangle in "A", set its width, save the source, export a font
-cargo run -p fontcraft-cli -- run \
+cargo run -p glyphcraft-cli -- run \
   --cmd path.addPath --params '{"glyph":"A","nodes":[{"x":60,"y":0},{"x":560,"y":0},{"x":310,"y":700}]}' \
   --cmd spacing.setWidth --params '{"glyphs":["A"],"value":620}' \
-  --save demo.fontcraft --export demo.ttf
+  --save demo.glyphcraft --export demo.ttf
 
-cargo run -p fontcraft-cli -- commands            # every engine command, with its parameters
-cargo run -p fontcraft -- demo.fontcraft --control 7985    # the window, drivable over 127.0.0.1:7985
-cargo run -p fontcraft-cli -- mcp                 # MCP server: attaches to the window, or runs headless
+cargo run -p glyphcraft-cli -- commands            # every engine command, with its parameters
+cargo run -p glyphcraft -- demo.glyphcraft --control 7985    # the window, drivable over 127.0.0.1:7985
+cargo run -p glyphcraft-cli -- mcp                 # MCP server: attaches to the window, or runs headless
 ```
 
 Use it from Claude Code and other agents:
 
 ```sh
-cargo build --release -p fontcraft-cli
-claude mcp add fontcraft -- "$PWD/target/release/fontcraft-cli" mcp
+cargo build --release -p glyphcraft-cli
+claude mcp add glyphcraft -- "$PWD/target/release/glyphcraft-cli" mcp
 ```
 
 Details: [`docs/development.md`](docs/development.md), [`docs/mcp.md`](docs/mcp.md),
@@ -51,7 +51,7 @@ Details: [`docs/development.md`](docs/development.md), [`docs/mcp.md`](docs/mcp.
   reports how much of the inventory exists.
 - **Never crash.** No panics in shipped code; a command that fails changes nothing; every command
   is swept with hostile parameters on every test run.
-- **Checked against oracles.** `fontcraft-cli oracle` compares compiled fonts, table by table,
+- **Checked against oracles.** `glyphcraft-cli oracle` compares compiled fonts, table by table,
   with what the open reference compilers produce from the same source
   ([testing](docs/testing.md)). Over the 354-source corpus, every core table matches them or
   has a written reason.
@@ -69,6 +69,6 @@ Start with [`AGENTS.md`](AGENTS.md), then [`docs/status.md`](docs/status.md).
 Code and original assets are dual-licensed under MIT or Apache-2.0, at your option
 ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE), [NOTICE](NOTICE)).
 
-FontCraft is an independent project that follows the ArtCraft Crafting Apps' conventions; it is
+GlyphCraft is an independent project that follows the ArtCraft Crafting Apps' conventions; it is
 not part of that organisation. Product names in the documentation are trademarks of their owners
-and are used only to identify what FontCraft is compared with or interoperates with.
+and are used only to identify what GlyphCraft is compared with or interoperates with.

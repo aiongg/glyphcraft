@@ -13,8 +13,8 @@
 
 use std::collections::HashSet;
 
-use fontcraft_model::Font;
-use fontcraft_plist::{Array, Number, Str, Value};
+use glyphcraft_model::Font;
+use glyphcraft_plist::{Array, Number, Str, Value};
 
 use crate::catalog::ParamSpec;
 use crate::value::{lines, number, per_script};
@@ -288,7 +288,7 @@ pub fn check(spec: &ParamSpec, value: Value) -> Result<Value, String> {
         Rule::Meta => meta(spec, &value).map(|()| value),
         Rule::Ros => {
             let t = text()?;
-            fontcraft_model::cid::Ros::parse(&t)
+            glyphcraft_model::cid::Ros::parse(&t)
                 .map(|_| value)
                 .ok_or_else(|| format!("`{t}` is not Registry-Ordering-Supplement (three parts joined by hyphens, the last a number)"))
         }

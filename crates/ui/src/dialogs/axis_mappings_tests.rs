@@ -7,38 +7,38 @@ use std::sync::Arc;
 use craft::host::Host;
 use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers};
-use fontcraft_engine::Session;
-use fontcraft_model::{Axis, Font, Instance, Master};
+use glyphcraft_engine::Session;
+use glyphcraft_model::{Axis, Font, Instance, Master};
 use serde_json::{Value, json};
 
 use super::{AxisModel, EDIT, Graph, GraphDrag, new_point_internal, view};
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 use crate::control;
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-fn execute(app: &mut FontCraftApp, command: &str, params: Value) -> Value {
+fn execute(app: &mut GlyphCraftApp, command: &str, params: Value) -> Value {
     call(app, "engine.execute", json!({"command": command, "params": params}));
     call(app, "ui.inspect", json!({}))["axisMappings"].clone()
 }
 
-fn refused(app: &mut FontCraftApp, command: &str, params: Value) -> String {
+fn refused(app: &mut GlyphCraftApp, command: &str, params: Value) -> String {
     control::dispatch(app, "engine.execute", &json!({"command": command, "params": params})).expect_err(&format!("{command} should fail"))
 }
 
-fn font_of(app: &FontCraftApp) -> Arc<Font> {
+fn font_of(app: &GlyphCraftApp) -> Arc<Font> {
     app.session.doc().unwrap().font.clone()
 }
 
-fn undo_steps(app: &FontCraftApp) -> usize {
+fn undo_steps(app: &GlyphCraftApp) -> usize {
     app.session.doc().unwrap().history.undo.len()
 }
 
 /// Weight 30 to 120 and width 100, two masters, a static instance Regular and a variable font setting VF; wght maps
 /// 30 → 30 and 120 → 120, wdth has no entry.
-fn mapped() -> FontCraftApp {
+fn mapped() -> GlyphCraftApp {
     let mut f = Font::new("Axis Mappings");
     f.axes = Arc::new(vec![
         Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() },
@@ -55,7 +55,7 @@ fn mapped() -> FontCraftApp {
     ]);
     let mut session = Session::new();
     session.add_document(f, None).unwrap();
-    let mut app = FontCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
     call(
         &mut app,
         "engine.execute",

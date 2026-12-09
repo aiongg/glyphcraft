@@ -10,8 +10,8 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::sync::Arc;
 
-use fontcraft_geom::PathEl;
-use fontcraft_render::hinted::{HintedRenderer, Intent};
+use glyphcraft_geom::PathEl;
+use glyphcraft_render::hinted::{HintedRenderer, Intent};
 use skrifa::{FontRef, MetadataProvider};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

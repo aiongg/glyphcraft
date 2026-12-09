@@ -22,10 +22,10 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::value_drag::Slider;
 use egui::{Color32, ColorImage, Pos2, Rect, TextureOptions, Ui};
-use fontcraft_engine::cmd::preview::{MAX_BLUR, blur_pixels, blur_radius, turn_pixels};
-use fontcraft_engine::cmd::preview_line::line_picture;
-use fontcraft_geom::Affine;
-use fontcraft_render::Style;
+use glyphcraft_engine::cmd::preview::{MAX_BLUR, blur_pixels, blur_radius, turn_pixels};
+use glyphcraft_engine::cmd::preview_line::line_picture;
+use glyphcraft_geom::Affine;
+use glyphcraft_render::Style;
 use serde_json::json;
 
 pub use self::tokens::PreviewTokens;
@@ -37,28 +37,28 @@ craft::ui::words! {
     /// The words of the previews.
     pub struct PreviewWords {
         /// The Preview Area's strip.
-        area: "fontcraftPreview.area" = "Preview Area";
+        area: "glyphcraftPreview.area" = "Preview Area";
         /// The Preview Panel's strip.
-        panel: "fontcraftPreview.panel" = "Preview Panel";
+        panel: "glyphcraftPreview.panel" = "Preview Panel";
         /// The pop-up entry that follows the current master.
-        dash: "fontcraftPreview.dash" = "-";
+        dash: "glyphcraftPreview.dash" = "-";
         /// The pop-up's tooltip.
-        instance_tip: "fontcraftPreview.instanceTip" = "The instance the preview shows";
+        instance_tip: "glyphcraftPreview.instanceTip" = "The instance the preview shows";
         /// The pop-up entry that shows every visible instance.
-        show_all: "fontcraftPreview.showAll" = "Show All Instances";
+        show_all: "glyphcraftPreview.showAll" = "Show All Instances";
         /// The pop-up entry that follows the location sliders.
-        location: "fontcraftPreview.location" = "Location";
+        location: "glyphcraftPreview.location" = "Location";
         /// The heading over the instances' eyes in the pop-up.
-        eyes: "fontcraftPreview.eyes" = "In Show All Instances";
+        eyes: "glyphcraftPreview.eyes" = "In Show All Instances";
         /// An instance's eye row.
-        eye: template "fontcraftPreview.eye" = "Include {name}";
-        invert: "fontcraftPreview.invert" = "Invert";
-        invert_tip: "fontcraftPreview.invertTip" = "Light text on a dark ground";
-        flip: "fontcraftPreview.flip" = "Flip";
-        flip_tip: "fontcraftPreview.flipTip" = "Turn the preview upside down";
-        center: "fontcraftPreview.center" = "Always Center Active Glyph";
-        center_tip: "fontcraftPreview.centerTip" = "Keep the edited glyph in the middle of the preview";
-        blur: "fontcraftPreview.blur" = "Blur";
+        eye: template "glyphcraftPreview.eye" = "Include {name}";
+        invert: "glyphcraftPreview.invert" = "Invert";
+        invert_tip: "glyphcraftPreview.invertTip" = "Light text on a dark ground";
+        flip: "glyphcraftPreview.flip" = "Flip";
+        flip_tip: "glyphcraftPreview.flipTip" = "Turn the preview upside down";
+        center: "glyphcraftPreview.center" = "Always Center Active Glyph";
+        center_tip: "glyphcraftPreview.centerTip" = "Keep the edited glyph in the middle of the preview";
+        blur: "glyphcraftPreview.blur" = "Blur";
     }
 }
 
@@ -109,7 +109,7 @@ fn strip(ui: &mut Ui, model: &PreviewModel, target: Target, sent: &mut Vec<Msg>)
     };
     let (ink, paper) = if model.options.invert { (tokens.paper, tokens.ink) } else { (tokens.ink, tokens.paper) };
     let mut placed = None;
-    let canvas = Canvas::new(label).id_salt(("fontcraftPreview", target.name())).view(Bind::given(CanvasView::new(Rect::NOTHING, Point::ZERO, 1.0)));
+    let canvas = Canvas::new(label).id_salt(("glyphcraftPreview", target.name())).view(Bind::given(CanvasView::new(Rect::NOTHING, Point::ZERO, 1.0)));
     let out = canvas.show(ui, |ui, _| {
         let Some(space) = canvas_space(&Env::of(ui).view()) else { return };
         let rect = space.view.rect;
@@ -122,7 +122,7 @@ fn strip(ui: &mut Ui, model: &PreviewModel, target: Target, sent: &mut Vec<Msg>)
         let Some(placement) = place(model, bounds, f64::from(tokens.margin)) else { return };
         let ppp = space.pixels_per_point;
         let key = (
-            "fontcraftPreview",
+            "glyphcraftPreview",
             target.name(),
             model.key,
             [placement.scale, placement.x0, placement.baseline].map(f64::to_bits),
@@ -192,7 +192,7 @@ fn controls(ui: &mut Ui, model: &PreviewModel, target: Target, sent: &mut Vec<Ms
             ("preview.alwaysCenterActiveGlyph", &words.center, &words.center_tip, options.always_center),
         ];
         for (id, label, tip, on) in toggles {
-            let out = ToggleButton::new(label.clone(), Bind::given(on)).tooltip(tip.clone()).id_salt(("fontcraftPreview", t, id)).show(ui);
+            let out = ToggleButton::new(label.clone(), Bind::given(on)).tooltip(tip.clone()).id_salt(("glyphcraftPreview", t, id)).show(ui);
             if let Some(now) = out.events.committed() {
                 post(sent, id, json!({"target": t, "on": *now}));
             }
@@ -200,7 +200,7 @@ fn controls(ui: &mut Ui, model: &PreviewModel, target: Target, sent: &mut Vec<Ms
         let blur = Slider::new(Bind::given(options.blur()), 0.0..=MAX_BLUR)
             .label(words.blur.clone())
             .tooltip(words.blur.clone())
-            .id_salt(("fontcraftPreview", t, "blur"))
+            .id_salt(("glyphcraftPreview", t, "blur"))
             .show(ui);
         if let Some(amount) = blur.events.committed().filter(|a| a.is_finite()) {
             post(sent, "preview.setBlur", json!({"target": t, "amount": *amount}));
@@ -217,7 +217,7 @@ fn instance_menu(ui: &mut Ui, model: &PreviewModel, target: Target, words: &Prev
         (None, true) => words.show_all.clone(),
         (None, false) => words.dash.clone(),
     };
-    let opener = Button::new(shown).tooltip(words.instance_tip.clone()).id_salt(("fontcraftPreview", t, "instance")).show(ui);
+    let opener = Button::new(shown).tooltip(words.instance_tip.clone()).id_salt(("glyphcraftPreview", t, "instance")).show(ui);
     let set = |sent: &mut Vec<Msg>, instance: serde_json::Value| {
         sent.push(Msg::Shell(CommandRef::with_params("preview.setInstance", json!({"target": t, "instance": instance}))));
     };

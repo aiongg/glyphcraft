@@ -9,7 +9,7 @@
 //!
 //! Codecs live in `codecs.rs`, one per mode and kind; see `docs/plans/M1.md`. A kind without one
 //! is counted and listed as waiting. A codec also reports how many scalars kept a source spelling
-//! because the canonical rules would have written them differently (`fontcraft_plist`); the
+//! because the canonical rules would have written them differently (`glyphcraft_plist`); the
 //! fewer, the closer our rules are to the reference writer.
 
 use std::collections::BTreeMap;
@@ -471,7 +471,7 @@ mod tests {
 
     #[test]
     fn a_panicking_codec_is_a_failure() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-roundtrip-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-roundtrip-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("x.glyphs"), b"{}").unwrap();
         let sample = Sample { path: "x.glyphs".into(), kind: Kind::Glyphs, version: None, reference_written: false };
@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn a_tree_codec_is_compared_file_by_file() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-roundtrip-tree-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-roundtrip-tree-{}", std::process::id()));
         let pkg = dir.join("x.glyphspackage");
         std::fs::create_dir_all(pkg.join("glyphs")).unwrap();
         std::fs::write(pkg.join("fontinfo.plist"), b"{\n}\n").unwrap();

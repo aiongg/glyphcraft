@@ -12,7 +12,7 @@
 //!
 //! Nothing runs until the confirm button; Cancel changes nothing. File fields take a typed path or Choose….
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use super::export::master_field;

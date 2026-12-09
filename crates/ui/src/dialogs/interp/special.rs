@@ -16,9 +16,9 @@
 //! coordinate takes the master's, an empty bound is open. Text that is not a number goes to the command as it is, which
 //! refuses it; the dialog shows the message and OK keeps nothing.
 
-use fontcraft_engine::Session;
-use fontcraft_engine::interp::Designspace;
-use fontcraft_engine::model::{Font, Layer};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::interp::Designspace;
+use glyphcraft_engine::model::{Font, Layer};
 use serde_json::{Map, Value, json};
 
 use super::super::fields::{Field, MAX_FIELDS, format_number};

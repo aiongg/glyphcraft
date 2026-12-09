@@ -6,15 +6,15 @@
 //! to its `transform.*` command (`docs/spec/04-palette.md` › Transformations).
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::fit_curve;
-use fontcraft_engine::cmd::transform::{BoxPoint, MetricPoint};
-use fontcraft_engine::model::MAX_COORDINATE;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::fit_curve;
+use glyphcraft_engine::cmd::transform::{BoxPoint, MetricPoint};
+use glyphcraft_engine::model::MAX_COORDINATE;
 use serde_json::{Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::params::{flag, string};
-use crate::app::{FontCraftApp, ViewState};
+use crate::app::{GlyphCraftApp, ViewState};
 use crate::panels::widgets::BOX_POINTS;
 
 /// Largest scale percentage and rotation angle the Transformations fields hold.
@@ -198,7 +198,7 @@ fn point(p: &Value, key: &str) -> Result<Option<[f64; 2]>, String> {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "infoBox.setReferencePoint" => {

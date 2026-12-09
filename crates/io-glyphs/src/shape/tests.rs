@@ -1,6 +1,6 @@
 use super::*;
-use fontcraft_model::{Layer, MAX_PART_PROPERTIES};
-use fontcraft_plist::openstep;
+use glyphcraft_model::{Layer, MAX_PART_PROPERTIES};
+use glyphcraft_plist::openstep;
 
 fn value(text: &str) -> Value {
     openstep::parse(text).unwrap().root
@@ -91,7 +91,7 @@ fn version_3_paths_and_nodes_are_fields() {
     assert_eq!(a.line_cap_start, Some(3));
     assert_eq!(a.line_cap_end, None, "a number written as text stays as written");
     assert!(a.extra.get(Family::Glyphs, "lineCapEnd").is_some() && a.extra.get(Family::Glyphs, "gradient").is_some());
-    assert_eq!(a.fill_color, Some(fontcraft_model::Color::Rgba([1.0, 0.0, 0.0, 1.0])));
+    assert_eq!(a.fill_color, Some(glyphcraft_model::Color::Rgba([1.0, 0.0, 0.0, 1.0])));
     // The format writes the start node last; the model keeps it first.
     let [last, first, second, third] = p.nodes.as_slice() else { panic!() };
     assert_eq!((first.x, first.smooth, first.orientation), (0.0, true, Orientation::Right));
@@ -311,7 +311,7 @@ fn losses_name_what_a_version_cannot_hold() {
     let Some(Shape::Path(p)) = l.shapes.get_mut(0) else { panic!() };
     p.info.identifier = Some("c1".into());
     p.nodes[0].tangent = true;
-    let g = std::sync::Arc::new(fontcraft_model::Glyph { layers: vec![l], ..fontcraft_model::Glyph::new("a") });
+    let g = std::sync::Arc::new(glyphcraft_model::Glyph { layers: vec![l], ..glyphcraft_model::Glyph::new("a") });
     let v3 = losses(std::slice::from_ref(&g), 3);
     assert!(v3.iter().any(|l| l.starts_with("the identifiers of paths and nodes (1)")) && v3.iter().any(|l| l.starts_with("tangent nodes")));
     let v2 = losses(std::slice::from_ref(&g), 2);
@@ -428,7 +428,7 @@ nodes = (
 
 #[test]
 fn paint_keys_are_typed_and_written_back_the_same() {
-    use fontcraft_model::{Color, Extend, GradientKind};
+    use glyphcraft_model::{Color, Extend, GradientKind};
     let l = round_trip(&with_shapes(V3_PAINT), 3);
     let a = &path(&l, 0).info.attrs;
     let gray = 64.0 / 255.0;
@@ -485,7 +485,7 @@ fn stroke_positions_convert_between_versions_3_and_4() {
 #[test]
 fn version_3_reports_the_paint_it_cannot_hold() {
     let l = read(&with_shapes4(V4_CONIC), 4);
-    let glyph = fontcraft_model::Glyph { layers: vec![l], ..fontcraft_model::Glyph::new("a") };
+    let glyph = glyphcraft_model::Glyph { layers: vec![l], ..glyphcraft_model::Glyph::new("a") };
     let glyphs = [std::sync::Arc::new(glyph)];
     assert!(losses(&glyphs, 4).is_empty());
     let lost = losses(&glyphs, 3);
@@ -500,7 +500,7 @@ fn version_3_writes_a_stroke_position_expression_as_it_is_and_reports_it() {
     let l = read(&with_shapes4(shape), 4);
     assert_eq!(path(&l, 0).info.attrs.stroke_pos, Some(Dimension::Expression("width/2".into())));
     assert!(write(&l, 3).contains("strokePos = \"width/2\";"));
-    let glyph = fontcraft_model::Glyph { layers: vec![l], ..fontcraft_model::Glyph::new("a") };
+    let glyph = glyphcraft_model::Glyph { layers: vec![l], ..glyphcraft_model::Glyph::new("a") };
     let glyphs = [std::sync::Arc::new(glyph)];
     assert!(losses(&glyphs, 3).iter().any(|l| l.starts_with("stroke positions given as expressions")), "{:?}", losses(&glyphs, 3));
     assert!(losses(&glyphs, 4).is_empty());

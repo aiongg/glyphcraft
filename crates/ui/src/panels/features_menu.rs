@@ -21,20 +21,20 @@ craft::ui::words! {
     /// The words of the Features menu.
     pub struct FeaturesWords {
         /// The button with no feature on.
-        features: "fontcraftFeatures.features" = "Features";
+        features: "glyphcraftFeatures.features" = "Features";
         /// The menu's name.
-        menu: "fontcraftFeatures.menu" = "Preview Features";
+        menu: "glyphcraftFeatures.menu" = "Preview Features";
         /// The button's tooltip.
-        tip: "fontcraftFeatures.tip" = "Features to preview in the edit view's text";
+        tip: "glyphcraftFeatures.tip" = "Features to preview in the edit view's text";
         /// The entry that turns every feature off.
-        clear: "fontcraftFeatures.clear" = "-";
-        localized: "fontcraftFeatures.localized" = "Localized Forms";
+        clear: "glyphcraftFeatures.clear" = "-";
+        localized: "glyphcraftFeatures.localized" = "Localized Forms";
         /// Shown at the top while the document has no feature compile.
-        compile_first: "fontcraftFeatures.compileFirst" = "Compile the features in Font Info to list them here.";
+        compile_first: "glyphcraftFeatures.compileFirst" = "Compile the features in Font Info to list them here.";
         /// Over the features of a compile the font has moved on from.
-        compile_again: "fontcraftFeatures.compileAgain" = "Changed since the last compile";
+        compile_again: "glyphcraftFeatures.compileAgain" = "Changed since the last compile";
         /// Why a script and language entry is off.
-        localized_off: "fontcraftFeatures.localizedOff" = "Turn Localized Forms on first";
+        localized_off: "glyphcraftFeatures.localizedOff" = "Turn Localized Forms on first";
     }
 }
 

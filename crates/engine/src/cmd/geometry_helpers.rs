@@ -2,18 +2,18 @@
 //! Parallel, Space Points Evenly (and by region), Round to Cluster, Make Arc, Insert Node at
 //! Coordinate, Name Contour and Slice Along Guide.
 //!
-//! The geometry is in `fontcraft_pathops::geometry_helpers`; this module finds the nodes, applies
+//! The geometry is in `glyphcraft_pathops::geometry_helpers`; this module finds the nodes, applies
 //! the results and rounds the points it creates or moves to the font's grid. Points it does not
 //! touch keep their coordinates. Every command names its targets and refuses a locked glyph.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_geom::{CubicBez, Piece, Point, Segment, Vec2, round_point, round_to_grid};
-use fontcraft_model::fc_keys::CONTOUR_NAME;
-use fontcraft_model::guide_follow::placed_x;
-use fontcraft_model::plist::{Str, Value as Plist};
-use fontcraft_model::{Family, LayerSide, MAX_COORDINATE, MAX_NAME_LEN, Node, NodeKind, Path, Shape};
-use fontcraft_pathops::geometry_helpers as gh;
+use glyphcraft_geom::{CubicBez, Piece, Point, Segment, Vec2, round_point, round_to_grid};
+use glyphcraft_model::fc_keys::CONTOUR_NAME;
+use glyphcraft_model::guide_follow::placed_x;
+use glyphcraft_model::plist::{Str, Value as Plist};
+use glyphcraft_model::{Family, LayerSide, MAX_COORDINATE, MAX_NAME_LEN, Node, NodeKind, Path, Shape};
+use glyphcraft_pathops::geometry_helpers as gh;
 use serde_json::{Value, json};
 
 use super::common::{each_layer, grid, in_range, scope};
@@ -96,7 +96,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Name Contour…",
             ["Path"],
             None,
-            "{glyph: name, layer?: id, side?, path: index, name: string (at most 255 bytes, no control characters; empty removes the name)}. Stores a name on the path, kept in the source as the path's `com.fontcraft.contourName` value; it stays with the path when paths are reordered → {name: string | null, selection: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, path: index, name: string (at most 255 bytes, no control characters; empty removes the name)}. Stores a name on the path, kept in the source as the path's `com.glyphcraft.contourName` value; it stays with the path when paths are reordered → {name: string | null, selection: {glyph, layer, shapes}}",
             has_doc,
             name_contour
         )
@@ -888,7 +888,7 @@ fn slice_contours(s: &mut Session, v: &Value) -> Result<Value> {
         if !(x.is_finite() && guide.y.is_finite() && a.is_finite()) {
             return Err(p.bad("the guide's position or angle is not a number"));
         }
-        let bounds = fontcraft_geom::bounds(paths(r.parts.shapes).flat_map(|(_, path)| path.nodes.iter().map(Node::point)));
+        let bounds = glyphcraft_geom::bounds(paths(r.parts.shapes).flat_map(|(_, path)| path.nodes.iter().map(Node::point)));
         // cos 90° is 6e-17, not 0: keep a vertical or horizontal guide exactly so.
         let exact = |v: f64| if v.abs() < 1e-12 { 0.0 } else { v };
         (Point::new(x, guide.y), Vec2::new(exact(a.cos()), exact(a.sin())), bounds)
@@ -943,7 +943,7 @@ fn slice_contours(s: &mut Session, v: &Value) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_testkit::{oval, rect};
+    use glyphcraft_testkit::{oval, rect};
 
     use super::*;
 
@@ -1025,9 +1025,9 @@ mod tests {
         s.edit("fixture", |font| {
             let id = font.default_master()?.id.clone();
             for name in &names {
-                let mut layer = fontcraft_model::Layer::new(&id, 1000.0);
+                let mut layer = glyphcraft_model::Layer::new(&id, 1000.0);
                 layer.shapes = arches.clone();
-                let mut g = fontcraft_model::Glyph::new(name);
+                let mut g = glyphcraft_model::Glyph::new(name);
                 g.layers.push(layer);
                 font.glyphs.push(g);
             }

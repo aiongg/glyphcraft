@@ -2,8 +2,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -31,7 +31,7 @@ fn fixture() -> Session {
     let mut s = Session::with_document();
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(100.0, 0.0, 300.0, 700.0)}));
     run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(0.0, 0.0, 100.0, 100.0)}));
-    run(&mut s, "path.addPath", json!({"glyph": "O", "nodes": fontcraft_testkit::oval(300.0, 300.0, 200.0, 200.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "O", "nodes": glyphcraft_testkit::oval(300.0, 300.0, 200.0, 200.0)}));
     s
 }
 

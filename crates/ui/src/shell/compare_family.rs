@@ -4,13 +4,13 @@
 //! the attribute or the filter changes and on Update. Editing a document does not read it again.
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::cmd::encodings::resolve_documents;
+use glyphcraft_engine::cmd::encodings::resolve_documents;
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use super::params::{flag, quoted, string};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// The attributes the table can show: the `attribute` of `compareFamily.report`.
 pub const ATTRIBUTES: [&str; 5] = ["componentNames", "anchors", "leftKerningGroup", "rightKerningGroup", "glyphs"];
@@ -84,7 +84,7 @@ impl Default for CompareFamilyState {
 }
 
 /// Whether the Compare Family panel shows.
-pub fn shows(app: &FontCraftApp) -> bool {
+pub fn shows(app: &GlyphCraftApp) -> bool {
     app.view.workspace.layout().panel_state(&PanelId::CompareFamily) != craft::behavior::dock::PanelState::Hidden
 }
 
@@ -96,7 +96,7 @@ fn one_of(p: &Value, key: &str, ids: &[&str]) -> Result<String, String> {
     Ok(v.to_string())
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     let st = &mut app.view.compare_family;
     match command.id.as_str() {
@@ -121,7 +121,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// Activates the document and shows the glyph; a refused document or glyph changes nothing.
-fn open_glyph(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn open_glyph(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let document = p.get("document").filter(|v| !v.is_null()).ok_or("`document` is required: an open document's position, title or path")?;
     let glyph = string(p, "glyph")?.ok_or("`glyph` is required")?;
     let found = resolve_documents(&app.session, Some(&Value::Array(vec![document.clone()])))?;
@@ -132,12 +132,12 @@ fn open_glyph(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
     }
     let glyph = glyph.to_string();
     // Through the app, so the newly active document's tab set shows before the glyph goes into it.
-    app.apply_msg(FontCraftApp::route(CommandRef::with_params("document.activate", json!({ "index": index }))))?;
+    app.apply_msg(GlyphCraftApp::route(CommandRef::with_params("document.activate", json!({ "index": index }))))?;
     super::tabs::show_glyph(app, glyph)
 }
 
 /// The panel as `ui.inspect` reports it, under `compareFamily`.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let st = &app.view.compare_family;
     let model = &app.models.compare_family;
     let columns: Vec<Value> = model.columns.iter().map(|c| json!({"document": c.document, "title": c.title, "master": c.master})).collect();

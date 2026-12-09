@@ -1,5 +1,5 @@
-use fontcraft_compile::{Options, compile_ttf};
-use fontcraft_model::{Font, NodeKind, Path, Shape};
+use glyphcraft_compile::{Options, compile_ttf};
+use glyphcraft_model::{Font, NodeKind, Path, Shape};
 
 use super::*;
 
@@ -16,7 +16,7 @@ fn a_compiled_font_reads_back() {
     assert_eq!(sniff(&bytes), Some("TrueType"));
     let d = decompile(&bytes, None).unwrap();
     let f = d.font;
-    assert_eq!(f.source.format, fontcraft_model::SourceFormat::Binary);
+    assert_eq!(f.source.format, glyphcraft_model::SourceFormat::Binary);
     assert_eq!(f.family_name, "Back Again");
     assert_eq!(f.default_master().unwrap().name, "Regular");
     let a = f.glyph("A").unwrap();
@@ -25,7 +25,7 @@ fn a_compiled_font_reads_back() {
     assert_eq!(p.nodes.len(), 4);
     assert!(p.nodes.iter().all(|n| n.kind == NodeKind::Line));
     let m = f.default_master().unwrap();
-    assert_eq!(f.metric_pos(m, fontcraft_model::metric::ASCENDER, 0.0), 800.0);
+    assert_eq!(f.metric_pos(m, glyphcraft_model::metric::ASCENDER, 0.0), 800.0);
     // The glyph order is recorded for a later export.
     assert!(f.extra.get(Family::Glyphs, "customParameters").is_some());
 }
@@ -34,8 +34,8 @@ fn a_compiled_font_reads_back() {
 fn woff_and_woff2_read_as_the_font_they_wrap() {
     let ttf = compile_ttf(&sample(), &Options::default()).unwrap().bytes;
     let plain = decompile(&ttf, None).unwrap().font;
-    let woff = fontcraft_container::woff::encode(&ttf, &fontcraft_container::Extras::default()).unwrap();
-    let woff2 = fontcraft_container::woff2::encode(&ttf, &fontcraft_container::woff2::Options::default()).unwrap();
+    let woff = glyphcraft_container::woff::encode(&ttf, &glyphcraft_container::Extras::default()).unwrap();
+    let woff2 = glyphcraft_container::woff2::encode(&ttf, &glyphcraft_container::woff2::Options::default()).unwrap();
     assert!(woff2_directory(&woff2).unwrap().tables.iter().any(|t| t.transformed()), "glyf is transformed");
     for wrapped in [woff, woff2] {
         let f = decompile(&wrapped, None).unwrap().font;
@@ -75,7 +75,7 @@ fn quadratic_contours_stay_quadratic() {
     // on-curve point implied, as cu2qu does on a symmetric oval) off-curve nodes only.
     assert!(p.nodes.iter().any(|n| n.kind == NodeKind::QCurve) || p.nodes.iter().all(|n| n.kind == NodeKind::OffCurve));
     assert!(!p.nodes.iter().any(|n| n.kind == NodeKind::Curve));
-    let area = |b: fontcraft_geom::BezPath| fontcraft_geom::Shape::area(&b).abs();
+    let area = |b: glyphcraft_geom::BezPath| glyphcraft_geom::Shape::area(&b).abs();
     let before = area(f.outline("O", "m01").unwrap());
     let after = area(back.outline("O", "m01").unwrap());
     assert!((before - after).abs() / before < 0.01, "{before} vs {after}");

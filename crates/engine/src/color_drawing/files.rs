@@ -4,12 +4,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_color::AssetStore;
-use fontcraft_color::svg_draw::{self, SvgShape};
-use fontcraft_geom::Affine;
-use fontcraft_imagery::{self as imagery, Rgba8};
-use fontcraft_model::{Family, ShapeAttrs};
-use fontcraft_render::color::artwork::Pattern;
+use glyphcraft_color::AssetStore;
+use glyphcraft_color::svg_draw::{self, SvgShape};
+use glyphcraft_geom::Affine;
+use glyphcraft_imagery::{self as imagery, Rgba8};
+use glyphcraft_model::{Family, ShapeAttrs};
+use glyphcraft_render::color::artwork::Pattern;
 
 /// Most files kept; past it the cache empties.
 pub const MAX_COLOR_FILES: usize = 512;

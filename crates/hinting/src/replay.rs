@@ -22,7 +22,7 @@
 
 use std::collections::BTreeSet;
 
-use fontcraft_model::Layer;
+use glyphcraft_model::Layer;
 
 use crate::{Direction, HintingError, TtInstruction, TtKind, TtPoint, tt_instructions};
 

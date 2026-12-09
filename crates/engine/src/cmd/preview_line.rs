@@ -7,15 +7,15 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_color::layers::kind;
-use fontcraft_fontinfo::target;
-use fontcraft_geom::{Affine, BezPath, Point};
-use fontcraft_model::{Font, Layer, NodeKind, Shape};
-use fontcraft_render::color::artwork::{self, Item as Art, Leaf};
-use fontcraft_render::color::composite_image;
-use fontcraft_render::{DEFAULT_EM_PIXELS, Image, MAX_PIXELS, RenderError, Style, render_path, span};
-use fontcraft_textlayout::shaping::Tag;
-use fontcraft_textlayout::{Direction, Item, Layout, Options, PreviewShaper, Shaping, Text, bidi, tag};
+use glyphcraft_color::layers::kind;
+use glyphcraft_fontinfo::target;
+use glyphcraft_geom::{Affine, BezPath, Point};
+use glyphcraft_model::{Font, Layer, NodeKind, Shape};
+use glyphcraft_render::color::artwork::{self, Item as Art, Leaf};
+use glyphcraft_render::color::composite_image;
+use glyphcraft_render::{DEFAULT_EM_PIXELS, Image, MAX_PIXELS, RenderError, Style, render_path, span};
+use glyphcraft_textlayout::shaping::Tag;
+use glyphcraft_textlayout::{Direction, Item, Layout, Options, PreviewShaper, Shaping, Text, bidi, tag};
 use serde_json::{Map, Value, json};
 
 use super::preview::{MAX_RENDER_GLYPHS, preview_range};
@@ -251,9 +251,9 @@ fn location(p: &Params, font: &Font) -> Result<Option<Vec<f64>>> {
     if let Some(tag) = map.keys().find(|t| !font.axes.iter().any(|a| a.tag == **t)) {
         return Err(p.bad(format!("`location`: the font has no axis `{}`", tag.chars().take(16).collect::<String>())));
     }
-    let origin = fontcraft_model::axes::origin(font).or_else(|| font.masters.first()).ok_or_else(|| p.bad("the font has no master"))?;
-    let at = |(i, axis): (usize, &fontcraft_model::Axis)| match map.get(&axis.tag) {
-        None => Ok(fontcraft_model::axes::design_value(&origin.location, i)),
+    let origin = glyphcraft_model::axes::origin(font).or_else(|| font.masters.first()).ok_or_else(|| p.bad("the font has no master"))?;
+    let at = |(i, axis): (usize, &glyphcraft_model::Axis)| match map.get(&axis.tag) {
+        None => Ok(glyphcraft_model::axes::design_value(&origin.location, i)),
         Some(v) => v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| p.bad(format!("`location`: `{}` must be a number", axis.tag))),
     };
     font.axes.iter().enumerate().map(at).collect::<Result<Vec<f64>>>().map(Some)
@@ -336,7 +336,7 @@ fn palette(p: &Params, font: &Font, master: &str, color: bool) -> Result<usize> 
     if !color {
         return Err(p.bad("`palette` needs `color`"));
     }
-    let has = index == 0 || fontcraft_color::palette::read(font, Some(master)).is_ok_and(|all| all.palette(index).is_some());
+    let has = index == 0 || glyphcraft_color::palette::read(font, Some(master)).is_ok_and(|all| all.palette(index).is_some());
     if has { Ok(index) } else { Err(p.bad(format!("the font has no palette {index}"))) }
 }
 
@@ -427,8 +427,8 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
     let wanted = |items: &[Item]| -> Result<Vec<String>> {
         let text = text_of(p, items.to_vec())?;
         let plain =
-            Options { direction, kerning: fontcraft_textlayout::KerningMode::None, single_line: true, shaping, cursive: true, ..Options::default() };
-        let layout = fontcraft_textlayout::layout(&font, &first, &text, &plain).map_err(|e| p.bad(e.to_string()))?;
+            Options { direction, kerning: glyphcraft_textlayout::KerningMode::None, single_line: true, shaping, cursive: true, ..Options::default() };
+        let layout = glyphcraft_textlayout::layout(&font, &first, &text, &plain).map_err(|e| p.bad(e.to_string()))?;
         let mut seen = std::collections::HashSet::new();
         let typed = items.iter().filter_map(|i| if let Item::Glyph { name, .. } = i { Some(name) } else { None });
         Ok(typed.chain(drawn(&layout).map(|(name, ..)| name)).filter(|n| seen.insert((*n).clone())).map(|n| n.to_string()).collect())
@@ -459,7 +459,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
     let text = text_of(p, items)?;
     let options =
         Options { direction, single_line: true, index: index.as_deref(), layers: Some(&own_layers), shaping, cursive: true, ..Options::default() };
-    let layout = fontcraft_textlayout::layout(&view, &master, &text, &options).map_err(|e| p.bad(e.to_string()))?;
+    let layout = glyphcraft_textlayout::layout(&view, &master, &text, &options).map_err(|e| p.bad(e.to_string()))?;
     if let Some(error) = &layout.shaping_error {
         warnings.push(error.clone());
     }
@@ -670,7 +670,7 @@ fn svg_image(placed: &PlacedColor, to_pixels: Affine, width: u32, height: u32, i
     let b = match &placed.art.content {
         Content::Items(items) => place.transform_rect_bbox(artwork::bounds(items)?),
         Content::Bitmap { bitmap, place: own } => {
-            (place * *own).transform_rect_bbox(fontcraft_geom::Rect::new(0.0, 0.0, f64::from(bitmap.image.width), f64::from(bitmap.image.height)))
+            (place * *own).transform_rect_bbox(glyphcraft_geom::Rect::new(0.0, 0.0, f64::from(bitmap.image.width), f64::from(bitmap.image.height)))
         }
     };
     let (x0, y0) = (b.x0.max(0.0).floor(), b.y0.max(0.0).floor());

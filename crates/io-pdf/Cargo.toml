@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-io-pdf"
-description = "FontCraft PDF import: outlines and images from PDF pages (L3)"
+name = "glyphcraft-io-pdf"
+description = "GlyphCraft PDF import: outlines and images from PDF pages (L3)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-imagery.workspace = true
-fontcraft-model.workspace = true
+glyphcraft-imagery.workspace = true
+glyphcraft-model.workspace = true
 lopdf.workspace = true
 sha2.workspace = true

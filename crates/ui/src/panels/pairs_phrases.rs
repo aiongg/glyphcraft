@@ -35,28 +35,28 @@ use crate::shell::kerning_review::ListMode;
 craft::ui::words! {
     /// The words of the Pairs & Phrases panel.
     pub struct PairsWords {
-        mode: "fontcraftPairs.mode" = "List";
-        pairs: "fontcraftPairs.pairs" = "Pairs";
-        phrases: "fontcraftPairs.phrases" = "Phrases";
-        auto: "fontcraftPairs.auto" = "Auto";
+        mode: "glyphcraftPairs.mode" = "List";
+        pairs: "glyphcraftPairs.pairs" = "Pairs";
+        phrases: "glyphcraftPairs.phrases" = "Phrases";
+        auto: "glyphcraftPairs.auto" = "Auto";
         /// The field a list file's path is typed into.
-        list_file: "fontcraftPairs.listFile" = "List file";
-        choose: "fontcraftPairs.choose" = "Choose…";
-        choose_tip: "fontcraftPairs.chooseTip" = "Choose a list file";
-        reset: "fontcraftPairs.reset" = "Reset";
-        reset_tip: "fontcraftPairs.resetTip" = "Go back to the built-in list";
+        list_file: "glyphcraftPairs.listFile" = "List file";
+        choose: "glyphcraftPairs.choose" = "Choose…";
+        choose_tip: "glyphcraftPairs.chooseTip" = "Choose a list file";
+        reset: "glyphcraftPairs.reset" = "Reset";
+        reset_tip: "glyphcraftPairs.resetTip" = "Go back to the built-in list";
         /// Between the row count and where the rows came from.
-        rows_from: "fontcraftPairs.rowsFrom" = "rows from";
-        builtin: "fontcraftPairs.builtin" = "built-in list";
-        rows: "fontcraftPairs.rows" = "Rows";
-        no_font: "fontcraftPairs.noFont" = "No font";
-        auto_kern: "fontcraftPairs.autoKern" = "Auto Kern";
-        auto_kern_tip: "fontcraftPairs.autoKernTip" = "Propose kerning for the selected pairs, for review";
-        proposed: "fontcraftPairs.proposed" = "Proposed kerning";
+        rows_from: "glyphcraftPairs.rowsFrom" = "rows from";
+        builtin: "glyphcraftPairs.builtin" = "built-in list";
+        rows: "glyphcraftPairs.rows" = "Rows";
+        no_font: "glyphcraftPairs.noFont" = "No font";
+        auto_kern: "glyphcraftPairs.autoKern" = "Auto Kern";
+        auto_kern_tip: "glyphcraftPairs.autoKernTip" = "Propose kerning for the selected pairs, for review";
+        proposed: "glyphcraftPairs.proposed" = "Proposed kerning";
         /// Before a pair's value before the proposal.
-        was: "fontcraftPairs.was" = "was";
-        apply: "fontcraftPairs.apply" = "Apply";
-        discard: "fontcraftPairs.discard" = "Discard";
+        was: "glyphcraftPairs.was" = "was";
+        apply: "glyphcraftPairs.apply" = "Apply";
+        discard: "glyphcraftPairs.discard" = "Discard";
     }
 }
 

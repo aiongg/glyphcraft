@@ -3,9 +3,9 @@
 
 use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::cmd::related::{RelatedChar, related_glyphs};
-use fontcraft_engine::model::LayerSide;
-use fontcraft_tools::Selection;
+use glyphcraft_engine::cmd::related::{RelatedChar, related_glyphs};
+use glyphcraft_engine::model::LayerSide;
+use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
 
 use super::glyph::shown_glyph;

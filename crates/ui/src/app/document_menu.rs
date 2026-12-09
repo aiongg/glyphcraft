@@ -22,10 +22,10 @@ use craft::ui::menu::Menu;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::json;
 
-use super::FontCraftApp;
+use super::GlyphCraftApp;
 
 /// The submenu of File that lists the recent files.
 pub const RECENT_MENU: &[&str] = &["File", "Open Recent"];
@@ -175,15 +175,15 @@ fn recent_rows(files: &[(String, bool)]) -> Vec<Row> {
 }
 
 /// The window got the focus: files may have been moved meanwhile, so [`refresh`] looks for them again.
-pub fn on_focus(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn on_focus(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
         app.recent_files.look_again = true;
     }
 }
 
 /// Rebuilds the document rows and the recent rows when what they show changed.
-pub fn refresh(app: &mut FontCraftApp) {
-    let FontCraftApp { session, catalog, recent_files, .. } = app;
+pub fn refresh(app: &mut GlyphCraftApp) {
+    let GlyphCraftApp { session, catalog, recent_files, .. } = app;
     let documents = open_documents(session);
     let mut h = DefaultHasher::new();
     for d in &documents {
@@ -207,9 +207,9 @@ craft::ui::words! {
     /// The words of the document pop-up.
     pub struct DocumentWords {
         /// The pop-up's button and menu.
-        documents: "fontcraftDocuments.documents" = "Documents";
+        documents: "glyphcraftDocuments.documents" = "Documents";
         /// The button's tooltip.
-        tip: "fontcraftDocuments.tip" = "Show another open document";
+        tip: "glyphcraftDocuments.tip" = "Show another open document";
     }
 }
 
@@ -219,7 +219,7 @@ pub fn button(ui: &mut Ui) -> egui::Response {
     IconButton::new(craft::behavior::IconId::new("chevron_down"))
         .label(words.documents.clone())
         .tooltip(words.tip.clone())
-        .id_salt("fontcraftDocuments.button")
+        .id_salt("glyphcraftDocuments.button")
         .show(ui)
         .response
 }

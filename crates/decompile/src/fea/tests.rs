@@ -1,5 +1,5 @@
-use fontcraft_compile::{Options, compile_ttf};
-use fontcraft_model::{Font, Localized, Snippet};
+use glyphcraft_compile::{Options, compile_ttf};
+use glyphcraft_model::{Font, Localized, Snippet};
 
 use super::*;
 

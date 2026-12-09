@@ -1,6 +1,6 @@
 //! Property lists that remember how they were written (L0, standalone).
 //!
-//! FontCraft reads and writes two property-list syntaxes: the OpenStep text form that the primary
+//! GlyphCraft reads and writes two property-list syntaxes: the OpenStep text form that the primary
 //! reference's source format uses ([`openstep`]), and XML, as UFO and designspace files use it
 //! ([`xmlplist`], on the lossless XML tree in [`xml`]). Both readers keep enough of the original
 //! text that writing an unchanged document gives back the same bytes:

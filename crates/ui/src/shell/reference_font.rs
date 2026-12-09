@@ -3,19 +3,19 @@
 //! outline while `show` is on (the canvas layer reads [`Reference::glyph_for`]).
 //!
 //! A reference font is an untrusted file opened read-only through the engine's reading code
-//! (`fontcraft_engine::io::open`, with its size and model limits). It never joins the session, and the file is never
+//! (`glyphcraft_engine::io::open`, with its size and model limits). It never joins the session, and the file is never
 //! written.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::model::{Font, Glyph, Layer};
+use glyphcraft_engine::model::{Font, Glyph, Layer};
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
 use super::params::{flag, string};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// Fonts the list keeps.
 pub const MAX_REFERENCE_FONTS: usize = 16;
@@ -87,7 +87,7 @@ impl Reference {
         #[cfg(target_arch = "wasm32")]
         let font: Font = return Err(format!("{path}: the web app cannot read font files"));
         #[cfg(not(target_arch = "wasm32"))]
-        let (font, _) = fontcraft_engine::io::open(std::path::Path::new(path), None).map_err(|e| e.to_string())?;
+        let (font, _) = glyphcraft_engine::io::open(std::path::Path::new(path), None).map_err(|e| e.to_string())?;
         let mut by_code = BTreeMap::new();
         for g in font.glyphs.iter() {
             for &u in &g.unicodes {
@@ -137,7 +137,7 @@ fn path_param(p: &Value, key: &str) -> Result<Option<String>, String> {
     Ok(Some(v.to_string()))
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "view.setReferenceFont" => {
             app.view.reference_font = set(&app.view.reference_font, &command.params)?;

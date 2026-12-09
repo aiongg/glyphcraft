@@ -5,9 +5,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use base64::Engine as _;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Dimension, Path, Shape};
-use fontcraft_testkit::{snapshot, temp_dir};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Dimension, Path, Shape};
+use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

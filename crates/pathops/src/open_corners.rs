@@ -14,7 +14,7 @@
 //!   under 0.99. So the loop is small next to what stays visible; a larger one is left as drawn.
 //! - Neither share is 0.001 or less: the segments have to cross, not touch at their ends.
 
-use fontcraft_geom::{BezPath, Line, ParamCurve as _, PathEl, PathSeg, Point, Rect, Segment, Shape as _};
+use glyphcraft_geom::{BezPath, Line, ParamCurve as _, PathEl, PathSeg, Point, Rect, Segment, Shape as _};
 
 use crate::PathOpError;
 use crate::contour::{Contour, NodeKind, Piece, RNode, Ring, round_to_grid, split_segment};
@@ -123,8 +123,8 @@ fn subpaths(path: &BezPath) -> Vec<Subpath> {
         let Some(sub) = out.last_mut() else { continue };
         let seg = match *el {
             PathEl::LineTo(p) => PathSeg::Line(Line::new(at, p)),
-            PathEl::QuadTo(c, p) => PathSeg::Quad(fontcraft_geom::QuadBez::new(at, c, p)),
-            PathEl::CurveTo(a, b, p) => PathSeg::Cubic(fontcraft_geom::CubicBez::new(at, a, b, p)),
+            PathEl::QuadTo(c, p) => PathSeg::Quad(glyphcraft_geom::QuadBez::new(at, c, p)),
+            PathEl::CurveTo(a, b, p) => PathSeg::Cubic(glyphcraft_geom::CubicBez::new(at, a, b, p)),
             PathEl::ClosePath => {
                 sub.closed = true;
                 let Some(start) = sub.start else { continue };
@@ -181,8 +181,8 @@ fn corner_cut(segs: &[PathSeg], closed: bool, i: usize, work: &mut usize) -> Opt
     let (x, end) = (a.end(), b.end());
     let b = match b.subsegment(tb..1.0) {
         PathSeg::Line(_) => PathSeg::Line(Line::new(x, end)),
-        PathSeg::Quad(q) => PathSeg::Quad(fontcraft_geom::QuadBez::new(x, q.p1, end)),
-        PathSeg::Cubic(c) => PathSeg::Cubic(fontcraft_geom::CubicBez::new(x, c.p1, c.p2, end)),
+        PathSeg::Quad(q) => PathSeg::Quad(glyphcraft_geom::QuadBez::new(x, q.p1, end)),
+        PathSeg::Cubic(c) => PathSeg::Cubic(glyphcraft_geom::CubicBez::new(x, c.p1, c.p2, end)),
     };
     Some((before, a, after, b))
 }

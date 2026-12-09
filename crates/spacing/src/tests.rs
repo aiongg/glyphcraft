@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Str, Value};
-use fontcraft_model::{Alignment, Component, Font, Layer, Node, NodeKind, Param, Path, Shape};
+use glyphcraft_model::plist::{Str, Value};
+use glyphcraft_model::{Alignment, Component, Font, Layer, Node, NodeKind, Param, Path, Shape};
 
 use crate::*;
 
@@ -102,7 +102,7 @@ fn vertical_width_and_origin_keys_evaluate_and_scan() {
     let o = f.glyph("o").unwrap();
     let m = &f.masters[0];
     let upm = f64::from(f.units_per_em);
-    let default = f.metric_pos(m, fontcraft_model::metric::ASCENDER, upm * 0.8) - f.metric_pos(m, fontcraft_model::metric::DESCENDER, -upm * 0.2);
+    let default = f.metric_pos(m, glyphcraft_model::metric::ASCENDER, upm * 0.8) - f.metric_pos(m, glyphcraft_model::metric::DESCENDER, -upm * 0.2);
     assert_eq!(metric(&f, &o.layers[0], Field::VertWidth), Ok(Some(default)));
     assert_eq!(metric(&f, &o.layers[0], Field::VertOrigin), Ok(Some(0.0)));
     assert_ne!(default, 900.0, "the fixture's default must differ from n's vertical width");
@@ -348,7 +348,7 @@ fn the_cache_equals_a_full_scan_after_renames_additions_removals_and_edits() {
     Arc::make_mut(&mut font).remove_glyph("ka-deva-10").unwrap();
     same_as_scan(&mut cache, &font, "removing a glyph a key read");
 
-    fontcraft_model::rename_glyphs(Arc::make_mut(&mut font), &[("ka-deva".into(), "later".into()), ("o".into(), "o.ss01".into())]).unwrap();
+    glyphcraft_model::rename_glyphs(Arc::make_mut(&mut font), &[("ka-deva".into(), "later".into()), ("o".into(), "o.ss01".into())]).unwrap();
     same_as_scan(&mut cache, &font, "renames");
     assert!(!cache.glyph("ka").iter().any(|x| matches!(x.problem, Problem::Unlinked { .. })), "{:?}", cache.glyph("ka"));
 
@@ -409,13 +409,13 @@ fn a_rename_rescans_only_the_glyphs_that_name_it() {
     let before = cache.computed();
 
     // Nothing names H: only H is scanned again.
-    fontcraft_model::rename_glyphs(Arc::make_mut(&mut font), &[("H".into(), "H.ss01".into())]).unwrap();
+    glyphcraft_model::rename_glyphs(Arc::make_mut(&mut font), &[("H".into(), "H.ss01".into())]).unwrap();
     same_as_scan(&mut cache, &font, "renaming a glyph nothing names");
     assert_eq!(cache.computed(), before + 1);
 
     // dash itself, x (its key is rewritten), koKai-thai (its component is) and ka (its unlinked
     // key now finds dash).
-    fontcraft_model::rename_glyphs(Arc::make_mut(&mut font), &[("hyphen".into(), "dash".into())]).unwrap();
+    glyphcraft_model::rename_glyphs(Arc::make_mut(&mut font), &[("hyphen".into(), "dash".into())]).unwrap();
     same_as_scan(&mut cache, &font, "renaming a glyph keys and a component name");
     assert_eq!(cache.computed(), before + 5);
     assert!(cache.glyph("ka").iter().all(|x| !matches!(x.problem, Problem::Unlinked { .. })), "{:?}", cache.glyph("ka"));
@@ -494,7 +494,7 @@ fn linked_masters_name_their_source() {
 #[test]
 fn italic_masters_measure_along_the_angle_through_half_the_x_height() {
     let mut f = font();
-    f.set_metric_pos("m01", fontcraft_model::metric::ITALIC_ANGLE, 10.0).unwrap();
+    f.set_metric_pos("m01", glyphcraft_model::metric::ITALIC_ANGLE, 10.0).unwrap();
     let o = f.glyph("o").unwrap();
     // o is the box 40..450 × 0..500 in a width of 500; half the x-height is 250.
     let lean = 10f64.to_radians().tan() * 250.0;

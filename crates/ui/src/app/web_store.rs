@@ -13,10 +13,10 @@
 use craft_ext::platform::storage::{BrowserStorage, STORAGE_REFUSED};
 use serde_json::{Value, json};
 
-use super::{FontCraftApp, Msg};
+use super::{GlyphCraftApp, Msg};
 
 /// The storage key the kept files are under.
-pub const STORAGE_KEY: &str = "fontcraft.extensions";
+pub const STORAGE_KEY: &str = "glyphcraft.extensions";
 /// Most characters the kept files take, their base64 text and names together. The browser gives a site about five
 /// million characters for all its keys; this leaves room for the rest.
 pub const MAX_STORED_CHARS: usize = 4 << 20;
@@ -196,7 +196,7 @@ impl WebExtensions {
 }
 
 /// Whether `entry` is still installed in the session.
-fn installed(app: &FontCraftApp, entry: &Entry) -> bool {
+fn installed(app: &GlyphCraftApp, entry: &Entry) -> bool {
     let ext = app.session.extensions();
     match entry.kind.as_str() {
         "module" => ext.registry.get(&entry.id).is_some(),
@@ -206,7 +206,7 @@ fn installed(app: &FontCraftApp, entry: &Entry) -> bool {
 
 /// Installs every kept file again, at startup. A file that no longer installs is dropped from the store. Every problem
 /// goes to the log, the last to the status line.
-pub fn restore(app: &mut FontCraftApp) {
+pub fn restore(app: &mut GlyphCraftApp) {
     if app.web_extensions.store.is_none() {
         return;
     }
@@ -233,7 +233,7 @@ pub fn restore(app: &mut FontCraftApp) {
 
 /// Keeps a file installed from bytes, or drops what a removal took away, after command `id` ran with `params` and
 /// answered `reply`.
-pub fn after_run(app: &mut FontCraftApp, id: &str, params: &Value, reply: &Value) {
+pub fn after_run(app: &mut GlyphCraftApp, id: &str, params: &Value, reply: &Value) {
     let ours = matches!(id, "plugin.installFromFile" | "pluginManager.install" | "pluginManager.remove");
     if !ours || app.web_extensions.store.is_none() || app.web_extensions.restoring {
         return;
@@ -266,7 +266,7 @@ fn entry_of(data: &str, params: &Value, reply: &Value) -> Option<Entry> {
     let name = match (kind, given) {
         ("macro", _) => reply.get("file").and_then(Value::as_str)?.to_owned(),
         (_, Some(name)) if super::dropped::is_extension_name(name) => name.to_owned(),
-        _ => format!("{id}.{}", fontcraft_engine::extensions::MODULE_EXTENSION),
+        _ => format!("{id}.{}", glyphcraft_engine::extensions::MODULE_EXTENSION),
     };
     // Valid base64 by now: the install decoded it.
     Some(Entry { kind: kind.into(), id, name, data: data.trim().to_owned() })
@@ -281,12 +281,12 @@ mod tests {
 
     use base64::Engine as _;
     use craft::host::Host;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
 
     use super::*;
     use crate::app::APP;
 
-    const MACRO: &[u8] = br#"{"format": "fontcraft.macro", "version": 1, "title": "Tighten", "description": "Tightens spacing.", "steps": []}"#;
+    const MACRO: &[u8] = br#"{"format": "glyphcraft.macro", "version": 1, "title": "Tighten", "description": "Tightens spacing.", "steps": []}"#;
 
     /// A browser storage in memory, shared by the apps of one test as a browser's is by its visits.
     #[derive(Clone, Default)]
@@ -303,8 +303,8 @@ mod tests {
         }
     }
 
-    fn browser_app(memory: &Memory) -> FontCraftApp {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    fn browser_app(memory: &Memory) -> GlyphCraftApp {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.web_extensions = WebExtensions::with_store(Box::new(memory.clone()));
         restore(&mut app);
         app

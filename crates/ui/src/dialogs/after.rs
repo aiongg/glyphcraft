@@ -8,7 +8,7 @@
 use serde_json::{Map, Value};
 
 use super::spec::DialogSpec;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// The follow-up dialog that `command`, run with `request` and returning `result`, asks, with the parameters to open
 /// it with.
@@ -21,7 +21,7 @@ pub fn after(command: &str, request: &Value, result: &Value) -> Option<(DialogSp
 
 /// Opens the question the run of `command` asks, unless a dialog is open. A dialog that cannot open leaves its
 /// reason in the status line.
-pub fn after_run(app: &mut FontCraftApp, command: &str, request: &Value, result: &Value) {
+pub fn after_run(app: &mut GlyphCraftApp, command: &str, request: &Value, result: &Value) {
     crate::shell::components::after_run(app, command, result);
     crate::shell::font_info::after_run(app, command, result);
     super::layers::after_run(app, command, result);
@@ -38,7 +38,7 @@ pub fn after_run(app: &mut FontCraftApp, command: &str, request: &Value, result:
 /// A command the person fired: one that has a dialog and no parameters opens the dialog on `targets` (what the
 /// selection gives the command; empty lets the dialog read the selection) and returns true; any other returns false
 /// and runs.
-pub fn fired(app: &mut FontCraftApp, id: &str, params: &Value, targets: &Map<String, Value>) -> bool {
+pub fn fired(app: &mut GlyphCraftApp, id: &str, params: &Value, targets: &Map<String, Value>) -> bool {
     // The picker reads its glyph, layer and nodes from the targets when the selection gave them.
     let picker_params = if targets.is_empty() { params.clone() } else { Value::Object(targets.clone()) };
     if super::glyph_picker::fired(app, id, &picker_params) {

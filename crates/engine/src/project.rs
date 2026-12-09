@@ -15,8 +15,8 @@
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_format::project::Project as StoredProject;
-use fontcraft_model::{Font, Instance};
+use glyphcraft_format::project::Project as StoredProject;
+use glyphcraft_model::{Font, Instance};
 use serde_json::{Map, Value, json};
 
 use crate::{EngineError, Result, Session};
@@ -29,7 +29,7 @@ const MAX_CLIMB: usize = 32;
 /// Whether `path` names a project file, by its extension in any case. `file.open` opens such a
 /// file as `project.open` does.
 pub fn is_project_file(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(fontcraft_format::project::PROJECT_EXTENSION))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(glyphcraft_format::project::PROJECT_EXTENSION))
 }
 
 /// A project's contents as edited.
@@ -78,7 +78,7 @@ impl ProjectDoc {
             .map(|(i, inst)| {
                 json!({
                     "index": i,
-                    "name": fontcraft_fontinfo::target::instance_name(inst),
+                    "name": glyphcraft_fontinfo::target::instance_name(inst),
                     "type": if inst.kind.as_deref() == Some("variable") { "variable" } else { "static" },
                     "active": inst.exports,
                 })
@@ -214,7 +214,7 @@ impl Session {
         font: &Font,
         path: &Path,
         warnings: &mut Vec<String>,
-    ) -> Result<Arc<fontcraft_model::glyphdata::GlyphData>> {
+    ) -> Result<Arc<glyphcraft_model::glyphdata::GlyphData>> {
         let base = || self.user_glyph_data.merged.clone().map_or_else(crate::glyph_data::builtin, Ok);
         if crate::glyph_data::ignores_source_files(font) {
             return base();
@@ -358,7 +358,7 @@ pub fn linked_font(path: &Path) -> Result<Option<PathBuf>> {
     Ok(from_stored(read_file(path)?, Some(path)).font)
 }
 
-/// Reads a project file, at most [`fontcraft_format::project::MAX_PROJECT_BYTES`].
+/// Reads a project file, at most [`glyphcraft_format::project::MAX_PROJECT_BYTES`].
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn read_file(path: &Path) -> Result<StoredProject> {
     use std::io::Read as _;
@@ -367,10 +367,10 @@ pub(crate) fn read_file(path: &Path) -> Result<StoredProject> {
     if !meta.is_file() {
         return Err(EngineError::Io(format!("cannot open {}: it is not a regular file", path.display())));
     }
-    let limit = fontcraft_format::project::MAX_PROJECT_BYTES;
+    let limit = glyphcraft_format::project::MAX_PROJECT_BYTES;
     let mut bytes = Vec::new();
     std::fs::File::open(path).map_err(|e| io("open", e))?.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(|e| io("read", e))?;
-    Ok(fontcraft_format::project::load_project(&bytes)?)
+    Ok(glyphcraft_format::project::load_project(&bytes)?)
 }
 
 #[cfg(test)]
@@ -380,7 +380,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn links_are_stored_relative_within_a_shared_folder_and_absolute_otherwise() {
-        let project = Path::new("/work/family/projects/web.fontcraftproject");
+        let project = Path::new("/work/family/projects/web.glyphcraftproject");
         assert_eq!(stored_path(Some(project), Path::new("/work/family/Family.glyphs")), "../Family.glyphs");
         assert_eq!(stored_path(Some(project), Path::new("/work/family/projects/out")), "out");
         assert_eq!(stored_path(Some(project), Path::new("/other/Family.glyphs")), "/other/Family.glyphs");

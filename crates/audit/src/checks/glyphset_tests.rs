@@ -1,7 +1,7 @@
 //! Behaviour tests of the `check.glyphset.*` checks and `check.outlines.contourCount`, on
 //! TrueType fonts assembled byte by byte and on sources built in code.
 
-use fontcraft_model::{Font, Glyph};
+use glyphcraft_model::{Font, Glyph};
 
 use super::{is_uni_name, name_buffer_size, valid_glyph_name};
 use crate::checks::kerning::test_font::{W, metrics, sfnt};
@@ -583,7 +583,7 @@ fn minimum_coverage_skips_without_the_glyph_set() {
 #[test]
 fn minimum_coverage_compares_the_cmap_with_the_project_glyph_set() {
     let bytes = clean().build();
-    let set = fontcraft_model::glyphdata::sets::builtin()
+    let set = glyphcraft_model::glyphdata::sets::builtin()
         .unwrap()
         .glyph_sets
         .iter()

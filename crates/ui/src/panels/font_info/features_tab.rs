@@ -56,8 +56,8 @@ use craft_ext::ui::list::{CollectionEdits as _, EditCommand, Strike, StrikeRows 
 use craft_ext::ui::menu::{MarkedEntry, PickMarked as _};
 use craft_ext::ui::text::TextSelection;
 use egui::{Rect, Sense, TextStyle, Ui, pos2, vec2};
-use fontcraft_engine::language_name;
-use fontcraft_engine::model::{DEFAULT_LANGUAGE, LANGUAGES};
+use glyphcraft_engine::language_name;
+use glyphcraft_engine::model::{DEFAULT_LANGUAGE, LANGUAGES};
 use serde_json::{Value, json};
 
 use super::rows;
@@ -70,54 +70,54 @@ use crate::shell::font_info_tabs::{COMPILE, EntryKey, EntryKind, ExpandedView, P
 craft::ui::words! {
     /// The words of the Features tab.
     pub struct FeaturesWords {
-        prefix: "fontcraftFeatures.prefix" = "Prefix";
-        classes: "fontcraftFeatures.classes" = "Classes";
-        features: "fontcraftFeatures.features" = "Features";
-        add_prefix: "fontcraftFeatures.addPrefix" = "Add a prefix";
-        add_class: "fontcraftFeatures.addClass" = "Add a class";
-        add_feature: "fontcraftFeatures.addFeature" = "Add a feature";
-        none: "fontcraftFeatures.none" = "None";
-        more: "fontcraftFeatures.more" = "more entries are not listed";
-        filter: "fontcraftFeatures.filter" = "Filter entries";
-        no_match: "fontcraftFeatures.noMatch" = "No entry matches";
-        update_row: "fontcraftFeatures.updateRow" = "Regenerate this entry";
-        jump_to_error: "fontcraftFeatures.jumpToError" = "Show the error the last compile found here";
-        remove: "fontcraftFeatures.remove" = "Delete the selected entries";
-        update: "fontcraftFeatures.update" = "Update";
-        update_tip: "fontcraftFeatures.updateTip" = "Regenerate every automatic prefix, class and feature, and add the ones the glyph names call for";
-        compile: "fontcraftFeatures.compile" = "Compile";
-        changed_since: "fontcraftFeatures.changedSince" = "Changed since the last compile";
-        more_problems: "fontcraftFeatures.moreProblems" = "more problems outside the entries";
-        compile_tip: "fontcraftFeatures.compileTip" = "Compile the feature code to preview it in Edit View";
-        empty: "fontcraftFeatures.empty" = "Add a prefix, class or feature with a plus button, or press Update.";
-        automatic: "fontcraftFeatures.automatic" = "Generate Feature Automatically";
-        update_entry: "fontcraftFeatures.updateEntry" = "Update Entry";
-        update_entry_tip: "fontcraftFeatures.updateEntryTip" = "Regenerate this entry's code";
-        spec: "fontcraftFeatures.spec" = "Spec";
-        spec_tip: "fontcraftFeatures.specTip" = "Open this feature's section of the OpenType specification in the browser";
-        language: "fontcraftFeatures.language" = "Language";
-        set_name: "fontcraftFeatures.setName" = "Stylistic Set Name";
-        set_name_hint: "fontcraftFeatures.setNameHint" = "Name of the stylistic set";
-        remove_name: "fontcraftFeatures.removeName" = "Remove this name";
-        default_language: "fontcraftFeatures.defaultLanguage" = "Default";
-        notes: "fontcraftFeatures.notes" = "Notes";
-        notes_divider: "fontcraftFeatures.notesDivider" = "Resize Notes";
-        notes_hint: "fontcraftFeatures.notesHint" = "Notes about this entry, kept in the source and never exported";
-        show_expanded: "fontcraftFeatures.showExpanded" = "Show Expanded Code";
-        show_expanded_tip: "fontcraftFeatures.showExpandedTip" = "Show the code the compiler reads, with tokens and conditional blocks resolved";
-        snippets: "fontcraftFeatures.snippets" = "Snippets";
-        show_folder: "fontcraftFeatures.showFolder" = "Show Snippet Folder";
+        prefix: "glyphcraftFeatures.prefix" = "Prefix";
+        classes: "glyphcraftFeatures.classes" = "Classes";
+        features: "glyphcraftFeatures.features" = "Features";
+        add_prefix: "glyphcraftFeatures.addPrefix" = "Add a prefix";
+        add_class: "glyphcraftFeatures.addClass" = "Add a class";
+        add_feature: "glyphcraftFeatures.addFeature" = "Add a feature";
+        none: "glyphcraftFeatures.none" = "None";
+        more: "glyphcraftFeatures.more" = "more entries are not listed";
+        filter: "glyphcraftFeatures.filter" = "Filter entries";
+        no_match: "glyphcraftFeatures.noMatch" = "No entry matches";
+        update_row: "glyphcraftFeatures.updateRow" = "Regenerate this entry";
+        jump_to_error: "glyphcraftFeatures.jumpToError" = "Show the error the last compile found here";
+        remove: "glyphcraftFeatures.remove" = "Delete the selected entries";
+        update: "glyphcraftFeatures.update" = "Update";
+        update_tip: "glyphcraftFeatures.updateTip" = "Regenerate every automatic prefix, class and feature, and add the ones the glyph names call for";
+        compile: "glyphcraftFeatures.compile" = "Compile";
+        changed_since: "glyphcraftFeatures.changedSince" = "Changed since the last compile";
+        more_problems: "glyphcraftFeatures.moreProblems" = "more problems outside the entries";
+        compile_tip: "glyphcraftFeatures.compileTip" = "Compile the feature code to preview it in Edit View";
+        empty: "glyphcraftFeatures.empty" = "Add a prefix, class or feature with a plus button, or press Update.";
+        automatic: "glyphcraftFeatures.automatic" = "Generate Feature Automatically";
+        update_entry: "glyphcraftFeatures.updateEntry" = "Update Entry";
+        update_entry_tip: "glyphcraftFeatures.updateEntryTip" = "Regenerate this entry's code";
+        spec: "glyphcraftFeatures.spec" = "Spec";
+        spec_tip: "glyphcraftFeatures.specTip" = "Open this feature's section of the OpenType specification in the browser";
+        language: "glyphcraftFeatures.language" = "Language";
+        set_name: "glyphcraftFeatures.setName" = "Stylistic Set Name";
+        set_name_hint: "glyphcraftFeatures.setNameHint" = "Name of the stylistic set";
+        remove_name: "glyphcraftFeatures.removeName" = "Remove this name";
+        default_language: "glyphcraftFeatures.defaultLanguage" = "Default";
+        notes: "glyphcraftFeatures.notes" = "Notes";
+        notes_divider: "glyphcraftFeatures.notesDivider" = "Resize Notes";
+        notes_hint: "glyphcraftFeatures.notesHint" = "Notes about this entry, kept in the source and never exported";
+        show_expanded: "glyphcraftFeatures.showExpanded" = "Show Expanded Code";
+        show_expanded_tip: "glyphcraftFeatures.showExpandedTip" = "Show the code the compiler reads, with tokens and conditional blocks resolved";
+        snippets: "glyphcraftFeatures.snippets" = "Snippets";
+        show_folder: "glyphcraftFeatures.showFolder" = "Show Snippet Folder";
         /// The sidebar's context menu.
-        entry_menu: "fontcraftFeatures.entryMenu" = "Entry Menu";
-        disable: "fontcraftFeatures.disable" = "Disable";
-        enable: "fontcraftFeatures.enable" = "Enable";
-        rename: "fontcraftFeatures.rename" = "Rename";
-        copy: "fontcraftFeatures.copy" = "Copy";
-        paste: "fontcraftFeatures.paste" = "Paste";
-        delete: "fontcraftFeatures.delete" = "Delete";
-        not_automatic: "fontcraftFeatures.notAutomatic" = "The entry is not generated automatically";
-        one_entry: "fontcraftFeatures.oneEntry" = "Select one entry of this group to rename it";
-        nothing_selected: "fontcraftFeatures.nothingSelected" = "Select an entry first";
+        entry_menu: "glyphcraftFeatures.entryMenu" = "Entry Menu";
+        disable: "glyphcraftFeatures.disable" = "Disable";
+        enable: "glyphcraftFeatures.enable" = "Enable";
+        rename: "glyphcraftFeatures.rename" = "Rename";
+        copy: "glyphcraftFeatures.copy" = "Copy";
+        paste: "glyphcraftFeatures.paste" = "Paste";
+        delete: "glyphcraftFeatures.delete" = "Delete";
+        not_automatic: "glyphcraftFeatures.notAutomatic" = "The entry is not generated automatically";
+        one_entry: "glyphcraftFeatures.oneEntry" = "Select one entry of this group to rename it";
+        nothing_selected: "glyphcraftFeatures.nothingSelected" = "Select an entry first";
     }
 }
 
@@ -217,10 +217,10 @@ pub fn view(ui: &mut Ui, model: &FeaturesModel, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<FeaturesWords>();
     let gap = Env::of(ui).tokens.space.gap.section;
     let (mut top, mut middle, mut bottom, mut entry_sent) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    Stack::new().id_salt("fontcraftFeatures.tab").fill().show(ui, |ui, body| {
+    Stack::new().id_salt("glyphcraftFeatures.tab").fill().show(ui, |ui, body| {
         let (side, pane) = columns(body.rect, gap);
         Stack::new()
-            .id_salt("fontcraftFeatures.sidebar")
+            .id_salt("glyphcraftFeatures.sidebar")
             .scroll(Scroll::vertical())
             .fill()
             .header(|ui, _| filter_field(ui, model, &words, &mut top))
@@ -230,7 +230,7 @@ pub fn view(ui: &mut Ui, model: &FeaturesModel, sent: &mut Vec<Msg>) {
                     sidebar_group(ui, model, group, &words, &mut middle);
                 }
             });
-        Stack::new().id_salt("fontcraftFeatures.entry").scroll(Scroll::vertical()).fill().show_at(ui, pane, |ui, _| {
+        Stack::new().id_salt("glyphcraftFeatures.entry").scroll(Scroll::vertical()).fill().show_at(ui, pane, |ui, _| {
             match (&model.expanded, &model.entry) {
                 (Some(expanded), _) => expanded_code::view(ui, expanded, pane.height(), &mut entry_sent),
                 (None, Some(entry)) => entry_pane(ui, model, entry, pane.height(), &words, &mut entry_sent),
@@ -260,7 +260,7 @@ fn filter_field(ui: &mut Ui, model: &FeaturesModel, words: &FeaturesWords, sent:
     let field = TextField::search(words.filter.clone(), Bind::given(model.filter.clone()))
         .placeholder(words.filter.clone())
         .limit(MAX_FILTER_CHARS)
-        .id_salt("fontcraftFeatures.filter");
+        .id_salt("glyphcraftFeatures.filter");
     if let Some(text) = field.show(ui).events.value()
         && *text != model.filter
     {
@@ -499,17 +499,17 @@ struct PaneMemory {
 fn entry_pane(ui: &mut Ui, model: &FeaturesModel, entry: &EntryPane, height: f32, words: &FeaturesWords, sent: &mut Vec<Msg>) {
     let key = &entry.key;
     let top = ui.cursor().min.y;
-    let memory_id = egui::Id::unique("fontcraftFeatures.pane");
+    let memory_id = egui::Id::unique("glyphcraftFeatures.pane");
     let mut memory = ui.ctx().data(|d| d.get_temp::<PaneMemory>(memory_id)).unwrap_or_default();
     let line = line_height(ui);
-    Row::new().id_salt("fontcraftFeatures.title").fill_width().align(RowAlign::SpaceBetween).show(ui, |ui, _| {
+    Row::new().id_salt("glyphcraftFeatures.title").fill_width().align(RowAlign::SpaceBetween).show(ui, |ui, _| {
         Text::new(shown_name(key.kind, &key.name)).role(TypeRole::Heading).show(ui);
         if entry.spec_url.is_some() && Button::new(words.spec.clone()).tooltip(words.spec_tip.clone()).show(ui).clicked() {
             sent.push(Msg::run("font.features.openSpec", json!({ "tag": key.name })));
         }
     });
     Row::new().show(ui, |ui, _| {
-        let check = Checkbox::new(Bind::given(entry.automatic)).label(words.automatic.clone()).id_salt(("fontcraftFeatures.automatic", key.index));
+        let check = Checkbox::new(Bind::given(entry.automatic)).label(words.automatic.clone()).id_salt(("glyphcraftFeatures.automatic", key.index));
         if let Some(on) = check.show(ui).events.committed()
             && *on != entry.automatic
         {
@@ -535,12 +535,12 @@ fn entry_pane(ui: &mut Ui, model: &FeaturesModel, entry: &EntryPane, height: f32
     let notes_height = model.notes_height.unwrap_or((NOTES_LINES + 1.0) * line).clamp(least, most);
     notes_divider(ui, notes_height, (least, most), &mut memory, words, sent);
     let mut notes_sent = None;
-    scroll_box(ui, ("fontcraftFeatures.notesBox", key.kind.name(), key.index), notes_height, |ui| {
+    scroll_box(ui, ("glyphcraftFeatures.notesBox", key.kind.name(), key.index), notes_height, |ui| {
         let lines = ((notes_height / line).floor() - 1.0).max(1.0) as usize;
         let notes = TextField::new(words.notes.clone(), Bind::given(entry.notes.clone()))
             .lines(lines)
             .placeholder(words.notes_hint.clone())
-            .id_salt(("fontcraftFeatures.notes", key.kind.name(), key.index, key.name.as_str()));
+            .id_salt(("glyphcraftFeatures.notes", key.kind.name(), key.index, key.name.as_str()));
         if let Some(text) = notes.show(ui).events.committed()
             && *text != entry.notes
         {
@@ -548,9 +548,9 @@ fn entry_pane(ui: &mut Ui, model: &FeaturesModel, entry: &EntryPane, height: f32
         }
     });
     sent.extend(notes_sent);
-    Row::new().id_salt("fontcraftFeatures.underCode").show(ui, |ui, _| {
+    Row::new().id_salt("glyphcraftFeatures.underCode").show(ui, |ui, _| {
         snippet_menu(ui, entry, &model.snippets, selection, words, sent);
-        let show = Button::new(words.show_expanded.clone()).tooltip(words.show_expanded_tip.clone()).id_salt("fontcraftFeatures.showExpanded");
+        let show = Button::new(words.show_expanded.clone()).tooltip(words.show_expanded_tip.clone()).id_salt("glyphcraftFeatures.showExpanded");
         if show.show(ui).clicked() {
             sent.push(Msg::View(ViewMsg::FeatureExpanded(Some(ExpandedView::default()))));
         }
@@ -574,7 +574,7 @@ fn notes_divider(ui: &mut Ui, height: f32, limits: (f32, f32), memory: &mut Pane
     let room = ui.available_rect_before_wrap();
     let thick = Env::of(ui).tokens.size.hit.target;
     let (rect, _) = ui.allocate_exact_size(vec2(room.width().max(0.0), thick), Sense::hover());
-    let line = Splitter::new(Axis::Y).label(words.notes_divider.clone()).id_salt("fontcraftFeatures.notesLine").show_at(ui, rect);
+    let line = Splitter::new(Axis::Y).label(words.notes_divider.clone()).id_salt("glyphcraftFeatures.notesLine").show_at(ui, rect);
     let response = ui.interact(rect, line.id.with("drag"), Sense::drag());
     if response.hovered() || response.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
@@ -617,7 +617,7 @@ fn label_rows(ui: &mut Ui, entry: &EntryPane, words: &FeaturesWords, sent: &mut 
     let set =
         |language: &str, name: &str| Msg::run("font.features.setLabel", json!({ "tag": tag, "index": index, "language": language, "name": name }));
     for (at, (language, name)) in entry.labels.iter().enumerate() {
-        Row::new().id_salt(("fontcraftFeatures.label", at)).show(ui, |ui, _| {
+        Row::new().id_salt(("glyphcraftFeatures.label", at)).show(ui, |ui, _| {
             let languages = language_entries(language, &used, words);
             if let Some(to) = Select::new(words.language.clone(), Bind::given(language.clone()), &languages).show(ui).events.committed()
                 && to != language
@@ -636,7 +636,7 @@ fn label_rows(ui: &mut Ui, entry: &EntryPane, words: &FeaturesWords, sent: &mut 
         });
     }
     let Some(free) = std::iter::once(DEFAULT_LANGUAGE).chain(LANGUAGES.iter().map(|(tag, _)| *tag)).find(|l| !used.contains(l)) else { return };
-    Row::new().id_salt(("fontcraftFeatures.newLabel", entry.key.index, used.len())).show(ui, |ui, _| {
+    Row::new().id_salt(("glyphcraftFeatures.newLabel", entry.key.index, used.len())).show(ui, |ui, _| {
         let languages = language_entries(free, &used, words);
         let picked = Select::new(words.language.clone(), Bind::kept().reset(free.to_string()), &languages).show(ui);
         let language = picked.value().cloned().unwrap_or_else(|| free.to_string());

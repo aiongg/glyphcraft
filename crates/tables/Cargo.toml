@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-tables"
-description = "FontCraft binary font tools: sfnt reading and writing, table actions, TTX, subsetting, instancing and the other whole-file tools (L3)"
+name = "glyphcraft-tables"
+description = "GlyphCraft binary font tools: sfnt reading and writing, table actions, TTX, subsetting, instancing and the other whole-file tools (L3)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,17 +11,17 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-geom.workspace = true
-fontcraft-model.workspace = true
-fontcraft-pathops.workspace = true
-fontcraft-cff.workspace = true
-fontcraft-container.workspace = true
-fontcraft-compile.workspace = true
-fontcraft-decompile.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-pathops.workspace = true
+glyphcraft-cff.workspace = true
+glyphcraft-container.workspace = true
+glyphcraft-compile.workspace = true
+glyphcraft-decompile.workspace = true
 read-fonts.workspace = true
 write-fonts.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 miniz_oxide = "0.8"
-fontcraft-plugins.workspace = true
+glyphcraft-plugins.workspace = true

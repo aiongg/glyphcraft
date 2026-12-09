@@ -3,26 +3,26 @@
 //! - [`open_extensions`]: the user's glyph data and groups files, the snippets folder and the extension folders (Modules and Macros) inside the settings
 //!   folder, the module switches, and when the session started.
 //! - [`launch`]: what the window opens with. A file named on the command line opens with its display-string tabs; a
-//!   `fontcraft://show/` URL runs `url.show`. With neither, the Start Window shows while `start.showAtLaunch` is on,
+//!   `glyphcraft://show/` URL runs `url.show`. With neither, the Start Window shows while `start.showAtLaunch` is on,
 //!   else a new font opens. When nothing opened, the Start Window shows.
 //! - [`poll_folders`], every frame: reads the extension folders again on the first frame, when the window gains focus
 //!   and every [`FOLDER_POLL_MS`] while it has it. Alt and Shift held on the first frame start safe mode, as
 //!   `--safe-mode` does.
 //!
-//! The desktop app hands these facts over in `fontcraft_ui::Options`; tests and the browser build have none of them.
+//! The desktop app hands these facts over in `glyphcraft_ui::Options`; tests and the browser build have none of them.
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::extensions::FOLDER_POLL_MS;
+use glyphcraft_engine::extensions::FOLDER_POLL_MS;
 use serde_json::{Value, json};
 
-use super::{FontCraftApp, Msg};
+use super::{GlyphCraftApp, Msg};
 
 /// What the window opens with in place of the Start Window or a new font.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Launch {
-    /// A font file to open (`fontcraft FILE`).
+    /// A font file to open (`glyphcraft FILE`).
     File(String),
-    /// A `fontcraft://show/?…` URL: open its files and show its glyphs in a new tab.
+    /// A `glyphcraft://show/?…` URL: open its files and show its glyphs in a new tab.
     Url(String),
 }
 
@@ -45,21 +45,21 @@ pub const SNIPPETS_FOLDER: &str = "snippets";
 /// started, and reads the module switches; `safe_mode` lists the modules but runs none. The folders are read by the
 /// first poll. Every problem goes to the log, the first to the status line.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn open_extensions(app: &mut FontCraftApp, dir: Option<&std::path::Path>, safe_mode: bool) {
+pub fn open_extensions(app: &mut GlyphCraftApp, dir: Option<&std::path::Path>, safe_mode: bool) {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     app.session.set_snippets_dir(dir.map(|d| d.join(SNIPPETS_FOLDER)));
     let started = SystemTime::now().duration_since(UNIX_EPOCH).ok().and_then(|d| i64::try_from(d.as_secs()).ok());
     app.session.extensions_mut().started_at = started;
     let mut problems = dir.map(|d| app.session.load_user_info(d)).unwrap_or_default();
-    problems.extend(fontcraft_engine::extensions::open_folders(app.session.extensions_mut(), dir, safe_mode));
+    problems.extend(glyphcraft_engine::extensions::open_folders(app.session.extensions_mut(), dir, safe_mode));
     report(app, &problems);
 }
 
 /// Opens what the window starts with, after the settings were read: the file or URL of `launch`; without one, the
 /// Start Window while `start.showAtLaunch` is on, else a new font. When no document is open after that, the Start
 /// Window shows. A failure goes to the log and the status line.
-pub fn launch(app: &mut FontCraftApp, launch: Option<&Launch>) {
+pub fn launch(app: &mut GlyphCraftApp, launch: Option<&Launch>) {
     let result = match launch {
         Some(Launch::File(path)) => app.run_now(Msg::run("file.open", json!({ "path": path })), false),
         Some(Launch::Url(url)) => app.run_now(Msg::Shell(CommandRef::with_params("url.show", json!({ "url": url }))), false),
@@ -75,7 +75,7 @@ pub fn launch(app: &mut FontCraftApp, launch: Option<&Launch>) {
 }
 
 /// Logs every problem and puts the first in the status line.
-fn report(app: &mut FontCraftApp, problems: &[String]) {
+fn report(app: &mut GlyphCraftApp, problems: &[String]) {
     for problem in problems {
         log::warn!("{problem}");
     }
@@ -85,9 +85,9 @@ fn report(app: &mut FontCraftApp, problems: &[String]) {
 }
 
 /// Reads the extension folders again on the first frame, when the window gains focus and every [`FOLDER_POLL_MS`]
-/// while it has it; nothing without [`FontCraftApp::folder_poll`]. Alt and Shift held on the first frame start safe
+/// while it has it; nothing without [`GlyphCraftApp::folder_poll`]. Alt and Shift held on the first frame start safe
 /// mode. Every problem goes to the log, the first to the status line.
-pub fn poll_folders(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn poll_folders(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let Some(poll) = app.folder_poll.as_mut() else { return };
     let every = std::time::Duration::from_millis(FOLDER_POLL_MS);
     let (now, focused, launch_keys) = ctx.input(|i| (i.time, i.focused, i.modifiers.alt && i.modifiers.shift));
@@ -104,7 +104,7 @@ pub fn poll_folders(app: &mut FontCraftApp, ctx: &egui::Context) {
         app.status = SAFE_MODE.into();
     }
     if read {
-        let problems = fontcraft_engine::extensions::poll_folders(app.session.extensions_mut());
+        let problems = glyphcraft_engine::extensions::poll_folders(app.session.extensions_mut());
         report(app, &problems);
     }
     if focused {
@@ -117,27 +117,27 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
 
     use craft::ui::runtime::commands::CommandRef;
     use serde_json::json;
 
     use super::{FolderPoll, Launch, SAFE_MODE, launch, poll_folders};
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
-    fn polled_app() -> FontCraftApp {
-        let mut app = FontCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    fn polled_app() -> GlyphCraftApp {
+        let mut app = GlyphCraftApp::new(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.folder_poll = Some(FolderPoll::default());
         app
     }
 
     /// A frame at input time `time`, with the window focused or not and `modifiers` held.
-    fn frame(ctx: &egui::Context, app: &mut FontCraftApp, time: f64, focused: bool, modifiers: egui::Modifiers) {
+    fn frame(ctx: &egui::Context, app: &mut GlyphCraftApp, time: f64, focused: bool, modifiers: egui::Modifiers) {
         let input = egui::RawInput { time: Some(time), focused, events: vec![egui::Event::ModifiersChanged(modifiers)], ..Default::default() };
         ctx.run_ui(input, |ui| poll_folders(app, ui.ctx())).textures_delta.clear();
     }
 
-    fn last(app: &FontCraftApp) -> Option<f64> {
+    fn last(app: &GlyphCraftApp) -> Option<f64> {
         app.folder_poll.and_then(|p| p.last)
     }
 
@@ -187,8 +187,8 @@ mod tests {
         Msg::Shell(CommandRef::with_params("window.startWindow", json!({})))
     }
 
-    fn empty_app() -> FontCraftApp {
-        FontCraftApp::new(Session::new(), Arc::new(Host::builder(APP).build()))
+    fn empty_app() -> GlyphCraftApp {
+        GlyphCraftApp::new(Session::new(), Arc::new(Host::builder(APP).build()))
     }
 
     /// A file opens in place of the Start Window; one that cannot be opened says why and the Start Window shows.
@@ -196,7 +196,7 @@ mod tests {
     #[test]
     #[allow(clippy::unwrap_used)]
     fn the_window_opens_the_file_given_else_the_start_window_or_a_new_font() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-ui-launch-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-launch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("launch.glyphs").to_string_lossy().into_owned();
         Session::with_document().execute("file.saveAs", &json!({ "path": path })).unwrap();

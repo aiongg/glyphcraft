@@ -1,5 +1,5 @@
-use fontcraft_geom::{Affine, BezPath, Point};
-use fontcraft_model::{Font, Path, Shape};
+use glyphcraft_geom::{Affine, BezPath, Point};
+use glyphcraft_model::{Font, Path, Shape};
 
 use crate::*;
 
@@ -89,8 +89,8 @@ fn bad_sizes_and_paths_are_errors_not_crashes() {
 /// part's pole layers, not the base glyph's master layer.
 #[test]
 fn layer_outlines_draw_smart_components_at_their_values() {
-    use fontcraft_geom::{Rect, Shape as _};
-    use fontcraft_model::{
+    use glyphcraft_geom::{Rect, Shape as _};
+    use glyphcraft_model::{
         Component, ComponentInfo, ComponentInfoBox, Glyph, GlyphInfo, GlyphInfoBox, Layer, LayerAttrs, LayerInfo, LayerInfoBox, PartProperty,
         SmartPole, SmartValue,
     };

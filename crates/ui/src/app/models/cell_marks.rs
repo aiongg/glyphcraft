@@ -7,9 +7,9 @@
 use std::collections::HashSet;
 
 use craft::ui::contract::PlainData;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{ColorLabel, Font, Glyph};
-use fontcraft_engine::spacing_state::SessionSpacingExt as _;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{ColorLabel, Font, Glyph};
+use glyphcraft_engine::spacing_state::SessionSpacingExt as _;
 
 use crate::panels::context_menu::LabelTokens;
 
@@ -103,7 +103,7 @@ pub fn label_rgb(label: ColorLabel) -> [u8; 3] {
 /// not count.
 pub fn out_of_sync(session: &mut Session, font: &Font) -> HashSet<String> {
     let Ok(sync) = session.metrics_sync() else { return HashSet::new() };
-    sync.all(font).filter(|f| matches!(f.problem, fontcraft_spacing::Problem::OutOfSync { .. })).map(|f| f.glyph.clone()).collect()
+    sync.all(font).filter(|f| matches!(f.problem, glyphcraft_spacing::Problem::OutOfSync { .. })).map(|f| f.glyph.clone()).collect()
 }
 
 #[cfg(test)]

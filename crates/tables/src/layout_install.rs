@@ -1,7 +1,7 @@
 //! Compiled layout put into an existing binary font (M12.14; rows `features compile`,
 //! `layout.compileFeatures`, `features lint`, `layout.lintFeatures`). Oracle: fontTools feaLib.
 //!
-//! The feature compiler (`fontcraft-fea`) gives tables as bytes and the values the code's table
+//! The feature compiler (`glyphcraft-fea`) gives tables as bytes and the values the code's table
 //! blocks set. This module puts them into a font the way feaLib's builder does (fontTools
 //! `feaLib/builder.py`, MIT License, see `NOTICE`):
 //! - `head`, `hhea`, `vhea` and `OS/2` keep every field the code does not set. A field that only
@@ -9,7 +9,7 @@
 //! - The code's names replace the records with the same platform, encoding, language and name id
 //!   and are added otherwise; records stay sorted.
 //! - `usMaxContext` is the longest context of the `GSUB` and `GPOS` lookups, measured as the
-//!   compiler measures it (`fontcraft_compile::layout_tables::max_context`, a port of fontTools'
+//!   compiler measures it (`glyphcraft_compile::layout_tables::max_context`, a port of fontTools'
 //!   `otlLib/maxContextCalc.py`).
 //!
 //! Also the glyph names a compiler sees for the font, and the lint's mark-attachment note.
@@ -342,7 +342,7 @@ fn write_name(records: &[NameRecord], tags: &[Vec<u8>]) -> Result<Vec<u8>> {
 /// contextual rule, 1 plus the look-ahead length of a reverse chaining rule. Attachment lookups
 /// count nothing.
 pub fn max_context(font: &SfntFont) -> Result<u16> {
-    use fontcraft_compile::layout_tables::{self, ContextError};
+    use glyphcraft_compile::layout_tables::{self, ContextError};
     layout_tables::max_context(font.get(GSUB), font.get(GPOS), MAX_LAYOUT_WORK).map_err(|e| match e {
         ContextError::TooLarge(limit) => TablesError::TooLarge { what: "the layout tables (units of work to read them)", limit },
         e => TablesError::invalid(e.to_string()),

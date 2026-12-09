@@ -9,8 +9,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_glyphdata::GlyphData;
-use fontcraft_model::Font;
+use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_model::Font;
 
 use crate::predicate::{parse_predicate, predicate_len};
 use crate::{Env, MAX_PREDICATE_BYTES, QueryError, Subject, fail, short};

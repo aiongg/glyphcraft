@@ -6,14 +6,14 @@ Evidence: `docs/spec/17-extensions.md`.
 ## Context
 
 The primary reference is extended with Python scripts and native plug-ins, and much professional
-practice lives in them (kerning tools, interpolation checkers, proofing). FontCraft cannot run
+practice lives in them (kerning tools, interpolation checkers, proofing). GlyphCraft cannot run
 those: they call the reference's own API. Embedding Python would break the Rust-only and
 runs-in-the-browser rules and bring a large unsandboxed surface.
 
 ## Decision
 
 - **The command registry is the scripting interface.** Anything a script would do is a sequence of
-  commands: `fontcraft-cli run --script`, `command.batch`, a macro, or an agent over MCP. Anything
+  commands: `glyphcraft-cli run --script`, `command.batch`, a macro, or an agent over MCP. Anything
   that needs logic is an external program on the CLI, the control channel or MCP, in any language
   that can write JSON.
 - **Macros are the saved form of a command sequence** (open decision D8). A macro is one JSON

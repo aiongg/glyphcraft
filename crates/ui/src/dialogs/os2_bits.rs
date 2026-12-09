@@ -18,26 +18,26 @@ use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::TextField;
 use egui::Ui;
-use fontcraft_engine::fontinfo::rows::{RowKind, rows_of};
-use fontcraft_engine::fontinfo::value as fv;
-use fontcraft_engine::model::plist::Value as Plist;
+use glyphcraft_engine::fontinfo::rows::{RowKind, rows_of};
+use glyphcraft_engine::fontinfo::value as fv;
+use glyphcraft_engine::model::plist::Value as Plist;
 use serde_json::{Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
 
 craft::ui::words! {
     /// The words of the OS/2 bit dialog.
     pub struct Os2BitsWords {
-        fs_type: "fontcraftOs2Bits.fsType" = "Embedding (fsType)";
-        code_pages: "fontcraftOs2Bits.codePages" = "Code Page Ranges";
-        unicode_ranges: "fontcraftOs2Bits.unicodeRanges" = "Unicode Ranges";
-        search: "fontcraftOs2Bits.search" = "Search";
-        restricted: "fontcraftOs2Bits.restricted" = "Restricted License embedding";
-        preview: "fontcraftOs2Bits.preview" = "Preview & Print embedding";
-        editable: "fontcraftOs2Bits.editable" = "Editable embedding";
-        no_subsetting: "fontcraftOs2Bits.noSubsetting" = "No subsetting";
-        bitmap_only: "fontcraftOs2Bits.bitmapOnly" = "Bitmap embedding only";
+        fs_type: "glyphcraftOs2Bits.fsType" = "Embedding (fsType)";
+        code_pages: "glyphcraftOs2Bits.codePages" = "Code Page Ranges";
+        unicode_ranges: "glyphcraftOs2Bits.unicodeRanges" = "Unicode Ranges";
+        search: "glyphcraftOs2Bits.search" = "Search";
+        restricted: "glyphcraftOs2Bits.restricted" = "Restricted License embedding";
+        preview: "glyphcraftOs2Bits.preview" = "Preview & Print embedding";
+        editable: "glyphcraftOs2Bits.editable" = "Editable embedding";
+        no_subsetting: "glyphcraftOs2Bits.noSubsetting" = "No subsetting";
+        bitmap_only: "glyphcraftOs2Bits.bitmapOnly" = "Bitmap embedding only";
     }
 }
 
@@ -327,7 +327,7 @@ impl StackDialog for Os2BitsDialog {
 }
 
 /// The value of the `index`th row of the parameter `name` of `target`'s first font, master or export.
-pub fn stored_value(app: &FontCraftApp, target: &Target, name: &str, index: usize) -> Option<Plist> {
+pub fn stored_value(app: &GlyphCraftApp, target: &Target, name: &str, index: usize) -> Option<Plist> {
     let font = app.session.font().ok()?;
     rows_of(font, target.scope, target.first()).into_iter().filter(|r| r.kind == RowKind::Param && r.key == name).nth(index).map(|r| r.value)
 }
@@ -346,7 +346,7 @@ pub fn numbers(value: &Plist) -> Vec<i64> {
 }
 
 /// Opens the dialog a row asked for, and posts what OK stored.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(InfoDialog::Bits { target, name, index }) = app.view.font_info.request.clone() {
         app.view.font_info.request = None;
         if let Some(set) = BitSet::of(&name) {

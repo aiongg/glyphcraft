@@ -29,14 +29,14 @@ use std::sync::Arc;
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_model::Font;
-use fontcraft_textlayout::{MAX_PREVIEW_ITEMS, bidi};
+use glyphcraft_model::Font;
+use glyphcraft_textlayout::{MAX_PREVIEW_ITEMS, bidi};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use super::params::quoted;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::ViewState;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -730,7 +730,7 @@ fn flag(p: &Map<String, Value>, key: &str) -> Result<Option<bool>, String> {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = command.params.as_object().cloned().unwrap_or_default();
     let p = &params;
     match command.id.as_str() {
@@ -956,7 +956,7 @@ fn find(tp: &mut TextPreviewState, p: &Map<String, Value>) -> Result<(), String>
 
 /// The preview's state under `textPreview` in `ui.inspect`: what the old commands replied, the find results, and
 /// what the last projection drew (`drawn`).
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let tp = &app.view.text_preview;
     let font = app.session.font().ok();
     let styles: Vec<String> = font.map(styles).unwrap_or_default().into_iter().map(|s| s.name).collect();

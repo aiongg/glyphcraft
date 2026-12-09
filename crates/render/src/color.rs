@@ -6,7 +6,7 @@
 //! | Table | Drawn |
 //! |---|---|
 //! | `COLR` (versions 0 and 1) with `CPAL` | through skrifa's colour painter: clips, solid fills, linear, radial and sweep gradients, transforms, and composite layers, with the palette [`ColorOptions::palette`] |
-//! | `SVG ` | the glyph's document, inflated first when it is gzip-compressed, through the SVG drawing of `fontcraft_color` ([`svg_draw::drawing`]): filled outlines with solid, gradient or pattern paint, embedded PNG and JPEG images, clip paths, masks and filters |
+//! | `SVG ` | the glyph's document, inflated first when it is gzip-compressed, through the SVG drawing of `glyphcraft_color` ([`svg_draw::drawing`]): filled outlines with solid, gradient or pattern paint, embedded PNG and JPEG images, clip paths, masks and filters |
 //! | `sbix` | the PNG or JPEG image of the strike nearest the pixel size: the smallest strike at least that large, else the largest |
 //! | `CBDT` with `CBLC` | the image of the strike nearest the pixel size, by the same rule: PNG data, 32-bit colour, and masks of 1 to 8 bits drawn in the text colour |
 //!
@@ -34,7 +34,7 @@
 //!   runs from the glyph origin `units_per_em` right and down, by the root's
 //!   `preserveAspectRatio` (by default centred, the whole viewport shown), as the OpenType
 //!   `SVG ` table defines.
-//! - A compressed document inflates to at most `fontcraft_color::MAX_SVG_FILE_BYTES`; the images
+//! - A compressed document inflates to at most `glyphcraft_color::MAX_SVG_FILE_BYTES`; the images
 //!   of one document decode to at most [`MAX_BITMAP_PIXELS`] pixels together, and an image that
 //!   cannot be decoded or would pass that budget is left out. An image used twice is decoded once.
 //! - In an `SVG ` document, a group with a clip path or a mask is drawn on a layer of its own,
@@ -69,12 +69,12 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_color::paint::{ColorLine, ColorRef, Paint as ColorPaint};
-use fontcraft_color::svg_draw::{self, SvgGroup, SvgImage, SvgItem, SvgShape};
-use fontcraft_color::svg_filter::SvgFilter;
-use fontcraft_container::gzip::{GunzipError, MAGIC as GZIP_MAGIC, gunzip};
-use fontcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
-use fontcraft_model::Extend as ModelExtend;
+use glyphcraft_color::paint::{ColorLine, ColorRef, Paint as ColorPaint};
+use glyphcraft_color::svg_draw::{self, SvgGroup, SvgImage, SvgItem, SvgShape};
+use glyphcraft_color::svg_filter::SvgFilter;
+use glyphcraft_container::gzip::{GunzipError, MAGIC as GZIP_MAGIC, gunzip};
+use glyphcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
+use glyphcraft_model::Extend as ModelExtend;
 use skrifa::bitmap::{BitmapData, BitmapFormat, BitmapGlyph, BitmapStrikes, Origin};
 use skrifa::color::{Brush, Color, ColorPainter, CompositeMode, Extend, Transform};
 use skrifa::instance::{LocationRef, Size};
@@ -373,7 +373,7 @@ struct Reduced {
 /// Lays bitmaps over images, and keeps each ready to be laid again at the same reduction.
 #[derive(Default)]
 pub struct Bitmaps<'a> {
-    ready: Vec<(&'a fontcraft_imagery::Rgba8, u32, Reduced)>,
+    ready: Vec<(&'a glyphcraft_imagery::Rgba8, u32, Reduced)>,
     pixels: usize,
 }
 
@@ -382,13 +382,13 @@ impl<'a> Bitmaps<'a> {
     /// bitmap's pixels, y up from its bottom left, to the target's pixels. A bitmap drawn at less
     /// than half its size is averaged down first. Nothing is drawn for a transform without an
     /// inverse, a bitmap outside the target or one whose pixels do not fit its size.
-    pub fn draw(&mut self, target: &mut Image, bitmap: &'a fontcraft_imagery::Rgba8, place: Affine) {
+    pub fn draw(&mut self, target: &mut Image, bitmap: &'a glyphcraft_imagery::Rgba8, place: Affine) {
         let det = place.determinant();
         let (w, h) = (bitmap.width as usize, bitmap.height as usize);
         if !(det.is_finite() && det.abs() > 1e-12) || w == 0 || h == 0 || bitmap.pixels.len() != w.saturating_mul(h).saturating_mul(4) {
             return;
         }
-        let area = place.transform_rect_bbox(fontcraft_geom::Rect::new(0.0, 0.0, w as f64, h as f64));
+        let area = place.transform_rect_bbox(glyphcraft_geom::Rect::new(0.0, 0.0, w as f64, h as f64));
         let (tw, th) = (f64::from(target.width), f64::from(target.height));
         // One pixel of smoothing past the edge.
         if !(area.x1 > -1.0 && area.y1 > -1.0 && area.x0 < tw + 1.0 && area.y0 < th + 1.0) {
@@ -418,7 +418,7 @@ impl<'a> Bitmaps<'a> {
 }
 
 /// `bitmap` premultiplied, then averaged down to half its size `halvings` times.
-fn reduce(bitmap: &fontcraft_imagery::Rgba8, halvings: u32) -> Reduced {
+fn reduce(bitmap: &glyphcraft_imagery::Rgba8, halvings: u32) -> Reduced {
     let (mut w, mut h) = (bitmap.width as usize, bitmap.height as usize);
     let mut pixels: Vec<[u8; 4]> = bitmap
         .pixels
@@ -459,7 +459,7 @@ fn draw_reduced(target: &mut Image, bitmap: &Reduced, place: Affine) {
     let Reduced { pixels, w, h, .. } = bitmap;
     let w = *w;
     let (fw, fh) = (w as f64, *h as f64);
-    let area = place.transform_rect_bbox(fontcraft_geom::Rect::new(0.0, 0.0, fw, fh));
+    let area = place.transform_rect_bbox(glyphcraft_geom::Rect::new(0.0, 0.0, fw, fh));
     if ![area.x0, area.y0, area.x1, area.y1].iter().all(|v| v.is_finite()) {
         return;
     }
@@ -1757,7 +1757,7 @@ struct Bitmap {
 
 impl Bitmap {
     fn decode(data: &[u8], max_pixels: u64) -> Result<Self, String> {
-        let image = fontcraft_imagery::decode_rgba(data, max_pixels).map_err(|e| e.to_string())?;
+        let image = glyphcraft_imagery::decode_rgba(data, max_pixels).map_err(|e| e.to_string())?;
         Ok(Bitmap { width: image.width, height: image.height, pixels: image.pixels, mask: false })
     }
 
@@ -2101,10 +2101,10 @@ fn prepare_svg(font: &FontRef, gid: u16) -> (Result<Source, String>, u64) {
     };
     let mut work = stored.len() as u64;
     let doc: Cow<[u8]> = if stored.starts_with(&GZIP_MAGIC) {
-        match gunzip(stored, fontcraft_color::MAX_SVG_FILE_BYTES) {
+        match gunzip(stored, glyphcraft_color::MAX_SVG_FILE_BYTES) {
             Ok(plain) => Cow::Owned(plain),
             Err(GunzipError::TooLarge) => {
-                let limit = fontcraft_color::MAX_SVG_FILE_BYTES;
+                let limit = glyphcraft_color::MAX_SVG_FILE_BYTES;
                 return (Err(format!("the compressed SVG document inflates to more than {limit} bytes")), work);
             }
             Err(GunzipError::Invalid(what)) => return (Err(format!("the compressed SVG document cannot be read: {what}")), work),
@@ -2362,7 +2362,7 @@ fn sbix_record<'a>(font: &FontRef<'a>, gid: u16, ppem: f64) -> Option<(u16, i16,
     let sbix = font.sbix().ok()?;
     let id = GlyphId::new(u32::from(gid));
     let mut best: Option<(u16, i16, i16, Tag, &'a [u8])> = None;
-    for strike in sbix.strikes().iter().take(fontcraft_color::MAX_STRIKES) {
+    for strike in sbix.strikes().iter().take(glyphcraft_color::MAX_STRIKES) {
         let Ok(strike) = strike else { continue };
         let Ok(Some(mut data)) = strike.glyph_data(id) else { continue };
         if data.graphic_type() == Tag::new(b"dupe") {
@@ -2421,7 +2421,7 @@ fn cbdt_glyph<'a>(font: &FontRef<'a>, gid: u16, ppem: f64) -> Option<(u16, Bitma
     let strikes = BitmapStrikes::with_format(font, BitmapFormat::Cbdt)?;
     let id = GlyphId::new(u32::from(gid));
     let mut best: Option<(u16, BitmapGlyph<'a>)> = None;
-    for strike in strikes.iter().take(fontcraft_color::MAX_STRIKES) {
+    for strike in strikes.iter().take(glyphcraft_color::MAX_STRIKES) {
         let size = strike.ppem();
         if !(size >= 1.0 && size <= f32::from(u16::MAX)) {
             continue;
@@ -2546,7 +2546,7 @@ mod tests {
     /// A bitmap outside the target is not prepared; one laid twice is prepared once and drawn the same.
     #[test]
     fn a_bitmap_is_prepared_once_and_only_when_it_shows() {
-        let bitmap = fontcraft_imagery::Rgba8 { width: 4, height: 4, pixels: [255, 0, 0, 255].repeat(16) };
+        let bitmap = glyphcraft_imagery::Rgba8 { width: 4, height: 4, pixels: [255, 0, 0, 255].repeat(16) };
         let blank = || Image::from_rgba_premultiplied(8, 4, vec![0; 8 * 4 * 4]).unwrap();
         let (mut page, mut twice) = (blank(), blank());
         let mut bitmaps = Bitmaps::default();
@@ -2629,7 +2629,7 @@ mod tests {
     }
 
     fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
-        fontcraft_imagery::to_png(&fontcraft_imagery::Rgba8 { width, height, pixels: rgba.repeat((width * height) as usize) }).unwrap()
+        glyphcraft_imagery::to_png(&glyphcraft_imagery::Rgba8 { width, height, pixels: rgba.repeat((width * height) as usize) }).unwrap()
     }
 
     fn base64(data: &[u8]) -> String {
@@ -2691,7 +2691,7 @@ mod tests {
         // The viewBox's top left lands on the glyph origin, a tenth of the em square per user
         // unit; the rect sits above the box, so above the baseline.
         let doc = r##"<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 100 100 100"><rect id="glyph1" x="10" y="50" width="20" height="50" fill="#0000FF"/></svg>"##;
-        let font = sfnt(2, vec![svg_table(&fontcraft_container::gzip::gzip(doc.as_bytes()))]);
+        let font = sfnt(2, vec![svg_table(&glyphcraft_container::gzip::gzip(doc.as_bytes()))]);
         let raster = glyph1(font, 0.1);
         assert_eq!(raster.kind, ColorKind::Svg);
         assert_eq!(ink(&raster), (10, 30, 0, 50), "x 100 to 300 units, y 0 to 500");
@@ -2702,7 +2702,7 @@ mod tests {
         assert_eq!(ink(&glyph1(sfnt(2, vec![svg_table(doc.as_bytes())]), 0.1)), (10, 30, 0, 40));
 
         // A damaged stream is refused, and the glyph drawn as its outline.
-        let mut broken = fontcraft_container::gzip::gzip(doc.as_bytes());
+        let mut broken = glyphcraft_container::gzip::gzip(doc.as_bytes());
         let n = broken.len();
         broken[n - 6] ^= 0xFF;
         let mut r = ColorRenderer::new(sfnt(2, vec![svg_table(&broken)]), &[]).unwrap();

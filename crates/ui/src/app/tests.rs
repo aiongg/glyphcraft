@@ -3,13 +3,13 @@ use std::sync::Arc;
 use craft::host::Host;
 use craft::ui::shell::app::ShellApp;
 use craft::ui::shell::embed::CloseDecision;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::json;
 
-use super::{APP, FontCraftApp, Msg};
+use super::{APP, GlyphCraftApp, Msg};
 
-fn app() -> FontCraftApp {
-    FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
+fn app() -> GlyphCraftApp {
+    GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
 }
 
 /// A posted width change runs once in `drain`, reaches the view model, and makes closing ask first.

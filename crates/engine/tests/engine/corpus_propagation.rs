@@ -1,5 +1,5 @@
 //! Measure (M6 plan § 5, anchor propagation against the oracles): for every corpus Glyphs
-//! source the reference's Python library loads, every glyph on every master layer: FontCraft's
+//! source the reference's Python library loads, every glyph on every master layer: GlyphCraft's
 //! propagated anchors (`effective_anchors_for_master`) equal the library's
 //! `propagate_all_anchors`, the algorithm fontc follows, in names, order and positions within
 //! 0.001.
@@ -9,22 +9,22 @@
 //! {glyph: {master id: [[name, x, y], ...]}}}`, with `{"error": message}` for a source it could
 //! not load. The library is only run, never read: propagation is written from observed outputs.
 //!
-//! `cargo test -p fontcraft-engine --test engine corpus_propagation:: -- --ignored --nocapture`.
+//! `cargo test -p glyphcraft-engine --test engine corpus_propagation:: -- --ignored --nocapture`.
 //! `GLYPHSLIB_ANCHORS` names the JSON file (default: `plan/local/m6/glyphslib_anchors.json`, which
-//! git ignores); `FONTCRAFT_CORPUS` the corpus folder (default: the repository's `corpus/`);
+//! git ignores); `GLYPHCRAFT_CORPUS` the corpus folder (default: the repository's `corpus/`);
 //! `PROPAGATION_LIST=<n>` lists more than 40 differing layers.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use fontcraft_components::propagate::effective_anchors_for_master;
+use glyphcraft_components::propagate::effective_anchors_for_master;
 use serde_json::Value;
 
 const TOLERANCE: f64 = 0.001;
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 /// One anchor list as (name, x, y).
@@ -90,7 +90,7 @@ fn propagation_equals_the_reference_library() {
             continue;
         }
         let Some(glyphs) = glyphs.as_object() else { continue };
-        let Ok((font, _)) = fontcraft_engine::io::open(&corpus.join(rel), None) else {
+        let Ok((font, _)) = glyphcraft_engine::io::open(&corpus.join(rel), None) else {
             skipped.push(format!("{rel}: not read"));
             continue;
         };

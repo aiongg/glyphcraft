@@ -1,6 +1,6 @@
-# FontCraft: instructions for agents
+# GlyphCraft: instructions for agents
 
-FontCraft is a clean-room, open-source, Rust-only professional font editor and command-line font
+GlyphCraft is a clean-room, open-source, Rust-only professional font editor and command-line font
 tool suite. It follows the conventions of the ArtCraft Crafting Apps (VectorCraft, PhotoCraft…):
 every action is a command, and the UI, the CLI, a JSON control channel and an MCP server all run
 the same commands. The primary reference for the editor is Glyphs 4; for the command line, AFDKO
@@ -41,7 +41,7 @@ model, commands), [`docs/decisions/`](docs/decisions/) (why things are the way t
     finite, recursion without a depth limit, work that grows faster than its input.
   - A dependency can panic, or allocate without bound, on what you hand it. Validate first (see
     the limits at the top of `crates/model` and `crates/compile`); every entry point also runs
-    under `fontcraft_engine::guard`, which cannot catch an out-of-memory abort.
+    under `glyphcraft_engine::guard`, which cannot catch an out-of-memory abort.
   - Every panic fix comes with a test that panicked before it.
 - **Everything is a command.** User-visible behaviour is a command in `crates/engine/src/cmd/`
   (id, label, menu path, shortcut, params doc, `enabled`, `run`) with behaviour tests. Commands
@@ -59,7 +59,7 @@ model, commands), [`docs/decisions/`](docs/decisions/) (why things are the way t
 - **No vendor names in user-visible text** (labels, params docs, MCP tools, CLI help):
   `cargo xtask brands` fails on them. Say "the reference app". Markdown docs and `spec/` may name
   the references.
-- **Oracles decide compiler questions.** Where FontCraft and a reference compiler disagree on a
+- **Oracles decide compiler questions.** Where GlyphCraft and a reference compiler disagree on a
   table, the difference is either fixed or written down in `docs/spec/40-compile.md` with the reason.
 - **The gate**: `cargo xtask ci` (fmt, clippy with the no-panic lints, tests, spec, parity,
   guesses, observe, assets, brands, layers, wasm), run once when a task or batch is done, or when the brief says.
@@ -67,14 +67,14 @@ model, commands), [`docs/decisions/`](docs/decisions/) (why things are the way t
   commit, named by its id (`M1.3: …`).
 
 ## Running and looking at the app
-- `cargo run -p fontcraft -- --control 7985 [file.fontcraft]`: the desktop app with the control
+- `cargo run -p glyphcraft -- --control 7985 [file.glyphcraft]`: the desktop app with the control
   channel. The sibling apps default to port 7979; if the log says the port could not be bound,
   pick another, or your requests reach a different app.
 - Drive it with JSON lines on `127.0.0.1:7985`, e.g.
   `{"id":1,"method":"engine.execute","params":{"command":"glyph.newGlyph","params":{"name":"A.alt"}}}`.
   Methods: `docs/control-protocol.md`.
-- Headless: `cargo run -p fontcraft-cli -- run --cmd path.addPath --params '{…}' --export out.ttf`,
-  `fontcraft-cli commands`, `fontcraft-cli mcp --headless` (`docs/mcp.md`).
+- Headless: `cargo run -p glyphcraft-cli -- run --cmd path.addPath --params '{…}' --export out.ttf`,
+  `glyphcraft-cli commands`, `glyphcraft-cli mcp --headless` (`docs/mcp.md`).
 - For UI work, look at the result: `ui.screenshot` on the running app, and a headless test of
   the panel (`crates/ui/src/testing.rs`, or the craft fixture the panel tests use).
 - Parallel agents: one `CARGO_TARGET_DIR` each, edit only the crates you own, put new commands in

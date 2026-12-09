@@ -10,8 +10,8 @@
 
 use std::collections::BTreeSet;
 
-use fontcraft_geom::Point;
-use fontcraft_model::{NodeKind, Shape};
+use glyphcraft_geom::Point;
+use glyphcraft_model::{NodeKind, Shape};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 

@@ -1,9 +1,9 @@
-//! About FontCraft (`app.about`, Help › About FontCraft): the version, the graphics backend in use, and the licences
-//! of FontCraft and of everything it ships, in a scrolling list.
+//! About GlyphCraft (`app.about`, Help › About GlyphCraft): the version, the graphics backend in use, and the licences
+//! of GlyphCraft and of everything it ships, in a scrolling list.
 //!
 //! The licences are `NOTICE` a paragraph to a row, each row wrapping at the dialog's width, then a row for each row of
 //! the table in `ASSETS.md` (path, author, licence), both read in at compile time. The graphics line names wgpu, the only renderer the window is built with, and the
-//! adapter and backend when the app was told them ([`FontCraftApp::graphics`]); the framework does not hand them to the
+//! adapter and backend when the app was told them ([`GlyphCraftApp::graphics`]); the framework does not hand them to the
 //! app yet, so without them it says they are not reported. The web build says it draws in the browser.
 
 use craft::ui::contract::{Bind, Show as _, ShowContainer as _};
@@ -15,10 +15,10 @@ use craft::ui::sections::{DialogRole, FooterButton};
 use egui::Ui;
 
 use crate::app::console::About;
-use crate::app::{APP, FontCraftApp};
+use crate::app::{APP, GlyphCraftApp};
 use crate::panels::widgets;
 
-/// The notices of FontCraft and of the third-party code and data it ships.
+/// The notices of GlyphCraft and of the third-party code and data it ships.
 const NOTICE: &str = include_str!("../../../../NOTICE");
 /// The table of every asset the repository ships, with its author and licence.
 const ASSETS: &str = include_str!("../../../../ASSETS.md");
@@ -32,12 +32,12 @@ const LIST_ROWS: f32 = 16.0;
 craft::ui::words! {
     /// The words of the About dialog.
     pub struct AboutWords {
-        title: "fontcraftAbout.title" = "About FontCraft";
-        blurb: "fontcraftAbout.blurb" = "A font editor and font tools, open source.";
-        version: template "fontcraftAbout.version" = "Version {version}";
-        graphics: template "fontcraftAbout.graphics" = "Graphics: {backend}";
-        licences: "fontcraftAbout.licences" = "Licensed MIT OR Apache-2.0. The notices of the code and assets FontCraft ships:";
-        close: "fontcraftAbout.close" = "Close";
+        title: "glyphcraftAbout.title" = "About GlyphCraft";
+        blurb: "glyphcraftAbout.blurb" = "A font editor and font tools, open source.";
+        version: template "glyphcraftAbout.version" = "Version {version}";
+        graphics: template "glyphcraftAbout.graphics" = "Graphics: {backend}";
+        licences: "glyphcraftAbout.licences" = "Licensed MIT OR Apache-2.0. The notices of the code and assets GlyphCraft ships:";
+        close: "glyphcraftAbout.close" = "Close";
     }
 }
 
@@ -166,7 +166,7 @@ impl StackDialog for AboutDialog {
     type Result = ();
 
     fn id(&self) -> DialogId {
-        dialog_id("fontcraftAbout")
+        dialog_id("glyphcraftAbout")
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
@@ -180,7 +180,7 @@ impl StackDialog for AboutDialog {
     }
 }
 
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     match app.view.commands.about {
         About::Open => {
             let _ = host.open(AboutDialog { about: AboutText::new(app.graphics.as_ref()), open: true });
@@ -214,7 +214,7 @@ mod tests {
         let painted: Vec<&str> = f.texts().iter().map(|t| t.text.as_str()).collect();
         let version = format!("Version {}", APP.version);
         assert!(painted.contains(&version.as_str()), "{painted:?}");
-        assert!(painted.iter().any(|t| t.contains("Copyright (c) 2026 The FontCraft contributors")), "{painted:?}");
+        assert!(painted.iter().any(|t| t.contains("Copyright (c) 2026 The GlyphCraft contributors")), "{painted:?}");
         assert!(painted.iter().any(|t| t.starts_with("Graphics: wgpu")), "{painted:?}");
     }
 

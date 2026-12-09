@@ -3,8 +3,8 @@
 //! `name` and `DSIG` pruning, and what `TTFont.save` recomputes.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_compile::{Flavour, Options, compile};
-use fontcraft_model::{Font, Path, Shape};
+use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_model::{Font, Path, Shape};
 
 use super::super::{DEFAULT_DROP_TABLES, SubsetOptions, SubsetResult, subset};
 use crate::reorder::be::Data;

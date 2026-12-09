@@ -5,7 +5,7 @@
 //! [`edit`] applies the actions in sfntedit's order: extract, then delete, then add. Tables no
 //! action names are kept byte for byte.
 
-use fontcraft_container::sfnt as csfnt;
+use glyphcraft_container::sfnt as csfnt;
 
 use crate::limits::{MAX_SFNT, MAX_TABLES};
 use crate::sfnt::{SfntFont, TableOrder, Tag, tag_str};
@@ -138,7 +138,7 @@ pub fn checksums(bytes: &[u8], face: u32) -> Result<ChecksumReport> {
     if bytes.len() > MAX_SFNT {
         return Err(TablesError::TooLarge { what: "the font file", limit: MAX_SFNT });
     }
-    let unwrapped = fontcraft_container::to_sfnt(bytes)?;
+    let unwrapped = glyphcraft_container::to_sfnt(bytes)?;
     let bytes: &[u8] = &unwrapped;
     let cut = || TablesError::invalid("the table directory is cut short");
     let version = u32_at(bytes, 0).ok_or_else(|| TablesError::invalid("the file is too short to be a font"))?;

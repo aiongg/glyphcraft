@@ -1,10 +1,10 @@
 //! Per-node stroke widths (`thickness` row, M13.38): the command behind the Thickness tool's
 //! per-node gestures. The whole-path gestures use `path.setStroke`. The widths live in each
-//! node's user data ([`fontcraft_model::node_width`]) and the stroke outline reads them
-//! (`fontcraft_compile::thickness`).
+//! node's user data ([`glyphcraft_model::node_width`]) and the stroke outline reads them
+//! (`glyphcraft_compile::thickness`).
 
-use fontcraft_model::node_width::{self, MAX_NODE_WIDTH, valid_side};
-use fontcraft_model::{Node, Path};
+use glyphcraft_model::node_width::{self, MAX_NODE_WIDTH, valid_side};
+use glyphcraft_model::{Node, Path};
 use serde_json::{Value, json};
 
 use super::stroke::stroke_style;

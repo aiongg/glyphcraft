@@ -7,7 +7,7 @@
 //! nothing. No copy ever goes into the user's own file.
 //!
 //! After a run that ended without closing its documents, [`start`] lists the copies it left, and the Recover dialog asks
-//! about them one at a time: Recover opens the copy as a document with unsaved changes ([`fontcraft_engine`]'s
+//! about them one at a time: Recover opens the copy as a document with unsaved changes ([`glyphcraft_engine`]'s
 //! `file.openRecovered`), Discard removes it, Escape keeps it for the next start. A failed write says so in the status
 //! line once. `app.recoverDocuments` reports and answers the same, so the control channel can drive it.
 //!
@@ -20,10 +20,10 @@ use std::time::Duration;
 
 use craft::ui::dialog::{DialogHost, DialogResult, RecoveredDocument, RecoveryAnswer, RecoveryChoice, RecoveryDialog};
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::model::Font;
 use serde_json::{Map, Value, json};
 
-use super::{FontCraftApp, Msg};
+use super::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params;
 
@@ -129,7 +129,7 @@ pub const COMMANDS: &[UiCommand] = &[UiCommand {
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
 /// Lists what an earlier run left, when the window opens.
-pub fn start(app: &mut FontCraftApp, host: Option<Box<dyn RecoveryHost>>) {
+pub fn start(app: &mut GlyphCraftApp, host: Option<Box<dyn RecoveryHost>>) {
     app.recovery.host = host;
     if let Some(host) = app.recovery.host.as_mut() {
         let mut found = host.leftovers();
@@ -139,12 +139,12 @@ pub fn start(app: &mut FontCraftApp, host: Option<Box<dyn RecoveryHost>>) {
 }
 
 /// Hands the host what changed. Returns how long until it has more to write.
-pub fn tick(app: &mut FontCraftApp, ctx: &egui::Context) -> Option<Duration> {
+pub fn tick(app: &mut GlyphCraftApp, ctx: &egui::Context) -> Option<Duration> {
     let (now, focused) = ctx.input(|i| (i.time, i.focused));
     tick_at(app, now, focused)
 }
 
-fn tick_at(app: &mut FontCraftApp, now: f64, focused: bool) -> Option<Duration> {
+fn tick_at(app: &mut GlyphCraftApp, now: f64, focused: bool) -> Option<Duration> {
     let recovery = &mut app.recovery;
     let host = recovery.host.as_mut()?;
     let lost_focus = std::mem::replace(&mut recovery.focused, focused) && !focused;
@@ -199,7 +199,7 @@ fn tick_at(app: &mut FontCraftApp, now: f64, focused: bool) -> Option<Duration> 
 }
 
 /// The window closes and every document was saved or left unsaved on purpose: no copy of this run stays.
-pub fn finish(app: &mut FontCraftApp) {
+pub fn finish(app: &mut GlyphCraftApp) {
     let recovery = &mut app.recovery;
     // Taken: a frame after this one copies nothing.
     let Some(mut host) = recovery.host.take() else { return };
@@ -210,7 +210,7 @@ pub fn finish(app: &mut FontCraftApp) {
 }
 
 /// `ui.inspect`'s `recovery`.
-pub fn inspect(app: &FontCraftApp, out: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let pending: Vec<Value> = app
         .recovery
         .pending
@@ -220,7 +220,7 @@ pub fn inspect(app: &FontCraftApp, out: &mut Map<String, Value>) {
     out.insert("recovery".into(), json!({ "pending": pending }));
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     let key = params::string(p, "key")?;
     let Some(answer) = params::string(p, "answer")? else { return Ok(()) };
@@ -246,7 +246,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
     }
 }
 
-fn recover(app: &mut FontCraftApp, leftover: &Leftover) -> Result<(), String> {
+fn recover(app: &mut GlyphCraftApp, leftover: &Leftover) -> Result<(), String> {
     let mut given = json!({"path": leftover.path.to_string_lossy(), "title": leftover.title});
     if let (Some(original), Some(map)) = (&leftover.original, given.as_object_mut()) {
         // A name that is not text would name another file.
@@ -266,7 +266,7 @@ fn recover(app: &mut FontCraftApp, leftover: &Leftover) -> Result<(), String> {
 }
 
 /// Asks about the first copy left; the next one once it is answered.
-pub fn run_dialog(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(result) = host.take::<RecoveryDialog>() {
         let answer = match result {
             DialogResult::Ok(RecoveryChoice { answer: RecoveryAnswer::Recover, .. }) => "recover",
@@ -414,15 +414,15 @@ mod tests {
     /// copy is refused with a message, and another is discarded.
     #[test]
     fn leftovers_are_recovered_or_discarded() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-ui-recovery-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-recovery-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let font = Font::new("Recovered");
-        let original = dir.join("Original.fontcraft");
-        std::fs::write(&original, fontcraft_engine::recovery::encode(&Font::new("Original")).unwrap()).unwrap();
+        let original = dir.join("Original.glyphcraft");
+        std::fs::write(&original, glyphcraft_engine::recovery::encode(&Font::new("Original")).unwrap()).unwrap();
         let before = std::fs::read(&original).unwrap();
-        let copy = dir.join("copy.fontcraft");
-        std::fs::write(&copy, fontcraft_engine::recovery::encode(&font).unwrap()).unwrap();
-        let hostile = dir.join("hostile.fontcraft");
+        let copy = dir.join("copy.glyphcraft");
+        std::fs::write(&copy, glyphcraft_engine::recovery::encode(&font).unwrap()).unwrap();
+        let hostile = dir.join("hostile.glyphcraft");
         std::fs::write(&hostile, "{\"format\": \"nothing of ours\"}").unwrap();
         let leftover = |key: &str, path: &PathBuf, original: Option<PathBuf>| Leftover {
             key: key.into(),
@@ -453,7 +453,7 @@ mod tests {
         t.frame_with(vec![egui::Event::WindowFocused(true)]);
         t.frames(2);
         assert!(!t.app.view.extensions.external.open, "the file's old state is not offered over the recovered work");
-        assert!(fontcraft_engine::cmd::external_changes::changed_on_disk(&t.app.session).is_empty());
+        assert!(glyphcraft_engine::cmd::external_changes::changed_on_disk(&t.app.session).is_empty());
         let review = t.ok("engine.execute", json!({"command": "file.reviewExternalChanges", "params": {}}));
         assert_eq!((review["changed"].as_bool(), review["saveNeedsForce"].as_bool()), (Some(false), Some(true)), "{review}");
         assert_eq!(t.app.session.font().unwrap().family_name, "Recovered");

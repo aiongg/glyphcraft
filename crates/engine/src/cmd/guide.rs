@@ -7,10 +7,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_geom::round_to_grid;
-use fontcraft_model::guide_follow::{self, Reference};
-use fontcraft_model::shown_metrics::{self, param_number, script_param};
-use fontcraft_model::{Font, Guide, LayerParts, MAX_COORDINATE, MAX_LAYER_GUIDES, Master, metric};
+use glyphcraft_geom::round_to_grid;
+use glyphcraft_model::guide_follow::{self, Reference};
+use glyphcraft_model::shown_metrics::{self, param_number, script_param};
+use glyphcraft_model::{Font, Guide, LayerParts, MAX_COORDINATE, MAX_LAYER_GUIDES, Master, metric};
 use serde_json::{Value, json};
 
 use super::common::grid;

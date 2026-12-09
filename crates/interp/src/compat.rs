@@ -31,8 +31,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use fontcraft_geom::variation::VariationModel;
-use fontcraft_model::{Font, Layer, Shape};
+use glyphcraft_geom::variation::VariationModel;
+use glyphcraft_model::{Font, Layer, Shape};
 
 use crate::designspace::{Designspace, variable_settings};
 use crate::params::{self, enforce_compatibility};
@@ -377,8 +377,8 @@ fn master_model(designspace: &Designspace) -> Option<VariationModel> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::plist::Value;
-    use fontcraft_model::{Anchor, Component, Instance, Layer, Node, NodeKind, Path, Shape};
+    use glyphcraft_model::plist::Value;
+    use glyphcraft_model::{Anchor, Component, Instance, Layer, Node, NodeKind, Path, Shape};
 
     use super::*;
     use crate::designspace::Location;
@@ -595,7 +595,7 @@ mod tests {
         for k in 0..2_000 {
             let mut setting = Instance { name: format!("VF {k}"), kind: Some("variable".into()), ..Instance::default() };
             if k % 2 == 0 {
-                setting.params.set(crate::params::DISABLE_MASTERS, Value::String(fontcraft_model::plist::Str::new("Black")));
+                setting.params.set(crate::params::DISABLE_MASTERS, Value::String(glyphcraft_model::plist::Str::new("Black")));
             }
             instances.push(setting);
         }

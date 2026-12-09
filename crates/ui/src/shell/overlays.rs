@@ -4,13 +4,13 @@
 //! The drawing is `canvas::overlays`.
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::model::MAX_COORDINATE;
-use fontcraft_tools::Selection;
-use fontcraft_tools::annotate::{SUB_TOOLS, sub_tool_id};
+use glyphcraft_engine::model::MAX_COORDINATE;
+use glyphcraft_tools::Selection;
+use glyphcraft_tools::annotate::{SUB_TOOLS, sub_tool_id};
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::canvas::overlays::{Indexes, Switches};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -193,7 +193,7 @@ pub(crate) fn switch<'a>(sw: &'a mut Switches, id: &str) -> Option<&'a mut bool>
     })
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let args = Args { id: &command.id, params: &command.params };
     if let Some(current) = switch(&mut app.overlays.switches, &command.id).map(|f| *f) {
         let on = args.toggle(current)?;
@@ -257,7 +257,7 @@ fn indexes(args: &Args<'_>, shown: &mut Indexes) -> Result<(), String> {
     Ok(())
 }
 
-fn beam(app: &mut FontCraftApp, args: &Args<'_>) -> Result<(), String> {
+fn beam(app: &mut GlyphCraftApp, args: &Args<'_>) -> Result<(), String> {
     let y = match args.params.get("y") {
         None | Some(Value::Null) => None,
         Some(v) => Some(v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| args.err("`y` must be a number"))?),
@@ -289,15 +289,15 @@ mod live_audit_tests {
     use craft::host::Host;
     use craft::menu::Node;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
     /// View › Audit › Live Audit fires `audit.toggleLiveAudit`, which switches live audit on and off.
     #[test]
     fn the_view_menu_has_the_live_audit_switch() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let view = app.catalog.menu.menus.iter().find(|m| m.title == "View").expect("the View menu");
         let audit = view
             .children

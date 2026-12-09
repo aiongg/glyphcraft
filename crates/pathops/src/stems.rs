@@ -28,7 +28,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_geom::{BezPath, CubicBez, Line, ParamCurve, ParamCurveExtrema, PathEl, PathSeg, Point, QuadBez, Shape, Vec2};
+use glyphcraft_geom::{BezPath, CubicBez, Line, ParamCurve, ParamCurveExtrema, PathEl, PathSeg, Point, QuadBez, Shape, Vec2};
 use kurbo::ParamCurveDeriv;
 
 /// Most stems reported for one outline.

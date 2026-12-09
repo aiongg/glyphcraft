@@ -1,6 +1,6 @@
-"""Compare the interpolatable masters FontCraft writes with fontmake's (M2.9).
+"""Compare the interpolatable masters GlyphCraft writes with fontmake's (M2.9).
 
-    fontcraft-cli compile SOURCE --format ttf-interpolatable --output-layout by-format --output-dir ours
+    glyphcraft-cli compile SOURCE --format ttf-interpolatable --output-layout by-format --output-dir ours
     (cd theirs && fontmake SOURCE -o ttf-interpolatable)
     python -I masters_check.py ours/master_ttf_interpolatable theirs/master_ttf_interpolatable
 

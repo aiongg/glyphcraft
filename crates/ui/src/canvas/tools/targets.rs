@@ -3,12 +3,12 @@
 use std::collections::BTreeSet;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::CommandSpec;
-use fontcraft_engine::params::TargetKind;
-use fontcraft_tools::{Scene, Selection};
+use glyphcraft_engine::CommandSpec;
+use glyphcraft_engine::params::TargetKind;
+use glyphcraft_tools::{Scene, Selection};
 use serde_json::{Map, Value, json};
 
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// Whether `spec`'s params doc names `param` among its parameters (not in its result, after `→`).
 pub(crate) fn takes_param(spec: &CommandSpec, param: &str) -> bool {
@@ -81,9 +81,9 @@ fn param_doc<'d>(doc: &'d str, key: &str) -> Option<&'d str> {
 }
 
 /// `command` with its targets filled from the selection, when it takes targets and was given no parameters.
-pub fn with_targets(app: &mut FontCraftApp, command: CommandRef) -> CommandRef {
+pub fn with_targets(app: &mut GlyphCraftApp, command: CommandRef) -> CommandRef {
     let empty = command.params.is_null() || command.params.as_object().is_some_and(Map::is_empty);
-    let Some(spec) = fontcraft_engine::find_command(&command.id) else { return command };
+    let Some(spec) = glyphcraft_engine::find_command(&command.id) else { return command };
     let hinting = command.id.starts_with("hint.ps.") || command.id.starts_with("hint.tt.");
     if !empty || (spec.targets.is_empty() && !hinting) {
         return command;
@@ -178,7 +178,7 @@ pub fn selection_targets(scene: &Scene, selection: &Selection, spec: &CommandSpe
 
 /// Where the selected extra nodes are, as `cornerComponent.add` takes them.
 pub fn selected_extra_nodes(scene: &Scene, selection: &Selection) -> Vec<[f64; 2]> {
-    let at = |&[s1, n1, s2, n2]: &[usize; 4]| fontcraft_tools::extra_nodes::extra_node_at(&scene.layer, (s1, n1), (s2, n2));
+    let at = |&[s1, n1, s2, n2]: &[usize; 4]| glyphcraft_tools::extra_nodes::extra_node_at(&scene.layer, (s1, n1), (s2, n2));
     selection.intersections.iter().filter_map(at).map(|e| [e.at.x, e.at.y]).collect()
 }
 
@@ -187,10 +187,10 @@ pub fn selected_extra_nodes(scene: &Scene, selection: &Selection) -> Vec<[f64; 2
 /// mirrors as `corners`, alone. Copy takes attachments without their nodes, Cut refuses them rather than cutting the
 /// whole layer, and the mirrors flip corners in place.
 fn corner_targets(scene: &Scene, selection: &Selection, id: &str, m: &mut Map<String, Value>) {
-    let hints: Vec<usize> = fontcraft_tools::attachment::items(scene, selection)
+    let hints: Vec<usize> = glyphcraft_tools::attachment::items(scene, selection)
         .into_iter()
         .filter_map(|item| match item {
-            fontcraft_tools::Item::Hint(i) => Some(i),
+            glyphcraft_tools::Item::Hint(i) => Some(i),
             _ => None,
         })
         .collect();
@@ -203,10 +203,10 @@ fn corner_targets(scene: &Scene, selection: &Selection, id: &str, m: &mut Map<St
         }
         "edit.copy" | "edit.cut" | "transform.mirrorHorizontal" | "transform.mirrorVertical" => {
             let picked = if id.starts_with("edit.") {
-                fontcraft_tools::attachment::copied_kind(scene, selection)
+                glyphcraft_tools::attachment::copied_kind(scene, selection)
             } else {
-                let corners = fontcraft_tools::attachment::selected_corners(scene, selection);
-                (!corners.is_empty()).then_some((fontcraft_tools::attachment::AttachmentKind::Corner, corners))
+                let corners = glyphcraft_tools::attachment::selected_corners(scene, selection);
+                (!corners.is_empty()).then_some((glyphcraft_tools::attachment::AttachmentKind::Corner, corners))
             };
             let Some((kind, list)) = picked else { return };
             for key in ["points", "segments", "shapes", "anchors", "guides", "annotations", "side"] {
@@ -240,7 +240,7 @@ pub fn selected_segments(scene: &Scene, selection: &Selection) -> Vec<(usize, us
     for shape in touched {
         let Some(path) = scene.path(shape) else { continue };
         let has = |node: usize| selection.points.contains(&(shape, node));
-        for seg in fontcraft_tools::segment::segments(shape, path) {
+        for seg in glyphcraft_tools::segment::segments(shape, path) {
             if (has(seg.start) && has(seg.end)) || seg.handles.iter().any(|&h| has(h)) {
                 out.push((shape, seg.end));
             }

@@ -16,8 +16,8 @@ use craft::ui::patterns::form_dialogs::{CustomContext, DialogFields, FieldValue}
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::text::TextField;
 use egui::{Response, Ui};
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::status::{MAX_STATUS_CODE, MAX_STATUS_DEFINITIONS, StatusDef, definitions};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::status::{MAX_STATUS_CODE, MAX_STATUS_DEFINITIONS, StatusDef, definitions};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field};
@@ -36,14 +36,14 @@ const MAX_NAME_CHARS: usize = 64;
 craft::ui::words! {
     /// The words of the Status Definitions dialog.
     pub struct StatusWords {
-        status: "fontcraftStatusDefinitions.status" = "Status {n}";
-        name: "fontcraftStatusDefinitions.name" = "Name";
-        code: "fontcraftStatusDefinitions.code" = "Code";
-        color: "fontcraftStatusDefinitions.color" = "Color";
-        default: "fontcraftStatusDefinitions.default" = "Default";
-        remove: "fontcraftStatusDefinitions.remove" = "Remove";
-        add: "fontcraftStatusDefinitions.add" = "Add Status";
-        none: "fontcraftStatusDefinitions.none" = "No statuses are defined.";
+        status: "glyphcraftStatusDefinitions.status" = "Status {n}";
+        name: "glyphcraftStatusDefinitions.name" = "Name";
+        code: "glyphcraftStatusDefinitions.code" = "Code";
+        color: "glyphcraftStatusDefinitions.color" = "Color";
+        default: "glyphcraftStatusDefinitions.default" = "Default";
+        remove: "glyphcraftStatusDefinitions.remove" = "Remove";
+        add: "glyphcraftStatusDefinitions.add" = "Add Status";
+        none: "glyphcraftStatusDefinitions.none" = "No statuses are defined.";
     }
 }
 
@@ -237,7 +237,7 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
                     {
                         edit = Some(Edit::Code(i, code as i64));
                     }
-                    let (picked, _) = color_cell(ui, &words.color, Some(e.color), ("fontcraftStatusDefinitions.color", i));
+                    let (picked, _) = color_cell(ui, &words.color, Some(e.color), ("glyphcraftStatusDefinitions.color", i));
                     if let Some(c) = picked {
                         edit = Some(Edit::Color(i, c));
                     }
@@ -245,7 +245,7 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
                     let mut on = e.is_default;
                     let side = SideLabel::new().layout(FieldLayout::After);
                     let _ =
-                        cx.labelled(ui, ("fontcraftStatusDefinitions.default", i), words.default.clone(), side, Checkbox::new(Bind::bound(&mut on)));
+                        cx.labelled(ui, ("glyphcraftStatusDefinitions.default", i), words.default.clone(), side, Checkbox::new(Bind::bound(&mut on)));
                     if on != e.is_default {
                         edit = Some(Edit::Default(i));
                     }
@@ -270,16 +270,16 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use fontcraft_engine::Session;
-    use fontcraft_engine::cmd::status::definitions;
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::cmd::status::definitions;
     use serde_json::json;
 
     use super::{Edit, Entry, apply};
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
     use crate::dialogs::form;
 
-    fn app() -> FontCraftApp {
-        FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
+    fn app() -> GlyphCraftApp {
+        GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
     }
 
     /// OK sends the list as the command takes it; the font then holds what the command alone would make. Cancel

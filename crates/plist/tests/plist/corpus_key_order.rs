@@ -1,20 +1,20 @@
 //! Diagnostic: are dictionary keys in reference-written `.glyphs` files sorted, and by which
-//! order? `FONTCRAFT_FILES` names a file that lists the files, one per line. `cargo test -p fontcraft-plist --test
+//! order? `GLYPHCRAFT_FILES` names a file that lists the files, one per line. `cargo test -p glyphcraft-plist --test
 //! corpus_key_order -- --ignored --nocapture`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use fontcraft_plist::Value;
+use glyphcraft_plist::Value;
 
 #[test]
-#[ignore = "diagnostic; needs FONTCRAFT_FILES"]
+#[ignore = "diagnostic; needs GLYPHCRAFT_FILES"]
 fn key_order() {
-    let Ok(list_path) = std::env::var("FONTCRAFT_FILES") else { return };
+    let Ok(list_path) = std::env::var("GLYPHCRAFT_FILES") else { return };
     let list = std::fs::read_to_string(list_path).unwrap();
     let (mut dicts, mut bytewise, mut caseless) = (0usize, 0usize, 0usize);
     let mut examples = Vec::new();
     for path in list.lines().filter(|l| !l.is_empty()) {
         let Ok(text) = std::fs::read_to_string(path) else { continue };
-        let Ok(doc) = fontcraft_plist::openstep::parse(&text) else { continue };
+        let Ok(doc) = glyphcraft_plist::openstep::parse(&text) else { continue };
         doc.root.visit(&mut |v| {
             if let Value::Dict(d) = v {
                 if d.len() < 2 {

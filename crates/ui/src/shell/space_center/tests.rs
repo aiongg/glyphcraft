@@ -4,13 +4,13 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::Layer;
-use fontcraft_textlayout::Charmap;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Layer;
+use glyphcraft_textlayout::Charmap;
 use serde_json::{Value, json};
 
 use super::text::{self, Context, Row, Token};
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 
 /// n, o, e, a, H drawn as rectangles and encoded; a.sc; o in the left group `round`, e in the right group `round`;
 /// a second master `Bold` whose layers are 300 units wider.
@@ -47,23 +47,23 @@ fn session() -> Session {
     s
 }
 
-fn app() -> FontCraftApp {
-    FontCraftApp::with_edit_tab(session(), Arc::new(Host::builder(APP).build()))
+fn app() -> GlyphCraftApp {
+    GlyphCraftApp::with_edit_tab(session(), Arc::new(Host::builder(APP).build()))
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) -> Result<Value, String> {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<Value, String> {
     app.run_now(Msg::Shell(CommandRef::with_params(id, params)), false)
 }
 
-fn ok(app: &mut FontCraftApp, id: &str, params: Value) {
+fn ok(app: &mut GlyphCraftApp, id: &str, params: Value) {
     shell(app, id, params).unwrap_or_else(|e| panic!("{id}: {e}"));
 }
 
-fn master(app: &FontCraftApp) -> String {
+fn master(app: &GlyphCraftApp) -> String {
     app.session.font().unwrap().masters[0].id.clone()
 }
 
-fn value(app: &FontCraftApp, glyph: &str, row: Row) -> f64 {
+fn value(app: &GlyphCraftApp, glyph: &str, row: Row) -> f64 {
     text::value(app.session.font().unwrap(), glyph, &master(app), row).unwrap()
 }
 

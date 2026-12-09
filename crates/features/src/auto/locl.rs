@@ -18,7 +18,7 @@
 use super::{AutoContext, AutoEntry, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
 use crate::source_map::EntryKind;
-use fontcraft_model::Features;
+use glyphcraft_model::Features;
 
 /// Most (script, language) pairs [`locl_languages`] returns.
 pub const MAX_LOCL_LANGUAGES: usize = 4_096;
@@ -338,7 +338,7 @@ fn statements(code: &str) -> impl Iterator<Item = &str> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::Snippet;
+    use glyphcraft_model::Snippet;
 
     use super::*;
     use crate::auto::AutoGlyph;

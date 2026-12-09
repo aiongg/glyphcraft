@@ -713,7 +713,7 @@ fn subset_os2(plan: &Plan, bytes: &[u8], code_points: &BTreeSet<u32>) -> Result<
     let d = Data::new(*b"OS/2", bytes);
     let version = d.u16(0)?;
     if plan.options.prune_unicode_ranges && bytes.len() >= 58 {
-        let used = fontcraft_compile::ranges::unicode_range_bits(code_points);
+        let used = glyphcraft_compile::ranges::unicode_range_bits(code_points);
         for word in 0..4usize {
             let old = d.u32(42 + 4 * word)?;
             let mut new = 0u32;
@@ -727,7 +727,7 @@ fn subset_os2(plan: &Plan, bytes: &[u8], code_points: &BTreeSet<u32>) -> Result<
         }
     }
     if plan.options.prune_codepage_ranges && version >= 1 && bytes.len() >= 86 {
-        let used = fontcraft_compile::ranges::code_page_bits(code_points);
+        let used = glyphcraft_compile::ranges::code_page_bits(code_points);
         let old = [d.u32(78)?, d.u32(82)?];
         let mut new = [0u32; 2];
         for (word, slot) in new.iter_mut().enumerate() {

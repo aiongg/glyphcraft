@@ -15,10 +15,10 @@
 use std::path::Path;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
-use super::{FontCraftApp, Msg};
+use super::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params;
 
@@ -133,7 +133,7 @@ impl FileQuestions {
 }
 
 /// The question the person's `command` asks, kept for its answer; `None` runs the command as given.
-pub fn ask(app: &mut FontCraftApp, command: &CommandRef) -> Option<Value> {
+pub fn ask(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<Value> {
     if app.view.file_questions.waiting.len() >= MAX_WAITING {
         return None;
     }
@@ -152,12 +152,12 @@ fn given<'a>(command: &'a CommandRef, key: &str) -> Option<&'a Value> {
 }
 
 /// The members of the collection a `file.open` names, when it names no `face` and there are several.
-fn members(app: &mut FontCraftApp, command: &CommandRef) -> Option<MembersQuestion> {
+fn members(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<MembersQuestion> {
     if given(command, "face").is_some() {
         return None;
     }
     let path = given(command, "path")?.as_str()?;
-    if !fontcraft_engine::cmd::collection::is_collection_file(Path::new(path)) {
+    if !glyphcraft_engine::cmd::collection::is_collection_file(Path::new(path)) {
         return None;
     }
     // A collection that cannot be listed goes to `file.open`, which says why it cannot be opened.
@@ -182,7 +182,7 @@ fn members(app: &mut FontCraftApp, command: &CommandRef) -> Option<MembersQuesti
 }
 
 /// What the save or export `command` would leave out that the document's file does not already.
-fn losses(app: &mut FontCraftApp, command: &CommandRef) -> Option<LossQuestion> {
+fn losses(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<LossQuestion> {
     if given(command, "strict").is_some() {
         return None;
     }
@@ -242,7 +242,7 @@ fn loss(entry: &Value) -> Loss {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     app.view.file_questions.prune(&app.session);
     let proceed = match params::string(p, "answer")? {
@@ -292,7 +292,7 @@ fn params_of(command: &CommandRef) -> Map<String, Value> {
 }
 
 /// Save Anyway: the command as it came, with the answer, on the document it was asked about.
-fn save(app: &mut FontCraftApp, q: LossQuestion, smart: Option<&str>) -> Result<(), String> {
+fn save(app: &mut GlyphCraftApp, q: LossQuestion, smart: Option<&str>) -> Result<(), String> {
     super::close::activate(app, q.doc)?;
     let mut given = params_of(&q.command);
     given.insert("strict".into(), json!(false));
@@ -306,7 +306,7 @@ fn save(app: &mut FontCraftApp, q: LossQuestion, smart: Option<&str>) -> Result<
 
 /// Opens each member chosen as its own document, at most [`super::files::MAX_OPENED`]. One that cannot be opened does
 /// not keep the others from opening; the last failure is reported.
-fn open_members(app: &mut FontCraftApp, q: &MembersQuestion, faces: &[u32]) -> Result<(), String> {
+fn open_members(app: &mut GlyphCraftApp, q: &MembersQuestion, faces: &[u32]) -> Result<(), String> {
     let mut failed = None;
     let mut seen = Vec::new();
     for face in faces {
@@ -324,12 +324,12 @@ fn open_members(app: &mut FontCraftApp, q: &MembersQuestion, faces: &[u32]) -> R
 }
 
 /// `ui.inspect`'s `fileQuestion`.
-pub fn inspect(app: &FontCraftApp, out: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     out.insert("fileQuestion".into(), state(app));
 }
 
 /// The question as `ui.inspect` reports it.
-pub fn state(app: &FontCraftApp) -> Value {
+pub fn state(app: &GlyphCraftApp) -> Value {
     let waiting = app.view.file_questions.waiting.len();
     match app.view.file_questions.first() {
         None => json!({ "open": false, "kind": null, "waiting": waiting }),

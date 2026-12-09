@@ -8,32 +8,32 @@ use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use egui::epaint::ColorMode;
 use egui::{Color32, LayerId, Painter, Pos2, Rect, Shape};
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::camera::Camera;
 use super::layers::PaintCx;
 use super::paint::{self, CanvasWords};
 use crate::app::models::canvas::{Placeholder, State};
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
-fn app() -> FontCraftApp {
-    FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
+fn app() -> GlyphCraftApp {
+    GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))
 }
 
-fn run(app: &mut FontCraftApp, id: &str, params: Value) {
+fn run(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::run(id, params));
     app.drain();
     assert!(app.status.is_empty(), "{id}: {}", app.status);
 }
 
-fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
     app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
     app.drain();
     assert!(app.status.is_empty(), "{id}: {}", app.status);
 }
 
-fn edit(app: &mut FontCraftApp, glyph: &str) {
+fn edit(app: &mut GlyphCraftApp, glyph: &str) {
     app.sent.push(Msg::View(ViewMsg::SelectGlyph(glyph.into())));
     app.drain();
 }
@@ -42,7 +42,7 @@ fn edit(app: &mut FontCraftApp, glyph: &str) {
 const RECT: Rect = Rect { min: Pos2::ZERO, max: Pos2 { x: 1280.0, y: 800.0 } };
 
 /// The shapes `layer` paints for `app`'s canvas, the view at the app's canvas view placed in [`RECT`].
-fn painted(app: &FontCraftApp, layer: fn(&PaintCx<'_>) -> Vec<Shape>) -> Vec<Shape> {
+fn painted(app: &GlyphCraftApp, layer: fn(&PaintCx<'_>) -> Vec<Shape>) -> Vec<Shape> {
     // Labels need the fonts, which a context has after its first pass.
     let ctx = egui::Context::default();
     ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
@@ -85,7 +85,7 @@ fn count(shapes: &[Shape], color: Color32) -> usize {
         .count()
 }
 
-fn components_app() -> FontCraftApp {
+fn components_app() -> GlyphCraftApp {
     let mut app = app();
     for name in ["base", "empty", "comp"] {
         run(&mut app, "glyph.newGlyph", json!({"name": name}));
@@ -148,13 +148,13 @@ fn the_selection_marks_components_and_anchors() {
     run(&mut app, "component.move", json!({"glyph": "A", "components": [3], "dx": 1000, "dy": 0}));
     let t = app.models.canvas_tokens.clone();
     let selection = super::tools::tokens::ToolTokens::standard().selection;
-    let wide = |app: &FontCraftApp| {
+    let wide = |app: &GlyphCraftApp| {
         painted(app, paint::components::shapes)
             .iter()
             .filter(|s| matches!(s, Shape::Path(p) if p.stroke.color == ColorMode::Solid(selection) && p.stroke.width == t.component_selected_width))
             .count()
     };
-    let fills = |app: &FontCraftApp| painted(app, paint::components::shapes).iter().filter(|s| matches!(s, Shape::Mesh(_))).count();
+    let fills = |app: &GlyphCraftApp| painted(app, paint::components::shapes).iter().filter(|s| matches!(s, Shape::Mesh(_))).count();
     assert_eq!((wide(&app), fills(&app)), (0, 3), "each component is filled lightly");
     assert!(labels(&painted(&app, paint::anchors::shapes)).is_empty(), "an unselected anchor shows no name");
 
@@ -195,7 +195,7 @@ fn handle_size_scales_nodes_and_extra_nodes_mark_crossings() {
     run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 200, "height": 200}));
     run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200}));
     edit(&mut app, "A");
-    let side = |app: &FontCraftApp| {
+    let side = |app: &GlyphCraftApp| {
         painted(app, paint::nodes::shapes)
             .iter()
             .find_map(|s| match s {
@@ -228,7 +228,7 @@ fn editing_the_background_tints_the_canvas_and_shows_the_foreground_behind() {
     run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 200, "height": 200}));
     edit(&mut app, "A");
     let t = app.models.canvas_tokens.clone();
-    let background_outlines = |app: &FontCraftApp| count(&painted(app, paint::background::shapes), t.background_outline);
+    let background_outlines = |app: &GlyphCraftApp| count(&painted(app, paint::background::shapes), t.background_outline);
     assert_eq!(background_outlines(&app), 0, "an empty background draws nothing");
 
     shell(&mut app, "path.editBackground", json!({}));
@@ -274,7 +274,7 @@ fn zoom_commands_place_font_points_on_screen() {
 fn a_scoped_metric_hides_its_line_in_glyphs_outside_the_scope() {
     let mut app = app();
     edit(&mut app, "A");
-    let lines = |app: &FontCraftApp| app.models.canvas.glyph.as_ref().unwrap().lines.clone();
+    let lines = |app: &GlyphCraftApp| app.models.canvas.glyph.as_ref().unwrap().lines.clone();
     let plain = lines(&app).len();
     assert!(plain >= 5, "the default metric lines: {plain}");
     run(&mut app, "font.metrics.add", json!({"category": "x-height", "name": "Small x", "scope": "name == 'B'"}));
@@ -293,7 +293,7 @@ fn a_greek_ascender_replaces_the_masters_line_in_a_greek_glyph() {
     app.session
         .edit("setup", |font| {
             let m = Arc::make_mut(&mut font.masters).first_mut().unwrap();
-            m.params.set("ascender", fontcraft_engine::model::plist::Value::String("greek: 705".into()));
+            m.params.set("ascender", glyphcraft_engine::model::plist::Value::String("greek: 705".into()));
             font.glyph_mut("A")?.info.script = Some("greek".into());
             Ok(())
         })
@@ -307,8 +307,8 @@ fn a_greek_ascender_replaces_the_masters_line_in_a_greek_glyph() {
     let font = app.session.font().unwrap();
     let scene = super::tools::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None).unwrap();
     assert!(scene.metric_lines.contains(&705.0) && !scene.metric_lines.contains(&800.0), "{:?}", scene.metric_lines);
-    let view = fontcraft_tools::View::default();
-    let s = fontcraft_tools::snap(&scene, &view, fontcraft_geom::Point::new(50.0, 703.0), &fontcraft_tools::Moving::default(), 4.0);
+    let view = glyphcraft_tools::View::default();
+    let s = glyphcraft_tools::snap(&scene, &view, glyphcraft_geom::Point::new(50.0, 703.0), &glyphcraft_tools::Moving::default(), 4.0);
     assert_eq!(s.point.y, 705.0, "a drag near 705 snaps to the Greek ascender");
 
     // A Latin glyph keeps the master's line.
@@ -372,7 +372,7 @@ fn the_active_master_colours_the_canvas_for_the_appearance_in_use() {
 fn a_drag_badge_is_painted_beside_the_pointer() {
     let mut app = app();
     edit(&mut app, "A");
-    app.tools.view.overlays = vec![fontcraft_tools::Overlay::Badge { at: fontcraft_geom::Point::new(0.0, 0.0), text: "x:30 y:-20".into() }];
+    app.tools.view.overlays = vec![glyphcraft_tools::Overlay::Badge { at: glyphcraft_geom::Point::new(0.0, 0.0), text: "x:30 y:-20".into() }];
     let shapes = painted(&app, super::badges::shapes);
     let t = super::tools::tokens::ToolTokens::standard();
     let boxes: Vec<Rect> =
@@ -388,13 +388,13 @@ fn a_drag_badge_is_painted_beside_the_pointer() {
     let mut view = app.view.canvas;
     view.rect = RECT;
     let top = app.models.canvas.glyph.as_ref().map_or(0.0, |g| g.ascender);
-    let pointer = Camera::new(view, top).to_screen(fontcraft_geom::Point::new(0.0, 0.0));
+    let pointer = Camera::new(view, top).to_screen(glyphcraft_geom::Point::new(0.0, 0.0));
     assert!(boxes[0].min.x > pointer.x && boxes[0].min.y > pointer.y, "{:?} {pointer:?}", boxes[0]);
 }
 
 /// Glyph A on three masters along Weight, its rectangle moving and widening; Medium shown with the Higher-Order
 /// Interpolation tool.
-fn interpolation_app() -> FontCraftApp {
+fn interpolation_app() -> GlyphCraftApp {
     let mut app = app();
     run(&mut app, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
     for _ in 0..2 {
@@ -408,15 +408,15 @@ fn interpolation_app() -> FontCraftApp {
     }
     edit(&mut app, "A");
     shell(&mut app, "view.selectMaster", json!({"master": 1}));
-    app.sent.push(Msg::View(ViewMsg::SelectTool(fontcraft_tools::hoi::ID)));
+    app.sent.push(Msg::View(ViewMsg::SelectTool(glyphcraft_tools::hoi::ID)));
     app.drain();
     let ascender = app.models.canvas.glyph.as_ref().unwrap().ascender;
     app.view.canvas = CanvasView::new(RECT, Point::new(350.0, ascender - 250.0), 0.8);
     app
 }
 
-fn pointer(app: &mut FontCraftApp, kind: fontcraft_tools::PointerKind, x: f64, y: f64) {
-    let ev = fontcraft_tools::PointerEvent::new(kind, x, y, fontcraft_tools::Modifiers::NONE);
+fn pointer(app: &mut GlyphCraftApp, kind: glyphcraft_tools::PointerKind, x: f64, y: f64) {
+    let ev = glyphcraft_tools::PointerEvent::new(kind, x, y, glyphcraft_tools::Modifiers::NONE);
     app.sent.push(Msg::Tool(crate::canvas::tools::ToolInput::Pointer(ev)));
     app.drain();
     assert!(app.status.is_empty(), "{}", app.status);
@@ -427,7 +427,7 @@ fn the_interpolation_tool_marks_the_layer_its_neighbours_and_the_paths_between()
     use super::hoi::tokens::HoiTokens;
     let mut app = interpolation_app();
     let t = HoiTokens::standard();
-    let diamonds = |app: &FontCraftApp| {
+    let diamonds = |app: &GlyphCraftApp| {
         let shapes = painted(app, super::hoi::shapes);
         [count(&shapes, t.below), count(&shapes, t.here), count(&shapes, t.above)]
     };
@@ -449,15 +449,15 @@ fn the_interpolation_tool_marks_the_layer_its_neighbours_and_the_paths_between()
 
 #[test]
 fn a_dragged_knob_bends_the_path_and_the_context_menu_sets_the_type() {
-    use fontcraft_tools::PointerKind::{Down, Drag, Up};
-    use fontcraft_tools::hoi::Kind;
+    use glyphcraft_tools::PointerKind::{Down, Drag, Up};
+    use glyphcraft_tools::hoi::Kind;
 
     use super::hoi::tokens::HoiTokens;
     use crate::app::context_menu::{INTERPOLATION, Space, invoke_choice, open_canvas};
     let mut app = interpolation_app();
     let t = HoiTokens::standard();
-    let spans = |app: &FontCraftApp| app.models.canvas.hoi.clone().unwrap().spans;
-    let at = spans(&app).iter().position(|s| s.toward == fontcraft_tools::hoi::Toward::Down && s.node == 0).unwrap();
+    let spans = |app: &GlyphCraftApp| app.models.canvas.hoi.clone().unwrap().spans;
+    let at = spans(&app).iter().position(|s| s.toward == glyphcraft_tools::hoi::Toward::Down && s.node == 0).unwrap();
     let knob = spans(&app)[at].knobs[0];
     pointer(&mut app, Down, knob.x, knob.y);
     pointer(&mut app, Drag, knob.x + 20.0, knob.y + 60.0);
@@ -484,7 +484,7 @@ fn a_dragged_knob_bends_the_path_and_the_context_menu_sets_the_type() {
 
 /// Glyph `_part.bar` with a Width property from 200 to 600 and an anchor of that name at the bar's end; A holds a square
 /// (shape 0) and a component of it at Width 400 (shape 1). One point per unit on screen.
-fn smart_app() -> FontCraftApp {
+fn smart_app() -> GlyphCraftApp {
     let mut app = app();
     run(&mut app, "glyph.newGlyph", json!({"name": "_part.bar"}));
     let wide = app.session.execute("layers.addBackupLayer", &json!({"glyphs": ["_part.bar"], "name": "Wide"})).unwrap();
@@ -504,7 +504,7 @@ fn smart_app() -> FontCraftApp {
     app
 }
 
-fn drag(app: &mut FontCraftApp, from: [f64; 2], to: [f64; 2]) {
+fn drag(app: &mut GlyphCraftApp, from: [f64; 2], to: [f64; 2]) {
     let events = json!([
         {"kind": "down", "x": from[0], "y": from[1]},
         {"kind": "drag", "x": to[0], "y": to[1]},
@@ -515,7 +515,7 @@ fn drag(app: &mut FontCraftApp, from: [f64; 2], to: [f64; 2]) {
     assert!(app.status.is_empty(), "{}", app.status);
 }
 
-fn layer_a(app: &FontCraftApp) -> fontcraft_engine::model::Layer {
+fn layer_a(app: &GlyphCraftApp) -> glyphcraft_engine::model::Layer {
     app.session.font().unwrap().glyph("A").unwrap().layers[0].clone()
 }
 
@@ -528,15 +528,15 @@ fn a_smart_handle_drag_equals_the_command() {
     assert_eq!(count(&painted(&app, super::smart::shapes), grey), 0, "nothing is selected");
     shell(&mut app, "selection.set", json!({"shapes": [1]}));
     assert_eq!(count(&painted(&app, super::smart::shapes), grey), 1);
-    assert_eq!(app.tools.view.marks.handles, [fontcraft_geom::Point::new(400.0, 50.0)]);
-    let undo = |app: &FontCraftApp| app.session.inspect()["documents"][0]["undo"].as_array().map_or(0, Vec::len);
+    assert_eq!(app.tools.view.marks.handles, [glyphcraft_geom::Point::new(400.0, 50.0)]);
+    let undo = |app: &GlyphCraftApp| app.session.inspect()["documents"][0]["undo"].as_array().map_or(0, Vec::len);
     let steps = undo(&app);
     drag(&mut app, [400.0, 50.0], [500.0, 50.0]);
     let mut headless = smart_app();
     run(&mut headless, "smartComponent.setValue", json!({"glyph": "A", "component": 1, "property": "Width", "value": 500}));
     assert_eq!(layer_a(&app).shapes, layer_a(&headless).shapes);
     assert_eq!(undo(&app), steps + 1);
-    assert_eq!(app.tools.view.marks.handles, [fontcraft_geom::Point::new(500.0, 50.0)], "the handle follows");
+    assert_eq!(app.tools.view.marks.handles, [glyphcraft_geom::Point::new(500.0, 50.0)], "the handle follows");
 }
 
 /// The box of a smart component: its right knob sets Width, and its top knob, without a Height property, does nothing.
@@ -545,7 +545,7 @@ fn a_smart_handle_drag_equals_the_command() {
 fn box_knobs_set_the_size_properties() {
     let mut app = smart_app();
     let t = super::tools::tokens::ToolTokens::standard();
-    let drawn = |app: &FontCraftApp| count(&painted(app, super::bounding_box::shapes), t.bounding_box);
+    let drawn = |app: &GlyphCraftApp| count(&painted(app, super::bounding_box::shapes), t.bounding_box);
     shell(&mut app, "selection.set", json!({"shapes": [1]}));
     assert_eq!(drawn(&app), 0);
     shell(&mut app, "view.showBoundingBox", json!({"on": true}));
@@ -562,7 +562,7 @@ fn box_knobs_set_the_size_properties() {
     app.drain();
     let origin = painted(&app, super::bounding_box::shapes);
     assert_eq!((count(&origin, t.bounding_box), count(&origin, t.transform_origin)), (0, 3), "the Rotate tool shows its fixed point");
-    let at = |app: &FontCraftApp| app.tools.view.marks.origin.map(|o| (o.at.x, o.at.y));
+    let at = |app: &GlyphCraftApp| app.tools.view.marks.origin.map(|o| (o.at.x, o.at.y));
     assert_eq!(at(&app), Some((250.0, 50.0)));
     shell(&mut app, "transform.setOrigin", json!({"point": [10, 20]}));
     assert_eq!(at(&app), Some((10.0, 20.0)), "the placed point");
@@ -575,7 +575,7 @@ fn box_knobs_set_the_size_properties() {
 #[test]
 fn info_for_selection_opens_the_smart_settings() {
     let mut app = smart_app();
-    let panel = |app: &FontCraftApp| {
+    let panel = |app: &GlyphCraftApp| {
         app.view.workspace.layout().panel_state(&crate::shell::dock::PanelId::SelectionInfo) != craft::behavior::dock::PanelState::Hidden
     };
     shell(&mut app, "edit.infoForSelection", json!({"open": false}));
@@ -615,12 +615,12 @@ fn a_selected_anchor_shows_its_mark_cloud() {
     let parts = app.tools.view.cloud.parts.clone();
     assert_eq!(parts.iter().map(|p| (p.item, p.at)).collect::<Vec<_>>(), [(None, [150.0, 700.0])]);
     let outline = &parts[0].shape.outline;
-    assert_eq!(outline.elements().iter().filter(|e| matches!(e, fontcraft_geom::PathEl::MoveTo(_))).count(), 3, "three marks have _top");
+    assert_eq!(outline.elements().iter().filter(|e| matches!(e, glyphcraft_geom::PathEl::MoveTo(_))).count(), 3, "three marks have _top");
     let starts: Vec<f64> = outline
         .elements()
         .iter()
         .filter_map(|e| match e {
-            fontcraft_geom::PathEl::MoveTo(p) => Some(p.x),
+            glyphcraft_geom::PathEl::MoveTo(p) => Some(p.x),
             _ => None,
         })
         .collect();

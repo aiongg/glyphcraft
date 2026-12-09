@@ -8,9 +8,9 @@
 //! Indexes are kept, not positions, so on another master the nodes with the same indexes are
 //! selected; entries a file holds in another shape are skipped, never an error.
 
-use fontcraft_model::fc_keys::STORED_SELECTIONS;
-use fontcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
-use fontcraft_model::{Font, MAX_NAME_LEN};
+use glyphcraft_model::fc_keys::STORED_SELECTIONS;
+use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
+use glyphcraft_model::{Font, MAX_NAME_LEN};
 use serde_json::{Map, json};
 
 use super::*;
@@ -162,7 +162,7 @@ pub struct Mapped {
 }
 
 /// Maps `s` onto `parts` by index (nodes, components) and by name (anchors).
-pub fn map_onto(s: &Stored, parts: fontcraft_model::LayerParts) -> Mapped {
+pub fn map_onto(s: &Stored, parts: glyphcraft_model::LayerParts) -> Mapped {
     let mut m = Mapped::default();
     for &(shape, node) in &s.nodes {
         if parts.node(shape, node).is_some() {

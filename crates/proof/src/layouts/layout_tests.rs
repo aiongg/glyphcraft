@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_compile::{Flavour, HintingOptions, Options, compile, compile_ttf};
-use fontcraft_model::{Font, Path, Shape, Snippet};
+use glyphcraft_compile::{Flavour, HintingOptions, Options, compile, compile_ttf};
+use glyphcraft_model::{Font, Path, Shape, Snippet};
 
 use crate::font::{self, Face};
 use crate::page::{self, Document, Ink, Item};

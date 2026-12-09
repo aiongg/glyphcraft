@@ -1,9 +1,9 @@
-//! The native `.fontcraft` format (L3).
+//! The native `.glyphcraft` format (L3).
 //!
-//! A `.fontcraft` file is UTF-8 JSON:
+//! A `.glyphcraft` file is UTF-8 JSON:
 //! ```json
-//! { "format": "fontcraft", "version": 1, "generator": "FontCraft 0.0.1",
-//!   "font": { …fontcraft_model::Font… } }
+//! { "format": "glyphcraft", "version": 1, "generator": "GlyphCraft 0.0.1",
+//!   "font": { …glyphcraft_model::Font… } }
 //! ```
 //! It is lossless for everything in the model: keys this version does not know are kept in each
 //! struct's `extra` map and written back. Readers reject a `version` newer than they support and
@@ -22,7 +22,7 @@ pub mod project;
 mod v1;
 pub mod written;
 
-use fontcraft_model::Font;
+use glyphcraft_model::Font;
 use serde::Deserialize;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -30,21 +30,21 @@ pub use atomic::write_atomic;
 
 /// The version this build writes. Older versions are upgraded on load, one step at a time.
 pub const VERSION: u32 = 3;
-pub const FORMAT: &str = "fontcraft";
-pub const EXTENSION: &str = "fontcraft";
+pub const FORMAT: &str = "glyphcraft";
+pub const EXTENSION: &str = "glyphcraft";
 /// Largest file [`load`] accepts (a guard against hostile input).
 pub const MAX_BYTES: usize = 512 << 20;
 
 #[derive(Debug, thiserror::Error)]
 pub enum FormatError {
-    #[error("not a FontCraft file: {0}")]
-    NotFontcraft(String),
-    #[error("this file was written by a newer FontCraft (format version {found}; this build reads up to {supported})")]
+    #[error("not a GlyphCraft file: {0}")]
+    NotGlyphcraft(String),
+    #[error("this file was written by a newer GlyphCraft (format version {found}; this build reads up to {supported})")]
     TooNew { found: u32, supported: u32 },
     #[error("the file is too large ({0} bytes)")]
     TooLarge(usize),
     #[error("the font in the file is not valid: {0}")]
-    Invalid(#[from] fontcraft_model::ModelError),
+    Invalid(#[from] glyphcraft_model::ModelError),
     #[error("cannot write the file: {0}")]
     Encode(String),
     #[error("{0}")]
@@ -63,10 +63,10 @@ struct FileIn<'a> {
     font: Option<&'a serde_json::value::RawValue>,
 }
 
-/// The bytes of a `.fontcraft` file holding `font`.
+/// The bytes of a `.glyphcraft` file holding `font`.
 pub fn save(font: &Font) -> Result<Vec<u8>, FormatError> {
     let value = serde_json::to_value(font).map_err(|e| FormatError::Encode(e.to_string()))?;
-    let generator = serde_json::Value::String(format!("FontCraft {}", env!("CARGO_PKG_VERSION")));
+    let generator = serde_json::Value::String(format!("GlyphCraft {}", env!("CARGO_PKG_VERSION")));
     // The header first, by hand, so a reader sees the format and version at the top.
     let mut out = format!("{{\n  \"format\": \"{FORMAT}\",\n  \"version\": {VERSION},\n  \"generator\": {generator},\n  \"font\": ");
     layout::write(&mut out, &value, 1);
@@ -75,7 +75,7 @@ pub fn save(font: &Font) -> Result<Vec<u8>, FormatError> {
     Ok(if font.source.compressed { gzip::compress(out.as_bytes()) } else { out.into_bytes() })
 }
 
-/// Reads a `.fontcraft` file and checks the font it holds.
+/// Reads a `.glyphcraft` file and checks the font it holds.
 pub fn load(bytes: &[u8]) -> Result<Font, FormatError> {
     if bytes.len() > MAX_BYTES {
         return Err(FormatError::TooLarge(bytes.len()));
@@ -88,15 +88,15 @@ pub fn load(bytes: &[u8]) -> Result<Font, FormatError> {
     } else {
         bytes
     };
-    let file: FileIn = serde_json::from_slice(bytes).map_err(|e| FormatError::NotFontcraft(e.to_string()))?;
+    let file: FileIn = serde_json::from_slice(bytes).map_err(|e| FormatError::NotGlyphcraft(e.to_string()))?;
     if file.format != FORMAT {
-        return Err(FormatError::NotFontcraft(format!("the `format` key is `{}`, expected `{FORMAT}`", file.format)));
+        return Err(FormatError::NotGlyphcraft(format!("the `format` key is `{}`, expected `{FORMAT}`", file.format)));
     }
     if file.version > VERSION {
         return Err(FormatError::TooNew { found: file.version, supported: VERSION });
     }
-    let raw = file.font.ok_or_else(|| FormatError::NotFontcraft("the file has no `font`".into()))?.get();
-    let bad = |e: serde_json::Error| FormatError::NotFontcraft(e.to_string());
+    let raw = file.font.ok_or_else(|| FormatError::NotGlyphcraft("the file has no `font`".into()))?.get();
+    let bad = |e: serde_json::Error| FormatError::NotGlyphcraft(e.to_string());
     let font = match file.version {
         0 | 1 => serde_json::from_str::<v1::Font>(raw).map_err(bad)?.upgrade(),
         _ => serde_json::from_str::<Font>(raw).map_err(bad)?,
@@ -114,7 +114,7 @@ pub fn load(bytes: &[u8]) -> Result<Font, FormatError> {
 /// it as the font's `.glyphs` format version counts it, which for anything but version 4 is 0
 /// outside, 0.5 centred, 1 inside. An expression that is not a plain number is kept.
 fn upgrade_stroke_positions(font: &mut Font) {
-    use fontcraft_model::{Dimension, Shape};
+    use glyphcraft_model::{Dimension, Shape};
     let convert = |d: &mut Option<Dimension>| match d {
         Some(Dimension::Number(p)) => *p = 1.0 - 2.0 * *p,
         Some(Dimension::Expression(e)) => {
@@ -154,7 +154,7 @@ fn upgrade_stroke_positions(font: &mut Font) {
         }
         std::sync::Arc::new(g)
     });
-    font.glyphs = fontcraft_model::GlyphTable::from_glyphs(glyphs.collect());
+    font.glyphs = glyphcraft_model::GlyphTable::from_glyphs(glyphs.collect());
 }
 
 /// Whether `bytes` are a gzip-compressed file (a compressed native file starts this way).
@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn a_version_2_file_has_its_stroke_positions_converted() {
-        use fontcraft_model::{Dimension, Glyph, Layer, Node, NodeKind, Path, Shape};
+        use glyphcraft_model::{Dimension, Glyph, Layer, Node, NodeKind, Path, Shape};
         let mut font = Font::new("Strokes");
         let master = font.masters.first().map(|m| m.id.clone()).unwrap();
         let mut path = Path::new(false, vec![Node::new(0.0, 0.0, NodeKind::Line), Node::new(100.0, 0.0, NodeKind::Line)]);
@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn stems_guides_zones_and_instance_fields_round_trip() {
-        use fontcraft_model::{AlignmentZone, Guide, Instance, NameParts, NumberDef, StemDef, StyleClass};
+        use glyphcraft_model::{AlignmentZone, Guide, Instance, NameParts, NumberDef, StemDef, StyleClass};
         use std::sync::Arc;
         let mut font = Font::new("Typed");
         font.stems = Arc::new(vec![
@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn designspace_axis_fields_round_trip() {
-        use fontcraft_model::{Axis, AxisLabel, AxisRange, LangName};
+        use glyphcraft_model::{Axis, AxisLabel, AxisRange, LangName};
         use std::sync::Arc;
         let mut font = Font::new("Axes");
         let de = |n: &str| LangName { language: "de".into(), name: n.into() };
@@ -280,8 +280,8 @@ mod tests {
 
     #[test]
     fn glyph_metadata_round_trips() {
-        use fontcraft_model::plist::{Dict, Value};
-        use fontcraft_model::{ColorLabel, PartProperty, UserData};
+        use glyphcraft_model::plist::{Dict, Value};
+        use glyphcraft_model::{ColorLabel, PartProperty, UserData};
         let mut font = Font::new("Meta");
         {
             let mut a = font.glyph_mut("A").unwrap();
@@ -323,7 +323,7 @@ mod tests {
 
     #[test]
     fn kerning_context_feature_labels_and_groups_round_trip() {
-        use fontcraft_model::{Group, KernContext, Localized, Snippet};
+        use glyphcraft_model::{Group, KernContext, Localized, Snippet};
         use std::sync::Arc;
         let mut font = Font::new("Features");
         Arc::make_mut(&mut font.kerning).context.push(KernContext { context: "A V | T".into(), values: vec![("m01".into(), -12.5)] });
@@ -347,8 +347,8 @@ mod tests {
 
     #[test]
     fn layer_data_round_trips() {
-        use fontcraft_model::plist::{Dict, Value};
-        use fontcraft_model::{
+        use glyphcraft_model::plist::{Dict, Value};
+        use glyphcraft_model::{
             Anchor, Annotation, AxisRule, Background, ColorLabel, Extra, Family, Guide, Hint, Image, Layer, PaletteEntry, Path, Shape, SmartPole,
             Transform, UserData,
         };
@@ -405,18 +405,18 @@ mod tests {
 
     #[test]
     fn newer_and_foreign_files_are_rejected_with_a_reason() {
-        assert!(matches!(load(br#"{"format":"fontcraft","version":99,"font":{}}"#), Err(FormatError::TooNew { found: 99, .. })));
-        assert!(matches!(load(br#"{"format":"other","version":1}"#), Err(FormatError::NotFontcraft(_))));
-        assert!(matches!(load(b"\x00\x01\x00\x00"), Err(FormatError::NotFontcraft(_))));
-        assert!(matches!(load(b"[1,2,3]"), Err(FormatError::NotFontcraft(_))));
-        assert!(matches!(load(br#"{"format":"fontcraft","version":1}"#), Err(FormatError::NotFontcraft(_))));
+        assert!(matches!(load(br#"{"format":"glyphcraft","version":99,"font":{}}"#), Err(FormatError::TooNew { found: 99, .. })));
+        assert!(matches!(load(br#"{"format":"other","version":1}"#), Err(FormatError::NotGlyphcraft(_))));
+        assert!(matches!(load(b"\x00\x01\x00\x00"), Err(FormatError::NotGlyphcraft(_))));
+        assert!(matches!(load(b"[1,2,3]"), Err(FormatError::NotGlyphcraft(_))));
+        assert!(matches!(load(br#"{"format":"glyphcraft","version":1}"#), Err(FormatError::NotGlyphcraft(_))));
     }
 
     #[test]
     fn a_version_1_file_is_upgraded() {
         // Written by the M0 build: fixed master metrics, layers without ids, matrix transforms,
         // unknown keys beside known ones.
-        let v1 = br#"{"format":"fontcraft","version":1,"generator":"FontCraft 0.0.1","font":{
+        let v1 = br#"{"format":"glyphcraft","version":1,"generator":"GlyphCraft 0.0.1","font":{
             "family_name":"Old","units_per_em":1000,"version_major":1,"version_minor":0,"fromTheFuture":{"k":[1,true,null,2.5]},
             "masters":[{"id":"m01","name":"Regular","ascender":800,"cap_height":700,"x_height":500,"descender":-200}],
             "glyphs":[{"name":"A","unicodes":[65],"layers":[{"master":"m01","width":600,
@@ -424,16 +424,16 @@ mod tests {
               {"name":"B","layers":[{"master":"m01","width":600,"shapes":[{"component":{"glyph":"A","transform":[1,0,0,1,10,0]}}],"anchors":[{"name":"top","x":1,"y":2}]}]}]}}"#;
         let font = load(v1).unwrap();
         let m = font.default_master().unwrap();
-        assert_eq!(font.metric_pos(m, fontcraft_model::metric::X_HEIGHT, 0.0), 500.0);
+        assert_eq!(font.metric_pos(m, glyphcraft_model::metric::X_HEIGHT, 0.0), 500.0);
         let a = font.glyph("A").unwrap();
         assert_eq!(a.layers[0].id, "m01");
         assert!(a.layer("m01").is_some());
-        let fontcraft_model::Shape::Path(p) = &a.layers[0].shapes[0] else { panic!() };
-        assert_eq!(p.nodes[0].info.extra.get(fontcraft_model::Family::Native, "name").and_then(|v| v.as_str()), Some("start"));
+        let glyphcraft_model::Shape::Path(p) = &a.layers[0].shapes[0] else { panic!() };
+        assert_eq!(p.nodes[0].info.extra.get(glyphcraft_model::Family::Native, "name").and_then(|v| v.as_str()), Some("start"));
         let b = font.glyph("B").unwrap();
-        let fontcraft_model::Shape::Component(c) = &b.layers[0].shapes[0] else { panic!() };
-        assert_eq!(c.transform, fontcraft_model::Transform::Matrix([1.0, 0.0, 0.0, 1.0, 10.0, 0.0]));
-        assert!(font.extra.get(fontcraft_model::Family::Native, "fromTheFuture").is_some());
+        let glyphcraft_model::Shape::Component(c) = &b.layers[0].shapes[0] else { panic!() };
+        assert_eq!(c.transform, glyphcraft_model::Transform::Matrix([1.0, 0.0, 0.0, 1.0, 10.0, 0.0]));
+        assert!(font.extra.get(glyphcraft_model::Family::Native, "fromTheFuture").is_some());
         // Saved again, it is a current file that loads to the same font.
         let again = save(&font).unwrap();
         assert!(String::from_utf8_lossy(&again).contains(&format!("\"version\": {VERSION}")));
@@ -466,7 +466,7 @@ mod tests {
 
     #[test]
     fn node_interpolation_curves_round_trip_and_bad_ones_are_refused() {
-        use fontcraft_model::{Glyph, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming, Layer, Node, NodeInfo, NodeKind, Path, Rare, Shape};
+        use glyphcraft_model::{Glyph, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming, Layer, Node, NodeInfo, NodeKind, Path, Rare, Shape};
         let mut font = Font::new("Curves");
         let master = font.masters.first().map(|m| m.id.clone()).unwrap();
         let curves = [
@@ -476,7 +476,7 @@ mod tests {
         ];
         let nodes = [(500.0, 0.0), (300.0, 700.0), (100.0, 0.0)].into_iter().zip(curves).map(|((x, y), curve)| {
             let mut n = Node::new(x, y, NodeKind::Line);
-            let hoi = fontcraft_model::Hoi(vec![
+            let hoi = glyphcraft_model::Hoi(vec![
                 HoiAxis { axis: "wght".into(), curve },
                 HoiAxis { axis: "wdth".into(), curve: HoiCurve::Rotation { center: Some(HoiCenter::Auto), direction: None } },
             ]);
@@ -505,7 +505,7 @@ mod tests {
 
     #[test]
     fn a_bitmap_strike_round_trips_and_a_damaged_one_is_rejected() {
-        use fontcraft_model::{BitmapStrike, StrikeGlyph, StrikeProperty, StrikeValue};
+        use glyphcraft_model::{BitmapStrike, StrikeGlyph, StrikeProperty, StrikeValue};
         let mut font = Font::new("Strikes");
         let mut strike = BitmapStrike::new(12, 1);
         strike.name = "-Test-Strikes-Medium-R-Normal--12-120-75-75-C-80-ISO10646-1".into();
@@ -538,6 +538,6 @@ mod tests {
         let text = String::from_utf8(bytes).unwrap();
         let damaged = text.replacen("\"/4CBAACA\"", "\"/4CBAAA=\"", 1);
         assert_ne!(damaged, text, "the test edits the stored pixels");
-        assert!(matches!(load(damaged.as_bytes()), Err(FormatError::Invalid(fontcraft_model::ModelError::BadStrike { .. }))));
+        assert!(matches!(load(damaged.as_bytes()), Err(FormatError::Invalid(glyphcraft_model::ModelError::BadStrike { .. }))));
     }
 }

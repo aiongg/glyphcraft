@@ -16,8 +16,8 @@
 //! - After the edit every matched layer must have the edited layer's shapes and node types again;
 //!   otherwise, as when one layer refuses the edit, the whole edit is refused.
 
-use fontcraft_interp::labels::layer_title;
-use fontcraft_model::{Font, Layer, LayerPartsMut, LayerSide, Shape};
+use glyphcraft_interp::labels::layer_title;
+use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, Shape};
 use serde_json::{Value, json};
 
 use super::{Sig, signature};
@@ -159,7 +159,7 @@ fn message(e: EngineError) -> String {
 }
 
 /// The path at `shape` of a matched layer.
-pub(super) fn path_at<'a>(parts: &'a mut LayerPartsMut, shape: usize) -> std::result::Result<&'a mut fontcraft_model::Path, String> {
+pub(super) fn path_at<'a>(parts: &'a mut LayerPartsMut, shape: usize) -> std::result::Result<&'a mut glyphcraft_model::Path, String> {
     match parts.shapes.get_mut(shape) {
         Some(Shape::Path(path)) => Ok(path),
         _ => Err(format!("shape {shape} is not a path")),

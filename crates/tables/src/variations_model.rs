@@ -7,9 +7,9 @@
 //!
 //! - [`build_hvar`] follows `varLib.hvar`: each glyph's advance deltas are read straight from
 //!   the left and right phantom points of its `gvar` tuples, one delta per tuple region, and
-//!   stored through the compiler's own `HVAR` builder ([`fontcraft_compile::var::hvar`]).
+//!   stored through the compiler's own `HVAR` builder ([`glyphcraft_compile::var::hvar`]).
 //! - [`describe_model`] follows `varLib.models.main`: the master order and supports of
-//!   `VariationModel`, computed by [`fontcraft_geom::variation::VariationModel`].
+//!   `VariationModel`, computed by [`glyphcraft_geom::variation::VariationModel`].
 //! - [`plot`] draws what `varLib.plot` draws, as SVG instead of a window.
 //! - [`plan_avar`] follows `varLib.avar.plan`: measurements of the font at sampled locations
 //!   (`measureWeight`, `measureWidth`, `measureSlant`) and the planner's interpolation.
@@ -30,8 +30,8 @@ pub use hvar::{HvarBuild, HvarOptions, TableAction, build_hvar_with};
 pub use plan::{AxisPlan, AxisPlanResult, DEFAULT_SAMPLES, MAX_PLAN_VALUES, MAX_SAMPLES, PlanOptions, PlanResult, plan_avar_with};
 pub use plot::{PlotPanel, font_panels, plan_plot, plot_font, plot_panels, plot_with};
 
-/// Most master locations one model takes ([`fontcraft_geom::variation::MAX_MASTERS`]).
-pub const MAX_MODEL_MASTERS: usize = fontcraft_geom::variation::MAX_MASTERS;
+/// Most master locations one model takes ([`glyphcraft_geom::variation::MAX_MASTERS`]).
+pub const MAX_MODEL_MASTERS: usize = glyphcraft_geom::variation::MAX_MASTERS;
 
 /// The font with an `HVAR` table built from the `gvar` phantom points, replacing an old one, and
 /// a `VVAR` table too when the font has `vmtx`.
@@ -55,7 +55,7 @@ pub struct ModelSupport {
 /// Axes are numbered in the order they first appear in `locations`; that order breaks ties
 /// between masters, as fontTools' sorted axis names do, so callers list the axes in that order.
 pub fn describe_model(locations: &[Vec<(Tag, f64)>]) -> Result<Vec<ModelSupport>> {
-    use fontcraft_geom::variation::{VariationError, VariationModel};
+    use glyphcraft_geom::variation::{VariationError, VariationModel};
     if locations.len() > MAX_MODEL_MASTERS {
         return Err(TablesError::TooLarge { what: "the number of master locations", limit: MAX_MODEL_MASTERS });
     }
@@ -176,5 +176,5 @@ pub(crate) fn fmt_g(v: f64) -> String {
     if v == 0.0 {
         return "0".into();
     }
-    fontcraft_decompile::type1::fmt_g(v, 6)
+    glyphcraft_decompile::type1::fmt_g(v, 6)
 }

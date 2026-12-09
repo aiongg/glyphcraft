@@ -9,11 +9,11 @@ use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::Fixture;
 use egui::Modifiers;
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::{Props, show};
-use crate::app::{APP, FontCraftApp, Msg};
+use crate::app::{APP, GlyphCraftApp, Msg};
 use crate::shell::glyph_info::{Column, search_names};
 
 fn command(params: Value) -> Msg {
@@ -26,7 +26,7 @@ fn glyph_names(session: &Session) -> Vec<String> {
 
 #[test]
 fn glyph_info_shows_the_search_selects_rows_and_adds_them_as_the_command_does() {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(command(json!({"query": "zhe", "sortBy": "unicode"})));
     app.drain();
     assert!(app.status.is_empty(), "{}", app.status);
@@ -48,7 +48,7 @@ fn glyph_info_shows_the_search_selects_rows_and_adds_them_as_the_command_does() 
     });
     fixture.settle();
     let row = |fixture: &Fixture, i: usize| fixture.by_label(&expected[i]).unwrap_or_else(|| panic!("row {}", expected[i]));
-    let selected = |app: &Rc<RefCell<FontCraftApp>>| app.borrow().view.glyph_info.selected.clone();
+    let selected = |app: &Rc<RefCell<GlyphCraftApp>>| app.borrow().view.glyph_info.selected.clone();
 
     let first = row(&fixture, 0);
     fixture.click(&first).settle();

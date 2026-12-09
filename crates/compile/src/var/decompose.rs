@@ -10,8 +10,8 @@
 //! composites stay composites, as the oracles write them (`docs/plans/M9.md` § 7 question 4,
 //! decided).
 
-use fontcraft_interp::{Designspace, GlyphSources};
-use fontcraft_model::{Font, ResolvedGlyph, Shape, param_flag};
+use glyphcraft_interp::{Designspace, GlyphSources};
+use glyphcraft_model::{Font, ResolvedGlyph, Shape, param_flag};
 
 /// The font parameter that decomposes every composite of a variable font.
 pub const DECOMPOSE_COMPONENTS: &str = "Decompose Components in Variable Font";
@@ -52,7 +52,7 @@ pub fn decompose_reason(font: &Font, designspace: &Designspace, sources: &GlyphS
         return Some(DecomposeReason::Parameter);
     }
     if flag(font, DECOMPOSE_BRACE_LAYERS) == Some(true) {
-        let own: Vec<&fontcraft_interp::Location> = sources.main.iter().filter(|s| !s.is_master).map(|s| &s.location).collect();
+        let own: Vec<&glyphcraft_interp::Location> = sources.main.iter().filter(|s| !s.is_master).map(|s| &s.location).collect();
         for base in bases {
             let Ok(b) = GlyphSources::of(font, designspace, base) else { continue };
             if b.main.iter().any(|s| !s.is_master && !own.contains(&&s.location)) {

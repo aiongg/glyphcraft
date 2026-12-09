@@ -27,7 +27,7 @@ use craft::ui::tile_grid::{CaptionPlace, GridZoom, Tile, TileGrid};
 use craft_ext::ui::text::field_layout;
 use egui::text::CCursor;
 use egui::{Rect, Response, Ui, vec2};
-use fontcraft_engine::features::tokens::token_ranges;
+use glyphcraft_engine::features::tokens::token_ranges;
 use serde_json::json;
 
 use crate::app::models::font_features::{EntryPane, PreviewModel};
@@ -38,21 +38,21 @@ use crate::shell::font_info_tabs::{EntryKey, PreviewAsk};
 craft::ui::words! {
     /// The words of the previews of names and tokens in feature code.
     pub struct PreviewWords {
-        preview: "fontcraftFeaturePreview.preview" = "Name preview";
-        glyph: "fontcraftFeaturePreview.glyph" = "Glyph";
-        unicode: "fontcraftFeaturePreview.unicode" = "Unicode";
-        no_unicode: "fontcraftFeaturePreview.noUnicode" = "No Unicode value";
-        not_exported: "fontcraftFeaturePreview.notExported" = "Does not export";
-        class: "fontcraftFeaturePreview.class" = "Class";
-        members: "fontcraftFeaturePreview.members" = "glyphs";
-        not_in_font: "fontcraftFeaturePreview.notInFont" = "Not in the font";
-        anchor: "fontcraftFeaturePreview.anchor" = "Anchor";
-        lookup: "fontcraftFeaturePreview.lookup" = "Lookup";
-        more_rules: "fontcraftFeaturePreview.moreRules" = "More rules follow";
+        preview: "glyphcraftFeaturePreview.preview" = "Name preview";
+        glyph: "glyphcraftFeaturePreview.glyph" = "Glyph";
+        unicode: "glyphcraftFeaturePreview.unicode" = "Unicode";
+        no_unicode: "glyphcraftFeaturePreview.noUnicode" = "No Unicode value";
+        not_exported: "glyphcraftFeaturePreview.notExported" = "Does not export";
+        class: "glyphcraftFeaturePreview.class" = "Class";
+        members: "glyphcraftFeaturePreview.members" = "glyphs";
+        not_in_font: "glyphcraftFeaturePreview.notInFont" = "Not in the font";
+        anchor: "glyphcraftFeaturePreview.anchor" = "Anchor";
+        lookup: "glyphcraftFeaturePreview.lookup" = "Lookup";
+        more_rules: "glyphcraftFeaturePreview.moreRules" = "More rules follow";
         /// After the count of glyphs of a class or token with more than are drawn.
-        first_shown: "fontcraftFeaturePreview.firstShown" = "first drawn:";
-        drawn: "fontcraftFeaturePreview.drawn" = "Glyphs";
-        no_glyphs: "fontcraftFeaturePreview.noGlyphs" = "No glyphs";
+        first_shown: "glyphcraftFeaturePreview.firstShown" = "first drawn:";
+        drawn: "glyphcraftFeaturePreview.drawn" = "Glyphs";
+        no_glyphs: "glyphcraftFeaturePreview.noGlyphs" = "No glyphs";
     }
 }
 
@@ -151,7 +151,7 @@ fn body(ui: &mut Ui, p: &PreviewModel, words: &PreviewWords) -> Option<String> {
         let line = ui.text_style_height(&egui::TextStyle::Body).max(1.0);
         let rows: usize = lines.iter().map(|l| 1 + l.chars().count() / 60).sum();
         let height = (rows as f32 * 1.6 * line).min(MAX_TEXT_HEIGHT);
-        boxed(ui, "fontcraftFeaturePreview.text", height, true, |ui| {
+        boxed(ui, "glyphcraftFeaturePreview.text", height, true, |ui| {
             for line in &lines {
                 Text::new(line.clone()).show(ui);
             }
@@ -189,7 +189,7 @@ fn drawings(ui: &mut Ui, p: &PreviewModel, words: &PreviewWords) -> Option<Strin
     let per_line = (WIDTH / (side + CAPTION)).floor().max(1.0);
     let lines = (p.glyphs.len() as f32 / per_line).ceil().max(1.0);
     let height = (lines * (side + CAPTION) + CAPTION).min(GRID_HEIGHT);
-    boxed(ui, "fontcraftFeaturePreview.glyphs", height, false, |ui| {
+    boxed(ui, "glyphcraftFeaturePreview.glyphs", height, false, |ui| {
         let out = TileGrid::<usize>::new(words.drawn.clone())
             .empty(words.no_glyphs.clone())
             .zoom(GridZoom::Fixed(f64::from(zoom)))

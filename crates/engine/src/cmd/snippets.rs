@@ -5,15 +5,15 @@
 //! The snippet folder is the session's ([`Session::snippets_dir`]): the desktop app sets it to
 //! `snippets` in the folder it keeps its settings in. Headless sessions, tests and the web app
 //! have none unless a command names one with `folder`. File names, formats and limits are
-//! `fontcraft_features::snippets`'.
+//! `glyphcraft_features::snippets`'.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_features::snippets::{self, MAX_SNIPPET_FILE_BYTES, MAX_SNIPPET_FILES, Snippet as CodeSnippet};
-use fontcraft_features::{EntryKind, MAX_ENTRIES, MAX_ENTRY_BYTES};
-use fontcraft_model::{Features, Snippet as Entry};
+use glyphcraft_features::snippets::{self, MAX_SNIPPET_FILE_BYTES, MAX_SNIPPET_FILES, Snippet as CodeSnippet};
+use glyphcraft_features::{EntryKind, MAX_ENTRIES, MAX_ENTRY_BYTES};
+use glyphcraft_model::{Features, Snippet as Entry};
 use serde_json::{Value, json};
 
 use super::*;
@@ -281,7 +281,7 @@ fn show_folder(s: &mut Session, raw: &Value) -> Result<Value> {
     };
     let existed = dir.is_dir();
     if !existed {
-        fontcraft_format::output::create_dir_all(&dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
+        glyphcraft_format::output::create_dir_all(&dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
     }
     Ok(json!({ "path": dir.to_string_lossy(), "created": !existed }))
 }

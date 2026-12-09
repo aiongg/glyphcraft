@@ -50,7 +50,7 @@ pub struct CffWriteOptions {
     /// Remove `dotsection`.
     pub drop_dotsection: bool,
     /// Choose `defaultWidthX` and `nominalWidthX` again (`CFF ` only); `None` keeps the pair the
-    /// writer chose, which for FontCraft's writers is already the optimised one.
+    /// writer chose, which for GlyphCraft's writers is already the optimised one.
     pub optimize_widths: Option<bool>,
     /// Remove the descriptive Top DICT strings ([`EMBED_KEYS`]).
     pub embed_minimal: bool,

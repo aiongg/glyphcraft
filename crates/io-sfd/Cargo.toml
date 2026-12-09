@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-io-sfd"
-description = "FontCraft reader for Spline Font Database sources (.sfd files and .sfdir folders) (L3)"
+name = "glyphcraft-io-sfd"
+description = "GlyphCraft reader for Spline Font Database sources (.sfd files and .sfdir folders) (L3)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,5 +11,5 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-model.workspace = true
+glyphcraft-model.workspace = true
 thiserror.workspace = true

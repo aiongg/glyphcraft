@@ -2,24 +2,24 @@
 //!
 //! Every command takes its targets in its parameters: `scope` (`font`, `master`, `instance`) and,
 //! below the font, `target` or `targets` (an id, a name or an index, through
-//! `fontcraft_fontinfo::target`). Several targets change in one undo step; a refusal changes
-//! nothing. Warnings (`fontcraft_fontinfo::warnings`: family and style names, units per em, weight
+//! `glyphcraft_fontinfo::target`). Several targets change in one undo step; a refusal changes
+//! nothing. Warnings (`glyphcraft_fontinfo::warnings`: family and style names, units per em, weight
 //! class) come back in the result.
 
 use std::sync::Arc;
 
-use fontcraft_fontinfo::fields::{self, FieldSpec};
-use fontcraft_fontinfo::rows::{self, PasteMode, Row, RowKind};
-use fontcraft_fontinfo::{Scope, catalog, target, value as param_value, warnings as warn};
-use fontcraft_model::plist::{Dict, Str, Value as PlistValue};
-use fontcraft_model::{DEFAULT_LANGUAGE, Extra, Font, Localized, Param, Params as ParamList, Properties, Property, PropertyValue, StyleClass};
+use glyphcraft_fontinfo::fields::{self, FieldSpec};
+use glyphcraft_fontinfo::rows::{self, PasteMode, Row, RowKind};
+use glyphcraft_fontinfo::{Scope, catalog, target, value as param_value, warnings as warn};
+use glyphcraft_model::plist::{Dict, Str, Value as PlistValue};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Font, Localized, Param, Params as ParamList, Properties, Property, PropertyValue, StyleClass};
 use serde_json::{Value, json};
 
 use super::*;
 use crate::params::{Params, kind};
 
 /// Longest font note, in bytes.
-const MAX_NOTE_BYTES: usize = fontcraft_fontinfo::MAX_VALUE_BYTES;
+const MAX_NOTE_BYTES: usize = glyphcraft_fontinfo::MAX_VALUE_BYTES;
 /// Largest grid spacing and keyboard increment.
 const MAX_GRID_OR_INCREMENT: f64 = 10_000.0;
 /// Largest grid subdivision.
@@ -89,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Rows",
             [],
             None,
-            "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (required below the font), rows?: [row] | {fontcraftRows, rows}, text?: string (either clipboard form), mode?: 'replace'|'append'|'skip' (default replace)} paste rows into each target as one undo step. replace: a field or a parameter the target has takes the pasted value, except a parameter that may repeat, which is appended; append: parameters are added after the others; skip: rows the target already has are left out. A field cannot repeat, so append replaces it. A parameter matches the target's row under any spelling of it; a name parameter (designers, familyNames…) is written as the name property, as font.customParameters.add does. A row the scope does not allow, and a row whose value fails its check, is skipped and listed with the reason; the other rows are pasted. A target already holding the most fields or parameters refuses the whole paste → {added, replaced, skipped: [{target?, key, reason}]}",
+            "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (required below the font), rows?: [row] | {glyphcraftRows, rows}, text?: string (either clipboard form), mode?: 'replace'|'append'|'skip' (default replace)} paste rows into each target as one undo step. replace: a field or a parameter the target has takes the pasted value, except a parameter that may repeat, which is appended; append: parameters are added after the others; skip: rows the target already has are left out. A field cannot repeat, so append replaces it. A parameter matches the target's row under any spelling of it; a name parameter (designers, familyNames…) is written as the name property, as font.customParameters.add does. A row the scope does not allow, and a row whose value fails its check, is skipped and listed with the reason; the other rows are pasted. A target already holding the most fields or parameters refuses the whole paste → {added, replaced, skipped: [{target?, key, reason}]}",
             has_doc,
             paste_rows
         ),
@@ -290,8 +290,8 @@ pub(super) fn set_field(
     };
     let present = props.get(&stored);
     let localizable = spec.map_or_else(|| present.is_some_and(|p| matches!(p.value, PropertyValue::Localized(_))), |s| s.localizable);
-    if present.is_none() && props.0.len() >= fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
-        return Err(format!("the {} already has {} fields", scope.name(), fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE));
+    if present.is_none() && props.0.len() >= glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
+        return Err(format!("the {} already has {} fields", scope.name(), glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE));
     }
     let new_value = match v {
         Value::String(_) | Value::Number(_) => {
@@ -299,8 +299,8 @@ pub(super) fn set_field(
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
             };
-            if text.len() > fontcraft_fontinfo::MAX_FIELD_BYTES {
-                return Err(format!("`{key}` is longer than {} bytes", fontcraft_fontinfo::MAX_FIELD_BYTES));
+            if text.len() > glyphcraft_fontinfo::MAX_FIELD_BYTES {
+                return Err(format!("`{key}` is longer than {} bytes", glyphcraft_fontinfo::MAX_FIELD_BYTES));
             }
             match present.map(|p| &p.value) {
                 Some(PropertyValue::Localized(entries)) => {
@@ -319,8 +319,8 @@ pub(super) fn set_field(
             }
         }
         Value::Array(entries) if localizable => {
-            if entries.len() > fontcraft_fontinfo::MAX_LANGUAGES {
-                return Err(format!("`{key}` has more than {} languages", fontcraft_fontinfo::MAX_LANGUAGES));
+            if entries.len() > glyphcraft_fontinfo::MAX_LANGUAGES {
+                return Err(format!("`{key}` has more than {} languages", glyphcraft_fontinfo::MAX_LANGUAGES));
             }
             let mut dict = Dict::new();
             for e in entries {
@@ -459,8 +459,8 @@ fn add_field(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::Number(n)) => Some(n.to_string()),
         Some(other) => return Err(p.bad(format!("`value` must be a string, got {}", kind(other)))),
     };
-    if given.as_ref().is_some_and(|t| t.len() > fontcraft_fontinfo::MAX_FIELD_BYTES) {
-        return Err(p.bad(format!("`value` is longer than {} bytes", fontcraft_fontinfo::MAX_FIELD_BYTES)));
+    if given.as_ref().is_some_and(|t| t.len() > glyphcraft_fontinfo::MAX_FIELD_BYTES) {
+        return Err(p.bad(format!("`value` is longer than {} bytes", glyphcraft_fontinfo::MAX_FIELD_BYTES)));
     }
     let language = language.unwrap_or_else(|| DEFAULT_LANGUAGE.to_string());
     let count = targets.len();
@@ -479,8 +479,8 @@ fn add_field(s: &mut Session, p: &Value) -> Result<Value> {
                     spec.key
                 )));
             }
-            if props.0.len() >= fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
-                return Err(p.bad(format!("the {} already has {} fields", scope.name(), fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE)));
+            if props.0.len() >= glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
+                return Err(p.bad(format!("the {} already has {} fields", scope.name(), glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE)));
             }
             let value = if spec.localizable {
                 PropertyValue::Localized(vec![Localized { language: language.clone(), value: start, extra: Extra::new() }])
@@ -503,8 +503,8 @@ fn remove_field(s: &mut Session, p: &Value) -> Result<Value> {
     if keys.is_empty() {
         return Err(p.bad("`keys` is empty"));
     }
-    if keys.len() > fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
-        return Err(p.bad(format!("more than {} keys", fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE)));
+    if keys.len() > glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
+        return Err(p.bad(format!("more than {} keys", glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE)));
     }
     for key in &keys {
         if let Some(f) = fields::field(scope, key).filter(|f| f.built_in) {
@@ -552,8 +552,8 @@ fn languages_at(p: &Params, font: &Font, scope: Scope, i: usize, key: &str) -> R
     if !localizable {
         return Err(p.bad(format!("`{stored}` holds one text for all languages: change it with font.info.set")));
     }
-    if present.is_none() && props.0.len() >= fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
-        return Err(p.bad(format!("the {} already has {} fields", scope.name(), fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE)));
+    if present.is_none() && props.0.len() >= glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
+        return Err(p.bad(format!("the {} already has {} fields", scope.name(), glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE)));
     }
     let entries = match present {
         Some(PropertyValue::Localized(entries)) => entries,
@@ -575,8 +575,8 @@ fn set_localized(s: &mut Session, p: &Value) -> Result<Value> {
     if text.is_none() && from.is_none() {
         return Err(p.bad("`value` is required"));
     }
-    if text.is_some_and(|t| t.len() > fontcraft_fontinfo::MAX_FIELD_BYTES) {
-        return Err(p.bad(format!("`value` is longer than {} bytes", fontcraft_fontinfo::MAX_FIELD_BYTES)));
+    if text.is_some_and(|t| t.len() > glyphcraft_fontinfo::MAX_FIELD_BYTES) {
+        return Err(p.bad(format!("`value` is longer than {} bytes", glyphcraft_fontinfo::MAX_FIELD_BYTES)));
     }
     let only_missing = p.bool_or("onlyMissing", false)?;
     let mut plan: Vec<(usize, String, Vec<Localized>)> = Vec::with_capacity(targets.len());
@@ -606,8 +606,8 @@ fn set_localized(s: &mut Session, p: &Value) -> Result<Value> {
         let languages = entries.len();
         match at.and_then(|at| entries.get_mut(at)) {
             Some(l) => l.value = value,
-            None if languages >= fontcraft_fontinfo::MAX_LANGUAGES => {
-                return Err(p.bad(format!("`{stored}` already has {} languages", fontcraft_fontinfo::MAX_LANGUAGES)));
+            None if languages >= glyphcraft_fontinfo::MAX_LANGUAGES => {
+                return Err(p.bad(format!("`{stored}` already has {} languages", glyphcraft_fontinfo::MAX_LANGUAGES)));
             }
             None => entries.push(Localized { language: language.clone(), value, extra: Extra::new() }),
         }
@@ -705,8 +705,8 @@ fn row_refs(p: &Params) -> Result<Vec<RowRef>> {
     if list.is_empty() {
         return Err(p.bad("`rows` is empty"));
     }
-    if list.len() > fontcraft_fontinfo::MAX_ROWS {
-        return Err(p.bad(format!("more than {} rows", fontcraft_fontinfo::MAX_ROWS)));
+    if list.len() > glyphcraft_fontinfo::MAX_ROWS {
+        return Err(p.bad(format!("more than {} rows", glyphcraft_fontinfo::MAX_ROWS)));
     }
     let read = |v: &Value| -> Result<RowRef> {
         let key = v.get("key").and_then(Value::as_str).ok_or_else(|| p.bad("each of `rows` has a `key`"))?;
@@ -826,8 +826,8 @@ fn copy_rows(s: &mut Session, p: &Value) -> Result<Value> {
         }
         None => rows::rows_of(font, scope, i),
         Some(keys) => {
-            if keys.len() > fontcraft_fontinfo::MAX_ROWS {
-                return Err(p.bad(format!("more than {} keys", fontcraft_fontinfo::MAX_ROWS)));
+            if keys.len() > glyphcraft_fontinfo::MAX_ROWS {
+                return Err(p.bad(format!("more than {} keys", glyphcraft_fontinfo::MAX_ROWS)));
             }
             let all = rows::rows_of(font, scope, i);
             let mut out = Vec::new();
@@ -854,8 +854,8 @@ fn copy_rows(s: &mut Session, p: &Value) -> Result<Value> {
             out
         }
     };
-    if rows.len() > fontcraft_fontinfo::MAX_ROWS {
-        return Err(p.bad(format!("more than {} rows", fontcraft_fontinfo::MAX_ROWS)));
+    if rows.len() > glyphcraft_fontinfo::MAX_ROWS {
+        return Err(p.bad(format!("more than {} rows", glyphcraft_fontinfo::MAX_ROWS)));
     }
     Ok(json!({
         "rows": rows.iter().map(rows::row_json).collect::<Vec<_>>(),
@@ -951,8 +951,8 @@ fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode
                 report.skip(scope, i, &row.key, "already there".into());
                 return Ok(());
             }
-            if !present && props.0.len() >= fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
-                return Err(format!("the {} already has {} fields", scope.name(), fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE));
+            if !present && props.0.len() >= glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
+                return Err(format!("the {} already has {} fields", scope.name(), glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE));
             }
             write_property(font, scope, i, spec.key, value)?;
             if present {
@@ -985,8 +985,8 @@ fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode
                         report.skip(scope, i, &row.key, "already there".into());
                         return Ok(());
                     }
-                    if !present && props.0.len() >= fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
-                        return Err(format!("the {} already has {} fields", scope.name(), fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE));
+                    if !present && props.0.len() >= glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE {
+                        return Err(format!("the {} already has {} fields", scope.name(), glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE));
                     }
                     write_property(font, scope, i, spec.name, value)?;
                     if present {
@@ -1030,8 +1030,8 @@ fn paste_row(font: &mut Font, scope: Scope, i: usize, row: &Row, mode: PasteMode
                     report.replaced += 1;
                 }
                 _ => {
-                    if list.0.len() >= fontcraft_fontinfo::MAX_PARAMS_PER_SCOPE {
-                        return Err(format!("the {} already has {} custom parameters", scope.name(), fontcraft_fontinfo::MAX_PARAMS_PER_SCOPE));
+                    if list.0.len() >= glyphcraft_fontinfo::MAX_PARAMS_PER_SCOPE {
+                        return Err(format!("the {} already has {} custom parameters", scope.name(), glyphcraft_fontinfo::MAX_PARAMS_PER_SCOPE));
                     }
                     let mut param = Param::new(name, value);
                     param.disabled = !row.enabled;
@@ -1051,7 +1051,7 @@ fn step_version(s: &mut Session, p: &Value) -> Result<Value> {
     let delta = p.opt_int("delta", -999, 999)?.unwrap_or(1);
     let font = s.font()?;
     let next = i64::from(font.version_minor) + delta;
-    let max = i64::from(fontcraft_fontinfo::MAX_VERSION_MINOR);
+    let max = i64::from(glyphcraft_fontinfo::MAX_VERSION_MINOR);
     if !(0..=max).contains(&next) {
         return Err(p.bad(format!("the minor version is {} and stays from 0 to {max}: a step of {delta} would make it {next}", font.version_minor)));
     }

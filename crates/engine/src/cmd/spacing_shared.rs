@@ -3,8 +3,8 @@
 //! the values differ. The setters (`spacing.set*`, `kerning.set*Group`) take several glyphs and
 //! change them all in one undo step. Behaviour notes: `docs/spec/08-spacing-kerning.md` § 1.2.
 
-use fontcraft_model::{Glyph, KernGroups, Layer};
-use fontcraft_spacing::{Field, derived_field, metric};
+use glyphcraft_model::{Glyph, KernGroups, Layer};
+use glyphcraft_spacing::{Field, derived_field, metric};
 use serde_json::{Map, Value, json};
 
 use super::metrics_keys::shown_key;

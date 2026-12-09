@@ -40,13 +40,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_geom::{BezPath, Line, ParamCurve, ParamCurveExtrema, PathSeg, Point, Rect, Shape as _};
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Font, Glyph, KernGroups, MAX_COORDINATE, Master, MetricValue, glyph_props, metric};
-use fontcraft_spacing::kerning::pairs::stored_pairs;
-use fontcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, Side, Step, Table, check_group_name, facing};
-use fontcraft_spacing::profile::{self, Band, SideProfile};
-use fontcraft_spacing::{self as spacing, SIDEBEARING_RANGE, metrics_source, round_half_up};
+use glyphcraft_geom::{BezPath, Line, ParamCurve, ParamCurveExtrema, PathSeg, Point, Rect, Shape as _};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Glyph, KernGroups, MAX_COORDINATE, Master, MetricValue, glyph_props, metric};
+use glyphcraft_spacing::kerning::pairs::stored_pairs;
+use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, Side, Step, Table, check_group_name, facing};
+use glyphcraft_spacing::profile::{self, Band, SideProfile};
+use glyphcraft_spacing::{self as spacing, SIDEBEARING_RANGE, metrics_source, round_half_up};
 use serde_json::{Map, Value, json};
 
 use super::autospace::{default_glyphs, master_ids, opt_in};

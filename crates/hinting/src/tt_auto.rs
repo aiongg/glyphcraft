@@ -43,9 +43,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use fontcraft_autohint::{FdDict, HintInput, Options as PsOptions, StemSet, Zone, ZoneSet, hint_glyph};
-use fontcraft_geom::{BezPath, PathEl};
-use fontcraft_model::{Font, Layer, Shape};
+use glyphcraft_autohint::{FdDict, HintInput, Options as PsOptions, StemSet, Zone, ZoneSet, hint_glyph};
+use glyphcraft_geom::{BezPath, PathEl};
+use glyphcraft_model::{Font, Layer, Shape};
 
 use crate::control::{ControlInstructions, ControlKind};
 use crate::tt::delta_column_key;
@@ -458,7 +458,7 @@ pub fn autohint_prep(
     if options.hinting_limit > 0 {
         let _ = writeln!(t, "MPPEM[ ]\nPUSH {}\nGT[ ]\nIF[ ]\nPUSH 1 1\nINSTCTRL[ ]\nEIF[ ]", options.hinting_limit.min(MAX_OPTION_PPM));
     }
-    Ok((cvt, fontcraft_ttasm::assemble(&t)?))
+    Ok((cvt, glyphcraft_ttasm::assemble(&t)?))
 }
 
 /// The `prep` text that stores the stem width mode of the rendering target: the grayscale mode
@@ -498,7 +498,7 @@ pub fn autohint_fpgm() -> Result<Vec<u8>, HintingError> {
     );
     let std = format!("PUSH {S_STEM_STANDARD}\nRS[ ]");
     let (strong, quantized) = (StemWidthMode::Strong.number(), StemWidthMode::Quantized.number());
-    Ok(fontcraft_ttasm::assemble(&format!(
+    Ok(glyphcraft_ttasm::assemble(&format!(
         "\
 ; {FN_AUTO_STEM}: origin target width
 PUSH {FN_AUTO_STEM}
@@ -1435,7 +1435,7 @@ fn ps_stems(input: &AutoGlyph, zones: &[(f64, f64, bool)], warnings: &mut Vec<St
             return StemEdges::default();
         }
     };
-    let pairs = |list: &[fontcraft_autohint::Stem]| {
+    let pairs = |list: &[glyphcraft_autohint::Stem]| {
         list.iter().filter(|s| s.rt > s.lb && s.lb.is_finite() && s.rt.is_finite()).map(|s| (s.lb, s.rt)).collect()
     };
     (pairs(&hints.h), pairs(&hints.v))
@@ -1444,7 +1444,7 @@ fn ps_stems(input: &AutoGlyph, zones: &[(f64, f64, bool)], warnings: &mut Vec<St
 /// `path` with every quadratic segment raised to a cubic, as the PostScript analysis reads it.
 fn cubic(path: &BezPath) -> BezPath {
     let mut out = Vec::with_capacity(path.elements().len());
-    let mut current = fontcraft_geom::Point::ZERO;
+    let mut current = glyphcraft_geom::Point::ZERO;
     for el in path.elements() {
         match *el {
             PathEl::QuadTo(q, p) => {
@@ -1672,7 +1672,7 @@ pub fn shift_program(shifts: &[PointShift], points: &dyn PointMap) -> Result<Vec
     if t.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(fontcraft_ttasm::assemble(&t)?)
+    Ok(glyphcraft_ttasm::assemble(&t)?)
 }
 
 /// The shifts of `shifts` as the Instructor stores them: a vertical Delta at each size, one cell
@@ -1744,7 +1744,7 @@ mod tests {
     /// A slab 0 to 100 high and a wedge whose lowest point (point 5) hangs at 160, outside every
     /// zone of a new font's master, with a horizontal TT stem of 100.
     fn slab_and_wedge() -> (Font, HintSettings) {
-        use fontcraft_model::{Node, NodeKind, Path};
+        use glyphcraft_model::{Node, NodeKind, Path};
         let mut font = Font::new("Edges");
         let n = |x, y| Node::new(x, y, NodeKind::Line);
         font.glyph_mut("x").unwrap().layer_mut("m01").unwrap().shapes = vec![
@@ -1832,7 +1832,7 @@ mod tests {
 
         let points = crate::VecPointMap { paths: vec![(0..4).map(Some).collect(), (4..7).map(Some).collect()], count: 7 };
         let program = shift_program(&h.shifts, &points).unwrap();
-        let text = fontcraft_ttasm::disassemble(&program).unwrap();
+        let text = glyphcraft_ttasm::disassemble(&program).unwrap();
         assert!(text.contains("SVTCA[0]") && text.contains("SVTCA[1]"), "{text}");
 
         // Stored as Instructor instructions, only the vertical shift of half a pixel or more stays.
@@ -1865,7 +1865,7 @@ mod tests {
     /// A font whose only letter is `name`, a box `height` units tall.
     fn one_letter(name: &str, height: f64) -> Font {
         let mut font = Font::new("Letters");
-        font.glyph_mut(name).unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(fontcraft_model::Path::rect(0.0, 0.0, 400.0, height)));
+        font.glyph_mut(name).unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(glyphcraft_model::Path::rect(0.0, 0.0, 400.0, height)));
         font
     }
 
@@ -1908,8 +1908,8 @@ mod tests {
     }
 
     /// A closed contour of quadratic curves through the four extremes of a box.
-    fn ring(x0: f64, y0: f64, x1: f64, y1: f64) -> fontcraft_model::Path {
-        use fontcraft_model::{Node, NodeKind, Path};
+    fn ring(x0: f64, y0: f64, x1: f64, y1: f64) -> glyphcraft_model::Path {
+        use glyphcraft_model::{Node, NodeKind, Path};
         let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
         let corners = [(x1, y0), (x1, y1), (x0, y1), (x0, y0)];
         let extremes = [(x1, cy), (cx, y1), (x0, cy), (cx, y0)];
@@ -1945,7 +1945,7 @@ mod tests {
     /// The height in pixels of an E's bar on the baseline, `width` units thick, with a standard
     /// width of 80. The font has no x-height letter, so nothing is scaled.
     fn bar(width: f64, modes: &str, ppem: u16, target: tt::Target) -> f32 {
-        use fontcraft_model::{Node, NodeKind, Path};
+        use glyphcraft_model::{Node, NodeKind, Path};
         let mut font = Font::new("Bars");
         let n = |x, y| Node::new(x, y, NodeKind::Line);
         let e = vec![n(50.0, 0.0), n(550.0, 0.0), n(550.0, width), n(200.0, width), n(200.0, 700.0), n(50.0, 700.0)];

@@ -1,5 +1,5 @@
 //! `font.instance.names` (M7.32): what the export of each entry of Font Info › Exports writes about the font besides its
-//! glyphs, through the compiler's own rules ([`fontcraft_compile::exported`]), without building a font.
+//! glyphs, through the compiler's own rules ([`glyphcraft_compile::exported`]), without building a font.
 //!
 //! [`names_of`] runs on a font without the session, so the Exports tab runs it on a worker thread with the font of the
 //! revision shown then. Work that is cancelled (`crate::work`) stops between two entries.
@@ -9,12 +9,12 @@
 
 use std::collections::HashMap;
 
-use fontcraft_compile::exported::{ExportedNames, TextScope, TokenProblem};
-use fontcraft_compile::info::NameRecord;
-use fontcraft_compile::var::stat::StatInput;
-use fontcraft_compile::{CompileError, Options};
-use fontcraft_fontinfo::target;
-use fontcraft_model::{Font, Instance, LANGUAGES};
+use glyphcraft_compile::exported::{ExportedNames, TextScope, TokenProblem};
+use glyphcraft_compile::info::NameRecord;
+use glyphcraft_compile::var::stat::StatInput;
+use glyphcraft_compile::{CompileError, Options};
+use glyphcraft_fontinfo::target;
+use glyphcraft_model::{Font, Instance, LANGUAGES};
 use serde_json::{Value, json};
 
 use super::*;
@@ -135,7 +135,7 @@ fn entry(compiler: &ExportedNames, title: &str, index: usize, instance: &Instanc
 
 fn static_entry(compiler: &ExportedNames, title: &str, out: &mut Entry, options: &Options) -> std::result::Result<(), CompileError> {
     let made = compiler.static_instance(out.index, options)?;
-    out.file_name = super::compile::stem(&made.source, &fontcraft_model::Target::Instance(out.index), &made.resolved, options, title, false);
+    out.file_name = super::compile::stem(&made.source, &glyphcraft_model::Target::Instance(out.index), &made.resolved, options, title, false);
     match crate::export_steps::export_folder(&made.resolved, options) {
         Ok(folder) => out.folder = folder.map(|f| f.to_string_lossy().into_owned()),
         Err(e) => out.warnings.push(e.to_string()),

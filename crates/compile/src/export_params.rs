@@ -41,9 +41,9 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use fontcraft_fontinfo::glyphset::{Entry, FlagKey, GlyphFacts, GlyphList, GlyphPattern, KernSide, MetricsSide, ReencodeList, RenameList};
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, param_flag};
+use glyphcraft_fontinfo::glyphset::{Entry, FlagKey, GlyphFacts, GlyphList, GlyphPattern, KernSide, MetricsSide, ReencodeList, RenameList};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, param_flag};
 
 use crate::CompileError;
 use crate::info::{float, int};
@@ -250,7 +250,7 @@ pub(crate) fn fractional_coordinates(source: Option<&Font>, params: &Params) -> 
         Some(step) => step < 1.0,
         None => source.is_some_and(|f| {
             let s = &f.info.settings;
-            fontcraft_geom::grid_step(s.grid_length.unwrap_or(1.0), s.grid_sub_division.unwrap_or(1.0)) < 1.0
+            glyphcraft_geom::grid_step(s.grid_length.unwrap_or(1.0), s.grid_sub_division.unwrap_or(1.0)) < 1.0
         }),
     }
 }
@@ -322,7 +322,7 @@ impl Lists {
         lists.keep = parsed(params, KEEP_GLYPHS, GlyphList::parse, warnings);
         lists.remove = parsed(params, REMOVE_GLYPHS, GlyphList::parse, warnings);
         lists.reencode = parsed(params, REENCODE_GLYPHS, ReencodeList::parse, warnings);
-        lists.arabic_forms = params.get(ARABIC_FORMS).and_then(fontcraft_fontinfo::value::flag).unwrap_or(false);
+        lists.arabic_forms = params.get(ARABIC_FORMS).and_then(glyphcraft_fontinfo::value::flag).unwrap_or(false);
         lists
     }
 
@@ -338,7 +338,7 @@ impl Lists {
 
 fn parsed<T, E: std::fmt::Display>(params: &Params, name: &str, parse: impl Fn(&[&str]) -> Result<T, E>, warnings: &mut Vec<String>) -> Option<T> {
     let value = params.get(name)?;
-    let Some(lines) = fontcraft_fontinfo::value::lines(value) else {
+    let Some(lines) = glyphcraft_fontinfo::value::lines(value) else {
         warnings.push(format!("`{name}` was not applied: its value is not a list of text"));
         return None;
     };
@@ -672,7 +672,7 @@ fn parts(layer: &Layer) -> Vec<Part<'_>> {
 
 /// Whether the master layers have the same shapes in the same order (each path the same node
 /// kinds, each component the same base) and the same anchors: the core of the compatibility
-/// check (`fontcraft_interp::compat`), without its scope of masters.
+/// check (`glyphcraft_interp::compat`), without its scope of masters.
 fn compatible<'a>(mut layers: impl Iterator<Item = &'a Layer>) -> bool {
     let Some(first) = layers.next() else { return true };
     let first = parts(first);

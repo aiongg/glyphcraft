@@ -1,7 +1,7 @@
 //! Integration tests of the engine.
 //!
 //! One test binary for the crate: each area is a module here, so the crate links
-//! once. Run one module with `cargo test -p fontcraft-engine --test engine <module>::`.
+//! once. Run one module with `cargo test -p glyphcraft-engine --test engine <module>::`.
 
 mod aligned_metrics;
 mod anchor_context;

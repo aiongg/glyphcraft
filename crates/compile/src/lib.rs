@@ -1,4 +1,4 @@
-//! FontCraft compiler (L3): source model → OpenType binary.
+//! GlyphCraft compiler (L3): source model → OpenType binary.
 //!
 //! Compiling runs in stages, each a function of its own that reads only what the stages before it
 //! produced (`docs/spec/40-compile.md` § 1, `compile.pipelineStages`):
@@ -32,7 +32,7 @@
 //! points more than 32,767 units apart, on more than 65,277 glyph names outside the standard set and
 //! on oversized name strings; each has a limit and a test here. Work that grows with what
 //! components multiply (decomposition, composite bounds) runs under a budget of
-//! [`fontcraft_model::MAX_OUTLINE_ELEMENTS`] per glyph.
+//! [`glyphcraft_model::MAX_OUTLINE_ELEMENTS`] per glyph.
 //!
 //! What each table must hold at parity, and which reference compilers define it, is specified in
 //! `docs/spec/40-compile.md` and `spec/inventory/40-tables.toml`. The plan for the rest of the
@@ -75,11 +75,11 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Font, ModelError, Resolved, ResolvedGlyph, Target};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, ModelError, Resolved, ResolvedGlyph, Target};
 use write_fonts::types::Tag;
 
-pub use fontcraft_geom::stop;
+pub use glyphcraft_geom::stop;
 pub use outline::Flavour;
 
 /// Largest coordinate, in font units, an outline point may have in a TrueType outline. `glyf`
@@ -146,13 +146,13 @@ pub enum CompileError {
     #[error("{0} outlines are not written yet")]
     Unsupported(&'static str),
     /// The feature code has errors, mapped to the entries that hold them; never empty.
-    #[error("{}", fontcraft_features::source_map::summary(.0))]
-    Features(Vec<fontcraft_features::EntryDiagnostic>),
+    #[error("{}", glyphcraft_features::source_map::summary(.0))]
+    Features(Vec<glyphcraft_features::EntryDiagnostic>),
     /// The designspace, the glyph sources or the compatibility check refused the font.
     #[error(transparent)]
-    Interp(#[from] fontcraft_interp::InterpError),
+    Interp(#[from] glyphcraft_interp::InterpError),
     #[error(transparent)]
-    Color(#[from] fontcraft_color::ColorError),
+    Color(#[from] glyphcraft_color::ColorError),
     /// The colour export of this target is refused (an instance between masters with colour
     /// layers, until variable colour lands); the message names the instance.
     #[error("{0}")]
@@ -207,9 +207,9 @@ pub struct Options {
     /// `None`: an include of a file on disk is an error.
     pub feature_dir: Option<std::path::PathBuf>,
     /// Which included files on disk may be read; `None` reads any (see
-    /// [`fontcraft_fea::VirtualFiles`]).
-    pub include_check: Option<fontcraft_fea::IncludeCheck>,
-    /// Append `;FontCraft <version>` to a generated version string (name ID 5), as the reference
+    /// [`glyphcraft_fea::VirtualFiles`]).
+    pub include_check: Option<glyphcraft_fea::IncludeCheck>,
+    /// Append `;GlyphCraft <version>` to a generated version string (name ID 5), as the reference
     /// app appends its own name; a versionString parameter is written as it is
     /// (`fontInfo.version.headAndNameId5`). Exports turn it on; the default leaves it off.
     pub version_stamp: bool,
@@ -217,7 +217,7 @@ pub struct Options {
     /// the source's axes and masters and the instance's internal location, which the variable
     /// feature syntax (`(wght:700) 14`, `condition`) reads. The interpolated font has one
     /// master, so it no longer holds them. `None` reads them from the compiled font.
-    pub feature_axes: Option<(fontcraft_features::fea_variable::FeatureAxes, Vec<f64>)>,
+    pub feature_axes: Option<(glyphcraft_features::fea_variable::FeatureAxes, Vec<f64>)>,
     /// Move repeated charstring fragments of a `CFF ` or variable `CFF2` table into subroutines
     /// (`compile.cffSubroutinisation`), as fontmake does by default. `None`: on, unless the
     /// source's Disable Subroutines parameter is set. A table the subroutiniser refuses (one
@@ -272,7 +272,7 @@ impl Options {
 }
 
 /// Most subroutines one CFF index can hold, the largest [`CffOptions::max_subrs`].
-pub const MAX_SUBRS_PER_INDEX: usize = fontcraft_cff::subr::MAX_SUBRS_PER_INDEX;
+pub const MAX_SUBRS_PER_INDEX: usize = glyphcraft_cff::subr::MAX_SUBRS_PER_INDEX;
 
 /// How the charstrings of a static `CFF ` table are written ([`Options::cff`]). A project compile
 /// keeps coordinates to two decimals whatever `round_tolerance` says.
@@ -295,14 +295,14 @@ pub struct CffOptions {
 
 impl Default for CffOptions {
     fn default() -> Self {
-        CffOptions { round_tolerance: None, specialise: true, max_subrs: fontcraft_cff::subr::DEFAULT_MAX_SUBRS, optimize_widths: false }
+        CffOptions { round_tolerance: None, specialise: true, max_subrs: glyphcraft_cff::subr::DEFAULT_MAX_SUBRS, optimize_widths: false }
     }
 }
 
 /// The asset store a compile reads ([`Options::assets`]). Two are equal when they are the same
 /// store.
 #[derive(Clone, Default)]
-pub struct AssetsRef(pub Option<Arc<dyn fontcraft_color::AssetStore>>);
+pub struct AssetsRef(pub Option<Arc<dyn glyphcraft_color::AssetStore>>);
 
 impl PartialEq for AssetsRef {
     fn eq(&self, other: &Self) -> bool {
@@ -322,7 +322,7 @@ impl std::fmt::Debug for AssetsRef {
 
 /// What the compiler does about hints (`docs/plans/M10.md` § 3). The source's own settings
 /// (Autohint, Export PostScript Hints, Export TrueType Hints…) are read from the font by
-/// `fontcraft_hinting::HintSettings`; these options are the export dialog's and the command's.
+/// `glyphcraft_hinting::HintSettings`; these options are the export dialog's and the command's.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HintingOptions {
     /// Autohint: PostScript glyphs without manual hints, every TrueType glyph (the export
@@ -361,7 +361,7 @@ impl Default for Options {
             keep_direction: false,
             style_name: String::new(),
             remove_overlap: true,
-            overlap_time_limit: fontcraft_pathops::TIME_LIMIT,
+            overlap_time_limit: glyphcraft_pathops::TIME_LIMIT,
             glyph_data: DataRef::default(),
             components: components_opt::ComponentOptions::default(),
             hinting: HintingOptions::default(),
@@ -418,20 +418,20 @@ pub fn compile(font: &Font, target: &Target, flavour: Flavour, options: &Options
 }
 
 /// `font` as the compile stages read it: the cap components of every layer fitted into its paths
-/// with the corners of those layers ([`fontcraft_model::attach::insert_all_attachments`]), the
-/// corner components of the other layers ([`fontcraft_model::corner::insert_all_corner_components`]), then every smart component
-/// drawn as outlines ([`fontcraft_model::smart::draw_smart_components`]), the order in which
+/// with the corners of those layers ([`glyphcraft_model::attach::insert_all_attachments`]), the
+/// corner components of the other layers ([`glyphcraft_model::corner::insert_all_corner_components`]), then every smart component
+/// drawn as outlines ([`glyphcraft_model::smart::draw_smart_components`]), the order in which
 /// both reference compilers apply them when they load a source. Corners go first because a
 /// smart glyph's pole layers can hold corners. Last, components pinned to another master or layer
-/// become the paths they draw ([`fontcraft_model::pinned::draw_pinned_components`]). A layer whose corners cannot be fitted, and a
+/// become the paths they draw ([`glyphcraft_model::pinned::draw_pinned_components`]). A layer whose corners cannot be fitted, and a
 /// smart component that cannot be drawn, stay as they are, with a warning. A font with none
 /// is borrowed, not copied. Callers of [`compile_resolved_from`] resolve the prepared font and
 /// pass the source as it is stored.
 pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
     let mut out = Cow::Borrowed(font);
-    let has_attachments = font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(fontcraft_model::attach::is_attachment)));
+    let has_attachments = font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(glyphcraft_model::attach::is_attachment)));
     if has_attachments {
-        let (fitted, report) = fontcraft_model::attach::insert_all_attachments(&out);
+        let (fitted, report) = glyphcraft_model::attach::insert_all_attachments(&out);
         warnings.extend(
             report
                 .failed
@@ -440,22 +440,22 @@ pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a,
         );
         out = Cow::Owned(fitted);
     }
-    let has_corners = out.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(fontcraft_model::corner::is_corner)));
+    let has_corners = out.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(glyphcraft_model::corner::is_corner)));
     if has_corners {
-        let (fitted, report) = fontcraft_model::corner::insert_all_corner_components(&out);
+        let (fitted, report) = glyphcraft_model::corner::insert_all_corner_components(&out);
         warnings.extend(report.failed.into_iter().map(|e| format!("corner components were not fitted, so the paths were written without them: {e}")));
         out = Cow::Owned(fitted);
     }
     if out.glyphs.iter().any(|g| !g.info.parts.is_empty()) {
-        let (drawn, report) = fontcraft_model::smart::draw_smart_components(&out);
+        let (drawn, report) = glyphcraft_model::smart::draw_smart_components(&out);
         warnings.extend(report.kept.into_iter().map(|e| format!("a smart component was written as a plain component: {e}")));
         out = Cow::Owned(drawn);
     }
-    let pinned = |l: &fontcraft_model::Layer| {
-        l.shapes.iter().any(|s| matches!(s, fontcraft_model::Shape::Component(c) if fontcraft_model::pinned::is_redirected(&out, c, l)))
+    let pinned = |l: &glyphcraft_model::Layer| {
+        l.shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Component(c) if glyphcraft_model::pinned::is_redirected(&out, c, l)))
     };
     if out.glyphs.iter().any(|g| g.layers.iter().any(pinned)) {
-        let (drawn, report) = fontcraft_model::pinned::draw_pinned_components(&out);
+        let (drawn, report) = glyphcraft_model::pinned::draw_pinned_components(&out);
         warnings.extend(report.kept.into_iter().map(|e| format!("a pinned component was written from its glyph's own layer: {e}")));
         out = Cow::Owned(drawn);
     }
@@ -464,7 +464,7 @@ pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a,
 
 /// `font` as stored and as prepared ([`prepare_source`]) for a compile at `target`: for a static
 /// instance between or beyond the masters, or at a master where an alternate layer applies, both
-/// are the font [`fontcraft_interp::instance::instance_font`] makes at the instance, which
+/// are the font [`glyphcraft_interp::instance::instance_font`] makes at the instance, which
 /// resolves at `target` like any instance at a master. The prepared font is interpolated after
 /// corners and smart components are drawn into every master.
 pub fn sources_at<'a>(font: &'a Font, target: &Target, warnings: &mut Vec<String>) -> Result<(Cow<'a, Font>, Cow<'a, Font>), CompileError> {
@@ -486,15 +486,15 @@ pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
     let Target::Instance(index) = *target else { return None };
     let inst = font.instances.get(index).filter(|i| i.kind.is_none())?;
     if font.master_at(&inst.location).is_none()
-        || fontcraft_interp::instance::adjusts_interpolation(font, index)
-        || fontcraft_interp::sources::has_inactive(font)
+        || glyphcraft_interp::instance::adjusts_interpolation(font, index)
+        || glyphcraft_interp::sources::has_inactive(font)
     {
         return Some(index);
     }
     // A designspace rule that holds at the instance swaps glyphs, which the instance font does.
-    if fontcraft_model::is_ufo_family(font.source.format)
-        && fontcraft_interp::doc_rules::document_rules(font)
-            .is_some_and(|r| !fontcraft_interp::doc_rules::swaps_at(&r, &inst.location, |n| font.glyph(n).is_some()).is_empty())
+    if glyphcraft_model::is_ufo_family(font.source.format)
+        && glyphcraft_interp::doc_rules::document_rules(font)
+            .is_some_and(|r| !glyphcraft_interp::doc_rules::swaps_at(&r, &inst.location, |n| font.glyph(n).is_some()).is_empty())
     {
         return Some(index);
     }
@@ -503,14 +503,14 @@ pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
     if !has_alternates {
         return None;
     }
-    let designspace = fontcraft_interp::Designspace::new(font).ok()?;
+    let designspace = glyphcraft_interp::Designspace::new(font).ok()?;
     let location = designspace.instance_location(font, index).ok()?;
     font.glyphs
         .iter()
         .any(|g| {
             g.layers.iter().any(|l| {
                 !l.info.attrs.axis_rules.is_empty()
-                    && fontcraft_interp::RangeSet::from_rules(&designspace, &l.info.attrs.axis_rules)
+                    && glyphcraft_interp::RangeSet::from_rules(&designspace, &l.info.attrs.axis_rules)
                         .is_ok_and(|r| r.axes.iter().any(|a| a.min.is_some() || a.max.is_some()) && r.contains(&location))
             })
         })
@@ -519,11 +519,11 @@ pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
 
 /// [`Options::feature_axes`] for compiling `target` of `font` from its interpolated instance
 /// font ([`needs_instance_font`]); `None` for any other target.
-pub fn instance_feature_axes(font: &Font, target: &Target) -> Option<(fontcraft_features::fea_variable::FeatureAxes, Vec<f64>)> {
+pub fn instance_feature_axes(font: &Font, target: &Target) -> Option<(glyphcraft_features::fea_variable::FeatureAxes, Vec<f64>)> {
     let index = needs_instance_font(font, target)?;
     let inst = font.instances.get(index)?;
-    let location = (0..font.axes.len()).map(|i| fontcraft_model::axes::design_value(&inst.location, i)).collect();
-    Some((fontcraft_features::fea_variable::FeatureAxes::from_font(font), location))
+    let location = (0..font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&inst.location, i)).collect();
+    Some((glyphcraft_features::fea_variable::FeatureAxes::from_font(font), location))
 }
 
 /// `options` with [`Options::feature_axes`] set for `target` of `font` when it is compiled from
@@ -537,9 +537,9 @@ pub fn with_instance_feature_axes<'a>(options: &'a Options, font: &Font, target:
 
 /// The instance font of the static instance at `index`, its notes added to `warnings`.
 pub(crate) fn instance_source(font: &Font, index: usize, warnings: &mut Vec<String>) -> Result<Font, CompileError> {
-    let options = fontcraft_interp::instance::options_for(font, index)?;
+    let options = glyphcraft_interp::instance::options_for(font, index)?;
     let staged = tt_hints::with_tt_values(font);
-    let (mut out, notes) = fontcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, &options)?;
+    let (mut out, notes) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, &options)?;
     warnings.extend(notes);
     color::variable::interpolate_color_layers(font, index, &options, &mut out, warnings)?;
     tt_hints::finish_instance(font, &mut out);
@@ -571,7 +571,7 @@ pub(crate) struct Extra {
     pub tables: Vec<(Tag, Vec<u8>)>,
     pub names: Vec<(u16, String)>,
     /// The `CFF2` table of a CFF2 variable font, which replaces the static `CFF ` table.
-    pub cff2: Option<fontcraft_cff::cff2::Cff2Built>,
+    pub cff2: Option<glyphcraft_cff::cff2::Cff2Built>,
     /// The source's math data, written to `MATH` with the glyph boxes.
     pub math: Option<math::MathPlan>,
     /// A CID-keyed CFF build ([`cid::plan`]).
@@ -642,7 +642,7 @@ pub(crate) fn compile_stages_with(
         color::variable_plan(
             font,
             &resolved.master,
-            &fontcraft_color::export::Switches { cbdt: options.cbdt, ..fontcraft_color::export::Switches::from_params(&resolved.params) },
+            &glyphcraft_color::export::Switches { cbdt: options.cbdt, ..glyphcraft_color::export::Switches::from_params(&resolved.params) },
             var_layout.map_or(&[][..], |v| v.layout.masters()),
         )
     } else {
@@ -720,7 +720,7 @@ pub(crate) fn layout_tables(
     font: Option<&Font>,
     data: Option<&GlyphData>,
     resolved: &Resolved,
-    order: &[fontcraft_model::ResolvedGlyph],
+    order: &[glyphcraft_model::ResolvedGlyph],
     edits: &export_params::ExportEdits,
     options: &Options,
     variable: Option<&layout::VariableLayout<'_>>,
@@ -765,7 +765,7 @@ const STUB_GSUB: [u8; 16] = [0, 1, 0, 0, 0, 10, 0, 12, 0, 14, 0, 0, 0, 0, 0, 0];
 /// DisableAllAutomaticBehaviour keeps them. A built-in
 /// database that cannot be read leaves the stored values alone, with a warning.
 pub fn fill_glyph_data(resolved: &mut Resolved, options: &Options, warnings: &mut Vec<String>) {
-    if fontcraft_model::is_ufo_family(resolved.format) {
+    if glyphcraft_model::is_ufo_family(resolved.format) {
         return;
     }
     match &options.glyph_data.0 {

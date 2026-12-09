@@ -14,7 +14,7 @@
 use craft::ui::contract::BodyCx;
 use craft::ui::runtime::commands::{ClipItem, CommandRef, Commands as _};
 use egui::Ui;
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
@@ -22,7 +22,7 @@ use super::dock::{self, PanelId};
 use crate::app::clipboard;
 use crate::app::context_menu::glyph_menu::{self, GlyphAction};
 use crate::app::context_menu::{self as menus, Space};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::context_menu::{self as views, Pick};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -76,7 +76,7 @@ fn optional_number(params: &Value, key: &str) -> Result<f64, String> {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "contextMenu.open" => {
@@ -93,7 +93,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
         "contextMenu.invoke" => {
             let id = p.get("command").and_then(Value::as_str).ok_or("`command` is required")?;
             let value = p.get("value").and_then(Value::as_str);
-            menus::invoke_choice(app, id, value, FontCraftApp::apply_msg_reply).map(drop)
+            menus::invoke_choice(app, id, value, GlyphCraftApp::apply_msg_reply).map(drop)
         }
         "contextMenu.close" => {
             app.context_menus = menus::ContextMenus::default();
@@ -125,7 +125,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// The window's part: clipboard text out, the clipboard's text in for a waiting paste, and the open menus.
-pub fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut FontCraftApp) {
+pub fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
     if let Some(text) = app.clipboard.out.take() {
         cx.clipboard().put(&[ClipItem::Text(text.into())]);
     }
@@ -183,7 +183,7 @@ pub(crate) fn glyph_action(menu: &glyph_menu::GlyphMenu, pick: Pick) -> Option<G
 /// Takes the clipboard's text for a paste that waits for it: from the system clipboard where the app has a reader
 /// ([`clipboard::read_waiting`]); else asks the window for it once, takes the paste event that brings it, and gives up
 /// when none comes.
-fn take_paste(ui: &Ui, app: &mut FontCraftApp) {
+fn take_paste(ui: &Ui, app: &mut GlyphCraftApp) {
     if clipboard::read_waiting(app) {
         return;
     }

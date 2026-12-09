@@ -15,8 +15,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_components::{ComponentIndex, MAX_LAYER_COMPONENTS};
-use fontcraft_model::{Alignment, Component, Layer, MAX_COORDINATE, Path, Shape};
+use glyphcraft_components::{ComponentIndex, MAX_LAYER_COMPONENTS};
+use glyphcraft_model::{Alignment, Component, Layer, MAX_COORDINATE, Path, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -82,7 +82,7 @@ fn add_pixel_glyph(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let data = s.glyph_data()?;
     let index = s.edit("Add Pixel Glyph", |f| {
-        let index = fontcraft_model::insertion_index(f, &data, &fontcraft_model::Glyph::new(PIXEL_GLYPH));
+        let index = glyphcraft_model::insertion_index(f, &data, &glyphcraft_model::Glyph::new(PIXEL_GLYPH));
         f.add_glyph_at(index, PIXEL_GLYPH, Vec::new(), size)?;
         let mut g = f.glyph_mut(PIXEL_GLYPH)?;
         for layer in g.layers.iter_mut() {

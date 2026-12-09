@@ -34,15 +34,15 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fontcraft_compile::CompileError;
-use fontcraft_compile::preview::{self, PreviewBuild, PreviewFont, PreviewKind};
-use fontcraft_fea::{CompileRequest, Diagnostic, GlyphOrder, LayoutTable, MAX_DIAGNOSTICS, MAX_GLYPHS, Severity};
-use fontcraft_features::edit::{self, Bodies, CompletionKind, CompletionNames, Definitions, Fix, MAX_FIXES};
-use fontcraft_features::tokens;
-use fontcraft_features::{
+use glyphcraft_compile::CompileError;
+use glyphcraft_compile::preview::{self, PreviewBuild, PreviewFont, PreviewKind};
+use glyphcraft_fea::{CompileRequest, Diagnostic, GlyphOrder, LayoutTable, MAX_DIAGNOSTICS, MAX_GLYPHS, Severity};
+use glyphcraft_features::edit::{self, Bodies, CompletionKind, CompletionNames, Definitions, Fix, MAX_FIXES};
+use glyphcraft_features::tokens;
+use glyphcraft_features::{
     EntryDiagnostic, EntryKind, EntryRef, FeatureError, MAX_ENTRY_BYTES, MasterValues, SourceMap, Target, TargetValues, assemble,
 };
-use fontcraft_model::{Features, Font, Snippet};
+use glyphcraft_model::{Features, Font, Snippet};
 use serde_json::{Value, json};
 
 use super::features_check::CheckContext;
@@ -204,7 +204,7 @@ pub(super) fn entry_param(p: &Params, f: &Features, required: bool) -> Result<Op
     let name = if kind == EntryKind::Class { name.strip_prefix('@').unwrap_or(name) } else { name };
     let what = kind_name(kind);
     let entries = group(f, kind);
-    let index = match p.opt_int("index", 0, fontcraft_features::MAX_ENTRIES as i64)? {
+    let index = match p.opt_int("index", 0, glyphcraft_features::MAX_ENTRIES as i64)? {
         Some(i) => {
             let i = i as usize;
             let at = entries.get(i).ok_or_else(|| p.bad(format!("the font has no {what} at index {i}")))?;
@@ -246,7 +246,7 @@ pub(super) fn feature_error(p: &Params, e: FeatureError) -> EngineError {
 
 /// The preview font of `master`, or `None` with the reason in `message`. `options` gives the
 /// glyph database and the folder included files are read from, as the compile read them.
-fn build_preview(font: &Font, master: &str, options: &fontcraft_compile::Options, message: &mut Option<String>) -> Option<Arc<PreviewFont>> {
+fn build_preview(font: &Font, master: &str, options: &glyphcraft_compile::Options, message: &mut Option<String>) -> Option<Arc<PreviewFont>> {
     match preview::layout_font_with(font, master, PreviewKind::GsubOnly, options) {
         Ok(built) => Some(Arc::new(built)),
         Err(e) => {
@@ -276,7 +276,7 @@ struct BuildKey<'a> {
 /// no files: it read them without keying them.
 fn shared_build(
     font: &Font,
-    options: &fontcraft_compile::Options,
+    options: &glyphcraft_compile::Options,
     builds: &PreviewBuilds,
     key: &BuildKey,
 ) -> std::result::Result<Arc<PreviewBuild>, Arc<CompileError>> {
@@ -345,10 +345,10 @@ fn include_names(text: &str) -> impl Iterator<Item = &str> {
 /// Adds the modification time and length of each file the code includes from `dir` to
 /// `hasher`, following the includes of included files. An include is looked up both in `dir`
 /// and next to the file that names it, and may climb out of `dir`; an absolute path, and a file
-/// the files' [`fontcraft_fea::IncludeCheck`] refuses, are skipped, as the compiler refuses them.
+/// the files' [`glyphcraft_fea::IncludeCheck`] refuses, are skipped, as the compiler refuses them.
 /// Returns `false` when there were more files or bytes than [`MAX_KEYED_INCLUDES`] and
 /// [`MAX_KEYED_INCLUDE_BYTES`] allow, so the compile is not reused.
-fn hash_included_files(files: &fontcraft_fea::VirtualFiles, dir: &std::path::Path, hasher: &mut DefaultHasher) -> bool {
+fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Path, hasher: &mut DefaultHasher) -> bool {
     use std::io::Read;
     let Ok(root) = dir.canonicalize() else {
         // No folder, nothing to include: the compile fails the same way each time.
@@ -429,7 +429,7 @@ pub(super) fn request_diagnostic(message: impl Into<String>) -> EntryDiagnostic 
 pub(crate) struct Prepared {
     /// Places the compiler's diagnostics in the entries.
     pub map: SourceMap,
-    pub files: fontcraft_fea::VirtualFiles,
+    pub files: glyphcraft_fea::VirtualFiles,
     /// [`FeatureState::source_hash`]: the assembled files, the glyph order with the code points, the master, the include
     /// folder and the included files. Never zero.
     pub hash: u64,
@@ -610,12 +610,12 @@ fn compile_state(
 ) -> Result<AheadCompile> {
     let CompileOf { revision, master, .. } = *of;
     let values = MasterValues::new(font, &cx.glyph_data, master).map_err(|e| feature_error(p, e))?;
-    let preview_options = fontcraft_compile::Options {
-        glyph_data: fontcraft_compile::DataRef(Some(cx.glyph_data.clone())),
+    let preview_options = glyphcraft_compile::Options {
+        glyph_data: glyphcraft_compile::DataRef(Some(cx.glyph_data.clone())),
         // The folder an export reads includes from; none outside the automation read root.
         feature_dir: cx.include_dir.clone(),
         include_check: crate::file_access::include_check(),
-        ..fontcraft_compile::Options::default()
+        ..glyphcraft_compile::Options::default()
     };
 
     let mut cached = false;
@@ -670,7 +670,7 @@ fn compile_state(
                                 // The code on its own, for its diagnostics, as the build could not
                                 // give them; then Edit View's font without `GPOS`.
                                 let request = CompileRequest::new(&files, &order);
-                                let (features, diagnostics): (_, Vec<EntryDiagnostic>) = match fontcraft_fea::compile(&request) {
+                                let (features, diagnostics): (_, Vec<EntryDiagnostic>) = match glyphcraft_fea::compile(&request) {
                                     Ok(compiled) => (compiled.features, compiled.warnings.into_iter().map(|d| map.map(d)).collect()),
                                     Err(found) => (Vec::new(), found.into_iter().map(|d| map.map(d)).collect()),
                                 };

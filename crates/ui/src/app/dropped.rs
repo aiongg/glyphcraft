@@ -9,10 +9,10 @@ use std::path::Path;
 
 use base64::Engine as _;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::{extensions, macros};
+use glyphcraft_engine::{extensions, macros};
 use serde_json::{Value, json};
 
-use super::{FontCraftApp, Msg};
+use super::{GlyphCraftApp, Msg};
 
 /// Most files one drop installs; the rest are left alone.
 pub const MAX_DROPPED: usize = 64;
@@ -35,7 +35,7 @@ pub fn install_path(path: &Path) -> Msg {
 /// The install of a module or macro the browser read: its file `name` and its bytes. `None` for a file over the module
 /// size limit, which the install would refuse anyway.
 pub fn install_bytes(name: &str, bytes: &[u8]) -> Option<CommandRef> {
-    if bytes.len() > fontcraft_engine::plugins::error::MAX_MODULE_BYTES {
+    if bytes.len() > glyphcraft_engine::plugins::error::MAX_MODULE_BYTES {
         return None;
     }
     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
@@ -55,7 +55,7 @@ pub fn open_as_install(command: &CommandRef) -> Option<Msg> {
 /// Takes the dropped module and macro files out of this frame's input and posts an install for each one that has a
 /// path on disk. On the web a dropped file has no path, only a name, and its bytes arrive later, so it is not
 /// installed from a drop there.
-pub fn take(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn take(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let paths: Vec<std::path::PathBuf> = ctx.input_mut(|i| {
         if !i.raw.dropped_files.iter().any(|f| is_extension(f.path())) {
             return Vec::new();
@@ -68,7 +68,7 @@ pub fn take(app: &mut FontCraftApp, ctx: &egui::Context) {
 }
 
 /// Posts `plugin.installFromFile` for each of the first [`MAX_DROPPED`] absolute paths.
-pub fn post(app: &mut FontCraftApp, paths: &[std::path::PathBuf]) {
+pub fn post(app: &mut GlyphCraftApp, paths: &[std::path::PathBuf]) {
     for path in paths.iter().filter(|p| p.is_absolute()).take(MAX_DROPPED) {
         app.sent.push(install_path(path));
     }
@@ -81,22 +81,22 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::{Host, Picked, ScriptedFiles};
-    use fontcraft_engine::Session;
-    use fontcraft_engine::extensions as ext;
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::extensions as ext;
 
     use super::*;
 
-    const MACRO: &[u8] = br#"{"format": "fontcraft.macro", "version": 1, "title": "Tighten", "description": "Tightens spacing.", "steps": []}"#;
+    const MACRO: &[u8] = br#"{"format": "glyphcraft.macro", "version": 1, "title": "Tighten", "description": "Tightens spacing.", "steps": []}"#;
 
     #[test]
     fn a_macro_dropped_on_the_window_is_installed_and_listed_in_the_script_menu() {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let data = std::env::temp_dir().join(format!("fontcraft-ui-next-dropped-{}-{nanos}", std::process::id()));
+        let data = std::env::temp_dir().join(format!("glyphcraft-ui-next-dropped-{}-{nanos}", std::process::id()));
         let source = data.join("source");
         std::fs::create_dir_all(&source).unwrap();
         let file = source.join("tighten.fcmacro");
         std::fs::write(&file, MACRO).unwrap();
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(crate::app::APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(crate::app::APP).build()));
         assert!(ext::open_folders(app.session.extensions_mut(), Some(&data), false).is_empty());
         // A text file dropped beside it is left for the views.
         post(&mut app, std::slice::from_ref(&file));
@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn a_macro_chosen_in_file_open_is_installed_as_a_drop_is() {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let data = std::env::temp_dir().join(format!("fontcraft-ui-open-macro-{}-{nanos}", std::process::id()));
+        let data = std::env::temp_dir().join(format!("glyphcraft-ui-open-macro-{}-{nanos}", std::process::id()));
         let source = data.join("source");
         std::fs::create_dir_all(&source).unwrap();
         let file = source.join("tighten.fcmacro");
@@ -122,7 +122,7 @@ mod tests {
         let answers = [Picked::Paths(vec![file.clone()]), Picked::Contents(vec![("loose.fcmacro".into(), MACRO.to_vec())])];
         let chooser = Arc::new(ScriptedFiles::answering(answers));
         let host = Host::builder(crate::app::APP).files(chooser.clone()).build();
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(host));
         assert!(ext::open_folders(app.session.extensions_mut(), Some(&data), false).is_empty());
         for _ in 0..2 {
             app.sent.push(Msg::run("file.open", serde_json::json!({})));

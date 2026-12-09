@@ -1,4 +1,4 @@
-//! Auto-meter edits and stored measurements, on `fontcraft_pathops::stems`. Rows:
+//! Auto-meter edits and stored measurements, on `glyphcraft_pathops::stems`. Rows:
 //! `autometer.editStemNumerically`, `font.recalculateMeasurements`, and the engine queries behind
 //! `view.showStemWidths`, `view.showCounterWidths`, `view.showCornerAngles` and
 //! `view.showQuickMeasurement`.
@@ -16,10 +16,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_geom::{BezPath, Line, ParamCurve, ParamCurveNearest, PathSeg, Point, Shape as _, Vec2};
-use fontcraft_model::{Font, LayerParts, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, MetricValue, Node, Shape, metric};
-use fontcraft_pathops::stem_filters::{MAX_FILTER_STEM, MIN_STEM_WIDTH};
-use fontcraft_pathops::stems::{Stem, StemDirection, StemOptions, detect_stems};
+use glyphcraft_geom::{BezPath, Line, ParamCurve, ParamCurveNearest, PathSeg, Point, Shape as _, Vec2};
+use glyphcraft_model::{Font, LayerParts, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, MetricValue, Node, Shape, metric};
+use glyphcraft_pathops::stem_filters::{MAX_FILTER_STEM, MIN_STEM_WIDTH};
+use glyphcraft_pathops::stems::{Stem, StemDirection, StemOptions, detect_stems};
 use serde_json::{Map, Value, json};
 
 use super::common::{grid, in_range};

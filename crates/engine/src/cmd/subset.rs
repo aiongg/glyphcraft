@@ -1,4 +1,4 @@
-//! `font.subset` (M12.17–M12.19, M12.73, M12.74; `fontcraft_tables::subset`).
+//! `font.subset` (M12.17–M12.19, M12.73, M12.74; `glyphcraft_tables::subset`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web. Compiled fonts with TrueType or CFF outlines are
@@ -9,13 +9,13 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use fontcraft_tables::convert::FontDictFilter;
-use fontcraft_tables::sfnt::{Tag, parse_tag, tag_str};
-use fontcraft_tables::subset::{
+use glyphcraft_tables::convert::FontDictFilter;
+use glyphcraft_tables::sfnt::{Tag, parse_tag, tag_str};
+use glyphcraft_tables::subset::{
     DEFAULT_DROP_TABLES, DEFAULT_HINTING_TABLES, DEFAULT_NAME_IDS, DEFAULT_NAME_LANGUAGES, DEFAULT_NO_SUBSET_TABLES, GlyphFilter, RandomShare,
     SubsetOptions, subset,
 };
-use fontcraft_tables::{SfntFont, TableOrder, WriteOptions};
+use glyphcraft_tables::{SfntFont, TableOrder, WriteOptions};
 use serde_json::{Map, Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
@@ -47,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Subset Font",
         [],
         None,
-        "{font: path, face?: int|name, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool, keep?: {glyphs?: [name]|\"*\", gids?: [int|\"a-b\"], unicodes?: [int|\"U+XXXX\"|\"XXXX-YYYY\"]|\"*\", text?: string, excludeGlyphs?: selector, fd?: [int], excludeFd?: [int], random?: {percent: number, seed?: int|string|\"random\"}, exportFlags?: bool}, goadb?: path, ignoreMissingGlyphs?: bool, ignoreMissingUnicodes?: bool, retainGids?: bool, notdefGlyph?: bool, notdefOutline?: bool, recommendedGlyphs?: bool, bidiClosure?: bool, layoutClosure?: bool, layoutFeatures?: [tag]|\"*\"|{add?: [tag], remove?: [tag]}, layoutScripts?: [string]|\"*\"|{add?: [string], remove?: [string]}, hinting?: bool, hintingTables?: [tag]|{add?: [tag], remove?: [tag]}, desubroutinize?: bool, dropTables?: [tag]|{add?: [tag], remove?: [tag]}, passthroughTables?: bool, legacyKern?: bool, nameIds?: [int]|\"*\"|{add?: [int], remove?: [int]}, nameLanguages?: [int]|\"*\"|{add?: [int], remove?: [int]}, nameLegacy?: bool, glyphNames?: bool, legacyCmap?: bool, symbolCmap?: bool, pruneUnicodeRanges?: bool, pruneCodepageRanges?: bool, noSubsetTables?: [tag]|{add?: [tag], remove?: [tag]}, obfuscateNames?: bool, recalcBounds?: bool, timestamp?: \"keep\"|\"now\"|int, recalcAverageWidth?: bool, recalcMaxContext?: bool, canonicalOrder?: bool, container?: \"plain\"|\"woff\"|\"woff2\", zopfli?: bool, prettySvg?: bool} every list parameter takes a list, which replaces its default, or {add, remove}, which edits the default; dropTables defaults to JSTF DSIG EBDT EBLC EBSC PCLT LTSH Feat Glat Gloc Silf Sill, noSubsetTables to the tables copied as they are (avar BASE fvar gasp head hhea maxp vhea OS/2 loca name cvt fpgm prep VDMX DSIG CPAL MVAR cvar STAT: one left out is dropped unless passthroughTables, an unknown one added is kept as it is), hintingTables to cvt cvar fpgm prep hdmx VDMX. timestamp sets the modification time in seconds since 1970, now meaning SOURCE_DATE_EPOCH, else the clock (default keep); canonicalOrder writes the tables in the recommended order instead of the input's; container defaults to the input's (zopfli compression is not available); prettySvg writes subset SVG documents again with two-space indentation. keep.excludeGlyphs, keep.fd, keep.excludeFd, goadb and keep.random narrow the glyphs the other keep entries choose, or every glyph when they choose none, before .notdef and the closure are added: excludeGlyphs leaves out the glyphs a selector names (names, glyph ids, ranges such as 3-9, U+0041, and /CID or /CID-CID in a CID-keyed font); fd and excludeFd keep or leave out the glyphs of Font DICTs of a CID-keyed CFF or a CFF2 font (indexes from 0); goadb keeps the glyphs a GlyphOrderAndAliasDB names in its first or second column; random keeps percent of what is left (0 to 100, rounded to whole glyphs, at least one), chosen by a generator seeded with seed, a new seed each run with \"random\", or one taken from the glyph names. font may also be a source (.glyphs, .glyphspackage, .fontcraft, UFO, designspace): the kept glyphs and their components stay, kerning pairs, groups, classes and feature rules that name removed glyphs go, and the result is written in the source's format (FONT.subset.EXT unless output says otherwise; a designspace needs another folder or inPlace, as its UFOs keep their names); keep.exportFlags narrows to the glyphs the source exports; gids are positions in the glyph order; options that only shape compiled tables have no effect, and retainGids, recommendedGlyphs, container, zopfli, keep.fd and keep.excludeFd are refused; a source gives {output, format, glyphCount, retained, removed, kerningPairsRemoved, groupsRemoved, classesRemoved, featureRulesRemoved, missingGlyphs, missingUnicodes, warnings, losses?, seed?}. A compiled font gives {output, bytes, glyphCount, retained, glyphMap, tables, dropped, missingGlyphs, missingUnicodes, warnings, seed?} (seed: the seed a random choice used when it was given or drawn)",
+        "{font: path, face?: int|name, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool, keep?: {glyphs?: [name]|\"*\", gids?: [int|\"a-b\"], unicodes?: [int|\"U+XXXX\"|\"XXXX-YYYY\"]|\"*\", text?: string, excludeGlyphs?: selector, fd?: [int], excludeFd?: [int], random?: {percent: number, seed?: int|string|\"random\"}, exportFlags?: bool}, goadb?: path, ignoreMissingGlyphs?: bool, ignoreMissingUnicodes?: bool, retainGids?: bool, notdefGlyph?: bool, notdefOutline?: bool, recommendedGlyphs?: bool, bidiClosure?: bool, layoutClosure?: bool, layoutFeatures?: [tag]|\"*\"|{add?: [tag], remove?: [tag]}, layoutScripts?: [string]|\"*\"|{add?: [string], remove?: [string]}, hinting?: bool, hintingTables?: [tag]|{add?: [tag], remove?: [tag]}, desubroutinize?: bool, dropTables?: [tag]|{add?: [tag], remove?: [tag]}, passthroughTables?: bool, legacyKern?: bool, nameIds?: [int]|\"*\"|{add?: [int], remove?: [int]}, nameLanguages?: [int]|\"*\"|{add?: [int], remove?: [int]}, nameLegacy?: bool, glyphNames?: bool, legacyCmap?: bool, symbolCmap?: bool, pruneUnicodeRanges?: bool, pruneCodepageRanges?: bool, noSubsetTables?: [tag]|{add?: [tag], remove?: [tag]}, obfuscateNames?: bool, recalcBounds?: bool, timestamp?: \"keep\"|\"now\"|int, recalcAverageWidth?: bool, recalcMaxContext?: bool, canonicalOrder?: bool, container?: \"plain\"|\"woff\"|\"woff2\", zopfli?: bool, prettySvg?: bool} every list parameter takes a list, which replaces its default, or {add, remove}, which edits the default; dropTables defaults to JSTF DSIG EBDT EBLC EBSC PCLT LTSH Feat Glat Gloc Silf Sill, noSubsetTables to the tables copied as they are (avar BASE fvar gasp head hhea maxp vhea OS/2 loca name cvt fpgm prep VDMX DSIG CPAL MVAR cvar STAT: one left out is dropped unless passthroughTables, an unknown one added is kept as it is), hintingTables to cvt cvar fpgm prep hdmx VDMX. timestamp sets the modification time in seconds since 1970, now meaning SOURCE_DATE_EPOCH, else the clock (default keep); canonicalOrder writes the tables in the recommended order instead of the input's; container defaults to the input's (zopfli compression is not available); prettySvg writes subset SVG documents again with two-space indentation. keep.excludeGlyphs, keep.fd, keep.excludeFd, goadb and keep.random narrow the glyphs the other keep entries choose, or every glyph when they choose none, before .notdef and the closure are added: excludeGlyphs leaves out the glyphs a selector names (names, glyph ids, ranges such as 3-9, U+0041, and /CID or /CID-CID in a CID-keyed font); fd and excludeFd keep or leave out the glyphs of Font DICTs of a CID-keyed CFF or a CFF2 font (indexes from 0); goadb keeps the glyphs a GlyphOrderAndAliasDB names in its first or second column; random keeps percent of what is left (0 to 100, rounded to whole glyphs, at least one), chosen by a generator seeded with seed, a new seed each run with \"random\", or one taken from the glyph names. font may also be a source (.glyphs, .glyphspackage, .glyphcraft, UFO, designspace): the kept glyphs and their components stay, kerning pairs, groups, classes and feature rules that name removed glyphs go, and the result is written in the source's format (FONT.subset.EXT unless output says otherwise; a designspace needs another folder or inPlace, as its UFOs keep their names); keep.exportFlags narrows to the glyphs the source exports; gids are positions in the glyph order; options that only shape compiled tables have no effect, and retainGids, recommendedGlyphs, container, zopfli, keep.fd and keep.excludeFd are refused; a source gives {output, format, glyphCount, retained, removed, kerningPairsRemoved, groupsRemoved, classesRemoved, featureRulesRemoved, missingGlyphs, missingUnicodes, warnings, losses?, seed?}. A compiled font gives {output, bytes, glyphCount, retained, glyphMap, tables, dropped, missingGlyphs, missingUnicodes, warnings, seed?} (seed: the seed a random choice used when it was given or drawn)",
         always,
         run_subset
     )
@@ -103,7 +103,7 @@ fn run_subset(_: &mut Session, v: &Value) -> Result<Value> {
     }
     let order = if p.bool_or("canonicalOrder", false)? { TableOrder::Recommended } else { TableOrder::Keep };
     let face = super::dehint::face_index(&p, &file.bytes)?;
-    let font = fontcraft_tables::read(&file.bytes, face)?;
+    let font = glyphcraft_tables::read(&file.bytes, face)?;
     options.filter = GlyphFilter {
         exclude: match keep {
             Some(k) => excluded(&p, k, &font)?,
@@ -114,16 +114,16 @@ fn run_subset(_: &mut Session, v: &Value) -> Result<Value> {
         random,
     };
     let result = subset(&font, &options)?;
-    let sfnt = fontcraft_tables::write(&result.font, &WriteOptions { order })?;
+    let sfnt = glyphcraft_tables::write(&result.font, &WriteOptions { order })?;
     let bytes = match container {
         Container::Plain => sfnt,
         Container::Woff => {
-            fontcraft_container::woff::encode(&sfnt, &extras(file.kind, &file.bytes)).map_err(|e| EngineError::Io(format!("WOFF: {e}")))?
+            glyphcraft_container::woff::encode(&sfnt, &extras(file.kind, &file.bytes)).map_err(|e| EngineError::Io(format!("WOFF: {e}")))?
         }
         Container::Woff2 => {
             let options =
-                fontcraft_container::woff2::Options { extras: extras(file.kind, &file.bytes), ..fontcraft_container::woff2::Options::default() };
-            fontcraft_container::woff2::encode(&sfnt, &options).map_err(|e| EngineError::Io(format!("WOFF2: {e}")))?
+                glyphcraft_container::woff2::Options { extras: extras(file.kind, &file.bytes), ..glyphcraft_container::woff2::Options::default() };
+            glyphcraft_container::woff2::encode(&sfnt, &options).map_err(|e| EngineError::Io(format!("WOFF2: {e}")))?
         }
     };
 
@@ -224,7 +224,7 @@ fn font_dicts(p: &Params<'_>, keep: &Map<String, Value>) -> Result<Option<FontDi
 fn goadb_names(p: &Params<'_>) -> Result<Option<BTreeSet<String>>> {
     let Some(path) = p.opt_str("goadb")? else { return Ok(None) };
     let text = super::convert_file::goadb_text(Path::new(path), super::convert_file::MAX_GOADB_BYTES)?;
-    let goadb = fontcraft_tables::goadb::parse(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|e| p.bad(format!("`goadb` {path}: {e}")))?;
+    let goadb = glyphcraft_tables::goadb::parse(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|e| p.bad(format!("`goadb` {path}: {e}")))?;
     Ok(Some(goadb.entries.into_iter().flat_map(|e| [e.final_name, e.source_name]).collect()))
 }
 
@@ -270,18 +270,18 @@ fn fresh_seed() -> u64 {
 
 /// The version, metadata and private data of a WOFF or WOFF2 input, which a WOFF or WOFF2
 /// output keeps; none for other inputs or when they cannot be read.
-fn extras(kind: InputKind, bytes: &[u8]) -> fontcraft_container::Extras {
-    let none = fontcraft_container::Extras::default();
+fn extras(kind: InputKind, bytes: &[u8]) -> glyphcraft_container::Extras {
+    let none = glyphcraft_container::Extras::default();
     match kind {
-        InputKind::Woff => fontcraft_container::woff::decode(bytes).map_or(none, |u| fontcraft_container::Extras {
+        InputKind::Woff => glyphcraft_container::woff::decode(bytes).map_or(none, |u| glyphcraft_container::Extras {
             version: Some(u.version),
             metadata: u.metadata,
             private: u.private,
         }),
         InputKind::Woff2 => {
-            let Ok(dir) = fontcraft_container::woff2::directory(bytes) else { return none };
-            let Ok((metadata, private)) = fontcraft_container::woff2::extras(bytes, &dir) else { return none };
-            fontcraft_container::Extras { version: Some(dir.version), metadata, private }
+            let Ok(dir) = glyphcraft_container::woff2::directory(bytes) else { return none };
+            let Ok((metadata, private)) = glyphcraft_container::woff2::extras(bytes, &dir) else { return none };
+            glyphcraft_container::Extras { version: Some(dir.version), metadata, private }
         }
         _ => none,
     }
@@ -451,7 +451,7 @@ fn layout_features(p: &Params<'_>) -> Result<Option<Vec<String>>> {
                 }
             }
             let remove = tags(edit.get("remove"), "layoutFeatures.remove")?;
-            let mut list: Vec<String> = fontcraft_tables::subset::layout::DEFAULT_LAYOUT_FEATURES.iter().map(|t| t.to_string()).collect();
+            let mut list: Vec<String> = glyphcraft_tables::subset::layout::DEFAULT_LAYOUT_FEATURES.iter().map(|t| t.to_string()).collect();
             list.extend(tags(edit.get("add"), "layoutFeatures.add")?);
             list.retain(|t| !remove.contains(t));
             Ok(Some(list))

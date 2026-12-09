@@ -3,12 +3,12 @@
 use serde_json::{Value, json};
 
 use super::Method;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub const METHODS: &[(&str, Method)] = &[("app.state", state)];
 
 /// `{}` → `{documents, active, tool, status, unsaved}`.
-fn state(app: &mut FontCraftApp, _: &Value) -> Result<Value, String> {
+fn state(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
     Ok(json!({
         "documents": app.session.documents().len(),
         "active": app.session.active().map(|d| d.title.clone()),

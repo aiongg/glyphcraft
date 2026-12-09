@@ -8,10 +8,10 @@
 //! to the next one's. A node without its own value takes the path's: the stroke width split by
 //! the stroke position ([`path_sides`]).
 //!
-//! The stroke outline reads these values (`fontcraft_compile::thickness`); `path.setNodeWidths`
+//! The stroke outline reads these values (`glyphcraft_compile::thickness`); `path.setNodeWidths`
 //! writes them.
 
-use fontcraft_plist::{Array, Number, Value};
+use glyphcraft_plist::{Array, Number, Value};
 
 use crate::fc_keys::NODE_WIDTH;
 use crate::{Dimension, Node, Path};

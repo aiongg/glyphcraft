@@ -10,13 +10,13 @@
 
 use std::collections::BTreeSet;
 
-use fontcraft_engine::CommandSpec;
-use fontcraft_engine::components::align::aligned_components;
-use fontcraft_engine::model::corner::{CornerTarget, corner_hint, is_corner};
-use fontcraft_engine::model::{Font, Layer, LayerSide, Path, Shape};
-use fontcraft_engine::params::TargetKind;
-use fontcraft_tools::attachment::{self, AttachmentKind};
-use fontcraft_tools::{GuideScope, Scene, Selection, guide_drag};
+use glyphcraft_engine::CommandSpec;
+use glyphcraft_engine::components::align::aligned_components;
+use glyphcraft_engine::model::corner::{CornerTarget, corner_hint, is_corner};
+use glyphcraft_engine::model::{Font, Layer, LayerSide, Path, Shape};
+use glyphcraft_engine::params::TargetKind;
+use glyphcraft_tools::attachment::{self, AttachmentKind};
+use glyphcraft_tools::{GuideScope, Scene, Selection, guide_drag};
 
 use crate::app::models::components::{caps_on_nodes, segments_on_nodes, selected_components};
 use crate::canvas::tools::targets::{selected_segments, selection_targets};
@@ -151,7 +151,7 @@ pub fn label(scene: &Scene, selection: &Selection, id: &str) -> Option<&'static 
     if id != "path.reverseContours" {
         return None;
     }
-    let spec = fontcraft_engine::find_command(id)?;
+    let spec = glyphcraft_engine::find_command(id)?;
     let chosen = selection_targets(scene, selection, spec).contains_key("shapes");
     Some(if chosen { "Reverse Selected Contours" } else { "Reverse All Contours" })
 }
@@ -224,7 +224,7 @@ pub fn selected_attachments(scene: &Scene, selection: &Selection, kind: Attachme
 
 /// The selected corner components and those on the selected nodes, by hint index.
 pub fn selected_corners(scene: &Scene, selection: &Selection) -> Vec<usize> {
-    let mut out = fontcraft_tools::attachment::selected_corners(scene, selection);
+    let mut out = glyphcraft_tools::attachment::selected_corners(scene, selection);
     out.extend(corners_on_nodes(&scene.layer, &selection.points));
     out.sort_unstable();
     out.dedup();

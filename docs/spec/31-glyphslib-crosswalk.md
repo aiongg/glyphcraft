@@ -1,7 +1,7 @@
 # 31 glyphsLib crosswalk: `.glyphs` ↔ UFO and designspace
 
 What glyphsLib 6.15.0 (Apache-2.0) does when it converts a `.glyphs` document into UFOs and a
-designspace document, and back. FontCraft's UFO reader and writer follow it (M1.7), so a UFO made
+designspace document, and back. GlyphCraft's UFO reader and writer follow it (M1.7), so a UFO made
 from a `.glyphs` document reads in fontmake as one glyphsLib made; where glyphsLib loses data, we
 may keep our own carriers instead, and say so in the code.
 
@@ -23,7 +23,7 @@ layer and shape lib keys, the colour layer mapping of the non-minimal mode and t
 §8.10) and sparse sources for brace layers (§8.3) in `crates/io-ufo/src/designspace/rules.rs` and
 `sparse.rs`, read back as alternate and intermediate layers. Not yet: STAT (§6.6), applying
 instance data (§5.3), smart components drawn as outlines (§9.3; kept as components on purpose), `public.openTypeCategories` from categories (§11.4: only a UFO's own
-map is read and written back). Where FontCraft differs from glyphsLib on purpose:
+map is read and written back). Where GlyphCraft differs from glyphsLib on purpose:
 `docs/plans/M1.md` § M1.7.
 
 Direction labels used in the tables:
@@ -338,12 +338,12 @@ is not None (so default values are written too). `builder/custom_params.py:768-8
 | Font-only handlers: `glyphOrder`, `Virtual Master`, and `Name Table Entry` (U→G direction). Non-font only: `Filter`/`PreFilter`. | `builder/custom_params.py:869-885,733,949,1226-1235` |
 | Vertical metrics: when the font is vertical (§8.7) and a master has none of `vheaVert(Typo)Ascender` / `Descender` / `LineGap` as master parameters, the master UFO gets `openTypeVheaVertTypoAscender = int(upm/2)`, `…Descender = -int(upm/2)`, `…LineGap = upm`. This runs after the font-level parameters, so it **overwrites** font-level vhea values. | `builder/masters.py:74-92` |
 
-### 3.7 Where FontCraft differs (M1.7)
+### 3.7 Where GlyphCraft differs (M1.7)
 
 The lib keys of §1, §3.5 and §4 are written as glyphsLib writes them, and read back only where
 writing the model gives the same value; other keys stay the master's user data.
 
-| glyphsLib | FontCraft |
+| glyphsLib | GlyphCraft |
 |---|---|
 | Keys written whatever their value (`useNiceNames`, `iconName`, `weight`, `fontMasterOrder`, axis values…) in every UFO | In a new UFO of a document with a `.glyphs` format version; a UFO read from disk keeps the ones it had; other new UFOs get only keys whose fields hold a value |
 | ufo2ft `filters` and `featureWriters` in every UFO | Not written (build settings; M2) |
@@ -369,7 +369,7 @@ writing the model gives the same value; other keys stay the master's user data.
 | Name joining rule | width, weight, customName, drop empties and redundant "Regular"; if italicAngle ≠ 0: `["Regular"]` → "Italic", else append "Italic" unless customName contains "Italic" or "Oblique". `Master Name` parameter overrides everything. | — | `classes.py:1801-1846` |
 | style-map names | `info.styleMapFamilyName` / `styleMapStyleName` from `build_stylemap_names` with `is_bold = name in {"Bold", "Bold Italic", "Bold Oblique"}`, `is_italic = italicAngle != 0`. Not written with `minimize_glyphs_diffs`. | Ignored (styleMap master fields are not read; they would fall into custom params via the `styleMapFamilyName`/`styleMapStyleName` handlers, §3.5.2) | `builder/names.py:31-43` |
 | `iconName` | `com.schriftgestaltung.customParameter.GSFontMaster.iconName` | same key → attribute | §3.5.4 |
-| `visible` | **Missing** (FontCraft reports it lost) | — | — |
+| `visible` | **Missing** (GlyphCraft reports it lost) | — | — |
 | `axes` (`axesValues` v3) / `weightValue`, `widthValue`, `customValue`, `customValue1..3` (v2) | Designspace `source.location[axisName]` = `axes[i]` for axis definition index i (§6). Also font lib `com.schriftgestaltung.weightValue` (always, not None), `com.schriftgestaltung.widthValue` (if truthy), `com.schriftgestaltung.customValue{,1,2,3}` (if truthy), and the §3.5.4 keys. Defaults: index 0 and 1 → 100, others → 0. | Design location from `source.location` by axis name (`_to_glyphs_source`). The `com.schriftgestaltung.weightValue` etc. keys are not read back (they start with the reserved prefix, so they do not enter userData either). | `builder/masters.py:51-64`, `builder/sources.py:128-134,216-237`, `classes.py:2038-2102` |
 | user location | Master UFO `openTypeOS2WeightClass` / `openTypeOS2WidthClass` set from the user location **only when every master has `Axis Location`** (font uses axis locations) | When the font uses axis locations, user location = reverse axis map of the design location → master `weightClass`/`widthClass` parameter and `Axis Location` entry updated | `builder/masters.py:66-72`, `builder/sources.py:228-237`, `builder/axes.py:453-503` |
 | `ascender` | `info.ascender` (always) | if not None | `builder/masters.py:29,121-122` |
@@ -416,7 +416,7 @@ U→G (`builder/blue_values.py:36-55`), with values taken in pairs `(y1, y2)`:
 Example (verified): BlueValues `[-10, 0, 500, 510]`, OtherBlues `[-210, -200]` →
 zones (500, 10), (0, -10), (-200, -10) → back to the same lists.
 
-FontCraft then places the zones in the model (`crates/io-ufo/src/ufo.rs`, `place_design`): a zone
+GlyphCraft then places the zones in the model (`crates/io-ufo/src/ufo.rs`, `place_design`): a zone
 at the position of one of the UFO's metrics becomes that metric's overshoot; a zone at 0 becomes
 the overshoot of a `baseline` metric added for it; a zone of size 0 and the rest are the master's
 other zones. A file whose lists the rule would not give back unchanged keeps them as written.
@@ -679,7 +679,7 @@ Colour table (`builder/constants.py:141-154`), index → `public.markColor`:
 | U→G | each BRACKET glyph is moved into a UFO layer named by `_originalLayerName` (if non-empty) under the base name, component suffixes stripped, all BRACKET glyphs deleted; missing `_originalLayerName` raises NotImplementedError. Designspace rules are ignored; v3 `axisRules` attributes are **not** rebuilt (lossy). Bracket names are removed from `public.glyphOrder`, groups and kerning. (`builder/builders.py:533-579`, `builder/groups.py:141`, `builder/kerning.py:85-88`) |
 | Overlap | where two boxes of one glyph overlap, the later rule's substitution wins, so the rules name an earlier bracket glyph only outside the later box. The box of a bracket glyph that later boxes cover entirely appears in no rule. |
 
-FontCraft reads the rules back into `axisRules`: the box around the regions that name a bracket
+GlyphCraft reads the rules back into `axisRules`: the box around the regions that name a bracket
 glyph, each end run on to the axis's end where that stays clear of regions where the glyph gets
 nothing or an earlier bracket glyph. A copy that `align_alternate_layers` adds is written with
 `_originalLayerName` `""` in every format version, and an alternate layer without a name gets one
@@ -697,7 +697,7 @@ from its rules. Details and the other differences: `docs/plans/M1.md` § M1.7, s
 | Inserted right after the master's source, sorted by location values. Duplicate locations log a warning. |
 | U→G: sources with `layerName` are not masters; their glyphs come back as ordinary named layers (`to_glyphs_layer`). v3 `coordinates` attributes are **not** rebuilt (lossy). |
 
-FontCraft names a sparse source `<master id> <layer name>` (its master's source carries the id)
+GlyphCraft names a sparse source `<master id> <layer name>` (its master's source carries the id)
 and reads a sparse source in this form back as intermediate layers with the coordinates the
 layer name states.
 
@@ -859,26 +859,26 @@ U→G:
 | `angle` present → `angle mod 360`. Absent and the guideline looks vertical (y missing or 0) → 90. Otherwise 0. **Defect (verified):** a UFO guideline with only `y: 0` is turned into a vertical guide (angle 90) at x = 0. |
 | GSGuide `alignment`, `filter`, `lockAngle`, `showMeasurement`: **missing** both ways. |
 
-FontCraft differs in two places. A guideline with only `y` reads as a horizontal line (angle 0),
+GlyphCraft differs in two places. A guideline with only `y` reads as a horizontal line (angle 0),
 as the UFO specification says, so the defect above does not apply. A guideline's `color` and
 `identifier` are fields of the model's guide; they join the name as above only when a `.glyphs`
 file is written, and the UFO writer takes them from the end of a name only when the fields are
 empty.
 
-### 9.7 Where FontCraft differs (M1.7 step 8b)
+### 9.7 Where GlyphCraft differs (M1.7 step 8b)
 
 The keys of §7, §8.4, §8.6 (non-minimal), §9 and §12.3 are written as glyphsLib writes them and
 read back only where writing the model gives the same value; other keys stay user data. Glyph
 keys go to every layer's GLIF; a GLIF read from disk keeps only the ones it had, except the
 default master's master layer, which gives the glyph's values.
 
-| glyphsLib | FontCraft |
+| glyphsLib | GlyphCraft |
 |---|---|
 | `lastChange` only with `minimize_glyphs_diffs` | always, unless `Disable Last Change`; only UTC dates (`+0000`) have a UFO form |
 | `layerId` and `layerOrderInGlyph.<glyph>` only with `minimize_glyphs_diffs` | `layerId` when every layer of a UFO layer has the same id; order keys, for every layer of a glyph, when its UFO layers hold other layers or its master layers are out of order. Without keys the reader puts master layers first, in the masters' order |
 | `Glyphs.Export = false` per glyph | `public.skipExportGlyphs`; a GLIF's own key is read and kept there |
 | non-spacing marks found through the glyph database | only glyphs whose own category and subcategory are `Mark`, `Nonspacing` (M4 adds the database) |
-| a smart component drawn as interpolated outlines | a component, its values in `componentsSmartComponentValues`, unless outlines are asked for (`smartComponents: outlines` in `file.saveAs` and `convert`, `decomposeSmartStuff` in `file.exportUfo`): then drawn as glyphsLib draws them (`fontcraft_model::smart`), with two differences. An ordinary component inside a pole layer gets the smart component's transform combined with its own (glyphsLib keeps its own alone), and a smart component that cannot be interpolated stays a component, listed in the losses (glyphsLib stops with an error). The component lists of the glyph lib and `shapeOrder` describe the shapes that remain, where glyphsLib keeps the source's components and positions |
+| a smart component drawn as interpolated outlines | a component, its values in `componentsSmartComponentValues`, unless outlines are asked for (`smartComponents: outlines` in `file.saveAs` and `convert`, `decomposeSmartStuff` in `file.exportUfo`): then drawn as glyphsLib draws them (`glyphcraft_model::smart`), with two differences. An ordinary component inside a pole layer gets the smart component's transform combined with its own (glyphsLib keeps its own alone), and a smart component that cannot be interpolated stays a component, listed in the losses (glyphsLib stops with an error). The component lists of the glyph lib and `shapeOrder` describe the shapes that remain, where glyphsLib keeps the source's components and positions |
 | an open path's first node gets no `nodeUserData` | it does |
 | an anchor with user data gets a random identifier; `public.objectLibs` not read | an identifier derived from the glyph and anchor names and the anchor's position, taken off again on reading; `public.objectLibs` read |
 | a node's `nodeUserData` is its whole attribute dictionary minus `name` | the same: the node's `userData` under `userData`, its other attribute keys beside it |
@@ -912,9 +912,9 @@ default master's master layer, which gives the glyph's values.
 | Every UFO pair → `setKerningForPair(masterId, …)` in **LTR**; `public.kern1.X` → `@MMK_L_X`, `public.kern2.X` → `@MMK_R_X`; pairs with BRACKET glyphs skipped. RTL tables are not rebuilt (lossy). | U→G | `builder/kerning.py:81-95` |
 | Bracket glyphs inherit their parent's groups and glyph pairs. | G→U | `builder/bracket_layers.py:163-185` |
 
-### 10.3 Where FontCraft differs (M1.7)
+### 10.3 Where GlyphCraft differs (M1.7)
 
-| glyphsLib | FontCraft |
+| glyphsLib | GlyphCraft |
 |---|---|
 | A UFO 2's renamed kerning groups also stay groups under their old names (ufoLib copies them), so they become classes too | The old names are only the file's spelling of the kerning groups; they do not become classes |
 | Classes named in `groupsNotInFeature` go to `groups.plist` and into `features.fea` as well (reading back gives each class twice) | Groups go to `groups.plist` only |
@@ -966,13 +966,13 @@ default master's master layer, which gives the glyph's values.
 | Everything else at the root (language systems, lookups, tables including GDEF, markClass, …) → prefix named `<anonymous>`, flushed before the next handled element. |
 | `public.openTypeCategories` of the first UFO → font userData `com.schriftgestaltung.Glyphs.originalOpenTypeCategory`. |
 
-### 11.5 Where FontCraft differs (M1.7)
+### 11.5 Where GlyphCraft differs (M1.7)
 
-FontCraft writes the §11.1 form (`crates/io-ufo/src/features.rs`) and reads a text back into snippets
+GlyphCraft writes the §11.1 form (`crates/io-ufo/src/features.rs`) and reads a text back into snippets
 only when writing them gives the same bytes; any other text stays one unnamed prefix, written back
 unchanged.
 
-| glyphsLib | FontCraft |
+| glyphsLib | GlyphCraft |
 |---|---|
 | Disabled prefixes and classes are written as live code | Commented out after `# disabled`, as a disabled feature; read back as disabled |
 | A disabled anonymous prefix has no header | It gets `# Prefix: <anonymous>`, so it reads back as one |

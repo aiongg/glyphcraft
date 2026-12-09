@@ -39,7 +39,7 @@ lists the decision as the owner's.
 - [ ] Tests: the behaviour; undo restores the font exactly; bad parameters are errors that name
       the parameter; the command sweep passes without special-casing.
 - [ ] If the junk-parameter generator has no value that could break your parameter kind, add one
-      to `fontcraft_testkit::junk_values`.
+      to `glyphcraft_testkit::junk_values`.
 - [ ] `cargo xtask parity`, `cargo xtask guesses` and `cargo xtask observe` (commit the regenerated
       `docs/parity.md`, `docs/guesses.md` and `docs/observe.md`).
 

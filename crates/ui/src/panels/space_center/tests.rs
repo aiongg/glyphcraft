@@ -151,8 +151,8 @@ fn one_glyph(display: Display, art: GlyphArt) -> SpaceCenterModel {
     }
 }
 
-fn square() -> fontcraft_geom::BezPath {
-    let mut p = fontcraft_geom::BezPath::new();
+fn square() -> glyphcraft_geom::BezPath {
+    let mut p = glyphcraft_geom::BezPath::new();
     p.move_to((50.0, 0.0));
     p.line_to((450.0, 0.0));
     p.line_to((450.0, 400.0));
@@ -192,15 +192,15 @@ fn inked(shapes: &[egui::Shape]) -> usize {
 fn the_images_option_draws_placed_images() {
     use std::sync::Arc;
 
-    use fontcraft_engine::imagery::Rgba8;
+    use glyphcraft_engine::imagery::Rgba8;
 
     use crate::canvas::images::files::Pixels;
     use crate::canvas::images::{Look, PlacedImage};
 
     let pixels = Pixels(Arc::new(Rgba8 { width: 2, height: 2, pixels: vec![200; 16] }));
     let image = PlacedImage {
-        place: fontcraft_geom::Affine::scale(200.0),
-        visible: Some(fontcraft_geom::Rect::new(0.0, 0.0, 2.0, 2.0)),
+        place: glyphcraft_geom::Affine::scale(200.0),
+        visible: Some(glyphcraft_geom::Rect::new(0.0, 0.0, 2.0, 2.0)),
         alpha: 1.0,
         look: Look::Pixels { pixels, size: [2, 2] },
     };
@@ -225,7 +225,7 @@ fn the_images_option_draws_placed_images() {
 fn the_color_option_draws_palette_layers_in_place_of_the_outline() {
     use std::sync::Arc;
 
-    use fontcraft_render::color::artwork::{Drawable, Item, Leaf};
+    use glyphcraft_render::color::artwork::{Drawable, Item, Leaf};
 
     use crate::canvas::color::{ColorArt, Content};
 

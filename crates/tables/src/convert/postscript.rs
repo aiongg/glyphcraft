@@ -2,7 +2,7 @@
 //! `font.convert`). Oracle: AFDKO `tx` 5.0.1 (`-cff`, `-cff2`); the sfnt around the outlines
 //! follows AFDKO makeotf's metric rules.
 //!
-//! [`read_postscript`] reads the font program with `fontcraft-decompile`'s readers and wraps it
+//! [`read_postscript`] reads the font program with `glyphcraft-decompile`'s readers and wraps it
 //! in a CFF-flavoured sfnt, which [`super::convert_with`] then converts like any other font
 //! ([`convert_postscript`]).
 //!
@@ -24,10 +24,10 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use fontcraft_cff::{BuildOptions, CharstringHints, Mask, Number, PathOp, StemHint, Widths};
-use fontcraft_decompile::bare_cff::{is_bare_cff, read_cff_with_ops};
-use fontcraft_decompile::type1::{PrivateDict, PsFont, PsGlyph, PsOp, StemKind, TopDict, is_type1, read_type1_within};
-use fontcraft_geom::{CubicBez, ParamCurveExtrema as _, Point};
+use glyphcraft_cff::{BuildOptions, CharstringHints, Mask, Number, PathOp, StemHint, Widths};
+use glyphcraft_decompile::bare_cff::{is_bare_cff, read_cff_with_ops};
+use glyphcraft_decompile::type1::{PrivateDict, PsFont, PsGlyph, PsOp, StemKind, TopDict, is_type1, read_type1_within};
+use glyphcraft_geom::{CubicBez, ParamCurveExtrema as _, Point};
 use read_fonts::ps::encoding::PredefinedEncoding;
 use read_fonts::ps::string::STANDARD_STRINGS;
 use write_fonts::tables::cmap::Cmap;
@@ -96,7 +96,7 @@ pub fn convert_postscript(input: &PsInput, options: &ConvertOptions) -> Result<C
     Ok(converted)
 }
 
-fn unreadable(e: fontcraft_decompile::DecompileError) -> TablesError {
+fn unreadable(e: glyphcraft_decompile::DecompileError) -> TablesError {
     TablesError::invalid(e.to_string())
 }
 
@@ -188,7 +188,7 @@ fn path_bounds(path: &[PathOp]) -> Option<[f64; 4]> {
 }
 
 fn int_box(b: [f64; 4]) -> [i64; 4] {
-    fontcraft_compile::makeotf::metrics::int_box(&fontcraft_cff::Bounds { x_min: b[0], y_min: b[1], x_max: b[2], y_max: b[3] })
+    glyphcraft_compile::makeotf::metrics::int_box(&glyphcraft_cff::Bounds { x_min: b[0], y_min: b[1], x_max: b[2], y_max: b[3] })
 }
 
 fn union(a: Option<[f64; 4]>, b: Option<[f64; 4]>) -> Option<[f64; 4]> {
@@ -321,9 +321,9 @@ fn number(v: f64) -> Number {
     if v.fract() == 0.0 && v.abs() < 2_147_483_648.0 { Number::Int(v as i64) } else { Number::Real(v) }
 }
 
-fn cff_top(top: &TopDict) -> fontcraft_cff::TopDict {
-    let defaults = fontcraft_cff::TopDict::default();
-    fontcraft_cff::TopDict {
+fn cff_top(top: &TopDict) -> glyphcraft_cff::TopDict {
+    let defaults = glyphcraft_cff::TopDict::default();
+    glyphcraft_cff::TopDict {
         version: top.version.clone(),
         notice: top.notice.clone(),
         copyright: top.copyright.clone(),
@@ -340,10 +340,10 @@ fn cff_top(top: &TopDict) -> fontcraft_cff::TopDict {
     }
 }
 
-fn cff_private(p: &PrivateDict) -> fontcraft_cff::PrivateDict {
-    let defaults = fontcraft_cff::PrivateDict::default();
+fn cff_private(p: &PrivateDict) -> glyphcraft_cff::PrivateDict {
+    let defaults = glyphcraft_cff::PrivateDict::default();
     let list = |v: &[f64]| v.iter().copied().map(number).collect::<Vec<_>>();
-    fontcraft_cff::PrivateDict {
+    glyphcraft_cff::PrivateDict {
         blue_values: list(&p.blue_values),
         other_blues: list(&p.other_blues),
         family_blues: list(&p.family_blues),
@@ -402,7 +402,7 @@ fn type1_table(ps: &PsFont, options: &PsReadOptions, notes: &mut Vec<String>) ->
         let mut glyph_hints = if seac.is_some() { None } else { hints(&g.ops) };
         if let Some(h) = &glyph_hints {
             let writable =
-                fontcraft_cff::writable_stems(&h.h_stems, 0.0).into_iter().chain(fontcraft_cff::writable_stems(&h.v_stems, 0.0)).all(|ok| ok);
+                glyphcraft_cff::writable_stems(&h.h_stems, 0.0).into_iter().chain(glyphcraft_cff::writable_stems(&h.v_stems, 0.0)).all(|ok| ok);
             if !writable || h.validate(&g.name, &path).is_err() {
                 glyph_hints = None;
                 dropped_hints += 1;
@@ -417,7 +417,7 @@ fn type1_table(ps: &PsFont, options: &PsReadOptions, notes: &mut Vec<String>) ->
             }
         }
         drawn.push(path_bounds(&path));
-        cff_glyphs.push(fontcraft_cff::Glyph { name: g.name.clone(), advance: f64::from(width), path, hints: glyph_hints });
+        cff_glyphs.push(glyphcraft_cff::Glyph { name: g.name.clone(), advance: f64::from(width), path, hints: glyph_hints });
     }
     if dropped_hints > 0 {
         notes.push(format!(
@@ -428,7 +428,7 @@ fn type1_table(ps: &PsFont, options: &PsReadOptions, notes: &mut Vec<String>) ->
         notes.push(format!("{missing_parts} accented glyphs name a base or accent the font lacks; they were left empty"));
     }
     let name = Some(ps.font_name.clone()).filter(|n| !n.is_empty()).or_else(|| ps.top.full_name.clone()).unwrap_or_else(|| "Untitled".into());
-    let font = fontcraft_cff::Font {
+    let font = glyphcraft_cff::Font {
         name,
         top: cff_top(&ps.top),
         private: cff_private(&ps.private),
@@ -437,7 +437,7 @@ fn type1_table(ps: &PsFont, options: &PsReadOptions, notes: &mut Vec<String>) ->
         round_tolerance: 0.0,
         specialise: true,
     };
-    let built = fontcraft_cff::build_with(&font, BuildOptions { keep_topology: true })
+    let built = glyphcraft_cff::build_with(&font, BuildOptions { keep_topology: true })
         .map_err(|e| TablesError::Unsupported(format!("the CFF table cannot be written: {e}")))?;
     // A seac glyph's box is its base's and its moved accent's.
     for (gid, base, accent, call) in &seac_calls {
@@ -519,7 +519,7 @@ fn wrap(ps: &PsFont, cff: Vec<u8>, glyphs: &[GlyphInfo]) -> Result<SfntFont> {
     let mut used = HashSet::new();
     let mut mappings: Vec<(char, GlyphId)> = Vec::new();
     for (gid, g) in glyphs.iter().enumerate() {
-        if let Some(c) = fontcraft_compile::makeotf::name_code_point(&g.name).and_then(char::from_u32)
+        if let Some(c) = glyphcraft_compile::makeotf::name_code_point(&g.name).and_then(char::from_u32)
             && used.insert(c)
         {
             mappings.push((c, GlyphId::new(gid as u32)));
@@ -547,7 +547,7 @@ fn wrap(ps: &PsFont, cff: Vec<u8>, glyphs: &[GlyphInfo]) -> Result<SfntFont> {
     let descender = ascender - upm;
     let line_gap = upm * 1200 / 1000 - ascender + descender;
 
-    let (weight_class, width_class) = fontcraft_compile::makeotf::metrics::classes(top.full_name.as_deref());
+    let (weight_class, width_class) = glyphcraft_compile::makeotf::metrics::classes(top.full_name.as_deref());
     let bold = weight_class >= 700;
     let italic = top.italic_angle != 0.0;
 
@@ -610,8 +610,8 @@ fn wrap(ps: &PsFont, cff: Vec<u8>, glyphs: &[GlyphInfo]) -> Result<SfntFont> {
     if !bold && !italic && weight_class == 400 {
         selection |= SelectionFlags::REGULAR;
     }
-    let ranges = fontcraft_compile::ranges::words::<4>(&fontcraft_compile::ranges::unicode_range_bits(&code_points));
-    let pages = fontcraft_compile::ranges::words::<2>(&fontcraft_compile::ranges::code_page_bits(&code_points));
+    let ranges = glyphcraft_compile::ranges::words::<4>(&glyphcraft_compile::ranges::unicode_range_bits(&code_points));
+    let pages = glyphcraft_compile::ranges::words::<2>(&glyphcraft_compile::ranges::code_page_bits(&code_points));
     let os2 = Os2 {
         x_avg_char_width: i16_of(avg),
         us_weight_class: weight_class,
@@ -656,7 +656,7 @@ fn wrap(ps: &PsFont, cff: Vec<u8>, glyphs: &[GlyphInfo]) -> Result<SfntFont> {
         (false, true) => "Italic",
         (false, false) => "Regular",
     };
-    let version = fontcraft_compile::makeotf::metrics::version_string(revision(top.version.as_deref()));
+    let version = glyphcraft_compile::makeotf::metrics::version_string(revision(top.version.as_deref()));
     let mut records: Vec<(u16, String)> = Vec::new();
     if let Some(c) = top.copyright.clone().or_else(|| top.notice.clone()) {
         records.push((0, c));

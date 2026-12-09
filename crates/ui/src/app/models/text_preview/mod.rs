@@ -15,7 +15,7 @@
 //! [`Page::colors`], which the panel draws in place of its outline. What a colour drawing leaves out, and why a colour
 //! glyph draws as its outline, show in [`TextPreviewModel::message`] when nothing else does.
 //!
-//! The projection runs on every `FontCraftApp::project`, outside the stamp, because a font build lands between
+//! The projection runs on every `GlyphCraftApp::project`, outside the stamp, because a font build lands between
 //! frames; its own keys keep an unchanged preview from being placed again.
 
 pub mod color_font;
@@ -30,12 +30,12 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::prelude::*;
-use fontcraft_geom::BezPath;
-use fontcraft_model::Font;
-use fontcraft_render::color::{ColorOptions, FrameBudget, GlyphRaster};
-use fontcraft_spacing::kerning::KernIndex;
-use fontcraft_textlayout::{
+use glyphcraft_engine::prelude::*;
+use glyphcraft_geom::BezPath;
+use glyphcraft_model::Font;
+use glyphcraft_render::color::{ColorOptions, FrameBudget, GlyphRaster};
+use glyphcraft_spacing::kerning::KernIndex;
+use glyphcraft_textlayout::{
     Charmap, Direction, Embedding, Item, KerningMode, LENGTH_RANGE, Layout, Measure, Options, Placed, ShapedLine, Text, WidthCache,
 };
 
@@ -313,7 +313,7 @@ pub fn lay_out(
         measure,
         ..Options::default()
     };
-    let layout = fontcraft_textlayout::layout(font, master, &text, &options).map_err(|e| e.to_string())?;
+    let layout = glyphcraft_textlayout::layout(font, master, &text, &options).map_err(|e| e.to_string())?;
     Ok((text, layout))
 }
 
@@ -449,7 +449,7 @@ pub fn project(models: &mut TextPreviewModels, cx: &mut ProjectCx<'_>, host: &Ho
             }
             for l in placed.clone() {
                 if !cache.shaped.contains_key(&l)
-                    && let Some(line) = fontcraft_textlayout::shape_line(font, &master, &text, &layout, l, shaper)
+                    && let Some(line) = glyphcraft_textlayout::shape_line(font, &master, &text, &layout, l, shaper)
                 {
                     cache.shaped.insert(l, Arc::new(line));
                 }
@@ -589,7 +589,7 @@ fn project_exported(models: &mut TextPreviewModels, state: &TextPreviewState, ho
                         let mut shaped = HashMap::new();
                         if let Some(shaper) = x.shaper.as_deref() {
                             for l in placed.clone() {
-                                if let Some(line) = fontcraft_textlayout::shape_line(font, &x.master, &text, &layout, l, shaper) {
+                                if let Some(line) = glyphcraft_textlayout::shape_line(font, &x.master, &text, &layout, l, shaper) {
                                     shaped.insert(l, Arc::new(line));
                                 }
                             }
@@ -673,7 +673,8 @@ fn row_master(font: &Font, shown: &str, size: f64, optical: bool) -> (String, Op
     let plain = (shown.to_string(), None);
     let Some(axis) = font.axes.iter().position(|a| a.tag.starts_with(OPTICAL_SIZE)).filter(|_| optical) else { return plain };
     let Some(home) = font.masters.iter().find(|m| m.id == shown) else { return plain };
-    let others = |m: &fontcraft_model::Master| m.location.iter().zip(&home.location).enumerate().all(|(i, (a, b))| i == axis || (a - b).abs() < 1e-9);
+    let others =
+        |m: &glyphcraft_model::Master| m.location.iter().zip(&home.location).enumerate().all(|(i, (a, b))| i == axis || (a - b).abs() < 1e-9);
     let family: Vec<(&str, f64)> = font
         .masters
         .iter()
@@ -698,7 +699,7 @@ fn waterfall(
     source: &[Item],
     settings: &tp::Waterfall,
     index: Option<&KernIndex>,
-    shaper: Option<&fontcraft_textlayout::PreviewShaper>,
+    shaper: Option<&glyphcraft_textlayout::PreviewShaper>,
     key: u64,
 ) -> (Vec<WaterfallRow>, Vec<Arc<Page>>) {
     let upm = f64::from(font.units_per_em.max(1));
@@ -725,11 +726,11 @@ fn waterfall(
                     single_line: true,
                     ..Options::default()
                 };
-                let Ok(layout) = fontcraft_textlayout::layout(font, &master, &text, &options) else { continue };
+                let Ok(layout) = glyphcraft_textlayout::layout(font, &master, &text, &options) else { continue };
                 let mut shaped = HashMap::new();
                 if master == shown
                     && let Some(shaper) = shaper
-                    && let Some(line) = fontcraft_textlayout::shape_line(font, &master, &text, &layout, 0, shaper)
+                    && let Some(line) = glyphcraft_textlayout::shape_line(font, &master, &text, &layout, 0, shaper)
                 {
                     shaped.insert(0, Arc::new(line));
                 }

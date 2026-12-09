@@ -27,11 +27,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use fontcraft_geom::{Point, Vec2, round_point, round_to_grid};
-use fontcraft_model::attach::{is_attachment, is_cap};
-use fontcraft_model::corner::is_corner;
-use fontcraft_model::guide_follow::{place_x, placed_x};
-use fontcraft_model::{Component, Font, Guide, Hint, LayerParts, LayerPartsMut, LayerSide, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_geom::{Point, Vec2, round_point, round_to_grid};
+use glyphcraft_model::attach::{is_attachment, is_cap};
+use glyphcraft_model::corner::is_corner;
+use glyphcraft_model::guide_follow::{place_x, placed_x};
+use glyphcraft_model::{Component, Font, Guide, Hint, LayerParts, LayerPartsMut, LayerSide, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape, Transform};
 
 use super::ops::{EPS, handle_owner, keep_tangents, next, on, prev};
 use crate::params::{GuideRef, GuideScope, ResolvedTargets, Targets};
@@ -665,7 +665,7 @@ fn duplicate_in(parts: &mut LayerPartsMut, t: &Targets, points: &BTreeMap<usize,
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{Alignment, Component, Shape};
+    use glyphcraft_model::{Alignment, Component, Shape};
     use serde_json::{Value, json};
 
     use crate::Session;
@@ -678,7 +678,7 @@ mod tests {
         let font = s.font().unwrap();
         let master = font.default_master().unwrap().id.clone();
         match font.glyph("A").unwrap().layer(&master).unwrap().shapes.last() {
-            Some(fontcraft_model::Shape::Path(p)) => p.nodes.iter().map(|n| (n.x, n.y)).collect(),
+            Some(glyphcraft_model::Shape::Path(p)) => p.nodes.iter().map(|n| (n.x, n.y)).collect(),
             other => panic!("not a path: {other:?}"),
         }
     }

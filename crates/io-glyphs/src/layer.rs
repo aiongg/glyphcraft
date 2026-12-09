@@ -24,12 +24,12 @@
 //!
 //! Written from the GlyphsSDK format documents (Apache-2.0).
 
-use fontcraft_model::{
+use glyphcraft_model::{
     Anchor, Annotation, AxisRule, Background, Extra, Guide, Hint, Image, LayerAttrs, LayerInfo, MAX_ANNOTATIONS, MAX_AXIS_VALUES, MAX_COORDINATE,
     MAX_LAYER_GUIDES, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, MetricsKeys, PaletteEntry, Shape, SmartPole, Transform,
 };
-use fontcraft_plist::openstep::{self, Dialect};
-use fontcraft_plist::{Array, Dict, Layout, Num, Str, Value};
+use glyphcraft_plist::openstep::{self, Dialect};
+use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};
 
 use crate::design::str_of;
 use crate::{Result, as_pair, bad, finish, int, into_extra, list, num, pair, string, take};
@@ -579,7 +579,7 @@ fn take_content(d: &mut Dict, version: u32) -> Content {
             "hints",
             version,
             MAX_LAYER_HINTS,
-            |v| Some(Hint { family: fontcraft_model::Family::Glyphs, value: v.clone() }),
+            |v| Some(Hint { family: glyphcraft_model::Family::Glyphs, value: v.clone() }),
             |h: &Hint| Some(h.value.clone()),
         ),
         annotations: take_list(d, "annotations", version, MAX_ANNOTATIONS, |v| read_annotation(v, version), |a| write_annotation(a, version)),
@@ -604,8 +604,8 @@ fn push_content(e: &mut Vec<(Str, Value)>, c: Content, version: u32, at: &str) -
 /// glyphsLib key holds ([`hint_from_ufo`]). `None` for a hint of another format.
 fn hint_value(h: &Hint, version: u32) -> Option<Value> {
     match h.family {
-        fontcraft_model::Family::Glyphs => Some(h.value.clone()),
-        fontcraft_model::Family::Ufo => hint_from_ufo(&h.value, version),
+        glyphcraft_model::Family::Glyphs => Some(h.value.clone()),
+        glyphcraft_model::Family::Ufo => hint_from_ufo(&h.value, version),
         _ => None,
     }
 }
@@ -800,7 +800,7 @@ pub(crate) fn push_layer_info(e: &mut Vec<(Str, Value)>, info: &LayerInfo, versi
 }
 
 /// What a version cannot hold of the layers' data, one line each.
-pub(crate) fn losses(glyphs: &[std::sync::Arc<fontcraft_model::Glyph>], version: u32) -> Vec<String> {
+pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version: u32) -> Vec<String> {
     let layers = || glyphs.iter().flat_map(|g| g.layers.iter());
     let mut out = Vec::new();
     if version == 2 {

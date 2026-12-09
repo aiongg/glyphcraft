@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_geom::{Point, Rect};
+use glyphcraft_geom::{Point, Rect};
 use read_fonts::ps::cff::CffFontRef;
 use read_fonts::ps::cff::dict::{Entry, entries};
 use read_fonts::ps::cff::index::Index;

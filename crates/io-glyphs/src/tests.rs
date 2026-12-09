@@ -1,5 +1,5 @@
 use super::*;
-use fontcraft_model::{Orientation, Transform};
+use glyphcraft_model::{Orientation, Transform};
 
 const V3: &str = "{
 .appVersion = \"3343\";
@@ -98,7 +98,7 @@ fn a_version_3_file_round_trips_through_the_model() {
     assert_eq!(font.family_name, "Test Sans");
     assert_eq!(font.source.glyphs_version, Some(3));
     let m = font.default_master().unwrap();
-    assert_eq!(font.metric_pos(m, fontcraft_model::metric::ASCENDER, 0.0), 800.0);
+    assert_eq!(font.metric_pos(m, glyphcraft_model::metric::ASCENDER, 0.0), 800.0);
     assert_eq!((font.axes.len(), font.axes[0].tag.as_str(), m.location.clone()), (1, "wght", vec![400.0]));
     assert!(font.extra.get(Family::Glyphs, "axes").is_none(), "typed, not carried");
     let a = font.glyph("A").unwrap();
@@ -259,7 +259,7 @@ versionMinor = 0;
 
 #[test]
 fn version_4_interpolation_curves_are_typed_and_written_back_byte_for_byte() {
-    use fontcraft_model::{HoiCenter, HoiCurve, HoiDirection};
+    use glyphcraft_model::{HoiCenter, HoiCurve, HoiDirection};
     let mut font = read(V4_HOI).unwrap();
     let Shape::Path(p) = &font.glyph("A").unwrap().layers[0].shapes[0] else { panic!() };
     // A closed path's last node in the file is its first node in the model.
@@ -294,7 +294,7 @@ fn matrices_without_shear_decompose() {
 
 #[test]
 fn matrices_with_shear_decompose_into_a_slant() {
-    use fontcraft_model::Transform;
+    use glyphcraft_model::Transform;
     let back = |m: [f64; 6]| {
         let (pos, scale, angle, slant) = decompose(m).unwrap();
         let c = Transform::Decomposed { pos, scale, angle, slant }.affine().as_coeffs();
@@ -403,9 +403,9 @@ fn a_version_2_file_round_trips_through_the_model() {
     assert_eq!(font.source.glyphs_version, Some(2));
     let m = font.default_master().unwrap();
     let get = |k| font.metric(m, k).unwrap();
-    assert_eq!((get(fontcraft_model::metric::ASCENDER).pos, get(fontcraft_model::metric::ASCENDER).over), (810.0, 12.0));
-    assert_eq!(get(fontcraft_model::metric::CAP_HEIGHT).over, 0.0, "the one zone at 810 went to the ascender");
-    assert_eq!(get(fontcraft_model::metric::BASELINE).over, -13.0);
+    assert_eq!((get(glyphcraft_model::metric::ASCENDER).pos, get(glyphcraft_model::metric::ASCENDER).over), (810.0, 12.0));
+    assert_eq!(get(glyphcraft_model::metric::CAP_HEIGHT).over, 0.0, "the one zone at 810 went to the ascender");
+    assert_eq!(get(glyphcraft_model::metric::BASELINE).over, -13.0);
     assert_eq!(font.glyph("Aacute").unwrap().unicodes, [0xC1]);
     assert_eq!(font.glyph("uni2000").unwrap().unicodes, [0x2000], "hexadecimal even when it reads as a number");
     let Shape::Component(c) = &font.glyph("Aacute").unwrap().layers[0].shapes[1] else { panic!() };
@@ -415,7 +415,7 @@ fn a_version_2_file_round_trips_through_the_model() {
 
 #[test]
 fn version_2_metrics_no_master_states_stay_absent() {
-    use fontcraft_model::metric;
+    use glyphcraft_model::metric;
     // No master states the cap height or the x-height; a zone at 0 is the baseline's even though
     // the absent metrics would read as 0.
     let text = V2.replace("capHeight = 810;\n", "").replace("xHeight = 578;\n", "").replace("\"{578, 11}\",\n", "");
@@ -466,7 +466,7 @@ fn kerning_and_kerning_groups_are_fields() {
     assert_eq!(font.kerning.ltr.get("m01", "@MMK_L_A", "@MMK_R_V"), Some(-50.0));
     assert_eq!(font.kerning.ltr.get("m01", "@MMK_L_A", "T"), Some(-30.5));
     assert_eq!(font.kerning.rtl.pair_count(), 1);
-    assert_eq!(fontcraft_model::side_group("@MMK_R_alef"), Some("alef"));
+    assert_eq!(glyphcraft_model::side_group("@MMK_R_alef"), Some("alef"));
     let a = font.glyph("A").unwrap();
     assert_eq!((a.kern_groups.left.as_deref(), a.kern_groups.right.as_deref()), (Some("A"), Some("A")));
     assert!(font.extra.get(Family::Glyphs, "kerningLTR").is_none(), "typed, not carried");
@@ -562,7 +562,7 @@ fn version_3_stems_numbers_guides_and_instances_are_fields() {
     assert_eq!((m.guides[0].x, m.guides[0].angle, m.guides[0].locked, m.guides[0].name.as_deref()), (300.0, 90.0, true, Some("center")));
     assert_eq!((m.guides[1].x, m.guides[1].y), (0.0, 500.0));
     let bold = &font.instances[0];
-    assert_eq!(bold.weight_class, Some(fontcraft_model::StyleClass::Number(700.0)));
+    assert_eq!(bold.weight_class, Some(glyphcraft_model::StyleClass::Number(700.0)));
     assert!(bold.is_bold && !bold.is_italic && bold.manual_interpolation && !bold.visible);
     assert_eq!((bold.link_style.as_deref(), bold.interpolation.clone()), (Some("Regular"), vec![("m01".to_string(), 1.0)]));
     assert_eq!(font.instances[1].kind.as_deref(), Some("variable"));
@@ -605,13 +605,13 @@ fn editing_a_typed_design_field_writes_the_new_value() {
     let mut font = read(&text).unwrap();
     std::sync::Arc::make_mut(&mut font.masters)[0].stem_values[0] = 85.0;
     let i = &mut std::sync::Arc::make_mut(&mut font.instances)[0];
-    i.weight_class = Some(fontcraft_model::StyleClass::Number(600.0));
+    i.weight_class = Some(glyphcraft_model::StyleClass::Number(600.0));
     i.visible = true;
     let out = write(&font).unwrap();
     let changed: Vec<(&str, &str)> = text.lines().zip(out.lines()).filter(|(a, b)| a != b).collect();
     assert_eq!(changed.first(), Some(&("80,", "85,")));
     assert!(out.contains("weightClass = 600;") && !out.contains("visible = 0;"), "{out}");
-    assert_eq!(read(&out).unwrap().instances[0].weight_class, Some(fontcraft_model::StyleClass::Number(600.0)));
+    assert_eq!(read(&out).unwrap().instances[0].weight_class, Some(glyphcraft_model::StyleClass::Number(600.0)));
 }
 
 #[test]
@@ -653,10 +653,10 @@ fn version_2_axis_values_name_parts_stems_and_instances_are_fields() {
     let stems: Vec<bool> = font.stems.iter().map(|s| s.horizontal).collect();
     assert_eq!((stems, m.stem_values.clone()), (vec![true, false, false], vec![20.0, 80.0, 90.0]));
     assert_eq!((m.guides[0].x, m.guides[0].y, m.guides[0].angle), (100.0, 0.0, 90.0));
-    assert_eq!(m.zones, [fontcraft_model::AlignmentZone { pos: 400.0, size: 8.0 }]);
+    assert_eq!(m.zones, [glyphcraft_model::AlignmentZone { pos: 400.0, size: 8.0 }]);
     let i = &font.instances[0];
     assert!(!i.exports && i.is_bold);
-    assert_eq!((i.location.clone(), i.weight_class.clone()), (vec![180.0, 100.0, 12.0], Some(fontcraft_model::StyleClass::Name("Bold".into()))));
+    assert_eq!((i.location.clone(), i.weight_class.clone()), (vec![180.0, 100.0, 12.0], Some(glyphcraft_model::StyleClass::Name("Bold".into()))));
     assert!(m.extra.get(Family::Glyphs, "alignmentZones").is_none() && font.extra.get(Family::Glyphs, "instances").is_none());
     assert_eq!(write(&font).unwrap(), text);
 }
@@ -695,13 +695,13 @@ fn a_version_2_axes_parameter_names_the_axes_and_stays_a_parameter() {
 #[test]
 fn an_axis_range_from_a_designspace_does_not_add_an_axes_parameter() {
     let mut font = read(V2).unwrap();
-    std::sync::Arc::make_mut(&mut font.axes)[0].range = Some(fontcraft_model::AxisRange { minimum: 100.0, default: 180.0, maximum: 900.0 });
+    std::sync::Arc::make_mut(&mut font.axes)[0].range = Some(glyphcraft_model::AxisRange { minimum: 100.0, default: 180.0, maximum: 900.0 });
     assert!(!write(&font).unwrap().contains("name = Axes;"));
 }
 
 #[test]
 fn version_2_holds_properties_and_palettes_in_its_own_forms() {
-    use fontcraft_model::{Localized, Param, Property, PropertyValue};
+    use glyphcraft_model::{Localized, Param, Property, PropertyValue};
     let mut font = read(V2).unwrap();
     let info = std::sync::Arc::make_mut(&mut font.info);
     info.properties.set("vendorID", "ABCD", false);
@@ -713,13 +713,13 @@ fn version_2_holds_properties_and_palettes_in_its_own_forms() {
     });
     info.properties.set("styleNames", "Old", true);
     let palette = "(\n(\n(\n255,\n0,\n0,\n255\n),\n(\n128,\n255\n)\n)\n)";
-    info.params.0.push(Param::new("Color Palettes", fontcraft_plist::openstep::parse(palette).unwrap().root));
-    let mut map = fontcraft_plist::Dict::new();
-    map.insert("100", Value::Number(fontcraft_plist::Number::int(100)));
-    let mut maps = fontcraft_plist::Dict::new();
+    info.params.0.push(Param::new("Color Palettes", glyphcraft_plist::openstep::parse(palette).unwrap().root));
+    let mut map = glyphcraft_plist::Dict::new();
+    map.insert("100", Value::Number(glyphcraft_plist::Number::int(100)));
+    let mut maps = glyphcraft_plist::Dict::new();
     maps.insert("wght", Value::Dict(map));
     info.params.0.push(Param::new("Axis Mappings", Value::Dict(maps)));
-    let mut instance = fontcraft_model::Instance { name: "Bold".into(), ..Default::default() };
+    let mut instance = glyphcraft_model::Instance { name: "Bold".into(), ..Default::default() };
     instance.properties.set("familyNames", "Old Family", true);
     instance.properties.set("designers", "Someone", true);
     std::sync::Arc::make_mut(&mut font.instances).push(instance);
@@ -752,10 +752,10 @@ const V4_PALETTES: &str = "{names = {\"0\" = Ink; \"1\" = Leaf;}; palettes = ({b
 
 #[test]
 fn a_version_4_palette_dictionary_is_written_as_lists_before_version_4_and_its_names_are_reported() {
-    use fontcraft_model::Param;
-    let dict = fontcraft_plist::openstep::parse(V4_PALETTES).unwrap().root;
-    let lists = fontcraft_plist::openstep::parse("(((255,0,0,255),(0,128,0,255)),((51,255),(255,255,255,128)))").unwrap().root;
-    let strings = fontcraft_plist::openstep::parse(r#"(("255,0,0,255","0,128,0,255"),("51,255","255,255,255,128"))"#).unwrap().root;
+    use glyphcraft_model::Param;
+    let dict = glyphcraft_plist::openstep::parse(V4_PALETTES).unwrap().root;
+    let lists = glyphcraft_plist::openstep::parse("(((255,0,0,255),(0,128,0,255)),((51,255),(255,255,255,128)))").unwrap().root;
+    let strings = glyphcraft_plist::openstep::parse(r#"(("255,0,0,255","0,128,0,255"),("51,255","255,255,255,128"))"#).unwrap().root;
     for (text, version, want) in [(V3, 4, &dict), (V3, 3, &lists), (V2, 2, &strings)] {
         let mut font = read(text).unwrap();
         font.source.glyphs_version = Some(version);
@@ -777,7 +777,7 @@ fn a_version_4_palette_dictionary_is_written_as_lists_before_version_4_and_its_n
     }
     // A dictionary whose colours do not convert is written as read, and reported.
     let mut font = read(V3).unwrap();
-    let bad = fontcraft_plist::openstep::parse("{palettes = ({colors = ((2,0,0,1));});}").unwrap().root;
+    let bad = glyphcraft_plist::openstep::parse("{palettes = ({colors = ((2,0,0,1));});}").unwrap().root;
     Arc::make_mut(&mut font.info).params.set("Color Palettes", bad.clone());
     assert_eq!(read(&write(&font).unwrap()).unwrap().info.params.get("Color Palettes"), Some(&bad));
     assert!(info_losses(&font).iter().any(|l| l.contains("written as read")), "{:?}", info_losses(&font));
@@ -806,11 +806,11 @@ fn zones_beyond_the_overshoots_are_lost_only_after_version_2() {
 
 #[test]
 fn designspace_axis_data_is_reported_lost() {
-    use fontcraft_model::{AxisLabel, AxisRange, LangName};
+    use glyphcraft_model::{AxisLabel, AxisRange, LangName};
     let mut font = read(&v3_design()).unwrap();
     assert!(crate::info_losses(&font).is_empty());
     let range = {
-        let m = fontcraft_model::axes::mapping(&font, 0);
+        let m = glyphcraft_model::axes::mapping(&font, 0);
         AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() }
     };
     std::sync::Arc::make_mut(&mut font.axes)[0].range = Some(range);
@@ -946,7 +946,7 @@ fn classes_named_as_groups_are_groups() {
     assert_eq!(groups, [("round", vec!["A"]), ("empty", vec![])]);
     assert!(font.info.user_data.get(groups::GROUPS_KEY).is_none(), "the key is the groups' list, not user data");
     assert_eq!(write(&font).unwrap(), text);
-    std::sync::Arc::make_mut(&mut font.groups).push(fontcraft_model::Group { name: "new".into(), members: vec!["A".into(), "B".into()] });
+    std::sync::Arc::make_mut(&mut font.groups).push(glyphcraft_model::Group { name: "new".into(), members: vec!["A".into(), "B".into()] });
     let out = write(&font).unwrap();
     assert!(out.contains("{\ncode = \"A B\";\nname = new;\n}\n);"), "{out}");
     assert!(out.contains("round,\nempty,\nnew\n);"), "{out}");
@@ -1019,7 +1019,7 @@ fn one_line_dictionaries_are_read_into_the_model_and_keep_their_layout() {
     assert_eq!(font.numbers.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["gap"]);
     assert!(font.extra.get(Family::Glyphs, "numbers").is_none(), "typed, not carried");
     let alternate = &font.glyph("A").unwrap().layers[1];
-    assert_eq!(alternate.info.attrs.axis_rules, [fontcraft_model::AxisRule { min: Some(600.0), max: None }]);
+    assert_eq!(alternate.info.attrs.axis_rules, [glyphcraft_model::AxisRule { min: Some(600.0), max: None }]);
     assert_eq!(write(&font).unwrap(), text);
 
     // An edited value is written in the writer's layout.
@@ -1117,7 +1117,7 @@ fn a_kept_single_value_spelling_is_left_out_once_the_property_is_localized() {
     let mut font = read(v4).unwrap();
     let info = Arc::make_mut(&mut font.info);
     let p = info.properties.0.iter_mut().find(|p| p.key == "vendorID").unwrap();
-    p.value = PropertyValue::Localized(vec![fontcraft_model::Localized { language: "dflt".into(), value: "WXYZ".into(), extra: Extra::new() }]);
+    p.value = PropertyValue::Localized(vec![glyphcraft_model::Localized { language: "dflt".into(), value: "WXYZ".into(), extra: Extra::new() }]);
     let out = write(&font).unwrap();
     assert!(!out.contains("ABCD"), "{out}");
     let back = read(&out).unwrap();
@@ -1194,7 +1194,7 @@ fn kept_layouts_an_edit_made_stale_are_dropped_from_a_copy() {
     edited.glyph_mut("A").unwrap().layers[0].info.attrs.axis_rules[0].max = Some(500.0);
     let pruned = without_stale_layouts(&edited).unwrap();
     let layers = &pruned.glyph("A").unwrap().layers;
-    let kept = |l: &fontcraft_model::Layer, key: &str| l.extra.iter().any(|e| e.key.as_str() == format!("{LAYOUT_KEY}{key}"));
+    let kept = |l: &glyphcraft_model::Layer, key: &str| l.extra.iter().any(|e| e.key.as_str() == format!("{LAYOUT_KEY}{key}"));
     assert!(!kept(&layers[0], "attr") && kept(&layers[0], "guides"), "only the edited value's layout goes");
     assert!(layers[1].extra.iter().any(|e| e.key.as_str().starts_with(LAYOUT_KEY)));
     assert!(pruned.extra.iter().any(|e| e.key.as_str().starts_with(LAYOUT_KEY)), "the numbers still hold");
@@ -1202,7 +1202,7 @@ fn kept_layouts_an_edit_made_stale_are_dropped_from_a_copy() {
 
     // A layer's guides: one guide more.
     let mut edited = font.clone();
-    edited.glyph_mut("A").unwrap().layers[0].info.guides.push(fontcraft_model::Guide { x: 200.0, ..Default::default() });
+    edited.glyph_mut("A").unwrap().layers[0].info.guides.push(glyphcraft_model::Guide { x: 200.0, ..Default::default() });
     let pruned = without_stale_layouts(&edited).unwrap();
     let layers = &pruned.glyph("A").unwrap().layers;
     assert!(kept(&layers[0], "attr") && !kept(&layers[0], "guides"));
@@ -1211,12 +1211,12 @@ fn kept_layouts_an_edit_made_stale_are_dropped_from_a_copy() {
 }
 
 /// The node of glyph `A`'s first path at (`x`, 700).
-fn apex(font: &Font, x: f64) -> fontcraft_model::Node {
+fn apex(font: &Font, x: f64) -> glyphcraft_model::Node {
     let Shape::Path(p) = &font.glyph("A").unwrap().layers[0].shapes[0] else { panic!() };
     p.nodes.iter().find(|n| (n.x, n.y) == (x, 700.0)).unwrap().clone()
 }
 
-fn edit_apex(font: &mut Font, edit: impl FnOnce(&mut fontcraft_model::Node)) {
+fn edit_apex(font: &mut Font, edit: impl FnOnce(&mut glyphcraft_model::Node)) {
     let mut g = font.glyph_mut("A").unwrap();
     let Shape::Path(p) = &mut g.layers[0].shapes[0] else { panic!() };
     edit(p.nodes.iter_mut().find(|n| n.y == 700.0).unwrap());
@@ -1299,7 +1299,7 @@ fn use_line_breaks_writes_feature_code_with_raw_line_breaks() {
     assert!(write(&font).unwrap().contains("code = \"sub a by b;\\012sub c by \\\\d;\";"), "{}", write(&font).unwrap());
 
     let mut on = font.clone();
-    std::sync::Arc::make_mut(&mut on.info).params.0.push(fontcraft_model::Param::new("Use Line Breaks", int(1)));
+    std::sync::Arc::make_mut(&mut on.info).params.0.push(glyphcraft_model::Param::new("Use Line Breaks", int(1)));
     let text = write(&on).unwrap();
     assert!(text.contains("code = \"sub a by b;\nsub c by \\\\d;\";"), "{text}");
     assert!(text.contains("\"two\\012lines\""), "other text stays escaped: {text}");

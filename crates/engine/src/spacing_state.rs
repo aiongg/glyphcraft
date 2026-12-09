@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_spacing::SyncCache;
-use fontcraft_spacing::kerning::KernIndex;
+use glyphcraft_spacing::SyncCache;
+use glyphcraft_spacing::kerning::KernIndex;
 
 use crate::{Result, Session};
 

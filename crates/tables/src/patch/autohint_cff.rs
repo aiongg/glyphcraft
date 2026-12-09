@@ -16,8 +16,8 @@
 //! The hinter is passed in, so this layer knows nothing of the autohinter's options; the engine's
 //! `autohint.ps.runFont` supplies it.
 
-use fontcraft_cff::subr::{self, CharstringSet, SubrError, SubrOptions, TableRewrite};
-use fontcraft_cff::{CharstringHints, MAX_SEGMENTS, Number, PathOp, PrivateDict, encode_charstring};
+use glyphcraft_cff::subr::{self, CharstringSet, SubrError, SubrOptions, TableRewrite};
+use glyphcraft_cff::{CharstringHints, MAX_SEGMENTS, Number, PathOp, PrivateDict, encode_charstring};
 use read_fonts::ps::cff::blend::BlendState;
 use read_fonts::ps::cff::dict::{Entry, entries};
 use read_fonts::ps::cff::index::Index;

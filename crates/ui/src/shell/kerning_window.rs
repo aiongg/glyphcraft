@@ -25,15 +25,15 @@ use std::sync::Arc;
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
-use fontcraft_engine::model::Font;
-use fontcraft_model::MAX_NAME_LEN;
-use fontcraft_spacing::kerning::{Position, facing, members};
-use fontcraft_textlayout::{Direction, Item, MAX_ITEMS};
+use glyphcraft_engine::model::Font;
+use glyphcraft_model::MAX_NAME_LEN;
+use glyphcraft_spacing::kerning::{Position, facing, members};
+use glyphcraft_textlayout::{Direction, Item, MAX_ITEMS};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::models::kerning_window::AllRows;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -167,7 +167,7 @@ const COMMANDS: &[UiCommand] = &[
 craft::ui::words! {
     /// The status notices of the Kerning window's commands.
     pub struct KerningNoticeWords {
-        pasted: "fontcraftKerningNotice.pasted" = "Pasted kerning pairs:";
+        pasted: "glyphcraftKerningNotice.pasted" = "Pasted kerning pairs:";
     }
 }
 
@@ -366,7 +366,7 @@ pub enum Batch {
     Vertical,
 }
 
-fn batch(app: &mut FontCraftApp, kind: Batch) -> Result<(), String> {
+fn batch(app: &mut GlyphCraftApp, kind: Batch) -> Result<(), String> {
     app.session.font().map_err(|e| e.to_string())?;
     let kerning = &mut app.view.kerning;
     if kerning.batch.or(kerning.batch_open).is_some_and(|other| other != kind) {
@@ -377,13 +377,13 @@ fn batch(app: &mut FontCraftApp, kind: Batch) -> Result<(), String> {
 }
 
 /// The master whose kerning the window lists, whether it shows or not.
-pub fn listed_master(app: &FontCraftApp) -> Option<String> {
+pub fn listed_master(app: &GlyphCraftApp) -> Option<String> {
     let font = app.session.font().ok()?;
     crate::shell::masters::current_master(font, &app.view.layers).map(|m| m.id.clone())
 }
 
 /// Whether the Kerning window shows.
-pub fn shows(app: &FontCraftApp) -> bool {
+pub fn shows(app: &GlyphCraftApp) -> bool {
     app.view.workspace.layout().panel_state(&PanelId::KerningWindow) != craft::behavior::dock::PanelState::Hidden
 }
 
@@ -395,7 +395,7 @@ fn quoted(s: &str) -> String {
     out
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = command.params.as_object().cloned().unwrap_or_default();
     let p = &params;
     match command.id.as_str() {
@@ -456,7 +456,7 @@ fn pairs_arg(p: &Map<String, Value>, key: &str) -> Result<Option<Vec<String>>, S
     Ok(Some(out))
 }
 
-fn window(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+fn window(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let open = flag(p, "open")?.unwrap_or(true);
     let direction = match p.get("direction") {
         None => None,
@@ -523,7 +523,7 @@ fn window(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> 
 
 /// Shows the current row's pair in the edit view. An obsolete pair has nothing to show: the row stays selected and the
 /// status line says why.
-fn show_current(app: &mut FontCraftApp) {
+fn show_current(app: &mut GlyphCraftApp) {
     let Some(id) = app.view.kerning.current.clone() else { return };
     let (left, right) = split_id(&id);
     let direction = crate::app::models::kerning_window::direction(&app.view);
@@ -542,7 +542,7 @@ fn option(p: &Map<String, Value>, key: &str, options: &[&str]) -> Result<Option<
     }
 }
 
-fn filter(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+fn filter(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let term = match p.get("term") {
         None | Some(Value::Null) => None,
         Some(Value::String(t)) if t.len() > MAX_TERM_BYTES => return Err(format!("`term` may be at most {MAX_TERM_BYTES} bytes long")),
@@ -577,7 +577,7 @@ fn filter(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> 
     Ok(())
 }
 
-fn step(app: &mut FontCraftApp, forward: bool) -> Result<(), String> {
+fn step(app: &mut GlyphCraftApp, forward: bool) -> Result<(), String> {
     let model = &app.models.kerning_window;
     let last = model.rows.len().checked_sub(1).ok_or("the Kerning window lists no pairs")?;
     let at = match model.current {
@@ -613,7 +613,7 @@ fn side_glyphs(font: &Font, direction: Direction, position: Position, side: &str
 }
 
 /// The row `left` and `right` name, else the current one.
-fn row_arg(app: &FontCraftApp, p: &Map<String, Value>) -> Result<(String, String), String> {
+fn row_arg(app: &GlyphCraftApp, p: &Map<String, Value>) -> Result<(String, String), String> {
     let side = |key: &str| match p.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) if !s.is_empty() => Ok(Some(s.clone())),
@@ -630,7 +630,7 @@ fn row_arg(app: &FontCraftApp, p: &Map<String, Value>) -> Result<(String, String
     }
 }
 
-fn make_exception(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+fn make_exception(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let (left, right) = row_arg(app, p)?;
     let which = match (left.starts_with('@'), right.starts_with('@')) {
         (true, true) => "both",
@@ -658,7 +658,7 @@ fn make_exception(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), 
     app.run_command("kerning.addException", Value::Object(params)).map(|_| ())
 }
 
-fn show_all(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+fn show_all(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let (left, right) = row_arg(app, p)?;
     let direction = crate::app::models::kerning_window::direction(&app.view);
     let font = app.session.font().map_err(|e| e.to_string())?;
@@ -716,7 +716,7 @@ fn show_all(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String
     Ok(())
 }
 
-fn rename(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+fn rename(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     app.session.font().map_err(|e| e.to_string())?;
     let text = |key: &str| p.get(key).and_then(Value::as_str);
     if !matches!(text("side"), Some("left" | "right")) {
@@ -739,7 +739,7 @@ fn rename(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> 
     Ok(())
 }
 
-fn paste(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+fn paste(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     if p.get("text").and_then(Value::as_str).is_some_and(|t| t.len() > MAX_PASTE_BYTES) {
         return Err(format!("the pasted text holds more than {MAX_PASTE_BYTES} bytes"));
     }
@@ -773,7 +773,7 @@ fn paste(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
 }
 
 /// The font's masters as the dialogs offer them.
-fn master_choices(app: &FontCraftApp) -> Result<Vec<MasterChoice>, String> {
+fn master_choices(app: &GlyphCraftApp) -> Result<Vec<MasterChoice>, String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     Ok(font.masters.iter().map(|m| MasterChoice { id: m.id.clone(), name: m.name.clone() }).collect())
 }
@@ -787,7 +787,7 @@ fn ids_arg(p: &Map<String, Value>, key: &str, choices: &[MasterChoice]) -> Resul
     list.iter().map(|id| id.as_str().map(str::to_string).ok_or_else(|| format!("`{key}` must be a list of master ids"))).collect()
 }
 
-fn audit(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+fn audit(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let choices = master_choices(app)?;
     let threshold = match p.get("threshold") {
         None | Some(Value::Null) => 0.0,
@@ -846,7 +846,7 @@ fn audit(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 
-fn matching(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+fn matching(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let choices = master_choices(app)?;
     let run = app.view.kerning.matching.as_ref().map_or(0, |m| m.run) + 1;
     if !flag(p, "run")?.unwrap_or(false) {
@@ -892,7 +892,7 @@ fn matching(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String
 }
 
 /// The window as `ui.inspect` reports it, under `kerningWindow`.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let model = &app.models.kerning_window;
     let kerning = &app.view.kerning;
     let pair = |id: &String| {

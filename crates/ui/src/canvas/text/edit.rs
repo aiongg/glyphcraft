@@ -9,10 +9,10 @@
 use craft::ui::contract::BodyCx;
 use craft::ui::runtime::commands::{ClipItem, CommandRef, Commands as _};
 use egui::Ui;
-use fontcraft_textlayout::Text;
+use glyphcraft_textlayout::Text;
 use serde_json::{Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 /// Longest clipboard text a paste takes, in bytes.
 pub const MAX_PASTE_BYTES: usize = 1 << 20;
@@ -32,7 +32,7 @@ pub struct TextClipboard {
 
 /// An Edit command fired from a menu or a shortcut in text mode: the messages that do it on the text, or why it does
 /// nothing. `None` outside text mode or for another command, which then runs as usual.
-pub fn fired(app: &mut FontCraftApp, command: &CommandRef) -> Option<Result<Vec<Msg>, String>> {
+pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<Result<Vec<Msg>, String>> {
     if !super::text_mode(&app.view) || app.font_view_shows() {
         return None;
     }
@@ -59,7 +59,7 @@ pub fn fired(app: &mut FontCraftApp, command: &CommandRef) -> Option<Result<Vec<
 }
 
 /// The selected items as clipboard text; `None` when nothing is selected.
-pub fn selected_text(app: &FontCraftApp) -> Option<String> {
+pub fn selected_text(app: &GlyphCraftApp) -> Option<String> {
     let state = &app.view.text;
     let font = app.session.font().ok()?;
     let items = state.text.items().get(state.text.selection())?.to_vec();
@@ -73,7 +73,7 @@ pub fn selected_text(app: &FontCraftApp) -> Option<String> {
 }
 
 /// The message that removes the selection; with nothing selected and `forward`, the item after the cursor.
-fn remove(app: &FontCraftApp, forward: bool) -> Option<Msg> {
+fn remove(app: &GlyphCraftApp, forward: bool) -> Option<Msg> {
     let text = &app.view.text.text;
     let (selection, cursor, len) = (text.selection(), text.cursor(), text.len());
     let range = if !selection.is_empty() {
@@ -105,7 +105,7 @@ fn shell(id: &str, params: Value) -> Msg {
 /// The shell's part, every pass: hands copied text to the system clipboard, and takes the clipboard's text for a
 /// paste that waits for it (from the system clipboard where the app reads it; else asks the window once, takes the
 /// paste event that brings it, gives up when none comes).
-pub fn shell_pass(ui: &Ui, cx: &mut BodyCx<'_>, app: &mut FontCraftApp) {
+pub fn shell_pass(ui: &Ui, cx: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
     if let Some(text) = app.view.text.clipboard.out.take() {
         cx.clipboard().put(&[ClipItem::Text(text.into())]);
     }

@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 use skrifa::raw::TableProvider;
 use skrifa::{FontRef, MetadataProvider};
@@ -15,7 +15,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-compile-cid-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-compile-cid-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -214,8 +214,8 @@ fn compile_glyphs_source(name: &str, source: &str, extra: Value) -> (Vec<u8>, St
     }
     run(&mut s, "font.compile", p);
     let bytes = std::fs::read(&out).unwrap();
-    let sfnt = fontcraft_tables::sfnt::read(&bytes, 0).unwrap();
-    let ttx = fontcraft_tables::ttx::dump(&sfnt, &fontcraft_tables::ttx::DumpOptions { tables: vec![*b"CFF "], ..Default::default() }).unwrap();
+    let sfnt = glyphcraft_tables::sfnt::read(&bytes, 0).unwrap();
+    let ttx = glyphcraft_tables::ttx::dump(&sfnt, &glyphcraft_tables::ttx::DumpOptions { tables: vec![*b"CFF "], ..Default::default() }).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     (bytes, ttx)
 }

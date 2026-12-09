@@ -18,7 +18,7 @@ Rules for every export:
 - The dialog shows no live preview: exporting writes files and changes nothing in the font, so
   the export runs once, when the dialog is confirmed. It leaves no undo step.
 
-FontCraft builds the OTF and UFO tabs. Each has an Export Folder field with Choose… (the system
+GlyphCraft builds the OTF and UFO tabs. Each has an Export Folder field with Choose… (the system
 folder chooser). The folder checkbox and Test Install are not built, so the folder is the only
 destination: Next… with the field empty asks for a folder, and over the control channel it is an
 error. Switching tabs keeps each tab's values. The UFO tab lists the masters as checkboxes, all
@@ -75,7 +75,7 @@ Destinations:
 - A masters list; Cmd-click toggles, Shift-click selects a range, Cmd+A selects all
   (`export.ufoMasterSelection`). One UFO per selected master, since a UFO holds one master.
 - Convert Glyph Names to Production Names: write production names instead of the readable names
-  (`export.ufoProductionNames`). FontCraft renames a copy, so the document keeps its names. A
+  (`export.ufoProductionNames`). GlyphCraft renames a copy, so the document keeps its names. A
   glyph whose production name is taken or invalid, or whose name feature code uses, keeps its
   name and is listed in the losses.
 - Decompose Smart Stuff: on, editor-only constructs (smart components, corner components and
@@ -96,7 +96,7 @@ Destinations:
 
 `file.saveAs` (File › Save As…, Cmd+Shift+S; command row in `03a-edit-view-drawing.toml`) picks the
 source format (`dialog.saveAs`, `source.saveAsChoosesFormat`). Three built in; plug-ins may add
-more (`source.threeBuiltInFormats`; the plug-in formats have no row, since FontCraft has no
+more (`source.threeBuiltInFormats`; the plug-in formats have no row, since GlyphCraft has no
 file-format module kind). A `.glyphs` file is one flat text
 property list (`source.glyphsFileIsFlatPlist`).
 
@@ -140,13 +140,13 @@ add formats (`open.compiledFormats`).
   open-then-export differs from the original (`open.compiledIsLossy`).
 - The document opens view-only until saved to a source format with Save As
   (`open.compiledIsViewOnly`).
-- FontCraft: edits run in a view-only document and only Save is refused; the title and a bar over the
+- GlyphCraft: edits run in a view-only document and only Save is refused; the title and a bar over the
   document say so, and the bar counts the warnings of the open (`file.openReport` lists them). A font
   collection of several fonts asks which to open; each opens as its own document.
 - Glyph order is stored as a `glyphOrder` custom parameter on the font
   (`open.recordsGlyphOrder`).
 - Glyph names are converted to the built-in scheme unless the setting Keep Glyph Names from
-  Imported Files is on (`open.appliesNamingScheme`). FontCraft does this for compiled fonts,
+  Imported Files is on (`open.appliesNamingScheme`). GlyphCraft does this for compiled fonts,
   UFOs and designspaces, after reading the glyph data files beside the source:
   - Only names the glyph data knows change (`uni0041` becomes `A`). A nice name that is already
     taken is not used.
@@ -165,7 +165,7 @@ add formats (`open.compiledFormats`).
 - Layout: features are rebuilt into Font Info › Features where possible; a lookup shared by
   several features goes into a prefix named `Prefix` (`open.reconstructsFeatures`). Kerning and
   kerning groups mostly survive, contextual kerning does not (`open.kerningMostlyPreserved`).
-  FontCraft reads the GPOS `kern` feature's pair lookups (glyph pairs, class pairs, extension
+  GlyphCraft reads the GPOS `kern` feature's pair lookups (glyph pairs, class pairs, extension
   lookups; right-to-left by script). Each class becomes a kerning group named after its first
   glyph, and glyph pairs are added wherever the group pairs would not give the compiled value, so
   every covered pair keeps it. Limits: 2,000,000 covered pairs; a class table over 1,000,000
@@ -200,7 +200,7 @@ add formats (`open.compiledFormats`).
 - Only geometry is kept. Fill and other styling are dropped; PDF stroke width becomes a stroke
   style on the path (`import.outlinesDropStyling`).
 
-FontCraft's choices where the handbook is silent:
+GlyphCraft's choices where the handbook is silent:
 
 - Scale: one font unit per SVG unit, with SVG y = 0 at the master's ascender. `scale: em` fits the
   drawing's box (its `viewBox`, or its width and height) to the em instead.
@@ -260,9 +260,9 @@ Edit › Paste (Cmd+V) onto the current glyph accepts outlines from common vecto
 - Sketch: shapes should be stroke-only (1 pt, no fill) to avoid doubled outlines
   (`paste.strokeAndFillMayDouble`, inferred cause).
 
-FontCraft's clipboard (`edit.copy`, `edit.cut`, `edit.paste`):
+GlyphCraft's clipboard (`edit.copy`, `edit.cut`, `edit.paste`):
 
-- Copy returns two flavours: our JSON fragment (format `fontcraft-clipboard`, with a version) and
+- Copy returns two flavours: our JSON fragment (format `glyphcraft-clipboard`, with a version) and
   an SVG document. The engine never touches the system clipboard; the desktop shell does.
 - A path is copied whole when it is a target shape or all its on-curve nodes are target points.
   Otherwise each run of its selected segments becomes an open path.
@@ -317,7 +317,7 @@ Export:
    twice, or detected?
 8. Test Install: mechanism per platform, and what replaces it on Linux, Windows and the web.
 9. Metrics file: actual syntax and extension of the reference's format; do we read it at all?
-   **Answered for M5 (our decision):** the reference's metrics file is undocumented, so FontCraft
+   **Answered for M5 (our decision):** the reference's metrics file is undocumented, so GlyphCraft
    neither reads nor writes it; the Metrics tab writes our kerning-text format or AFM
    (`file.exportMetrics`, `kerning-text` in 30-formats.toml).
 10. AFM export: are group pairs expanded to glyph pairs, and are exceptions applied?

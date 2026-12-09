@@ -12,10 +12,10 @@
 //!   groups give it there, else 0, as fontc does). Marks: [`crate::implicit::from_master_marks`]
 //!   zips the mark writer's output for each master.
 //! - The deltas travel as write-fonts device deltas inside the kern writer and as
-//!   [`fontcraft_fea::Metric`] deltas in the neutral form; fea-rs builds them into the `GDEF`
+//!   [`glyphcraft_fea::Metric`] deltas in the neutral form; fea-rs builds them into the `GDEF`
 //!   variation store and replaces the pending variation indices once the store is built.
 
-use fontcraft_geom::variation::{Region, VariationModel};
+use glyphcraft_geom::variation::{Region, VariationModel};
 use write_fonts::tables::layout::builders::DeviceOrDeltas;
 use write_fonts::tables::variations::{RegionAxisCoordinates, VariationRegion};
 use write_fonts::types::{F2Dot14, Tag};
@@ -56,11 +56,11 @@ impl VarLayout {
     /// takes.
     pub fn new(axes: Vec<Tag>, masters: Vec<VarMaster>) -> Result<Self, FeatureError> {
         let bad = |m: &str| FeatureError::Unsupported(format!("the variable layout cannot be built: {m}"));
-        if axes.is_empty() || axes.len() > fontcraft_geom::variation::MAX_AXES {
+        if axes.is_empty() || axes.len() > glyphcraft_geom::variation::MAX_AXES {
             return Err(bad("the font has no axes or too many"));
         }
-        if masters.len() > fontcraft_geom::variation::MAX_MASTERS {
-            return Err(FeatureError::TooMany { what: "masters", limit: fontcraft_geom::variation::MAX_MASTERS });
+        if masters.len() > glyphcraft_geom::variation::MAX_MASTERS {
+            return Err(FeatureError::TooMany { what: "masters", limit: glyphcraft_geom::variation::MAX_MASTERS });
         }
         if !masters.first().is_some_and(|m| m.location.iter().all(|v| *v == 0.0)) {
             return Err(bad("the origin is not the first master"));
@@ -138,9 +138,9 @@ impl VarLayout {
     }
 
     /// `v` in the compiler's neutral form, each number clamped to 16 bits.
-    pub fn metric(&self, v: &VarValue) -> fontcraft_fea::Metric {
+    pub fn metric(&self, v: &VarValue) -> glyphcraft_fea::Metric {
         let deltas = v.deltas.iter().map(|(region, d)| (neutral_region(&self.axes, region), clamp16(*d))).collect();
-        fontcraft_fea::Metric { default: clamp16(v.default), deltas }
+        glyphcraft_fea::Metric { default: clamp16(v.default), deltas }
     }
 }
 
@@ -149,18 +149,18 @@ fn clamp16(v: i32) -> i16 {
 }
 
 /// `region` (one tent per axis of `axes`) with its axes named, unconstrained axes left out.
-fn neutral_region(axes: &[Tag], region: &Region) -> fontcraft_fea::Region {
-    fontcraft_fea::Region(
+fn neutral_region(axes: &[Tag], region: &Region) -> glyphcraft_fea::Region {
+    glyphcraft_fea::Region(
         axes.iter()
             .zip(&region.0)
             .filter(|(_, a)| a.peak != 0.0)
-            .map(|(tag, a)| fontcraft_fea::RegionAxis { axis: *tag, start: a.start, peak: a.peak, end: a.end })
+            .map(|(tag, a)| glyphcraft_fea::RegionAxis { axis: *tag, start: a.start, peak: a.peak, end: a.end })
             .collect(),
     )
 }
 
 /// The write-fonts deltas of `device` in the neutral form, with `axes` naming the region axes.
-pub(crate) fn neutral_deltas(axes: &[Tag], device: &DeviceOrDeltas) -> Vec<(fontcraft_fea::Region, i16)> {
+pub(crate) fn neutral_deltas(axes: &[Tag], device: &DeviceOrDeltas) -> Vec<(glyphcraft_fea::Region, i16)> {
     let DeviceOrDeltas::Deltas(deltas) = device else { return Vec::new() };
     deltas
         .iter()
@@ -169,14 +169,14 @@ pub(crate) fn neutral_deltas(axes: &[Tag], device: &DeviceOrDeltas) -> Vec<(font
                 .iter()
                 .zip(&region.region_axes)
                 .filter(|(_, a)| a.peak_coord != F2Dot14::ZERO)
-                .map(|(tag, a)| fontcraft_fea::RegionAxis {
+                .map(|(tag, a)| glyphcraft_fea::RegionAxis {
                     axis: *tag,
                     start: f64::from(a.start_coord.to_f32()),
                     peak: f64::from(a.peak_coord.to_f32()),
                     end: f64::from(a.end_coord.to_f32()),
                 })
                 .collect();
-            (fontcraft_fea::Region(axes), *d)
+            (glyphcraft_fea::Region(axes), *d)
         })
         .collect()
 }

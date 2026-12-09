@@ -43,51 +43,51 @@ use crate::app::models::components::{CapBox, ComponentBox, CornerBox, MODES, Seg
 craft::ui::words! {
     /// The words of the component, corner and cap parts of the Info box.
     pub struct ComponentBoxWords {
-        component: "fontcraftComponentBox.component" = "Component";
-        corner: "fontcraftComponentBox.corner" = "Corner Component";
-        cap: "fontcraftComponentBox.cap" = "Cap Component";
-        segment: "fontcraftComponentBox.segment" = "Segment Component";
-        brush: "fontcraftComponentBox.brush" = "Brush";
-        choose_base: "fontcraftComponentBox.chooseBase" = "Choose another glyph for this component";
-        choose_corner: "fontcraftComponentBox.chooseCorner" = "Choose another corner glyph";
-        choose_cap: "fontcraftComponentBox.chooseCap" = "Choose another cap glyph";
-        choose_segment: "fontcraftComponentBox.chooseSegment" = "Choose another segment glyph";
-        choose_brush: "fontcraftComponentBox.chooseBrush" = "Choose another brush glyph";
+        component: "glyphcraftComponentBox.component" = "Component";
+        corner: "glyphcraftComponentBox.corner" = "Corner Component";
+        cap: "glyphcraftComponentBox.cap" = "Cap Component";
+        segment: "glyphcraftComponentBox.segment" = "Segment Component";
+        brush: "glyphcraftComponentBox.brush" = "Brush";
+        choose_base: "glyphcraftComponentBox.chooseBase" = "Choose another glyph for this component";
+        choose_corner: "glyphcraftComponentBox.chooseCorner" = "Choose another corner glyph";
+        choose_cap: "glyphcraftComponentBox.chooseCap" = "Choose another cap glyph";
+        choose_segment: "glyphcraftComponentBox.chooseSegment" = "Choose another segment glyph";
+        choose_brush: "glyphcraftComponentBox.chooseBrush" = "Choose another brush glyph";
         /// The tooltip of a name whose glyph is missing.
-        missing: "fontcraftComponentBox.missing" = "This glyph does not exist: choose another one";
-        anchor: "fontcraftComponentBox.anchor" = "Anchor";
-        smart: "fontcraftComponentBox.smart" = "Smart";
-        smart_tip: "fontcraftComponentBox.smartTip" = "Smart Component Settings";
+        missing: "glyphcraftComponentBox.missing" = "This glyph does not exist: choose another one";
+        anchor: "glyphcraftComponentBox.anchor" = "Anchor";
+        smart: "glyphcraftComponentBox.smart" = "Smart";
+        smart_tip: "glyphcraftComponentBox.smartTip" = "Smart Component Settings";
         /// The arrow button that edits the glyph a part names.
-        multi: "fontcraftComponentBox.multi" = "Multi";
-        edit: "fontcraftComponentBox.edit" = "↗";
-        edit_base: "fontcraftComponentBox.editBase" = "Edit the base glyph";
-        edit_corner: "fontcraftComponentBox.editCorner" = "Edit the corner glyph";
-        edit_cap: "fontcraftComponentBox.editCap" = "Edit the cap glyph";
-        edit_segment: "fontcraftComponentBox.editSegment" = "Edit the segment glyph";
-        edit_brush: "fontcraftComponentBox.editBrush" = "Edit the brush glyph";
-        x: "fontcraftComponentBox.x" = "X";
-        y: "fontcraftComponentBox.y" = "Y";
-        x_tip: "fontcraftComponentBox.xTip" = "Horizontal offset";
-        y_tip: "fontcraftComponentBox.yTip" = "Vertical offset";
-        scale_x: "fontcraftComponentBox.scaleX" = "↔%";
-        scale_y: "fontcraftComponentBox.scaleY" = "↕%";
-        scale_x_tip: "fontcraftComponentBox.scaleXTip" = "Horizontal scale in percent";
-        scale_y_tip: "fontcraftComponentBox.scaleYTip" = "Vertical scale in percent";
-        slant: "fontcraftComponentBox.slant" = "Slant";
-        slant_tip: "fontcraftComponentBox.slantTip" = "Slant to the right, in degrees";
-        rotation: "fontcraftComponentBox.rotation" = "Rotation";
-        rotation_tip: "fontcraftComponentBox.rotationTip" = "Rotation counterclockwise, in degrees";
-        left: "fontcraftComponentBox.left" = "←";
-        both: "fontcraftComponentBox.both" = "↔";
-        right: "fontcraftComponentBox.right" = "→";
-        none: "fontcraftComponentBox.none" = "✕";
-        left_tip: "fontcraftComponentBox.leftTip" = "Align to the outgoing stroke";
-        both_tip: "fontcraftComponentBox.bothTip" = "Align to both strokes";
-        right_tip: "fontcraftComponentBox.rightTip" = "Align to the incoming stroke";
-        none_tip: "fontcraftComponentBox.noneTip" = "Do not align";
-        fit: "fontcraftComponentBox.fit" = "Fit";
-        fit_tip: "fontcraftComponentBox.fitTip" = "Size the cap to the width of the stroke end";
+        multi: "glyphcraftComponentBox.multi" = "Multi";
+        edit: "glyphcraftComponentBox.edit" = "↗";
+        edit_base: "glyphcraftComponentBox.editBase" = "Edit the base glyph";
+        edit_corner: "glyphcraftComponentBox.editCorner" = "Edit the corner glyph";
+        edit_cap: "glyphcraftComponentBox.editCap" = "Edit the cap glyph";
+        edit_segment: "glyphcraftComponentBox.editSegment" = "Edit the segment glyph";
+        edit_brush: "glyphcraftComponentBox.editBrush" = "Edit the brush glyph";
+        x: "glyphcraftComponentBox.x" = "X";
+        y: "glyphcraftComponentBox.y" = "Y";
+        x_tip: "glyphcraftComponentBox.xTip" = "Horizontal offset";
+        y_tip: "glyphcraftComponentBox.yTip" = "Vertical offset";
+        scale_x: "glyphcraftComponentBox.scaleX" = "↔%";
+        scale_y: "glyphcraftComponentBox.scaleY" = "↕%";
+        scale_x_tip: "glyphcraftComponentBox.scaleXTip" = "Horizontal scale in percent";
+        scale_y_tip: "glyphcraftComponentBox.scaleYTip" = "Vertical scale in percent";
+        slant: "glyphcraftComponentBox.slant" = "Slant";
+        slant_tip: "glyphcraftComponentBox.slantTip" = "Slant to the right, in degrees";
+        rotation: "glyphcraftComponentBox.rotation" = "Rotation";
+        rotation_tip: "glyphcraftComponentBox.rotationTip" = "Rotation counterclockwise, in degrees";
+        left: "glyphcraftComponentBox.left" = "←";
+        both: "glyphcraftComponentBox.both" = "↔";
+        right: "glyphcraftComponentBox.right" = "→";
+        none: "glyphcraftComponentBox.none" = "✕";
+        left_tip: "glyphcraftComponentBox.leftTip" = "Align to the outgoing stroke";
+        both_tip: "glyphcraftComponentBox.bothTip" = "Align to both strokes";
+        right_tip: "glyphcraftComponentBox.rightTip" = "Align to the incoming stroke";
+        none_tip: "glyphcraftComponentBox.noneTip" = "Do not align";
+        fit: "glyphcraftComponentBox.fit" = "Fit";
+        fit_tip: "glyphcraftComponentBox.fitTip" = "Size the cap to the width of the stroke end";
     }
 }
 

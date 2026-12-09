@@ -6,10 +6,10 @@ use std::collections::btree_map::Entry;
 use std::ops::Range;
 use std::sync::Arc;
 
-use fontcraft_model::plist::Value;
-use fontcraft_model::{Font, Glyph, Layer, Master, metric};
-use fontcraft_spacing::kerning::{Direction, KernError, KernIndex, Table};
-use fontcraft_spacing::metrics_source;
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Font, Glyph, Layer, Master, metric};
+use glyphcraft_spacing::kerning::{Direction, KernError, KernIndex, Table};
+use glyphcraft_spacing::metrics_source;
 
 use crate::bidi::{self, Embedding};
 use crate::cursive;

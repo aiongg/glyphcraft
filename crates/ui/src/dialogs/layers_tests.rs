@@ -2,18 +2,18 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Layer, LayerSide};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Layer, LayerSide};
 use serde_json::{Value, json};
 
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::{control, dialogs};
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
-fn open(app: &mut FontCraftApp, params: Value) -> Value {
+fn open(app: &mut GlyphCraftApp, params: Value) -> Value {
     dialogs::form::open_command(app, &params).unwrap()
 }
 
@@ -21,8 +21,8 @@ fn square(session: &mut Session, glyph: &str, size: u32) {
     session.execute("path.addRectangle", &json!({"glyph": glyph, "x": 0, "y": 0, "width": size, "height": size})).unwrap();
 }
 
-fn app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
     app.drain();
     app
@@ -57,7 +57,7 @@ fn assign_background_takes_an_open_document_and_asks_for_unmatched_masters() {
     let asked = call(&mut app, "ui.dialog.confirm", json!({}));
     assert_eq!(asked["result"]["unmatched"].as_array().unwrap().len(), 1, "{asked}");
     let first = app.session.font().unwrap().masters[0].id.clone();
-    let background = |app: &FontCraftApp| {
+    let background = |app: &GlyphCraftApp| {
         let glyph = app.session.font().unwrap().glyph("A").unwrap().clone();
         glyph.layer(&first).unwrap().parts(LayerSide::Background).shapes.len()
     };

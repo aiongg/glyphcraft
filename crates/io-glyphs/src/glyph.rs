@@ -24,9 +24,9 @@
 //! Written from the GlyphsSDK format documents (Apache-2.0); the version 2 key order of a
 //! smart-glyph property is glyphsLib 6.15.0's (`classes.py`, Apache-2.0; see `NOTICE`).
 
-use fontcraft_model::{ColorLabel, GlyphInfo, MAX_GLYPH_TAGS, MAX_PART_PROPERTIES, MetricsKeys, PartProperty};
-use fontcraft_plist::openstep::{self, Dialect};
-use fontcraft_plist::{Array, Dict, Layout, Num, Str, Value};
+use glyphcraft_model::{ColorLabel, GlyphInfo, MAX_GLYPH_TAGS, MAX_PART_PROPERTIES, MetricsKeys, PartProperty};
+use glyphcraft_plist::openstep::{self, Dialect};
+use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};
 
 use crate::design::str_of;
 use crate::{finish, int, into_extra, list, num, string, take};
@@ -271,7 +271,7 @@ pub(crate) fn push_glyph_info(e: &mut Vec<(Str, Value)>, info: &GlyphInfo, versi
 }
 
 /// What a version cannot hold of the glyphs' metadata, one line each.
-pub(crate) fn losses(glyphs: &[std::sync::Arc<fontcraft_model::Glyph>], version: u32) -> Vec<String> {
+pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version: u32) -> Vec<String> {
     let count = |f: &dyn Fn(&GlyphInfo) -> bool| glyphs.iter().filter(|g| f(&g.info)).count();
     let mut checks: Vec<(&str, usize)> = vec![("the glyphs' OpenType categories", count(&|i| i.opentype_category.is_some()))];
     if version == 2 {
@@ -292,7 +292,7 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<fontcraft_model::Glyph>], version:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_plist::openstep;
+    use glyphcraft_plist::openstep;
 
     fn dict(text: &str) -> Dict {
         match openstep::parse(text).unwrap().root {
@@ -305,7 +305,7 @@ mod tests {
         let mut e = Vec::new();
         push_glyph_info(&mut e, info, version);
         let mut out = String::new();
-        openstep::write_value(&mut out, &Value::Dict(finish(e, &fontcraft_model::Extra::new())), dialect(version));
+        openstep::write_value(&mut out, &Value::Dict(finish(e, &glyphcraft_model::Extra::new())), dialect(version));
         out
     }
 
@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn colours_beyond_8_bits_are_reported_for_version_3() {
-        let mut g = fontcraft_model::Glyph::new("a");
+        let mut g = glyphcraft_model::Glyph::new("a");
         g.info.color = Some(ColorLabel::Rgba([0.5, 0.0, 0.0, 1.0]));
         let glyphs = vec![std::sync::Arc::new(g)];
         assert_eq!(losses(&glyphs, 3), ["the glyphs' colours, rounded to 8 bits (1)"]);

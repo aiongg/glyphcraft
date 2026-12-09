@@ -3,7 +3,7 @@
 //! `badge_offset` points right of and below the pointer, in `badge_fill` and `badge_text`.
 
 use egui::{FontId, Pos2, Rect, Shape, vec2};
-use fontcraft_tools::Overlay;
+use glyphcraft_tools::Overlay;
 
 use super::layers::PaintCx;
 use super::tools::tokens::ToolTokens;

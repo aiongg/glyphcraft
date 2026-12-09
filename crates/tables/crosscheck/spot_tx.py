@@ -1,33 +1,33 @@
-"""Compare the spot listings and the CFF literal view of `fontcraft-cli dump` with AFDKO.
+"""Compare the spot listings and the CFF literal view of `glyphcraft-cli dump` with AFDKO.
 
-    python -I spot_tx.py FONTCRAFT_CLI SPOT TX FONT... [--show N]
+    python -I spot_tx.py GLYPHCRAFT_CLI SPOT TX FONT... [--show N]
     python -I spot_tx.py --build-test-cff OUT.cff
-    python -I spot_tx.py --listings FONTCRAFT_CLI SPOT TX TTX FONT... [--show N]
+    python -I spot_tx.py --listings GLYPHCRAFT_CLI SPOT TX TTX FONT... [--show N]
 
 For each font and each listing the font has the table for, the script runs
 `spot -ngid -t TAG=LEVEL FONT` (or `tx -dcf [-0|-1] [-b] FONT`) and
-`fontcraft-cli dump FONT -t TAG=VIEW --format text [options]`, and prints one line per
+`glyphcraft-cli dump FONT -t TAG=VIEW --format text [options]`, and prints one line per
 case: `equal` or `different` with the first differing line. The last line gives the counts.
 
 `--listings` compares the readable listings instead: `glyphs list` with `spot -ngid -n` (the
-`[GID]=<NAME>` items, which spot prints on one line and FontCraft wraps), `glyphs list
+`[GID]=<NAME>` items, which spot prints on one line and GlyphCraft wraps), `glyphs list
 --one-per-line` with `spot -ngid -nc` (lines), `glyphs list --columns gid,name,unicodes` with
 the standard output of `tx -dump -4` (lines), and the (tag, checksum, offset, length) records of
-`tables list` with those of `spot -T` and `ttx -l` (sets, since FontCraft lists the tables in
+`tables list` with those of `spot -T` and `ttx -l` (sets, since GlyphCraft lists the tables in
 file order). Collections are left out of the table listings.
 
 `--build-test-cff` writes the CFF table of the `cff_literal_view_writes_as_tx_does` test as a
 bare CFF file, to run `tx -dcf` on it.
 
 Expected differences: fonts whose glyphs have no names in `post` or CFF (spot prints glyph
-indices, FontCraft the names fontTools makes up); `kern` format 0 subtables with a sentinel
+indices, GlyphCraft the names fontTools makes up); `kern` format 0 subtables with a sentinel
 pair (spot prints it); spot warnings, which go to standard output in some listings.
 """
 
 import subprocess
 import sys
 
-# (tag, view, spot level, extra fontcraft-cli options)
+# (tag, view, spot level, extra glyphcraft-cli options)
 SPOT = [
     ("cmap", "hex-gid", "5", []),
     ("cmap", "dec-gid", "6", []),
@@ -48,7 +48,7 @@ SPOT = [
     ("kern", "pairs", "5", []),
 ]
 
-# (tx options, fontcraft-cli options)
+# (tx options, glyphcraft-cli options)
 TX = [
     ([], []),
     (["-0"], ["--cff-level", "offsets"]),

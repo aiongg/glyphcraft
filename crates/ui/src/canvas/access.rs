@@ -8,9 +8,9 @@
 
 use craft_ext::ui::runtime::access::Drawn;
 use egui::{Pos2, Rect, Vec2};
-use fontcraft_engine::model::{Path, Shape};
-use fontcraft_geom::{Point, Shape as _};
-use fontcraft_tools::Selection;
+use glyphcraft_engine::model::{Path, Shape};
+use glyphcraft_geom::{Point, Shape as _};
+use glyphcraft_tools::Selection;
 
 use super::Display;
 use super::camera::Camera;
@@ -20,10 +20,10 @@ use crate::app::models::canvas::{ComponentMark, EditedGlyph};
 craft::ui::words! {
     /// The names of what the canvas shows. `path` and `point` count from 1.
     pub struct AccessWords {
-        node: template "fontcraftCanvasAccess.node" = "Path {path}, node {point}";
-        handle: template "fontcraftCanvasAccess.handle" = "Path {path}, handle {point}";
-        component: template "fontcraftCanvasAccess.component" = "Component {name}";
-        anchor: template "fontcraftCanvasAccess.anchor" = "Anchor {name}";
+        node: template "glyphcraftCanvasAccess.node" = "Path {path}, node {point}";
+        handle: template "glyphcraftCanvasAccess.handle" = "Path {path}, handle {point}";
+        component: template "glyphcraftCanvasAccess.component" = "Component {name}";
+        anchor: template "glyphcraftCanvasAccess.anchor" = "Anchor {name}";
     }
 }
 

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{Component, Glyph, Layer, Path};
-use fontcraft_geom::Shape as _;
+use glyphcraft_geom::Shape as _;
 
 /// Two masters; `bar` is 100 wide in the first and 300 in the second, `wide` holds a `bar`, and
 /// `host` holds a `wide` pinned to the second master on its first layer, an unpinned one on its

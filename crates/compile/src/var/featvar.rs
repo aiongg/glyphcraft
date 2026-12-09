@@ -15,7 +15,7 @@
 //!   does, so a composite switches with its components.
 //! - Each alternate set of a glyph becomes a glyph of its own, named
 //!   `<glyph>.BRACKET.varAltNN` ([`bracket_glyph_name`]), numbered from 01 in the order of
-//!   `fontcraft_interp::GlyphSources::alternates`; a number whose name a glyph of the font already
+//!   `glyphcraft_interp::GlyphSources::alternates`; a number whose name a glyph of the font already
 //!   has is skipped. [`bracket_glyphs`] lists those of exported glyphs as [`MadeGlyph`]s sorted
 //!   by name, the order both oracles append them to the glyph order in;
 //!   [`bracket_production_name`] gives each the parent's production name with the same suffix.
@@ -24,14 +24,14 @@
 //!   glyph of the component with the same box, the parent's kerning groups, and the parent's
 //!   pairs copied as glyphsLib copies them. Outlines, metrics, kerning and mark attachment then
 //!   treat them like any glyph. The parents keep their main sources only.
-//! - The sets' boxes go through `fontcraft_interp::overlay` twice ([`AlternateRules`]), as both
+//! - The sets' boxes go through `glyphcraft_interp::overlay` twice ([`AlternateRules`]), as both
 //!   oracles overlay the rules once when they read the source and again when they build `GSUB`.
 //!   Each record becomes a [`FeatureVariation`] of single substitutions under the features the
 //!   Feature for Feature Variations parameter names, [`DEFAULT_FEATURE`] when it names none or a
 //!   tag that is not one (`docs/plans/M9.md` § 7 question 2, decided). A comma-separated list
 //!   names several features: fontTools gives each the record's lookups ([`feature_tags`]).
 //! - Conditions are in normalized coordinates after `avar`, as `GSUB` stores them.
-//! - The layout stage hands the variations to `fontcraft_fea`, which merges them into the feature
+//! - The layout stage hands the variations to `glyphcraft_fea`, which merges them into the feature
 //!   code's `GSUB`: their lookups go first when the features are `rvrn` alone and after the code's
 //!   otherwise, and the records keep the overlay's order (the first that holds applies).
 //!   [`build_gsub`] writes a `GSUB` holding only these lookups, as fontTools'
@@ -39,11 +39,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use fontcraft_interp::overlay::{Substitutions, overlay_substitutions};
-use fontcraft_interp::{AxisSpan, Designspace, GlyphSources, MAX_OVERLAY_RECORDS, MAX_OVERLAY_WORK, OverlayRecord, OverlayRule, RegionBox};
+use glyphcraft_interp::overlay::{Substitutions, overlay_substitutions};
+use glyphcraft_interp::{AxisSpan, Designspace, GlyphSources, MAX_OVERLAY_RECORDS, MAX_OVERLAY_WORK, OverlayRecord, OverlayRule, RegionBox};
 use std::sync::Arc;
 
-use fontcraft_model::{Font, Glyph, GlyphTable, KernFirst, MasterKerning, Shape};
+use glyphcraft_model::{Font, Glyph, GlyphTable, KernFirst, MasterKerning, Shape};
 use write_fonts::tables::gsub::builders::SingleSubBuilder;
 use write_fonts::tables::gsub::{Gsub, SubstitutionLookup, SubstitutionLookupList};
 use write_fonts::tables::layout::builders::{Builder, LookupBuilder};
@@ -97,7 +97,7 @@ fn table_error(message: impl Into<String>) -> CompileError {
 }
 
 /// Whether `glyph` has a layer with alternate ranges; a cheap test before building its sources.
-fn has_alternate_layers(glyph: &fontcraft_model::Glyph) -> bool {
+fn has_alternate_layers(glyph: &glyphcraft_model::Glyph) -> bool {
     glyph.layers.iter().any(|l| !l.info.attrs.axis_rules.is_empty())
 }
 
@@ -160,11 +160,11 @@ pub const MAX_ALIGN_ROUNDS: usize = 32;
 /// components have alternate ranges under that master that the glyph lacks, the glyph gets a copy
 /// of the master layer with each missing range, so that the composite switches with its
 /// components. A master layer with a range counts as one of the glyph's alternate layers, and a
-/// layer whose bounds are all empty does not, as `fontcraft_interp::GlyphSources` groups them.
+/// layer whose bounds are all empty does not, as `glyphcraft_interp::GlyphSources` groups them.
 /// `None` when nothing changes. A glyph that has alternate layers of its own but not
 /// the components' gets a warning.
 pub fn align_alternate_layers(font: &Font, warnings: &mut Vec<String>) -> Result<Option<Font>, CompileError> {
-    type Rules = Vec<fontcraft_model::AxisRule>;
+    type Rules = Vec<glyphcraft_model::AxisRule>;
     // The range lists of a glyph's layers under one master, a master layer with a range among
     // them; a list with every bound empty is the `[]` partner, not a range (`GlyphSources`).
     let ranges_of = |g: &Glyph, master: &str| -> Vec<Rules> {
@@ -482,15 +482,15 @@ pub fn alternate_rules(font: &Font, designspace: &Designspace, warnings: &mut Ve
 }
 
 /// The `<rules>` of a designspace source that its reader did not make alternate layers
-/// ([`fontcraft_interp::doc_rules`]), after the alternate layers' own: one rule per `<rule>`, its
+/// ([`glyphcraft_interp::doc_rules`]), after the alternate layers' own: one rule per `<rule>`, its
 /// condition sets as boxes, its substitutions of exported glyphs as the payload, as varLib reads
 /// them. None for a variable font setting that leaves axes out.
 fn document_rules(font: &Font, designspace: &Designspace, warnings: &mut Vec<String>) -> Result<Vec<OverlayRule<Substitutions>>, CompileError> {
-    if !fontcraft_model::is_ufo_family(font.source.format) || designspace.axes().len() != font.axes.len() {
+    if !glyphcraft_model::is_ufo_family(font.source.format) || designspace.axes().len() != font.axes.len() {
         return Ok(Vec::new());
     }
-    let Some(doc) = fontcraft_interp::doc_rules::document_rules(font) else { return Ok(Vec::new()) };
-    let note = fontcraft_interp::doc_rules::cut_note();
+    let Some(doc) = glyphcraft_interp::doc_rules::document_rules(font) else { return Ok(Vec::new()) };
+    let note = glyphcraft_interp::doc_rules::cut_note();
     if doc.truncated && !warnings.contains(&note) {
         warnings.push(note);
     }
@@ -501,7 +501,7 @@ fn document_rules(font: &Font, designspace: &Designspace, warnings: &mut Vec<Str
         if payload.is_empty() || r.sets.is_empty() {
             continue;
         }
-        let boxes = r.sets.iter().map(|set| fontcraft_interp::RangeSet { axes: set.clone() }.to_box(designspace)).collect::<Result<Vec<_>, _>>()?;
+        let boxes = r.sets.iter().map(|set| glyphcraft_interp::RangeSet { axes: set.clone() }.to_box(designspace)).collect::<Result<Vec<_>, _>>()?;
         out.push(OverlayRule { boxes, payload });
     }
     Ok(out)
@@ -510,7 +510,7 @@ fn document_rules(font: &Font, designspace: &Designspace, warnings: &mut Vec<Str
 /// The features a designspace source's own rules go to: the tags of fontTools' feature-tag lib
 /// key, else `rclt` for `processing="last"`; `None` when the source has no such rules.
 fn document_features(font: &Font) -> Option<Vec<Tag>> {
-    let doc = fontcraft_interp::doc_rules::document_rules(font)?;
+    let doc = glyphcraft_interp::doc_rules::document_rules(font)?;
     let named = font.info.user_data.get(DOCUMENT_FEATURE_KEY).and_then(|v| v.as_str()).and_then(parse_tags);
     Some(named.unwrap_or_else(|| vec![Tag::new(if doc.last { b"rclt" } else { b"rvrn" })]))
 }
@@ -717,7 +717,7 @@ pub fn build_gsub(variations: &[FeatureVariation], axes: &VarAxes, glyph_order: 
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{Axis, AxisRule, Layer, Path, Shape};
+    use glyphcraft_model::{Axis, AxisRule, Layer, Path, Shape};
 
     use super::*;
     use crate::var::VarAxis;
@@ -790,10 +790,10 @@ mod tests {
         let mut font = Font::new("Feature");
         let mut warnings = Vec::new();
         assert_eq!(feature_tags(&font, &mut warnings), vec![Tag::new(b"rvrn")]);
-        Arc::make_mut(&mut font.info).params.set(FEATURE_PARAMETER, fontcraft_model::plist::Value::String("rlig".into()));
+        Arc::make_mut(&mut font.info).params.set(FEATURE_PARAMETER, glyphcraft_model::plist::Value::String("rlig".into()));
         assert_eq!(feature_tags(&font, &mut warnings), vec![Tag::new(b"rlig")]);
         assert!(warnings.is_empty());
-        Arc::make_mut(&mut font.info).params.set(FEATURE_PARAMETER, fontcraft_model::plist::Value::String("not a tag".into()));
+        Arc::make_mut(&mut font.info).params.set(FEATURE_PARAMETER, glyphcraft_model::plist::Value::String("not a tag".into()));
         assert_eq!(feature_tags(&font, &mut warnings), vec![Tag::new(b"rvrn")]);
         assert_eq!(warnings.len(), 1);
     }

@@ -4,8 +4,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_model::{Font, Node, NodeKind, Path, Shape, SourceFormat};
+use glyphcraft_engine::Session;
+use glyphcraft_model::{Font, Node, NodeKind, Path, Shape, SourceFormat};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -58,7 +58,7 @@ fn a_corner_component_in_a_ufo_warns_without_blocking() {
 /// the same bytes.
 #[test]
 fn a_ufoz_saves_and_reopens_identical() {
-    let dir = fontcraft_testkit::temp_dir("ufoz-save");
+    let dir = glyphcraft_testkit::temp_dir("ufoz-save");
     let (first, second) = (dir.join("Font.ufoz"), dir.join("Again.ufoz"));
     let mut s = Session::new();
     s.add_document(font(SourceFormat::Ufo), None).unwrap();
@@ -66,7 +66,7 @@ fn a_ufoz_saves_and_reopens_identical() {
     assert_eq!(r["format"], "ufoz", "{r}");
     assert_eq!(r["filesWritten"], 1, "{r}");
     let bytes = std::fs::read(&first).unwrap();
-    let files = fontcraft_io_ufo::zip::read_archive(&bytes).unwrap();
+    let files = glyphcraft_io_ufo::zip::read_archive(&bytes).unwrap();
     assert!(files.keys().all(|k| k.starts_with("Font.ufo/")), "{:?}", files.keys().collect::<Vec<_>>());
     assert!(files.contains_key("Font.ufo/metainfo.plist"));
 
@@ -80,6 +80,6 @@ fn a_ufoz_saves_and_reopens_identical() {
     let r = run(&mut s, "file.save", json!({}));
     assert_eq!(r["format"], "ufoz", "{r}");
     run(&mut s, "file.saveAs", json!({"path": second.to_string_lossy()}));
-    let again = fontcraft_io_ufo::zip::read_ufoz(&std::fs::read(&second).unwrap()).unwrap();
-    assert_eq!(again, fontcraft_io_ufo::zip::read_ufoz(&bytes).unwrap(), "the reopened UFOZ writes the same UFO");
+    let again = glyphcraft_io_ufo::zip::read_ufoz(&std::fs::read(&second).unwrap()).unwrap();
+    assert_eq!(again, glyphcraft_io_ufo::zip::read_ufoz(&bytes).unwrap(), "the reopened UFOZ writes the same UFO");
 }

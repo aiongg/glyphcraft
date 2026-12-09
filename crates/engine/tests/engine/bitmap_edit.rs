@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{BitmapStrike, StrikeGlyph};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{BitmapStrike, StrikeGlyph};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -37,7 +37,7 @@ fn bitmap(s: &Session, strike: usize, glyph: &str) -> StrikeGlyph {
 fn outlined(strikes: &[(u16, u8)]) -> Session {
     let mut s = Session::with_document();
     for glyph in ["A", "B"] {
-        run(&mut s, "path.addPath", json!({"glyph": glyph, "nodes": fontcraft_testkit::rect(0.0, 0.0, 500.0, 500.0), "closed": true}));
+        run(&mut s, "path.addPath", json!({"glyph": glyph, "nodes": glyphcraft_testkit::rect(0.0, 0.0, 500.0, 500.0), "closed": true}));
     }
     let add: Vec<Value> = strikes.iter().map(|(ppem, depth)| json!({"ppem": ppem, "depth": depth})).collect();
     run(&mut s, "bitmap.setStrikes", json!({"add": add, "rasterize": false}));
@@ -172,7 +172,7 @@ fn references_draw_in_on_export_and_a_reference_loop_is_refused() {
     assert_eq!(composed.data, vec![0x80, 0x00, 0x00, 0x20]);
     assert!(composed.references.is_empty());
 
-    let dir = std::env::temp_dir().join(format!("fontcraft-bitmap-edit-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-bitmap-edit-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("refs.bdf");
     run(&mut s, "bitmap.exportStrikes", json!({"format": "bdf", "path": path.to_string_lossy()}));

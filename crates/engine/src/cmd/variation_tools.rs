@@ -24,13 +24,13 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target};
-use fontcraft_interp::GlyphSources;
-use fontcraft_interp::designspace::{Designspace, Location};
-use fontcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer};
-use fontcraft_interp::params as iparams;
-use fontcraft_model::plist::{Num, Value as PValue};
-use fontcraft_model::{
+use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target};
+use glyphcraft_interp::GlyphSources;
+use glyphcraft_interp::designspace::{Designspace, Location};
+use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer};
+use glyphcraft_interp::params as iparams;
+use glyphcraft_model::plist::{Num, Value as PValue};
+use glyphcraft_model::{
     Axis, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MasterKerning, MetricDef, NumberDef,
     Source, StemDef, StyleClass,
 };
@@ -623,15 +623,15 @@ fn param_number(v: &PValue) -> Option<f64> {
 fn style_position(font: &Font, master: &Master, tag: &str) -> f64 {
     let wght = tag == "wght";
     let param = if wght { "weightClass" } else { "widthClass" };
-    let from_params = |params: &fontcraft_model::Params| -> Option<f64> {
+    let from_params = |params: &glyphcraft_model::Params| -> Option<f64> {
         let class = params.get(param).and_then(param_number)?.trunc();
-        if wght { (1.0..=1000.0).contains(&class).then_some(class) } else { fontcraft_model::axes::width_class_value(class) }
+        if wght { (1.0..=1000.0).contains(&class).then_some(class) } else { glyphcraft_model::axes::width_class_value(class) }
     };
     if let Some(v) = from_params(&master.params).or_else(|| from_params(&font.info.params)) {
         return v;
     }
     match font.instances.iter().find(|i| i.kind.is_none()) {
-        Some(inst) => fontcraft_model::axes::instance_class_value(inst, tag),
+        Some(inst) => glyphcraft_model::axes::instance_class_value(inst, tag),
         None if wght => 400.0,
         None => 100.0,
     }
@@ -639,7 +639,7 @@ fn style_position(font: &Font, master: &Master, tag: &str) -> f64 {
 
 /// The OS/2 width class (1 to 9) whose percentage is `percent`.
 fn width_class_code(percent: f64) -> Option<f64> {
-    (1..=9u8).map(f64::from).find(|c| fontcraft_model::axes::width_class_value(*c) == Some(percent))
+    (1..=9u8).map(f64::from).find(|c| glyphcraft_model::axes::width_class_value(*c) == Some(percent))
 }
 
 /// One font being merged.
@@ -863,11 +863,11 @@ pub fn merge_fonts(fonts: &[(String, Arc<Font>)]) -> std::result::Result<Font, S
         inst.location = m.location.clone();
         inst.interpolation.clear();
         inst.manual_interpolation = false;
-        if fontcraft_model::axes::instance_class_value(&inst, "wght") != src.weight {
+        if glyphcraft_model::axes::instance_class_value(&inst, "wght") != src.weight {
             inst.params.remove("weightClass");
             inst.weight_class = Some(StyleClass::Number(src.weight));
         }
-        if fontcraft_model::axes::instance_class_value(&inst, "wdth") != src.width {
+        if glyphcraft_model::axes::instance_class_value(&inst, "wdth") != src.width {
             inst.params.remove("widthClass");
             inst.width_class = width_class_code(src.width).map(StyleClass::Number);
         }

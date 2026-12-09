@@ -14,13 +14,13 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use egui::Stroke;
-use fontcraft_geom::{Point, Shape as _};
-use fontcraft_model::{GradientKind, Layer, Shape};
-use fontcraft_tools::{PointerEvent, PointerKind, Selection};
+use glyphcraft_geom::{Point, Shape as _};
+use glyphcraft_model::{GradientKind, Layer, Shape};
+use glyphcraft_tools::{PointerEvent, PointerKind, Selection};
 use serde_json::{Value, json};
 
 use super::tokens::ColorTokens;
-use crate::app::{FontCraftApp, Msg, Preview};
+use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::canvas::layers::PaintCx;
 use crate::canvas::tools::{apply, scene, tokens::ToolTokens};
 
@@ -141,7 +141,7 @@ pub fn invocation(glyph: &str, layer: &str, knob: &Knob, to: Point) -> Value {
 
 /// A pointer event for the knobs, before the toolbox sees it: a press on a knob with the Select tool starts a drag,
 /// and the drags and the release that follow move it. `None` when the knobs do not take the event; else the errors.
-pub fn pointer(app: &mut FontCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
+pub fn pointer(app: &mut GlyphCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
     match ev.kind {
         PointerKind::Down => press(app, ev),
         PointerKind::Drag if app.knobs.drag.is_some() => Some(drag(app, ev, false)),
@@ -150,12 +150,12 @@ pub fn pointer(app: &mut FontCraftApp, ev: PointerEvent) -> Option<Vec<String>> 
     }
 }
 
-fn screen(app: &FontCraftApp, p: Point) -> Point {
+fn screen(app: &GlyphCraftApp, p: Point) -> Point {
     let at = apply::camera(app).to_screen(p);
     Point::new(f64::from(at.x), f64::from(at.y))
 }
 
-fn press(app: &mut FontCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
+fn press(app: &mut GlyphCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
     if let Some(d) = app.knobs.drag.take()
         && d.began
     {
@@ -184,7 +184,7 @@ fn press(app: &mut FontCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
     Some(Vec::new())
 }
 
-fn drag(app: &mut FontCraftApp, ev: PointerEvent, up: bool) -> Vec<String> {
+fn drag(app: &mut GlyphCraftApp, ev: PointerEvent, up: bool) -> Vec<String> {
     let Some(mut d) = app.knobs.drag.take() else { return Vec::new() };
     if !d.began {
         let moved = (screen(app, ev.pos) - d.from).hypot();

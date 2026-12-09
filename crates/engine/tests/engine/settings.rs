@@ -2,8 +2,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use fontcraft_engine::settings::Reserved;
-use fontcraft_engine::{EngineError, Session};
+use glyphcraft_engine::settings::Reserved;
+use glyphcraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -46,36 +46,36 @@ fn settings_commands() {
 
 #[test]
 fn opening_and_saving_record_recent_documents() {
-    use fontcraft_engine::settings::MAX_RECENT_DOCUMENTS;
-    let dir = std::env::temp_dir().join(format!("fontcraft-engine-recent-{}", std::process::id()));
+    use glyphcraft_engine::settings::MAX_RECENT_DOCUMENTS;
+    let dir = std::env::temp_dir().join(format!("glyphcraft-engine-recent-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
     let recent = |s: &Session| s.settings().recent_documents();
 
     let mut s = Session::with_document();
-    run(&mut s, "file.saveAs", json!({"path": path("a.fontcraft")}));
-    assert_eq!(recent(&s), [path("a.fontcraft")]);
-    run(&mut s, "file.saveAs", json!({"path": path("b.fontcraft")}));
-    run(&mut s, "file.save", json!({"path": path("c.fontcraft")}));
-    assert_eq!(recent(&s), [path("c.fontcraft"), path("b.fontcraft"), path("a.fontcraft")]);
+    run(&mut s, "file.saveAs", json!({"path": path("a.glyphcraft")}));
+    assert_eq!(recent(&s), [path("a.glyphcraft")]);
+    run(&mut s, "file.saveAs", json!({"path": path("b.glyphcraft")}));
+    run(&mut s, "file.save", json!({"path": path("c.glyphcraft")}));
+    assert_eq!(recent(&s), [path("c.glyphcraft"), path("b.glyphcraft"), path("a.glyphcraft")]);
     // Opening puts a document first, once.
-    run(&mut s, "file.open", json!({"path": path("a.fontcraft")}));
-    assert_eq!(recent(&s), [path("a.fontcraft"), path("c.fontcraft"), path("b.fontcraft")]);
+    run(&mut s, "file.open", json!({"path": path("a.glyphcraft")}));
+    assert_eq!(recent(&s), [path("a.glyphcraft"), path("c.glyphcraft"), path("b.glyphcraft")]);
     run(&mut s, "file.close", json!({}));
-    run(&mut s, "file.open", json!({"path": path("b.fontcraft")}));
-    assert_eq!(recent(&s)[0], path("b.fontcraft"));
+    run(&mut s, "file.open", json!({"path": path("b.glyphcraft")}));
+    assert_eq!(recent(&s)[0], path("b.glyphcraft"));
     // A failed open records nothing; a file that is gone is left out when the list is read.
-    assert!(s.execute("file.open", &json!({"path": path("missing.fontcraft")})).is_err());
-    std::fs::remove_file(path("c.fontcraft")).unwrap();
-    assert_eq!(recent(&s), [path("b.fontcraft"), path("a.fontcraft")]);
+    assert!(s.execute("file.open", &json!({"path": path("missing.glyphcraft")})).is_err());
+    std::fs::remove_file(path("c.glyphcraft")).unwrap();
+    assert_eq!(recent(&s), [path("b.glyphcraft"), path("a.glyphcraft")]);
     assert_eq!(s.settings().stored_recent_documents().len(), 3, "the stored list keeps it");
 
     // At most ten, newest first.
     for i in 0..12 {
-        run(&mut s, "file.saveAs", json!({"path": path(&format!("n{i}.fontcraft"))}));
+        run(&mut s, "file.saveAs", json!({"path": path(&format!("n{i}.glyphcraft"))}));
     }
     let list = recent(&s);
     assert_eq!(list.len(), MAX_RECENT_DOCUMENTS);
-    assert_eq!(list[0], path("n11.fontcraft"));
+    assert_eq!(list[0], path("n11.glyphcraft"));
     let _ = std::fs::remove_dir_all(&dir);
 }

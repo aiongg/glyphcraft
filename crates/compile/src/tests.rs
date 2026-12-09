@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use super::*;
-use fontcraft_geom::{Affine, BezPath, CubicBez, ParamCurve, ParamCurveNearest, PathEl, Point};
-use fontcraft_model::{Component, Glyph, Layer, Node, NodeKind, Path, ResolvedComponent, ResolvedGlyph, Shape, Transform};
+use glyphcraft_geom::{Affine, BezPath, CubicBez, ParamCurve, ParamCurveNearest, PathEl, Point};
+use glyphcraft_model::{Component, Glyph, Layer, Node, NodeKind, Path, ResolvedComponent, ResolvedGlyph, Shape, Transform};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
@@ -324,7 +324,7 @@ fn source_names_are_kept_when_production_names_are_off() {
     f.add_glyph("with space", vec![0xE001], 500.0).unwrap();
     f.add_glyph("ça", vec![0xE002], 500.0).unwrap();
     let mut by_param = f.clone();
-    param(&mut by_param, fontcraft_model::DONT_USE_PRODUCTION_NAMES, fontcraft_model::plist::Value::Bool(true));
+    param(&mut by_param, glyphcraft_model::DONT_USE_PRODUCTION_NAMES, glyphcraft_model::plist::Value::Bool(true));
     let mut by_setting = f.clone();
     Arc::make_mut(&mut by_setting.info).settings.disables_nice_names = Some(true);
     for f in [by_param, by_setting] {
@@ -346,7 +346,7 @@ fn source_names_are_kept_when_production_names_are_off() {
 #[test]
 fn a_ufo_is_renamed_only_through_its_own_map() {
     let mut f = sample();
-    f.source.format = fontcraft_model::SourceFormat::Ufo;
+    f.source.format = glyphcraft_model::SourceFormat::Ufo;
     f.add_glyph("A-cy", vec![0x410], 500.0).unwrap();
     f.add_glyph("acutecomb", vec![0x301], 300.0).unwrap();
     let out = compile_sample(&f);
@@ -380,13 +380,13 @@ fn a_mark_the_database_knows_has_no_advance() {
 fn glyphs_are_exported_in_the_glyph_order_parameter_s_order() {
     let mut f = sample();
     let list = |names: &[&str]| {
-        fontcraft_model::plist::Value::Array(fontcraft_model::plist::Array {
-            items: names.iter().map(|n| fontcraft_model::plist::Value::String((*n).into())).collect(),
+        glyphcraft_model::plist::Value::Array(glyphcraft_model::plist::Array {
+            items: names.iter().map(|n| glyphcraft_model::plist::Value::String((*n).into())).collect(),
             ..Default::default()
         })
     };
     // A header, a blank line and a missing name are skipped; unnamed glyphs follow in stored order.
-    param(&mut f, fontcraft_model::GLYPH_ORDER_PARAM, list(&["**Caps**", "O", "", "missing", "B"]));
+    param(&mut f, glyphcraft_model::GLYPH_ORDER_PARAM, list(&["**Caps**", "O", "", "missing", "B"]));
     let out = compile_sample(&f);
     let stored: Vec<&str> = f.glyphs.iter().map(|g| g.name.as_str()).filter(|n| !matches!(*n, "O" | "B" | ".notdef")).collect();
     let mut want = vec![".notdef", "O", "B"];
@@ -447,7 +447,7 @@ fn the_break_character_is_the_space_with_or_without_one() {
 
 fn two_masters() -> Font {
     let mut f = sample();
-    f.axes = Arc::new(vec![fontcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
     let masters = Arc::make_mut(&mut f.masters);
     masters[0].location = vec![100.0];
     let mut bold = masters[0].clone();
@@ -466,13 +466,13 @@ fn two_masters() -> Font {
     f
 }
 
-fn master_param(f: &mut Font, master: usize, name: &str, v: fontcraft_model::plist::Value) {
-    Arc::make_mut(&mut f.masters)[master].params.0.push(fontcraft_model::Param::new(name, v));
+fn master_param(f: &mut Font, master: usize, name: &str, v: glyphcraft_model::plist::Value) {
+    Arc::make_mut(&mut f.masters)[master].params.0.push(glyphcraft_model::Param::new(name, v));
 }
 
 #[test]
 fn a_linked_master_compiles_the_advances_of_the_master_it_follows() {
-    use fontcraft_model::plist::{Number, Value as PValue};
+    use glyphcraft_model::plist::{Number, Value as PValue};
     let with_link = |name: &str, v: PValue| {
         let mut f = two_masters();
         for (n, v) in [("vheaVertAscender", 500), ("vheaVertDescender", -500), ("vheaVertLineGap", 1000)] {
@@ -539,8 +539,8 @@ fn a_target_compiles_its_own_master_and_an_instance_at_a_master() {
     assert_eq!(names(&font, StringId::SUBFAMILY_NAME), ["Bold"]);
 
     let mut f = two_masters();
-    Arc::make_mut(&mut f.instances).push(fontcraft_model::Instance { name: "Heavy".into(), location: vec![200.0], ..Default::default() });
-    Arc::make_mut(&mut f.instances).push(fontcraft_model::Instance { name: "Semibold".into(), location: vec![150.0], ..Default::default() });
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Heavy".into(), location: vec![200.0], ..Default::default() });
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Semibold".into(), location: vec![150.0], ..Default::default() });
     let heavy = compile(&f, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap();
     let font = FontRef::new(&heavy.bytes).unwrap();
     let metrics = font.glyph_metrics(Size::unscaled(), LocationRef::default());
@@ -554,7 +554,7 @@ fn a_target_compiles_its_own_master_and_an_instance_at_a_master() {
     assert_eq!(names(&font, StringId::TYPOGRAPHIC_SUBFAMILY_NAME), ["Semibold"]);
     // At a master with manual weights: the weights decide, not the master's layer.
     let mut manual = f.clone();
-    Arc::make_mut(&mut manual.instances).push(fontcraft_model::Instance {
+    Arc::make_mut(&mut manual.instances).push(glyphcraft_model::Instance {
         name: "Even".into(),
         location: vec![200.0],
         manual_interpolation: true,
@@ -566,7 +566,7 @@ fn a_target_compiles_its_own_master_and_an_instance_at_a_master() {
     let metrics = font.glyph_metrics(Size::unscaled(), LocationRef::default());
     assert_eq!(metrics.advance_width(font.charmap().map('A').unwrap()), Some(670.0), "the manual weights");
     let mut beyond = f.clone();
-    Arc::make_mut(&mut beyond.instances).push(fontcraft_model::Instance { name: "Black".into(), location: vec![300.0], ..Default::default() });
+    Arc::make_mut(&mut beyond.instances).push(glyphcraft_model::Instance { name: "Black".into(), location: vec![300.0], ..Default::default() });
     let black = compile(&beyond, &Target::Instance(2), Flavour::TrueType, &Options::default()).unwrap();
     let font = FontRef::new(&black.bytes).unwrap();
     let metrics = font.glyph_metrics(Size::unscaled(), LocationRef::default());
@@ -653,7 +653,7 @@ fn component_cycles_and_deep_nesting_are_errors() {
 
     // A chain longer than the limit, without a cycle.
     let mut f = sample();
-    let depth = fontcraft_model::MAX_COMPONENT_DEPTH + 5;
+    let depth = glyphcraft_model::MAX_COMPONENT_DEPTH + 5;
     for i in 0..depth {
         f.add_glyph(&format!("chain{i}"), vec![], 500.0).unwrap();
         if i > 0 {
@@ -717,7 +717,7 @@ fn more_than_65535_glyphs_with_notdef_is_an_error_before_outline_work() {
     let mut f = Font::new("Full");
     f.remove_glyph(".notdef").unwrap();
     let master = f.masters[0].id.clone();
-    while f.glyphs.len() < fontcraft_model::MAX_GLYPHS {
+    while f.glyphs.len() < glyphcraft_model::MAX_GLYPHS {
         let mut g = Glyph::new(format!("g{}", f.glyphs.len()));
         g.layers.push(Layer::new(&master, 500.0));
         f.glyphs.push(g);
@@ -759,8 +759,8 @@ fn notdef_goes_first_and_is_drawn_when_absent() {
     let mut f = sample();
     f.remove_glyph(".notdef").unwrap();
     f.units_per_em = 2048;
-    f.set_metric_pos("m01", fontcraft_model::metric::ASCENDER, 1900.0).unwrap();
-    f.set_metric_pos("m01", fontcraft_model::metric::DESCENDER, -500.0).unwrap();
+    f.set_metric_pos("m01", glyphcraft_model::metric::ASCENDER, 1900.0).unwrap();
+    f.set_metric_pos("m01", glyphcraft_model::metric::DESCENDER, -500.0).unwrap();
     let out = compile_sample(&f);
     let font = FontRef::new(&out.bytes).unwrap();
     let b = font.glyph_metrics(Size::unscaled(), LocationRef::default()).bounds(GlyphId::new(0)).unwrap();
@@ -778,7 +778,7 @@ fn settings() -> Settings {
         drop_implied: true,
         max_expanded: MAX_EXPANDED_ELEMENTS,
         remove_overlap: false,
-        overlap_time_limit: fontcraft_pathops::TIME_LIMIT,
+        overlap_time_limit: glyphcraft_pathops::TIME_LIMIT,
         single_precision: false,
     }
 }
@@ -888,7 +888,7 @@ fn quadratic_curves_stay_within_the_tolerance() {
             let mut worst: f64 = 0.0;
             for el in q.elements() {
                 if let PathEl::QuadTo(c, e) = *el {
-                    let seg = fontcraft_geom::QuadBez::new(last, c, e);
+                    let seg = glyphcraft_geom::QuadBez::new(last, c, e);
                     for i in 0..=64 {
                         let p = seg.eval(f64::from(i) / 64.0);
                         worst = worst.max(cubic.nearest(p, 1e-9).distance_sq.sqrt());
@@ -996,7 +996,7 @@ fn int_param(f: &mut Font, name: &str, v: i64) {
     Arc::make_mut(&mut f.info)
         .params
         .0
-        .push(fontcraft_model::Param::new(name, fontcraft_model::plist::Value::Number(fontcraft_model::plist::Number::int(v))));
+        .push(glyphcraft_model::Param::new(name, glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::int(v))));
 }
 
 #[test]
@@ -1025,12 +1025,12 @@ fn parameters_override_the_defaults() {
     int_param(&mut f, "Use Typo Metrics", 1);
     int_param(&mut f, "openTypeHeadLowestRecPPEM", 9);
     Arc::make_mut(&mut f.info).properties.set("vendorID", "    ", false);
-    Arc::make_mut(&mut f.info).params.0.push(fontcraft_model::Param::new(
+    Arc::make_mut(&mut f.info).params.0.push(glyphcraft_model::Param::new(
         "fsType",
-        fontcraft_model::plist::Value::Array(fontcraft_model::plist::Array { items: vec![], ..Default::default() }),
+        glyphcraft_model::plist::Value::Array(glyphcraft_model::plist::Array { items: vec![], ..Default::default() }),
     ));
     let m = Arc::make_mut(&mut f.masters);
-    let i = f.metrics.iter().position(|d| d.kind == fontcraft_model::metric::ITALIC_ANGLE).unwrap_or(usize::MAX);
+    let i = f.metrics.iter().position(|d| d.kind == glyphcraft_model::metric::ITALIC_ANGLE).unwrap_or(usize::MAX);
     if let Some(v) = m[0].metric_values.get_mut(i) {
         v.pos = 10.0;
     }
@@ -1057,7 +1057,7 @@ fn names_follow_the_reference_fallbacks() {
     Arc::make_mut(&mut f.info)
         .params
         .0
-        .push(fontcraft_model::Param::new("Name Table Entry", fontcraft_model::plist::Value::String("25; Prefix".into())));
+        .push(glyphcraft_model::Param::new("Name Table Entry", glyphcraft_model::plist::Value::String("25; Prefix".into())));
     let out = compile_sample(&f);
     let font = FontRef::new(&out.bytes).unwrap();
     assert_eq!(names(&font, StringId::VERSION_STRING), ["Version 2.005"]);
@@ -1074,13 +1074,15 @@ fn a_masters_parameters_replace_the_fonts_as_glyphslib_applies_them() {
     let mut f = sample();
     Arc::make_mut(&mut f.info).properties.set("vendorID", "FONT", false);
     Arc::make_mut(&mut f.info).properties.set("licenses", "Font licence", true);
-    let text = |t: &str| fontcraft_model::plist::Value::String(t.into());
+    let text = |t: &str| glyphcraft_model::plist::Value::String(t.into());
     let m = &mut Arc::make_mut(&mut f.masters)[0];
-    m.params.0.push(fontcraft_model::Param::new("vendorID", text("MAST")));
-    m.params.0.push(fontcraft_model::Param::new("license", text("Master licence")));
+    m.params.0.push(glyphcraft_model::Param::new("vendorID", text("MAST")));
+    m.params.0.push(glyphcraft_model::Param::new("license", text("Master licence")));
     // A selection bit the font sets stays set when the master's parameter is off, and any number
     // but 0 sets it (glyphsLib).
-    m.params.0.push(fontcraft_model::Param::new("Use Typo Metrics", fontcraft_model::plist::Value::Number(fontcraft_model::plist::Number::int(0))));
+    m.params
+        .0
+        .push(glyphcraft_model::Param::new("Use Typo Metrics", glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::int(0))));
     int_param(&mut f, "Use Typo Metrics", 2);
     let out = compile_sample(&f);
     let font = FontRef::new(&out.bytes).unwrap();
@@ -1160,12 +1162,12 @@ fn compile_otf(f: &Font) -> Compiled {
     compile(f, &f.default_target().unwrap(), Flavour::Cff, &Options::default()).unwrap()
 }
 
-fn param(f: &mut Font, name: &str, v: fontcraft_model::plist::Value) {
-    Arc::make_mut(&mut f.info).params.0.push(fontcraft_model::Param::new(name, v));
+fn param(f: &mut Font, name: &str, v: glyphcraft_model::plist::Value) {
+    Arc::make_mut(&mut f.info).params.0.push(glyphcraft_model::Param::new(name, v));
 }
 
-fn real(v: f64) -> fontcraft_model::plist::Value {
-    fontcraft_model::plist::Value::Number(fontcraft_model::plist::Number::float(v).unwrap())
+fn real(v: f64) -> glyphcraft_model::plist::Value {
+    glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::float(v).unwrap())
 }
 
 /// The Top DICT and Private DICT entries of a font's `CFF ` table, with the Top DICT's strings
@@ -1282,18 +1284,18 @@ fn cff_dicts_hold_the_names_numbers_zones_and_stems() {
     let mut f = sample();
     f.units_per_em = 2048;
     Arc::make_mut(&mut f.stems).extend([
-        fontcraft_model::StemDef { horizontal: true, ..Default::default() },
-        fontcraft_model::StemDef { horizontal: true, ..Default::default() },
-        fontcraft_model::StemDef::default(),
+        glyphcraft_model::StemDef { horizontal: true, ..Default::default() },
+        glyphcraft_model::StemDef { horizontal: true, ..Default::default() },
+        glyphcraft_model::StemDef::default(),
     ]);
     let master = &mut Arc::make_mut(&mut f.masters)[0];
     master.stem_values = vec![42.4, 30.0, 80.6];
-    master.zones.push(fontcraft_model::AlignmentZone { pos: 600.0, size: 12.0 });
+    master.zones.push(glyphcraft_model::AlignmentZone { pos: 600.0, size: 12.0 });
     param(&mut f, "blueScale", real(0.05));
     int_param(&mut f, "blueShift", 5);
     int_param(&mut f, "postscriptBlueFuzz", 1);
-    param(&mut f, "postscriptForceBold", fontcraft_model::plist::Value::Bool(true));
-    param(&mut f, "postscriptWeightName", fontcraft_model::plist::Value::String(fontcraft_model::plist::Str::new("Regular")));
+    param(&mut f, "postscriptForceBold", glyphcraft_model::plist::Value::Bool(true));
+    param(&mut f, "postscriptWeightName", glyphcraft_model::plist::Value::String(glyphcraft_model::plist::Str::new("Regular")));
     let d = dicts(&compile_otf(&f).bytes);
     let p = &d.private;
     assert_eq!(p.iter().find_map(blues).unwrap().get(2), Some(&(600, 612)));
@@ -1308,7 +1310,7 @@ fn cff_dicts_hold_the_names_numbers_zones_and_stems() {
 
     // One direction of stems only: none written; no zones: no blue entries at all.
     let mut f = sample();
-    Arc::make_mut(&mut f.stems).push(fontcraft_model::StemDef::default());
+    Arc::make_mut(&mut f.stems).push(glyphcraft_model::StemDef::default());
     let master = &mut Arc::make_mut(&mut f.masters)[0];
     master.stem_values = vec![80.0];
     master.metric_values.iter_mut().for_each(|v| v.over = 0.0);
@@ -1323,7 +1325,7 @@ fn a_blue_scale_too_large_for_the_tallest_zone_is_reported() {
     assert!(!warned(&sample()));
     // A 30-unit zone: 0.037 × 30 does not; the default is still written.
     let mut f = sample();
-    Arc::make_mut(&mut f.masters)[0].zones.push(fontcraft_model::AlignmentZone { pos: 600.0, size: 30.0 });
+    Arc::make_mut(&mut f.masters)[0].zones.push(glyphcraft_model::AlignmentZone { pos: 600.0, size: 30.0 });
     let out = compile_otf(&f);
     assert!(out.warnings.iter().any(|w| w.contains("BlueScale 0.037") && w.contains("30 units")), "{:?}", out.warnings);
     assert!(dicts(&out.bytes).private.contains(&Entry::BlueScale(fixed(0.037))));
@@ -1346,7 +1348,7 @@ fn cff_widths_come_from_the_source_when_it_sets_them() {
 
 #[test]
 fn cff_paths_leave_out_the_implied_closing_line_and_convert_quadratics_exactly() {
-    use fontcraft_cff::PathOp;
+    use glyphcraft_cff::PathOp;
     let mut triangle = BezPath::new();
     triangle.move_to((0.0, 0.0));
     triangle.line_to((100.0, 0.0));
@@ -1528,7 +1530,7 @@ fn strokes_and_masks_are_compiled_as_the_canvas_draws_them() {
     let mut a = f.glyph_mut("A").unwrap();
     // An open stroked path, a filled square over it, and a mask that cuts both.
     let mut stroke = Path::new(false, vec![n(100.0, 100.0, NodeKind::Line), n(500.0, 500.0, NodeKind::Line)]);
-    stroke.info.attrs.stroke_width = Some(fontcraft_model::Dimension::Number(60.0));
+    stroke.info.attrs.stroke_width = Some(glyphcraft_model::Dimension::Number(60.0));
     let mut mask = Path::rect(250.0, 0.0, 350.0, 600.0);
     mask.info.attrs.mask = Some(1);
     a.layers[0].shapes.push(Shape::Path(stroke));
@@ -1541,7 +1543,7 @@ fn strokes_and_masks_are_compiled_as_the_canvas_draws_them() {
         let out = compile(&f, &f.default_target().unwrap(), flavour, &Options::default()).unwrap();
         assert!(out.warnings.is_empty(), "{:?}", out.warnings);
         let got = outline_of(&out, "A");
-        let d = fontcraft_pathops::coverage_difference(&expected, &got).unwrap();
+        let d = glyphcraft_pathops::coverage_difference(&expected, &got).unwrap();
         assert!(d.within(0.5, 0.005), "{flavour:?}: {d:?}");
         assert!(d.ink > 10_000.0, "the stroke and the square are drawn");
     }
@@ -1549,8 +1551,8 @@ fn strokes_and_masks_are_compiled_as_the_canvas_draws_them() {
 
 #[test]
 fn kerning_is_written_to_gpos_with_the_values_that_apply() {
-    use fontcraft_features::evaluate::PairEvaluator;
-    use fontcraft_spacing::kerning::{Direction, GroupSide, KernIndex};
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex};
 
     let mut f = Font::new("Kern Sans");
     f.add_glyph("Aacute", vec![0xC1], 600.0).unwrap();
@@ -1600,7 +1602,7 @@ fn kerning_is_written_to_gpos_with_the_values_that_apply() {
     }
 
     // Past one of the writer's caps the font is written without kerning, with a warning.
-    let limits = fontcraft_features::KernLimits { rules: 2, ..Default::default() };
+    let limits = glyphcraft_features::KernLimits { rules: 2, ..Default::default() };
     crate::kern::TEST_LIMITS.with(|l| l.set(Some(limits)));
     let out = compile_ttf(&f, &Options::default());
     crate::kern::TEST_LIMITS.with(|l| l.set(None));
@@ -1611,13 +1613,13 @@ fn kerning_is_written_to_gpos_with_the_values_that_apply() {
 
 /// The kerning pairs `out`'s `GPOS` gives `A V` in `latn`.
 fn latn_av(out: &Compiled) -> i32 {
-    let eval = fontcraft_features::evaluate::PairEvaluator::new(&out.bytes).unwrap();
+    let eval = glyphcraft_features::evaluate::PairEvaluator::new(&out.bytes).unwrap();
     let gid = |name: &str| out.glyph_order.iter().position(|n| n == name).unwrap() as u16;
     eval.value(skrifa::raw::types::Tag::new(b"latn"), gid("A"), gid("V"))
 }
 
 fn kern_font() -> Font {
-    use fontcraft_model::Snippet;
+    use glyphcraft_model::Snippet;
     let mut f = Font::new("Kern Sans");
     for (name, cp) in [("f", Some(0x66)), ("i", Some(0x69)), ("f_i", None)] {
         if f.glyph(name).is_none() {
@@ -1637,7 +1639,7 @@ fn kern_font() -> Font {
 
 #[test]
 fn feature_code_is_compiled_with_the_generated_kerning() {
-    use fontcraft_model::Snippet;
+    use glyphcraft_model::Snippet;
     let f = kern_font();
     let out = compile_ttf(&f, &Options::default()).unwrap();
     let font = FontRef::new(&out.bytes).unwrap();
@@ -1677,9 +1679,9 @@ fn feature_code_is_compiled_with_the_generated_kerning() {
 /// `vkrn` feature in the code keeps it out.
 #[test]
 fn vertical_kerning_is_exported_as_vkrn() {
-    use fontcraft_model::Snippet;
+    use glyphcraft_model::Snippet;
     let mut f = kern_font();
-    fontcraft_spacing::kerning::Direction::Vertical.table_mut(Arc::make_mut(&mut f.kerning)).set("m01", "A", "V", 25.0);
+    glyphcraft_spacing::kerning::Direction::Vertical.table_mut(Arc::make_mut(&mut f.kerning)).set("m01", "A", "V", 25.0);
     let out = compile_ttf(&f, &Options::default()).unwrap();
     assert_eq!(latn_av(&out), -80, "{:?}", out.warnings);
     let gpos = FontRef::new(&out.bytes).unwrap().gpos().unwrap();
@@ -1702,7 +1704,7 @@ fn vertical_kerning_is_exported_as_vkrn() {
     for (name, cp) in [("uni4E00", 0x4E00), ("uni5341", 0x5341)] {
         cjk.add_glyph(name, vec![cp], 1000.0).unwrap();
     }
-    fontcraft_spacing::kerning::Direction::Vertical.table_mut(Arc::make_mut(&mut cjk.kerning)).set("m01", "uni4E00", "uni5341", -40.0);
+    glyphcraft_spacing::kerning::Direction::Vertical.table_mut(Arc::make_mut(&mut cjk.kerning)).set("m01", "uni4E00", "uni5341", -40.0);
     let systems = "languagesystem DFLT dflt;\nlanguagesystem latn dflt;\nlanguagesystem hani dflt;\nlanguagesystem hani JAN;";
     Arc::make_mut(&mut cjk.features).prefixes[0].code = systems.into();
     let records = |f: &Font| -> Vec<(String, Vec<String>)> {
@@ -1737,7 +1739,7 @@ fn vertical_kerning_is_exported_as_vkrn() {
 
 #[test]
 fn the_generated_kerning_reaches_the_code_s_language_systems_and_substitutions() {
-    use fontcraft_model::Snippet;
+    use glyphcraft_model::Snippet;
     let mut f = kern_font();
     for (name, cp) in [("de-cy", Some(0x0434)), ("f_f", None)] {
         f.add_glyph(name, cp.into_iter().collect(), 500.0).unwrap();
@@ -1756,7 +1758,7 @@ fn the_generated_kerning_reaches_the_code_s_language_systems_and_substitutions()
     let langs: Vec<String> = latn.lang_sys_records().iter().map(|r| r.lang_sys_tag().to_string()).collect();
     assert_eq!(langs, ["TRK "], "{:?}", out.warnings);
     // `f_f` comes from Latin letters through the substitutions, so its pair is not in `cyrl`.
-    let eval = fontcraft_features::evaluate::PairEvaluator::new(&out.bytes).unwrap();
+    let eval = glyphcraft_features::evaluate::PairEvaluator::new(&out.bytes).unwrap();
     let gid = |name: &str| out.glyph_order.iter().position(|n| n == name).unwrap() as u16;
     assert_eq!(eval.value(skrifa::raw::types::Tag::new(b"latn"), gid("f_f"), gid("V")), -30);
     assert_eq!(eval.value(skrifa::raw::types::Tag::new(b"cyrl"), gid("f_f"), gid("V")), 0);
@@ -1764,12 +1766,12 @@ fn the_generated_kerning_reaches_the_code_s_language_systems_and_substitutions()
 
 #[test]
 fn a_feature_code_error_stops_the_export_with_the_entry_named() {
-    use fontcraft_model::Snippet;
+    use glyphcraft_model::Snippet;
     let mut f = kern_font();
     Arc::make_mut(&mut f.features).features.push(Snippet { name: "smcp".into(), code: "sub a by a.sc;".into(), ..Default::default() });
     let Err(CompileError::Features(found)) = compile_ttf(&f, &Options::default()) else { panic!("the export should stop") };
     let place = found.iter().find_map(|d| d.place.clone()).expect("a place");
-    assert_eq!(place.entry, fontcraft_features::EntryRef { kind: fontcraft_features::EntryKind::Feature, index: 1 });
+    assert_eq!(place.entry, glyphcraft_features::EntryRef { kind: glyphcraft_features::EntryKind::Feature, index: 1 });
 
     // An include of a file outside the source folder, or with no folder given, is an error too.
     let mut include = kern_font();
@@ -1779,7 +1781,7 @@ fn a_feature_code_error_stops_the_export_with_the_entry_named() {
 
 #[test]
 fn automatic_code_is_regenerated_at_export_unless_update_features_is_off() {
-    use fontcraft_model::{Param, Snippet};
+    use glyphcraft_model::{Param, Snippet};
     let mut f = kern_font();
     // Stale automatic code: the glyphs call for `f i`, not this rule (`f_i` is a dlig ligature).
     Arc::make_mut(&mut f.features).features[0] =
@@ -1795,7 +1797,7 @@ fn automatic_code_is_regenerated_at_export_unless_update_features_is_off() {
     let out = compile_ttf(&f, &Options::default()).unwrap();
     assert_eq!(substituted(&out), ["f"], "{:?}", out.warnings);
 
-    Arc::make_mut(&mut f.info).params.0.push(Param::new("Update Features", fontcraft_model::plist::Value::Bool(false)));
+    Arc::make_mut(&mut f.info).params.0.push(Param::new("Update Features", glyphcraft_model::plist::Value::Bool(false)));
     let out = compile_ttf(&f, &Options::default()).unwrap();
     assert_eq!(substituted(&out), ["i"], "{:?}", out.warnings);
 }
@@ -1804,8 +1806,8 @@ fn automatic_code_is_regenerated_at_export_unless_update_features_is_off() {
 /// compiled outlines hold them (`compile.cornerComponents`, `compile.smartComponents`).
 #[test]
 fn corner_and_smart_components_are_drawn_into_the_compiled_glyphs() {
-    use fontcraft_model::corner::CornerHint;
-    use fontcraft_model::{
+    use glyphcraft_model::corner::CornerHint;
+    use glyphcraft_model::{
         ComponentInfo, ComponentInfoBox, GlyphInfo, GlyphInfoBox, LayerAttrs, LayerInfo, LayerInfoBox, PartProperty, SmartPole, SmartValue,
     };
     let mut f = Font::new("Prepared Sans");
@@ -1867,7 +1869,7 @@ fn corner_and_smart_components_are_drawn_into_the_compiled_glyphs() {
 /// of two paths is in the compiled outline, with and without overlap removal.
 #[test]
 fn pinned_components_and_extra_node_corners_are_drawn_into_the_compiled_glyphs() {
-    use fontcraft_model::corner::{CornerHint, CornerTarget};
+    use glyphcraft_model::corner::{CornerHint, CornerTarget};
     let mut f = Font::new("Pinned Sans");
     let mut bold = f.masters[0].clone();
     bold.id = "m02".into();
@@ -1914,8 +1916,8 @@ fn pinned_components_and_extra_node_corners_are_drawn_into_the_compiled_glyphs()
 /// outline flavours build and read back with the cap fitted as the model draws it.
 #[test]
 fn cap_components_are_fitted_into_both_outline_flavours() {
-    use fontcraft_model::Anchor;
-    use fontcraft_model::attach::CapHint;
+    use glyphcraft_model::Anchor;
+    use glyphcraft_model::attach::CapHint;
     let mut f = Font::new("Capped Sans");
     let n = |x, y| Node::new(x, y, NodeKind::Line);
     let mut cap = Glyph::new("_cap.flag");
@@ -1944,8 +1946,8 @@ fn cap_components_are_fitted_into_both_outline_flavours() {
 // --- PostScript hints at export -------------------------------------------------------------
 
 mod ps_hints_export {
-    use fontcraft_hinting::{Edge, NodeRef, PsHint, set_ps_hints};
-    use fontcraft_model::plist::Value as PValue;
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, set_ps_hints};
+    use glyphcraft_model::plist::Value as PValue;
     use skrifa::raw::ps::cff::CffFontRef;
     use skrifa::raw::ps::cs::CommandSink;
     use skrifa::raw::types::{Fixed, Tag};
@@ -2000,7 +2002,7 @@ mod ps_hints_export {
         set_ps_hints(&mut a.layers[1], &[PsHint::stem(false, Edge::Value(0.0), Edge::Value(10.0))]).unwrap();
         drop(a);
         for (name, at) in [("Regular", 100.0), ("Bold", 200.0)] {
-            Arc::make_mut(&mut f.instances).push(fontcraft_model::Instance { name: name.into(), location: vec![at], ..Default::default() });
+            Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: name.into(), location: vec![at], ..Default::default() });
         }
         f
     }
@@ -2028,7 +2030,7 @@ mod ps_hints_export {
         // The second master's own stem is ignored: the main master's hints follow their nodes
         // to the instance halfway between the boxes.
         let mut f = hinted();
-        Arc::make_mut(&mut f.instances).push(fontcraft_model::Instance { name: "Medium".into(), location: vec![150.0], ..Default::default() });
+        Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Medium".into(), location: vec![150.0], ..Default::default() });
         let s = stems(&compile(&f, &Target::Instance(2), Flavour::Cff, &Options::default()).unwrap(), "A");
         assert_eq!((s.h, s.v), (vec![(-5, 80), (710, 690)], vec![(50, 570)]));
     }
@@ -2082,7 +2084,7 @@ mod ps_hints_export {
     fn family_alignment_zones_become_family_blues() {
         let mut f = sample();
         let zones =
-            fontcraft_model::plist::openstep::parse_value("({pos = 700; size = 12;}, {pos = 0; size = -12;}, {pos = -200; size = -12;})").unwrap();
+            glyphcraft_model::plist::openstep::parse_value("({pos = 700; size = 12;}, {pos = 0; size = -12;}, {pos = -200; size = -12;})").unwrap();
         param(&mut f, "Family Alignment Zones", zones);
         let d = dicts(&compile_otf(&f).bytes);
         let pairs = |b: &skrifa::raw::ps::hinting::Blues| -> Vec<(i32, i32)> { b.values().iter().map(|(a, b)| (a.to_i32(), b.to_i32())).collect() };
@@ -2094,10 +2096,10 @@ mod ps_hints_export {
     /// [`hinted`] with zones and standard stems on both masters, and `I`: a stem from 100 to 180.
     fn to_autohint() -> Font {
         let mut f = hinted();
-        let list = |text: &str| fontcraft_model::plist::openstep::parse_value(text).unwrap();
+        let list = |text: &str| glyphcraft_model::plist::openstep::parse_value(text).unwrap();
         for m in 0..2 {
             Arc::make_mut(&mut f.masters)[m].zones =
-                vec![fontcraft_model::AlignmentZone { pos: 0.0, size: -10.0 }, fontcraft_model::AlignmentZone { pos: 700.0, size: 10.0 }];
+                vec![glyphcraft_model::AlignmentZone { pos: 0.0, size: -10.0 }, glyphcraft_model::AlignmentZone { pos: 700.0, size: 10.0 }];
             master_param(&mut f, m, "postscriptStemSnapH", list("(80)"));
             master_param(&mut f, m, "postscriptStemSnapV", list("(80)"));
         }
@@ -2124,14 +2126,14 @@ mod ps_hints_export {
 
         // Disable autohinting for glyphs, and an instance whose Autohint parameter is off.
         let mut f = to_autohint();
-        param(&mut f, "Disable autohinting for glyphs", fontcraft_model::plist::openstep::parse_value("(I)").unwrap());
+        param(&mut f, "Disable autohinting for glyphs", glyphcraft_model::plist::openstep::parse_value("(I)").unwrap());
         let out = compile(&f, &Target::Master("m01".into()), Flavour::Cff, &autohint).unwrap();
         assert!(stems(&out, "I").v.is_empty() && !stems(&out, "O").h.is_empty());
         let mut f = to_autohint();
         Arc::make_mut(&mut f.instances)[0]
             .params
             .0
-            .push(fontcraft_model::Param::new("Autohint", fontcraft_model::plist::openstep::parse_value("0").unwrap()));
+            .push(glyphcraft_model::Param::new("Autohint", glyphcraft_model::plist::openstep::parse_value("0").unwrap()));
         let out = compile(&f, &Target::Instance(0), Flavour::Cff, &autohint).unwrap();
         assert!(stems(&out, "I").v.is_empty(), "the instance's Autohint parameter wins");
         let out = compile(&f, &Target::Instance(1), Flavour::Cff, &autohint).unwrap();
@@ -2140,7 +2142,7 @@ mod ps_hints_export {
 
     #[test]
     fn the_autohinter_sees_the_path_as_the_charstring_draws_it() {
-        use fontcraft_cff::PathOp::{CurveTo, LineTo, MoveTo};
+        use glyphcraft_cff::PathOp::{CurveTo, LineTo, MoveTo};
         let path = [
             MoveTo((0.4, 0.0)),
             LineTo((10.0, 0.0)),
@@ -2159,7 +2161,7 @@ mod ps_hints_export {
     #[test]
     fn the_autohinter_s_flex_reaches_the_charstring_hints() {
         // A box whose top is a shallow dip of two curves (the port's flex sample).
-        use fontcraft_cff::PathOp::{CurveTo, LineTo, MoveTo};
+        use glyphcraft_cff::PathOp::{CurveTo, LineTo, MoveTo};
         let path = [
             MoveTo((0.0, 0.0)),
             LineTo((600.0, 0.0)),
@@ -2167,20 +2169,20 @@ mod ps_hints_export {
             CurveTo((500.0, 95.0), (400.0, 95.0), (300.0, 95.0)),
             CurveTo((200.0, 95.0), (100.0, 95.0), (0.0, 100.0)),
         ];
-        let zones = fontcraft_autohint::ZoneSet {
+        let zones = glyphcraft_autohint::ZoneSet {
             blue_values: vec![
-                fontcraft_autohint::Zone { bottom: -10.0, top: 0.0, ..Default::default() },
-                fontcraft_autohint::Zone { bottom: 700.0, top: 710.0, ..Default::default() },
+                glyphcraft_autohint::Zone { bottom: -10.0, top: 0.0, ..Default::default() },
+                glyphcraft_autohint::Zone { bottom: 700.0, top: 710.0, ..Default::default() },
             ],
             blue_fuzz: 1.0,
             ..Default::default()
         };
-        let stems = fontcraft_autohint::StemSet { h: vec![80.0], v: vec![80.0] };
-        let dict = fontcraft_autohint::FdDict::new("t", &zones, &stems, false).unwrap();
+        let stems = glyphcraft_autohint::StemSet { h: vec![80.0], v: vec![80.0] };
+        let dict = glyphcraft_autohint::FdDict::new("t", &zones, &stems, false).unwrap();
         let mut warnings = Vec::new();
-        let hints = crate::cff_hints::autohinted("flexdip", &path, &dict, &fontcraft_autohint::Options::default(), &mut warnings).unwrap();
+        let hints = crate::cff_hints::autohinted("flexdip", &path, &dict, &glyphcraft_autohint::Options::default(), &mut warnings).unwrap();
         assert_eq!(hints.flex, vec![3], "{hints:?} {warnings:?}");
-        let no_flex = fontcraft_autohint::Options { no_flex: true, ..Default::default() };
+        let no_flex = glyphcraft_autohint::Options { no_flex: true, ..Default::default() };
         let hints = crate::cff_hints::autohinted("flexdip", &path, &dict, &no_flex, &mut warnings);
         assert!(hints.is_none_or(|h| h.flex.is_empty()));
     }
@@ -2194,7 +2196,7 @@ mod ps_hints_export {
         assert!(s.h.is_empty() && s.v.is_empty(), "Export PostScript Hints off writes none");
 
         let mut f = hinted();
-        Arc::make_mut(&mut f.info).params.0.push(fontcraft_model::Param::new("Get Hints From Master", PValue::String("Bold".into())));
+        Arc::make_mut(&mut f.info).params.0.push(glyphcraft_model::Param::new("Get Hints From Master", PValue::String("Bold".into())));
         let out = compile(&f, &Target::Master("m01".into()), Flavour::Cff, &Options::default()).unwrap();
         let s = stems(&out, "A");
         assert_eq!((s.h, s.v), (vec![], vec![(0, 10)]), "the second master's hints");
@@ -2204,13 +2206,13 @@ mod ps_hints_export {
 #[test]
 fn variable_pos_values_are_resolved_at_a_static_instance() {
     // featureCode.mm.staticVersusVariable, featureCode.variablePosLowering (static half)
-    use fontcraft_features::evaluate::PairEvaluator;
-    use fontcraft_model::Snippet;
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use glyphcraft_model::Snippet;
     let mut f = two_masters();
     let code = "pos A V -40 (wght:200) -80;\n#ifndef VARIABLE\npos A T 10 (wght:200) 30;\n#endif";
     Arc::make_mut(&mut f.features).features.push(Snippet { name: "kern".into(), code: code.into(), ..Default::default() });
-    Arc::make_mut(&mut f.instances).push(fontcraft_model::Instance { name: "Semibold".into(), location: vec![150.0], ..Default::default() });
-    Arc::make_mut(&mut f.instances).push(fontcraft_model::Instance { name: "Heavy".into(), location: vec![200.0], ..Default::default() });
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Semibold".into(), location: vec![150.0], ..Default::default() });
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Heavy".into(), location: vec![200.0], ..Default::default() });
     for (target, av, at) in [(Target::Master("m01".into()), -40, 10), (Target::Instance(0), -60, 20), (Target::Instance(1), -80, 30)] {
         let out = compile(&f, &target, Flavour::TrueType, &Options::default()).unwrap();
         let eval = PairEvaluator::new(&out.bytes).unwrap();

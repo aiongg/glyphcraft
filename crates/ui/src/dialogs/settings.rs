@@ -25,53 +25,53 @@ use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use egui::Ui;
-use fontcraft_engine::cmd::sharing::{self, ENABLE_SETTING};
+use glyphcraft_engine::cmd::sharing::{self, ENABLE_SETTING};
 use serde_json::{Value, json};
 
 use super::extension_indexes;
 use super::settings_appearance::{self, AppearanceModel};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::extension_manager::{self, IndexesModel};
 use crate::shell::settings::{self as settings_state, Group, SECTIONS};
 
 craft::ui::words! {
     /// The words of the Settings window.
     pub struct SettingsWords {
-        title: "fontcraftSettings.title" = "Settings";
-        open_manager: "fontcraftSettings.openManager" = "Open Extension Manager…";
-        sections: "fontcraftSettings.sections" = "Section";
-        done: "fontcraftSettings.done" = "Done";
-        close: "fontcraftSettings.close" = "Close";
-        keep_names: "fontcraftSettings.keepNames" = "Keep Glyph Names from Imported Files";
-        keep_names_note: "fontcraftSettings.keepNamesNote" = "Off, the glyphs of an opened UFO, designspace or compiled font get nice names.";
-        no_alignment: "fontcraftSettings.noAlignment" = "Disable Automatic Alignment for Imported Files";
-        no_alignment_note: "fontcraftSettings.noAlignmentNote" = "Components of an opened font stay where the file places them.";
-        no_localization: "fontcraftSettings.noLocalization" = "Disable Localization";
-        no_localization_note: "fontcraftSettings.noLocalizationNote" = "Keeps the interface in English. Takes effect after FontCraft restarts.";
-        versions: "fontcraftSettings.versions" = "Use Versions";
-        versions_note: "fontcraftSettings.versionsNote" = "Not used yet: FontCraft writes a file only when you save it and keeps no earlier versions.";
-        crash_reports: "fontcraftSettings.crashReports" = "Send Crash Reports";
-        name: "fontcraftSettings.name" = "Name";
-        email: "fontcraftSettings.email" = "Email";
-        crash_note: "fontcraftSettings.crashNote" = "Not used yet: FontCraft sends no crash reports. The choice and the contact details are kept.";
-        groups: "fontcraftSettings.groups" = "Group";
-        add_group: "fontcraftSettings.addGroup" = "Add Group";
-        remove_group: "fontcraftSettings.removeGroup" = "Remove Group";
-        strings: "fontcraftSettings.strings" = "Sample strings, one per line";
-        defaults: "fontcraftSettings.defaults" = "Default";
-        no_groups: "fontcraftSettings.noGroups" = "No groups. Add one with Add Group, or restore the built-in ones with Default.";
-        enable_preview: "fontcraftSettings.enablePreview" = "Enable External Preview";
-        preview_note: "fontcraftSettings.previewNote" = "Lets a browser on a device in the same local network watch the glyph being edited. Each device has to be accepted here first.";
-        address: "fontcraftSettings.address" = "Address to open on the device";
-        not_served: "fontcraftSettings.notServed" = "The page is served while External Preview is on, in the desktop app.";
-        waiting: "fontcraftSettings.waiting" = "Devices waiting for an answer";
-        accept: "fontcraftSettings.accept" = "Accept";
-        refuse: "fontcraftSettings.refuse" = "Refuse";
-        later: "fontcraftSettings.later" = "Later";
-        trusted: "fontcraftSettings.trusted" = "Trusted devices";
-        reset_devices: "fontcraftSettings.resetDevices" = "Reset";
-        device_asks: "fontcraftSettings.deviceAsks" = "A device asks to see External Preview:";
-        device_note: "fontcraftSettings.deviceNote" = "Accept only a device you know. Later leaves it waiting in Settings › Sharing.";
+        title: "glyphcraftSettings.title" = "Settings";
+        open_manager: "glyphcraftSettings.openManager" = "Open Extension Manager…";
+        sections: "glyphcraftSettings.sections" = "Section";
+        done: "glyphcraftSettings.done" = "Done";
+        close: "glyphcraftSettings.close" = "Close";
+        keep_names: "glyphcraftSettings.keepNames" = "Keep Glyph Names from Imported Files";
+        keep_names_note: "glyphcraftSettings.keepNamesNote" = "Off, the glyphs of an opened UFO, designspace or compiled font get nice names.";
+        no_alignment: "glyphcraftSettings.noAlignment" = "Disable Automatic Alignment for Imported Files";
+        no_alignment_note: "glyphcraftSettings.noAlignmentNote" = "Components of an opened font stay where the file places them.";
+        no_localization: "glyphcraftSettings.noLocalization" = "Disable Localization";
+        no_localization_note: "glyphcraftSettings.noLocalizationNote" = "Keeps the interface in English. Takes effect after GlyphCraft restarts.";
+        versions: "glyphcraftSettings.versions" = "Use Versions";
+        versions_note: "glyphcraftSettings.versionsNote" = "Not used yet: GlyphCraft writes a file only when you save it and keeps no earlier versions.";
+        crash_reports: "glyphcraftSettings.crashReports" = "Send Crash Reports";
+        name: "glyphcraftSettings.name" = "Name";
+        email: "glyphcraftSettings.email" = "Email";
+        crash_note: "glyphcraftSettings.crashNote" = "Not used yet: GlyphCraft sends no crash reports. The choice and the contact details are kept.";
+        groups: "glyphcraftSettings.groups" = "Group";
+        add_group: "glyphcraftSettings.addGroup" = "Add Group";
+        remove_group: "glyphcraftSettings.removeGroup" = "Remove Group";
+        strings: "glyphcraftSettings.strings" = "Sample strings, one per line";
+        defaults: "glyphcraftSettings.defaults" = "Default";
+        no_groups: "glyphcraftSettings.noGroups" = "No groups. Add one with Add Group, or restore the built-in ones with Default.";
+        enable_preview: "glyphcraftSettings.enablePreview" = "Enable External Preview";
+        preview_note: "glyphcraftSettings.previewNote" = "Lets a browser on a device in the same local network watch the glyph being edited. Each device has to be accepted here first.";
+        address: "glyphcraftSettings.address" = "Address to open on the device";
+        not_served: "glyphcraftSettings.notServed" = "The page is served while External Preview is on, in the desktop app.";
+        waiting: "glyphcraftSettings.waiting" = "Devices waiting for an answer";
+        accept: "glyphcraftSettings.accept" = "Accept";
+        refuse: "glyphcraftSettings.refuse" = "Refuse";
+        later: "glyphcraftSettings.later" = "Later";
+        trusted: "glyphcraftSettings.trusted" = "Trusted devices";
+        reset_devices: "glyphcraftSettings.resetDevices" = "Reset";
+        device_asks: "glyphcraftSettings.deviceAsks" = "A device asks to see External Preview:";
+        device_note: "glyphcraftSettings.deviceNote" = "Accept only a device you know. Later leaves it waiting in Settings › Sharing.";
     }
 }
 
@@ -120,7 +120,7 @@ pub struct SettingsModel {
 }
 
 impl SettingsModel {
-    pub fn of(app: &FontCraftApp) -> SettingsModel {
+    pub fn of(app: &GlyphCraftApp) -> SettingsModel {
         let settings = app.session.settings();
         let bool_of = |id: &str| settings.get_bool(id).unwrap_or(false);
         let text_of = |id: &str| settings.get(id).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
@@ -291,7 +291,7 @@ pub struct SettingsDialog {
 
 impl SettingsDialog {
     pub fn new(model: SettingsModel) -> SettingsDialog {
-        SettingsDialog { id: dialog_id("fontcraft.settings"), model, outbox: Vec::new(), close: false, open: true, new_index: String::new() }
+        SettingsDialog { id: dialog_id("glyphcraft.settings"), model, outbox: Vec::new(), close: false, open: true, new_index: String::new() }
     }
 }
 
@@ -327,7 +327,7 @@ struct DeviceNotice(String);
 
 /// Opens the window while the app asks for it, refreshes it, posts what the person did and closes it when the app
 /// closed it; asks about each new External Preview device while the window is closed.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if host.take::<SettingsDialog>().is_some() && app.view.settings.open {
         app.sent.push(shell("app.settings", json!({ "open": false })));
     } else if !app.view.settings.open {
@@ -349,7 +349,7 @@ pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
     device_notice(host, app);
 }
 
-fn device_notice(host: &mut DialogHost, app: &mut FontCraftApp) {
+fn device_notice(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(answer) = host.take::<StandardPrompt>().and_then(DialogResult::ok) {
         let mut answer = answer;
         if let Some(DeviceNotice(device)) = answer.take_tag::<DeviceNotice>() {
@@ -399,12 +399,12 @@ mod tests {
         use craft::ui::dialog::DialogHost;
         use craft::ui::runtime::commands::CommandRef;
         use egui::{Key, Modifiers};
-        use fontcraft_engine::Session;
+        use glyphcraft_engine::Session;
 
-        use crate::app::{APP, FontCraftApp};
+        use crate::app::{APP, GlyphCraftApp};
         use crate::dialogs::sample_strings::{SampleStringsDialog, run_dialog};
 
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.run_now(Msg::Shell(CommandRef::with_params("app.settings", json!({"section": "sampleStrings", "group": 1}))), false).unwrap();
         let model = SettingsModel::of(&app);
         assert_eq!(model.group, 1);

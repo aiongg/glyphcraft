@@ -1,12 +1,12 @@
 //! `ui.render`: glyphs drawn by the engine (`preview.render`, `preview.compare`) without a window.
 
 use base64::Engine as _;
-use fontcraft_engine::cmd::preview_line::{RENDER_KEYS, request};
-use fontcraft_engine::file_access;
+use glyphcraft_engine::cmd::preview_line::{RENDER_KEYS, request};
+use glyphcraft_engine::file_access;
 use serde_json::{Map, Value, json};
 
 use super::{Method, object, set};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub const METHODS: &[(&str, Method)] = &[("ui.render", render)];
 
@@ -14,7 +14,7 @@ pub const METHODS: &[(&str, Method)] = &[("ui.render", render)];
 /// [`RENDER_KEYS`]; with neither `glyphs` nor `text`, the glyph the glyph panels show, except in a comparison, which
 /// then draws what changed. Without a place to draw at (`master`, `instance`, `location`, `layer`), the master the
 /// window draws in. The same request gives the same bytes.
-fn render(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn render(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.render";
     let obj = object(M, params)?;
     let given = |key: &str| obj.get(key).filter(|v| !v.is_null());
@@ -46,7 +46,7 @@ fn render(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
         let bytes = base64::engine::general_purpose::STANDARD.decode(png).map_err(|e| format!("{M}: {e}"))?;
         let file = std::path::Path::new(&path);
         file_access::check_write(file).map_err(|e| format!("{M}: {e}"))?;
-        fontcraft_engine::extensions::write_file(file, &bytes).map_err(|e| format!("{M}: cannot write {e}"))?;
+        glyphcraft_engine::extensions::write_file(file, &bytes).map_err(|e| format!("{M}: cannot write {e}"))?;
         if let Some(fields) = result.as_object_mut() {
             fields.remove("png");
         }

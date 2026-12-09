@@ -6,10 +6,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_compile::preview::{PreviewKind, layout_font};
-use fontcraft_engine::Session;
-use fontcraft_model::Anchor;
-use fontcraft_shaping::{ShapeRequest, ShapingFont, Tag, shape};
+use glyphcraft_compile::preview::{PreviewKind, layout_font};
+use glyphcraft_engine::Session;
+use glyphcraft_model::Anchor;
+use glyphcraft_shaping::{ShapeRequest, ShapingFont, Tag, shape};
 use serde_json::json;
 
 /// Five i-matra widths, three conjuncts and ka, with the anchors the reference's Devanagari

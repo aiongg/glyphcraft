@@ -1,5 +1,5 @@
 //! The user's keyboard shortcuts in the window. The overrides live in the settings
-//! (`fontcraft_engine::shortcuts`); [`refresh`] hands them to the catalog when they change, so the keys, the menus, the
+//! (`glyphcraft_engine::shortcuts`); [`refresh`] hands them to the catalog when they change, so the keys, the menus, the
 //! tooltips, the command palette and `ui.menu.list` follow at once. [`window_commands`] is what the engine's shortcut
 //! commands list beside its own.
 //!
@@ -7,9 +7,9 @@
 //! (`shell::commands::SCOPED_KEYS`) and the numbered keys. Rows: `shortcuts.custom`, `shortcuts.oneRegistry`.
 
 use craft::keymap::keymap::Overrides;
-use fontcraft_engine::shortcuts::{Custom, WindowCommand};
+use glyphcraft_engine::shortcuts::{Custom, WindowCommand};
 
-use super::FontCraftApp;
+use super::GlyphCraftApp;
 use super::catalog::{Kind, TOOL_PREFIX, kind};
 use crate::shell::commands::{MODULES, SCOPED_KEYS, find};
 use crate::shell::{getters, numbered_keys};
@@ -40,7 +40,7 @@ pub fn window_commands() -> Vec<WindowCommand> {
         shortcut: Some(shortcut.to_string()),
         fixed: true,
     };
-    out.extend(fontcraft_tools::TOOLS.iter().map(|t| fixed(format!("{TOOL_PREFIX}{}", t.id), t.label, TOOLS_SECTION, t.shortcut)));
+    out.extend(glyphcraft_tools::TOOLS.iter().map(|t| fixed(format!("{TOOL_PREFIX}{}", t.id), t.label, TOOLS_SECTION, t.shortcut)));
     let numbered = numbered_keys::all();
     // The first of a numbered series is listed with the series.
     let scoped = SCOPED_KEYS.iter().filter(|(id, _)| !numbered.iter().any(|n| n.command.id == *id));
@@ -64,7 +64,7 @@ pub fn overrides(custom: &Custom) -> Overrides {
 
 /// Hands the overrides to the catalog when the settings changed. Stored shortcuts that cannot be read are named in the
 /// status line once.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     let revision = app.session.settings().revision();
     if app.catalog.shortcuts_at() == Some(revision) {
         return;
@@ -88,7 +88,7 @@ pub fn refresh(app: &mut FontCraftApp) {
 mod tests {
     use craft::ui::testing::input::key_press;
     use egui::{Key, Modifiers};
-    use fontcraft_engine::settings::Reserved;
+    use glyphcraft_engine::settings::Reserved;
     use serde_json::{Value, json};
 
     use crate::testing::TestApp;

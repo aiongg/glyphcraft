@@ -9,7 +9,7 @@
 //! | selected | a ring in the tools' `selection` and the anchor's name (`anchors.selection`) |
 
 use egui::{Align2, Color32, FontId, Rect, Shape, Stroke, StrokeKind, Vec2};
-use fontcraft_engine::model::Anchor;
+use glyphcraft_engine::model::Anchor;
 
 use super::super::layers::PaintCx;
 use super::nodes::Metrics;

@@ -11,7 +11,7 @@ pub mod special;
 mod tests;
 pub mod variation;
 
-use fontcraft_engine::{DocState, Session};
+use glyphcraft_engine::{DocState, Session};
 use serde_json::{Map, Value};
 
 use super::fields::MAX_CHOICES;

@@ -18,7 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_geom::{Affine, Point, Vec2};
+use glyphcraft_geom::{Affine, Point, Vec2};
 
 use crate::{Contour, NodeKind};
 

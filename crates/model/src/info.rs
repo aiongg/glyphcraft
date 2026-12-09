@@ -8,11 +8,11 @@
 //! - [`UserData`] is a free-form ordered dictionary (the reference's `userData`, a UFO's lib).
 //!
 //! Values are property-list values. They may carry OpenStep spellings only (see
-//! `fontcraft_plist`): a reader of an XML format hands the model its values without their
+//! `glyphcraft_plist`): a reader of an XML format hands the model its values without their
 //! spellings, and keeps those in its own `Extra` for writing back. In the native file a value is
 //! OpenStep text, or XML text when it holds what OpenStep cannot say (a boolean, a date).
 
-use fontcraft_plist::{Dict, Value};
+use glyphcraft_plist::{Dict, Value};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -98,7 +98,7 @@ fn native_text(v: &Value) -> (String, bool) {
     if needs_xml(v) { (value_text(Family::Ufo, v), true) } else { (value_text(Family::Glyphs, v), false) }
 }
 
-fn parse_native(text: &str, xml: bool) -> Result<Value, fontcraft_plist::Error> {
+fn parse_native(text: &str, xml: bool) -> Result<Value, glyphcraft_plist::Error> {
     parse_value_text(if xml { Family::Ufo } else { Family::Glyphs }, text)
 }
 
@@ -365,7 +365,7 @@ pub fn language_id(tag: &str) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_plist::{Number, Str};
+    use glyphcraft_plist::{Number, Str};
 
     #[test]
     fn parameters_keep_order_repeats_and_switches() {
@@ -396,7 +396,7 @@ mod tests {
 
     #[test]
     fn user_data_keeps_order_and_spelling_in_the_native_file() {
-        let doc = fontcraft_plist::openstep::parse("{\nzeta = 1.0;\nalpha = (a,b);\n}").unwrap();
+        let doc = glyphcraft_plist::openstep::parse("{\nzeta = 1.0;\nalpha = (a,b);\n}").unwrap();
         let Value::Dict(d) = doc.root else { panic!() };
         let u = UserData(d);
         let json = serde_json::to_string(&u).unwrap();

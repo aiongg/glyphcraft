@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::plist::Value;
-use fontcraft_model::{Font, Instance, Localized, Param, Path, Property, PropertyValue, Shape, StyleClass, Target};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Font, Instance, Localized, Param, Path, Property, PropertyValue, Shape, StyleClass, Target};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::os2::SelectionFlags;

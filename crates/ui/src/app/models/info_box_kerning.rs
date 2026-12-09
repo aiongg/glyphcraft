@@ -208,20 +208,20 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::{Value, json};
 
     use super::{Edge, KernLock, KernPair, PairSide};
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
-    fn post(app: &mut FontCraftApp, msg: Msg) {
+    fn post(app: &mut GlyphCraftApp, msg: Msg) {
         app.status.clear();
         app.sent.push(msg);
         app.drain();
         assert!(app.status.is_empty(), "{}", app.status);
     }
 
-    fn shell(app: &mut FontCraftApp, id: &str, params: Value) {
+    fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
         post(app, Msg::Shell(CommandRef::with_params(id, params)));
     }
 
@@ -229,7 +229,7 @@ mod tests {
     /// mode adds T's lock and group, and another tool takes them away.
     #[test]
     fn the_info_box_reads_the_pairs_around_the_edited_glyph() {
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         post(&mut app, Msg::run("kerning.setRightGroup", json!({"glyphs": ["T"], "group": "T"})));
         post(&mut app, Msg::run("kerning.setPair", json!({"left": "@T", "right": "o", "value": -40})));
         post(&mut app, Msg::View(ViewMsg::SelectGlyph("A".into())));

@@ -10,9 +10,9 @@
 //!
 //! Row: `Point To Unit Ratio` (M7.11).
 
-use fontcraft_geom::{Affine, BezPath};
-use fontcraft_io_svg::{SvgError, bez_to_svg};
-use fontcraft_model::{Component, Font, MAX_OUTLINE_ELEMENTS, Shape};
+use glyphcraft_geom::{Affine, BezPath};
+use glyphcraft_io_svg::{SvgError, bez_to_svg};
+use glyphcraft_model::{Component, Font, MAX_OUTLINE_ELEMENTS, Shape};
 
 use super::*;
 
@@ -32,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
 pub fn ratio(font: &Font, master: &str) -> Option<f64> {
     let own = font.master(master).ok().and_then(|m| m.params.get(PARAMETER));
     let value = own.or_else(|| font.info.params.get(PARAMETER))?;
-    fontcraft_fontinfo::value::number(value).filter(|r| (MIN_RATIO..=MAX_RATIO).contains(r))
+    glyphcraft_fontinfo::value::number(value).filter(|r| (MIN_RATIO..=MAX_RATIO).contains(r))
 }
 
 /// The SVG flavour of copied `shapes` drawn in `master`, at the scale [`ratio`] gives: `svg`

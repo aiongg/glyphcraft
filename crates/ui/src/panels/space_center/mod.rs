@@ -44,44 +44,44 @@ use crate::shell::space_center::{DISPLAY_FLAGS, LineMode};
 craft::ui::words! {
     /// The words of the Space Center.
     pub struct SpaceCenterWords {
-        text: "fontcraftSpaceCenter.text" = "Text";
-        before: "fontcraftSpaceCenter.before" = "Before";
-        after: "fontcraftSpaceCenter.after" = "After";
-        size: "fontcraftSpaceCenter.size" = "Size";
-        line_mode: "fontcraftSpaceCenter.lineMode" = "Lines";
-        multi: "fontcraftSpaceCenter.multi" = "Lines";
-        single: "fontcraftSpaceCenter.single" = "One Line";
-        waterfall: "fontcraftSpaceCenter.waterfall" = "Waterfall";
-        suffix: "fontcraftSpaceCenter.suffix" = "Suffix";
-        cut_off: "fontcraftSpaceCenter.cutOff" = "Cut-Off";
-        display: "fontcraftSpaceCenter.display" = "Display";
-        right_to_left: "fontcraftSpaceCenter.rightToLeft" = "Right to Left";
-        centered: "fontcraftSpaceCenter.centered" = "Centered";
-        upside_down: "fontcraftSpaceCenter.upsideDown" = "Upside Down";
-        metrics: "fontcraftSpaceCenter.metrics" = "Metrics";
-        beam: "fontcraftSpaceCenter.beam" = "Beam";
-        fill: "fontcraftSpaceCenter.fill" = "Fill";
-        stroke: "fontcraftSpaceCenter.stroke" = "Stroke";
-        inverse: "fontcraftSpaceCenter.inverse" = "Inverse";
-        guides: "fontcraftSpaceCenter.guides" = "Guides";
-        zones: "fontcraftSpaceCenter.zones" = "Zones";
-        images: "fontcraftSpaceCenter.images" = "Images";
-        color: "fontcraftSpaceCenter.color" = "Color";
-        line_space: "fontcraftSpaceCenter.lineSpace" = "Line Space";
-        tracking: "fontcraftSpaceCenter.tracking" = "Tracking";
-        matrix: "fontcraftSpaceCenter.matrix" = "Spacing matrix";
+        text: "glyphcraftSpaceCenter.text" = "Text";
+        before: "glyphcraftSpaceCenter.before" = "Before";
+        after: "glyphcraftSpaceCenter.after" = "After";
+        size: "glyphcraftSpaceCenter.size" = "Size";
+        line_mode: "glyphcraftSpaceCenter.lineMode" = "Lines";
+        multi: "glyphcraftSpaceCenter.multi" = "Lines";
+        single: "glyphcraftSpaceCenter.single" = "One Line";
+        waterfall: "glyphcraftSpaceCenter.waterfall" = "Waterfall";
+        suffix: "glyphcraftSpaceCenter.suffix" = "Suffix";
+        cut_off: "glyphcraftSpaceCenter.cutOff" = "Cut-Off";
+        display: "glyphcraftSpaceCenter.display" = "Display";
+        right_to_left: "glyphcraftSpaceCenter.rightToLeft" = "Right to Left";
+        centered: "glyphcraftSpaceCenter.centered" = "Centered";
+        upside_down: "glyphcraftSpaceCenter.upsideDown" = "Upside Down";
+        metrics: "glyphcraftSpaceCenter.metrics" = "Metrics";
+        beam: "glyphcraftSpaceCenter.beam" = "Beam";
+        fill: "glyphcraftSpaceCenter.fill" = "Fill";
+        stroke: "glyphcraftSpaceCenter.stroke" = "Stroke";
+        inverse: "glyphcraftSpaceCenter.inverse" = "Inverse";
+        guides: "glyphcraftSpaceCenter.guides" = "Guides";
+        zones: "glyphcraftSpaceCenter.zones" = "Zones";
+        images: "glyphcraftSpaceCenter.images" = "Images";
+        color: "glyphcraftSpaceCenter.color" = "Color";
+        line_space: "glyphcraftSpaceCenter.lineSpace" = "Line Space";
+        tracking: "glyphcraftSpaceCenter.tracking" = "Tracking";
+        matrix: "glyphcraftSpaceCenter.matrix" = "Spacing matrix";
         /// The preview canvas.
-        preview: "fontcraftSpaceCenter.preview" = "Preview";
-        glyph: "fontcraftSpaceCenter.glyph" = "Glyph";
-        width: "fontcraftSpaceCenter.width" = "Width";
-        left: "fontcraftSpaceCenter.left" = "Left";
-        right: "fontcraftSpaceCenter.right" = "Right";
+        preview: "glyphcraftSpaceCenter.preview" = "Preview";
+        glyph: "glyphcraftSpaceCenter.glyph" = "Glyph";
+        width: "glyphcraftSpaceCenter.width" = "Width";
+        left: "glyphcraftSpaceCenter.left" = "Left";
+        right: "glyphcraftSpaceCenter.right" = "Right";
         /// The selected glyph's fields under the matrix.
-        cell_left: "fontcraftSpaceCenter.cellLeft" = "Left Margin";
-        cell_width: "fontcraftSpaceCenter.cellWidth" = "Advance Width";
-        cell_right: "fontcraftSpaceCenter.cellRight" = "Right Margin";
-        empty: "fontcraftSpaceCenter.empty" = "No glyphs in the text";
-        no_font: "fontcraftSpaceCenter.noFont" = "No font is open.";
+        cell_left: "glyphcraftSpaceCenter.cellLeft" = "Left Margin";
+        cell_width: "glyphcraftSpaceCenter.cellWidth" = "Advance Width";
+        cell_right: "glyphcraftSpaceCenter.cellRight" = "Right Margin";
+        empty: "glyphcraftSpaceCenter.empty" = "No glyphs in the text";
+        no_font: "glyphcraftSpaceCenter.noFont" = "No font is open.";
     }
 }
 
@@ -211,7 +211,7 @@ fn display_menu(ui: &mut Ui, words: &SpaceCenterWords, model: &SpaceCenterModel,
     let entries: Vec<Entry<&'static str>> =
         DISPLAY_FLAGS.iter().map(|key| Entry::new(*key, flag_label(words, key)).checked(display.flag(key).unwrap_or(false))).collect();
     let menu =
-        Menu::new(words.display.clone()).id_salt("fontcraftSpaceCenter.display").opened_by(&opener.response, Trigger::Click).pick(ui, &entries);
+        Menu::new(words.display.clone()).id_salt("glyphcraftSpaceCenter.display").opened_by(&opener.response, Trigger::Click).pick(ui, &entries);
     if let Some(key) = menu.picked {
         let on = !display.flag(key).unwrap_or(false);
         sent.push(shell("view.setSpaceCenterDisplay", json!({ key: on })));

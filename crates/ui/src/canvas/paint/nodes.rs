@@ -15,8 +15,8 @@
 //! Node, handle and mark sizes follow `appearance.handleSize` through the tokens.
 
 use egui::{Color32, Pos2, Rect, Shape, Stroke, Vec2};
-use fontcraft_engine::model::{Layer, Path, Shape as ModelShape};
-use fontcraft_geom::{NodeType, segments};
+use glyphcraft_engine::model::{Layer, Path, Shape as ModelShape};
+use glyphcraft_geom::{NodeType, segments};
 
 use super::super::layers::PaintCx;
 use super::super::tokens::Tokens;

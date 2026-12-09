@@ -23,8 +23,8 @@ use std::sync::Arc;
 
 use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::model::{ColorLabel, Font, Glyph, GlyphProps, Layer, PropSource, glyph_props, keeps_alternates, metric};
-use fontcraft_spacing::{self as spacing, Field, Scope};
+use glyphcraft_engine::model::{ColorLabel, Font, Glyph, GlyphProps, Layer, PropSource, glyph_props, keeps_alternates, metric};
+use glyphcraft_spacing::{self as spacing, Field, Scope};
 use serde_json::{Value, json};
 
 use super::ProjectCx;
@@ -92,7 +92,7 @@ impl PropField {
     fn text(self, cx: &GlyphCx<'_>) -> String {
         let glyph = cx.glyph;
         let prop =
-            |pick: fn(&GlyphProps) -> &fontcraft_engine::model::Prop| cx.props.as_deref().and_then(|p| pick(p).value.clone()).unwrap_or_default();
+            |pick: fn(&GlyphProps) -> &glyphcraft_engine::model::Prop| cx.props.as_deref().and_then(|p| pick(p).value.clone()).unwrap_or_default();
         let key = |k: &Option<String>| k.as_deref().map(str::trim).unwrap_or_default().to_string();
         match self {
             PropField::Name => glyph.name.clone(),

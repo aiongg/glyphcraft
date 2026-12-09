@@ -21,8 +21,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Number, Value};
-use fontcraft_model::{AlignmentZone, Font, MAX_COORDINATE, StemDef, metric};
+use glyphcraft_model::plist::{Number, Value};
+use glyphcraft_model::{AlignmentZone, Font, MAX_COORDINATE, StemDef, metric};
 use skrifa::raw::FontRef;
 use skrifa::raw::types::Tag;
 
@@ -147,9 +147,9 @@ fn private_dict(p: &PrivateDict, font: &mut Font, warnings: &mut Vec<String>) {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_compile::{Flavour, Options, compile};
-    use fontcraft_hinting::{Edge, PsHint, PsHintKind, ps_hints, set_ps_hints};
-    use fontcraft_model::{Path, Shape, Target};
+    use glyphcraft_compile::{Flavour, Options, compile};
+    use glyphcraft_hinting::{Edge, PsHint, PsHintKind, ps_hints, set_ps_hints};
+    use glyphcraft_model::{Path, Shape, Target};
 
     use super::*;
 
@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn a_truetype_font_has_no_cff_hints_to_read() {
-        let out = fontcraft_compile::compile_ttf(&hinted(), &Options::default()).unwrap();
+        let out = glyphcraft_compile::compile_ttf(&hinted(), &Options::default()).unwrap();
         let d = crate::decompile(&out.bytes, None).unwrap();
         assert!(d.font.glyph("l").unwrap().layers[0].info.hints.is_empty());
         assert!(d.font.stems.is_empty());

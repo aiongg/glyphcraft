@@ -47,32 +47,32 @@ const MAX_COLOR_TEXT: usize = 16;
 craft::ui::words! {
     /// The words of the Attributes panel.
     pub struct AttributesWords {
-        add: "fontcraftAttributes.add" = "Add";
-        gradient: "fontcraftAttributes.gradient" = "Gradient";
-        shadow: "fontcraftAttributes.shadow" = "Shadow";
-        inner_shadow: "fontcraftAttributes.innerShadow" = "Inner Shadow";
-        pattern_image: "fontcraftAttributes.patternImage" = "Pattern Image";
-        stroke_width: "fontcraftAttributes.strokeWidth" = "Stroke Width";
-        alignment: "fontcraftAttributes.alignment" = "Stroke Alignment";
-        centre: "fontcraftAttributes.centre" = "Centre";
-        inside: "fontcraftAttributes.inside" = "Inside";
-        outside: "fontcraftAttributes.outside" = "Outside";
-        stroke_color: "fontcraftAttributes.strokeColor" = "Stroke Colour";
-        remove_stroke: "fontcraftAttributes.removeStroke" = "Remove Stroke";
-        fill_color: "fontcraftAttributes.fillColor" = "Fill Colour";
-        remove_fill: "fontcraftAttributes.removeFill" = "Remove Fill";
-        gradient_type: "fontcraftAttributes.gradientType" = "Gradient Type";
-        linear: "fontcraftAttributes.linear" = "Linear";
-        radial: "fontcraftAttributes.radial" = "Radial";
-        remove_gradient: "fontcraftAttributes.removeGradient" = "Remove Gradient";
-        gradient_bar: "fontcraftAttributes.gradientBar" = "Gradient Stops";
-        add_stop: "fontcraftAttributes.addStop" = "Add Stop";
-        stop_offset: "fontcraftAttributes.stopOffset" = "Offset";
-        stop_color: "fontcraftAttributes.stopColor" = "Stop Colour";
-        remove_stop: "fontcraftAttributes.removeStop" = "Remove Stop";
-        shadow_line: "fontcraftAttributes.shadowLine" = "Shadow: blur {blur}, offset {x}, {y}";
-        inner_shadow_line: "fontcraftAttributes.innerShadowLine" = "Inner Shadow: blur {blur}, offset {x}, {y}";
-        none: "fontcraftAttributes.none" = "Select a path on a full-colour layer";
+        add: "glyphcraftAttributes.add" = "Add";
+        gradient: "glyphcraftAttributes.gradient" = "Gradient";
+        shadow: "glyphcraftAttributes.shadow" = "Shadow";
+        inner_shadow: "glyphcraftAttributes.innerShadow" = "Inner Shadow";
+        pattern_image: "glyphcraftAttributes.patternImage" = "Pattern Image";
+        stroke_width: "glyphcraftAttributes.strokeWidth" = "Stroke Width";
+        alignment: "glyphcraftAttributes.alignment" = "Stroke Alignment";
+        centre: "glyphcraftAttributes.centre" = "Centre";
+        inside: "glyphcraftAttributes.inside" = "Inside";
+        outside: "glyphcraftAttributes.outside" = "Outside";
+        stroke_color: "glyphcraftAttributes.strokeColor" = "Stroke Colour";
+        remove_stroke: "glyphcraftAttributes.removeStroke" = "Remove Stroke";
+        fill_color: "glyphcraftAttributes.fillColor" = "Fill Colour";
+        remove_fill: "glyphcraftAttributes.removeFill" = "Remove Fill";
+        gradient_type: "glyphcraftAttributes.gradientType" = "Gradient Type";
+        linear: "glyphcraftAttributes.linear" = "Linear";
+        radial: "glyphcraftAttributes.radial" = "Radial";
+        remove_gradient: "glyphcraftAttributes.removeGradient" = "Remove Gradient";
+        gradient_bar: "glyphcraftAttributes.gradientBar" = "Gradient Stops";
+        add_stop: "glyphcraftAttributes.addStop" = "Add Stop";
+        stop_offset: "glyphcraftAttributes.stopOffset" = "Offset";
+        stop_color: "glyphcraftAttributes.stopColor" = "Stop Colour";
+        remove_stop: "glyphcraftAttributes.removeStop" = "Remove Stop";
+        shadow_line: "glyphcraftAttributes.shadowLine" = "Shadow: blur {blur}, offset {x}, {y}";
+        inner_shadow_line: "glyphcraftAttributes.innerShadowLine" = "Inner Shadow: blur {blur}, offset {x}, {y}";
+        none: "glyphcraftAttributes.none" = "Select a path on a full-colour layer";
     }
 }
 
@@ -80,7 +80,7 @@ craft::ui::words! {
     /// The words of a colour field.
     pub struct ColorFieldWords {
         /// Follows the field's label in the name of its swatch.
-        swatch: "fontcraftColorField.swatch" = "swatch";
+        swatch: "glyphcraftColorField.swatch" = "swatch";
     }
 }
 
@@ -236,7 +236,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         run(sent, "attributes.setStrokeAlignment", json!({ "alignment": word }));
     }
     let _ = Row::new().wrap(true).show(ui, |ui, _| {
-        if let Some(c) = color_field(ui, &words.stroke_color, m.stroke_color, "fontcraftAttributes.strokeColor") {
+        if let Some(c) = color_field(ui, &words.stroke_color, m.stroke_color, "glyphcraftAttributes.strokeColor") {
             run(sent, "attributes.setStrokeColor", json!({ "color": hex(c) }));
         }
         if Button::new(words.remove_stroke.clone()).show(ui).clicked() {
@@ -247,7 +247,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     // Fill: hidden while a gradient replaces it.
     if !m.any_gradient {
         let _ = Row::new().wrap(true).show(ui, |ui, _| {
-            if let Some(c) = color_field(ui, &words.fill_color, m.fill_color, "fontcraftAttributes.fillColor") {
+            if let Some(c) = color_field(ui, &words.fill_color, m.fill_color, "glyphcraftAttributes.fillColor") {
                 run(sent, "attributes.setFillColor", json!({ "color": hex(c) }));
             }
             if Button::new(words.remove_fill.clone()).show(ui).clicked() {
@@ -280,11 +280,11 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
             }
         });
         for (i, (offset, colour)) in m.stops.iter().enumerate() {
-            let _ = Row::new().wrap(true).id_salt(("fontcraftAttributes.stop", i)).show(ui, |ui, _| {
+            let _ = Row::new().wrap(true).id_salt(("glyphcraftAttributes.stop", i)).show(ui, |ui, _| {
                 if let Some(v) = widgets::number(ui, words.stop_offset.clone(), Some(*offset)) {
                     run(sent, "attributes.setGradientStopColor", json!({ "stop": i, "offset": v.clamp(0.0, 1.0) }));
                 }
-                if let Some(c) = color_field(ui, &words.stop_color, Some(*colour), ("fontcraftAttributes.stopColor", i)) {
+                if let Some(c) = color_field(ui, &words.stop_color, Some(*colour), ("glyphcraftAttributes.stopColor", i)) {
                     run(sent, "attributes.setGradientStopColor", json!({ "stop": i, "color": hex(c) }));
                 }
                 if m.stops.len() > 2 && Button::new(words.remove_stop.clone()).show(ui).clicked() {

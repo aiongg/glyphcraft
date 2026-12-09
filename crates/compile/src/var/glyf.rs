@@ -3,12 +3,12 @@
 //! Rows: `compile.cu2quAcrossMasters`, `intermediateLayer.sparseInExport`.
 //!
 //! Contract: every cubic segment is converted in all sources of the glyph at once
-//! (`fontcraft_geom::cu2qu_multi`), so each source gets the same points; `glyf` is then written
+//! (`glyphcraft_geom::cu2qu_multi`), so each source gets the same points; `glyf` is then written
 //! from the origin's outlines by the static writer. Sources that are not point-compatible after
 //! conversion are refused.
 
-use fontcraft_geom::cu2qu_multi::curves_to_quadratic;
-use fontcraft_geom::{BezPath, CubicBez, PathEl, Point};
+use glyphcraft_geom::cu2qu_multi::curves_to_quadratic;
+use glyphcraft_geom::{BezPath, CubicBez, PathEl, Point};
 
 use crate::CompileError;
 

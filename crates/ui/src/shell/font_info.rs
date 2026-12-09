@@ -16,15 +16,15 @@
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::fontinfo::names::names_of;
-use fontcraft_engine::fontinfo::{Names, Scope};
+use glyphcraft_engine::fontinfo::names::names_of;
+use glyphcraft_engine::fontinfo::{Names, Scope};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use crate::app::clipboard::PasteKind;
 use crate::app::models::font_info::RowMark;
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -314,7 +314,7 @@ fn placed(id: &str, reply: &Value) -> Option<Placed> {
 
 /// After a run of `id` the person asked for: the masters or exports it added or moved become the selection of their
 /// tab's list, so what is typed next goes to them. A removal leaves nothing selected, which shows the first entry.
-pub fn after_run(app: &mut FontCraftApp, id: &str, reply: &Value) {
+pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) {
     match placed(id, reply) {
         Some(Placed::Masters(mut selected)) => {
             selected.sort_unstable();
@@ -330,7 +330,7 @@ pub fn after_run(app: &mut FontCraftApp, id: &str, reply: &Value) {
     }
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     app.session.font().map_err(|e| e.to_string())?;
     let params = &command.params;
     match command.id.as_str() {

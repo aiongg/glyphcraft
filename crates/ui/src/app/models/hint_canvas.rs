@@ -8,16 +8,16 @@
 use std::sync::Arc;
 
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::compile::Options;
-use fontcraft_engine::hinting::settings::main_master;
-use fontcraft_engine::hinting::tt::delta_column_key;
-use fontcraft_engine::hinting::{
+use glyphcraft_engine::compile::Options;
+use glyphcraft_engine::hinting::settings::main_master;
+use glyphcraft_engine::hinting::tt::delta_column_key;
+use glyphcraft_engine::hinting::{
     DeltaDir, Direction, HintSettings, NodeRef, Rounding, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, tt_instructions,
 };
-use fontcraft_engine::model::{Font, Layer, NodeKind, Path, Shape, Target};
-use fontcraft_geom::Point;
-use fontcraft_tools::Selection;
-use fontcraft_tools::hint_drag::{HintKind, HintMarks};
+use glyphcraft_engine::model::{Font, Layer, NodeKind, Path, Shape, Target};
+use glyphcraft_geom::Point;
+use glyphcraft_tools::Selection;
+use glyphcraft_tools::hint_drag::{HintKind, HintMarks};
 
 use super::ProjectCx;
 use crate::canvas::hinting::pixels::{self, PixelPreview};
@@ -204,7 +204,7 @@ fn point_numbers(cache: &mut HintCache, font: &Font, doc: (u64, u64), glyph: &st
             let target = Target::Master(layer.master.clone());
             let options = Options { remove_overlap: true, ..Options::default() };
             let numbers =
-                fontcraft_engine::compile::points::point_indexes(font, &target, glyph, &options).ok().flatten().map(|m| m.paths).unwrap_or_default();
+                glyphcraft_engine::compile::points::point_indexes(font, &target, glyph, &options).ok().flatten().map(|m| m.paths).unwrap_or_default();
             cache.numbers = Some((key, numbers.clone()));
             numbers
         }
@@ -470,7 +470,7 @@ pub fn tt_box(cx: &mut ProjectCx<'_>) -> Option<TtBox> {
     Some(TtBox {
         glyph: target.glyph,
         layer: target.layer,
-        vertical: state.direction == fontcraft_tools::tt_instructor::TtDirection::Vertical,
+        vertical: state.direction == glyphcraft_tools::tt_instructor::TtDirection::Vertical,
         ppm: state.ppm,
         intent: state.intent,
         snaps,

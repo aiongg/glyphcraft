@@ -1,10 +1,10 @@
 [package]
-name = "fontcraft-filter-template"
+name = "glyphcraft-filter-template"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
-description = "A FontCraft filter module that moves the outline, components and anchors by a distance"
+description = "A GlyphCraft filter module that moves the outline, components and anchors by a distance"
 publish = false
 
 # A crate of its own, outside any enclosing workspace.

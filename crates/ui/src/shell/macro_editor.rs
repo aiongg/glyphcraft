@@ -12,7 +12,7 @@
 //!
 //! A line is a step as the console's input line takes it (`app::console::parse_line`): a command id then its JSON
 //! parameters, or a run-style line, which gives one step per `--cmd`. Blank lines are skipped. The file is the
-//! engine's macro format (`fontcraft_engine::macros`): the editor holds its steps, and the title, description,
+//! engine's macro format (`glyphcraft_engine::macros`): the editor holds its steps, and the title, description,
 //! arguments and required modules of the file opened last ride along unchanged, so placeholders (`{"$arg": name}`)
 //! keep working. Running fills `glyphs` and `layers` from the selection as the Script menu does
 //! (`app::menus_dynamic::fill_targets`).
@@ -22,11 +22,11 @@
 use std::path::Path;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::macros::{self, MAX_MACRO_BYTES, MAX_MACRO_STEPS, Macro, Step};
+use glyphcraft_engine::macros::{self, MAX_MACRO_BYTES, MAX_MACRO_STEPS, Macro, Step};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::app::console;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -83,7 +83,7 @@ const COMMANDS: &[UiCommand] = &[
     },
 ];
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "macroPanel.setText" => {
@@ -180,7 +180,7 @@ fn macro_of(header: &Macro, steps: Vec<Step>, fallback_title: &str) -> Map<Strin
 }
 
 /// Runs lines `first` to `last` of the editor as one macro.
-fn run_lines(app: &mut FontCraftApp, first: usize, last: usize) -> Result<(), String> {
+fn run_lines(app: &mut GlyphCraftApp, first: usize, last: usize) -> Result<(), String> {
     let state = &app.view.commands.console;
     let steps = steps(&state.editor, first, last)?;
     if steps.is_empty() {
@@ -192,7 +192,7 @@ fn run_lines(app: &mut FontCraftApp, first: usize, last: usize) -> Result<(), St
 }
 
 /// Reads the macro file at `path` into the editor.
-fn open(app: &mut FontCraftApp, path: &str) -> Result<(), String> {
+fn open(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
     let bytes = macros::read_macro_file(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
     let mut m = Macro::parse(&bytes).map_err(|e| format!("{path}: {e}"))?;
     let lines: Vec<String> = m.steps.iter().map(line_of).collect();
@@ -208,7 +208,7 @@ fn open(app: &mut FontCraftApp, path: &str) -> Result<(), String> {
 }
 
 /// Writes the editor to `path` as a macro file.
-fn save(app: &mut FontCraftApp, path: &str) -> Result<(), String> {
+fn save(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
     let state = &app.view.commands.console;
     let steps = steps(&state.editor, 1, line_count(&state.editor).max(1))?;
     if steps.is_empty() {
@@ -225,7 +225,7 @@ fn save(app: &mut FontCraftApp, path: &str) -> Result<(), String> {
 
 /// Stops recording and adds the recorded steps to the end of the editor. A recording too large for the editor keeps
 /// going, so nothing is lost.
-fn stop(app: &mut FontCraftApp) -> Result<(), String> {
+fn stop(app: &mut GlyphCraftApp) -> Result<(), String> {
     let Some(recording) = app.session.extensions().recording.as_ref() else {
         return Err("no macro is being recorded".into());
     };

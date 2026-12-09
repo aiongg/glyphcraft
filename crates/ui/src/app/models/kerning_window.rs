@@ -8,11 +8,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::model::Font;
-use fontcraft_model::Kerning;
-use fontcraft_spacing::kerning::pairs::{self, EntryKind, Filter, Match, SearchSide};
-use fontcraft_spacing::metrics_source;
-use fontcraft_textlayout::Direction;
+use glyphcraft_engine::model::Font;
+use glyphcraft_model::Kerning;
+use glyphcraft_spacing::kerning::pairs::{self, EntryKind, Filter, Match, SearchSide};
+use glyphcraft_spacing::metrics_source;
+use glyphcraft_textlayout::Direction;
 use serde_json::{Map, Value, json};
 
 use super::ProjectCx;

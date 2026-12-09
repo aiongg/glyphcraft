@@ -8,8 +8,8 @@
 
 use std::collections::HashSet;
 
-use fontcraft_geom::round_to_grid;
-use fontcraft_model::{Anchor, Background, Font, Layer, LayerSide, Shape, Transform};
+use glyphcraft_geom::round_to_grid;
+use glyphcraft_model::{Anchor, Background, Font, Layer, LayerSide, Shape, Transform};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, Scope, each_layer, grid, scope};
@@ -255,7 +255,7 @@ fn assign_background(s: &mut Session, p: &Value) -> Result<Value> {
         Some(g) => g,
         None => font.glyphs.iter().map(|g| g.name.clone()).collect(),
     };
-    let masters: Vec<(usize, &fontcraft_model::Master)> = match p.opt_str("master")? {
+    let masters: Vec<(usize, &glyphcraft_model::Master)> = match p.opt_str("master")? {
         Some(id) => {
             let i = font.masters.iter().position(|m| m.id == id).ok_or_else(|| p.bad(format!("there is no master `{id}`")))?;
             font.masters.get(i).map(|m| (i, m)).into_iter().collect()
@@ -369,7 +369,7 @@ pub struct MasterPair {
 
 /// Each master of `font` with the master of `source` it takes outlines from by itself.
 pub fn master_pairs(font: &Font, source: &Font) -> Vec<MasterPair> {
-    let pair = |(i, m): (usize, &fontcraft_model::Master)| {
+    let pair = |(i, m): (usize, &glyphcraft_model::Master)| {
         let named = source.masters.iter().find(|sm| sm.name == m.name);
         let from = named.or_else(|| source.masters.get(i)).or_else(|| source.masters.first())?;
         Some(MasterPair { master: m.id.clone(), name: m.name.clone(), from: from.id.clone(), by_name: named.is_some() })

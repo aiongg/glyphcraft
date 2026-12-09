@@ -1,7 +1,7 @@
 # Macros
 
 A macro is a JSON file that lists command steps. Running it runs the steps in order, as one
-undo step. Macros are FontCraft's scripts: they appear in the Script menu, run from the command
+undo step. Macros are GlyphCraft's scripts: they appear in the Script menu, run from the command
 line, MCP and the control channel, and can be recorded from what you do in the app.
 
 A macro has no conditions, loops or variables beyond its arguments. Work that needs logic runs
@@ -15,7 +15,7 @@ Save this as `Clean Up Outlines.fcmacro` in the Macros folder:
 
 ```json
 {
-  "format": "fontcraft.macro",
+  "format": "glyphcraft.macro",
   "version": 1,
   "title": "Clean Up Outlines",
   "description": "Removes overlaps, corrects path directions, adds nodes at extremes\nand rounds coordinates, on the selected glyphs.",
@@ -33,7 +33,7 @@ Choosing it runs the four commands on the glyphs selected in Font View, or on th
 edited. The same file runs from the command line, named by its path:
 
 ```sh
-fontcraft-cli run --in MyFont.glyphs \
+glyphcraft-cli run --in MyFont.glyphs \
   --cmd script.run --params '{"macro": "Clean Up Outlines.fcmacro", "glyphs": ["a", "b", "c"]}' \
   --save MyFont.glyphs
 ```
@@ -44,8 +44,8 @@ A macro file is UTF-8 JSON of at most 4 MiB, with the extension `.fcmacro`.
 
 | Key | Required | What it holds |
 |---|---|---|
-| `format` | yes | `"fontcraft.macro"` |
-| `version` | yes | `1`. A newer version is refused with a message, so an older FontCraft never runs a macro it might misread |
+| `format` | yes | `"glyphcraft.macro"` |
+| `version` | yes | `1`. A newer version is refused with a message, so an older GlyphCraft never runs a macro it might misread |
 | `title` | no | the Script menu label; the file name when empty |
 | `description` | no | the menu tooltip and the text agents read; may hold line breaks |
 | `args` | no | the arguments the macro takes (below) |
@@ -53,7 +53,7 @@ A macro file is UTF-8 JSON of at most 4 MiB, with the extension `.fcmacro`.
 | `steps` | yes | `[{"command": id, "params": object}]`, run in order. `params` may be left out |
 
 Each step is a command with the parameters it takes anywhere else. `commands.list` (or
-`fontcraft-cli commands`) lists every command with its parameters.
+`glyphcraft-cli commands`) lists every command with its parameters.
 
 These commands cannot be steps: `edit.undo`, `edit.redo`, `script.recordMacro`,
 `script.rerunLast` and `script.repeatLastAction`. Undo and redo act on history outside the
@@ -66,7 +66,7 @@ parameters is replaced by that argument before the step runs.
 
 ```json
 {
-  "format": "fontcraft.macro",
+  "format": "glyphcraft.macro",
   "version": 1,
   "title": "Mark for Review",
   "description": "Gives the selected glyphs a colour label and a tag.",
@@ -155,11 +155,11 @@ The Macros folder is beside the Modules folder in the settings folder:
 
 | System | Folder |
 |---|---|
-| macOS | `~/Library/Application Support/FontCraft/Macros` |
-| Windows | `%APPDATA%\FontCraft\Macros` |
-| Linux and others | `$XDG_CONFIG_HOME/fontcraft/Macros` (`~/.config/fontcraft/Macros`) |
+| macOS | `~/Library/Application Support/GlyphCraft/Macros` |
+| Windows | `%APPDATA%\GlyphCraft\Macros` |
+| Linux and others | `$XDG_CONFIG_HOME/glyphcraft/Macros` (`~/.config/glyphcraft/Macros`) |
 
-`FONTCRAFT_SETTINGS_DIR` replaces the settings folder. `script.openScriptsFolder` creates the
+`GLYPHCRAFT_SETTINGS_DIR` replaces the settings folder. `script.openScriptsFolder` creates the
 folder when it is missing and shows it.
 
 - The Script menu lists the folder: subfolders first, as submenus (up to 8 levels), then the
@@ -175,7 +175,7 @@ A macro runs a filter module with a `plugin.runFilter` step, and names the modul
 
 ```json
 {
-  "format": "fontcraft.macro",
+  "format": "glyphcraft.macro",
   "version": 1,
   "title": "Shift Right",
   "description": "Moves the selected glyphs' outlines 20 units to the right.",

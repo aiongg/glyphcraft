@@ -13,9 +13,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::model::{Font, Layer};
-use fontcraft_geom::BezPath;
-use fontcraft_textlayout::{Direction, KerningMode, LENGTH_RANGE, Layout, Options, Text};
+use glyphcraft_engine::model::{Font, Layer};
+use glyphcraft_geom::BezPath;
+use glyphcraft_textlayout::{Direction, KerningMode, LENGTH_RANGE, Layout, Options, Text};
 
 use super::ProjectCx;
 use crate::canvas::color::{self, ColorArt, ColorFiles};
@@ -193,7 +193,7 @@ fn lay_out(font: &Font, master: &str, resolved: &Resolved, state: &SpaceCenterSt
         font.masters
             .iter()
             .find(|m| m.id == master)
-            .map(|m| fontcraft_textlayout::line_height(font, m) * spaced)
+            .map(|m| glyphcraft_textlayout::line_height(font, m) * spaced)
             .filter(|h| h.is_finite())
             .map(|h| h.clamp(*LENGTH_RANGE.start(), *LENGTH_RANGE.end()))
     };
@@ -207,7 +207,7 @@ fn lay_out(font: &Font, master: &str, resolved: &Resolved, state: &SpaceCenterSt
         layers: Some(&resolved.layers),
         ..Options::default()
     };
-    let mut layout = fontcraft_textlayout::layout(font, master, &text, &options).map_err(|e| e.to_string())?;
+    let mut layout = glyphcraft_textlayout::layout(font, master, &text, &options).map_err(|e| e.to_string())?;
     let tracking = if sc::TRACKING_RANGE.contains(&display.tracking) { display.tracking } else { 0.0 };
     track(&mut layout, tracking);
     Ok(layout)
@@ -263,11 +263,11 @@ fn lines(font: &Font, master: &str, resolved: &Resolved, layout: &Layout, beam_y
                     let beam = match (&p.glyph, beam_y) {
                         (Some(name), Some(y)) => *measured.entry(name.clone()).or_insert_with(|| {
                             let layer = drawn_layer(font, master, resolved, name)?;
-                            fontcraft_spacing::sidebearings_at_height(font, layer, y).ok().flatten()
+                            glyphcraft_spacing::sidebearings_at_height(font, layer, y).ok().flatten()
                         }),
                         _ => None,
                     };
-                    let breaks_after = matches!(resolved.items.get(i), Some(fontcraft_textlayout::Item::Glyph { typed: Some(' '), .. }))
+                    let breaks_after = matches!(resolved.items.get(i), Some(glyphcraft_textlayout::Item::Glyph { typed: Some(' '), .. }))
                         || p.glyph.as_deref() == Some("space");
                     // A right-to-left line runs leftwards from 0; its visual left edge is at -length.
                     let offset = if rtl { p.x + line.length } else { p.x };
@@ -325,11 +325,11 @@ fn art(
 
 /// The outline of `layer` of `glyph` with its components resolved in `master`: the layer is put in the master's
 /// place, so a layer other than the master's draws through the same resolution.
-pub(crate) fn layer_outline(font: &Font, glyph: &fontcraft_engine::model::Glyph, layer: &Layer, master: &str) -> BezPath {
+pub(crate) fn layer_outline(font: &Font, glyph: &glyphcraft_engine::model::Glyph, layer: &Layer, master: &str) -> BezPath {
     if layer.id == master {
         return font.outline_of(glyph, master).unwrap_or_default();
     }
-    let mut stand_in = fontcraft_engine::model::Glyph::new(glyph.name.clone());
+    let mut stand_in = glyphcraft_engine::model::Glyph::new(glyph.name.clone());
     let mut moved = layer.clone();
     moved.id = master.to_string();
     moved.master = master.to_string();

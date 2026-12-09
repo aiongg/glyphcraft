@@ -1,17 +1,17 @@
 //! Compare Fonts in List (`font.compareInTable`): one row per glyph and one column per chosen open font, showing one
 //! property (the advance width, a sidebearing, a count…) read from each font's first master, so the fonts of a family
 //! can be read across a row. This module holds the panel's view state and its command; the table is the projection's
-//! (`app::models::compare_list`), built with `fontcraft_engine::cmd::encodings::compare_table` again whenever a
+//! (`app::models::compare_list`), built with `glyphcraft_engine::cmd::encodings::compare_table` again whenever a
 //! compared document changes or the command runs. This is not the two-document Compare Fonts panel.
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::cmd::encodings::{COMPARE_PROPERTIES, resolve_documents};
+use glyphcraft_engine::cmd::encodings::{COMPARE_PROPERTIES, resolve_documents};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::dock::PanelId;
 use super::params::{flag, quoted, string};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -40,11 +40,11 @@ impl Default for CompareInListState {
 }
 
 /// Whether the Compare Fonts in List panel shows.
-pub fn shows(app: &FontCraftApp) -> bool {
+pub fn shows(app: &GlyphCraftApp) -> bool {
     app.view.workspace.layout().panel_state(&PanelId::CompareInList) != craft::behavior::dock::PanelState::Hidden
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if command.id != "font.compareInTable" {
         return Err(format!("no Compare Fonts in List command `{}`", command.id));
     }
@@ -69,7 +69,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// The panel as `ui.inspect` reports it, under `compareInList`.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let st = &app.view.compare_in_list;
     let model = &app.models.compare_list;
     let rows: Vec<Value> = model.rows.iter().take(INSPECT_ROWS).map(|r| json!({"glyph": r.glyph, "values": r.values, "differ": r.differ})).collect();

@@ -12,11 +12,11 @@
 use std::sync::Arc;
 
 use egui::{Shape, Stroke};
-use fontcraft_engine::model::{Glyph, Shape as ModelShape};
-use fontcraft_geom::{Affine, BezPath};
+use glyphcraft_engine::model::{Glyph, Shape as ModelShape};
+use glyphcraft_geom::{Affine, BezPath};
 
 use super::layers::PaintCx;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::shell::reference_font::{Loaded, Reference, ReferenceFontState};
 
 /// Most outline elements kept for the reference glyph; components past this are left out.
@@ -43,7 +43,7 @@ struct Key {
 }
 
 /// Brings `OverlayData::reference` up to date. Runs after `overlays::refresh`, which may have cleared it.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     let key = key(app);
     if key != app.overlays.reference.key {
         let outline = key.as_ref().and_then(|_| build(app)).map(Arc::new);
@@ -60,7 +60,7 @@ pub fn refresh(app: &mut FontCraftApp) {
 }
 
 /// The key of the outline to draw: `None` while nothing is to be drawn.
-fn key(app: &FontCraftApp) -> Option<Key> {
+fn key(app: &GlyphCraftApp) -> Option<Key> {
     let state = &app.view.reference_font;
     if !state.show || state.loaded.0.is_none() {
         return None;
@@ -77,7 +77,7 @@ fn key(app: &FontCraftApp) -> Option<Key> {
     })
 }
 
-fn build(app: &FontCraftApp) -> Option<BezPath> {
+fn build(app: &GlyphCraftApp) -> Option<BezPath> {
     let state = &app.view.reference_font;
     let reference = state.loaded.0.as_deref()?;
     let font = app.session.font().ok()?;
@@ -130,12 +130,12 @@ mod tests {
 
     use craft::host::Host;
     use craft::ui::runtime::commands::CommandRef;
-    use fontcraft_engine::Session;
-    use fontcraft_engine::io::SaveFormat;
-    use fontcraft_engine::model::{Font, Path, Shape};
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::io::SaveFormat;
+    use glyphcraft_engine::model::{Font, Path, Shape};
     use serde_json::json;
 
-    use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+    use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 
     /// A reference font file: glyph A (U+0041) holds a 500-unit square, glyph B (U+0042) a 100-unit one, at 2000 units
     /// per em.
@@ -147,19 +147,19 @@ mod tests {
             glyph.layers[0].shapes = vec![Shape::Path(Path::rect(0.0, 0.0, size, size))];
         }
         let path = dir.join("reference.glyphs");
-        fontcraft_engine::io::save(&font, &path, SaveFormat::Glyphs).unwrap();
+        glyphcraft_engine::io::save(&font, &path, SaveFormat::Glyphs).unwrap();
         path.to_string_lossy().into_owned()
     }
 
-    fn shell(app: &mut FontCraftApp, params: serde_json::Value) {
+    fn shell(app: &mut GlyphCraftApp, params: serde_json::Value) {
         app.sent.push(Msg::Shell(CommandRef::with_params("view.setReferenceFont", params)));
         app.drain();
         assert!(app.status.is_empty(), "{}", app.status);
     }
 
     /// The x extent of the drawn reference outline, in the edited font's units.
-    fn width(app: &FontCraftApp) -> Option<f64> {
-        use fontcraft_geom::Shape as _;
+    fn width(app: &GlyphCraftApp) -> Option<f64> {
+        use glyphcraft_geom::Shape as _;
         app.overlays.data.reference.as_deref().map(|o| o.bounding_box().width())
     }
 
@@ -167,10 +167,10 @@ mod tests {
     /// custom character picks another glyph, and Show off hides it.
     #[test]
     fn the_reference_glyph_is_drawn_behind_the_outline() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-ui-reference-canvas-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-reference-canvas-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = reference_file(&dir);
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
         app.drain();
         assert_eq!(width(&app), None, "no reference font yet");

@@ -15,9 +15,9 @@
 //!
 //! Written from the GlyphsSDK format documents (Apache-2.0).
 
-use fontcraft_geom::Point;
-use fontcraft_model::{Color, ColorLabel, ColorStop, Dimension, Extend, Gradient, GradientKind, MAX_GRADIENT_STOPS, Shadow};
-use fontcraft_plist::{Array, Dict, Layout, Num, Str, Value};
+use glyphcraft_geom::Point;
+use glyphcraft_model::{Color, ColorLabel, ColorStop, Dimension, Extend, Gradient, GradientKind, MAX_GRADIENT_STOPS, Shadow};
+use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};
 
 use crate::layer::number;
 use crate::{int, list, num, string};
@@ -270,7 +270,7 @@ pub(crate) fn gradient_needs_v4(g: &Gradient) -> bool {
 
 /// A number written as text (`blur = "10"`).
 fn text_number(v: &Value) -> Option<f64> {
-    v.as_str()?.trim().parse::<f64>().ok().filter(|f| f.is_finite() && f.abs() <= fontcraft_model::MAX_COORDINATE)
+    v.as_str()?.trim().parse::<f64>().ok().filter(|f| f.is_finite() && f.abs() <= glyphcraft_model::MAX_COORDINATE)
 }
 
 fn write_text_number(f: f64) -> Option<Value> {

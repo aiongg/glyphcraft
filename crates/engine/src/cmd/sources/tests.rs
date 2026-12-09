@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_model::{
+use glyphcraft_model::{
     Axis, Extra, Features, Font, Glyph, Instance, KernFirst, KernTable, Kerning, Layer, MasterKerning, Path as Contour, Property, PropertyValue,
     Shape, Snippet,
 };
@@ -14,7 +14,7 @@ use crate::Session;
 use crate::io::SaveFormat;
 
 fn dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("fontcraft-sources-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("glyphcraft-sources-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -123,7 +123,7 @@ fn run(s: &mut Session, id: &str, params: Value) -> Value {
 
 fn pair(name: &str) -> (PathBuf, PathBuf, PathBuf) {
     let d = dir(name);
-    let (a, b) = (d.join("A.fontcraft"), d.join("B.fontcraft"));
+    let (a, b) = (d.join("A.glyphcraft"), d.join("B.glyphcraft"));
     save(&version_a(), &a);
     save(&version_b(), &b);
     (a, b, d)
@@ -170,7 +170,7 @@ fn source_diff_lists_changes_in_every_part() {
 #[test]
 fn source_merge_take_all_turns_a_into_b() {
     let (a, b, d) = pair("all");
-    let out = d.join("merged.fontcraft");
+    let out = d.join("merged.glyphcraft");
     let mut s = Session::new();
     let r = run(&mut s, "source.merge", json!({ "base": a, "other": b, "take": "all", "output": out }));
     assert!(!r["applied"].as_array().unwrap().is_empty());
@@ -189,7 +189,7 @@ fn source_merge_applies_only_the_chosen_change() {
     let mut s = Session::new();
     let diff = run(&mut s, "source.diff", json!({ "a": a, "b": b, "parts": ["info"] }));
     let id = diff["changes"].as_array().unwrap().iter().find(|c| c["field"] == "familyName").unwrap()["id"].clone();
-    let out = d.join("one.fontcraft");
+    let out = d.join("one.glyphcraft");
     run(&mut s, "source.merge", json!({ "base": a, "other": b, "take": [id], "output": out }));
     let merged = crate::io::open(&out, None).unwrap().0;
     assert_eq!(merged.family_name, "Sample Pro");
@@ -207,7 +207,7 @@ fn source_merge_refuses_a_stale_change_and_writes_nothing() {
     let mut changed = version_a();
     changed.family_name = "Sample Two".into();
     save(&changed, &a);
-    let out = d.join("stale.fontcraft");
+    let out = d.join("stale.glyphcraft");
     let err = s.execute("source.merge", &json!({ "base": a, "other": b, "take": [id], "output": out })).unwrap_err().to_string();
     assert!(err.contains("nothing was written"), "{err}");
     assert!(!out.exists());
@@ -220,7 +220,7 @@ fn source_merge_refuses_a_stale_change_and_writes_nothing() {
 #[test]
 fn source_merge_writes_base_format_and_needs_in_place_to_replace_base() {
     let d = dir("format");
-    let (a, b) = (d.join("A.glyphs"), d.join("B.fontcraft"));
+    let (a, b) = (d.join("A.glyphs"), d.join("B.glyphcraft"));
     save(&version_a(), &a);
     save(&version_b(), &b);
     let mut s = Session::new();
@@ -234,7 +234,7 @@ fn source_merge_writes_base_format_and_needs_in_place_to_replace_base() {
     let r = run(&mut s, "source.merge", json!({ "base": a, "other": b, "take": "all", "output": out }));
     assert_eq!(r["format"], json!("glyphs"));
     let merged = crate::io::open(&out, None).unwrap().0;
-    assert_eq!(merged.source.format, fontcraft_model::SourceFormat::Glyphs);
+    assert_eq!(merged.source.format, glyphcraft_model::SourceFormat::Glyphs);
     assert_eq!(merged.family_name, "Sample Pro");
     assert!(merged.glyph("C.alt").is_some() && merged.glyph("B").is_none());
 }

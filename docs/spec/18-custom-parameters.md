@@ -2,7 +2,7 @@
 
 Reference for the 205 custom parameters listed in the reference handbook's appendix. Inventory rows:
 `spec/inventory/18-custom-parameters.toml` (`[[parameter]]`, keyed by `name`). Names are file-format
-keys and are spelled exactly as in the reference; FontCraft must read and write them unchanged.
+keys and are spelled exactly as in the reference; GlyphCraft must read and write them unchanged.
 
 ## Conventions
 
@@ -398,7 +398,7 @@ Nothing here reaches the exported font.
 | `Master Icon Glyph Name` | M | Glyph drawn on this master's button in the font window. | - |
 | `Master Stroke Color` | M | Outline colour for this master with the Select All Layers tool. | - |
 
-In FontCraft the canvas paints the active master's Master Background Color over the Appearance
+In GlyphCraft the canvas paints the active master's Master Background Color over the Appearance
 canvas colour while the canvas is drawn light, and its Dark form while it is drawn dark, with no
 fallback between the two (`crates/ui/src/canvas/tokens.rs`). A master without an icon of its own
 shows the glyph its Master Icon Glyph Name names (`crates/ui/src/app/models/layers.rs`). Master
@@ -498,7 +498,7 @@ Stroke Color waits on the Select All Layers tool.
 
 Syntaxes too long for the inventory summaries.
 
-### What FontCraft checks
+### What GlyphCraft checks
 
 - 64 parameters have a value list or a syntax check beyond their kind (`crates/fontinfo/src/syntax.rs`): whole
   numbers in a range, positive numbers, angles, insets, OpenType tags and tag lists, named codes and similar.
@@ -692,7 +692,7 @@ Checked by the M7 planning pass with fontmake 3.12.1 (glyphsLib 6.15.0, ufo2ft 3
   Instance Preview, Use Arabic Presentation Form Unicodes, the wildcard and query forms of Remove
   and Keep Glyphs, `%d` templates in versionString, and the properties postscriptFullNames,
   styleNames, styleMapFamilyNames, styleMapStyleNames and compatibleFullNames.
-- Where no oracle reads a parameter, FontCraft follows the handbook and records each choice of
+- Where no oracle reads a parameter, GlyphCraft follows the handbook and records each choice of
   its own as a guess on the row.
 
 ## Open questions
@@ -777,7 +777,7 @@ Behaviour left unclear
   presentation-form code points; cmap only. § 8 check 40.
 - `isFixedPitch`: are widths really forced to the space width at export, and what is the
   `.monospace` number in the master settings? **Open for M2's row.**
-- `Preview Descender`: default given as winAscent, which reads as a misprint. FontCraft uses
+- `Preview Descender`: default given as winAscent, which reads as a misprint. GlyphCraft uses
   winDescent (as a distance below the baseline), departing from the handbook's words. **Settled
   by M5.**
 - `superscriptYOffset`: "positive goes below the baseline" looks copied from the subscript entry.

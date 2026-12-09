@@ -13,7 +13,7 @@
 
 use std::ops::Range;
 
-use fontcraft_model::{Font, Master, metric};
+use glyphcraft_model::{Font, Master, metric};
 use read_fonts::TableProvider;
 use read_fonts::ps::cff::CffFontRef;
 use read_fonts::ps::cff::dict::{self, Entry};

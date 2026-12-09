@@ -55,54 +55,54 @@ use crate::shell::kerning_window::{Column, MATCHES};
 craft::ui::words! {
     /// The words of the Kerning window.
     pub struct KerningWindowWords {
-        search: "fontcraftKerningWindow.search" = "Search";
-        matching: "fontcraftKerningWindow.match" = "Match";
-        contains: "fontcraftKerningWindow.contains" = "Contains";
-        is: "fontcraftKerningWindow.is" = "Is Exactly";
-        begins_with: "fontcraftKerningWindow.beginsWith" = "Begins With";
-        ends_with: "fontcraftKerningWindow.endsWith" = "Ends With";
-        does_not_contain: "fontcraftKerningWindow.doesNotContain" = "Does Not Contain";
-        entries: "fontcraftKerningWindow.entries" = "Entries";
-        any_entry: "fontcraftKerningWindow.anyEntry" = "All";
-        group: "fontcraftKerningWindow.group" = "Is a Group";
-        not_group: "fontcraftKerningWindow.notGroup" = "Is Not a Group";
-        sides: "fontcraftKerningWindow.sides" = "Sides";
-        both_sides: "fontcraftKerningWindow.bothSides" = "Both";
-        left_side: "fontcraftKerningWindow.leftSide" = "Left Side";
-        right_side: "fontcraftKerningWindow.rightSide" = "Right Side";
-        selected_only: "fontcraftKerningWindow.selectedOnly" = "Only Glyphs Selected in Font View";
-        reset: "fontcraftKerningWindow.reset" = "Reset";
-        pairs: "fontcraftKerningWindow.pairs" = "Kerning Pairs";
-        left: "fontcraftKerningWindow.left" = "Left";
-        value: "fontcraftKerningWindow.value" = "Value";
-        pair_value: "fontcraftKerningWindow.pairValue" = "Pair Value";
-        right: "fontcraftKerningWindow.right" = "Right";
-        empty: "fontcraftKerningWindow.empty" = "No kerning pairs";
-        delete: "fontcraftKerningWindow.delete" = "Delete the selected pairs";
-        delete_tip: "fontcraftKerningWindow.deleteTip" = "Delete the selected pairs (Option: from all masters)";
-        show_all: "fontcraftKerningWindow.showAll" = "Show All Glyphs";
-        actions: "fontcraftKerningWindow.actions" = "Actions";
-        row_menu: "fontcraftKerningWindow.rowMenu" = "Kerning pair";
-        rename_left: "fontcraftKerningWindow.renameLeft" = "Rename Left Group…";
-        rename_right: "fontcraftKerningWindow.renameRight" = "Rename Right Group…";
-        exception: "fontcraftKerningWindow.exception" = "Make Exception";
-        copy: "fontcraftKerningWindow.copy" = "Copy";
-        delete_one: "fontcraftKerningWindow.deleteOne" = "Delete";
-        delete_all: "fontcraftKerningWindow.deleteAll" = "Delete from All Masters";
-        group_name: "fontcraftKerningWindow.groupName" = "Right group";
-        values: "fontcraftKerningWindow.values" = "Values of the Selected Pairs";
-        values_tip: "fontcraftKerningWindow.valuesTip" = "A number sets every selected pair; +10, -10 or *0.9 changes each; =-10 sets a negative value";
-        clean_up: "fontcraftKerningWindow.cleanUp" = "Clean Up";
-        compress: "fontcraftKerningWindow.compress" = "Compress";
-        count: "fontcraftKerningWindow.count" = "pairs";
-        of: "fontcraftKerningWindow.of" = "of";
-        selected: "fontcraftKerningWindow.selected" = "selected";
-        linked: "fontcraftKerningWindow.linked" = "the kerning of master";
-        direction: "fontcraftKerningWindow.direction" = "Writing Direction";
-        tab_direction: "fontcraftKerningWindow.tabDirection" = "As in Edit View";
-        ltr: "fontcraftKerningWindow.leftToRight" = "Left to Right";
-        rtl: "fontcraftKerningWindow.rightToLeft" = "Right to Left";
-        vertical: "fontcraftKerningWindow.topToBottom" = "Top to Bottom";
+        search: "glyphcraftKerningWindow.search" = "Search";
+        matching: "glyphcraftKerningWindow.match" = "Match";
+        contains: "glyphcraftKerningWindow.contains" = "Contains";
+        is: "glyphcraftKerningWindow.is" = "Is Exactly";
+        begins_with: "glyphcraftKerningWindow.beginsWith" = "Begins With";
+        ends_with: "glyphcraftKerningWindow.endsWith" = "Ends With";
+        does_not_contain: "glyphcraftKerningWindow.doesNotContain" = "Does Not Contain";
+        entries: "glyphcraftKerningWindow.entries" = "Entries";
+        any_entry: "glyphcraftKerningWindow.anyEntry" = "All";
+        group: "glyphcraftKerningWindow.group" = "Is a Group";
+        not_group: "glyphcraftKerningWindow.notGroup" = "Is Not a Group";
+        sides: "glyphcraftKerningWindow.sides" = "Sides";
+        both_sides: "glyphcraftKerningWindow.bothSides" = "Both";
+        left_side: "glyphcraftKerningWindow.leftSide" = "Left Side";
+        right_side: "glyphcraftKerningWindow.rightSide" = "Right Side";
+        selected_only: "glyphcraftKerningWindow.selectedOnly" = "Only Glyphs Selected in Font View";
+        reset: "glyphcraftKerningWindow.reset" = "Reset";
+        pairs: "glyphcraftKerningWindow.pairs" = "Kerning Pairs";
+        left: "glyphcraftKerningWindow.left" = "Left";
+        value: "glyphcraftKerningWindow.value" = "Value";
+        pair_value: "glyphcraftKerningWindow.pairValue" = "Pair Value";
+        right: "glyphcraftKerningWindow.right" = "Right";
+        empty: "glyphcraftKerningWindow.empty" = "No kerning pairs";
+        delete: "glyphcraftKerningWindow.delete" = "Delete the selected pairs";
+        delete_tip: "glyphcraftKerningWindow.deleteTip" = "Delete the selected pairs (Option: from all masters)";
+        show_all: "glyphcraftKerningWindow.showAll" = "Show All Glyphs";
+        actions: "glyphcraftKerningWindow.actions" = "Actions";
+        row_menu: "glyphcraftKerningWindow.rowMenu" = "Kerning pair";
+        rename_left: "glyphcraftKerningWindow.renameLeft" = "Rename Left Group…";
+        rename_right: "glyphcraftKerningWindow.renameRight" = "Rename Right Group…";
+        exception: "glyphcraftKerningWindow.exception" = "Make Exception";
+        copy: "glyphcraftKerningWindow.copy" = "Copy";
+        delete_one: "glyphcraftKerningWindow.deleteOne" = "Delete";
+        delete_all: "glyphcraftKerningWindow.deleteAll" = "Delete from All Masters";
+        group_name: "glyphcraftKerningWindow.groupName" = "Right group";
+        values: "glyphcraftKerningWindow.values" = "Values of the Selected Pairs";
+        values_tip: "glyphcraftKerningWindow.valuesTip" = "A number sets every selected pair; +10, -10 or *0.9 changes each; =-10 sets a negative value";
+        clean_up: "glyphcraftKerningWindow.cleanUp" = "Clean Up";
+        compress: "glyphcraftKerningWindow.compress" = "Compress";
+        count: "glyphcraftKerningWindow.count" = "pairs";
+        of: "glyphcraftKerningWindow.of" = "of";
+        selected: "glyphcraftKerningWindow.selected" = "selected";
+        linked: "glyphcraftKerningWindow.linked" = "the kerning of master";
+        direction: "glyphcraftKerningWindow.direction" = "Writing Direction";
+        tab_direction: "glyphcraftKerningWindow.tabDirection" = "As in Edit View";
+        ltr: "glyphcraftKerningWindow.leftToRight" = "Left to Right";
+        rtl: "glyphcraftKerningWindow.rightToLeft" = "Right to Left";
+        vertical: "glyphcraftKerningWindow.topToBottom" = "Top to Bottom";
     }
 }
 
@@ -299,14 +299,14 @@ fn pair_table(ui: &mut Ui, words: &KerningWindowWords, model: &KerningWindowMode
                         .select_on_focus()
                         .submits()
                         .limit(MAX_VALUE_CHARS)
-                        .id_salt("fontcraftKerningWindow.cellValue");
+                        .id_salt("glyphcraftKerningWindow.cellValue");
                     shown.cell_field(VALUE, field, move |out| *edited.borrow_mut() = Some(out))
                 }
                 Some(Column::Right) => {
                     let field = TextField::new(words.group_name.clone(), Bind::given(row.right.trim_start_matches('@').to_string()))
                         .select_on_focus()
                         .submits()
-                        .id_salt("fontcraftKerningWindow.cellRight");
+                        .id_salt("glyphcraftKerningWindow.cellRight");
                     shown.cell_field(RIGHT, field, move |out| *edited.borrow_mut() = Some(out))
                 }
                 _ => shown,
@@ -417,7 +417,7 @@ fn brings_text(ui: &Ui) -> bool {
 ///
 /// `typing`: the pass brings text, which the field may hold as a draft.
 fn cell_edit(ui: &Ui, model: &KerningWindowModel, out: Option<EditResponse<String>>, typing: bool, sent: &mut Vec<Msg>) {
-    let focused = egui::Id::unique("fontcraftKerningWindow.cellFocused");
+    let focused = egui::Id::unique("glyphcraftKerningWindow.cellFocused");
     let Some((at, column)) = model.editing else {
         ui.data_mut(|d| d.remove::<EditedCell>(focused));
         return;
@@ -503,7 +503,7 @@ fn row_menu(ui: &mut Ui, words: &KerningWindowWords, model: &KerningWindowModel,
         Entry::new("delete", words.delete_one.clone()).enabled(!model.selected.is_empty()),
         Entry::new("deleteAll", words.delete_all.clone()).enabled(!model.selected.is_empty()),
     ];
-    let picked = Menu::context(words.row_menu.clone(), opener).id_salt("fontcraftKerningWindow.rowMenu").pick(ui, &items).picked;
+    let picked = Menu::context(words.row_menu.clone(), opener).id_salt("glyphcraftKerningWindow.rowMenu").pick(ui, &items).picked;
     let (Some(picked), Some(row)) = (picked, current) else { return };
     match picked {
         "showAll" => sent.push(shell("kerning.showAllGlyphs", pair_json(row))),
@@ -592,7 +592,7 @@ fn footer(ui: &mut Ui, words: &KerningWindowWords, model: &KerningWindowModel, s
                 .placeholder(words.values.clone())
                 .tooltip(words.values_tip.clone())
                 .limit(MAX_VALUE_CHARS)
-                .id_salt("fontcraftKerningWindow.values")
+                .id_salt("glyphcraftKerningWindow.values")
                 .show(ui);
             if let Some((key, v)) = field.events.committed().and_then(|text| change_of(text)) {
                 let mut p = scope(model);

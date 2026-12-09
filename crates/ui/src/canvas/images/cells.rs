@@ -19,13 +19,13 @@ use std::sync::{Arc, Weak};
 
 use craft::host::Host;
 use craft::ui::contract::PlainData;
-use fontcraft_engine::color::AssetStore;
-use fontcraft_engine::imagery::Rgba8;
-use fontcraft_model::{Image, LayerSide};
+use glyphcraft_engine::color::AssetStore;
+use glyphcraft_engine::imagery::Rgba8;
+use glyphcraft_model::{Image, LayerSide};
 
 use super::files::{Loaded, Pixels, shrunk};
 use super::{PlacedImage, drawn_as_color, shown, side_image};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// Most files one pass reads and decodes for the cells.
 pub const MAX_DECODES_PER_PASS: usize = 4;
@@ -169,7 +169,7 @@ fn load(
 }
 
 /// Works out the cell images when what they come from moved, while Font View shows.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     if !app.font_view_shows() {
         return;
     }
@@ -217,7 +217,7 @@ pub type SpaceKey = (Option<(u64, u64)>, Vec<(String, String)>, u64, u32);
 /// foreground image of each drawn glyph's layer, whether or not Show Image is on, at a thumbnail of the em at the
 /// window's size. iColor and svg layers draw their image as their colour drawing instead. Runs after the projections,
 /// only while the option is on and the window shows a font.
-pub fn space_center(app: &mut FontCraftApp) {
+pub fn space_center(app: &mut GlyphCraftApp) {
     let hidden = app.view.workspace.layout().panel_state(&crate::shell::dock::PanelId::SpaceCenter) == craft::behavior::dock::PanelState::Hidden;
     let model = &app.models.space_center;
     if hidden || !model.has_font || !model.state.display.images || model.art.is_empty() {

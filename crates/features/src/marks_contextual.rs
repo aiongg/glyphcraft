@@ -43,9 +43,9 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use fontcraft_fea::{Diagnostic, VirtualFiles};
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Anchor as ModelAnchor, Font};
+use glyphcraft_fea::{Diagnostic, VirtualFiles};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Anchor as ModelAnchor, Font};
 use write_fonts::tables::gdef::GlyphClassDef;
 use write_fonts::types::{GlyphId16, Tag};
 

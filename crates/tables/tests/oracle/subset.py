@@ -1,7 +1,7 @@
-"""Compare `fontcraft-cli subset` with fontTools' pyftsubset on every compiled corpus font.
+"""Compare `glyphcraft-cli subset` with fontTools' pyftsubset on every compiled corpus font.
 
 Usage (fontTools' Python, isolated mode):
-    python -I subset.py FONTCRAFT_CLI CORPUS_DIR OUT_DIR [--match TEXT]
+    python -I subset.py GLYPHCRAFT_CLI CORPUS_DIR OUT_DIR [--match TEXT]
 
 For each font and each of four selections it runs both subsetters with the same options,
 then compares the old-to-new glyph index map and the TTX dump of every core table

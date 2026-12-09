@@ -2,11 +2,11 @@
 //! for the n-th file named, writes the sfnt inside to `OUT_DIR/n.sfnt`. Errors go to stderr, one
 //! line per file.
 //!
-//!     cargo run -p fontcraft-container --example unwrap -- OUT_DIR FILE...
+//!     cargo run -p glyphcraft-container --example unwrap -- OUT_DIR FILE...
 
 use std::path::PathBuf;
 
-use fontcraft_container::to_sfnt;
+use glyphcraft_container::to_sfnt;
 
 fn main() {
     let mut args = std::env::args().skip(1);

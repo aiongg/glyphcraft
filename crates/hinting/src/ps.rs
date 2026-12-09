@@ -25,8 +25,8 @@
 //! Writing back changes only the keys whose meaning changed, so unknown keys, key order and the
 //! source's spellings survive a read and write of an unchanged hint byte for byte.
 
-use fontcraft_model::plist::{Dict, Value};
-use fontcraft_model::{Family, Font, Glyph, Hint, Layer, LayerInfo};
+use glyphcraft_model::plist::{Dict, Value};
+use glyphcraft_model::{Family, Font, Glyph, Hint, Layer, LayerInfo};
 
 use crate::noderef::{Syntax, number, put, put_if_changed, read_flag, read_numbers, remove, type_is};
 use crate::{Edge, HintSettings, HintingError, MAX_LAYER_HINTS, NodeOrder, NodeRef};
@@ -64,7 +64,7 @@ pub struct PsHint {
 
 impl PsHint {
     /// The hint's (bottom or left, top or right) edges on a layer, ghosts as the edge twice.
-    pub fn edges(&self, layer: &fontcraft_model::Layer) -> Result<(f64, f64), HintingError> {
+    pub fn edges(&self, layer: &glyphcraft_model::Layer) -> Result<(f64, f64), HintingError> {
         let a = self.origin.position(layer, self.horizontal)?;
         let b = match &self.other {
             Some(e) => e.position(layer, self.horizontal)?,
@@ -334,8 +334,8 @@ pub fn ps_hint_layer<'a>(font: &Font, glyph: &'a Glyph, settings: &HintSettings,
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::plist::openstep::{self, Dialect};
-    use fontcraft_model::{Family, Font, Glyph, Hint, Layer, Master};
+    use glyphcraft_model::plist::openstep::{self, Dialect};
+    use glyphcraft_model::{Family, Font, Glyph, Hint, Layer, Master};
 
     use super::*;
     use crate::HintSettings;
@@ -421,7 +421,7 @@ type = Corner;
     /// the model keeps it first.
     #[test]
     fn stored_indexes_count_in_file_order_and_typed_ones_in_model_order() {
-        use fontcraft_model::{Node, NodeKind, Path, Shape};
+        use glyphcraft_model::{Node, NodeKind, Path, Shape};
 
         use crate::TtPoint;
 

@@ -59,15 +59,15 @@
 //! Components are stored with automatic alignment off, so they stay where the rule put them.
 //!
 //! Limits: [`MAX_RULES_BYTES`], [`MAX_RULES`], [`MAX_RULE_PARTS`], [`MAX_VARIABLE_DEPTH`],
-//! [`MAX_EXPANDED_BYTES`]; a position formula has the limits of [`fontcraft_geom::expr`].
+//! [`MAX_EXPANDED_BYTES`]; a position formula has the limits of [`glyphcraft_geom::expr`].
 
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use fontcraft_geom::expr::{Expr, MAX_EXPR_BYTES, MAX_EXPR_DEPTH};
-use fontcraft_geom::{Affine, Point, Rect, Shape as _};
-use fontcraft_glyphdata::GlyphData;
-use fontcraft_model::{
+use glyphcraft_geom::expr::{Expr, MAX_EXPR_BYTES, MAX_EXPR_DEPTH};
+use glyphcraft_geom::{Affine, Point, Rect, Shape as _};
+use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_model::{
     Alignment, ColorLabel, Component, Font, Glyph, Guide, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, Metrics, Shape, Transform, guide_follow,
     metric,
 };

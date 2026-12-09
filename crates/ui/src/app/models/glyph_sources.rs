@@ -3,9 +3,9 @@
 
 use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
-use fontcraft_engine::cmd::glyph_sources::{SourceKind, influence};
-use fontcraft_engine::interp::{Designspace, Location};
-use fontcraft_engine::prelude::*;
+use glyphcraft_engine::cmd::glyph_sources::{SourceKind, influence};
+use glyphcraft_engine::interp::{Designspace, Location};
+use glyphcraft_engine::prelude::*;
 
 use super::ProjectCx;
 use crate::panels::widgets::format_number;

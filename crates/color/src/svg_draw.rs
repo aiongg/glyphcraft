@@ -36,8 +36,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
-use fontcraft_model::Extend;
+use glyphcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
+use glyphcraft_model::Extend;
 use usvg::tiny_skia_path::{self, PathSegment};
 
 use crate::paint::{ColorLine, ColorRef, ColorStop, Paint};
@@ -512,13 +512,13 @@ mod tests {
         let out = shapes(svg, Affine::translate((10.0, 0.0))).unwrap();
         assert_eq!(out.len(), 3, "a fill, a gradient fill and a stroke");
         // The file's top half lies at the top: y 50 to 100 in font units, moved 10 to the right.
-        let top = fontcraft_geom::Shape::bounding_box(&out[0].outline);
+        let top = glyphcraft_geom::Shape::bounding_box(&out[0].outline);
         assert!((top.x0 - 10.0).abs() < 1e-3 && (top.y0 - 50.0).abs() < 1e-3 && (top.y1 - 100.0).abs() < 1e-3, "{top:?}");
         assert_eq!(out[0].paint, Paint::Solid(ColorRef::Rgba([0.0, 1.0, 0.0, 0.5])));
         let Paint::Linear { p0, p1, line, .. } = &out[1].paint else { panic!("{:?}", out[1].paint) };
         assert!((p0.x - 10.0).abs() < 1e-3 && (p1.x - 110.0).abs() < 1e-3, "{p0:?} {p1:?}");
         assert_eq!(line.stops.len(), 2);
-        let stroke = fontcraft_geom::Shape::bounding_box(&out[2].outline);
+        let stroke = glyphcraft_geom::Shape::bounding_box(&out[2].outline);
         assert!(stroke.x0 < 10.0 && stroke.x1 > 110.0, "the stroke reaches half its width beyond the rectangle: {stroke:?}");
     }
 

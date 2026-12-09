@@ -2,12 +2,12 @@
 //! compile`, `features lint`). Oracle: fontTools feaLib.
 //!
 //! Compile reads the source (feature code; FontDame text or a VOLT project, each turned into
-//! feature code by `fontcraft_tables::fontdame` and `::volt`), compiles it with `fontcraft_fea`
+//! feature code by `glyphcraft_tables::fontdame` and `::volt`), compiles it with `glyphcraft_fea`
 //! against the glyph names a compiler sees for the font, and puts the result into the font as
-//! feaLib's builder does (`fontcraft_tables::layout_install`): each requested layout table is
+//! feaLib's builder does (`glyphcraft_tables::layout_install`): each requested layout table is
 //! replaced, or removed when the code leaves it empty; a table block changes only the fields it
 //! sets; `usMaxContext` is recomputed. Code with errors writes nothing. With `debugLookups` the
-//! font also gets feaLib's `Debg` table, from `fontcraft_fea::LookupDebug`.
+//! font also gets feaLib's `Debg` table, from `glyphcraft_fea::LookupDebug`.
 //!
 //! Lint runs the same compiler. With a glyph set it compiles in memory, so errors of the
 //! table-building stage are found too; without one it validates only and leaves out the
@@ -16,12 +16,12 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use fontcraft_fea::{CompileRequest, Compiled, Diagnostic, GlyphOrder, LayoutTable, MetricsValues, Severity, VirtualFiles};
-use fontcraft_tables::fontdame::{self, FontDameOptions};
-use fontcraft_tables::layout_install::{self, BlockValues, MetricFields, Os2Fields};
-use fontcraft_tables::limits::MAX_FEATURE_SOURCE;
-use fontcraft_tables::sfnt::{Tag, WriteOptions, tag_str};
-use fontcraft_tables::volt::{self, VoltOptions};
+use glyphcraft_fea::{CompileRequest, Compiled, Diagnostic, GlyphOrder, LayoutTable, MetricsValues, Severity, VirtualFiles};
+use glyphcraft_tables::fontdame::{self, FontDameOptions};
+use glyphcraft_tables::layout_install::{self, BlockValues, MetricFields, Os2Fields};
+use glyphcraft_tables::limits::MAX_FEATURE_SOURCE;
+use glyphcraft_tables::sfnt::{Tag, WriteOptions, tag_str};
+use glyphcraft_tables::volt::{self, VoltOptions};
 use serde_json::{Value, json};
 
 use super::super::file_io::{self, InputKind, OutputRequest};
@@ -69,7 +69,7 @@ fn tag_text(tag: Tag) -> String {
     tag_str(tag).trim_end().to_string()
 }
 
-fn fea_tag_text(tag: fontcraft_fea::Tag) -> String {
+fn fea_tag_text(tag: glyphcraft_fea::Tag) -> String {
     tag_text(tag.into_bytes())
 }
 
@@ -91,11 +91,11 @@ fn read_text(path: &Path) -> Result<String> {
 fn read_source(path: &Path) -> Result<(String, Option<Vec<String>>)> {
     let input = file_io::read_input(path)?;
     if input.kind.is_font() {
-        let font = fontcraft_tables::read(&input.bytes, 0)?;
+        let font = glyphcraft_tables::read(&input.bytes, 0)?;
         let tsiv =
             font.get(*b"TSIV").ok_or_else(|| EngineError::Io(format!("{} is a font without a VOLT project (no TSIV table)", path.display())))?;
         let text = std::str::from_utf8(tsiv).map_err(|_| EngineError::Io(format!("the TSIV table of {} is not UTF-8 text", path.display())))?;
-        let order = fontcraft_tables::ttx::glyph_order(&font)?;
+        let order = glyphcraft_tables::ttx::glyph_order(&font)?;
         return Ok((text.trim_end_matches('\0').to_string(), Some(order)));
     }
     Ok((read_text(path)?, None))
@@ -290,10 +290,10 @@ fn block_values(c: &Compiled, wanted: &[Tag]) -> BlockValues {
 
 /// The glyph names the code refers to, by glyph id: the font's, or with `goadb` the source
 /// names it maps them from.
-fn source_names(p: &Params<'_>, font: &fontcraft_tables::SfntFont) -> Result<Vec<String>> {
+fn source_names(p: &Params<'_>, font: &glyphcraft_tables::SfntFont) -> Result<Vec<String>> {
     let mut names = layout_install::compiler_glyph_names(font)?;
     if let Some(goadb) = p.opt_str("goadb")? {
-        let parsed = fontcraft_tables::goadb::parse(&read_text(Path::new(goadb))?)?;
+        let parsed = glyphcraft_tables::goadb::parse(&read_text(Path::new(goadb))?)?;
         let map: HashMap<&str, &str> = parsed.entries.iter().map(|e| (e.final_name.as_str(), e.source_name.as_str())).collect();
         for name in &mut names {
             if let Some(source) = map.get(name.as_str()) {
@@ -345,7 +345,7 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
             input.kind.name()
         )));
     }
-    let mut font = fontcraft_tables::read(&input.bytes, face(&p, &input.bytes)?)?;
+    let mut font = glyphcraft_tables::read(&input.bytes, face(&p, &input.bytes)?)?;
 
     let mut texts = Vec::with_capacity(sources.len());
     let mut font_order: Option<Vec<String>> = None;
@@ -399,7 +399,7 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
     let first_name_id = layout_install::first_free_name_id(&font)?;
     let request = CompileRequest { first_name_id, debug_lookups, ..CompileRequest::new(&files, &order) };
     let mut places = Places::new(&files, root_display, include_dir.clone());
-    let compiled = match fontcraft_fea::compile(&request) {
+    let compiled = match glyphcraft_fea::compile(&request) {
         Ok(compiled) => compiled,
         Err(diagnostics) => return Err(compile_failure(&mut places, &diagnostics)),
     };
@@ -473,8 +473,8 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
         if tables.is_empty() {
             return Err(EngineError::Interaction("the source builds no table to write as TTX".into()));
         }
-        let options = fontcraft_tables::ttx::DumpOptions { tables: fontcraft_tables::ttx::sorted_tag_list(&tables), ..Default::default() };
-        (fontcraft_tables::ttx::dump(&font, &options)?.into_bytes(), Some("ttx"))
+        let options = glyphcraft_tables::ttx::DumpOptions { tables: glyphcraft_tables::ttx::sorted_tag_list(&tables), ..Default::default() };
+        (glyphcraft_tables::ttx::dump(&font, &options)?.into_bytes(), Some("ttx"))
     } else {
         let extension = if plain {
             None
@@ -483,7 +483,7 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
         } else {
             Some("ttf")
         };
-        (fontcraft_tables::write(&font, &WriteOptions::default())?, extension)
+        (glyphcraft_tables::write(&font, &WriteOptions::default())?, extension)
     };
     let out = file_io::output_path(&font_path, &req, ".features", extension)?;
     if let Some(fea) = &emit_fea {
@@ -547,8 +547,8 @@ fn glyph_list_file(p: &Params<'_>, path: &Path) -> Result<Vec<String>> {
         if seen.insert(name) {
             names.push(name.to_string());
         }
-        if names.len() > fontcraft_fea::MAX_GLYPHS {
-            return Err(p.bad(format!("{} lists more than {} glyphs", path.display(), fontcraft_fea::MAX_GLYPHS)));
+        if names.len() > glyphcraft_fea::MAX_GLYPHS {
+            return Err(p.bad(format!("{} lists more than {} glyphs", path.display(), glyphcraft_fea::MAX_GLYPHS)));
         }
     }
     Ok(names)
@@ -570,13 +570,13 @@ pub(super) fn lint_features(_: &mut Session, raw: &Value) -> Result<Value> {
         if !input.kind.is_font() {
             return Err(EngineError::Io(format!("{path} is not a compiled font ({})", input.kind.name())));
         }
-        let font = fontcraft_tables::read(&input.bytes, face(&p, &input.bytes)?)?;
+        let font = glyphcraft_tables::read(&input.bytes, face(&p, &input.bytes)?)?;
         Some(layout_install::compiler_glyph_names(&font)?)
     } else if let Some(path) = p.opt_str("glyphOrder")? {
         Some(glyph_list_file(&p, Path::new(path))?)
     } else if let Some(list) = p.opt_strings("glyphNames")? {
-        if list.len() > fontcraft_fea::MAX_GLYPHS {
-            return Err(p.bad(format!("`glyphNames` lists more than {} glyphs", fontcraft_fea::MAX_GLYPHS)));
+        if list.len() > glyphcraft_fea::MAX_GLYPHS {
+            return Err(p.bad(format!("`glyphNames` lists more than {} glyphs", glyphcraft_fea::MAX_GLYPHS)));
         }
         let mut seen = HashSet::new();
         Some(list.into_iter().filter(|n| seen.insert(*n)).map(str::to_string).collect())
@@ -594,7 +594,7 @@ pub(super) fn lint_features(_: &mut Session, raw: &Value) -> Result<Value> {
     let request = CompileRequest::new(&files, &order);
     let mut notes: Vec<Value> = Vec::new();
     let found: Vec<Diagnostic> = if checked {
-        match fontcraft_fea::compile(&request) {
+        match glyphcraft_fea::compile(&request) {
             Ok(compiled) => {
                 if let (true, Some(gpos)) = (all, &compiled.gpos) {
                     for (lookup, gid) in layout_install::marks_used_as_bases(gpos)? {
@@ -613,7 +613,7 @@ pub(super) fn lint_features(_: &mut Session, raw: &Value) -> Result<Value> {
             Err(diagnostics) => diagnostics,
         }
     } else {
-        fontcraft_fea::validate(&request).into_iter().filter(|d| !about_missing_glyph(d)).collect()
+        glyphcraft_fea::validate(&request).into_iter().filter(|d| !about_missing_glyph(d)).collect()
     };
     let mut places = Places::new(&files, source.display().to_string(), include_dir);
     let errors = found.iter().filter(|d| d.is_error()).count();

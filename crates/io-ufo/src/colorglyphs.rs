@@ -24,8 +24,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_model::{Color, Component, Family, Font, Glyph, Gradient, Layer, MAX_GRADIENT_STOPS, Shape, ShapeAttrs};
-use fontcraft_plist::{Dict, Value};
+use glyphcraft_model::{Color, Component, Family, Font, Glyph, Gradient, Layer, MAX_GRADIENT_STOPS, Shape, ShapeAttrs};
+use glyphcraft_plist::{Dict, Value};
 
 use crate::colorkeys::{COLOR_LAYERS, DEFAULT_FILL, FULL_COLOR_NAME, MARK};
 use crate::glyphkeys::synthetic_id;
@@ -681,7 +681,7 @@ fn fold_layers_filtered(font: &Font, uses: &Uses, read: &Glyph, fold: &dyn Fn(&s
             Shape::Component(c) => c.info.attrs.is_empty(),
             Shape::Image(_) | Shape::Raw(_) => false,
         };
-        let ufo_only = |x: &fontcraft_model::Extra| x.iter().all(|e| e.family == Family::Ufo);
+        let ufo_only = |x: &glyphcraft_model::Extra| x.iter().all(|e| e.family == Family::Ufo);
         if sl.shapes.is_empty() || !sl.shapes.iter().all(plain) || !ufo_only(&source.extra) || !ufo_only(&sl.extra) {
             continue;
         }
@@ -691,7 +691,7 @@ fn fold_layers_filtered(font: &Font, uses: &Uses, read: &Glyph, fold: &dyn Fn(&s
         if let Some(f) = &source.file_name {
             carry.insert("fileName", Value::String(f.as_str().into()));
         }
-        let as_dict = |x: &fontcraft_model::Extra| {
+        let as_dict = |x: &glyphcraft_model::Extra| {
             Value::Dict(Dict { entries: x.iter().map(|e| (e.key.clone(), e.value.clone())).collect(), ..Default::default() })
         };
         carry.insert("glyph", as_dict(&source.extra));
@@ -780,7 +780,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
                 if info.name.is_none() {
                     info.name = plain.info.name.clone();
                 }
-                let kept = |e: &fontcraft_model::ExtraEntry| e.family == Family::Ufo && (e.key.as_str() == MARK || e.key.as_str() == CARRY);
+                let kept = |e: &glyphcraft_model::ExtraEntry| e.family == Family::Ufo && (e.key.as_str() == MARK || e.key.as_str() == CARRY);
                 layers += usize::from(info != plain.info || l.width != plain.width || !l.extra.iter().all(kept));
             }
         }

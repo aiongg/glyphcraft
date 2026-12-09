@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::model::{
+use glyphcraft_engine::model::{
     ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphInfo, GlyphInfoBox, Guide, Layer, LayerAttrs, LayerInfo, LayerInfoBox, PartProperty, Shape,
     SmartPole, SmartValue, corner::CornerHint,
 };
@@ -150,7 +150,7 @@ fn m6() -> Built {
     base_anchors(&mut f, &styles, &["A", "n"]);
     if let Ok(mut g) = f.glyph_mut("idotless") {
         for (l, s) in g.layers.iter_mut().zip(&styles) {
-            l.anchors.push(fontcraft_engine::model::Anchor::new("top", (l.width / 2.0).round(), s.xh));
+            l.anchors.push(glyphcraft_engine::model::Anchor::new("top", (l.width / 2.0).round(), s.xh));
         }
     }
     add_composite(&mut f, &styles, "Aacute", &[0xC1], "A", &[("acutecomb", "top", false)]);
@@ -188,7 +188,7 @@ fn m6() -> Built {
     f.glyphs.push(part);
     let mut user = Glyph::new("emdash");
     user.unicodes = vec![0x2014];
-    let mut c = fontcraft_engine::model::Component::new("_part.bar", 50.0, 0.0);
+    let mut c = glyphcraft_engine::model::Component::new("_part.bar", 50.0, 0.0);
     c.info = ComponentInfoBox::new(ComponentInfo { smart_values: vec![SmartValue { property: "Width".into(), value: 300.0 }], ..Default::default() });
     let mut l = Layer::new("m01", 400.0);
     l.shapes.push(Shape::Component(c));
@@ -335,7 +335,7 @@ fn m7_export() -> Built {
     add_letter(&mut f, &styles, "g", &[0x67]);
     add_letter(&mut f, &styles, "g.single", &[]);
     let p = |name: &str, value: &str| param(name, value);
-    let checks: Vec<(&str, Vec<fontcraft_engine::model::Param>)> = vec![
+    let checks: Vec<(&str, Vec<glyphcraft_engine::model::Param>)> = vec![
         ("Plain", vec![]),
         ("x35 Remove A", vec![p("Remove Glyphs", "(A)")]),
         ("x36 Remove export0", vec![p("Remove Glyphs", "(\"export=0\")")]),

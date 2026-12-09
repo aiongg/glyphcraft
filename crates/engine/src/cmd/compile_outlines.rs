@@ -13,7 +13,7 @@
 //! - A rewrite of each static font's bytes ([`OutputRequest::rewrite`]): the `post` format, the
 //!   tables left out, and the raw table files taken from the result.
 //!
-//! The options with no counterpart in FontCraft are refused with the reason ([`REFUSED`]).
+//! The options with no counterpart in GlyphCraft are refused with the reason ([`REFUSED`]).
 //!
 //! Rows: the `compile` options `--flatten-components`, `--decompose-components`,
 //! `--decompose-transformed-components`, `--prefer-simple-glyphs`, `--erase-open-corners`,
@@ -29,12 +29,12 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-use fontcraft_compile::{DataRef, Options};
-use fontcraft_components::propagate::PROPAGATE_ANCHORS_PARAM;
-use fontcraft_container::sfnt;
-use fontcraft_model::glyphdata::{GlyphData, xml};
-use fontcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, Shape, plist};
-use fontcraft_tables::Tag;
+use glyphcraft_compile::{DataRef, Options};
+use glyphcraft_components::propagate::PROPAGATE_ANCHORS_PARAM;
+use glyphcraft_container::sfnt;
+use glyphcraft_model::glyphdata::{GlyphData, xml};
+use glyphcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, Shape, plist};
+use glyphcraft_tables::Tag;
 
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -98,7 +98,7 @@ enum Bump {
 }
 
 /// The raw tables taken from one built font: its job label, its format and the tables by tag.
-pub(super) type RawTables = (String, fontcraft_compile::Flavour, TableBytes);
+pub(super) type RawTables = (String, glyphcraft_compile::Flavour, TableBytes);
 
 /// What the M2.13 options ask for.
 #[derive(Clone, Default)]
@@ -140,8 +140,8 @@ impl OutputRequest {
         read_outlines(p, options, &mut out)?;
         read_cff(p, options)?;
         out.glyphs = p.opt_strings("glyphs")?.map(|names| names.into_iter().map(str::to_string).collect());
-        if out.glyphs.as_ref().is_some_and(|g| g.len() > fontcraft_model::MAX_GLYPHS) {
-            return Err(p.bad(format!("`glyphs` holds at most {} names", fontcraft_model::MAX_GLYPHS)));
+        if out.glyphs.as_ref().is_some_and(|g| g.len() > glyphcraft_model::MAX_GLYPHS) {
+            return Err(p.bad(format!("`glyphs` holds at most {} names", glyphcraft_model::MAX_GLYPHS)));
         }
         out.notdef = match p.opt_str("notdef")? {
             None | Some("auto" | "allow-missing") => Notdef::Auto,
@@ -255,7 +255,7 @@ impl OutputRequest {
         if let Some(on) = self.propagate_anchors {
             let ufo = matches!(
                 font.source.format,
-                fontcraft_model::SourceFormat::Ufo | fontcraft_model::SourceFormat::Ufoz | fontcraft_model::SourceFormat::Designspace
+                glyphcraft_model::SourceFormat::Ufo | glyphcraft_model::SourceFormat::Ufoz | glyphcraft_model::SourceFormat::Designspace
             );
             if on && ufo {
                 warnings.push("`outlines.propagateAnchors`: a UFO propagates anchors where its filter list says so".into());
@@ -263,7 +263,7 @@ impl OutputRequest {
             Arc::make_mut(&mut out.info).params.set(PROPAGATE_ANCHORS_PARAM, plist::Value::Bool(on));
         }
         for text in &self.filters {
-            Arc::make_mut(&mut out.info).params.0.push(fontcraft_model::Param::new("Filter", plist::Value::String(plist::Str::new(text.as_str()))));
+            Arc::make_mut(&mut out.info).params.0.push(glyphcraft_model::Param::new("Filter", plist::Value::String(plist::Str::new(text.as_str()))));
         }
         if let Some(names) = &self.glyphs {
             let keep = closure(p, font, names)?;
@@ -385,8 +385,8 @@ fn read_outlines(p: &Params, options: &mut Options, out: &mut OutputRequest) -> 
     if let Some(list) = group.get("filters").filter(|v| !v.is_null()) {
         const MESSAGE: &str = "`outlines.filters` is a list of filter strings (a filter and its values, joined by semicolons)";
         let items = list.as_array().ok_or_else(|| p.bad(MESSAGE))?;
-        if items.len() > fontcraft_fontinfo::MAX_FILTER_STRINGS {
-            return Err(p.bad(format!("`outlines.filters` holds at most {} filters", fontcraft_fontinfo::MAX_FILTER_STRINGS)));
+        if items.len() > glyphcraft_fontinfo::MAX_FILTER_STRINGS {
+            return Err(p.bad(format!("`outlines.filters` holds at most {} filters", glyphcraft_fontinfo::MAX_FILTER_STRINGS)));
         }
         for item in items {
             let text = item.as_str().filter(|t| !t.trim().is_empty()).ok_or_else(|| p.bad(MESSAGE))?;
@@ -420,11 +420,11 @@ fn read_cff(p: &Params, options: &mut Options) -> Result<()> {
         options.cff.specialise = level > 0;
     }
     if let Some(v) = group.get("maxSubrs").filter(|v| !v.is_null()) {
-        const LIMIT: u64 = fontcraft_compile::MAX_SUBRS_PER_INDEX as u64;
+        const LIMIT: u64 = glyphcraft_compile::MAX_SUBRS_PER_INDEX as u64;
         let n = v.as_u64().filter(|n| *n <= LIMIT).ok_or_else(|| p.bad(format!("`cff.maxSubrs` must be a whole number from 0 to {LIMIT}")))?;
         // 0 stands for the format's limit.
         options.cff.max_subrs =
-            if n == 0 { fontcraft_compile::MAX_SUBRS_PER_INDEX } else { usize::try_from(n).unwrap_or(fontcraft_compile::MAX_SUBRS_PER_INDEX) };
+            if n == 0 { glyphcraft_compile::MAX_SUBRS_PER_INDEX } else { usize::try_from(n).unwrap_or(glyphcraft_compile::MAX_SUBRS_PER_INDEX) };
     }
     if let Some(on) = group_flag(p, group, "cff", "optimizeWidths")? {
         options.cff.optimize_widths = on;
@@ -499,7 +499,7 @@ fn tags(p: &Params, key: &str) -> Result<Vec<Tag>> {
     }
     let mut out = Vec::with_capacity(list.len());
     for text in list {
-        let tag = fontcraft_tables::sfnt::parse_tag(text).map_err(|e| p.bad(format!("`{key}`: {e}")))?;
+        let tag = glyphcraft_tables::sfnt::parse_tag(text).map_err(|e| p.bad(format!("`{key}`: {e}")))?;
         if !out.contains(&tag) {
             out.push(tag);
         }
@@ -579,7 +579,7 @@ fn glyph_data(p: &Params, s: &Session, paths: &[&str], notes: &mut Vec<String>) 
     }
     notes.append(&mut problems);
     let doc = s.doc()?;
-    let source: &[Vec<fontcraft_model::glyphdata::Record>] =
+    let source: &[Vec<glyphcraft_model::glyphdata::Record>] =
         if crate::glyph_data::ignores_source_files(&doc.font) { &[] } else { doc.glyph_data.files.as_slice() };
     let mut problems = Vec::new();
     let merged = crate::glyph_data::merge(&[s.user_glyph_data.files.as_slice(), source, parsed.as_slice()], &mut problems);

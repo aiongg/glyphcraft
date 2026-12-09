@@ -1,5 +1,5 @@
 //! The Bitmap Glyph Editor's pixel canvas: its view and its pointer tools. Its state lives in
-//! `FontCraftApp::bitmap_canvas` and reaches the panel through the dock, as the Space Center preview's does.
+//! `GlyphCraftApp::bitmap_canvas` and reaches the panel through the dock, as the Space Center preview's does.
 //!
 //! Painting hands the tool the frame it drew (`PixelFrame`): where the glyph's pixels lie on screen. The tool turns
 //! the pointer into strike pixels from the glyph origin and reports presses, drags and releases as

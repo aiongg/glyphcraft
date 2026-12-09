@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-format"
-description = "The native .fontcraft file format (L3)"
+name = "glyphcraft-format"
+description = "The native .glyphcraft file format (L3)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,7 +12,7 @@ workspace = true
 
 [dependencies]
 miniz_oxide = "0.8"
-fontcraft-model.workspace = true
+glyphcraft-model.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

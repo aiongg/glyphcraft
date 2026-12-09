@@ -1,6 +1,6 @@
 //! The folders automation may read and write.
 //!
-//! `fontcraft-cli mcp --automation-read-root <dir> --automation-write-root <dir>`, and the desktop
+//! `glyphcraft-cli mcp --automation-read-root <dir> --automation-write-root <dir>`, and the desktop
 //! app's control channel started with the same flags, confine the files an agent's commands reach.
 //! [`AutomationRoots`] holds the two folders; [`confine`] puts them in force on the calling thread
 //! while it runs a request. While they are in force:
@@ -164,9 +164,9 @@ pub fn check_read(path: &Path) -> Result<(), String> {
 
 /// The check for the files feature code includes: each must pass [`check_read`] against the
 /// roots in force now. `None` without roots.
-pub fn include_check() -> Option<fontcraft_fea::IncludeCheck> {
+pub fn include_check() -> Option<glyphcraft_fea::IncludeCheck> {
     let roots = current()?;
-    Some(fontcraft_fea::IncludeCheck(Arc::new(move |path: &Path| {
+    Some(glyphcraft_fea::IncludeCheck(Arc::new(move |path: &Path| {
         let text = path.to_str().ok_or_else(|| format!("automation path rejected: not a UTF-8 path: {}", path.display()))?;
         roots.check(text, Access::Read)
     })))

@@ -5,7 +5,7 @@
 //! As in the reference script, a group is the set of stems one hint mask turns on; a glyph
 //! without hint replacement has one group. Counter hints are not drawn.
 
-use fontcraft_decompile::type1::{PsFont, PsKind, PsOp, StemKind};
+use glyphcraft_decompile::type1::{PsFont, PsKind, PsOp, StemKind};
 use skrifa::Tag;
 
 use crate::font::Face;
@@ -46,7 +46,7 @@ impl FontHints {
 pub(crate) fn read(face: &Face<'_>) -> FontHints {
     let Some(data) = face.font.table_data(Tag::new(b"CFF ")) else { return FontHints::default() };
     let mut warnings = Vec::new();
-    match fontcraft_decompile::bare_cff::read_cff(data.as_bytes(), &mut warnings) {
+    match glyphcraft_decompile::bare_cff::read_cff(data.as_bytes(), &mut warnings) {
         Ok(font) => from_ps(&font),
         Err(_) => FontHints::default(),
     }

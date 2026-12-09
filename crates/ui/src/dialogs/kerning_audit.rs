@@ -30,47 +30,47 @@ use craft::ui::text::NumberField;
 use egui::Ui;
 use serde_json::{Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::kerning_window::format_value;
 use crate::shell::kerning_window::{Audit, MasterChoice, MatchSummary};
 
 craft::ui::words! {
     /// The words of the kerning audit and Match Kerning dialogs.
     pub struct KerningAuditWords {
-        audit_title: "fontcraftKerningAudit.title" = "Audit Kerning Exceptions";
-        threshold: "fontcraftKerningAudit.threshold" = "Threshold";
-        direction: "fontcraftKerningAudit.direction" = "Direction";
-        ltr: "fontcraftKerningAudit.ltr" = "Left to Right";
-        rtl: "fontcraftKerningAudit.rtl" = "Right to Left";
-        masters: "fontcraftKerningAudit.masters" = "Masters";
-        every_master: "fontcraftKerningAudit.everyMaster" = "Every Master";
-        audit: "fontcraftKerningAudit.audit" = "Audit";
-        add_exceptions: "fontcraftKerningAudit.addExceptions" = "Add Exceptions";
-        close: "fontcraftKerningAudit.close" = "Close";
-        findings: "fontcraftKerningAudit.findings" = "Glyph pairs closer than the threshold";
-        none_found: "fontcraftKerningAudit.noneFound" = "No glyph pair comes closer than the threshold.";
-        found: "fontcraftKerningAudit.found" = "glyph pairs closer than the threshold";
-        measured: "fontcraftKerningAudit.measured" = "measured";
-        skipped: "fontcraftKerningAudit.skipped" = "skipped";
-        listed: "fontcraftKerningAudit.listed" = "listed";
-        added: "fontcraftKerningAudit.added" = "exceptions added";
-        master: "fontcraftKerningAudit.master" = "Master";
-        left: "fontcraftKerningAudit.left" = "Left";
-        right: "fontcraftKerningAudit.right" = "Right";
-        classes: "fontcraftKerningAudit.classes" = "Class Pair";
-        value: "fontcraftKerningAudit.value" = "Value";
-        distance: "fontcraftKerningAudit.distance" = "Distance";
-        exception: "fontcraftKerningAudit.exception" = "Exception";
-        match_title: "fontcraftKerningAudit.matchTitle" = "Match Kerning";
-        main_master: "fontcraftKerningAudit.mainMaster" = "Main Master";
-        default_master: "fontcraftKerningAudit.defaultMaster" = "Default Master";
-        match_message: "fontcraftKerningAudit.matchMessage" = "Give every master the same kerning pairs, so kerning interpolates. The kerning between any two glyphs stays the same.";
-        do_match: "fontcraftKerningAudit.match" = "Match";
-        matched: "fontcraftKerningAudit.matched" = "Kerning matched across masters";
-        filled: "fontcraftKerningAudit.filled" = "pairs filled";
-        exceptions: "fontcraftKerningAudit.exceptions" = "exceptions added";
-        pairs_before_after: "fontcraftKerningAudit.pairsBeforeAfter" = "pairs before → after";
-        details: "fontcraftKerningAudit.details" = "Masters";
+        audit_title: "glyphcraftKerningAudit.title" = "Audit Kerning Exceptions";
+        threshold: "glyphcraftKerningAudit.threshold" = "Threshold";
+        direction: "glyphcraftKerningAudit.direction" = "Direction";
+        ltr: "glyphcraftKerningAudit.ltr" = "Left to Right";
+        rtl: "glyphcraftKerningAudit.rtl" = "Right to Left";
+        masters: "glyphcraftKerningAudit.masters" = "Masters";
+        every_master: "glyphcraftKerningAudit.everyMaster" = "Every Master";
+        audit: "glyphcraftKerningAudit.audit" = "Audit";
+        add_exceptions: "glyphcraftKerningAudit.addExceptions" = "Add Exceptions";
+        close: "glyphcraftKerningAudit.close" = "Close";
+        findings: "glyphcraftKerningAudit.findings" = "Glyph pairs closer than the threshold";
+        none_found: "glyphcraftKerningAudit.noneFound" = "No glyph pair comes closer than the threshold.";
+        found: "glyphcraftKerningAudit.found" = "glyph pairs closer than the threshold";
+        measured: "glyphcraftKerningAudit.measured" = "measured";
+        skipped: "glyphcraftKerningAudit.skipped" = "skipped";
+        listed: "glyphcraftKerningAudit.listed" = "listed";
+        added: "glyphcraftKerningAudit.added" = "exceptions added";
+        master: "glyphcraftKerningAudit.master" = "Master";
+        left: "glyphcraftKerningAudit.left" = "Left";
+        right: "glyphcraftKerningAudit.right" = "Right";
+        classes: "glyphcraftKerningAudit.classes" = "Class Pair";
+        value: "glyphcraftKerningAudit.value" = "Value";
+        distance: "glyphcraftKerningAudit.distance" = "Distance";
+        exception: "glyphcraftKerningAudit.exception" = "Exception";
+        match_title: "glyphcraftKerningAudit.matchTitle" = "Match Kerning";
+        main_master: "glyphcraftKerningAudit.mainMaster" = "Main Master";
+        default_master: "glyphcraftKerningAudit.defaultMaster" = "Default Master";
+        match_message: "glyphcraftKerningAudit.matchMessage" = "Give every master the same kerning pairs, so kerning interpolates. The kerning between any two glyphs stays the same.";
+        do_match: "glyphcraftKerningAudit.match" = "Match";
+        matched: "glyphcraftKerningAudit.matched" = "Kerning matched across masters";
+        filled: "glyphcraftKerningAudit.filled" = "pairs filled";
+        exceptions: "glyphcraftKerningAudit.exceptions" = "exceptions added";
+        pairs_before_after: "glyphcraftKerningAudit.pairsBeforeAfter" = "pairs before → after";
+        details: "glyphcraftKerningAudit.details" = "Masters";
     }
 }
 
@@ -279,7 +279,7 @@ fn shell(id: &str, params: Value) -> Msg {
 
 /// Opens the audit and Match Kerning dialogs the shell commands asked for, takes each new report into the open
 /// audit dialog, and posts what their buttons ask.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if host.take::<AuditDialog>().is_some() {
         app.view.kerning.audit = None;
     }

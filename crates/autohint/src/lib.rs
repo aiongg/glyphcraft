@@ -1,4 +1,4 @@
-//! FontCraft's PostScript autohinter (L1, `geom` only): pure functions from a glyph's contours
+//! GlyphCraft's PostScript autohinter (L1, `geom` only): pure functions from a glyph's contours
 //! and a set of alignment zones and stems to stem hints, hint masks, counter masks and flex.
 //! A port of `otfautohint` from AFDKO 5.0.1 (Apache-2.0, Copyright 2021 Adobe; see `NOTICE`),
 //! its defaults kept, measured glyph by glyph against otfautohint itself
@@ -16,7 +16,7 @@
 //!   reports; [`fontinfo::parse`] and [`fontinfo::write`] read and write its override sets.
 //! - Overlap removal needs boolean path operations, which live above this layer: the caller
 //!   passes the overlap-free contours in [`HintInput::without_overlap`] (the compiler computes
-//!   them with `fontcraft-pathops`).
+//!   them with `glyphcraft-pathops`).
 //!
 //! # Modules and the packages that fill them
 //!
@@ -88,7 +88,7 @@ pub use glyph::{Dim, Stem};
 pub use masters::hint_masters;
 pub use options::Options;
 
-use fontcraft_geom::BezPath;
+use glyphcraft_geom::BezPath;
 
 /// One glyph to hint.
 #[derive(Clone, Copy, Debug)]

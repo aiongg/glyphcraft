@@ -4,7 +4,7 @@
 //!   OTF (`file.exportStatic`), Variable Fonts (`file.exportVariable`), UFO (`file.exportUfo`) and Metrics
 //!   (`file.exportMetrics`). The Variable Fonts tab offers the OTF tab's file formats and folder and no outline
 //!   flavour: variable fonts have TrueType outlines. The OTF tab's Autohint follows the outline flavour and is off by
-//!   default, since hinting is optional; CBDT is FontCraft's own option, off by default. The UFO tab writes each ticked
+//!   default, since hinting is optional; CBDT is GlyphCraft's own option, off by default. The UFO tab writes each ticked
 //!   master as a UFO, with glyph names turned into production names when its checkbox is on.
 //! - Export Profiles (`dialog.exportProfiles`, `file.saveExportProfile`): one profile's settings, saved under a name.
 //!   It opens on the profile `name` names, else on the one `basedOn` names, else on the defaults, and lists every
@@ -18,14 +18,14 @@
 //! All of them write files or settings, so nothing runs until OK. Next… or Export… with no folder or file asks the
 //! chooser for one; over the control channel a missing destination is an error.
 
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::export_profiles::{Profile, profiles};
-use fontcraft_engine::cmd::export_settings::{self, export_all_needs_folder, kept_for_active};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::export_profiles::{Profile, profiles};
+use glyphcraft_engine::cmd::export_settings::{self, export_all_needs_folder, kept_for_active};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Field, Kind, MAX_CHOICES};
 use super::spec::{DialogSpec, Fields, Shaped, Tab};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 pub const SPECS: &[DialogSpec] = &[
     DialogSpec::new("dialog.export", "Export", "file.export", Fields::Tabs(&TABS)),
@@ -119,7 +119,7 @@ const COMMANDS: &[crate::shell::commands::UiCommand] = &[crate::shell::commands:
     params: "{tab?: \"otf\" (default) | \"variable\" | \"ufo\" | \"metrics\", params?: {…}} opens the export dialog of the active document on a tab: static OpenType (file.exportStatic), variable fonts (file.exportVariable), UFO (file.exportUfo) or metrics (file.exportMetrics). `params` gives first values as dialog.open does. Next… runs the tab's command; with no export folder it asks for one in the window and is an error over the control channel",
 }];
 
-fn run_command(app: &mut FontCraftApp, command: &craft::ui::runtime::commands::CommandRef) -> Result<(), String> {
+fn run_command(app: &mut GlyphCraftApp, command: &craft::ui::runtime::commands::CommandRef) -> Result<(), String> {
     if command.id != "file.export" {
         return Err(format!("no export command `{}`", command.id));
     }
@@ -176,7 +176,7 @@ fn export_all_fields(_: &Session) -> Vec<Field> {
 
 /// Export All fired by the person: runs straight away when every document has a ticked export folder (returns
 /// false), else opens [`EXPORT_ALL_FOLDER`] with the folder chooser, and OK follows the folder chosen.
-pub fn export_all_fired(app: &mut FontCraftApp, id: &str, params: &Value) -> bool {
+pub fn export_all_fired(app: &mut GlyphCraftApp, id: &str, params: &Value) -> bool {
     let empty = params.is_null() || params.as_object().is_some_and(Map::is_empty);
     if id != "file.exportAll" || !empty || !export_all_needs_folder(&app.session) {
         return false;
@@ -586,13 +586,13 @@ fn artwork_fields(session: &Session) -> Vec<Field> {
 
 // ── Export Window Contents ──────────────────────────────────────────────────────────────────────────────────────────
 
-/// The command's em sizes, in points (`fontcraft_engine::cmd::view_export::SIZE_RANGE`).
+/// The command's em sizes, in points (`glyphcraft_engine::cmd::view_export::SIZE_RANGE`).
 const MIN_SIZE: f64 = 1.0;
 const MAX_SIZE: f64 = 10_000.0;
 
 /// The tab's contents: the edited glyph as a display string, the current master, and the glyph's layer when the canvas
 /// shows another layer than its master's.
-fn window_contents(app: &FontCraftApp) -> Map<String, Value> {
+fn window_contents(app: &GlyphCraftApp) -> Map<String, Value> {
     let mut out = Map::new();
     let Ok(font) = app.session.font() else { return out };
     let Some(glyph) = crate::shell::masters::shown_glyph(font, &app.view) else { return out };

@@ -30,12 +30,12 @@ use craft::automation::screenshot::{ScreenshotParams, settle_ms};
 use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
 use egui::ViewportId;
-use fontcraft_engine::work::{self, Token};
+use glyphcraft_engine::work::{self, Token};
 use serde_json::{Value, json};
 
 use super::wait::{self, Wait};
 use super::{Answer, Input, Work, answer, elements, reply, screenshot};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// Longest request line accepted.
 const MAX_LINE: u64 = 4 << 20;
@@ -302,7 +302,7 @@ fn next_request(server: &Server) -> Option<Incoming> {
 }
 
 /// Answers the requests that arrived, and the captures that finished, before the frame.
-pub fn logic(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let Some(mut server) = app.control.server.take() else { return };
     let host = WindowHost::of(ctx);
     server.channel.captures.note_windows(&host, None);
@@ -359,7 +359,7 @@ fn settle(server: &mut Server, request: ControlRequest, result: Result<Value, St
 
 /// Runs the requests that read the windows' elements and whose frames have been drawn. One at a time: the input a
 /// click or a change queues runs before the next one looks for its element.
-fn answer_elements(app: &mut FontCraftApp, server: &mut Server) {
+fn answer_elements(app: &mut GlyphCraftApp, server: &mut Server) {
     while let Some((incoming, since, frames)) = server.elements.first() {
         let cancelled = incoming.token.is_cancelled();
         let late = motion::now().saturating_duration_since(*since) >= ELEMENTS_TIMEOUT;
@@ -397,7 +397,7 @@ fn answer_elements(app: &mut FontCraftApp, server: &mut Server) {
 }
 
 /// The end of a UI pass: screenshots due are issued, and replies waiting on window input go out once it has run.
-pub fn after_ui(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn after_ui(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let input_idle = app.control.input == Input::Idle;
     let Some(server) = app.control.server.as_mut() else { return };
     let host = WindowHost::of(ctx);

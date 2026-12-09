@@ -29,27 +29,27 @@ use crate::app::models::hoi::HoiBox;
 craft::ui::words! {
     /// The words of the interpolation curve part of the Info box.
     pub struct HoiBoxWords {
-        title: "fontcraftHoiBox.title" = "Interpolation Curve";
-        kind: "fontcraftHoiBox.type" = "Interpolation Type";
-        linear: "fontcraftHoiBox.linear" = "Linear";
-        point: "fontcraftHoiBox.intermediatePoint" = "Intermediate Point";
-        handles: "fontcraftHoiBox.handles" = "Handles";
-        rotation: "fontcraftHoiBox.rotation" = "Rotation";
-        point_x: "fontcraftHoiBox.pointX" = "Point X";
-        point_y: "fontcraftHoiBox.pointY" = "Point Y";
-        lower_x: "fontcraftHoiBox.lowerX" = "Lower Handle X";
-        lower_y: "fontcraftHoiBox.lowerY" = "Lower Handle Y";
-        upper_x: "fontcraftHoiBox.upperX" = "Upper Handle X";
-        upper_y: "fontcraftHoiBox.upperY" = "Upper Handle Y";
-        center_x: "fontcraftHoiBox.centerX" = "Center X";
-        center_y: "fontcraftHoiBox.centerY" = "Center Y";
-        center: "fontcraftHoiBox.center" = "Center Rotation in Bounds";
+        title: "glyphcraftHoiBox.title" = "Interpolation Curve";
+        kind: "glyphcraftHoiBox.type" = "Interpolation Type";
+        linear: "glyphcraftHoiBox.linear" = "Linear";
+        point: "glyphcraftHoiBox.intermediatePoint" = "Intermediate Point";
+        handles: "glyphcraftHoiBox.handles" = "Handles";
+        rotation: "glyphcraftHoiBox.rotation" = "Rotation";
+        point_x: "glyphcraftHoiBox.pointX" = "Point X";
+        point_y: "glyphcraftHoiBox.pointY" = "Point Y";
+        lower_x: "glyphcraftHoiBox.lowerX" = "Lower Handle X";
+        lower_y: "glyphcraftHoiBox.lowerY" = "Lower Handle Y";
+        upper_x: "glyphcraftHoiBox.upperX" = "Upper Handle X";
+        upper_y: "glyphcraftHoiBox.upperY" = "Upper Handle Y";
+        center_x: "glyphcraftHoiBox.centerX" = "Center X";
+        center_y: "glyphcraftHoiBox.centerY" = "Center Y";
+        center: "glyphcraftHoiBox.center" = "Center Rotation in Bounds";
         /// The tooltip of the centre button.
-        center_tip: "fontcraftHoiBox.centerTip" = "Put the centre back in the middle of the path's bounds on both layers";
-        direction: "fontcraftHoiBox.direction" = "Rotation Direction";
-        automatic: "fontcraftHoiBox.automatic" = "Automatic";
-        clockwise: "fontcraftHoiBox.clockwise" = "Clockwise";
-        counterclockwise: "fontcraftHoiBox.counterclockwise" = "Counterclockwise";
+        center_tip: "glyphcraftHoiBox.centerTip" = "Put the centre back in the middle of the path's bounds on both layers";
+        direction: "glyphcraftHoiBox.direction" = "Rotation Direction";
+        automatic: "glyphcraftHoiBox.automatic" = "Automatic";
+        clockwise: "glyphcraftHoiBox.clockwise" = "Clockwise";
+        counterclockwise: "glyphcraftHoiBox.counterclockwise" = "Counterclockwise";
     }
 }
 
@@ -58,7 +58,7 @@ craft::ui::words! {
 pub fn view(ui: &mut Ui, b: &HoiBox, clock: Option<f64>, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<HoiBoxWords>();
     let run = |sent: &mut Vec<Msg>, id: &str, extra: Value| sent.push(Msg::run(id, with(&target(b), extra)));
-    Section::new(words.title.clone()).id_salt("fontcraftHoiBox").show(ui, |ui, _| {
+    Section::new(words.title.clone()).id_salt("glyphcraftHoiBox").show(ui, |ui, _| {
         let kinds = [("linear", &words.linear), ("intermediatePoint", &words.point), ("handles", &words.handles), ("rotation", &words.rotation)];
         if let Some(kind) = choice(ui, words.kind.clone(), &b.kind, &kinds) {
             run(sent, "hoi.setInterpolationType", json!({ "type": kind }));

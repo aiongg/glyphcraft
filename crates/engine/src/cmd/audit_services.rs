@@ -1,26 +1,26 @@
-//! The engine's side of the audit services (`fontcraft_audit::AuditServices`) and the three
+//! The engine's side of the audit services (`glyphcraft_audit::AuditServices`) and the three
 //! shortcut commands that reproduce the reference tools with their own option sets
 //! (`docs/spec/21-qa.md` § 6): `audit.checkOutlines`, `audit.checkInterpolation` and
 //! `audit.compareFamily`. Each shortcut turns its options into one `audit.run` call.
 //!
 //! Services: the in-memory compile of a source's instances, with the source map that lets
 //! binary findings name source glyphs and Font Info fields, and the master-compatibility report
-//! (`fontcraft_audit::structural_report`), the designspace problems, shaping through `fontcraft_shaping`, and automatic
-//! alignment and the default anchors (`fontcraft_components`). The TTX
+//! (`glyphcraft_audit::structural_report`), the designspace problems, shaping through `glyphcraft_shaping`, and automatic
+//! alignment and the default anchors (`glyphcraft_components`). The TTX
 //! round trip and rasterising answer "not available", which makes the checks that need them skip
 //! with the reason.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_audit::run::MAX_SOURCE_INSTANCES;
-use fontcraft_audit::services::{Attachment, CompiledInstance, DesignspaceProblem, LayerAlignment, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph};
-use fontcraft_audit::{AuditServices, CompatibilityReport, SourceMap, Unavailable};
-use fontcraft_compile::var::VariableOptions;
-use fontcraft_compile::{Flavour, Options};
-use fontcraft_components::{AnchorCache, align, default_anchors, propagate};
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Font, Glyph, Layer, Target};
+use glyphcraft_audit::run::MAX_SOURCE_INSTANCES;
+use glyphcraft_audit::services::{Attachment, CompiledInstance, DesignspaceProblem, LayerAlignment, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph};
+use glyphcraft_audit::{AuditServices, CompatibilityReport, SourceMap, Unavailable};
+use glyphcraft_compile::var::VariableOptions;
+use glyphcraft_compile::{Flavour, Options};
+use glyphcraft_components::{AnchorCache, align, default_anchors, propagate};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Glyph, Layer, Target};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -50,11 +50,11 @@ impl AuditServices for EngineServices {
     }
 
     fn compatibility(&self, font: &Font) -> std::result::Result<CompatibilityReport, Unavailable> {
-        Ok(fontcraft_audit::structural_report(font))
+        Ok(glyphcraft_audit::structural_report(font))
     }
 
     fn designspace_problems(&self, font: &Font) -> std::result::Result<Vec<DesignspaceProblem>, Unavailable> {
-        let problems = fontcraft_interp::problems::problems(font).into_iter().map(|p| DesignspaceProblem {
+        let problems = glyphcraft_interp::problems::problems(font).into_iter().map(|p| DesignspaceProblem {
             code: p.code,
             message: p.message,
             masters: p.masters.iter().filter_map(|&i| font.masters.get(i)).map(|m| m.id.clone()).collect(),
@@ -95,7 +95,7 @@ impl AuditServices for EngineServices {
 
 /// A tag from text: at most four bytes, padded with spaces; `None` when empty, longer than four
 /// bytes or not printable ASCII.
-fn tag_of(text: &str) -> Option<fontcraft_shaping::Tag> {
+fn tag_of(text: &str) -> Option<glyphcraft_shaping::Tag> {
     let bytes = text.as_bytes();
     if bytes.is_empty() || bytes.len() > 4 || !bytes.iter().all(|b| (0x20..=0x7e).contains(b)) {
         return None;
@@ -104,21 +104,21 @@ fn tag_of(text: &str) -> Option<fontcraft_shaping::Tag> {
     for (slot, b) in out.iter_mut().zip(bytes) {
         *slot = *b;
     }
-    Some(fontcraft_shaping::Tag::new(&out))
+    Some(glyphcraft_shaping::Tag::new(&out))
 }
 
 /// Shapes `request` with a compiled font (no private-use map: every glyph the checks shape is
 /// encoded), at its location when it is variable. Bad tags are refused with the reason; more
 /// than [`MAX_SHAPED_GLYPHS`] output glyphs are cut there.
 fn shape_compiled(bytes: &[u8], request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
-    use fontcraft_shaping::{FeatureSetting, ShapingFont};
-    let unavailable = |e: fontcraft_shaping::ShapeError| Unavailable::new(e.to_string());
+    use glyphcraft_shaping::{FeatureSetting, ShapingFont};
+    let unavailable = |e: glyphcraft_shaping::ShapeError| Unavailable::new(e.to_string());
     let font = ShapingFont::new(std::sync::Arc::from(bytes), &[]).map_err(unavailable)?;
     let font = if request.location.is_empty() {
         font
     } else {
         let mut location = Vec::new();
-        for (axis, value) in request.location.iter().take(fontcraft_shaping::MAX_LOCATION_AXES) {
+        for (axis, value) in request.location.iter().take(glyphcraft_shaping::MAX_LOCATION_AXES) {
             let tag = tag_of(axis).ok_or_else(|| Unavailable::new(format!("`{axis}` is not an axis tag")))?;
             location.push((tag, *value as f32));
         }
@@ -129,14 +129,14 @@ fn shape_compiled(bytes: &[u8], request: &ShapeRequest) -> std::result::Result<V
         Some(s) => Some(tag_of(s).ok_or_else(|| Unavailable::new(format!("`{s}` is not a script code")))?),
     };
     let mut features = Vec::new();
-    for (tag, on) in request.features.iter().take(fontcraft_shaping::MAX_FEATURES) {
+    for (tag, on) in request.features.iter().take(glyphcraft_shaping::MAX_FEATURES) {
         features.push(FeatureSetting::global(tag_of(tag).ok_or_else(|| Unavailable::new(format!("`{tag}` is not a feature tag")))?, *on));
     }
-    let mut shape_request = fontcraft_shaping::ShapeRequest::new(&request.text);
+    let mut shape_request = glyphcraft_shaping::ShapeRequest::new(&request.text);
     shape_request.script = script;
     shape_request.language = request.language.as_deref().filter(|l| !l.is_empty());
     shape_request.features = &features;
-    let shaped = fontcraft_shaping::shape(&font, &shape_request).map_err(unavailable)?;
+    let shaped = glyphcraft_shaping::shape(&font, &shape_request).map_err(unavailable)?;
     Ok(shaped
         .into_iter()
         .take(MAX_SHAPED_GLYPHS)
@@ -188,7 +188,7 @@ impl EngineServices {
             targets.truncate(MAX_SOURCE_INSTANCES);
         }
         for (name, target) in targets {
-            match fontcraft_compile::compile(font, &target, Flavour::TrueType, &options) {
+            match glyphcraft_compile::compile(font, &target, Flavour::TrueType, &options) {
                 Ok(c) => out.push(CompiledInstance {
                     name: name.clone(),
                     format: "ttf",
@@ -200,7 +200,7 @@ impl EngineServices {
             }
         }
         if font.masters.len() > 1 {
-            match fontcraft_compile::var::compile_variable(font, None, &options, &VariableOptions::default()) {
+            match glyphcraft_compile::var::compile_variable(font, None, &options, &VariableOptions::default()) {
                 Ok(v) => out.push(CompiledInstance {
                     name: v.file_stem.clone(),
                     format: "ttf",
@@ -327,7 +327,7 @@ fn pass(p: &Params, out: &mut Map<String, Value>, keys: &[&str]) {
 
 /// Registered ids among `ids`.
 fn registered<'a>(ids: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
-    ids.into_iter().filter(|id| fontcraft_audit::find(id).is_some()).collect()
+    ids.into_iter().filter(|id| glyphcraft_audit::find(id).is_some()).collect()
 }
 
 // ── audit.checkOutlines ─────────────────────────────────────────────────────────────────────────
@@ -480,7 +480,7 @@ fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
     let checks = registered(INTERPOLATION_ORDER);
     let mut config = Map::new();
     for id in &checks {
-        let Some(spec) = fontcraft_audit::find(id) else { continue };
+        let Some(spec) = glyphcraft_audit::find(id) else { continue };
         let mut values = Map::new();
         if let (Some(t), Some(_)) = (tolerance, spec.threshold("tolerance")) {
             values.insert("tolerance".into(), json!(t));
@@ -693,7 +693,7 @@ fn compare_family(s: &mut Session, v: &Value) -> Result<Value> {
     let mut config = Map::new();
     if let Some(t) = tolerance {
         for id in &wanted {
-            if let Some(th) = fontcraft_audit::find(id).and_then(|c| c.threshold("tolerance")) {
+            if let Some(th) = glyphcraft_audit::find(id).and_then(|c| c.threshold("tolerance")) {
                 config.insert((*id).to_string(), json!({"tolerance": t.clamp(th.min, th.max)}));
             }
         }
@@ -745,13 +745,13 @@ mod tests {
     #[test]
     fn the_shaping_service_shapes_with_the_features_asked_for() {
         let mut font = Font::new("Shaped");
-        std::sync::Arc::make_mut(&mut font.features).features.push(fontcraft_model::Snippet {
+        std::sync::Arc::make_mut(&mut font.features).features.push(glyphcraft_model::Snippet {
             name: "liga".into(),
             code: "sub f i by a;".into(),
             ..Default::default()
         });
         let master = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
-        let compiled = fontcraft_compile::compile(&font, &Target::Master(master), Flavour::TrueType, &Options::default()).unwrap();
+        let compiled = glyphcraft_compile::compile(&font, &Target::Master(master), Flavour::TrueType, &Options::default()).unwrap();
         let gid = |name: &str| compiled.glyph_order.iter().position(|n| n == name).unwrap() as u32;
         let request = |features: Vec<(String, bool)>| ShapeRequest { text: "fi".into(), features, ..ShapeRequest::default() };
 
@@ -781,7 +781,7 @@ mod tests {
         assert_eq!(cleanup, [json!({"glyph": "A", "layer": master, "merged": 0})]);
         let font = &s.doc().unwrap().font;
         let layer = font.glyph("A").unwrap().layers.iter().find(|l| l.id == master).unwrap();
-        let Some(fontcraft_model::Shape::Path(path)) = layer.shapes.first() else { panic!("A keeps its path") };
+        let Some(glyphcraft_model::Shape::Path(path)) = layer.shapes.first() else { panic!("A keeps its path") };
         assert_eq!(path.nodes.first().map(|n| n.x), Some(0.0), "the changed layer is rounded");
     }
 }

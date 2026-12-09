@@ -10,8 +10,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{BitmapStrike, Font};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{BitmapStrike, Font};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -28,7 +28,7 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-bitmap-strikes-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-bitmap-strikes-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -242,7 +242,7 @@ fn strikes_are_added_and_removed_with_undo_and_follow_renamed_glyphs() {
     let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("Pixel.glyphs") }));
     let loss = saved["losses"].as_array().unwrap().iter().find(|l| l["what"] == "bitmap strikes, which this format has no place for").cloned();
     assert_eq!(loss.map(|l| l["items"].clone()), Some(json!(["8", "12", "16@4"])));
-    let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("Pixel.fontcraft") }));
+    let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("Pixel.glyphcraft") }));
     assert_eq!(saved["losses"], json!([]));
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -275,8 +275,8 @@ fn hostile_or_unmatched_files_are_refused_and_change_nothing() {
 
 #[test]
 fn a_strike_holds_whatever_the_bitmap_readers_accept() {
-    use fontcraft_engine::model::strike;
-    use fontcraft_io_bitmap as io;
+    use glyphcraft_engine::model::strike;
+    use glyphcraft_io_bitmap as io;
     const { assert!(strike::MAX_STRIKE_BITMAP_SIDE >= io::MAX_BITMAP_SIDE) };
     const { assert!(strike::MAX_STRIKE_BYTES >= io::MAX_TOTAL_BITMAP_BYTES) };
     const { assert!(strike::MAX_STRIKE_PROPERTIES >= io::MAX_PROPERTIES) };
@@ -307,7 +307,7 @@ fn removing_a_glyph_removes_its_bitmaps_and_undo_brings_them_back() {
 fn squares() -> Session {
     let mut s = Session::with_document();
     for (glyph, top) in [("A", 500.0), ("B", 515.625), ("C", 546.875)] {
-        run(&mut s, "path.addPath", json!({"glyph": glyph, "nodes": fontcraft_testkit::rect(0.0, 0.0, 500.0, top), "closed": true}));
+        run(&mut s, "path.addPath", json!({"glyph": glyph, "nodes": glyphcraft_testkit::rect(0.0, 0.0, 500.0, top), "closed": true}));
     }
     s
 }
@@ -320,7 +320,7 @@ fn big_squares(count: usize) -> Session {
     for i in 0..count {
         let name = format!("sq{i}");
         run(&mut s, "glyph.newGlyph", json!({ "name": name }));
-        run(&mut s, "path.addPath", json!({"glyph": name, "nodes": fontcraft_testkit::rect(0.0, 0.0, 500.0, 500.0), "closed": true}));
+        run(&mut s, "path.addPath", json!({"glyph": name, "nodes": glyphcraft_testkit::rect(0.0, 0.0, 500.0, 500.0), "closed": true}));
     }
     s
 }
@@ -380,7 +380,7 @@ fn a_new_strike_is_rasterised_from_the_outlines() {
 
 #[test]
 fn strikes_go_into_compiled_fonts_and_read_back_through_ttx() {
-    use fontcraft_tables::ttx::{DumpOptions, ImportOptions, dump, import};
+    use glyphcraft_tables::ttx::{DumpOptions, ImportOptions, dump, import};
     let dir = temp("sfnt");
     let mut s = squares();
     run(&mut s, "bitmap.setStrikes", json!({ "add": [{"ppem": 16}, {"ppem": 300}], "remove": [], "rasterize": true }));
@@ -389,7 +389,7 @@ fn strikes_go_into_compiled_fonts_and_read_back_through_ttx() {
     let out = run(&mut s, "bitmap.exportStrikes", json!({ "strikes": [{"ppem": 16}], "path": otb }));
     assert_eq!(out["format"], "otb");
     assert_eq!(out["files"][0]["strike"], "16");
-    let font = fontcraft_tables::read(&std::fs::read(&otb).unwrap(), 0).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(&otb).unwrap(), 0).unwrap();
     for tag in [b"head", b"hhea", b"hmtx", b"maxp", b"cmap", b"name", b"OS/2", b"post", b"glyf", b"loca", b"EBDT", b"EBLC"] {
         assert!(font.get(*tag).is_some(), "{}", String::from_utf8_lossy(tag));
     }
@@ -408,13 +408,13 @@ fn strikes_go_into_compiled_fonts_and_read_back_through_ttx() {
     let ttf = dir.join("Squares.ttf");
     let out = run(&mut s, "bitmap.exportStrikes", json!({ "format": "embedded", "strikes": [{"ppem": 16}], "path": ttf }));
     assert_eq!(out["replaced"], false);
-    let embedded = fontcraft_tables::read(&std::fs::read(&ttf).unwrap(), 0).unwrap();
+    let embedded = glyphcraft_tables::read(&std::fs::read(&ttf).unwrap(), 0).unwrap();
     assert!(!embedded.get(*b"glyf").unwrap().is_empty());
     assert_eq!(embedded.get(*b"EBLC"), font.get(*b"EBLC"));
     let again = dir.join("Again.ttf");
     let out = run(&mut s, "bitmap.exportStrikes", json!({ "format": "embedded", "strikes": [{"ppem": 16}], "font": ttf, "path": again }));
     assert_eq!(out["replaced"], true);
-    let again = fontcraft_tables::read(&std::fs::read(&again).unwrap(), 0).unwrap();
+    let again = glyphcraft_tables::read(&std::fs::read(&again).unwrap(), 0).unwrap();
     assert_eq!(again.get(*b"EBDT"), font.get(*b"EBDT"));
     assert_eq!(again.get(*b"EBLC"), font.get(*b"EBLC"));
 
@@ -498,7 +498,7 @@ fn a_strike_exports_as_pcf_gz_fnt_and_fon_and_reads_back() {
 
 #[test]
 fn a_fon_opens_with_a_strike_per_size_and_a_pcf_gz_opens() {
-    use fontcraft_io_bitmap as io;
+    use glyphcraft_io_bitmap as io;
     let dir = temp("open-windows");
     let small = io::read_bdf(BDF.as_bytes()).unwrap().font;
     let mut large = small.clone();
@@ -529,7 +529,7 @@ fn a_fon_opens_with_a_strike_per_size_and_a_pcf_gz_opens() {
 /// are not merged.
 #[test]
 fn a_fon_with_two_fonts_of_one_size_imports_the_first() {
-    use fontcraft_io_bitmap as io;
+    use glyphcraft_io_bitmap as io;
     let dir = temp("fon-one-size");
     let regular = io::read_bdf(BDF.as_bytes()).unwrap().font;
     let mut bold = regular.clone();
@@ -555,7 +555,7 @@ fn a_fon_with_two_fonts_of_one_size_imports_the_first() {
 /// A FON whose symbol font matches no glyph imports its other font, with a warning.
 #[test]
 fn a_fon_whose_symbol_font_matches_nothing_imports_the_other() {
-    use fontcraft_io_bitmap as io;
+    use glyphcraft_io_bitmap as io;
     let dir = temp("fon-symbol");
     let ansi = io::read_bdf(BDF.as_bytes()).unwrap().font;
     let mut symbol = ansi.clone();
@@ -584,7 +584,7 @@ fn a_fon_whose_symbol_font_matches_nothing_imports_the_other() {
 /// the font's `braceleft` (U+007B); letters still match by name.
 #[test]
 fn pk_codes_match_glyphs_by_name_only() {
-    use fontcraft_io_bitmap as io;
+    use glyphcraft_io_bitmap as io;
     let dir = temp("pk-codes");
     let mut tex = io::read_bdf(BDF.as_bytes()).unwrap().font;
     tex.glyphs[1].encoding = Some(123);

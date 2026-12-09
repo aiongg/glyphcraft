@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_geom::{BezPath, Line, ParamCurve, Rect, Shape};
+use glyphcraft_geom::{BezPath, Line, ParamCurve, Rect, Shape};
 use read_fonts::ps::cff::dict::{Entry, entries};
 use read_fonts::types::GlyphId;
 use read_fonts::{FontRef, TableProvider};

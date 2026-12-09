@@ -119,7 +119,7 @@ Evaluation rules stated:
 Parsing hazards the implementation has to settle (see Open questions):
 
 - Glyph names may contain `-` and `.` (`koKai-thai`), so `-` is not always an operator.
-  FontCraft takes the longest leading part that names a glyph in the font (our rule; the
+  GlyphCraft takes the longest leading part that names a glyph in the font (our rule; the
   reference's is unknown). Without a leading `=` the whole text is one glyph name.
 - `=-12` is an offset on an auto-aligned glyph (M6) and a negative constant elsewhere.
 
@@ -350,7 +350,7 @@ is in `07-import-export.md`, section 4.2).
 M5.19 (2026-11-25) read the reference's tutorials, release notes ("What's new in Glyphs",
 updates.glyphsapp.com), scripting documentation (docu.glyphsapp.com) and forum answers, and the
 RoboFont and FontLab metrics pages. What they settle is in the rows' `notes` with the source;
-questions 20 to 27 list where FontCraft differs. Every guess left that a reference could settle has a
+questions 20 to 27 list where GlyphCraft differs. Every guess left that a reference could settle has a
 step in `observe`.
 
 1. Sign of the kerning shortcuts: does "increase" add to the value (more space) or make the
@@ -424,7 +424,7 @@ step in `observe`.
    **Answered for compiled fonts by the oracles:** in a test font with A–@V = −30 and @A–V = −40,
    fontc 1.0.0 and fontmake 3.12.1 both give A V −30, so glyph–group wins; fontc resolves pairs in
    this order (`fontbe/src/features/kern.rs`). What the reference's Edit View shows stays to be
-   observed; FontCraft uses the same order there.
+   observed; GlyphCraft uses the same order there.
 12. Locks: does opening a lock immediately create a pair with the group's value? Does closing
     delete the exception pair for that master only? Is lock state derived from stored pairs or
     stored separately?
@@ -496,7 +496,7 @@ step in `observe`.
     to the master's layer, and its callers in `crates/spacing/src/eval.rs`, which need the
     interpolated metric (`metricsKey.glyphLevelByDefault`).
 22. **Vertical kerning export.** **Answered (release notes):** the reference exports vertical
-    kerning, static and variable (builds 3117, 3119, 3120). FontCraft writes the
+    kerning, static and variable (builds 3117, 3119, 3120). GlyphCraft writes the
     vertical pairs as one `vkrn` lookup of y advances (`crates/features/src/kern.rs`,
     `kerning.verticalGroups`). The oracles write none, so the tests read the GPOS itself. Which
     scripts the reference gives the feature is open.
@@ -506,7 +506,7 @@ step in `observe`.
     Code change once observed: `check` in `crates/spacing/src/sync.rs`
     (`spacing.listOutOfSyncMetrics`).
 24. **Writing direction of the Kerning window.** **Answered in part (release notes, build 3807):**
-    the window has its own control. FontCraft's control follows the Edit View tab until a direction is
+    the window has its own control. GlyphCraft's control follows the Edit View tab until a direction is
     chosen in it (`window.kerning`). **Open:** whether the reference's control follows the tab, and
     whether choosing a direction there changes the tab's.
 25. **Show All Glyphs.** **Answered in part (release notes, builds 3312 and 3820):** spaces go

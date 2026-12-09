@@ -20,8 +20,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use fontcraft_model::plist::{Array, Dict, Number, Str, Value};
-use fontcraft_model::{Font, Resolved, ResolvedGlyph};
+use glyphcraft_model::plist::{Array, Dict, Number, Str, Value};
+use glyphcraft_model::{Font, Resolved, ResolvedGlyph};
 use write_fonts::tables::glyf::Bbox;
 use write_fonts::tables::layout::builders::CoverageTableBuilder;
 use write_fonts::tables::math::{
@@ -295,7 +295,7 @@ impl GlyphVariants {
 
 /// The constants a master stores, by name, in stored order; unknown names and values that are
 /// not numbers are left out. `None` when the master has no constants key.
-pub fn stored_constants(data: &fontcraft_model::UserData) -> Option<Vec<(String, f64)>> {
+pub fn stored_constants(data: &glyphcraft_model::UserData) -> Option<Vec<(String, f64)>> {
     let d = data.get(CONSTANTS_KEY)?.as_dict();
     Some(
         d.map(|d| {
@@ -316,7 +316,7 @@ pub fn is_extended_shape(font: &Font, master: &str, glyph: &str) -> bool {
             .ok()
             .and_then(|m| m.user_data.get(EXTENDED_SHAPE_KEY))
             .and_then(Value::as_array)
-            .is_some_and(|a| a.items.iter().take(fontcraft_model::MAX_GLYPHS).any(|v| v.as_str() == Some(glyph)))
+            .is_some_and(|a| a.items.iter().take(glyphcraft_model::MAX_GLYPHS).any(|v| v.as_str() == Some(glyph)))
 }
 
 /// A glyph's stored variants and assemblies: from its user data, else from its master layer's

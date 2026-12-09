@@ -1,7 +1,7 @@
 //! Strokes, masks and shape order as the compiler reads them (`docs/spec/03a-edit-view-drawing.md`
 //! §§ 17–18, `compositing.shapesCombineInOrder`): a layer's outline is its shapes taken in order,
 //! each stroked path expanded to its stroke outline and each mask applied to the shapes before it
-//! ([`fontcraft_pathops::composite`]). The editor's canvas draws the same outline.
+//! ([`glyphcraft_pathops::composite`]). The editor's canvas draws the same outline.
 //!
 //! A path's stroke and mask are drawing attributes ([`ShapeAttrs`]) stored as the source's format
 //! version states them; [`stroke_style`] and [`mask_mode`] read them. The axis a forced
@@ -15,13 +15,13 @@
 
 use std::collections::HashMap;
 
-use fontcraft_geom::{BezPath, PathEl, Point};
-use fontcraft_model::plist::Value as Plist;
-use fontcraft_model::{
+use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_model::plist::Value as Plist;
+use glyphcraft_model::{
     Component, Dimension, Family, Font, Glyph, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, ModelError, Resolved,
     Shape, ShapeAttrs, Target,
 };
-use fontcraft_pathops::{Cap, CapAxis, Join, LayerShape, MaskMode, StrokeStyle, composite};
+use glyphcraft_pathops::{Cap, CapAxis, Join, LayerShape, MaskMode, StrokeStyle, composite};
 
 /// The native extra key that holds the axis a path's axis-aligned caps are forced to (`x` or
 /// `y`); without it the cap picks the nearer axis.
@@ -131,14 +131,14 @@ pub fn resolve(font: &Font, target: &Target) -> Result<Resolved, ModelError> {
 
 /// The layer whose width, vertical width and vertical origin a compile of `layer` uses. For a
 /// master layer of a master that takes its metrics from another master
-/// ([`fontcraft_spacing::metrics_source`]), that is the glyph's layer of the other master when
+/// ([`glyphcraft_spacing::metrics_source`]), that is the glyph's layer of the other master when
 /// the glyph has one. Every other layer, intermediate layers included, keeps its own (fontc
 /// `glyphs2fontir/src/source.rs`).
 pub fn metrics_layer<'a>(font: &Font, glyph: &'a Glyph, layer: &'a Layer) -> &'a Layer {
     if !layer.is_master_layer() {
         return layer;
     }
-    match fontcraft_spacing::metrics_source(font, &layer.master) {
+    match glyphcraft_spacing::metrics_source(font, &layer.master) {
         Some(source) if source.id != layer.master => glyph.layer(&source.id).unwrap_or(layer),
         _ => layer,
     }
@@ -147,7 +147,7 @@ pub fn metrics_layer<'a>(font: &Font, glyph: &'a Glyph, layer: &'a Layer) -> &'a
 /// Gives each resolved glyph the advances of its [`metrics_layer`]. A vertical width or origin
 /// the linked layer does not state keeps the glyph's own, as fontc does.
 fn link_metrics(font: &Font, resolved: &mut Resolved) {
-    if fontcraft_spacing::metrics_source(font, &resolved.master).is_none_or(|s| s.id == resolved.master) {
+    if glyphcraft_spacing::metrics_source(font, &resolved.master).is_none_or(|s| s.id == resolved.master) {
         return;
     }
     for out in &mut resolved.glyphs {

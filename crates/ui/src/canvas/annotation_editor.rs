@@ -12,13 +12,13 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::text::TextField;
 use egui::{Pos2, Ui};
-use fontcraft_engine::model::LayerSide;
-use fontcraft_geom::Point;
-use fontcraft_tools::annotate::{Kind, hits};
+use glyphcraft_engine::model::LayerSide;
+use glyphcraft_geom::Point;
+use glyphcraft_tools::annotate::{Kind, hits};
 use serde_json::{Value, json};
 
 use super::overlays::OverlayWords;
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 /// Most lines the field shows at once.
 const MAX_LINES: usize = 12;
@@ -49,7 +49,7 @@ pub struct NoteEdit {
 }
 
 /// After a tool's command ran: a text note the Text Annotation tool added opens its field.
-pub fn after_tool_run(app: &mut FontCraftApp, id: &str, params: &Value) {
+pub fn after_tool_run(app: &mut GlyphCraftApp, id: &str, params: &Value) {
     if id != "annotation.add" || params.get("type").and_then(Value::as_str) != Some("text") || app.tools.toolbox.base_id() != "annotationText" {
         return;
     }
@@ -72,14 +72,14 @@ pub fn after_tool_run(app: &mut FontCraftApp, id: &str, params: &Value) {
         new: true,
         added_at: app.session.active().map(|d| (d.id, d.revision)),
         position: [a.x, a.y],
-        width: fontcraft_tools::annotate::text_width(a),
+        width: glyphcraft_tools::annotate::text_width(a),
         open: true,
         done: None,
     });
 }
 
 /// A double-click at `pos` (font units) with an annotation tool on a text note opens its field.
-pub fn double_click(app: &mut FontCraftApp, pos: Point) {
+pub fn double_click(app: &mut GlyphCraftApp, pos: Point) {
     if !app.tools.toolbox.base_id().starts_with("annotation") {
         return;
     }
@@ -102,7 +102,7 @@ pub fn double_click(app: &mut FontCraftApp, pos: Point) {
         new: false,
         added_at: None,
         position: [a.x, a.y],
-        width: fontcraft_tools::annotate::text_width(a),
+        width: glyphcraft_tools::annotate::text_width(a),
         open: true,
         done: None,
     });
@@ -145,7 +145,7 @@ pub fn plan(note: &NoteEdit, commit: bool, revision: Option<(u64, u64)>) -> Vec<
 }
 
 /// Finishes the note whose field closed. Runs in `drain`'s pass, after the messages.
-pub fn finish(app: &mut FontCraftApp) {
+pub fn finish(app: &mut GlyphCraftApp) {
     let Some(commit) = app.overlays.note.as_ref().and_then(|n| n.done) else { return };
     let Some(note) = app.overlays.note.take() else { return };
     let revision = app.session.active().map(|d| (d.id, d.revision));

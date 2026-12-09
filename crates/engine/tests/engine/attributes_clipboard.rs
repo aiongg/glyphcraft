@@ -2,8 +2,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_model::{Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_model::{Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -85,8 +85,8 @@ fn a_nodes_type_and_name_go_onto_nodes_and_bad_text_changes_nothing() {
     assert!(path(&s, 1).info.attrs.is_empty(), "the path's attributes stay");
 
     let before = s.font().unwrap().glyph("A").unwrap().clone();
-    let wide = json!({"format": "fontcraft-attributes", "version": 1, "path": {"stroke_width": 1e300}}).to_string();
-    let name = json!({"format": "fontcraft-attributes", "version": 1, "node": {"smooth": true, "name": "a".repeat(1000)}}).to_string();
+    let wide = json!({"format": "glyphcraft-attributes", "version": 1, "path": {"stroke_width": 1e300}}).to_string();
+    let name = json!({"format": "glyphcraft-attributes", "version": 1, "node": {"smooth": true, "name": "a".repeat(1000)}}).to_string();
     for text in ["", "{}", "words", &wide, &name] {
         assert!(s.execute("edit.pasteAttributes", &json!({"glyph": "A", "points": [[1, 1]], "text": text})).is_err(), "{text}");
     }

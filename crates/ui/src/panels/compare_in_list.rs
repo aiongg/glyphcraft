@@ -17,7 +17,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::table::Table;
 use egui::Ui;
-use fontcraft_engine::cmd::encodings::COMPARE_PROPERTIES;
+use glyphcraft_engine::cmd::encodings::COMPARE_PROPERTIES;
 use serde_json::{Value, json};
 
 use crate::app::Msg;
@@ -26,23 +26,23 @@ use crate::app::models::compare_list::{CompareListModel, CompareListRow};
 craft::ui::words! {
     /// The words of the Compare Fonts in List panel.
     pub struct CompareInListWords {
-        property: "fontcraftCompareInList.property" = "Property";
-        width: "fontcraftCompareInList.width" = "Width";
-        lsb: "fontcraftCompareInList.lsb" = "Left Sidebearing";
-        rsb: "fontcraftCompareInList.rsb" = "Right Sidebearing";
-        nodes: "fontcraftCompareInList.nodes" = "Nodes";
-        paths: "fontcraftCompareInList.paths" = "Paths";
-        components: "fontcraftCompareInList.components" = "Components";
-        anchors: "fontcraftCompareInList.anchors" = "Anchors";
-        unicodes: "fontcraftCompareInList.unicodes" = "Unicode";
-        only_differences: "fontcraftCompareInList.onlyDifferences" = "Only Differences";
-        table: "fontcraftCompareInList.table" = "Glyphs across the fonts";
-        glyph: "fontcraftCompareInList.glyph" = "Glyph";
-        no_value: "fontcraftCompareInList.noValue" = "–";
-        no_rows: "fontcraftCompareInList.noRows" = "No glyph to list.";
-        closed: "fontcraftCompareInList.closed" = "The compared fonts are closed.";
-        of: "fontcraftCompareInList.of" = "of";
-        listed: "fontcraftCompareInList.listed" = "glyphs are listed.";
+        property: "glyphcraftCompareInList.property" = "Property";
+        width: "glyphcraftCompareInList.width" = "Width";
+        lsb: "glyphcraftCompareInList.lsb" = "Left Sidebearing";
+        rsb: "glyphcraftCompareInList.rsb" = "Right Sidebearing";
+        nodes: "glyphcraftCompareInList.nodes" = "Nodes";
+        paths: "glyphcraftCompareInList.paths" = "Paths";
+        components: "glyphcraftCompareInList.components" = "Components";
+        anchors: "glyphcraftCompareInList.anchors" = "Anchors";
+        unicodes: "glyphcraftCompareInList.unicodes" = "Unicode";
+        only_differences: "glyphcraftCompareInList.onlyDifferences" = "Only Differences";
+        table: "glyphcraftCompareInList.table" = "Glyphs across the fonts";
+        glyph: "glyphcraftCompareInList.glyph" = "Glyph";
+        no_value: "glyphcraftCompareInList.noValue" = "–";
+        no_rows: "glyphcraftCompareInList.noRows" = "No glyph to list.";
+        closed: "glyphcraftCompareInList.closed" = "The compared fonts are closed.";
+        of: "glyphcraftCompareInList.of" = "of";
+        listed: "glyphcraftCompareInList.listed" = "glyphs are listed.";
     }
 }
 
@@ -175,13 +175,13 @@ mod tests {
     use craft::ui::contract::Tracked;
     use craft::ui::runtime::commands::CommandRef;
     use craft::ui::testing::Fixture;
-    use fontcraft_engine::Session;
-    use fontcraft_engine::model::Font;
+    use glyphcraft_engine::Session;
+    use glyphcraft_engine::model::Font;
     use serde_json::{Value, json};
 
     use super::{Props, show};
     use crate::app::models::compare_list::{CompareListModel, CompareListRow};
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
     fn shell(id: &str, params: Value) -> Msg {
         Msg::Shell(CommandRef::with_params(id, params))
@@ -226,7 +226,7 @@ mod tests {
         other.glyph_mut("A").unwrap().layers[0].width = 640.0;
         session.add_document(other, None).unwrap();
         session.execute("document.activate", &json!({"index": 0})).unwrap();
-        let mut app = FontCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
 
         app.run_now(shell("font.compareInTable", json!({"fonts": [0, 1]})), false).unwrap();
         assert!(crate::shell::compare_in_list::shows(&app));

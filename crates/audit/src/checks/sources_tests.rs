@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Array, Number, Value};
-use fontcraft_model::{Axis, AxisRange, Family, Font, Glyph, Layer, Master, SourceFormat};
+use glyphcraft_model::plist::{Array, Number, Value};
+use glyphcraft_model::{Axis, AxisRange, Family, Font, Glyph, Layer, Master, SourceFormat};
 
 use crate::services::{AuditServices, SourceFileIssue, SourceFileProblem, Unavailable};
 use crate::{AuditContext, Config, LayerReport, NoServices, Severity, SourceCtx, audit_source, find};

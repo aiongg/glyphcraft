@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_compile::{Flavour as CompileFlavour, Options, compile};
-use fontcraft_model::{Anchor, Component, Font, Path, Shape};
+use glyphcraft_compile::{Flavour as CompileFlavour, Options, compile};
+use glyphcraft_model::{Anchor, Component, Font, Path, Shape};
 use read_fonts::types::{GlyphId, GlyphId16, Tag};
 use read_fonts::{FontRef, TableProvider};
 use write_fonts::from_obj::ToOwnedTable;

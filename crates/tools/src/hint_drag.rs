@@ -23,8 +23,8 @@
 //! of that column, beside the middle of the hint. The markers of vertical hints stand in a row
 //! the same distance below the master's descender, their badges below that row.
 
-use fontcraft_geom::Point;
-use fontcraft_model::Shape;
+use glyphcraft_geom::Point;
+use glyphcraft_model::Shape;
 use serde_json::{Map, Value, json};
 
 use crate::event::{Key, KeyEvent, PointerEvent};
@@ -565,7 +565,7 @@ impl HintDrag {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::{Component, Layer, Path};
+    use glyphcraft_model::{Component, Layer, Path};
 
     use super::*;
     use crate::View;

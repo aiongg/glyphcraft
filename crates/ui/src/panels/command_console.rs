@@ -44,25 +44,25 @@ craft::ui::words! {
     /// The words of the Command Console.
     pub struct ConsoleWords {
         /// The button that empties the pane.
-        clear: "fontcraftConsole.clear" = "Clear";
+        clear: "glyphcraftConsole.clear" = "Clear";
         /// The button that copies the pane's text.
-        copy: "fontcraftConsole.copy" = "Copy";
+        copy: "glyphcraftConsole.copy" = "Copy";
         /// The log pane's name.
-        log: "fontcraftConsole.log" = "Command Log";
+        log: "glyphcraftConsole.log" = "Command Log";
         /// The pane with nothing in it.
-        empty: "fontcraftConsole.empty" = "No commands run yet";
+        empty: "glyphcraftConsole.empty" = "No commands run yet";
         /// The input line's name.
-        input: "fontcraftConsole.input" = "Command";
+        input: "glyphcraftConsole.input" = "Command";
         /// The input line's placeholder.
-        placeholder: "fontcraftConsole.placeholder" = "command {parameters}, or run --cmd ID --params JSON";
+        placeholder: "glyphcraftConsole.placeholder" = "command {parameters}, or run --cmd ID --params JSON";
         /// The macro editor's name.
-        editor: "fontcraftConsole.editor" = "Macro";
-        run_all: "fontcraftConsole.runAll" = "Run All";
-        run_selection: "fontcraftConsole.runSelection" = "Run Selection";
-        open: "fontcraftConsole.open" = "Open…";
-        save: "fontcraftConsole.save" = "Save…";
-        record: "fontcraftConsole.record" = "Record";
-        stop: "fontcraftConsole.stop" = "Stop";
+        editor: "glyphcraftConsole.editor" = "Macro";
+        run_all: "glyphcraftConsole.runAll" = "Run All";
+        run_selection: "glyphcraftConsole.runSelection" = "Run Selection";
+        open: "glyphcraftConsole.open" = "Open…";
+        save: "glyphcraftConsole.save" = "Save…";
+        record: "glyphcraftConsole.record" = "Record";
+        stop: "glyphcraftConsole.stop" = "Stop";
     }
 }
 
@@ -152,7 +152,7 @@ struct LogTail {
 /// The log of lines run. While its last row is in view, a row added scrolls the log to it; scrolled up, the log stays
 /// where it is. Only a log longer than its `rows` scrolls itself: a shorter one asks nothing of the panel body's scroll.
 fn command_log(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, rows: u16) {
-    let tail_id = ui.scope_id().with("fontcraftConsole.logTail");
+    let tail_id = ui.scope_id().with("glyphcraftConsole.logTail");
     let tail = ui.ctx().data(|data| data.get_temp::<LogTail>(tail_id)).unwrap_or(LogTail { rows: 0, at_end: true, following: true });
     let count = model.lines.len();
     let mut list = List::new(words.log.clone()).empty(words.empty.clone()).max_rows(rows);
@@ -174,7 +174,7 @@ fn editor(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, sent: &mut Ve
         .lines(EDITOR_LINES)
         .sizing(Sizing::FillWidth)
         .limit(MAX_EDITOR_BYTES)
-        .id_salt("fontcraftConsole.editor")
+        .id_salt("glyphcraftConsole.editor")
         .show(ui);
     if let Some(text) = out.events.value()
         && **text != model.editor

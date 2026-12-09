@@ -1,7 +1,7 @@
 //! The Info box's interpolation curve part (M9.32, rows `infoBox.higherOrderInterpolation` and `hoi.timingGraph`): for
 //! the one selected node, the curve it follows along one axis span, its knobs in glyph coordinates, and the timing graph:
 //! the share of the curve's length the node has travelled at each point of its span
-//! (`fontcraft_interp::hoi::timing_graph`). A linear node moves at constant speed and gives the diagonal.
+//! (`glyphcraft_interp::hoi::timing_graph`). A linear node moves at constant speed and gives the diagonal.
 //!
 //! The span is the node's layer and the next layer up along the axis. The axis is the first of the node's curves with a
 //! layer above it, else the first font axis with one. While a knob is picked with the Higher-Order Interpolation tool
@@ -13,11 +13,11 @@
 use std::collections::BTreeSet;
 
 use craft::ui::contract::PlainData;
-use fontcraft_engine::interp::hoi::{Span, auto_center, handles, neighbour_layer, node_span, position, rotation_center, timing_graph};
-use fontcraft_engine::interp::{Designspace, GlyphSources};
-use fontcraft_engine::model::{Font, Glyph, HoiCurve, HoiDirection, Layer, Path, Shape};
-use fontcraft_geom::Point;
-use fontcraft_tools::hoi::{HoiMarks, Kind, Knob, MAX_NODES, Span as Mark, Toward};
+use glyphcraft_engine::interp::hoi::{Span, auto_center, handles, neighbour_layer, node_span, position, rotation_center, timing_graph};
+use glyphcraft_engine::interp::{Designspace, GlyphSources};
+use glyphcraft_engine::model::{Font, Glyph, HoiCurve, HoiDirection, Layer, Path, Shape};
+use glyphcraft_geom::Point;
+use glyphcraft_tools::hoi::{HoiMarks, Kind, Knob, MAX_NODES, Span as Mark, Toward};
 
 use crate::app::ViewState;
 
@@ -240,7 +240,7 @@ fn describe(curve: Option<&HoiCurve>, span: &Span) -> HoiBox {
 mod tests {
     use std::collections::BTreeSet;
 
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::{Value, json};
 
     use super::hoi_of;

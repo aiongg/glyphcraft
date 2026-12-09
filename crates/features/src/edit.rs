@@ -35,7 +35,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use fontcraft_fea::MAX_NESTING_DEPTH;
+use glyphcraft_fea::MAX_NESTING_DEPTH;
 
 use crate::MAX_ENTRY_BYTES;
 use crate::source_map::EntryDiagnostic;
@@ -1155,7 +1155,7 @@ fn statement_body(code: &str, marks: &[Highlight], first: usize, end: usize, ins
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
 
-    use fontcraft_fea::{CompileRequest, GlyphOrder, VirtualFiles};
+    use glyphcraft_fea::{CompileRequest, GlyphOrder, VirtualFiles};
 
     use super::*;
     use crate::source_map::{EntryKind, EntryRange, EntryRef};
@@ -1170,7 +1170,7 @@ mod tests {
     fn diagnostics(code: &str) -> Vec<EntryDiagnostic> {
         let files = VirtualFiles::new("features.fea", code).unwrap();
         let order = GlyphOrder::new(glyphs()).unwrap();
-        match fontcraft_fea::compile(&CompileRequest::new(&files, &order)) {
+        match glyphcraft_fea::compile(&CompileRequest::new(&files, &order)) {
             Ok(_) => Vec::new(),
             Err(found) => found
                 .into_iter()

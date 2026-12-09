@@ -17,8 +17,8 @@ use super::bitmap_strikes::{MAX_CALL_RASTER_PIXELS, RasterBudget, StrikeSpec, ra
 use super::{CommandSpec, cmd, has_doc};
 use crate::params::{Params, TargetKind};
 use crate::{Result, Session};
-use fontcraft_model::Font;
-use fontcraft_model::strike::{self, BitmapReference, BitmapStrike, StrikeGlyph, StrikeProperty, StrikeValue};
+use glyphcraft_model::Font;
+use glyphcraft_model::strike::{self, BitmapReference, BitmapStrike, StrikeGlyph, StrikeProperty, StrikeValue};
 
 /// Most pixels one `bitmap.setPixels` call lists.
 const MAX_SET_PIXELS: usize = 1 << 20;

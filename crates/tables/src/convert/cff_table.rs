@@ -3,7 +3,7 @@
 //! Copyright (c) 2017 Just van Rossum and contributors), written anew.
 //!
 //! Both directions work on charstrings with every subroutine call expanded
-//! (`fontcraft_cff::subr::desubroutinize_table`); the caller subroutinises the result again.
+//! (`glyphcraft_cff::subr::desubroutinize_table`); the caller subroutinises the result again.
 //! The DICT, INDEX and FDSelect readers follow the hint remover's (`dehint/cff.rs`).
 //!
 //! | Direction | Charstrings | DICTs |
@@ -69,8 +69,8 @@ fn in_glyph(e: TablesError, gid: usize) -> TablesError {
     }
 }
 
-pub(crate) fn subr_error(e: fontcraft_cff::subr::SubrError) -> TablesError {
-    use fontcraft_cff::subr::SubrError;
+pub(crate) fn subr_error(e: glyphcraft_cff::subr::SubrError) -> TablesError {
+    use glyphcraft_cff::subr::SubrError;
     match e {
         SubrError::Invalid(m) => TablesError::Invalid(format!("the CFF data is damaged: {m}")),
         SubrError::Unsupported(m) => TablesError::Unsupported(m),
@@ -866,7 +866,7 @@ impl Programs {
 /// The table with every subroutine call expanded, and what is left of `limit` once its bytes
 /// are charged.
 fn expand(table: &[u8], cff2: bool, limit: usize) -> Result<(Vec<u8>, CharstringMemory)> {
-    let expanded = fontcraft_cff::subr::desubroutinize_table_within(table, cff2, limit).map_err(subr_error)?;
+    let expanded = glyphcraft_cff::subr::desubroutinize_table_within(table, cff2, limit).map_err(subr_error)?;
     let mut memory = CharstringMemory::new(limit);
     memory.charge(expanded.len())?;
     Ok((expanded, memory))
@@ -1011,8 +1011,8 @@ fn encode_parts<T: Copy + Into<i64>>(code: u16, args: &[T], mask: &[u8], out: &m
 /// An unhinted charstring that draws `path`: the width operand first when given, then
 /// `rmoveto`, `rlineto` and `rrcurveto`, and `endchar` in CFF (CFF2 has none). Coordinates are
 /// kept to 16.16 fixed point; whole numbers are written as integers.
-pub(crate) fn path_charstring(width: Option<i64>, path: &[fontcraft_cff::PathOp], cff2: bool) -> Result<Vec<u8>> {
-    use fontcraft_cff::PathOp;
+pub(crate) fn path_charstring(width: Option<i64>, path: &[glyphcraft_cff::PathOp], cff2: bool) -> Result<Vec<u8>> {
+    use glyphcraft_cff::PathOp;
     let fixed = |v: f64| -> Result<i64> {
         let f = (v * ONE as f64).round();
         if !f.is_finite() || f.abs() > f64::from(i32::MAX) {
@@ -1597,7 +1597,7 @@ pub(super) fn cff2_to_cff(cff2: &[u8], advances: &[u16], names: Option<&[String]
     let parts =
         Parts { cff2: false, name: latin1(name), strings: strings.items, top, charset: Some(charset), fd_select, charstrings, font_dicts, privates };
     let table = parts.write()?;
-    let (table, _) = fontcraft_cff::subr::optimize_widths_table(&table).map_err(subr_error)?;
+    let (table, _) = glyphcraft_cff::subr::optimize_widths_table(&table).map_err(subr_error)?;
     Ok((table, keyed_by_name.is_some()))
 }
 
@@ -1613,7 +1613,7 @@ pub(super) struct SeacCall {
 }
 
 /// `table`, a name-keyed `CFF ` table of one font without subroutines or a custom encoding (as
-/// `fontcraft_cff::build` writes it), with the charstrings of the glyphs `seac` names replaced
+/// `glyphcraft_cff::build` writes it), with the charstrings of the glyphs `seac` names replaced
 /// by `[width] adx ady base accent endchar`, the width written when it is not `default_width`.
 /// The table is laid out again, since the CharStrings INDEX changes length.
 pub(super) fn with_seac(table: &[u8], seac: &[(usize, SeacCall)], default_width: i64, nominal_width: i64) -> Result<Vec<u8>> {

@@ -24,10 +24,10 @@
 //!   gets no table (fontc writes the axes without values when every setting turns it off).
 //! - Italic Style Linking forces or removes the link on the `ital` axis (fontc ignores it).
 
-use fontcraft_interp::Designspace;
-use fontcraft_interp::error::{MAX_AXES, MAX_INSTANCES};
-use fontcraft_model::axes::{Mapping, design_value, mapping, range};
-use fontcraft_model::{Font, Instance, Params, param_flag};
+use glyphcraft_interp::Designspace;
+use glyphcraft_interp::error::{MAX_AXES, MAX_INSTANCES};
+use glyphcraft_model::axes::{Mapping, design_value, mapping, range};
+use glyphcraft_model::{Font, Instance, Params, param_flag};
 use write_fonts::tables::stat::{AxisRecord, AxisValue, AxisValueTableFlags, Stat};
 use write_fonts::types::{Fixed, NameId, Tag};
 
@@ -211,7 +211,7 @@ fn setting_flag(font: &Font, setting: Option<&Instance>, name: &str) -> Option<b
 /// Every axis of the font in user coordinates. An axis the designspace has takes its range and
 /// map from there; one a variable font setting dropped sits at the origin's value.
 fn source_axes(font: &Font, designspace: &Designspace) -> Result<Vec<SourceAxis>, CompileError> {
-    let origin = designspace.origin().and_then(|m| font.masters.get(m.index)).or_else(|| fontcraft_model::axes::origin(font));
+    let origin = designspace.origin().and_then(|m| font.masters.get(m.index)).or_else(|| glyphcraft_model::axes::origin(font));
     font.axes
         .iter()
         .take(MAX_AXES)
@@ -511,8 +511,8 @@ fn strip_italic(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::plist::{Dict, Number, Value};
-    use fontcraft_model::{Axis, AxisLabel, Master, Param};
+    use glyphcraft_model::plist::{Dict, Number, Value};
+    use glyphcraft_model::{Axis, AxisLabel, Master, Param};
     use std::sync::Arc;
 
     use skrifa::raw::tables::stat::AxisValue as ReadAxisValue;

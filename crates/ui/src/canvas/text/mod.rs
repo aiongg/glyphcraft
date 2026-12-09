@@ -29,14 +29,14 @@ pub mod paint;
 pub mod tokens;
 pub mod tool;
 
-use fontcraft_engine::model::{Font, Master};
-use fontcraft_textlayout::{Direction, Item, KerningMode, Text};
+use glyphcraft_engine::model::{Font, Master};
+use glyphcraft_textlayout::{Direction, Item, KerningMode, Text};
 use serde_json::{Map, Value, json};
 
-use crate::app::{FontCraftApp, ViewState};
+use crate::app::{GlyphCraftApp, ViewState};
 use crate::shell::masters::{self, LayersView};
 
-/// The id of the Text tool (`fontcraft_tools::TOOLS`), which stands for text mode.
+/// The id of the Text tool (`glyphcraft_tools::TOOLS`), which stands for text mode.
 pub const TEXT_TOOL: &str = "text";
 
 /// The direction the edit view lays its text out in.
@@ -151,14 +151,14 @@ impl EditText {
     /// The master item `index` shows its glyph in.
     pub fn item_master<'f>(&self, font: &'f Font, layers: &LayersView, index: usize) -> Option<&'f Master> {
         let tab = masters::current_master(font, layers)?;
-        fontcraft_textlayout::item_master(font, &tab.id, &self.text, Some(&layers.layers), index)
+        glyphcraft_textlayout::item_master(font, &tab.id, &self.text, Some(&layers.layers), index)
     }
 
     /// The master whose kerning the line shows between the items `first` and `second`, and the kerning keys and the Info
     /// box edit: that of both items, else the tab's.
     pub fn pair_master<'f>(&self, font: &'f Font, layers: &LayersView, first: usize, second: usize) -> Option<&'f Master> {
         let tab = masters::current_master(font, layers)?;
-        fontcraft_textlayout::kerning_master(font, &tab.id, &self.text, Some(&layers.layers), first, second)
+        glyphcraft_textlayout::kerning_master(font, &tab.id, &self.text, Some(&layers.layers), first, second)
     }
 
     /// The glyphs the text selection shows, each once, in text order and at most `limit`; empty with only a cursor.
@@ -294,7 +294,7 @@ pub fn display(view: &ViewState) -> crate::canvas::Display {
 }
 
 /// Lays the text out in `direction`: a tab opened for a kerning pair takes the direction of the pair.
-pub(crate) fn set_direction(app: &mut FontCraftApp, direction: Direction) {
+pub(crate) fn set_direction(app: &mut GlyphCraftApp, direction: Direction) {
     if let Some(writing) = WritingDirection::ALL.into_iter().find(|w| w.layout() == direction) {
         app.view.text.direction = writing;
         app.view.text.touch();
@@ -303,7 +303,7 @@ pub(crate) fn set_direction(app: &mut FontCraftApp, direction: Direction) {
 
 /// Makes the text show the shown glyph: an empty text, or one whose current glyph is another, becomes that glyph
 /// alone, the cursor before it. Entering text mode does this.
-pub fn hold_shown_glyph(app: &mut FontCraftApp) {
+pub fn hold_shown_glyph(app: &mut GlyphCraftApp) {
     let Ok(font) = app.session.font() else { return };
     let Some(shown) = crate::canvas::tools::edited_glyph(font, &app.view).map(str::to_string) else { return };
     if shows_text(font, &app.view) {
@@ -321,7 +321,7 @@ pub fn hold_shown_glyph(app: &mut FontCraftApp) {
 
 /// After `drain`: puts the Text tool in the active-tool slot while text mode is on and the tool bridge back when it
 /// ends; entering text mode makes the text hold the shown glyph.
-pub fn sync(app: &mut FontCraftApp) {
+pub fn sync(app: &mut GlyphCraftApp) {
     let on = text_mode(&app.view);
     if on == app.view.text.slot {
         return;
@@ -338,7 +338,7 @@ pub fn sync(app: &mut FontCraftApp) {
 
 /// After the projection: when the edited glyph moved to another place in the text, the canvas view moves with it,
 /// so the text stays where it was on screen; then a replaced text is fitted and the cursor kept in view.
-pub fn after_project(app: &mut FontCraftApp) {
+pub fn after_project(app: &mut GlyphCraftApp) {
     let model = &app.models.text;
     let now = model.edited_glyph.clone().filter(|_| model.shown).map(|g| (g, model.origin));
     let before = std::mem::replace(&mut app.view.text.origin, now.clone());
@@ -354,7 +354,7 @@ pub fn after_project(app: &mut FontCraftApp) {
 }
 
 /// After `editView.setText`: fits the new text in the canvas, when it holds several glyphs and the canvas has drawn.
-fn fit_text(app: &mut FontCraftApp) {
+fn fit_text(app: &mut GlyphCraftApp) {
     if !app.view.text.fit_pending || !app.view.canvas.rect.is_positive() {
         return;
     }
@@ -367,7 +367,7 @@ fn fit_text(app: &mut FontCraftApp) {
 
 /// In text mode, after the text or the cursor changed: scrolls the canvas sideways, when the cursor left it, so the
 /// cursor is back inside, the fit margin from the edge. The zoom stays.
-fn keep_cursor_in_view(app: &mut FontCraftApp) {
+fn keep_cursor_in_view(app: &mut GlyphCraftApp) {
     let revision = app.view.text.revision;
     if app.view.text.followed == revision {
         return;
@@ -429,7 +429,7 @@ fn edited_item_layer(font: &Font, view: &ViewState) -> Option<(String, String)> 
 
 /// Makes the edited text item's own layer the active layer, or the glyph's shown layer again once no edited item has
 /// its own: after the cursor, the text or the shown glyph changed, before the tools read their target.
-pub fn sync_layer(app: &mut FontCraftApp) {
+pub fn sync_layer(app: &mut GlyphCraftApp) {
     masters::follow_deleted(app);
     let item = app.session.font().ok().and_then(|font| edited_item_layer(font, &app.view));
     if app.view.layers.item != item {
@@ -441,7 +441,7 @@ pub fn sync_layer(app: &mut FontCraftApp) {
 
 /// Gives the edited text item its own layer (`layers.select`, `view.selectMaster` on an item that has one), or takes
 /// it away.
-pub fn set_item_layer(app: &mut FontCraftApp, layer: Option<&str>) {
+pub fn set_item_layer(app: &mut GlyphCraftApp, layer: Option<&str>) {
     if let Some(at) = app.view.text.edited_index()
         && app.view.text.text.set_layer(at, layer)
     {
@@ -451,7 +451,7 @@ pub fn set_item_layer(app: &mut FontCraftApp, layer: Option<&str>) {
 }
 
 /// Gives items of the text their own layers (`layers.select` on a text selection).
-pub fn set_item_layers(app: &mut FontCraftApp, layers: &[(usize, String)]) {
+pub fn set_item_layers(app: &mut GlyphCraftApp, layers: &[(usize, String)]) {
     let mut changed = false;
     for (index, layer) in layers {
         changed |= app.view.text.text.set_layer(*index, Some(layer));
@@ -465,7 +465,7 @@ pub fn set_item_layers(app: &mut FontCraftApp, layers: &[(usize, String)]) {
 }
 
 /// Makes the shown glyph follow the text's current glyph, after a text command.
-pub fn follow(app: &mut FontCraftApp) {
+pub fn follow(app: &mut GlyphCraftApp) {
     if let Some(current) = app.view.text.current() {
         app.view.glyph = Some(current.to_string());
     }
@@ -475,7 +475,7 @@ pub fn follow(app: &mut FontCraftApp) {
 }
 
 /// The edit view's text as agents read it (`ui.inspect` → `editText`).
-pub fn reply(app: &FontCraftApp) -> Value {
+pub fn reply(app: &GlyphCraftApp) -> Value {
     let text = &app.view.text;
     let font = app.session.font().ok();
     let items: Vec<Value> = text
@@ -513,7 +513,7 @@ pub fn reply(app: &FontCraftApp) -> Value {
 }
 
 /// `ui.inspect`'s `editText` key.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     state.insert("editText".into(), reply(app));
 }
 

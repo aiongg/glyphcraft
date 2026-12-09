@@ -50,33 +50,33 @@ use craft_ext::ui::display::{PicturePointer, PointerOnPicture as _};
 use craft_ext::ui::runtime::access::{Drawn, listening, report};
 use craft_ext::ui::runtime::keys::region_claims;
 use egui::{Color32, Id, Pos2, Rect, Shape, Stroke, Ui, Vec2};
-use fontcraft_engine::fontinfo::target;
-use fontcraft_model::Font;
-use fontcraft_model::axes::{AXIS_MAPPINGS, mapping};
+use glyphcraft_engine::fontinfo::target;
+use glyphcraft_model::Font;
+use glyphcraft_model::axes::{AXIS_MAPPINGS, mapping};
 use serde_json::{Map, Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 
 craft::ui::words! {
     /// The words of the Axis Mappings dialog.
     pub struct AxisMappingsWords {
-        title: "fontcraftAxisMappings.title" = "Axis Mappings";
-        axes: "fontcraftAxisMappings.axes" = "Axes";
-        axis: "fontcraftAxisMappings.axis" = "Axis";
-        points: "fontcraftAxisMappings.points" = "Points";
-        point: "fontcraftAxisMappings.point" = "Point";
-        internal: "fontcraftAxisMappings.internal" = "Internal";
-        external: "fontcraftAxisMappings.external" = "External";
+        title: "glyphcraftAxisMappings.title" = "Axis Mappings";
+        axes: "glyphcraftAxisMappings.axes" = "Axes";
+        axis: "glyphcraftAxisMappings.axis" = "Axis";
+        points: "glyphcraftAxisMappings.points" = "Points";
+        point: "glyphcraftAxisMappings.point" = "Point";
+        internal: "glyphcraftAxisMappings.internal" = "Internal";
+        external: "glyphcraftAxisMappings.external" = "External";
         /// The fields of the selected point, named apart from the list's column headers.
-        internal_field: "fontcraftAxisMappings.internalField" = "Internal Coordinate";
-        external_field: "fontcraftAxisMappings.externalField" = "External Coordinate";
-        add: "fontcraftAxisMappings.add" = "+";
-        add_tip: "fontcraftAxisMappings.addTip" = "Add a point on the line after the selected one";
-        remove: "fontcraftAxisMappings.remove" = "−";
-        remove_tip: "fontcraftAxisMappings.removeTip" = "Delete the selected point";
-        graph: "fontcraftAxisMappings.graph" = "Mapping graph: internal coordinates across, external coordinates up";
-        no_axes: "fontcraftAxisMappings.noAxes" = "The font has no axes.";
+        internal_field: "glyphcraftAxisMappings.internalField" = "Internal Coordinate";
+        external_field: "glyphcraftAxisMappings.externalField" = "External Coordinate";
+        add: "glyphcraftAxisMappings.add" = "+";
+        add_tip: "glyphcraftAxisMappings.addTip" = "Add a point on the line after the selected one";
+        remove: "glyphcraftAxisMappings.remove" = "−";
+        remove_tip: "glyphcraftAxisMappings.removeTip" = "Delete the selected point";
+        graph: "glyphcraftAxisMappings.graph" = "Mapping graph: internal coordinates across, external coordinates up";
+        no_axes: "glyphcraftAxisMappings.noAxes" = "The font has no axes.";
     }
 }
 
@@ -157,7 +157,7 @@ pub struct AxisMappingsState {
     pub steps: Vec<Value>,
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     if !(p.is_null() || p.is_object()) {
         return Err(format!("{}: params must be a JSON object", command.id));
@@ -200,7 +200,7 @@ pub fn points(font: &Font, setting: Option<usize>, tag: &str) -> Vec<(f64, f64)>
         }
         None => font,
     };
-    let stored = fontcraft_engine::interp::params::axis_mappings(base).ok().and_then(|list| list.into_iter().find(|(t, _)| t == tag));
+    let stored = glyphcraft_engine::interp::params::axis_mappings(base).ok().and_then(|list| list.into_iter().find(|(t, _)| t == tag));
     match stored {
         Some((_, points)) => points,
         None => mapping(base, axis).into_pairs(),
@@ -212,7 +212,7 @@ fn points_json(points: &[(f64, f64)]) -> Value {
 }
 
 /// The `axisMappings` key of `ui.inspect`.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let st = &app.view.axis_mappings;
     let value = match app.session.font() {
         Ok(font) if st.open => {
@@ -243,7 +243,7 @@ fn text<'p>(p: &'p Value, key: &str) -> Result<Option<&'p str>, String> {
     }
 }
 
-fn show_dialog(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn show_dialog(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if let Some(d) = &app.dialogs.open {
         return Err(format!("the dialog `{}` is open: confirm or cancel it first", d.title));
     }
@@ -289,7 +289,7 @@ fn with_step(steps: &[Value], step: Value) -> Vec<Value> {
     out
 }
 
-fn edit(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn edit(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let mut st = app.view.axis_mappings.clone();
     if !st.open {
         return Err("the Axis Mappings dialog is not open".into());
@@ -357,7 +357,7 @@ fn edit(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn close(app: &mut FontCraftApp, p: &Value) -> Result<(), String> {
+fn close(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if !app.view.axis_mappings.open {
         return Err("the Axis Mappings dialog is not open".into());
     }
@@ -405,7 +405,7 @@ pub struct AxisModel {
 
 impl AxisModel {
     /// The model of the open dialog; `None` while it is closed or without a document.
-    pub fn of(app: &FontCraftApp) -> Option<AxisModel> {
+    pub fn of(app: &GlyphCraftApp) -> Option<AxisModel> {
         let st = &app.view.axis_mappings;
         if !st.open {
             return None;
@@ -445,7 +445,7 @@ pub struct GraphDrag(Option<(usize, f64)>);
 impl AxisMappingsDialog {
     pub fn new(model: AxisModel) -> Self {
         AxisMappingsDialog {
-            id: dialog_id("fontcraftAxisMappings"),
+            id: dialog_id("glyphcraftAxisMappings"),
             model,
             outbox: Vec::new(),
             closing: false,
@@ -565,7 +565,7 @@ fn graph_keys(ui: &Ui, m: &AxisModel, sent: &mut Vec<Msg>) {
         chords.extend(moves.iter().map(|(chord, _, _)| *chord));
         chords.extend(REMOVE_KEYS.iter().map(|key| Chord::new(Mods::NONE, *key)));
     }
-    for chord in region_claims(ui.ctx(), Id::unique("fontcraftAxisMappings.arrows"), &chords) {
+    for chord in region_claims(ui.ctx(), Id::unique("glyphcraftAxisMappings.arrows"), &chords) {
         if let Some((_, across, up)) = moves.iter().find(|(c, _, _)| *c == chord) {
             sent.push(post_edit("axisMappings.nudgePoint", json!({"dInternal": across, "dExternal": up})));
         } else if let Some(key) = SELECT_KEYS.iter().find(|key| Chord::new(Mods::NONE, **key) == chord) {
@@ -632,7 +632,7 @@ fn point_list(ui: &mut Ui, words: &AxisMappingsWords, m: &AxisModel, sent: &mut 
             for (key, label) in [("internal", &words.internal_field), ("external", &words.external_field)] {
                 let value = selected.map(|(_, (external, internal))| if key == "internal" { internal } else { external });
                 let out =
-                    NumberField::new(label.clone(), Bind::given(value)).enabled(selected.is_some()).id_salt(("fontcraftAxisMappings", key)).show(ui);
+                    NumberField::new(label.clone(), Bind::given(value)).enabled(selected.is_some()).id_salt(("glyphcraftAxisMappings", key)).show(ui);
                 if let Some(Some(typed)) = out.edit.events.committed()
                     && typed.is_finite()
                     && let Some((at, _)) = selected
@@ -782,7 +782,7 @@ fn paint(painter: &egui::Painter, ink: Color32, rect: Rect, points: &[(f64, f64)
 }
 
 /// Opens, refreshes or closes the dialog to match [`AxisMappingsState`] and posts what the person did.
-pub fn run_dialog(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     // The document closed or the interaction ended under the dialog: nothing is left to edit.
     if app.view.axis_mappings.open && app.session.interaction() != Some(TITLE) {
         app.view.axis_mappings = AxisMappingsState::default();

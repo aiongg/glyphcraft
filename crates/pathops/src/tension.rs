@@ -19,7 +19,7 @@
 //! Curvature is compared by size: at an inflection (the far handles on opposite sides of the
 //! tangent) the two sides get curvatures of equal size and opposite sign.
 
-use fontcraft_geom::{CubicBez, Point, Vec2};
+use glyphcraft_geom::{CubicBez, Point, Vec2};
 
 /// Lengths and heights below this, in font units, count as zero.
 const EPS: f64 = 1e-9;

@@ -406,7 +406,7 @@ milestone = "M7"
 summary = "A custom parameter row edits its value with the control its kind calls for: a check box for yes or no, a number field, a text field, a field of several lines for a list, a menu for a value from a fixed list, check boxes for a list of such values, a menu of the font's masters for a parameter that names a master, and an Edit button for a value with a dialog of its own (OS/2 bits, PANOSE, TTFZones, TTFStems and the others). A value the parameter's check refuses is not stored, and the check's message shows under the row."
 ref = "Font Info › Font › Custom Parameters"
 status = "inferred"
-notes = "Not documented and not yet observed. M7 plan: M7.22, `crates/ui/src/panels/font_info/param_value.rs` and `rows.rs`; the editor of each row is chosen in `crates/ui/src/app/models/font_info.rs` from the catalogue's kind and value list. A typed value goes through the check of font.customParameters.set (`fontcraft_fontinfo::value::check`) before anything is sent, so the row and the command refuse the same values with the same words; a dictionary or localized value is checked as a whole when one of its fields changes. Every edit is one font.customParameters.set. A master's TTFZones and TTFStems rows open their editors with window.ttfZones and window.ttfStems on that master. M7.33: what a value names in the font comes from the parameter rows' `names` key (axis, master, glyph): an axis tag is a menu of the font's axes, Disable Masters check boxes for its masters, a parameter that names glyphs has an Edit button that opens a glyph picker, and a name the font lacks shows a warning under the row and is kept. gasp Table, meta Table and Name Table Entry are edited in a row table (crates/ui/src/dialogs/record_table.rs)."
+notes = "Not documented and not yet observed. M7 plan: M7.22, `crates/ui/src/panels/font_info/param_value.rs` and `rows.rs`; the editor of each row is chosen in `crates/ui/src/app/models/font_info.rs` from the catalogue's kind and value list. A typed value goes through the check of font.customParameters.set (`glyphcraft_fontinfo::value::check`) before anything is sent, so the row and the command refuse the same values with the same words; a dictionary or localized value is checked as a whole when one of its fields changes. Every edit is one font.customParameters.set. A master's TTFZones and TTFStems rows open their editors with window.ttfZones and window.ttfStems on that master. M7.33: what a value names in the font comes from the parameter rows' `names` key (axis, master, glyph): an axis tag is a menu of the font's axes, Disable Masters check boxes for its masters, a parameter that names glyphs has an Edit button that opens a glyph picker, and a name the font lacks shows a warning under the row and is kept. gasp Table, meta Table and Name Table Entry are edited in a row table (crates/ui/src/dialogs/record_table.rs)."
 guesses = [
   "Variable Font Origin, Get Hints From Master and Link Metrics With Master are menus of the font's masters that store the master's id; the reference app's row and the file it writes settle it.",
   "A refused value's message stays under its row until the next edit; the reference app with vendorID ABCDE settles it.",
@@ -432,7 +432,7 @@ ref = "Font Info › Font; Font Info › Exports; Font Info › Features › Nam
 status = "handbook"
 
 # ───────────────────────────── Font tab ─────────────────────────────
-notes = "Documented, not yet observed. glyphsLib expands `{{{key}}}` in font properties and in instance names and properties by looking the key up on its font or instance object; fontc 1.0.0 expands no tokens. FontCraft expands them through `fontinfo::tokens::expand`, which the compiler calls on the names of each export (M7.8) and `font.expandTextTokens` previews. M7 plan § 4: M7.13. A token that names nothing shows a warning under the row of the Exports tab that holds it, or in the tab's As Exported section when the font or the master holds it (M7.32)."
+notes = "Documented, not yet observed. glyphsLib expands `{{{key}}}` in font properties and in instance names and properties by looking the key up on its font or instance object; fontc 1.0.0 expands no tokens. GlyphCraft expands them through `fontinfo::tokens::expand`, which the compiler calls on the names of each export (M7.8) and `font.expandTextTokens` previews. M7 plan § 4: M7.13. A token that names nothing shows a warning under the row of the Exports tab that holds it, or in the tab's As Exported section when the font or the master holds it (M7.32)."
 
 [[panel]]
 id = "fontInfo.font"
@@ -614,7 +614,7 @@ milestone = "M7"
 summary = "New files start at 1000 UPM. The format allows 16 to 16384; the handbook warns that some applications misbehave above 3000, Adobe InDesign and Illustrator above 5000, that CFF glyph widths become unreliable beyond 4096 UPM, and that no point coordinate may exceed plus or minus 32768."
 ref = "Font Info › Font › Units per Em"
 status = "handbook"
-notes = "Documented, not yet observed. M7 plan § 4: M7.3. The messages come from fontcraft_fontinfo::warnings (M7.23): font.info.set returns them, and font.info.get lists those of the current value under `warnings` with field unitsPerEm, for the Font tab to show under the field. The handbook says beyond 4096, so 4096 itself gets only the 3000 caution."
+notes = "Documented, not yet observed. M7 plan § 4: M7.3. The messages come from glyphcraft_fontinfo::warnings (M7.23): font.info.set returns them, and font.info.get lists those of the current value under `warnings` with field unitsPerEm, for the Font tab to show under the field. The handbook says beyond 4096, so 4096 itself gets only the 3000 caution."
 guesses = [
   "font.info.set refuses values outside 16–16384 and returns a warning above 3000, above 4096 (glyph widths of CFF-flavoured fonts, given whatever the outline flavour) and above 5000; the reference app settles whether it warns at all.",
   "The Font tab shows each units-per-em warning under the Units per Em field while the value stands, not only right after an edit; typing 6000 in the reference app and reopening Font Info settles it.",
@@ -691,9 +691,9 @@ milestone = "M7"
 summary = "Export writes major.minor to head.fontRevision and builds name ID 5 as 'Version <major>.<minor>' followed by a semicolon and the exporting application's own name and build. A versionString parameter replaces the generated string; some applications require it to start with 'Version <major>.<minor>'."
 ref = "Font Info › Font › Version"
 status = "handbook"
-notes = "fontc 1.0.0 writes name ID 5 as `Version <major>.<minor, three digits>;fontc 1.0.0`, which matches the handbook's form; fontmake writes no suffix; Exports append `;FontCraft <version>` as the handbook and fontc do; the export commands' versionStamp option (default on) leaves it out, and the compiler library leaves it out unless asked. A stated version string gets no stamp. The oracle comparisons ignore both compilers' stamps (M7.8). A versionString parameter or property replaces the whole string, with `%d` templates filled."
+notes = "fontc 1.0.0 writes name ID 5 as `Version <major>.<minor, three digits>;fontc 1.0.0`, which matches the handbook's form; fontmake writes no suffix; Exports append `;GlyphCraft <version>` as the handbook and fontc do; the export commands' versionStamp option (default on) leaves it out, and the compiler library leaves it out unless asked. A stated version string gets no stamp. The oracle comparisons ignore both compilers' stamps (M7.8). A versionString parameter or property replaces the whole string, with `%d` templates filled."
 guesses = [
-  "The suffix is `;FontCraft <version>`, without a build number while FontCraft has none; an export from the reference app shows only its own form.",
+  "The suffix is `;GlyphCraft <version>`, without a build number while GlyphCraft has none; an export from the reference app shows only its own form.",
 ]
 observe = [
   "In font C (m7-export), export with versionString `Version %d.%03d;beta`, then with no versionString; read the exported TTF with ttx: note name ID 5 and head fontRevision in both.",
@@ -729,7 +729,7 @@ ref = "Font Info › Font › Creation Date"
 status = "handbook"
 
 # Axes
-notes = "Both oracles write head.created from the date and head.modified from the build time (fontc fontbe/src/head.rs, ufo2ft outlineCompiler.py), and FontCraft's compiler does too (M2, SOURCE_DATE_EPOCH or now); this departs from the handbook, which uses the date for both; the oracles decide compiler questions (docs/spec/40-compile.md § 4)."
+notes = "Both oracles write head.created from the date and head.modified from the build time (fontc fontbe/src/head.rs, ufo2ft outlineCompiler.py), and GlyphCraft's compiler does too (M2, SOURCE_DATE_EPOCH or now); this departs from the handbook, which uses the date for both; the oracles decide compiler questions (docs/spec/40-compile.md § 4)."
 
 [[command]]
 id = "font.axes.list"
@@ -1170,7 +1170,7 @@ milestone = "M9"
 summary = "Sheet shown by the Add Other Font entry of the masters plus menu, used to choose which masters of other open documents are copied into this font."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft: crates/ui/src/dialogs/interp/masters.rs, opened from Font Info › Masters › + › Add Other Font… or dialog.open {dialog: \"fontInfo.addOtherFont\"}. The masters are checkboxes labelled with the document and master names; OK runs font.master.addFromOtherFont once with the ticked masters, as one undo step."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/dialogs/interp/masters.rs, opened from Font Info › Masters › + › Add Other Font… or dialog.open {dialog: \"fontInfo.addOtherFont\"}. The masters are checkboxes labelled with the document and master names; OK runs font.master.addFromOtherFont once with the ticked masters, as one undo step."
 guesses = [
   "The list includes the masters of the active font as well as the other open fonts, as the handbook's wording says; opening the sheet in the reference app would show whether the active font is left out.",
 ]
@@ -1260,7 +1260,7 @@ milestone = "M7"
 summary = "Popover opened by clicking the master icon. Clicking a drawing picks it; typing a glyph name in the field uses that glyph of the font as the icon."
 ref = "Font Info › Masters › General"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft draws its own 25 icons in code (`crates/ui/src/panels/master_icons.rs`), a lowercase n at each weight and width, in a grid with weights down and widths across; no reference asset is used (ASSETS.md row). A glyph icon is drawn from the glyph's outline in that master. Corpus files store iconName values Bold, Light, SemiBold, Medium, Light_Condensed and Light_Extended."
+notes = "Documented, not yet observed. GlyphCraft draws its own 25 icons in code (`crates/ui/src/panels/master_icons.rs`), a lowercase n at each weight and width, in a grid with weights down and widths across; no reference asset is used (ASSETS.md row). A glyph icon is drawn from the glyph's outline in that master. Corpus files store iconName values Bold, Light, SemiBold, Medium, Light_Condensed and Light_Extended."
 guesses = [
   "A click on a built-in icon applies it to the selected masters and closes the picker; the glyph field applies on Use Glyph or Enter; how the reference app's popover closes settles it.",
   "The 25 built-in icons are five weights (Light, Regular, Medium, SemiBold, Bold) by five widths (Condensed, SemiCondensed, normal, SemiExtended, Extended), named `Weight` or `Weight_Width` as the corpus files spell them; the names the reference app writes for each icon of its picker settle the set.",
@@ -1618,7 +1618,7 @@ milestone = "M3"
 summary = "Edit View draws the master metrics as orange alignment lines while View > Show Metrics is on."
 ref = "Font Info › Masters › Metrics & Alignment Zones"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft (M3.43): the lines are the master's metrics as `fontcraft_model::shown_metrics` gives them for the edited glyph, with the per-script ascender, cap height and descender parameters and the small-cap height in place of the master's line; `guide.displayLines` returns the same lines."
+notes = "Documented, not yet observed. GlyphCraft (M3.43): the lines are the master's metrics as `glyphcraft_model::shown_metrics` gives them for the edited glyph, with the per-script ascender, cap height and descender parameters and the small-cap height in place of the master's line; `guide.displayLines` returns the same lines."
 
 [[behavior]]
 id = "fontInfo.zones.highlightAndHinting"
@@ -2314,7 +2314,7 @@ milestone = "M7"
 summary = "Style names outside ASCII letters, digits, spaces and simple punctuation are not safe everywhere; family plus style name longer than about 20 characters can fail in older systems, applications and printers. The remedy is abbreviated postscriptFontName and postscriptFullName values, and styleNames for Unicode names."
 ref = "Font Info › Exports › Style Name"
 status = "handbook"
-notes = "Documented, not yet observed. M7 plan § 4: M7.7. The messages come from fontcraft_fontinfo::warnings (M7.23): font.instance.set, font.instance.add and font.info.set (instance name) return them; font.instance.list, font.instance.get and font.info.get list each entry's under `warnings` with field styleName."
+notes = "Documented, not yet observed. M7 plan § 4: M7.7. The messages come from glyphcraft_fontinfo::warnings (M7.23): font.instance.set, font.instance.add and font.info.set (instance name) return them; font.instance.list, font.instance.get and font.info.get list each entry's under `warnings` with field styleName."
 guesses = [
   "font.instance.set and the Exports tab warn, without refusing, when the style name has characters outside ASCII letters, digits, spaces and hyphens, or when family and style name together exceed 20 characters without a postscriptFontName; the reference app settles whether it warns.",
   "An empty or all-space style name is refused by font.instance.set and font.instance.add; clearing the Style Name field in the reference app settles it.",
@@ -2330,7 +2330,7 @@ milestone = "M7"
 summary = "The weight class accepts typed values from 1 to 1000 (350 for a Semi Light, say) besides the nine standard steps, although values between the standard steps are refused by some applications. Neither class is bound to the range or the values of the weight or width axis."
 ref = "Font Info › Exports › Weight & Width"
 status = "handbook"
-notes = "Documented, not yet observed. M7 plan § 4: M7.7. The caution about other values comes from fontcraft_fontinfo::warnings (M7.23): font.instance.setWeightClass, font.instance.set, font.instance.add and font.info.set return it, and font.instance.list, font.instance.get and font.info.get list it under `warnings` with field weightClass."
+notes = "Documented, not yet observed. M7 plan § 4: M7.7. The caution about other values comes from glyphcraft_fontinfo::warnings (M7.23): font.instance.setWeightClass, font.instance.set, font.instance.add and font.info.set return it, and font.instance.list, font.instance.get and font.info.get list it under `warnings` with field weightClass."
 guesses = [
   "The commands accept every value from 1 to 1000 and warn about any outside 100, 200, … 900, 1000 included; a class an older source writes as a name, or none, gets no warning. Typing 350 and 1000 as a weight class in the reference app settles whether it warns.",
 ]
@@ -2345,7 +2345,7 @@ milestone = "M9"
 summary = "An instance whose coordinates lie inside the range covered by masters is interpolated; one outside is extrapolated. With masters at weight 40 and 120, weight 80 interpolates while 20 and 150 extrapolate."
 ref = "Font Info › Exports › Axes Coordinates"
 status = "handbook"
-notes = "fontmake does not extrapolate: ufo2ft's instantiator normalises the location with fontTools' `normalizeLocation`, which clamps to the axis range. FontCraft follows the handbook (docs/plans/M9.md § 7, question 6 (a), decided by the orchestrator on the owner's behalf): static instances outside the masters are extrapolated, named in the export report, and left out of variable fonts. The difference from fontmake is in docs/spec/40-compile.md § 4a."
+notes = "fontmake does not extrapolate: ufo2ft's instantiator normalises the location with fontTools' `normalizeLocation`, which clamps to the axis range. GlyphCraft follows the handbook (docs/plans/M9.md § 7, question 6 (a), decided by the orchestrator on the owner's behalf): static instances outside the masters are extrapolated, named in the export report, and left out of variable fonts. The difference from fontmake is in docs/spec/40-compile.md § 4a."
 guesses = [
   "Font Info › Exports shows the extrapolation warning, in the warning colour, under the Axes Coordinates of each selected instance beyond the masters, and the list entry is not marked; selecting an extrapolated instance in the reference app settles it.",
 ]
@@ -2361,7 +2361,7 @@ milestone = "M7"
 summary = "Style linking connects only fonts with an identical family name. All instances inherit the Font tab's family name unless they carry a familyNames field, and instances from different source files (a roman and an italic file) can share a family name and link to each other."
 ref = "Font Info › Exports › Style Linking"
 status = "handbook"
-notes = "Documented, not yet observed. M7 plan § 4: M7.7 (test over the compiled name tables of two linked instances). The message comes from fontcraft_fontinfo::warnings (M7.23): the linking commands return it, and font.instance.list, font.instance.get and font.info.get list it under `warnings` with field styleLinking, for the Exports tab to show under Style Linking. The Exports tab names the style-linked family, the exports linked in it and the entries that take the same style (M7.32)."
+notes = "Documented, not yet observed. M7 plan § 4: M7.7 (test over the compiled name tables of two linked instances). The message comes from glyphcraft_fontinfo::warnings (M7.23): the linking commands return it, and font.instance.list, font.instance.get and font.info.get list it under `warnings` with field styleLinking, for the Exports tab to show under Style Linking. The Exports tab names the style-linked family, the exports linked in it and the entries that take the same style (M7.32)."
 guesses = [
   "font.instance.setStyleLinking and font.instance.set link anyway but warn when the base instance named in the same file exports under another family name (its familyNames field); a base in another file is not checked. Linking two instances with different familyNames in the reference app settles whether it warns.",
 ]
@@ -2998,7 +2998,7 @@ milestone = "M8"
 summary = "Some entries can be generated but are not added by Update, among them the All class and the cpsp feature; the user adds them by hand and may then leave them automatic."
 ref = "Font Info › Features › Automatic Feature Code"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft treats the classes Uppercase, Lowercase and AllLetters as optional too (`autoClass.general`)."
+notes = "Documented, not yet observed. GlyphCraft treats the classes Uppercase, Lowercase and AllLetters as optional too (`autoClass.general`)."
 observe = [
   "In F1 (Latin features), add the class All by hand, then press Update: note All's content and whether Update keeps, refreshes or replaces it.",
 ]
@@ -3098,7 +3098,7 @@ milestone = "M8"
 summary = "Per-instance feature changes are made with the custom parameters Add, Remove and Replace for Prefix, Class and Feature. Automatic classes and features need no such parameters because they are regenerated for the glyph set of each instance."
 ref = "Font Info › Features › Export-Specific Features"
 status = "handbook"
-notes = "Documented, not yet observed. FontCraft (M8.31): the six Add and Replace parameters are edited in a monospaced field of several lines, coloured as the feature code editor colours code (crates/ui/src/panels/font_info/param_value.rs); completion is not there yet. With one instance selected in the Exports tab, the instance compile (font.features.compile with `instance`) runs on a worker while the tab shows (at once for an instance not compiled yet, half a second after the last edit otherwise; a result the font has moved past is dropped), and a parameter with an error shows an error icon and its first message, with the line in the parameter's code, under its field. Number values in the instance's code are those of the first master (or the master asked for), not interpolated at the instance's location."
+notes = "Documented, not yet observed. GlyphCraft (M8.31): the six Add and Replace parameters are edited in a monospaced field of several lines, coloured as the feature code editor colours code (crates/ui/src/panels/font_info/param_value.rs); completion is not there yet. With one instance selected in the Exports tab, the instance compile (font.features.compile with `instance`) runs on a worker while the tab shows (at once for an instance not compiled yet, half a second after the last edit otherwise; a result the font has moved past is dropped), and a parameter with an error shows an error icon and its first message, with the line in the parameter's code, under its field. Number values in the instance's code are those of the first master (or the master asked for), not interpolated at the instance's location."
 guesses = [
   "The Exports tab shows an error icon and the first message under a feature parameter whose code does not compile; the reference app may show the error only at export.",
   "An instance compile reads number values from the default master rather than at the instance's location.",
@@ -3232,7 +3232,7 @@ milestone = "M6"
 summary = "Disable Automatic Alignment switches off, for the whole font, both the automatic positioning of components and the automatic syncing of metrics in composite glyphs such as accented letters. Single components can instead be locked from the Edit View context menu, and a user setting applies the option to imported files."
 ref = "Font Info › Other Settings › Disable Automatic Alignment"
 status = "handbook"
-notes = "Documented, not yet observed. With the setting on, no component is placed and no width is derived; the stored positions stay as they are (`fontcraft_components::align`)."
+notes = "Documented, not yet observed. With the setting on, no component is placed and no width is derived; the stored positions stay as they are (`glyphcraft_components::align`)."
 
 [[behavior]]
 id = "fontInfo.keepAlternatesNextToBase"
@@ -3486,7 +3486,7 @@ milestone = "M7"
 summary = "Opened by the plus beside the Metrics heading of the Masters tab: the category, name and glyph scope of a new metric."
 ref = "Font Info › Masters › Metrics"
 status = "inferred"
-notes = "FontCraft: crates/ui/src/dialogs/interp/masters.rs, a dialog of font.metrics.add that runs on Add. It starts on the first category the font has no plain metric of; an empty name or scope is left out. The reference app adds a row in place; this dialog is our form of the metric editor (fontInfo.metricEditor) for a new metric."
+notes = "GlyphCraft: crates/ui/src/dialogs/interp/masters.rs, a dialog of font.metrics.add that runs on Add. It starts on the first category the font has no plain metric of; an empty name or scope is left out. The reference app adds a row in place; this dialog is our form of the metric editor (fontInfo.metricEditor) for a new metric."
 guesses = [
   "Adding a metric opens the same editor as editing one, starting on the first category the font lacks; adding a metric in the reference app would show whether it adds a row at once instead.",
 ]
@@ -3501,7 +3501,7 @@ milestone = "M7"
 summary = "Opened by a stem's scope button on the Masters tab: the glyphs the stem applies to, as a glyph predicate."
 ref = "Font Info › Masters › Stems"
 status = "inferred"
-notes = "FontCraft: crates/ui/src/dialogs/interp/masters.rs, a dialog of font.stems.set on `{stem: index}` that runs on OK; an emptied scope removes it."
+notes = "GlyphCraft: crates/ui/src/dialogs/interp/masters.rs, a dialog of font.stems.set on `{stem: index}` that runs on OK; an emptied scope removes it."
 
 [[command]]
 id = "font.features.find"
@@ -3515,7 +3515,7 @@ milestone = "M8"
 summary = "Lists the matches of a query in the feature code: in one entry (in the editor's unsaved text when given) or in every entry in sidebar order, with each match's entry, byte range and line. The data behind the Features tab's find bar."
 ref = "Font Info › Features"
 status = "inferred"
-notes = "Not in the handbook. A query; it changes nothing. The query is plain text unless `regex` is set; both run as one regular expression in time linear in the text, with the pattern's length (1,000 bytes) and compiled size (1 MB) capped. Matches of no characters are skipped; at most 10,000 are listed, with `truncated` set past that. FontCraft: crates/engine/src/cmd/features_find.rs (M8.27)."
+notes = "Not in the handbook. A query; it changes nothing. The query is plain text unless `regex` is set; both run as one regular expression in time linear in the text, with the pattern's length (1,000 bytes) and compiled size (1 MB) capped. Matches of no characters are skipped; at most 10,000 are listed, with `truncated` set past that. GlyphCraft: crates/engine/src/cmd/features_find.rs (M8.27)."
 guesses = [
   "The find options are Match Case, Whole Word and Regular Expression, case-insensitive by default; using the find bar of the reference app's feature editor would settle which exist.",
   "Whole Word keeps a match that no letter, digit, `_` or `.` touches, so `a` does not find the `a` of `a.sc`.",
@@ -3537,7 +3537,7 @@ milestone = "M8"
 summary = "Replaces the match that begins at a byte of one entry (Replace), or every match in one entry or in every entry (Replace All). One undo step."
 ref = "Font Info › Features"
 status = "inferred"
-notes = "Not in the handbook. With `regex` the replacement expands `$1` and `${name}`. With `code` the entry's text is the editor's unsaved text and the result is stored. Replace All over every entry leaves automatic entries alone and lists them as `skipped`; naming an automatic entry is refused, as Set Feature Code refuses it. A bad pattern, no match at `start` or a result over 4 MB in one entry is refused and changes nothing. FontCraft: crates/engine/src/cmd/features_find.rs (M8.27)."
+notes = "Not in the handbook. With `regex` the replacement expands `$1` and `${name}`. With `code` the entry's text is the editor's unsaved text and the result is stored. Replace All over every entry leaves automatic entries alone and lists them as `skipped`; naming an automatic entry is refused, as Set Feature Code refuses it. A bad pattern, no match at `start` or a result over 4 MB in one entry is refused and changes nothing. GlyphCraft: crates/engine/src/cmd/features_find.rs (M8.27)."
 guesses = [
   "Replace All across entries skips automatic entries, since Update would write their code again.",
 ]
@@ -3552,7 +3552,7 @@ milestone = "M8"
 summary = "Cmd+F in the feature code editor opens a find bar above the code: a query field, Match Case, Whole Word and Regular Expression, a scope (this entry or all entries), Previous and Next, a replacement field with Replace and Replace All, and the number of matches."
 ref = "Font Info › Features"
 status = "inferred"
-notes = "Not in the handbook. FontCraft: crates/ui/src/panels/font_info/code_find.rs (M8.27). The matches come from font.features.find with the editor's text as typed; matches in the shown entry are underlined in the accent colour and the current one is marked. Next and Previous select the following or preceding match in the code field and wrap at the end; in the all-entries scope they go on to the next or previous entry with matches and select it. Return in the query field is Next. Cmd+G and Shift+Cmd+G in the code field are Next and Previous. The keyboard stays where it is, so a match selected while the query field has it is marked by its underline only, and the field does not scroll to it yet. Replace runs font.features.replace on the selected match with the text as typed (with no match selected it acts as Next), Replace All on the scope; the close button hides the bar. Cmd+F with a selection inside one line puts it in the query."
+notes = "Not in the handbook. GlyphCraft: crates/ui/src/panels/font_info/code_find.rs (M8.27). The matches come from font.features.find with the editor's text as typed; matches in the shown entry are underlined in the accent colour and the current one is marked. Next and Previous select the following or preceding match in the code field and wrap at the end; in the all-entries scope they go on to the next or previous entry with matches and select it. Return in the query field is Next. Cmd+G and Shift+Cmd+G in the code field are Next and Previous. The keyboard stays where it is, so a match selected while the query field has it is marked by its underline only, and the field does not scroll to it yet. Replace runs font.features.replace on the selected match with the text as typed (with no match selected it acts as Next), Replace All on the scope; the close button hides the bar. Cmd+F with a selection inside one line puts it in the query."
 guesses = [
   "The find bar sits above the code field and keeps its query while the tab shows; the reference app's find in the feature editor may be the system find panel instead.",
   "Next and Previous wrap at the end of the scope.",
@@ -3568,7 +3568,7 @@ milestone = "M8"
 summary = "Editing keys of the feature code editor: Cmd+/ comments or uncomments the selected lines, Tab and Shift+Tab indent and outdent a selection over more than one line, Cmd+] and Cmd+[ indent and outdent the caret's lines, Return keeps the line's indentation, and the bracket matching the one beside the caret is marked."
 ref = "Font Info › Features"
 status = "inferred"
-notes = "Not in the handbook. FontCraft: crates/ui/src/panels/font_info/code_editor.rs (M8.27). The keys edit the text as typed; the code is stored when the field loses the keyboard, as typing is. Indentation is one tab; outdent removes a tab or up to four spaces. Tab without a selection over lines moves the keyboard on, so the field never traps it; the arrows keep moving the caret. Comments are `# ` after a line's indentation; a selection whose non-blank lines all start with `#` loses it. Bracket matching pairs (), [] and {}, looking at most 100,000 characters away."
+notes = "Not in the handbook. GlyphCraft: crates/ui/src/panels/font_info/code_editor.rs (M8.27). The keys edit the text as typed; the code is stored when the field loses the keyboard, as typing is. Indentation is one tab; outdent removes a tab or up to four spaces. Tab without a selection over lines moves the keyboard on, so the field never traps it; the arrows keep moving the caret. Comments are `# ` after a line's indentation; a selection whose non-blank lines all start with `#` loses it. Bracket matching pairs (), [] and {}, looking at most 100,000 characters away."
 guesses = [
   "Cmd+/ toggles `#` comments line by line.",
   "Tab indents only a selection that spans lines; with a caret it moves the keyboard to the next control.",

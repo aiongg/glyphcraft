@@ -1,4 +1,4 @@
-//! Whole-font outline commands on sources and compiled fonts (M12.28, M12.29; `fontcraft_tables::outlines`, `fontcraft_tables::curves`). On a source each runs the document command on every glyph (one implementation per action).
+//! Whole-font outline commands on sources and compiled fonts (M12.28, M12.29; `glyphcraft_tables::outlines`, `glyphcraft_tables::curves`). On a source each runs the document command on every glyph (one implementation per action).
 //!
 //! Each package fills its own function below, so packages that share this module do not edit
 //! the same lines.
@@ -13,7 +13,7 @@ use super::file_io::{self, InputKind, OutputRequest};
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
-use fontcraft_tables::outlines::{self, OutlineAction, OutlineOptions, OutlineReport, Winding};
+use glyphcraft_tables::outlines::{self, OutlineAction, OutlineOptions, OutlineReport, Winding};
 
 /// Most inputs one `outlines.decompose` call takes.
 const MAX_INPUTS: usize = 100_000;
@@ -219,8 +219,8 @@ fn names(p: &Params, key: &str) -> Result<Vec<String>> {
         return Ok(s.split(',').map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).collect());
     }
     let list = p.opt_strings(key)?.unwrap_or_default();
-    if list.len() > fontcraft_tables::limits::MAX_GLYPHS {
-        return Err(p.bad(format!("`{key}` names more than {} glyphs", fontcraft_tables::limits::MAX_GLYPHS)));
+    if list.len() > glyphcraft_tables::limits::MAX_GLYPHS {
+        return Err(p.bad(format!("`{key}` names more than {} glyphs", glyphcraft_tables::limits::MAX_GLYPHS)));
     }
     Ok(list.into_iter().map(str::to_string).collect())
 }
@@ -236,7 +236,7 @@ struct Done {
     request: OutputRequest,
     output_bytes: Option<Vec<u8>>,
     /// A source and the name of the format it is saved in.
-    output_source: Option<(fontcraft_model::Font, &'static str)>,
+    output_source: Option<(glyphcraft_model::Font, &'static str)>,
     summary: Value,
 }
 
@@ -266,7 +266,7 @@ fn prepare(p: &Params, input: &Path, o: &OutlineOptions) -> Result<Done> {
     let read = file_io::read_input(input)?;
     match read.kind {
         InputKind::TrueType | InputKind::Cff | InputKind::Collection | InputKind::Woff | InputKind::Woff2 => {
-            let font = fontcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
+            let font = glyphcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
             let report = outlines::repair_report(&font, o)?;
             // A WOFF or WOFF2 input comes out as a plain font: the containers are written by `woff`.
             let extension = match read.kind {
@@ -274,7 +274,7 @@ fn prepare(p: &Params, input: &Path, o: &OutlineOptions) -> Result<Done> {
                 _ => None,
             };
             let output = file_io::output_path(input, &request, "", extension)?;
-            let bytes = fontcraft_tables::write(&report.result.font, &fontcraft_tables::WriteOptions::default())?;
+            let bytes = glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?;
             Ok(Done {
                 input: input.to_path_buf(),
                 output,
@@ -304,7 +304,7 @@ fn summary(kind: &str, r: &OutlineReport) -> Value {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn save_source(font: &fontcraft_model::Font, path: &Path, format: &str, request: &OutputRequest) -> Result<()> {
+fn save_source(font: &glyphcraft_model::Font, path: &Path, format: &str, request: &OutputRequest) -> Result<()> {
     let format = crate::io::SaveFormat::parse(format).ok_or_else(|| EngineError::Internal(format!("unknown save format `{format}`")))?;
     if request.no_clobber && !request.in_place && path.exists() {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
@@ -313,7 +313,7 @@ fn save_source(font: &fontcraft_model::Font, path: &Path, format: &str, request:
 }
 
 #[cfg(target_arch = "wasm32")]
-fn save_source(_: &fontcraft_model::Font, _: &Path, _: &str, _: &OutputRequest) -> Result<()> {
+fn save_source(_: &glyphcraft_model::Font, _: &Path, _: &str, _: &OutputRequest) -> Result<()> {
     Err(EngineError::Unsupported("reading and writing files by path in the browser".into()))
 }
 
@@ -323,7 +323,7 @@ fn save_source(_: &fontcraft_model::Font, _: &Path, _: &str, _: &OutputRequest) 
 fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputRequest, face: Option<u32>) -> Result<Done> {
     use crate::io::SaveFormat;
     let (mut font, _) = crate::io::open(input, face)?;
-    if font.source.format == fontcraft_model::SourceFormat::Binary {
+    if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
     let output = file_io::output_path(input, &request, "", None)?;
@@ -372,7 +372,8 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
             let composites: Vec<&String> = glyphs
                 .iter()
                 .filter(|g| {
-                    font.glyph(g).is_some_and(|g| g.layers.iter().any(|l| l.shapes.iter().any(|s| matches!(s, fontcraft_model::Shape::Component(_)))))
+                    font.glyph(g)
+                        .is_some_and(|g| g.layers.iter().any(|l| l.shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Component(_)))))
                 })
                 .collect();
             steps.push(("glyph.decomposeGlyphForAllMasters", json!({"glyphs": composites})));
@@ -518,7 +519,7 @@ fn check_targets(p: &Params, inputs: &[&str], done: &[Done]) -> Result<()> {
 }
 
 /// A compiled font's units per em, as `head` gives them.
-fn units_per_em(font: &fontcraft_tables::sfnt::SfntFont) -> Result<f64> {
+fn units_per_em(font: &glyphcraft_tables::sfnt::SfntFont) -> Result<f64> {
     let head = font.get(*b"head").ok_or_else(|| EngineError::Io("the font has no head table".into()))?;
     let upm = head.get(18..20).map(|b| u16::from_be_bytes([b.first().copied().unwrap_or(0), b.get(1).copied().unwrap_or(0)])).unwrap_or(0);
     if !(16..=16_384).contains(&upm) {
@@ -528,7 +529,7 @@ fn units_per_em(font: &fontcraft_tables::sfnt::SfntFont) -> Result<f64> {
 }
 
 fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
-    use fontcraft_tables::curves::{self, CurveOptions, CurveTarget};
+    use glyphcraft_tables::curves::{self, CurveOptions, CurveTarget};
     let request = OutputRequest::from_params(p)?;
     let face = p.opt_int("face", 0, i64::from(u16::MAX))?.map(|f| f as u32);
     let suffix = if r.to_cubic { ".cubic" } else { ".quadratic" };
@@ -538,7 +539,7 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
     let read = file_io::read_input(input)?;
     match read.kind {
         InputKind::TrueType | InputKind::Cff | InputKind::Collection | InputKind::Woff | InputKind::Woff2 => {
-            let font = fontcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
+            let font = glyphcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
             let max_error = r.max_error_em * units_per_em(&font)?;
             let target = if r.to_cubic { CurveTarget::Cubic { max_error } } else { CurveTarget::Quadratic { max_error, reverse_direction: false } };
             let mut o = CurveOptions::new(target);
@@ -553,7 +554,7 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
                 _ => None,
             };
             let output = file_io::output_path(input, &request, suffix, extension)?;
-            let bytes = fontcraft_tables::write(&report.result.font, &fontcraft_tables::WriteOptions::default())?;
+            let bytes = glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?;
             let failed: Vec<Value> = report.failed.iter().map(|f| json!({"glyph": f.glyph, "reason": f.reason})).collect();
             let summary = json!({"kind": read.kind.name(), "changed": report.result.changed, "failed": failed, "segments": report.segments, "maxError": max_error});
             Ok(Done { input: input.to_path_buf(), output, request, output_bytes: Some(bytes), output_source: None, summary })
@@ -572,7 +573,7 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
         return Err(EngineError::Unsupported("`mixed` on a source: the editor's conversion makes every curve quadratic".into()));
     }
     let (mut font, _) = crate::io::open(input, face)?;
-    if font.source.format == fontcraft_model::SourceFormat::Binary {
+    if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
     let output = file_io::output_path(input, &request, suffix, None)?;
@@ -623,7 +624,7 @@ fn prepare_curves_source(_: &Params, _: &Path, _: &CurveRequest, _: OutputReques
 }
 
 fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
-    use fontcraft_tables::curves::{self, ComponentizeOptions};
+    use glyphcraft_tables::curves::{self, ComponentizeOptions};
     let p = Params::new("outlines.componentize", v)?;
     let input = Path::new(p.str("font")?);
     let detect = p.bool_or("detect", false)?;
@@ -640,7 +641,7 @@ fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
         InputKind::Cff => return Err(EngineError::Unsupported("componentizing CFF outlines; TrueType (`glyf`) outlines only".into())),
         _ => return Err(p.bad(format!("{} is not a TrueType font", input.display()))),
     };
-    let font = fontcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
+    let font = glyphcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
     let mut options = ComponentizeOptions {
         allow_transforms,
         glyphs: names(&p, "glyphs")?,
@@ -659,7 +660,7 @@ fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
     }
     let report = curves::componentize_report(&font, &options)?;
     let output = file_io::output_path(input, &request, ".components", extension)?;
-    let bytes = fontcraft_tables::write(&report.result.font, &fontcraft_tables::WriteOptions::default())?;
+    let bytes = glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?;
     let skipped: Vec<Value> = report.skipped.iter().map(|f| json!({"glyph": f.glyph, "reason": f.reason})).collect();
     let mut summary = json!({"kind": read.kind.name(), "changed": report.result.changed, "skipped": skipped});
     if let (Some(path), Some(map)) = (&reference_path, summary.as_object_mut()) {
@@ -719,9 +720,9 @@ fn goadb_near(source: &Path) -> Option<PathBuf> {
 /// How the reference source builds its composites, by the compiled font's glyph names: the
 /// default master's layer of each glyph that has components.
 #[cfg(not(target_arch = "wasm32"))]
-fn reference_glyphs(path: &Path, goadb: Option<&Path>) -> Result<std::collections::BTreeMap<String, fontcraft_tables::curves::ReferenceGlyph>> {
-    use fontcraft_model::Shape;
-    use fontcraft_tables::curves::{ReferenceComponent, ReferenceGlyph};
+fn reference_glyphs(path: &Path, goadb: Option<&Path>) -> Result<std::collections::BTreeMap<String, glyphcraft_tables::curves::ReferenceGlyph>> {
+    use glyphcraft_model::Shape;
+    use glyphcraft_tables::curves::{ReferenceComponent, ReferenceGlyph};
     let (font, _) = crate::io::open(path, None)?;
     let master = font.default_master().map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))?.id.clone();
     // Source names to the font's: an explicit GOADB, else the production names, else a GOADB
@@ -735,7 +736,7 @@ fn reference_glyphs(path: &Path, goadb: Option<&Path>) -> Result<std::collection
         Some(g) => {
             let read = file_io::read_input(g)?;
             let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", g.display())))?;
-            Some(fontcraft_tables::goadb::parse(&text)?)
+            Some(glyphcraft_tables::goadb::parse(&text)?)
         }
         None => None,
     };
@@ -772,7 +773,7 @@ fn reference_glyphs(path: &Path, goadb: Option<&Path>) -> Result<std::collection
 }
 
 #[cfg(target_arch = "wasm32")]
-fn reference_glyphs(_: &Path, _: Option<&Path>) -> Result<std::collections::BTreeMap<String, fontcraft_tables::curves::ReferenceGlyph>> {
+fn reference_glyphs(_: &Path, _: Option<&Path>) -> Result<std::collections::BTreeMap<String, glyphcraft_tables::curves::ReferenceGlyph>> {
     Err(EngineError::Unsupported("reading and writing files by path in the browser".into()))
 }
 

@@ -8,8 +8,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::ui::contract::PlainData;
-use fontcraft_engine::features::registry;
-use fontcraft_engine::model::{Features, Font, Snippet};
+use glyphcraft_engine::features::registry;
+use glyphcraft_engine::model::{Features, Font, Snippet};
 use serde_json::{Value, json};
 
 use super::ProjectCx;
@@ -650,7 +650,7 @@ fn byte_range(v: Option<&Value>) -> Option<(usize, usize)> {
     (start <= end).then_some((start, end))
 }
 
-fn snippets(result: Result<Value, fontcraft_engine::EngineError>) -> SnippetsModel {
+fn snippets(result: Result<Value, glyphcraft_engine::EngineError>) -> SnippetsModel {
     let r = match result {
         Ok(r) => r,
         Err(e) => return SnippetsModel { error: Some(e.to_string()), ..SnippetsModel::default() },

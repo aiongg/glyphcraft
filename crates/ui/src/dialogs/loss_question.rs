@@ -15,22 +15,22 @@ use serde_json::{Value, json};
 
 use super::report_list::{self, Line};
 use crate::app::file_questions::{LossQuestion, Question};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 craft::ui::words! {
     /// The words of the question before a save that leaves data out.
     pub struct LossQuestionWords {
-        title: "fontcraftLossQuestion.title" = "Some Data Will Be Left Out";
+        title: "glyphcraftLossQuestion.title" = "Some Data Will Be Left Out";
         /// After the document's title, before the format's name.
-        cannot_hold: "fontcraftLossQuestion.cannotHold" = "has data that cannot be kept in this format:";
-        kept: "fontcraftLossQuestion.kept" = "The open document keeps it until it is closed.";
-        list: "fontcraftLossQuestion.list" = "Data left out";
-        what: "fontcraftLossQuestion.what" = "What";
-        count: "fontcraftLossQuestion.count" = "Count";
-        place: "fontcraftLossQuestion.where" = "Where";
-        outlines: "fontcraftLossQuestion.outlines" = "Draw smart components as outlines";
-        save: "fontcraftLossQuestion.save" = "Save Anyway";
-        export: "fontcraftLossQuestion.export" = "Export Anyway";
+        cannot_hold: "glyphcraftLossQuestion.cannotHold" = "has data that cannot be kept in this format:";
+        kept: "glyphcraftLossQuestion.kept" = "The open document keeps it until it is closed.";
+        list: "glyphcraftLossQuestion.list" = "Data left out";
+        what: "glyphcraftLossQuestion.what" = "What";
+        count: "glyphcraftLossQuestion.count" = "Count";
+        place: "glyphcraftLossQuestion.where" = "Where";
+        outlines: "glyphcraftLossQuestion.outlines" = "Draw smart components as outlines";
+        save: "glyphcraftLossQuestion.save" = "Save Anyway";
+        export: "glyphcraftLossQuestion.export" = "Export Anyway";
     }
 }
 
@@ -50,7 +50,7 @@ pub struct LossDialog {
 impl LossDialog {
     pub fn new(serial: u64, question: LossQuestion) -> LossDialog {
         let outlines = question.outlines;
-        LossDialog { id: dialog_id("fontcraft.lossQuestion"), serial, key: serial.to_string(), question, outlines, closing: false, open: true }
+        LossDialog { id: dialog_id("glyphcraft.lossQuestion"), serial, key: serial.to_string(), question, outlines, closing: false, open: true }
     }
 }
 
@@ -113,7 +113,7 @@ impl StackDialog for LossDialog {
 }
 
 /// Opens the question while it is the first one waiting, and posts its answer.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     app.view.file_questions.prune(&app.session);
     let first = app.view.file_questions.first().map(|(serial, q)| (*serial, matches!(q, Question::Losses(_))));
     if let Some((result, key)) = host.take_keyed::<LossDialog>() {
@@ -143,11 +143,11 @@ pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
 }
 
 /// Posts the answer `params` to the first question.
-pub(super) fn post(app: &mut FontCraftApp, params: Value) {
+pub(super) fn post(app: &mut GlyphCraftApp, params: Value) {
     app.sent.push(Msg::Shell(CommandRef::with_params("window.fileQuestion", params)));
 }
 
 /// Whether an answer was posted that the app has not taken yet.
-pub(super) fn pending(app: &FontCraftApp) -> bool {
+pub(super) fn pending(app: &GlyphCraftApp) -> bool {
     app.sent.iter().any(|m| matches!(m, Msg::Shell(c) if c.id == "window.fileQuestion"))
 }

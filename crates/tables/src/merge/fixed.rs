@@ -285,7 +285,7 @@ pub(super) fn post(tables: &[&[u8]], glyph_order: &[String], stored_names: &[Str
 
 /// `encode_format_4_0`: the code of each name, its part before any `#` looked up.
 fn post4_codes(names: &[String]) -> Result<Vec<u16>> {
-    let data = fontcraft_model::glyphdata::GlyphData::new().map_err(|e| TablesError::invalid(format!("the glyph list cannot be read: {e}")))?;
+    let data = glyphcraft_model::glyphdata::GlyphData::new().map_err(|e| TablesError::invalid(format!("the glyph list cannot be read: {e}")))?;
     Ok(names
         .iter()
         .map(|name| {

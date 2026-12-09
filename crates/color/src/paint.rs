@@ -36,8 +36,8 @@
 
 use std::collections::HashMap;
 
-use fontcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
-use fontcraft_model::{Color, Component, Dimension, Extend, Font, Glyph, Gradient, GradientKind, Layer, PaletteEntry, Shape, ShapeAttrs};
+use glyphcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
+use glyphcraft_model::{Color, Component, Dimension, Extend, Font, Glyph, Gradient, GradientKind, Layer, PaletteEntry, Shape, ShapeAttrs};
 
 use crate::layers::{ColorLayerKind, export_kind};
 use crate::palette::FOREGROUND_INDEX;
@@ -951,7 +951,7 @@ fn mix_gradients(gradients: &[(&Gradient, f64)]) -> Option<Gradient> {
             next();
         }
         let color = mix_colors(gradients.iter().map(|(g, w)| g.stops.get(k).map(|s| (s.color, *w))))?;
-        stops.push(fontcraft_model::ColorStop { offset: offset.clamp(0.0, 1.0), color });
+        stops.push(glyphcraft_model::ColorStop { offset: offset.clamp(0.0, 1.0), color });
     }
     Some(Gradient { kind, stops, extend: first.extend })
 }
@@ -960,12 +960,12 @@ fn mix_gradients(gradients: &[(&Gradient, f64)]) -> Option<Gradient> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-    use fontcraft_model::ColorStop as Stop;
+    use glyphcraft_model::ColorStop as Stop;
 
     use super::*;
 
     fn path(rect: [f64; 4], style: impl FnOnce(&mut ShapeAttrs)) -> Shape {
-        let mut p = fontcraft_model::Path::rect(rect[0], rect[1], rect[2], rect[3]);
+        let mut p = glyphcraft_model::Path::rect(rect[0], rect[1], rect[2], rect[3]);
         style(&mut p.info.attrs);
         Shape::Path(p)
     }
@@ -1176,7 +1176,7 @@ mod tests {
         let red = || path([0.0, 0.0, 400.0, 400.0], |a| a.fill_color = Some(Color::Rgba(RED)));
         let component = |glyph: &str, affine: [f64; 6]| {
             let mut c = Component::new(glyph, 0.0, 0.0);
-            c.transform = fontcraft_model::Transform::Matrix(affine);
+            c.transform = glyphcraft_model::Transform::Matrix(affine);
             Shape::Component(c)
         };
         let moved = [1.0, 0.0, 0.0, 1.0, 100.0, 50.0];

@@ -1,4 +1,4 @@
-"""Cross-check the glyf, gvar, variation-store, GPOS compaction and COLR steps of `fontcraft-cli optimize`
+"""Cross-check the glyf, gvar, variation-store, GPOS compaction and COLR steps of `glyphcraft-cli optimize`
 against fontTools. Run locally; not part of the gate.
 
 Each step runs on every font under the paths given (by default corpus/) that has the table it
@@ -30,7 +30,7 @@ works on, and fontTools does the same work on the same font:
     VENV/bin/python -I crates/tables/crosscheck/optimize.py [--cli PATH] [--build N] [--gpos-level L] [--only STEP] OUT_DIR [FONT_OR_DIR ...]
 
 VENV needs fontTools 4.66.1 (the fontmake tool environment has it). PATH defaults to
-target/release/fontcraft-cli. Prints one line per font and step, then the totals. Each run
+target/release/glyphcraft-cli. Prints one line per font and step, then the totals. Each run
 writes its intermediate files to a directory of its own under OUT_DIR, so runs can share it.
 """
 
@@ -350,7 +350,7 @@ def build_colr(path, seed):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cli", default="target/release/fontcraft-cli")
+    ap.add_argument("--cli", default="target/release/glyphcraft-cli")
     ap.add_argument("--build", type=int, default=0)
     ap.add_argument("--gpos-level", type=int, default=5)
     ap.add_argument("--only", default=None, help="run only this step")

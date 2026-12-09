@@ -6,7 +6,7 @@
 //! it is open; OK runs the command once and a failure keeps the dialog open with its message. Agents can skip the
 //! dialog and run the command with the same parameters: the result is the same font.
 //!
-//! The state lives in [`FontCraftApp::dialogs`] so the window and the control channel act on the same dialog: the
+//! The state lives in [`GlyphCraftApp::dialogs`] so the window and the control channel act on the same dialog: the
 //! window's view (`host.rs`) shows it and turns what the person does into calls here; `control/dialogs.rs` calls the
 //! same functions. These are the only calls outside `drain` that drive the engine: the interaction calls and the run
 //! of OK, whose result decides whether the dialog stays open.
@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 use super::fields::{self, Field, Kind, format_value, lock_key};
 use super::spec::{Action, DialogSpec, Fields, Mode, Shaped, Tab, Third};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::shell::masters;
 use craft::ui::runtime::commands::CommandRef;
 
@@ -161,7 +161,7 @@ impl OpenDialog {
 
     /// What OK and the preview run: the command, or one `command.batch` of it on every set of targets.
     fn run(&self) -> CommandRef {
-        let Some(spec) = fontcraft_engine::find_command(&self.command).filter(|_| !self.also.is_empty()) else {
+        let Some(spec) = glyphcraft_engine::find_command(&self.command).filter(|_| !self.also.is_empty()) else {
             return CommandRef::with_params(self.command.clone(), self.params());
         };
         let sets = std::iter::once(&self.targets).chain(&self.also).filter_map(|targets| match self.params_on(targets) {
@@ -222,7 +222,7 @@ impl OpenDialog {
 }
 
 /// `dialog.open {dialog | command, params?}`: opens a command's dialog → the `ui.dialog.inspect` reply.
-pub fn open_command(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+pub fn open_command(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     let given = match params.get("params") {
         None | Some(Value::Null) => Map::new(),
         Some(Value::Object(m)) => m.clone(),
@@ -239,7 +239,7 @@ pub fn open_command(app: &mut FontCraftApp, params: &Value) -> Result<Value, Str
 
 /// Opens `spec`: the first values from `given` or the defaults, the targets from `given` or the selection, and the
 /// first preview. A dialog with tabs opens on its first tab; a tab opens with its siblings.
-pub fn open(app: &mut FontCraftApp, spec: &DialogSpec, given: &Map<String, Value>) -> Result<Value, String> {
+pub fn open(app: &mut GlyphCraftApp, spec: &DialogSpec, given: &Map<String, Value>) -> Result<Value, String> {
     if let Fields::Tabs(list) = spec.fields {
         return open_tab(app, list, 0, given, &Map::new());
     }
@@ -259,7 +259,7 @@ fn tab_of(id: &str) -> Option<(&'static [Tab], usize)> {
 
 /// Opens the tab `index` of `list`. `saved`: the values of the tabs shown before ([`Tabs::saved`]).
 fn open_tab(
-    app: &mut FontCraftApp,
+    app: &mut GlyphCraftApp,
     list: &'static [Tab],
     index: usize,
     given: &Map<String, Value>,
@@ -269,7 +269,7 @@ fn open_tab(
 }
 
 fn open_tab_as(
-    app: &mut FontCraftApp,
+    app: &mut GlyphCraftApp,
     list: &'static [Tab],
     index: usize,
     given: &Map<String, Value>,
@@ -286,7 +286,13 @@ fn open_tab_as(
 /// The key of [`Tabs::saved`] that holds the values of the tab shown last, for a tab shown for the first time.
 const CARRY: &str = "";
 
-fn open_one(app: &mut FontCraftApp, spec: &DialogSpec, given: &Map<String, Value>, tabs: Option<Tabs>, serial: Option<u64>) -> Result<Value, String> {
+fn open_one(
+    app: &mut GlyphCraftApp,
+    spec: &DialogSpec,
+    given: &Map<String, Value>,
+    tabs: Option<Tabs>,
+    serial: Option<u64>,
+) -> Result<Value, String> {
     if let Some(d) = &app.dialogs.open {
         return Err(format!("the dialog `{}` is open: confirm or cancel it first", d.title));
     }
@@ -412,7 +418,7 @@ fn open_one(app: &mut FontCraftApp, spec: &DialogSpec, given: &Map<String, Value
 
 /// Shows the tab `index` of the open dialog: the tab showing is put away as Cancel would, and its values are kept for
 /// when it shows again.
-pub fn switch_tab(app: &mut FontCraftApp, index: usize) -> Result<Value, String> {
+pub fn switch_tab(app: &mut GlyphCraftApp, index: usize) -> Result<Value, String> {
     let d = app.dialogs.open.as_ref().ok_or("no dialog is open")?;
     let Some(tabs) = &d.tabs else { return Err(format!("`{}` has no tabs", d.title)) };
     if index == tabs.active {
@@ -446,12 +452,12 @@ pub fn switch_tab(app: &mut FontCraftApp, index: usize) -> Result<Value, String>
 }
 
 /// What the command acts on when the dialog names nothing, one set of parameters per run: when the person chose glyphs
-/// ([`FontCraftApp::targets_chosen`]), what a fired command takes ([`FontCraftApp::with_targets`]: Font View's selection
+/// ([`GlyphCraftApp::targets_chosen`]), what a fired command takes ([`GlyphCraftApp::with_targets`]: Font View's selection
 /// while Font View shows with glyphs selected, else the text selection, else the canvas selection), else the glyph the
 /// glyph panels show, as `glyph` with its shown layer for a command that acts on one layer and as `glyphs` for one that
 /// acts on glyphs.
-fn selection_targets(app: &mut FontCraftApp, command: &str) -> Vec<Map<String, Value>> {
-    use fontcraft_engine::params::TargetKind;
+fn selection_targets(app: &mut GlyphCraftApp, command: &str) -> Vec<Map<String, Value>> {
+    use glyphcraft_engine::params::TargetKind;
     if !app.targets_chosen() {
         return Vec::new();
     }
@@ -461,7 +467,7 @@ fn selection_targets(app: &mut FontCraftApp, command: &str) -> Vec<Map<String, V
         return sets;
     }
     let mut m = Map::new();
-    let (Some(spec), Ok(font)) = (fontcraft_engine::find_command(command), app.session.font()) else { return Vec::new() };
+    let (Some(spec), Ok(font)) = (glyphcraft_engine::find_command(command), app.session.font()) else { return Vec::new() };
     let Some(glyph) = masters::shown_glyph(font, &app.view) else { return Vec::new() };
     if spec.targets.contains(&TargetKind::Layer) {
         m.insert("glyph".into(), json!(glyph.name));
@@ -478,7 +484,7 @@ fn selection_targets(app: &mut FontCraftApp, command: &str) -> Vec<Map<String, V
 
 /// Runs the dialog's command on the font as it was when the dialog opened. A dialog that runs on OK only forgets the
 /// failure of the last OK.
-fn preview(app: &mut FontCraftApp) {
+fn preview(app: &mut GlyphCraftApp) {
     let Some(d) = app.dialogs.open.as_mut() else { return };
     d.revision += 1;
     if let Some(annotate) = d.annotate {
@@ -500,7 +506,7 @@ fn preview(app: &mut FontCraftApp) {
 }
 
 /// `ui.dialog.set`: gives a field a value and previews it → the `ui.dialog.inspect` reply.
-pub fn set(app: &mut FontCraftApp, key: &str, value: &Value) -> Result<Value, String> {
+pub fn set(app: &mut GlyphCraftApp, key: &str, value: &Value) -> Result<Value, String> {
     let d = app.dialogs.open.as_mut().ok_or("no dialog is open")?;
     let checked = d.field(key)?.check(value)?;
     d.put(key, checked);
@@ -513,7 +519,7 @@ pub fn set(app: &mut FontCraftApp, key: &str, value: &Value) -> Result<Value, St
 
 /// Takes the text of the field being edited as its value. A text that is not a value puts the field back and is the
 /// error.
-fn commit_edit(app: &mut FontCraftApp) -> Result<(), String> {
+fn commit_edit(app: &mut GlyphCraftApp) -> Result<(), String> {
     let Some(d) = app.dialogs.open.as_mut() else { return Ok(()) };
     let Some(editing) = d.editing.take() else { return Ok(()) };
     d.revision += 1;
@@ -529,7 +535,7 @@ fn commit_edit(app: &mut FontCraftApp) -> Result<(), String> {
 }
 
 /// A button that answers the third button's question: gives its field `value`, then confirms.
-fn answer(app: &mut FontCraftApp, value: Option<&'static str>, person: bool) -> Result<Value, String> {
+fn answer(app: &mut GlyphCraftApp, value: Option<&'static str>, person: bool) -> Result<Value, String> {
     if let Some((key, value)) = app.dialogs.open.as_ref().and_then(OpenDialog::third).zip(value).map(|(t, v)| (t.key, v)) {
         commit_edit(app)?;
         set(app, key, &json!(value))?;
@@ -538,23 +544,23 @@ fn answer(app: &mut FontCraftApp, value: Option<&'static str>, person: bool) -> 
 }
 
 /// OK in the window or `Return` there: may ask for a missing folder.
-pub fn confirm_by_person(app: &mut FontCraftApp) -> Result<Value, String> {
+pub fn confirm_by_person(app: &mut GlyphCraftApp) -> Result<Value, String> {
     answer(app, app.dialogs.open.as_ref().and_then(OpenDialog::third).map(|t| t.ok), true)
 }
 
 /// The third button in the window.
-pub fn third_by_person(app: &mut FontCraftApp) -> Result<Value, String> {
+pub fn third_by_person(app: &mut GlyphCraftApp) -> Result<Value, String> {
     answer(app, app.dialogs.open.as_ref().and_then(OpenDialog::third).map(|t| t.value), true)
 }
 
 /// `ui.dialog.confirm`: OK over the control channel.
-pub fn confirm(app: &mut FontCraftApp) -> Result<Value, String> {
+pub fn confirm(app: &mut GlyphCraftApp) -> Result<Value, String> {
     confirm_by(app, false)
 }
 
 /// OK: the last preview becomes one undo step, or, in [`Mode::RunOnOk`], the command runs. `person`: the OK button or
 /// `Return` in the window, which may ask for a missing folder.
-fn confirm_by(app: &mut FontCraftApp, person: bool) -> Result<Value, String> {
+fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     if app.dialogs.open.is_none() {
         return Err("no dialog is open".into());
     }
@@ -580,7 +586,7 @@ fn confirm_by(app: &mut FontCraftApp, person: bool) -> Result<Value, String> {
 /// OK of a [`Mode::RunOnOk`] dialog: runs the command once, then opens the question its result asks for, as after a
 /// menu item's run. A failure keeps the dialog open with the message. An empty folder field asks the folder chooser
 /// when the person pressed OK, and OK follows the folder chosen; over the control channel it is an error.
-fn run_on_ok(app: &mut FontCraftApp, person: bool) -> Result<Value, String> {
+fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     let Some(d) = &app.dialogs.open else { return Err("no dialog is open".into()) };
     let missing = d.fields.iter().find(|f| f.needs_destination(d.values.get(&f.key).unwrap_or(&Value::Null))).map(|f| f.key.clone());
     if let Some(key) = missing {
@@ -642,7 +648,7 @@ fn run_on_ok(app: &mut FontCraftApp, person: bool) -> Result<Value, String> {
 
 /// The chooser for the folder or file field `key`; the answer arrives on a later pass ([`poll_chooser`]). `then_ok`:
 /// OK follows the path chosen.
-pub fn choose(app: &mut FontCraftApp, key: &str, then_ok: bool) -> Result<(), String> {
+pub fn choose(app: &mut GlyphCraftApp, key: &str, then_ok: bool) -> Result<(), String> {
     let d = app.dialogs.open.as_ref().ok_or("no dialog is open")?;
     let field = d.field(key)?;
     let request = match &field.kind {
@@ -668,7 +674,7 @@ pub fn choose(app: &mut FontCraftApp, key: &str, then_ok: bool) -> Result<(), St
 
 /// Takes the chooser's answer: the field gets the path, and OK follows when the person pressed it. A cancelled chooser
 /// changes nothing.
-pub fn poll_chooser(app: &mut FontCraftApp) {
+pub fn poll_chooser(app: &mut GlyphCraftApp) {
     let Some((pick, serial, key, then_ok)) = app.dialogs.choosing.take() else { return };
     let Some(answer) = app.host.files().take_answer(pick) else {
         app.dialogs.choosing = Some((pick, serial, key, then_ok));
@@ -692,7 +698,7 @@ pub fn poll_chooser(app: &mut FontCraftApp) {
 
 /// An item of the actions menu: runs its query with the dialog's parameters and puts the `text` of the result out for
 /// the system clipboard → `{action, command, text, result}`.
-pub fn run_action(app: &mut FontCraftApp, id: &str) -> Result<Value, String> {
+pub fn run_action(app: &mut GlyphCraftApp, id: &str) -> Result<Value, String> {
     let d = app.dialogs.open.as_ref().ok_or("no dialog is open")?;
     let action = *d.actions.iter().find(|a| a.id == id).ok_or_else(|| format!("the dialog has no action `{id}`"))?;
     commit_edit(app)?;
@@ -707,7 +713,7 @@ pub fn run_action(app: &mut FontCraftApp, id: &str) -> Result<Value, String> {
 }
 
 /// `ui.dialog.cancel` and Cancel: the font as it was when the dialog opened.
-pub fn cancel(app: &mut FontCraftApp) -> Result<Value, String> {
+pub fn cancel(app: &mut GlyphCraftApp) -> Result<Value, String> {
     let d = app.dialogs.open.take().ok_or("no dialog is open")?;
     if d.mode == Mode::Preview && app.session.interaction().is_some() {
         app.session.cancel().map_err(|e| e.to_string())?;
@@ -717,7 +723,7 @@ pub fn cancel(app: &mut FontCraftApp) -> Result<Value, String> {
 }
 
 /// Closes a dialog whose document went away under it: nothing is left to act on.
-pub fn close_if_gone(app: &mut FontCraftApp) {
+pub fn close_if_gone(app: &mut GlyphCraftApp) {
     let Some(d) = &app.dialogs.open else { return };
     let gone = match d.mode {
         Mode::Preview => app.session.interaction().is_none(),
@@ -729,7 +735,7 @@ pub fn close_if_gone(app: &mut FontCraftApp) {
 }
 
 /// `ui.dialog.inspect`: the open dialog, its fields and values, and the parameters OK runs.
-pub fn inspect(app: &FontCraftApp) -> Value {
+pub fn inspect(app: &GlyphCraftApp) -> Value {
     let Some(d) = &app.dialogs.open else { return json!({"open": false}) };
     let fields: Vec<Value> = d
         .fields
@@ -783,7 +789,7 @@ pub fn inspect(app: &FontCraftApp) -> Value {
 /// `ui.dialog.click {id}`: presses a control of the open dialog: `ok`, `cancel`, the third button, a tab or an action
 /// by its id, or a field by its key (a checkbox or lock toggles; a text field takes the keyboard with its text
 /// selected; a folder or file field opens the chooser).
-pub fn click(app: &mut FontCraftApp, id: &str) -> Result<Value, String> {
+pub fn click(app: &mut GlyphCraftApp, id: &str) -> Result<Value, String> {
     let d = app.dialogs.open.as_ref().ok_or_else(|| format!("no control `{id}`: no dialog is open"))?;
     let third = d.third();
     match id {
@@ -825,7 +831,7 @@ pub fn click(app: &mut FontCraftApp, id: &str) -> Result<Value, String> {
 }
 
 /// Gives the text field `key` the keyboard, its text selected.
-fn focus(app: &mut FontCraftApp, key: &str) {
+fn focus(app: &mut GlyphCraftApp, key: &str) {
     if let Some(d) = app.dialogs.open.as_mut() {
         let text = d.values.get(key).map(format_value).unwrap_or_default();
         d.editing = Some(Editing { field: key.to_string(), text, replace: true });
@@ -837,7 +843,7 @@ fn focus(app: &mut FontCraftApp, key: &str) {
 /// it, `Tab` and `Shift+Tab` take it and move to the next or previous text field, `Up` and `Down` step a number by 1,
 /// by 10 with `Shift`; with no field taking the keyboard `Return` is OK and `Escape` is Cancel. `None` when no dialog is
 /// open.
-pub fn key(app: &mut FontCraftApp, key: DialogKey, shift: bool) -> Option<Result<Value, String>> {
+pub fn key(app: &mut GlyphCraftApp, key: DialogKey, shift: bool) -> Option<Result<Value, String>> {
     let d = app.dialogs.open.as_mut()?;
     let editing = d.editing.clone();
     let result = match (key, editing) {
@@ -874,7 +880,7 @@ pub fn key(app: &mut FontCraftApp, key: DialogKey, shift: bool) -> Option<Result
 }
 
 /// `Up` or `Down` in a number field: the typed text (or the value) one step on, previewed.
-fn step(app: &mut FontCraftApp, editing: &Editing, up: bool, shift: bool) -> Result<Value, String> {
+fn step(app: &mut GlyphCraftApp, editing: &Editing, up: bool, shift: bool) -> Result<Value, String> {
     let d = app.dialogs.open.as_ref().ok_or("no dialog is open")?;
     let field = d.field(&editing.field)?.clone();
     let current = field.check(&json!(editing.text)).or_else(|_| d.values.get(&field.key).cloned().ok_or("no value"))?;
@@ -885,7 +891,7 @@ fn step(app: &mut FontCraftApp, editing: &Editing, up: bool, shift: bool) -> Res
 }
 
 /// `ui.text` with a text field taking the keyboard: types into it. `false` when none does.
-pub fn type_text(app: &mut FontCraftApp, text: &str) -> bool {
+pub fn type_text(app: &mut GlyphCraftApp, text: &str) -> bool {
     let Some(d) = app.dialogs.open.as_mut() else { return false };
     let max = d.editing.as_ref().and_then(|e| d.fields.iter().find(|f| f.key == e.field)).map_or(fields::MAX_FIELD_TEXT, Field::max_text);
     let Some(editing) = d.editing.as_mut() else { return false };
@@ -910,7 +916,7 @@ const COMMANDS: &[crate::shell::commands::UiCommand] = &[crate::shell::commands:
     params: "{dialog: id (e.g. \"dialog.filterRoundCorners\") | command: the id of the command it runs, params?: {…}} opens a command's dialog with a live preview. Parameters of its fields set their first values; the rest (glyph, glyphs, layer, points…) say what it acts on, else the selection does. Then ui.dialog.set, ui.dialog.confirm, ui.dialog.cancel → ui.dialog.inspect's reply",
 }];
 
-fn run_command(app: &mut FontCraftApp, command: &craft::ui::runtime::commands::CommandRef) -> Result<(), String> {
+fn run_command(app: &mut GlyphCraftApp, command: &craft::ui::runtime::commands::CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "dialog.open" => open_command(app, &command.params).map(drop),
         other => Err(format!("no dialog command `{other}`")),

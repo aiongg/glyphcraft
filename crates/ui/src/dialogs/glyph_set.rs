@@ -11,8 +11,8 @@
 
 use std::collections::HashSet;
 
-use fontcraft_engine::Session;
-use fontcraft_model::{MAX_COORDINATE, MAX_NAME_LEN};
+use glyphcraft_engine::Session;
+use glyphcraft_model::{MAX_COORDINATE, MAX_NAME_LEN};
 use serde_json::{Map, Value, json};
 
 use super::fields::Field;

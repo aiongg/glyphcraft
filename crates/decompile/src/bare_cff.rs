@@ -20,7 +20,7 @@ use crate::type1::{
     PsGlyph, PsKind, PsOp, StemKind, TOO_MANY_OPS, TopDict, be_i32, list, short_number, to_font,
 };
 use crate::{DecompileError, Decompiled};
-use fontcraft_model::MAX_COORDINATE;
+use glyphcraft_model::MAX_COORDINATE;
 
 /// Most operands one DICT entry may have.
 const MAX_DICT_OPERANDS: usize = 64;
@@ -1032,7 +1032,7 @@ mod tests {
         assert_eq!(d.font.glyph(&name).unwrap().layers[0].info.hints.len(), 4, "every declared stem is a layer hint");
 
         let target = d.font.default_target().unwrap();
-        let out = fontcraft_compile::compile(&d.font, &target, fontcraft_compile::Flavour::Cff, &fontcraft_compile::Options::default()).unwrap();
+        let out = glyphcraft_compile::compile(&d.font, &target, glyphcraft_compile::Flavour::Cff, &glyphcraft_compile::Options::default()).unwrap();
         let sfnt = skrifa::raw::FontRef::new(&out.bytes).unwrap();
         let table = sfnt.table_data(skrifa::raw::types::Tag::new(b"CFF ")).unwrap();
         let back = read_cff(table.as_bytes(), &mut Vec::new()).unwrap();

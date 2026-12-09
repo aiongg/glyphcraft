@@ -95,7 +95,7 @@ fn names_that_repeat_show_their_folder() {
 /// Menu empties it.
 #[test]
 fn open_recent_is_a_submenu_of_the_recent_files() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-ui-recent-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-recent-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (kept, gone) = (dir.join("kept.txt"), dir.join("gone.txt"));
     std::fs::write(&kept, "x").unwrap();

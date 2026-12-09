@@ -1,5 +1,5 @@
 //! The `SVG ` table (M11.9 from paints, M11.10 from svg layers and bitmaps): one uncompressed
-//! document per glyph, built by `fontcraft_color::svg` and `fontcraft_color::svg_import`.
+//! document per glyph, built by `glyphcraft_color::svg` and `glyphcraft_color::svg_import`.
 //!
 //! Rows: `SVG `, `color.export.exportSvgTable`, `color.export.fullColorToSvg`,
 //! `color.export.sbixToSvg`, `color.svg.threeSources`.
@@ -12,15 +12,15 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_color::export::{SvgPlan, SvgSource};
-use fontcraft_color::paint::{Paint, ShapeRef, StrokeSpec, colr_glyph_refs};
-use fontcraft_color::svg::{BitmapPlacement, bitmap_document, bitmap_size, glyph_document, has_sweep, is_native_stroke, table};
-use fontcraft_color::svg_import::import;
-use fontcraft_color::{AssetStore, ColorError, MAX_SVG_FILE_BYTES, MAX_SVG_PAINT_VISITS, MAX_SVG_TABLE_BYTES, Rgba};
-use fontcraft_geom::{Affine, BezPath};
-use fontcraft_imagery::{ImageFormat, MAX_PIXELS, decode_rgba, sniff, to_png};
-use fontcraft_model::{Font, Glyph, Image, MAX_OUTLINE_ELEMENTS, Shape};
-use fontcraft_pathops::{Cap, Join, StrokeStyle, stroke_outline};
+use glyphcraft_color::export::{SvgPlan, SvgSource};
+use glyphcraft_color::paint::{Paint, ShapeRef, StrokeSpec, colr_glyph_refs};
+use glyphcraft_color::svg::{BitmapPlacement, bitmap_document, bitmap_size, glyph_document, has_sweep, is_native_stroke, table};
+use glyphcraft_color::svg_import::import;
+use glyphcraft_color::{AssetStore, ColorError, MAX_SVG_FILE_BYTES, MAX_SVG_PAINT_VISITS, MAX_SVG_TABLE_BYTES, Rgba};
+use glyphcraft_geom::{Affine, BezPath};
+use glyphcraft_imagery::{ImageFormat, MAX_PIXELS, decode_rgba, sniff, to_png};
+use glyphcraft_model::{Font, Glyph, Image, MAX_OUTLINE_ELEMENTS, Shape};
+use glyphcraft_pathops::{Cap, Join, StrokeStyle, stroke_outline};
 
 use super::GlyphOrder;
 use crate::CompileError;
@@ -218,10 +218,10 @@ fn stroke_style(spec: &StrokeSpec) -> StrokeStyle {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_color::export::{SvgDocument, SvgPlan, SvgSource};
-    use fontcraft_color::paint::{ColorRef, Paint, ShapeRef, StrokeSpec};
-    use fontcraft_color::{MemoryAssets, Rgba};
-    use fontcraft_model::{Font, Node, NodeKind, Path, ResolvedGlyph, Shape};
+    use glyphcraft_color::export::{SvgDocument, SvgPlan, SvgSource};
+    use glyphcraft_color::paint::{ColorRef, Paint, ShapeRef, StrokeSpec};
+    use glyphcraft_color::{MemoryAssets, Rgba};
+    use glyphcraft_model::{Font, Node, NodeKind, Path, ResolvedGlyph, Shape};
     use skrifa::GlyphId;
     use skrifa::raw::tables::svg::Svg;
     use skrifa::raw::{FontData, FontRead};
@@ -279,10 +279,10 @@ mod tests {
 
     #[test]
     fn svg_table_draws_a_colour_glyph_reference_as_the_referenced_glyphs_paint() {
-        use fontcraft_color::ColorLayerKind;
-        use fontcraft_color::export::{Switches, plan_master};
-        use fontcraft_color::layers::with_kind;
-        use fontcraft_model::{Color, Component, Layer, LayerAttrs, Transform};
+        use glyphcraft_color::ColorLayerKind;
+        use glyphcraft_color::export::{Switches, plan_master};
+        use glyphcraft_color::layers::with_kind;
+        use glyphcraft_model::{Color, Component, Layer, LayerAttrs, Transform};
 
         // `A`'s full-colour layer is a red square; `C`'s a component of `A` moved by (100, 50);
         // `E` and `F` each hold a component of the other, which would be a cycle.
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn svg_table_from_svg_layers_and_icolor_bitmaps() {
-        use fontcraft_model::{Image, Layer, Transform};
+        use glyphcraft_model::{Image, Layer, Transform};
 
         let mut font = Font::new("Svg Layers");
         let master = font.masters[0].id.clone();
@@ -394,8 +394,8 @@ mod tests {
 
     #[test]
     fn svg_table_of_glyphs_referring_to_a_fanning_out_chain_stays_within_its_limits() {
-        use fontcraft_color::{MAX_SVG_DOCUMENT_BYTES, MAX_SVG_PAINT_VISITS};
-        use fontcraft_geom::Affine;
+        use glyphcraft_color::{MAX_SVG_DOCUMENT_BYTES, MAX_SVG_PAINT_VISITS};
+        use glyphcraft_geom::Affine;
 
         // `g0` holds two references to `g1`, `g1` two to `g2`, and so on down to `g18`, a red
         // square: copied in full, a reference to `g0` draws 2^18 squares. Eight exported glyphs

@@ -1,10 +1,10 @@
-# Accepted differences between FontCraft's compiled fonts and a reference compiler's.
+# Accepted differences between GlyphCraft's compiled fonts and a reference compiler's.
 #
 # Each entry: `table` (tag, trailing spaces dropped), `key` (a difference key as the report prints
 # it; a `*` matches any run of characters) and more keys in `keys`, optional `oracle` ("fontc",
 # "fontmake"), `source` and `sources` (parts of the source path; any of them), `ours` and `theirs`
 # (the two values as the report prints them, with `*` as in keys), and the `reason`.
-# A difference that FontCraft is meant to fix is not listed here: it stays "different" until the
+# A difference that GlyphCraft is meant to fix is not listed here: it stays "different" until the
 # compiler matches. Every entry names the package that removes it, where one does.
 
 # --- Glyphs of alternate layers in the layout tables of a static build -----------------------------
@@ -36,7 +36,7 @@ table = "maxp"
 key = "maxp.numGlyphs"
 keys = ["maxp.maxPoints", "maxp.maxComposite*", "maxp.maxComponent*"]
 sources = ["/Alexandria-bracketglyphs", "/AlumniSans-wononly", "/BracketTestFontKerning", "/WorkSans-minimal-bracketlayer", "/BlankAlternateLayers", "/LibreFranklin-bracketlayer", "/ReverseBracketLayers", "/bracket-glyph-order", "/bracket-rules-processed", "/color-and-bracket-glyph-order", "/glyph-with-bracket-component", "/manual_bracket_layer_and_component", "decreasing_axis/axis.glyphs", "/PropagateAnchorsTest"]
-reason = "Source reading: the reference compiler makes a glyph of each alternate (bracket) layer (`*.BRACKET.*`) and of each colour layer (`*.color0`); FontCraft compiles the master layers and keeps the others for feature variations (M8, M9) and colour tables (M11). The glyph set differs, and with it the glyph count and the maxima over all glyphs."
+reason = "Source reading: the reference compiler makes a glyph of each alternate (bracket) layer (`*.BRACKET.*`) and of each colour layer (`*.color0`); GlyphCraft compiles the master layers and keeps the others for feature variations (M8, M9) and colour tables (M11). The glyph set differs, and with it the glyph count and the maxima over all glyphs."
 
 [[allow]]
 table = "post"
@@ -69,7 +69,7 @@ table = "cmap"
 key = "cmap *"
 oracle = "fontmake"
 sources = ["glyphs2/AxisRules.glyphs"]
-reason = "Source reading: the glyph has an alternate (bracket) layer and no master layer. glyphsLib makes only `space.BRACKET.varAlt01`, without the code point, and fontmake writes no character map; FontCraft keeps the glyph, empty, with its code point. Alternate layers are compiled from M9."
+reason = "Source reading: the glyph has an alternate (bracket) layer and no master layer. glyphsLib makes only `space.BRACKET.varAlt01`, without the code point, and fontmake writes no character map; GlyphCraft keeps the glyph, empty, with its code point. Alternate layers are compiled from M9."
 
 [[allow]]
 table = "OS/2"
@@ -85,7 +85,7 @@ reason = "Follows from the code point fontmake does not map (see cmap); M9."
 table = "maxp"
 key = "maxp.numGlyphs"
 sources = ["decreasing_axis/axis.designspace", "dspace_rules/", "/mapping.designspace", "/wght_var"]
-reason = "Source reading: the reference is the first source's UFO built alone (fontc builds that UFO, fontmake one font per source), which has no `bonus_bar`; the font FontCraft reads has every source's glyphs, and a glyph without a layer for the master is written empty (plan M2 § M2.1)."
+reason = "Source reading: the reference is the first source's UFO built alone (fontc builds that UFO, fontmake one font per source), which has no `bonus_bar`; the font GlyphCraft reads has every source's glyphs, and a glyph without a layer for the master is written empty (plan M2 § M2.1)."
 
 [[allow]]
 table = "post"
@@ -140,7 +140,7 @@ table = "glyf"
 key = "glyf * outline"
 keys = ["glyf * bounds", "glyf * structure"]
 sources = ["/OpenCorners.ufo"]
-reason = "Source reading: the reference compilers erase open corners before compiling (the eraseOpenCorners filter); FontCraft does not build that step yet."
+reason = "Source reading: the reference compilers erase open corners before compiling (the eraseOpenCorners filter); GlyphCraft does not build that step yet."
 
 [[allow]]
 table = "CFF"
@@ -168,7 +168,7 @@ table = "glyf"
 key = "glyf au_left_anchoronpath outline"
 keys = ["glyf au_left_anchoronpath bounds"]
 sources = ["/CornerComponents.glyphs"]
-reason = "Decided difference: FontCraft applies the corner glyph's left anchor, which both reference compilers ignore; for this glyph the reference app's stored output (`au_left_anchoronpath.expectation`) keeps the corner's start node unmoved, which FontCraft does not reproduce either (`corner.entryAnchor` in spec/inventory/09-reusing-shapes.toml)."
+reason = "Decided difference: GlyphCraft applies the corner glyph's left anchor, which both reference compilers ignore; for this glyph the reference app's stored output (`au_left_anchoronpath.expectation`) keeps the corner's start node unmoved, which GlyphCraft does not reproduce either (`corner.entryAnchor` in spec/inventory/09-reusing-shapes.toml)."
 
 [[allow]]
 table = "hmtx"
@@ -182,7 +182,7 @@ table = "glyf"
 key = "glyf ai_curved_outstroke outline"
 oracle = "fontmake"
 sources = ["/CornerComponents.glyphs"]
-reason = "The reference compilers differ: glyphsLib's corner filter places one node of the cut outgoing curve a unit away from fontc's. FontCraft follows fontc, whose result equals the reference app's stored output (`ai_curved_outstroke.expectation`)."
+reason = "The reference compilers differ: glyphsLib's corner filter places one node of the cut outgoing curve a unit away from fontc's. GlyphCraft follows fontc, whose result equals the reference app's stored output (`ai_curved_outstroke.expectation`)."
 
 [[allow]]
 table = "CFF"
@@ -196,14 +196,14 @@ table = "glyf"
 key = "glyf w outline"
 oracle = "fontc"
 sources = ["/NestedSmartComponent.glyphs"]
-reason = "The reference compilers differ on `w`, whose smart component's glyph holds another smart component: FontCraft's outline equals glyphsLib's (fontmake), which `fontcraft_model::smart` follows, not fontc's."
+reason = "The reference compilers differ on `w`, whose smart component's glyph holds another smart component: GlyphCraft's outline equals glyphsLib's (fontmake), which `glyphcraft_model::smart` follows, not fontc's."
 
 [[allow]]
 table = "glyf"
 key = "glyf m outline"
 oracle = "fontmake"
 sources = ["/SmartComponents.glyphs"]
-reason = "The reference compilers differ on this smart component's interpolated outline (same ink, a different first point); FontCraft's matches fontc's."
+reason = "The reference compilers differ on this smart component's interpolated outline (same ink, a different first point); GlyphCraft's matches fontc's."
 
 # --- glyphsLib reads keys in file order ----------------------------------------------------------
 
@@ -212,7 +212,7 @@ table = "maxp"
 key = "maxp.numGlyphs"
 oracle = "fontmake"
 sources = ["/VersionMajorMinor.glyphs"]
-reason = "Source reading: the file lists its glyphs before its masters. glyphsLib reads keys in file order and links a layer to its master only when the master is already known, so the glyph's one layer belongs to no master and the glyph is left out. The reference app writes the masters first; fontc and FontCraft keep the glyph."
+reason = "Source reading: the file lists its glyphs before its masters. glyphsLib reads keys in file order and links a layer to its master only when the master is already known, so the glyph's one layer belongs to no master and the glyph is left out. The reference app writes the masters first; fontc and GlyphCraft keep the glyph."
 
 [[allow]]
 table = "post"
@@ -243,7 +243,7 @@ key = "OS/2.ulUnicodeRange*"
 keys = ["OS/2.achVendID"]
 oracle = "fontc"
 sources = ["/master_custom_params_override.glyphs"]
-reason = "A static build of a master uses the master's custom parameters in place of the font's, as glyphsLib (fontmake's reader) and the reference app do; fontc reads these parameters from the font only (docs/spec/40-compile.md › Where FontCraft differs from fontc). fontmake's build agrees with FontCraft's."
+reason = "A static build of a master uses the master's custom parameters in place of the font's, as glyphsLib (fontmake's reader) and the reference app do; fontc reads these parameters from the font only (docs/spec/40-compile.md › Where GlyphCraft differs from fontc). fontmake's build agrees with GlyphCraft's."
 
 [[allow]]
 table = "name"
@@ -253,9 +253,9 @@ oracle = "fontc"
 sources = ["/master_custom_params_override.glyphs"]
 reason = "The master's `trademark`, `vendorID` (in the unique id) and `license` parameters in place of the font's, as for the other parameters of this source (see OS/2)."
 
-# --- fontmake and fontc disagree; FontCraft follows fontc (M2.2) ------------------------------
+# --- fontmake and fontc disagree; GlyphCraft follows fontc (M2.2) ------------------------------
 # Where the two reference compilers write different values, M2.2 matched fontc. Each entry below
-# was checked against fontc's build of the same sources: FontCraft's value is fontc's. fontmake
+# was checked against fontc's build of the same sources: GlyphCraft's value is fontc's. fontmake
 # writes CFF fonts and fontc does not, so these differences show in every comparison with
 # fontmake, TrueType and CFF alike.
 
@@ -265,7 +265,7 @@ key = "head.fontRevision"
 oracle = "fontmake"
 ours = "0"
 theirs = "1"
-reason = "A source without a version: glyphsLib reads it as 1.000, fontc as 0.000 (FontCraft follows fontc)."
+reason = "A source without a version: glyphsLib reads it as 1.000, fontc as 0.000 (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "name"
@@ -289,7 +289,7 @@ key = "name 3/1/0x0409/1"
 keys = ["name 3/1/0x0409/3", "name 3/1/0x0409/4", "name 3/1/0x0409/6", "name 3/1/0x0409/16"]
 oracle = "fontmake"
 theirs = "*Unnamed*"
-reason = "A source without a family name: glyphsLib names the family `Unnamed font`; fontc writes no family name and builds the other names without one (FontCraft follows fontc)."
+reason = "A source without a family name: glyphsLib names the family `Unnamed font`; fontc writes no family name and builds the other names without one (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "OS/2"
@@ -297,7 +297,7 @@ key = "OS/2.usLastCharIndex"
 oracle = "fontmake"
 ours = "0"
 theirs = "65535"
-reason = "A font without code points: ufo2ft writes 0xFFFF as the last character, fontc 0 (FontCraft follows fontc)."
+reason = "A font without code points: ufo2ft writes 0xFFFF as the last character, fontc 0 (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "OS/2"
@@ -305,7 +305,7 @@ key = "OS/2.achVendID"
 oracle = "fontmake"
 ours = "\"NONE\""
 theirs = "\"    \""
-reason = "A vendor id of four spaces: ufo2ft writes it, fontc 1.0.0 writes `NONE` (M2.2, plan § 3 question 6; FontCraft follows fontc)."
+reason = "A vendor id of four spaces: ufo2ft writes it, fontc 1.0.0 writes `NONE` (M2.2, plan § 3 question 6; GlyphCraft follows fontc)."
 
 [[allow]]
 table = "OS/2"
@@ -313,7 +313,7 @@ key = "OS/2.usWeightClass"
 oracle = "fontmake"
 sources = [".glyphs"]
 theirs = "400"
-reason = "glyphsLib gives a master's UFO no weight class, so ufo2ft writes its default 400; fontc takes the class from the master's location on the weight axis (FontCraft follows fontc)."
+reason = "glyphsLib gives a master's UFO no weight class, so ufo2ft writes its default 400; fontc takes the class from the master's location on the weight axis (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "OS/2"
@@ -321,14 +321,14 @@ key = "OS/2.usWidthClass"
 oracle = "fontmake"
 sources = [".glyphs"]
 theirs = "5"
-reason = "As for the weight class: ufo2ft's default 5 for a master's UFO; fontc takes the class from the master's location on the width axis (FontCraft follows fontc)."
+reason = "As for the weight class: ufo2ft's default 5 for a master's UFO; fontc takes the class from the master's location on the width axis (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "cmap"
 key = "cmap variation *"
 oracle = "fontmake"
 ours = "absent"
-reason = "Unicode variation sequences: ufo2ft writes a format 14 subtable, fontc 1.0.0 none (FontCraft follows fontc)."
+reason = "Unicode variation sequences: ufo2ft writes a format 14 subtable, fontc 1.0.0 none (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "cmap"
@@ -343,7 +343,7 @@ key = "head.flags"
 oracle = "fontmake"
 ours = "0x000b"
 theirs = "0x0009"
-reason = "The source's `openTypeHeadFlags` leaves out bit 1 (left side bearings at x = 0). fontc sets that bit in every font, since its left side bearings are the glyphs' xMin (FontCraft follows fontc)."
+reason = "The source's `openTypeHeadFlags` leaves out bit 1 (left side bearings at x = 0). fontc sets that bit in every font, since its left side bearings are the glyphs' xMin (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "OS/2"
@@ -351,7 +351,7 @@ key = "OS/2.s*"
 keys = ["OS/2.usWin*", "OS/2.yStrikeoutPosition"]
 sources = ["/ItalicItalic.glyphs", "/MasterNameNotExactlyItalic.glyphs", "/MasterNames-Italic.glyphs", "/An-Italic.glyphs"]
 oracle = "fontmake"
-reason = "A master without a value for a metric (a version 2 master lacking one another master has, or a master with no metric values): glyphsLib reads it as 0, fontc as the format's default (FontCraft follows fontc)."
+reason = "A master without a value for a metric (a version 2 master lacking one another master has, or a master with no metric values): glyphsLib reads it as 0, fontc as the format's default (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "hhea"
@@ -389,7 +389,7 @@ key = "OS/2.s*"
 keys = ["OS/2.usWin*", "OS/2.yStrikeoutPosition"]
 sources = ["/LocalizedNames.glyphs"]
 oracle = "fontmake"
-reason = "A version 3 master with metric values but a font without metric definitions: glyphsLib assigns the values to the metrics in another order than fontc (FontCraft follows fontc)."
+reason = "A version 3 master with metric values but a font without metric definitions: glyphsLib assigns the values to the metrics in another order than fontc (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "hhea"
@@ -427,7 +427,7 @@ key = "OS/2.sTypoLineGap"
 keys = ["OS/2.usWinAscent"]
 sources = ["/WghtVarGasp", "/WghtVarPanose", "/WghtVarInstancePanose"]
 oracle = "fontmake"
-reason = "The default typographic line gap is 1.2 em less the ascender and descender. At 1,234 units per em that is a fraction: ufo2ft truncates it, fontc rounds it (FontCraft follows fontc)."
+reason = "The default typographic line gap is 1.2 em less the ascender and descender. At 1,234 units per em that is a fraction: ufo2ft truncates it, fontc rounds it (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "hhea"
@@ -442,14 +442,14 @@ key = "OS/2.ySub*"
 keys = ["OS/2.ySuper*"]
 sources = ["/Float-Regular.ufo", "/float.designspace"]
 oracle = "fontmake"
-reason = "A fractional units per em (255.5): ufo2ft and fontc round the subscript and superscript defaults derived from it differently (FontCraft follows fontc)."
+reason = "A fractional units per em (255.5): ufo2ft and fontc round the subscript and superscript defaults derived from it differently (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "OS/2"
 key = "OS/2.fsSelection"
 sources = ["/StaticBoldItalic.glyphs", "/StaticBoldOblique.glyphs"]
 oracle = "fontmake"
-reason = "Style linking of a master named with `Bold`, `Italic` or `Oblique`: glyphsLib and fontc derive the style bits and legacy names differently (FontCraft follows fontc)."
+reason = "Style linking of a master named with `Bold`, `Italic` or `Oblique`: glyphsLib and fontc derive the style bits and legacy names differently (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "head"
@@ -472,14 +472,14 @@ key = "name 3/1/0x0409/4"
 keys = ["name 3/1/0x0409/6", "name 3/1/0x0409/16"]
 sources = ["/Dated.glyphs", "/KernFloats.glyphs", "/Unicode-UnquotedDec.glyphs", "/Unicode-UnquotedDecSequence.glyphs"]
 oracle = "fontmake"
-reason = "A master without a name: glyphsLib names its style `Regular` in the full and PostScript names; fontc leaves the style out (FontCraft follows fontc)."
+reason = "A master without a name: glyphsLib names its style `Regular` in the full and PostScript names; fontc leaves the style out (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "name"
 key = "name 3/1/0x0409/18"
 sources = ["/TheBestNames.glyphs", "/TheBestV2NamesInAV3File.glyphs"]
 oracle = "fontmake"
-reason = "The compatible full name: glyphsLib writes it for `.glyphs` sources, fontc only for UFOs (FontCraft follows fontc)."
+reason = "The compatible full name: glyphsLib writes it for `.glyphs` sources, fontc only for UFOs (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "vhea"
@@ -487,17 +487,17 @@ key = "vhea.lineGap"
 sources = ["/VheaParams.glyphs"]
 oracle = "fontmake"
 ours = "0"
-reason = "The source sets the vertical line gap to 0; fontmake writes 1000, fontc the source's 0 (FontCraft follows fontc)."
+reason = "The source sets the vertical line gap to 0; fontmake writes 1000, fontc the source's 0 (GlyphCraft follows fontc)."
 
 [[allow]]
 table = "meta"
 key = "bytes"
 oracle = "fontmake"
 sources = ["/MetaTable.ufo", "/MetaTable.glyphs"]
-reason = "The third field of the meta header is reserved and should be 0: fontc writes 0, fontTools the offset of the data (FontCraft follows fontc). The data maps and their text are the same."
+reason = "The third field of the meta header is reserved and should be 0: fontc writes 0, fontTools the offset of the data (GlyphCraft follows fontc). The data maps and their text are the same."
 
 # --- Overlap removal (M3.7) ----------------------------------------------------------------------
-# fontmake removes overlaps with booleanOperations, FontCraft with its own engine. Both give the
+# fontmake removes overlaps with booleanOperations, GlyphCraft with its own engine. Both give the
 # same shape; where they place a point differs (docs/spec/40-compile.md § 3.8).
 
 [[allow]]
@@ -518,7 +518,7 @@ reason = "Overlap removal: an intersection point that falls near a half unit is 
 table = "maxp"
 key = "maxp.maxPoints"
 oracle = "fontmake"
-reason = "Overlap removal: the two engines leave different numbers of points where contours merge (FontCraft keeps a point on a straight line where two contours met, docs/plans/M3.md › M3.6, rule 7), so the largest point count of a glyph can differ by a few points."
+reason = "Overlap removal: the two engines leave different numbers of points where contours merge (GlyphCraft keeps a point on a straight line where two contours met, docs/plans/M3.md › M3.6, rule 7), so the largest point count of a glyph can differ by a few points."
 
 # --- Anchor propagation beside a ufo2ft filter list (M8.7b) -------------------------------------
 
@@ -527,7 +527,7 @@ table = "GPOS"
 key = "lookup 0"
 sources = ["/UfoFiltersDontPropagateAnchors.glyphs", "/UfoFiltersWithoutPropagateAnchors.glyphs"]
 oracle = "fontc"
-reason = "Decided difference: in a .glyphs source with a ufo2ft filter list, fontc propagates anchors only when the list has a propagateAnchors entry. fontmake and FontCraft follow the Propagate Anchors setting, as the reference app does, so a composite's anchors differ."
+reason = "Decided difference: in a .glyphs source with a ufo2ft filter list, fontc propagates anchors only when the list has a propagateAnchors entry. fontmake and GlyphCraft follow the Propagate Anchors setting, as the reference app does, so a composite's anchors differ."
 
 [[allow]]
 table = "GDEF"
@@ -541,7 +541,7 @@ key = "name 3/1/0x0409/18"
 oracle = "fontc"
 sources = ["/TheBestNames.glyphs", "/TheBestV2NamesInAV3File.glyphs"]
 theirs = "absent"
-reason = "The compatible full name of a `.glyphs` source: fontc writes no name ID 18; FontCraft writes it from the compatibleFullNames property or the compatibleFullName parameter, as the handbook says and fontmake does (`docs/plans/M7.md` › M7.8)."
+reason = "The compatible full name of a `.glyphs` source: fontc writes no name ID 18; GlyphCraft writes it from the compatibleFullNames property or the compatibleFullName parameter, as the handbook says and fontmake does (`docs/plans/M7.md` › M7.8)."
 
 # --- Variable fonts and static instances (M9) ----------------------------------------------------
 # The variable run (`--variable`) reports one row per check: `fvar`, `avar`, `STAT`, `outlines`,
@@ -550,7 +550,7 @@ reason = "The compatible full name of a `.glyphs` source: fontc writes no name I
 # midpoint). The instance run (`--instances`) labels each instance `<source> › <instance>`, so a
 # `sources` part ending in ` › ` limits an entry to the instances of a source, and every entry for
 # the source also applies to them.
-# Static instances outside the axes: FontCraft extrapolates them as the handbook says and fontmake
+# Static instances outside the axes: GlyphCraft extrapolates them as the handbook says and fontmake
 # clamps them to the axis range (docs/spec/40-compile.md § 4a). Their entries come with the
 # instances, which M9.4 builds.
 
@@ -560,7 +560,7 @@ key = "outside lookups"
 oracle = "fontmake"
 sources = ["/AlumniSans-wononly.glyphs › ", "/LibreFranklin-bracketlayer.glyphs › ", "/glyph-with-bracket-component.glyphs › ", "/BlankAlternateLayers.glyphs › ", "/bracket-glyph-order.glyphs › ", "/bracket-rules-processed-in-glyph-order.glyphs › ", "/WorkSans-minimal-bracketlayer.glyphs › "]
 theirs = "*BRACKET*"
-reason = "Source reading in a static instance: fontmake's instance keeps a glyph for each alternate (bracket) layer (`*.BRACKET.*`), swapped in where its range covers the instance, so its glyph classes list them. FontCraft's instance holds only the glyphs it exports, with the layer in effect at the instance's location (M9.4)."
+reason = "Source reading in a static instance: fontmake's instance keeps a glyph for each alternate (bracket) layer (`*.BRACKET.*`), swapped in where its range covers the instance, so its glyph classes list them. GlyphCraft's instance holds only the glyphs it exports, with the layer in effect at the instance's location (M9.4)."
 
 [[allow]]
 table = "GPOS"
@@ -572,7 +572,7 @@ reason = "Follows from the alternate glyphs fontmake keeps in a static instance 
 
 # --- The origin of a variable font (M9, question 3) -----------------------------------------------
 # Without a Variable Font Origin parameter both reference compilers take the master named by the
-# words all master names share ("Regular" when there are none), else the first; FontCraft takes the
+# words all master names share ("Regular" when there are none), else the first; GlyphCraft takes the
 # first master, as the handbook says (docs/spec/40-compile.md § 4a). The Oswald sources have no such
 # parameter and list ExtraLight (200) first and Regular (400) second.
 
@@ -580,7 +580,7 @@ reason = "Follows from the alternate glyphs fontmake keeps in a static instance 
 table = "fvar"
 key = "fvar axis * wght"
 sources = ["oswald/sources/Oswald.glyphs", "/Oswald-AE-comb.glyphs", "/Oswald-O.glyphs"]
-reason = "Decided difference: FontCraft's origin is the first master (200), the handbook's rule; the references take the master named Regular (400), so the axis default differs."
+reason = "Decided difference: GlyphCraft's origin is the first master (200), the handbook's rule; the references take the master named Regular (400), so the axis default differs."
 
 [[allow]]
 table = "avar"
@@ -620,7 +620,7 @@ table = "GPOS marks"
 key = "base *.color0 * at *"
 oracle = "fontc"
 sources = ["/COLRv0-component-anchors.glyphs"]
-reason = "fontc attaches marks to the colour layer glyphs (`A.color0`); fontmake does not, and FontCraft gives them no attachment either (docs/spec/40-compile.md § 4)."
+reason = "fontc attaches marks to the colour layer glyphs (`A.color0`); fontmake does not, and GlyphCraft gives them no attachment either (docs/spec/40-compile.md § 4)."
 
 [[allow]]
 table = "GDEF"
@@ -628,7 +628,7 @@ key = "outside lookups"
 oracle = "fontc"
 sources = ["/COLRv0-2layers.glyphs", "/COLRv0-component-anchors.glyphs"]
 theirs = "*.color0*"
-reason = "fontc gives the colour layer glyphs (`A.color0`) the glyph class of the glyph they colour; fontmake leaves them unclassed, as FontCraft does."
+reason = "fontc gives the colour layer glyphs (`A.color0`) the glyph class of the glyph they colour; fontmake leaves them unclassed, as GlyphCraft does."
 
 [[allow]]
 table = "GPOS"
@@ -654,7 +654,7 @@ reason = "The colour layer glyph of a glyph with a production name is named afte
 
 # --- Colour glyphs of one run (M11.7) ------------------------------------------------------------
 # Both references paint a full-colour glyph whose shapes form one run of equal paints with the base
-# glyph itself; FontCraft makes a layer glyph `<base>.color0` for it, as for every colour glyph,
+# glyph itself; GlyphCraft makes a layer glyph `<base>.color0` for it, as for every colour glyph,
 # so the base glyph stays the fallback outline (docs/spec/40-compile.md § 4a).
 
 [[allow]]
@@ -662,28 +662,28 @@ table = "maxp"
 key = "maxp.numGlyphs"
 keys = ["maxp.maxPoints", "maxp.maxComposite*", "maxp.maxComponent*"]
 sources = ["/COLRv0-reordered.glyphs", "/COLRv1-cliprun.glyphs", "/COLRv1-gradient.glyphs", "/COLRv1-grayscale.glyphs", "/COLRv1-reordered.glyphs", "/COLRv1-solid.glyphs", "/COLRv1-var.glyphs"]
-reason = "FontCraft makes a layer glyph for a colour glyph of one run, where the references paint the base glyph (`color.fallback.masterLayerColr`, § 4a)."
+reason = "GlyphCraft makes a layer glyph for a colour glyph of one run, where the references paint the base glyph (`color.fallback.masterLayerColr`, § 4a)."
 
 [[allow]]
 table = "post"
 key = "post.numGlyphs"
 sources = ["/COLRv0-reordered.glyphs", "/COLRv1-cliprun.glyphs", "/COLRv1-gradient.glyphs", "/COLRv1-grayscale.glyphs", "/COLRv1-reordered.glyphs", "/COLRv1-solid.glyphs", "/COLRv1-var.glyphs"]
-reason = "The layer glyphs FontCraft makes for colour glyphs of one run (see maxp, § 4a)."
+reason = "The layer glyphs GlyphCraft makes for colour glyphs of one run (see maxp, § 4a)."
 
 [[allow]]
 table = "OS/2"
 key = "OS/2.xAvgCharWidth"
 sources = ["/COLRv0-reordered.glyphs", "/COLRv1-cliprun.glyphs", "/COLRv1-gradient.glyphs", "/COLRv1-grayscale.glyphs", "/COLRv1-reordered.glyphs", "/COLRv1-solid.glyphs", "/COLRv1-var.glyphs"]
-reason = "The average advance counts the layer glyphs FontCraft makes for colour glyphs of one run (see maxp, § 4a)."
+reason = "The average advance counts the layer glyphs GlyphCraft makes for colour glyphs of one run (see maxp, § 4a)."
 
 [[allow]]
 table = "COLR"
 key = "bytes"
 sources = ["/COLRv0-reordered.glyphs", "/COLRv1-cliprun.glyphs", "/COLRv1-gradient.glyphs", "/COLRv1-grayscale.glyphs", "/COLRv1-reordered.glyphs", "/COLRv1-solid.glyphs", "/COLRv1-var.glyphs"]
-reason = "The paints name the layer glyphs FontCraft makes for colour glyphs of one run, where the references name the base glyph (§ 4a). In COLRv1-gradient a gradient point also follows the curve bounds of the layer glyph's outline, not its rounded glyf box (`compile.colrGradientGeometry`, § 4a). fontmake writes a glyph that is a stack of solid layers as version 1 paints; FontCraft keeps version 0 records for it, as fontc does."
+reason = "The paints name the layer glyphs GlyphCraft makes for colour glyphs of one run, where the references name the base glyph (§ 4a). In COLRv1-gradient a gradient point also follows the curve bounds of the layer glyph's outline, not its rounded glyf box (`compile.colrGradientGeometry`, § 4a). fontmake writes a glyph that is a stack of solid layers as version 1 paints; GlyphCraft keeps version 0 records for it, as fontc does."
 
 # --- Static instances beyond the masters (M9.4) --------------------------------------------------
-# FontCraft extrapolates a static instance that lies beyond the masters, as the reference app's
+# GlyphCraft extrapolates a static instance that lies beyond the masters, as the reference app's
 # handbook says; fontmake clamps it to the nearest master (docs/spec/40-compile.md § 4a,
 # `fontInfo.instance.extrapolation`). In these sources only the space glyph's advance changes
 # between masters, so the extrapolated advance and the average width differ.
@@ -693,7 +693,7 @@ table = "hmtx"
 key = "hmtx * advance"
 oracle = "fontmake"
 sources = ["AxisLocationBeyondMasters.glyphs › Black", "AxisLocationOverridesMaster.glyphs › Black", "AxisMappingsBeyondMasters.glyphs › Light", "AxisMappingsBeyondMasters.glyphs › Black", "InstanceMappingBeyondMasters.glyphs › Light", "InstanceMappingBeyondMasters.glyphs › Black", "InstanceMappingNotExtendable.glyphs › Black"]
-reason = "Decided difference: FontCraft extrapolates a static instance beyond the masters (the handbook's rule); fontmake clamps it to the nearest master (docs/spec/40-compile.md § 4a)."
+reason = "Decided difference: GlyphCraft extrapolates a static instance beyond the masters (the handbook's rule); fontmake clamps it to the nearest master (docs/spec/40-compile.md § 4a)."
 
 [[allow]]
 table = "OS/2"

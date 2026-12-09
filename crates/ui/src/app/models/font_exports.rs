@@ -3,10 +3,10 @@
 //! It is projected only while the Exports tab shows; `font.instance.placement` (the extrapolation warnings) runs then.
 
 use craft::ui::contract::PlainData;
-use fontcraft_engine::fontinfo::Scope;
-use fontcraft_engine::fontinfo::rows::RowKind;
-use fontcraft_engine::model::axes::design_value;
-use fontcraft_engine::model::{Font, Instance, StyleClass};
+use glyphcraft_engine::fontinfo::Scope;
+use glyphcraft_engine::fontinfo::rows::RowKind;
+use glyphcraft_engine::model::axes::design_value;
+use glyphcraft_engine::model::{Font, Instance, StyleClass};
 use serde_json::{Value, json};
 
 use super::ProjectCx;
@@ -140,7 +140,7 @@ pub fn project(cx: &mut ProjectCx<'_>) -> ExportsModel {
         .take(MAX_SHOWN)
         .map(|i| ExportEntry { name: i.name.trim().to_string(), active: i.exports, variable: is_variable(i) })
         .collect();
-    let plus = PLUS_MENU.iter().map(|id| fontcraft_engine::find_command(id).is_some() && (*id != "font.instance.toMaster" || count > 0)).collect();
+    let plus = PLUS_MENU.iter().map(|id| glyphcraft_engine::find_command(id).is_some() && (*id != "font.instance.toMaster" || count > 0)).collect();
     let target = Target { scope: Scope::Instance, indices: selected.clone() };
     let (fields, rows_, params) = if selected.is_empty() {
         (None, Vec::new(), Vec::new())

@@ -23,8 +23,8 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use fontcraft_geom::{BezPath, PathEl, Point};
-use fontcraft_model::{
+use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_model::{
     Font, Glyph, GlyphTable, Kerning, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Path, Shape, Source,
     SourceFormat, UPM_RANGE, metric,
 };
@@ -145,7 +145,7 @@ pub fn read_svg_font(data: &[u8]) -> Result<SvgFont, SvgError> {
         .map(|s| s.trim().trim_matches(['\'', '"']).chars().filter(|c| !c.is_control()).take(MAX_NAME_LEN).collect::<String>())
         .unwrap_or_default();
 
-    let data_db = fontcraft_model::glyphdata::GlyphData::new().ok();
+    let data_db = glyphcraft_model::glyphdata::GlyphData::new().ok();
     let mut names = UniqueNames::default();
     let mut used = HashSet::new();
     let mut by_char: HashMap<String, String> = HashMap::new();
@@ -197,8 +197,8 @@ pub fn read_svg_font(data: &[u8]) -> Result<SvgFont, SvgError> {
         } else {
             glyphs.push(glyph);
         }
-        if glyphs.len() > fontcraft_model::MAX_GLYPHS {
-            return Err(SvgError::Parse(format!("the font has more than {} glyphs", fontcraft_model::MAX_GLYPHS)));
+        if glyphs.len() > glyphcraft_model::MAX_GLYPHS {
+            return Err(SvgError::Parse(format!("the font has more than {} glyphs", glyphcraft_model::MAX_GLYPHS)));
         }
     }
     if bad_paths > 0 {

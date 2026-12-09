@@ -43,49 +43,49 @@ craft::ui::words! {
     /// The words of the Info box.
     pub struct InfoBoxWords {
         /// The glyph part's title.
-        glyph: "fontcraftInfoBox.glyph" = "Glyph";
+        glyph: "glyphcraftInfoBox.glyph" = "Glyph";
         /// The selection part's title.
-        selection: "fontcraftInfoBox.selection" = "Selection";
+        selection: "glyphcraftInfoBox.selection" = "Selection";
         /// Nothing to show.
-        nothing: "fontcraftInfoBox.nothing" = "No glyph is being edited";
-        left: "fontcraftInfoBox.left" = "LSB";
-        right: "fontcraftInfoBox.right" = "RSB";
-        width: "fontcraftInfoBox.width" = "Width";
-        top: "fontcraftInfoBox.top" = "T";
-        bottom: "fontcraftInfoBox.bottom" = "B";
+        nothing: "glyphcraftInfoBox.nothing" = "No glyph is being edited";
+        left: "glyphcraftInfoBox.left" = "LSB";
+        right: "glyphcraftInfoBox.right" = "RSB";
+        width: "glyphcraftInfoBox.width" = "Width";
+        top: "glyphcraftInfoBox.top" = "T";
+        bottom: "glyphcraftInfoBox.bottom" = "B";
         /// The vertical origin field.
-        origin: "fontcraftInfoBox.verticalOrigin" = "O";
+        origin: "glyphcraftInfoBox.verticalOrigin" = "O";
         /// The vertical width (height) field.
-        height_metric: "fontcraftInfoBox.verticalWidth" = "H";
-        left_group: "fontcraftInfoBox.leftGroup" = "Left Group";
-        right_group: "fontcraftInfoBox.rightGroup" = "Right Group";
-        top_group: "fontcraftInfoBox.topGroup" = "Top Group";
-        bottom_group: "fontcraftInfoBox.bottomGroup" = "Bottom Group";
+        height_metric: "glyphcraftInfoBox.verticalWidth" = "H";
+        left_group: "glyphcraftInfoBox.leftGroup" = "Left Group";
+        right_group: "glyphcraftInfoBox.rightGroup" = "Right Group";
+        top_group: "glyphcraftInfoBox.topGroup" = "Top Group";
+        bottom_group: "glyphcraftInfoBox.bottomGroup" = "Bottom Group";
         /// Before the name of the master whose metrics show.
-        linked: "fontcraftInfoBox.linked" = "Metrics of master";
-        reference: "fontcraftInfoBox.reference" = "Reference Point";
+        linked: "glyphcraftInfoBox.linked" = "Metrics of master";
+        reference: "glyphcraftInfoBox.reference" = "Reference Point";
         /// The name of the selected anchor.
-        anchor: "fontcraftInfoBox.anchor" = "Anchor";
-        x: "fontcraftInfoBox.x" = "X";
-        y: "fontcraftInfoBox.y" = "Y";
-        dx: "fontcraftInfoBox.dx" = "dX";
-        dy: "fontcraftInfoBox.dy" = "dY";
-        length: "fontcraftInfoBox.length" = "L";
-        box_width: "fontcraftInfoBox.boxWidth" = "W";
-        box_height: "fontcraftInfoBox.boxHeight" = "H";
-        lock: "fontcraftInfoBox.lock" = "Lock Info Box Proportions";
+        anchor: "glyphcraftInfoBox.anchor" = "Anchor";
+        x: "glyphcraftInfoBox.x" = "X";
+        y: "glyphcraftInfoBox.y" = "Y";
+        dx: "glyphcraftInfoBox.dx" = "dX";
+        dy: "glyphcraftInfoBox.dy" = "dY";
+        length: "glyphcraftInfoBox.length" = "L";
+        box_width: "glyphcraftInfoBox.boxWidth" = "W";
+        box_height: "glyphcraftInfoBox.boxHeight" = "H";
+        lock: "glyphcraftInfoBox.lock" = "Lock Info Box Proportions";
         /// Before the distance between two selected nodes.
-        distance: "fontcraftInfoBox.distance" = "Distance";
+        distance: "glyphcraftInfoBox.distance" = "Distance";
         /// Before the selected point count.
-        selected: "fontcraftInfoBox.selected" = "Selected points";
+        selected: "glyphcraftInfoBox.selected" = "Selected points";
         /// Before the layer's point count.
-        total: "fontcraftInfoBox.total" = "Points in the layer";
+        total: "glyphcraftInfoBox.total" = "Points in the layer";
         /// After the count of glyphs selected in text mode.
-        several: "fontcraftInfoBox.several" = "glyphs selected";
+        several: "glyphcraftInfoBox.several" = "glyphs selected";
         /// The placeholder of a field whose glyphs differ.
-        multiple: "fontcraftInfoBox.multiple" = "Multiple Values";
+        multiple: "glyphcraftInfoBox.multiple" = "Multiple Values";
         /// The square of the two colour labels.
-        colors: "fontcraftInfoBox.colors" = "Glyph color (left) and layer color (right)";
+        colors: "glyphcraftInfoBox.colors" = "Glyph color (left) and layer color (right)";
     }
 }
 

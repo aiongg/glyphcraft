@@ -14,25 +14,25 @@ use egui::Ui;
 use serde_json::{Value, json};
 
 use super::os2_bits::{numbers, stored_value};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
 
 craft::ui::words! {
     /// The words of the PANOSE dialog.
     pub struct PanoseWords {
-        title: "fontcraftPanose.title" = "PANOSE";
-        family_kind: "fontcraftPanose.familyKind" = "Family Kind";
-        serif_style: "fontcraftPanose.serifStyle" = "Serif Style";
-        weight: "fontcraftPanose.weight" = "Weight";
-        proportion: "fontcraftPanose.proportion" = "Proportion";
-        contrast: "fontcraftPanose.contrast" = "Contrast";
-        stroke_variation: "fontcraftPanose.strokeVariation" = "Stroke Variation";
-        arm_style: "fontcraftPanose.armStyle" = "Arm Style";
-        letterform: "fontcraftPanose.letterform" = "Letterform";
-        midline: "fontcraftPanose.midline" = "Midline";
-        x_height: "fontcraftPanose.xHeight" = "X-height";
+        title: "glyphcraftPanose.title" = "PANOSE";
+        family_kind: "glyphcraftPanose.familyKind" = "Family Kind";
+        serif_style: "glyphcraftPanose.serifStyle" = "Serif Style";
+        weight: "glyphcraftPanose.weight" = "Weight";
+        proportion: "glyphcraftPanose.proportion" = "Proportion";
+        contrast: "glyphcraftPanose.contrast" = "Contrast";
+        stroke_variation: "glyphcraftPanose.strokeVariation" = "Stroke Variation";
+        arm_style: "glyphcraftPanose.armStyle" = "Arm Style";
+        letterform: "glyphcraftPanose.letterform" = "Letterform";
+        midline: "glyphcraftPanose.midline" = "Midline";
+        x_height: "glyphcraftPanose.xHeight" = "X-height";
         /// The label of a digit whose category the family kind does not name: "Digit" and its number.
-        digit: "fontcraftPanose.digit" = "Digit";
+        digit: "glyphcraftPanose.digit" = "Digit";
     }
 }
 
@@ -208,7 +208,7 @@ impl StackDialog for PanoseDialog {
 }
 
 /// Opens the dialog a row asked for, and posts what OK stored.
-pub fn run(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(InfoDialog::Panose { target, index }) = app.view.font_info.request.clone() {
         app.view.font_info.request = None;
         let stored = stored_value(app, &target, "panose", index).map(|v| numbers(&v)).unwrap_or_default();

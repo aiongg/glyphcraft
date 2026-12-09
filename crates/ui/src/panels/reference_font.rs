@@ -19,15 +19,15 @@ craft::ui::words! {
     /// The words of the Reference Font panel.
     pub struct ReferenceFontWords {
         /// The field a font's path is typed into.
-        font_file: "fontcraftReferenceFont.fontFile" = "Font file";
-        empty: "fontcraftReferenceFont.empty" = "Add a font file to draw against";
-        unread: "fontcraftReferenceFont.unread" = "Click the font to read it again";
-        remove: "fontcraftReferenceFont.remove" = "Remove";
-        remove_tip: "fontcraftReferenceFont.removeTip" = "Take this font off the list";
-        show: "fontcraftReferenceFont.show" = "Show";
-        show_tip: "fontcraftReferenceFont.showTip" = "Draw the reference glyph behind the outline";
-        character: "fontcraftReferenceFont.character" = "Character";
-        language: "fontcraftReferenceFont.language" = "Language";
+        font_file: "glyphcraftReferenceFont.fontFile" = "Font file";
+        empty: "glyphcraftReferenceFont.empty" = "Add a font file to draw against";
+        unread: "glyphcraftReferenceFont.unread" = "Click the font to read it again";
+        remove: "glyphcraftReferenceFont.remove" = "Remove";
+        remove_tip: "glyphcraftReferenceFont.removeTip" = "Take this font off the list";
+        show: "glyphcraftReferenceFont.show" = "Show";
+        show_tip: "glyphcraftReferenceFont.showTip" = "Draw the reference glyph behind the outline";
+        character: "glyphcraftReferenceFont.character" = "Character";
+        language: "glyphcraftReferenceFont.language" = "Language";
     }
 }
 
@@ -106,12 +106,12 @@ mod tests {
     use craft::ui::runtime::commands::CommandRef;
     use craft::ui::testing::Fixture;
     use egui::{Key, Modifiers};
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::{Props, show};
     use crate::app::models::glyph_sections::ReferenceFontModel;
-    use crate::app::{APP, FontCraftApp, Msg};
+    use crate::app::{APP, GlyphCraftApp, Msg};
 
     fn shell(params: serde_json::Value) -> Msg {
         Msg::Shell(CommandRef::with_params("view.setReferenceFont", params))
@@ -140,7 +140,7 @@ mod tests {
     /// a font is refused without changing anything.
     #[test]
     fn view_set_reference_font_reads_selects_and_refuses() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-ui-reference-font-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-reference-font-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let ttf = dir.join("Reference.ttf");
         let mut src = Session::with_document();
@@ -149,7 +149,7 @@ mod tests {
         src.execute("path.addRectangle", &json!({"glyph": "A.loclTRK", "x": 0, "y": 0, "width": 200, "height": 200})).unwrap();
         src.execute("file.exportStatic", &json!({"destination": ttf})).unwrap();
 
-        let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
         let path = ttf.to_string_lossy().to_string();
         app.sent.push(shell(json!({ "path": path })));
         app.sent.push(shell(json!({ "language": "trk" })));

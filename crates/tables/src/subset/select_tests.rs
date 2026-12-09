@@ -4,10 +4,10 @@
 
 use std::collections::BTreeSet;
 
-use fontcraft_cff::PathOp;
-use fontcraft_cff::cid::{CidFont, CidGlyph, FontDict, Ros};
-use fontcraft_compile::{Flavour as CompileFlavour, Options, compile};
-use fontcraft_model::{Component, Font, Path, Shape};
+use glyphcraft_cff::PathOp;
+use glyphcraft_cff::cid::{CidFont, CidGlyph, FontDict, Ros};
+use glyphcraft_compile::{Flavour as CompileFlavour, Options, compile};
+use glyphcraft_model::{Component, Font, Path, Shape};
 
 use super::*;
 use crate::TablesError;
@@ -112,12 +112,12 @@ fn two_dict_cid_font() -> SfntFont {
     let glyph = |cid: u32, fd: usize, path: Vec<PathOp>| CidGlyph {
         cid,
         fd,
-        glyph: fontcraft_cff::Glyph { name: format!("cid{cid}"), advance: 500.0, path, hints: None },
+        glyph: glyphcraft_cff::Glyph { name: format!("cid{cid}"), advance: 500.0, path, hints: None },
     };
-    let dict = |name: &str| FontDict { name: name.into(), private: fontcraft_cff::PrivateDict::default(), widths: fontcraft_cff::Widths::Optimise };
+    let dict = |name: &str| FontDict { name: name.into(), private: glyphcraft_cff::PrivateDict::default(), widths: glyphcraft_cff::Widths::Optimise };
     let cid = CidFont {
         name: "Select-CID".into(),
-        top: fontcraft_cff::TopDict::default(),
+        top: glyphcraft_cff::TopDict::default(),
         ros: Ros { registry: "Adobe".into(), ordering: "Identity".into(), supplement: 0 },
         cid_count: None,
         font_dicts: vec![dict("Select-Zero"), dict("Select-One")],
@@ -128,7 +128,7 @@ fn two_dict_cid_font() -> SfntFont {
     for (tag, table) in [(*b"head", head), (*b"hhea", hhea), (*b"maxp", maxp), (*b"hmtx", hmtx), (*b"post", post)] {
         font.insert(tag, table);
     }
-    font.insert(*b"CFF ", fontcraft_cff::cid::build(&cid).unwrap().table);
+    font.insert(*b"CFF ", glyphcraft_cff::cid::build(&cid).unwrap().table);
     font
 }
 

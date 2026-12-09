@@ -4,11 +4,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_compile::var::{VariableOptions, compile_variable};
-use fontcraft_compile::{Flavour, Options, compile};
-use fontcraft_engine::cmd::instance_names::names_of;
-use fontcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, Target};
-use fontcraft_engine::{EngineError, Session, work};
+use glyphcraft_compile::var::{VariableOptions, compile_variable};
+use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_engine::cmd::instance_names::names_of;
+use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, Target};
+use glyphcraft_engine::{EngineError, Session, work};
 use serde_json::{Value, json};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
@@ -161,7 +161,7 @@ fn two_exports_of_one_name_are_marked() {
 /// when the corpus is not fetched.
 #[test]
 fn corpus_instances_have_the_names_of_their_fonts() {
-    let root = std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
+    let root = std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
     for source in [
         "fontc/resources/testdata/glyphs3/InstancePostscript.glyphs",
         "fontc/resources/testdata/glyphs3/WghtVar_Avar.glyphs",
@@ -175,7 +175,7 @@ fn corpus_instances_have_the_names_of_their_fonts() {
             eprintln!("skipped: {source} is not in the corpus");
             continue;
         }
-        let (font, _) = fontcraft_engine::io::open(&path, None).unwrap();
+        let (font, _) = glyphcraft_engine::io::open(&path, None).unwrap();
         let out = names_of(&font, "source", &json!({})).unwrap();
         let statics = out["instances"].as_array().unwrap().iter().filter(|e| e["type"] == "static" && e["error"].is_null());
         for entry in statics.take(4) {

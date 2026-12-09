@@ -4,7 +4,7 @@
 //! file, and a derived set (every record name with `.sc`, `.ss01` and `.001`; 10,000 two- and
 //! three-part ligatures drawn with a fixed seed from the letters and marks of one script;
 //! `uniXXXX` for every BMP code point with a record; 1,000 `_` names). Each name is looked up in
-//! FontCraft's database, in fontc's `glyphs-reader` 1.0.0 through `xtask/glyphdata-oracle`
+//! GlyphCraft's database, in fontc's `glyphs-reader` 1.0.0 through `xtask/glyphdata-oracle`
 //! (category, subcategory, production name, code point) and in glyphsLib through `crates/glyphdata/crosscheck/glyphslib.py` (the same and
 //! script, case and description). Differences must match an entry of
 //! `crates/glyphdata/crosscheck/allow.toml`, which gives the cause and the number of names it
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
-use fontcraft_glyphdata::{GlyphData, Info, Source};
+use glyphcraft_glyphdata::{GlyphData, Info, Source};
 
 const SEED: u64 = 0x4D34_2E31;
 const LIGATURES: usize = 10_000;
@@ -63,9 +63,9 @@ impl Rng {
 
 fn name_set(root: &Path) -> Result<Vec<(Set, String)>, String> {
     let d = crate::glyphdata::dir(root).join("glyphsinfo");
-    let read = |f: &str| -> Result<Vec<fontcraft_glyphdata::Record>, String> {
+    let read = |f: &str| -> Result<Vec<glyphcraft_glyphdata::Record>, String> {
         let bytes = std::fs::read(d.join(f)).map_err(|e| format!("{f}: {e} (run `cargo xtask glyphdata --fetch`)"))?;
-        Ok(fontcraft_glyphdata::xml::parse(&bytes).map_err(|e| format!("{f}: {e}"))?.records)
+        Ok(glyphcraft_glyphdata::xml::parse(&bytes).map_err(|e| format!("{f}: {e}"))?.records)
     };
     let main = read("GlyphData.xml")?;
     let ideographs = read("GlyphData_Ideographs.xml")?;

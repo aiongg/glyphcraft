@@ -3,9 +3,9 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_interp::hoi::{self, Span};
-use fontcraft_model::{Font, HoiCenter, HoiCurve, HoiDirection, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_interp::hoi::{self, Span};
+use glyphcraft_model::{Font, HoiCenter, HoiCurve, HoiDirection, Shape};
 use serde_json::{Value, json};
 
 /// A Weight axis and the masters given as (id, weight, spread): glyph `A` is a triangle whose base
@@ -29,7 +29,7 @@ fn font_text(masters: &[(&str, f64, f64)]) -> String {
 }
 
 fn session(masters: &[(&str, f64, f64)]) -> Session {
-    let font = fontcraft_io_glyphs::read(&font_text(masters)).unwrap();
+    let font = glyphcraft_io_glyphs::read(&font_text(masters)).unwrap();
     let mut s = Session::new();
     s.add_document(font, None).unwrap();
     s
@@ -73,9 +73,9 @@ fn close(a: (f64, f64), b: (f64, f64)) -> bool {
 /// Writes the font as `.glyphs` version 4 and reads it back: every node's curves come back equal.
 fn assert_round_trips(s: &Session, step: &str) {
     let font = s.font().unwrap();
-    let text = fontcraft_io_glyphs::write(font).unwrap();
+    let text = glyphcraft_io_glyphs::write(font).unwrap();
     assert!(text.contains(".formatVersion = 4;"), "{step}: written as version 4");
-    let back = fontcraft_io_glyphs::read(&text).unwrap();
+    let back = glyphcraft_io_glyphs::read(&text).unwrap();
     for id in ["l", "r", "b"] {
         for n in 0..3 {
             assert_eq!(curve(&back, id, n), curve(font, id, n), "{step}: layer {id} node {n}");

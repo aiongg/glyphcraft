@@ -86,7 +86,7 @@ fn pcf_gz_reads_back_as_the_pcf_it_holds() {
     assert_eq!(read_pcf(&packed).unwrap(), plain, "read_pcf takes the compressed form too");
     assert_eq!(read_all(&packed).unwrap(), vec![plain]);
     // A gzip-compressed BDF reads as well.
-    let bdf = fontcraft_container::gzip::gzip(write_bdf(&font).unwrap().as_bytes());
+    let bdf = glyphcraft_container::gzip::gzip(write_bdf(&font).unwrap().as_bytes());
     assert_eq!(shapes(&read(&bdf).unwrap().font), shapes(&font));
 }
 
@@ -98,7 +98,7 @@ fn hostile_gzip_data_is_refused_with_a_message() {
     }
     let header = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0];
     assert!(matches!(read(&header), Err(BitmapError::Gzip(_))));
-    let junk = fontcraft_container::gzip::gzip(b"not a font");
+    let junk = glyphcraft_container::gzip::gzip(b"not a font");
     let e = read(&junk).unwrap_err().to_string();
     assert!(e.contains("neither a PCF nor a BDF"), "{e}");
     // A trailer that declares more than the cap is refused before inflating.

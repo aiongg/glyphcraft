@@ -34,9 +34,9 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::axes::{self, AXIS_MAPPINGS, ORIGIN};
-use fontcraft_model::{Family, Font, Master, Param, Params, UserData};
-use fontcraft_plist::{Array, Dict, Num, Number, Str, Value};
+use glyphcraft_model::axes::{self, AXIS_MAPPINGS, ORIGIN};
+use glyphcraft_model::{Family, Font, Master, Param, Params, UserData};
+use glyphcraft_plist::{Array, Dict, Num, Number, Str, Value};
 
 use crate::fontinfo;
 
@@ -898,7 +898,7 @@ mod tests {
     #[test]
     fn a_designspace_keeps_font_data_once_and_master_data_per_source() {
         let mut font = glyphs_font();
-        Arc::make_mut(&mut font.axes).push(fontcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
@@ -946,7 +946,7 @@ mod tests {
 
     #[test]
     fn a_version_4_palette_dictionary_keeps_its_colours_and_reports_its_names() {
-        let dict = fontcraft_plist::openstep::parse(
+        let dict = glyphcraft_plist::openstep::parse(
             "{names = {\"0\" = Ink;}; palettes = ({backgroundStyle = (light); colors = ((1,0,0,1),(0.2,1)); name = Day;},{backgroundStyle = (dark); colors = ((0,0.6,0,1),(1,1,1,0.4)); name = Night;});}",
         )
         .unwrap()
@@ -959,7 +959,7 @@ mod tests {
         // Components that are whole 8-bit steps, so the reader types the key: a value that would
         // not be written back the same stays in the master's user data.
         let back = ufo::read(&files).unwrap();
-        let want = fontcraft_plist::openstep::parse("(((255,0,0,255),(51,255)),((0,153,0,255),(255,102)))").unwrap().root;
+        let want = glyphcraft_plist::openstep::parse("(((255,0,0,255),(51,255)),((0,153,0,255),(255,102)))").unwrap().root;
         assert_eq!(back.info.params.get("Color Palettes"), Some(&want), "the colours come back as 8-bit lists, greys as two components");
         let lost = ufo::info_losses(&font);
         assert!(
@@ -970,17 +970,17 @@ mod tests {
         );
         // Four-place components, as a decompiled version 4 dictionary has them (128 → 0.502),
         // are the same 8-bit colours: the key is typed, not left as user data.
-        let decompiled = fontcraft_plist::openstep::parse("{palettes = ({colors = ((0,0.502,0,1),(1,1,1,0.502));});}").unwrap().root;
+        let decompiled = glyphcraft_plist::openstep::parse("{palettes = ({colors = ((0,0.502,0,1),(1,1,1,0.502));});}").unwrap().root;
         Arc::make_mut(&mut font.info).params.set("Color Palettes", decompiled);
         let back = ufo::read(&ufo::write(&font).unwrap()).unwrap();
-        let want_half = fontcraft_plist::openstep::parse("(((0,128,0,255),(255,128)))").unwrap().root;
+        let want_half = glyphcraft_plist::openstep::parse("(((0,128,0,255),(255,128)))").unwrap().root;
         assert_eq!(back.info.params.get("Color Palettes"), Some(&want_half));
         assert!(back.masters.iter().all(|m| m.user_data.get("com.github.googlei18n.ufo2ft.colorPalettes").is_none()), "typed, not user data");
         // The list forms lose nothing.
         Arc::make_mut(&mut font.info).params.set("Color Palettes", want.clone());
         assert!(!ufo::info_losses(&font).iter().any(|l| l.contains("Color Palettes")), "{:?}", ufo::info_losses(&font));
         // CMYK has no ufo2ft form, in either.
-        let cmyk = fontcraft_plist::openstep::parse("{palettes = ({colors = ((1,0,0,0,1));});}").unwrap().root;
+        let cmyk = glyphcraft_plist::openstep::parse("{palettes = ({colors = ((1,0,0,0,1));});}").unwrap().root;
         assert!(to_ufo(Conv::Palettes, &cmyk).is_none());
     }
 

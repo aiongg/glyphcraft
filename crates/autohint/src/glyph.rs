@@ -12,7 +12,7 @@
 //! - The pen methods (`moveTo`, `lineTo`, `curveToOne`, `closePath`) become
 //!   [`GlyphData::from_contours`], which draws every contour with the same rules.
 //! - Existing hints (the `hStem`/`vStem`/`hintmask` quasi-pen methods) are read by
-//!   [`GlyphData::set_hints`]; FontCraft passes hints that way when a glyph keeps manual ones.
+//!   [`GlyphData::set_hints`]; GlyphCraft passes hints that way when a glyph keeps manual ones.
 //! - A mask list `[h, v]` whose half is `None` is a [`HintMask`] whose vector is empty.
 //! - Two quirks of the original are kept because its results depend on them:
 //!   [`PathElement::flex_unset`] (`flex` is `False` rather than `None`) and the shared bounds
@@ -21,7 +21,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ops::{Add, Mul, Sub};
 
-use fontcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_geom::{BezPath, PathEl, Point};
 
 use crate::bezier::{BoundsState, PathBoundsState, approximate_cubic_arc_length};
 use crate::{AutohintError, GlyphHints, HintMask, MAX_ELEMENTS};

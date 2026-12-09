@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::model::{
+use glyphcraft_engine::model::{
     Color, Dimension, Family, Features, Font, GlyphInfo, Image, LayerAttrs, MetricDef, MetricValue, PaletteEntry, Path, PathInfo, PathInfoBox, Shape,
     ShapeAttrs, Snippet, StemDef, Transform,
 };
@@ -327,7 +327,7 @@ fn m11_full_colour() -> Built {
         .checks("M11 Attributes inspector and full-colour export checks")
 }
 
-fn sbix_layer(master: &str, id: &str, size: u16, image: Option<&str>) -> fontcraft_engine::model::Layer {
+fn sbix_layer(master: &str, id: &str, size: u16, image: Option<&str>) -> glyphcraft_engine::model::Layer {
     let mut l = extra_layer(Draw::new(600.0), master, id, &format!("iColor {size}"), LayerAttrs { sbix_size: Some(size), ..Default::default() });
     if let Some(p) = image {
         l.info.image = Some(Image { path: Some(p.into()), ..Default::default() });
@@ -340,8 +340,8 @@ fn m11_sbix() -> Built {
     add_letter(&mut f, &styles, "space", &[0x20]);
     let corners = |_: &Style| {
         Draw::new(600.0)
-            .path(Path::new(false, vec![fontcraft_engine::model::Node::new(50.0, -100.0, fontcraft_engine::model::NodeKind::Line)]))
-            .path(Path::new(false, vec![fontcraft_engine::model::Node::new(550.0, 700.0, fontcraft_engine::model::NodeKind::Line)]))
+            .path(Path::new(false, vec![glyphcraft_engine::model::Node::new(50.0, -100.0, glyphcraft_engine::model::NodeKind::Line)]))
+            .path(Path::new(false, vec![glyphcraft_engine::model::Node::new(550.0, 700.0, glyphcraft_engine::model::NodeKind::Line)]))
     };
     for (n, u) in [("E", Some(0x45)), ("E.tif", None), ("E.wide", None), ("E.missing", None)] {
         add(&mut f, &styles, n, &u.map(|u| vec![u]).unwrap_or_default(), corners);
@@ -518,7 +518,7 @@ fn m12_incompatible() -> Built {
     {
         // An extra node halfway along the bottom of the left stem.
         let (a, b) = (p.nodes[0].clone(), p.nodes[p.nodes.len() - 1].clone());
-        let mut mid = fontcraft_engine::model::Node::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0, fontcraft_engine::model::NodeKind::Line);
+        let mut mid = glyphcraft_engine::model::Node::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0, glyphcraft_engine::model::NodeKind::Line);
         mid.smooth = false;
         p.nodes.insert(0, mid);
     }
@@ -653,7 +653,7 @@ fn m13_url() -> Built {
     base_anchors(&mut f, &styles, &["G"]);
     add_composite(&mut f, &styles, "Gbreve", &[0x11E], "G", &[("brevecomb", "top", false)]);
     if let Ok(mut g) = f.glyph_mut("Gbreve") {
-        g.info = fontcraft_engine::model::GlyphInfoBox::new(GlyphInfo { production: Some("uni011E".into()), ..Default::default() });
+        g.info = glyphcraft_engine::model::GlyphInfoBox::new(GlyphInfo { production: Some("uni011E".into()), ..Default::default() });
     }
     Built::font("m13 url test/m13-url.glyphs", "M13 § 8", "URL test font", f)
         .about("Masters Regular and Bold. A, B, G, brevecomb and Gbreve (production name uni011E), space; saved in the folder `m13 url test`, whose name has a space.")

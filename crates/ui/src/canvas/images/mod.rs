@@ -16,7 +16,7 @@
 //!   name. A PDF is drawn from its first page, one point per unit of its own space. A large file or a PDF being
 //!   decoded draws nothing until it lands ([`files`]).
 //!
-//! Selection and gestures (geometry in `fontcraft_tools::image`), seen before the toolbox ([`pointer`], [`key`]):
+//! Selection and gestures (geometry in `glyphcraft_tools::image`), seen before the toolbox ([`pointer`], [`key`]):
 //! - A press with the Select tool on the image, where no node, segment, anchor, component or guide lies, selects the
 //!   image and nothing else (`Tools::image`); a press elsewhere, or selecting anything else, deselects it. A locked
 //!   image ignores presses and drags.
@@ -40,16 +40,16 @@ use craft::ui::primitives::TextureCache;
 use craft::ui::runtime::commands::CommandRef;
 use egui::epaint::Vertex;
 use egui::{Align2, ColorImage, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, TextureOptions, pos2, vec2};
-use fontcraft_engine::imagery::ImageFormat;
-use fontcraft_geom::{Affine, Point};
-use fontcraft_model::{Image, Layer, LayerSide, Shape as ModelShape};
-use fontcraft_tools::image::{DragKind, ImageDrag, ImageGeom};
-use fontcraft_tools::{Key, KeyEvent, PointerEvent, PointerKind, Selection, hit_test};
+use glyphcraft_engine::imagery::ImageFormat;
+use glyphcraft_geom::{Affine, Point};
+use glyphcraft_model::{Image, Layer, LayerSide, Shape as ModelShape};
+use glyphcraft_tools::image::{DragKind, ImageDrag, ImageGeom};
+use glyphcraft_tools::{Key, KeyEvent, PointerEvent, PointerKind, Selection, hit_test};
 use serde_json::{Map, Value, json};
 
 use self::files::{ImageFiles, Loaded, Pixels};
 use self::tokens::ImageTokens;
-use crate::app::{FontCraftApp, Msg, Preview};
+use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::canvas::layers::PaintCx;
 use crate::canvas::tools::tokens::ToolTokens;
 use crate::canvas::tools::{self, Target, apply};
@@ -76,7 +76,7 @@ pub struct PlacedImage {
     /// The image's own space to font units.
     pub place: Affine,
     /// The shown part in the image's own space; `None` when it cannot be worked out (the marker is drawn).
-    pub visible: Option<fontcraft_geom::Rect>,
+    pub visible: Option<glyphcraft_geom::Rect>,
     /// From 0 to 1.
     pub alpha: f32,
     pub look: Look,
@@ -154,7 +154,7 @@ pub fn shown(show_image: bool, layer: &Layer, side: LayerSide) -> bool {
 
 /// Whether an iColor or svg layer draws its image as its colour drawing.
 fn drawn_as_color(layer: &Layer) -> bool {
-    use fontcraft_engine::color::layers::{self as kinds, ColorLayerKind};
+    use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
     matches!(kinds::kind(layer), Some(ColorLayerKind::IColor(_) | ColorLayerKind::Svg))
 }
 
@@ -171,7 +171,7 @@ pub fn command_targets(t: &Target) -> Map<String, Value> {
 
 /// The edited side's image as the tools see it, whether it is shown, and its target; `None` in text mode, without an
 /// edited glyph or without an image on the edited side.
-pub fn current(app: &FontCraftApp) -> Option<(Target, ImageGeom, bool)> {
+pub fn current(app: &GlyphCraftApp) -> Option<(Target, ImageGeom, bool)> {
     if crate::canvas::text::text_mode(&app.view) {
         return None;
     }
@@ -186,12 +186,12 @@ pub fn current(app: &FontCraftApp) -> Option<(Target, ImageGeom, bool)> {
 }
 
 /// Whether the edited side's image is selected: shown, unlocked and chosen.
-pub fn is_selected(app: &FontCraftApp) -> bool {
+pub fn is_selected(app: &GlyphCraftApp) -> bool {
     app.tools.image && current(app).is_some_and(|(_, geom, on)| on && !geom.locked)
 }
 
 /// The targets of the selected image's commands, while one is selected.
-pub fn selected_targets(app: &FontCraftApp) -> Option<Map<String, Value>> {
+pub fn selected_targets(app: &GlyphCraftApp) -> Option<Map<String, Value>> {
     if !is_selected(app) {
         return None;
     }
@@ -199,7 +199,7 @@ pub fn selected_targets(app: &FontCraftApp) -> Option<Map<String, Value>> {
 }
 
 /// Selects the edited side's image and nothing else.
-pub fn select(app: &mut FontCraftApp) {
+pub fn select(app: &mut GlyphCraftApp) {
     app.tools.image = true;
     app.tools.selection = Selection::new();
     app.tools.refresh();
@@ -207,7 +207,7 @@ pub fn select(app: &mut FontCraftApp) {
 
 /// Takes in decoded files, drops a selection that no longer applies and works out what the image layers paint. Runs
 /// after each drain.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     app.images.files.follow(app.session.active().map(|d| d.id));
     app.images.files.collect();
     let keep = app.tools.image && app.tools.selection.is_empty() && current(app).is_some_and(|(_, geom, on)| on && !geom.locked);
@@ -221,13 +221,13 @@ pub fn refresh(app: &mut FontCraftApp) {
 }
 
 /// When the window gets the focus back, image files are read again: they may have changed on disk.
-pub fn logic(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
         app.images.files.reread();
     }
 }
 
-fn painted(app: &mut FontCraftApp) -> ImagePaint {
+fn painted(app: &mut GlyphCraftApp) -> ImagePaint {
     let Some(target) = (!crate::canvas::text::text_mode(&app.view)).then(|| tools::target(&app.session, &app.view)).flatten() else {
         return ImagePaint::default();
     };
@@ -286,7 +286,7 @@ pub fn draw(painter: &Painter, image: &PlacedImage, to_screen: Affine, t: &Image
                 return marker(painter, place, None, t);
             }
             let p = &pixels.0;
-            let key = ("fontcraftPlacedImage", std::sync::Arc::as_ptr(p) as usize, p.width, p.height);
+            let key = ("glyphcraftPlacedImage", std::sync::Arc::as_ptr(p) as usize, p.width, p.height);
             let texture = TextureCache::texture_with(painter.ctx(), key, TextureOptions::LINEAR, || {
                 ColorImage::from_rgba_unmultiplied([p.width as usize, p.height as usize], &p.pixels)
             });
@@ -363,7 +363,7 @@ pub fn paint_selection(cx: &PaintCx<'_>) {
 
 /// A pointer event for the placed image, before the toolbox sees it: a press that selects the image or starts a drag
 /// on it, and the drags and the release that follow. `None` when the image does not take the event; else the errors.
-pub fn pointer(app: &mut FontCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
+pub fn pointer(app: &mut GlyphCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
     match ev.kind {
         PointerKind::Down => press(app, ev),
         PointerKind::Drag if app.images.drag.is_some() => Some(drag(app, ev, false)),
@@ -372,7 +372,7 @@ pub fn pointer(app: &mut FontCraftApp, ev: PointerEvent) -> Option<Vec<String>> 
     }
 }
 
-fn press(app: &mut FontCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
+fn press(app: &mut GlyphCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
     if let Some(d) = app.images.drag.take()
         && d.began
     {
@@ -420,7 +420,7 @@ fn press(app: &mut FontCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
     }
 }
 
-fn start(app: &mut FontCraftApp, kind: DragKind, pos: Point, geom: ImageGeom, target: Target) {
+fn start(app: &mut GlyphCraftApp, kind: DragKind, pos: Point, geom: ImageGeom, target: Target) {
     let view = apply::tools_view(&apply::camera(app));
     let drag = ImageDrag::new(kind, pos, geom, command_targets(&target));
     app.images.drag = Some(Dragging { drag, target, from: view.to_screen(pos), began: false });
@@ -428,7 +428,7 @@ fn start(app: &mut FontCraftApp, kind: DragKind, pos: Point, geom: ImageGeom, ta
 
 /// A drag event, or the release when `up`: previews the drag's command, and on the release commits it as one undo
 /// step.
-fn drag(app: &mut FontCraftApp, ev: PointerEvent, up: bool) -> Vec<String> {
+fn drag(app: &mut GlyphCraftApp, ev: PointerEvent, up: bool) -> Vec<String> {
     let Some(mut d) = app.images.drag.take() else { return Vec::new() };
     if tools::target(&app.session, &app.view).as_ref() != Some(&d.target) {
         if d.began {
@@ -470,7 +470,7 @@ fn drag(app: &mut FontCraftApp, ev: PointerEvent, up: bool) -> Vec<String> {
 /// A key for the selected image, before the toolbox sees it: an arrow moves the image by the font's increment
 /// (Shift: the big one, Cmd: the huge one) and Delete or Backspace removes it, through the commands nodes use. `None`
 /// when no image is selected or the key is not one of these.
-pub fn key(app: &mut FontCraftApp, ev: &KeyEvent) -> Option<Vec<String>> {
+pub fn key(app: &mut GlyphCraftApp, ev: &KeyEvent) -> Option<Vec<String>> {
     if !ev.pressed || app.images.drag.is_some() || app.tools.toolbox.busy() {
         return None;
     }
@@ -479,7 +479,7 @@ pub fn key(app: &mut FontCraftApp, ev: &KeyEvent) -> Option<Vec<String>> {
     let id = match ev.key {
         Key::Left | Key::Right | Key::Up | Key::Down => {
             let font = app.session.font().ok()?;
-            let [plain, big, huge] = fontcraft_tools::ToolSettings::default().with_font(font).increments;
+            let [plain, big, huge] = glyphcraft_tools::ToolSettings::default().with_font(font).increments;
             let step = if m.cmd {
                 huge
             } else if m.shift {
@@ -504,6 +504,6 @@ pub fn key(app: &mut FontCraftApp, ev: &KeyEvent) -> Option<Vec<String>> {
         _ => return None,
     };
     params.insert("image".into(), json!(true));
-    let msg = FontCraftApp::route(CommandRef::with_params(id, Value::Object(params)));
+    let msg = GlyphCraftApp::route(CommandRef::with_params(id, Value::Object(params)));
     Some(app.apply_msg(msg).err().into_iter().collect())
 }

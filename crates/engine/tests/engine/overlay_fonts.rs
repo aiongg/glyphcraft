@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_model::{Component, Font, Glyph, Layer, Path, Shape};
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_model::{Component, Font, Glyph, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -27,7 +27,7 @@ fn refused(s: &mut Session, id: &str, p: Value, needle: &str) {
 fn family() -> Session {
     let mut base = Font::new("Base");
     base.glyph_mut("A").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(Path::rect(50.0, 0.0, 550.0, 700.0)));
-    base.glyph_mut("A").unwrap().layer_mut("m01").unwrap().anchors.push(fontcraft_model::Anchor::new("top", 300.0, 700.0));
+    base.glyph_mut("A").unwrap().layer_mut("m01").unwrap().anchors.push(glyphcraft_model::Anchor::new("top", 300.0, 700.0));
     Arc::make_mut(&mut base.kerning).ltr.set("m01", "A", "V", -50.0);
 
     let mut shade = Font::new("Shade");

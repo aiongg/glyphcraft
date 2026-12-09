@@ -5,19 +5,19 @@ use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Value, json};
 
 use super::commands::{Module, UiCommand};
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 
 pub const COMMANDS: &[UiCommand] = &[UiCommand {
     id: "url.show",
     label: "Show Glyphs in New Tab",
     menu: &[],
     shortcut: None,
-    params: "{url?: string, files?: [{path: string, glyphs?: [{glyph?: name, production?: name, layers?: [id]}]}]} open a fontcraft://show/ URL as url.open does (files that are already open are not opened again) and show each file's document with the first glyph it lists; the last file's document ends up in front. Warnings go to the status line",
+    params: "{url?: string, files?: [{path: string, glyphs?: [{glyph?: name, production?: name, layers?: [id]}]}]} open a glyphcraft://show/ URL as url.open does (files that are already open are not opened again) and show each file's document with the first glyph it lists; the last file's document ends up in front. Warnings go to the status line",
 }];
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = if command.params.is_null() { json!({}) } else { command.params.clone() };
     let reply = app.run_command("url.open", params)?;
     let mut warnings: Vec<String> =
@@ -41,7 +41,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
             .into_iter()
             .flatten()
             .filter_map(|e| e.get("glyph").and_then(Value::as_str))
-            .take(fontcraft_textlayout::MAX_ITEMS)
+            .take(glyphcraft_textlayout::MAX_ITEMS)
             .map(str::to_string)
             .collect();
         if !glyphs.is_empty() {

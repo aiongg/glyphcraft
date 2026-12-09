@@ -2,7 +2,7 @@
 //! code changed.
 //!
 //! - **Expansion.** While the Features tab shows the expanded code of a build (`FeaturesView::expanded`),
-//!   `font.features.expandCode` runs the same way (`fontcraft_engine::cmd::features_expand::expand_font`): at once for a
+//!   `font.features.expandCode` runs the same way (`glyphcraft_engine::cmd::features_expand::expand_font`): at once for a
 //!   build or setting not expanded yet, after the pause when the document changed.
 //! - **Check.** The code editor reports the code as typed (`ViewMsg::FeatureDraft`). Once the draft has stood for
 //!   [`CHECK_PAUSE`] seconds, `font.features.check` runs on it through the host's jobs (a thread of its own on the
@@ -13,25 +13,25 @@
 //!   the current master is compiled in the background, and the code checked for every other master, instance and the
 //!   variable font, once the document has stood still for [`CHECK_PAUSE`] seconds, and at once when the tab's Compile button
 //!   asks ([`ask`]; the button is busy meanwhile). The job runs all of `font.features.compile` but the keeping of its
-//!   result (`fontcraft_engine::feature_state::compile_ahead`). When it lands on the revision it read,
+//!   result (`glyphcraft_engine::feature_state::compile_ahead`). When it lands on the revision it read,
 //!   `font.features.compile` runs on the window's thread and takes that result. An edit in between stops the check of the
 //!   targets before the next one and starts the compile again; so does the Compile button for another master.
 //! - **Instance compile.** While the Exports tab shows one instance with feature-code parameters, that instance's code
-//!   is compiled the same way (`fontcraft_engine::cmd::features_check::compile_instance`): at once for an instance not
+//!   is compiled the same way (`glyphcraft_engine::cmd::features_check::compile_instance`): at once for an instance not
 //!   compiled yet, after the pause when the document changed. A result of a revision or an instance no longer shown is
 //!   dropped. The answer goes to the view state (`ExportsView::problems`), which the tab shows under the parameters.
 
 use std::sync::{Arc, Mutex};
 
 use craft::behavior::dock::PanelState;
-use fontcraft_engine::cmd::features_check::{CheckContext, check_context, check_font, compile_instance};
-use fontcraft_engine::cmd::features_expand::expand_font;
-use fontcraft_engine::feature_state::{AheadCompile, SessionFeaturesExt as _, compile_ahead};
-use fontcraft_engine::model::{Features, Font, Snippet};
-use fontcraft_engine::work::{self, Token};
+use glyphcraft_engine::cmd::features_check::{CheckContext, check_context, check_font, compile_instance};
+use glyphcraft_engine::cmd::features_expand::expand_font;
+use glyphcraft_engine::feature_state::{AheadCompile, SessionFeaturesExt as _, compile_ahead};
+use glyphcraft_engine::model::{Features, Font, Snippet};
+use glyphcraft_engine::work::{self, Token};
 use serde_json::{Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::dock::PanelId;
 use crate::shell::font_info::FontInfoTab;
 use crate::shell::font_info_tabs::{CheckedDraft, ExpandKey, ExpandTarget, Expansion, FeatureDraft, InstanceProblems, ParamProblem};
@@ -106,8 +106,8 @@ impl FeatureWork {
 const KEEP_CODE: [&str; 3] = ["font.features.compile", "font.features.setNotes", "font.features.showSnippetFolder"];
 
 /// After a run of `id`: code that changed is compiled in the background.
-pub fn after_run(app: &mut FontCraftApp, id: &str) {
-    let changes = id.starts_with("font.features.") && !KEEP_CODE.contains(&id) && fontcraft_engine::find_command(id).is_some_and(|c| c.journal);
+pub fn after_run(app: &mut GlyphCraftApp, id: &str) {
+    let changes = id.starts_with("font.features.") && !KEEP_CODE.contains(&id) && glyphcraft_engine::find_command(id).is_some_and(|c| c.journal);
     if changes {
         app.feature_work.compile_wanted = true;
     }
@@ -124,7 +124,7 @@ fn same_code(a: &Features, b: &Features) -> bool {
 
 /// Feature entries of the document that changed since the last look are compiled in the background, however they
 /// changed: an undo, a macro or an agent's command. A document looked at for the first time is left as it is.
-fn watch_entries(app: &mut FontCraftApp) {
+fn watch_entries(app: &mut GlyphCraftApp) {
     let now = app.session.active().map(|d| (d.id, Arc::clone(&d.font.features)));
     let work = &mut app.feature_work;
     let changed = match (&work.entries, &now) {
@@ -139,7 +139,7 @@ fn watch_entries(app: &mut FontCraftApp) {
 
 /// Compiles the active document's current master in the background now: the Features tab's Compile button. A compile
 /// of the same revision and master under way is the one asked for.
-pub fn ask(app: &mut FontCraftApp) -> Result<(), String> {
+pub fn ask(app: &mut GlyphCraftApp) -> Result<(), String> {
     let doc = app.session.active().ok_or("no document is open")?;
     let id = doc.id;
     let master = crate::shell::masters::current_master_id(&doc.font, &app.view.layers).ok_or("the font has no master")?;
@@ -157,7 +157,7 @@ pub fn ask(app: &mut FontCraftApp) -> Result<(), String> {
 }
 
 /// The Compile button is busy while the compile it asked for is under way.
-fn show_busy(app: &mut FontCraftApp) {
+fn show_busy(app: &mut GlyphCraftApp) {
     let busy = app.feature_work.asked.is_some();
     if app.view.font_info.features.compiling != busy {
         app.view.font_info.features.compiling = busy;
@@ -166,7 +166,7 @@ fn show_busy(app: &mut FontCraftApp) {
 }
 
 /// One frame's look at the work: collects what finished, starts what is due, and asks for a frame when work waits.
-pub fn logic(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let now = ctx.input(|i| i.time);
     if let Some(wait) = step(app, now) {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait.max(0.0)));
@@ -174,7 +174,7 @@ pub fn logic(app: &mut FontCraftApp, ctx: &egui::Context) {
 }
 
 /// [`logic`] at time `now`, in seconds; returns how many seconds until a frame should look again.
-pub fn step(app: &mut FontCraftApp, now: f64) -> Option<f64> {
+pub fn step(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
     watch_entries(app);
     let waits = [step_check(app, now), step_compile(app, now), step_instance(app, now), step_expand(app, now)];
     show_busy(app);
@@ -185,7 +185,7 @@ fn take<T>(landing: &Landing<T>) -> Option<T> {
     landing.lock().ok().and_then(|mut l| l.take())
 }
 
-fn step_check(app: &mut FontCraftApp, now: f64) -> Option<f64> {
+fn step_check(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
     let draft = app.view.font_info.features.draft.clone();
     // Without a draft the editor shows the stored code: the last compile speaks for it, and a check could go stale.
     if draft.is_none() && app.view.font_info.features.checked.take().is_some() {
@@ -225,7 +225,7 @@ fn step_check(app: &mut FontCraftApp, now: f64) -> Option<f64> {
 }
 
 /// Starts the check of `draft` against the active document as it is now.
-fn start_check(app: &mut FontCraftApp, draft: FeatureDraft) {
+fn start_check(app: &mut GlyphCraftApp, draft: FeatureDraft) {
     let Some(doc) = app.session.active() else { return };
     let font = Arc::clone(&doc.font);
     let Ok(cx) = check_context(&app.session) else { return };
@@ -250,12 +250,12 @@ fn start_check(app: &mut FontCraftApp, draft: FeatureDraft) {
     app.host.jobs().spawn("feature code check", Box::new(job));
 }
 
-fn run_check(font: &fontcraft_engine::model::Font, cx: &CheckContext, params: &Value) -> Result<Value, String> {
-    fontcraft_engine::guard::catch_panic(|| check_font(font, cx, params).map_err(|e| e.to_string()))
+fn run_check(font: &glyphcraft_engine::model::Font, cx: &CheckContext, params: &Value) -> Result<Value, String> {
+    glyphcraft_engine::guard::catch_panic(|| check_font(font, cx, params).map_err(|e| e.to_string()))
         .unwrap_or_else(|e| Err(format!("the check stopped: {e}")))
 }
 
-fn step_compile(app: &mut FontCraftApp, now: f64) -> Option<f64> {
+fn step_compile(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
     let active = app.session.active().map(|d| (d.id, d.revision));
     if app.feature_work.asked.as_ref().is_some_and(|(id, _)| active.map(|a| a.0) != Some(*id)) {
         app.feature_work.asked = None;
@@ -304,7 +304,7 @@ fn step_compile(app: &mut FontCraftApp, now: f64) -> Option<f64> {
 
 /// Stops the compile under way when its result would be dropped: the document it read changed or is no longer the active
 /// one, or the Compile button asked for another master.
-fn stop_unwanted(app: &FontCraftApp) {
+fn stop_unwanted(app: &GlyphCraftApp) {
     let Some(((doc, revision, master), token, _)) = &app.feature_work.compile else { return };
     let current = app.session.active().is_some_and(|d| d.id == *doc && d.revision == *revision);
     let other = app.feature_work.asked.as_ref().is_some_and(|(d, m)| d == doc && m != master);
@@ -315,7 +315,7 @@ fn stop_unwanted(app: &FontCraftApp) {
 
 /// Keeps the compile that landed on the revision it read: `font.features.compile` takes it and only maps the
 /// diagnostics. A compile that failed has no result; the command then says why.
-fn land_compile(app: &mut FontCraftApp, (doc, _, master): CompileKey, result: Option<AheadCompile>) {
+fn land_compile(app: &mut GlyphCraftApp, (doc, _, master): CompileKey, result: Option<AheadCompile>) {
     let params = match result {
         Some(compile) => {
             app.session.keep_ahead_compile(compile);
@@ -336,7 +336,7 @@ fn land_compile(app: &mut FontCraftApp, (doc, _, master): CompileKey, result: Op
 
 /// Starts the background compile of the active document: of the master the Compile button asked for, else of the
 /// current one. Nothing waits for a compile that cannot start.
-fn start_compile(app: &mut FontCraftApp) {
+fn start_compile(app: &mut GlyphCraftApp) {
     let asked = app.feature_work.asked.take();
     let Some(doc) = app.session.active() else { return };
     let (id, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
@@ -355,7 +355,7 @@ fn start_compile(app: &mut FontCraftApp) {
     let stop = Arc::clone(&token);
     let job = move || {
         let compile = || compile_ahead(&font, id, revision, &job_master, &cx, previous, &builds, true);
-        let result = fontcraft_engine::guard::catch_panic(|| work::with(stop, None, compile));
+        let result = glyphcraft_engine::guard::catch_panic(|| work::with(stop, None, compile));
         if let Ok(mut slot) = out.lock() {
             *slot = Some(result.ok().flatten());
         }
@@ -378,7 +378,7 @@ pub fn expand_target(font: &Font, layers: &crate::shell::masters::LayersView, pi
 }
 
 /// What the Features tab's expanded-code view needs, while it shows.
-fn wanted_expansion(app: &FontCraftApp) -> Option<ExpandKey> {
+fn wanted_expansion(app: &GlyphCraftApp) -> Option<ExpandKey> {
     if app.view.font_info.tab != FontInfoTab::Features || app.view.workspace.layout().panel_state(&PanelId::FontInfo) == PanelState::Hidden {
         return None;
     }
@@ -387,7 +387,7 @@ fn wanted_expansion(app: &FontCraftApp) -> Option<ExpandKey> {
     Some((doc.id, doc.revision, expand_target(&doc.font, &app.view.layers, shown.target.as_ref())?, shown.generated))
 }
 
-fn step_expand(app: &mut FontCraftApp, now: f64) -> Option<f64> {
+fn step_expand(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
     let wanted = wanted_expansion(app);
     if let Some((key, landing)) = &app.feature_work.expand
         && let Some(result) = take(landing)
@@ -443,7 +443,7 @@ fn expansion(key: ExpandKey, result: Result<Value, String>) -> Expansion {
 }
 
 /// Starts the expansion of `key`.
-fn start_expand(app: &mut FontCraftApp, key: ExpandKey) {
+fn start_expand(app: &mut GlyphCraftApp, key: ExpandKey) {
     let Some(doc) = app.session.active() else { return };
     let font = Arc::clone(&doc.font);
     let Ok(cx) = check_context(&app.session) else { return };
@@ -452,7 +452,7 @@ fn start_expand(app: &mut FontCraftApp, key: ExpandKey) {
     let wake = app.window.clone();
     let raw = json!({ "target": key.2.param(), "includeImplicit": key.3 });
     let job = move || {
-        let result = fontcraft_engine::guard::catch_panic(|| expand_font(&font, &cx, &raw).map_err(|e| e.to_string()))
+        let result = glyphcraft_engine::guard::catch_panic(|| expand_font(&font, &cx, &raw).map_err(|e| e.to_string()))
             .unwrap_or_else(|e| Err(format!("the expansion stopped: {e}")));
         if let Ok(mut slot) = out.lock() {
             *slot = Some(result);
@@ -466,12 +466,12 @@ fn start_expand(app: &mut FontCraftApp, key: ExpandKey) {
 }
 
 /// Font Info shows its Exports tab.
-pub fn exports_tab_shows(app: &FontCraftApp) -> bool {
+pub fn exports_tab_shows(app: &GlyphCraftApp) -> bool {
     app.view.font_info.tab == FontInfoTab::Exports && app.view.workspace.layout().panel_state(&PanelId::FontInfo) != PanelState::Hidden
 }
 
 /// The one instance the Exports tab shows while Font Info shows that tab.
-fn shown_instance(app: &FontCraftApp) -> Option<InstanceKey> {
+fn shown_instance(app: &GlyphCraftApp) -> Option<InstanceKey> {
     if !exports_tab_shows(app) {
         return None;
     }
@@ -483,7 +483,7 @@ fn shown_instance(app: &FontCraftApp) -> Option<InstanceKey> {
     }
 }
 
-fn step_instance(app: &mut FontCraftApp, now: f64) -> Option<f64> {
+fn step_instance(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
     let wanted = shown_instance(app);
     if let Some((key, _, landing)) = &app.feature_work.instance
         && let Some(result) = take(landing)
@@ -527,7 +527,7 @@ fn step_instance(app: &mut FontCraftApp, now: f64) -> Option<f64> {
 }
 
 /// The Exports tab shows `params`, what the compile of `key` found.
-fn keep_problems(app: &mut FontCraftApp, (doc, revision, instance): InstanceKey, params: Vec<ParamProblem>) {
+fn keep_problems(app: &mut GlyphCraftApp, (doc, revision, instance): InstanceKey, params: Vec<ParamProblem>) {
     let found = Some(InstanceProblems { doc, revision, instance, params });
     let before = app.view.font_info.exports.problems.as_ref().map(|p| &p.params);
     let changed = before != found.as_ref().map(|p| &p.params);
@@ -538,7 +538,7 @@ fn keep_problems(app: &mut FontCraftApp, (doc, revision, instance): InstanceKey,
 }
 
 /// Starts the instance compile of `key`, when the instance has a feature-code parameter switched on.
-fn start_instance(app: &mut FontCraftApp, key: InstanceKey) {
+fn start_instance(app: &mut GlyphCraftApp, key: InstanceKey) {
     let Some(doc) = app.session.active() else { return };
     let font = Arc::clone(&doc.font);
     let params = crate::app::models::font_exports::code_params(&font, key.2);
@@ -553,7 +553,7 @@ fn start_instance(app: &mut FontCraftApp, key: InstanceKey) {
     let instance = key.2;
     let job = move || {
         let raw = json!({ "instance": instance });
-        let result = fontcraft_engine::guard::catch_panic(|| compile_instance(&font, &cx, &raw).map_err(|e| e.to_string()));
+        let result = glyphcraft_engine::guard::catch_panic(|| compile_instance(&font, &cx, &raw).map_err(|e| e.to_string()));
         if let Ok(mut slot) = out.lock() {
             *slot = Some(result.unwrap_or_else(Err));
         }

@@ -20,10 +20,10 @@
 
 use std::collections::HashMap;
 
-use fontcraft_color::AssetStore;
-use fontcraft_geom::{Point, Rect, Vec2};
-use fontcraft_imagery::{self as imagery, ImageFormat};
-use fontcraft_model::{Extra, Font, Image, Layer, LayerSide, MAX_COORDINATE, Transform, metric};
+use glyphcraft_color::AssetStore;
+use glyphcraft_geom::{Point, Rect, Vec2};
+use glyphcraft_imagery::{self as imagery, ImageFormat};
+use glyphcraft_model::{Extra, Font, Image, Layer, LayerSide, MAX_COORDINATE, Transform, metric};
 use serde_json::{Map, Value, json};
 
 use super::common::in_range;
@@ -225,7 +225,7 @@ fn probe(store: &dyn AssetStore, path: Option<&str>) -> Probe {
 /// A PDF's first page size in whole points, the size Edit View draws it at: what a PDF has in
 /// place of a pixel size.
 fn pdf_size(bytes: &[u8]) -> std::result::Result<(u32, u32), String> {
-    let (w, h) = fontcraft_io_pdf::page_size(bytes).map_err(|e| format!("the PDF page cannot be read: {e}"))?;
+    let (w, h) = glyphcraft_io_pdf::page_size(bytes).map_err(|e| format!("the PDF page cannot be read: {e}"))?;
     let side = |v: f64| v.round().clamp(1.0, f64::from(u32::MAX)) as u32;
     Ok((side(w), side(h)))
 }
@@ -762,8 +762,8 @@ pub(crate) struct Decoded {
     pub units_per_pixel: f64,
 }
 
-/// `bytes` decoded within `max_pixels`: PNG, JPEG and TIFF through `fontcraft_imagery`; a PDF's
-/// first page drawn by `fontcraft_io_pdf` at [`PDF_PIXELS_PER_POINT`], or lower when the page
+/// `bytes` decoded within `max_pixels`: PNG, JPEG and TIFF through `glyphcraft_imagery`; a PDF's
+/// first page drawn by `glyphcraft_io_pdf` at [`PDF_PIXELS_PER_POINT`], or lower when the page
 /// would take more than `max_pixels`.
 pub(crate) fn decode_pixels(bytes: &[u8], max_pixels: u64) -> std::result::Result<Decoded, String> {
     let info = imagery::sniff(bytes).map_err(|e| e.to_string())?;
@@ -771,7 +771,7 @@ pub(crate) fn decode_pixels(bytes: &[u8], max_pixels: u64) -> std::result::Resul
         let image = imagery::decode_rgba(bytes, max_pixels).map_err(|e| e.to_string())?;
         return Ok(Decoded { image, units_per_pixel: 1.0 });
     }
-    let drawn = fontcraft_io_pdf::render_pdf(bytes, PDF_PIXELS_PER_POINT, max_pixels).map_err(|e| format!("the PDF page cannot be drawn: {e}"))?;
+    let drawn = glyphcraft_io_pdf::render_pdf(bytes, PDF_PIXELS_PER_POINT, max_pixels).map_err(|e| format!("the PDF page cannot be drawn: {e}"))?;
     let ppp = drawn.pixels_per_point;
     if !(ppp.is_finite() && ppp > 0.0) || drawn.image.width == 0 || drawn.image.height == 0 {
         return Err("the PDF page has no size to draw".into());

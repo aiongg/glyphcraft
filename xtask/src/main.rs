@@ -51,7 +51,7 @@ commands:
                   (--check: fail if the file is out of date)
   cli-options [--listing FILE]
                   count the reference options mapped in docs/spec/20-cli.md that the command line accepts
-                  (from `fontcraft-cli commands --cli --json`, or FILE holding its output) and write
+                  (from `glyphcraft-cli commands --cli --json`, or FILE holding its output) and write
                   docs/cli-options.md; reports only, fails nothing
   assets          check that every asset has a row in ASSETS.md and that no font binary is in the repository
   brands          check that user-visible text names no other vendor's products

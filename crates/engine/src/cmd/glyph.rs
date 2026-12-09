@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use fontcraft_model::{Font, Layer, MAX_OUTLINE_ELEMENTS, MetricsKeys, Shape};
+use glyphcraft_model::{Font, Layer, MAX_OUTLINE_ELEMENTS, MetricsKeys, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -77,12 +77,12 @@ fn new_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let codes = match codes {
         Some(codes) => codes,
-        None => fontcraft_model::data_props(&name, &[], &data, false).data_unicode.into_iter().collect(),
+        None => glyphcraft_model::data_props(&name, &[], &data, false).data_unicode.into_iter().collect(),
     };
     let index = s.edit("New Glyph", |font| {
-        let mut probe = fontcraft_model::Glyph::new(name.as_str());
+        let mut probe = glyphcraft_model::Glyph::new(name.as_str());
         probe.unicodes = codes.clone();
-        let index = fontcraft_model::insertion_index(font, &data, &probe);
+        let index = glyphcraft_model::insertion_index(font, &data, &probe);
         let layers = super::widths::new_glyph_layers(font, Some(&data), &name, &codes);
         font.add_glyph_at(index, &name, codes.clone(), width.unwrap_or(super::widths::BUILT_IN_LAYER_WIDTH))?;
         let mut g = font.glyph_mut(&name)?;

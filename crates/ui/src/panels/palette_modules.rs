@@ -26,8 +26,8 @@ craft::ui::words! {
     /// The words of the Modules panel.
     pub struct ModulesWords {
         /// Shown while no filter module with parameters is installed.
-        none: "fontcraftModules.none" = "No installed filter module has parameters";
-        apply: "fontcraftModules.apply" = "Apply";
+        none: "glyphcraftModules.none" = "No installed filter module has parameters";
+        apply: "glyphcraftModules.apply" = "Apply";
     }
 }
 

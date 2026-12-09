@@ -61,40 +61,40 @@ use crate::shell::font_info_masters::select_masters;
 craft::ui::words! {
     /// The words of the Masters tab.
     pub struct MastersWords {
-        list: "fontcraftMasters.list" = "Masters";
-        add: "fontcraftMasters.add" = "Add a master";
-        add_master: "fontcraftMasters.addMaster" = "Add Master";
-        add_other_font: "fontcraftMasters.addOtherFont" = "Add Other Font…";
-        duplicate: "fontcraftMasters.duplicate" = "Duplicate Selected";
-        remove: "fontcraftMasters.remove" = "Remove the selected masters";
-        no_masters: "fontcraftMasters.noMasters" = "The font has no master.";
-        general: "fontcraftMasters.general" = "General";
-        icon: "fontcraftMasters.icon" = "Icon";
-        icon_tip: "fontcraftMasters.iconTip" = "Choose the master's icon";
-        axes: "fontcraftMasters.axes" = "Axes Coordinates";
-        metrics: "fontcraftMasters.metrics" = "Metrics & Alignment Zones";
-        add_metric: "fontcraftMasters.addMetric" = "Add a metric";
-        position: "fontcraftMasters.position" = "Position";
-        zone: "fontcraftMasters.zone" = "Zone";
-        edit_metric: "fontcraftMasters.editMetric" = "Edit the category, name and scope";
-        remove_metric: "fontcraftMasters.removeMetric" = "Remove this metric from every master";
-        stems: "fontcraftMasters.stems" = "Stems";
-        add_stem: "fontcraftMasters.addStem" = "Add a stem";
-        horizontal: "fontcraftMasters.horizontal" = "Horizontal";
-        horizontal_tip: "fontcraftMasters.horizontalTip" = "Pressed: a horizontal stem, measured top to bottom; released: vertical, measured left to right";
-        stem_name: "fontcraftMasters.stemName" = "Stem Name";
-        width: "fontcraftMasters.width" = "Width";
-        stem_scope: "fontcraftMasters.stemScope" = "Limit the stem to some glyphs";
-        remove_stem: "fontcraftMasters.removeStem" = "Remove this stem from every master";
-        parameters: "fontcraftMasters.parameters" = "Custom Parameters";
-        add_parameter: "fontcraftMasters.addParameter" = "Add a custom parameter";
-        numbers: "fontcraftMasters.numbers" = "Number Values";
-        add_number: "fontcraftMasters.addNumber" = "Add a number value";
-        number_name: "fontcraftMasters.numberName" = "Number Name";
-        remove_number: "fontcraftMasters.removeNumber" = "Remove this number value from every master";
-        none: "fontcraftMasters.none" = "None";
-        multiple: "fontcraftMasters.multiple" = "Multiple Values";
-        scope: "fontcraftMasters.scope" = "Scope:";
+        list: "glyphcraftMasters.list" = "Masters";
+        add: "glyphcraftMasters.add" = "Add a master";
+        add_master: "glyphcraftMasters.addMaster" = "Add Master";
+        add_other_font: "glyphcraftMasters.addOtherFont" = "Add Other Font…";
+        duplicate: "glyphcraftMasters.duplicate" = "Duplicate Selected";
+        remove: "glyphcraftMasters.remove" = "Remove the selected masters";
+        no_masters: "glyphcraftMasters.noMasters" = "The font has no master.";
+        general: "glyphcraftMasters.general" = "General";
+        icon: "glyphcraftMasters.icon" = "Icon";
+        icon_tip: "glyphcraftMasters.iconTip" = "Choose the master's icon";
+        axes: "glyphcraftMasters.axes" = "Axes Coordinates";
+        metrics: "glyphcraftMasters.metrics" = "Metrics & Alignment Zones";
+        add_metric: "glyphcraftMasters.addMetric" = "Add a metric";
+        position: "glyphcraftMasters.position" = "Position";
+        zone: "glyphcraftMasters.zone" = "Zone";
+        edit_metric: "glyphcraftMasters.editMetric" = "Edit the category, name and scope";
+        remove_metric: "glyphcraftMasters.removeMetric" = "Remove this metric from every master";
+        stems: "glyphcraftMasters.stems" = "Stems";
+        add_stem: "glyphcraftMasters.addStem" = "Add a stem";
+        horizontal: "glyphcraftMasters.horizontal" = "Horizontal";
+        horizontal_tip: "glyphcraftMasters.horizontalTip" = "Pressed: a horizontal stem, measured top to bottom; released: vertical, measured left to right";
+        stem_name: "glyphcraftMasters.stemName" = "Stem Name";
+        width: "glyphcraftMasters.width" = "Width";
+        stem_scope: "glyphcraftMasters.stemScope" = "Limit the stem to some glyphs";
+        remove_stem: "glyphcraftMasters.removeStem" = "Remove this stem from every master";
+        parameters: "glyphcraftMasters.parameters" = "Custom Parameters";
+        add_parameter: "glyphcraftMasters.addParameter" = "Add a custom parameter";
+        numbers: "glyphcraftMasters.numbers" = "Number Values";
+        add_number: "glyphcraftMasters.addNumber" = "Add a number value";
+        number_name: "glyphcraftMasters.numberName" = "Number Name";
+        remove_number: "glyphcraftMasters.removeNumber" = "Remove this number value from every master";
+        none: "glyphcraftMasters.none" = "None";
+        multiple: "glyphcraftMasters.multiple" = "Multiple Values";
+        scope: "glyphcraftMasters.scope" = "Scope:";
     }
 }
 
@@ -146,12 +146,12 @@ pub fn view(ui: &mut Ui, model: &MastersTabModel, masters: &[(String, String)], 
     Row::new().show(ui, |ui, _| {
         let mut buttons = Vec::new();
         Stack::new()
-            .id_salt("fontcraftMasters.list")
+            .id_salt("glyphcraftMasters.list")
             .scroll(Scroll::vertical())
             .footer(|ui, _| list_buttons(ui, model, &words, &mut buttons))
             .show(ui, |ui, _| master_list(ui, model, &words, sent));
         sent.append(&mut buttons);
-        Stack::new().id_salt("fontcraftMasters.fields").scroll(Scroll::vertical()).fill().show(ui, |ui, _| {
+        Stack::new().id_salt("glyphcraftMasters.fields").scroll(Scroll::vertical()).fill().show(ui, |ui, _| {
             let target = model.target();
             let sel = &model.selected;
             let mut posted = Vec::new();
@@ -165,7 +165,7 @@ pub fn view(ui: &mut Ui, model: &MastersTabModel, masters: &[(String, String)], 
                 Section::new(words.axes.clone()).id_salt("mastersAxes").show(ui, |ui, _| {
                     for (at, (axis, value)) in model.axes.iter().enumerate() {
                         let label = Label::from(axis.clone());
-                        Field::new(label.clone()).id_salt(("fontcraftMasters.axis", at)).show(ui, |ui, _| {
+                        Field::new(label.clone()).id_salt(("glyphcraftMasters.axis", at)).show(ui, |ui, _| {
                             if let Some(v) = number(ui, &label, *value) {
                                 posted.push(Msg::run("font.master.setAxisLocation", json!({ "masters": sel, "location": location_list(at, v) })));
                             }
@@ -277,7 +277,7 @@ fn icon_row(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &m
                 .icon(IconSpec::glyph(&glyph))
                 .icon_only()
                 .tooltip(words.icon_tip.clone())
-                .id_salt("fontcraftMasters.icon")
+                .id_salt("glyphcraftMasters.icon")
                 .show(ui);
             if out.events.committed().is_some() {
                 sent.push(open_dialog("fontInfo.masterIconPicker", json!({ "masters": model.selected })));
@@ -293,7 +293,7 @@ fn icon_row(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &m
 fn metrics(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &mut Vec<Msg>) {
     let sel = &model.selected;
     for (at, m) in model.metrics.iter().enumerate() {
-        Field::new(m.label.clone()).id_salt(("fontcraftMasters.metric", at)).show(ui, |ui, _| {
+        Field::new(m.label.clone()).id_salt(("glyphcraftMasters.metric", at)).show(ui, |ui, _| {
             Row::new().show(ui, |ui, _| {
                 if let Some(v) = number(ui, &words.position, m.position) {
                     sent.push(Msg::run("font.master.setMetric", json!({ "masters": sel, "metric": at, "position": v })));
@@ -320,7 +320,7 @@ fn metrics(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &mu
 fn stems(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &mut Vec<Msg>) {
     let sel = &model.selected;
     for (at, s) in model.stems.iter().enumerate() {
-        Row::new().id_salt(("fontcraftMasters.stem", at)).show(ui, |ui, _| {
+        Row::new().id_salt(("glyphcraftMasters.stem", at)).show(ui, |ui, _| {
             let orientation = ToggleButton::new(words.horizontal.clone(), Bind::given(s.horizontal)).tooltip(words.horizontal_tip.clone());
             if orientation.show(ui).events.committed().is_some() {
                 let other = if s.horizontal { "vertical" } else { "horizontal" };
@@ -351,7 +351,7 @@ fn numbers(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &mu
     }
     let sel = &model.selected;
     for (at, (name, value)) in model.numbers.iter().enumerate() {
-        Row::new().id_salt(("fontcraftMasters.number", at)).show(ui, |ui, _| {
+        Row::new().id_salt(("glyphcraftMasters.number", at)).show(ui, |ui, _| {
             if let Some(text) = TextField::new(words.number_name.clone(), Bind::given(name.clone())).show(ui).events.committed() {
                 let text = text.trim();
                 if !text.is_empty() && text != name {

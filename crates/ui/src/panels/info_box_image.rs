@@ -30,17 +30,17 @@ pub use crate::app::models::image_box::ImageBox;
 craft::ui::words! {
     /// The words of the image Info box.
     pub struct ImageBoxWords {
-        title: "fontcraftInfoBoxImage.title" = "Image";
-        x: "fontcraftInfoBoxImage.x" = "X";
-        y: "fontcraftInfoBoxImage.y" = "Y";
-        width: "fontcraftInfoBoxImage.width" = "W";
-        height: "fontcraftInfoBoxImage.height" = "H";
+        title: "glyphcraftInfoBoxImage.title" = "Image";
+        x: "glyphcraftInfoBoxImage.x" = "X";
+        y: "glyphcraftInfoBoxImage.y" = "Y";
+        width: "glyphcraftInfoBoxImage.width" = "W";
+        height: "glyphcraftInfoBoxImage.height" = "H";
         /// The rotation field, counter-clockwise in degrees.
-        rotation: "fontcraftInfoBoxImage.rotation" = "⟲";
+        rotation: "glyphcraftInfoBoxImage.rotation" = "⟲";
         /// The button that shows the image's file in the file manager.
-        reveal: "fontcraftInfoBoxImage.reveal" = "→";
-        reveal_tip: "fontcraftInfoBoxImage.revealTip" = "Reveal Image File";
-        lock: "fontcraftInfoBoxImage.lock" = "Lock Image";
+        reveal: "glyphcraftInfoBoxImage.reveal" = "→";
+        reveal_tip: "glyphcraftInfoBoxImage.revealTip" = "Reveal Image File";
+        lock: "glyphcraftInfoBoxImage.lock" = "Lock Image";
     }
 }
 

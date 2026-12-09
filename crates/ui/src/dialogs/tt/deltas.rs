@@ -21,36 +21,36 @@ use serde_json::{Map, Value, json};
 /// The first and last pixel size the table offers (guess on `dialog.ttDeltas`: the range of the hinting waterfall).
 pub const FIRST_PPM: u16 = 8;
 pub const LAST_PPM: u16 = 80;
-/// Most columns a table shows: the model's limit on delta columns (`fontcraft_hinting::MAX_DELTA_COLUMNS`).
+/// Most columns a table shows: the model's limit on delta columns (`glyphcraft_hinting::MAX_DELTA_COLUMNS`).
 pub const MAX_COLUMNS: usize = 64;
 
 craft::ui::words! {
     /// The words of the Delta table.
     pub struct DeltaWords {
         /// The caption of the pixel-size column.
-        ppm: "fontcraftTtDeltas.ppm" = "PPM";
+        ppm: "glyphcraftTtDeltas.ppm" = "PPM";
         /// Shown when the table has no column.
-        no_columns: "fontcraftTtDeltas.noColumns" = "The font has no master or instance to set deltas for.";
+        no_columns: "glyphcraftTtDeltas.noColumns" = "The font has no master or instance to set deltas for.";
         /// The button that closes the table.
-        done: "fontcraftTtDeltas.done" = "Done";
+        done: "glyphcraftTtDeltas.done" = "Done";
         /// The tooltip of the Done button.
-        done_tip: "fontcraftTtDeltas.doneTip" = "Close the Delta table";
+        done_tip: "glyphcraftTtDeltas.doneTip" = "Close the Delta table";
         /// An empty cell's tooltip.
-        empty_tip: "fontcraftTtDeltas.emptyTip" = "No delta: click for one pixel up";
+        empty_tip: "glyphcraftTtDeltas.emptyTip" = "No delta: click for one pixel up";
         /// An up cell's tooltip.
-        up_tip: "fontcraftTtDeltas.upTip" = "One pixel up: click for one pixel down";
+        up_tip: "glyphcraftTtDeltas.upTip" = "One pixel up: click for one pixel down";
         /// A down cell's tooltip.
-        down_tip: "fontcraftTtDeltas.downTip" = "One pixel down: click to clear";
+        down_tip: "glyphcraftTtDeltas.downTip" = "One pixel down: click to clear";
         /// A mixed cell's tooltip.
-        mixed_tip: "fontcraftTtDeltas.mixedTip" = "The selected items differ here: click for one pixel up";
+        mixed_tip: "glyphcraftTtDeltas.mixedTip" = "The selected items differ here: click for one pixel up";
         /// An up cell's mark.
-        up: "fontcraftTtDeltas.up" = "↑";
+        up: "glyphcraftTtDeltas.up" = "↑";
         /// A down cell's mark.
-        down: "fontcraftTtDeltas.down" = "↓";
+        down: "glyphcraftTtDeltas.down" = "↓";
         /// A mixed cell's mark.
-        mixed: "fontcraftTtDeltas.mixed" = "–";
+        mixed: "glyphcraftTtDeltas.mixed" = "–";
         /// An empty cell's mark.
-        empty: "fontcraftTtDeltas.empty" = "·";
+        empty: "glyphcraftTtDeltas.empty" = "·";
     }
 }
 
@@ -149,12 +149,12 @@ impl DeltaTable {
 
 /// The id of the button of the column at `column` and `ppm`.
 pub fn cell_id(column: usize, ppm: u16) -> egui::Id {
-    egui::Id::unique(("fontcraftTtDeltas.cell", column, ppm))
+    egui::Id::unique(("glyphcraftTtDeltas.cell", column, ppm))
 }
 
 /// The id of the Done button.
 pub fn done_id() -> egui::Id {
-    egui::Id::unique("fontcraftTtDeltas.done")
+    egui::Id::unique("glyphcraftTtDeltas.done")
 }
 
 /// Shows the table; returns the click of this pass, or that Done closed it.

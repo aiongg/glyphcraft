@@ -1,8 +1,8 @@
 //! File › Print… (`file.print`): the active font's proof pages, sent to a printer or saved as a PDF file.
 //!
 //! The pages are `font.proof` with `document`, made in memory as a PDF by a job of the host, off the window's thread
-//! (`fontcraft_engine::cmd::proof::document_proof`). One job runs at a time; what changes meanwhile is made when it
-//! lands. The dialog shows the pages one at a time (`fontcraft_io_pdf::render_pdf_page`) and prints the very bytes it
+//! (`glyphcraft_engine::cmd::proof::document_proof`). One job runs at a time; what changes meanwhile is made when it
+//! lands. The dialog shows the pages one at a time (`glyphcraft_io_pdf::render_pdf_page`) and prints the very bytes it
 //! shows. The printer, the copies, two-sided and
 //! grayscale printing are the suite's print panel (`craft::print::ui`, decision 0008), and the job goes through the
 //! app's [`PrintHost`](crate::app::print_host::PrintHost). The browser build has no printers and saves PDF only.
@@ -34,50 +34,50 @@ use craft::ui::runtime::env::{Env, Label};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::text::{NumberField, TextField};
 use egui::{Color32, ColorImage, Pos2, Rect, Sense, TextureOptions, Ui, Vec2};
-use fontcraft_engine::cmd::proof::{self, KeptBuild};
-use fontcraft_model::Font;
+use glyphcraft_engine::cmd::proof::{self, KeptBuild};
+use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
-use crate::app::{FontCraftApp, Msg};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::widgets::{self, labelled};
 use crate::shell::commands::{Module, UiCommand};
 
 craft::ui::words! {
     /// The words of the Print dialog.
     pub struct PrintWords {
-        title: "fontcraftPrint.title" = "Print";
-        layout: "fontcraftPrint.layout" = "Layout";
-        font_chart: "fontcraftPrint.fontChart" = "Font Chart";
-        glyph_per_page: "fontcraftPrint.glyphPerPage" = "One Glyph per Page";
-        glyph_waterfall: "fontcraftPrint.glyphWaterfall" = "Waterfall";
-        sample_text: "fontcraftPrint.sampleText" = "Sample Text";
-        style: "fontcraftPrint.style" = "Style";
-        paper: "fontcraftPrint.paper" = "Paper";
-        letter: "fontcraftPrint.letter" = "US Letter";
-        a4: "fontcraftPrint.a4" = "A4";
-        a3: "fontcraftPrint.a3" = "A3";
-        landscape: "fontcraftPrint.landscape" = "Landscape";
-        header: "fontcraftPrint.header" = "Page Titles";
-        selected_only: "fontcraftPrint.selectedOnly" = "Selected Glyphs Only";
-        text: "fontcraftPrint.text" = "Text";
-        point_size: "fontcraftPrint.pointSize" = "Point Size";
-        preview: "fontcraftPrint.preview" = "Page preview";
-        preview_note: "fontcraftPrint.previewNote" = "The preview leaves out the labels set in the printer's own font.";
-        making: "fontcraftPrint.making" = "Making the pages…";
-        previous: "fontcraftPrint.previous" = "Previous Page";
-        next: "fontcraftPrint.next" = "Next Page";
-        page: template "fontcraftPrint.page" = "Page {page} of {pages}";
-        print: "fontcraftPrint.print" = "Print";
-        save: "fontcraftPrint.save" = "Save as PDF…";
-        done: "fontcraftPrint.done" = "Done";
-        no_printing: "fontcraftPrint.noPrinting" = "Printing needs the desktop app. Save the pages as a PDF file here.";
-        finding: "fontcraftPrint.finding" = "Looking for printers…";
-        no_printers: "fontcraftPrint.noPrinters" = "No printer was found. Save the pages as a PDF file, or add a printer and press Refresh.";
-        discovery_failed: "fontcraftPrint.discoveryFailed" = "The list of printers could not be read.";
-        sending: "fontcraftPrint.sending" = "Sending the pages to the printer…";
-        sent: template "fontcraftPrint.sent" = "Sent to the printer: {receipt}";
-        failed: template "fontcraftPrint.failed" = "The pages were not printed: {error}";
-        stopped: "fontcraftPrint.stopped" = "The print job stopped without an answer.";
+        title: "glyphcraftPrint.title" = "Print";
+        layout: "glyphcraftPrint.layout" = "Layout";
+        font_chart: "glyphcraftPrint.fontChart" = "Font Chart";
+        glyph_per_page: "glyphcraftPrint.glyphPerPage" = "One Glyph per Page";
+        glyph_waterfall: "glyphcraftPrint.glyphWaterfall" = "Waterfall";
+        sample_text: "glyphcraftPrint.sampleText" = "Sample Text";
+        style: "glyphcraftPrint.style" = "Style";
+        paper: "glyphcraftPrint.paper" = "Paper";
+        letter: "glyphcraftPrint.letter" = "US Letter";
+        a4: "glyphcraftPrint.a4" = "A4";
+        a3: "glyphcraftPrint.a3" = "A3";
+        landscape: "glyphcraftPrint.landscape" = "Landscape";
+        header: "glyphcraftPrint.header" = "Page Titles";
+        selected_only: "glyphcraftPrint.selectedOnly" = "Selected Glyphs Only";
+        text: "glyphcraftPrint.text" = "Text";
+        point_size: "glyphcraftPrint.pointSize" = "Point Size";
+        preview: "glyphcraftPrint.preview" = "Page preview";
+        preview_note: "glyphcraftPrint.previewNote" = "The preview leaves out the labels set in the printer's own font.";
+        making: "glyphcraftPrint.making" = "Making the pages…";
+        previous: "glyphcraftPrint.previous" = "Previous Page";
+        next: "glyphcraftPrint.next" = "Next Page";
+        page: template "glyphcraftPrint.page" = "Page {page} of {pages}";
+        print: "glyphcraftPrint.print" = "Print";
+        save: "glyphcraftPrint.save" = "Save as PDF…";
+        done: "glyphcraftPrint.done" = "Done";
+        no_printing: "glyphcraftPrint.noPrinting" = "Printing needs the desktop app. Save the pages as a PDF file here.";
+        finding: "glyphcraftPrint.finding" = "Looking for printers…";
+        no_printers: "glyphcraftPrint.noPrinters" = "No printer was found. Save the pages as a PDF file, or add a printer and press Refresh.";
+        discovery_failed: "glyphcraftPrint.discoveryFailed" = "The list of printers could not be read.";
+        sending: "glyphcraftPrint.sending" = "Sending the pages to the printer…";
+        sent: template "glyphcraftPrint.sent" = "Sent to the printer: {receipt}";
+        failed: template "glyphcraftPrint.failed" = "The pages were not printed: {error}";
+        stopped: "glyphcraftPrint.stopped" = "The print job stopped without an answer.";
     }
 }
 
@@ -371,7 +371,7 @@ pub struct Pages {
     pub font: String,
 }
 
-/// The dialog's app state, in `FontCraftApp::printing`.
+/// The dialog's app state, in `GlyphCraftApp::printing`.
 #[derive(Clone, Debug, Default)]
 pub struct PrintState {
     pub open: bool,
@@ -395,7 +395,7 @@ const POLL: std::time::Duration = std::time::Duration::from_millis(30);
 
 /// Makes the pages of the dialog's setup in the background, now or when those under way have landed. What they cannot
 /// be made of is an error now.
-fn make_pages(app: &mut FontCraftApp) -> Result<(), String> {
+fn make_pages(app: &mut GlyphCraftApp) -> Result<(), String> {
     if app.printing.making.is_some() {
         app.printing.again = true;
         return Ok(());
@@ -422,7 +422,7 @@ fn make_pages(app: &mut FontCraftApp) -> Result<(), String> {
 }
 
 /// Takes the pages that are made, and starts on newer ones when the dialog asks for other pages now.
-fn land(app: &mut FontCraftApp) {
+fn land(app: &mut GlyphCraftApp) {
     let Some(landing) = app.printing.making.clone() else { return };
     // This copy and the state's; the job that has gone without an answer holds none.
     let gone = Arc::strong_count(&landing) <= 2;
@@ -451,7 +451,7 @@ fn land(app: &mut FontCraftApp) {
     show(app, made);
 }
 
-fn show(app: &mut FontCraftApp, made: Result<Pages, String>) {
+fn show(app: &mut GlyphCraftApp, made: Result<Pages, String>) {
     let st = &mut app.printing;
     st.generation = st.generation.wrapping_add(1);
     (st.pages, st.error) = match made {
@@ -461,7 +461,7 @@ fn show(app: &mut FontCraftApp, made: Result<Pages, String>) {
 }
 
 /// One frame's look at the pages under way.
-pub fn logic(app: &mut FontCraftApp, ctx: &egui::Context) {
+pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if app.printing.making.is_none() {
         return;
     }
@@ -481,7 +481,7 @@ fn pages_of(r: &Value) -> Result<Pages, String> {
     Ok(Pages { pdf: Arc::new(pdf), count, font })
 }
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if command.id != ID {
         return Err(format!("no print command `{}`", command.id));
     }
@@ -527,7 +527,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// The `print` key of `ui.inspect`.
-pub fn inspect(app: &FontCraftApp, state: &mut Map<String, Value>) {
+pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let st = &app.printing;
     let pages = st.pages.as_ref();
     let value = json!({
@@ -560,7 +560,7 @@ pub struct PrintModel {
 }
 
 impl PrintModel {
-    fn of(app: &FontCraftApp) -> Option<PrintModel> {
+    fn of(app: &GlyphCraftApp) -> Option<PrintModel> {
         let st = &app.printing;
         let font = app.session.font().ok().filter(|_| st.open)?;
         let masters = font.masters.iter().map(|m| (Style::Master(m.id.clone()), m.name.clone()));
@@ -623,7 +623,7 @@ impl Preview {
 fn draw(pdf: &[u8], page: usize) -> Result<Arc<ColorImage>, String> {
     // The density counts against the longest side a page has here, so every paper is drawn at about the same size.
     let density = PREVIEW_DENSITY * f64::from(PREVIEW.y) / 1190.551;
-    let drawn = fontcraft_io_pdf::render_pdf_page(pdf, page, density, PREVIEW_PIXELS).map_err(|e| format!("The page cannot be shown: {e}"))?;
+    let drawn = glyphcraft_io_pdf::render_pdf_page(pdf, page, density, PREVIEW_PIXELS).map_err(|e| format!("The page cannot be shown: {e}"))?;
     let size = [drawn.image.width as usize, drawn.image.height as usize];
     if size.iter().product::<usize>().checked_mul(4) != Some(drawn.image.pixels.len()) {
         return Err("The page cannot be shown: its picture is incomplete".into());
@@ -654,7 +654,7 @@ pub fn preview_view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview) {
                 let page = Rect::from_center_size(rect.center(), Vec2::new(w, h) * scale);
                 // Paper is white in every theme.
                 ui.painter().rect_filled(page, 0.0, Color32::WHITE);
-                let key = ("fontcraftPrintPreview", m.generation, preview.page);
+                let key = ("glyphcraftPrintPreview", m.generation, preview.page);
                 let texture = TextureCache::texture_with(ui.ctx(), key, TextureOptions::LINEAR, || picture.as_ref().clone());
                 ui.painter().image(texture, page, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
             }
@@ -705,7 +705,7 @@ pub fn setup_view(ui: &mut Ui, m: &PrintModel, sent: &mut Vec<Msg>) {
         sent.push(post(json!({"paper": paper.name()})));
     }
     for (label, on, key) in [(&words.landscape, setup.landscape, "landscape"), (&words.header, setup.header, "header")] {
-        let out = Checkbox::new(Bind::given(on)).label(label.clone()).id_salt(("fontcraftPrint", key)).show(ui);
+        let out = Checkbox::new(Bind::given(on)).label(label.clone()).id_salt(("glyphcraftPrint", key)).show(ui);
         if let Some(next) = out.events.committed().copied().filter(|next| *next != on) {
             let mut p = Map::new();
             p.insert(key.into(), json!(next));
@@ -751,7 +751,7 @@ mod printer {
     use egui::Ui;
 
     use super::PrintWords;
-    use crate::app::FontCraftApp;
+    use crate::app::GlyphCraftApp;
     use crate::app::print_host::PrintHost;
 
     pub struct PrinterHalf {
@@ -764,7 +764,7 @@ mod printer {
             PrinterHalf { state: State::default(), service }
         }
 
-        pub fn of(app: &FontCraftApp) -> Self {
+        pub fn of(app: &GlyphCraftApp) -> Self {
             PrinterHalf::new(app.print_host.clone())
         }
 
@@ -817,7 +817,7 @@ mod printer {
     pub struct PrinterHalf;
 
     impl PrinterHalf {
-        pub fn of(_: &crate::app::FontCraftApp) -> Self {
+        pub fn of(_: &crate::app::GlyphCraftApp) -> Self {
             PrinterHalf
         }
 
@@ -872,7 +872,7 @@ impl StackDialog for PrintDialog {
     type Result = ();
 
     fn id(&self) -> DialogId {
-        dialog_id("fontcraftPrint")
+        dialog_id("glyphcraftPrint")
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
@@ -890,7 +890,7 @@ impl StackDialog for PrintDialog {
 }
 
 /// Opens, refreshes or closes the dialog to match [`PrintState`], and posts what the person did.
-pub fn run_dialog(host: &mut DialogHost, app: &mut FontCraftApp) {
+pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if host.take::<PrintDialog>().is_some() && app.printing.open {
         app.sent.push(post(json!({"close": true})));
         app.printing.open = false;
@@ -926,7 +926,7 @@ mod tests {
     use craft::host::Host;
     use craft::print::ui::{Destination, Printer, Settings, Submission};
     use craft::ui::testing::Fixture;
-    use fontcraft_engine::Session;
+    use glyphcraft_engine::Session;
 
     use super::*;
     use crate::app::APP;
@@ -954,15 +954,15 @@ mod tests {
         }
     }
 
-    fn app() -> FontCraftApp {
+    fn app() -> GlyphCraftApp {
         let mut session = Session::with_document();
         let rect = json!([{"x": 60.0, "y": 0.0}, {"x": 540.0, "y": 0.0}, {"x": 540.0, "y": 700.0}, {"x": 60.0, "y": 700.0}]);
         session.execute("path.addPath", &json!({"glyph": "A", "nodes": rect})).unwrap();
         // Inline jobs: the pages are there when the command returns.
-        FontCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build()))
+        GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build()))
     }
 
-    fn execute(app: &mut FontCraftApp, params: Value) -> Result<Value, String> {
+    fn execute(app: &mut GlyphCraftApp, params: Value) -> Result<Value, String> {
         control::dispatch(app, "engine.execute", &json!({"command": ID, "params": params}))
     }
 
@@ -991,7 +991,7 @@ mod tests {
             assert_eq!(app.printing.setup, before, "a refused change leaves the dialog as it was");
         }
 
-        let out = std::env::temp_dir().join(format!("fontcraft-print-{}.pdf", std::process::id()));
+        let out = std::env::temp_dir().join(format!("glyphcraft-print-{}.pdf", std::process::id()));
         let _ = std::fs::remove_file(&out);
         execute(&mut app, json!({"layout": "sampleText", "text": "AB", "master": "Regular", "output": out})).unwrap();
         assert!(std::fs::read(&out).unwrap().starts_with(b"%PDF-"));
@@ -1007,9 +1007,9 @@ mod tests {
     fn pages_are_made_in_the_background_and_the_last_ones_asked_for_are_shown() {
         let jobs = Arc::new(craft::host::ManualJobs::default());
         let host = Host::builder(APP).jobs(jobs.clone()).build();
-        let mut app = FontCraftApp::with_edit_tab(app().session, Arc::new(host));
+        let mut app = GlyphCraftApp::with_edit_tab(app().session, Arc::new(host));
         execute(&mut app, json!({})).unwrap();
-        let making = |app: &mut FontCraftApp| control::dispatch(app, "ui.inspect", &json!({})).unwrap()["print"]["making"] == true;
+        let making = |app: &mut GlyphCraftApp| control::dispatch(app, "ui.inspect", &json!({})).unwrap()["print"]["making"] == true;
         assert!(app.printing.pages.is_none() && making(&mut app));
         execute(&mut app, json!({"layout": "glyphPerPage", "glyphs": ["A"]})).unwrap();
         execute(&mut app, json!({"glyphs": ["A", "B"]})).unwrap();

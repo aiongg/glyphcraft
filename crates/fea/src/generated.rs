@@ -1,6 +1,6 @@
-//! Generated lookups as plain data: what FontCraft's own writers produce (the kerning of
-//! `fontcraft_features::kern_feature`, the mark attachment of
-//! `fontcraft_features::marks::GeneratedMarks`, M9.8's bracket-layer substitutions) and fea-rs
+//! Generated lookups as plain data: what GlyphCraft's own writers produce (the kerning of
+//! `glyphcraft_features::kern_feature`, the mark attachment of
+//! `glyphcraft_features::marks::GeneratedMarks`, M9.8's bracket-layer substitutions) and fea-rs
 //! merges with the code. The shapes follow `GeneratedMarks`, with every position a [`Metric`] so
 //! a variable font can carry deltas. Converted to fea-rs's builders inside this crate (M8.2).
 
@@ -175,7 +175,7 @@ pub struct FeatureVariation {
     pub substitutions: Vec<(GlyphId16, GlyphId16)>,
 }
 
-/// Everything FontCraft generates for one compile, for fea-rs to merge with the code.
+/// Everything GlyphCraft generates for one compile, for fea-rs to merge with the code.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GeneratedLookups {
     /// In the order they are added to the font: the reference compilers' order of generated

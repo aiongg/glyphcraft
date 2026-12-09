@@ -33,34 +33,34 @@ craft::ui::words! {
     /// The words of the Glyph Sources panel.
     pub struct GlyphSourcesWords {
         /// Shown without a glyph.
-        no_glyph: "fontcraftGlyphSources.noGlyph" = "Open a glyph to see its sources";
+        no_glyph: "glyphcraftGlyphSources.noGlyph" = "Open a glyph to see its sources";
         /// The axes' section.
-        location: "fontcraftGlyphSources.location" = "Location";
-        sources: "fontcraftGlyphSources.sources" = "Sources";
+        location: "glyphcraftGlyphSources.location" = "Location";
+        sources: "glyphcraftGlyphSources.sources" = "Sources";
         /// The masters without a layer.
-        missing: "fontcraftGlyphSources.missing" = "Masters Without a Layer";
-        animate: template "fontcraftGlyphSources.animate" = "Animate {axis}";
+        missing: "glyphcraftGlyphSources.missing" = "Masters Without a Layer";
+        animate: template "glyphcraftGlyphSources.animate" = "Animate {axis}";
         /// An axis' slider, for screen readers.
-        slider: template "fontcraftGlyphSources.slider" = "{axis} slider";
-        reset: template "fontcraftGlyphSources.reset" = "Reset {axis}";
+        slider: template "glyphcraftGlyphSources.slider" = "{axis} slider";
+        reset: template "glyphcraftGlyphSources.reset" = "Reset {axis}";
         /// An axis' internal coordinate, beside the external one.
-        internal: template "fontcraftGlyphSources.internal" = "internal {value}";
-        outline: "fontcraftGlyphSources.outline" = "Show Outline";
-        outline_tip: "fontcraftGlyphSources.outlineTip" = "Draw the glyph as it interpolates at this location behind the edited layer";
-        add: "fontcraftGlyphSources.add" = "Add Source";
-        add_tip: "fontcraftGlyphSources.addTip" = "Add an intermediate layer at this location, drawn as the glyph interpolates here";
-        there_tip: "fontcraftGlyphSources.thereTip" = "The glyph has a source at this location";
-        delete: template "fontcraftGlyphSources.delete" = "Delete {name}";
+        internal: template "glyphcraftGlyphSources.internal" = "internal {value}";
+        outline: "glyphcraftGlyphSources.outline" = "Show Outline";
+        outline_tip: "glyphcraftGlyphSources.outlineTip" = "Draw the glyph as it interpolates at this location behind the edited layer";
+        add: "glyphcraftGlyphSources.add" = "Add Source";
+        add_tip: "glyphcraftGlyphSources.addTip" = "Add an intermediate layer at this location, drawn as the glyph interpolates here";
+        there_tip: "glyphcraftGlyphSources.thereTip" = "The glyph has a source at this location";
+        delete: template "glyphcraftGlyphSources.delete" = "Delete {name}";
         /// Before what makes a source's layer incompatible.
-        incompatible: "fontcraftGlyphSources.incompatible" = "Cannot interpolate:";
-        animate_tip: "fontcraftGlyphSources.animateTip" = "Sweep the preview back and forth along this axis";
-        active_tip: "fontcraftGlyphSources.activeTip" = "Use this source in interpolation and export";
-        origin_tip: "fontcraftGlyphSources.originTip" = "The origin master's layer always takes part";
+        incompatible: "glyphcraftGlyphSources.incompatible" = "Cannot interpolate:";
+        animate_tip: "glyphcraftGlyphSources.animateTip" = "Sweep the preview back and forth along this axis";
+        active_tip: "glyphcraftGlyphSources.activeTip" = "Use this source in interpolation and export";
+        origin_tip: "glyphcraftGlyphSources.originTip" = "The origin master's layer always takes part";
         /// The influence bar's name, for screen readers.
-        influence: template "fontcraftGlyphSources.influence" = "Influence of {name}";
-        alternate: "fontcraftGlyphSources.alternate" = "alternate";
+        influence: template "glyphcraftGlyphSources.influence" = "Influence of {name}";
+        alternate: "glyphcraftGlyphSources.alternate" = "alternate";
         /// After the count of sources left out.
-        more: "fontcraftGlyphSources.more" = "more sources not shown";
+        more: "glyphcraftGlyphSources.more" = "more sources not shown";
     }
 }
 
@@ -86,7 +86,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         Text::new(Label::from(problem.clone())).shade(Shade::Muted).show(ui);
     }
     if !model.axes.is_empty() {
-        Section::new(words.location.clone()).id_salt("fontcraftGlyphSourcesLocation").show(ui, |ui, _| {
+        Section::new(words.location.clone()).id_salt("glyphcraftGlyphSourcesLocation").show(ui, |ui, _| {
             for axis in &model.axes {
                 axis_row(ui, &words, axis, sent);
             }
@@ -94,7 +94,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         });
     }
     if !model.sources.is_empty() {
-        Section::new(words.sources.clone()).id_salt("fontcraftGlyphSourcesSources").show(ui, |ui, _| {
+        Section::new(words.sources.clone()).id_salt("glyphcraftGlyphSourcesSources").show(ui, |ui, _| {
             for source in &model.sources {
                 source_row(ui, &words, glyph, source, sent);
             }
@@ -104,7 +104,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         });
     }
     if !model.missing.is_empty() {
-        Section::new(words.missing.clone()).id_salt("fontcraftGlyphSourcesMissing").show(ui, |ui, _| {
+        Section::new(words.missing.clone()).id_salt("glyphcraftGlyphSourcesMissing").show(ui, |ui, _| {
             for name in &model.missing {
                 Text::new(Label::from(name.clone())).shade(Shade::Muted).show(ui);
             }
@@ -117,13 +117,13 @@ fn location_row(ui: &mut Ui, words: &GlyphSourcesWords, glyph: &str, model: &Gly
     let _ = Row::new().show(ui, |ui, _| {
         let out = ToggleButton::new(words.outline.clone(), Bind::given(model.outline_shows))
             .tooltip(words.outline_tip.clone())
-            .id_salt("fontcraftGlyphSourcesOutline")
+            .id_salt("glyphcraftGlyphSourcesOutline")
             .show(ui);
         if let Some(on) = out.events.committed() {
             sent.push(Msg::Shell(CommandRef::with_params("view.showOutlineAtLocation", json!({"on": *on}))));
         }
         let tip = if model.source_there { words.there_tip.clone() } else { words.add_tip.clone() };
-        let add = Button::new(words.add.clone()).tooltip(tip).enabled(!model.source_there).id_salt("fontcraftGlyphSourcesAdd").show(ui);
+        let add = Button::new(words.add.clone()).tooltip(tip).enabled(!model.source_there).id_salt("glyphcraftGlyphSourcesAdd").show(ui);
         if add.clicked() && !model.source_there {
             let location: serde_json::Map<String, serde_json::Value> = model.location.iter().map(|(tag, v)| (tag.clone(), json!(v))).collect();
             sent.push(Msg::run("layers.addIntermediate", json!({"glyph": glyph, "location": location})));
@@ -145,7 +145,7 @@ fn axis_row(ui: &mut Ui, words: &GlyphSourcesWords, axis: &AxisRow, sent: &mut V
         let before = value;
         Slider::new(Bind::bound(&mut value), axis.min..=axis.max)
             .label(words.slider.fill(&[("axis", axis.name.as_str())]))
-            .id_salt(("fontcraftGlyphSourcesSlider", axis.tag.as_str()))
+            .id_salt(("glyphcraftGlyphSourcesSlider", axis.tag.as_str()))
             .show(ui);
         // The preview follows while the slider is dragged.
         if value != before {
@@ -158,14 +158,14 @@ fn axis_row(ui: &mut Ui, words: &GlyphSourcesWords, axis: &AxisRow, sent: &mut V
     let _ = Row::new().show(ui, |ui, _| {
         let reset = Button::new(words.reset.fill(&[("axis", axis.name.as_str())]))
             .enabled(!axis.at_origin)
-            .id_salt(("fontcraftGlyphSourcesReset", axis.tag.as_str()))
+            .id_salt(("glyphcraftGlyphSourcesReset", axis.tag.as_str()))
             .show(ui);
         if reset.clicked() && !axis.at_origin {
             sent.push(Msg::Shell(CommandRef::with_params("view.setLocation", json!({"reset": axis.tag}))));
         }
         let out = ToggleButton::new(words.animate.fill(&[("axis", axis.name.as_str())]), Bind::given(axis.animated))
             .tooltip(words.animate_tip.clone())
-            .id_salt(("fontcraftGlyphSourcesAnimate", axis.tag.as_str()))
+            .id_salt(("glyphcraftGlyphSourcesAnimate", axis.tag.as_str()))
             .show(ui);
         if let Some(on) = out.events.committed() {
             sent.push(Msg::Shell(CommandRef::with_params("view.animateAxis", json!({"axis": axis.tag, "on": *on}))));
@@ -179,7 +179,7 @@ fn source_row(ui: &mut Ui, words: &GlyphSourcesWords, glyph: &str, source: &Sour
         .label(Label::from(source.name.clone()))
         .tooltip(tip)
         .enabled(!source.origin)
-        .id_salt(("fontcraftGlyphSource", source.layer.as_str()))
+        .id_salt(("glyphcraftGlyphSource", source.layer.as_str()))
         .show(ui);
     if let Some(active) = out.events.committed().copied().filter(|on| *on != source.active && !source.origin) {
         sent.push(Msg::run("glyph.setSourceActive", json!({"glyph": glyph, "source": source.layer, "active": active})));
@@ -194,7 +194,7 @@ fn source_row(ui: &mut Ui, words: &GlyphSourcesWords, glyph: &str, source: &Sour
     });
     if source.deletable {
         let delete = Button::new(words.delete.fill(&[("name", source.name.as_str())]))
-            .id_salt(("fontcraftGlyphSourcesDelete", source.layer.as_str()))
+            .id_salt(("glyphcraftGlyphSourcesDelete", source.layer.as_str()))
             .show(ui);
         if delete.clicked() {
             sent.push(Msg::run("layers.delete", json!({"glyphs": [glyph], "layers": [source.layer]})));

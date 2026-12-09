@@ -1,14 +1,14 @@
 //! Auto-meter labels: stem and counter widths, corner angles and the quick measurement (View › Measure:
 //! `view.showStemWidths`, `view.showCounterWidths`, `view.showCornerAngles`, `view.showQuickMeasurement`).
 //!
-//! The numbers come from the engine's auto-meter (`fontcraft_engine::cmd::measurements`) on the edited layer side,
+//! The numbers come from the engine's auto-meter (`glyphcraft_engine::cmd::measurements`) on the edited layer side,
 //! measured once per edit by [`super::refresh`]. Stems are coloured by how they compare with the master's stem values:
 //! one of them, near one (with a dot beside the label), or neither.
 
 use egui::{Align2, Pos2, Shape, Stroke};
-use fontcraft_engine::cmd::measurements::{MeterOptions, measure_parts, quick_measure_parts};
-use fontcraft_engine::model::Font;
-use fontcraft_geom::{Point, Vec2};
+use glyphcraft_engine::cmd::measurements::{MeterOptions, measure_parts, quick_measure_parts};
+use glyphcraft_engine::model::Font;
+use glyphcraft_geom::{Point, Vec2};
 use serde_json::Value;
 
 use super::tokens::OverlayTokens;

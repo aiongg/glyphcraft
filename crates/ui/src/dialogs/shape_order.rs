@@ -5,7 +5,7 @@
 //! opened and what it is (from `layer.inspect`). Agents give the order as a list of those indices with
 //! `ui.dialog.set {field: "order"}`.
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Map, Value};
 
 use super::fields::Field;

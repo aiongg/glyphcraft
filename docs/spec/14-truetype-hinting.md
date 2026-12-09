@@ -289,7 +289,7 @@ recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the
    handle runs `hint.tt.moveInstruction`, which puts the instruction's target on that point; no
    badge position is stored (`hinting.tt.instructions.addFromSelection`).
 5. Colour of Delta badges; exact look of each rounding icon.
-   **Answer (guess):** orange; the icons are FontCraft's own, from the theme.
+   **Answer (guess):** orange; the icons are GlyphCraft's own, from the theme.
 6. Delta table: PPM row range; whether the columns for Delta instructions are masters or instances;
    whether zone/stem deltas survive variable export.
    **Answer (guess):** rows 8 to 80 PPM; masters for zones and stems, static instances for Delta
@@ -326,7 +326,7 @@ recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the
     one font but not in one glyph, where editor instructions win.
 14. Layout of the generated `cvt`, `fpgm` and `prep` (function numbering, CVT order); needed only
     for byte parity, not for behaviour.
-    **Answer (ours):** FontCraft's own layout; byte parity with the reference is not a goal.
+    **Answer (ours):** GlyphCraft's own layout; byte parity with the reference is not a goal.
 15. Behaviour of instructions on glyphs with components, and on Alternate/Intermediate layers.
     **Answer (guess):** composites get no program of their own, their components' programs apply;
     special layers that replace the main master's layer carry their own instructions.

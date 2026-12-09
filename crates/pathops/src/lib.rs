@@ -1,4 +1,4 @@
-//! FontCraft path operations (L2), on plain Bézier paths and on contours as node lists.
+//! GlyphCraft path operations (L2), on plain Bézier paths and on contours as node lists.
 //!
 //! The boolean engine is linesweeper. It panics on a NaN coordinate, gives wrong results for
 //! infinite ones, and loses small contours next to huge ones (its tolerance grows with the
@@ -53,7 +53,7 @@ pub mod trace;
 
 use std::fmt;
 
-use fontcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Rect, Shape};
+use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Rect, Shape};
 
 pub use boolean::{BoolOp, OpenPaths, OverlapOptions, SMOOTH_MAX_DEGREES, binary, boolean, difference, intersection, remove_overlap};
 pub use contour::{Contour, MAX_NODES, MIN_GRID, Node, NodeKind, contours_from_bez, round_to_grid};
@@ -434,7 +434,7 @@ impl Grid {
                 row += 1;
             }
         };
-        fontcraft_geom::flatten(path.elements().iter().copied(), FLATTEN_TOLERANCE, |el| match el {
+        glyphcraft_geom::flatten(path.elements().iter().copied(), FLATTEN_TOLERANCE, |el| match el {
             PathEl::MoveTo(p) => {
                 if last != start {
                     edge(last, start);
@@ -495,7 +495,7 @@ impl Grid {
 #[cfg(test)]
 pub(crate) mod fixtures {
     use super::{Contour, Node, NodeKind};
-    use fontcraft_geom::Point;
+    use glyphcraft_geom::Point;
 
     /// A closed rectangle, counter-clockwise from the bottom left.
     pub(crate) fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Contour {
@@ -619,7 +619,7 @@ mod tests {
             let _ = add_extremes(c, None, ExtremesOptions { force: seed.is_multiple_of(2), grid: 1.0 });
             let _ = tidy_up(c, None);
             let all: Vec<usize> = (0..c.nodes.len()).collect();
-            let _ = open_corners(c, &all, fontcraft_geom::Vec2::new(10.0, 20.0), 1.0);
+            let _ = open_corners(c, &all, glyphcraft_geom::Vec2::new(10.0, 20.0), 1.0);
         }
         let on_curve: Vec<(usize, usize)> = contours
             .iter()
@@ -667,7 +667,7 @@ mod tests {
     /// The plan's random-path measure: 10,000 cases of up to 64 segments through every operation.
     /// Ignored for its length, and because linesweeper 0.5 still hangs on rare inputs
     /// (docs/plans/M3.md › M3.6, spike result), which a thread cannot stop.
-    /// `cargo test -p fontcraft-pathops -- --ignored random_paths`
+    /// `cargo test -p glyphcraft-pathops -- --ignored random_paths`
     #[test]
     #[ignore]
     fn random_paths_never_panic_and_finish_within_a_second() {

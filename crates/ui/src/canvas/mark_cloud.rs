@@ -1,7 +1,7 @@
 //! The mark cloud: while anchors are selected, the marks that attach at them, laid over every glyph of the text that
 //! has an anchor of that name (`appearance.markCloudOnAnchorSelection`, `appearance.displayMarkCloud`).
 //!
-//! Which marks attach comes from [`fontcraft_engine::components::marks`]; a glyph's anchors are its effective ones, so a
+//! Which marks attach comes from [`glyphcraft_engine::components::marks`]; a glyph's anchors are its effective ones, so a
 //! composite shows the cloud at the anchors it gets from its components. The marks of one list and anchor are one shape
 //! placed at each glyph's anchor: a fill of their union, worked out once, and on the edited glyph their outlines.
 //! [`refresh`] keeps the shapes while a drag runs, and only places them again.
@@ -11,17 +11,17 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::Affine;
 use egui::{Color32, Mesh, Pos2, Rect, Shape, Stroke};
-use fontcraft_engine::components::marks::{attaching_marks, listed_marks};
-use fontcraft_engine::components::propagate::effective_anchors_with;
-use fontcraft_engine::model::glyphdata::GlyphData;
-use fontcraft_engine::model::{Font, LayerSide};
-use fontcraft_geom::BezPath;
+use glyphcraft_engine::components::marks::{attaching_marks, listed_marks};
+use glyphcraft_engine::components::propagate::effective_anchors_with;
+use glyphcraft_engine::model::glyphdata::GlyphData;
+use glyphcraft_engine::model::{Font, LayerSide};
+use glyphcraft_geom::BezPath;
 
 use super::layers::PaintCx;
 use super::paint::{fill, flatten, outline_shapes, screen};
 use super::text::{shows_text, text_mode};
 use super::tools::{Target, target};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// Most text items that show a cloud.
 const MAX_ITEMS: usize = 500;
@@ -86,7 +86,7 @@ pub struct CloudCache {
 }
 
 /// Brings `ToolView::cloud` up to date.
-pub fn refresh(app: &mut FontCraftApp) {
+pub fn refresh(app: &mut GlyphCraftApp) {
     let Some(key) = key(app) else {
         if app.tools.cloud.key.is_some() {
             app.tools.cloud = CloudCache::default();
@@ -105,7 +105,7 @@ pub fn refresh(app: &mut FontCraftApp) {
 }
 
 /// What to show a cloud for; `None` for no cloud.
-fn key(app: &FontCraftApp) -> Option<Key> {
+fn key(app: &GlyphCraftApp) -> Option<Key> {
     let anchors: Vec<String> = app.tools.selection.anchors.iter().filter(|a| !a.starts_with('_')).take(MAX_ANCHORS).cloned().collect();
     if anchors.is_empty() || text_mode(&app.view) || !app.session.settings().get_bool("appearance.displayMarkCloud").unwrap_or(true) {
         return None;
@@ -116,7 +116,7 @@ fn key(app: &FontCraftApp) -> Option<Key> {
     Some(Key { doc: (doc.id, doc.revision), data: app.session.glyph_data_revision(), target, anchors, text })
 }
 
-fn parts(app: &FontCraftApp, key: &Key, cache: &mut CloudCache) -> Option<Vec<CloudPart>> {
+fn parts(app: &GlyphCraftApp, key: &Key, cache: &mut CloudCache) -> Option<Vec<CloudPart>> {
     let font = app.session.font().ok()?;
     let data = app.session.glyph_data().ok()?;
     let master = key.target.layer_in(font)?.master.clone();

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The threshold survey of docs/spec/21-qa.md question 5: how often each check fires on the corpus.
 
-Runs `audit.run` without its result cap (`maxResults`), through `fontcraft-cli run`, with
+Runs `audit.run` without its result cap (`maxResults`), through `glyphcraft-cli run`, with
 
   * the `universal` profile on every corpus source (.glyphs, .glyphspackage, .ufo, .designspace),
   * the `outlines` profile on every compiled font of the corpus (TTF, OTF, WOFF, WOFF2),
@@ -13,7 +13,7 @@ it is reviewed, and its threshold set or kept with a reason (21-qa.md § 10, que
 Fonts with fewer than 20 glyphs, and the fonts of the conformance suite (`aots`), are counted but
 left out of the 20% rule.
 
-    python3 -I crates/audit/crosscheck/threshold_survey.py --cli target/release/fontcraft-cli \\
+    python3 -I crates/audit/crosscheck/threshold_survey.py --cli target/release/glyphcraft-cli \\
         --corpus corpus --out DIR [--jobs 4] [--limit N] [--match TEXT] [--kind sources|binaries]
         [--baseline DIR] [--fresh]
 
@@ -77,7 +77,7 @@ def ufo_glyphs(ufo: Path) -> int:
 
 
 def glyph_count(path: Path) -> int:
-    """Glyphs of the file, read without FontCraft; 0 when that takes more than a glance."""
+    """Glyphs of the file, read without GlyphCraft; 0 when that takes more than a glance."""
     try:
         if path.suffix == ".ufo":
             return ufo_glyphs(path)
@@ -101,7 +101,7 @@ def glyph_count(path: Path) -> int:
 
 
 def find_report(text: str) -> dict | None:
-    """The result document among the lines `fontcraft-cli run` prints."""
+    """The result document among the lines `glyphcraft-cli run` prints."""
     for line in reversed(text.splitlines()):
         try:
             doc = json.loads(line)
@@ -202,7 +202,7 @@ def report(out: Path, rows: list[dict], baseline: list[dict] | None) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--cli", type=Path, default=REPO / "target/release/fontcraft-cli")
+    ap.add_argument("--cli", type=Path, default=REPO / "target/release/glyphcraft-cli")
     ap.add_argument("--corpus", type=Path, default=REPO / "corpus")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--kind", choices=["sources", "binaries"])

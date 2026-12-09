@@ -1,7 +1,7 @@
 //! Correct Path Direction: directions from nesting, start nodes and shape order
 //! (`path.correctPathDirection`, `paths.directionConvention`, docs/spec/03a › question 16).
 
-use fontcraft_geom::{BezPath, Point, Rect, Shape};
+use glyphcraft_geom::{BezPath, Point, Rect, Shape};
 
 use crate::PathOpError;
 use crate::contour::{Contour, Ring};

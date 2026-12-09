@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-model"
-description = "FontCraft font source model: fonts, masters, glyphs, layers, shapes (L1)"
+name = "glyphcraft-model"
+description = "GlyphCraft font source model: fonts, masters, glyphs, layers, shapes (L1)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,9 +12,9 @@ workspace = true
 
 [dependencies]
 base64.workspace = true
-fontcraft-geom.workspace = true
-fontcraft-glyphdata.workspace = true
-fontcraft-plist.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-glyphdata.workspace = true
+glyphcraft-plist.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

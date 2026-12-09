@@ -297,7 +297,7 @@ pub fn write_zone_report(report: &ZoneReport) -> String {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_geom::BezPath;
+    use glyphcraft_geom::BezPath;
 
     use super::*;
     use crate::{FdDict, Options, StemSet, Zone, ZoneSet};

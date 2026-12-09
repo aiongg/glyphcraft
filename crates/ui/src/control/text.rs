@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use super::Method;
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 
 /// Most characters one request types.
 const MAX_CHARS: usize = 4096;
@@ -13,7 +13,7 @@ const MAX_CHARS: usize = 4096;
 pub const METHODS: &[(&str, Method)] = &[("ui.text", text)];
 
 /// `{text}` → `{field: true}` when a dialog field or a focused text field took it, else `{typed: bool}` (false outside text mode).
-fn text(app: &mut FontCraftApp, params: &Value) -> Result<Value, String> {
+fn text(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.text";
     let text = params.get("text").and_then(Value::as_str).ok_or_else(|| format!("{M}: `text` is required"))?;
     if text.chars().nth(MAX_CHARS).is_some() {

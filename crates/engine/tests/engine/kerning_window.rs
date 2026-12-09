@@ -8,9 +8,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::plist::Value as Plist;
-use fontcraft_engine::model::{Font, Param};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::plist::Value as Plist;
+use glyphcraft_engine::model::{Font, Param};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -307,15 +307,15 @@ fn kerning_paste_refuses_hostile_kerning_text() {
 /// Kerning-text written from Inter Roman's Regular master reads back equal, and copying all its
 /// pairs and pasting them into the master emptied again rebuilds its table exactly. Also times
 /// `kerning.listPairs` with a search and a sort (target: under 10 ms in a release build).
-/// `cargo test -p fontcraft-engine --test engine kerning_window:: -- --ignored --nocapture`
+/// `cargo test -p glyphcraft-engine --test engine kerning_window:: -- --ignored --nocapture`
 #[test]
 #[ignore = "needs corpus/ (cargo xtask corpus --fetch)"]
 fn kerning_text_round_trip_on_inter_regular() {
-    use fontcraft_spacing::kerning::Direction;
-    use fontcraft_spacing::kerning_text;
+    use glyphcraft_spacing::kerning::Direction;
+    use glyphcraft_spacing::kerning_text;
 
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/inter/src/Inter-Roman.glyphspackage");
-    let (font, _) = fontcraft_engine::io::open(&path, None).unwrap();
+    let (font, _) = glyphcraft_engine::io::open(&path, None).unwrap();
     let master = font.masters.iter().find(|m| m.name == "Regular").expect("a Regular master").id.clone();
     let doc = kerning_text::from_master(&font, Direction::Ltr, &master);
     assert!(doc.pairs.len() > 1000, "Inter's Regular master has {} pairs", doc.pairs.len());

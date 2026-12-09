@@ -15,16 +15,16 @@
 //! | Measurement tool | each point's coordinates, the deltas between on-curve nodes, the ruler's angle and crossings, the overlapped stretches of outline |
 //!
 //! A global guide with a filter (a glyph predicate) shows only in the glyphs it matches
-//! (`fontcraft_glyphquery::guide_in_scope`). A filter that does not read as a predicate leaves the guide shown.
+//! (`glyphcraft_glyphquery::guide_in_scope`). A filter that does not read as a predicate leaves the guide shown.
 //! The Measurement tool covers the edited glyph, the one glyph the canvas shows.
 
 use std::collections::BTreeMap;
 
 use egui::{Align2, Color32, Pos2, Rect, Shape, Stroke};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::guide_follow::placed_x;
-use fontcraft_engine::model::{Font, Guide};
-use fontcraft_tools::{GuideRef, GuideScope};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::guide_follow::placed_x;
+use glyphcraft_engine::model::{Font, Guide};
+use glyphcraft_tools::{GuideRef, GuideScope};
 use serde_json::Value;
 
 use super::tokens::OverlayTokens;
@@ -187,9 +187,9 @@ pub fn out_of_scope(session: &Session, font: &Font, target: &Target) -> Vec<usiz
     let Ok(data) = session.glyph_data() else { return Vec::new() };
     let in_scope = |guide: &Guide| {
         let Some(text) = guide.filter.as_deref().map(str::trim).filter(|t| !t.is_empty()) else { return true };
-        let Ok(scope) = fontcraft_glyphquery::parse_predicate(text) else { return true };
-        let Ok(env) = fontcraft_glyphquery::Env::new(font, &data, Some(&master.id)) else { return true };
-        fontcraft_glyphquery::guide_in_scope(Some(&scope), glyph, &env)
+        let Ok(scope) = glyphcraft_glyphquery::parse_predicate(text) else { return true };
+        let Ok(env) = glyphcraft_glyphquery::Env::new(font, &data, Some(&master.id)) else { return true };
+        glyphcraft_glyphquery::guide_in_scope(Some(&scope), glyph, &env)
     };
     master.guides.iter().enumerate().filter(|(_, g)| !in_scope(g)).map(|(i, _)| i).collect()
 }

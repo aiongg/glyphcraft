@@ -19,26 +19,26 @@ use crate::app::models::palette::FitCurveModel;
 craft::ui::words! {
     /// The words of the Fit Curve section.
     pub struct FitCurveWords {
-        min: "fontcraftFitCurve.min" = "Minimum";
-        max: "fontcraftFitCurve.max" = "Maximum";
-        balance: "fontcraftFitCurve.balance" = "Balance Handles";
-        decrease: "fontcraftFitCurve.decrease" = "Decrease Handle Length";
-        increase: "fontcraftFitCurve.increase" = "Increase Handle Length";
+        min: "glyphcraftFitCurve.min" = "Minimum";
+        max: "glyphcraftFitCurve.max" = "Maximum";
+        balance: "glyphcraftFitCurve.balance" = "Balance Handles";
+        decrease: "glyphcraftFitCurve.decrease" = "Decrease Handle Length";
+        increase: "glyphcraftFitCurve.increase" = "Increase Handle Length";
         /// Before a step's percentage in its tooltip.
-        step: "fontcraftFitCurve.step" = "Fit Curve";
+        step: "glyphcraftFitCurve.step" = "Fit Curve";
         /// Before the selected handles' mean length.
-        current: "fontcraftFitCurve.current" = "Handles";
-        hint: "fontcraftFitCurve.hint" = "Select curve segments";
+        current: "glyphcraftFitCurve.current" = "Handles";
+        hint: "glyphcraftFitCurve.hint" = "Select curve segments";
         /// With Font View in front.
-        font_view_hint: "fontcraftFitCurve.fontViewHint" = "Select glyphs whose nodes you selected in Edit View";
+        font_view_hint: "glyphcraftFitCurve.fontViewHint" = "Select glyphs whose nodes you selected in Edit View";
         /// Before how many selected glyphs a step leaves out.
-        skipped: "fontcraftFitCurve.skipped" = "Glyphs skipped, no nodes selected";
+        skipped: "glyphcraftFitCurve.skipped" = "Glyphs skipped, no nodes selected";
         /// The balance button's face.
-        balance_face: "fontcraftFitCurve.balanceFace" = "=";
+        balance_face: "glyphcraftFitCurve.balanceFace" = "=";
         /// The decrease button's face.
-        decrease_face: "fontcraftFitCurve.decreaseFace" = "−";
+        decrease_face: "glyphcraftFitCurve.decreaseFace" = "−";
         /// The increase button's face.
-        increase_face: "fontcraftFitCurve.increaseFace" = "+";
+        increase_face: "glyphcraftFitCurve.increaseFace" = "+";
     }
 }
 

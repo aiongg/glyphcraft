@@ -6,7 +6,7 @@ use craft::ui::runtime::commands::CommandRef;
 use crate::canvas::tools::ToolInput;
 use crate::shell::dock::PanelId;
 
-/// A message a view posts. The app layer applies them in [`FontCraftApp::drain`](super::FontCraftApp::drain), after
+/// A message a view posts. The app layer applies them in [`GlyphCraftApp::drain`](super::GlyphCraftApp::drain), after
 /// the frame.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Msg {
@@ -39,7 +39,7 @@ pub enum Preview {
 /// A change to view state.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ViewMsg {
-    /// Make the tool with this id (`fontcraft_tools::TOOLS`) current.
+    /// Make the tool with this id (`glyphcraft_tools::TOOLS`) current.
     SelectTool(&'static str),
     /// The tool each rail slot showed last, as the rail reports it.
     ToolsLastUsed(LastUsed<&'static str>),

@@ -5,13 +5,13 @@
 use std::ops::Range;
 
 use craft::ui::runtime::commands::CommandRef;
-use fontcraft_engine::model::{Font, MAX_COORDINATE};
-use fontcraft_spacing::kerning::{Position, facing, members};
-use fontcraft_textlayout::{Charmap, Item, KerningMode, MAX_ITEMS, TextError, parse};
+use glyphcraft_engine::model::{Font, MAX_COORDINATE};
+use glyphcraft_spacing::kerning::{Position, facing, members};
+use glyphcraft_textlayout::{Charmap, Item, KerningMode, MAX_ITEMS, TextError, parse};
 use serde_json::{Map, Value};
 
 use super::{EditText, TEXT_TOOL, WritingDirection};
-use crate::app::FontCraftApp;
+use crate::app::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -134,7 +134,7 @@ const COMMANDS: &[UiCommand] = &[
     ),
 ];
 
-fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
+fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let empty = Map::new();
     let p = command.params.as_object().unwrap_or(&empty);
     let id = command.id.as_str();
@@ -260,7 +260,7 @@ fn run(app: &mut FontCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// `editView.toggleTextMode`: the Text tool for text mode, the Select tool for edit mode.
-fn toggle(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+fn toggle(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let on = super::text_mode(&app.view);
     let text = match string(p, "mode")? {
         None => !on,
@@ -296,7 +296,7 @@ fn toggle(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> 
 }
 
 /// `kerning.showPairInEditView`: the pair in place of the pair at the current glyph, the cursor between the two.
-pub fn show_pair(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), String> {
+pub fn show_pair(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let left = string(p, "left")?.ok_or("`left` (a glyph name or @group) is required")?.to_string();
     let right = string(p, "right")?.ok_or("`right` (a glyph name or @group) is required")?.to_string();
     show_pair_of(app, &left, &right, None)
@@ -304,10 +304,10 @@ pub fn show_pair(app: &mut FontCraftApp, p: &Map<String, Value>) -> Result<(), S
 
 /// Shows the pair of the sides `left` and `right`, whose groups face each other in `direction` (`None`: the tab's).
 pub(crate) fn show_pair_of(
-    app: &mut FontCraftApp,
+    app: &mut GlyphCraftApp,
     left: &str,
     right: &str,
-    direction: Option<fontcraft_textlayout::Direction>,
+    direction: Option<glyphcraft_textlayout::Direction>,
 ) -> Result<(), String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     let direction = direction.unwrap_or_else(|| app.view.text.direction.layout());
@@ -342,7 +342,7 @@ pub(crate) fn show_pair_of(
 }
 
 /// The glyph a pair side shows: the glyph itself, or the first member of the group on the side facing the pair.
-fn side_glyph(font: &Font, direction: fontcraft_textlayout::Direction, position: Position, side: &str) -> Result<String, String> {
+fn side_glyph(font: &Font, direction: glyphcraft_textlayout::Direction, position: Position, side: &str) -> Result<String, String> {
     match side.strip_prefix('@') {
         None => font.glyph(side).map(|g| g.name.clone()).ok_or_else(|| format!("the font has no glyph `{side}`")),
         Some(group) => {

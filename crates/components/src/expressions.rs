@@ -2,11 +2,11 @@
 //! anchor expressions and automatic alignment up to date after each font-changing command.
 //!
 //! Rows: `anchor.positionExpressions`, `anchor.removeExpressions`. Plan: `docs/plans/M13.md`
-//! § 4 › M13.16. Grammar: [`fontcraft_geom::expr`].
+//! § 4 › M13.16. Grammar: [`glyphcraft_geom::expr`].
 //!
 //! Contract:
 //! - An anchor's expressions are `{"x"?: text, "y"?: text}` in its user data under
-//!   [`fontcraft_model::fc_keys::ANCHOR_EXPRESSIONS`] ([`anchor_expressions`],
+//!   [`glyphcraft_model::fc_keys::ANCHOR_EXPRESSIONS`] ([`anchor_expressions`],
 //!   [`set_anchor_expressions`]).
 //! - Names an expression may use, for the anchor's layer ([`lookup`]):
 //!
@@ -41,12 +41,12 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_geom::expr::Expr;
-use fontcraft_geom::{grid_step, round_to_grid};
-use fontcraft_model::fc_keys::ANCHOR_EXPRESSIONS;
-use fontcraft_model::guide_follow::placed;
-use fontcraft_model::plist::{Dict, Str, Value};
-use fontcraft_model::{Anchor, Font, Glyph, GlyphTable, Layer, MAX_COORDINATE, Master, Metrics, metric};
+use glyphcraft_geom::expr::Expr;
+use glyphcraft_geom::{grid_step, round_to_grid};
+use glyphcraft_model::fc_keys::ANCHOR_EXPRESSIONS;
+use glyphcraft_model::guide_follow::placed;
+use glyphcraft_model::plist::{Dict, Str, Value};
+use glyphcraft_model::{Anchor, Font, Glyph, GlyphTable, Layer, MAX_COORDINATE, Master, Metrics, metric};
 
 use crate::ComponentsError;
 

@@ -8,22 +8,22 @@ use craft::behavior::kurbo::Point as KPoint;
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Pos2, Rect, vec2};
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Font, Layer};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Font, Layer};
 use serde_json::{Value, json};
 
 use super::glyph_menu::{self, GlyphAction, MAX_MENU_TAGS, Mark};
-use crate::app::{APP, FontCraftApp, Msg, ViewMsg};
+use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
 use crate::control;
 
-fn call(app: &mut FontCraftApp, method: &str, params: Value) -> Value {
+fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
     control::dispatch(app, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
 }
 
 /// Glyph A with a closed 200-unit square (shape 0, node 2 at (300, 300)), shown at one point per unit, nothing
 /// selected.
-fn edit_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn edit_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("A".into())));
     app.drain();
     app.session.execute("path.addRectangle", &json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200})).unwrap();
@@ -32,7 +32,7 @@ fn edit_app() -> FontCraftApp {
     app
 }
 
-fn layer(app: &FontCraftApp) -> Layer {
+fn layer(app: &GlyphCraftApp) -> Layer {
     let font = app.session.font().unwrap();
     font.glyph("A").unwrap().layer(&font.masters[0].id).unwrap().clone()
 }
@@ -99,7 +99,7 @@ fn a_click_on_a_node_lists_the_node_commands_and_runs_them_like_the_command() {
 #[test]
 fn component_items_follow_the_state_of_the_selected_components() {
     let mut app = edit_app();
-    let run = |app: &mut FontCraftApp, id: &str, params: Value| app.session.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"));
+    let run = |app: &mut GlyphCraftApp, id: &str, params: Value| app.session.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"));
     run(&mut app, "path.addRectangle", json!({"glyph": "B", "x": 0, "y": 500, "width": 100, "height": 100}));
     for x in [0, 400] {
         run(&mut app, "glyph.addComponent", json!({"glyph": "A", "component": "B"}));
@@ -108,7 +108,7 @@ fn component_items_follow_the_state_of_the_selected_components() {
     }
     run(&mut app, "glyph.addComponent", json!({"glyph": "A", "component": "B"}));
     app.drain();
-    let items = |app: &mut FontCraftApp| {
+    let items = |app: &mut GlyphCraftApp| {
         app.sent.push(Msg::Shell(CommandRef::with_params("selection.set", json!({"shapes": [1, 2]}))));
         app.drain();
         let menu = call(app, "ui.contextMenu.list", json!({"x": 450, "y": 550}));
@@ -120,9 +120,9 @@ fn component_items_follow_the_state_of_the_selected_components() {
     assert!(has(&free, "component.lock") && has(&free, "component.enableAutomaticAlignment"), "{free:?}");
     assert!(!has(&free, "component.unlock") && !has(&free, "component.disableAutomaticAlignment"), "{free:?}");
     call(&mut app, "ui.contextMenu.invoke", json!({"command": "component.lock"}));
-    let locked = |app: &FontCraftApp| -> Vec<bool> {
-        let of = |s: &fontcraft_engine::model::Shape| match s {
-            fontcraft_engine::model::Shape::Component(c) => Some(c.info.locked),
+    let locked = |app: &GlyphCraftApp| -> Vec<bool> {
+        let of = |s: &glyphcraft_engine::model::Shape| match s {
+            glyphcraft_engine::model::Shape::Component(c) => Some(c.info.locked),
             _ => None,
         };
         layer(app).shapes.iter().filter_map(of).collect()
@@ -137,7 +137,7 @@ fn component_items_follow_the_state_of_the_selected_components() {
     assert_eq!(picker.targets.get("components"), Some(&json!([1, 2])));
     app.view.components.picker = None;
 
-    let reverse = |app: &mut FontCraftApp, shapes: Value| {
+    let reverse = |app: &mut GlyphCraftApp, shapes: Value| {
         app.sent.push(Msg::Shell(CommandRef::with_params("selection.set", shapes)));
         app.drain();
         let menu = call(app, "ui.contextMenu.list", json!({"x": 700, "y": 700}));
@@ -151,7 +151,7 @@ fn component_items_follow_the_state_of_the_selected_components() {
 #[test]
 fn a_click_on_empty_canvas_keeps_the_selection_and_the_window_path_runs_items() {
     let mut app = edit_app();
-    app.tools.selection = fontcraft_tools::Selection::from_items([fontcraft_tools::Item::Point(0, 0)]);
+    app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
     let menu = call(&mut app, "ui.contextMenu.list", json!({"x": 700, "y": 700}));
     assert_eq!(serde_json::to_value(&app.tools.selection).unwrap(), json!({"points": [[0, 0]]}), "the selection stays");
     assert_eq!(menu["sections"][0]["context"], "canvas.node", "the menu follows the selection: {menu}");
@@ -168,13 +168,13 @@ fn a_click_on_empty_canvas_keeps_the_selection_and_the_window_path_runs_items() 
     assert_ne!(layer(&app), layer(&edit_app()), "the corner was opened from the window path");
 }
 
-fn font(app: &FontCraftApp) -> Arc<Font> {
+fn font(app: &GlyphCraftApp) -> Arc<Font> {
     app.session.doc().unwrap().font.clone()
 }
 
 /// Glyphs A, B and C; B does not export.
-fn glyphs_app() -> FontCraftApp {
-    let mut app = FontCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+fn glyphs_app() -> GlyphCraftApp {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     for name in ["A", "B", "C"] {
         app.session.execute("glyph.newGlyph", &json!({ "name": name })).ok();
     }
@@ -270,7 +270,7 @@ fn the_glyph_menu_hints_its_glyphs() {
     let mut app = glyphs_app();
     let names: Vec<String> = ["A", "B"].iter().map(|s| s.to_string()).collect();
     let menu = glyph_menu::open(&app, &names, [0.0, 0.0]);
-    let main = fontcraft_engine::hinting::settings::main_master(&font(&app));
+    let main = glyphcraft_engine::hinting::settings::main_master(&font(&app));
     for id in glyph_menu::HINTING {
         let steps = glyph_menu::steps(&menu, &GlyphAction::Hinting(id));
         let [Msg::Run(command)] = steps.as_slice() else { panic!("{steps:?}") };
@@ -287,7 +287,7 @@ fn the_glyph_menu_hints_its_glyphs() {
 fn the_glyph_menu_opened_with_alt_colours_the_layer() {
     use crate::panels::context_menu::Pick;
     use crate::shell::context_menu::glyph_action;
-    use fontcraft_engine::model::ColorLabel;
+    use glyphcraft_engine::model::ColorLabel;
 
     let mut app = glyphs_app();
     app.sent.push(Msg::Shell(CommandRef::with_params("fontView.openGlyphMenu", json!({"glyphs": ["A"], "alt": true}))));
@@ -321,7 +321,7 @@ fn the_instructor_section_lists_its_view_items_checked_as_their_state_is() {
 
     app.sent.push(Msg::View(ViewMsg::SelectTool(crate::canvas::hinting::INSTRUCTOR)));
     app.drain();
-    let list = |app: &mut FontCraftApp| call(app, "ui.contextMenu.list", json!({"x": 700, "y": 700}));
+    let list = |app: &mut GlyphCraftApp| call(app, "ui.contextMenu.list", json!({"x": 700, "y": 700}));
     let menu = list(&mut app);
     let last = menu["sections"].as_array().unwrap().last().cloned().unwrap();
     assert_eq!(last["context"], TT_INSTRUCTOR, "{menu}");

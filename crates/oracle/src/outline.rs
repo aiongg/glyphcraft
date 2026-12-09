@@ -5,8 +5,8 @@
 //! packing, point order inside a contour (the start point) and composites against flattened
 //! copies all draw the same segments.
 
-use fontcraft_geom::{BezPath, Point};
-use fontcraft_pathops::coverage_difference;
+use glyphcraft_geom::{BezPath, Point};
+use glyphcraft_pathops::coverage_difference;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::prelude::{LocationRef, Size};
 use skrifa::raw::types::GlyphId;

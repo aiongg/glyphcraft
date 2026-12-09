@@ -24,8 +24,8 @@ use std::collections::HashSet;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use fontcraft_glyphdata::GlyphData;
-use fontcraft_model::{Font, Glyph, GlyphProps, Layer, PropsCache, glyph_props, keeps_alternates};
+use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_model::{Font, Glyph, GlyphProps, Layer, PropsCache, glyph_props, keeps_alternates};
 
 pub use classes::{ClassMembers, ClassResolver, MAX_CLASS_DEPTH, MAX_CLASS_GLYPH_TESTS, MAX_CLASS_MEMBERS, feature_classes};
 pub use filters::{
@@ -170,7 +170,7 @@ impl<'a> Env<'a> {
     }
 
     /// Names the glyphs whose metrics keys are out of sync, which `metricsKeysOutOfSync` reads.
-    /// The caller computes the set (with `fontcraft_spacing`, a crate beside this one); without
+    /// The caller computes the set (with `glyphcraft_spacing`, a crate beside this one); without
     /// it, no glyph is out of sync.
     pub fn with_out_of_sync(mut self, glyphs: &'a HashSet<String>) -> Self {
         self.out_of_sync = Some(glyphs);
@@ -182,7 +182,7 @@ impl<'a> Env<'a> {
     }
 
     /// Names the glyphs whose layers cannot interpolate, which `masterCompatible` reads. The
-    /// caller computes the set (with `fontcraft_interp`, a crate beside this one); without it,
+    /// caller computes the set (with `glyphcraft_interp`, a crate beside this one); without it,
     /// every glyph is compatible.
     pub fn with_incompatible(mut self, glyphs: &'a HashSet<String>) -> Self {
         self.incompatible = Some(glyphs);
