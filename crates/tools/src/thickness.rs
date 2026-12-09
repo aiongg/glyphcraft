@@ -20,9 +20,9 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_geom::{Point, Vec2};
-use fontcraft_model::node_width::{self, MAX_NODE_WIDTH};
-use fontcraft_model::{Node, Path};
+use glyphcraft_geom::{Point, Vec2};
+use glyphcraft_model::node_width::{self, MAX_NODE_WIDTH};
+use glyphcraft_model::{Node, Path};
 use serde_json::{Map, Value, json};
 
 use crate::MAX_SELECTION_LIST;
@@ -532,7 +532,7 @@ fn clear_invocation(scene: &Scene<'_>, shown: &[Placed], picked: &[ControlPoint]
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::{Dimension, Layer, NodeKind, Shape};
+    use glyphcraft_model::{Dimension, Layer, NodeKind, Shape};
     use serde_json::json;
 
     use super::*;

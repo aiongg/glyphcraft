@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_model::plist::Value as Plist;
-use fontcraft_model::{Anchor, Font, Param, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_model::plist::Value as Plist;
+use glyphcraft_model::{Anchor, Font, Param, Path, Shape};
 use serde_json::{Value, json};
 
 /// Masters `m01` Regular, `m02` Bold and `m03` Linked (Link Metrics With First Master).
@@ -237,7 +237,7 @@ fn glyph_update_metrics_for_all_masters_clears_every_out_of_sync_key() {
     assert!(Arc::ptr_eq(&font_arc(&s), &before));
 }
 
-fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut fontcraft_io_glyphs::Files) {
+fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut glyphcraft_io_glyphs::Files) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -249,7 +249,7 @@ fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut fontcraft_
 }
 
 /// `docs/plans/M5.md` § 5: Update Metrics on every glyph and master of Inter Roman.
-/// `cargo test --release -p fontcraft-engine --test engine metrics_keys:: -- --ignored --nocapture`.
+/// `cargo test --release -p glyphcraft-engine --test engine metrics_keys:: -- --ignored --nocapture`.
 #[test]
 #[ignore = "speed measure"]
 fn update_metrics_on_inter() {
@@ -257,9 +257,9 @@ fn update_metrics_on_inter() {
     if !dir.is_dir() {
         return;
     }
-    let mut files = fontcraft_io_glyphs::Files::new();
+    let mut files = glyphcraft_io_glyphs::Files::new();
     read_tree(&dir, &dir, &mut files);
-    let font = fontcraft_io_glyphs::read_package(&files).unwrap();
+    let font = glyphcraft_io_glyphs::read_package(&files).unwrap();
     let (glyphs, masters) = (font.glyphs.len(), font.masters.len());
     let mut s = Session::new();
     s.add_document(font, None).unwrap();

@@ -1,10 +1,10 @@
-//! `font.expandTextTokens`: a text with its `{{{token}}}` tokens expanded in a font, master or instance context, through `fontcraft_fontinfo::tokens`.
+//! `font.expandTextTokens`: a text with its `{{{token}}}` tokens expanded in a font, master or instance context, through `glyphcraft_fontinfo::tokens`.
 //!
 //! Package M7.13 (`docs/plans/M7.md` § 4).
 
-use fontcraft_fontinfo::tokens::{self, TokenContext};
-use fontcraft_fontinfo::{MAX_FIELD_BYTES, target};
-use fontcraft_model::Font;
+use glyphcraft_fontinfo::tokens::{self, TokenContext};
+use glyphcraft_fontinfo::{MAX_FIELD_BYTES, target};
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::*;
@@ -77,7 +77,7 @@ fn open_file(_: &str) -> Result<Font> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{Instance, NumberDef, Path, Shape};
+    use glyphcraft_model::{Instance, NumberDef, Path, Shape};
 
     use super::*;
 

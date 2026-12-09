@@ -1,4 +1,4 @@
-//! FontCraft rasterising (L3): glyph layers and lines of glyphs to RGBA images, and PNG.
+//! GlyphCraft rasterising (L3): glyph layers and lines of glyphs to RGBA images, and PNG.
 //!
 //! Shapes are filled by the nonzero rule with anti-aliasing (tiny-skia). Only closed contours
 //! are filled: an open path has no inside, and compiled fonts leave it out. The same input
@@ -19,8 +19,8 @@
 pub mod color;
 pub mod hinted;
 
-use fontcraft_geom::{Affine, BezPath, PathEl, Point};
-use fontcraft_model::{Font, Glyph, Layer, Shape, metric};
+use glyphcraft_geom::{Affine, BezPath, PathEl, Point};
+use glyphcraft_model::{Font, Glyph, Layer, Shape, metric};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 
 /// Widest or tallest image, in pixels.
@@ -234,7 +234,7 @@ impl LineOptions {
 }
 
 /// The vertical span drawn for a master: descender to ascender, in font units.
-pub fn span(font: &Font, master: &fontcraft_model::Master) -> (f64, f64) {
+pub fn span(font: &Font, master: &glyphcraft_model::Master) -> (f64, f64) {
     let upm = f64::from(font.units_per_em);
     let ascender = font.metric_pos(master, metric::ASCENDER, upm * 0.8);
     let descender = font.metric_pos(master, metric::DESCENDER, -upm * 0.2);
@@ -243,7 +243,7 @@ pub fn span(font: &Font, master: &fontcraft_model::Master) -> (f64, f64) {
 
 /// Draws one outline per entry, each `advance` units after the last, on a canvas from the
 /// master's descender to its ascender.
-fn render_outlines(font: &Font, master: &fontcraft_model::Master, items: &[(BezPath, f64)], options: &LineOptions) -> Result<Image, RenderError> {
+fn render_outlines(font: &Font, master: &glyphcraft_model::Master, items: &[(BezPath, f64)], options: &LineOptions) -> Result<Image, RenderError> {
     let scale = options.scale(f64::from(font.units_per_em))?;
     let (descender, ascender) = span(font, master);
     let advance: f64 = items.iter().map(|(_, w)| if w.is_finite() { w.max(0.0) } else { 0.0 }).sum();
@@ -263,7 +263,7 @@ fn render_outlines(font: &Font, master: &fontcraft_model::Master, items: &[(BezP
     Ok(Image { width, height, pixels: pixmap.take() })
 }
 
-fn pick_master<'a>(font: &'a Font, master: Option<&str>) -> Result<&'a fontcraft_model::Master, RenderError> {
+fn pick_master<'a>(font: &'a Font, master: Option<&str>) -> Result<&'a glyphcraft_model::Master, RenderError> {
     match master {
         Some(id) => font.master(id).map_err(|e| RenderError::Model(e.to_string())),
         None => font.masters.first().ok_or_else(|| RenderError::Model("the font has no master".into())),

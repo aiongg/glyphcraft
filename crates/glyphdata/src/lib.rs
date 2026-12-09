@@ -1,4 +1,4 @@
-//! FontCraft's glyph database (L0, standalone): what a glyph name means.
+//! GlyphCraft's glyph database (L0, standalone): what a glyph name means.
 //!
 //! Given a glyph name (and the glyph's code points), [`GlyphData::lookup`] answers its
 //! category, subcategory, code point, production name, script, case, direction and

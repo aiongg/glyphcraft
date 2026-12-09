@@ -6,9 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_compile::{Flavour, Options, compile};
-use fontcraft_hinting::{Edge, NodeRef, PsHint, TtInstruction, TtPoint, ps_hints, set_ps_hints, set_tt_instructions, tt_instructions};
-use fontcraft_model::{Font, Layer, Target};
+use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_hinting::{Edge, NodeRef, PsHint, TtInstruction, TtPoint, ps_hints, set_ps_hints, set_tt_instructions, tt_instructions};
+use glyphcraft_model::{Font, Layer, Target};
 use skrifa::FontRef;
 use skrifa::GlyphId;
 use skrifa::raw::ps::cff::CffFontRef;
@@ -151,7 +151,7 @@ fn hints_block(text: &str) -> &str {
 /// Reads `source`, checks where its stems resolve, then writes it back as read and with every
 /// hint written afresh from its typed form: both store the file's indexes.
 fn check(source: &str) {
-    let font = fontcraft_io_glyphs::read(source).unwrap();
+    let font = glyphcraft_io_glyphs::read(source).unwrap();
     let layer = layer_a(&font);
     let ps: Vec<PsHint> = ps_hints(&layer).unwrap().into_iter().map(|(_, h)| h).collect();
     assert_eq!((ps[0].origin, ps[0].other), (Edge::Node(NodeRef::new(0, 1)), Some(Edge::Node(NodeRef::new(0, 0)))));
@@ -163,7 +163,7 @@ fn check(source: &str) {
         assert_eq!(snap.target, TtPoint::Node(NodeRef::new(0, 0)));
     }
 
-    let written = fontcraft_io_glyphs::write(&font).unwrap();
+    let written = glyphcraft_io_glyphs::write(&font).unwrap();
     assert_eq!(hints_block(&written), hints_block(source));
 
     let mut fresh = font.clone();
@@ -174,7 +174,7 @@ fn check(source: &str) {
         set_tt_instructions(layer, &tt.iter().map(|t| TtInstruction { source: None, ..t.clone() }).collect::<Vec<_>>()).unwrap();
     }
     assert_eq!(layer_a(&fresh).info.hints, layer.info.hints, "written from the typed fields alone, the stored values come back");
-    let written = fontcraft_io_glyphs::write(&fresh).unwrap();
+    let written = glyphcraft_io_glyphs::write(&fresh).unwrap();
     assert_eq!(hints_block(&written), hints_block(source));
 }
 
@@ -207,13 +207,13 @@ impl CommandSink for Stems {
 /// corpus is not fetched (`cargo xtask corpus --fetch`).
 #[test]
 fn the_format3_sample_exports_its_hint_stem_on_the_nodes_the_file_names() {
-    let corpus = std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
+    let corpus = std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
     let path = corpus.join("glyphssdk/GlyphsFileFormat/GlyphsFileFormatv3.glyphs");
     let Ok(text) = std::fs::read_to_string(&path) else {
         eprintln!("corpus/ absent: skipped (cargo xtask corpus --fetch)");
         return;
     };
-    let mut font = fontcraft_io_glyphs::read(&text).unwrap();
+    let mut font = glyphcraft_io_glyphs::read(&text).unwrap();
     // The sample's classes name glyphs it does not hold; the outlines are what this test needs.
     font.features = Default::default();
     let out = compile(&font, &Target::Master("m01".into()), Flavour::Cff, &Options::default()).unwrap();

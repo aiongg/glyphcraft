@@ -20,9 +20,9 @@
 
 use std::collections::HashMap;
 
-use fontcraft_geom::{BezPath, PathEl, Point};
-use fontcraft_hinting::{NodeRef, OutlinePoint, PointMap, TtInstruction, TtPoint};
-use fontcraft_model::{Font, Layer, MAX_COMPONENT_DEPTH, ResolvedGlyph, Shape, Target};
+use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_hinting::{NodeRef, OutlinePoint, PointMap, TtInstruction, TtPoint};
+use glyphcraft_model::{Font, Layer, MAX_COMPONENT_DEPTH, ResolvedGlyph, Shape, Target};
 use read_fonts::tables::glyf::CurvePoint;
 use write_fonts::tables::glyf::{Contour, SimpleGlyph};
 
@@ -352,8 +352,8 @@ pub fn exported(layer: &Layer, instructions: &[TtInstruction], prepared: &Prepar
 /// TrueType instructions: the points a variable build keeps even where they could be implied.
 pub(crate) fn kept_nodes(font: &Font, glyph: &str, master: &str) -> Vec<Point> {
     let Some(g) = font.glyph(glyph) else { return Vec::new() };
-    let main = fontcraft_hinting::settings::main_master(font);
-    let instructed = g.layer(&main).and_then(|l| fontcraft_hinting::tt_instructions(l).ok()).is_some_and(|t| !t.is_empty());
+    let main = glyphcraft_hinting::settings::main_master(font);
+    let instructed = g.layer(&main).and_then(|l| glyphcraft_hinting::tt_instructions(l).ok()).is_some_and(|t| !t.is_empty());
     let Some(layer) = g.layer(master).filter(|_| instructed) else { return Vec::new() };
     source_nodes(layer).into_iter().flatten().filter(|n| n.1).map(|n| n.0).collect()
 }
@@ -557,7 +557,7 @@ pub fn point_indexes(font: &Font, target: &Target, glyph: &str, options: &Option
     let instructions = hint_settings
         .as_ref()
         .and_then(|s| g.layer(&s.main_master))
-        .and_then(|l| fontcraft_hinting::tt_instructions(l).ok())
+        .and_then(|l| glyphcraft_hinting::tt_instructions(l).ok())
         .map(|v| v.into_iter().map(|(_, t)| t).collect::<Vec<_>>())
         .unwrap_or_default();
     Ok(exported(layer, &instructions, prepared, options.remove_overlap).map(|e| e.map))
@@ -565,7 +565,7 @@ pub fn point_indexes(font: &Font, target: &Target, glyph: &str, options: &Option
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::{Node, NodeKind, Path};
+    use glyphcraft_model::{Node, NodeKind, Path};
 
     use super::*;
 
@@ -651,9 +651,9 @@ mod tests {
         ]);
         let prep = prepared(&layer, true);
         let crossing = TtInstruction {
-            kind: fontcraft_hinting::TtKind::Snap { zone: fontcraft_hinting::ZoneRef::NoZone },
-            direction: fontcraft_hinting::Direction::Vertical,
-            rounding: fontcraft_hinting::Rounding::Round,
+            kind: glyphcraft_hinting::TtKind::Snap { zone: glyphcraft_hinting::ZoneRef::NoZone },
+            direction: glyphcraft_hinting::Direction::Vertical,
+            rounding: glyphcraft_hinting::Rounding::Round,
             target: TtPoint::Intersection { a: NodeRef::new(0, 2), b: NodeRef::new(1, 1) },
             origin: None,
             other: None,

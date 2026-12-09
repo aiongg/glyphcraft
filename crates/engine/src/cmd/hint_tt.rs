@@ -1,5 +1,5 @@
 //! TrueType Snap and Stem instructions, reversal, stem reference, triple hints and rounding,
-//! validated against the touched state (`fontcraft_hinting::TouchedState`).
+//! validated against the touched state (`glyphcraft_hinting::TouchedState`).
 //!
 //! Rows: `hint.tt.snapPoint`, `hint.tt.setSnapZone`, `hint.tt.addStemHint`, `hint.tt.reverse`,
 //! `hint.tt.setStemReference`, `hint.tt.makeTripleHint`, `hint.tt.setRounding`,
@@ -17,13 +17,13 @@
 
 use std::collections::BTreeSet;
 
-use fontcraft_hinting::replay::describe;
-use fontcraft_hinting::settings::main_master;
-use fontcraft_hinting::{
+use glyphcraft_hinting::replay::describe;
+use glyphcraft_hinting::settings::main_master;
+use glyphcraft_hinting::{
     Direction, HintSettings, MAX_LAYER_HINTS, NodeRef, Rounding, StemRef, TouchedState, TtInstruction, TtKind, TtPoint, ZoneRef, set_tt_instructions,
     tt_instructions,
 };
-use fontcraft_model::{Font, Layer};
+use glyphcraft_model::{Font, Layer};
 use serde_json::{Value, json};
 
 use super::*;

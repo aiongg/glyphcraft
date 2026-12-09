@@ -2,65 +2,65 @@
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
 exclude = ["xtask/glyphdata-oracle"]
-default-members = ["crates/*", "apps/fontcraft-cli", "apps/fontcraft", "xtask"]
+default-members = ["crates/*", "apps/glyphcraft-cli", "apps/glyphcraft", "xtask"]
 
 [workspace.package]
 version = "0.0.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
-repository = "https://github.com/aiongg/fontcraft"
+repository = "https://github.com/aiongg/glyphcraft"
 
 [workspace.dependencies]
 # internal (register every new crate in xtask/src/layers.rs)
-fontcraft-geom = { path = "crates/geom" }
-fontcraft-plist = { path = "crates/plist" }
-fontcraft-cff = { path = "crates/cff" }
-fontcraft-container = { path = "crates/container" }
-fontcraft-model = { path = "crates/model" }
-fontcraft-audit = { path = "crates/audit" }
-fontcraft-format = { path = "crates/format" }
-fontcraft-io-glyphs = { path = "crates/io-glyphs" }
-fontcraft-io-ufo = { path = "crates/io-ufo" }
-fontcraft-io-svg = { path = "crates/io-svg" }
-fontcraft-io-sfd = { path = "crates/io-sfd" }
-fontcraft-io-bitmap = { path = "crates/io-bitmap" }
-fontcraft-decompile = { path = "crates/decompile" }
-fontcraft-compile = { path = "crates/compile" }
-fontcraft-oracle = { path = "crates/oracle" }
-fontcraft-engine-core = { path = "crates/engine-core" }
-fontcraft-engine = { path = "crates/engine" }
-fontcraft-mcp = { path = "crates/mcp" }
-fontcraft-ui = { path = "crates/ui" }
-fontcraft-craft-ext = { path = "crates/craft-ext" }
-fontcraft-tools = { path = "crates/tools" }
-fontcraft-testkit = { path = "crates/testkit" }
-fontcraft-pathops = { path = "crates/pathops" }
-fontcraft-render = { path = "crates/render" }
-fontcraft-glyphdata = { path = "crates/glyphdata" }
-fontcraft-glyphquery = { path = "crates/glyphquery" }
-fontcraft-spacing = { path = "crates/spacing" }
-fontcraft-textlayout = { path = "crates/textlayout" }
-fontcraft-features = { path = "crates/features" }
-fontcraft-components = { path = "crates/components" }
-fontcraft-fontinfo = { path = "crates/fontinfo" }
-fontcraft-fea = { path = "crates/fea" }
-fontcraft-shaping = { path = "crates/shaping" }
-fontcraft-interp = { path = "crates/interp" }
-fontcraft-ttasm = { path = "crates/ttasm" }
-fontcraft-autohint = { path = "crates/autohint" }
-fontcraft-hinting = { path = "crates/hinting" }
-fontcraft-color = { path = "crates/color" }
-fontcraft-imagery = { path = "crates/imagery" }
-fontcraft-tables = { path = "crates/tables" }
-fontcraft-proof = { path = "crates/proof" }
-fontcraft-plugins = { path = "crates/plugins" }
-fontcraft-io-pdf = { path = "crates/io-pdf" }
+glyphcraft-geom = { path = "crates/geom" }
+glyphcraft-plist = { path = "crates/plist" }
+glyphcraft-cff = { path = "crates/cff" }
+glyphcraft-container = { path = "crates/container" }
+glyphcraft-model = { path = "crates/model" }
+glyphcraft-audit = { path = "crates/audit" }
+glyphcraft-format = { path = "crates/format" }
+glyphcraft-io-glyphs = { path = "crates/io-glyphs" }
+glyphcraft-io-ufo = { path = "crates/io-ufo" }
+glyphcraft-io-svg = { path = "crates/io-svg" }
+glyphcraft-io-sfd = { path = "crates/io-sfd" }
+glyphcraft-io-bitmap = { path = "crates/io-bitmap" }
+glyphcraft-decompile = { path = "crates/decompile" }
+glyphcraft-compile = { path = "crates/compile" }
+glyphcraft-oracle = { path = "crates/oracle" }
+glyphcraft-engine-core = { path = "crates/engine-core" }
+glyphcraft-engine = { path = "crates/engine" }
+glyphcraft-mcp = { path = "crates/mcp" }
+glyphcraft-ui = { path = "crates/ui" }
+glyphcraft-craft-ext = { path = "crates/craft-ext" }
+glyphcraft-tools = { path = "crates/tools" }
+glyphcraft-testkit = { path = "crates/testkit" }
+glyphcraft-pathops = { path = "crates/pathops" }
+glyphcraft-render = { path = "crates/render" }
+glyphcraft-glyphdata = { path = "crates/glyphdata" }
+glyphcraft-glyphquery = { path = "crates/glyphquery" }
+glyphcraft-spacing = { path = "crates/spacing" }
+glyphcraft-textlayout = { path = "crates/textlayout" }
+glyphcraft-features = { path = "crates/features" }
+glyphcraft-components = { path = "crates/components" }
+glyphcraft-fontinfo = { path = "crates/fontinfo" }
+glyphcraft-fea = { path = "crates/fea" }
+glyphcraft-shaping = { path = "crates/shaping" }
+glyphcraft-interp = { path = "crates/interp" }
+glyphcraft-ttasm = { path = "crates/ttasm" }
+glyphcraft-autohint = { path = "crates/autohint" }
+glyphcraft-hinting = { path = "crates/hinting" }
+glyphcraft-color = { path = "crates/color" }
+glyphcraft-imagery = { path = "crates/imagery" }
+glyphcraft-tables = { path = "crates/tables" }
+glyphcraft-proof = { path = "crates/proof" }
+glyphcraft-plugins = { path = "crates/plugins" }
+glyphcraft-io-pdf = { path = "crates/io-pdf" }
 
 # The Craft suite's shared libraries (MIT OR Apache-2.0), pinned to one commit of craft-libs.
 # Bump the rev in its own commit, with the gate (docs/decisions/0008-shared-suite-libraries.md).
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "a5f2a1178fb2b0386f8ba53a12640234dfbf6de7" }
-# The craft framework through its facade (`craft::ui::…`), for `fontcraft-ui`. The egui and winit
+# The craft framework through its facade (`craft::ui::…`), for `glyphcraft-ui`. The egui and winit
 # `[patch.crates-io]` below must equal `craft::egui_fork::REV` at this rev.
 craft = { git = "https://github.com/storytold/craft-libs", rev = "a5f2a1178fb2b0386f8ba53a12640234dfbf6de7", default-features = false }
 
@@ -159,7 +159,7 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 dbg_macro = "warn"
-# FontCraft never crashes: shipped code returns `Result`/`Option` instead of panicking
+# GlyphCraft never crashes: shipped code returns `Result`/`Option` instead of panicking
 # (AGENTS.md › Never crash). Tests may unwrap (clippy.toml).
 unwrap_used = "deny"
 expect_used = "deny"

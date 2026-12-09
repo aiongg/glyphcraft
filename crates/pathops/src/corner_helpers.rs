@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_geom::{Point, Rect, Vec2};
+use glyphcraft_geom::{Point, Rect, Vec2};
 
 use crate::contour::{Contour, Node, NodeKind, RNode, Ring, round_to_grid};
 use crate::{MAX_COORDINATE, PathOpError, open_corners};

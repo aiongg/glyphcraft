@@ -1,6 +1,6 @@
 ## Top Dict
 version             "001.002"
-Notice              "Test font for FontCraft."
+Notice              "Test font for GlyphCraft."
 FullName            "PS Test"
 FamilyName          "PS Test"
 Weight              "Regular"

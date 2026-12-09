@@ -10,23 +10,23 @@
 //! when reading the output. The most frequent patterns are listed with an example each.
 //! The built-in glyph database is used, without the sources' custom glyph data files.
 //!
-//! `cargo test -p fontcraft-engine --test engine corpus_composition:: -- --ignored --nocapture`.
-//! `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`);
+//! `cargo test -p glyphcraft-engine --test engine corpus_composition:: -- --ignored --nocapture`.
+//! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`);
 //! `COMPOSITION_LIST=<n>` lists more than 30 patterns and differing glyphs.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use fontcraft_components::ComponentsError;
-use fontcraft_components::compose::components_for;
-use fontcraft_components::default_anchors::default_anchor_names;
-use fontcraft_components::propagate::effective_anchors_with;
-use fontcraft_model::Shape;
-use fontcraft_model::glyphdata::GlyphData;
+use glyphcraft_components::ComponentsError;
+use glyphcraft_components::compose::components_for;
+use glyphcraft_components::default_anchors::default_anchor_names;
+use glyphcraft_components::propagate::effective_anchors_with;
+use glyphcraft_model::Shape;
+use glyphcraft_model::glyphdata::GlyphData;
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -145,13 +145,13 @@ fn composition_and_default_anchors_against_the_corpus() {
     let mut errors: Vec<String> = Vec::new();
     let mut per_source: Vec<(String, usize, usize)> = Vec::new();
     for p in &all {
-        let Ok((font, _)) = fontcraft_engine::io::open(p, None) else {
+        let Ok((font, _)) = glyphcraft_engine::io::open(p, None) else {
             errors.push(format!("{}: not read", p.display()));
             continue;
         };
         read += 1;
         let source = p.strip_prefix(&corpus).unwrap_or(p).display().to_string();
-        let Some(master) = fontcraft_model::axes::origin(&font).or_else(|| font.masters.first()).map(|m| m.id.clone()) else { continue };
+        let Some(master) = glyphcraft_model::axes::origin(&font).or_else(|| font.masters.first()).map(|m| m.id.clone()) else { continue };
         let before = (composition.compared, composition.by_class.values().sum::<usize>());
         for g in font.glyphs.iter() {
             let Some(layer) = g.layer(&master) else { continue };

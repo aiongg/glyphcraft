@@ -8,10 +8,10 @@
 //! `_search_instances`, `build_variable_fonts`) and glyphsLib's `filter_instances_by_family`
 //! (both Apache-2.0, see `NOTICE`).
 
-use fontcraft_compile::var::{self, VarFlavour, VariableOptions};
-use fontcraft_compile::{Flavour, Options};
-use fontcraft_glyphquery::Pattern;
-use fontcraft_model::{Font, Instance};
+use glyphcraft_compile::var::{self, VarFlavour, VariableOptions};
+use glyphcraft_compile::{Flavour, Options};
+use glyphcraft_glyphquery::Pattern;
+use glyphcraft_model::{Font, Instance};
 use serde_json::{Value, json};
 
 use super::compile::{ByContainer, Container, Dest, Job, Pick, Report, Request, Sink, format_name, outlines_name};
@@ -289,7 +289,7 @@ pub(super) fn family(p: &Params, font: &Font, jobs: &mut Vec<Job>, skipped: &mut
         return Err(p.bad("`familyName` is empty"));
     }
     jobs.retain(|job| {
-        let fontcraft_model::Target::Instance(i) = &job.target else { return true };
+        let glyphcraft_model::Target::Instance(i) = &job.target else { return true };
         let Some(inst) = font.instances.get(*i) else { return true };
         let own = family_of(font, inst);
         if own == family {
@@ -445,7 +445,7 @@ pub(super) struct VariableBuild<'a> {
     pub optimize_deltas: Option<bool>,
     /// The byte rewrite (`postFormat`, `excludeTables`, `tables`) and the filters.
     pub output: &'a super::compile_outlines::OutputRequest,
-    pub data: &'a std::sync::Arc<fontcraft_model::glyphdata::GlyphData>,
+    pub data: &'a std::sync::Arc<glyphcraft_model::glyphdata::GlyphData>,
 }
 
 /// Builds the variable fonts `picks` of `font` (its linked sources already read) in each of
@@ -473,7 +473,7 @@ pub(super) fn build_variable(
         for &flavour in flavours {
             crate::work::check()?;
             let mut stem = String::new();
-            let mut built = ByContainer::new(fontcraft_compile::export_params::may_differ_by_container(font));
+            let mut built = ByContainer::new(glyphcraft_compile::export_params::may_differ_by_container(font));
             let mut files = Vec::with_capacity(containers.len());
             let mut raw = Vec::new();
             for &container in &containers {
@@ -555,7 +555,7 @@ pub(super) fn pack_variable(
                     super::compile::MAX_COLLECTION_BYTES >> 20
                 )));
             }
-            members.push(fontcraft_tables::read(&v.compiled.bytes, 0)?);
+            members.push(glyphcraft_tables::read(&v.compiled.bytes, 0)?);
             fonts.push(json!({
                 "instance": pick.label, "source": "variable", "format": Formats::variable_name(flavour),
                 "outlines": outlines_name(Formats::file_flavour(flavour)), "fileName": v.file_stem,
@@ -565,7 +565,7 @@ pub(super) fn pack_variable(
         if members.is_empty() {
             continue;
         }
-        let packed = fontcraft_tables::collection::pack(&members, &fontcraft_tables::collection::PackOptions::default())?;
+        let packed = glyphcraft_tables::collection::pack(&members, &glyphcraft_tables::collection::PackOptions::default())?;
         out.push((flavour, packed, members.len()));
     }
     Ok(out)

@@ -46,7 +46,7 @@ pub const CHARSET_ANSI: u8 = 0;
 /// `dfCharSet` of a font with its own encoding (symbol and pi fonts).
 pub const CHARSET_SYMBOL: u8 = 2;
 
-/// A parsed PFM file: the parts FontCraft reads.
+/// A parsed PFM file: the parts GlyphCraft reads.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pfm {
     /// `dfVersion`, `0x0100` in files made for Windows 3.

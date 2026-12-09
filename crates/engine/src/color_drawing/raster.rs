@@ -4,10 +4,10 @@
 //! drawn as one plain fill of its outlines, so a file of many large layers cannot stall a frame and no glyph is shown
 //! with layers missing.
 
-use fontcraft_geom::{Affine, BezPath, Rect, Shape as _};
-use fontcraft_render::Image;
-use fontcraft_render::color::artwork::{self, Drawable, Item, Leaf};
-use fontcraft_render::color::{Bitmaps, composite_image};
+use glyphcraft_geom::{Affine, BezPath, Rect, Shape as _};
+use glyphcraft_render::Image;
+use glyphcraft_render::color::artwork::{self, Drawable, Item, Leaf};
+use glyphcraft_render::color::{Bitmaps, composite_image};
 
 use super::{Content, PlacedColor};
 

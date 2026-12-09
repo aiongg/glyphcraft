@@ -28,8 +28,8 @@
 
 use std::f64::consts::SQRT_2;
 
-use fontcraft_geom::{BezPath, PathEl, Point, Vec2, flatten};
-use fontcraft_model::{Node, NodeKind};
+use glyphcraft_geom::{BezPath, PathEl, Point, Vec2, flatten};
+use glyphcraft_model::{Node, NodeKind};
 use serde_json::{Map, Value, json};
 
 use crate::draw::params;
@@ -512,7 +512,7 @@ impl Tool for RapidTool {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::{Layer, Path, Shape};
+    use glyphcraft_model::{Layer, Path, Shape};
 
     use super::*;
     use crate::scene::Scene;

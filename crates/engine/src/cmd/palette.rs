@@ -15,10 +15,10 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_color::MAX_PALETTES;
-use fontcraft_color::palette::{self, COLOR_PALETTES_PARAM, Change, FOREGROUND_INDEX, Palettes, Rgba};
-use fontcraft_model::plist::Value as Plist;
-use fontcraft_model::{Color, Font, Layer, ModelError, PaletteEntry, Shape, ShapeAttrs};
+use glyphcraft_color::MAX_PALETTES;
+use glyphcraft_color::palette::{self, COLOR_PALETTES_PARAM, Change, FOREGROUND_INDEX, Palettes, Rgba};
+use glyphcraft_model::plist::Value as Plist;
+use glyphcraft_model::{Color, Font, Layer, ModelError, PaletteEntry, Shape, ShapeAttrs};
 use serde_json::{Value, json};
 
 use super::*;

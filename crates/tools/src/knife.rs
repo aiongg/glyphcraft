@@ -7,8 +7,8 @@
 //! Locked paths, and paths outside the path focus, are left out of the cut: the pointer tools
 //! leave them alone.
 
-use fontcraft_geom::Point;
-use fontcraft_model::Shape;
+use glyphcraft_geom::Point;
+use glyphcraft_model::Shape;
 use serde_json::{Value, json};
 
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
@@ -120,7 +120,7 @@ fn cut(cx: &Context<'_>, from: Point, to: Point, all: bool) -> Option<Invocation
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::{Layer, Path};
+    use glyphcraft_model::{Layer, Path};
     use serde_json::json;
 
     use super::*;

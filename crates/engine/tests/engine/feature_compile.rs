@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::cmd::features_check::check_context;
-use fontcraft_engine::cmd::features_targets::{all_targets, check_targets};
-use fontcraft_engine::feature_state::{SharedBuild, build_previews, compile_ahead};
-use fontcraft_engine::prelude::*;
-use fontcraft_engine::{EngineError, Session, work};
+use glyphcraft_engine::cmd::features_check::check_context;
+use glyphcraft_engine::cmd::features_targets::{all_targets, check_targets};
+use glyphcraft_engine::feature_state::{SharedBuild, build_previews, compile_ahead};
+use glyphcraft_engine::prelude::*;
+use glyphcraft_engine::{EngineError, Session, work};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -272,12 +272,12 @@ fn completion_and_class_preview_stay_fast_on_many_classes_and_entries() {
         let features = Arc::make_mut(&mut font.features);
         let mut all = String::new();
         for i in 0..N {
-            features.classes.push(fontcraft_model::Snippet { name: format!("c{i}"), code: "a".into(), ..Default::default() });
+            features.classes.push(glyphcraft_model::Snippet { name: format!("c{i}"), code: "a".into(), ..Default::default() });
             all.push_str(&format!("@c{i} "));
             let code = if i % 2 == 0 { String::new() } else { ";".to_string() };
-            features.features.push(fontcraft_model::Snippet { name: "liga".into(), code, ..Default::default() });
+            features.features.push(glyphcraft_model::Snippet { name: "liga".into(), code, ..Default::default() });
         }
-        features.classes.push(fontcraft_model::Snippet { name: "All".into(), code: all, ..Default::default() });
+        features.classes.push(glyphcraft_model::Snippet { name: "All".into(), code: all, ..Default::default() });
         Ok(())
     })
     .unwrap();
@@ -291,13 +291,13 @@ fn completion_and_class_preview_stay_fast_on_many_classes_and_entries() {
 
 /// A document whose `liga` feature includes `rules.fea` from a fresh folder named `name`.
 fn including_session(name: &str) -> (Session, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("fontcraft-feature-cache-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-feature-cache-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("rules.fea"), "sub a by b;\n").unwrap();
     let font = Session::with_document().font().unwrap().clone();
     let mut s = Session::new();
-    s.add_document(font, Some(dir.join("Font.fontcraft"))).unwrap();
+    s.add_document(font, Some(dir.join("Font.glyphcraft"))).unwrap();
     run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "include(rules.fea);"}));
     (s, dir)
 }
@@ -331,7 +331,7 @@ fn export_static_reads_includes_from_the_source_folder() {
 /// as export does, not from the designspace's own folder.
 #[test]
 fn a_designspace_compile_reads_includes_beside_its_first_ufo() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-feature-designspace-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-feature-designspace-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("masters")).unwrap();
     std::fs::write(dir.join("masters/rules.fea"), "sub a by b;\n").unwrap();
@@ -379,7 +379,7 @@ fn a_reused_compile_rebuilds_the_preview_after_other_edits() {
 /// compile from being reused.
 #[test]
 fn a_reused_compile_follows_includes_outside_the_folder_and_caps_what_it_reads() {
-    let root = std::env::temp_dir().join(format!("fontcraft-feature-cache-outside-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("glyphcraft-feature-cache-outside-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let dir = root.join("source");
     std::fs::create_dir_all(&dir).unwrap();
@@ -390,7 +390,7 @@ fn a_reused_compile_follows_includes_outside_the_folder_and_caps_what_it_reads()
     std::fs::write(&absolute, &big).unwrap();
     let font = Session::with_document().font().unwrap().clone();
     let mut s = Session::new();
-    s.add_document(font, Some(dir.join("Font.fontcraft"))).unwrap();
+    s.add_document(font, Some(dir.join("Font.glyphcraft"))).unwrap();
     let code = format!("include(../outside.fea);\n# include({})\n", absolute.to_str().unwrap());
     run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": code}));
     let cached = |s: &mut Session| run(s, "font.features.compile", json!({}))["cached"].as_bool().unwrap();
@@ -410,8 +410,8 @@ fn a_reused_compile_follows_includes_outside_the_folder_and_caps_what_it_reads()
 /// the root and whose second (from the including file's folder) is inside reads the second.
 #[test]
 fn a_confined_compile_reads_the_allowed_candidate_of_an_include() {
-    use fontcraft_engine::file_access::{AutomationRoots, confine};
-    let root = std::env::temp_dir().join(format!("fontcraft-feature-candidates-{}", std::process::id()));
+    use glyphcraft_engine::file_access::{AutomationRoots, confine};
+    let root = std::env::temp_dir().join(format!("glyphcraft-feature-candidates-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let dir = root.join("source");
     std::fs::create_dir_all(dir.join("inc/deep")).unwrap();
@@ -421,7 +421,7 @@ fn a_confined_compile_reads_the_allowed_candidate_of_an_include() {
     let roots = AutomationRoots::new(Some(&dir), None).unwrap().unwrap();
     let font = Session::with_document().font().unwrap().clone();
     let mut s = Session::new();
-    s.add_document(font, Some(dir.join("Font.fontcraft"))).unwrap();
+    s.add_document(font, Some(dir.join("Font.glyphcraft"))).unwrap();
     run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "include(inc/deep/a.fea);"}));
     let r = confine(Some(&roots), || run(&mut s, "font.features.compile", json!({})));
     assert_eq!(r["ok"], json!(true), "{r}");
@@ -434,8 +434,8 @@ fn a_confined_compile_reads_the_allowed_candidate_of_an_include() {
 /// message; one inside it is read.
 #[test]
 fn a_confined_compile_refuses_an_include_outside_the_read_root() {
-    use fontcraft_engine::file_access::{AutomationRoots, confine};
-    let root = std::env::temp_dir().join(format!("fontcraft-feature-confined-{}", std::process::id()));
+    use glyphcraft_engine::file_access::{AutomationRoots, confine};
+    let root = std::env::temp_dir().join(format!("glyphcraft-feature-confined-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let dir = root.join("source");
     std::fs::create_dir_all(dir.join("features")).unwrap();
@@ -444,7 +444,7 @@ fn a_confined_compile_refuses_an_include_outside_the_read_root() {
     let roots = AutomationRoots::new(Some(&dir), None).unwrap().unwrap();
     let font = Session::with_document().font().unwrap().clone();
     let mut s = Session::new();
-    s.add_document(font, Some(dir.join("Font.fontcraft"))).unwrap();
+    s.add_document(font, Some(dir.join("Font.glyphcraft"))).unwrap();
     run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "include(features/../features/inside.fea);"}));
     let r = confine(Some(&roots), || run(&mut s, "font.features.compile", json!({})));
     assert_eq!(r["ok"], json!(true), "{r}");
@@ -474,7 +474,7 @@ fn an_included_named_pipe_is_not_opened() {
 
 /// How many times the feature compiler has run on this thread.
 fn compiles() -> u64 {
-    fontcraft_engine::fea::compiles_on_this_thread()
+    glyphcraft_engine::fea::compiles_on_this_thread()
 }
 
 /// The preview build kept for the active document's revision and `master`.
@@ -509,7 +509,7 @@ fn one_edit_runs_the_feature_compiler_once() {
     set_code(&mut s, "feature", "liga", "sub a by c;");
     let doc = s.doc().unwrap();
     let options =
-        fontcraft_engine::compile::Options { glyph_data: fontcraft_engine::compile::DataRef(Some(s.glyph_data().unwrap())), ..Default::default() };
+        glyphcraft_engine::compile::Options { glyph_data: glyphcraft_engine::compile::DataRef(Some(s.glyph_data().unwrap())), ..Default::default() };
     let made = build_previews(&doc.font, &master, &options).map(Arc::new).map_err(Arc::new);
     let made_preview = made.as_ref().unwrap().gsub_only.clone();
     s.preview_builds().put(SharedBuild { doc: doc.id, revision: doc.revision, master: master.clone(), source_hash: None, result: made });
@@ -546,8 +546,8 @@ fn the_preview_fonts_hold_the_compiled_code() {
     let state = s.feature_state().unwrap();
     let build = kept(&s, &state.master).unwrap();
     let fonts = build.result.as_ref().unwrap();
-    let listed = |f: &fontcraft_engine::compile::preview::PreviewFont| f.features.iter().map(|f| (f.tag.to_string(), f.table)).collect::<Vec<_>>();
-    use fontcraft_engine::fea::LayoutTable::{Gpos, Gsub};
+    let listed = |f: &glyphcraft_engine::compile::preview::PreviewFont| f.features.iter().map(|f| (f.tag.to_string(), f.table)).collect::<Vec<_>>();
+    use glyphcraft_engine::fea::LayoutTable::{Gpos, Gsub};
     assert_eq!(listed(&fonts.gsub_only), [("liga".to_string(), Gsub)]);
     assert!(listed(&fonts.full).contains(&("liga".to_string(), Gsub)));
     assert!(listed(&fonts.full).contains(&("kern".to_string(), Gpos)), "{:?}", listed(&fonts.full));
@@ -585,19 +585,19 @@ fn a_failed_compile_keeps_the_fallbacks_of_the_preview() {
 }
 
 fn corpus() -> std::path::PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS")
+    std::env::var_os("GLYPHCRAFT_CORPUS")
         .map_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), std::path::PathBuf::from)
 }
 
 /// Measure: from a feature edit to the compile state and both preview fonts ready, on Inter
 /// Roman. "Before" runs the steps as separate compiles (the code on its own, Edit View's font,
 /// Text Preview's font); "after" runs `font.features.compile`, whose build Text Preview takes.
-/// `cargo test --release -p fontcraft-engine --test engine feature_compile::measure_ -- --ignored --nocapture`
+/// `cargo test --release -p glyphcraft-engine --test engine feature_compile::measure_ -- --ignored --nocapture`
 #[test]
 #[ignore = "corpus measure"]
 fn measure_edit_to_preview_on_inter() {
-    use fontcraft_engine::compile::preview::{PreviewKind, layout_font_with};
-    use fontcraft_engine::features::{MasterValues, Target, assemble};
+    use glyphcraft_engine::compile::preview::{PreviewKind, layout_font_with};
+    use glyphcraft_engine::features::{MasterValues, Target, assemble};
     use std::time::{Duration, Instant};
     let path = corpus().join("inter/src/Inter-Roman.glyphspackage");
     if !path.is_dir() {
@@ -610,9 +610,9 @@ fn measure_edit_to_preview_on_inter() {
     let master = s.font().unwrap().masters.first().unwrap().id.clone();
     let data = s.glyph_data().unwrap();
     // Inter's feature code includes files from beside the source, as the command reads them.
-    let include_dir = fontcraft_engine::io::feature_dir(&path);
-    let options = fontcraft_engine::compile::Options {
-        glyph_data: fontcraft_engine::compile::DataRef(Some(data.clone())),
+    let include_dir = glyphcraft_engine::io::feature_dir(&path);
+    let options = glyphcraft_engine::compile::Options {
+        glyph_data: glyphcraft_engine::compile::DataRef(Some(data.clone())),
         feature_dir: include_dir.clone(),
         ..Default::default()
     };
@@ -626,12 +626,12 @@ fn measure_edit_to_preview_on_inter() {
         let assembly = assemble(&font, &font.features, &Target::Master(master.clone()), &values).unwrap();
         let mut names = vec![".notdef".to_string()];
         names.extend(font.glyphs.iter().filter(|g| g.export && g.name != ".notdef").map(|g| g.name.clone()));
-        let order = fontcraft_engine::fea::GlyphOrder::new(names).unwrap();
+        let order = glyphcraft_engine::fea::GlyphOrder::new(names).unwrap();
         let files = match &include_dir {
             Some(dir) => assembly.files.clone().with_include_dir(dir.clone()),
             None => assembly.files.clone(),
         };
-        let code = fontcraft_engine::fea::compile(&fontcraft_engine::fea::CompileRequest::new(&files, &order));
+        let code = glyphcraft_engine::fea::compile(&glyphcraft_engine::fea::CompileRequest::new(&files, &order));
         assert!(code.is_ok(), "{:?}", code.err());
         layout_font_with(&font, &master, PreviewKind::GsubOnly, &options).unwrap();
         layout_font_with(&font, &master, PreviewKind::Full, &options).unwrap();
@@ -727,7 +727,7 @@ fn check_reports_the_drafts_line_and_range_and_changes_nothing() {
     assert_eq!(code_of(&mut s, "feature", "liga"), "sub a by b;");
     assert!(Arc::ptr_eq(&state, &s.feature_state().unwrap()));
     assert_eq!(run(&mut s, "font.features.check", json!({"kind": "feature", "name": "liga", "code": "sub a by b;"}))["ok"], true);
-    let big = "#".repeat(fontcraft_engine::cmd::features_check::MAX_DRAFT_BYTES + 1);
+    let big = "#".repeat(glyphcraft_engine::cmd::features_check::MAX_DRAFT_BYTES + 1);
     refused(&mut s, "font.features.check", json!({"kind": "feature", "name": "liga", "code": big}), "`code`");
 }
 
@@ -755,7 +755,7 @@ fn an_instance_compile_reports_a_broken_replace_feature_at_its_parameter() {
 /// Regular at 400 and Bold at 700 with a number value `gap` of -100 and 100, and the instance Middle between them, where
 /// `gap` is zero.
 fn two_masters() -> Session {
-    use fontcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, NumberDef};
+    use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, NumberDef};
     let mut f = Font::new("Targets Sans");
     f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
     f.numbers = Arc::new(vec![NumberDef { name: "gap".into(), ..Default::default() }]);

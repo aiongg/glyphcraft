@@ -8,8 +8,8 @@
 //! metrics are the masters' metric values, the style name is the master's name, the copyright a
 //! property, PANOSE and the UFO-only keys custom parameters (`io-ufo`'s `fontinfo.rs`).
 
-use fontcraft_model::plist::{Num, Value};
-use fontcraft_model::{Family, Font, Master, Params as InfoParams, Properties, SourceFormat, axes, metric};
+use glyphcraft_model::plist::{Num, Value};
+use glyphcraft_model::{Family, Font, Master, Params as InfoParams, Properties, SourceFormat, axes, metric};
 
 use crate::services::{MAX_SOURCE_FILE_ISSUES, SourceFileProblem};
 use crate::{Hit, Location, Params, Sink, SourceCtx, num};
@@ -122,7 +122,7 @@ pub(crate) fn default_master(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Sin
 }
 
 /// The masters that have a master layer of `glyph`.
-fn has_master_layer(glyph: &fontcraft_model::Glyph, master: &str) -> bool {
+fn has_master_layer(glyph: &glyphcraft_model::Glyph, master: &str) -> bool {
     glyph.layers.iter().any(|l| l.is_master_layer() && l.master == master)
 }
 

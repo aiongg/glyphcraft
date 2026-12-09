@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-shaping"
-description = "FontCraft shaping: text shaped through a compiled layout font with harfrust, bidirectional runs and script runs (L2)"
+name = "glyphcraft-shaping"
+description = "GlyphCraft shaping: text shaped through a compiled layout font with harfrust, bidirectional runs and script runs (L2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

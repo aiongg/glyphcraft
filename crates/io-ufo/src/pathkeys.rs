@@ -1,10 +1,10 @@
-//! FontCraft's lib key for what a path holds beyond its geometry: its lock and its drawing
+//! GlyphCraft's lib key for what a path holds beyond its geometry: its lock and its drawing
 //! attributes (stroke, mask, fill, colours). A GLIF contour has no attribute for them, and
 //! glyphsLib keeps none of them in a UFO.
 //!
 //! | Model | GLIF lib key |
 //! |---|---|
-//! | each path's `info.locked` and `info.attrs` | `com.fontcraft.pathAttributes`: an array with one dictionary per `<contour>`, in file order; a contour without any is an empty dictionary |
+//! | each path's `info.locked` and `info.attrs` | `com.glyphcraft.pathAttributes`: an array with one dictionary per `<contour>`, in file order; a contour without any is an empty dictionary |
 //!
 //! The dictionary uses the `.glyphs` attribute names: `strokeWidth`, `strokeHeight` and
 //! `strokePos` (a number, or text for an expression; the position in the model's −1 to 1
@@ -18,13 +18,13 @@
 //! The key is written only when a path has something to keep, and read only when it has one
 //! dictionary per contour, each with known keys of the right type; otherwise it stays user data.
 
-use fontcraft_model::{Color, ColorLabel, Dimension, Family, Path, Shape, ShapeAttrs};
-use fontcraft_plist::{Dict, Num, Str, Value};
+use glyphcraft_model::{Color, ColorLabel, Dimension, Family, Path, Shape, ShapeAttrs};
+use glyphcraft_plist::{Dict, Num, Str, Value};
 
 use crate::glyphkeys::{array, dict, int, number, string};
 use crate::shapekeys::is_contour;
 
-pub(crate) const PATH_ATTRIBUTES: &str = "com.fontcraft.pathAttributes";
+pub(crate) const PATH_ATTRIBUTES: &str = "com.glyphcraft.pathAttributes";
 /// The native extra key of a forced cap axis (the engine's `CAP_AXIS_KEY`).
 const CAP_AXIS: &str = "lineCapAxis";
 
@@ -242,7 +242,7 @@ pub(crate) fn apply(shapes: &mut [Shape], v: &Value) -> bool {
 mod tests {
     use super::*;
     use crate::ufo;
-    use fontcraft_model::{Background, Font, Rare};
+    use glyphcraft_model::{Background, Font, Rare};
 
     fn stroked_font() -> Font {
         let mut font = Font::new("Strokes");
@@ -268,7 +268,7 @@ mod tests {
             mask.info.locked = true;
             l.shapes = vec![Shape::Path(line), Shape::Path(plain), Shape::Path(mask)];
             let mut bg = Path::rect(0.0, 0.0, 10.0, 10.0);
-            bg.info = Rare::new(fontcraft_model::PathInfo {
+            bg.info = Rare::new(glyphcraft_model::PathInfo {
                 attrs: ShapeAttrs { stroke_width: Some(Dimension::Number(5.0)), ..Default::default() },
                 ..Default::default()
             });
@@ -282,10 +282,10 @@ mod tests {
         let font = stroked_font();
         let files = ufo::write(&font).unwrap();
         let glif = String::from_utf8(files["glyphs/A_.glif"].clone()).unwrap();
-        assert!(glif.contains("<key>com.fontcraft.pathAttributes</key>"), "{glif}");
+        assert!(glif.contains("<key>com.glyphcraft.pathAttributes</key>"), "{glif}");
         assert!(glif.contains("<key>strokeWidth</key>") && glif.contains("<dict/>"), "the plain path has an empty entry: {glif}");
         let bg = String::from_utf8(files["glyphs.public.background/A_.glif"].clone()).unwrap();
-        assert!(bg.contains("<key>com.fontcraft.pathAttributes</key>"), "{bg}");
+        assert!(bg.contains("<key>com.glyphcraft.pathAttributes</key>"), "{bg}");
 
         let back = ufo::read(&files).unwrap();
         let (l, was) = (&back.glyph("A").unwrap().layers[0], &font.glyph("A").unwrap().layers[0]);
@@ -305,7 +305,7 @@ mod tests {
             l.info.background = None;
             let mut d = Dict::new();
             d.insert(PATH_ATTRIBUTES, array(vec![dict(vec![("strokeWidth", int(1))])]));
-            l.info.user_data = fontcraft_model::UserData(d);
+            l.info.user_data = glyphcraft_model::UserData(d);
             for s in &mut l.shapes {
                 if let Shape::Path(p) = s {
                     p.info = Rare::default();
@@ -321,7 +321,7 @@ mod tests {
         let mut p = Path::rect(0.0, 0.0, 1.0, 1.0);
         p.info.attrs.extra.push(Family::Glyphs, "compositing", int(1));
         assert!(lost(&p), "a stored attribute has no entry");
-        p.info.attrs.extra = fontcraft_model::Extra::new();
+        p.info.attrs.extra = glyphcraft_model::Extra::new();
         p.info.attrs.stroke_width = Some(Dimension::Number(f64::NAN));
         assert!(lost(&p) && entry(&[Shape::Path(p)]).is_none(), "a number that is not finite is not written");
     }

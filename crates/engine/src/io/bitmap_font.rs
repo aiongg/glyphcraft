@@ -19,9 +19,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use fontcraft_io_bitmap::{BitmapFont, BitmapGlyph, PropertyValue};
-use fontcraft_model::strike::{BitmapStrike, MAX_STRIKES, StrikeGlyph, StrikeProperty, StrikeValue};
-use fontcraft_model::{Font, Glyph, GlyphTable, Layer, MAX_GLYPHS, MAX_NAME_LEN, SourceFormat, metric};
+use glyphcraft_io_bitmap::{BitmapFont, BitmapGlyph, PropertyValue};
+use glyphcraft_model::strike::{BitmapStrike, MAX_STRIKES, StrikeGlyph, StrikeProperty, StrikeValue};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, MAX_GLYPHS, MAX_NAME_LEN, SourceFormat, metric};
 
 use crate::{EngineError, Result};
 
@@ -33,21 +33,21 @@ const SUFFIX_ROOM: usize = 8;
 
 /// Whether `bytes` start like a bitmap font file (other than a gzip-compressed one).
 pub(super) fn is_bitmap_font(bytes: &[u8]) -> bool {
-    use fontcraft_io_bitmap as io;
+    use glyphcraft_io_bitmap as io;
     io::is_bdf(bytes) || io::is_pcf(bytes) || io::is_pk(bytes) || io::is_gf(bytes) || io::is_fon(bytes) || io::is_mac_font(bytes) || io::is_fnt(bytes)
 }
 
 /// Whether `bytes` are gzip data in a file named `.pcf.gz` or `.bdf.gz`. Other gzip data is a
-/// compressed FontCraft document.
+/// compressed GlyphCraft document.
 pub(super) fn is_gzipped_bitmap_font(path: &Path, bytes: &[u8]) -> bool {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
-    fontcraft_io_bitmap::is_gzip(bytes) && (name.ends_with(".pcf.gz") || name.ends_with(".bdf.gz"))
+    glyphcraft_io_bitmap::is_gzip(bytes) && (name.ends_with(".pcf.gz") || name.ends_with(".bdf.gz"))
 }
 
 /// The font a bitmap font file holds, with what reading it passed over.
 pub(super) fn open(path: &Path, bytes: &[u8]) -> Result<(Font, Vec<String>)> {
     let bad = |message: String| EngineError::Io(format!("cannot read the bitmap font {}: {message}", path.display()));
-    let mut imports = fontcraft_io_bitmap::read_all(bytes).map_err(|e| bad(e.to_string()))?.into_iter();
+    let mut imports = glyphcraft_io_bitmap::read_all(bytes).map_err(|e| bad(e.to_string()))?.into_iter();
     let import = imports.next().ok_or_else(|| bad("it holds no strike".into()))?;
     let mut warnings = import.warnings;
     let file = import.font;

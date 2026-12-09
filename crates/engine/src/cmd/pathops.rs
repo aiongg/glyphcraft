@@ -13,7 +13,7 @@
 //! and no longer can (`tidyUp.mayBreakCompatibility`). Round Coordinates returns the same key,
 //! always empty.
 //!
-//! The geometry comes from `fontcraft-pathops`. Each layer's operation runs through
+//! The geometry comes from `glyphcraft-pathops`. Each layer's operation runs through
 //! [`po::run_with_time_limit`]: the boolean engine can loop forever on rare inputs
 //! (docs/plans/M3.md › M3.6, rule 8), so on native targets the operation runs on a worker thread
 //! and a layer that takes longer than [`po::TIME_LIMIT`] is left as it was. Nodes carry a tag through
@@ -25,9 +25,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use fontcraft_geom::{BezPath, CubicBez, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
-use fontcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, Transform};
-use fontcraft_pathops::{self as po, BoolOp, OpenPaths, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
+use glyphcraft_geom::{BezPath, CubicBez, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
+use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, each_layer, grid, in_range, scope};
@@ -1417,7 +1417,7 @@ fn convert(s: &mut Session, v: &Value, id: &'static str, label: &str, quadratic:
         _ if !quadratic => 0.0,
         Some(t) if (MIN_TOLERANCE..=MAX_TOLERANCE).contains(&t) => t,
         Some(_) => return Err(p.bad(format!("`tolerance` must be between {MIN_TOLERANCE} and {MAX_TOLERANCE} units"))),
-        None => fontcraft_compile::DEFAULT_CONVERSION_ERROR * f64::from(font.units_per_em),
+        None => glyphcraft_compile::DEFAULT_CONVERSION_ERROR * f64::from(font.units_per_em),
     };
     let step = grid(font);
     let count = Cell::new(0usize);
@@ -1556,7 +1556,7 @@ fn none_incompatible(mut out: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::NodeKind::{Curve, Line, OffCurve};
+    use glyphcraft_model::NodeKind::{Curve, Line, OffCurve};
 
     use super::*;
 

@@ -5,10 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
-use fontcraft_tables::patch::{PatchOptions, PatchValue, patch_table, set_glyph_bounds};
-use fontcraft_tables::{SfntFont, TableOrder, WriteOptions};
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_tables::patch::{PatchOptions, PatchValue, patch_table, set_glyph_bounds};
+use glyphcraft_tables::{SfntFont, TableOrder, WriteOptions};
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -16,7 +16,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-audit-fix-binary-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-fix-binary-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -33,11 +33,11 @@ fn exported(dir: &Path) -> (Session, PathBuf) {
 }
 
 fn read(path: &Path) -> SfntFont {
-    fontcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap()
+    glyphcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap()
 }
 
 fn save(path: &Path, font: &SfntFont) {
-    std::fs::write(path, fontcraft_tables::write(font, &WriteOptions { order: TableOrder::Keep }).unwrap()).unwrap();
+    std::fs::write(path, glyphcraft_tables::write(font, &WriteOptions { order: TableOrder::Keep }).unwrap()).unwrap();
 }
 
 fn patch(font: &SfntFont, table: &[u8; 4], fields: &[(&str, f64)]) -> SfntFont {
@@ -186,8 +186,8 @@ fn tables_recalculate_recomputes_the_named_fields_only() {
     let fields: Vec<&str> = r["changed"].as_array().unwrap().iter().map(|c| c["field"].as_str().unwrap()).collect();
     assert_eq!(fields, ["hhea.caretSlopeRise", "OS/2.fsType"], "one field of a group stands for the group; values come last");
     let out = read(Path::new(r["output"].as_str().unwrap()));
-    assert_eq!(fontcraft_tables::patch::read_field(&out, *b"hhea", "advanceWidthMax").unwrap(), PatchValue::Number(1.0), "fields not named stay");
-    assert_eq!(fontcraft_tables::patch::read_field(&out, *b"hhea", "caretSlopeRise").unwrap(), PatchValue::Number(1.0));
+    assert_eq!(glyphcraft_tables::patch::read_field(&out, *b"hhea", "advanceWidthMax").unwrap(), PatchValue::Number(1.0), "fields not named stay");
+    assert_eq!(glyphcraft_tables::patch::read_field(&out, *b"hhea", "caretSlopeRise").unwrap(), PatchValue::Number(1.0));
 
     let r = run(&mut s, "tables.recalculate", json!({"font": ttf, "inPlace": true}));
     assert!(r["changed"].as_array().unwrap().iter().any(|c| c["field"] == "hhea.advanceWidthMax"), "the defaults include advanceWidthMax");
@@ -199,7 +199,7 @@ fn tables_recalculate_recomputes_the_named_fields_only() {
 fn tables_recalculate_recomputes_maxp_counts_and_vhea_extents() {
     let dir = scratch("recalc-maxp-vhea");
     let (mut s, ttf) = exported(&dir);
-    let field = |f: &SfntFont, table: &[u8; 4], name: &str| fontcraft_tables::patch::read_field(f, *table, name).unwrap();
+    let field = |f: &SfntFont, table: &[u8; 4], name: &str| glyphcraft_tables::patch::read_field(f, *table, name).unwrap();
     let original = read(&ttf);
     let points = field(&original, b"maxp", "maxPoints");
     let contours = field(&original, b"maxp", "maxContours");
@@ -303,7 +303,7 @@ fn audit_fix_in_place_through_a_symlink_writes_the_linked_file_and_keeps_the_lin
 
 #[test]
 fn tables_recalculate_rewrites_the_cff_font_bbox_and_is_fixed_pitch() {
-    use fontcraft_tables::patch::{CFF_FONT_BBOX, CFF_IS_FIXED_PITCH, cff_top_ints, set_cff_top_ints};
+    use glyphcraft_tables::patch::{CFF_FONT_BBOX, CFF_IS_FIXED_PITCH, cff_top_ints, set_cff_top_ints};
     let dir = scratch("recalc-cff-top");
     let mut s = Session::with_document();
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
@@ -313,7 +313,7 @@ fn tables_recalculate_rewrites_the_cff_font_bbox_and_is_fixed_pitch() {
     // post.isFixedPitch as the advances give it, so that only the CFF entry disagrees.
     run(&mut s, "tables.recalculate", json!({"font": otf, "fields": ["post.isFixedPitch"], "inPlace": true}));
     let original = read(&otf);
-    let PatchValue::Number(post_fixed) = fontcraft_tables::patch::read_field(&original, *b"post", "isFixedPitch").unwrap() else { panic!() };
+    let PatchValue::Number(post_fixed) = glyphcraft_tables::patch::read_field(&original, *b"post", "isFixedPitch").unwrap() else { panic!() };
     let fixed = i64::from(post_fixed != 0.0);
     let compiled_box = cff_top_ints(&original, CFF_FONT_BBOX).unwrap();
     assert!(compiled_box.is_some());
@@ -353,7 +353,7 @@ fn tables_recalculate_rewrites_the_cff_font_bbox_and_is_fixed_pitch() {
 
 #[test]
 fn audit_fix_on_the_files_of_a_family_makes_their_family_values_equal() {
-    use fontcraft_tables::patch::read_field;
+    use glyphcraft_tables::patch::read_field;
     let dir = scratch("family-sync");
     let (mut s, regular_path) = exported(&dir);
     let number = |f: &SfntFont, table: &[u8; 4], name: &str| match read_field(f, *table, name).unwrap() {
@@ -393,7 +393,7 @@ fn audit_fix_on_the_files_of_a_family_makes_their_family_values_equal() {
 
 #[test]
 fn audit_fix_on_a_file_recompiles_the_cff_table_without_unique_ids() {
-    use fontcraft_tables::patch::{cff_top_ints, set_cff_top_ints};
+    use glyphcraft_tables::patch::{cff_top_ints, set_cff_top_ints};
     let dir = scratch("recompile-cff");
     let mut s = Session::with_document();
     for (glyph, x) in [("A", 60.0), ("B", 80.0), ("C", 100.0)] {
@@ -434,7 +434,7 @@ fn audit_fix_on_a_file_recompiles_the_cff_table_without_unique_ids() {
         }
     }
     let draw = |font: &SfntFont| -> Vec<Vec<String>> {
-        let bytes = fontcraft_tables::write(font, &WriteOptions { order: TableOrder::Keep }).unwrap();
+        let bytes = glyphcraft_tables::write(font, &WriteOptions { order: TableOrder::Keep }).unwrap();
         let f = skrifa::FontRef::new(&bytes).unwrap();
         let outlines = skrifa::MetadataProvider::outline_glyphs(&f);
         // `get` also answers past the last glyph, so the count comes from `maxp`, and the

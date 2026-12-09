@@ -1,10 +1,10 @@
 # Clean-room policy
 
-FontCraft reimplements behaviour that exists in other people's software. This page says exactly
+GlyphCraft reimplements behaviour that exists in other people's software. This page says exactly
 what may be looked at, what may be copied, and how to record it. It applies to people and agents
 alike. When a case is not covered, the answer is no until this page says otherwise.
 
-An honest limit first: the agents that write FontCraft are language models trained on public
+An honest limit first: the agents that write GlyphCraft are language models trained on public
 text, which includes open-source code. That is not a clean room in the strict legal sense of two
 separated teams. What we can and do guarantee is the working rule below: nothing is written by
 consulting a forbidden source, nothing is copied, and every external source that was consulted is
@@ -57,13 +57,13 @@ Watching a reference app is how the gaps in its documentation get filled: modifi
 distances, defaults, edge cases. Running it ourselves needs a licensed copy, and it is done like
 this:
 
-- Only on **synthetic fonts made for the purpose** (in FontCraft, or by hand). Never open a
+- Only on **synthetic fonts made for the purpose** (in GlyphCraft, or by hand). Never open a
   commercial font, a client's font, or the app's own example files to study them.
 - Record **what happened**, in our own words, in the behaviour note (`docs/spec/…`), and set the
   inventory row's `status` to `observed`.
 - Screenshots are working material: they stay under the git-ignored `plan/local/`, are never
   committed, published or used as assets, and nothing is traced or redrawn from them.
-- Compare **results**, not internals: export from the reference and from FontCraft, compare the
+- Compare **results**, not internals: export from the reference and from GlyphCraft, compare the
   files (`docs/testing.md`). Never attach a debugger, inspect memory, or read the app's files.
 - If the app's licence terms forbid using it this way, stop and tell the owner.
 
@@ -90,7 +90,7 @@ table above), and the same limits apply to it as to any documentation:
   font from any reference app. Original work, open-source, public-domain or redistributable
   Creative Commons material only, each with a row in [`ASSETS.md`](../ASSETS.md).
 - **Glyph data.** The mapping from glyph names to Unicode values, categories and production names
-  is data FontCraft needs. Permitted sources: the Adobe Glyph List and AGLFN (BSD-3-Clause), the
+  is data GlyphCraft needs. Permitted sources: the Adobe Glyph List and AGLFN (BSD-3-Clause), the
   GlyphData XML published by the primary reference's authors in GlyphsInfo, and the Unicode
   Character Database (Unicode License v3). GlyphsInfo is MIT ("Copyright (c) 2016 Georg Seifert")
   up to commit 9e03a49 of 2024-11-22 and BSD-3-Clause ("Copyright (c) 2024, Georg Seifert") from

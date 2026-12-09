@@ -2,7 +2,7 @@
 //! `hint.tt.suggestDeltas` (and the engine side of `window.ttDebugger`).
 //!
 //! Both build the instance as TrueType in memory with the hinted preview's build
-//! (`hint_preview.rs`), and run its programs in FontCraft's own interpreter
+//! (`hint_preview.rs`), and run its programs in GlyphCraft's own interpreter
 //! (`super::ttvm`), ported from the one the preview draws with, so the points match.
 //!
 //! The debugger keeps no session state: a result names the step it stopped at, and the next
@@ -21,7 +21,7 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_compile::Flavour;
+use glyphcraft_compile::Flavour;
 use serde_json::{Map, Value, json};
 use skrifa::raw::FontRef;
 
@@ -83,7 +83,7 @@ fn font_ref<'a>(built: &'a Built) -> Result<FontRef<'a>> {
     FontRef::new(&built.bytes).map_err(|e| EngineError::Internal(format!("the built font cannot be read: {e}")))
 }
 
-/// The intent's name and the interpreter target that imitates it (as `fontcraft_render::hinted`
+/// The intent's name and the interpreter target that imitates it (as `glyphcraft_render::hinted`
 /// maps its intents).
 fn intent(p: &Params) -> Result<(&'static str, Target)> {
     let smooth = |mode, symmetric_rendering| Target::Smooth { mode, symmetric_rendering, preserve_linear_metrics: false };

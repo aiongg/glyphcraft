@@ -16,8 +16,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::components::Names;
-use fontcraft_model::plist::Value;
-use fontcraft_model::{Family, Font, Glyph, KernGroups, KernTable, Master, side_group};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Family, Font, Glyph, KernGroups, KernTable, Master, side_group};
 use read_fonts::tables::cmap::{CmapIterLimits, CmapSubtable};
 use read_fonts::tables::gpos::{PairPos, PositionSubtables, ValueRecord};
 use read_fonts::tables::gsub::{SingleSubst, SubstitutionSubtables};
@@ -952,8 +952,8 @@ pub(crate) mod test_font {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::plist::{Array, Dict, Str};
-    use fontcraft_model::{Font, Layer, Master};
+    use glyphcraft_model::plist::{Array, Dict, Str};
+    use glyphcraft_model::{Font, Layer, Master};
 
     use super::test_font::*;
     use crate::{AuditContext, BinaryCtx, Config, Finding, NoServices, SourceCtx, audit_binary, audit_source, find};
@@ -1092,7 +1092,7 @@ mod tests {
         Value::Dict(d)
     }
 
-    use fontcraft_model::plist::Value;
+    use glyphcraft_model::plist::Value;
 
     fn two_master_font() -> Font {
         let mut font = kerned_font();
@@ -1108,13 +1108,13 @@ mod tests {
     fn kerning_groups_are_compared_with_the_default_master() {
         let reference: &[(&str, &[&str])] = &[("public.kern1.A", &["A"]), ("public.kern2.V", &["V"]), ("public.kern2.O", &["O"]), ("ss", &["A"])];
         let mut font = two_master_font();
-        Arc::make_mut(&mut font.masters)[0].extra.push(fontcraft_model::Family::Ufo, "groups.plist", groups_file(reference));
-        Arc::make_mut(&mut font.masters)[1].extra.push(fontcraft_model::Family::Ufo, "groups.plist", groups_file(reference));
+        Arc::make_mut(&mut font.masters)[0].extra.push(glyphcraft_model::Family::Ufo, "groups.plist", groups_file(reference));
+        Arc::make_mut(&mut font.masters)[1].extra.push(glyphcraft_model::Family::Ufo, "groups.plist", groups_file(reference));
         assert!(run_source(&font, "check.kerning.groupsDifferBetweenMasters").is_empty());
 
         let bold: &[(&str, &[&str])] = &[("public.kern1.A", &["A", "T"]), ("public.kern2.V", &["V"])];
         Arc::make_mut(&mut font.masters)[1].extra = Default::default();
-        Arc::make_mut(&mut font.masters)[1].extra.push(fontcraft_model::Family::Ufo, "groups.plist", groups_file(bold));
+        Arc::make_mut(&mut font.masters)[1].extra.push(glyphcraft_model::Family::Ufo, "groups.plist", groups_file(bold));
         let found = run_source(&font, "check.kerning.groupsDifferBetweenMasters");
         assert_eq!(codes(&found), ["groups-differ", "groups-differ"], "kern1.A differs and kern2.O is missing; `ss` is not a kerning group");
         assert!(found.iter().all(|f| f.location.master.as_deref() == Some("m02")));
@@ -1128,7 +1128,7 @@ mod tests {
     fn a_glyph_in_two_groups_of_one_side_is_reported() {
         let mut font = kerned_font();
         let groups: &[(&str, &[&str])] = &[("public.kern1.A", &["A", "Aacute"]), ("public.kern1.Alt", &["Aacute"]), ("public.kern2.A", &["Aacute"])];
-        Arc::make_mut(&mut font.masters)[0].extra.push(fontcraft_model::Family::Ufo, "groups.plist", groups_file(groups));
+        Arc::make_mut(&mut font.masters)[0].extra.push(glyphcraft_model::Family::Ufo, "groups.plist", groups_file(groups));
         let found = run_source(&font, "check.kerning.glyphInSeveralGroups");
         assert_eq!(codes(&found), ["several-groups"], "one first side twice; the second side is another side");
         assert_eq!(found[0].location.glyph, "Aacute");

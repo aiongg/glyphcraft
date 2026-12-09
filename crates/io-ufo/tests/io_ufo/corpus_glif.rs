@@ -5,12 +5,12 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_io_ufo::glif;
-use fontcraft_model::{Family, Layer, Shape};
+use glyphcraft_io_ufo::glif;
+use glyphcraft_model::{Family, Layer, Shape};
 
 /// Start tags the reader kept because the writer would have written them differently.
 fn kept_tags(layer: &Layer) -> usize {
-    let tags = |x: &fontcraft_model::Extra| x.of(Family::Ufo).filter(|e| e.key.as_str().starts_with('<')).count();
+    let tags = |x: &glyphcraft_model::Extra| x.of(Family::Ufo).filter(|e| e.key.as_str().starts_with('<')).count();
     let mut n = tags(&layer.extra) + layer.anchors.iter().map(|a| tags(&a.extra)).sum::<usize>();
     for s in &layer.shapes {
         match s {
@@ -60,7 +60,7 @@ fn glif_files_round_trip_through_the_model() {
             && *ufolib
         {
             let n = kept_tags(&g.layer);
-            if n > 0 && std::env::var_os("FONTCRAFT_ALL").is_some() {
+            if n > 0 && std::env::var_os("GLYPHCRAFT_ALL").is_some() {
                 eprintln!("  {n} kept tags in {}", f.display());
             }
             ufolib_hints += n;
@@ -84,10 +84,10 @@ fn glif_files_round_trip_through_the_model() {
         different.len(),
         refused.len()
     );
-    for (u, d) in different.iter().take(if std::env::var_os("FONTCRAFT_ALL").is_some() { usize::MAX } else { 40 }) {
+    for (u, d) in different.iter().take(if std::env::var_os("GLYPHCRAFT_ALL").is_some() { usize::MAX } else { 40 }) {
         eprintln!("  different{}: {d}", if *u { " (ufoLib)" } else { "" });
     }
-    for r in refused.iter().take(if std::env::var_os("FONTCRAFT_ALL").is_some() { usize::MAX } else { 20 }) {
+    for r in refused.iter().take(if std::env::var_os("GLYPHCRAFT_ALL").is_some() { usize::MAX } else { 20 }) {
         eprintln!("  refused {r}");
     }
     let ufolib: Vec<_> = different.iter().filter(|(u, _)| *u).collect();

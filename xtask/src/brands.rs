@@ -1,6 +1,6 @@
 //! `cargo xtask brands`: no other vendor's product or company names in what users and agents read.
 //!
-//! FontCraft names its own features; where a comparison is needed, text says "the reference app".
+//! GlyphCraft names its own features; where a comparison is needed, text says "the reference app".
 //! Scanned:
 //! * string literals in Rust sources (command labels and params docs, menus, panels, MCP tool
 //!   definitions, CLI usage). Comments are skipped, and so is test code: files named `tests.rs` or

@@ -2,7 +2,7 @@
 //! key the way the five metric setters of `cmd/spacing.rs` set theirs, which they share. Behaviour
 //! notes: `docs/spec/08-spacing-kerning.md` § 1 and § 2.
 
-use fontcraft_spacing::Field;
+use glyphcraft_spacing::Field;
 use serde_json::Value;
 
 use super::*;

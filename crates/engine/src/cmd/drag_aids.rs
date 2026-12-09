@@ -3,10 +3,10 @@
 //! A servant link is stored on the node, in its user data under `fc_keys::SERVANT`, as
 //! `{axis = x | y | both;}`, so `.glyphs` and UFO files keep it. Power Nudge is the user setting
 //! `editing.powerNudge`, kept across sessions. The drags that use both are in the tools crate
-//! (`fontcraft_tools::drag_aids`).
+//! (`glyphcraft_tools::drag_aids`).
 
-use fontcraft_model::fc_keys::SERVANT;
-use fontcraft_model::plist::{Dict, Str, Value as PValue};
+use glyphcraft_model::fc_keys::SERVANT;
+use glyphcraft_model::plist::{Dict, Str, Value as PValue};
 use serde_json::{Value, json};
 
 use super::*;

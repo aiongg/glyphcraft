@@ -1,4 +1,4 @@
-//! `font.dumpTables`: TTX, JSON and hex dumps and the text views (M12.4, M12.10; `fontcraft_tables::ttx`, `fontcraft_tables::text`).
+//! `font.dumpTables`: TTX, JSON and hex dumps and the text views (M12.4, M12.10; `glyphcraft_tables::ttx`, `glyphcraft_tables::text`).
 //!
 //! Each package fills its own function below, so packages that share this module do not edit
 //! the same lines.
@@ -36,8 +36,8 @@ fn ttx_specs() -> Vec<CommandSpec> {
 mod ttx {
     use std::path::{Path, PathBuf};
 
-    use fontcraft_tables::sfnt::parse_tag;
-    use fontcraft_tables::ttx::{BitmapForm, DumpFormat, DumpOptions, ImageFile, dump_split_with_images, dump_with_images};
+    use glyphcraft_tables::sfnt::parse_tag;
+    use glyphcraft_tables::ttx::{BitmapForm, DumpFormat, DumpOptions, ImageFile, dump_split_with_images, dump_with_images};
     use serde_json::{Value, json};
 
     use super::super::file_io::{OutputRequest, output_path, read_input, write_output};
@@ -144,7 +144,7 @@ mod ttx {
         if !input.kind.is_font() {
             return Err(p.bad(format!("{} is not a compiled font ({})", path.display(), input.kind.name())));
         }
-        let font = fontcraft_tables::read(&input.bytes, face)?;
+        let font = glyphcraft_tables::read(&input.bytes, face)?;
         let ext = match format {
             DumpFormat::Ttx => "ttx",
             DumpFormat::Json => "json",
@@ -199,11 +199,11 @@ mod ttx {
 
         /// A font with `maxp`, `cvt ` and an unknown table, written to a temporary folder.
         fn font_file(dir: &Path) -> PathBuf {
-            let mut font = fontcraft_tables::SfntFont::new(fontcraft_tables::Flavour::TrueType);
+            let mut font = glyphcraft_tables::SfntFont::new(glyphcraft_tables::Flavour::TrueType);
             font.insert(*b"maxp", vec![0, 0, 0x50, 0, 0, 2]);
             font.insert(*b"cvt ", vec![0, 10, 0xFF, 0xF6]);
             font.insert(*b"zzzz", b"data".to_vec());
-            let bytes = fontcraft_tables::write(&font, &fontcraft_tables::WriteOptions::default()).unwrap();
+            let bytes = glyphcraft_tables::write(&font, &glyphcraft_tables::WriteOptions::default()).unwrap();
             let path = dir.join("Dump.ttf");
             std::fs::write(&path, bytes).unwrap();
             path
@@ -211,7 +211,7 @@ mod ttx {
 
         #[test]
         fn font_dump_tables_writes_ttx_json_hex_and_files() {
-            let dir = std::env::temp_dir().join(format!("fontcraft-dump-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("glyphcraft-dump-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let font = font_file(&dir);
             let f = font.display().to_string();
@@ -260,8 +260,8 @@ fn view_specs() -> Vec<CommandSpec> {
 mod views {
     use std::path::Path;
 
-    use fontcraft_tables::sfnt::parse_tag;
-    use fontcraft_tables::text::{CffLevel, FONT_VIEW, GLYPHS_VIEW, GlyphDetail, ViewOptions, table_offsets, view};
+    use glyphcraft_tables::sfnt::parse_tag;
+    use glyphcraft_tables::text::{CffLevel, FONT_VIEW, GLYPHS_VIEW, GlyphDetail, ViewOptions, table_offsets, view};
     use serde_json::{Value, json};
 
     use super::super::file_io::{OutputRequest, output_path, read_input, write_output};
@@ -390,7 +390,7 @@ mod views {
         if !input.kind.is_font() {
             return Err(p.bad(format!("{} is not a compiled font ({})", path.display(), input.kind.name())));
         }
-        let font = fontcraft_tables::read(&input.bytes, face)?;
+        let font = glyphcraft_tables::read(&input.bytes, face)?;
         let base = ViewOptions { table_offsets: table_offsets(&input.bytes, face), ..base };
 
         let mut text = String::new();
@@ -450,7 +450,7 @@ mod views {
 
         /// A TrueType font with one empty glyph and a `name` table, written to `dir`.
         fn font_file(dir: &std::path::Path) -> PathBuf {
-            let mut font = fontcraft_tables::SfntFont::new(fontcraft_tables::Flavour::TrueType);
+            let mut font = glyphcraft_tables::SfntFont::new(glyphcraft_tables::Flavour::TrueType);
             let mut head = vec![0u8; 54];
             head[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
             head[4..8].copy_from_slice(&0x0001_0000u32.to_be_bytes());
@@ -460,7 +460,7 @@ mod views {
             font.insert(*b"maxp", vec![0, 0, 0x50, 0, 0, 1]);
             font.insert(*b"loca", vec![0, 0, 0, 0, 0, 0, 0, 0]);
             font.insert(*b"glyf", Vec::new());
-            let bytes = fontcraft_tables::write(&font, &fontcraft_tables::WriteOptions::default()).unwrap();
+            let bytes = glyphcraft_tables::write(&font, &glyphcraft_tables::WriteOptions::default()).unwrap();
             let path = dir.join("Views.ttf");
             std::fs::write(&path, bytes).unwrap();
             path
@@ -468,7 +468,7 @@ mod views {
 
         #[test]
         fn font_dump_tables_writes_text_views_and_the_normalised_dump() {
-            let dir = std::env::temp_dir().join(format!("fontcraft-views-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("glyphcraft-views-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let f = font_file(&dir).display().to_string();
             let mut s = Session::new();
@@ -519,8 +519,8 @@ mod extras {
     use std::path::Path;
     use std::sync::Arc;
 
-    use fontcraft_tables::text::UnicodeNames;
-    use fontcraft_tables::text::unicode_data::MAX_UNICODE_DATA;
+    use glyphcraft_tables::text::UnicodeNames;
+    use glyphcraft_tables::text::unicode_data::MAX_UNICODE_DATA;
     use serde_json::Value;
 
     use super::super::convert_file::{MAX_GOADB_BYTES, goadb_text};
@@ -613,7 +613,7 @@ mod extras {
         };
         let text = goadb_text(Path::new(path), MAX_GOADB_BYTES)?;
         let goadb =
-            fontcraft_tables::goadb::parse(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|e| p.bad(format!("`goadb` {path}: {e}")))?;
+            glyphcraft_tables::goadb::parse(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|e| p.bad(format!("`goadb` {path}: {e}")))?;
         Ok(goadb.pairs(to_source))
     }
 
@@ -632,7 +632,7 @@ mod extras {
 
         /// A TrueType font of `.notdef` and `A` (U+0041), both empty, written to `dir`.
         fn font_file(dir: &Path) -> PathBuf {
-            let mut font = fontcraft_tables::SfntFont::new(fontcraft_tables::Flavour::TrueType);
+            let mut font = glyphcraft_tables::SfntFont::new(glyphcraft_tables::Flavour::TrueType);
             let mut head = vec![0u8; 54];
             head[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
             head[4..8].copy_from_slice(&0x0001_0000u32.to_be_bytes());
@@ -652,7 +652,7 @@ mod extras {
             cmap.extend_from_slice(&12u32.to_be_bytes());
             cmap.extend(be(&[4, 32, 0, 4, 4, 1, 0, 0x41, 0xFFFF, 0, 0x41, 0xFFFF, 0xFFC0, 1, 0, 0]));
             font.insert(*b"cmap", cmap);
-            let bytes = fontcraft_tables::write(&font, &fontcraft_tables::WriteOptions::default()).unwrap();
+            let bytes = glyphcraft_tables::write(&font, &glyphcraft_tables::WriteOptions::default()).unwrap();
             let path = dir.join("Extras.ttf");
             std::fs::write(&path, bytes).unwrap();
             path
@@ -660,7 +660,7 @@ mod extras {
 
         #[test]
         fn font_dump_tables_writes_unicode_names_maps_glyph_names_and_refuses_misplaced_options() {
-            let dir = std::env::temp_dir().join(format!("fontcraft-dump-extras-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("glyphcraft-dump-extras-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let f = font_file(&dir).display().to_string();
             let data = dir.join("UnicodeData.txt");
@@ -717,7 +717,7 @@ mod staged {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use fontcraft_format::output;
+    use glyphcraft_format::output;
 
     use super::super::file_io::{OutputRequest, check_write, create_output_dir, remove_created};
     use crate::{EngineError, Result};
@@ -797,7 +797,7 @@ mod staged {
                 }
                 return Err(EngineError::Io(format!("cannot write {}: {e} ({i} of {} files were written)", target.display(), staged.len())));
             }
-            fontcraft_format::written::record(target);
+            glyphcraft_format::written::record(target);
         }
         Ok(())
     }
@@ -818,7 +818,7 @@ mod staged {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         for _ in 0..TRIES {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
-            let tmp = dir.join(format!(".fontcraft-dump-{}-{n}.tmp", std::process::id()));
+            let tmp = dir.join(format!(".glyphcraft-dump-{}-{n}.tmp", std::process::id()));
             let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
                 Ok(f) => f,
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,

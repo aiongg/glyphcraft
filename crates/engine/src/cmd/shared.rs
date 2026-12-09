@@ -2,11 +2,11 @@
 //! sideways, the kerning parameter readers, path parameter checks, finding an open document,
 //! aligning an imported font and the clock.
 
-use fontcraft_model::guide_follow::{self, BothGuides, Reference};
-use fontcraft_model::plist::{Num, Number, Str, Value as Plist};
-use fontcraft_model::{Font, Guide, Hint, Layer, LayerSide, MAX_COORDINATE, Shape, Transform};
-use fontcraft_spacing::kerning::Direction;
-use fontcraft_spacing::metrics_source;
+use glyphcraft_model::guide_follow::{self, BothGuides, Reference};
+use glyphcraft_model::plist::{Num, Number, Str, Value as Plist};
+use glyphcraft_model::{Font, Guide, Hint, Layer, LayerSide, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_spacing::kerning::Direction;
+use glyphcraft_spacing::metrics_source;
 
 use super::common::in_range;
 use crate::params::Params;
@@ -65,7 +65,8 @@ pub(crate) fn hint_shapes(hint: &Hint) -> Vec<usize> {
 /// indices; a reference past the paths comes back as `usize::MAX`.
 pub(crate) fn hint_shapes_on(hint: &Hint, shapes: &[Shape]) -> Vec<usize> {
     let refs = hint_shapes(hint);
-    if fontcraft_model::corner::is_corner(hint) || fontcraft_model::attach::is_attachment(hint) || !fontcraft_hinting::follows_nodes(hint, shapes) {
+    if glyphcraft_model::corner::is_corner(hint) || glyphcraft_model::attach::is_attachment(hint) || !glyphcraft_hinting::follows_nodes(hint, shapes)
+    {
         return refs;
     }
     let slots: Vec<usize> = shapes.iter().enumerate().filter(|(_, sh)| matches!(sh, Shape::Path(_))).map(|(i, _)| i).collect();
@@ -109,8 +110,8 @@ pub(crate) fn move_hint_origin(hint: &Hint, map: &impl Fn(usize, usize) -> Optio
 /// Keeps the hints of `side` of `layer` (glyph `glyph`) on their nodes after an edit that replaced
 /// some shapes of that side by others and kept the rest as they were. `before` is the layer before
 /// the edit; `layer` still holds the side's hints as they were. `map` gives the new index of each
-/// old shape, `None` for a replaced one. Hints that `fontcraft_hinting` follows go through
-/// [`fontcraft_hinting::renumber_side`]: on a replaced path a PostScript end becomes a number, and
+/// old shape, `None` for a replaced one. Hints that `glyphcraft_hinting` follows go through
+/// [`glyphcraft_hinting::renumber_side`]: on a replaced path a PostScript end becomes a number, and
 /// a TrueType instruction or corner component is removed and reported in `report`. Other hints
 /// get their shape indices renumbered, and are dropped when their shape was replaced.
 pub(crate) fn renumber_hints(
@@ -119,7 +120,7 @@ pub(crate) fn renumber_hints(
     side: LayerSide,
     glyph: &str,
     map: &impl Fn(usize) -> Option<usize>,
-    report: &mut fontcraft_hinting::RemapReport,
+    report: &mut glyphcraft_hinting::RemapReport,
 ) {
     let was = before.parts(side).shapes;
     let hints = match side {
@@ -133,7 +134,7 @@ pub(crate) fn renumber_hints(
         return;
     }
     let kept: Vec<Hint> =
-        hints.iter().filter_map(|h| if fontcraft_hinting::follows_nodes(h, was) { Some(h.clone()) } else { remap_hint(h, map) }).collect();
+        hints.iter().filter_map(|h| if glyphcraft_hinting::follows_nodes(h, was) { Some(h.clone()) } else { remap_hint(h, map) }).collect();
     // The new path index of each new shape, then of each old path.
     let mut count = 0usize;
     let new_paths: Vec<Option<usize>> = layer
@@ -172,7 +173,7 @@ pub(crate) fn renumber_hints(
         adjusted = b;
         &adjusted
     };
-    if let Some(out) = fontcraft_hinting::renumber_side(before, layer, side, glyph, &paths, report) {
+    if let Some(out) = glyphcraft_hinting::renumber_side(before, layer, side, glyph, &paths, report) {
         *layer = out;
     }
 }
@@ -389,12 +390,12 @@ pub(crate) const DISABLE_ALIGNMENT_FOR_IMPORTED: &str = "user.disableAutomaticAl
 /// user setting Disable Automatic Alignment for Imported Files on, the font's own Disable
 /// Automatic Alignment option is switched on, so its components stay where the file puts them;
 /// otherwise every composite is aligned, so its metrics follow its bases. A font whose own option
-/// is already on is left as read. `.fontcraft` and `.glyphs` sources store aligned positions and
+/// is already on is left as read. `.glyphcraft` and `.glyphs` sources store aligned positions and
 /// are not touched; nor is a compiled font, which is view-only and has no anchors to align by. Alignment that fails, or gives a font that does not pass the model's checks,
 /// leaves the font as read with a warning. Returns the font and how many glyphs alignment changed.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn align_imported(s: &Session, mut font: Font, warnings: &mut Vec<String>) -> (Font, usize) {
-    use fontcraft_model::SourceFormat;
+    use glyphcraft_model::SourceFormat;
     if !matches!(font.source.format, SourceFormat::Ufo | SourceFormat::Ufoz | SourceFormat::Designspace) {
         return (font, 0);
     }
@@ -406,7 +407,7 @@ pub(crate) fn align_imported(s: &Session, mut font: Font, warnings: &mut Vec<Str
     }
     let before = font.clone();
     let names: Vec<String> = font.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect();
-    let aligned = match fontcraft_components::metrics::realign_glyphs(font, &names) {
+    let aligned = match glyphcraft_components::metrics::realign_glyphs(font, &names) {
         Ok(aligned) => aligned,
         Err(e) => {
             warnings.push(format!("the composites were left as the file places them: {e}"));

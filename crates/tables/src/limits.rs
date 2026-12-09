@@ -2,9 +2,9 @@
 //! size read from an input is checked against one of these before anything is allocated for it.
 
 /// Largest font, collection or decompressed WOFF or WOFF2 accepted or produced, in bytes.
-pub const MAX_SFNT: usize = fontcraft_container::MAX_SFNT;
+pub const MAX_SFNT: usize = glyphcraft_container::MAX_SFNT;
 /// Most tables in one font.
-pub const MAX_TABLES: usize = fontcraft_container::MAX_TABLES;
+pub const MAX_TABLES: usize = glyphcraft_container::MAX_TABLES;
 /// Most fonts in one collection.
 pub const MAX_COLLECTION_FONTS: usize = 256;
 /// Largest summed size of the fonts a collection unpacks to, in bytes. Members share tables, so
@@ -38,7 +38,7 @@ pub const MAX_TTX_OUTPUT: usize = 1 << 30;
 pub const MAX_TTX_CMAP_ENTRIES: usize = 1 << 23;
 
 /// Most glyphs in a glyph list, rename map or GOADB.
-pub const MAX_GLYPHS: usize = fontcraft_model::MAX_GLYPHS;
+pub const MAX_GLYPHS: usize = glyphcraft_model::MAX_GLYPHS;
 /// Longest line of a GOADB or glyph map file, in bytes.
 pub const MAX_LIST_LINE: usize = 1_024;
 
@@ -104,7 +104,7 @@ thread_local! {
 }
 
 /// Most axes an instancing location or limit names.
-pub const MAX_AXES: usize = fontcraft_model::MAX_AXIS_VALUES;
+pub const MAX_AXES: usize = glyphcraft_model::MAX_AXIS_VALUES;
 /// Most named instances read from one `fvar` table, and most instances one instancing run
 /// builds.
 pub const MAX_NAMED_INSTANCES: usize = 1_024;

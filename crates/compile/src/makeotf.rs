@@ -5,7 +5,7 @@
 //!
 //! A project compile reads the settings of a project file (`current.fpr`), the option words of
 //! the command line and a `fontinfo` keyword file, a FontMenuNameDB and a GlyphOrderAndAliasDB
-//! (parsed by the engine with `fontcraft_tables::goadb` and handed over as [`GlyphAlias`]es).
+//! (parsed by the engine with `glyphcraft_tables::goadb` and handed over as [`GlyphAlias`]es).
 //! [`Project::prepare`] turns the source into the font that compiler would build: glyph names,
 //! order, code points and menu names. The ordinary compile then builds it, and [`finish`] adds
 //! what is not in the model (a stub `DSIG`, a stub `cmap`).
@@ -35,8 +35,8 @@ mod names;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::plist::Value;
-use fontcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, GlyphTable, Param, Params, Resolved};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, GlyphTable, Param, Params, Resolved};
 use read_fonts::tables::cmap::PlatformId;
 use read_fonts::{FontRef, TableProvider};
 use write_fonts::FontBuilder;
@@ -83,7 +83,7 @@ const COMPATIBILITY_MODE: &str = "MakeOTF Compatibility Mode"; // brand-ok: the 
 /// kerning needs nothing more, since the project compile builds its classes as the ordinary
 /// compile does.
 pub(crate) fn compatibility_mode(target: &Resolved) -> bool {
-    target.params.get(COMPATIBILITY_MODE).and_then(fontcraft_model::param_flag).unwrap_or(false)
+    target.params.get(COMPATIBILITY_MODE).and_then(glyphcraft_model::param_flag).unwrap_or(false)
 }
 
 /// One GlyphOrderAndAliasDB line: the name in the compiled font, the name in the source, and
@@ -991,7 +991,7 @@ const NAMES_READ: [u16; 6] = [1, 2, 4, 6, 16, 17];
 fn leave_out_unread(font: &mut Font) {
     let unread: Vec<(&str, &[&str])> =
         crate::info::NAME_PROPERTIES.iter().filter(|(_, id, _, _)| !NAMES_READ.contains(id)).map(|(key, _, params, _)| (*key, *params)).collect();
-    let strip = |properties: &mut fontcraft_model::Properties, params: &mut Params| {
+    let strip = |properties: &mut glyphcraft_model::Properties, params: &mut Params| {
         for (key, names) in &unread {
             properties.remove(key);
             for name in *names {
@@ -1111,7 +1111,7 @@ impl Project {
         } else {
             read_fonts::ps::string::STANDARD_STRINGS.iter().enumerate().map(|(i, n)| (*n, i)).collect()
         };
-        let mut glyphs: Vec<(usize, Arc<fontcraft_model::Glyph>)> = font.glyphs.as_arcs().iter().cloned().enumerate().collect();
+        let mut glyphs: Vec<(usize, Arc<glyphcraft_model::Glyph>)> = font.glyphs.as_arcs().iter().cloned().enumerate().collect();
         // A stable sort: listed glyphs by their place, the rest after them in source order.
         glyphs.sort_by_key(|(i, g)| match (g.name.as_str(), position.get(g.name.as_str())) {
             (".notdef", _) => (0, 0, *i),
@@ -1146,8 +1146,8 @@ impl Project {
 
         leave_out_unread(&mut font);
         if let Some(code) = &self.features {
-            let prefix = fontcraft_model::Snippet { code: code.clone(), ..Default::default() };
-            font.features = Arc::new(fontcraft_model::Features { prefixes: vec![prefix], ..Default::default() });
+            let prefix = glyphcraft_model::Snippet { code: code.clone(), ..Default::default() };
+            font.features = Arc::new(glyphcraft_model::Features { prefixes: vec![prefix], ..Default::default() });
         }
 
         // Menu names.
@@ -1196,7 +1196,7 @@ impl Project {
         }
         for id in [16u16, 17] {
             if !records.iter().any(|r| r.id == id) {
-                push_master_param(&mut font, "Prevent Name ID", Value::Number(fontcraft_model::plist::Number::int(i64::from(id))));
+                push_master_param(&mut font, "Prevent Name ID", Value::Number(glyphcraft_model::plist::Number::int(i64::from(id))));
             }
         }
         set_master_param(&mut font, "Export Mac Name Table Entries", Value::Bool(!s.omit_mac_names));
@@ -1633,7 +1633,7 @@ mod tests {
     /// nothing changes.
     #[test]
     fn compatibility_mode_gives_an_export_the_project_compile_lookups() {
-        use fontcraft_model::Snippet;
+        use glyphcraft_model::Snippet;
         let mut base = Font::new("Compat Sans");
         let features = Arc::make_mut(&mut base.features);
         features.prefixes.push(Snippet { name: "Languagesystems".into(), code: "languagesystem DFLT dflt;".into(), ..Default::default() });

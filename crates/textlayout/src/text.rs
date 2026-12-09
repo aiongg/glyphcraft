@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
-use fontcraft_model::{Font, MAX_NAME_LEN};
+use glyphcraft_model::{Font, MAX_NAME_LEN};
 
 use crate::{MAX_ITEMS, MAX_PREVIEW_ITEMS};
 

@@ -112,7 +112,7 @@ Display conventions:
 
 `view.showNodesInForeground` (`Cmd+Shift+N`, View › Show Nodes › In Foreground) toggles node display.
 
-How FontCraft reads the conventions (M3.2, our decisions where the handbook is silent):
+How GlyphCraft reads the conventions (M3.2, our decisions where the handbook is silent):
 
 - Each item has its own colour and size in `theme::Tokens`, so a headless test can count them.
 - The start node is the first on-curve node of the node list.
@@ -189,7 +189,7 @@ Tools sharing a button share a shortcut letter; `Shift`+letter switches to the o
 click-and-hold on the button lists them. Groups seen in this chapter: Select/Lasso (`V`), the two
 Primitives modes (`F`), Erase/Knife (`E`).
 
-**The toolbar in FontCraft (`editView.toolbar`, M3.2).** A row above the canvas with one button
+**The toolbar in GlyphCraft (`editView.toolbar`, M3.2).** A row above the canvas with one button
 per toolbar group of `tool.list`, in its order; an ungrouped tool has a button of its own.
 
 - A shared button shows the active tool when it is one of its group, else the group's tool used
@@ -202,7 +202,7 @@ per toolbar group of `tool.list`, in its order; an ungrouped tool has a button o
 - The buttons never take the keyboard focus, so the tool keys keep working after a click.
 - The icons come from the framework's icon catalog (`crates/ui/src/icons.rs`).
 
-### How FontCraft builds the drawing tools (M3.13)
+### How GlyphCraft builds the drawing tools (M3.13)
 
 Our decisions where the handbook is silent. Gestures the handbook documents and no video shows
 follow the handbook.
@@ -406,7 +406,7 @@ A per-node state whose effect depends on the neighbouring segments:
 - **Rotate tool** (`rotate`, `R`) and **Scale tool** (`scale`, `S`): click sets the origin, drag
   transforms the selection. `Shift` = 90° steps (rotate) or proportional (scale).
 
-How FontCraft does it (our design):
+How GlyphCraft does it (our design):
 
 | Part | Behaviour |
 |---|---|
@@ -582,7 +582,7 @@ selected). Headless: `path.setStroke` (inferred).
 - `path.expandOutline` (context menu) bakes the stroke into normal outlines;
   `path.expandOutlineForAllMasters` with `Alt`.
 
-How FontCraft builds a stroke (our construction, `fontcraft_pathops::stroke_outline`):
+How GlyphCraft builds a stroke (our construction, `glyphcraft_pathops::stroke_outline`):
 
 | Part | Geometry |
 |---|---|
@@ -607,7 +607,7 @@ Curve's Make Stroke uses (`crates/pathops/src/stroker.rs`). A centred stroke wit
 height and round caps covers the same area as Make Stroke with equal distances, position 50 and
 round caps.
 
-How FontCraft's Stroke section works (`crates/ui/src/panels/stroke.rs`):
+How GlyphCraft's Stroke section works (`crates/ui/src/panels/stroke.rs`):
 
 - A path counts as selected when it is selected whole or one of its nodes or handles is. With
   several, a field shows a value only when every selected path has it.
@@ -652,7 +652,7 @@ Local overrides along a stroked path (`penPoints.overrideStrokeLocally`).
 - `filter.shapeOrder` (Filter › Shape Order, `dialog.shapeOrder`): reorder shapes by dragging,
   confirm with OK.
 
-How FontCraft composites a layer (`fontcraft_pathops::composite`, and in the engine
+How GlyphCraft composites a layer (`glyphcraft_pathops::composite`, and in the engine
 `cmd::stroke::layer_outline`, which resolves components first):
 
 1. Shapes are taken in their stored order; the first is at the bottom.
@@ -765,7 +765,7 @@ Info box fields for a selected guide (`guides.infoBoxFields`; headless `guide.se
 Global guide scope (`guides.globalScopeFilter`): Edit › Info for Selection (`Cmd+Alt+I`) on a
 selected global guide defines Smart-Filter-style rules for the glyphs that show it.
 
-### FontCraft's guide commands
+### GlyphCraft's guide commands
 
 | Command | Does |
 |---|---|
@@ -790,15 +790,15 @@ Rules (our design where the handbook is silent):
 - The sidebearing reference is the guide's `orientation` key in `.glyphs` data from version 3 on
   (`alignment` in version 2): absent for left, `right`, or `center` for both. A right-referenced
   guide's position counts from the right sidebearing, local and global alike, in the public SDK's
-  sample file; what `center` counts from is not documented. FontCraft keeps both as the file has
+  sample file; what `center` counts from is not documented. GlyphCraft keeps both as the file has
   them. Where a guide lies in a layer comes from its stored x and the layer's width
-  (`fontcraft_model::guide_follow`): a right-referenced one at the width plus x, the others at x.
+  (`glyphcraft_model::guide_follow`): a right-referenced one at the width plus x, the others at x.
   Commands take and return that place, the one in the layer they name, and a change of reference
   leaves the guide where that layer shows it. `guides.sidebearingReference` lists our choices.
 - A global guide's `filter` is kept as predicate text. Showing a global guide only on the glyphs
   its filter selects waits for the Smart Filter rules (M4).
 
-How FontCraft draws guides and snaps to them (our decisions where the handbook is silent):
+How GlyphCraft draws guides and snaps to them (our decisions where the handbook is silent):
 
 - A guide is a line across the whole canvas: blue when local, red when global, or the guide's
   own colour when it has one. Its knob is a ring at its position, filled while the guide is
@@ -814,7 +814,7 @@ How FontCraft draws guides and snaps to them (our decisions where the handbook i
   the glyph's width and metric span when no CJK grid is set: our reading of a parameter the
   handbook does not explain.
 
-How FontCraft edits guides on the canvas (Select tool; documented, not yet observed):
+How GlyphCraft edits guides on the canvas (Select tool; documented, not yet observed):
 
 | Gesture | Result |
 |---|---|
@@ -836,7 +836,7 @@ global guide belongs to the master, so a glyph lock leaves it free.
 Each glyph has its own undo stack, in both Edit View and Font View. Edits to data outside a
 glyph are not captured; the reference calls out global guides (owned by the master).
 
-FontCraft keeps one history per document (decision 0004 item 4, D4). Every edit is undoable,
+GlyphCraft keeps one history per document (decision 0004 item 4, D4). Every edit is undoable,
 global guides included: a deliberate difference from the reference, noted on
 `undo.perGlyphHistory`. There is no per-glyph filter in M3. A drag, a dialog run and a filter run
 over many glyphs are one undo step each.
@@ -1007,7 +1007,7 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     **Answered for M4 (the owner's decision, 2026-10-10, `docs/plans/M4.md` § 7, question 3):**
     languages from the Unicode CLDR exemplar characters (Unicode License v3), glyph sets from the
     Google Fonts glyph sets (Apache-2.0, confirmed in `docs/references.md`), both turned into glyph
-    names through FontCraft's glyph database.
+    names through GlyphCraft's glyph database.
 31. **Sharpen Corner**: what does it do, and on what selection? Tutorial videos show the item in
     the canvas context menu with corner nodes, a segment or a path selected, below Open Corner, but
     never run it. The handbook does not describe it. The name suggests it turns an opened or

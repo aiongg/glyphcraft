@@ -1,11 +1,11 @@
 //! Diagnostic: for each object path (`fontMaster[]`, `glyphs[].layers[]`…) in the files listed in
-//! the file named by `FONTCRAFT_FILES`, whether keys are sorted, and the unsorted orders seen.
-//! `cargo test -p fontcraft-plist --test plist corpus_key_paths:: -- --ignored --nocapture`.
+//! the file named by `GLYPHCRAFT_FILES`, whether keys are sorted, and the unsorted orders seen.
+//! `cargo test -p glyphcraft-plist --test plist corpus_key_paths:: -- --ignored --nocapture`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 
-use fontcraft_plist::Value;
+use glyphcraft_plist::Value;
 
 fn walk(v: &Value, path: &str, out: &mut BTreeMap<String, (usize, usize, BTreeMap<String, usize>)>) {
     match v {
@@ -28,14 +28,14 @@ fn walk(v: &Value, path: &str, out: &mut BTreeMap<String, (usize, usize, BTreeMa
 }
 
 #[test]
-#[ignore = "diagnostic; needs FONTCRAFT_FILES"]
+#[ignore = "diagnostic; needs GLYPHCRAFT_FILES"]
 fn key_paths() {
-    let Ok(list) = std::env::var("FONTCRAFT_FILES") else { return };
+    let Ok(list) = std::env::var("GLYPHCRAFT_FILES") else { return };
     let list = std::fs::read_to_string(list).unwrap();
     let mut out = BTreeMap::new();
     for path in list.lines().filter(|l| !l.is_empty()) {
         let Ok(text) = std::fs::read_to_string(path) else { continue };
-        let Ok(doc) = fontcraft_plist::openstep::parse(&text) else { continue };
+        let Ok(doc) = glyphcraft_plist::openstep::parse(&text) else { continue };
         walk(&doc.root, "", &mut out);
     }
     for (path, (n, sorted, orders)) in &out {

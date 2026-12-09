@@ -3,12 +3,12 @@
 //!
 //! Every command takes `master` (default: the first master) and `direction` (`ltr`, `rtl` or
 //! `vertical`; default `ltr`). Sides are in logical order, a glyph name or `@group`
-//! (`fontcraft_spacing::kerning` › Sides). Commands that change kerning refuse a master whose
+//! (`glyphcraft_spacing::kerning` › Sides). Commands that change kerning refuse a master whose
 //! metrics are linked to another one, and name the master it follows.
 
-use fontcraft_model::{Font, KernTable};
-use fontcraft_spacing::kerning::{Applied, Direction, KernError, Lock, Position, Side, Which, facing, locks, stored_pair};
-use fontcraft_spacing::round_half_up;
+use glyphcraft_model::{Font, KernTable};
+use glyphcraft_spacing::kerning::{Applied, Direction, KernError, Lock, Position, Side, Which, facing, locks, stored_pair};
+use glyphcraft_spacing::round_half_up;
 use serde_json::{Value, json};
 
 use super::shared::{MAX_KERN_VALUE, direction, editable_master, master};
@@ -257,7 +257,7 @@ fn add_exception(s: &mut Session, p: &Value) -> Result<Value> {
     let right = glyph(&p, font, "right")?.to_string();
     let which = which(&p)?;
     let value = typed_value(&p, "value")?;
-    let edit = fontcraft_spacing::kerning::open_locks(&index, direction, &master, &left, &right, which)
+    let edit = glyphcraft_spacing::kerning::open_locks(&index, direction, &master, &left, &right, which)
         .map_err(|e| kern_error(&p, e))?
         .ok_or_else(|| p.bad(format!("the pair {left} {right} has no closed lock on the {} side to open", side_name(which))))?;
     let value = value.unwrap_or(edit.value);
@@ -288,7 +288,7 @@ fn remove_exception(s: &mut Session, p: &Value) -> Result<Value> {
     let left = glyph(&p, font, "left")?.to_string();
     let right = glyph(&p, font, "right")?.to_string();
     let which = which(&p)?;
-    let close = fontcraft_spacing::kerning::close_locks(&index, direction, &master, &left, &right, which)
+    let close = glyphcraft_spacing::kerning::close_locks(&index, direction, &master, &left, &right, which)
         .map_err(|e| kern_error(&p, e))?
         .ok_or_else(|| p.bad(format!("the pair {left} {right} has no open lock on the {} side to close", side_name(which))))?;
     let (first, second, removed) = (close.removed.first.to_string(), close.removed.second.to_string(), close.removed.value);

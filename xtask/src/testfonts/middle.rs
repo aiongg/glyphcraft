@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::model::{Anchor, AnchorInfo, AnchorInfoBox, AxisRule, ColorLabel, Features, Font, LayerAttrs, NumberDef, Snippet};
-use fontcraft_plist::{Dict, Str, Value};
+use glyphcraft_engine::model::{Anchor, AnchorInfo, AnchorInfoBox, AxisRule, ColorLabel, Features, Font, LayerAttrs, NumberDef, Snippet};
+use glyphcraft_plist::{Dict, Str, Value};
 
 use super::draw::{
     Draw, Style, add, add_composite, add_letter, add_letters, add_parts, base_anchors, extra_layer, font, instance, letter, m, poly, push_layer, rect,
@@ -282,7 +282,7 @@ fn m8_f5() -> Built {
             l.anchors.push(Anchor::new("top_special", (l.width / 2.0).round(), s.asc));
         }
     }
-    let mut info = |name: &str, f2: &dyn Fn(&mut fontcraft_engine::model::GlyphInfo)| {
+    let mut info = |name: &str, f2: &dyn Fn(&mut glyphcraft_engine::model::GlyphInfo)| {
         if let Ok(mut g) = f.glyph_mut(name) {
             f2(&mut g.info);
         }
@@ -322,7 +322,7 @@ fn m8_f6() -> Built {
                 if n == "n" {
                     let mut ud = Dict::new();
                     ud.insert("GPOS_Context", Value::String(Str::new("* & o")));
-                    star.info = AnchorInfoBox::new(AnchorInfo { user_data: fontcraft_engine::model::UserData(ud), ..Default::default() });
+                    star.info = AnchorInfoBox::new(AnchorInfo { user_data: glyphcraft_engine::model::UserData(ud), ..Default::default() });
                 }
                 l.anchors.push(star);
             }
@@ -460,7 +460,7 @@ fn m9_f5() -> Built {
     if let Ok(mut g) = f.glyph_mut("O")
         && let Some(l) = g.layer_mut("m02")
     {
-        l.shapes.push(fontcraft_engine::model::Shape::Path(rect(300.0, 300.0, 380.0, 380.0)));
+        l.shapes.push(glyphcraft_engine::model::Shape::Path(rect(300.0, 300.0, 380.0, 380.0)));
     }
     add(&mut f, &styles, "nine.shapes", &[], |s| {
         let mut d = Draw::new(0.0);

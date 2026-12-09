@@ -1,6 +1,6 @@
 # Reference index
 
-Every external source FontCraft is specified from or built on, with its licence and what it is
+Every external source GlyphCraft is specified from or built on, with its licence and what it is
 used for. A source is added here, with its licence checked, **before** it is used
 ([`clean-room.md`](clean-room.md)). "Verified" means the licence file or the page was read on the
 date given; "recalled" means it has not been checked yet and must be before the source is relied on.
@@ -43,7 +43,7 @@ owner, are the substitute, and a row a video confirms becomes `observed` (D13) (
 | glyphsLib | https://github.com/googlefonts/glyphsLib | Apache-2.0 (6.15.0) | **oracle** through fontmake for `.glyphs` sources; its `propagate_all_anchors` is the reference output of the M6 anchor-propagation measure | verified 2026-10-11 |
 | fontbakery | https://github.com/fonttools/fontbakery | Apache-2.0 | the check catalogue behind `docs/spec/21-qa.md` | verified 2026-10-07 |
 | opentypespec 1.9.2 | https://github.com/simoncozens/opentypespec-py | Apache-2.0 | the OpenType tag registry (scripts, languages, features) as data, for the audit's tag checks | verified 2026-10-11 |
-| ttfautohint | https://freetype.org/ttfautohint/ (documentation and command-line help) | FreeType License or GPLv2, at the user's choice | **oracle** for the TrueType autohinter measure (M10), and an optional external program that FontCraft runs on a finished font when the TTFAutohint binary path parameter names one. Its source is never read and it is never linked: the GPL alternative puts the code outside the clean-room rules | from the M10 plan, 2026-10-11 |
+| ttfautohint | https://freetype.org/ttfautohint/ (documentation and command-line help) | FreeType License or GPLv2, at the user's choice | **oracle** for the TrueType autohinter measure (M10), and an optional external program that GlyphCraft runs on a finished font when the TTFAutohint binary path parameter names one. Its source is never read and it is never linked: the GPL alternative puts the code outside the clean-room rules | from the M10 plan, 2026-10-11 |
 
 **Code derived from a reference app's source.** fontc's anchor propagation
 (`fontir/src/propagate_anchors.rs`, in `glyphs-reader/src/` at older commits) says in a comment
@@ -53,9 +53,9 @@ version, and that fontc's version is based on the reference app's original Objec
 which its authors shared with the fontc team privately. Both files are Apache-2.0, but their
 code comes from proprietary source. [`clean-room.md`](clean-room.md) says when such code may be
 ported. The owner decided not to port either file (`docs/plans/M6.md` § 7, question 7):
-FontCraft's anchor propagation is written from the handbook's description and from the oracles'
+GlyphCraft's anchor propagation is written from the handbook's description and from the oracles'
 outputs observed as a black box, and its specification is the M6 propagation measure (equal to
-glyphsLib's `propagate_all_anchors` on every corpus glyph). Nobody working on FontCraft reads the
+glyphsLib's `propagate_all_anchors` on every corpus glyph). Nobody working on GlyphCraft reads the
 two files. fontc's kerning writer (`fontbe/src/features/kern.rs`), its mark writer
 (`fontbe/src/features/marks.rs`), its corner components (`glyphs-reader/src/corner_components.rs`,
 based on glyphsLib's `filters/cornerComponents.py`) and glyphsLib's `cornerComponents.py` carry no
@@ -73,7 +73,7 @@ such note in their headers.
 | designspace 5 | fonttools: `Doc/source/designspaceLib/` | MIT; verified 2026-10-07 |
 | WOFF 1.0, WOFF 2.0 | W3C Recommendations | (recalled) |
 | Unicode Character Database | https://www.unicode.org/ucd/ | Unicode License v3 (verified 2026-10-10, https://www.unicode.org/license.txt); categories, scripts, case mappings, decompositions |
-| Model Context Protocol | https://modelcontextprotocol.io | `fontcraft-mcp` speaks revisions 2025-06-18 and 2024-11-05 (recalled; the sibling apps also accept 2025-03-26, which requires request batches) |
+| Model Context Protocol | https://modelcontextprotocol.io | `glyphcraft-mcp` speaks revisions 2025-06-18 and 2024-11-05 (recalled; the sibling apps also accept 2025-03-26, which requires request batches) |
 
 ## Rust crates
 

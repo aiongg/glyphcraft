@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_model::{NodeKind, Path, Shape};
-use fontcraft_testkit::{oval, rect};
+use glyphcraft_model::{NodeKind, Path, Shape};
+use glyphcraft_testkit::{oval, rect};
 use serde_json::{Value, json};
 
 use super::{FIND, REPLACE};
@@ -237,8 +237,8 @@ fn bad_requests_change_nothing() {
 /// index, and the hint on the square has its ends turned into numbers.
 #[test]
 fn replace_outline_keeps_stem_hints_on_their_paths_past_a_component() {
-    use fontcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
-    use fontcraft_model::Component;
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+    use glyphcraft_model::Component;
     let mut s = Session::with_document();
     add(&mut s, "a", rect(0.0, 0.0, 40.0, 40.0));
     add(&mut s, "i", rect(300.0, 600.0, 340.0, 640.0));

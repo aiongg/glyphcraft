@@ -1,5 +1,5 @@
-//! FontCraft text layout (L2): the text of an Edit View tab or a preview as a list of items, and
-//! the layout of those items. Pure functions over a [`fontcraft_model::Font`]; no I/O. Edit View,
+//! GlyphCraft text layout (L2): the text of an Edit View tab or a preview as a list of items, and
+//! the layout of those items. Pure functions over a [`glyphcraft_model::Font`]; no I/O. Edit View,
 //! the previews, Text Preview, `ui.render` and hit testing use it. Behaviour notes:
 //! `docs/spec/03b-edit-view-display.md` › Text mode and `docs/spec/08-spacing-kerning.md` § 3.2;
 //! rows `text.*`, `kerning.mode*` and `preview.singleLine`.
@@ -16,7 +16,7 @@
 //!
 //! # Layout ([`mod@layout`])
 //! [`layout()`] places every item: advances from the master whose metrics the master shows,
-//! kerning by [`KerningMode`] from [`fontcraft_spacing::kerning::KernIndex`], line breaks, and
+//! kerning by [`KerningMode`] from [`glyphcraft_spacing::kerning::KernIndex`], line breaks, and
 //! wrapping at the line width (after the last space of the line, else before the glyph that
 //! overflows). Left to right runs from x = 0 rightwards; right to left ends each line at x = 0
 //! and runs leftwards in logical order, so the visual order is reversed; top to bottom uses
@@ -116,8 +116,8 @@ pub mod text;
 mod tests;
 
 pub use bidi::Embedding;
-pub use fontcraft_shaping as shaping;
-pub use fontcraft_spacing::kerning::Direction;
+pub use glyphcraft_shaping as shaping;
+pub use glyphcraft_spacing::kerning::Direction;
 pub use layout::{
     DEFAULT_LINE_WIDTH, KerningMode, LENGTH_RANGE, LINE_HEIGHT_PARAM, Layout, LayoutError, Line, MISSING_ADVANCE_RANGE, Options, Placed, item_master,
     kerning_master, layout, line_height,

@@ -1,7 +1,7 @@
 //! The segments of a path with the addresses of their nodes.
 
-use fontcraft_geom::{CubicBez, Line, ParamCurve, Point, QuadBez};
-use fontcraft_model::{Node, NodeKind, Path};
+use glyphcraft_geom::{CubicBez, Line, ParamCurve, Point, QuadBez};
+use glyphcraft_model::{Node, NodeKind, Path};
 
 use crate::geometry::{bounds, dist, usable};
 

@@ -10,7 +10,7 @@
 
 use std::f64::consts::{FRAC_PI_4, FRAC_PI_8};
 
-use fontcraft_geom::{Point, Vec2};
+use glyphcraft_geom::{Point, Vec2};
 
 use super::round_corners::fill_sides;
 use super::{Args, Context, Filter, Item, Param, ParamKind, Slot, Value};

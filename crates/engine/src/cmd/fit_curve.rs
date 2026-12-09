@@ -11,8 +11,8 @@
 
 use std::collections::BTreeSet;
 
-use fontcraft_geom::{Point, Vec2, round_point};
-use fontcraft_model::{Font, LayerParts, NodeKind, Path};
+use glyphcraft_geom::{Point, Vec2, round_point};
+use glyphcraft_model::{Font, LayerParts, NodeKind, Path};
 use serde_json::{Value, json};
 
 use super::common::grid;
@@ -203,7 +203,7 @@ fn range(p: &Params, font: &Font) -> Result<(f64, f64)> {
 /// The range the font's `Fit Curve Panel Settings` parameter sets, held to 1..100 and ordered;
 /// `None` when the font has no such parameter or it is not two numbers.
 pub fn font_range(font: &Font) -> Option<(f64, f64)> {
-    use fontcraft_model::plist::Value as Plist;
+    use glyphcraft_model::plist::Value as Plist;
     let v = font.info.params.get(RANGE_PARAMETER)?;
     let numbers: Vec<f64> = match v {
         Plist::String(_) => v.as_str()?.split(',').filter_map(|s| s.trim().parse::<f64>().ok()).collect(),

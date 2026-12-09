@@ -18,7 +18,7 @@
 
 use std::collections::HashSet;
 
-use fontcraft_plist::{Array, Dict, Num, Number, Spacing, Str, Value};
+use glyphcraft_plist::{Array, Dict, Num, Number, Spacing, Str, Value};
 
 use crate::ufo::patch;
 

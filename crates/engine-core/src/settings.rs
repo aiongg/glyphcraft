@@ -3,7 +3,7 @@
 //! and recent documents live).
 //!
 //! Two kinds of id:
-//! - **Live settings** ([`SETTINGS`]): ids of `[[setting]]` rows that FontCraft implements, each
+//! - **Live settings** ([`SETTINGS`]): ids of `[[setting]]` rows that GlyphCraft implements, each
 //!   with a kind that `settings.set` checks and a default that `settings.get` returns while
 //!   nothing is stored.
 //! - **Reserved ids** ([`Reserved`]): structured data that belongs to other commands (filters,
@@ -104,7 +104,7 @@ pub struct SettingDef {
     pub default: DefaultValue,
 }
 
-/// The settings FontCraft implements. Add a row here when its `[[setting]]` row's behaviour
+/// The settings GlyphCraft implements. Add a row here when its `[[setting]]` row's behaviour
 /// lands; the test `live_settings_have_rows` checks that the row exists.
 pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "addons.alternatePluginRepos", kind: Kind::Text, default: DefaultValue::Text("") },
@@ -206,7 +206,7 @@ impl Reserved {
             Reserved::ChooserPicks => "start.chooserPicks",
             Reserved::SampleStrings => "sampleStrings.groups",
             Reserved::AuditProfiles => "audit.userProfiles",
-            Reserved::ExportProfiles => fontcraft_model::fc_keys::EXPORT_PROFILES,
+            Reserved::ExportProfiles => glyphcraft_model::fc_keys::EXPORT_PROFILES,
             Reserved::TrustedDevices => "sharing.trustedDevices",
             Reserved::ShownReporters => "view.shownReporters",
             Reserved::ExportSettings => "export.keptSettings",
@@ -475,7 +475,7 @@ impl UserSettings {
 
     /// Reads a settings file. The file as a whole must be well-formed and within the limits;
     /// single entries that are not are dropped and reported, so one bad value does not lose the
-    /// others. Ids FontCraft does not know are kept as they are (a newer version's settings
+    /// others. Ids GlyphCraft does not know are kept as they are (a newer version's settings
     /// survive a session of an older one).
     pub fn from_json(bytes: &[u8]) -> Result<(UserSettings, Vec<String>), SettingsError> {
         if bytes.len() > MAX_FILE_BYTES {
@@ -485,7 +485,7 @@ impl UserSettings {
         let Some(obj) = file.as_object() else { return Err(SettingsError::File(format!("expected an object, found {}", kind_of(&file)))) };
         match obj.get("version").and_then(Value::as_u64) {
             Some(v) if v <= FILE_VERSION => {}
-            Some(v) => return Err(SettingsError::File(format!("version {v} is newer than this FontCraft reads ({FILE_VERSION})"))),
+            Some(v) => return Err(SettingsError::File(format!("version {v} is newer than this GlyphCraft reads ({FILE_VERSION})"))),
             None => return Err(SettingsError::File("it has no version".into())),
         }
         let entries = match obj.get("settings") {

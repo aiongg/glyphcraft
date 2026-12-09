@@ -8,7 +8,7 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_model::{Font, KernFirst, KernTable, MasterKerning, side_group};
+use glyphcraft_model::{Font, KernFirst, KernTable, MasterKerning, side_group};
 
 use super::sides::{GroupSide, Side, facing};
 use super::{Direction, Position};

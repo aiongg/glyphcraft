@@ -35,8 +35,8 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use fontcraft_imagery::Rgba8;
-use fontcraft_model::{MAX_COORDINATE, Path};
+use glyphcraft_imagery::Rgba8;
+use glyphcraft_model::{MAX_COORDINATE, Path};
 
 mod cache;
 mod content;
@@ -254,7 +254,7 @@ pub fn read_pdf(data: &[u8], placement: Placement) -> Result<PdfOutlines, PdfErr
 }
 
 /// The first page of a PDF drawn at `pixels_per_point` (at most 16), with no more than
-/// `max_pixels` pixels (itself capped at the image limit of `fontcraft_imagery`); a page that
+/// `max_pixels` pixels (itself capped at the image limit of `glyphcraft_imagery`); a page that
 /// would be larger is drawn at a lower resolution.
 pub fn render_pdf(data: &[u8], pixels_per_point: f64, max_pixels: u64) -> Result<PdfRaster, PdfError> {
     let page = cache::first_page(data)?;

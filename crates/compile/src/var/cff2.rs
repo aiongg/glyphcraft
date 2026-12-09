@@ -3,7 +3,7 @@
 //! Rows: `compile.cff2VariableBuild`, `compile.cff2CompanionTables`.
 //!
 //! Each glyph's cubic sources become blended charstrings for
-//! [`fontcraft_cff::cff2::write_cff2`]: the sources' coordinates are rounded to whole units, as
+//! [`glyphcraft_cff::cff2::write_cff2`]: the sources' coordinates are rounded to whole units, as
 //! fontmake rounds its CFF masters, and the deltas come from the glyph's variation model with
 //! fontTools' tolerance of 0.01 unit, so intermediate sources can give fractional deltas. Glyphs
 //! with the same sources share a region list; list 0 is the masters' model, which the Private
@@ -18,7 +18,7 @@
 //! Hints: per source, the hints a static CFF export of its master writes: manual PostScript
 //! hints resolved through node links on the source's layer (an intermediate layer uses its own
 //! hints, else its master's), else the autohinter's when Autohint is on. They are merged into
-//! one structure as fontTools merges hinted masters ([`fontcraft_cff::cff2::shared_hints`]), with
+//! one structure as fontTools merges hinted masters ([`glyphcraft_cff::cff2::shared_hints`]), with
 //! the stem edges and widths blended over the glyph's model, intermediate and alternate sources
 //! included. Flex is dropped, as the merge draws it as two curves. When every source of a
 //! varying glyph is autohinted, the sources are hinted together ([`autohinted_together`]): the
@@ -30,13 +30,13 @@
 
 use std::collections::HashMap;
 
-use fontcraft_autohint::{FdDict, GlyphHints};
-use fontcraft_cff::cff2::{Blend, BlendOp, BlendStem, Cff2Built, Cff2Font, Cff2Glyph, Cff2Hints, Cff2Private, RegionAxis};
-use fontcraft_cff::{CharstringHints, Number, PathOp, PrivateDict, StemHint};
-use fontcraft_geom::BezPath;
-use fontcraft_geom::variation::{Region, VariationModel};
-use fontcraft_hinting::HintSettings;
-use fontcraft_model::{Font, Resolved, Target};
+use glyphcraft_autohint::{FdDict, GlyphHints};
+use glyphcraft_cff::cff2::{Blend, BlendOp, BlendStem, Cff2Built, Cff2Font, Cff2Glyph, Cff2Hints, Cff2Private, RegionAxis};
+use glyphcraft_cff::{CharstringHints, Number, PathOp, PrivateDict, StemHint};
+use glyphcraft_geom::BezPath;
+use glyphcraft_geom::variation::{Region, VariationModel};
+use glyphcraft_hinting::HintSettings;
+use glyphcraft_model::{Font, Resolved, Target};
 
 use super::Source;
 use super::gvar::Models;
@@ -151,8 +151,8 @@ fn plan<'c>(ctx: &'c HintContext<'_>, layer: Option<&SourceLayer>, name: &str, p
 }
 
 /// The autohinter's options for a CFF2 glyph: no flex, which a CFF2 merge draws as two curves.
-fn cff2_autohint_options() -> fontcraft_autohint::Options {
-    fontcraft_autohint::Options { no_flex: true, ..fontcraft_autohint::Options::default() }
+fn cff2_autohint_options() -> glyphcraft_autohint::Options {
+    glyphcraft_autohint::Options { no_flex: true, ..glyphcraft_autohint::Options::default() }
 }
 
 /// What hinting every source of a glyph together gave.
@@ -169,23 +169,23 @@ enum Together {
 /// The autohinter run on every source of glyph `name` at once (`paths`, the origin first, one
 /// dictionary each): the origin decides the stems and masks, and each other source gets the
 /// same stems, found on its own outline by point correspondence, in the same order
-/// ([`fontcraft_autohint::hint_masters`]). The paths are hinted as drawn, coordinates rounded,
+/// ([`glyphcraft_autohint::hint_masters`]). The paths are hinted as drawn, coordinates rounded,
 /// so masks name their steps directly.
 fn autohinted_together(
     name: &str,
     paths: &[Vec<PathOp>],
     dicts: &[&FdDict],
-    options: &fontcraft_autohint::Options,
+    options: &glyphcraft_autohint::Options,
     warnings: &mut Vec<String>,
 ) -> Together {
     let rounded: Vec<Vec<PathOp>> = paths.iter().map(|p| p.iter().map(round_op).collect()).collect();
     let drawn: Vec<(Vec<BezPath>, Vec<usize>)> = rounded.iter().map(|p| crate::cff_hints::contours(p)).collect();
-    let inputs: Vec<fontcraft_autohint::HintInput> = drawn
+    let inputs: Vec<glyphcraft_autohint::HintInput> = drawn
         .iter()
         .zip(dicts)
-        .map(|((contours, _), dict)| fontcraft_autohint::HintInput { name, contours, without_overlap: None, dict, options })
+        .map(|((contours, _), dict)| glyphcraft_autohint::HintInput { name, contours, without_overlap: None, dict, options })
         .collect();
-    let results = match fontcraft_autohint::hint_masters(&inputs) {
+    let results = match glyphcraft_autohint::hint_masters(&inputs) {
         Ok(r) => r,
         Err(e) => return Together::Incompatible(e.to_string()),
     };
@@ -196,7 +196,7 @@ fn autohinted_together(
     for ((hints, (_, starts)), path) in results.iter().zip(&drawn).zip(&rounded) {
         let mut h = crate::cff_hints::charstring_hints(hints, starts, path.len());
         h.flex.clear();
-        let writable = |s: &[StemHint]| fontcraft_cff::writable_stems(s, crate::cff::ROUND_TOLERANCE).into_iter().all(|ok| ok);
+        let writable = |s: &[StemHint]| glyphcraft_cff::writable_stems(s, crate::cff::ROUND_TOLERANCE).into_iter().all(|ok| ok);
         let checked = h.validate(name, path).map_err(|e| e.to_string()).and_then(|()| {
             if writable(&h.h_stems) && writable(&h.v_stems) { Ok(()) } else { Err("a stem lies beyond the numbers a charstring can hold".into()) }
         });
@@ -217,9 +217,9 @@ pub fn autohint_masters(
     name: &str,
     paths: &[Vec<PathOp>],
     dicts: &[&FdDict],
-    options: &fontcraft_autohint::Options,
+    options: &glyphcraft_autohint::Options,
 ) -> Result<Option<Vec<CharstringHints>>, String> {
-    let options = fontcraft_autohint::Options { no_flex: true, ..options.clone() };
+    let options = glyphcraft_autohint::Options { no_flex: true, ..options.clone() };
     let mut notes = Vec::new();
     match autohinted_together(name, paths, dicts, &options, &mut notes) {
         Together::Hinted(list) => Ok(Some(list)),
@@ -310,7 +310,7 @@ fn glyph_hints(
         ));
         return Ok(None);
     };
-    let shared = match fontcraft_cff::cff2::shared_hints(&list, crate::cff::ROUND_TOLERANCE) {
+    let shared = match glyphcraft_cff::cff2::shared_hints(&list, crate::cff::ROUND_TOLERANCE) {
         Ok(s) => s,
         Err(e) => {
             warnings.push(format!(
@@ -502,7 +502,7 @@ fn private(model: &VariationModel, masters: &[MasterPrivate], warnings: &mut Vec
         let lists: Vec<&Vec<Number>> = masters.iter().map(|(_, p)| get(p)).collect();
         let len = get(origin).len();
         // A varying list is one blend of every value, which must fit the operand stack.
-        let fits = len.saturating_mul(model.regions().len()).saturating_add(1) <= fontcraft_cff::cff2::MAX_STACK;
+        let fits = len.saturating_mul(model.regions().len()).saturating_add(1) <= glyphcraft_cff::cff2::MAX_STACK;
         if !fits {
             warnings.push(format!("{what}: the font has too many masters to vary it, so the origin's values are written for every location"));
             return Ok(get(origin).iter().map(|n| Blend::fixed(number(n))).collect());
@@ -614,7 +614,7 @@ pub fn cff2_font(
 /// The `CFF2` table of `font`, with a warning for each glyph written without its hints because a
 /// stem's blend does not fit the operand stack.
 pub fn write(font: &Cff2Font, warnings: &mut Vec<String>) -> Result<Cff2Built, CompileError> {
-    let built = fontcraft_cff::cff2::write_cff2(font).map_err(|e| CompileError::Table { table: "CFF2", message: e.to_string() })?;
+    let built = glyphcraft_cff::cff2::write_cff2(font).map_err(|e| CompileError::Table { table: "CFF2", message: e.to_string() })?;
     for name in &built.unhinted {
         warnings.push(format!(
             "glyph `{name}`: its PostScript hints vary over more regions than a CFF2 charstring can hold at once, so it was exported without hints"

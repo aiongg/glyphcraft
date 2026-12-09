@@ -22,13 +22,13 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use fontcraft_color::export::{ColorGlyph, ColrPlan, ColrVersion};
-use fontcraft_color::paint::{ColorLine, ColorRef, Paint, PaintVariation, colr_glyph_refs, is_solid_stack, numbered_shape_refs};
-use fontcraft_color::palette::FOREGROUND_INDEX;
-use fontcraft_color::{MAX_PAINT_DEPTH, MAX_PALETTE_ROWS, Rgba};
-use fontcraft_geom::variation::VariationModel;
-use fontcraft_geom::{Affine, Rect, Shape as _};
-use fontcraft_model::{Extend, Font, MAX_COMPONENT_DEPTH};
+use glyphcraft_color::export::{ColorGlyph, ColrPlan, ColrVersion};
+use glyphcraft_color::paint::{ColorLine, ColorRef, Paint, PaintVariation, colr_glyph_refs, is_solid_stack, numbered_shape_refs};
+use glyphcraft_color::palette::FOREGROUND_INDEX;
+use glyphcraft_color::{MAX_PAINT_DEPTH, MAX_PALETTE_ROWS, Rgba};
+use glyphcraft_geom::variation::VariationModel;
+use glyphcraft_geom::{Affine, Rect, Shape as _};
+use glyphcraft_model::{Extend, Font, MAX_COMPONENT_DEPTH};
 use write_fonts::tables::colr::{
     Affine2x3, BaseGlyph, BaseGlyphList, BaseGlyphPaint, Clip, ClipBox, ClipList, ColorLine as WColorLine, ColorStop as WColorStop, Colr,
     Extend as WExtend, Layer, Paint as WPaint, VarColorLine, VarColorStop,

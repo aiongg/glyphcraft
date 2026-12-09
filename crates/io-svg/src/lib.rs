@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_model::MAX_COORDINATE;
+use glyphcraft_model::MAX_COORDINATE;
 
 pub mod clipboard;
 pub mod eps;

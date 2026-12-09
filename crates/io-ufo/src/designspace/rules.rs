@@ -20,9 +20,9 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_model::{AxisRule, Family, Font, Glyph, GlyphTable, KernFirst, Layer, MasterKerning, Shape};
-use fontcraft_plist::xml::{Element, Node as XNode};
-use fontcraft_plist::{Str, Value};
+use glyphcraft_model::{AxisRule, Family, Font, Glyph, GlyphTable, KernFirst, Layer, MasterKerning, Shape};
+use glyphcraft_plist::xml::{Element, Node as XNode};
+use glyphcraft_plist::{Str, Value};
 
 use super::{MAX_ITEMS, int_or_float, number};
 use crate::{Result, UfoError, ufo};
@@ -426,7 +426,7 @@ fn box_of(rules: &[AxisRule], axes: &[DsAxis]) -> BoxOf {
 
 /// A number as Python's `str` writes it in a rule's name: whole numbers without a fraction.
 fn py_number(v: f64) -> String {
-    match fontcraft_model::axes::whole(v) {
+    match glyphcraft_model::axes::whole(v) {
         Some(i) => i.to_string(),
         None => format!("{v}"),
     }
@@ -714,7 +714,7 @@ pub(crate) fn lower(font: &Font) -> Result<Lowered<'_>> {
             }
             // A font that states `GDEF` classes gets one for the new glyph by glyphsLib's rule.
             if g.info.opentype_category.is_some() {
-                let origin = fontcraft_model::axes::origin(font).map(|m| m.id.as_str());
+                let origin = glyphcraft_model::axes::origin(font).map(|m| m.id.as_str());
                 let l = layers.iter().find(|l| Some(l.master.as_str()) == origin).or(layers.first());
                 b.info.opentype_category = l.and_then(|l| opentype_category(g, l));
             }

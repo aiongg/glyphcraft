@@ -4,8 +4,8 @@
 //! refusals change nothing.
 //!
 //! The corpus measure runs with
-//! `cargo test --release -p fontcraft-engine --test engine kerning_audit:: -- --ignored --nocapture`.
-//! `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
+//! `cargo test --release -p glyphcraft-engine --test engine kerning_audit:: -- --ignored --nocapture`.
+//! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -14,12 +14,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Font, KernGroups, Layer};
-use fontcraft_spacing::kerning::pairs::stored_pairs;
-use fontcraft_spacing::kerning::{Direction, KernIndex, Position, Side, facing};
-use fontcraft_spacing::metrics_source;
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Font, KernGroups, Layer};
+use glyphcraft_spacing::kerning::pairs::stored_pairs;
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side, facing};
+use glyphcraft_spacing::metrics_source;
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -223,7 +223,7 @@ fn kerning_audit_and_match_refuse_hostile_pair_counts() {
 }
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 /// Glyph ids a side stands for at `position`.

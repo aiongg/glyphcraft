@@ -19,10 +19,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_color::export::SbixPlan;
-use fontcraft_color::strike::{self, SBIX_PPI, StrikeGlyph};
-use fontcraft_color::{AssetStore, MAX_STRIKES};
-use fontcraft_imagery::{ImageFormat, MAX_PIXELS, decode_rgba, sniff, to_png};
+use glyphcraft_color::export::SbixPlan;
+use glyphcraft_color::strike::{self, SBIX_PPI, StrikeGlyph};
+use glyphcraft_color::{AssetStore, MAX_STRIKES};
+use glyphcraft_imagery::{ImageFormat, MAX_PIXELS, decode_rgba, sniff, to_png};
 
 use super::GlyphOrder;
 use crate::CompileError;
@@ -218,10 +218,10 @@ fn write(strikes: &[(u16, Vec<Record>)], num_glyphs: usize) -> Result<Vec<u8>, C
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use fontcraft_color::layers::with_kind;
-    use fontcraft_color::{ColorLayerKind, MemoryAssets};
-    use fontcraft_imagery::Rgba8;
-    use fontcraft_model::{Font, Image, Layer, LayerAttrs, ResolvedGlyph, Transform};
+    use glyphcraft_color::layers::with_kind;
+    use glyphcraft_color::{ColorLayerKind, MemoryAssets};
+    use glyphcraft_imagery::Rgba8;
+    use glyphcraft_model::{Font, Image, Layer, LayerAttrs, ResolvedGlyph, Transform};
     use read_fonts::FontData;
     use read_fonts::tables::sbix::Sbix;
     use read_fonts::types::{GlyphId, Tag};
@@ -352,7 +352,7 @@ pub(crate) mod tests {
             image: "far.png".into(),
             placement: Transform::Decomposed { pos: (1.0e9, 0.0), scale: (1.0, 1.0), angle: 0.0, slant: (0.0, 0.0) },
         };
-        let plan = SbixPlan { strikes: vec![fontcraft_color::Strike { ppem: 1000, glyphs: vec![far] }] };
+        let plan = SbixPlan { strikes: vec![glyphcraft_color::Strike { ppem: 1000, glyphs: vec![far] }] };
 
         assert!(matches!(build(&plan, &order, &assets, 0, &mut Vec::new()), Err(CompileError::Table { table: "sbix", .. })));
 

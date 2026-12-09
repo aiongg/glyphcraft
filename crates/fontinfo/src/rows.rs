@@ -1,7 +1,7 @@
 //! Font Info rows and their clipboard text.
 //!
 //! A row is one General field or one custom parameter of the font, a master or an instance.
-//! Copy writes the selected rows as JSON (what FontCraft pastes) and as property-list text (what
+//! Copy writes the selected rows as JSON (what GlyphCraft pastes) and as property-list text (what
 //! the reference app's clipboard holds); paste reads either. Pasting replaces rows with the same
 //! key, appends, or skips them ([`PasteMode`]). At most [`crate::MAX_ROWS`] rows and
 //! [`crate::MAX_ROWS_BYTES`] of text.
@@ -9,9 +9,9 @@
 //! Rows: `font.info.copyRows`, `font.info.pasteRows` (M7.3); the Font Info window's Copy and
 //! Paste (M7.15).
 
-use fontcraft_model::{DEFAULT_LANGUAGE, Extra, Font, Localized, Params, Properties, PropertyValue, StyleClass};
-use fontcraft_plist::openstep::{self, Dialect};
-use fontcraft_plist::{Array, Dict, Num, Number, Str, Value};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Font, Localized, Params, Properties, PropertyValue, StyleClass};
+use glyphcraft_plist::openstep::{self, Dialect};
+use glyphcraft_plist::{Array, Dict, Num, Number, Str, Value};
 use serde_json::{Value as Json, json};
 
 use crate::error::{RowsError, ValueError};
@@ -198,10 +198,10 @@ const JSON_VERSION: u64 = 1;
 /// Longest key (property key or parameter name) of one row, in bytes.
 const MAX_KEY_BYTES: usize = 1_024;
 
-/// The rows as JSON text: `{"fontcraftRows": 1, "rows": [{scope, kind, key, value, enabled}]}`.
+/// The rows as JSON text: `{"glyphcraftRows": 1, "rows": [{scope, kind, key, value, enabled}]}`.
 pub fn to_json(rows: &[Row]) -> String {
     let rows: Vec<Json> = rows.iter().take(crate::MAX_ROWS).map(row_json).collect();
-    json!({"fontcraftRows": JSON_VERSION, "rows": rows}).to_string()
+    json!({"glyphcraftRows": JSON_VERSION, "rows": rows}).to_string()
 }
 
 /// One row as JSON. A field's value is its text, its number, or `[{language, value}]` in order;
@@ -245,10 +245,10 @@ pub fn from_json(text: &str) -> Result<Vec<Row>, RowsError> {
 pub fn from_json_value(json: &Json) -> Result<Vec<Row>, RowsError> {
     let list = match json {
         Json::Array(list) => list,
-        Json::Object(map) => match (map.get("fontcraftRows").and_then(Json::as_u64), map.get("rows")) {
+        Json::Object(map) => match (map.get("glyphcraftRows").and_then(Json::as_u64), map.get("rows")) {
             (Some(JSON_VERSION), Some(Json::Array(list))) => list,
             (Some(v), Some(_)) if v != JSON_VERSION => return Err(RowsError::NotRows(format!("row format version {v} is not known"))),
-            _ => return Err(RowsError::NotRows("expected `fontcraftRows` and a `rows` list".into())),
+            _ => return Err(RowsError::NotRows("expected `glyphcraftRows` and a `rows` list".into())),
         },
         _ => return Err(RowsError::NotRows("expected a list of rows".into())),
     };
@@ -386,7 +386,7 @@ fn row_from_plist(item: &Value) -> Result<Row, RowsError> {
         let key = row_key(name.as_str())?;
         let value = d.get("value").cloned().ok_or_else(|| bad("a parameter row has a `value`"))?;
         crate::value::check_limits(&key, &value)?;
-        let enabled = !d.get("disabled").and_then(fontcraft_model::param_flag).unwrap_or(false);
+        let enabled = !d.get("disabled").and_then(glyphcraft_model::param_flag).unwrap_or(false);
         return Ok(Row { scope: Scope::Font, kind: RowKind::Param, key, value, enabled });
     }
     let key = row_key(d.get("key").and_then(Value::as_str))?;
@@ -427,7 +427,7 @@ mod tests {
         let mut font = Font::new("Rows");
         let info = std::sync::Arc::make_mut(&mut font.info);
         info.properties.set("designerURL", "https://example.com", false);
-        info.properties.0.push(fontcraft_model::Property {
+        info.properties.0.push(glyphcraft_model::Property {
             key: "familyNames".into(),
             value: PropertyValue::Localized(vec![
                 Localized { language: "dflt".into(), value: "Rows".into(), extra: Extra::new() },
@@ -456,7 +456,7 @@ mod tests {
             Row { scope: Scope::Font, kind: RowKind::Field, key: "unitsPerEm".into(), value: Value::Number(Number::int(2048)), enabled: true },
         ];
         assert_eq!(from_text(&to_json(&rows)).unwrap(), rows);
-        assert!(from_json(r#"{"fontcraftRows": 9, "rows": []}"#).is_err());
-        assert!(from_json(r#"{"fontcraftRows": 1, "rows": [{"kind": "field", "key": "", "value": "x"}]}"#).is_err());
+        assert!(from_json(r#"{"glyphcraftRows": 9, "rows": []}"#).is_err());
+        assert!(from_json(r#"{"glyphcraftRows": 1, "rows": [{"kind": "field", "key": "", "value": "x"}]}"#).is_err());
     }
 }

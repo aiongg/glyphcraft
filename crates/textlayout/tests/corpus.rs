@@ -1,20 +1,20 @@
 //! Display strings of the corpus sources read and write back unchanged, and the layout speed
 //! measure of `docs/plans/M5.md` § 5 on Inter Roman:
-//! `cargo test --release -p fontcraft-textlayout --test corpus -- --ignored --nocapture`.
+//! `cargo test --release -p glyphcraft-textlayout --test corpus -- --ignored --nocapture`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use fontcraft_model::Font;
-use fontcraft_spacing::kerning::KernIndex;
-use fontcraft_textlayout::{MAX_PREVIEW_ITEMS, Options, Text, layout, parse};
+use glyphcraft_model::Font;
+use glyphcraft_spacing::kerning::KernIndex;
+use glyphcraft_textlayout::{MAX_PREVIEW_ITEMS, Options, Text, layout, parse};
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus")
 }
 
-fn read_tree(dir: &Path, root: &Path, out: &mut fontcraft_io_glyphs::Files) {
+fn read_tree(dir: &Path, root: &Path, out: &mut glyphcraft_io_glyphs::Files) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -26,9 +26,9 @@ fn read_tree(dir: &Path, root: &Path, out: &mut fontcraft_io_glyphs::Files) {
 }
 
 fn read_package(dir: &Path) -> Option<Font> {
-    let mut files = fontcraft_io_glyphs::Files::new();
+    let mut files = glyphcraft_io_glyphs::Files::new();
     read_tree(dir, dir, &mut files);
-    fontcraft_io_glyphs::read_package(&files).ok()
+    glyphcraft_io_glyphs::read_package(&files).ok()
 }
 
 /// Sources that store display strings: `.glyphs` files naming `DisplayStrings` and packages
@@ -60,7 +60,7 @@ fn corpus_display_strings_round_trip() {
     paths.sort();
     let (mut strings, mut fonts) = (0, 0);
     for path in &paths {
-        let font = if path.is_dir() { read_package(path) } else { fontcraft_io_glyphs::read(&std::fs::read_to_string(path).unwrap()).ok() };
+        let font = if path.is_dir() { read_package(path) } else { glyphcraft_io_glyphs::read(&std::fs::read_to_string(path).unwrap()).ok() };
         let Some(font) = font else { continue };
         fonts += usize::from(!font.display_strings.is_empty());
         for s in font.display_strings.iter() {
@@ -88,7 +88,7 @@ fn inter_layout_speed() {
     let index = KernIndex::new(&font);
     let build = t.elapsed();
 
-    let tab: String = sample.chars().cycle().take(fontcraft_textlayout::MAX_ITEMS).collect();
+    let tab: String = sample.chars().cycle().take(glyphcraft_textlayout::MAX_ITEMS).collect();
     let tab = Text::from_display_string(&font, &tab).unwrap();
     let options = Options { index: Some(&index), ..Options::default() };
     let mut best = f64::MAX;

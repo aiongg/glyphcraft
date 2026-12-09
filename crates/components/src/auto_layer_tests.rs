@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::fc_keys::ANCHOR_EXPRESSIONS;
-use fontcraft_model::plist::{Dict, Str, Value};
-use fontcraft_model::{Anchor, Font, Glyph, GlyphTable, Layer, Shape, metric};
+use glyphcraft_model::fc_keys::ANCHOR_EXPRESSIONS;
+use glyphcraft_model::plist::{Dict, Str, Value};
+use glyphcraft_model::{Anchor, Font, Glyph, GlyphTable, Layer, Shape, metric};
 
 use crate::auto_layer::{AutoRecipe, parse_auto_recipe, set_layer_recipe};
 use crate::expressions::{AnchorExpressions, anchor_expressions, evaluate_glyphs, follow_changes, set_anchor_expressions};

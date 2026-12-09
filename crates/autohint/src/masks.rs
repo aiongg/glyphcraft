@@ -574,7 +574,7 @@ impl DimHinter<'_> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_geom::BezPath;
+    use glyphcraft_geom::BezPath;
 
     use super::*;
     use crate::Options;

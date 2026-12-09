@@ -5,8 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_geom::Point;
-use fontcraft_model::{Font, Glyph, Layer};
+use glyphcraft_geom::Point;
+use glyphcraft_model::{Font, Glyph, Layer};
 use serde::Serialize;
 
 use crate::Severity;

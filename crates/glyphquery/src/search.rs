@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::predicate::Pattern;
 use crate::{MAX_SEARCH_BYTES, QueryError, fail};
-use fontcraft_model::Glyph;
+use glyphcraft_model::Glyph;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

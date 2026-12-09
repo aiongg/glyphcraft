@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Dict, Number, Str, Value, openstep::parse_value};
-use fontcraft_model::{Component, Font, Node, NodeKind, Param, Path, Shape, Transform, UserData};
+use glyphcraft_model::plist::{Dict, Number, Str, Value, openstep::parse_value};
+use glyphcraft_model::{Component, Font, Node, NodeKind, Param, Path, Shape, Transform, UserData};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
@@ -164,7 +164,7 @@ fn the_decompose_components_parameter_and_option_decompose_every_composite() {
 
 #[test]
 fn the_decompose_glyphs_parameter_decomposes_the_listed_glyphs_only() {
-    let list = Value::Array(fontcraft_model::plist::Array {
+    let list = Value::Array(glyphcraft_model::plist::Array {
         items: vec![Value::String(Str::from("B")), Value::String(Str::from("D"))],
         ..Default::default()
     });
@@ -293,7 +293,7 @@ fn invisible_open_corners_are_erased_where_the_source_asks() {
     assert!(drawn(&build(&large, ComponentOptions::default()), "A").contains(&(250.0, 100.0)));
 
     // A UFO keeps them unless its filter list names the filter, for the glyphs it names.
-    f.source.format = fontcraft_model::SourceFormat::Ufo;
+    f.source.format = glyphcraft_model::SourceFormat::Ufo;
     assert_eq!(ears(&f, ComponentOptions::default()), (true, true));
     assert_eq!(ears(&f, ComponentOptions { erase_open_corners: Some(true), ..Default::default() }), (false, false));
     master_filters(&mut f, "({name = eraseOpenCorners; namespace = \"glyphsLib.filters\"; pre = 1;})");
@@ -301,7 +301,7 @@ fn invisible_open_corners_are_erased_where_the_source_asks() {
     master_filters(&mut f, "({name = eraseOpenCorners; namespace = \"glyphsLib.filters\"; pre = 1; exclude = (A);})");
     assert_eq!(ears(&f, ComponentOptions::default()), (true, true));
     // In a .glyphs source a filter list without the filter turns it off.
-    f.source.format = fontcraft_model::SourceFormat::Glyphs;
+    f.source.format = glyphcraft_model::SourceFormat::Glyphs;
     master_filters(&mut f, "({name = flattenComponents;})");
     assert!(ears(&f, ComponentOptions::default()).0);
 }

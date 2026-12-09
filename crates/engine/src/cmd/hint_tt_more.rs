@@ -1,5 +1,5 @@
 //! TrueType Shift, Interpolate and Delta instructions, deleting, removing and listing
-//! instructions, validated against the touched state (`fontcraft_hinting::TouchedState`).
+//! instructions, validated against the touched state (`glyphcraft_hinting::TouchedState`).
 //!
 //! Rows: `hint.tt.shiftPoints`, `hint.tt.interpolate`, `hint.tt.addDelta`, `hint.tt.setDeltas`,
 //! `hint.tt.moveInstruction`, `hint.tt.deleteInstructions`, `hint.tt.removeHints`, `hint.tt.listInstructions`,
@@ -15,13 +15,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_hinting::settings::main_master;
-use fontcraft_hinting::tt::delta_column_key;
-use fontcraft_hinting::{
+use glyphcraft_hinting::settings::main_master;
+use glyphcraft_hinting::tt::delta_column_key;
+use glyphcraft_hinting::{
     DeltaDir, Deltas, Direction, MAX_DELTA_COLUMNS, MAX_DELTA_PPM, Rounding, StemRef, TouchedState, TtInstruction, TtKind, TtPoint, ZoneRef,
     set_tt_instructions, unmet_needs,
 };
-use fontcraft_model::{Font, Layer};
+use glyphcraft_model::{Font, Layer};
 use serde_json::{Map, Value, json};
 
 use super::hint_tt::{
@@ -474,7 +474,7 @@ fn remove_hints(s: &mut Session, v: &Value) -> Result<Value> {
     let mut removed = 0usize;
     for name in names {
         let target = Targets::new(p.command(), name.clone(), Some(layer.clone()));
-        let count = fontcraft_hinting::tt_instructions(target.resolve(font)?.layer).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?.len();
+        let count = glyphcraft_hinting::tt_instructions(target.resolve(font)?.layer).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?.len();
         if count > 0 {
             removed = removed.saturating_add(count);
             targets.push((name, target));

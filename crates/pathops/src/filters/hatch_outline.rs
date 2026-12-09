@@ -14,7 +14,7 @@
 //!
 //! Open paths and single-node paths of the input stay as they are, after the hatching.
 
-use fontcraft_geom::{Point, Rect, Vec2};
+use glyphcraft_geom::{Point, Rect, Vec2};
 
 use super::{Args, Context, Filter, Input, Item, Param, ParamKind, Slot, Value};
 use crate::contour::{Contour, Node, NodeKind, Piece, Ring, round_to_grid};

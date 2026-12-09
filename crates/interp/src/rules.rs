@@ -10,7 +10,7 @@
 //! [`crate::MAX_RANGE_SETS`] distinct sets. Static instances use the alternate layers of the set
 //! that contains their location; when several do, the most specific one (smallest box) wins.
 
-use fontcraft_model::AxisRule;
+use glyphcraft_model::AxisRule;
 
 use crate::designspace::{Designspace, Location};
 use crate::overlay::RegionBox;

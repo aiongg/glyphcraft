@@ -7,7 +7,7 @@
 //! rectangle per flattened segment and a small octagon at each vertex (round joins and caps,
 //! approximately); the page is a template to draw over, not a proof.
 
-use fontcraft_imagery::{MAX_PIXELS, MAX_SIDE, Rgba8};
+use glyphcraft_imagery::{MAX_PIXELS, MAX_SIDE, Rgba8};
 
 use crate::content::{FillRule, PageDrawing, Painted, Pt, Seg};
 use crate::outline::bounds;

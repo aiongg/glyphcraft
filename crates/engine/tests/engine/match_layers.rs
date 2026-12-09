@@ -2,16 +2,16 @@
 //! commands "in All Masters" (M3.52) on a glyph built in code, and the corpus measures: a node added and deleted again
 //! on the default master of every compatible glyph, and nodes added at random places in all masters.
 //!
-//! Measure: `cargo test --release -p fontcraft-engine --test engine match_layers:: -- --ignored --nocapture`.
-//! `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
+//! Measure: `cargo test --release -p glyphcraft-engine --test engine match_layers:: -- --ignored --nocapture`.
+//! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -242,7 +242,7 @@ fn an_edit_one_master_cannot_take_is_refused_whole() {
     s.edit("Anchors", |font| {
         let mut g = font.glyph_mut("a")?;
         for l in g.layers.iter_mut().filter(|l| l.id != "brace") {
-            l.anchors.push(fontcraft_model::Anchor::new("top", 10.0, 700.0));
+            l.anchors.push(glyphcraft_model::Anchor::new("top", 10.0, 700.0));
         }
         Ok(())
     })
@@ -256,7 +256,7 @@ fn an_edit_one_master_cannot_take_is_refused_whole() {
 // ── Corpus measure ──────────────────────────────────────────────────────────────────────────────
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| FsPath::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| FsPath::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 fn incompatible(s: &mut Session, glyphs: &[String]) -> Vec<String> {

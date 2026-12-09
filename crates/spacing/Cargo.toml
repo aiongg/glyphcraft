@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-spacing"
-description = "FontCraft spacing: metrics keys, sidebearings, the out-of-sync scan and linked metrics (L2)"
+name = "glyphcraft-spacing"
+description = "GlyphCraft spacing: metrics keys, sidebearings, the out-of-sync scan and linked metrics (L2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,6 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-geom.workspace = true
-fontcraft-model.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-model.workspace = true
 thiserror.workspace = true

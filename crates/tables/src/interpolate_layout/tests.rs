@@ -29,7 +29,7 @@ fn gpos_digest(font: &SfntFont) -> (String, String) {
         lines.pop();
     }
     let joined = lines.join("\n");
-    (fontcraft_plugins::sha256::hex(joined.as_bytes()), joined)
+    (glyphcraft_plugins::sha256::hex(joined.as_bytes()), joined)
 }
 
 #[test]

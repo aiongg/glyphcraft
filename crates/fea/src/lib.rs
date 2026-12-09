@@ -1,4 +1,4 @@
-//! FontCraft's feature compiler (L0, standalone): one OpenType feature file, assembled from
+//! GlyphCraft's feature compiler (L0, standalone): one OpenType feature file, assembled from
 //! virtual files, compiled to `GSUB`, `GPOS`, `GDEF`, `BASE` and the values of the table blocks,
 //! with generated lookups (kerning, mark attachment, feature variations) inserted where the code
 //! asks for them.
@@ -46,7 +46,7 @@
 //!   it builds (`lift.rs`, `base.rs`).
 //!
 //! - A variable font: [`FeaVariations`] gives fea-rs the axes, masters and number values, and
-//!   resolves the code's variable values (`fontcraft_features::var_info`, M9.12);
+//!   resolves the code's variable values (`glyphcraft_features::var_info`, M9.12);
 //!   [`GeneratedLookups::feature_variations`] holds the alternate layers' substitutions (M9.8)
 //!   and [`Metric`] deltas the variable kerning and marks (M9.9). One variation store holds the
 //!   code's and the generated deltas.

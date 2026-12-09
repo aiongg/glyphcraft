@@ -36,7 +36,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use fontcraft_ttasm::{FunctionTable, MAX_GLYPH_PROGRAM_BYTES, MAX_PROGRAM_TEXT, ProgramLimits, analyse, assemble};
+use glyphcraft_ttasm::{FunctionTable, MAX_GLYPH_PROGRAM_BYTES, MAX_PROGRAM_TEXT, ProgramLimits, analyse, assemble};
 
 use crate::replay::describe;
 use crate::tt_font::{
@@ -113,7 +113,7 @@ pub struct GlyphContext<'a> {
 pub struct GlyphProgram {
     /// At most [`MAX_GLYPH_PROGRAM_BYTES`]; empty for a glyph without instructions.
     pub bytes: Vec<u8>,
-    /// What the program needs of `maxp`, from [`fontcraft_ttasm::analyse`]; merge with the font
+    /// What the program needs of `maxp`, from [`glyphcraft_ttasm::analyse`]; merge with the font
     /// programs' limits.
     pub limits: ProgramLimits,
     /// Instructions left out, and why, for the export report.

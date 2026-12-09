@@ -13,9 +13,9 @@
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use fontcraft_glyphquery::{self as gq, GroupEntry, Groups, LanguageIndex, LanguageSet};
-use fontcraft_model::glyphdata::{GlyphData, MAX_CUSTOM_FILES, Record, sets, xml};
-use fontcraft_model::{Font, param_flag};
+use glyphcraft_glyphquery::{self as gq, GroupEntry, Groups, LanguageIndex, LanguageSet};
+use glyphcraft_model::glyphdata::{GlyphData, MAX_CUSTOM_FILES, Record, sets, xml};
+use glyphcraft_model::{Font, param_flag};
 
 use crate::{EngineError, Result, Session};
 

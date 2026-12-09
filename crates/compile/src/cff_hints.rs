@@ -7,7 +7,7 @@
 //!
 //! | Step | Rule |
 //! |---|---|
-//! | source layer | [`fontcraft_hinting::ps::ps_hint_layer`]: the main master's layer (Get Hints From Master, else the first master), else the first other master's layer with hints; a special layer that replaces the master layer uses its own |
+//! | source layer | [`glyphcraft_hinting::ps::ps_hint_layer`]: the main master's layer (Get Hints From Master, else the first master), else the first other master's layer with hints; a special layer that replaces the master layer uses its own |
 //! | edges | a node reference is read on the glyph's layer in the master being built, so hints follow the outline into every master; a number is used as it is |
 //! | stems | made positive (lower edge first) and rounded as the charstring stores them; a top ghost written with width −20, a bottom ghost with −21; duplicates dropped; beyond [`MAX_STEM_HINTS`] the first are kept, with a warning; then a stem whose numbers a charstring cannot hold ([`writable_stems`]) left out with a warning |
 //! | hint replacement | only when two stems of one direction overlap: masks are built along the outline (see [`masks`]) |
@@ -28,14 +28,14 @@
 //! `hinting.ps.export.*`, `hinting.ps.masters.*` (export), `export.autohintCff`,
 //! `hinting.ps.export.autohintOption`, `hinting.ps.export.autohintParameter`.
 
-use fontcraft_autohint::{ElementPos, FdDict, GlyphHints, HintInput, HintMask, Options, StemSet, Zone, ZoneSet, hint_glyph};
-use fontcraft_cff::{CharstringHints, MAX_STEM_HINTS, Mask, Number, PathOp, PrivateDict, StemHint, writable_stems};
-use fontcraft_geom::Shape as _;
-use fontcraft_geom::{BezPath, PathEl, Point};
-use fontcraft_hinting::ps::ps_hint_layer;
-use fontcraft_hinting::{HintSettings, PsHintKind, ps_hints};
-use fontcraft_model::{Font, Layer, ResolvedGlyph, Target};
-use fontcraft_pathops::{TIME_LIMIT, run_with_time_limit};
+use glyphcraft_autohint::{ElementPos, FdDict, GlyphHints, HintInput, HintMask, Options, StemSet, Zone, ZoneSet, hint_glyph};
+use glyphcraft_cff::{CharstringHints, MAX_STEM_HINTS, Mask, Number, PathOp, PrivateDict, StemHint, writable_stems};
+use glyphcraft_geom::Shape as _;
+use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_hinting::ps::ps_hint_layer;
+use glyphcraft_hinting::{HintSettings, PsHintKind, ps_hints};
+use glyphcraft_model::{Font, Layer, ResolvedGlyph, Target};
+use glyphcraft_pathops::{TIME_LIMIT, run_with_time_limit};
 
 use crate::cff::ROUND_TOLERANCE;
 use crate::{CompileError, ot_round};
@@ -151,7 +151,7 @@ pub fn glyph_hints(
 
 /// `path` as the charstring draws it, which is what the autohinter must see to hint as the
 /// reference does on a compiled font: coordinates rounded as the encoder rounds them, then the
-/// steps the specialiser removes (`fontcraft_cff`'s pass 3): a curve whose first and last
+/// steps the specialiser removes (`glyphcraft_cff`'s pass 3): a curve whose first and last
 /// handles lie on its ends becomes a line, a zero-length line goes, and a horizontal (or
 /// vertical) step right after a line of the same direction is joined to it. Successive movetos keep the last.
 pub fn charstring_path(path: &[PathOp]) -> Vec<PathOp> {
@@ -281,7 +281,7 @@ pub fn autohinted(name: &str, path: &[PathOp], dict: &FdDict, options: &Options,
     Some(out)
 }
 
-/// `contours` with their overlaps removed (`fontcraft_pathops::union`), the outline the
+/// `contours` with their overlaps removed (`glyphcraft_pathops::union`), the outline the
 /// autohinter's overlap handling hints against; `None` when removing them changes neither the
 /// number of contours nor the area they cover (a counter running against its outer contour is
 /// kept by the union). An error when removal fails or takes longer than [`TIME_LIMIT`].
@@ -290,7 +290,7 @@ pub fn overlap_free(contours: &[BezPath]) -> Result<Option<Vec<BezPath>>, String
         return Ok(None);
     }
     let input = contours.to_vec();
-    let free = match run_with_time_limit(TIME_LIMIT, move || fontcraft_pathops::union(&input)) {
+    let free = match run_with_time_limit(TIME_LIMIT, move || glyphcraft_pathops::union(&input)) {
         Ok(Ok(free)) => free,
         Ok(Err(e)) => return Err(e.to_string()),
         Err(e) => return Err(e.to_string()),
@@ -336,7 +336,7 @@ pub fn contours(path: &[PathOp]) -> (Vec<BezPath>, Vec<usize>) {
 /// contour from its closing line), after the start mask for the first contour. The mask on the
 /// second curve of a flex is dropped, as the reference does.
 pub(crate) fn charstring_hints(hints: &GlyphHints, starts: &[usize], ops: usize) -> CharstringHints {
-    let stem = |s: &fontcraft_autohint::Stem| StemHint { edge: s.lb, width: s.rt - s.lb };
+    let stem = |s: &glyphcraft_autohint::Stem| StemHint { edge: s.lb, width: s.rt - s.lb };
     let mask = |m: &HintMask| Mask { h: m.h.clone(), v: m.v.clone() };
     let op_of = |pos: &ElementPos| -> Option<usize> {
         let start = *starts.get(pos.subpath)?;

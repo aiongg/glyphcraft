@@ -4,7 +4,7 @@
 //!
 //! A variable font moves every point in straight lines between its sources, so a glyph whose
 //! nodes keep curves gets extra sources along each curved span, drawn as a static instance there
-//! is drawn ([`fontcraft_interp::hoi`]), the way an intermediate layer is compiled.
+//! is drawn ([`glyphcraft_interp::hoi`]), the way an intermediate layer is compiled.
 //!
 //! - **Along a span**: [`SPAN_STEPS`] equal steps from the lower to the upper layer; the fewest of
 //!   them are kept that leave every curved node within [`TOLERANCE`] of its curve when it moves in
@@ -20,9 +20,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use fontcraft_geom::variation::VariationModel;
-use fontcraft_interp::{Designspace, GlyphSources, InterpOptions, Location};
-use fontcraft_model::{Font, Glyph, GlyphTable, Layer, Shape};
+use glyphcraft_geom::variation::VariationModel;
+use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, Shape};
 
 use crate::CompileError;
 
@@ -86,7 +86,7 @@ impl Samples {
         let mut out = Samples::default();
         for g in font.glyphs.iter() {
             crate::check_stop()?;
-            if !g.layers.iter().any(fontcraft_interp::hoi::has_curves) {
+            if !g.layers.iter().any(glyphcraft_interp::hoi::has_curves) {
                 continue;
             }
             let Some(gs) = sources.get(&g.name) else { continue };
@@ -223,8 +223,8 @@ impl From<CompileError> for Refused {
     }
 }
 
-impl From<fontcraft_interp::InterpError> for Refused {
-    fn from(e: fontcraft_interp::InterpError) -> Self {
+impl From<glyphcraft_interp::InterpError> for Refused {
+    fn from(e: glyphcraft_interp::InterpError) -> Self {
         Refused::Error(e.into())
     }
 }
@@ -288,7 +288,7 @@ fn plan_glyph(font: &Font, designspace: &Designspace, glyph: &Glyph, sources: &G
         crate::check_stop()?;
         spend(work, gs.main.len(), size)?;
         let normalized = designspace.to_normalized(&location)?.0;
-        let layer = fontcraft_interp::instance::interpolate_layer_in(font, designspace, &gs, &location, &options)?;
+        let layer = glyphcraft_interp::instance::interpolate_layer_in(font, designspace, &gs, &location, &options)?;
         Ok(Sample { values: coordinates(&layer, &nodes), location, normalized, layer, span })
     };
 
@@ -398,7 +398,7 @@ fn layer_size(layer: &Layer) -> usize {
     layer.shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len().saturating_mul(2) } else { 1 }).sum()
 }
 
-fn model_error(glyph: &Glyph, e: &fontcraft_geom::variation::VariationError) -> CompileError {
+fn model_error(glyph: &Glyph, e: &glyphcraft_geom::variation::VariationError) -> CompileError {
     CompileError::Glyph { glyph: glyph.name.clone(), message: e.to_string() }
 }
 
@@ -432,7 +432,7 @@ fn curved_spans<'a, 'l>(
             if !curved {
                 continue;
             }
-            let Some(id) = fontcraft_interp::hoi::neighbour_layer(designspace, sources, &lower.layer_id, &info.tag, true)? else { continue };
+            let Some(id) = glyphcraft_interp::hoi::neighbour_layer(designspace, sources, &lower.layer_id, &info.tag, true)? else { continue };
             let Some(upper) = sources.main.iter().find(|s| s.layer_id == id) else { continue };
             if out.len() >= MAX_SPANS {
                 return Err(Refused::Limit("curved spans in one glyph", MAX_SPANS));

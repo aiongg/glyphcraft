@@ -7,8 +7,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_model::guide_follow::BothGuides;
-use fontcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, ModelError, Shape};
+use glyphcraft_model::guide_follow::BothGuides;
+use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, ModelError, Shape};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

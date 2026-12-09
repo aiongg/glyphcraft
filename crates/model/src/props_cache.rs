@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::{Arc, Weak};
 
-use fontcraft_glyphdata::GlyphData;
+use glyphcraft_glyphdata::GlyphData;
 
 use crate::{Font, Glyph, GlyphProps, glyph_props, keeps_alternates};
 

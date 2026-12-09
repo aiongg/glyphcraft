@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Anchor, Component, Font, Glyph, Layer, Path, Shape};
-use fontcraft_testkit::{rect, snapshot};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Anchor, Component, Font, Glyph, Layer, Path, Shape};
+use glyphcraft_testkit::{rect, snapshot};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -124,7 +124,7 @@ fn the_font_setting_stops_realignment() {
 #[test]
 fn realigned_composites_are_stamped_as_changed() {
     let mut s = session();
-    s.set_clock(Some(fontcraft_engine::clock::fixed_clock(1_791_460_800)));
+    s.set_clock(Some(glyphcraft_engine::clock::fixed_clock(1_791_460_800)));
     run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["A"], "value": 70}));
     let f = s.font().unwrap();
     let stamp = f.glyph("A").unwrap().info.last_change.clone();

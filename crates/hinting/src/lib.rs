@@ -1,8 +1,8 @@
-//! FontCraft hinting (L2: `model`, `geom`, `glyphquery`, `autohint`, `ttasm`): typed views of
+//! GlyphCraft hinting (L2: `model`, `geom`, `glyphquery`, `autohint`, `ttasm`): typed views of
 //! the PostScript hints and TrueType instructions stored on layers, node references and their
 //! upkeep, the hint settings of a master or instance, the font-hint checks, the TrueType
 //! execution model, the compiler from instructions to bytecode with our own `fpgm`, `prep` and
-//! `cvt `, and the TrueType autohinter. Pure functions over a [`fontcraft_model::Font`]; no I/O.
+//! `cvt `, and the TrueType autohinter. Pure functions over a [`glyphcraft_model::Font`]; no I/O.
 //! Plan: `docs/plans/M10.md` § 3 and § 4. Behaviour notes: `docs/spec/13-postscript-hinting.md`
 //! and `docs/spec/14-truetype-hinting.md`; rows in `spec/inventory/13-postscript-hinting.toml`
 //! and `14-truetype-hinting.toml`.
@@ -24,7 +24,7 @@
 //! | [`control`] | M10.21 | [`control::parse`]: TTFAutohint control instructions |
 //! | [`imported`] | M10.22 | glyph programs of an opened font, kept while the outline is unchanged |
 //!
-//! How hints are stored: as the source wrote them, in [`fontcraft_model::LayerInfo::hints`], so
+//! How hints are stored: as the source wrote them, in [`glyphcraft_model::LayerInfo::hints`], so
 //! `.glyphs` files round-trip unchanged. This crate parses them into typed values and writes
 //! edits back into the same keys; TT zones and stems stay in the TTFZones and TTFStems
 //! parameters. There is no new model field.
@@ -33,7 +33,7 @@
 //! and [`settings`]; the engine runs [`remap_after_edit`] after every font-changing command, in
 //! the same undo step; the compiler (`compile/src/cff_hints.rs`, `tt_hints.rs`) reads
 //! [`HintSettings`], resolves hints through [`PointMap`] and calls [`font_programs`],
-//! [`glyph_program`] and [`autohint_tt`]; PostScript autohinting is `fontcraft-autohint`.
+//! [`glyph_program`] and [`autohint_tt`]; PostScript autohinting is `glyphcraft-autohint`.
 //!
 //! Limits are named in [`error`]; every function returns [`HintingError`] instead of panicking.
 #![forbid(unsafe_code)]
@@ -60,7 +60,7 @@ pub use error::{
     HintingError, MAX_CONTROL_LINES, MAX_CONTROL_TEXT, MAX_CVT_ENTRIES, MAX_DELTA_COLUMNS, MAX_DELTA_PPM, MAX_INSTRUCTOR_PPM, MAX_LAYER_HINTS,
     MAX_PS_STEMS_WRITTEN, MAX_SOURCE_STEMS, MAX_SOURCE_ZONES, MAX_TT_STEMS, MAX_TT_ZONES, MIN_INSTRUCTOR_PPM,
 };
-pub use fontcraft_ttasm as ttasm;
+pub use glyphcraft_ttasm as ttasm;
 pub use noderef::{Edge, NodeOrder, NodeRef, TtPoint};
 pub use point_map::{PointMap, VecPointMap};
 pub use ps::{PsHint, PsHintKind, ps_hints, set_ps_hints};
@@ -79,7 +79,7 @@ pub use validate::{HintFinding, Severity, validate_font_hints};
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::Layer;
+    use glyphcraft_model::Layer;
 
     use crate::{ps_hints, tt_instructions};
 

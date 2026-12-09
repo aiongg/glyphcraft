@@ -5,7 +5,7 @@
 //! |---|---|---|---|
 //! | node | `kind`, `smooth`, `tangent`, `orientation`, `locked` | the flags `l`/`c`/`q`/`o`, then `s` or `t`, then `R` or `C`, then `X` | `LINE`, `CURVE`, `QCURVE`, `OFFCURVE`, ` SMOOTH` |
 //! | node | `info.name`, `info.user_data` | the fourth item, `{name, userData}` | a dictionary after the type, `{name = …;}` |
-//! | node | `info.hoi` | version 4: `hoi` in the fourth item ([`fontcraft_model::hoi`]); version 3: none | none |
+//! | node | `info.hoi` | version 4: `hoi` in the fourth item ([`glyphcraft_model::hoi`]); version 3: none | none |
 //! | path | `info.locked`, `info.attrs` | `locked = 1`, `attr` | none |
 //! | component | `info.alignment` | `alignment` (−1, 1, 3) | the same |
 //! | component | `info.anchor`, `info.smart_values`, `info.master_id`, `info.locked`, `info.orientation` | `anchor`, `piece`, `masterId`, `locked = 1`, `orientation` (1, 2) | `anchor`, `piece`, `locked = 1` |
@@ -24,11 +24,11 @@
 //!
 //! Written from the GlyphsSDK format documents (Apache-2.0).
 
-use fontcraft_model::{
+use glyphcraft_model::{
     Alignment, Anchor, AnchorInfo, Component, ComponentInfo, Dimension, Family, Hoi, MAX_PART_PROPERTIES, Node, NodeInfo, NodeKind, Orientation,
     Path, PathInfo, Rare, Shape, ShapeAttrs, SmartValue, Transform, UserData,
 };
-use fontcraft_plist::{Array, Dict, Layout, Num, Str, Value};
+use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};
 
 use self::paint::Form;
 use crate::layer::{number, same_text, take_flag, take_same, take_text};
@@ -129,11 +129,11 @@ pub(crate) fn read_node_attr(v: &Value, version: u32) -> Option<NodeInfo> {
 }
 
 /// The key under which a node keeps its attribute dictionary as read, for its layout.
-const NODE_ATTR_LAYOUT: &str = "com.fontcraft.glyphsLayout.attr";
+const NODE_ATTR_LAYOUT: &str = "com.glyphcraft.glyphsLayout.attr";
 
 /// `written`, a node's attribute dictionary, or the dictionary as read while it still gives the
 /// same text ([`crate::still_laid_out`]).
-fn node_attr_as_read(written: Value, extra: &fontcraft_model::Extra) -> Value {
+fn node_attr_as_read(written: Value, extra: &glyphcraft_model::Extra) -> Value {
     let Some(source) = extra.get(Family::Native, NODE_ATTR_LAYOUT) else { return written };
     let same = crate::still_laid_out(&written, source);
     let kept = std::collections::HashMap::from([("attr", source)]);
@@ -665,7 +665,7 @@ pub(crate) fn write_shape(s: &Shape, at: &str, version: u32) -> Result<Value> {
 
 /// Whether the attributes hold nothing but a gradient the version cannot write.
 fn only_unwritable_gradient(a: &ShapeAttrs, version: u32) -> bool {
-    let rest = ShapeAttrs { gradient: None, extra: fontcraft_model::Extra::new(), ..a.clone() };
+    let rest = ShapeAttrs { gradient: None, extra: glyphcraft_model::Extra::new(), ..a.clone() };
     let f = Form { version, gray: &[] };
     rest.is_empty() && a.extra.of(Family::Glyphs).next().is_none() && a.gradient.as_ref().is_some_and(|g| paint::write_gradient(g, f).is_none())
 }
@@ -681,7 +681,7 @@ fn paint_needs_v4(a: &ShapeAttrs) -> bool {
 /// version 4 (written as smooth), node locks and orientations and path drawing attributes in
 /// version 2, the version 4 paint attributes version 3 lacks, and the nodes' higher-order
 /// interpolation data before version 4.
-pub(crate) fn losses(glyphs: &[std::sync::Arc<fontcraft_model::Glyph>], version: u32) -> Vec<String> {
+pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version: u32) -> Vec<String> {
     let mut counts = [0usize; 9];
     let shapes =
         glyphs.iter().flat_map(|g| g.layers.iter()).flat_map(|l| l.shapes.iter().chain(l.info.background.iter().flat_map(|b| b.shapes.iter())));

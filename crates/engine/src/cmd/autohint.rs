@@ -1,10 +1,10 @@
-//! PostScript autohinting of glyphs in the font (`fontcraft-autohint`): the autohinter's stems
+//! PostScript autohinting of glyphs in the font (`glyphcraft-autohint`): the autohinter's stems
 //! stored on the layers as PostScript hints, which from then on count as manual hints.
 //!
 //! Rows: `autohint.ps.run`, `hint.ps.autohintGlyph`.
 //!
 //! Each glyph is hinted as a CFF export of the master would hint it
-//! (`fontcraft_compile::cff_hints`): the master's outline with components decomposed, drawn as
+//! (`glyphcraft_compile::cff_hints`): the master's outline with components decomposed, drawn as
 //! a charstring draws it, against the zones and stems of the Private dict that export writes.
 //! Only stems are stored: a layer holds stem and ghost hints, and an export builds the hint
 //! masks from them again; counter masks and flex are the export's alone. Each edge is linked to
@@ -23,21 +23,21 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use fontcraft_autohint::fontinfo::{self, FontInfo};
-use fontcraft_autohint::{FdDict, GlyphHints, HintInput, MAX_SEGMENTS, Options, hint_glyph, hint_masters};
-use fontcraft_compile::cff::path_ops;
-use fontcraft_compile::cff_hints::{self, contours, master_autohint_dict};
-use fontcraft_geom::BezPath;
-use fontcraft_hinting::ps::{has_ps_hints, set_ps_hints};
-use fontcraft_hinting::{Edge, NodeRef, PsHint};
-use fontcraft_model::{Font, Layer, Shape};
+use glyphcraft_autohint::fontinfo::{self, FontInfo};
+use glyphcraft_autohint::{FdDict, GlyphHints, HintInput, MAX_SEGMENTS, Options, hint_glyph, hint_masters};
+use glyphcraft_compile::cff::path_ops;
+use glyphcraft_compile::cff_hints::{self, contours, master_autohint_dict};
+use glyphcraft_geom::BezPath;
+use glyphcraft_hinting::ps::{has_ps_hints, set_ps_hints};
+use glyphcraft_hinting::{Edge, NodeRef, PsHint};
+use glyphcraft_model::{Font, Layer, Shape};
 use serde_json::{Value, json};
 
 use super::*;
 use crate::params::{Params, TargetKind};
 
 /// Most glyph layers one run hints (glyphs times masters). The autohinter bounds the work per
-/// glyph by its own limits (`fontcraft_autohint::MAX_ELEMENTS`, `MAX_SEGMENTS`).
+/// glyph by its own limits (`glyphcraft_autohint::MAX_ELEMENTS`, `MAX_SEGMENTS`).
 const MAX_LAYERS_PER_RUN: usize = 1 << 20;
 /// How far a node may lie from a stem edge and still carry it, in font units (charstring
 /// coordinates are whole units).

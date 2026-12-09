@@ -28,7 +28,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use fontcraft_geom::{Affine, BezPath, PathEl, Point};
+use glyphcraft_geom::{Affine, BezPath, PathEl, Point};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, Engine, HintingInstance, HintingOptions, OutlinePen, SmoothMode, Target};
 use skrifa::raw::TableProvider;

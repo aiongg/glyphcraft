@@ -41,7 +41,7 @@ Reference (`window.pluginManager`, Window › Plugin Manager; no shortcut given)
 - Content: main public repository plus alternate repositories from Settings › Addons, the latter
   visible only to users who registered them. New public entries are added by pull request.
 
-FontCraft: an Extension Manager over extension indexes (JSON files listing modules and macros),
+GlyphCraft: an Extension Manager over extension indexes (JSON files listing modules and macros),
 local files and HTTPS URLs, with no main index (`docs/plans/M13.md` § 7 question 5).
 Install and remove take effect immediately because modules load at run time. Each entry shows its
 kind, size and checksum; updates are offered, and installed automatically only where the user
@@ -61,7 +61,7 @@ Reference:
 - Scripts can be given shortcuts in Settings › Shortcuts.
 - Some scripts need modules from the Modules tab.
 
-FontCraft:
+GlyphCraft:
 
 - A "script" splits into two things. A **macro** is a data file listing command invocations with
   parameters; it has a title and a description, lives in a macros folder mirrored by the Script
@@ -78,12 +78,12 @@ Reference: Window › Macro Panel, Cmd+Alt+M (`window.macroPanel`). The chapters
 that its console receives script and plug-in log output unless
 `addons.useSystemConsoleForScriptOutput` redirects it.
 
-FontCraft: a Command Console. Input is a command id with JSON params (or CLI syntax), with
+GlyphCraft: a Command Console. Input is a command id with JSON params (or CLI syntax), with
 completion and parameter docs from the registry; output is the command log and module log.
 
 ## Plug-in kinds
 
-| Kind | Suffix | Reference behaviour | FontCraft |
+| Kind | Suffix | Reference behaviour | GlyphCraft |
 |---|---|---|---|
 | Reporter | `.glyphsReporter` | draws extra information in Edit View; toggled by its Show … entry at the foot of the View menu | reporter module: read-only layer data in, drawing primitives out; a Show entry per module (`view.showReporter`) |
 | Filter | `.glyphsFilter` | processes glyph layers; in the Filter menu | filter module: one layer and params in, the layer's new contents out; run by `plugin.runFilter` from the Filter menu, the CLI, MCP, macros and the Filter export parameter |
@@ -105,7 +105,7 @@ Reference:
 - Remove in the Plugin Manager, or delete the file from the Plugins folder.
 - Plug-ins may need modules installed separately.
 
-FontCraft: a module is one self-contained `.wasm` file with a manifest, kept in a modules folder
+GlyphCraft: a module is one self-contained `.wasm` file with a manifest, kept in a modules folder
 next to the macros folder. Dropping a file or calling `plugin.installFromFile {path}` validates it
 (manifest, ABI version, no imports, limits) and copies it into the folder. A file copied in by
 hand is listed as new and stays off until the user turns it on. Deleting the file removes its menu
@@ -117,14 +117,14 @@ Reference:
 
 - Plug-ins in Python or Objective-C from the open-source SDK templates (`sdk.templates`).
 - Python API and Objective-C API, each with its own reference documentation (`api.python`;
-  the Objective-C API has no row, since FontCraft loads no native code). The chapter names them but
+  the Objective-C API has no row, since GlyphCraft loads no native code). The chapter names them but
   lists no API members.
 - The SDK has means for an external application to interoperate with the app (`api.externalInterop`).
 - Open Scripting Architecture support: AppleScript or JavaScript automation
-  (no row: FontCraft has no counterpart, see below).
+  (no row: GlyphCraft has no counterpart, see below).
 - Learning material: API docs, tutorials, existing scripts, forum (`extensions.authoringDocs`).
 
-FontCraft:
+GlyphCraft:
 
 - The scripting API is the command registry; its reference is generated from command metadata.
 - The module ABI is small and versioned: data and parameters in, results out. Module templates for the
@@ -140,12 +140,12 @@ FontCraft:
 Answered by the M13 planning pass, each with its source; the steps to settle the rest in the
 reference app are in `docs/plans/M13.md` § 8.
 
-- **Macro Panel layout, run shortcut, tabs, persistence.** Open: not in the handbook. FontCraft's
+- **Macro Panel layout, run shortcut, tabs, persistence.** Open: not in the handbook. GlyphCraft's
   Command Console is a one-line input with history (`window.macroPanel` guesses). § 8 checks it.
 - **Label of the re-run item; Reload Scripts and the Option key.** Open: the handbook gives the
   shortcut and the place (foot of the Script menu) but no label. Our label is a guess
   (`script.rerunLast`); § 8 checks both.
-- **What else the Script menu shows.** Answered for FontCraft (ours): the macros, then Re-run Last
+- **What else the Script menu shows.** Answered for GlyphCraft (ours): the macros, then Re-run Last
   Script, Record Macro, Open Scripts Folder and Reload Scripts. The reference's menu is checked in § 8.
 - **Script menu order and name clashes.** Ours: by title, case-insensitive, numbers in numeric
   order, folders first (`script.menu.mirrorsFolder` guess); § 8 checks the reference.
@@ -153,7 +153,7 @@ reference app are in `docs/plans/M13.md` § 8.
   (`plugin.pluginsFolder` guess). § 8 notes the reference's path.
 - **Automatic updates.** Ours: offered, and installed automatically only where the user turned it
   on per index (`pluginManager.automaticUpdates` guess). § 8 looks for a switch in the reference.
-- **What Remove does to manually installed plug-ins.** Open; § 8 checks it. FontCraft lists every
+- **What Remove does to manually installed plug-ins.** Open; § 8 checks it. GlyphCraft lists every
   module in its folder, however it got there, and Remove works on all of them.
 - **What a reporter receives and when it is redrawn; a filter's dialog and export-string
   contract.** Answered from the reference's SDK documentation (GlyphsSDK, Python Templates ›
@@ -161,7 +161,7 @@ reference app are in `docs/plans/M13.md` § 8.
   behind the active glyph and the inactive glyphs, whenever the view redraws; a filter is called
   once per layer, from Edit View (with the selection), from Font View (once per selected glyph's
   layer) or at export through the `Filter` parameter, whose string is the plug-in name, optional
-  `include:` and `exclude:` lists and `key:value` or bare values passed to the plug-in. FontCraft's
+  `include:` and `exclude:` lists and `key:value` or bare values passed to the plug-in. GlyphCraft's
   ABI keeps that shape: reporter output is cached per layer revision and scale; filter export
   strings resolve to modules by name or id (`filter.customParameter.thirdParty`).
 - **Which palette, tool and general plug-ins our kinds cannot express.** Answered (ours): tools

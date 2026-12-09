@@ -11,12 +11,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_audit::Finding;
-use fontcraft_components::propagate::base_layer;
-use fontcraft_geom::{Affine, Piece, Point, Segment, Vec2, round_point};
-use fontcraft_hinting::Renumbered;
-use fontcraft_model::{Alignment, Component, Font, Glyph, Layer, LayerSide, MAX_COMPONENT_DEPTH, Node, NodeKind, Path, Shape, Transform};
-use fontcraft_pathops::{OpenCorner, find_open_corners};
+use glyphcraft_audit::Finding;
+use glyphcraft_components::propagate::base_layer;
+use glyphcraft_geom::{Affine, Piece, Point, Segment, Vec2, round_point};
+use glyphcraft_hinting::Renumbered;
+use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, LayerSide, MAX_COMPONENT_DEPTH, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_pathops::{OpenCorner, find_open_corners};
 use serde_json::{Value, json};
 
 use super::common::grid;

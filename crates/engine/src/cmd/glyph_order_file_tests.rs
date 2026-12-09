@@ -3,13 +3,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fontcraft_model::{Component, Font, Path, Shape};
+use glyphcraft_model::{Component, Font, Path, Shape};
 use serde_json::json;
 
 use crate::Session;
 
 fn dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("fontcraft-glyph-order-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("glyphcraft-glyph-order-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     d
 }
@@ -30,7 +30,7 @@ fn source() -> Font {
 
 fn ttf(dir: &std::path::Path) -> PathBuf {
     let f = source();
-    let out = fontcraft_compile::compile_ttf(&f, &fontcraft_compile::Options::default()).unwrap();
+    let out = glyphcraft_compile::compile_ttf(&f, &glyphcraft_compile::Options::default()).unwrap();
     let path = dir.join("Order.ttf");
     std::fs::write(&path, out.bytes).unwrap();
     path
@@ -38,7 +38,7 @@ fn ttf(dir: &std::path::Path) -> PathBuf {
 
 fn names(path: &std::path::Path) -> Vec<String> {
     let bytes = std::fs::read(path).unwrap();
-    fontcraft_tables::reorder::glyph_names(&fontcraft_tables::read(&bytes, 0).unwrap()).unwrap()
+    glyphcraft_tables::reorder::glyph_names(&glyphcraft_tables::read(&bytes, 0).unwrap()).unwrap()
 }
 
 #[test]
@@ -80,10 +80,10 @@ fn font_reorder_glyphs_reorders_a_compiled_font_and_a_source() {
     assert!(s.execute("font.reorderGlyphs", &json!({"font": input, "order": ["A"], "sort": "name"})).is_err(), "one way to give the order");
 
     // A source: the glyphs move and the kerning keeps its names.
-    let src = d.join("Order.fontcraft");
+    let src = d.join("Order.glyphcraft");
     crate::io::save(&source(), &src, crate::io::SaveFormat::Native).unwrap();
-    s.execute("font.reorderGlyphs", &json!({"font": src, "order": ["C"], "output": d.join("moved.fontcraft")})).unwrap();
-    let (moved, _) = crate::io::open(&d.join("moved.fontcraft"), None).unwrap();
+    s.execute("font.reorderGlyphs", &json!({"font": src, "order": ["C"], "output": d.join("moved.glyphcraft")})).unwrap();
+    let (moved, _) = crate::io::open(&d.join("moved.glyphcraft"), None).unwrap();
     let order: Vec<&str> = moved.glyphs.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(order.iter().position(|n| *n == "C"), Some(order.iter().position(|n| *n == ".notdef").map_or(0, |i| i + 1)), "{order:?}");
 }
@@ -91,11 +91,11 @@ fn font_reorder_glyphs_reorders_a_compiled_font_and_a_source() {
 #[test]
 fn font_rename_glyphs_renames_a_source_with_its_references() {
     let d = dir("rename-source");
-    let src = d.join("Order.fontcraft");
+    let src = d.join("Order.glyphcraft");
     crate::io::save(&source(), &src, crate::io::SaveFormat::Native).unwrap();
     let mut s = Session::new();
-    s.execute("font.renameGlyphs", &json!({"font": src, "renames": {"A": "Alpha"}, "output": d.join("out.fontcraft")})).unwrap();
-    let (font, _) = crate::io::open(&d.join("out.fontcraft"), None).unwrap();
+    s.execute("font.renameGlyphs", &json!({"font": src, "renames": {"A": "Alpha"}, "output": d.join("out.glyphcraft")})).unwrap();
+    let (font, _) = crate::io::open(&d.join("out.glyphcraft"), None).unwrap();
     assert!(font.glyph("Alpha").is_some() && font.glyph("A").is_none());
     let c = font.glyph("C").unwrap();
     assert!(matches!(&c.layers[0].shapes[0], Shape::Component(comp) if comp.glyph == "Alpha"), "components follow");

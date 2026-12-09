@@ -24,7 +24,7 @@ pub enum TablesError {
     BadOptions(String),
     /// The WOFF, WOFF2 or sfnt container could not be read or written.
     #[error(transparent)]
-    Container(#[from] fontcraft_container::Error),
+    Container(#[from] glyphcraft_container::Error),
 }
 
 impl TablesError {

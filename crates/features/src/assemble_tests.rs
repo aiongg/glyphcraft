@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
 
-use fontcraft_fea::{Diagnostic, Severity};
-use fontcraft_glyphquery::predicate::Predicate;
-use fontcraft_model::{Features, Font, Localized, Snippet};
+use glyphcraft_fea::{Diagnostic, Severity};
+use glyphcraft_glyphquery::predicate::Predicate;
+use glyphcraft_model::{Features, Font, Localized, Snippet};
 
 use super::*;
 use crate::GlyphMetric;

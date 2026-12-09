@@ -19,12 +19,12 @@
 
 use std::collections::BTreeSet;
 
-use fontcraft_components::propagate::{AnchorSource, base_layer, effective_anchors_with};
-use fontcraft_geom::{Affine, Point};
-use fontcraft_hinting::{RemapMode, Renumbered, remap_layer};
-use fontcraft_model::corner::{self, CornerTarget};
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{
+use glyphcraft_components::propagate::{AnchorSource, base_layer, effective_anchors_with};
+use glyphcraft_geom::{Affine, Point};
+use glyphcraft_hinting::{RemapMode, Renumbered, remap_layer};
+use glyphcraft_model::corner::{self, CornerTarget};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{
     Anchor, Component, Font, Glyph, Hint, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_GLYPHS, MAX_OUTLINE_ELEMENTS, Shape, Transform,
     smart,
 };
@@ -209,7 +209,7 @@ impl<'f, 'b> Expander<'f, 'b> {
             Err(reason) => self.warnings.push(format!("the smart component `{}` was decomposed from its base layer: {reason}", c.glyph)),
         }
         let from = base_layer(base, layer, c).ok_or_else(|| format!("glyph `{}` has no layer for master `{}`", c.glyph, layer.master))?;
-        let attached = match fontcraft_model::attach::insert_attachments(font, from) {
+        let attached = match glyphcraft_model::attach::insert_attachments(font, from) {
             Ok(shapes) => shapes,
             Err(e) => {
                 self.warnings.push(format!("glyph `{}` was decomposed without its cap components, segment components and brushes: {e}", c.glyph));
@@ -678,7 +678,7 @@ fn split(layer: &Layer, picked: &BTreeSet<usize>, name: &str, glyph: &str, done:
                 stay.push(h.clone());
             } else if refs.iter().all(|&i| in_map(moved.as_slice(), i)) {
                 go.push(h.clone());
-            } else if fontcraft_hinting::follows_nodes(h, &layer.shapes) {
+            } else if glyphcraft_hinting::follows_nodes(h, &layer.shapes) {
                 // Kept on its nodes on the kept shapes; what sits on moved ones is unlinked or reported.
                 stay.push(h.clone());
             } else {
@@ -771,7 +771,7 @@ fn component_from_selection(s: &mut Session, value: &Value) -> Result<Value> {
             }
             (source.id.clone(), first, source.width, part_layers, rewrites, skipped, warnings)
         };
-        let index = fontcraft_model::insertion_index(font, &data, &Glyph::new(name.as_str()));
+        let index = glyphcraft_model::insertion_index(font, &data, &Glyph::new(name.as_str()));
         font.add_glyph_at(index, &name, Vec::new(), width)?;
         let mut part = font.glyph_mut(&name)?;
         part.layers = part_layers;
@@ -804,7 +804,7 @@ fn component_from_selection(s: &mut Session, value: &Value) -> Result<Value> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-    use fontcraft_model::Path;
+    use glyphcraft_model::Path;
 
     use super::*;
 

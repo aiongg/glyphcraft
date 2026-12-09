@@ -22,8 +22,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Data, Str, Value};
-use fontcraft_model::{Family, Font, Params};
+use glyphcraft_model::plist::{Data, Str, Value};
+use glyphcraft_model::{Family, Font, Params};
 use read_fonts::FontRef;
 use write_fonts::FontBuilder;
 use write_fonts::tables::meta::{DataMapRecord, Meta, Metadata, ScriptLangTag};

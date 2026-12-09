@@ -2,7 +2,7 @@
 //! the stems a hinter returns per master written back as blends.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use fontcraft_cff::cff2::{Cff2Font, write_cff2};
+use glyphcraft_cff::cff2::{Cff2Font, write_cff2};
 use read_fonts::ps::cff::CffFontRef;
 use read_fonts::ps::cs::CommandSink;
 use read_fonts::types::{F2Dot14, Fixed, GlyphId};

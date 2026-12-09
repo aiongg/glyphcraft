@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_cff::subr::{CharstringSet, charstrings_of_table, desubroutinize};
-use fontcraft_model::plist::Value;
-use fontcraft_model::{Font, Param, Path, Shape};
+use glyphcraft_cff::subr::{CharstringSet, charstrings_of_table, desubroutinize};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Font, Param, Path, Shape};
 use skrifa::FontRef;
 use skrifa::raw::types::Tag;
 

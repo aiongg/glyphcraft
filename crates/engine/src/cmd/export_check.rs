@@ -4,7 +4,7 @@
 //!
 //! The compiler decides whether a font is written. A check only names every problem where the
 //! compiler stops at its first: each job goes through the stages that decide the font's shape
-//! ([`fontcraft_compile::plan`]), with its feature code, and writes nothing.
+//! ([`glyphcraft_compile::plan`]), with its feature code, and writes nothing.
 //!
 //! A problem is `{kind, message, glyph?, layer?, character?, position?, codepoint?, glyphs?,
 //! entry?, line?, column?, instances?, document?}`; `kind` is `glyphName`, `codepoint`,
@@ -14,12 +14,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use fontcraft_compile::CompileError;
-use fontcraft_features::params::apply_instance_params;
-use fontcraft_features::{EntryDiagnostic, EntryKind, MasterValues};
-use fontcraft_interp::{InterpError, Mismatch};
-use fontcraft_model::glyphdata::{GlyphData, validate};
-use fontcraft_model::{Features, Font, Target};
+use glyphcraft_compile::CompileError;
+use glyphcraft_features::params::apply_instance_params;
+use glyphcraft_features::{EntryDiagnostic, EntryKind, MasterValues};
+use glyphcraft_interp::{InterpError, Mismatch};
+use glyphcraft_model::glyphdata::{GlyphData, validate};
+use glyphcraft_model::{Features, Font, Target};
 use serde_json::{Map, Value, json};
 
 use super::compile::{self, Job, Report, Request, Sink};
@@ -200,7 +200,7 @@ fn incompatible(found: &mut Problems, instance: Option<&str>, glyph: &str, misma
 
 /// The glyphs of a skipped instance that cannot be interpolated, for its entry in `skipped`.
 pub(super) fn skipped_glyphs(font: &Font) -> Vec<Value> {
-    let list = fontcraft_compile::var::incompatible_glyphs(font, None).unwrap_or_default();
+    let list = glyphcraft_compile::var::incompatible_glyphs(font, None).unwrap_or_default();
     list.iter()
         .take(MAX_SKIPPED_GLYPHS)
         .map(|(glyph, mismatches)| {
@@ -233,7 +233,7 @@ fn features(found: &mut Problems, font: &Font, job: Option<&Job>, list: &[EntryD
         };
         let (line, column) = positions(&snippet.code, &[place.range.start]).first().copied().unwrap_or((1, 1));
         let own = group(&font.features, place.entry.kind);
-        let same = |e: &fontcraft_model::Snippet| e.name == snippet.name && e.code == snippet.code;
+        let same = |e: &glyphcraft_model::Snippet| e.name == snippet.name && e.code == snippet.code;
         let index = if own.get(place.entry.index).is_some_and(same) { Some(place.entry.index) } else { own.iter().position(same) };
         let mut entry = entry_json(code, place.entry);
         if let Some(entry) = entry.as_object_mut() {
@@ -357,7 +357,7 @@ impl Subject<'_> {
                 for &setting in settings.iter().take(limit) {
                     crate::work::check()?;
                     let label = setting.and_then(|i| font.instances.get(i)).map(|i| i.name.as_str());
-                    match fontcraft_compile::var::incompatible_glyphs(&font, setting) {
+                    match glyphcraft_compile::var::incompatible_glyphs(&font, setting) {
                         Ok(list) => list.iter().for_each(|(glyph, mismatches)| incompatible(found, label, glyph, mismatches)),
                         Err(e) => found.add("font", e.to_string(), label, Value::Null),
                     }

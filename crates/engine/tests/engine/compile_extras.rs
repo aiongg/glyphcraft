@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 use skrifa::FontRef;
 use skrifa::MetadataProvider;
@@ -16,7 +16,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-extras-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-extras-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -141,7 +141,7 @@ fn tables_kept_on_open_pass_through_unchanged_until_the_glyph_order_changes() {
     let glyphs = FontRef::new(&std::fs::read(&built).unwrap()).unwrap().maxp().unwrap().num_glyphs();
 
     // The legacy tables are added as raw bytes; nothing in the build reads their contents.
-    let mut sfnt = fontcraft_tables::sfnt::read(&std::fs::read(&built).unwrap(), 0).unwrap();
+    let mut sfnt = glyphcraft_tables::sfnt::read(&std::fs::read(&built).unwrap(), 0).unwrap();
     let mut ltsh = vec![0, 0];
     ltsh.extend(glyphs.to_be_bytes());
     ltsh.extend(std::iter::repeat_n(1u8, usize::from(glyphs)));
@@ -151,7 +151,7 @@ fn tables_kept_on_open_pass_through_unchanged_until_the_glyph_order_changes() {
         sfnt.insert(**tag, data.clone());
     }
     let legacy = dir.join("legacy.ttf");
-    std::fs::write(&legacy, fontcraft_tables::sfnt::write(&sfnt, &Default::default()).unwrap()).unwrap();
+    std::fs::write(&legacy, glyphcraft_tables::sfnt::write(&sfnt, &Default::default()).unwrap()).unwrap();
 
     let mut s = Session::new();
     run(&mut s, "file.open", json!({ "path": legacy }));

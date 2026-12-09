@@ -13,8 +13,8 @@
 
 use std::collections::HashMap;
 
-use fontcraft_color::Rgba;
-use fontcraft_color::export::CpalPlan;
+use glyphcraft_color::Rgba;
+use glyphcraft_color::export::CpalPlan;
 use write_fonts::tables::cpal::{ColorRecord, Cpal};
 
 use crate::CompileError;
@@ -179,9 +179,9 @@ fn version_1_table(h: &Header, palettes: &[Vec<Rgba>], indices: &[u16], types: &
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_color::export::CpalPlan;
-    use fontcraft_color::palette::PaletteInfo;
-    use fontcraft_color::{Palettes, Rgba};
+    use glyphcraft_color::export::CpalPlan;
+    use glyphcraft_color::palette::PaletteInfo;
+    use glyphcraft_color::{Palettes, Rgba};
     use read_fonts::{FontData, FontRead, tables::cpal::Cpal};
 
     use super::build;

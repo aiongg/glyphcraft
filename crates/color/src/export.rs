@@ -1,5 +1,5 @@
 //! The export plan (M11.6): the instance switches resolved into the colour tables one export
-//! writes. Every table builder in `fontcraft-compile` and `color.describeExport` read this one
+//! writes. Every table builder in `glyphcraft-compile` and `color.describeExport` read this one
 //! plan.
 //!
 //! Rows: `color.export.perInstance`, `color.export.defaultPalette`,
@@ -24,8 +24,8 @@
 //!   (M11.19). iColor and svg layers do not interpolate: the instance takes the origin's.
 //! - A variable font's plan carries a [`PaintVariation`], filled by the compiler.
 
-use fontcraft_model::plist::Value;
-use fontcraft_model::{Font, Glyph, ModelError, Params, Target, param_flag};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Font, Glyph, ModelError, Params, Target, param_flag};
 
 use crate::layers::{ColorLayerKind, ICOLOR_SIZES, color_layers, export_kind};
 use crate::paint::{ColorRef, MasterPaints, Paint, PaintVariation, ShapeRef, drawn_shapes};
@@ -84,7 +84,7 @@ impl Default for Switches {
 }
 
 impl Switches {
-    /// The switches the enabled parameters in `params` set ([`fontcraft_model::Resolved::params`]
+    /// The switches the enabled parameters in `params` set ([`glyphcraft_model::Resolved::params`]
     /// holds the font's, the master's and the instance's merged). [`Switches::cbdt`] stays off.
     pub fn from_params(params: &Params) -> Switches {
         let mut out = Switches::default();
@@ -328,7 +328,7 @@ pub fn plan(font: &Font, target: &Target) -> ExportPlan {
 /// writes the instance's own paints from its interpolated colour layers. iColor and svg layers
 /// do not interpolate, so the instance takes the origin master's, with a warning naming it.
 pub fn plan_between_masters(font: &Font, instance: &str, switches: &Switches) -> ExportPlan {
-    let Some(origin) = fontcraft_model::axes::origin(font).or_else(|| font.masters.first()) else { return ExportPlan::default() };
+    let Some(origin) = glyphcraft_model::axes::origin(font).or_else(|| font.masters.first()) else { return ExportPlan::default() };
     let mut plan = plan_master(font, &origin.id, switches);
     let bitmaps = plan.sbix.is_some()
         || plan.cbdt.is_some()
@@ -374,7 +374,7 @@ pub fn plan_master(font: &Font, master_id: &str, switches: &Switches) -> ExportP
     let mut colr_glyphs = Vec::new();
     let mut documents = Vec::new();
     let mut paints = MasterPaints::new(font, master_id);
-    for glyph in fontcraft_model::glyph_order(font).into_iter().filter_map(|i| font.glyphs.as_arcs().get(i)) {
+    for glyph in glyphcraft_model::glyph_order(font).into_iter().filter_map(|i| font.glyphs.as_arcs().get(i)) {
         if !glyph.export {
             continue;
         }
@@ -605,8 +605,8 @@ fn chosen_first(palettes: &Palettes, info: &[PaletteInfo], chosen: usize, proble
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::plist::{Number, Str, Value};
-    use fontcraft_model::{Font, Instance, Layer, LayerAttrs, Master, PaletteEntry, Param, Path, Shape, Target};
+    use glyphcraft_model::plist::{Number, Str, Value};
+    use glyphcraft_model::{Font, Instance, Layer, LayerAttrs, Master, PaletteEntry, Param, Path, Shape, Target};
 
     use super::*;
     use crate::layers::with_kind;
@@ -795,7 +795,7 @@ mod tests {
         assert_eq!(master_color(&s(" 0, 0, 255 ")), Some(BLUE));
         assert_eq!(master_color(&s("#00FF00")), Some(GREEN));
         assert_eq!(
-            master_color(&Value::Array(fontcraft_model::plist::Array { items: vec![int(9), int(9), int(9), int(255)], ..Default::default() })),
+            master_color(&Value::Array(glyphcraft_model::plist::Array { items: vec![int(9), int(9), int(9), int(255)], ..Default::default() })),
             Some(GRAY)
         );
         for bad in ["", "red", "256,0,0", "1,2", "1,2,3,4,5", "nan,0,0"] {

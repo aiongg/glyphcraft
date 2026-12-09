@@ -18,7 +18,7 @@
 
 use std::collections::HashSet;
 
-use fontcraft_geom::{Point, Vec2};
+use glyphcraft_geom::{Point, Vec2};
 
 use super::{Args, Context, Filter, Param, ParamKind, Slot, Value};
 use crate::boolean::takes_part;

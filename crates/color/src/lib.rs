@@ -1,7 +1,7 @@
-//! FontCraft colour fonts (L2): palettes as typed data, colour layer kinds and their paint order,
+//! GlyphCraft colour fonts (L2): palettes as typed data, colour layer kinds and their paint order,
 //! the paint graph built from the layers, the instance switches resolved into one export plan,
 //! bitmap strikes, the SVG document writer, and the asset-store trait image bytes come through.
-//! Pure functions over a [`fontcraft_model::Font`]; no I/O. Plan: `docs/plans/M11.md` § 3 and
+//! Pure functions over a [`glyphcraft_model::Font`]; no I/O. Plan: `docs/plans/M11.md` § 3 and
 //! § 4. Behaviour notes: `docs/spec/15-color-fonts.md`; rows in
 //! `spec/inventory/15-color-fonts.toml`.
 //!
@@ -21,7 +21,7 @@
 //!
 //! Who calls what: Edit View, Font View, Text Preview, the SVG writer and the COLR writer all read
 //! the same paint graph ([`paint::glyph_paint`]), so what the canvas shows is what export writes.
-//! `fontcraft-compile` reads [`export::plan_master`] and builds the tables it names;
+//! `glyphcraft-compile` reads [`export::plan_master`] and builds the tables it names;
 //! `color.describeExport` reads [`export::plan`]. Outlines are not drawn here: a
 //! [`paint::ShapeRef`] names shapes, and each caller draws them with its own outline code.
 //!
@@ -54,7 +54,7 @@ pub use strike::{Strike, StrikeGlyph};
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::Font;
+    use glyphcraft_model::Font;
 
     use crate::{AssetStore, ColorError, MemoryAssets, export, palette};
 

@@ -1,7 +1,7 @@
 //! Font collections (M12.3; rows `collection list`, `pack`, `unpack`, `ttc.export`,
 //! `compile.collectionSharing`). Oracles: AFDKO otf2otc and otc2otf.
 //!
-//! WOFF and WOFF2 compression live in `fontcraft-container`; the engine calls it directly. A
+//! WOFF and WOFF2 compression live in `glyphcraft-container`; the engine calls it directly. A
 //! WOFF2 collection is unwrapped first wherever a collection is read.
 //!
 //! [`pack`] lays a collection out as otf2otc does (AFDKO 5.0.1, Apache-2.0): header version 1,
@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::hash::BuildHasher;
 
-use fontcraft_container::sfnt as csfnt;
+use glyphcraft_container::sfnt as csfnt;
 
 use crate::limits::{MAX_COLLECTION_FONTS, MAX_UNPACKED};
 use crate::sfnt::{Flavour, SfntFont, Tag};
@@ -34,7 +34,7 @@ pub struct CollectionMember {
 
 /// The fonts of a collection file (a single font lists as one member).
 pub fn list(bytes: &[u8]) -> Result<Vec<CollectionMember>> {
-    let unwrapped = fontcraft_container::to_sfnt(bytes)?;
+    let unwrapped = glyphcraft_container::to_sfnt(bytes)?;
     let bytes: &[u8] = &unwrapped;
     if bytes.get(..4) != Some(b"ttcf".as_slice()) {
         let font = crate::sfnt::read(bytes, 0)?;
@@ -151,7 +151,7 @@ pub fn pack(fonts: &[SfntFont], options: &PackOptions) -> Result<Vec<u8>> {
 
 /// Every font of a collection file, each with its own copy of the shared tables.
 pub fn unpack(bytes: &[u8]) -> Result<Vec<SfntFont>> {
-    let unwrapped = fontcraft_container::to_sfnt(bytes)?;
+    let unwrapped = glyphcraft_container::to_sfnt(bytes)?;
     let bytes: &[u8] = &unwrapped;
     let count = crate::sfnt::face_count(bytes)?;
     if bytes.get(..4) == Some(b"ttcf".as_slice()) && count == 0 {
@@ -326,7 +326,7 @@ Font 1: FontBold.ttf
         assert!(list(&separate).unwrap().iter().all(|m| m.shared.is_empty()));
         assert_eq!(unpack(&separate).unwrap(), back);
         // A WOFF2 collection unpacks to the same fonts apart from head's bit 11.
-        let woff2 = fontcraft_container::woff2::encode(&ttc, &fontcraft_container::woff2::Options::default()).unwrap();
+        let woff2 = glyphcraft_container::woff2::encode(&ttc, &glyphcraft_container::woff2::Options::default()).unwrap();
         let from_woff2 = unpack(&woff2).unwrap();
         for (a, b) in input.iter().zip(&from_woff2) {
             assert_eq!(a.tables.keys().collect::<Vec<_>>(), b.tables.keys().collect::<Vec<_>>());

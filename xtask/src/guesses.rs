@@ -1,6 +1,6 @@
 //! `cargo xtask guesses`: the register of best guesses.
 //!
-//! A row's `guesses` list holds the choices FontCraft made where no source says what the reference
+//! A row's `guesses` list holds the choices GlyphCraft made where no source says what the reference
 //! does. This writes them all to `docs/guesses.md`, and fails when a live command whose status is
 //! `inferred` or `memory` records none: such a row is a guess by its status, so the guess must be
 //! written down. A row with `own = true` has no counterpart in the reference app, so there is
@@ -44,7 +44,7 @@ pub fn render(inv: &Inventory, live: &BTreeSet<&str>) -> String {
     );
     let _ = writeln!(
         out,
-        "Each entry is a choice FontCraft made where no written source says what the reference does and nobody has observed it. Revisit an entry when a source or an observation settles it: change the behaviour if it differs, then remove the entry. Behaviour that follows the handbook but is not yet observed is not a guess; the row's `status` and `notes` say so.\n"
+        "Each entry is a choice GlyphCraft made where no written source says what the reference does and nobody has observed it. Revisit an entry when a source or an observation settles it: change the behaviour if it differs, then remove the entry. Behaviour that follows the handbook but is not yet observed is not a guess; the row's `status` and `notes` say so.\n"
     );
     let _ = writeln!(
         out,

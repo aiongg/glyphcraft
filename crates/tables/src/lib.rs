@@ -1,4 +1,4 @@
-//! FontCraft binary font tools (L3): everything the command line does to a compiled font.
+//! GlyphCraft binary font tools (L3): everything the command line does to a compiled font.
 //!
 //! The crate reads an sfnt font into [`SfntFont`] (flavour, tables by tag, table order), changes
 //! the tables a tool is about, and writes the font back with [`write`]. Contract shared by every

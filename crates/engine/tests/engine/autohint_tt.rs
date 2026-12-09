@@ -6,9 +6,9 @@
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::plist::Value as Plist;
-use fontcraft_engine::model::{Instance, Node, NodeKind, Param, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::plist::Value as Plist;
+use glyphcraft_engine::model::{Instance, Node, NodeKind, Param, Path, Shape};
 use serde_json::{Value, json};
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::glyf::Glyph as RawGlyph;
@@ -137,8 +137,8 @@ fn trust(s: &mut Session, path: &str) {
 fn a_missing_or_failing_external_autohinter_keeps_the_built_in_result_with_a_warning() {
     let mut s = session();
     let (built_in, _) = exported_program(&mut s, true);
-    trust(&mut s, "/nonexistent/fontcraft-test/ttfautohint");
-    set_binary(&mut s, "/nonexistent/fontcraft-test/ttfautohint");
+    trust(&mut s, "/nonexistent/glyphcraft-test/ttfautohint");
+    set_binary(&mut s, "/nonexistent/glyphcraft-test/ttfautohint");
     let (program, warnings) = exported_program(&mut s, true);
     assert_eq!(program, built_in);
     assert!(warnings.to_string().contains("TTFAutohint binary path"), "{warnings}");

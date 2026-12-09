@@ -2,7 +2,7 @@
 //! `docs/plans/M13.md` § 3 (extension indexes), § 4 › M13.10; owner decision M13 § 7 question 5
 //! (local files and HTTPS indexes, no main index).
 //!
-//! Format (at most [`MAX_INDEX_BYTES`]): `{"format": "fontcraft.extensions", "version": 1,
+//! Format (at most [`MAX_INDEX_BYTES`]): `{"format": "glyphcraft.extensions", "version": 1,
 //! "entries": [{"id", "kind", "version", "titles": {lang: text}, "descriptions": {lang: text},
 //! "vendor", "url", "sha256", "size", "homepage"?, "funding"?, "screenshot"?}]}`. Unknown fields
 //! are ignored; a missing `entries` list is an empty index. The engine reads bytes the shell
@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The `format` value of an index file.
-pub const INDEX_FORMAT: &str = "fontcraft.extensions";
+pub const INDEX_FORMAT: &str = "glyphcraft.extensions";
 /// The newest index format version this build reads.
 pub const INDEX_FORMAT_VERSION: u32 = 1;
 /// Largest index file, in bytes.
@@ -91,7 +91,7 @@ impl EntryKind {
     pub fn max_size(self) -> u64 {
         let max = match self {
             EntryKind::Macro => crate::macros::MAX_MACRO_BYTES,
-            _ => fontcraft_plugins::error::MAX_MODULE_BYTES,
+            _ => glyphcraft_plugins::error::MAX_MODULE_BYTES,
         };
         u64::try_from(max).unwrap_or(u64::MAX)
     }
@@ -239,7 +239,7 @@ fn scheme(text: &str) -> Option<&str> {
 
 /// The `sha256` value an entry gives for a file holding `bytes`: lowercase hex.
 pub fn checksum(bytes: &[u8]) -> String {
-    fontcraft_plugins::sha256::hex(bytes)
+    glyphcraft_plugins::sha256::hex(bytes)
 }
 
 /// A parsed index.
@@ -480,9 +480,9 @@ mod tests {
         assert!(matches!(Index::parse(b"[1, 2"), Err(IndexError::Json(_))));
         assert!(matches!(Index::parse(b"[]"), Err(IndexError::Format(_))));
         assert!(matches!(Index::parse(br#"{"format": "other", "version": 1}"#), Err(IndexError::Format(_))));
-        assert!(matches!(Index::parse(br#"{"format": "fontcraft.extensions", "version": 7}"#), Err(IndexError::NewerVersion(7))));
-        assert!(matches!(Index::parse(br#"{"format": "fontcraft.extensions", "version": -1}"#), Err(IndexError::Format(_))));
-        assert!(matches!(Index::parse(br#"{"format": "fontcraft.extensions", "version": 1, "entries": {}}"#), Err(IndexError::Format(_))));
+        assert!(matches!(Index::parse(br#"{"format": "glyphcraft.extensions", "version": 7}"#), Err(IndexError::NewerVersion(7))));
+        assert!(matches!(Index::parse(br#"{"format": "glyphcraft.extensions", "version": -1}"#), Err(IndexError::Format(_))));
+        assert!(matches!(Index::parse(br#"{"format": "glyphcraft.extensions", "version": 1, "entries": {}}"#), Err(IndexError::Format(_))));
         assert!(matches!(Index::parse(&vec![b' '; MAX_INDEX_BYTES + 1]), Err(IndexError::TooLarge(_))));
         let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
         assert!(Index::parse(deep.as_bytes()).is_err(), "deep nesting fails without overflowing the stack");
@@ -506,7 +506,7 @@ mod tests {
         let bytes = b"module bytes".to_vec();
         let mut e: Entry = serde_json::from_value(entry_json("org.test.square", "1")).unwrap();
         e.size = bytes.len() as u64;
-        e.sha256 = fontcraft_plugins::sha256::hex(&bytes).to_uppercase();
+        e.sha256 = glyphcraft_plugins::sha256::hex(&bytes).to_uppercase();
         assert_eq!(e.verify(&bytes), Ok(()));
         assert!(matches!(e.verify(b"module bytez"), Err(IndexError::Mismatch { message, .. }) if message.contains("SHA-256")));
         assert!(matches!(e.verify(b"short"), Err(IndexError::Mismatch { message, .. }) if message.contains("bytes")));

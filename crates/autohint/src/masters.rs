@@ -197,7 +197,7 @@ impl GlyphHinter {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_geom::BezPath;
+    use glyphcraft_geom::BezPath;
 
     use super::*;
     use crate::driver::tests::{rect, test_dict};

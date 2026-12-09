@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::StemDef;
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::StemDef;
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

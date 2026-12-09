@@ -1,15 +1,15 @@
 //! PostScript autohinting of a compiled font file (`autohint.ps.runFont`): the charstrings of its
 //! `CFF ` or `CFF2` table hinted by the autohinter, and the font written again with every other
-//! table as it was (`fontcraft_tables::patch::autohint_cff` and `autohint_cff2`).
+//! table as it was (`glyphcraft_tables::patch::autohint_cff` and `autohint_cff2`).
 //!
 //! Row: `autohint.ps.runFont`.
 //!
 //! In a `CFF ` table each glyph is hinted as a CFF export hints it
-//! (`fontcraft_compile::cff_hints::autohinted`), on the outline its charstring draws, against the
+//! (`glyphcraft_compile::cff_hints::autohinted`), on the outline its charstring draws, against the
 //! zones and stems of its own Private DICT read as otfautohint reads them from a compiled font
 //! (`autohint_dict`). In a `CFF2` table the masters of each glyph (the default location and the
 //! peak of each region its blends use) are hinted together as a CFF2 export hints a glyph's
-//! sources (`fontcraft_compile::var::cff2::autohint_masters`), each against its Private DICT
+//! sources (`glyphcraft_compile::var::cff2::autohint_masters`), each against its Private DICT
 //! evaluated at that master, and the stems are written back as blends. Override sets from
 //! fontinfo text are read against each Private DICT's set and the font's vertical extent (the
 //! FontBBox, or in a `CFF2` font `head`'s box), as otfautohint reads them for a compiled font. As
@@ -25,13 +25,13 @@
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use fontcraft_autohint::fontinfo::{self, FontInfo};
-use fontcraft_autohint::{FdDict, MAX_SEGMENTS, Options};
-use fontcraft_compile::cff_hints::{autohint_dict, autohinted};
-use fontcraft_compile::var::cff2::autohint_masters;
-use fontcraft_tables::TableOrder;
-use fontcraft_tables::patch::{self, CffAutohint, CffAutohintOptions};
-use fontcraft_tables::sfnt::SfntFont;
+use glyphcraft_autohint::fontinfo::{self, FontInfo};
+use glyphcraft_autohint::{FdDict, MAX_SEGMENTS, Options};
+use glyphcraft_compile::cff_hints::{autohint_dict, autohinted};
+use glyphcraft_compile::var::cff2::autohint_masters;
+use glyphcraft_tables::TableOrder;
+use glyphcraft_tables::patch::{self, CffAutohint, CffAutohintOptions};
+use glyphcraft_tables::sfnt::SfntFont;
 use serde_json::{Value, json};
 
 use super::file_io::{self, OutputRequest};
@@ -61,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-fn tables_err(e: fontcraft_tables::TablesError) -> EngineError {
+fn tables_err(e: glyphcraft_tables::TablesError) -> EngineError {
     EngineError::Tables(e)
 }
 

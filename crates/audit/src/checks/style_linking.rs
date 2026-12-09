@@ -8,7 +8,7 @@
 //! Only exporting static instances count, and an upright or Regular that the source does not
 //! have is not asked for. Names compare without case and surrounding space.
 
-use fontcraft_model::Instance;
+use glyphcraft_model::Instance;
 
 use crate::{Hit, Location, Params, Sink, SourceCtx};
 
@@ -91,7 +91,7 @@ mod tests {
 
     use std::sync::Arc;
 
-    use fontcraft_model::{Font, Instance};
+    use glyphcraft_model::{Font, Instance};
 
     use crate::{AuditContext, Config, NoServices, SourceCtx, audit_source, find};
 

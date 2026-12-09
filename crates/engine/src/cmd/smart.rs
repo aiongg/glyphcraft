@@ -1,12 +1,12 @@
 //! Smart glyphs and smart components (`docs/spec/09-reusing-shapes.md` § 6): a smart glyph's
 //! properties, the end of each property's range its layers draw (their poles), and the property
-//! values of one smart component. `fontcraft_model::smart` draws the outlines from these.
+//! values of one smart component. `glyphcraft_model::smart` draws the outlines from these.
 //!
 //! Properties are matched by name everywhere: the poles on the smart glyph's layers and the values
 //! stored on its components name the property they belong to.
 
-use fontcraft_model::smart::MAX_SMART_POLE_LAYERS;
-use fontcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, MAX_PART_PROPERTIES, PartProperty, Shape, SmartPole, SmartValue};
+use glyphcraft_model::smart::MAX_SMART_POLE_LAYERS;
+use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, MAX_PART_PROPERTIES, PartProperty, Shape, SmartPole, SmartValue};
 use serde_json::{Value, json};
 
 use super::*;

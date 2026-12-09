@@ -9,7 +9,7 @@
 //! Rows: `font.info.get`, `font.info.set` and the other commands with a `scope` parameter
 //! (M7.2, M7.3, M7.5, M7.7).
 
-use fontcraft_model::Font;
+use glyphcraft_model::Font;
 use serde_json::Value as Json;
 
 use crate::error::TargetError;
@@ -127,7 +127,7 @@ pub fn instance(font: &Font, target: &TargetRef) -> Result<usize, TargetError> {
 }
 
 /// The name an instance is addressed and shown by.
-pub fn instance_name(instance: &fontcraft_model::Instance) -> &str {
+pub fn instance_name(instance: &glyphcraft_model::Instance) -> &str {
     if instance.name.is_empty() { instance.properties.value("styleNames").unwrap_or("") } else { &instance.name }
 }
 
@@ -202,7 +202,7 @@ pub fn describe(target: &TargetRef) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_model::{Instance, Master};
+    use glyphcraft_model::{Instance, Master};
     use serde_json::json;
     use std::sync::Arc;
 

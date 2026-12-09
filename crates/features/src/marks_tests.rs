@@ -260,7 +260,7 @@ fn feature_code_language_systems_get_the_features_and_limit_the_abvm_scripts() {
 #[test]
 fn the_feature_writer_setting_and_the_tags_turn_generated_features_off() {
     let tags = |text: Option<&str>| {
-        let value = text.map(|t| fontcraft_model::plist::openstep::parse_value(t).unwrap());
+        let value = text.map(|t| glyphcraft_model::plist::openstep::parse_value(t).unwrap());
         let mut warnings = Vec::new();
         (mark_tags(value.as_ref(), &mut warnings), warnings.len())
     };

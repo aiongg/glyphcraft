@@ -9,7 +9,7 @@
 //! full name, `fsSelection`), `hmtx.cpp` (`hhea` from the typographic metrics) and
 //! `c/shared/absfont/absfont_metrics.cpp` (integer glyph boxes).
 
-use fontcraft_model::ResolvedGlyph;
+use glyphcraft_model::ResolvedGlyph;
 use write_fonts::tables::glyf::Bbox;
 use write_fonts::tables::hhea::Hhea;
 use write_fonts::tables::os2::{Os2, SelectionFlags};
@@ -98,7 +98,7 @@ const BOX_FUDGE: f64 = 0.15;
 
 /// A glyph's integer box as the reference makes it from the drawn outline: edges rounded
 /// outwards, unless they are within [`BOX_FUDGE`] of the integer inside.
-pub fn int_box(b: &fontcraft_cff::Bounds) -> [i64; 4] {
+pub fn int_box(b: &glyphcraft_cff::Bounds) -> [i64; 4] {
     let out = |v: f64, f: fn(f64) -> f64| if v.is_finite() { f(v) as i64 } else { 0 };
     [
         out(b.x_min + BOX_FUDGE, f64::floor),
@@ -194,8 +194,8 @@ pub(crate) fn after_overrides(
     os2: &mut Os2,
     hhea: &mut Hhea,
     source: &Source,
-    os2_code: &fontcraft_fea::Os2Values,
-    hhea_code: &fontcraft_fea::MetricsValues,
+    os2_code: &glyphcraft_fea::Os2Values,
+    hhea_code: &glyphcraft_fea::MetricsValues,
 ) {
     let named = source.full_name.as_deref().is_some_and(|n| !n.is_empty());
     if os2_code.weight_class.is_some() && os2_code.width_class.is_none() && named {
@@ -243,9 +243,9 @@ mod tests {
 
     #[test]
     fn glyph_boxes_round_outwards_past_the_margin() {
-        let b = fontcraft_cff::Bounds { x_min: 60.0, y_min: -12.3, x_max: 140.26, y_max: 760.4 };
+        let b = glyphcraft_cff::Bounds { x_min: 60.0, y_min: -12.3, x_max: 140.26, y_max: 760.4 };
         assert_eq!(int_box(&b), [60, -13, 141, 761]);
-        let near = fontcraft_cff::Bounds { x_min: -0.1, y_min: 0.9, x_max: 700.1, y_max: 711.86 };
+        let near = glyphcraft_cff::Bounds { x_min: -0.1, y_min: 0.9, x_max: 700.1, y_max: 711.86 };
         assert_eq!(int_box(&near), [0, 1, 700, 712]);
     }
 

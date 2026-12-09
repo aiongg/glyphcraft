@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_model::{Background, Color, Glyph, Layer, PaletteEntry, Path, Shape};
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_model::{Background, Color, Glyph, Layer, PaletteEntry, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -206,7 +206,7 @@ fn a_master_s_own_palettes_win_and_are_edited_on_their_own() {
 fn unreadable_stored_palettes_refuse_edits() {
     let mut s = Session::with_document();
     s.edit("ragged", |font| {
-        let ragged = fontcraft_model::plist::openstep::parse("(((255,0,0,255),(0,0,0,255)),((1,2,3,4)))").unwrap().root;
+        let ragged = glyphcraft_model::plist::openstep::parse("(((255,0,0,255),(0,0,0,255)),((1,2,3,4)))").unwrap().root;
         Arc::make_mut(&mut font.info).params.set("Color Palettes", ragged);
         Ok(())
     })
@@ -238,21 +238,21 @@ fn generate_dark_palette_appends_a_dark_palette_that_cpal_version_1_flags() {
     assert_eq!(listed["palettes"][2], r["colors"]);
     assert_eq!(listed["palettes"][0], json!(["#FF0000FF", "#00FF00FF", "#0000FFFF"]), "the source is unchanged");
     // Pure red keeps its hue: red is still the strongest channel.
-    let red = fontcraft_color::Rgba::parse_hex(r["colors"][0].as_str().unwrap()).unwrap();
+    let red = glyphcraft_color::Rgba::parse_hex(r["colors"][0].as_str().unwrap()).unwrap();
     assert!(red.r > red.g && red.r > red.b && red.a == 255, "{red:?}");
 
     let font = s.font().unwrap();
     let stored = font.info.params.get("Color Palettes").unwrap();
-    let info = fontcraft_color::palette::palette_info(stored);
+    let info = glyphcraft_color::palette::palette_info(stored);
     assert_eq!(info.len(), 3);
     assert!(info[2].dark && !info[2].light && info[2].name.as_deref() == Some("Dark"));
     assert!(!info[0].dark && !info[1].dark);
 
-    let out = fontcraft_compile::compile(
+    let out = glyphcraft_compile::compile(
         font,
         &font.default_target().unwrap(),
-        fontcraft_compile::Flavour::TrueType,
-        &fontcraft_compile::Options::default(),
+        glyphcraft_compile::Flavour::TrueType,
+        &glyphcraft_compile::Options::default(),
     )
     .unwrap();
     use skrifa::raw::TableProvider;
@@ -272,7 +272,7 @@ fn generate_dark_palette_appends_a_dark_palette_that_cpal_version_1_flags() {
     // The palette commands keep the dictionary form and its flag.
     run(&mut s, "colorPalette.setColor", json!({"palette": 2, "index": 0, "color": "#FFEEDD"}));
     let stored = s.font().unwrap().info.params.get("Color Palettes").unwrap();
-    assert!(fontcraft_color::palette::palette_info(stored)[2].dark);
+    assert!(glyphcraft_color::palette::palette_info(stored)[2].dark);
 
     refused(&mut s, "color.generateDarkPalette", json!({"palette": 9}), "no palette 9");
     let mut empty = Session::with_document();

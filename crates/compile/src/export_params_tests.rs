@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_features::evaluate::PairEvaluator;
-use fontcraft_model::plist::{Array, Number, Value};
-use fontcraft_model::{Component, Font, NodeKind, Param, Path, Shape};
+use glyphcraft_features::evaluate::PairEvaluator;
+use glyphcraft_model::plist::{Array, Number, Value};
+use glyphcraft_model::{Component, Font, NodeKind, Param, Path, Shape};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::glyf::Glyph as RawGlyph;
@@ -282,11 +282,11 @@ fn pattern_lines_times_glyphs_are_capped_and_the_cap_is_reported() {
         f.add_glyph(&format!("g{i:04}"), vec![], 500.0).unwrap();
     }
     let mut lines = vec!["B.al*".to_string()];
-    lines.extend((1..fontcraft_fontinfo::MAX_GLYPHSET_LINES).map(|i| format!("zz{i}*")));
+    lines.extend((1..glyphcraft_fontinfo::MAX_GLYPHSET_LINES).map(|i| format!("zz{i}*")));
     let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
     set(&mut f, "Remove Glyphs", list(&refs));
     let id = f.masters[0].id.clone();
-    let mut resolved = f.resolve(&fontcraft_model::Target::Master(id)).unwrap();
+    let mut resolved = f.resolve(&glyphcraft_model::Target::Master(id)).unwrap();
     let mut warnings = Vec::new();
     let started = std::time::Instant::now();
     let edits = super::apply(Some(&f), &mut resolved, &mut warnings).unwrap();
@@ -376,7 +376,7 @@ fn web_font_parameters_leave_out_glyph_names_and_desktop_data() {
 fn truetype_curve_error_is_in_units_and_gives_way_to_the_compile_option() {
     // Four curves in an oval.
     let mut f = font();
-    let n = fontcraft_model::Node::new;
+    let n = glyphcraft_model::Node::new;
     let (cx, cy, rx, ry, k) = (350.0, 350.0, 300.0, 360.0, 0.5523);
     let curve = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)];
     let mut nodes = Vec::new();
@@ -507,13 +507,13 @@ mod points_pen {
 fn disable_all_automatic_behaviour_keeps_mark_widths_stored_code_and_own_anchors() {
     let mut f = font();
     f.glyph_mut("acutecomb").unwrap().layers[0].width = 300.0;
-    let mut features = fontcraft_model::Features::default();
-    features.classes.push(fontcraft_model::Snippet { name: "Uppercase".into(), code: "A B".into(), automatic: true, ..Default::default() });
+    let mut features = glyphcraft_model::Features::default();
+    features.classes.push(glyphcraft_model::Snippet { name: "Uppercase".into(), code: "A B".into(), automatic: true, ..Default::default() });
     let code = "sub A by B;".to_string();
-    features.features.push(fontcraft_model::Snippet { name: "ss01".into(), code, ..Default::default() });
+    features.features.push(glyphcraft_model::Snippet { name: "ss01".into(), code, ..Default::default() });
     f.features = Arc::new(features);
-    f.glyph_mut("A").unwrap().layers[0].anchors.push(fontcraft_model::Anchor::new("top", 310.0, 700.0));
-    f.glyph_mut("acutecomb").unwrap().layers[0].anchors.push(fontcraft_model::Anchor::new("_top", -100.0, 700.0));
+    f.glyph_mut("A").unwrap().layers[0].anchors.push(glyphcraft_model::Anchor::new("top", 310.0, 700.0));
+    f.glyph_mut("acutecomb").unwrap().layers[0].anchors.push(glyphcraft_model::Anchor::new("_top", -100.0, 700.0));
     let attached = |out: &Compiled, name: &str| {
         let font = FontRef::new(&out.bytes).unwrap();
         let list = font.gpos().unwrap().lookup_list().unwrap();

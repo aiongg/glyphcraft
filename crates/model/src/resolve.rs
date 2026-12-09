@@ -14,7 +14,7 @@
 //! |---|---|
 //! | a master | the glyph's master layer for it |
 //! | an instance at a master's location | that master's layer |
-//! | an instance between or beyond masters | none: an error; the compiler resolves the font `fontcraft_interp` interpolates at the instance instead |
+//! | an instance between or beyond masters | none: an error; the compiler resolves the font `glyphcraft_interp` interpolates at the instance instead |
 //!
 //! Alternate layers (the ones with axis rules) and intermediate layers are not used: at a
 //! master's location the master layer is the drawing; a variable font makes alternate layers
@@ -37,9 +37,9 @@
 //! the reference's format. A UFO states its production names and categories in its own lib, so
 //! its glyphs get nothing from the database.
 
-use fontcraft_geom::{Affine, BezPath, Point};
+use glyphcraft_geom::{Affine, BezPath, Point};
 
-use fontcraft_glyphdata::GlyphData;
+use glyphcraft_glyphdata::GlyphData;
 
 use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, Shape, SourceFormat, metric, param_flag};
 
@@ -311,7 +311,7 @@ impl Font {
                 strip_instance_info(&mut properties, &mut params, self.masters.len() == 1);
                 for (tag, name) in [("wght", WEIGHT_CLASS), ("wdth", WIDTH_CLASS)] {
                     if let Some(class) = location_class(self, &inst.location, tag) {
-                        params.set(name, fontcraft_plist::Value::Number(fontcraft_plist::Number::int(class)));
+                        params.set(name, glyphcraft_plist::Value::Number(glyphcraft_plist::Number::int(class)));
                     }
                 }
             }
@@ -637,7 +637,7 @@ const SELECTION_PARAMS: [&str; 2] = ["Use Typo Metrics", "Has WWS Names"];
 const ADDED_PARAMS: [&str; 2] = ["Name Table Entry", "Prevent Name ID"];
 
 /// Whether a parameter's value is on, read as the compiler reads it ([`crate::param_flag`]).
-fn is_on(v: &fontcraft_plist::Value) -> bool {
+fn is_on(v: &glyphcraft_plist::Value) -> bool {
     crate::param_flag(v).unwrap_or(false)
 }
 
@@ -669,14 +669,14 @@ fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Pr
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_geom::PathEl;
-    use fontcraft_plist::Value;
+    use glyphcraft_geom::PathEl;
+    use glyphcraft_plist::Value;
 
     use super::*;
     use crate::{AxisRule, Component, Instance, Layer, Param, Path};
 
     fn int(i: i64) -> Value {
-        Value::Number(fontcraft_plist::Number::int(i))
+        Value::Number(glyphcraft_plist::Number::int(i))
     }
 
     fn font() -> Font {

@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_plist::xml;
+use glyphcraft_plist::xml;
 
 fn corpus() -> Option<PathBuf> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
@@ -70,7 +70,7 @@ fn written_by_ufolib(file: &Path) -> bool {
 
 #[test]
 fn ufo_property_lists_write_back_byte_for_byte() {
-    use fontcraft_plist::xmlplist;
+    use glyphcraft_plist::xmlplist;
     let Some(corpus) = corpus() else {
         eprintln!("corpus/ absent: skipped (cargo xtask corpus --fetch)");
         return;
@@ -85,7 +85,7 @@ fn ufo_property_lists_write_back_byte_for_byte() {
         match xmlplist::parse(&text) {
             Ok(doc) => {
                 spellings += doc.root.spelling_count();
-                if std::env::var_os("FONTCRAFT_SHOW_SPELLINGS").is_some() {
+                if std::env::var_os("GLYPHCRAFT_SHOW_SPELLINGS").is_some() {
                     for s in doc.root.spellings(5) {
                         eprintln!("  spelling {s:?} in {}", f.display());
                     }

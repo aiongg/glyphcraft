@@ -1,48 +1,48 @@
-//! The native project file (`.fontcraftproject`): a list of export instances linked to one font
+//! The native project file (`.glyphcraftproject`): a list of export instances linked to one font
 //! file, kept apart from the font so that other versions of it can be exported without changing
 //! the font (`project.separateFromFont`).
 //!
 //! A project file is UTF-8 JSON:
 //! ```json
-//! { "format": "fontcraft-project", "version": 1, "generator": "FontCraft 0.0.1",
+//! { "format": "glyphcraft-project", "version": 1, "generator": "GlyphCraft 0.0.1",
 //!   "font": "../Sources/Family.glyphs", "destination": "fonts",
-//!   "instances": [ { …fontcraft_model::Instance… } ] }
+//!   "instances": [ { …glyphcraft_model::Instance… } ] }
 //! ```
 //! `font` and `destination` are stored as written by the engine: relative to the project file's
 //! folder (with `/` between segments) or absolute. Instances use the same shape as in a
-//! `.fontcraft` file. Keys this version does not know are kept and written back.
+//! `.glyphcraft` file. Keys this version does not know are kept and written back.
 //!
 //! The file is untrusted input: [`load_project`] refuses files over [`MAX_PROJECT_BYTES`], more
 //! than [`MAX_PROJECT_INSTANCES`] instances, paths over [`MAX_PROJECT_PATH_BYTES`], and
 //! instances whose counts or numbers are out of range, each with a message.
 
-use fontcraft_model::{Instance, StyleClass};
+use glyphcraft_model::{Instance, StyleClass};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::FormatError;
 
-pub const PROJECT_FORMAT: &str = "fontcraft-project";
-pub const PROJECT_EXTENSION: &str = "fontcraftproject";
+pub const PROJECT_FORMAT: &str = "glyphcraft-project";
+pub const PROJECT_EXTENSION: &str = "glyphcraftproject";
 /// The version this build writes and the newest it reads.
 pub const PROJECT_VERSION: u32 = 1;
 /// Largest project file [`load_project`] accepts.
 pub const MAX_PROJECT_BYTES: usize = 64 << 20;
-/// Most instances a project holds (as `fontcraft_fontinfo::MAX_PROJECT_INSTANCES`).
+/// Most instances a project holds (as `glyphcraft_fontinfo::MAX_PROJECT_INSTANCES`).
 pub const MAX_PROJECT_INSTANCES: usize = 4_096;
 /// Longest stored path (the font link, the export destination), in bytes.
 pub const MAX_PROJECT_PATH_BYTES: usize = 4_096;
-/// Longest instance name, in bytes (as `fontcraft_fontinfo::MAX_FIELD_BYTES`).
+/// Longest instance name, in bytes (as `glyphcraft_fontinfo::MAX_FIELD_BYTES`).
 const MAX_INSTANCE_NAME_BYTES: usize = 65_535;
 /// Most axis coordinates of one instance.
 const MAX_LOCATION: usize = 256;
-/// Most custom parameters of one instance (as `fontcraft_fontinfo::MAX_PARAMS_PER_SCOPE`).
+/// Most custom parameters of one instance (as `glyphcraft_fontinfo::MAX_PARAMS_PER_SCOPE`).
 const MAX_INSTANCE_PARAMS: usize = 4_096;
-/// Most properties of one instance (as `fontcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE`).
+/// Most properties of one instance (as `glyphcraft_fontinfo::MAX_PROPERTIES_PER_SCOPE`).
 const MAX_INSTANCE_PROPERTIES: usize = 1_024;
-/// Most hand-set master weights of one instance (as `fontcraft_fontinfo::MAX_MASTERS`).
+/// Most hand-set master weights of one instance (as `glyphcraft_fontinfo::MAX_MASTERS`).
 const MAX_INSTANCE_WEIGHTS: usize = 256;
-/// Largest stored coordinate or weight (as `fontcraft_model::MAX_COORDINATE`).
+/// Largest stored coordinate or weight (as `glyphcraft_model::MAX_COORDINATE`).
 const MAX_NUMBER: f64 = 1_000_000.0;
 
 /// A project as stored.
@@ -75,7 +75,7 @@ pub fn save_project(project: &Project) -> Result<Vec<u8>, FormatError> {
             map.remove(key);
         }
     }
-    let generator = Value::String(format!("FontCraft {}", env!("CARGO_PKG_VERSION")));
+    let generator = Value::String(format!("GlyphCraft {}", env!("CARGO_PKG_VERSION")));
     let mut out = format!("{{\n  \"format\": \"{PROJECT_FORMAT}\",\n  \"version\": {PROJECT_VERSION},\n  \"generator\": {generator}");
     if let Value::Object(map) = &value {
         for (key, v) in map {
@@ -94,11 +94,11 @@ pub fn load_project(bytes: &[u8]) -> Result<Project, FormatError> {
     if bytes.len() > MAX_PROJECT_BYTES {
         return Err(FormatError::TooLarge(bytes.len()));
     }
-    let mut map: Map<String, Value> = serde_json::from_slice(bytes).map_err(|e| FormatError::NotFontcraft(format!("not a project file: {e}")))?;
+    let mut map: Map<String, Value> = serde_json::from_slice(bytes).map_err(|e| FormatError::NotGlyphcraft(format!("not a project file: {e}")))?;
     match map.get("format").and_then(Value::as_str) {
         Some(PROJECT_FORMAT) => {}
-        Some(other) => return Err(FormatError::NotFontcraft(format!("the `format` key is `{other}`, expected `{PROJECT_FORMAT}`"))),
-        None => return Err(FormatError::NotFontcraft(format!("the file has no `format` key: it is not a {PROJECT_EXTENSION} file"))),
+        Some(other) => return Err(FormatError::NotGlyphcraft(format!("the `format` key is `{other}`, expected `{PROJECT_FORMAT}`"))),
+        None => return Err(FormatError::NotGlyphcraft(format!("the file has no `format` key: it is not a {PROJECT_EXTENSION} file"))),
     }
     let version = map.get("version").and_then(Value::as_u64).unwrap_or(0);
     if version > u64::from(PROJECT_VERSION) {
@@ -106,22 +106,22 @@ pub fn load_project(bytes: &[u8]) -> Result<Project, FormatError> {
     }
     // Counted before the instances are built, so a hostile list costs no more than its JSON.
     if let Some(list) = map.get("instances") {
-        let n = list.as_array().map(Vec::len).ok_or_else(|| FormatError::NotFontcraft("`instances` is not a list".into()))?;
+        let n = list.as_array().map(Vec::len).ok_or_else(|| FormatError::NotGlyphcraft("`instances` is not a list".into()))?;
         if n > MAX_PROJECT_INSTANCES {
-            return Err(FormatError::NotFontcraft(format!("the project holds {n} instances; at most {MAX_PROJECT_INSTANCES} are read")));
+            return Err(FormatError::NotGlyphcraft(format!("the project holds {n} instances; at most {MAX_PROJECT_INSTANCES} are read")));
         }
     }
     for key in HEADER {
         map.remove(key);
     }
-    let project: Project = serde_json::from_value(Value::Object(map)).map_err(|e| FormatError::NotFontcraft(e.to_string()))?;
+    let project: Project = serde_json::from_value(Value::Object(map)).map_err(|e| FormatError::NotGlyphcraft(e.to_string()))?;
     check_project(&project)?;
     Ok(project)
 }
 
 /// Refuses a project whose counts, paths or numbers are out of range.
 pub fn check_project(project: &Project) -> Result<(), FormatError> {
-    let bad = |m: String| FormatError::NotFontcraft(m);
+    let bad = |m: String| FormatError::NotGlyphcraft(m);
     for (what, path) in [("font link", &project.font), ("export destination", &project.destination)] {
         if let Some(path) = path {
             check_path(what, path).map_err(bad)?;
@@ -189,7 +189,7 @@ mod tests {
 
     fn sample() -> Project {
         let bold = Instance { name: "Bold".into(), location: vec![700.0], ..Instance::default() };
-        Project { font: Some("../Family.fontcraft".into()), destination: Some("fonts".into()), instances: vec![bold], extra: Map::new() }
+        Project { font: Some("../Family.glyphcraft".into()), destination: Some("fonts".into()), instances: vec![bold], extra: Map::new() }
     }
 
     #[test]
@@ -198,23 +198,23 @@ mod tests {
         project.extra.insert("laterKey".into(), serde_json::json!({"a": 1}));
         let bytes = save_project(&project).unwrap();
         let text = String::from_utf8(bytes.clone()).unwrap();
-        assert!(text.starts_with("{\n  \"format\": \"fontcraft-project\",\n  \"version\": 1,"), "{text}");
+        assert!(text.starts_with("{\n  \"format\": \"glyphcraft-project\",\n  \"version\": 1,"), "{text}");
         assert_eq!(load_project(&bytes).unwrap(), project);
     }
 
     #[test]
     fn hostile_files_are_refused_with_a_message() {
         assert!(load_project(b"[]").is_err());
-        assert!(load_project(br#"{"format": "fontcraft", "version": 2}"#).is_err());
-        assert!(matches!(load_project(br#"{"format": "fontcraft-project", "version": 99}"#), Err(FormatError::TooNew { .. })));
-        let many = format!(r#"{{"format": "fontcraft-project", "instances": [{}]}}"#, vec!["{}"; MAX_PROJECT_INSTANCES + 1].join(","));
+        assert!(load_project(br#"{"format": "glyphcraft", "version": 2}"#).is_err());
+        assert!(matches!(load_project(br#"{"format": "glyphcraft-project", "version": 99}"#), Err(FormatError::TooNew { .. })));
+        let many = format!(r#"{{"format": "glyphcraft-project", "instances": [{}]}}"#, vec!["{}"; MAX_PROJECT_INSTANCES + 1].join(","));
         let err = load_project(many.as_bytes()).unwrap_err().to_string();
         assert!(err.contains("at most 4096"), "{err}");
-        let long = format!(r#"{{"format": "fontcraft-project", "font": "{}"}}"#, "a".repeat(MAX_PROJECT_PATH_BYTES + 1));
+        let long = format!(r#"{{"format": "glyphcraft-project", "font": "{}"}}"#, "a".repeat(MAX_PROJECT_PATH_BYTES + 1));
         assert!(load_project(long.as_bytes()).is_err());
-        let huge = br#"{"format": "fontcraft-project", "instances": [{"name": "X", "location": [1e300]}]}"#;
+        let huge = br#"{"format": "glyphcraft-project", "instances": [{"name": "X", "location": [1e300]}]}"#;
         assert!(load_project(huge).is_err());
-        assert!(load_project(br#"{"format": "fontcraft-project", "instances": {}}"#).is_err());
+        assert!(load_project(br#"{"format": "glyphcraft-project", "instances": {}}"#).is_err());
     }
 
     #[test]

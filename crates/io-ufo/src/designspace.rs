@@ -34,13 +34,13 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use fontcraft_model::axes::{AXIS_MAPPINGS, ORIGIN};
-use fontcraft_model::{
+use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN};
+use glyphcraft_model::{
     Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, Source,
     SourceFormat, UserData,
 };
-use fontcraft_plist::xml::{self, Element, Node as XNode, Text};
-use fontcraft_plist::{Array, Dict, Value, xmlplist};
+use glyphcraft_plist::xml::{self, Element, Node as XNode, Text};
+use glyphcraft_plist::{Array, Dict, Value, xmlplist};
 
 use crate::fontinfo;
 use crate::ufo::{self, FEATURES_KEY, ReadUfo, Target};
@@ -495,7 +495,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         extra: Arc::new(extra),
     };
     // A default source glyphsLib would not find by the masters' names is named.
-    if font.masters.len() > 1 && fontcraft_model::axes::origin_without_parameter(&font).is_some_and(|m| m.id != default_id) {
+    if font.masters.len() > 1 && glyphcraft_model::axes::origin_without_parameter(&font).is_some_and(|m| m.id != default_id) {
         Arc::make_mut(&mut font.info).params.0.push(Param::new(ORIGIN, Value::String(default_id.as_str().into())));
     }
     crate::glyphkeys::read(&mut font, &default_id);
@@ -529,7 +529,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
 /// Whether a designspace holds an alternate layer, as a glyph of its own that a rule substitutes
 /// (one of a glyph that is not exported comes back as that glyph): an alternate layer of a master
 /// with a UFO of its own, in a font with axes.
-pub(crate) fn alternate_comes_back(font: &Font, l: &fontcraft_model::Layer) -> bool {
+pub(crate) fn alternate_comes_back(font: &Font, l: &glyphcraft_model::Layer) -> bool {
     !font.axes.is_empty()
         && !l.is_master_layer()
         && !l.info.attrs.axis_rules.is_empty()
@@ -538,14 +538,14 @@ pub(crate) fn alternate_comes_back(font: &Font, l: &fontcraft_model::Layer) -> b
 }
 
 /// Whether a designspace holds an intermediate layer's coordinates, as a sparse source.
-pub(crate) fn intermediate_comes_back(font: &Font, l: &fontcraft_model::Layer) -> bool {
+pub(crate) fn intermediate_comes_back(font: &Font, l: &glyphcraft_model::Layer) -> bool {
     sparse::comes_back(font, l)
 }
 
 /// The region an alternate layer with these rules covers in a designspace of `font`, axis by
 /// axis, in design coordinates: an open end at the axis's end, `None` for an axis the rules do
 /// not narrow. Rules that cover the same region read back as the same.
-pub fn alternate_region(font: &Font, rules: &[fontcraft_model::AxisRule]) -> Vec<Option<(f64, f64)>> {
+pub fn alternate_region(font: &Font, rules: &[glyphcraft_model::AxisRule]) -> Vec<Option<(f64, f64)>> {
     rules::region(font, rules)
 }
 
@@ -587,8 +587,8 @@ pub fn instance_names(font: &Font, inst: &Instance) -> InstanceNames {
 pub fn info_losses(font: &Font) -> Vec<String> {
     let maps_back = mappings_come_back(font);
     let origin_back = font.info.params.get(ORIGIN).and_then(Value::as_str).is_some_and(|id| {
-        let origin = fontcraft_model::axes::origin(font).map(|m| m.id.as_str());
-        origin == Some(id) && fontcraft_model::axes::origin_without_parameter(font).map(|m| m.id.as_str()) != Some(id)
+        let origin = glyphcraft_model::axes::origin(font).map(|m| m.id.as_str());
+        origin == Some(id) && glyphcraft_model::axes::origin_without_parameter(font).map(|m| m.id.as_str()) != Some(id)
     });
     let mut out: Vec<String> = ufo::font_losses(font, ufo::FilesFrom::Designspace);
     let alternates = rules::alternate_losses(font);
@@ -630,9 +630,9 @@ pub fn info_losses(font: &Font) -> Vec<String> {
                 out.push(format!("instance `{}`: parameter `{param}`, as {back}", i.name));
             }
         }
-        let other_languages = |p: &&fontcraft_model::Property| match &p.value {
-            fontcraft_model::PropertyValue::Single(_) => false,
-            fontcraft_model::PropertyValue::Localized(v) => v.iter().any(|l| l.language != fontcraft_model::DEFAULT_LANGUAGE),
+        let other_languages = |p: &&glyphcraft_model::Property| match &p.value {
+            glyphcraft_model::PropertyValue::Single(_) => false,
+            glyphcraft_model::PropertyValue::Localized(v) => v.iter().any(|l| l.language != glyphcraft_model::DEFAULT_LANGUAGE),
         };
         for p in i.properties.0.iter().filter(other_languages) {
             out.push(format!("instance `{}`: property `{}` in languages other than the default", i.name, p.key));
@@ -645,15 +645,15 @@ pub fn info_losses(font: &Font) -> Vec<String> {
 /// maps and ranges the writer gives the axes make the same parameter when read.
 fn mappings_come_back(font: &Font) -> bool {
     let Some(model) = axes::model_mappings(font) else { return true };
-    let written: Vec<(fontcraft_model::Axis, Vec<(f64, f64)>)> = (0..font.axes.len())
+    let written: Vec<(glyphcraft_model::Axis, Vec<(f64, f64)>)> = (0..font.axes.len())
         .filter_map(|i| {
             let a = font.axes.get(i)?;
             let (map, range) = axes::map_and_range(font, i);
-            Some((fontcraft_model::Axis { range: Some(range), ..a.clone() }, map))
+            Some((glyphcraft_model::Axis { range: Some(range), ..a.clone() }, map))
         })
         .collect();
     let locations: Vec<Vec<f64>> =
-        font.masters.iter().map(|m| (0..font.axes.len()).map(|i| fontcraft_model::axes::design_value(&m.location, i)).collect()).collect();
+        font.masters.iter().map(|m| (0..font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&m.location, i)).collect()).collect();
     let extents = axes::extents(locations.iter().map(Vec::as_slice), font.axes.len());
     let sources: Vec<axes::MapSource<'_>> =
         written.iter().zip(extents).map(|((axis, map), extent)| axes::MapSource { axis, map: map.clone(), extent }).collect();
@@ -661,7 +661,7 @@ fn mappings_come_back(font: &Font) -> bool {
     let pairs = |v: &Value, tag: &str| -> Option<Vec<(f64, f64)>> {
         let mut f = Font::new("x");
         Arc::make_mut(&mut f.info).params.0.push(Param::new(AXIS_MAPPINGS, v.clone()));
-        fontcraft_model::axes::mapping_parameter(&f, tag)
+        glyphcraft_model::axes::mapping_parameter(&f, tag)
     };
     let tags = |v: &Value| v.as_dict().map(|d| d.entries.iter().map(|(k, _)| k.as_str().to_string()).collect::<Vec<_>>()).unwrap_or_default();
     let (mut a, mut b) = (tags(model), tags(&back));
@@ -671,7 +671,7 @@ fn mappings_come_back(font: &Font) -> bool {
 }
 
 /// The model's axes, from the `<axis>` elements.
-fn model_axes(root: &Element) -> Result<Vec<fontcraft_model::Axis>> {
+fn model_axes(root: &Element) -> Result<Vec<glyphcraft_model::Axis>> {
     axis_elements(root).into_iter().map(axes::read_axis).collect()
 }
 
@@ -680,7 +680,7 @@ fn axis_elements(root: &Element) -> Vec<&Element> {
 }
 
 /// The `Axis Mappings` parameter the document's maps make, given the sources' design locations.
-fn doc_mappings(root: &Element, model_axes: &[fontcraft_model::Axis], sources: &[&[f64]]) -> Result<Option<Value>> {
+fn doc_mappings(root: &Element, model_axes: &[glyphcraft_model::Axis], sources: &[&[f64]]) -> Result<Option<Value>> {
     let extents = axes::extents(sources.iter().copied(), model_axes.len());
     let mut list = Vec::new();
     for ((el, axis), extent) in axis_elements(root).into_iter().zip(model_axes).zip(extents) {
@@ -771,7 +771,7 @@ fn merge_glyph(merged: &mut Glyph, g: Glyph) {
         if g.unicodes != merged.unicodes {
             let list = |u: &[u32]| {
                 Value::Array(Array {
-                    items: u.iter().map(|c| Value::Number(fontcraft_plist::Number::int(i64::from(*c)))).collect(),
+                    items: u.iter().map(|c| Value::Number(glyphcraft_plist::Number::int(i64::from(*c)))).collect(),
                     ..Default::default()
                 })
             };
@@ -856,8 +856,8 @@ pub fn write(font: &Font) -> Result<Written> {
     let default_id = font.extra.get(Family::Designspace, "defaultSource").and_then(Value::as_str);
     let default = default_id
         .and_then(|id| font.masters.iter().find(|m| m.id == id))
-        .or_else(|| fontcraft_model::axes::origin(font))
-        .ok_or(fontcraft_model::ModelError::NoMaster)?;
+        .or_else(|| glyphcraft_model::axes::origin(font))
+        .ok_or(glyphcraft_model::ModelError::NoMaster)?;
     // Each master's UFO, and which masters are layers of which UFO.
     let mut filenames: Vec<String> = Vec::new();
     let mut file_of: HashMap<&str, String> = HashMap::new();
@@ -1132,7 +1132,7 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
                 }
             }
             if was.range != axis.range || was.values != axis.values {
-                axes::set_range(el, axis, fontcraft_model::axes::range(font, i));
+                axes::set_range(el, axis, glyphcraft_model::axes::range(font, i));
             }
             if was.label_names != axis.label_names {
                 replace_children(el, "labelname", axes::label_name_elements(axis), &[], &unit, 2);
@@ -1141,7 +1141,8 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
                 replace_children(el, "labels", axes::labels_element(axis).into_iter().collect(), &["labelname", "map"], &unit, 2);
             }
             if maps_changed {
-                let desired = fontcraft_model::axes::mapping_parameter(font, &axis.tag).filter(|m| m.iter().any(|(u, d)| u != d)).unwrap_or_default();
+                let desired =
+                    glyphcraft_model::axes::mapping_parameter(font, &axis.tag).filter(|m| m.iter().any(|(u, d)| u != d)).unwrap_or_default();
                 if axes::read_map(el)? != desired {
                     replace_children(el, "map", axes::map_elements(&desired), &["labelname"], &unit, 2);
                 }
@@ -1375,7 +1376,7 @@ fn source_element(font: &Font, m: &Master, file_of: &HashMap<&str, String>, name
     if let Some(l) = ds_str(&m.extra, "layer") {
         el.set_attr("layer", l);
     }
-    let loc: Vec<f64> = (0..names.len()).map(|i| fontcraft_model::axes::design_value(&m.location, i)).collect();
+    let loc: Vec<f64> = (0..names.len()).map(|i| glyphcraft_model::axes::design_value(&m.location, i)).collect();
     if let Some(l) = location_element(names, &loc) {
         el.children.push(XNode::Element(l));
     }
@@ -1454,8 +1455,8 @@ mod tests {
     /// without axes, on a new document or on a kept one.
     #[test]
     fn a_font_without_axes_writes_no_location() {
-        let mut font = fontcraft_model::Font::new("Solo");
-        font.source.format = fontcraft_model::SourceFormat::Designspace;
+        let mut font = glyphcraft_model::Font::new("Solo");
+        font.source.format = glyphcraft_model::SourceFormat::Designspace;
         Arc::make_mut(&mut font.instances).extend([
             Instance { name: "Bold".into(), is_bold: true, ..Default::default() },
             Instance { name: "VF".into(), kind: Some("variable".into()), ..Default::default() },
@@ -1474,7 +1475,7 @@ mod tests {
     }
 
     fn two_masters() -> (String, BTreeMap<String, Files>) {
-        let mut light = fontcraft_model::Font::new("Duo");
+        let mut light = glyphcraft_model::Font::new("Duo");
         Arc::make_mut(&mut light.masters)[0].name = "Light".into();
         let mut bold = light.clone();
         Arc::make_mut(&mut bold.masters)[0].name = "Bold".into();
@@ -1531,7 +1532,7 @@ mod tests {
 
     #[test]
     fn each_master_keeps_its_own_zones_stems_and_guides() {
-        use fontcraft_model::Guide;
+        use glyphcraft_model::Guide;
         let (doc, mut ufos) = two_masters();
         let edit = |ufos: &mut BTreeMap<String, Files>, file: &str, from: &str, to: &str| {
             let ufo = ufos.get_mut(file).unwrap();
@@ -1559,7 +1560,7 @@ mod tests {
         assert_eq!(font.stems.len(), 2);
         let (light, bold) = (&font.masters[0], &font.masters[1]);
         assert_eq!((light.stem_values.as_slice(), bold.stem_values.as_slice()), ([30.0, 60.0].as_slice(), [50.0, 120.0].as_slice()));
-        let x = |m: &Master| font.metric(m, fontcraft_model::metric::X_HEIGHT).unwrap().over;
+        let x = |m: &Master| font.metric(m, glyphcraft_model::metric::X_HEIGHT).unwrap().over;
         assert_eq!((x(light), x(bold)), (16.0, 20.0));
         assert!(light.guides.is_empty());
         assert_eq!(bold.guides, [Guide { y: 520.0, ..Default::default() }]);
@@ -1609,10 +1610,10 @@ mod tests {
         assert!(lines.len() < info.lines().count(), "{info}");
         light.insert("fontinfo.plist".into(), format!("{}\n", lines.join("\n")).into_bytes());
         let font = read(&doc, &ufos).unwrap();
-        let light = font.resolve(&fontcraft_model::Target::Master(font.masters[0].id.clone())).unwrap();
+        let light = font.resolve(&glyphcraft_model::Target::Master(font.masters[0].id.clone())).unwrap();
         assert_eq!((light.metrics.ascender, light.metrics.descender, light.metrics.x_height), (800.0, -200.0, 500.0), "ufo2ft's defaults");
-        let bold = font.resolve(&fontcraft_model::Target::Master(font.masters[1].id.clone())).unwrap();
-        assert_eq!(bold.metrics.ascender, font.metric(&font.masters[1], fontcraft_model::metric::ASCENDER).unwrap().pos);
+        let bold = font.resolve(&glyphcraft_model::Target::Master(font.masters[1].id.clone())).unwrap();
+        assert_eq!(bold.metrics.ascender, font.metric(&font.masters[1], glyphcraft_model::metric::ASCENDER).unwrap().pos);
         assert_eq!(write(&font).unwrap().ufos, ufos);
     }
 
@@ -1670,7 +1671,7 @@ mod tests {
 
     #[test]
     fn each_master_keeps_its_own_glyph_note_colour_and_production_name() {
-        use fontcraft_model::ColorLabel;
+        use glyphcraft_model::ColorLabel;
         let (doc, mut ufos) = two_masters();
         let edit = |ufos: &mut BTreeMap<String, Files>, ufo: &str, file: &str, from: &str, to: &str| {
             let files = ufos.get_mut(ufo).unwrap();
@@ -1715,8 +1716,8 @@ mod tests {
 
     #[test]
     fn a_new_designspace_is_written_in_designspacelib_layout() {
-        let mut font = fontcraft_model::Font::new("Fresh");
-        Arc::make_mut(&mut font.axes).push(fontcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        let mut font = glyphcraft_model::Font::new("Fresh");
+        Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
@@ -1919,14 +1920,14 @@ mod tests {
 
     /// What the document part of a font holds: axes, axis maps, origin and instances.
     #[allow(clippy::type_complexity)]
-    fn fields(f: &Font) -> (Vec<fontcraft_model::Axis>, Vec<Option<Vec<(f64, f64)>>>, Option<Value>, Vec<Instance>) {
-        let maps = f.axes.iter().map(|a| fontcraft_model::axes::mapping_parameter(f, &a.tag)).collect();
+    fn fields(f: &Font) -> (Vec<glyphcraft_model::Axis>, Vec<Option<Vec<(f64, f64)>>>, Option<Value>, Vec<Instance>) {
+        let maps = f.axes.iter().map(|a| glyphcraft_model::axes::mapping_parameter(f, &a.tag)).collect();
         (f.axes.to_vec(), maps, f.info.params.get(ORIGIN).cloned(), f.instances.iter().map(sorted).collect())
     }
 
     #[test]
     fn axes_and_instances_are_model_fields() {
-        use fontcraft_model::{AxisLabel, AxisRange, LangName, PropertyValue, StyleClass};
+        use glyphcraft_model::{AxisLabel, AxisRange, LangName, PropertyValue, StyleClass};
         let (doc, ufos) = rich();
         let font = read(&doc, &ufos).unwrap();
         let (w, i) = (&font.axes[0], &font.axes[1]);
@@ -1951,8 +1952,8 @@ mod tests {
         assert!(w.labels[0].elidable);
         assert_eq!((i.values.as_slice(), i.hidden, i.range.map(|r| r.default)), ([0.0, 1.0].as_slice(), true, Some(0.0)));
         // The map is the `Axis Mappings` parameter, with every axis.
-        assert_eq!(fontcraft_model::axes::mapping_parameter(&font, "wght").unwrap(), [(300.0, 0.0), (700.0, 1000.0)]);
-        assert_eq!(fontcraft_model::axes::mapping_parameter(&font, "ital").unwrap(), [(0.0, 0.0), (1.0, 1.0)]);
+        assert_eq!(glyphcraft_model::axes::mapping_parameter(&font, "wght").unwrap(), [(300.0, 0.0), (700.0, 1000.0)]);
+        assert_eq!(glyphcraft_model::axes::mapping_parameter(&font, "ital").unwrap(), [(0.0, 0.0), (1.0, 1.0)]);
         // Instances: attributes, lib keys, user data, derived classes.
         let (medium, bold, vf) = (&font.instances[0], &font.instances[1], &font.instances[2]);
         assert_eq!((medium.name.as_str(), medium.exports, medium.location.as_slice()), ("Medium", false, [500.0, 0.0].as_slice()));
@@ -1971,7 +1972,7 @@ mod tests {
 
     #[test]
     fn edits_to_axes_and_instances_are_written_and_read_back() {
-        use fontcraft_model::{AxisLabel, LangName, StyleClass};
+        use glyphcraft_model::{AxisLabel, LangName, StyleClass};
         let (doc, ufos) = rich();
         let mut font = read(&doc, &ufos).unwrap();
         {
@@ -1988,7 +1989,7 @@ mod tests {
             if let Value::Dict(d) = &mut map
                 && let Some(Value::Dict(w)) = d.get_mut("wght")
             {
-                w.insert("500", fontcraft_model::axes::number_value(400.0).unwrap());
+                w.insert("500", glyphcraft_model::axes::number_value(400.0).unwrap());
             }
             info.params.set(AXIS_MAPPINGS, map);
         }
@@ -2040,7 +2041,7 @@ mod tests {
 
     #[test]
     fn a_new_document_holds_the_instance_fields() {
-        use fontcraft_model::{Localized, Property, PropertyValue, StyleClass};
+        use glyphcraft_model::{Localized, Property, PropertyValue, StyleClass};
         let (doc, ufos) = rich();
         let mut font = read(&doc, &ufos).unwrap();
         // Drop the kept document: written as new, from the model.
@@ -2067,9 +2068,9 @@ mod tests {
         assert!(out.document.contains("<variable-fonts>\n    <variable-font name=\"Upright\" filename=\"DuoVF\">"), "{}", out.document);
         let back = read(&out.document, &out.ufos).unwrap();
         assert_eq!(back.instances.iter().map(sorted).collect::<Vec<_>>(), font.instances.iter().map(sorted).collect::<Vec<_>>());
-        let ranges = |f: &Font| (0..f.axes.len()).map(|i| fontcraft_model::axes::range(f, i)).collect::<Vec<_>>();
+        let ranges = |f: &Font| (0..f.axes.len()).map(|i| glyphcraft_model::axes::range(f, i)).collect::<Vec<_>>();
         assert_eq!(ranges(&back), ranges(&font));
-        assert_eq!(fontcraft_model::axes::mapping_parameter(&back, "wght"), fontcraft_model::axes::mapping_parameter(&font, "wght"));
+        assert_eq!(glyphcraft_model::axes::mapping_parameter(&back, "wght"), glyphcraft_model::axes::mapping_parameter(&font, "wght"));
     }
 
     #[test]
@@ -2091,12 +2092,12 @@ mod tests {
 
     // ── intermediate and alternate layers ─────────────────────────────────────────────────
 
-    use fontcraft_model::{AxisRule, Component, KernFirst, Layer, MasterKerning, Shape};
+    use glyphcraft_model::{AxisRule, Component, KernFirst, Layer, MasterKerning, Shape};
 
     /// [`Font::new`] with a weight axis from 400 to 1000 and a second master `m02` at 1000.
     fn duo() -> Font {
-        let mut font = fontcraft_model::Font::new("Duo");
-        Arc::make_mut(&mut font.axes).push(fontcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        let mut font = glyphcraft_model::Font::new("Duo");
+        Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
@@ -2193,7 +2194,7 @@ mod tests {
             let mut a = font.glyph_mut("a").unwrap();
             let mut l = other_layer("m01", "alt-a", Some("a [600]"), 700.0);
             l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
-            l.shapes.push(Shape::Path(fontcraft_model::Path::rect(0.0, 0.0, 10.0, 10.0)));
+            l.shapes.push(Shape::Path(glyphcraft_model::Path::rect(0.0, 0.0, 10.0, 10.0)));
             a.layers.push(l);
         }
         {

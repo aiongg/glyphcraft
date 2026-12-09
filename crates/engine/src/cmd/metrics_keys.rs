@@ -1,6 +1,6 @@
 //! Metrics keys: evaluating them, listing the ones out of sync, and Update Metrics.
 //!
-//! The parser, the evaluator and the out-of-sync scan are in `fontcraft_spacing`; the scan's
+//! The parser, the evaluator and the out-of-sync scan are in `glyphcraft_spacing`; the scan's
 //! cache lives on the session ([`SessionSpacingExt::metrics_sync`]). Updating a metric sets it
 //! to its key's value the way the setters do: a left sidebearing moves everything drawn in the
 //! layer (`shared::shift_with_right_edge`) and keeps the right sidebearing; a right sidebearing or a
@@ -10,9 +10,9 @@
 
 use std::collections::HashSet;
 
-use fontcraft_model::guide_follow::{BothGuides, follow_width};
-use fontcraft_model::{Font, Glyph, Layer, Master};
-use fontcraft_spacing::{
+use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::{Font, Glyph, Layer, Master};
+use glyphcraft_spacing::{
     EvalError, Field, Finding, Key, KeyError, Problem, Scope, Slot, WIDTH_RANGE, effective_key, metric, parse_field, parse_stored,
 };
 use serde_json::{Value, json};
@@ -126,7 +126,7 @@ pub(super) fn shown_key(font: &Font, g: &Glyph, l: &Layer, f: Field) -> Option<(
 
 /// The master `master` takes its metrics from, when that is another master.
 fn linked_to<'f>(font: &'f Font, master: &str) -> Option<&'f Master> {
-    fontcraft_spacing::metrics_source(font, master).filter(|m| m.id != master)
+    glyphcraft_spacing::metrics_source(font, master).filter(|m| m.id != master)
 }
 
 fn linked_message(font: &Font, master: &str, source: &Master) -> String {
@@ -177,7 +177,7 @@ fn plan(font: &Font, layer: &Layer, field: Field, value: f64, actual: f64) -> st
         Field::Width => Ok(Change::Width(width(value)?)),
         Field::Top | Field::Bottom => {
             let m = |f: Field| metric(font, layer, f).ok().flatten();
-            let bounds = fontcraft_spacing::measure::bounds(font, layer).ok().flatten();
+            let bounds = glyphcraft_spacing::measure::bounds(font, layer).ok().flatten();
             let (Some(top), Some(bottom), Some(b)) = (m(Field::Top), m(Field::Bottom), bounds) else {
                 return Err("the layer is empty, so it has no sidebearing".into());
             };
@@ -226,7 +226,7 @@ fn apply(layer: &mut Layer, change: &Change, both: BothGuides) -> std::result::R
 
 /// Sets one metric to its key's value. `Ok(None)`: no key applies, or the metric is in sync.
 fn update_slot(font: &mut Font, slot: &Slot) -> std::result::Result<Option<(f64, f64)>, String> {
-    let value = match fontcraft_spacing::evaluate(font, &slot.glyph, &slot.layer, slot.field) {
+    let value = match glyphcraft_spacing::evaluate(font, &slot.glyph, &slot.layer, slot.field) {
         Ok(Some(v)) => v,
         Ok(None) => return Ok(None),
         Err(e) => return Err(e.to_string()),
@@ -238,7 +238,7 @@ fn update_slot(font: &mut Font, slot: &Slot) -> std::result::Result<Option<(f64,
         Ok(None) => return Err("the layer is empty, so it has no sidebearing".into()),
         Err(e) => return Err(e.to_string()),
     };
-    if fontcraft_spacing::round_half_up(actual) == value {
+    if glyphcraft_spacing::round_half_up(actual) == value {
         return Ok(None);
     }
     let change = plan(font, layer, slot.field, value, actual)?;
@@ -273,7 +273,7 @@ fn update_metrics_key(s: &mut Session, v: &Value) -> Result<Value> {
     let (previous, value) = match done {
         Some(pair) => pair,
         None => {
-            let value = fontcraft_spacing::evaluate(s.font()?, &slot.glyph, &slot.layer, field).ok().flatten();
+            let value = glyphcraft_spacing::evaluate(s.font()?, &slot.glyph, &slot.layer, field).ok().flatten();
             (current.unwrap_or_default(), value.or(current).unwrap_or_default())
         }
     };
@@ -345,7 +345,7 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
             }
         }
     }
-    let order = fontcraft_spacing::update_order(font, &slots);
+    let order = glyphcraft_spacing::update_order(font, &slots);
     let (updated, changed, failed) = s.edit(label, |font| {
         let mut updated = Vec::new();
         let mut changed: Vec<String> = Vec::new();
@@ -386,12 +386,12 @@ fn get_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         let actual = measured(f)?;
         out.insert(f.name().into(), json!(actual));
         let entry = shown_key(font, g, l, f).map(|(scope, parsed, shown)| {
-            let value = parsed.map_err(EvalError::from).and_then(|k| fontcraft_spacing::evaluate_key(font, &g.name, &l.id, f, &k));
+            let value = parsed.map_err(EvalError::from).and_then(|k| glyphcraft_spacing::evaluate_key(font, &g.name, &l.id, f, &k));
             let (value, error) = match value {
                 Ok(v) => (Some(v), None),
                 Err(e) => (None, Some(e.to_string())),
             };
-            let in_sync = value.zip(actual).map(|(v, a)| fontcraft_spacing::round_half_up(a) == v);
+            let in_sync = value.zip(actual).map(|(v, a)| glyphcraft_spacing::round_half_up(a) == v);
             json!({"key": shown, "scope": scope_name(scope), "value": value, "inSync": in_sync, "error": error})
         });
         keys.insert(f.name().into(), entry.unwrap_or(Value::Null));
@@ -401,7 +401,7 @@ fn get_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     out.insert("master".into(), json!(l.master));
     out.insert("linkedTo".into(), json!(linked_to(font, &l.master).map(|m| m.id.clone())));
     out.insert("keys".into(), Value::Object(keys));
-    let derived: Vec<&str> = Field::ALL.iter().filter(|&&f| fontcraft_spacing::derived_field(font, l, f)).map(|f| f.name()).collect();
+    let derived: Vec<&str> = Field::ALL.iter().filter(|&&f| glyphcraft_spacing::derived_field(font, l, f)).map(|f| f.name()).collect();
     out.insert("derived".into(), json!(derived));
     Ok(Value::Object(out))
 }
@@ -413,9 +413,9 @@ fn evaluate_metrics_key(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     let (g, l) = glyph_layer(&p, font)?;
     match parse_field(text, field, |n| font.glyph(n).is_some()).map_err(|e| p.bad(format!("`key`: {e}")))? {
-        fontcraft_spacing::Entry::Number(n) => Ok(json!({"value": n, "key": null, "scope": null})),
-        fontcraft_spacing::Entry::Key(k) => {
-            let value = fontcraft_spacing::evaluate_key(font, &g.name, &l.id, field, &k).map_err(|e| p.bad(format!("`key`: {e}")))?;
+        glyphcraft_spacing::Entry::Number(n) => Ok(json!({"value": n, "key": null, "scope": null})),
+        glyphcraft_spacing::Entry::Key(k) => {
+            let value = glyphcraft_spacing::evaluate_key(font, &g.name, &l.id, field, &k).map_err(|e| p.bad(format!("`key`: {e}")))?;
             Ok(json!({"value": value, "key": k.display(), "scope": scope_name(k.scope)}))
         }
     }

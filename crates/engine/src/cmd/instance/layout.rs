@@ -1,6 +1,6 @@
 //! `font.instantiate` with `layoutOnly` or `interpolateBinaryLayout`: `GPOS` interpolated from
 //! the compiled masters of a source, as fontTools' `varLib.interpolate_layout` makes it (M12.22c,
-//! M12.22d; [`fontcraft_tables::interpolate_layout`]).
+//! M12.22d; [`glyphcraft_tables::interpolate_layout`]).
 //!
 //! The compiled masters are found from the file names of the source's master UFOs. A designspace
 //! names them; for a `.glyphs` or `.glyphspackage` source they are the names glyphsLib gives them
@@ -24,13 +24,13 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-use fontcraft_geom::variation::VariationModel;
-use fontcraft_interp::Designspace;
-use fontcraft_model::plist::Value as PValue;
-use fontcraft_model::{Family, Font, SourceFormat};
-use fontcraft_tables::interpolate_layout::MAX_LAYOUT_MASTERS;
-use fontcraft_tables::sfnt::{SfntFont, Tag};
-use fontcraft_tables::{TableOrder, WriteOptions};
+use glyphcraft_geom::variation::VariationModel;
+use glyphcraft_interp::Designspace;
+use glyphcraft_model::plist::Value as PValue;
+use glyphcraft_model::{Family, Font, SourceFormat};
+use glyphcraft_tables::interpolate_layout::MAX_LAYOUT_MASTERS;
+use glyphcraft_tables::sfnt::{SfntFont, Tag};
+use glyphcraft_tables::{TableOrder, WriteOptions};
 use serde_json::{Value, json};
 
 use super::super::file_io::{self, InputKind, OutputRequest};
@@ -87,7 +87,7 @@ pub(super) fn instantiate(p: &Params<'_>, input: &Path, req: &OutputRequest) -> 
     let finder = p.opt_str("masterFinder")?.unwrap_or(DEFAULT_FINDER);
     let set = CompiledMasters::load(p, input, &font, &ds, finder)?;
     let base_font = set.base_font(p)?;
-    let ext = if base_font.is_cff() || base_font.flavour == fontcraft_tables::sfnt::Flavour::Cff { "otf" } else { "ttf" };
+    let ext = if base_font.is_cff() || base_font.flavour == glyphcraft_tables::sfnt::Flavour::Cff { "otf" } else { "ttf" };
     match p.opt_str("to")? {
         None | Some("same") => {}
         Some(to) if to == ext => {}
@@ -153,7 +153,7 @@ impl CompiledMasters {
     /// The base master with the `GPOS` interpolated at the location of instance `index` of `font`.
     fn interpolate(&self, p: &Params<'_>, font: &Font, ds: &Designspace, index: usize) -> Result<SfntFont> {
         let scalars = self.scalars(p, font, ds, index)?;
-        Ok(fontcraft_tables::interpolate_layout::interpolate_layout(&self.masters, self.base, &scalars)?)
+        Ok(glyphcraft_tables::interpolate_layout::interpolate_layout(&self.masters, self.base, &scalars)?)
     }
 
     /// Each master's weight at the location of instance `index` of `font`.
@@ -279,8 +279,8 @@ impl BinaryLayout {
             .find(|(i, _)| *i == index)
             .map(|(_, f)| f)
             .ok_or_else(|| p.bad(format!("no layout was interpolated for instance {index}")))?;
-        let made = transfer_layout(from, fontcraft_tables::read(bytes, 0)?)?;
-        Ok(fontcraft_tables::write(&made, &WriteOptions { order: TableOrder::Recommended })?)
+        let made = transfer_layout(from, glyphcraft_tables::read(bytes, 0)?)?;
+        Ok(glyphcraft_tables::write(&made, &WriteOptions { order: TableOrder::Recommended })?)
     }
 
     /// Replaces the layout of each compiled instance, given by instance index, the file it was
@@ -318,7 +318,7 @@ fn transfer_layout(from: &SfntFont, mut into: SfntFont) -> Result<SfntFont> {
     if tags.is_empty() {
         return Ok(into);
     }
-    if fontcraft_tables::ttx::glyph_order(from)? == fontcraft_tables::ttx::glyph_order(&into)? {
+    if glyphcraft_tables::ttx::glyph_order(from)? == glyphcraft_tables::ttx::glyph_order(&into)? {
         for tag in tags {
             if let Some(bytes) = from.get(tag) {
                 into.insert(tag, bytes.to_vec());
@@ -326,8 +326,8 @@ fn transfer_layout(from: &SfntFont, mut into: SfntFont) -> Result<SfntFont> {
         }
         return Ok(into);
     }
-    let text = fontcraft_tables::ttx::dump(from, &fontcraft_tables::ttx::DumpOptions { tables: tags.clone(), ..Default::default() })?;
-    Ok(fontcraft_tables::ttx::import(into, &text, &fontcraft_tables::ttx::ImportOptions { tables: tags, ..Default::default() })?)
+    let text = glyphcraft_tables::ttx::dump(from, &glyphcraft_tables::ttx::DumpOptions { tables: tags.clone(), ..Default::default() })?;
+    Ok(glyphcraft_tables::ttx::import(into, &text, &glyphcraft_tables::ttx::ImportOptions { tables: tags, ..Default::default() })?)
 }
 
 /// What every instance of a run is built from.
@@ -351,8 +351,8 @@ fn write_all(p: &Params<'_>, input: &Path, req: &OutputRequest, plan: &Plan<'_>,
         if let Some(t) = stamp {
             super::set_modified(&mut made, t);
         }
-        let bytes = fontcraft_tables::write(&made, &WriteOptions { order: TableOrder::Recommended })?;
-        let names = fontcraft_io_ufo::designspace::instance_names(font, inst);
+        let bytes = glyphcraft_tables::write(&made, &WriteOptions { order: TableOrder::Recommended })?;
+        let names = glyphcraft_io_ufo::designspace::instance_names(font, inst);
         let out = if req.output.is_some() || job.from_location {
             file_io::output_path(input, req, ".instance", Some(ext))?
         } else {
@@ -397,10 +397,10 @@ fn read_source(input: &Path) -> Result<Font> {
             let read = file_io::read_input(input)?;
             let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", input.display())))?;
             let mut stubs = BTreeMap::new();
-            for rel in fontcraft_io_ufo::designspace::ufo_paths(&text)? {
+            for rel in glyphcraft_io_ufo::designspace::ufo_paths(&text)? {
                 stubs.insert(rel, stub_ufo());
             }
-            Ok(fontcraft_io_ufo::designspace::read(&text, &stubs)?)
+            Ok(glyphcraft_io_ufo::designspace::read(&text, &stubs)?)
         }
         "glyphs" | "glyphspackage" => {
             let (font, _) = crate::io::open(input, None)?;
@@ -430,10 +430,10 @@ fn open_master(p: &Params<'_>, source: &Path, finder: &str, dir: &Path) -> Resul
         match read.kind {
             InputKind::Ttx => {
                 let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", path.display())))?;
-                let empty = SfntFont::new(fontcraft_tables::sfnt::Flavour::TrueType);
-                Ok(Some(fontcraft_tables::ttx::import(empty, &text, &fontcraft_tables::ttx::ImportOptions::default())?))
+                let empty = SfntFont::new(glyphcraft_tables::sfnt::Flavour::TrueType);
+                Ok(Some(glyphcraft_tables::ttx::import(empty, &text, &glyphcraft_tables::ttx::ImportOptions::default())?))
             }
-            k if k.is_font() => Ok(Some(fontcraft_tables::read(&read.bytes, 0)?)),
+            k if k.is_font() => Ok(Some(glyphcraft_tables::read(&read.bytes, 0)?)),
             _ => Ok(None),
         }
     };
@@ -530,7 +530,7 @@ pub(in crate::cmd) mod tests {
     /// or not the file exists.
     #[test]
     fn a_master_outside_the_read_root_is_refused_before_it_is_looked_at() {
-        let base = std::env::temp_dir().join(format!("fontcraft-layout-roots-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("glyphcraft-layout-roots-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("in")).unwrap();
         std::fs::create_dir_all(base.join("outside")).unwrap();
@@ -557,7 +557,7 @@ pub(in crate::cmd) mod tests {
     fn glyphs_master_ufos_are_named_as_glyphs_lib_names_them() {
         let mut font = Font::new("Test Sans");
         font.masters = std::sync::Arc::new(
-            ["Light Two", "Bold", "Bold"].map(|name| fontcraft_model::Master { id: name.into(), name: name.into(), ..Default::default() }).to_vec(),
+            ["Light Two", "Bold", "Bold"].map(|name| glyphcraft_model::Master { id: name.into(), name: name.into(), ..Default::default() }).to_vec(),
         );
         assert_eq!(glyphs_ufo_names(&font), ["TestSans-LightTwo.ufo", "TestSans-Bold.ufo", "TestSans-Bold#1.ufo"]);
         font.family_name = String::new();
@@ -603,7 +603,7 @@ pub(in crate::cmd) mod tests {
     /// interpolated pair is -80 where the source's own would be -65.
     #[test]
     fn a_glyphs_source_finds_its_compiled_masters_by_their_ufo_names() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-layout-glyphs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-layout-glyphs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("masters")).unwrap();
         std::fs::create_dir_all(dir.join("master_ttf")).unwrap();
@@ -626,9 +626,9 @@ pub(in crate::cmd) mod tests {
             let f = built["fonts"].as_array().unwrap().iter().find(|f| f["instance"] == json!(label)).unwrap();
             let to = dir.join("master_ttf").join(format!("{stem}.ttf"));
             std::fs::rename(f["files"][0]["path"].as_str().unwrap(), &to).unwrap();
-            masters.push(fontcraft_tables::read(&std::fs::read(&to).unwrap(), 0).unwrap());
+            masters.push(glyphcraft_tables::read(&std::fs::read(&to).unwrap(), 0).unwrap());
         }
-        let expected = fontcraft_tables::interpolate_layout::interpolate_gpos(&masters, 0, &[0.75, 0.25]).unwrap().unwrap();
+        let expected = glyphcraft_tables::interpolate_layout::interpolate_gpos(&masters, 0, &[0.75, 0.25]).unwrap().unwrap();
 
         let mut s = crate::Session::new();
         let r = s
@@ -639,7 +639,7 @@ pub(in crate::cmd) mod tests {
             .unwrap();
         let out = dir.join("Test.instance.ttf");
         assert_eq!(r["results"][0]["output"], json!(out.display().to_string()));
-        let made = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+        let made = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
         assert_eq!(made.get(GPOS), Some(expected.as_slice()), "layoutOnly: the interpolated GPOS");
         assert_eq!(made.get(*b"glyf"), masters[0].get(*b"glyf"), "layoutOnly: the base master's outlines");
 
@@ -649,14 +649,14 @@ pub(in crate::cmd) mod tests {
             &json!({ "input": input, "location": { "wght": 400 }, "to": "ttf", "interpolateBinaryLayout": true, "output": out }),
         )
         .unwrap();
-        let made = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+        let made = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
         assert_eq!(made.get(GPOS), Some(expected.as_slice()), "the compiled instance's GPOS is replaced");
         assert_eq!(made.get(GDEF), masters[0].get(GDEF), "GDEF follows the default master");
         assert_ne!(made.get(*b"hmtx"), masters[0].get(*b"hmtx"), "the outlines and metrics are the instance's own");
 
         let without = dir.join("own.ttf");
         s.execute("font.instantiate", &json!({ "input": input, "location": { "wght": 400 }, "to": "ttf", "output": without })).unwrap();
-        let own = fontcraft_tables::read(&std::fs::read(&without).unwrap(), 0).unwrap();
+        let own = glyphcraft_tables::read(&std::fs::read(&without).unwrap(), 0).unwrap();
         assert_ne!(own.get(GPOS), Some(expected.as_slice()), "without the option the source's own kerning");
 
         let mut refused = |params: Value| s.execute("font.instantiate", &params).is_err();
@@ -679,7 +679,7 @@ pub(in crate::cmd) mod tests {
     /// the destination as it was: an existing file untouched, no folder made, no scratch left.
     #[test]
     fn interpolate_binary_layout_failing_after_compile_writes_nothing() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-layout-fails-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-layout-fails-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("masters")).unwrap();
         std::fs::create_dir_all(dir.join("master_ttf")).unwrap();
@@ -736,7 +736,7 @@ pub(in crate::cmd) mod tests {
             eprintln!("skipped: corpus not fetched");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("fontcraft-layout-only-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-layout-only-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("master_vpal_test")).unwrap();
         let input = dir.join("test_vpal.designspace");
         std::fs::write(&input, doc).unwrap();
@@ -745,8 +745,8 @@ pub(in crate::cmd) mod tests {
             let rel = format!("master_vpal_test/{stem}.ttx");
             let text = std::fs::read_to_string(data.join(&rel)).unwrap();
             std::fs::write(dir.join(&rel), &text).unwrap();
-            let empty = SfntFont::new(fontcraft_tables::sfnt::Flavour::TrueType);
-            masters.push(fontcraft_tables::ttx::import(empty, &text, &fontcraft_tables::ttx::ImportOptions::default()).unwrap());
+            let empty = SfntFont::new(glyphcraft_tables::sfnt::Flavour::TrueType);
+            masters.push(glyphcraft_tables::ttx::import(empty, &text, &glyphcraft_tables::ttx::ImportOptions::default()).unwrap());
         }
         let mut s = crate::Session::new();
         let finder = "{dirname}/{stem}.ttx";
@@ -759,8 +759,8 @@ pub(in crate::cmd) mod tests {
             .unwrap();
         let out = dir.join("test_vpal.instance.otf");
         assert_eq!(r["results"][0]["output"], json!(out.display().to_string()));
-        let made = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
-        let expected = fontcraft_tables::interpolate_layout::interpolate_gpos(&masters, 0, &[0.75, 0.25]).unwrap().unwrap();
+        let made = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+        let expected = glyphcraft_tables::interpolate_layout::interpolate_gpos(&masters, 0, &[0.75, 0.25]).unwrap().unwrap();
         assert_eq!(made.get(*b"GPOS"), Some(expected.as_slice()), "GPOS a quarter of the way to the bold master");
         assert_eq!(made.get(*b"GSUB"), masters[0].get(*b"GSUB"), "the base master's other tables");
 
@@ -775,8 +775,8 @@ pub(in crate::cmd) mod tests {
             json!(dir.join("all").join("SHSansJPVFTest-Heavy.otf").display().to_string()),
             "named after the PostScript name"
         );
-        let heavy = fontcraft_tables::read(&std::fs::read(dir.join("all").join("SHSansJPVFTest-Heavy.otf")).unwrap(), 0).unwrap();
-        let expected = fontcraft_tables::interpolate_layout::interpolate_gpos(&masters, 0, &[0.0, 1.0]).unwrap().unwrap();
+        let heavy = glyphcraft_tables::read(&std::fs::read(dir.join("all").join("SHSansJPVFTest-Heavy.otf")).unwrap(), 0).unwrap();
+        let expected = glyphcraft_tables::interpolate_layout::interpolate_gpos(&masters, 0, &[0.0, 1.0]).unwrap().unwrap();
         assert_eq!(heavy.get(*b"GPOS"), Some(expected.as_slice()));
 
         assert!(

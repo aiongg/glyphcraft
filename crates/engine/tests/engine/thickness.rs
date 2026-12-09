@@ -3,12 +3,12 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::stroke::layer_outline;
-use fontcraft_engine::io::{SaveFormat, open, save};
-use fontcraft_engine::model::{Layer, Shape, node_width};
-use fontcraft_geom::{BezPath, Shape as _};
-use fontcraft_testkit::temp_dir;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::stroke::layer_outline;
+use glyphcraft_engine::io::{SaveFormat, open, save};
+use glyphcraft_engine::model::{Layer, Shape, node_width};
+use glyphcraft_geom::{BezPath, Shape as _};
+use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -67,7 +67,7 @@ fn set_node_widths_shapes_the_stroke_and_clear_restores_it() {
 #[test]
 fn set_node_widths_refusals_change_nothing() {
     let mut s = stroked_line();
-    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": fontcraft_testkit::rect(200.0, 0.0, 300.0, 100.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(200.0, 0.0, 300.0, 100.0)}));
     let before = layer(&s);
     for bad in [
         json!({"glyph": "A", "points": [[0, 1]]}),
@@ -98,7 +98,7 @@ fn expand_outline_and_saving_keep_node_widths() {
     let dir = temp_dir("thickness-save");
     let mut s = stroked_line();
     run(&mut s, "path.setNodeWidths", json!({"glyph": "A", "points": [[0, 1]], "left": 30, "right": 0}));
-    for (format, name) in [(SaveFormat::Glyphs, "widths.glyphs"), (SaveFormat::Native, "widths.fontcraft")] {
+    for (format, name) in [(SaveFormat::Glyphs, "widths.glyphs"), (SaveFormat::Native, "widths.glyphcraft")] {
         let file = dir.join(name);
         save(s.font().unwrap(), &file, format).unwrap();
         let (back, _) = open(&file, None).unwrap();

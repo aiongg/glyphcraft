@@ -4,12 +4,12 @@
 //! anew here.
 //!
 //! - Every charstring has its subroutine calls expanded by the CFF crate's
-//!   [`fontcraft_cff::subr::Expander`], so the result has no subroutines (fontTools
+//!   [`glyphcraft_cff::subr::Expander`], so the result has no subroutines (fontTools
 //!   desubroutinizes too). Each value a `blend` produces becomes an [`Item`]: its default and one
 //!   delta per region of its `vsindex`.
 //! - The byte-level pieces (INDEX, FDSelect, DICT and charstring numbers, runs of blended
-//!   operands, generic segments) are [`fontcraft_cff::raw`]'s and
-//!   [`fontcraft_cff::cff2::write_operands`]'s. This module keeps the blended values, their
+//!   operands, generic segments) are [`glyphcraft_cff::raw`]'s and
+//!   [`glyphcraft_cff::cff2::write_operands`]'s. This module keeps the blended values, their
 //!   resolution and the layout of the two tables. Charstring numbers are written exactly
 //!   (`encode_t2_number_exact`); blend runs fill the `maxstack` stack.
 //! - A full instance adds each item's delta at the location, rounded half to even as Python's
@@ -39,11 +39,11 @@
 #[path = "cff2_tests.rs"]
 mod tests;
 
-use fontcraft_cff::cff2::{Arg, Cff2Error, OperandStyle, write_operands};
-use fontcraft_cff::raw::{
+use glyphcraft_cff::cff2::{Arg, Cff2Error, OperandStyle, write_operands};
+use glyphcraft_cff::raw::{
     self, FdSelectFormat, RelSeg, blob as raw_blob, index_len, operands_fit, operator_len as op_len, push_operator as put_op, read_u16, read_u32,
 };
-use fontcraft_cff::subr::{CharstringSet, Expander, SubrError};
+use glyphcraft_cff::subr::{CharstringSet, Expander, SubrError};
 use read_fonts::tables::variations::ItemVariationStore as ReadStore;
 use read_fonts::{FontData, FontRead};
 
@@ -103,7 +103,7 @@ fn cff(e: SubrError) -> TablesError {
     }
 }
 
-fn number_err(e: fontcraft_cff::Error) -> TablesError {
+fn number_err(e: glyphcraft_cff::Error) -> TablesError {
     invalid(e.to_string())
 }
 
@@ -636,7 +636,7 @@ impl Table {
         let mut widths: Vec<(i64, i64)> = Vec::with_capacity(self.privates.len());
         for fd in 0..self.privates.len() {
             let list: Vec<i64> = (0..n).filter(|g| fd_of(*g) == fd).map(|g| i64::from(advances.get(g).copied().unwrap_or(0))).collect();
-            widths.push(if list.is_empty() { (0, 0) } else { fontcraft_cff::optimize_widths(&list).unwrap_or((0, 0)) });
+            widths.push(if list.is_empty() { (0, 0) } else { glyphcraft_cff::optimize_widths(&list).unwrap_or((0, 0)) });
         }
         let mut charstrings = Vec::with_capacity(n);
         for (gid, g) in self.glyphs.iter().enumerate() {
@@ -1007,7 +1007,7 @@ pub(crate) fn dict_number(v: f64) -> Result<Vec<u8>> {
 /// significant digits).
 pub(crate) fn dict_real(v: f64) -> Result<Vec<u8>> {
     let mut out = Vec::new();
-    fontcraft_cff::encode_dict_number(fontcraft_cff::Number::Real(v), "a DICT number", &mut out)
+    glyphcraft_cff::encode_dict_number(glyphcraft_cff::Number::Real(v), "a DICT number", &mut out)
         .map_err(|e| invalid(format!("the number {v} cannot be written in a DICT: {e}")))?;
     Ok(out)
 }

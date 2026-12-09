@@ -4,22 +4,22 @@
 //! A source is recognised by its content, never by its file name: a folder with `metainfo.plist`
 //! is a UFO and one with `fontinfo.plist` a `.glyphspackage`, a file that starts with an sfnt,
 //! collection, WOFF or WOFF2 signature is a compiled font, a JSON file whose `format` is
-//! `fontcraft` is a native file, XML whose root is `<designspace>` a designspace (opened with the
+//! `glyphcraft` is a native file, XML whose root is `<designspace>` a designspace (opened with the
 //! UFOs it names, relative to its folder), a ZIP archive a UFOZ, a bitmap font file (BDF, PCF,
 //! Windows FNT or FON, TeX PK or GF, a Mac bitmap font, or a `.pcf.gz` or `.bdf.gz`) a
 //! bitmap-only font (module `bitmap_font`), and other text that starts with `{` is a `.glyphs`
 //! file. Every read is bounded ([`MAX_PACKAGE_FILES`],
-//! [`fontcraft_format::MAX_BYTES`] in all) and follows no symlinked folders, so a hostile folder
+//! [`glyphcraft_format::MAX_BYTES`] in all) and follows no symlinked folders, so a hostile folder
 //! can neither exhaust memory nor loop.
 
-use fontcraft_io_ufo::ufo::FilesFrom;
+use glyphcraft_io_ufo::ufo::FilesFrom;
 use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use fontcraft_model::{Family, FileStore, Font, Shape, SourceFormat};
+use glyphcraft_model::{Family, FileStore, Font, Shape, SourceFormat};
 use serde_json::{Value, json};
 
 use crate::{EngineError, Result};
@@ -45,7 +45,7 @@ pub enum SaveFormat {
 impl SaveFormat {
     pub fn name(self) -> &'static str {
         match self {
-            SaveFormat::Native => "fontcraft",
+            SaveFormat::Native => "glyphcraft",
             SaveFormat::Glyphs => "glyphs",
             SaveFormat::GlyphsPackage => "glyphspackage",
             SaveFormat::Ufo => "ufo",
@@ -56,7 +56,7 @@ impl SaveFormat {
 
     pub fn parse(s: &str) -> Option<Self> {
         match s {
-            "fontcraft" => Some(SaveFormat::Native),
+            "glyphcraft" => Some(SaveFormat::Native),
             "glyphs" => Some(SaveFormat::Glyphs),
             "glyphspackage" => Some(SaveFormat::GlyphsPackage),
             "ufo" => Some(SaveFormat::Ufo),
@@ -141,7 +141,7 @@ pub fn document_stamp(path: &Path, font: &Font, format: SourceFormat) -> Option<
         let dir = path.parent().unwrap_or(Path::new("."));
         let mut seen = Vec::new();
         for m in font.masters.iter() {
-            if let Some(f) = m.extra.get(Family::Designspace, "filename").and_then(fontcraft_model::plist::Value::as_str)
+            if let Some(f) = m.extra.get(Family::Designspace, "filename").and_then(glyphcraft_model::plist::Value::as_str)
                 && !seen.contains(&f)
             {
                 seen.push(f);
@@ -180,21 +180,21 @@ pub fn stamp(path: &Path) -> Option<Stamp> {
     Some(s)
 }
 
-/// A regular file's bytes, at most [`fontcraft_format::MAX_BYTES`].
+/// A regular file's bytes, at most [`glyphcraft_format::MAX_BYTES`].
 pub fn read_file(path: &Path) -> Result<Vec<u8>> {
-    if let Some(bytes) = fontcraft_format::output::held(path) {
+    if let Some(bytes) = glyphcraft_format::output::held(path) {
         return Ok(bytes);
     }
     let meta = std::fs::metadata(path).map_err(|e| io_err("open", path, e))?;
     if !meta.is_file() {
         return Err(EngineError::Io(format!("cannot open {}: it is not a regular file", path.display())));
     }
-    let limit = fontcraft_format::MAX_BYTES as u64;
+    let limit = glyphcraft_format::MAX_BYTES as u64;
     let mut bytes = Vec::new();
     // At most one byte past the limit, whatever the file's size claims to be.
     std::fs::File::open(path).map_err(|e| io_err("open", path, e))?.take(limit + 1).read_to_end(&mut bytes).map_err(|e| io_err("read", path, e))?;
     if bytes.len() as u64 > limit {
-        return Err(fontcraft_format::FormatError::TooLarge(bytes.len()).into());
+        return Err(glyphcraft_format::FormatError::TooLarge(bytes.len()).into());
     }
     Ok(bytes)
 }
@@ -223,8 +223,8 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
             let rel = rel.to_str().ok_or_else(|| EngineError::Io(format!("{}: a file name is not UTF-8", path.display())))?.replace('\\', "/");
             let bytes = read_file(&path)?;
             total += bytes.len();
-            if total > fontcraft_format::MAX_BYTES {
-                return Err(fontcraft_format::FormatError::TooLarge(total).into());
+            if total > glyphcraft_format::MAX_BYTES {
+                return Err(glyphcraft_format::FormatError::TooLarge(total).into());
             }
             out.insert(rel, bytes);
         }
@@ -243,7 +243,7 @@ pub fn feature_dir(path: &Path) -> Option<std::path::PathBuf> {
     if is_designspace {
         let bytes = read_file(path).ok()?;
         let text = std::str::from_utf8(&bytes).ok()?;
-        let first = fontcraft_io_ufo::designspace::ufo_paths(text).ok()?.into_iter().next()?;
+        let first = glyphcraft_io_ufo::designspace::ufo_paths(text).ok()?.into_iter().next()?;
         return path.parent()?.join(first).parent().map(Path::to_path_buf);
     }
     path.parent().map(Path::to_path_buf)
@@ -258,41 +258,41 @@ pub fn open(path: &Path, face: Option<u32>) -> Result<(Font, Vec<String>)> {
 /// [`open`], which sets `native` when the file is a native one, whatever its name and whatever
 /// format its font was first read from ([`Font::source`]).
 pub(crate) fn open_source(path: &Path, face: Option<u32>, native: &mut bool) -> Result<(Font, Vec<String>)> {
-    let held = fontcraft_format::output::held(path).is_some();
+    let held = glyphcraft_format::output::held(path).is_some();
     if !held && std::fs::metadata(path).map_err(|e| io_err("open", path, e))?.is_dir() {
         if path.join("metainfo.plist").is_file() {
             let files = read_folder(path)?;
-            return Ok(fontcraft_io_ufo::ufo::read_reporting(&files)?);
+            return Ok(glyphcraft_io_ufo::ufo::read_reporting(&files)?);
         }
         if path.join("fontinfo.plist").is_file() {
             let files = read_folder(path)?;
-            return Ok(fontcraft_io_glyphs::read_package_reporting(&files)?);
+            return Ok(glyphcraft_io_glyphs::read_package_reporting(&files)?);
         }
         if path.join("font.props").is_file() {
             let files = read_folder(path)?;
-            return sfd_source(path, fontcraft_io_sfd::read_sfdir(&files));
+            return sfd_source(path, glyphcraft_io_sfd::read_sfdir(&files));
         }
         return Err(EngineError::Io(format!("{} is a folder but not a font source", path.display())));
     }
     let bytes = read_file(path)?;
-    if fontcraft_io_ufo::zip::is_zip(&bytes) {
-        let files = fontcraft_io_ufo::zip::read_ufoz(&bytes)?;
-        let (mut font, warnings) = fontcraft_io_ufo::ufo::read_reporting(&files)?;
+    if glyphcraft_io_ufo::zip::is_zip(&bytes) {
+        let files = glyphcraft_io_ufo::zip::read_ufoz(&bytes)?;
+        let (mut font, warnings) = glyphcraft_io_ufo::ufo::read_reporting(&files)?;
         font.source.format = SourceFormat::Ufoz;
         return Ok((font, warnings));
     }
     if bitmap_font::is_gzipped_bitmap_font(path, &bytes) {
         return bitmap_font::open(path, &bytes);
     }
-    if fontcraft_format::is_compressed(&bytes) {
+    if glyphcraft_format::is_compressed(&bytes) {
         *native = true;
-        return Ok((fontcraft_format::load(&bytes)?, Vec::new()));
+        return Ok((glyphcraft_format::load(&bytes)?, Vec::new()));
     }
-    if fontcraft_decompile::sniff(&bytes).is_some() {
+    if glyphcraft_decompile::sniff(&bytes).is_some() {
         // A WOFF or WOFF2 is unwrapped once, for the decompiler and for the stored tables. One
         // that cannot be unwrapped goes to the decompiler as it is, which says why.
-        let sfnt = fontcraft_decompile::to_sfnt(&bytes).ok();
-        let mut d = fontcraft_decompile::decompile(sfnt.as_deref().unwrap_or(&bytes), face)?;
+        let sfnt = glyphcraft_decompile::to_sfnt(&bytes).ok();
+        let mut d = glyphcraft_decompile::decompile(sfnt.as_deref().unwrap_or(&bytes), face)?;
         if let Some(sfnt) = &sfnt {
             keep_stored_tables(&mut d.font, sfnt, face);
         }
@@ -301,14 +301,14 @@ pub(crate) fn open_source(path: &Path, face: Option<u32>, native: &mut bool) -> 
     if bitmap_font::is_bitmap_font(&bytes) {
         return bitmap_font::open(path, &bytes);
     }
-    if fontcraft_io_sfd::is_sfd(&bytes) {
-        return sfd_source(path, fontcraft_io_sfd::read_sfd(&bytes));
+    if glyphcraft_io_sfd::is_sfd(&bytes) {
+        return sfd_source(path, glyphcraft_io_sfd::read_sfd(&bytes));
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| EngineError::Io(format!("{} is not a font source: it is not UTF-8 text", path.display())))?;
     let body = text.trim_start_matches('\u{feff}').trim_start();
     if body.starts_with('<') {
-        if fontcraft_io_svg::svg_font::is_svg_font(body) {
-            let svg = fontcraft_io_svg::svg_font::read_svg_font(&bytes)
+        if glyphcraft_io_svg::svg_font::is_svg_font(body) {
+            let svg = glyphcraft_io_svg::svg_font::read_svg_font(&bytes)
                 .map_err(|e| EngineError::Io(format!("cannot read the SVG font {}: {e}", path.display())))?;
             return Ok((svg.font, svg.warnings));
         }
@@ -322,13 +322,13 @@ pub(crate) fn open_source(path: &Path, face: Option<u32>, native: &mut bool) -> 
     }
     if is_native(body) {
         *native = true;
-        return Ok((fontcraft_format::load(&bytes)?, Vec::new()));
+        return Ok((glyphcraft_format::load(&bytes)?, Vec::new()));
     }
-    Ok(fontcraft_io_glyphs::read_reporting(text)?)
+    Ok(glyphcraft_io_glyphs::read_reporting(text)?)
 }
 
 /// Keeps in `font` the tables of the sfnt `sfnt` (a font or a collection) that a compile can copy
-/// back (`fontcraft_compile::extras::STORED_TABLES`, for `font.compile`'s `passThroughTables`),
+/// back (`glyphcraft_compile::extras::STORED_TABLES`, for `font.compile`'s `passThroughTables`),
 /// with the glyph order they index: the opened font's, one glyph per glyph id. A file whose
 /// table directory cannot be read keeps nothing; the decompiler has read it already.
 fn keep_stored_tables(font: &mut Font, sfnt: &[u8], face: Option<u32>) {
@@ -343,13 +343,13 @@ fn keep_stored_tables(font: &mut Font, sfnt: &[u8], face: Option<u32>) {
     let tables: Vec<_> =
         face.table_directory().table_records().iter().filter_map(|r| face.table_data(r.tag()).map(|d| (r.tag(), d.as_bytes()))).collect();
     let order: Vec<String> = font.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect();
-    fontcraft_compile::extras::store_tables(font, &tables, &order);
+    glyphcraft_compile::extras::store_tables(font, &tables, &order);
 }
 
 /// An SFD file or folder as read, with what the reader skipped as warnings. There is no SFD
 /// writer, so the document opens view-only as a compiled font does: Save cannot replace the
 /// source with another format, and Save As chooses one.
-fn sfd_source(path: &Path, read: std::result::Result<fontcraft_io_sfd::Import, fontcraft_io_sfd::SfdError>) -> Result<(Font, Vec<String>)> {
+fn sfd_source(path: &Path, read: std::result::Result<glyphcraft_io_sfd::Import, glyphcraft_io_sfd::SfdError>) -> Result<(Font, Vec<String>)> {
     let import = read.map_err(|e| EngineError::Io(format!("cannot read the SFD source {}: {e}", path.display())))?;
     let mut font = import.font;
     font.source.format = SourceFormat::Binary;
@@ -386,7 +386,7 @@ fn open_designspace(path: &Path, text: &str) -> Result<(Font, Vec<String>)> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let mut ufos = BTreeMap::new();
     let mut total = text.len();
-    for rel in fontcraft_io_ufo::designspace::ufo_paths(text)? {
+    for rel in glyphcraft_io_ufo::designspace::ufo_paths(text)? {
         let ufo_dir = dir.join(&rel);
         crate::file_access::check_read(&ufo_dir).map_err(|e| EngineError::Io(format!("{}: the source `{rel}`: {e}", path.display())))?;
         if !ufo_dir.join("metainfo.plist").is_file() {
@@ -394,12 +394,12 @@ fn open_designspace(path: &Path, text: &str) -> Result<(Font, Vec<String>)> {
         }
         let files = read_folder(&ufo_dir)?;
         total += files.values().map(Vec::len).sum::<usize>();
-        if total > fontcraft_format::MAX_BYTES {
-            return Err(fontcraft_format::FormatError::TooLarge(total).into());
+        if total > glyphcraft_format::MAX_BYTES {
+            return Err(glyphcraft_format::FormatError::TooLarge(total).into());
         }
         ufos.insert(rel, files);
     }
-    Ok(fontcraft_io_ufo::designspace::read_reporting(text, &ufos)?)
+    Ok(glyphcraft_io_ufo::designspace::read_reporting(text, &ufos)?)
 }
 
 /// Most files [`check_references`] passes to its callback for one source.
@@ -435,7 +435,7 @@ fn follow_references(
         // A compiled font refers to nothing; a few bytes tell, where opening it would decompile it.
         let mut head = Vec::new();
         let Ok(file) = std::fs::File::open(path) else { return Ok(()) };
-        if file.take(64).read_to_end(&mut head).is_err() || fontcraft_decompile::sniff(&head).is_some() || is_image(&head) {
+        if file.take(64).read_to_end(&mut head).is_err() || glyphcraft_decompile::sniff(&head).is_some() || is_image(&head) {
             return Ok(());
         }
         let bytes = read_file(path).unwrap_or_default();
@@ -443,7 +443,7 @@ fn follow_references(
         let body = text.trim_start_matches('\u{feff}').trim_start();
         if body.starts_with('<') && is_designspace(body) {
             let dir = path.parent().unwrap_or(Path::new("."));
-            for rel in fontcraft_io_ufo::designspace::ufo_paths(text).unwrap_or_default() {
+            for rel in glyphcraft_io_ufo::designspace::ufo_paths(text).unwrap_or_default() {
                 pass(&dir.join(rel), &mut *admit, left)?;
             }
         }
@@ -469,12 +469,12 @@ fn is_image(head: &[u8]) -> bool {
 }
 
 /// Whether text that starts with `{` is a native file: JSON whose first key is a quoted string
-/// followed by `:` and which names the `fontcraft` format near the start.
+/// followed by `:` and which names the `glyphcraft` format near the start.
 fn is_native(body: &str) -> bool {
     let after = body.trim_start_matches('{').trim_start();
     let json_key = after.starts_with('"')
         && after.split_once('"').and_then(|(_, rest)| rest.split_once('"')).is_some_and(|(_, rest)| rest.trim_start().starts_with(':'));
-    json_key && body.get(..body.len().min(4096)).unwrap_or(body).contains("\"fontcraft\"")
+    json_key && body.get(..body.len().min(4096)).unwrap_or(body).contains("\"glyphcraft\"")
 }
 
 /// Most glyphs one entry of a loss report names.
@@ -517,15 +517,15 @@ impl Lost {
 
 /// What saving could not keep: extra entries and kept shapes of other format families. The UFO
 /// and designspace readers' entries are records of the files as read; only the data some of them
-/// hold is reported ([`fontcraft_io_ufo::ufo::kept_data_losses`]), not the file layout, and
-/// neither are the layouts the .glyphs reader keeps ([`fontcraft_io_glyphs::LAYOUT_KEY`]).
+/// hold is reported ([`glyphcraft_io_ufo::ufo::kept_data_losses`]), not the file layout, and
+/// neither are the layouts the .glyphs reader keeps ([`glyphcraft_io_glyphs::LAYOUT_KEY`]).
 fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
     let mut counts: BTreeMap<&'static str, Lost> = BTreeMap::new();
     // The glyph whose entries are being counted; `None` for the font's own.
     let current: std::cell::Cell<Option<&str>> = std::cell::Cell::new(None);
     let record = |f: Family| matches!(f, Family::Ufo | Family::Designspace);
-    let mut count = |x: &fontcraft_model::Extra| {
-        let layout = |e: &fontcraft_model::ExtraEntry| e.key.as_str().starts_with(fontcraft_io_glyphs::LAYOUT_KEY);
+    let mut count = |x: &glyphcraft_model::Extra| {
+        let layout = |e: &glyphcraft_model::ExtraEntry| e.key.as_str().starts_with(glyphcraft_io_glyphs::LAYOUT_KEY);
         for e in x.iter().filter(|e| !targets.contains(&e.family) && !record(e.family) && !layout(e)) {
             counts.entry(family_name(e.family)).or_default().add(1, current.get());
         }
@@ -593,7 +593,7 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
         out.push(lost.entry(family, "shapes read from that format that the model keeps as written, left out"));
     }
     if !targets.contains(&Family::Designspace) {
-        let items = fontcraft_io_ufo::ufo::kept_data_losses(font, targets.contains(&Family::Ufo));
+        let items = glyphcraft_io_ufo::ufo::kept_data_losses(font, targets.contains(&Family::Ufo));
         if !items.is_empty() {
             let family = if font.source.format == SourceFormat::Designspace { "designspace" } else { "ufo" };
             out.push(json!({ "family": family, "entries": items.len(), "what": "data only the UFO or designspace files held", "items": items }));
@@ -603,7 +603,7 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
     if !font.bitmap_strikes.is_empty() {
         let items: Vec<String> = font.bitmap_strikes.iter().map(|s| s.label()).collect();
         out.push(
-            json!({ "family": "fontcraft", "entries": items.len(), "what": "bitmap strikes, which this format has no place for", "items": items }),
+            json!({ "family": "glyphcraft", "entries": items.len(), "what": "bitmap strikes, which this format has no place for", "items": items }),
         );
     }
     out
@@ -612,7 +612,7 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
 /// The files `files` beside a source of `format` (a package's UI state and feature files, a UFO's
 /// `data/` and `images/`), as a loss.
 fn side_files(files: &FileStore, format: SourceFormat) -> Value {
-    let (family, what) = if fontcraft_model::is_ufo_family(format) {
+    let (family, what) = if glyphcraft_model::is_ufo_family(format) {
         ("ufo", "files beside the glyphs in the UFO")
     } else {
         ("glyphspackage", "files beside the glyphs in the package")
@@ -637,7 +637,7 @@ impl ParkedFiles {
 
     /// Whether a document whose font is of `format` has no place for the files.
     pub(crate) fn left_out_of(&self, format: SourceFormat) -> bool {
-        fontcraft_model::is_ufo_family(self.format) != fontcraft_model::is_ufo_family(format)
+        glyphcraft_model::is_ufo_family(self.format) != glyphcraft_model::is_ufo_family(format)
     }
 }
 
@@ -650,7 +650,7 @@ pub(crate) fn place_files(font: &mut Font, format: SaveFormat, parked: Option<&P
     let from = font.source.format;
     let to = if format == SaveFormat::Native { from } else { format.source() };
     let (mut losses, mut out, mut keyed) = (Vec::new(), None, from);
-    if !font.files.is_empty() && fontcraft_model::is_ufo_family(from) != fontcraft_model::is_ufo_family(to) {
+    if !font.files.is_empty() && glyphcraft_model::is_ufo_family(from) != glyphcraft_model::is_ufo_family(to) {
         let taken = ParkedFiles { format: from, files: std::mem::take(&mut font.files) };
         losses.push(taken.loss());
         out = Some(taken);
@@ -661,8 +661,8 @@ pub(crate) fn place_files(font: &mut Font, format: SaveFormat, parked: Option<&P
         font.files = p.files.clone();
         keyed = p.format;
     }
-    if fontcraft_model::is_ufo_family(to) {
-        let lost = fontcraft_io_ufo::designspace::move_files(font, keyed, to);
+    if glyphcraft_model::is_ufo_family(to) {
+        let lost = glyphcraft_io_ufo::designspace::move_files(font, keyed, to);
         if !lost.is_empty() {
             losses.push(json!({ "family": "designspace", "entries": lost.len(), "what": "files of the designspace's other UFOs", "files": lost }));
         }
@@ -686,7 +686,7 @@ fn placed(font: &Font, format: SaveFormat) -> Option<(Font, Vec<Value>)> {
 /// UFO.
 fn ufo_layer_losses(font: &Font, designspace: bool) -> Option<Value> {
     let mut lost = Lost::default();
-    for (glyph, n) in fontcraft_io_ufo::ufo::layers_left_out_by_glyph(font, designspace) {
+    for (glyph, n) in glyphcraft_io_ufo::ufo::layers_left_out_by_glyph(font, designspace) {
         lost.add(n, Some(&glyph));
     }
     let what = if designspace {
@@ -701,8 +701,8 @@ fn ufo_layer_losses(font: &Font, designspace: bool) -> Option<Value> {
 /// designspace and its UFOs, has no place for yet.
 fn ufo_info_losses(font: &Font, files: FilesFrom) -> Option<Value> {
     let designspace = files == FilesFrom::Designspace;
-    let items = if designspace { fontcraft_io_ufo::designspace::info_losses(font) } else { fontcraft_io_ufo::ufo::info_losses_for(font, files) };
-    let family = if font.source.format == SourceFormat::Glyphs { "glyphs" } else { "fontcraft" };
+    let items = if designspace { glyphcraft_io_ufo::designspace::info_losses(font) } else { glyphcraft_io_ufo::ufo::info_losses_for(font, files) };
+    let family = if font.source.format == SourceFormat::Glyphs { "glyphs" } else { "glyphcraft" };
     let what =
         if designspace { "font information a designspace and its UFOs have no place for yet" } else { "font information a UFO has no place for yet" };
     (!items.is_empty()).then(|| json!({ "family": family, "entries": items.len(), "what": what, "items": items }))
@@ -710,9 +710,9 @@ fn ufo_info_losses(font: &Font, files: FilesFrom) -> Option<Value> {
 
 /// Font information the `.glyphs` version being written has no place for.
 fn glyphs_info_losses(font: &Font) -> Option<Value> {
-    let items = fontcraft_io_glyphs::info_losses(font);
+    let items = glyphcraft_io_glyphs::info_losses(font);
     (!items.is_empty()).then(
-        || json!({ "family": "fontcraft", "entries": items.len(), "what": "font information this .glyphs version has no place for", "items": items }),
+        || json!({ "family": "glyphcraft", "entries": items.len(), "what": "font information this .glyphs version has no place for", "items": items }),
     )
 }
 
@@ -722,19 +722,19 @@ fn family_name(f: Family) -> &'static str {
         Family::Ufo => "ufo",
         Family::Designspace => "designspace",
         Family::Binary => "binary",
-        Family::Native => "fontcraft",
+        Family::Native => "glyphcraft",
     }
 }
 
 /// `font` with the JPEG and TIFF images its UFOs hold as PNG files, decoded under the image
-/// limits ([`fontcraft_io_ufo::images`]); `None` when it has none. A file that does not decode
+/// limits ([`glyphcraft_io_ufo::images`]); `None` when it has none. A file that does not decode
 /// stays as it is, and the loss report names it.
 fn ufo_images_as_png(font: &Font, files: FilesFrom) -> Option<Font> {
     let convert = |bytes: &[u8]| -> Option<Vec<u8>> {
-        let image = fontcraft_imagery::decode_rgba(bytes, fontcraft_imagery::MAX_PIXELS).ok()?;
-        fontcraft_imagery::to_png(&image).ok()
+        let image = glyphcraft_imagery::decode_rgba(bytes, glyphcraft_imagery::MAX_PIXELS).ok()?;
+        glyphcraft_imagery::to_png(&image).ok()
     };
-    fontcraft_io_ufo::images::to_png(font, files, &convert)
+    glyphcraft_io_ufo::images::to_png(font, files, &convert)
 }
 
 /// The result of a save.
@@ -749,13 +749,13 @@ pub struct Saved {
 /// header names a format the decoder reads, within its size limits, counts as converted (an empty
 /// PNG file under the new name). For the loss report, which looks only at file names.
 fn ufo_images_as_png_by_header(font: &Font, files: FilesFrom) -> Option<Font> {
-    use fontcraft_imagery::{MAX_PIXELS, MAX_SIDE};
+    use glyphcraft_imagery::{MAX_PIXELS, MAX_SIDE};
     let convert = |bytes: &[u8]| -> Option<Vec<u8>> {
-        let info = fontcraft_imagery::sniff(bytes).ok()?;
+        let info = glyphcraft_imagery::sniff(bytes).ok()?;
         let fits = info.width <= MAX_SIDE && info.height <= MAX_SIDE && u64::from(info.width) * u64::from(info.height) <= MAX_PIXELS;
         (info.format.decodable() && fits).then(Vec::new)
     };
-    fontcraft_io_ufo::images::to_png(font, files, &convert)
+    glyphcraft_io_ufo::images::to_png(font, files, &convert)
 }
 
 /// What saving `font` in `format` would leave out, as [`save`] reports it in `Saved::losses`,
@@ -812,22 +812,22 @@ pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
         SaveFormat::Native | SaveFormat::Glyphs => {
             let bytes = if format == SaveFormat::Native {
                 // Layouts the .glyphs reader kept for values an edit has since changed.
-                let pruned = fontcraft_io_glyphs::without_stale_layouts(font);
-                fontcraft_format::save(pruned.as_ref().unwrap_or(font))?
+                let pruned = glyphcraft_io_glyphs::without_stale_layouts(font);
+                glyphcraft_format::save(pruned.as_ref().unwrap_or(font))?
             } else {
-                fontcraft_io_glyphs::write(font)?.into_bytes()
+                glyphcraft_io_glyphs::write(font)?.into_bytes()
             };
-            fontcraft_format::write_atomic(path, &bytes)?;
+            glyphcraft_format::write_atomic(path, &bytes)?;
             Ok(Saved { bytes: bytes.len(), files_written: 1, files_removed: 0, losses })
         }
         SaveFormat::GlyphsPackage => {
-            let files = fontcraft_io_glyphs::write_package(font)?;
+            let files = glyphcraft_io_glyphs::write_package(font)?;
             if path.exists() && !path.is_dir() {
                 return Err(EngineError::Io(format!("cannot write a package to {}: it is a file", path.display())));
             }
             write_allowed(path)?;
-            fontcraft_format::output::check_clobber(path)?;
-            fontcraft_format::output::create_dir_all(path).map_err(|e| io_err("create", path, e))?;
+            glyphcraft_format::output::check_clobber(path)?;
+            glyphcraft_format::output::create_dir_all(path).map_err(|e| io_err("create", path, e))?;
             let on_disk = folder_files(path)?;
             let mut written = 0;
             for (rel, bytes) in &files {
@@ -836,47 +836,47 @@ pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
                 }
                 let target = safe_join(path, rel)?;
                 if let Some(parent) = target.parent() {
-                    fontcraft_format::output::create_dir_all(parent).map_err(|e| io_err("create", parent, e))?;
+                    glyphcraft_format::output::create_dir_all(parent).map_err(|e| io_err("create", parent, e))?;
                 }
-                fontcraft_format::write_atomic(&target, bytes)?;
+                glyphcraft_format::write_atomic(&target, bytes)?;
                 written += 1;
             }
             let mut removed = 0;
             for rel in on_disk.keys().filter(|r| r.starts_with("glyphs/") && r.ends_with(".glyph") && !files.contains_key(*r)) {
                 let target = safe_join(path, rel)?;
-                fontcraft_format::output::remove_file(&target).map_err(|e| io_err("remove", &target, e))?;
-                if !fontcraft_format::output::dry_run() {
-                    fontcraft_format::written::record(path);
+                glyphcraft_format::output::remove_file(&target).map_err(|e| io_err("remove", &target, e))?;
+                if !glyphcraft_format::output::dry_run() {
+                    glyphcraft_format::written::record(path);
                 }
                 removed += 1;
             }
             Ok(Saved { bytes: files.values().map(Vec::len).sum(), files_written: written, files_removed: removed, losses })
         }
         SaveFormat::Ufo => {
-            let files = fontcraft_io_ufo::ufo::write(font)?;
+            let files = glyphcraft_io_ufo::ufo::write(font)?;
             let (written, removed) = write_ufo(path, &files)?;
             Ok(Saved { bytes: files.values().map(Vec::len).sum(), files_written: written, files_removed: removed, losses })
         }
         SaveFormat::Ufoz => {
-            let files = fontcraft_io_ufo::ufo::write(font)?;
+            let files = glyphcraft_io_ufo::ufo::write(font)?;
             if path.is_dir() {
                 return Err(EngineError::Io(format!("cannot write a UFOZ to {}: it is a folder", path.display())));
             }
-            let bytes = fontcraft_io_ufo::zip::write_ufoz(&files, &ufoz_root(path))?;
-            fontcraft_format::write_atomic(path, &bytes)?;
+            let bytes = glyphcraft_io_ufo::zip::write_ufoz(&files, &ufoz_root(path))?;
+            glyphcraft_format::write_atomic(path, &bytes)?;
             Ok(Saved { bytes: bytes.len(), files_written: 1, files_removed: 0, losses })
         }
         SaveFormat::Designspace => {
-            let out = fontcraft_io_ufo::designspace::write(font)?;
+            let out = glyphcraft_io_ufo::designspace::write(font)?;
             let dir = path.parent().unwrap_or(Path::new("."));
             let (mut written, mut removed, mut bytes) = (0, 0, out.document.len());
             // Every UFO is checked before any is written, so a refusal writes nothing.
-            fontcraft_format::output::check_clobber(path)?;
+            glyphcraft_format::output::check_clobber(path)?;
             let mut targets = Vec::with_capacity(out.ufos.len());
             for (rel, files) in &out.ufos {
                 let ufo_dir = safe_join_relative(dir, rel)?;
                 write_allowed(&ufo_dir)?;
-                fontcraft_format::output::check_clobber(&ufo_dir)?;
+                glyphcraft_format::output::check_clobber(&ufo_dir)?;
                 targets.push((ufo_dir, files));
             }
             for (ufo_dir, files) in targets {
@@ -888,7 +888,7 @@ pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
             // The document last, so a crash before it leaves the old document pointing at UFOs
             // that are each complete.
             if std::fs::read(path).ok().as_deref() != Some(out.document.as_bytes()) {
-                fontcraft_format::write_atomic(path, out.document.as_bytes())?;
+                glyphcraft_format::write_atomic(path, out.document.as_bytes())?;
                 written += 1;
             }
             Ok(Saved { bytes, files_written: written, files_removed: removed, losses })
@@ -922,7 +922,7 @@ pub fn export_losses(font: &Font) -> Vec<Value> {
 fn export_loss_report(font: &Font) -> Vec<Value> {
     let mut losses = losses(font, &[Family::Ufo]);
     losses.extend(ufo_layer_losses(font, false));
-    if !font.files.is_empty() && !fontcraft_model::is_ufo_family(font.source.format) {
+    if !font.files.is_empty() && !glyphcraft_model::is_ufo_family(font.source.format) {
         losses.push(side_files(&font.files, font.source.format));
     }
     losses.extend(ufo_info_losses(font, FilesFrom::PerMaster));
@@ -941,9 +941,9 @@ pub fn export_ufos(font: &Font, masters: &[String], destination: &Path) -> Resul
     let mut files = Vec::new();
     for id in masters {
         let master = font.master(id)?;
-        let name = fontcraft_io_ufo::designspace::ufo_file_name(&font, master, &taken);
+        let name = glyphcraft_io_ufo::designspace::ufo_file_name(&font, master, &taken);
         taken.push(name.clone());
-        let ufo = fontcraft_io_ufo::ufo::write_one(&font, id)?;
+        let ufo = glyphcraft_io_ufo::ufo::write_one(&font, id)?;
         let path = destination.join(&name);
         let (written, _) = write_ufo(&path, &ufo)?;
         files.push((path, id.clone(), written));
@@ -963,8 +963,8 @@ fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, u
         return Err(EngineError::Io(format!("cannot write a UFO to {}: the folder is not empty and not a UFO", path.display())));
     }
     write_allowed(path)?;
-    fontcraft_format::output::check_clobber(path)?;
-    fontcraft_format::output::create_dir_all(path).map_err(|e| io_err("create", path, e))?;
+    glyphcraft_format::output::check_clobber(path)?;
+    glyphcraft_format::output::create_dir_all(path).map_err(|e| io_err("create", path, e))?;
     let on_disk = folder_files(path)?;
     let is_index = |rel: &str| rel.ends_with("/contents.plist") || rel == "layercontents.plist" || rel == "metainfo.plist";
     let mut written = 0;
@@ -975,9 +975,9 @@ fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, u
             }
             let target = safe_join(path, rel)?;
             if let Some(parent) = target.parent() {
-                fontcraft_format::output::create_dir_all(parent).map_err(|e| io_err("create", parent, e))?;
+                glyphcraft_format::output::create_dir_all(parent).map_err(|e| io_err("create", parent, e))?;
             }
-            fontcraft_format::write_atomic(&target, bytes)?;
+            glyphcraft_format::write_atomic(&target, bytes)?;
             written += 1;
         }
     }
@@ -990,9 +990,9 @@ fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, u
     let mut removed = 0;
     for rel in on_disk.keys().filter(|r| stale(r) && !files.contains_key(*r)) {
         let target = safe_join(path, rel)?;
-        fontcraft_format::output::remove_file(&target).map_err(|e| io_err("remove", &target, e))?;
-        if !fontcraft_format::output::dry_run() {
-            fontcraft_format::written::record(path);
+        glyphcraft_format::output::remove_file(&target).map_err(|e| io_err("remove", &target, e))?;
+        if !glyphcraft_format::output::dry_run() {
+            glyphcraft_format::written::record(path);
         }
         removed += 1;
         // A layer folder left empty goes too.
@@ -1000,7 +1000,7 @@ fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, u
             && parent != path
             && std::fs::read_dir(parent).is_ok_and(|mut d| d.next().is_none())
         {
-            fontcraft_format::output::remove_dir(parent).map_err(|e| io_err("remove", parent, e))?;
+            glyphcraft_format::output::remove_dir(parent).map_err(|e| io_err("remove", parent, e))?;
         }
     }
     Ok((written, removed))
@@ -1058,9 +1058,9 @@ mod tests {
 
     #[test]
     fn native_files_are_told_from_glyphs_files() {
-        assert!(is_native("{\n  \"format\": \"fontcraft\",\n  \"version\": 2"));
+        assert!(is_native("{\n  \"format\": \"glyphcraft\",\n  \"version\": 2"));
         assert!(!is_native("{\n.appVersion = \"3343\";\n.formatVersion = 3;"));
-        assert!(!is_native("{\n\"Some Key\" = \"fontcraft\";"));
+        assert!(!is_native("{\n\"Some Key\" = \"glyphcraft\";"));
     }
 
     #[test]
@@ -1074,7 +1074,7 @@ mod tests {
 
     #[test]
     fn svg_fonts_open_as_documents() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-svg-font-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-svg-font-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("Test.svg");
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><defs><font id="Test" horiz-adv-x="500"><font-face font-family="Test" units-per-em="1000"/><glyph glyph-name="A" unicode="A" d="M0 0L500 0L250 700Z"/></font></defs></svg>"#;
@@ -1089,7 +1089,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn folder_links_are_not_followed() {
-        let base = std::env::temp_dir().join(format!("fontcraft-read-folder-links-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("glyphcraft-read-folder-links-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("pkg")).unwrap();
         std::fs::create_dir_all(base.join("outside/glyphs")).unwrap();
@@ -1108,7 +1108,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_named_pipe_refers_to_nothing() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-references-fifo-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-references-fifo-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let fifo = dir.join("Font.designspace");

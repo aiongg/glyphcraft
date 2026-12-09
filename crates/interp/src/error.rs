@@ -4,16 +4,16 @@
 //! before the work it bounds, and every coordinate is checked to be finite and within
 //! [`MAX_COORDINATE`] before any model call.
 
-use fontcraft_geom::variation::VariationError;
-use fontcraft_model::ModelError;
+use glyphcraft_geom::variation::VariationError;
+use glyphcraft_model::ModelError;
 
 use crate::compat::Mismatch;
 
 /// Most axes a font may have; also the most coordinates and alternate-range entries per layer.
-pub const MAX_AXES: usize = fontcraft_model::MAX_AXIS_VALUES;
+pub const MAX_AXES: usize = glyphcraft_model::MAX_AXIS_VALUES;
 /// Most sources one interpolation takes: masters, virtual masters and intermediate layers
 /// together.
-pub const MAX_SOURCES: usize = fontcraft_geom::variation::MAX_MASTERS;
+pub const MAX_SOURCES: usize = glyphcraft_geom::variation::MAX_MASTERS;
 /// Most virtual masters a font may have.
 pub const MAX_VIRTUAL_MASTERS: usize = 64;
 /// Most instances a font may have, static instances and variable font settings together.
@@ -26,16 +26,16 @@ pub const MAX_OVERLAY_RECORDS: usize = 4_096;
 /// overlay grow exponentially; past this budget it stops with [`InterpError::LimitExceeded`].
 pub const MAX_OVERLAY_WORK: usize = 10_000_000;
 /// Most points one axis mapping may have.
-pub const MAX_MAPPING_POINTS: usize = fontcraft_model::axes::MAX_MAPPING_POINTS;
+pub const MAX_MAPPING_POINTS: usize = glyphcraft_model::axes::MAX_MAPPING_POINTS;
 /// Largest absolute coordinate, internal or external, accepted anywhere.
-pub const MAX_COORDINATE: f64 = fontcraft_model::MAX_COORDINATE;
+pub const MAX_COORDINATE: f64 = glyphcraft_model::MAX_COORDINATE;
 /// Most variation models one [`crate::ModelCache`] keeps; past it the cache starts again.
 pub const MAX_CACHED_MODELS: usize = 4_096;
 /// Most numbers (coordinates, transform values, anchors, the width) one interpolated layer may
 /// have.
-pub const MAX_LAYER_NUMBERS: usize = fontcraft_model::MAX_OUTLINE_ELEMENTS;
+pub const MAX_LAYER_NUMBERS: usize = glyphcraft_model::MAX_OUTLINE_ELEMENTS;
 /// Most glyphs an instance font interpolates.
-pub const MAX_GLYPHS: usize = fontcraft_model::MAX_GLYPHS;
+pub const MAX_GLYPHS: usize = glyphcraft_model::MAX_GLYPHS;
 /// Most kerning pairs an instance font interpolates per direction.
 pub const MAX_KERN_PAIRS: usize = 1_000_000;
 

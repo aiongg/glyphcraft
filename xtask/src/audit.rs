@@ -22,7 +22,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
         }
     }
     let corpus = root.join("corpus");
-    let sources = fontcraft_oracle::corpus::discover(&corpus)?;
+    let sources = glyphcraft_oracle::corpus::discover(&corpus)?;
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
 
@@ -36,7 +36,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
         if filter.as_ref().is_some_and(|f| !rel.contains(f.as_str())) {
             continue;
         }
-        let font = match catch_unwind(|| fontcraft_engine::io::open(source, None)) {
+        let font = match catch_unwind(|| glyphcraft_engine::io::open(source, None)) {
             Ok(Ok((font, _))) => font,
             Ok(Err(e)) => {
                 load_failures.push(format!("{rel}: {e}"));
@@ -48,7 +48,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
             }
         };
         layers += font.glyphs.iter().map(|g| g.layers.len()).sum::<usize>();
-        let mut session = fontcraft_engine::Session::new();
+        let mut session = glyphcraft_engine::Session::new();
         if let Err(e) = session.add_document(font, None) {
             load_failures.push(format!("{rel}: {e}"));
             continue;

@@ -24,7 +24,7 @@
 
 use std::collections::BTreeSet;
 
-use fontcraft_geom::{Point, Vec2};
+use glyphcraft_geom::{Point, Vec2};
 use read_fonts::tables::gvar::Gvar as ReadGvar;
 use read_fonts::types::{F2Dot14, GlyphId};
 use read_fonts::{FontData, FontRead};

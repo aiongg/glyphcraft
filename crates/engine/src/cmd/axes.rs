@@ -21,16 +21,16 @@
 //! | `Axis Mappings` (font) | axis tag | – | entry dropped | sorted | retagged |
 //!
 //! Locations shorter than the axis list are read with the model's defaults
-//! ([`fontcraft_model::axes::design_value`]) and written out in full, so an edit never changes
+//! ([`glyphcraft_model::axes::design_value`]) and written out in full, so an edit never changes
 //! what a short location means. A variable font setting without a location keeps none.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_fontinfo::target;
-use fontcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, VIRTUAL_MASTER, design_value, number_value};
-use fontcraft_model::plist::{Dict, Str, Value as Plist};
-use fontcraft_model::{Axis, AxisRule, Font, Instance, MAX_AXIS_VALUES, MAX_COORDINATE, MAX_NAME_LEN, Params as ModelParams};
+use glyphcraft_fontinfo::target;
+use glyphcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, VIRTUAL_MASTER, design_value, number_value};
+use glyphcraft_model::plist::{Dict, Str, Value as Plist};
+use glyphcraft_model::{Axis, AxisRule, Font, Instance, MAX_AXIS_VALUES, MAX_COORDINATE, MAX_NAME_LEN, Params as ModelParams};
 use serde_json::{Map, json};
 
 use super::*;
@@ -165,7 +165,7 @@ fn predefined_name(tag: &str) -> Option<&'static str> {
 
 /// A tag as it is exported (four characters, padded with spaces), so `abc` and `abc ` collide.
 fn tag_key(tag: &str) -> String {
-    fontcraft_interp::designspace::export_tag(tag).unwrap_or_else(|_| tag.to_string())
+    glyphcraft_interp::designspace::export_tag(tag).unwrap_or_else(|_| tag.to_string())
 }
 
 fn check_name(p: &Params, name: &str) -> Result<()> {
@@ -857,9 +857,9 @@ struct Placed {
 }
 
 /// The placement of each of `indices`, through the test a static export makes
-/// ([`fontcraft_interp::instance::instances_beyond_masters`]).
+/// ([`glyphcraft_interp::instance::instances_beyond_masters`]).
 fn placements(font: &Font, indices: &[usize]) -> Vec<Placed> {
-    let beyond = fontcraft_interp::instance::instances_beyond_masters(font, indices);
+    let beyond = glyphcraft_interp::instance::instances_beyond_masters(font, indices);
     indices
         .iter()
         .zip(beyond)

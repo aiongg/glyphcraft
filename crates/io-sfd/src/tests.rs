@@ -1,7 +1,7 @@
 //! Sources written here from the format's public description; no file made by another program.
 
-use fontcraft_model::plist::Value;
-use fontcraft_model::{NodeKind, PropertyValue, Shape, Transform};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{NodeKind, PropertyValue, Shape, Transform};
 
 use super::*;
 
@@ -15,7 +15,7 @@ fn kinds(import: &Import) -> Vec<&str> {
     import.skipped.iter().map(|s| s.what.as_str()).collect()
 }
 
-fn param(params: &fontcraft_model::Params, name: &str) -> Option<f64> {
+fn param(params: &glyphcraft_model::Params, name: &str) -> Option<f64> {
     match params.get(name)? {
         Value::Number(n) => Some(n.value().as_f64()),
         _ => None,
@@ -419,14 +419,14 @@ fn sfd_alternate_code_points_stop_at_the_glyph_limit() {
     }
     let text = one_glyph(false, "").replace("Width: 600\n", &format!("Width: 600\n{lines}"));
     let import = read(&text);
-    assert_eq!(import.font.glyph("o").unwrap().unicodes.len(), fontcraft_model::MAX_UNICODES);
+    assert_eq!(import.font.glyph("o").unwrap().unicodes.len(), glyphcraft_model::MAX_UNICODES);
     assert!(kinds(&import).iter().any(|k| k.starts_with("code points beyond")));
 }
 
 #[test]
 fn sfd_points_are_capped_per_glyph_layer() {
     // Two contours, each within the contour limit, that together pass the layer limit.
-    let half = fontcraft_model::MAX_OUTLINE_ELEMENTS / 2 + 1;
+    let half = glyphcraft_model::MAX_OUTLINE_ELEMENTS / 2 + 1;
     let contour = format!("0 0 m 1\n{}", " 1 1 l 1\n".repeat(half));
     let err = read_sfd(one_glyph(false, &contour.repeat(2)).as_bytes()).err().unwrap().to_string();
     assert!(err.contains("layer 1 of the glyph holds more than"), "{err}");
@@ -468,6 +468,6 @@ fn sfd_class_kerning_that_expands_beyond_the_work_limit_is_refused() {
 fn sfd_numbered_group_names_fit_the_name_limit() {
     let long = "é".repeat(127) + "a";
     let name = build::numbered(&long, 12);
-    assert!(name.len() <= fontcraft_model::MAX_NAME_LEN && name.ends_with("_12"), "{name}");
+    assert!(name.len() <= glyphcraft_model::MAX_NAME_LEN && name.ends_with("_12"), "{name}");
     assert_eq!(build::numbered("T", 2), "T_2");
 }

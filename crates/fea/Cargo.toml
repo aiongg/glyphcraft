@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-fea"
-description = "FontCraft feature compiler: OpenType feature files compiled to GSUB, GPOS, GDEF and the table blocks, on fea-rs, behind limits (L0, standalone)"
+name = "glyphcraft-fea"
+description = "GlyphCraft feature compiler: OpenType feature files compiled to GSUB, GPOS, GDEF and the table blocks, on fea-rs, behind limits (L0, standalone)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

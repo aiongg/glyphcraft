@@ -10,8 +10,8 @@
 //! height before its bounds are taken (the handbook: the italic angle feeds the sidebearing
 //! calculation; Inter Italic's stored keys and metrics agree).
 
-use fontcraft_geom::{Affine, BezPath, Line, ParamCurve, Point, Rect, Shape as _};
-use fontcraft_model::{Font, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Shape, metric};
+use glyphcraft_geom::{Affine, BezPath, Line, ParamCurve, Point, Rect, Shape as _};
+use glyphcraft_model::{Font, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Shape, metric};
 
 use crate::{EvalError, Field};
 

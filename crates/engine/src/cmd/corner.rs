@@ -2,7 +2,7 @@
 //! swap its glyph, scale or mirror it, choose its alignment, and copy corners onto other nodes
 //! with Edit › Copy and Edit › Paste.
 //!
-//! A corner component is a `Corner` hint on the layer (`fontcraft_model::corner`); outline
+//! A corner component is a `Corner` hint on the layer (`glyphcraft_model::corner`); outline
 //! resolution fits it into the path. Commands address corners by their position in the layer's
 //! hint list (`corners: [indices]`), the numbering `corner::decompose_corners` uses, and nodes
 //! in the model's order (`points: [[shape, node]]`). The hint itself counts a closed path's
@@ -14,10 +14,10 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use fontcraft_geom::{Point, Segment};
-use fontcraft_model::corner::{self, CornerAlignment, CornerHint, CornerTarget, MAX_CORNER_SCALE};
-use fontcraft_model::plist::{Array, Dict, Layout, Number, Str, Value as Plist};
-use fontcraft_model::{Font, Hint, Layer, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
+use glyphcraft_geom::{Point, Segment};
+use glyphcraft_model::corner::{self, CornerAlignment, CornerHint, CornerTarget, MAX_CORNER_SCALE};
+use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value as Plist};
+use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -32,7 +32,7 @@ pub const EXTRA_NODE_TOLERANCE: f64 = 1.0;
 /// Most extra nodes one call may name: each is tested against every segment of the layer.
 pub const MAX_EXTRA_NODES: usize = 64;
 /// The `format` value of copied corners on the clipboard.
-pub const CORNERS_FORMAT: &str = "fontcraft-corners";
+pub const CORNERS_FORMAT: &str = "glyphcraft-corners";
 /// The clipboard version this build writes, and the newest it reads.
 const CORNERS_VERSION: u32 = 1;
 /// Largest clipboard text of copied corners, in bytes.
@@ -536,7 +536,7 @@ fn decode(p: &Params, text: &str) -> Result<Vec<CornerHint>> {
         check_factor(p, "scale", x)?;
         check_factor(p, "scale", y)?;
         let mut corner = CornerHint::new(c.name, 0, 0);
-        corner.scale = fontcraft_geom::Vec2::new(x, y);
+        corner.scale = glyphcraft_geom::Vec2::new(x, y);
         corner.alignment = parse_mode(p, &c.alignment, true)?;
         out.push(corner);
     }

@@ -36,7 +36,7 @@
 //! SideProfile::height(&self, i: usize) -> f64;  SideProfile::mean_x(&self) -> Option<f64>
 //! ```
 
-use fontcraft_geom::{BezPath, Line, ParamCurve, ParamCurveExtrema, Point};
+use glyphcraft_geom::{BezPath, Line, ParamCurve, ParamCurveExtrema, Point};
 
 /// Smallest sampling step, in font units.
 pub const MIN_PROFILE_STEP: f64 = 1.0;
@@ -275,10 +275,10 @@ pub fn optical_gap(right: &SideProfile, left: &SideProfile, offset: f64) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_geom::Shape as _;
+    use glyphcraft_geom::Shape as _;
 
     fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> BezPath {
-        fontcraft_geom::Rect::new(x0, y0, x1, y1).to_path(0.1)
+        glyphcraft_geom::Rect::new(x0, y0, x1, y1).to_path(0.1)
     }
 
     fn rect_left() -> SideProfile {

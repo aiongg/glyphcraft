@@ -1,6 +1,6 @@
 """Group the differences of an oracle run by cause (M2.11).
 
-    fontcraft-cli oracle --corpus --instances --differences 10000 --json > instances.json
+    glyphcraft-cli oracle --corpus --instances --differences 10000 --json > instances.json
     python -I classify.py instances.json
 
 Works on the JSON of any `oracle` run. Prints each class of difference, a table and its key with

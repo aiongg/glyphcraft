@@ -13,7 +13,7 @@
 //! list of dictionaries with `title` and `code`; the TOML form holds the same entries as
 //! `[[snippet]]` tables. Text is UTF-8, or UTF-16 with a byte-order mark.
 
-use fontcraft_plist::{Value as Plist, openstep, xmlplist};
+use glyphcraft_plist::{Value as Plist, openstep, xmlplist};
 
 /// Most snippet files read.
 pub const MAX_SNIPPET_FILES: usize = 256;

@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-fontinfo"
-description = "FontCraft font information: the custom-parameter catalogue and value checks, field lists, target addressing, the row clipboard, text tokens, scaling to a new UPM and the glyph-set parameters (L2)"
+name = "glyphcraft-fontinfo"
+description = "GlyphCraft font information: the custom-parameter catalogue and value checks, field lists, target addressing, the row clipboard, text tokens, scaling to a new UPM and the glyph-set parameters (L2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,8 +11,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-geom.workspace = true
-fontcraft-model.workspace = true
-fontcraft-plist.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-plist.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

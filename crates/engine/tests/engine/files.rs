@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -11,7 +11,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-files-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-files-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -143,20 +143,20 @@ fn a_package_rewrites_only_what_changed() {
 fn saving_reports_what_the_format_cannot_hold() {
     let dir = temp("losses");
     // A version 1 native file whose unknown key is kept as a native-family extra entry.
-    let v1 = r#"{"format":"fontcraft","version":1,"font":{"family_name":"Old","units_per_em":1000,"fromTheFuture":1,
+    let v1 = r#"{"format":"glyphcraft","version":1,"font":{"family_name":"Old","units_per_em":1000,"fromTheFuture":1,
         "masters":[{"id":"m01","name":"Regular","ascender":800,"cap_height":700,"x_height":500,"descender":-200}],
         "glyphs":[{"name":"A","layers":[{"master":"m01","width":600}]}]}}"#;
-    let path = dir.join("Old.fontcraft");
+    let path = dir.join("Old.glyphcraft");
     std::fs::write(&path, v1).unwrap();
     let mut s = Session::new();
     run(&mut s, "file.open", json!({ "path": path }));
     let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("Old.glyphs") }));
     assert_eq!(
         saved["losses"],
-        json!([{ "family": "fontcraft", "entries": 1, "what": "keys read from that format, which this one has no place for" }])
+        json!([{ "family": "glyphcraft", "entries": 1, "what": "keys read from that format, which this one has no place for" }])
     );
     // The native format keeps everything.
-    let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("Again.fontcraft") }));
+    let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("Again.glyphcraft") }));
     assert_eq!(saved["losses"], json!([]));
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -243,7 +243,7 @@ fn files_are_inspected_without_being_opened() {
 fn a_compressed_native_file_stays_compressed() {
     let dir = temp("gzip");
     let mut s = Session::with_document();
-    let path = dir.join("Small.fontcraft");
+    let path = dir.join("Small.glyphcraft");
     run(&mut s, "file.saveAs", json!({ "path": path, "compress": true }));
     let bytes = std::fs::read(&path).unwrap();
     assert_eq!(&bytes[..2], &[0x1f, 0x8b]);
@@ -460,7 +460,7 @@ fn instance_fields_travel_in_a_designspace_but_not_a_ufo() {
     let mut s = Session::new();
     run(&mut s, "file.open", json!({ "path": dir.join("I.designspace") }));
     let back = &s.doc().unwrap().font.instances[0];
-    assert_eq!((back.name.as_str(), back.is_bold, back.weight_class.clone()), ("Bold", true, Some(fontcraft_model::StyleClass::Number(700.0))));
+    assert_eq!((back.name.as_str(), back.is_bold, back.weight_class.clone()), ("Bold", true, Some(glyphcraft_model::StyleClass::Number(700.0))));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -542,8 +542,8 @@ fn a_ufo_is_not_written_into_a_folder_that_is_not_one() {
 /// bottom of both) and three pole layers in master m01: the default 100 by 100, Width at its top
 /// 300 wide, Height at its top 300 high. `boxes` uses it twice at Width 50, Height 25 (a 200 by
 /// 150 box): moved by (10, 20), and mirrored around x = 250.
-fn smart_font() -> fontcraft_engine::model::Font {
-    use fontcraft_engine::model::*;
+fn smart_font() -> glyphcraft_engine::model::Font {
+    use glyphcraft_engine::model::*;
     let mut font = Font::new("Smart Test");
     let pole = |id: &str, top_w: bool, top_h: bool, path: Path| {
         let mut l = Layer::new("m01", 100.0);
@@ -643,7 +643,7 @@ fn smart_components_are_written_as_outlines_when_asked() {
     );
     // The document keeps its components.
     let layer = &s.font().unwrap().glyphs.get("boxes").unwrap().layers[0];
-    assert!(layer.shapes.iter().all(|x| matches!(x, fontcraft_engine::model::Shape::Component(_))));
+    assert!(layer.shapes.iter().all(|x| matches!(x, glyphcraft_engine::model::Shape::Component(_))));
 
     // Export UFO draws them by default, as the reference's Decompose Smart Stuff does.
     let export = dir.join("export");
@@ -662,13 +662,13 @@ fn smart_components_are_written_as_outlines_when_asked() {
 fn save_logs_its_parameters_without_the_session_document_id() {
     let dir = temp("save-log");
     let mut s = Session::with_document();
-    let path = dir.join("Logged.fontcraft");
+    let path = dir.join("Logged.glyphcraft");
     run(&mut s, "file.saveAs", json!({"path": path.to_string_lossy()}));
     let id = s.doc().unwrap().id;
     run(&mut s, "file.save", json!({"document": id, "force": true}));
     let log = &s.extensions().log;
     let last = log.get(log.len() - 1).unwrap();
-    let fontcraft_engine::log::LogKind::Command { command, params, error: None, .. } = &last.kind else { panic!("{last:?}") };
+    let glyphcraft_engine::log::LogKind::Command { command, params, error: None, .. } = &last.kind else { panic!("{last:?}") };
     assert_eq!((command.as_str(), params), ("file.save", &json!({"force": true})));
     let _ = std::fs::remove_dir_all(&dir);
 }

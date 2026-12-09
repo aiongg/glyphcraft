@@ -112,7 +112,7 @@ fn cubic_masters_draw_the_same_commands_without_subroutines() {
     assert_eq!(tags(sparse), ["CFF ", "head", "hmtx", "maxp"]);
     let parsed = FontRef::new(&thin.compiled.bytes).unwrap();
     let cff = parsed.table_data(skrifa::Tag::new(b"CFF ")).unwrap();
-    let set = fontcraft_cff::subr::charstrings_of_table(cff.as_bytes(), false).unwrap();
+    let set = glyphcraft_cff::subr::charstrings_of_table(cff.as_bytes(), false).unwrap();
     assert!(set.global_subrs.is_empty() && set.local_subrs.iter().all(Vec::is_empty));
 }
 

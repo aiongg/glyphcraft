@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::corner::{CornerHint, CornerTarget, corner_hint};
-use fontcraft_engine::model::{Background, Component, Font, Layer, Node, NodeKind, Path, Shape};
-use fontcraft_hinting::{
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::corner::{CornerHint, CornerTarget, corner_hint};
+use glyphcraft_engine::model::{Background, Component, Font, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_hinting::{
     Direction, Edge, NodeOrder, NodeRef, PsHint, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, ps_hints, set_ps_hints, set_tt_instructions,
     tt_instructions,
 };
@@ -189,7 +189,8 @@ fn a_corner_component_follows_its_path_when_a_shape_is_added_before_it() {
         f
     };
     let (out, report) =
-        fontcraft_hinting::remap_after_edit(&before, after, fontcraft_hinting::RemapMode::Edit, &fontcraft_hinting::Renumbered::default()).unwrap();
+        glyphcraft_hinting::remap_after_edit(&before, after, glyphcraft_hinting::RemapMode::Edit, &glyphcraft_hinting::Renumbered::default())
+            .unwrap();
     assert!(report.is_empty());
     let l = out.glyph("I").unwrap().layer("m01").unwrap();
     let c = l.info.hints.iter().find_map(|h| corner_hint(h).ok().flatten()).unwrap();
@@ -348,7 +349,7 @@ fn an_interaction_keeps_the_links_of_its_last_preview_in_one_undo_step() {
     assert_eq!(layer(&s).shapes.len(), 1);
 }
 
-fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut fontcraft_io_glyphs::Files) {
+fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut glyphcraft_io_glyphs::Files) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -361,19 +362,19 @@ fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut fontcraft_
 
 /// The cost of the upkeep step after a node is inserted in one glyph of Inter Roman, with and
 /// without hints on that glyph.
-/// `cargo test --release -p fontcraft-engine --test engine hint_upkeep:: -- --ignored --nocapture`.
+/// `cargo test --release -p glyphcraft-engine --test engine hint_upkeep:: -- --ignored --nocapture`.
 #[test]
 #[ignore = "speed measure"]
 fn upkeep_per_edit_on_inter() {
-    use fontcraft_engine::model::Font;
-    use fontcraft_hinting::{RemapMode, remap_after_edit};
+    use glyphcraft_engine::model::Font;
+    use glyphcraft_hinting::{RemapMode, remap_after_edit};
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/inter/src/Inter-Roman.glyphspackage");
     if !dir.is_dir() {
         return;
     }
-    let mut files = fontcraft_io_glyphs::Files::new();
+    let mut files = glyphcraft_io_glyphs::Files::new();
     read_tree(&dir, &dir, &mut files);
-    let plain = fontcraft_io_glyphs::read_package(&files).unwrap();
+    let plain = glyphcraft_io_glyphs::read_package(&files).unwrap();
     let edit = |font: &Font| {
         let mut f = font.clone();
         let mut g = f.glyphs.get_mut("n").unwrap();

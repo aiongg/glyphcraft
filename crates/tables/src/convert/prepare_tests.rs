@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 
 use super::outline::encode_simple;
-use fontcraft_cff::PathOp;
-use fontcraft_cff::cid::{CidFont, CidGlyph, FontDict, Ros};
+use glyphcraft_cff::PathOp;
+use glyphcraft_cff::cid::{CidFont, CidGlyph, FontDict, Ros};
 
 use super::tests::{be16, cff_font, common, glyf_points, post_v2, ps_contours, truetype_font};
 use super::*;
@@ -135,13 +135,13 @@ fn with_post3(mut font: SfntFont, table: Vec<u8>) -> SfntFont {
 fn overlapping_cff_font() -> SfntFont {
     let mut font = SfntFont::new(Flavour::Cff);
     common(&mut font, &[500, 800], 0x5000);
-    let glyph = |name: &str, path: Vec<PathOp>| fontcraft_cff::Glyph { name: name.into(), advance: 800.0, path, hints: None };
-    let cff = fontcraft_cff::Font {
+    let glyph = |name: &str, path: Vec<PathOp>| glyphcraft_cff::Glyph { name: name.into(), advance: 800.0, path, hints: None };
+    let cff = glyphcraft_cff::Font {
         name: "Test-Regular".into(),
         glyphs: vec![glyph(".notdef", Vec::new()), glyph("O", [square(0.0, 0.0, 500.0), square(250.0, 250.0, 500.0)].concat())],
-        ..fontcraft_cff::Font::default()
+        ..glyphcraft_cff::Font::default()
     };
-    with_post3(font, fontcraft_cff::build(&cff).unwrap().table)
+    with_post3(font, glyphcraft_cff::build(&cff).unwrap().table)
 }
 
 fn ros(registry: &str, ordering: &str, supplement: i64) -> Ros {
@@ -155,12 +155,12 @@ fn two_dict_cid_font() -> SfntFont {
     let glyph = |cid: u32, fd: usize, path: Vec<PathOp>| CidGlyph {
         cid,
         fd,
-        glyph: fontcraft_cff::Glyph { name: format!("cid{cid}"), advance: 500.0, path, hints: None },
+        glyph: glyphcraft_cff::Glyph { name: format!("cid{cid}"), advance: 500.0, path, hints: None },
     };
-    let dict = |name: &str| FontDict { name: name.into(), private: fontcraft_cff::PrivateDict::default(), widths: fontcraft_cff::Widths::Optimise };
+    let dict = |name: &str| FontDict { name: name.into(), private: glyphcraft_cff::PrivateDict::default(), widths: glyphcraft_cff::Widths::Optimise };
     let cid = CidFont {
         name: "Test-CID".into(),
-        top: fontcraft_cff::TopDict::default(),
+        top: glyphcraft_cff::TopDict::default(),
         ros: ros("Adobe", "Identity", 0),
         cid_count: None,
         font_dicts: vec![dict("Test-Zero"), dict("Test-One")],
@@ -168,7 +168,7 @@ fn two_dict_cid_font() -> SfntFont {
         round_tolerance: 0.5,
         specialise: true,
     };
-    with_post3(font, fontcraft_cff::cid::build(&cid).unwrap().table)
+    with_post3(font, glyphcraft_cff::cid::build(&cid).unwrap().table)
 }
 
 #[test]

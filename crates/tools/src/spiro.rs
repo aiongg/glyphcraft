@@ -1,5 +1,5 @@
 //! The Spiro tool: a contour drawn as on-curve control points, with a smooth spiral curve through
-//! them (`[[tool]] spiro`). The curve comes from [`fontcraft_geom::spiro`].
+//! them (`[[tool]] spiro`). The curve comes from [`glyphcraft_geom::spiro`].
 //!
 //! | Gesture | Result |
 //! |---|---|
@@ -17,8 +17,8 @@
 //! [`TOLERANCE`]. The spiro points are not kept with the path; once added it is an ordinary
 //! outline.
 
-use fontcraft_geom::spiro::{MAX_SPIRO_POINTS, SpiroKind, SpiroPoint, Spline};
-use fontcraft_geom::{BezPath, Point};
+use glyphcraft_geom::spiro::{MAX_SPIRO_POINTS, SpiroKind, SpiroPoint, Spline};
+use glyphcraft_geom::{BezPath, Point};
 use serde_json::{Map, Value, json};
 
 use crate::draw::params;
@@ -220,7 +220,7 @@ impl Tool for SpiroTool {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::Layer;
+    use glyphcraft_model::Layer;
 
     use super::*;
     use crate::scene::Scene;

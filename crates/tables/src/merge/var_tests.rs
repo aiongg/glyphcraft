@@ -6,9 +6,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use fontcraft_compile::Options;
-use fontcraft_compile::var::{VariableOptions, compile_variable};
-use fontcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
+use glyphcraft_compile::Options;
+use glyphcraft_compile::var::{VariableOptions, compile_variable};
+use glyphcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
 use read_fonts::tables::glyf::Glyph as RGlyph;
 use read_fonts::types::{F2Dot14, GlyphId};
 use read_fonts::{FontData, FontRead, FontRef, TableProvider};

@@ -27,7 +27,7 @@ use crate::sfnt::SfntFont;
 use crate::{Result, TablesError};
 
 /// Highest CID (`CIDCount` is at most 65,535, counting CID 0).
-const MAX_CID: u32 = fontcraft_cff::cid::MAX_CID;
+const MAX_CID: u32 = glyphcraft_cff::cid::MAX_CID;
 /// Most numbers an `XUID` line may hold.
 const MAX_XUID: usize = 16;
 /// Most lines a cidfontinfo file may hold.
@@ -98,8 +98,8 @@ pub fn parse_cid_info(text: &str) -> Result<CidInfo> {
         }
         Ok(v)
     };
-    let supplement = take("Supplement").parse::<i64>().ok().filter(|s| (0..=fontcraft_cff::cid::MAX_SUPPLEMENT).contains(s)).ok_or_else(|| {
-        TablesError::BadOptions(format!("the cidfontinfo Supplement must be a whole number from 0 to {}", fontcraft_cff::cid::MAX_SUPPLEMENT))
+    let supplement = take("Supplement").parse::<i64>().ok().filter(|s| (0..=glyphcraft_cff::cid::MAX_SUPPLEMENT).contains(s)).ok_or_else(|| {
+        TablesError::BadOptions(format!("the cidfontinfo Supplement must be a whole number from 0 to {}", glyphcraft_cff::cid::MAX_SUPPLEMENT))
     })?;
     let xuid = match values.get("XUID") {
         None => Vec::new(),

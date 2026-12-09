@@ -2,8 +2,8 @@
 //! `components.recipeSingleComponent`, `components.recipeBasePlusMarks`,
 //! `components.recipeMultipleBases` and `addGlyphs.recipe`.
 
-use fontcraft_glyphdata::GlyphData;
-use fontcraft_model::{Font, Shape};
+use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_model::{Font, Shape};
 
 use crate::ComponentsError;
 use crate::compose::composite_glyph;
@@ -71,7 +71,7 @@ fn hostile_recipes_are_refused_with_a_message() {
     assert!(limit(&format!("{}=x", "a".repeat(1 << 20))));
     assert!(limit(&format!("{}=x", vec!["a"; crate::MAX_RECIPE_PARTS + 1].join("+"))));
     assert!(parse_recipe(&format!("{}=x", vec!["a"; crate::MAX_RECIPE_PARTS].join("+"))).is_ok());
-    assert!(limit(&format!("a={}", "b".repeat(fontcraft_model::MAX_NAME_LEN + 1))));
+    assert!(limit(&format!("a={}", "b".repeat(glyphcraft_model::MAX_NAME_LEN + 1))));
     // No prefix of a mixed string panics.
     let text = "ä+ö=ü+=+é=a+b.sc=c_d";
     for (i, _) in text.char_indices() {

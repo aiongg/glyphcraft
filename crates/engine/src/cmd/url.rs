@@ -1,4 +1,4 @@
-//! The URL scheme: `fontcraft://show/?path=…&glyph=…&production=…&layer=…`. Rows: `url.open`,
+//! The URL scheme: `glyphcraft://show/?path=…&glyph=…&production=…&layer=…`. Rows: `url.open`,
 //! `url.show`, `url.show.*`, `url.safety`.
 //!
 //! URLs come from other apps and web pages, so they are untrusted. Only the `show` action is
@@ -16,8 +16,8 @@ use serde_json::{Value, json};
 use super::*;
 use crate::params::Params;
 
-/// The scheme FontCraft answers to.
-pub const SCHEME: &str = "fontcraft";
+/// The scheme GlyphCraft answers to.
+pub const SCHEME: &str = "glyphcraft";
 /// The longest URL read, in bytes.
 pub const MAX_URL_LEN: usize = 64 * 1024;
 /// The most `path` parameters (files) in one URL.
@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Open URL",
         [],
         None,
-        "{url?: string, files?: [{path: string, glyphs?: [{glyph?: name, production?: name, layers?: [id]}]}]} handle a fontcraft://show/?path=…&glyph=…&production=…&layer=… URL (or the same request as `files`): open each file given by its absolute path unless it is already open, and resolve the glyph layers to show in a new tab of each, in order. `glyph` names a glyph, `production` names it by its production name, `layer` (repeatable) picks a layer of the glyph before it by id; a glyph without `layer` shows its layer of the first master. Values are percent-decoded as UTF-8; `+` stays a plus sign. Only the show action is accepted: any other URL is refused and nothing opens. Files that cannot be opened and glyphs or layers the font lacks are skipped with a warning; the command fails when no file could be opened. The last file's document becomes the active one. Limits: 64 KiB, 64 files, 10,000 glyphs, 64 layers per glyph → {tabs: [{document, title, path, opened, glyphs: [{glyph, layer, master}]}], warnings}",
+        "{url?: string, files?: [{path: string, glyphs?: [{glyph?: name, production?: name, layers?: [id]}]}]} handle a glyphcraft://show/?path=…&glyph=…&production=…&layer=… URL (or the same request as `files`): open each file given by its absolute path unless it is already open, and resolve the glyph layers to show in a new tab of each, in order. `glyph` names a glyph, `production` names it by its production name, `layer` (repeatable) picks a layer of the glyph before it by id; a glyph without `layer` shows its layer of the first master. Values are percent-decoded as UTF-8; `+` stays a plus sign. Only the show action is accepted: any other URL is refused and nothing opens. Files that cannot be opened and glyphs or layers the font lacks are skipped with a warning; the command fails when no file could be opened. The last file's document becomes the active one. Limits: 64 KiB, 64 files, 10,000 glyphs, 64 layers per glyph → {tabs: [{document, title, path, opened, glyphs: [{glyph, layer, master}]}], warnings}",
         always,
         open
     )]
@@ -107,7 +107,7 @@ fn quoted(text: &str) -> String {
     out
 }
 
-/// Parses a `fontcraft://show/?…` URL. Anything but the show action, a malformed URL and a URL
+/// Parses a `glyphcraft://show/?…` URL. Anything but the show action, a malformed URL and a URL
 /// over a limit are refused with a message; unknown parameters, and `glyph` or `layer` with
 /// nothing to attach to, are skipped with a warning.
 pub fn parse_url(url: &str) -> std::result::Result<Request, String> {

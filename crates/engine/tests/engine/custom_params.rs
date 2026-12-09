@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_engine::model::{Font, Instance};
-use fontcraft_engine::{EngineError, Session};
+use glyphcraft_engine::model::{Font, Instance};
+use glyphcraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 use skrifa::raw::TableProvider;
 
@@ -112,9 +112,9 @@ fn name_properties_scopes_aliases_and_unknown_names() {
     run(&mut s, "font.customParameters.add", json!({"scope": "instance", "name": "Master Name", "value": "Display"}));
     let rows = run(&mut s, "font.customParameters.list", json!({"scope": "instance"}));
     assert_eq!(rows["parameters"][0]["known"], json!(false));
-    let dir = std::env::temp_dir().join(format!("fontcraft-custom-params-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-custom-params-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("unknown.fontcraft").to_string_lossy().into_owned();
+    let path = dir.join("unknown.glyphcraft").to_string_lossy().into_owned();
     run(&mut s, "file.saveAs", json!({"path": path}));
     let mut other = Session::new();
     run(&mut other, "file.open", json!({"path": path}));

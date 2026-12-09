@@ -12,8 +12,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
-use fontcraft_model::{Font, MAX_NAME_LEN, fc_keys};
+use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
+use glyphcraft_model::{Font, MAX_NAME_LEN, fc_keys};
 use serde_json::{Map, Value, json};
 
 use super::*;

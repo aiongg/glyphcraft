@@ -2,18 +2,18 @@
 //! style linking), compiled at an instance that sits at a master. The expected records and
 //! classes are those fontmake 3.12.1 (glyphsLib 6.15.0) writes for the same instance, read from
 //! its output (M7 plan § 5, the name measure). Skipped when the corpus is not fetched
-//! (`cargo xtask corpus --fetch`); `FONTCRAFT_CORPUS` names another corpus folder.
+//! (`cargo xtask corpus --fetch`); `GLYPHCRAFT_CORPUS` names another corpus folder.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_compile::{Flavour, Options, compile};
-use fontcraft_model::Target;
+use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_model::Target;
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 struct Case {
@@ -96,7 +96,7 @@ fn instances_with_their_own_names_compile_to_fontmake_s_names() {
             eprintln!("skipped: {} is not in the corpus", case.source);
             continue;
         }
-        let (font, _) = fontcraft_engine::io::open(&path, None).unwrap();
+        let (font, _) = glyphcraft_engine::io::open(&path, None).unwrap();
         let (name, family) = case.instance;
         let index = font
             .instances

@@ -1,4 +1,4 @@
-//! `font.proof` (M12.35, M12.36, M12.78, M12.79; `fontcraft_proof`).
+//! `font.proof` (M12.35, M12.36, M12.78, M12.79; `glyphcraft_proof`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web. Every proof is made in memory before the first file
@@ -22,9 +22,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_compile::{AssetsRef, DataRef, Flavour, Options};
-use fontcraft_model::{Font, Target};
-use fontcraft_proof::{GlyphSort, Metrics, Panel, ProofFormat, ProofOptions, Selection, SettingValue, Sheet};
+use glyphcraft_compile::{AssetsRef, DataRef, Flavour, Options};
+use glyphcraft_model::{Font, Target};
+use glyphcraft_proof::{GlyphSort, Metrics, Panel, ProofFormat, ProofOptions, Selection, SettingValue, Sheet};
 use serde_json::{Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
@@ -87,7 +87,7 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
     let p = Params::new("font.proof", p)?;
     if p.bool_or("listSettings", false)? {
         let settings: Vec<Value> =
-            fontcraft_proof::SETTINGS.iter().map(|s| json!({ "name": s.name, "default": s.default, "about": s.about })).collect();
+            glyphcraft_proof::SETTINGS.iter().map(|s| json!({ "name": s.name, "default": s.default, "about": s.about })).collect();
         return Ok(json!({ "settings": settings }));
     }
     let document = p.bool_or("document", false)?;
@@ -209,7 +209,7 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
     let black = p.bool_or("black", false)?;
     let sizes = sizes(&p, &sheet, format, page_size)?;
     let per_page = tiles || (layout == "synopsis" && format != ProofFormat::Html);
-    let glyphs_per_page = if per_page { p.opt_int("glyphsPerPage", 1, fontcraft_proof::MAX_SHEET_GLYPHS as i64)?.map(|n| n as usize) } else { None };
+    let glyphs_per_page = if per_page { p.opt_int("glyphsPerPage", 1, glyphcraft_proof::MAX_SHEET_GLYPHS as i64)?.map(|n| n as usize) } else { None };
     let location = location(&p)?;
     let sort = match p.opt_str("sort")?.unwrap_or("gid") {
         "gid" => GlyphSort::Gid,
@@ -247,9 +247,9 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
         }
         let built = build(&p, SHAPED_LAYOUTS.contains(&layout) || format == ProofFormat::Html)?;
         let selection = built.selection(selection);
-        let glyphs = if select { fontcraft_proof::select_glyphs(&built.bytes, 0, &selection)? } else { Vec::new() };
+        let glyphs = if select { glyphcraft_proof::select_glyphs(&built.bytes, 0, &selection)? } else { Vec::new() };
         let bytes = if format == ProofFormat::Html { woff2(&built.bytes, 0, &built.label)? } else { built.bytes.to_vec() };
-        let proof = fontcraft_proof::proof(&bytes, 0, &options(glyphs))?;
+        let proof = glyphcraft_proof::proof(&bytes, 0, &options(glyphs))?;
         let mut out = json!({ "font": built.label, "format": format_name, "layout": layout, "pages": proof.pages, "files": [] });
         if req.output.is_none() && req.output_dir.is_none() {
             let data = proof.files.first().ok_or_else(|| EngineError::Io("the proof has no page".into()))?;
@@ -275,17 +275,17 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
     if set {
         // One proof of the whole set, named after the first font; the selection is read on it.
         let (Some(first), Some(first_path)) = (inputs.first(), fonts.first()) else { return Err(p.bad("`fonts` is empty")) };
-        let glyphs = if select { fontcraft_proof::select_glyphs(&first.bytes, face, &selection)? } else { Vec::new() };
+        let glyphs = if select { glyphcraft_proof::select_glyphs(&first.bytes, face, &selection)? } else { Vec::new() };
         let all: Vec<&[u8]> = inputs.iter().map(|i| i.bytes.as_slice()).collect();
-        let proof = fontcraft_proof::proof_set(&all, face, &options(glyphs))?;
+        let proof = glyphcraft_proof::proof_set(&all, face, &options(glyphs))?;
         let base = file_io::output_path(&first.path, &req, ".proof", Some(extension))?;
         let files = page_paths(&base, proof.files.len()).into_iter().zip(proof.files).collect();
         made.push(Made { font: first_path.to_string(), format: format_name, layout: layout.to_string(), pages: proof.pages, files });
     }
     for (path, input) in fonts.iter().zip(&inputs).filter(|_| !set) {
         let (bytes, font_face) = if format == ProofFormat::Html { (as_woff2(input, face)?, 0) } else { (input.bytes.clone(), face) };
-        let glyphs = if select { fontcraft_proof::select_glyphs(&bytes, font_face, &selection)? } else { Vec::new() };
-        let proof = fontcraft_proof::proof(&bytes, font_face, &options(glyphs))?;
+        let glyphs = if select { glyphcraft_proof::select_glyphs(&bytes, font_face, &selection)? } else { Vec::new() };
+        let proof = glyphcraft_proof::proof(&bytes, font_face, &options(glyphs))?;
         let base = file_io::output_path(&input.path, &req, ".proof", Some(extension))?;
         let files = page_paths(&base, proof.files.len()).into_iter().zip(proof.files).collect();
         made.push(Made { font: path.to_string(), format: format_name, layout: layout.to_string(), pages: proof.pages, files });
@@ -309,7 +309,7 @@ fn write_made(p: &Params<'_>, made: Vec<Made>, req: &OutputRequest) -> Result<Va
         let mut written = Vec::with_capacity(m.files.len());
         for (path, bytes) in &m.files {
             if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
-                fontcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
+                glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
             }
             file_io::write_output(path, bytes, req)?;
             written.push(path.display().to_string());
@@ -379,8 +379,8 @@ struct Source {
     revision: u64,
     path: Option<PathBuf>,
     font: Arc<Font>,
-    glyph_data: Arc<fontcraft_model::glyphdata::GlyphData>,
-    assets: Arc<dyn fontcraft_color::AssetStore>,
+    glyph_data: Arc<glyphcraft_model::glyphdata::GlyphData>,
+    assets: Arc<dyn glyphcraft_color::AssetStore>,
 }
 
 impl Source {
@@ -406,8 +406,8 @@ impl Source {
             ..Options::default()
         };
         super::compile::source_includes(&mut options, self.path.as_deref());
-        let compiled = fontcraft_compile::compile(&self.font, &key.2, Flavour::TrueType, &options)?;
-        let named = fontcraft_proof::select_glyphs(&compiled.bytes, 0, &Selection::default())?;
+        let compiled = glyphcraft_compile::compile(&self.font, &key.2, Flavour::TrueType, &options)?;
+        let named = glyphcraft_proof::select_glyphs(&compiled.bytes, 0, &Selection::default())?;
         let names = compiled.glyph_order.into_iter().zip(named).collect();
         let label = format!("{} {name}", self.font.family_name).trim().to_string();
         let built = Built { label, bytes: Arc::new(compiled.bytes), names: Arc::new(names) };
@@ -489,8 +489,8 @@ fn sizes(p: &Params<'_>, sheet: &Sheet, format: ProofFormat, page_size: [f64; 2]
         // The tile layouts take `glyphsPerPage` themselves; compare has its own default size.
         _ => return Ok(Vec::new()),
     };
-    let n = p.opt_int("glyphsPerPage", 1, fontcraft_proof::MAX_SHEET_GLYPHS as i64)?.map(|n| n as usize).unwrap_or(grid_default);
-    Ok(vec![fontcraft_proof::grid_size_for(page_size, n)?])
+    let n = p.opt_int("glyphsPerPage", 1, glyphcraft_proof::MAX_SHEET_GLYPHS as i64)?.map(|n| n as usize).unwrap_or(grid_default);
+    Ok(vec![glyphcraft_proof::grid_size_for(page_size, n)?])
 }
 
 /// Drawing settings from an object of names and values: a number, true or false, `[r, g, b]`, or
@@ -582,8 +582,8 @@ fn feature_tags(p: &Params<'_>) -> Result<Vec<[u8; 4]>> {
 
 fn location(p: &Params<'_>) -> Result<Vec<([u8; 4], f64)>> {
     let Some(map) = p.opt_object("location")? else { return Ok(Vec::new()) };
-    if map.len() > fontcraft_model::MAX_AXIS_VALUES {
-        return Err(p.bad(format!("`location` holds at most {} axes", fontcraft_model::MAX_AXIS_VALUES)));
+    if map.len() > glyphcraft_model::MAX_AXIS_VALUES {
+        return Err(p.bad(format!("`location` holds at most {} axes", glyphcraft_model::MAX_AXIS_VALUES)));
     }
     map.iter()
         .map(|(axis, v)| {
@@ -606,8 +606,8 @@ fn selector(p: &Params<'_>, key: &str) -> Result<Vec<String>> {
         None => Vec::new(),
         Some(list) => list.iter().flat_map(|s| s.split([',', ' ', '\n', '\t'])).filter(|s| !s.is_empty()).map(str::to_string).collect(),
     };
-    if items.len() > fontcraft_proof::MAX_SHEET_GLYPHS {
-        return Err(p.bad(format!("`{key}` holds at most {} items", fontcraft_proof::MAX_SHEET_GLYPHS)));
+    if items.len() > glyphcraft_proof::MAX_SHEET_GLYPHS {
+        return Err(p.bad(format!("`{key}` holds at most {} items", glyphcraft_proof::MAX_SHEET_GLYPHS)));
     }
     Ok(items)
 }
@@ -622,9 +622,9 @@ fn as_woff2(input: &file_io::Input, face: u32) -> Result<Vec<u8>> {
 
 /// Face `face` of the font `bytes` as WOFF2; `name` is what a message calls the font.
 fn woff2(bytes: &[u8], face: u32, name: &str) -> Result<Vec<u8>> {
-    let font = fontcraft_tables::read(bytes, face)?;
-    let sfnt = fontcraft_tables::write(&font, &fontcraft_tables::WriteOptions::default())?;
-    fontcraft_container::woff2::encode(&sfnt, &fontcraft_container::woff2::Options::default())
+    let font = glyphcraft_tables::read(bytes, face)?;
+    let sfnt = glyphcraft_tables::write(&font, &glyphcraft_tables::WriteOptions::default())?;
+    glyphcraft_container::woff2::encode(&sfnt, &glyphcraft_container::woff2::Options::default())
         .map_err(|e| EngineError::Io(format!("{name}: cannot wrap the font in WOFF2: {e}")))
 }
 

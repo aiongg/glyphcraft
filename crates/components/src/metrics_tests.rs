@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::{Font, Layer, Master, Path, Shape};
+use glyphcraft_model::{Font, Layer, Master, Path, Shape};
 
 use crate::ComponentsError;
 use crate::align_tests::{M, composite, drawn, font, letter_a, part, part_at, pos, top_mark, with_info};
@@ -142,7 +142,7 @@ fn changed_glyphs_lists_changed_added_and_removed_glyphs() {
     let mut new = old.clone();
     new.glyphs.get_mut("Agrave").unwrap().layers[0].width = 5.0;
     new.glyphs.remove("B");
-    new.glyphs.push(fontcraft_model::Glyph::new("C"));
+    new.glyphs.push(glyphcraft_model::Glyph::new("C"));
     assert_eq!(changed_glyphs(&old, &new), vec!["Agrave".to_string(), "C".into(), "B".into()]);
     assert!(changed_glyphs(&old, &old.clone()).is_empty());
     let mut off = old.clone();
@@ -233,7 +233,7 @@ fn a_component_pinned_to_another_master_follows_that_master() {
         l.anchors.iter_mut().filter(|an| an.name == "top").for_each(|an| an.x = 350.0);
         a.layers.push(l);
     }
-    let info = fontcraft_model::ComponentInfo { master_id: Some("m02".into()), ..Default::default() };
+    let info = glyphcraft_model::ComponentInfo { master_id: Some("m02".into()), ..Default::default() };
     f.glyphs.push(composite("Apinned", vec![with_info(part("A"), info), part("acutecomb")]));
     let all: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
     let f = realign_glyphs(f, &all).unwrap();
@@ -265,7 +265,7 @@ fn an_edit_on_a_pinned_master_moves_only_the_layers_that_pin_it() {
         (l.id, l.master, l.width) = ("m02".into(), "m02".into(), 700.0);
         a.layers.push(l);
     }
-    let info = fontcraft_model::ComponentInfo { master_id: Some("m02".into()), ..Default::default() };
+    let info = glyphcraft_model::ComponentInfo { master_id: Some("m02".into()), ..Default::default() };
     f.glyphs.push(composite("Apinned", vec![with_info(part("A"), info), part("acutecomb")]));
     f.glyphs.push(composite("Apinned.ss01", vec![part("Apinned")]));
     let all: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();

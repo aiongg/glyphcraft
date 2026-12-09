@@ -44,21 +44,21 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::{
+use glyphcraft_model::{
     AlignmentZone, Anchor, Axis, Component, Extra, Family, Font, FontInfo, Glyph, GlyphTable, Guide, Instance, Layer, MAX_NAME_LEN, Master,
     MetricDef, MetricValue, NameParts, Node, NodeInfo, NodeKind, Param, Params, Path, PathInfo, Properties, RawShape, Settings, Shape, Source,
     SourceFormat, StemDef, Transform, guide_follow, metric,
 };
-use fontcraft_plist::openstep::Dialect;
-use fontcraft_plist::openstep::canonical_number;
-use fontcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
+use glyphcraft_plist::openstep::Dialect;
+use glyphcraft_plist::openstep::canonical_number;
+use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
 use crate::design::{self, same_text, take_text};
 use crate::{
     GlyphsError, Result, as_f64, as_items, as_u16, bad, finish, int, into_extra, list, num, opt_string, push_features, push_kern_groups,
     push_ui_and_note, string, take, take_features, take_kern_groups, take_kern_table, take_note, take_strings, write_kern_table,
 };
-use fontcraft_model::Kerning;
+use glyphcraft_model::Kerning;
 
 const KERN_GROUP_KEYS: [&str; 4] = ["leftKerningGroup", "rightKerningGroup", "topKerningGroup", "bottomKerningGroup"];
 
@@ -323,7 +323,7 @@ pub(crate) fn property_losses(font: &Font) -> Vec<String> {
             out.push(format!("property `{}` (the `{n}` parameter is already set)", p.key));
             continue;
         }
-        if let fontcraft_model::PropertyValue::Localized(values) = &p.value
+        if let glyphcraft_model::PropertyValue::Localized(values) = &p.value
             && values.len() > 1
         {
             out.push(format!("property `{}`: languages other than the default ({})", p.key, values.len() - 1));
@@ -553,7 +553,7 @@ fn read_glyph(v: Value, at: &str) -> Result<Glyph> {
         Some(v) => as_items(v, &at)?.into_iter().map(|l| read_layer(l, &at)).collect::<Result<_>>()?,
         None => Vec::new(),
     };
-    Ok(Glyph { name, unicodes, export, kern_groups, info: fontcraft_model::Rare::new(info), layers, file_name: None, extra: into_extra(d) })
+    Ok(Glyph { name, unicodes, export, kern_groups, info: glyphcraft_model::Rare::new(info), layers, file_name: None, extra: into_extra(d) })
 }
 
 /// How version 2 reads and writes the shapes and anchors of a background.
@@ -633,7 +633,7 @@ pub(crate) fn read_layer(v: Value, at: &str) -> Result<Layer> {
         None => Vec::new(),
     };
     let info = crate::layer::take_layer_info(&mut d, 2, &SHAPES);
-    Ok(Layer { id, master, width, shapes, anchors, info: fontcraft_model::Rare::new(info), extra: into_extra(d) })
+    Ok(Layer { id, master, width, shapes, anchors, info: glyphcraft_model::Rare::new(info), extra: into_extra(d) })
 }
 
 fn raw(value: Value) -> Shape {
@@ -668,13 +668,13 @@ fn read_node(v: &Value) -> Option<Node> {
         if !text.starts_with('{') {
             return None;
         }
-        let value = fontcraft_plist::openstep::parse_value(text).ok()?;
+        let value = glyphcraft_plist::openstep::parse_value(text).ok()?;
         let info = crate::shape::node_attr_fields(&value, 2).unwrap_or_else(|| {
             let mut i = NodeInfo::default();
             i.extra.push(Family::Glyphs, "attr", value);
             i
         });
-        node.info = fontcraft_model::Rare::new(info);
+        node.info = glyphcraft_model::Rare::new(info);
     }
     // The text as written, too: a string spelled with other escapes stays as written.
     let spelled_otherwise = matches!(v, Value::String(t) if t.spelling().is_some());
@@ -686,7 +686,7 @@ fn read_node(v: &Value) -> Option<Node> {
 fn inline_dict(v: &Value) -> String {
     let mut out = String::new();
     let Value::Dict(d) = v else {
-        fontcraft_plist::openstep::write_value(&mut out, v, Dialect::Glyphs2);
+        glyphcraft_plist::openstep::write_value(&mut out, v, Dialect::Glyphs2);
         return out;
     };
     out.push('{');
@@ -694,9 +694,9 @@ fn inline_dict(v: &Value) -> String {
         if i > 0 {
             out.push('\n');
         }
-        fontcraft_plist::openstep::write_value(&mut out, &Value::String(k.clone()), Dialect::Glyphs2);
+        glyphcraft_plist::openstep::write_value(&mut out, &Value::String(k.clone()), Dialect::Glyphs2);
         out.push_str(" = ");
-        fontcraft_plist::openstep::write_value(&mut out, v, Dialect::Glyphs2);
+        glyphcraft_plist::openstep::write_value(&mut out, v, Dialect::Glyphs2);
         out.push(';');
     }
     out.push('}');
@@ -727,9 +727,9 @@ fn read_path(v: Value) -> Option<Shape> {
         nodes.rotate_right(1);
     }
     let info = if d.is_empty() {
-        fontcraft_model::Rare::default()
+        glyphcraft_model::Rare::default()
     } else {
-        fontcraft_model::Rare::new(PathInfo { locked: crate::layer::take_flag(&mut d, "locked", 2), ..Default::default() })
+        glyphcraft_model::Rare::new(PathInfo { locked: crate::layer::take_flag(&mut d, "locked", 2), ..Default::default() })
     };
     let path = Path { closed, nodes, info, extra: into_extra(d) };
     path.to_bez().ok()?;
@@ -751,7 +751,8 @@ fn read_component(v: Value) -> Option<Shape> {
         }
         None => [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
     };
-    let info = if d.is_empty() { fontcraft_model::Rare::default() } else { fontcraft_model::Rare::new(crate::shape::take_component_info(&mut d, 2)) };
+    let info =
+        if d.is_empty() { glyphcraft_model::Rare::default() } else { glyphcraft_model::Rare::new(crate::shape::take_component_info(&mut d, 2)) };
     Some(Shape::Component(Component { glyph, transform: Transform::Matrix(m), info, extra: into_extra(d) }))
 }
 
@@ -768,7 +769,7 @@ fn read_anchor(v: Value, at: &str) -> Result<Anchor> {
         }
         None => (0.0, 0.0),
     };
-    let info = if d.is_empty() { fontcraft_model::Rare::default() } else { fontcraft_model::Rare::new(crate::shape::take_anchor_info(&mut d, 2)) };
+    let info = if d.is_empty() { glyphcraft_model::Rare::default() } else { glyphcraft_model::Rare::new(crate::shape::take_anchor_info(&mut d, 2)) };
     Ok(Anchor { name, x, y, info, extra: into_extra(d) })
 }
 
@@ -1238,7 +1239,7 @@ pub(crate) fn instance_property_losses(font: &Font) -> Vec<String> {
             out.push(format!("instance `{}`: property `{}` (no parameter in format version 2)", i.name, p.key));
         }
         for p in i.properties.0.iter().filter(|p| !properties.0.iter().any(|q| q.key == p.key)) {
-            if let fontcraft_model::PropertyValue::Localized(values) = &p.value
+            if let glyphcraft_model::PropertyValue::Localized(values) = &p.value
                 && values.len() > 1
             {
                 out.push(format!("instance `{}`: property `{}`: languages other than the default ({})", i.name, p.key, values.len() - 1));

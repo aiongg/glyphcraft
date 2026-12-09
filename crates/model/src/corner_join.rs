@@ -14,8 +14,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use fontcraft_geom::crossings::{SAME_T, segment_crossing_pairs_within, subpiece};
-use fontcraft_geom::{BezPath, Piece, Point, Segment, Shape as _, Vec2};
+use glyphcraft_geom::crossings::{SAME_T, segment_crossing_pairs_within, subpiece};
+use glyphcraft_geom::{BezPath, Piece, Point, Segment, Shape as _, Vec2};
 
 use crate::{MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape, in_range};
 

@@ -1,4 +1,4 @@
-use fontcraft_model::{Dimension, NodeKind, Path};
+use glyphcraft_model::{Dimension, NodeKind, Path};
 use lopdf::{Dictionary, Document, Object, SaveOptions, Stream, dictionary};
 
 use super::*;

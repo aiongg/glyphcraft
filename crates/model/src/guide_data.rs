@@ -1,7 +1,7 @@
-//! What FontCraft keeps on a guide besides its position (M13.36): thickness, markers,
+//! What GlyphCraft keeps on a guide besides its position (M13.36): thickness, markers,
 //! magnetism and power-guide links (`docs/plans/M13.md` § 4 › M13.36).
 //!
-//! The values live under the `com.fontcraft.guide*` keys of [`crate::fc_keys`], inside the
+//! The values live under the `com.glyphcraft.guide*` keys of [`crate::fc_keys`], inside the
 //! guide's `.glyphs` user data: the `userData` dictionary a `.glyphs` guide may carry, kept in
 //! the guide's [`Extra`] for the `.glyphs` family. The `.glyphs` writer puts it back, and the
 //! native file keeps every family's entries, so the values survive both. A UFO guideline has no
@@ -9,7 +9,7 @@
 //!
 //! A stored value that is not of the documented shape reads as absent.
 
-use fontcraft_plist::{Array, Dict, Number, Value};
+use glyphcraft_plist::{Array, Dict, Number, Value};
 
 use crate::fc_keys::{GUIDE_MAGNETIC, GUIDE_MARKERS, GUIDE_THICKNESS, POWER_GUIDE_LINKS};
 use crate::{Extra, Family, Guide, MAX_COORDINATE};

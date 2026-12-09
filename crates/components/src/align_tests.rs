@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::{Alignment, Anchor, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphTable, Layer, Path, Shape, Transform};
+use glyphcraft_model::{Alignment, Anchor, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphTable, Layer, Path, Shape, Transform};
 
 use crate::align::{AlignMode, align_layer, aligned_components, aligned_placement, component_alignment, is_aligned};
 

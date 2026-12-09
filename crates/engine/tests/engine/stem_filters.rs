@@ -3,8 +3,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_testkit::oval;
+use glyphcraft_engine::Session;
+use glyphcraft_testkit::oval;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -185,7 +185,7 @@ fn change_x_height_keeps_serifs_below_the_serif_height() {
 
 #[test]
 fn a_stem_filter_over_many_heavy_glyphs_stops_at_one_budget_and_changes_nothing() {
-    use fontcraft_engine::model::{Glyph, Layer, Path, Shape};
+    use glyphcraft_engine::model::{Glyph, Layer, Path, Shape};
     // Each glyph: a 20 × 20 grid of small squares, so every layer pairs thousands of edges and
     // tests the ink of the whole grid each time.
     let mut s = Session::with_document();

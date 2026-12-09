@@ -24,7 +24,7 @@
 //! either way: the first entries within the CFF limits, with a warning (guesses on
 //! `hinting.ps.alignmentZones.blueValuesMapping` and `hinting.ps.standardStems.privateDictMapping`).
 
-use fontcraft_model::Font;
+use glyphcraft_model::Font;
 
 use crate::settings::PsZone;
 use crate::{HintSettings, HintingError, MAX_PS_STEMS_WRITTEN};
@@ -206,7 +206,7 @@ fn name_rules(s: &HintSettings, out: &mut Vec<HintFinding>) {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{AlignmentZone, Font, Master, Param, StemDef};
+    use glyphcraft_model::{AlignmentZone, Font, Master, Param, StemDef};
 
     use super::*;
     use crate::settings::{BLUE_FUZZ, BLUE_SCALE, TTF_STEMS};
@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(rules(&with_zones(&[(0.0, -16.0), (500.0, 16.0), (510.0, 16.0)])), ["zones.overlap"]);
         assert_eq!(rules(&with_zones(&[(0.0, -16.0), (500.0, 16.0), (518.0, 16.0)])), ["zones.tooClose"], "2 units apart, 3 needed");
         let mut font = with_zones(&[(0.0, -16.0), (500.0, 16.0), (518.0, 16.0)]);
-        Arc::make_mut(&mut font.info).params.set(BLUE_FUZZ, fontcraft_model::plist::Value::Number(fontcraft_model::plist::Number::int(0)));
+        Arc::make_mut(&mut font.info).params.set(BLUE_FUZZ, glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::int(0)));
         assert!(rules(&font).is_empty(), "blueFuzz 0 needs one unit");
         let tops: Vec<(f64, f64)> = std::iter::once((0.0, -10.0)).chain((1..=7).map(|i| (f64::from(i) * 100.0, 10.0))).collect();
         assert_eq!(rules(&with_zones(&tops)), ["zones.tooManyTop"]);
@@ -246,9 +246,9 @@ mod tests {
         assert_eq!(rules(&with_zones(&[(500.0, 16.0)])), ["zones.noBaseline"]);
         assert_eq!(rules(&with_zones(&[(0.0, -16.0), (500.0, 26.0)])), ["zones.tooTall"]);
         let mut font = with_zones(&[(0.0, -16.0), (500.0, 20.0)]);
-        Arc::make_mut(&mut font.info).params.set(BLUE_SCALE, fontcraft_model::plist::openstep::parse_value("0.06").unwrap());
+        Arc::make_mut(&mut font.info).params.set(BLUE_SCALE, glyphcraft_model::plist::openstep::parse_value("0.06").unwrap());
         assert_eq!(rules(&font), ["zones.blueScale"], "240 / (240 × 0.06 − 0.98) is about 17.9");
-        Arc::make_mut(&mut font.info).params.set(BLUE_SCALE, fontcraft_model::plist::openstep::parse_value("0").unwrap());
+        Arc::make_mut(&mut font.info).params.set(BLUE_SCALE, glyphcraft_model::plist::openstep::parse_value("0").unwrap());
         assert_eq!(rules(&font), ["blueScale.notPositive"]);
     }
 
@@ -271,7 +271,7 @@ mod tests {
         master(&mut font)
             .params
             .0
-            .push(Param::new(TTF_STEMS, fontcraft_model::plist::openstep::parse_value("({name = a; width = 1;}, {name = a; width = 2;})").unwrap()));
+            .push(Param::new(TTF_STEMS, glyphcraft_model::plist::openstep::parse_value("({name = a; width = 1;}, {name = a; width = 2;})").unwrap()));
         assert_eq!(rules(&font), ["ttStems.duplicateName"]);
     }
 }

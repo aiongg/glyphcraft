@@ -1,4 +1,4 @@
-//! `font.subset` on sources (M12.74): `.glyphs`, `.glyphspackage`, `.fontcraft`, UFO and
+//! `font.subset` on sources (M12.74): `.glyphs`, `.glyphspackage`, `.glyphcraft`, UFO and
 //! designspace files, written back in their own format.
 //!
 //! The glyph set is chosen as on a compiled font ([`super::subset`]): glyph names, glyph
@@ -20,8 +20,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use fontcraft_model::{Font, Shape, SourceFormat, side_group};
-use fontcraft_tables::subset::{RandomShare, SubsetOptions};
+use glyphcraft_model::{Font, Shape, SourceFormat, side_group};
+use glyphcraft_tables::subset::{RandomShare, SubsetOptions};
 use serde_json::{Map, Value, json};
 
 use super::file_io::{self, OutputRequest};
@@ -121,7 +121,7 @@ pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &S
 /// A designspace written beside its input would write its UFOs over the input's.
 fn refuse_shared_ufos(input: &Path, output: &Path) -> Result<()> {
     let text = std::fs::read_to_string(input).map_err(|e| EngineError::Io(format!("cannot read {}: {e}", input.display())))?;
-    let ufos = fontcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Io(format!("{}: {e}", input.display())))?;
+    let ufos = glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Io(format!("{}: {e}", input.display())))?;
     let (from, to) = (input.parent().unwrap_or(Path::new(".")), output.parent().unwrap_or(Path::new(".")));
     for ufo in &ufos {
         if file_io::resolved(&from.join(ufo)) == file_io::resolved(&to.join(ufo)) {
@@ -140,8 +140,8 @@ struct Chosen {
 
 fn choose(p: &Params<'_>, font: &Font, sel: &Selection<'_>) -> Result<Chosen> {
     let o = sel.options;
-    if o.text.len() > fontcraft_tables::limits::MAX_SUBSET_TEXT {
-        return Err(p.bad(format!("`keep.text` is longer than {} bytes", fontcraft_tables::limits::MAX_SUBSET_TEXT)));
+    if o.text.len() > glyphcraft_tables::limits::MAX_SUBSET_TEXT {
+        return Err(p.bad(format!("`keep.text` is longer than {} bytes", glyphcraft_tables::limits::MAX_SUBSET_TEXT)));
     }
     let n = font.glyphs.len();
     let mut by_name: HashMap<&str, usize> = HashMap::with_capacity(n);
@@ -184,7 +184,7 @@ fn choose(p: &Params<'_>, font: &Font, sel: &Selection<'_>) -> Result<Chosen> {
         unicodes.extend(cmap.keys().copied());
     }
     if o.bidi_closure {
-        let mirrors: Vec<u32> = unicodes.iter().filter_map(|u| fontcraft_tables::subset::mirror::mirrored(*u)).collect();
+        let mirrors: Vec<u32> = unicodes.iter().filter_map(|u| glyphcraft_tables::subset::mirror::mirrored(*u)).collect();
         unicodes.extend(mirrors);
     }
     kept.extend(unicodes.iter().filter_map(|u| cmap.get(u).copied()));
@@ -218,7 +218,7 @@ fn choose(p: &Params<'_>, font: &Font, sel: &Selection<'_>) -> Result<Chosen> {
         if let Some(share) = sel.random {
             let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
             let candidates: BTreeSet<u32> = kept.iter().filter_map(|i| u32::try_from(*i).ok()).collect();
-            kept = fontcraft_tables::subset::select::random_share(&candidates, share, &names).into_iter().map(|g| g as usize).collect();
+            kept = glyphcraft_tables::subset::select::random_share(&candidates, share, &names).into_iter().map(|g| g as usize).collect();
         }
     }
     if o.notdef_glyph

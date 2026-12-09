@@ -14,9 +14,9 @@
 
 use std::collections::HashSet;
 
-use fontcraft_geom::{Affine, BezPath, Line, ParamCurve, PathEl, PathSeg, Point, Rect, Shape as _, Vec2};
-use fontcraft_model::guide_follow::placed_x;
-use fontcraft_model::{Font, Glyph, Layer, LayerParts, LayerSide, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, NodeKind, Shape, metric};
+use glyphcraft_geom::{Affine, BezPath, Line, ParamCurve, PathEl, PathSeg, Point, Rect, Shape as _, Vec2};
+use glyphcraft_model::guide_follow::placed_x;
+use glyphcraft_model::{Font, Glyph, Layer, LayerParts, LayerSide, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, NodeKind, Shape, metric};
 use serde_json::{Map, Value, json};
 
 use super::*;

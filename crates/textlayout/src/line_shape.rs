@@ -23,9 +23,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::Font;
-use fontcraft_shaping::{Direction as ShapeDirection, FeatureSetting, ShapeRequest, Tag};
-use fontcraft_spacing::kerning::Direction;
+use glyphcraft_model::Font;
+use glyphcraft_shaping::{Direction as ShapeDirection, FeatureSetting, ShapeRequest, Tag};
+use glyphcraft_spacing::kerning::Direction;
 
 use crate::bidi;
 use crate::layout::{Layout, Placed};
@@ -235,7 +235,7 @@ impl Run {
         };
         let live_advance = |gid: u16| how.live.advance(gid);
         let live_vertical = |gid: u16| how.live.vertical(gid);
-        for script in fontcraft_shaping::script::itemize(&self.text) {
+        for script in glyphcraft_shaping::script::itemize(&self.text) {
             let Some(slice) = self.text.get(script.range.clone()) else { continue };
             let request = ShapeRequest {
                 text: slice,
@@ -244,9 +244,9 @@ impl Run {
                 language: None,
                 features: how.features,
                 advances: Some(&live_advance),
-                vertical: how.vertical.then_some(&live_vertical as &dyn Fn(u16) -> Option<fontcraft_shaping::VerticalMetrics>),
+                vertical: how.vertical.then_some(&live_vertical as &dyn Fn(u16) -> Option<glyphcraft_shaping::VerticalMetrics>),
             };
-            let glyphs = match fontcraft_shaping::shape(shaper.shaping_font(), &request) {
+            let glyphs = match glyphcraft_shaping::shape(shaper.shaping_font(), &request) {
                 Ok(g) => g,
                 Err(e) => {
                     error.get_or_insert_with(|| e.to_string());

@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_geom::{Piece, Point, Segment, Vec2, round_point};
-use fontcraft_model::{Node, NodeKind, Path};
+use glyphcraft_geom::{Piece, Point, Segment, Vec2, round_point};
+use glyphcraft_model::{Node, NodeKind, Path};
 
 use super::refit;
 
@@ -652,9 +652,9 @@ pub(super) fn start_tangent(piece: &Piece) -> Option<Vec2> {
 /// The direction from a piece's end back into it.
 pub(super) fn end_tangent(piece: &Piece) -> Option<Vec2> {
     let reversed = match piece {
-        Piece::Line(l) => Piece::Line(fontcraft_geom::Line::new(l.p1, l.p0)),
-        Piece::Quad(q) => Piece::Quad(fontcraft_geom::QuadBez::new(q.p2, q.p1, q.p0)),
-        Piece::Cubic(c) => Piece::Cubic(fontcraft_geom::CubicBez::new(c.p3, c.p2, c.p1, c.p0)),
+        Piece::Line(l) => Piece::Line(glyphcraft_geom::Line::new(l.p1, l.p0)),
+        Piece::Quad(q) => Piece::Quad(glyphcraft_geom::QuadBez::new(q.p2, q.p1, q.p0)),
+        Piece::Cubic(c) => Piece::Cubic(glyphcraft_geom::CubicBez::new(c.p3, c.p2, c.p1, c.p0)),
     };
     start_tangent(&reversed)
 }

@@ -1,5 +1,5 @@
-use fontcraft_geom::{BezPath, Rect};
-use fontcraft_model::{Anchor, Component, Guide, Node, NodeKind, Path, Shape};
+use glyphcraft_geom::{BezPath, Rect};
+use glyphcraft_model::{Anchor, Component, Guide, Node, NodeKind, Path, Shape};
 
 use crate::clipboard::{self, ClipboardError, Fragment, FragmentGuide, FragmentShape, GuideScope};
 use crate::{Placement, SvgError, bez_to_svg, glyph_name_for_file, looks_like_svg, read_svg, shapes_to_svg};
@@ -46,7 +46,7 @@ fn a_circle_fits_the_em_as_smooth_cubic_curves() {
         assert!(n.smooth, "({}, {}) should be smooth", n.x, n.y);
     }
     let b = p.to_bez().unwrap();
-    let r = fontcraft_geom::Shape::bounding_box(&b);
+    let r = glyphcraft_geom::Shape::bounding_box(&b);
     assert!(near(r.x0, 0.0, 0.5) && near(r.x1, 1000.0, 0.5) && near(r.y0, -200.0, 0.5) && near(r.y1, 800.0, 0.5), "{r:?}");
 }
 
@@ -63,7 +63,7 @@ fn arcs_in_path_data_become_cubic_curves() {
     let p = &out.paths[0];
     assert!(p.closed);
     assert!(p.nodes.iter().filter(|n| n.kind == NodeKind::Curve).count() >= 2);
-    let r = fontcraft_geom::Shape::bounding_box(&p.to_bez().unwrap());
+    let r = glyphcraft_geom::Shape::bounding_box(&p.to_bez().unwrap());
     assert!(near(r.x0, 0.0, 0.01) && near(r.x1, 100.0, 0.01) && near(r.y1.abs().max(r.y0.abs()), 50.0, 0.1), "{r:?}");
     let ends: Vec<(f64, f64)> = p.nodes.iter().filter(|n| n.on_curve()).map(|n| (n.x, n.y)).collect();
     assert!(ends.contains(&(0.0, 0.0)) && ends.contains(&(100.0, 0.0)), "{ends:?}");
@@ -159,11 +159,11 @@ fn a_fragment_survives_encode_and_decode() {
     let f = sample_fragment();
     let text = clipboard::encode(&f).unwrap();
     assert!(clipboard::looks_like_fragment(&text) && !looks_like_svg(&text));
-    assert!(text.starts_with(r#"{"format":"fontcraft-clipboard","version":1,"#), "{text}");
+    assert!(text.starts_with(r#"{"format":"glyphcraft-clipboard","version":1,"#), "{text}");
     assert_eq!(clipboard::decode(&text).unwrap(), f);
     let shapes: Vec<Shape> = f.shapes.into_iter().map(FragmentShape::into_shape).collect();
     assert!(matches!(shapes.as_slice(), [Shape::Path(_), Shape::Component(_)]));
-    assert_eq!(clipboard::decode(r#"{"format":"fontcraft-clipboard","version":1}"#).unwrap(), Fragment::default());
+    assert_eq!(clipboard::decode(r#"{"format":"glyphcraft-clipboard","version":1}"#).unwrap(), Fragment::default());
 }
 
 #[test]
@@ -176,21 +176,21 @@ fn foreign_newer_and_damaged_fragments_are_refused() {
     }
     assert_eq!(clipboard::decode("[1, 2]"), Err(ClipboardError::NotAFragment));
     assert_eq!(clipboard::decode(r#"{"format":"other","version":1}"#), Err(ClipboardError::NotAFragment));
-    assert_eq!(clipboard::decode(r#"{"format":"fontcraft-clipboard","version":7}"#), Err(ClipboardError::TooNew(7)));
+    assert_eq!(clipboard::decode(r#"{"format":"glyphcraft-clipboard","version":7}"#), Err(ClipboardError::TooNew(7)));
     assert!(matches!(clipboard::decode("not json"), Err(ClipboardError::NotJson(_))));
-    let huge = r#"{"format":"fontcraft-clipboard","version":1,"anchors":[{"name":"a","x":1e300,"y":0}]}"#;
+    let huge = r#"{"format":"glyphcraft-clipboard","version":1,"anchors":[{"name":"a","x":1e300,"y":0}]}"#;
     assert!(matches!(clipboard::decode(huge), Err(ClipboardError::Invalid(_))));
-    let overflow = r#"{"format":"fontcraft-clipboard","version":1,"anchors":[{"name":"a","x":1e400,"y":0}]}"#;
+    let overflow = r#"{"format":"glyphcraft-clipboard","version":1,"anchors":[{"name":"a","x":1e400,"y":0}]}"#;
     assert!(clipboard::decode(overflow).is_err());
-    let bad_path = r#"{"format":"fontcraft-clipboard","version":1,"shapes":[{"path":{"nodes":[{"x":0,"y":0,"type":"curve"}]}}]}"#;
+    let bad_path = r#"{"format":"glyphcraft-clipboard","version":1,"shapes":[{"path":{"nodes":[{"x":0,"y":0,"type":"curve"}]}}]}"#;
     assert!(matches!(clipboard::decode(bad_path), Err(ClipboardError::Invalid(_))));
     // Unknown fields are skipped without recursion, however deep.
-    let deep = format!(r#"{{"format":"fontcraft-clipboard","version":1,"x":{}{}}}"#, "[".repeat(100_000), "]".repeat(100_000));
+    let deep = format!(r#"{{"format":"glyphcraft-clipboard","version":1,"x":{}{}}}"#, "[".repeat(100_000), "]".repeat(100_000));
     assert_eq!(clipboard::decode(&deep), Ok(Fragment::default()));
-    let deep_shape = format!(r#"{{"format":"fontcraft-clipboard","version":1,"shapes":{}{}}}"#, "[".repeat(100_000), "]".repeat(100_000));
+    let deep_shape = format!(r#"{{"format":"glyphcraft-clipboard","version":1,"shapes":{}{}}}"#, "[".repeat(100_000), "]".repeat(100_000));
     assert!(clipboard::decode(&deep_shape).is_err());
     let many = format!(
-        r#"{{"format":"fontcraft-clipboard","version":1,"anchors":[{}]}}"#,
+        r#"{{"format":"glyphcraft-clipboard","version":1,"anchors":[{}]}}"#,
         std::iter::repeat_n(r#"{"name":"a","x":0,"y":0}"#, clipboard::MAX_FRAGMENT_ANCHORS + 1).collect::<Vec<_>>().join(",")
     );
     assert!(matches!(clipboard::decode(&many), Err(ClipboardError::TooMany { what: "anchors", .. })));

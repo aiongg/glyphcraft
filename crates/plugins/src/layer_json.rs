@@ -19,7 +19,7 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_model::{Anchor, Font, Glyph, Layer, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Shape};
+use glyphcraft_model::{Anchor, Font, Glyph, Layer, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Shape};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

@@ -1,6 +1,6 @@
-//! The stem filters (M13.24), on `fontcraft_pathops::stems`: `filter.adjustStems`,
+//! The stem filters (M13.24), on `glyphcraft_pathops::stems`: `filter.adjustStems`,
 //! `filter.changeWeight`, `filter.condenseExtend`, `filter.changeXHeight`
-//! (`fontcraft_pathops::stem_filters` has what each one moves).
+//! (`glyphcraft_pathops::stem_filters` has what each one moves).
 //!
 //! Like the other filters they change the unlocked paths of whole layers: one `glyph` or a
 //! `glyphs` list, the first master's layer unless `layer` or `layers` names others. With
@@ -13,11 +13,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_geom::Point;
-use fontcraft_model::guide_follow::{BothGuides, follow_width};
-use fontcraft_model::{Layer, Metrics, Node, NodeKind, Path, Shape};
-use fontcraft_pathops::stem_filters::{self as sf, AdjustStems, ChangeWeight, ChangeXHeight, CondenseExtend, CounterMode, StemRule, WeightMethod};
-use fontcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
+use glyphcraft_geom::Point;
+use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::{Layer, Metrics, Node, NodeKind, Path, Shape};
+use glyphcraft_pathops::stem_filters::{self as sf, AdjustStems, ChangeWeight, ChangeXHeight, CondenseExtend, CounterMode, StemRule, WeightMethod};
+use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::{Map, json};
 
 use super::common::{each_layer, grid, in_range, master_metrics, scope};
@@ -298,7 +298,7 @@ fn only(p: &Params, key: &str, m: &Map<String, Value>, allowed: &[&str]) -> Resu
 }
 
 /// The checks a filter makes on its options before it touches a layer, with no contours.
-fn validate<T>(p: &Params, r: std::result::Result<T, fontcraft_pathops::PathOpError>) -> Result<()> {
+fn validate<T>(p: &Params, r: std::result::Result<T, glyphcraft_pathops::PathOpError>) -> Result<()> {
     r.map(|_| ()).map_err(|e| p.bad(e.to_string()))
 }
 

@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
-use fontcraft_geom::{BezPath, Point};
+use glyphcraft_geom::{BezPath, Point};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::features::{Features, Group};
@@ -50,7 +50,7 @@ pub struct Source {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SourceFormat {
-    /// Made in FontCraft, or read from a `.fontcraft` file.
+    /// Made in GlyphCraft, or read from a `.glyphcraft` file.
     #[default]
     Native,
     Glyphs,
@@ -1030,10 +1030,10 @@ impl Font {
         // A transform can push points anywhere: hold the result to the same limits.
         let far = |p: Point| !(in_range(p.x) && in_range(p.y));
         let off_limits = inner.elements().iter().any(|el| match *el {
-            fontcraft_geom::PathEl::MoveTo(p) | fontcraft_geom::PathEl::LineTo(p) => far(p),
-            fontcraft_geom::PathEl::QuadTo(a, p) => far(a) || far(p),
-            fontcraft_geom::PathEl::CurveTo(a, b, p) => far(a) || far(b) || far(p),
-            fontcraft_geom::PathEl::ClosePath => false,
+            glyphcraft_geom::PathEl::MoveTo(p) | glyphcraft_geom::PathEl::LineTo(p) => far(p),
+            glyphcraft_geom::PathEl::QuadTo(a, p) => far(a) || far(p),
+            glyphcraft_geom::PathEl::CurveTo(a, b, p) => far(a) || far(b) || far(p),
+            glyphcraft_geom::PathEl::ClosePath => false,
         });
         if off_limits {
             return Err(bad(format!("a component of `{}` puts points beyond ±{MAX_COORDINATE}", c.glyph)));

@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::corner::{self, CornerHint, CornerTarget};
-use fontcraft_engine::model::{
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::corner::{self, CornerHint, CornerTarget};
+use glyphcraft_engine::model::{
     Anchor, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphInfo, GlyphInfoBox, Layer, LayerAttrs, LayerInfo, LayerInfoBox, Node,
     NodeKind, PartProperty, Path, Shape, SmartPole, SmartValue,
 };
@@ -118,7 +118,7 @@ fn decompose_keeps_nested_components_and_adds_no_anchors() {
 /// is renumbered by paths, a corner by shapes, and the session's hint upkeep leaves both alone.
 #[test]
 fn decompose_renumbers_a_stem_hint_on_the_path_after_the_component() {
-    use fontcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
     let mut s = composites();
     s.edit("stem", |f| {
         let mut g = f.glyph_mut("Aacute.alt")?;
@@ -311,7 +311,7 @@ fn component_from_selection_moves_mixed_shapes_on_every_master() {
 /// it, and a stem across both squares keeps its kept end and unlinks the moved one at its place.
 #[test]
 fn component_from_selection_keeps_stem_hints_on_their_paths() {
-    use fontcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
     let mut s = parts_session();
     let node = |path, n| Edge::Node(NodeRef::new(path, n));
     s.edit("stems", |f| {

@@ -324,7 +324,7 @@ pub(super) fn generators() -> Vec<&'static dyn Generator> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::Features;
+    use glyphcraft_model::Features;
 
     use super::*;
 

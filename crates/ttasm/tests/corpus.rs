@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_ttasm::{AsmError, FunctionTable, analyse, assemble, disassemble};
+use glyphcraft_ttasm::{AsmError, FunctionTable, analyse, assemble, disassemble};
 
 fn fonts(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };

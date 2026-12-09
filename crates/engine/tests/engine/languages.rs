@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::settings::Reserved;
-use fontcraft_engine::{EngineError, Session};
+use glyphcraft_engine::settings::Reserved;
+use glyphcraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

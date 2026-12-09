@@ -15,7 +15,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_plist::{Str, Value};
+use glyphcraft_plist::{Str, Value};
 use serde::Serialize;
 
 use crate::{Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, KernTable, MetricsKeys, ModelError, Params, Shape, check_name, side_group};
@@ -461,7 +461,7 @@ fn font_text_using(font: &Font, map: &Names, out: &mut Vec<GlyphReference>) {
 mod tests {
     use super::*;
     use crate::{Component, Features, Group, Snippet};
-    use fontcraft_plist::Array;
+    use glyphcraft_plist::Array;
 
     fn names(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
@@ -539,7 +539,7 @@ mod tests {
 
     #[test]
     fn placing_by_sort_key_matches_one_by_one_placement() {
-        let d = fontcraft_glyphdata::GlyphData::new().unwrap();
+        let d = glyphcraft_glyphdata::GlyphData::new().unwrap();
         let mut f = font();
         for n in ["one", "C.alt", "zz"] {
             f.add_glyph(n, Vec::new(), 500.0).unwrap();

@@ -4,8 +4,8 @@
 
 use std::path::PathBuf;
 
-use fontcraft_engine::Session;
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -13,7 +13,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-audit-runner-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-runner-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -209,7 +209,7 @@ fn check_outlines_fix_rounds_and_restores_the_contour_order() {
             .shapes
             .iter()
             .filter_map(|x| match x {
-                fontcraft_model::Shape::Path(p) => Some(p.nodes.iter().map(|n| (n.x, n.y)).collect()),
+                glyphcraft_model::Shape::Path(p) => Some(p.nodes.iter().map(|n| (n.x, n.y)).collect()),
                 _ => None,
             })
             .collect();
@@ -236,10 +236,10 @@ fn check_interpolation_keeps_the_problem_order() {
         std::sync::Arc::make_mut(&mut font.masters).push(m);
         for i in 0..font.glyphs.len() {
             if let Some(mut g) = font.glyphs.get_mut_at(i) {
-                g.layers.push(fontcraft_model::Layer::new("m02", 600.0));
+                g.layers.push(glyphcraft_model::Layer::new("m02", 600.0));
             }
         }
-        font.glyph_mut("A")?.layers[0].shapes.push(fontcraft_model::Shape::Path(fontcraft_model::Path::rect(0.0, 0.0, 10.0, 10.0)));
+        font.glyph_mut("A")?.layers[0].shapes.push(glyphcraft_model::Shape::Path(glyphcraft_model::Path::rect(0.0, 0.0, 10.0, 10.0)));
         Ok(())
     })
     .unwrap();
@@ -282,12 +282,12 @@ fn audit_folder_and_glyph_limits_refuse_the_run() {
     let (mut s, ttf) = exported(&dir, "Font.ttf");
     // A face whose maxp claims 65,535 glyphs, listed nine times: past the run's 524,288
     // decoded glyphs before any of them is decoded.
-    let mut font = fontcraft_tables::read(&std::fs::read(&ttf).unwrap(), 0).unwrap();
+    let mut font = glyphcraft_tables::read(&std::fs::read(&ttf).unwrap(), 0).unwrap();
     let mut maxp = font.get(*b"maxp").unwrap().to_vec();
     maxp[4..6].copy_from_slice(&u16::MAX.to_be_bytes());
     font.insert(*b"maxp", maxp);
     let big = dir.join("Big.ttf");
-    std::fs::write(&big, fontcraft_tables::write(&font, &fontcraft_tables::WriteOptions::default()).unwrap()).unwrap();
+    std::fs::write(&big, glyphcraft_tables::write(&font, &glyphcraft_tables::WriteOptions::default()).unwrap()).unwrap();
     let e = s.execute("audit.run", &json!({"target": vec![&big; 9]})).unwrap_err().to_string();
     assert!(e.contains("glyphs; audit fewer fonts"), "{e}");
 
@@ -309,13 +309,13 @@ fn check_outlines_all_examines_every_glyph_again() {
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(50.0, 50.0, 150.0, 150.0)}));
     let select = json!({"glyphs": ["A"]});
     let first = run(&mut s, "audit.checkOutlines", select.clone());
-    let at = fontcraft_audit::layers_examined();
+    let at = glyphcraft_audit::layers_examined();
     let again = run(&mut s, "audit.checkOutlines", select);
-    assert_eq!(fontcraft_audit::layers_examined(), at, "an unchanged glyph keeps its results");
+    assert_eq!(glyphcraft_audit::layers_examined(), at, "an unchanged glyph keeps its results");
     assert_eq!(results(&again).len(), results(&first).len());
-    let at = fontcraft_audit::layers_examined();
+    let at = glyphcraft_audit::layers_examined();
     let all = run(&mut s, "audit.checkOutlines", json!({"glyphs": ["A"], "all": true}));
-    assert!(fontcraft_audit::layers_examined() > at, "`all` examines the glyph again");
+    assert!(glyphcraft_audit::layers_examined() > at, "`all` examines the glyph again");
     assert_eq!(results(&all).len(), results(&first).len());
 }
 

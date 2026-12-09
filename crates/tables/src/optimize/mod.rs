@@ -1,7 +1,7 @@
 //! Size optimisation that keeps behaviour (M12.26; rows `optimize`, `font.optimize`). Oracles:
 //! fontTools `otlLib.optimize` (its `gpos` module), `cffLib.width`, `varLib.varStore`, `varLib.iup`,
 //! `ttLib.tables._g_l_y_f.dropImpliedOnCurvePoints` and `colorLib`. Subroutinising uses the CFF
-//! subroutiniser of `fontcraft-cff` (M12.25).
+//! subroutiniser of `glyphcraft-cff` (M12.25).
 //!
 //! The steps, in the order they run:
 //!
@@ -33,7 +33,7 @@ pub use glyf_gvar::DeltaMode;
 
 use crate::sfnt::{SfntFont, tag_str};
 use crate::{Result, TableOrder, TablesError, Tag, WriteOptions};
-use fontcraft_cff::subr::{
+use glyphcraft_cff::subr::{
     DEFAULT_MAX_SUBRS, MAX_SUBRS_PER_INDEX, SubrOptions, charstrings_of_table, desubroutinize_table, optimize_widths_table, subroutinize_table,
 };
 
@@ -66,7 +66,7 @@ pub struct OptimizeOptions {
     pub gpos_compaction: u8,
     /// Rewrite every CFF and CFF2 charstring in this form (`tx +T` or `-no_opt`); applied even
     /// when the table grows, since it is asked for by name.
-    pub charstrings: Option<fontcraft_cff::write_options::CharstringForm>,
+    pub charstrings: Option<glyphcraft_cff::write_options::CharstringForm>,
 }
 
 impl OptimizeOptions {
@@ -305,8 +305,8 @@ fn optimize_cff(
     }
     let mut flattened = false;
     if let Some(form) = options.charstrings {
-        let w = fontcraft_cff::write_options::CffWriteOptions { charstrings: Some(form), ..fontcraft_cff::write_options::CffWriteOptions::none() };
-        match fontcraft_cff::write_options::apply(&current, cff2, &w) {
+        let w = glyphcraft_cff::write_options::CffWriteOptions { charstrings: Some(form), ..glyphcraft_cff::write_options::CffWriteOptions::none() };
+        match glyphcraft_cff::write_options::apply(&current, cff2, &w) {
             Ok(r) => {
                 record("charstrings", current.len(), r.bytes.len(), true);
                 current = r.bytes;

@@ -16,7 +16,7 @@
 use std::collections::HashSet;
 use std::f64::consts::PI;
 
-use fontcraft_geom::{CubicBez, ParamCurve, Point, QuadBez, Vec2, cubics_to_quadratic_splines};
+use glyphcraft_geom::{CubicBez, ParamCurve, Point, QuadBez, Vec2, cubics_to_quadratic_splines};
 
 use super::{Args, Context, Filter, Param, ParamKind, Slot, Value};
 use crate::contour::{Contour, Node, NodeKind, RNode, Ring, Seg, round_to_grid};

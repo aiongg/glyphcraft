@@ -15,8 +15,8 @@
 //! a key that would not be written back the same is kept as written. The two blue keys are
 //! typed or kept together, since one list of zones makes both.
 
-use fontcraft_model::{AlignmentZone, Guide, blue_values};
-use fontcraft_plist::{Array, Dict, Value};
+use glyphcraft_model::{AlignmentZone, Guide, blue_values};
+use glyphcraft_plist::{Array, Dict, Value};
 
 use crate::fontinfo::{number, string};
 
@@ -301,7 +301,7 @@ pub(crate) fn guideline(g: &Guide) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_plist::xmlplist;
+    use glyphcraft_plist::xmlplist;
 
     fn dict(xml: &str) -> Dict {
         let doc = xmlplist::parse(&format!("<plist version=\"1.0\"><dict>{xml}</dict></plist>")).unwrap();

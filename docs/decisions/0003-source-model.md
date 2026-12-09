@@ -50,4 +50,4 @@ components, anchors, `extra` as a flat map). The full struct outline is in
 ## What would change it
 
 A source format that becomes dominant and is shaped differently (for example a package-per-glyph
-format built for version control). The native `.fontcraft` package form is where we would meet it.
+format built for version control). The native `.glyphcraft` package form is where we would meet it.

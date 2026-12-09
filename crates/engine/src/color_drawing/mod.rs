@@ -14,11 +14,11 @@ pub mod raster;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use fontcraft_color::layers::{self as kinds, ColorLayerKind};
-use fontcraft_color::{AssetStore, export};
-use fontcraft_geom::{Affine, BezPath};
-use fontcraft_model::{Font, Glyph, Layer, Master, Shape, ShapeAttrs};
-use fontcraft_render::color::artwork::{self, Drawable, Item, Leaf};
+use glyphcraft_color::layers::{self as kinds, ColorLayerKind};
+use glyphcraft_color::{AssetStore, export};
+use glyphcraft_geom::{Affine, BezPath};
+use glyphcraft_model::{Font, Glyph, Layer, Master, Shape, ShapeAttrs};
+use glyphcraft_render::color::artwork::{self, Drawable, Item, Leaf};
 
 pub use self::files::{Bitmap, ColorFiles};
 use crate::cmd::stroke::{layer_outline, shapes_outline};
@@ -251,7 +251,7 @@ pub fn cell_color(font: &Font, glyph: &Glyph, mode: &Mode, src: &mut Sources<'_>
 /// Changes whenever what colour drawings read besides the glyphs does: the palettes and the Master Colors.
 pub fn stamp(font: &Font, master: &str) -> u64 {
     let mut h = DefaultHasher::new();
-    format!("{:?}", fontcraft_color::palette::read(font, Some(master)).ok()).hash(&mut h);
+    format!("{:?}", glyphcraft_color::palette::read(font, Some(master)).ok()).hash(&mut h);
     for m in font.masters.iter() {
         format!("{:?}{:?}", m.params.get(export::MASTER_COLOR), m.params.get(MASTER_COLOR_DARK)).hash(&mut h);
     }

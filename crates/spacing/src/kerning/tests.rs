@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::plist::Value;
-use fontcraft_model::{Font, Param};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Font, Param};
 
 use super::*;
 use crate::LINK_WITH_FIRST_MASTER;

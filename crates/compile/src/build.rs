@@ -9,7 +9,7 @@
 //! composite bounds, `USE_MY_METRICS` and component flags from `glyphs.rs`; `hmtx`, `hhea`,
 //! `maxp` and the `head` box from `metrics_and_limits.rs`; `vhea` and `vmtx` from
 //! `vertical_metrics.rs`; `head` from `head.rs`; `OS/2` from `os2.rs`; `post` from `post.rs`.
-//! Where FontCraft writes something else, `docs/spec/40-compile.md` › Where FontCraft differs
+//! Where GlyphCraft writes something else, `docs/spec/40-compile.md` › Where GlyphCraft differs
 //! from fontc says what and why.
 //!
 //! A font with CFF outlines (which fontc does not write) follows ufo2ft's `OutlineOTFCompiler`
@@ -20,8 +20,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use fontcraft_geom::{Affine, Point, Rect};
-use fontcraft_model::{MAX_OUTLINE_ELEMENTS, ModelError, Resolved, ResolvedGlyph};
+use glyphcraft_geom::{Affine, Point, Rect};
+use glyphcraft_model::{MAX_OUTLINE_ELEMENTS, ModelError, Resolved, ResolvedGlyph};
 use write_fonts::FontBuilder;
 use write_fonts::tables::cmap::Cmap;
 use write_fonts::tables::glyf::{Anchor, Bbox, Component, ComponentFlags, CompositeGlyph, GlyfLocaBuilder, Glyph as TtGlyph, SimpleGlyph, Transform};
@@ -153,7 +153,7 @@ fn composite_boxes(built: &mut [Built], order: &[ResolvedGlyph]) -> Result<(), C
 /// Adds the points `composite` draws under `affine` to `rect`. `None` when the work exceeds the
 /// budget or the nesting the depth limit.
 fn reach(built: &[Built], composite: &CompositeGlyph, affine: Affine, depth: usize, budget: &mut usize, rect: &mut Option<Rect>) -> Option<()> {
-    if depth > fontcraft_model::MAX_COMPONENT_DEPTH {
+    if depth > glyphcraft_model::MAX_COMPONENT_DEPTH {
         return None;
     }
     for c in composite.components() {
@@ -182,7 +182,7 @@ fn composite_limits(built: &[Built]) -> (u16, u16, u16) {
         }
         let Some(b) = built.get(i) else { return (0, 0, 0) };
         let l = match &b.glyph {
-            TtGlyph::Composite(c) if depth <= fontcraft_model::MAX_COMPONENT_DEPTH => c.components().iter().fold((0u16, 0u16, 0u16), |acc, comp| {
+            TtGlyph::Composite(c) if depth <= glyphcraft_model::MAX_COMPONENT_DEPTH => c.components().iter().fold((0u16, 0u16, 0u16), |acc, comp| {
                 let child = limits(built, usize::from(comp.glyph.to_u16()), depth + 1, memo);
                 (acc.0.saturating_add(child.0), acc.1.saturating_add(child.1), acc.2.max(child.2.saturating_add(1)))
             }),
@@ -382,18 +382,18 @@ fn postscript(input: &CffInput, builder: &mut FontBuilder, warnings: &mut Vec<St
 
 /// The source's Disable Subroutines parameter is on.
 fn subroutines_disabled(font: &Resolved) -> bool {
-    font.params.get(DISABLE_SUBROUTINES).and_then(fontcraft_model::param_flag).unwrap_or(false)
+    font.params.get(DISABLE_SUBROUTINES).and_then(glyphcraft_model::param_flag).unwrap_or(false)
 }
 
 /// The custom parameter that writes `CFF ` charstrings without subroutines.
 const DISABLE_SUBROUTINES: &str = "Disable Subroutines";
 
 /// `table` (a `CFF ` table, or `CFF2` when `cff2`) with its charstrings subroutinised
-/// ([`fontcraft_cff::subr::subroutinize_table`]), or `table` itself when that is not smaller. A
+/// ([`glyphcraft_cff::subr::subroutinize_table`]), or `table` itself when that is not smaller. A
 /// table the subroutiniser refuses (too many tokens, a self-check that failed) is kept as it is,
 /// with a warning: the export never fails for want of subroutines.
 fn subroutinized(table: Vec<u8>, cff2: bool, max_subrs: usize, warnings: &mut Vec<String>) -> Vec<u8> {
-    use fontcraft_cff::subr::{SubrOptions, subroutinize_table};
+    use glyphcraft_cff::subr::{SubrOptions, subroutinize_table};
     match subroutinize_table(&table, cff2, &SubrOptions { max_subrs, ..SubrOptions::default() }) {
         Ok(out) if out.len() < table.len() => out,
         Ok(_) => table,
@@ -406,10 +406,10 @@ fn subroutinized(table: Vec<u8>, cff2: bool, max_subrs: usize, warnings: &mut Ve
 }
 
 /// `table` (a `CFF ` table) with the `defaultWidthX` and `nominalWidthX` that make its widths
-/// smallest ([`fontcraft_cff::subr::optimize_widths_table`]), or `table` itself, with a warning,
+/// smallest ([`glyphcraft_cff::subr::optimize_widths_table`]), or `table` itself, with a warning,
 /// when that fails.
 fn widths_optimized(table: Vec<u8>, warnings: &mut Vec<String>) -> Vec<u8> {
-    match fontcraft_cff::subr::optimize_widths_table(&table) {
+    match glyphcraft_cff::subr::optimize_widths_table(&table) {
         Ok((out, _)) => out,
         Err(e) => {
             warnings.push(format!("the CFF widths were written as they are: {e}"));
@@ -422,7 +422,7 @@ fn widths_optimized(table: Vec<u8>, warnings: &mut Vec<String>) -> Vec<u8> {
 /// `subroutinize`, with the boxes and `maxp` (version 0.5) of its outlines at the origin, rounded
 /// as [`postscript`] rounds them.
 fn cff2_table(
-    built: &fontcraft_cff::cff2::Cff2Built,
+    built: &glyphcraft_cff::cff2::Cff2Built,
     glyphs: usize,
     subroutinize: bool,
     builder: &mut FontBuilder,
@@ -430,10 +430,10 @@ fn cff2_table(
 ) -> Result<(Boxes, Maxp), CompileError> {
     let clamp = |v: i64| i16::try_from(v.clamp(i64::from(i16::MIN), i64::from(i16::MAX))).unwrap_or(0);
     let bbox = |[x_min, y_min, x_max, y_max]: [i64; 4]| Bbox { x_min: clamp(x_min), y_min: clamp(y_min), x_max: clamp(x_max), y_max: clamp(y_max) };
-    let union = built.glyph_bounds.iter().flatten().fold(None, |acc: Option<fontcraft_cff::Bounds>, b| {
+    let union = built.glyph_bounds.iter().flatten().fold(None, |acc: Option<glyphcraft_cff::Bounds>, b| {
         Some(match acc {
             None => *b,
-            Some(a) => fontcraft_cff::Bounds {
+            Some(a) => glyphcraft_cff::Bounds {
                 x_min: a.x_min.min(b.x_min),
                 y_min: a.y_min.min(b.y_min),
                 x_max: a.x_max.max(b.x_max),
@@ -459,14 +459,14 @@ fn cff2_table(
     };
     let maxp = Maxp { num_glyphs: u16::try_from(glyphs).map_err(|_| CompileError::TooManyGlyphs(glyphs))?, ..Default::default() };
     let table =
-        if subroutinize { subroutinized(built.table.clone(), true, fontcraft_cff::subr::DEFAULT_MAX_SUBRS, warnings) } else { built.table.clone() };
+        if subroutinize { subroutinized(built.table.clone(), true, glyphcraft_cff::subr::DEFAULT_MAX_SUBRS, warnings) } else { built.table.clone() };
     builder.add_raw(Tag::new(b"CFF2"), table);
     Ok((boxes, maxp))
 }
 
 /// What [`postscript`] reads.
 struct CffInput<'a> {
-    source: Option<&'a fontcraft_model::Font>,
+    source: Option<&'a glyphcraft_model::Font>,
     font: &'a Resolved,
     info: &'a Info,
     order: &'a [ResolvedGlyph],
@@ -510,7 +510,7 @@ fn cpal_with_labels(
 /// `.notdef`.
 #[allow(clippy::too_many_arguments)]
 pub fn assemble(
-    source: Option<&fontcraft_model::Font>,
+    source: Option<&glyphcraft_model::Font>,
     font: &Resolved,
     order: &[ResolvedGlyph],
     outlines: &[Prepared],

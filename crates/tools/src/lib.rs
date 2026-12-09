@@ -1,4 +1,4 @@
-//! FontCraft pointer tools (L4).
+//! GlyphCraft pointer tools (L4).
 //!
 //! A tool turns pointer and key events into engine command invocations, selection changes and
 //! view changes. It never edits the document: a drag becomes an interaction (`begin`, any number

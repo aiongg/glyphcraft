@@ -12,7 +12,7 @@
 //! | `hmtx`, `vmtx` | concatenated; `hhea` and `vhea` extents recomputed from the glyphs |
 //! | `cmap` | Unicode mappings united, the earlier font keeping a code point; format 4, 12 when needed, 14 for variation sequences |
 //! | `GSUB`, `GPOS` | lookups concatenated; features of a script several fonts share merged by tag; unused features and lookups dropped |
-//! | `GDEF` | classes, attachment points, carets and mark sets united; variation stores concatenated, each font's variation indices moved to its part (FontCraft's rule: fontTools refuses them) |
+//! | `GDEF` | classes, attachment points, carets and mark sets united; variation stores concatenated, each font's variation indices moved to its part (GlyphCraft's rule: fontTools refuses them) |
 //! | `MATH`, `BASE` | glyph-keyed data united, constants and baselines shared ([`base_math`]) |
 //! | `head`, `hhea`, `vhea`, `maxp`, `OS/2`, `post` | field by field: extents take the largest value, bits are OR-ed, the rest comes from the first font |
 //! | `post` names | the highest version of the fonts: 1 and 3 store none, 2 the merged names, 4 a code point for each merged name |

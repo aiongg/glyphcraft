@@ -6,11 +6,11 @@
 //!
 //! The context is stored as the reference's files store it: a string in the anchor's user data
 //! under `GPOS_Context`. Only anchors whose name starts with `*` take one, since only those are
-//! contextual at export (`fontcraft_features::marks::contextual`). An empty context removes the
+//! contextual at export (`glyphcraft_features::marks::contextual`). An empty context removes the
 //! key. Setting the context the anchor already has changes nothing and adds no undo step.
 
-use fontcraft_features::marks::contextual::{CONTEXT_KEY, MAX_CONTEXT_BYTES, anchor_context};
-use fontcraft_model::plist::{Str, Value as PlistValue};
+use glyphcraft_features::marks::contextual::{CONTEXT_KEY, MAX_CONTEXT_BYTES, anchor_context};
+use glyphcraft_model::plist::{Str, Value as PlistValue};
 use serde_json::{Value, json};
 
 use super::*;

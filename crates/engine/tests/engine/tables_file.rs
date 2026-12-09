@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -12,7 +12,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-tables-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-tables-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -30,7 +30,7 @@ fn font(dir: &Path) -> (Session, PathBuf) {
 
 fn table(path: &Path, tag: &[u8; 4]) -> Option<Vec<u8>> {
     let bytes = std::fs::read(path).unwrap();
-    fontcraft_tables::read(&bytes, 0).unwrap().get(*tag).map(<[u8]>::to_vec)
+    glyphcraft_tables::read(&bytes, 0).unwrap().get(*tag).map(<[u8]>::to_vec)
 }
 
 #[test]

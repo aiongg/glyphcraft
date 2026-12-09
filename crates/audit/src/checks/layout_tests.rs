@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::{Font, Snippet};
+use glyphcraft_model::{Font, Snippet};
 
 use crate::checks::kerning::test_font::{W, cmap, maxp, metrics, sfnt};
 use crate::services::{AuditServices, ShapeRequest, ShapedGlyph, Unavailable};

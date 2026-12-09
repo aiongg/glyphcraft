@@ -1,16 +1,16 @@
 //! Autotrace (M13.30): `glyph.autotraceImage` traces a placed image into the layer's paths. The
-//! images are rendered in code (`fontcraft_render`) and written as PNG files.
+//! images are rendered in code (`glyphcraft_render`) and written as PNG files.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::PathBuf;
 
-use fontcraft_engine::Session;
-use fontcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
-use fontcraft_model::Shape;
-use fontcraft_pathops::coverage_difference;
-use fontcraft_render::{Style, render_path};
-use fontcraft_testkit::{snapshot, temp_dir};
+use glyphcraft_engine::Session;
+use glyphcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
+use glyphcraft_model::Shape;
+use glyphcraft_pathops::coverage_difference;
+use glyphcraft_render::{Style, render_path};
+use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

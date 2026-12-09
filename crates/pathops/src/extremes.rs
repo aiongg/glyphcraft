@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use fontcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
+use glyphcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
 
 use crate::PathOpError;
 use crate::contour::{Contour, Node, NodeKind, Piece, RNode, Ring, dist_to_segment, round_to_grid, split_segment, unit_roots};
@@ -403,7 +403,7 @@ mod tests {
     use super::*;
     use crate::contour::{NodeKind, contours_from_bez};
     use crate::coverage_difference;
-    use fontcraft_geom::BezPath;
+    use glyphcraft_geom::BezPath;
 
     /// A circle of radius 100 around (0, 0) drawn with four cubics whose nodes sit at 45°, so
     /// none of its extremes has a node.

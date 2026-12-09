@@ -3,7 +3,7 @@
 //! annotations by index. A layer has two sides that hold such things: the foreground and the
 //! background.
 
-use fontcraft_geom::{NodePoint, NodeType, Point, Segment};
+use glyphcraft_geom::{NodePoint, NodeType, Point, Segment};
 
 use crate::{Anchor, Annotation, Guide, Layer, Node, NodeKind, Path, Shape};
 
@@ -154,13 +154,13 @@ impl Path {
 
     /// The segments in path order, each with the indices of its nodes.
     pub fn segments(&self) -> Vec<Segment> {
-        fontcraft_geom::segments(&self.node_points(), self.closed)
+        glyphcraft_geom::segments(&self.node_points(), self.closed)
     }
 
     /// The segment that ends at node `node`, if that node ends one: an on-curve node, other than
     /// the first on-curve node of an open path.
     pub fn segment_ending_at(&self, node: usize) -> Option<Segment> {
-        fontcraft_geom::segment_ending_at(&self.node_points(), self.closed, node)
+        glyphcraft_geom::segment_ending_at(&self.node_points(), self.closed, node)
     }
 
     /// The implied nodes of quadratic segments: the two neighbouring off-curve nodes each lies halfway between, in path

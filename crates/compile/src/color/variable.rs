@@ -19,15 +19,15 @@
 
 use std::collections::HashMap;
 
-use fontcraft_color::MAX_COLOR_LAYERS;
-use fontcraft_color::export::{ColrPlan, Problem, ProblemKind, Switches, has_color_layers, plan_master};
-use fontcraft_color::layers::{ColorLayerKind, kind, with_kind};
-use fontcraft_color::paint::{
+use glyphcraft_color::MAX_COLOR_LAYERS;
+use glyphcraft_color::export::{ColrPlan, Problem, ProblemKind, Switches, has_color_layers, plan_master};
+use glyphcraft_color::layers::{ColorLayerKind, kind, with_kind};
+use glyphcraft_color::paint::{
     MasterPaints, Paint, PaintVariation, ShapeRef, interpolate_paint_attrs, numbered_shape_refs, same_structure, shape_refs,
 };
-use fontcraft_interp::instance::{InterpOptions, interpolate_layer, master_weights};
-use fontcraft_interp::{Designspace, GlyphSources, MasterPairs};
-use fontcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_interp::instance::{InterpOptions, interpolate_layer, master_weights};
+use glyphcraft_interp::{Designspace, GlyphSources, MasterPairs};
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
 
 use super::existing_layer_glyph;
 use crate::CompileError;
@@ -104,7 +104,7 @@ fn plain_copy(layer: &Layer, id: &str, master: &str) -> Layer {
 }
 
 /// Adds the interpolated colour layers of `font` to `out`, the instance font of the instance at
-/// `index` that `fontcraft_interp` made (one master, master layers only).
+/// `index` that `glyphcraft_interp` made (one master, master layers only).
 ///
 /// Each matched palette or full-colour layer is interpolated with the instance's options, its
 /// intermediate palette layers included, and gets the origin layer's id, name and colour kind;
@@ -321,7 +321,7 @@ pub fn split_layer_glyphs(
                 whole_palette_layer.map(|slot| slot.braces.iter().map(|b| plain_copy(b, &b.id, &b.master)).collect()).unwrap_or_default();
             glyph.layers = layers.iter().cloned().chain(braces).collect();
             out.glyphs.push(glyph);
-            let compatible = GlyphSources::of(&out, designspace, &name).is_ok_and(|s| fontcraft_interp::compat::check_glyph(&out, &s, &scope).ok);
+            let compatible = GlyphSources::of(&out, designspace, &name).is_ok_and(|s| glyphcraft_interp::compat::check_glyph(&out, &s, &scope).ok);
             if !compatible {
                 warnings.push(format!(
                     "glyph `{}`: its colour layer glyph `{name}` is not compatible between the masters, so its outline does not vary",

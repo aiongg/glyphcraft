@@ -1,6 +1,6 @@
 //! The mark attachment measure of M6 (`docs/plans/M6.md` § 5): for every corpus source without
 //! hand-written mark feature code that both reference compilers build, every mark-to-base,
-//! mark-to-ligature, mark-to-mark and cursive attachment in FontCraft's `GPOS` equals fontc's
+//! mark-to-ligature, mark-to-mark and cursive attachment in GlyphCraft's `GPOS` equals fontc's
 //! (built with features) and fontmake's, and so do the `GDEF` glyph classes and ligature carets.
 //!
 //! Attachments are resolved to facts that do not depend on how the lookups are split:
@@ -16,8 +16,8 @@
 //! A multi-master `.glyphs` source is compiled at its origin master, the default of fontc's
 //! variable font, as in the kern measure.
 //!
-//! Opt-in and slow: `cargo test -p fontcraft-oracle --features oracle --test marks -- --ignored
-//! --nocapture`. `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's
+//! Opt-in and slow: `cargo test -p glyphcraft-oracle --features oracle --test marks -- --ignored
+//! --nocapture`. `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's
 //! `corpus/`); `MARKS_SHOWN=<n>` prints more than 20 differences per source and reference;
 //! `MARKS_MATCH=<text>` measures only the sources whose path contains the text.
 //! Skips, with a message, when a tool is not installed.
@@ -27,11 +27,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use fontcraft_compile::{Options, compile};
-use fontcraft_engine::io::open;
-use fontcraft_model::Font;
-use fontcraft_oracle::tools::{Request, build_with_features, locate};
-use fontcraft_oracle::{Flavour, Hint, Oracle};
+use glyphcraft_compile::{Options, compile};
+use glyphcraft_engine::io::open;
+use glyphcraft_model::Font;
+use glyphcraft_oracle::tools::{Request, build_with_features, locate};
+use glyphcraft_oracle::{Flavour, Hint, Oracle};
 use skrifa::raw::tables::gdef::CaretValue;
 use skrifa::raw::tables::gpos::{AnchorTable, PositionSubtables};
 use skrifa::raw::types::GlyphId16;
@@ -85,13 +85,13 @@ const KNOWN: &[(&str, &str, &str, usize, &str)] = &[
 
 /// The references make each bracket layer a glyph of its own (`.BRACKET.varAlt…`).
 const BRACKET: &str =
-    "bracket layers become glyphs of their own in the references; FontCraft compiles the master layers until feature variations land (M9)";
+    "bracket layers become glyphs of their own in the references; GlyphCraft compiles the master layers until feature variations land (M9)";
 /// fontc makes each colour layer a glyph of its own (`.color…`).
-const COLOUR: &str = "fontc makes colour layers glyphs of their own; FontCraft does not build those glyphs (M11)";
+const COLOUR: &str = "fontc makes colour layers glyphs of their own; GlyphCraft does not build those glyphs (M11)";
 /// A `.glyphs` source with a ufo2ft filter list: fontc propagates anchors only when the list has a
 /// `propagateAnchors` entry; fontmake follows the Propagate Anchors setting, as the reference app
-/// does, and so does FontCraft.
-const FILTERS: &str = "fontc decides propagation by the ufo2ft filter list, fontmake and FontCraft by the Propagate Anchors setting";
+/// does, and so does GlyphCraft.
+const FILTERS: &str = "fontc decides propagation by the ufo2ft filter list, fontmake and GlyphCraft by the Propagate Anchors setting";
 
 /// Sources of the measure outside the oracle corpus, when fetched.
 const EXTRA: &[&str] = &["inter/src/Inter-Roman.glyphspackage"];
@@ -130,7 +130,7 @@ type Key = (Kind, String, String, u16);
 type Facts = BTreeMap<Key, BTreeSet<Vec<i32>>>;
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 fn file_name(label: &str) -> &str {
@@ -147,7 +147,7 @@ fn without_comments(code: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Whether the source's feature code writes one of [`MARK_TAGS`] by hand, or includes a file at
-/// the top level that may: either keeps the generated feature of that tag out of FontCraft's
+/// the top level that may: either keeps the generated feature of that tag out of GlyphCraft's
 /// compile before M8, while the references compile the code.
 fn has_mark_feature_code(font: &Font) -> bool {
     let f = &font.features;
@@ -374,13 +374,13 @@ fn mark_attachment_equals_both_references() {
         return;
     };
     let limit = shown();
-    let mut sources = fontcraft_oracle::corpus::discover(&corpus()).unwrap();
+    let mut sources = glyphcraft_oracle::corpus::discover(&corpus()).unwrap();
     sources.extend(EXTRA.iter().map(|p| corpus().join(p)).filter(|p| p.exists()));
     let only = std::env::var("MARKS_MATCH").ok();
     if let Some(text) = &only {
         sources.retain(|p| p.to_string_lossy().contains(text.as_str()));
     }
-    let scratch = std::env::temp_dir().join(format!("fontcraft-marks-measure-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("glyphcraft-marks-measure-{}", std::process::id()));
     let mut skipped = Vec::new();
     let mut with_code = 0usize;
     let mut compared_names: BTreeSet<String> = BTreeSet::new();
@@ -399,20 +399,20 @@ fn mark_attachment_equals_both_references() {
             continue;
         }
         let glyphs = matches!(source.extension().and_then(|e| e.to_str()), Some("glyphs" | "glyphspackage"));
-        let compiled = if glyphs { fontcraft_model::axes::origin(&font) } else { font.default_master().ok() };
+        let compiled = if glyphs { glyphcraft_model::axes::origin(&font) } else { font.default_master().ok() };
         let Some((master, master_name)) = compiled.map(|m| (m.id.clone(), m.name.clone())) else { continue };
-        let options = Options { timestamp: fontcraft_oracle::DEFAULT_TIMESTAMP, ..Default::default() };
-        let ours = match compile(&font, &fontcraft_model::Target::Master(master.clone()), fontcraft_compile::Flavour::TrueType, &options) {
+        let options = Options { timestamp: glyphcraft_oracle::DEFAULT_TIMESTAMP, ..Default::default() };
+        let ours = match compile(&font, &glyphcraft_model::Target::Master(master.clone()), glyphcraft_compile::Flavour::TrueType, &options) {
             Ok(c) => c,
             Err(e) => {
-                skipped.push(format!("{label}: FontCraft: {e}"));
+                skipped.push(format!("{label}: GlyphCraft: {e}"));
                 continue;
             }
         };
         let our_facts = match facts(&ours.bytes) {
             Ok(f) => f,
             Err(e) => {
-                skipped.push(format!("{label}: FontCraft: {e}"));
+                skipped.push(format!("{label}: GlyphCraft: {e}"));
                 continue;
             }
         };
@@ -428,8 +428,8 @@ fn mark_attachment_equals_both_references() {
                 source,
                 flavour: Flavour::TrueType,
                 work_dir: &work,
-                timestamp: fontcraft_oracle::DEFAULT_TIMESTAMP,
-                timeout: fontcraft_oracle::DEFAULT_TIMEOUT,
+                timestamp: glyphcraft_oracle::DEFAULT_TIMESTAMP,
+                timeout: glyphcraft_oracle::DEFAULT_TIMEOUT,
                 hint: &hint,
             };
             match build_with_features(&req).and_then(|b| std::fs::read(&b.path).map_err(|e| e.to_string())) {

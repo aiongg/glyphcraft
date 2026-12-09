@@ -3,7 +3,7 @@
 Reads every font of a folder (`*.ttf`, `*.otf`) with its sidecars, as the engine test
 `shaping_fonts` writes them, and writes `expected.tsv` there: one line per shaping request with
 HarfBuzz's glyphs, clusters (UTF-8 byte offsets) and positions. The test
-`crates/shaping/tests/harfbuzz.rs` shapes the same requests with FontCraft and compares. Any other
+`crates/shaping/tests/harfbuzz.rs` shapes the same requests with GlyphCraft and compares. Any other
 font can be put in the folder; a variable font is also shaped at two locations per axis.
 
 Columns: font, location (`wght=700,opsz=14`), direction (`ltr`, `rtl`, `ttb`), ISO 15924 script
@@ -56,7 +56,7 @@ class Face:
         self.axes = [(a.axisTag, a.minValue, a.defaultValue, a.maxValue) for a in font["fvar"].axes] if "fvar" in font else []
         self.features = {t: sorted({r.FeatureTag for r in self.records(font, t)}) for t in ("GSUB", "GPOS")}
         if private_use:
-            # The glyphs FontCraft reaches through a map beside `cmap`.
+            # The glyphs GlyphCraft reaches through a map beside `cmap`.
             order = font.getGlyphOrder()
             mapping = dict(self.cmap)
             for cp, gid in private_use.items():

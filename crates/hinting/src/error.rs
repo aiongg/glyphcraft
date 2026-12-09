@@ -4,7 +4,7 @@
 //! these limits before the work it bounds.
 
 /// Hints and instructions on one layer (the model's limit).
-pub const MAX_LAYER_HINTS: usize = fontcraft_model::MAX_LAYER_HINTS;
+pub const MAX_LAYER_HINTS: usize = glyphcraft_model::MAX_LAYER_HINTS;
 /// Alignment zones accepted in a source, per master.
 pub const MAX_SOURCE_ZONES: usize = 64;
 /// Stem definitions accepted in a source.
@@ -61,9 +61,9 @@ pub enum HintingError {
     #[error("more than {limit} {what}")]
     LimitExceeded { what: &'static str, limit: usize },
     #[error(transparent)]
-    Assembly(#[from] fontcraft_ttasm::AsmError),
+    Assembly(#[from] glyphcraft_ttasm::AsmError),
     #[error(transparent)]
-    Autohint(#[from] fontcraft_autohint::AutohintError),
+    Autohint(#[from] glyphcraft_autohint::AutohintError),
     /// A function of this crate whose M10 package has not been written yet.
     #[error("{0} is not available yet")]
     NotYetImplemented(&'static str),

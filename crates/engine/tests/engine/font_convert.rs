@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -12,7 +12,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 
 #[test]
 fn font_convert_changes_the_outline_flavour_and_writes_nothing_on_failure() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-convert-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-convert-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
@@ -32,7 +32,7 @@ fn font_convert_changes_the_outline_flavour_and_writes_nothing_on_failure() {
     let otf = PathBuf::from(r["results"][0]["output"].as_str().unwrap());
     assert_eq!(otf, dir.join("Font.otf"));
     assert_eq!(std::fs::read(&ttf).unwrap(), original, "the input is never changed");
-    let font = fontcraft_tables::read(&std::fs::read(&otf).unwrap(), 0).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(&otf).unwrap(), 0).unwrap();
     assert!(font.get(*b"CFF ").is_some() && font.get(*b"glyf").is_none());
     assert_eq!(r["results"][0]["glyphs"], json!(font.get(*b"maxp").map(|m| u16::from_be_bytes([m[4], m[5]])).unwrap()));
 
@@ -41,12 +41,12 @@ fn font_convert_changes_the_outline_flavour_and_writes_nothing_on_failure() {
     let r = run(&mut s, "font.convert", json!({ "inputs": [otf], "to": "ttf", "outputDir": out_dir, "curves": {"maxError": 0.001} }));
     let back = PathBuf::from(r["results"][0]["output"].as_str().unwrap());
     assert_eq!(back, out_dir.join("Font.ttf"));
-    let font = fontcraft_tables::read(&std::fs::read(&back).unwrap(), 0).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(&back).unwrap(), 0).unwrap();
     assert!(font.get(*b"glyf").is_some() && font.get(*b"CFF ").is_none());
     let r = run(&mut s, "font.convert", json!({ "input": otf, "to": "otf-cff2", "container": "woff2", "output": dir.join("Font.cff2.woff2") }));
     let woff2 = std::fs::read(r["results"][0]["output"].as_str().unwrap()).unwrap();
     assert_eq!(&woff2[..4], b"wOF2");
-    let font = fontcraft_tables::read(&woff2, 0).unwrap();
+    let font = glyphcraft_tables::read(&woff2, 0).unwrap();
     assert!(font.get(*b"CFF2").is_some());
 
     // A run with one bad input writes none of its outputs.
@@ -67,7 +67,7 @@ fn font_convert_changes_the_outline_flavour_and_writes_nothing_on_failure() {
 
 #[test]
 fn font_convert_reads_ttx_text_and_bare_cff_tables() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-convert-programs-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-convert-programs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
@@ -75,7 +75,7 @@ fn font_convert_reads_ttx_text_and_bare_cff_tables() {
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": square}));
     let ttf = dir.join("Font.ttf");
     run(&mut s, "file.exportStatic", json!({ "destination": ttf, "timestamp": 0 }));
-    let cff_of = |path: PathBuf| fontcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap().get(*b"CFF ").unwrap().to_vec();
+    let cff_of = |path: PathBuf| glyphcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap().get(*b"CFF ").unwrap().to_vec();
 
     // A TTX dump converts as the font it was dumped from.
     let ttx = dir.join("Font.ttx");
@@ -88,9 +88,9 @@ fn font_convert_reads_ttx_text_and_bare_cff_tables() {
     let bare = dir.join("Font.cff");
     run(&mut s, "font.convert", json!({ "input": ttf, "to": "cff", "output": bare }));
     let r = run(&mut s, "font.convert", json!({ "input": bare, "to": "ttf", "output": dir.join("from-cff.ttf") }));
-    let font = fontcraft_tables::read(&std::fs::read(dir.join("from-cff.ttf")).unwrap(), 0).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(dir.join("from-cff.ttf")).unwrap(), 0).unwrap();
     assert!(font.get(*b"glyf").is_some() && font.get(*b"cmap").is_some() && font.get(*b"OS/2").is_some());
-    let direct = fontcraft_tables::read(&std::fs::read(dir.join("direct.otf")).unwrap(), 0).unwrap();
+    let direct = glyphcraft_tables::read(&std::fs::read(dir.join("direct.otf")).unwrap(), 0).unwrap();
     assert_eq!(r["results"][0]["glyphs"], json!(direct.get(*b"maxp").map(|m| u16::from_be_bytes([m[4], m[5]])).unwrap()));
     // Through OpenType (subroutinised) and back to a bare table: the charstrings are kept.
     run(&mut s, "font.convert", json!({ "input": bare, "to": "otf", "output": dir.join("from-cff.otf") }));
@@ -105,7 +105,7 @@ fn font_convert_reads_ttx_text_and_bare_cff_tables() {
 
 #[test]
 fn font_convert_writes_ufos_glyph_subsets_and_goadb_names() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-convert-steps-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-convert-steps-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
@@ -114,7 +114,7 @@ fn font_convert_writes_ufos_glyph_subsets_and_goadb_names() {
     run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": square}));
     let ttf = dir.join("Font.ttf");
     run(&mut s, "file.exportStatic", json!({ "destination": ttf, "timestamp": 0 }));
-    let names_of = |path: &str| fontcraft_tables::reorder::glyph_names(&fontcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap()).unwrap();
+    let names_of = |path: &str| glyphcraft_tables::reorder::glyph_names(&glyphcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap()).unwrap();
 
     // To UFO: a folder beside the input, replaced on a second run; a file of that name is not.
     let r = run(&mut s, "font.convert", json!({ "input": ttf, "to": "ufo" }));
@@ -193,7 +193,7 @@ fn contours(bytes: &[u8], name: char) -> usize {
 
 #[test]
 fn font_convert_makes_cff_cid_keyed_and_selects_by_cid_and_font_dict() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-convert-cid-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-convert-cid-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
@@ -202,14 +202,14 @@ fn font_convert_makes_cff_cid_keyed_and_selects_by_cid_and_font_dict() {
     run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": square}));
     let ttf = dir.join("Font.ttf");
     run(&mut s, "file.exportStatic", json!({ "destination": ttf, "timestamp": 0 }));
-    let glyphs = fontcraft_tables::reorder::glyph_names(&fontcraft_tables::read(&std::fs::read(&ttf).unwrap(), 0).unwrap()).unwrap();
+    let glyphs = glyphcraft_tables::reorder::glyph_names(&glyphcraft_tables::read(&std::fs::read(&ttf).unwrap(), 0).unwrap()).unwrap();
     let b = glyphs.iter().position(|n| n == "B").unwrap();
 
     // Name-keyed to CID-keyed: CID n is glyph n.
     let cid_otf = dir.join("Font-CID.otf");
     run(&mut s, "font.convert", json!({ "input": ttf, "to": "otf", "output": cid_otf, "cid": {"keyed": true} }));
-    let font = fontcraft_tables::read(&std::fs::read(&cid_otf).unwrap(), 0).unwrap();
-    let cids = fontcraft_tables::convert::glyph_cids(&font).unwrap().expect("a CID-keyed CFF table");
+    let font = glyphcraft_tables::read(&std::fs::read(&cid_otf).unwrap(), 0).unwrap();
+    let cids = glyphcraft_tables::convert::glyph_cids(&font).unwrap().expect("a CID-keyed CFF table");
     assert_eq!(cids, (0..glyphs.len() as u16).collect::<Vec<_>>());
 
     // tx's /CID selector picks glyphs by CID; a Font DICT selection keeps the glyphs of dict 0.
@@ -247,7 +247,7 @@ fn font_convert_makes_cff_cid_keyed_and_selects_by_cid_and_font_dict() {
 
 #[test]
 fn font_convert_puts_back_a_replaced_ufo_when_a_later_output_fails() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-convert-ufos-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-convert-ufos-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
@@ -277,7 +277,7 @@ fn font_convert_puts_back_a_replaced_ufo_when_a_later_output_fails() {
 
 #[test]
 fn font_convert_applies_the_cff_writing_switches() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-convert-switches-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-convert-switches-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
@@ -286,7 +286,7 @@ fn font_convert_applies_the_cff_writing_switches() {
     run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": square}));
     let ttf = dir.join("Font.ttf");
     run(&mut s, "file.exportStatic", json!({ "destination": ttf, "timestamp": 0 }));
-    let n = fontcraft_tables::reorder::glyph_names(&fontcraft_tables::read(&std::fs::read(&ttf).unwrap(), 0).unwrap()).unwrap().len();
+    let n = glyphcraft_tables::reorder::glyph_names(&glyphcraft_tables::read(&std::fs::read(&ttf).unwrap(), 0).unwrap()).unwrap().len();
 
     // tx +H by default: glyphs from TrueType outlines carry no stem hints.
     let r = run(&mut s, "font.convert", json!({ "input": ttf, "to": "otf", "output": dir.join("Font.otf") }));
@@ -300,16 +300,16 @@ fn font_convert_applies_the_cff_writing_switches() {
     run(&mut s, "font.convert", json!({ "input": ttf, "to": "otf", "output": cid_otf, "cid": {"keyed": true}, "cff": {"warnHints": false} }));
     let named = dir.join("Font-Named.otf");
     run(&mut s, "font.convert", json!({ "input": cid_otf, "to": "otf", "output": named, "cid": {"decid": true} }));
-    let font = fontcraft_tables::read(&std::fs::read(&named).unwrap(), 0).unwrap();
-    assert_eq!(fontcraft_tables::convert::glyph_cids(&font).unwrap(), None, "the CFF table is name-keyed");
-    let cff_names = fontcraft_tables::reorder::glyph_names(&font).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(&named).unwrap(), 0).unwrap();
+    assert_eq!(glyphcraft_tables::convert::glyph_cids(&font).unwrap(), None, "the CFF table is name-keyed");
+    let cff_names = glyphcraft_tables::reorder::glyph_names(&font).unwrap();
     assert_eq!(cff_names.len(), n);
     assert!(cff_names[1].starts_with("cid"), "{cff_names:?}");
     let r = run(&mut s, "font.convert", json!({ "input": cid_otf, "to": "cff", "output": dir.join("Forced.cff"), "cid": {"decid": true, "fd": 0} }));
     assert_eq!(r["results"][0]["glyphs"], json!(n));
 
     // tx -A: the output is named after the font's PostScript name.
-    let ps = fontcraft_tables::convert::postscript_name(&fontcraft_tables::read(&std::fs::read(&ttf).unwrap(), 0).unwrap());
+    let ps = glyphcraft_tables::convert::postscript_name(&glyphcraft_tables::read(&std::fs::read(&ttf).unwrap(), 0).unwrap());
     let out_dir = dir.join("named");
     let r = run(&mut s, "font.convert", json!({ "input": ttf, "to": "otf", "outputDir": out_dir, "nameBy": "postscript-name" }));
     assert_eq!(PathBuf::from(r["results"][0]["output"].as_str().unwrap()), out_dir.join(format!("{ps}.otf")));
@@ -340,7 +340,7 @@ fn font_convert_applies_the_cff_writing_switches() {
 
 #[test]
 fn font_convert_writes_svg_fonts_ufoz_archives_and_the_save_options() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-convert-extras-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-convert-extras-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
@@ -384,15 +384,15 @@ fn font_convert_writes_svg_fonts_ufoz_archives_and_the_save_options() {
     let ufoz = PathBuf::from(r["results"][0]["output"].as_str().unwrap());
     assert_eq!(ufoz, dir.join("Font.ufoz"));
     let bytes = std::fs::read(&ufoz).unwrap();
-    assert!(fontcraft_io_ufo::zip::read_archive(&bytes).unwrap().keys().all(|k| k.starts_with("Font.ufo/")));
-    let files = fontcraft_io_ufo::zip::read_ufoz(&bytes).unwrap();
+    assert!(glyphcraft_io_ufo::zip::read_archive(&bytes).unwrap().keys().all(|k| k.starts_with("Font.ufo/")));
+    let files = glyphcraft_io_ufo::zip::read_ufoz(&bytes).unwrap();
     assert!(files.contains_key("metainfo.plist") && files.contains_key("glyphs/contents.plist"));
     assert!(s.execute("font.convert", &json!({ "input": ttf, "to": "ufo", "ufo": { "structure": "json" } })).is_err());
     assert!(s.execute("font.convert", &json!({ "input": ttf, "to": "otf", "ufo": { "structure": "zip" } })).is_err());
 
     // recalcBounds false keeps the bounding box a TTX dump states.
     let x_max = |path: &PathBuf| {
-        let font = fontcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap();
+        let font = glyphcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap();
         let head = font.get(*b"head").unwrap().to_vec();
         i16::from_be_bytes([head[40], head[41]])
     };
@@ -417,7 +417,7 @@ fn font_convert_writes_svg_fonts_ufoz_archives_and_the_save_options() {
     assert!(s.execute("font.convert", &json!({ "input": ttf, "to": "ttf", "output": rebuilt, "rebuildTables": ["toolong"] })).is_err());
     let fast = dir.join("Fast.otf");
     run(&mut s, "font.convert", json!({ "input": ttf, "to": "otf", "output": fast, "optimizeFor": "speed" }));
-    assert!(fontcraft_tables::read(&std::fs::read(&fast).unwrap(), 0).unwrap().get(*b"CFF ").is_some());
+    assert!(glyphcraft_tables::read(&std::fs::read(&fast).unwrap(), 0).unwrap().get(*b"CFF ").is_some());
     let both = json!({ "input": ttf, "to": "otf", "output": fast, "optimizeFor": "speed", "cff": { "subroutinize": true } });
     assert!(s.execute("font.convert", &both).is_err());
     let _ = std::fs::remove_dir_all(&dir);

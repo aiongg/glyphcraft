@@ -1,14 +1,14 @@
 //! Stroked paths whose nodes carry their own widths (the Thickness tool, `thickness` row): the
-//! step between a model path and `fontcraft_pathops::thickness`.
+//! step between a model path and `glyphcraft_pathops::thickness`.
 //!
 //! A path where no node has its own width is stroked by the uniform stroker, as before; one
 //! where some node has is stroked by the variable one, with the nodes' widths in the order of
-//! the path's on-curve points ([`fontcraft_model::node_width`]).
+//! the path's on-curve points ([`glyphcraft_model::node_width`]).
 
-use fontcraft_geom::BezPath;
-use fontcraft_model::{Node, NodeKind, Path, node_width};
-use fontcraft_pathops::thickness::{Widths, stroke_outline_widths};
-use fontcraft_pathops::{StrokeStyle, stroke_outline};
+use glyphcraft_geom::BezPath;
+use glyphcraft_model::{Node, NodeKind, Path, node_width};
+use glyphcraft_pathops::thickness::{Widths, stroke_outline_widths};
+use glyphcraft_pathops::{StrokeStyle, stroke_outline};
 
 /// The outline and stroke a path adds to a layer's composite: a path with per-node widths comes
 /// back already stroked, with no stroke left to apply; any other path as it is, with `stroke`.
@@ -60,8 +60,8 @@ pub fn knot_widths(path: &Path) -> Vec<Option<Widths>> {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_geom::Shape as _;
-    use fontcraft_model::Node;
+    use glyphcraft_geom::Shape as _;
+    use glyphcraft_model::Node;
 
     use super::*;
 
@@ -70,7 +70,7 @@ mod tests {
         let mut path = Path::rect(0.0, 0.0, 100.0, 100.0);
         node_width::set(&mut path.nodes[2], Some([5.0, 6.0])).unwrap();
         let knots = knot_widths(&path);
-        let on_curves = path.to_bez().unwrap().elements().iter().filter(|e| !matches!(e, fontcraft_geom::PathEl::ClosePath)).count();
+        let on_curves = path.to_bez().unwrap().elements().iter().filter(|e| !matches!(e, glyphcraft_geom::PathEl::ClosePath)).count();
         assert_eq!(knots.len(), on_curves);
         assert_eq!(knots.iter().flatten().count(), 1);
         assert_eq!(knots.get(2).copied().flatten(), Some([5.0, 6.0]));

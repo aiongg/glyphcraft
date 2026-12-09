@@ -1,5 +1,5 @@
 //! Bidirectional ordering for horizontal text by the Unicode Bidirectional Algorithm (UAX #9),
-//! through `fontcraft_shaping::bidi`. Used when [`crate::Options::bidi`] is set (Text Preview);
+//! through `glyphcraft_shaping::bidi`. Used when [`crate::Options::bidi`] is set (Text Preview);
 //! Edit View lays its text out in one direction. Rows `textPreview.unicodeBidi`,
 //! `textPreview.setWritingDirection`.
 //!
@@ -21,8 +21,8 @@
 
 use std::ops::Range;
 
-use fontcraft_shaping::Direction as ShapeDirection;
-use fontcraft_shaping::bidi::paragraph_runs;
+use glyphcraft_shaping::Direction as ShapeDirection;
+use glyphcraft_shaping::bidi::paragraph_runs;
 
 use crate::text::Item;
 

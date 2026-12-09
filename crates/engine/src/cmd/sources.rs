@@ -17,7 +17,7 @@ mod tests;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use fontcraft_model::Font;
+use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Compare Sources",
             [],
             None,
-            "{a: path, b: path, parts?: [\"glyphs\"|\"info\"|\"masters\"|\"instances\"|\"axes\"|\"kerning\"|\"features\"], glyphs?: [name], tolerance?: number} compare two source files (.glyphs, .glyphspackage, .fontcraft, UFO, designspace; the two may differ in format) and list every change from A to B. Glyphs match by name, and a glyph only one side has is matched as renamed when its outlines and code points are unchanged; masters and instances match by axis location, then by name; axes by tag. Per glyph: name, code points, export, glyph info, other layers, and per master the width, outlines, components, anchors and layer info; kerning pairs per master and direction, kerning groups (per glyph) and contexts; Font Info fields, custom parameters and properties; each field of masters, instances and axes; feature, class and prefix code and glyph groups; the order of each list. glyphs: only these glyphs (named in A or B; kerning pairs are not filtered); tolerance: widths, outlines, components and anchors closer than this many units count as equal (default 0). Each change has an id that source.merge takes; it changes when either value changes. Nothing is written → {same: bool, changes: [{id, part, kind: \"added\"|\"removed\"|\"renamed\"|\"changed\", glyph?, master?, field?, a?, b?}], summary: {part: count}}",
+            "{a: path, b: path, parts?: [\"glyphs\"|\"info\"|\"masters\"|\"instances\"|\"axes\"|\"kerning\"|\"features\"], glyphs?: [name], tolerance?: number} compare two source files (.glyphs, .glyphspackage, .glyphcraft, UFO, designspace; the two may differ in format) and list every change from A to B. Glyphs match by name, and a glyph only one side has is matched as renamed when its outlines and code points are unchanged; masters and instances match by axis location, then by name; axes by tag. Per glyph: name, code points, export, glyph info, other layers, and per master the width, outlines, components, anchors and layer info; kerning pairs per master and direction, kerning groups (per glyph) and contexts; Font Info fields, custom parameters and properties; each field of masters, instances and axes; feature, class and prefix code and glyph groups; the order of each list. glyphs: only these glyphs (named in A or B; kerning pairs are not filtered); tolerance: widths, outlines, components and anchors closer than this many units count as equal (default 0). Each change has an id that source.merge takes; it changes when either value changes. Nothing is written → {same: bool, changes: [{id, part, kind: \"added\"|\"removed\"|\"renamed\"|\"changed\", glyph?, master?, field?, a?, b?}], summary: {part: count}}",
             always,
             diff
         ).files(const { &[FileParam::read("a"), FileParam::read("b")] }),
@@ -81,8 +81,8 @@ fn options(p: &Params<'_>) -> Result<Options> {
     };
     let glyphs = match p.opt_strings("glyphs")? {
         None => None,
-        Some(names) if names.len() > fontcraft_model::MAX_GLYPHS => {
-            return Err(p.bad(format!("`glyphs` names more than {} glyphs", fontcraft_model::MAX_GLYPHS)));
+        Some(names) if names.len() > glyphcraft_model::MAX_GLYPHS => {
+            return Err(p.bad(format!("`glyphs` names more than {} glyphs", glyphcraft_model::MAX_GLYPHS)));
         }
         Some(names) => Some(names.into_iter().map(str::to_string).collect()),
     };
@@ -109,9 +109,9 @@ fn summary(changes: &[Change], parts: &BTreeSet<Part>) -> Value {
 #[cfg(not(target_arch = "wasm32"))]
 fn load_source(path: &std::path::Path) -> Result<Font> {
     let (font, _) = crate::io::open(path, None)?;
-    if font.source.format == fontcraft_model::SourceFormat::Binary {
+    if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Io(format!(
-            "{} is a compiled font: comparing and merging sources reads .glyphs, .glyphspackage, .fontcraft, UFO and designspace files (compare compiled fonts with font.diff)",
+            "{} is a compiled font: comparing and merging sources reads .glyphs, .glyphspackage, .glyphcraft, UFO and designspace files (compare compiled fonts with font.diff)",
             path.display()
         )));
     }

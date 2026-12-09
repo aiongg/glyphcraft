@@ -14,8 +14,8 @@
 //! character or code point, or its name is the query), then names that differ from the query
 //! only in case; the others follow, each group in the font's glyph order.
 
-use fontcraft_model::glyphdata::MAX_QUERY_BYTES;
-use fontcraft_model::{Font, Glyph};
+use glyphcraft_model::glyphdata::MAX_QUERY_BYTES;
+use glyphcraft_model::{Font, Glyph};
 use serde_json::{Value, json};
 
 use super::*;

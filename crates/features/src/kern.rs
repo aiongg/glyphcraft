@@ -9,7 +9,7 @@
 //!
 //! The feature code's language systems and its `GSUB` closure ([`KernCode`]) come from the
 //! compiler's first pass, as in fontc. Each lookup keeps its rules in the compiler's neutral form
-//! too ([`fontcraft_fea::GlyphPair`], [`fontcraft_fea::ClassPair`]), for the feature compiler.
+//! too ([`glyphcraft_fea::GlyphPair`], [`glyphcraft_fea::ClassPair`]), for the feature compiler.
 //! The `GPOS` written directly ([`crate::kern_feature`]) has no `GDEF`, so there a lookup that
 //! skips marks ignores every mark; in the neutral form it gets fontc's mark filtering set of the
 //! spacing marks when the font has any.
@@ -54,8 +54,8 @@ pub(crate) struct PendingLookup {
     pub(crate) flags: LookupFlag,
     /// The lookup skips marks (base pairs); `flags` then has `IGNORE_MARKS`.
     pub(crate) ignore_marks: bool,
-    pub(crate) glyph_pairs: Vec<fontcraft_fea::GlyphPair>,
-    pub(crate) class_pairs: Vec<fontcraft_fea::ClassPair>,
+    pub(crate) glyph_pairs: Vec<glyphcraft_fea::GlyphPair>,
+    pub(crate) class_pairs: Vec<glyphcraft_fea::ClassPair>,
 }
 
 /// The kern writer's output: lookups, and for each feature key the indices of its lookups.
@@ -87,11 +87,11 @@ impl<'a> KernCode<'a> {
 }
 
 /// A value record in the compiler's neutral form; `axes` names the axes of its deltas.
-pub(crate) fn neutral_value(v: &ValueRecordBuilder, axes: &[Tag]) -> fontcraft_fea::Value {
+pub(crate) fn neutral_value(v: &ValueRecordBuilder, axes: &[Tag]) -> glyphcraft_fea::Value {
     let metric = |m: &Option<write_fonts::tables::layout::builders::Metric>| {
-        m.as_ref().map(|m| fontcraft_fea::Metric { default: m.default, deltas: crate::var_layout::neutral_deltas(axes, &m.device_or_deltas) })
+        m.as_ref().map(|m| glyphcraft_fea::Metric { default: m.default, deltas: crate::var_layout::neutral_deltas(axes, &m.device_or_deltas) })
     };
-    fontcraft_fea::Value {
+    glyphcraft_fea::Value {
         x_placement: metric(&v.x_placement),
         y_placement: metric(&v.y_placement),
         x_advance: metric(&v.x_advance),
@@ -150,7 +150,7 @@ pub(crate) fn finalize_kerning(
 /// Adds the vertical kerning's `lookup` as the `vkrn` feature of the default script, of every script
 /// and language with generated kerning (shapers read one script's record, so a script of its own must
 /// name the feature again), and of the code's language systems of the scripts of the kerned glyphs.
-/// `fontcraft_fea` leaves out the language systems that would hold nothing else.
+/// `glyphcraft_fea` leaves out the language systems that would hold nothing else.
 fn add_vertical(kerns: &mut Kerns, lookup: PendingLookup, pairs: &[KernPair], code: &KernCode, char_map: &HashMap<u32, GlyphId16>) {
     let mut kerned: IntSet<GlyphId16> = IntSet::empty();
     for pair in pairs {
@@ -337,19 +337,19 @@ fn class_cells(builder: &PairPosBuilder, budget: &mut Budget) -> Result<usize, F
 #[derive(Default)]
 struct Rules {
     builder: PairPosBuilder,
-    glyph_pairs: Vec<fontcraft_fea::GlyphPair>,
-    class_pairs: Vec<fontcraft_fea::ClassPair>,
+    glyph_pairs: Vec<glyphcraft_fea::GlyphPair>,
+    class_pairs: Vec<glyphcraft_fea::ClassPair>,
     axes: Vec<Tag>,
 }
 
 impl Rules {
     fn pair(&mut self, left: GlyphId16, value: &ValueRecordBuilder, right: GlyphId16) {
-        self.glyph_pairs.push(fontcraft_fea::GlyphPair { left, right, value: neutral_value(value, &self.axes) });
+        self.glyph_pairs.push(glyphcraft_fea::GlyphPair { left, right, value: neutral_value(value, &self.axes) });
         self.builder.insert_pair(left, value.clone(), right, Default::default());
     }
 
     fn classes(&mut self, left: IntSet<GlyphId16>, value: ValueRecordBuilder, right: IntSet<GlyphId16>) {
-        self.class_pairs.push(fontcraft_fea::ClassPair {
+        self.class_pairs.push(glyphcraft_fea::ClassPair {
             left: left.iter().collect(),
             right: right.iter().collect(),
             value: neutral_value(&value, &self.axes),

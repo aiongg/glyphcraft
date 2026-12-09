@@ -1,5 +1,5 @@
 //! File › Export › Metrics and File › Import › Metrics…: one master's spacing and kerning written
-//! as kerning-text (`fontcraft_spacing::kerning_text`) or AFM (`fontcraft_spacing::afm`), and
+//! as kerning-text (`glyphcraft_spacing::kerning_text`) or AFM (`glyphcraft_spacing::afm`), and
 //! read back from those files, from a font source or from another open document. Behaviour
 //! notes: `docs/spec/07-import-export.md` § 1.4 and § 4.2.
 
@@ -7,13 +7,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fontcraft_model::guide_follow::{BothGuides, follow_width};
-use fontcraft_model::{Alignment, Font, Glyph, KernGroups, Layer, MetricsKeys, Shape, SourceFormat};
-use fontcraft_spacing::afm::{self, Afm};
-use fontcraft_spacing::kerning::pairs::{self, NewPair};
-use fontcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
-use fontcraft_spacing::kerning_text::{self, KerningText, MetricsLine};
-use fontcraft_spacing::{self as spacing, Entry, Field, SIDEBEARING_RANGE, Scope, WIDTH_RANGE, metrics_source, round_half_up};
+use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::{Alignment, Font, Glyph, KernGroups, Layer, MetricsKeys, Shape, SourceFormat};
+use glyphcraft_spacing::afm::{self, Afm};
+use glyphcraft_spacing::kerning::pairs::{self, NewPair};
+use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
+use glyphcraft_spacing::kerning_text::{self, KerningText, MetricsLine};
+use glyphcraft_spacing::{self as spacing, Entry, Field, SIDEBEARING_RANGE, Scope, WIDTH_RANGE, metrics_source, round_half_up};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Metrics…",
             ["File", "Import"],
             None,
-            "{file?: path | text?: the contents of a kerning-text or AFM file | sourceDocument?: index of another open document (exactly one of the three), master?: id (default: the first master), sourceMaster?: id or name of a master of a font source (default: its first master), importKerning?: bool (default true; refused for a .glyphs file or package, where it defaults to false), importKerningGroups?: bool (default true), importMetrics?: false|true|\"lsbAndWidth\"|\"rsbAndWidth\"|\"bothSidebearings\"|\"widthCentered\" (default false; true is lsbAndWidth; kerning-text and AFM only), keepAlignedComponents?: bool (default false: a composite aligned automatically whose imported metrics differ from what alignment derives, its offset keys from the file included, has alignment switched off for that layer's components so the values hold, and is listed in unaligned; true keeps it aligned with its derived metrics and lists it in skipped), glyphs?: [names] (metrics and groups of these glyphs only; empty or absent: every glyph)} imports spacing and kerning into one master as one undo step. A file is kerning-text, AFM, or a font source (.glyphs, .glyphspackage, UFO, designspace, .fontcraft, a compiled font). Kerning replaces the master's pairs in each direction the source holds (kerning-text: its direction; AFM: left to right; a font source: each direction its master has pairs in), with the values as given. Kerning groups: kerning-text sets each glyph's groups on the sides its group lines name (a glyph in no group line of such a side loses its group there); a font source copies the groups of the glyphs of the same name; AFM has none. Metrics: lsbAndWidth takes LSB and width (RSB follows), rsbAndWidth RSB and width (LSB follows), bothSidebearings both sidebearings (width follows), widthCentered the width with the outline centred (LSB rounded half up); kerning-text also sets the left, right and width keys as the file gives them, and an empty key field removes the key that field shows. Glyphs and groups the font lacks are listed → {master, source, kerning?: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs}, metrics?: {mode, glyphs, keys, skipped: [{glyph, reason}], unaligned: [names], unknownGlyphs, badKeys: [{glyph, field, key, error}]}}",
+            "{file?: path | text?: the contents of a kerning-text or AFM file | sourceDocument?: index of another open document (exactly one of the three), master?: id (default: the first master), sourceMaster?: id or name of a master of a font source (default: its first master), importKerning?: bool (default true; refused for a .glyphs file or package, where it defaults to false), importKerningGroups?: bool (default true), importMetrics?: false|true|\"lsbAndWidth\"|\"rsbAndWidth\"|\"bothSidebearings\"|\"widthCentered\" (default false; true is lsbAndWidth; kerning-text and AFM only), keepAlignedComponents?: bool (default false: a composite aligned automatically whose imported metrics differ from what alignment derives, its offset keys from the file included, has alignment switched off for that layer's components so the values hold, and is listed in unaligned; true keeps it aligned with its derived metrics and lists it in skipped), glyphs?: [names] (metrics and groups of these glyphs only; empty or absent: every glyph)} imports spacing and kerning into one master as one undo step. A file is kerning-text, AFM, or a font source (.glyphs, .glyphspackage, UFO, designspace, .glyphcraft, a compiled font). Kerning replaces the master's pairs in each direction the source holds (kerning-text: its direction; AFM: left to right; a font source: each direction its master has pairs in), with the values as given. Kerning groups: kerning-text sets each glyph's groups on the sides its group lines name (a glyph in no group line of such a side loses its group there); a font source copies the groups of the glyphs of the same name; AFM has none. Metrics: lsbAndWidth takes LSB and width (RSB follows), rsbAndWidth RSB and width (LSB follows), bothSidebearings both sidebearings (width follows), widthCentered the width with the outline centred (LSB rounded half up); kerning-text also sets the left, right and width keys as the file gives them, and an empty key field removes the key that field shows. Glyphs and groups the font lacks are listed → {master, source, kerning?: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs}, metrics?: {mode, glyphs, keys, skipped: [{glyph, reason}], unaligned: [names], unknownGlyphs, badKeys: [{glyph, field, key, error}]}}",
             has_doc,
             import_metrics
         ).files(const { &[FileParam::read("file")] }),
@@ -242,9 +242,9 @@ fn default_file_name(font: &Font, master: &str) -> String {
 #[cfg(not(target_arch = "wasm32"))]
 fn write_text(path: &std::path::Path, text: &str) -> Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        fontcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
+        glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
     }
-    fontcraft_format::write_atomic(path, text.as_bytes())?;
+    glyphcraft_format::write_atomic(path, text.as_bytes())?;
     Ok(())
 }
 
@@ -724,7 +724,7 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
                 let mut gm = font.glyph_mut(want.glyph)?;
                 set_keys(&mut gm, master, &keys);
             }
-            if let Ok(Some(realigned)) = fontcraft_components::align::align_layer(font, want.glyph, master)
+            if let Ok(Some(realigned)) = glyphcraft_components::align::align_layer(font, want.glyph, master)
                 && let Some(l) = font.glyph_mut(want.glyph)?.layers.iter_mut().find(|l| l.id == master)
             {
                 *l = realigned;

@@ -1,9 +1,9 @@
-//! FontCraft MCP server (L6): the [Model Context Protocol](https://modelcontextprotocol.io) over
+//! GlyphCraft MCP server (L6): the [Model Context Protocol](https://modelcontextprotocol.io) over
 //! stdio, newline-delimited JSON-RPC 2.0, or over HTTP ([`http`]). See `docs/mcp.md`.
 //!
 //! Two backends answer the tools:
 //! - [`Headless`]: an engine session inside this process.
-//! - [`Remote`]: a running FontCraft app, reached over its control port (`fontcraft --control`),
+//! - [`Remote`]: a running GlyphCraft app, reached over its control port (`glyphcraft --control`),
 //!   so the agent's changes appear in the window.
 //!
 //! Attached to an app, the server also offers window tools ([`ui_tools`]): a screenshot, glyph
@@ -12,7 +12,7 @@
 //! Besides the tools the server offers workflow prompts ([`prompts`]), resources and argument
 //! completion ([`resources`]) and log notifications. A [`Policy`] decides which commands a client may
 //! run; everything it cannot place is refused. Automation roots
-//! ([`fontcraft_engine::file_access`]), given with [`Server::with_roots`], confine the files the
+//! ([`glyphcraft_engine::file_access`]), given with [`Server::with_roots`], confine the files the
 //! commands read and write: the server puts them in force around every request.
 //!
 //! The server answers one request at a time; a reply follows the notifications the request
@@ -37,9 +37,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use backend::{Backend, DEFAULT_ADDR, Headless, Remote};
-use fontcraft_engine::file_access::{self, AutomationRoots};
-use fontcraft_engine::guard;
-use fontcraft_engine::work::{self, Token};
+use glyphcraft_engine::file_access::{self, AutomationRoots};
+use glyphcraft_engine::guard;
+use glyphcraft_engine::work::{self, Token};
 pub use policy::Policy;
 use serde_json::{Value, json};
 pub use stdio::{MAX_QUEUED, MAX_QUEUED_BYTES};
@@ -136,12 +136,12 @@ fn tools() -> Value {
     json!([
         {
             "name": "list_commands",
-            "description": "List FontCraft commands: id, label, menu path, shortcut, a description of the parameters each takes and what it returns, and whether it is enabled now. Call this first to find the command for a task.",
+            "description": "List GlyphCraft commands: id, label, menu path, shortcut, a description of the parameters each takes and what it returns, and whether it is enabled now. Call this first to find the command for a task.",
             "inputSchema": {"type": "object", "properties": {"pattern": {"type": "string", "description": "Only commands whose id or label contains this text (case-insensitive)."}}}
         },
         {
             "name": "run_command",
-            "description": "Run any FontCraft command by id with JSON parameters, as listed by list_commands. Changes are undoable (edit.undo). A command that fails changes nothing.",
+            "description": "Run any GlyphCraft command by id with JSON parameters, as listed by list_commands. Changes are undoable (edit.undo). A command that fails changes nothing.",
             "inputSchema": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string", "description": "A command id, for example glyph.newGlyph."}, "params": {"type": "object", "description": "The command's parameters."}}}
         },
         {
@@ -201,7 +201,7 @@ impl Server {
 
     /// Confines the files the commands read and write to `roots` (`None`: anywhere). The engine
     /// checks them, so the backend must run the engine in this process ([`Headless`]): a running
-    /// app confines itself (`fontcraft --control PORT --automation-read-root DIR …`).
+    /// app confines itself (`glyphcraft --control PORT --automation-read-root DIR …`).
     pub fn with_roots(mut self, roots: Option<Arc<AutomationRoots>>) -> Self {
         self.roots = roots;
         self
@@ -231,7 +231,7 @@ impl Server {
             self.pending.push(json!({
                 "jsonrpc": "2.0",
                 "method": "notifications/message",
-                "params": {"level": level.as_str(), "logger": "fontcraft", "data": data},
+                "params": {"level": level.as_str(), "logger": "glyphcraft", "data": data},
             }));
         }
     }
@@ -325,7 +325,7 @@ impl Server {
                 let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
                 let version = PROTOCOL_VERSIONS.iter().find(|v| **v == asked).or(PROTOCOL_VERSIONS.first()).copied().unwrap_or("2025-06-18");
                 let mut instructions = format!(
-                    "FontCraft font editor ({}). Every action is a command: call list_commands, then run_command. Prompts walk through common workflows; resources read one glyph, command, custom parameter or feature.",
+                    "GlyphCraft font editor ({}). Every action is a command: call list_commands, then run_command. Prompts walk through common workflows; resources read one glyph, command, custom parameter or feature.",
                     self.backend.describe()
                 );
                 if let Some(restricted) = self.policy.describe() {
@@ -345,7 +345,7 @@ impl Server {
                 Ok(json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {}, "prompts": {}, "resources": {"subscribe": true}, "logging": {}, "completions": {}},
-                    "serverInfo": {"name": "fontcraft", "version": env!("CARGO_PKG_VERSION")},
+                    "serverInfo": {"name": "glyphcraft", "version": env!("CARGO_PKG_VERSION")},
                     "instructions": instructions,
                 }))
             }
@@ -581,7 +581,7 @@ mod tests {
             assert_eq!(r["result"]["protocolVersion"], PROTOCOL_VERSIONS[0]);
         }
         let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {}}));
-        assert_eq!(r["result"]["serverInfo"]["name"], "fontcraft");
+        assert_eq!(r["result"]["serverInfo"]["name"], "glyphcraft");
         assert!(s.handle_line(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).is_none());
         assert_eq!(ask(&mut s, json!({"jsonrpc": "2.0", "id": 3, "method": "ping"}))["result"], json!({}));
     }
@@ -712,7 +712,7 @@ mod tests {
 
     /// A fresh folder holding `in` (the read root), `out` (the write root) and `outside`.
     fn roots(name: &str) -> (std::path::PathBuf, Option<Arc<AutomationRoots>>) {
-        let dir = std::env::temp_dir().join(format!("fontcraft-mcp-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-mcp-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for d in ["in", "out", "outside"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
@@ -733,21 +733,21 @@ mod tests {
     fn reads_stay_in_the_read_root_and_writes_in_the_write_root() {
         let (dir, roots) = roots("roots");
         let mut setup = Headless::with_document();
-        setup.execute("file.saveAs", &json!({"path": at(&dir, "outside/A.fontcraft")})).unwrap();
-        setup.execute("file.saveAs", &json!({"path": at(&dir, "in/A.fontcraft")})).unwrap();
+        setup.execute("file.saveAs", &json!({"path": at(&dir, "outside/A.glyphcraft")})).unwrap();
+        setup.execute("file.saveAs", &json!({"path": at(&dir, "in/A.glyphcraft")})).unwrap();
         let mut s = confined(Headless::with_document(), &roots);
         let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}));
         assert!(r["result"]["instructions"].as_str().unwrap_or("").contains("files are confined: read root"), "{r}");
-        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.saveAs", "params": {"path": at(&dir, "outside/x.fontcraft")}}));
+        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.saveAs", "params": {"path": at(&dir, "outside/x.glyphcraft")}}));
         assert!(is_error && text.contains("automation path rejected: outside the write root"), "{text}");
-        assert!(!dir.join("outside/x.fontcraft").exists());
-        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.saveAs", "params": {"path": at(&dir, "out/x.fontcraft")}}));
-        assert!(!is_error && dir.join("out/x.fontcraft").exists(), "{text}");
+        assert!(!dir.join("outside/x.glyphcraft").exists());
+        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.saveAs", "params": {"path": at(&dir, "out/x.glyphcraft")}}));
+        assert!(!is_error && dir.join("out/x.glyphcraft").exists(), "{text}");
         let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.save", "params": {"force": true}}));
         assert!(!is_error, "the document's own file is inside the write root: {text}");
-        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.open", "params": {"path": at(&dir, "outside/A.fontcraft")}}));
+        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.open", "params": {"path": at(&dir, "outside/A.glyphcraft")}}));
         assert!(is_error && text.contains("outside the read root"), "{text}");
-        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.open", "params": {"path": at(&dir, "in/A.fontcraft")}}));
+        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.open", "params": {"path": at(&dir, "in/A.glyphcraft")}}));
         assert!(!is_error, "{text}");
         // Its own file lies in the read root, where nothing may be written.
         let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.save", "params": {"force": true}}));
@@ -764,7 +764,7 @@ mod tests {
         let (dir, _) = roots("read-alone");
         let roots = AutomationRoots::new(Some(&dir.join("in")), None).unwrap();
         let mut s = confined(Headless::with_document(), &roots);
-        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.saveAs", "params": {"path": at(&dir, "in/x.fontcraft")}}));
+        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.saveAs", "params": {"path": at(&dir, "in/x.glyphcraft")}}));
         assert!(is_error && text.contains("write authority is absent"), "{text}");
         // Without a path, an export still returns the bytes.
         let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.exportStatic", "params": {"timestamp": 0}}));
@@ -776,7 +776,7 @@ mod tests {
     fn without_roots_nothing_is_confined() {
         let (dir, _) = roots("unconfined");
         let mut s = server();
-        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.saveAs", "params": {"path": at(&dir, "outside/x.fontcraft")}}));
+        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "file.saveAs", "params": {"path": at(&dir, "outside/x.glyphcraft")}}));
         assert!(!is_error, "{text}");
         let (_, text) = tool(&mut s, "run_command", json!({"command": "script.run", "params": {"macro": "missing"}}));
         assert!(!text.contains("automation roots"), "macros are admitted: {text}");
@@ -817,10 +817,10 @@ mod tests {
 
         // A project whose stored file and destination lie outside the roots; a copy in the read root.
         let mut h = Headless::with_document();
-        let stored = dir.join("outside/p.fontcraftproject");
+        let stored = dir.join("outside/p.glyphcraftproject");
         h.execute("file.newProject", &json!({})).unwrap();
         h.execute("project.setExportDestination", &json!({"folder": out("fonts")})).unwrap();
-        h.execute("project.save", &json!({"path": at(&dir, "in/q.fontcraftproject")})).unwrap();
+        h.execute("project.save", &json!({"path": at(&dir, "in/q.glyphcraftproject")})).unwrap();
         h.execute("project.save", &json!({"path": stored})).unwrap();
         std::fs::remove_file(&stored).unwrap();
         let mut s = confined(h, &roots);
@@ -831,7 +831,7 @@ mod tests {
         assert!(is_error && text.contains("export destination"), "{text}");
         // A project opened earlier in the same batch is checked when the export step runs.
         let batch = json!({"steps": [
-            {"command": "project.open", "params": {"path": at(&dir, "in/q.fontcraftproject")}},
+            {"command": "project.open", "params": {"path": at(&dir, "in/q.glyphcraftproject")}},
             {"command": "project.export", "params": {}}
         ]});
         let (is_error, text) = tool(&mut s, "run_command", json!({"command": "command.batch", "params": batch}));
@@ -857,13 +857,14 @@ mod tests {
 
         // A project inside the read root whose linked font lies outside it.
         let mut h = Headless::with_document();
-        let font = dir.join("outside/f.fontcraft");
+        let font = dir.join("outside/f.glyphcraft");
         h.execute("file.saveAs", &json!({"path": font})).unwrap();
         h.execute("file.newProject", &json!({})).unwrap();
         h.execute("project.linkFont", &json!({"font": font})).unwrap();
-        h.execute("project.save", &json!({"path": at(&dir, "in/p.fontcraftproject")})).unwrap();
+        h.execute("project.save", &json!({"path": at(&dir, "in/p.glyphcraftproject")})).unwrap();
         let mut s = confined(h, &roots);
-        let (is_error, text) = tool(&mut s, "run_command", json!({"command": "project.open", "params": {"path": at(&dir, "in/p.fontcraftproject")}}));
+        let (is_error, text) =
+            tool(&mut s, "run_command", json!({"command": "project.open", "params": {"path": at(&dir, "in/p.glyphcraftproject")}}));
         assert!(is_error && text.contains("linked font") && text.contains("outside the read root"), "{text}");
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -922,25 +923,25 @@ mod tests {
             "run_command",
             json!({"command": "path.addPath", "params": {"glyph": "agent", "nodes": [{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 50, "y": 80}]}}),
         );
-        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": "fontcraft://glyph/agent"}}));
+        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": "glyphcraft://glyph/agent"}}));
         let content = &r["result"]["contents"][0];
-        assert_eq!(content["uri"], "fontcraft://glyph/agent");
+        assert_eq!(content["uri"], "glyphcraft://glyph/agent");
         let body: Value = serde_json::from_str(content["text"].as_str().unwrap()).unwrap();
         assert_eq!(body["glyph"]["name"], "agent");
         assert_eq!(body["layers"][0]["shapes"].as_array().map(Vec::len), Some(1));
 
-        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": {"uri": "fontcraft://glyph/missing"}}));
+        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": {"uri": "glyphcraft://glyph/missing"}}));
         assert_eq!(r["error"]["code"].as_i64(), Some(RESOURCE_NOT_FOUND));
-        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "fontcraft://command/glyph.newGlyph"}}));
+        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "glyphcraft://command/glyph.newGlyph"}}));
         assert!(r["result"]["contents"][0]["text"].as_str().unwrap().contains("glyph.newGlyph"));
-        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "fontcraft://document"}}));
+        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "glyphcraft://document"}}));
         assert!(r["result"]["contents"][0]["text"].as_str().unwrap().contains("documents"));
         let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 5, "method": "resources/templates/list"}));
         assert_eq!(r["result"]["resourceTemplates"].as_array().map(Vec::len), Some(4));
 
         // A refused query refuses the resource too.
         let mut s = restricted(Policy::unrestricted().deny("glyph.*").unwrap());
-        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 6, "method": "resources/read", "params": {"uri": "fontcraft://glyph/A"}}));
+        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 6, "method": "resources/read", "params": {"uri": "glyphcraft://glyph/A"}}));
         assert_eq!(r["error"]["code"].as_i64(), Some(RESOURCE_NOT_FOUND));
     }
 
@@ -956,16 +957,16 @@ mod tests {
                 json!({"jsonrpc": "2.0", "id": 1, "method": "completion/complete", "params": {"ref": reference, "argument": {"name": name, "value": value}}}),
             )
         };
-        let r = complete(&mut s, json!({"type": "ref/resource", "uri": "fontcraft://glyph/{name}"}), "name", "AG");
+        let r = complete(&mut s, json!({"type": "ref/resource", "uri": "glyphcraft://glyph/{name}"}), "name", "AG");
         assert_eq!(r["result"]["completion"]["values"], json!(["agent", "agent.alt"]));
         assert_eq!(r["result"]["completion"]["hasMore"], false);
         let r = complete(&mut s, json!({"type": "ref/prompt", "name": "build_accented_glyphs"}), "glyphs", "aacute agent.");
         assert_eq!(r["result"]["completion"]["values"], json!(["aacute agent.alt"]));
-        let r = complete(&mut s, json!({"type": "ref/resource", "uri": "fontcraft://command/{id}"}), "id", "glyph.newG");
+        let r = complete(&mut s, json!({"type": "ref/resource", "uri": "glyphcraft://command/{id}"}), "id", "glyph.newG");
         assert_eq!(r["result"]["completion"]["values"], json!(["glyph.newGlyph"]));
         let r = complete(&mut s, json!({"type": "ref/prompt", "name": "kern_pair_list"}), "pairs", "A");
         assert_eq!(r["result"]["completion"]["total"], 0);
-        let r = complete(&mut s, json!({"type": "ref/resource", "uri": "fontcraft://nope/{x}"}), "x", "");
+        let r = complete(&mut s, json!({"type": "ref/resource", "uri": "glyphcraft://nope/{x}"}), "x", "");
         assert_eq!(r["error"]["code"].as_i64(), Some(INVALID_PARAMS));
     }
 }

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Compare FontCraft's TrueType autohinter with ttfautohint over the corpus.
+"""Compare GlyphCraft's TrueType autohinter with ttfautohint over the corpus.
 
 Oracle: ttfautohint (the program in the `ttfautohint-py` package, run as a black box on
-FontCraft's own unhinted build) and FreeType's bytecode interpreter (`freetype-py`), which hints
+GlyphCraft's own unhinted build) and FreeType's bytecode interpreter (`freetype-py`), which hints
 both fonts. Needs a Python with ttfautohint-py, freetype-py and fonttools:
 
     uv venv ENV && uv pip install --python ENV/bin/python ttfautohint-py freetype-py fonttools
     ENV/bin/python -I crates/hinting/crosscheck/tt_autohint.py \
-        --cli target/release/fontcraft-cli --corpus corpus --out DIR
+        --cli target/release/glyphcraft-cli --corpus corpus --out DIR
 
 Every source of the corpus is built as a static TrueType font (the first instance, or the one
 `INSTANCE` names), unhinted and with Autohint on. Sources that build the same outlines count
@@ -23,9 +23,9 @@ and in total:
     ttfautohint's within 1/16 pixel;
   * the size of the hinted font against ttfautohint's.
 
-`--runs` repeats it with the TTFAutohint options that FontCraft and ttfautohint are both given
+`--runs` repeats it with the TTFAutohint options that GlyphCraft and ttfautohint are both given
 (`RUNS`); `--reference FONT...` hints unhinted TrueType fonts with ttfautohint alone, for a check
-of the script without a FontCraft build.
+of the script without a GlyphCraft build.
 """
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ def run_cli(cli: Path, source: Path, steps: list[tuple[str, dict]]) -> tuple[lis
 
 
 def build(cli: Path, source: Path, options: str, out: Path) -> dict:
-    """FontCraft's unhinted and autohinted fonts of `source`, or why there are none."""
+    """GlyphCraft's unhinted and autohinted fonts of `source`, or why there are none."""
     instance = next((name for end, name in INSTANCE if str(source).endswith(end)), None)
     out.mkdir(parents=True, exist_ok=True)
     common = {"formats": ["ttf"], "timestamp": 0, "versionStamp": False, "instances": [instance] if instance else True}
@@ -413,7 +413,7 @@ def reference(args, fonts: list[Path]) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--cli", type=Path, default=Path("target/release/fontcraft-cli"))
+    ap.add_argument("--cli", type=Path, default=Path("target/release/glyphcraft-cli"))
     ap.add_argument("--corpus", type=Path, default=Path("corpus"))
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--ttfautohint", type=Path)

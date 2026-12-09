@@ -10,16 +10,16 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::{Family, Font, Master, MetricDef, MetricValue};
-use fontcraft_plist::{Array, Num, Value};
+use glyphcraft_model::{Family, Font, Master, MetricDef, MetricValue};
+use glyphcraft_plist::{Array, Num, Value};
 
 /// 2^63: the largest 64-bit integer plus one, as the format writes a metric without a value.
 const UNSET: f64 = 9_223_372_036_854_775_808.0;
 /// The native entry of a master's extra data that holds its `metricValues` as written, when some
 /// of them have no value.
-pub(crate) const METRIC_VALUES: &str = "com.fontcraft.unsetMetricValues";
+pub(crate) const METRIC_VALUES: &str = "com.glyphcraft.unsetMetricValues";
 /// The native entry beside it: which metric each of them was read for ([`metric_ids`]).
-const METRIC_IDS: &str = "com.fontcraft.unsetMetricIds";
+const METRIC_IDS: &str = "com.glyphcraft.unsetMetricIds";
 /// The id of a master made for a file whose layers name none.
 const MASTER_ID: &str = "m01";
 /// Most warnings about one file's glyphs.
@@ -149,7 +149,7 @@ fn renumber_layers(font: &mut Font, warnings: &mut Vec<String>) {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::metric;
+    use glyphcraft_model::metric;
 
     use super::*;
     use crate::{read_reporting, write};

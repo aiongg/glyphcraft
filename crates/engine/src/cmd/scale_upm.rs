@@ -1,5 +1,5 @@
 //! `font.info.scaleToUnitsPerEm`: the whole font scaled to a new units-per-em through
-//! `fontcraft_fontinfo::scale`, one undo step. Typing a new value with `font.info.set` changes
+//! `glyphcraft_fontinfo::scale`, one undo step. Typing a new value with `font.info.set` changes
 //! the units per em alone; the two together make the resize trick (`fontInfo.unitsPerEm.resizeTrick`).
 //!
 //! Glyphs linked by an Import Font parameter are locked (`crate::linked`), and a locked glyph's
@@ -7,7 +7,7 @@
 //! holds for adding, duplicating and removing masters, which add or take layers of every glyph.
 //! Removing the Import Font parameter, or unlocking the linked glyphs, lifts the refusal.
 
-use fontcraft_model::UPM_RANGE;
+use glyphcraft_model::UPM_RANGE;
 use serde_json::{Value, json};
 
 use super::*;
@@ -32,7 +32,7 @@ fn scale_to_upm(s: &mut Session, p: &Value) -> Result<Value> {
     let upm = u16::try_from(upm).map_err(|_| p.bad(format!("`unitsPerEm` must be from {} to {}", UPM_RANGE.start(), UPM_RANGE.end())))?;
     let previous = s.font()?.units_per_em;
     s.edit("Scale Font to Units per Em", |font| {
-        *font = fontcraft_fontinfo::scale::scale_font(font, upm).map_err(|e| p.bad(e.to_string()))?;
+        *font = glyphcraft_fontinfo::scale::scale_font(font, upm).map_err(|e| p.bad(e.to_string()))?;
         Ok(())
     })?;
     Ok(json!({ "unitsPerEm": upm, "previous": previous }))
@@ -42,8 +42,8 @@ fn scale_to_upm(s: &mut Session, p: &Value) -> Result<Value> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::plist::{Number, Value as PValue};
-    use fontcraft_model::{
+    use glyphcraft_model::plist::{Number, Value as PValue};
+    use glyphcraft_model::{
         AlignmentZone, Anchor, Background, Component, Guide, Hint, KernFirst, KernTable, Kerning, LayerInfo, MasterKerning, Param, Path, Rare, Shape,
         StemDef, Transform,
     };
@@ -67,17 +67,17 @@ mod tests {
                 let l = g.layer_mut("m01").unwrap();
                 l.shapes.push(Shape::Path(Path::rect(15.0, 0.0, 333.0, 701.0)));
                 l.anchors.push(Anchor::new("top", 301.0, 701.0));
-                let mut place = fontcraft_model::plist::Dict::new();
+                let mut place = glyphcraft_model::plist::Dict::new();
                 place.insert(
                     "place",
-                    PValue::Array(fontcraft_model::plist::Array {
+                    PValue::Array(glyphcraft_model::plist::Array {
                         items: vec![PValue::Number(Number::int(120)), PValue::Number(Number::int(-21))],
                         ..Default::default()
                     }),
                 );
                 l.info = Rare::new(LayerInfo {
                     guides: vec![Guide { x: 11.0, y: 250.0, angle: 90.0, ..Default::default() }],
-                    hints: vec![Hint { family: fontcraft_model::Family::Glyphs, value: PValue::Dict(place) }],
+                    hints: vec![Hint { family: glyphcraft_model::Family::Glyphs, value: PValue::Dict(place) }],
                     background: Some(Background { shapes: vec![Shape::Path(Path::rect(1.0, 3.0, 5.0, 7.0))], ..Default::default() }),
                     ..Default::default()
                 });
@@ -93,7 +93,7 @@ mod tests {
                 let mut c = Component::new("A", 13.0, -9.0);
                 c.transform = Transform::Decomposed { pos: (13.0, -9.0), scale: (0.75, 0.5), angle: 10.0, slant: (0.0, 0.0) };
                 // Kept where it is: automatic alignment would place it at the origin.
-                c.info.alignment = fontcraft_model::Alignment::Disabled;
+                c.info.alignment = glyphcraft_model::Alignment::Disabled;
                 l.shapes.push(Shape::Component(c));
             }
             font.stems = Arc::new(vec![StemDef { name: "Stem".into(), ..Default::default() }]);

@@ -1,6 +1,6 @@
 # Module templates
 
-One Rust crate for each kind of FontCraft module. Each crate builds on its own; copy the folder
+One Rust crate for each kind of GlyphCraft module. Each crate builds on its own; copy the folder
 of the kind you need and start from there.
 
 | Folder | Kind | What the example does |
@@ -25,17 +25,17 @@ rustup target add wasm32-unknown-unknown
 cd examples/module-template/filter
 cargo test                                               # the logic, on your own machine
 cargo build --release --target wasm32-unknown-unknown
-# → target/wasm32-unknown-unknown/release/fontcraft_filter_template.wasm
+# → target/wasm32-unknown-unknown/release/glyphcraft_filter_template.wasm
 ```
 
-Build for `wasm32-unknown-unknown`, not a WASI target: FontCraft gives modules no imports, and a
+Build for `wasm32-unknown-unknown`, not a WASI target: GlyphCraft gives modules no imports, and a
 module that imports anything is refused.
 
 ## Try it
 
 ```sh
-fontcraft-cli run --in MyFont.glyphs \
-  --cmd plugin.installFromFile --params '{"path": "target/wasm32-unknown-unknown/release/fontcraft_filter_template.wasm"}' \
+glyphcraft-cli run --in MyFont.glyphs \
+  --cmd plugin.installFromFile --params '{"path": "target/wasm32-unknown-unknown/release/glyphcraft_filter_template.wasm"}' \
   --cmd plugin.runFilter --params '{"id": "org.example.shift", "glyphs": ["A"], "params": {"dx": 20}}' \
   --save Shifted.glyphs
 ```

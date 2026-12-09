@@ -1,15 +1,15 @@
 //! Editing quadratic outlines (M3.54): smooth ends of one-handle segments, deleting, copying, Fit Curve's refusal, and
 //! the corpus measure.
 //!
-//! `cargo test --release -p fontcraft-engine --test engine quadratic_edit:: -- --ignored --nocapture`.
-//! `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
+//! `cargo test --release -p glyphcraft-engine --test engine quadratic_edit:: -- --ignored --nocapture`.
+//! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path as FilePath, PathBuf};
 
-use fontcraft_engine::Session;
-use fontcraft_model::{NodeKind, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_model::{NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -90,7 +90,7 @@ fn an_implied_node_moves_with_its_two_handles() {
     let implied = path(&s).implied_nodes();
     assert_eq!(implied.iter().map(|((a, b), p)| (*a, *b, p.x, p.y)).collect::<Vec<_>>(), [(1, 2, 50.0, 150.0), (2, 3, 150.0, 150.0)]);
     run(&mut s, "selection.move", json!({"glyph": "A", "points": [[0, 1], [0, 2]], "dx": 10, "dy": 5}));
-    assert_eq!(path(&s).implied_nodes()[0].1, fontcraft_geom::Point::new(60.0, 155.0));
+    assert_eq!(path(&s).implied_nodes()[0].1, glyphcraft_geom::Point::new(60.0, 155.0));
     assert_eq!((xy(&s)[0], xy(&s)[3], xy(&s)[4]), ((0.0, 0.0), (200.0, 100.0), (200.0, 0.0)));
 
     let blob = session(json!([off(0, 0), off(100, 0), off(100, 100), off(0, 100)]), true);
@@ -162,7 +162,7 @@ fn kink(path: &Path, k: usize) -> Option<f64> {
 #[ignore = "reads the corpus"]
 fn random_moves_of_quadratic_outlines_keep_types_and_smooth_nodes() {
     let root =
-        std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus")), PathBuf::from);
+        std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus")), PathBuf::from);
     let mut list = Vec::new();
     sources(&root, &mut list);
     list.sort();

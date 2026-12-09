@@ -19,8 +19,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_fontinfo::{MAX_PARAMS_PER_SCOPE, MAX_PROJECT_INSTANCES, target};
-use fontcraft_model::{Font, Instance};
+use glyphcraft_fontinfo::{MAX_PARAMS_PER_SCOPE, MAX_PROJECT_INSTANCES, target};
+use glyphcraft_model::{Font, Instance};
 use serde_json::{Map, json};
 
 use super::*;
@@ -139,7 +139,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save Project",
             [],
             None,
-            "{project?: id|path|title, path?: path} write the project to its file, or to path (ending in .fontcraftproject), which then becomes its file. The font link and the destination are stored relative to the project's folder where the two share a folder, else absolute. The file is written atomically; the linked font is not written → {project, path, bytes}",
+            "{project?: id|path|title, path?: path} write the project to its file, or to path (ending in .glyphcraftproject), which then becomes its file. The font link and the destination are stored relative to the project's folder where the two share a folder, else absolute. The file is written atomically; the linked font is not written → {project, path, bytes}",
             has_project,
             save_project
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -178,7 +178,7 @@ fn project_index(s: &Session, p: &Params) -> Result<usize> {
 /// A file-path parameter, made absolute.
 fn path_param(p: &Params, key: &str) -> Result<PathBuf> {
     let text = p.str(key)?;
-    fontcraft_format::project::check_path(&format!("`{key}`"), text).map_err(|m| p.bad(m))?;
+    glyphcraft_format::project::check_path(&format!("`{key}`"), text).map_err(|m| p.bad(m))?;
     Ok(crate::project::absolute(Path::new(text)))
 }
 
@@ -558,8 +558,8 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
     use super::compile::{self, Dest, Pick, Report, Request, Sink};
     use super::compile_select::{self, VariablePick};
     use super::export_check::{Build, Subject};
-    use fontcraft_compile::var::{VarFlavour, names::variable_names};
-    use fontcraft_compile::{AssetsRef, DataRef, Flavour, Options};
+    use glyphcraft_compile::var::{VarFlavour, names::variable_names};
+    use glyphcraft_compile::{AssetsRef, DataRef, Flavour, Options};
 
     let p = Params::new("project.export", v)?;
     let i = project_index(s, &p)?;
@@ -612,7 +612,7 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
     // Only the project's own instances: a project without one exports nothing, not a master.
     let jobs: Vec<compile::Job> = compile::jobs(&font, &Pick::Exportable, false, &p)?.into_iter().filter(|j| j.source == "instance").collect();
     let mut settings: Vec<VariablePick> = Vec::new();
-    for k in fontcraft_interp::designspace::variable_settings(&font) {
+    for k in glyphcraft_interp::designspace::variable_settings(&font) {
         let Some(setting) = font.instances.get(k).filter(|setting| setting.exports) else { continue };
         let stem = variable_names(&font, Some(k))?.file_stem;
         settings.push(VariablePick { setting: Some(k), label: setting.name.clone(), stem });
@@ -768,7 +768,7 @@ pub(super) fn open_project(_: &mut Session, _: &Value) -> Result<Value> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn save_project(s: &mut Session, v: &Value) -> Result<Value> {
-    use fontcraft_format::project::PROJECT_EXTENSION;
+    use glyphcraft_format::project::PROJECT_EXTENSION;
 
     let p = Params::new("project.save", v)?;
     let i = project_index(s, &p)?;
@@ -787,8 +787,8 @@ fn save_project(s: &mut Session, v: &Value) -> Result<Value> {
     if doc.data.font.as_deref() == Some(path.as_path()) {
         return Err(p.bad("`path` is the linked font: a project never writes its font"));
     }
-    let bytes = fontcraft_format::project::save_project(&crate::project::to_stored(&doc.data, Some(&path)))?;
-    fontcraft_format::write_atomic(&path, &bytes)?;
+    let bytes = glyphcraft_format::project::save_project(&crate::project::to_stored(&doc.data, Some(&path)))?;
+    glyphcraft_format::write_atomic(&path, &bytes)?;
     s.project_saved(i, path.clone())?;
     let mut out = Map::new();
     out.insert("path".into(), json!(path.to_string_lossy()));

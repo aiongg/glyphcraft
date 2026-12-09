@@ -12,8 +12,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_model::{Background, Extra, Family, Font, Glyph, Guide, Layer, Shape};
-use fontcraft_plist::Value;
+use glyphcraft_model::{Background, Extra, Family, Font, Glyph, Guide, Layer, Shape};
+use glyphcraft_plist::Value;
 
 use crate::LAYOUT_KEY;
 
@@ -191,7 +191,7 @@ fn background_extras(b: &mut Background, f: &mut dyn FnMut(&mut Extra)) {
     }
 }
 
-fn shapes(shapes: &mut [Shape], anchors: &mut [fontcraft_model::Anchor], f: &mut dyn FnMut(&mut Extra)) {
+fn shapes(shapes: &mut [Shape], anchors: &mut [glyphcraft_model::Anchor], f: &mut dyn FnMut(&mut Extra)) {
     for s in shapes {
         match s {
             Shape::Path(p) => {

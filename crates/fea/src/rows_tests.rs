@@ -171,7 +171,7 @@ fn fea_glyph_name_vs_range() {
 
 #[test]
 fn fea_cid_gap() {
-    // FontCraft's glyph orders are by name, so a CID never names a glyph.
+    // GlyphCraft's glyph orders are by name, so a CID never names a glyph.
     fails("feature ss01 { sub \\1 by a; } ss01;");
 }
 
@@ -1613,7 +1613,7 @@ fn doubling_includes_after_any_byte_are_refused() {
 
 #[test]
 fn doubling_includes_read_from_disk_are_refused() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-fea-disk-bomb-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-fea-disk-bomb-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for i in 0..40 {
         let next = i + 1;
@@ -1629,7 +1629,7 @@ fn doubling_includes_read_from_disk_are_refused() {
 #[cfg(unix)]
 #[test]
 fn includes_that_make_new_paths_through_a_folder_link_stop() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-fea-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-fea-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::os::unix::fs::symlink(&dir, dir.join("loop")).unwrap();
@@ -1642,7 +1642,7 @@ fn includes_that_make_new_paths_through_a_folder_link_stop() {
 
 #[test]
 fn an_included_file_is_read_from_the_source_folder() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-fea-read-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-fea-read-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("features")).unwrap();
     std::fs::write(dir.join("features/shared.fea"), "feature liga { sub f i by f_i; } liga;").unwrap();
     let f = VirtualFiles::new("Font.ufo/features.fea", "include(../features/shared.fea);").unwrap().with_include_dir(dir.clone());
@@ -1655,7 +1655,7 @@ fn an_included_file_is_read_from_the_source_folder() {
 /// include check refuses what it does not allow, with its message.
 #[test]
 fn an_include_may_climb_out_of_the_folder_unless_the_check_refuses_it() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-fea-climb-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-fea-climb-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("source")).unwrap();
     std::fs::create_dir_all(dir.join("features")).unwrap();
     std::fs::write(dir.join("features/shared.fea"), "feature liga { sub f i by f_i; } liga;").unwrap();

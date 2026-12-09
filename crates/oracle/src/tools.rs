@@ -49,8 +49,8 @@ impl Oracle {
     /// The environment variable that names the tool's path, ahead of `PATH`.
     pub fn env_var(self) -> &'static str {
         match self {
-            Oracle::Fontc => "FONTCRAFT_FONTC",
-            Oracle::Fontmake => "FONTCRAFT_FONTMAKE",
+            Oracle::Fontc => "GLYPHCRAFT_FONTC",
+            Oracle::Fontmake => "GLYPHCRAFT_FONTMAKE",
         }
     }
 
@@ -70,7 +70,7 @@ impl Oracle {
     }
 
     /// Does the tool remove overlaps when it builds a static font? fontc never does; fontmake
-    /// does by default. FontCraft's side is built the same way, and with overlaps removed the
+    /// does by default. GlyphCraft's side is built the same way, and with overlaps removed the
     /// outlines are compared by rendered coverage ([`crate::compare::Outlines::Coverage`]).
     pub fn removes_overlaps(self) -> bool {
         self == Oracle::Fontmake
@@ -148,11 +148,11 @@ pub fn locate(oracle: Oracle, explicit: Option<&Path>) -> Option<PathBuf> {
     oracle.home_locations().iter().map(|rel| home.join(rel)).find(|p| p.is_file())
 }
 
-/// What FontCraft read from the source, for choosing among a tool's outputs.
+/// What GlyphCraft read from the source, for choosing among a tool's outputs.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hint {
     pub family: String,
-    /// The name of the master FontCraft compiles (its first).
+    /// The name of the master GlyphCraft compiles (its first).
     pub style: String,
 }
 
@@ -177,7 +177,7 @@ pub struct Built {
     pub path: PathBuf,
     /// The command line that was run.
     pub command: String,
-    /// How the build relates to FontCraft's (a variable font compared at its default location,
+    /// How the build relates to GlyphCraft's (a variable font compared at its default location,
     /// one master's file out of several).
     pub notes: Vec<String>,
     /// Other files of masters with the same name as the one in `path`. The name cannot tell them
@@ -210,7 +210,7 @@ fn build_as(req: &Request, features: bool) -> Result<Built, String> {
 
 fn build_fontc(req: &Request, kind: SourceKind, source: &Path, features: bool) -> Result<Built, String> {
     let mut notes = Vec::new();
-    // fontc builds a variable font from a designspace with several sources. FontCraft compiles the
+    // fontc builds a variable font from a designspace with several sources. GlyphCraft compiles the
     // first master, which is the first source: give fontc that source's UFO, a static build.
     let input = match kind {
         SourceKind::Designspace => match first_source(source) {
@@ -256,16 +256,16 @@ fn build_fontmake(req: &Request, kind: SourceKind, source: &Path) -> Result<Buil
     }
     args.push(ext.into());
     if req.flavour == Flavour::Cff {
-        // Specialised charstrings without subroutines. FontCraft subroutinises its static CFF
+        // Specialised charstrings without subroutines. GlyphCraft subroutinises its static CFF
         // exports, but the CFF glyphs are compared as drawn, so subroutines do not change the
         // result; leaving them out saves fontmake the subroutiniser's run.
         args.extend(["--optimize-cff".into(), "1".into()]);
     }
-    // Overlaps are removed, by fontmake's default backend, as FontCraft removes them for static
+    // Overlaps are removed, by fontmake's default backend, as GlyphCraft removes them for static
     // fonts; the outlines are compared by rendered coverage. Glyphs get their production names,
-    // as FontCraft's do.
+    // as GlyphCraft's do.
     if req.flavour == Flavour::TrueType {
-        // fontc and FontCraft leave out an on-curve point exactly between two off-curve points.
+        // fontc and GlyphCraft leave out an on-curve point exactly between two off-curve points.
         args.push("--drop-implied-oncurves".into());
     }
     if glyphs {
@@ -335,7 +335,7 @@ fn fontmake_args(req: &Request, kind: SourceKind, source: &Path, outputs: &[&str
     };
     let mut args: Vec<String> = vec![input_flag.into(), source.to_string_lossy().into_owned()];
     args.extend(outputs.iter().map(|s| s.to_string()));
-    // fontc and FontCraft leave out an on-curve point exactly between two off-curve points.
+    // fontc and GlyphCraft leave out an on-curve point exactly between two off-curve points.
     args.push("--drop-implied-oncurves".into());
     if matches!(kind, SourceKind::Glyphs | SourceKind::GlyphsPackage) {
         // glyphsLib writes master and instance UFOs; keep them in the work folder.
@@ -392,7 +392,7 @@ pub fn instance_file<'a>(files: &'a [PathBuf], family: &str, style: &str) -> Opt
     }
 }
 
-/// The file of the master FontCraft compiles out of fontmake's output files (sorted), with the
+/// The file of the master GlyphCraft compiles out of fontmake's output files (sorted), with the
 /// files of other masters of the same name and a note when there are several files.
 /// `first_source` is a designspace's first source, which names its master's file.
 pub(crate) fn choose_master_file(
@@ -406,7 +406,7 @@ pub(crate) fn choose_master_file(
         [only] => return Ok((only.clone(), Vec::new(), Vec::new())),
         many => many,
     };
-    // One file per master: take the one FontCraft compiles.
+    // One file per master: take the one GlyphCraft compiles.
     let mut stems = Vec::new();
     if let Some(stem) = first_source.and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())) {
         stems.push(stem);
@@ -428,7 +428,7 @@ pub(crate) fn choose_master_file(
     let names: Vec<String> = many.iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
     let found = match (found, many.first()) {
         (Some(f), _) => f,
-        // Without FontCraft's reading there is nothing to compare with: any file shows
+        // Without GlyphCraft's reading there is nothing to compare with: any file shows
         // that the build worked.
         (None, Some(first)) if hint.style.is_empty() => first,
         _ => {

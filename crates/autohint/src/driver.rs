@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_geom::BezPath;
+use glyphcraft_geom::BezPath;
 
 use crate::fddict::FdDict;
 use crate::glyph::{Dim, FlexPart, GlyphData, PeRef, Stem};
@@ -703,7 +703,7 @@ impl GlyphHinter {
 pub(crate) mod tests {
     use std::collections::BTreeMap;
 
-    use fontcraft_geom::BezPath;
+    use glyphcraft_geom::BezPath;
 
     use super::*;
     use crate::fddict::{StemSet, Zone, ZoneSet};

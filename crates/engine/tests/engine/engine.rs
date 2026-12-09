@@ -1,17 +1,17 @@
 //! Engine behaviour: the registry, undo, transactions, the M0 vertical slice.
 //!
-//! Integration tests (not unit tests) because they use `fontcraft-testkit`, which itself depends
+//! Integration tests (not unit tests) because they use `glyphcraft-testkit`, which itself depends
 //! on this crate: inside the crate its `Session` would be a different type.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use base64::Engine as _;
-use fontcraft_testkit::{Fixture, check_session, rect, snapshot, temp_dir};
+use glyphcraft_testkit::{Fixture, check_session, rect, snapshot, temp_dir};
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
 use skrifa::raw::TableProvider;
 
-use fontcraft_engine::{EngineError, Session, command_specs, find_command};
+use glyphcraft_engine::{EngineError, Session, command_specs, find_command};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"))
@@ -140,7 +140,7 @@ fn vertical_slice_new_draw_save_open_export() {
     run(&mut s, "font.info.set", json!({"values": {"versionMajor": 2, "versionMinor": 5}}));
     assert!(s.doc().unwrap().modified());
 
-    let file = dir.join("slice.fontcraft");
+    let file = dir.join("slice.glyphcraft");
     let saved = run(&mut s, "file.save", json!({"path": file.to_string_lossy()}));
     assert!(saved["bytes"].as_u64().unwrap() > 100);
     assert!(!s.doc().unwrap().modified());
@@ -230,7 +230,7 @@ fn modified_follows_the_saved_font_through_undo_and_redo() {
     run(&mut s, "edit.undo", json!({}));
     assert!(!s.doc().unwrap().modified(), "undoing back to the starting font");
     run(&mut s, "edit.redo", json!({}));
-    run(&mut s, "file.save", json!({"path": dir.join("a.fontcraft").to_string_lossy()}));
+    run(&mut s, "file.save", json!({"path": dir.join("a.glyphcraft").to_string_lossy()}));
     assert!(!s.doc().unwrap().modified());
     run(&mut s, "edit.undo", json!({}));
     assert!(s.doc().unwrap().modified(), "the file holds the glyph, the document no longer does");
@@ -371,7 +371,7 @@ fn a_batch_inside_a_batch_belongs_to_the_outer_one() {
 fn documents_are_activated_by_index_and_a_file_opens_once() {
     let dir = temp_dir("activate");
     let mut s = Session::with_document();
-    let path = dir.join("One.fontcraft");
+    let path = dir.join("One.glyphcraft");
     run(&mut s, "file.saveAs", json!({ "path": path }));
     run(&mut s, "file.new", json!({ "familyName": "Two" }));
     assert_eq!(s.font().unwrap().family_name, "Two");

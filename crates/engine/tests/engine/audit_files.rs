@@ -4,8 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 const OVERLAP: &str = "check.outlines.overlap";
@@ -22,7 +22,7 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-audit-files-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-files-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -57,7 +57,7 @@ fn count(doc: &Value, check: &str) -> usize {
 
 #[test]
 fn audit_fix_on_a_source_writes_a_fixed_copy_or_the_source_itself() {
-    for name in ["Font.glyphs", "Font.ufo", "Font.fontcraft"] {
+    for name in ["Font.glyphs", "Font.ufo", "Font.glyphcraft"] {
         let dir = scratch(&name.replace('.', "-"));
         let path = source(&dir, name);
         let before = tree(&dir);

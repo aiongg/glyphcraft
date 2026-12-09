@@ -1,4 +1,4 @@
-//! `font.convert` (M12.30; `fontcraft_tables::convert`).
+//! `font.convert` (M12.30; `glyphcraft_tables::convert`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web.
@@ -8,7 +8,7 @@
 //! bare CFF or CFF2 tables and to UFO, a CFF result can be made CID-keyed, and a result can be
 //! wrapped in WOFF or WOFF2. A snapshot at a design location, a glyph subset (by name, glyph id,
 //! CID or Font DICT), a GOADB and overlap removal run around the conversion
-//! (`fontcraft_tables::convert::prepare`). A UFO is the font as `file.open` reads it, written by
+//! (`glyphcraft_tables::convert::prepare`). A UFO is the font as `file.open` reads it, written by
 //! the UFO writer, as a folder or a UFOZ; an SVG font is the same font written by the SVG font
 //! writer, glyphs without a character given private-use ones. A result can have tables compiled
 //! again (`rebuildTables`) or be written for speed (`optimizeFor`); `recalcBounds` false keeps
@@ -22,16 +22,16 @@ use std::path::{Path, PathBuf};
 use std::collections::{BTreeSet, HashSet};
 
 #[cfg(not(target_arch = "wasm32"))]
-use fontcraft_format::output;
-use fontcraft_io_svg::svg_font::{SvgFontOptions, SvgGlyphNames, write_svg_font_with};
-use fontcraft_tables::convert::{
+use glyphcraft_format::output;
+use glyphcraft_io_svg::svg_font::{SvgFontOptions, SvgGlyphNames, write_svg_font_with};
+use glyphcraft_tables::convert::{
     CffWriteOptions, CharstringForm, CidCollection, ConvertOptions, ConvertTarget, Decid, FontDictFilter, GoadbUse, PostFormat, PrepareOptions,
     PsReadOptions, PsSource, QuadToCubic, RebuildTables, convert_postscript, convert_prepared, glyph_cids, postscript_name, prepare, read_postscript,
     read_postscript_with,
 };
-use fontcraft_tables::sfnt::parse_tag;
-use fontcraft_tables::ttx::{ImportOptions, import_tree};
-use fontcraft_tables::{Flavour, SfntFont, WriteOptions};
+use glyphcraft_tables::sfnt::parse_tag;
+use glyphcraft_tables::ttx::{ImportOptions, import_tree};
+use glyphcraft_tables::{Flavour, SfntFont, WriteOptions};
 use serde_json::{Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
@@ -46,7 +46,7 @@ const EPOCH_1904: i64 = 2_082_844_800;
 /// Largest GOADB file read.
 pub(super) const MAX_GOADB_BYTES: usize = 64 << 20;
 /// Most axes a location names.
-const MAX_LOCATION_AXES: usize = fontcraft_tables::limits::MAX_AXES;
+const MAX_LOCATION_AXES: usize = glyphcraft_tables::limits::MAX_AXES;
 /// Most Font DICTs a CFF table holds (an FDSelect index is one byte).
 const MAX_FONT_DICTS: usize = 256;
 /// Most items a glyph selector lists, the bound `font.dehint` and the other selectors use.
@@ -99,7 +99,7 @@ struct Converted {
 enum Output {
     File(Vec<u8>),
     /// A UFO: its files by relative path.
-    Folder(fontcraft_io_ufo::Files),
+    Folder(glyphcraft_io_ufo::Files),
 }
 
 impl Output {
@@ -201,7 +201,7 @@ fn convert_fonts(_: &mut Session, v: &Value) -> Result<Value> {
         {
             // The archive's one folder is named after the output, as UFO writers name it.
             let stem = output.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "font".into());
-            c.output = Output::File(fontcraft_io_ufo::zip::write_ufoz(files, &format!("{stem}.ufo"))?);
+            c.output = Output::File(glyphcraft_io_ufo::zip::write_ufoz(files, &format!("{stem}.ufo"))?);
         }
         staging.stage(output, &c.output, n)?;
         results.push(json!({
@@ -620,7 +620,7 @@ impl Settings {
             }
             Some(path) => {
                 let text = goadb_text(Path::new(path), MAX_GOADB_BYTES)?;
-                let goadb = fontcraft_tables::goadb::parse(text.strip_prefix('\u{feff}').unwrap_or(&text))
+                let goadb = glyphcraft_tables::goadb::parse(text.strip_prefix('\u{feff}').unwrap_or(&text))
                     .map_err(|e| p.bad(format!("`goadb` {path}: {e}")))?;
                 Some(GoadbUse {
                     goadb,
@@ -715,8 +715,8 @@ impl Settings {
             steps.location = Some(Vec::new());
         }
         let (font, mut left_behind) = prepare(font, &steps, true)?;
-        let bytes = fontcraft_tables::write(&font, &WriteOptions::default())?;
-        let mut decompiled = fontcraft_decompile::decompile(&bytes, None)?;
+        let bytes = glyphcraft_tables::write(&font, &WriteOptions::default())?;
+        let mut decompiled = glyphcraft_decompile::decompile(&bytes, None)?;
         left_behind.extend(decompiled.warnings);
         let model = &mut decompiled.font;
         let used: HashSet<u32> = model.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
@@ -749,7 +749,7 @@ impl Settings {
 fn font_file_name(p: &Params<'_>, input: &Path) -> Result<String> {
     let file = file_io::read_input(input)?;
     let font = match file.kind {
-        k if k.is_font() => fontcraft_tables::read(&file.bytes, super::dehint::face_index(p, &file.bytes)?)?,
+        k if k.is_font() => glyphcraft_tables::read(&file.bytes, super::dehint::face_index(p, &file.bytes)?)?,
         InputKind::Ttx => import_tree(SfntFont::new(Flavour::TrueType), &super::tables_import::read_dump(input)?, &ImportOptions::default())?,
         _ if PsSource::sniff(&file.bytes).is_some() => read_postscript(&file.bytes)?.font,
         _ => return Err(EngineError::Unsupported("nameBy postscript-name needs a compiled font, TTX, a Type 1 font or a bare CFF table".into())),
@@ -896,7 +896,7 @@ fn convert_one(p: &Params<'_>, input: &Path, settings: &Settings, container: Con
     let converted = match file.kind {
         k if k.is_font() => {
             let face = super::dehint::face_index(p, &file.bytes)?;
-            let font = fontcraft_tables::read(&file.bytes, face)?;
+            let font = glyphcraft_tables::read(&file.bytes, face)?;
             settings.run(p, &font)?
         }
         // TTX text is compiled as the reference compiles it without a font to merge into.
@@ -933,10 +933,11 @@ fn convert_one(p: &Params<'_>, input: &Path, settings: &Settings, container: Con
     let output = match (container, converted.output) {
         (Container::Plain, output) | (_, output @ Output::Folder(_)) => output,
         (Container::Woff, Output::File(bytes)) => Output::File(
-            fontcraft_container::woff::encode(&bytes, &fontcraft_container::Extras::default()).map_err(|e| EngineError::Io(format!("WOFF: {e}")))?,
+            glyphcraft_container::woff::encode(&bytes, &glyphcraft_container::Extras::default())
+                .map_err(|e| EngineError::Io(format!("WOFF: {e}")))?,
         ),
         (Container::Woff2, Output::File(bytes)) => Output::File(
-            fontcraft_container::woff2::encode(&bytes, &fontcraft_container::woff2::Options::default())
+            glyphcraft_container::woff2::encode(&bytes, &glyphcraft_container::woff2::Options::default())
                 .map_err(|e| EngineError::Io(format!("WOFF2: {e}")))?,
         ),
     };
@@ -951,10 +952,10 @@ fn ufo(font: &SfntFont, mut steps: PrepareOptions) -> Result<Converted> {
         steps.location = Some(Vec::new());
     }
     let (font, mut left_behind) = prepare(font, &steps, true)?;
-    let bytes = fontcraft_tables::write(&font, &WriteOptions::default())?;
-    let decompiled = fontcraft_decompile::decompile(&bytes, None)?;
+    let bytes = glyphcraft_tables::write(&font, &WriteOptions::default())?;
+    let decompiled = glyphcraft_decompile::decompile(&bytes, None)?;
     left_behind.extend(decompiled.warnings);
-    let files = fontcraft_io_ufo::ufo::write(&decompiled.font)?;
+    let files = glyphcraft_io_ufo::ufo::write(&decompiled.font)?;
     Ok(Converted { glyphs: decompiled.font.glyphs.len(), output: Output::Folder(files), left_behind, warnings: Vec::new() })
 }
 
@@ -1105,7 +1106,7 @@ impl Staging {
         for (_, aside) in asides {
             let _ = std::fs::remove_dir_all(aside);
         }
-        self.staged.iter().for_each(|s| fontcraft_format::written::record(&s.target));
+        self.staged.iter().for_each(|s| glyphcraft_format::written::record(&s.target));
         self.staged.clear();
         self.created.clear();
         Ok(())
@@ -1181,7 +1182,7 @@ fn stage(out: &Path, bytes: &[u8], n: usize) -> Result<(PathBuf, PathBuf)> {
 /// Writes a UFO's files into a new temporary folder beside `out`. An existing `out` must be a
 /// UFO (a folder with `metainfo.plist`), which the commit replaces.
 #[cfg(not(target_arch = "wasm32"))]
-fn stage_folder(out: &Path, files: &fontcraft_io_ufo::Files, n: usize) -> Result<(PathBuf, PathBuf)> {
+fn stage_folder(out: &Path, files: &glyphcraft_io_ufo::Files, n: usize) -> Result<(PathBuf, PathBuf)> {
     let io = |path: &Path, e: std::io::Error| EngineError::Io(format!("cannot write {}: {e}", path.display()));
     let target = resolved_target(out)?;
     if target.exists() && !(target.is_dir() && target.join("metainfo.plist").is_file()) {
@@ -1217,7 +1218,7 @@ mod tests {
 
     #[test]
     fn a_goadb_over_the_limit_is_refused_not_cut() {
-        let path = std::env::temp_dir().join(format!("fontcraft-goadb-limit-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("glyphcraft-goadb-limit-{}", std::process::id()));
         std::fs::write(&path, "A a\nB b\n\n").unwrap();
         assert!(goadb_text(&path, 8).is_err(), "9 bytes against a limit of 8");
         assert_eq!(goadb_text(&path, 9).unwrap(), "A a\nB b\n\n");

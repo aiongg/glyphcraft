@@ -142,7 +142,7 @@ impl DimHinter<'_> {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_geom::BezPath;
+    use glyphcraft_geom::BezPath;
 
     use crate::glyph::{Dim, FlexPart, PeRef};
     use crate::segments::tests::{assert_segs, contour, hinter, no_overlap, segments};

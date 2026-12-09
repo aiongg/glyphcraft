@@ -4,15 +4,15 @@
 
 ```sh
 cargo xtask ci                                   # the gate (see below)
-cargo test -p fontcraft-engine                   # one crate
-cargo test -p fontcraft-engine --test engine kerning_pairs::   # one module of the crate's integration tests
-cargo nextest run -p fontcraft-engine kerning_pairs::          # the same with nextest (name filter; -E 'test(/regex/)' for more)
-cargo test --profile measure -p fontcraft-oracle --features oracle --test kern -- --ignored   # speed measures and oracle runs
-cargo run -p fontcraft                           # the desktop app (docs/ui.md), with a new font
-cargo run -p fontcraft -- file.fontcraft --control 7985   # + the JSON control channel
-cargo run -p fontcraft-cli -- commands           # the command catalogue as JSON
-cargo run -p fontcraft-cli -- run --cmd glyph.newGlyph --params '{"name":"A.alt"}' --export out.ttf
-cargo run -p fontcraft-cli -- mcp --headless     # the MCP server on stdio
+cargo test -p glyphcraft-engine                   # one crate
+cargo test -p glyphcraft-engine --test engine kerning_pairs::   # one module of the crate's integration tests
+cargo nextest run -p glyphcraft-engine kerning_pairs::          # the same with nextest (name filter; -E 'test(/regex/)' for more)
+cargo test --profile measure -p glyphcraft-oracle --features oracle --test kern -- --ignored   # speed measures and oracle runs
+cargo run -p glyphcraft                           # the desktop app (docs/ui.md), with a new font
+cargo run -p glyphcraft -- file.glyphcraft --control 7985   # + the JSON control channel
+cargo run -p glyphcraft-cli -- commands           # the command catalogue as JSON
+cargo run -p glyphcraft-cli -- run --cmd glyph.newGlyph --params '{"name":"A.alt"}' --export out.ttf
+cargo run -p glyphcraft-cli -- mcp --headless     # the MCP server on stdio
 cargo xtask testfonts [--out DIR]                # synthetic test fonts as .glyphs files for the reference-app checks (default plan/local/testfonts/)
 cargo xtask glyphdata --check                    # the glyph database against fontc (runs xtask/glyphdata-oracle, its own workspace, with cargo run --manifest-path) and glyphsLib
 ```
@@ -73,8 +73,8 @@ AGENTS.md  CLAUDE.md      rules for agents (short; read first)
 README.md  ROADMAP.md     what it is; where it stands
 ASSETS.md  NOTICE         every asset's origin and licence; third-party notices
 crates/                   libraries, by layer (docs/architecture.md)
-apps/fontcraft            the desktop app: the window of crates/ui (docs/ui.md)
-apps/fontcraft-cli        the command-line tool and MCP entry point
+apps/glyphcraft            the desktop app: the window of crates/ui (docs/ui.md)
+apps/glyphcraft-cli        the command-line tool and MCP entry point
 xtask/                    the gate, the parity report, the corpus fetcher
 spec/                     the feature inventory as data
 docs/                     charter, architecture, decisions, the specification, guides
@@ -132,12 +132,12 @@ public tutorial video, set `status = "observed"` and name the video in `notes`.
 See [`control-protocol.md`](control-protocol.md). A minimal session:
 
 ```sh
-cargo run -p fontcraft -- --control 7985 &
+cargo run -p glyphcraft -- --control 7985 &
 printf '%s\n' '{"id":1,"method":"engine.execute","params":{"command":"glyph.newGlyph","params":{"name":"A.alt"}}}' | nc 127.0.0.1 7985
 ```
 
 Without a display (CI, a container), the app runs on a virtual one:
-`xvfb-run -a cargo run -p fontcraft -- --control 7985`. The control channel works the same.
+`xvfb-run -a cargo run -p glyphcraft -- --control 7985`. The control channel works the same.
 
 ## Parallel agents
 

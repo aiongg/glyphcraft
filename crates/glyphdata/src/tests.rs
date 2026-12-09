@@ -192,7 +192,7 @@ fn hostile_and_empty_inputs_are_harmless() {
 }
 
 /// The § 5 measure "first glyph-database lookup", in a process that has not loaded the tables
-/// yet. Run it alone: `cargo test -p fontcraft-glyphdata measure_first_lookup -- --ignored --nocapture`.
+/// yet. Run it alone: `cargo test -p glyphcraft-glyphdata measure_first_lookup -- --ignored --nocapture`.
 #[test]
 #[ignore = "must run alone to start cold; prints the time"]
 fn measure_first_lookup() {

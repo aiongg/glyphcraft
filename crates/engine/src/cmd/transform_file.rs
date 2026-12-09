@@ -1,4 +1,4 @@
-//! `font.transform` (M12.24; `fontcraft_tables::transform`).
+//! `font.transform` (M12.24; `glyphcraft_tables::transform`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web.
@@ -15,15 +15,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use fontcraft_tables::convert::{ConvertOptions, ConvertTarget, convert_with};
-use fontcraft_tables::rename::{RenameOptions, rename_glyphs};
-use fontcraft_tables::sfnt::tag_str;
-use fontcraft_tables::subset::{SubsetOptions, subset};
-use fontcraft_tables::transform::{
+use glyphcraft_tables::convert::{ConvertOptions, ConvertTarget, convert_with};
+use glyphcraft_tables::rename::{RenameOptions, rename_glyphs};
+use glyphcraft_tables::sfnt::tag_str;
+use glyphcraft_tables::subset::{SubsetOptions, subset};
+use glyphcraft_tables::transform::{
     GlyphKey, GlyphTableEntry, MAX_GLYPH_TABLE_BYTES, TransformOptions, TransformReport, Widths, glyph_cids, parse_glyph_table, settings_by_glyph,
     transform_with_report,
 };
-use fontcraft_tables::{TableOrder, WriteOptions};
+use glyphcraft_tables::{TableOrder, WriteOptions};
 use serde_json::{Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
@@ -71,7 +71,7 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
         _ => {}
     }
     let face = super::dehint::face_index(&p, &file.bytes)?;
-    let font = fontcraft_tables::read(&file.bytes, face)?;
+    let font = glyphcraft_tables::read(&file.bytes, face)?;
     options.glyphs = selection(&p, &font)?;
     if let Some(entries) = &table {
         options.per_glyph = Some(table_settings(&p, &font, entries)?);
@@ -89,7 +89,7 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
         report.warnings.extend(c.left_behind.into_iter().map(|l| format!("left behind by the conversion: {l}")));
         converted = true;
     }
-    let bytes = fontcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?;
+    let bytes = glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?;
     let extension = match file.kind {
         InputKind::TrueType | InputKind::Cff if !converted => None,
         _ if out.is_cff() => Some("otf"),
@@ -101,7 +101,7 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// The table holding a font's outlines.
-fn outline_tag(font: &fontcraft_tables::SfntFont) -> [u8; 4] {
+fn outline_tag(font: &glyphcraft_tables::SfntFont) -> [u8; 4] {
     if font.get(*b"CFF2").is_some() {
         *b"CFF2"
     } else if font.get(*b"CFF ").is_some() {
@@ -180,7 +180,7 @@ fn options(p: &Params<'_>) -> Result<TransformOptions> {
         Some(text) => Widths::parse(text).map_err(|e| p.bad(e.to_string()))?,
     };
     let units_per_em = p
-        .opt_int("unitsPerEm", i64::from(fontcraft_tables::limits::MIN_UNITS_PER_EM), i64::from(fontcraft_tables::limits::MAX_UNITS_PER_EM))?
+        .opt_int("unitsPerEm", i64::from(glyphcraft_tables::limits::MIN_UNITS_PER_EM), i64::from(glyphcraft_tables::limits::MAX_UNITS_PER_EM))?
         .and_then(|v| u16::try_from(v).ok());
     Ok(TransformOptions {
         matrix,
@@ -219,9 +219,9 @@ fn names(p: &Params<'_>, key: &str) -> Result<Option<Vec<String>>> {
 }
 
 /// Each glyph name of a font with its glyph id (the first glyph when names repeat).
-fn glyph_ids_by_name(sfnt: &fontcraft_tables::SfntFont) -> Result<HashMap<String, u16>> {
+fn glyph_ids_by_name(sfnt: &glyphcraft_tables::SfntFont) -> Result<HashMap<String, u16>> {
     // A WOFF, WOFF2 or collection input is looked at as the plain font of the chosen face.
-    let bytes = fontcraft_tables::write(sfnt, &WriteOptions::default())?;
+    let bytes = glyphcraft_tables::write(sfnt, &WriteOptions::default())?;
     let font = skrifa::FontRef::new(&bytes).map_err(|e| EngineError::Io(format!("the font cannot be read: {e}")))?;
     let glyph_names = skrifa::GlyphNames::new(&font);
     let mut by_name = HashMap::new();
@@ -234,7 +234,7 @@ fn glyph_ids_by_name(sfnt: &fontcraft_tables::SfntFont) -> Result<HashMap<String
 }
 
 /// The glyph ids `glyphs` and `excludeGlyphs` name; `None` when neither is given.
-fn selection(p: &Params<'_>, sfnt: &fontcraft_tables::SfntFont) -> Result<Option<BTreeSet<u16>>> {
+fn selection(p: &Params<'_>, sfnt: &glyphcraft_tables::SfntFont) -> Result<Option<BTreeSet<u16>>> {
     let include = names(p, "glyphs")?;
     let exclude = names(p, "excludeGlyphs")?;
     if include.is_none() && exclude.is_none() {
@@ -274,9 +274,9 @@ fn read_glyph_table(p: &Params<'_>) -> Result<Option<Vec<GlyphTableEntry>>> {
 /// The glyph table's settings by glyph id; glyph 0 (`.notdef`) must be listed.
 fn table_settings(
     p: &Params<'_>,
-    font: &fontcraft_tables::SfntFont,
+    font: &glyphcraft_tables::SfntFont,
     entries: &[GlyphTableEntry],
-) -> Result<BTreeMap<u16, fontcraft_tables::transform::GlyphSettings>> {
+) -> Result<BTreeMap<u16, glyphcraft_tables::transform::GlyphSettings>> {
     let by_name = glyph_ids_by_name(font)?;
     let by_cid: HashMap<u16, u16> = match glyph_cids(font)? {
         Some(cids) => cids.iter().enumerate().rev().filter_map(|(g, c)| u16::try_from(g).ok().map(|g| (*c, g))).collect(),
@@ -299,11 +299,11 @@ fn table_settings(
 /// The transformed font with only the glyphs the table lists, renamed as it says.
 fn keep_listed(
     p: &Params<'_>,
-    font: fontcraft_tables::SfntFont,
+    font: glyphcraft_tables::SfntFont,
     options: &TransformOptions,
     entries: &[GlyphTableEntry],
     report: &mut TransformReport,
-) -> Result<fontcraft_tables::SfntFont> {
+) -> Result<glyphcraft_tables::SfntFont> {
     let listed: Vec<u32> = options.per_glyph.iter().flat_map(|t| t.keys()).map(|g| u32::from(*g)).collect();
     let count =
         font.get(*b"maxp").and_then(|m| m.get(4..6)).and_then(|b| <[u8; 2]>::try_from(b).ok()).map_or(0, |b| usize::from(u16::from_be_bytes(b)));
@@ -356,11 +356,11 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, request:
     }
     let upm = o.units_per_em.ok_or_else(|| p.bad("a source takes `unitsPerEm`"))?;
     let (font, _) = crate::io::open(input, None)?;
-    if font.source.format == fontcraft_model::SourceFormat::Binary {
+    if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
     let previous = font.units_per_em;
-    let scaled = fontcraft_fontinfo::scale::scale_font(&font, upm).map_err(|e| p.bad(e.to_string()))?;
+    let scaled = glyphcraft_fontinfo::scale::scale_font(&font, upm).map_err(|e| p.bad(e.to_string()))?;
     let output = file_io::output_path(input, request, ".transformed", None)?;
     let format = SaveFormat::of_path(&output)
         .or_else(|| SaveFormat::of_source(font.source.format))

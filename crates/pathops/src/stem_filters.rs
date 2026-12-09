@@ -15,7 +15,7 @@
 //! Handles follow their nodes: a node's displacement moves the off-curve node next to it on each
 //! side; the one control point of a quadratic segment takes the mean of both ends.
 
-use fontcraft_geom::{BezPath, Line, ParamCurve, PathSeg, Point, Rect, Shape, Vec2};
+use glyphcraft_geom::{BezPath, Line, ParamCurve, PathSeg, Point, Rect, Shape, Vec2};
 
 use crate::contour::{Contour, MAX_NODES, Piece, Ring, round_to_grid};
 use crate::stems::{self, Found, Part, Side, StemDirection, StemOptions};

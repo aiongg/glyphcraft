@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_compile::{Flavour as CompileFlavour, Options, compile};
-use fontcraft_model::{Component, Font, Path, Shape};
+use glyphcraft_compile::{Flavour as CompileFlavour, Options, compile};
+use glyphcraft_model::{Component, Font, Path, Shape};
 use read_fonts::types::{GlyphId, GlyphId16, Tag as OtTag};
 use read_fonts::{FontRef, TableProvider};
 use write_fonts::tables::gsub::{Gsub, SingleSubst, SingleSubstFormat2, SubstitutionLookup, SubstitutionLookupList};
@@ -350,7 +350,7 @@ fn charstring_advances(table: &[u8], n: usize) -> Vec<f64> {
     let parsed = crate::reorder::cff::parse(table, n).unwrap();
     let (default, nominal) = parsed.widths(0);
     let (default, nominal) = (default.unwrap() as f64, nominal.unwrap() as f64);
-    let set = fontcraft_cff::subr::desubroutinize(&fontcraft_cff::subr::charstrings_of_table(table, false).unwrap()).unwrap();
+    let set = glyphcraft_cff::subr::desubroutinize(&glyphcraft_cff::subr::charstrings_of_table(table, false).unwrap()).unwrap();
     set.charstrings.iter().map(|cs| cff::width_operand(cs).unwrap().map_or(default, |(v, _)| nominal + v)).collect()
 }
 

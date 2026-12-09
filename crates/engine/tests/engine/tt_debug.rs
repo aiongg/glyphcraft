@@ -1,15 +1,15 @@
 //! `hint.tt.debugStep` and `hint.tt.suggestDeltas` (M13.52): stepping a glyph program in
-//! FontCraft's interpreter, and delta suggestions where edges pass through pixel centres.
+//! GlyphCraft's interpreter, and delta suggestions where edges pass through pixel centres.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Path, Shape};
-use fontcraft_geom::PathEl;
-use fontcraft_render::hinted::{HintedRenderer, Intent};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Path, Shape};
+use glyphcraft_geom::PathEl;
+use glyphcraft_render::hinted::{HintedRenderer, Intent};
 use serde_json::{Value, json};
 
 /// Glyph `I`: a bar 100 to 200 by 150 to 650 units, so at 10 PPM (1000 units per em) its
@@ -71,7 +71,7 @@ fn hint_tt_debug_step_runs_the_glyph_program_to_the_points_the_preview_draws() {
     assert!(end["points"].as_array().unwrap().iter().any(|p| p["touchedY"] == true), "the snapped point is touched");
 
     // The same points as the hinted preview's outline, drawn by the reference interpreter.
-    let compiled = fontcraft_engine::compile::compile_ttf(s.font().unwrap(), &Default::default()).unwrap();
+    let compiled = glyphcraft_engine::compile::compile_ttf(s.font().unwrap(), &Default::default()).unwrap();
     let gid = compiled.glyph_order.iter().position(|g| g == "I").unwrap() as u32;
     let renderer = HintedRenderer::new(Arc::from(compiled.bytes), Intent::Grayscale).unwrap();
     let outline = renderer.outline(gid, 10).unwrap();

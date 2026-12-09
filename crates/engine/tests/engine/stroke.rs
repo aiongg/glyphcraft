@@ -5,14 +5,14 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::stroke::{CAP_AXIS_KEY, layer_outline};
-use fontcraft_engine::io::{SaveFormat, open, save};
-use fontcraft_engine::model::corner::{self, CornerHint, CornerTarget};
-use fontcraft_engine::model::{Component, Dimension, Family, Layer, Node, NodeKind, Path, Shape, ShapeAttrs};
-use fontcraft_geom::{BezPath, Point, Shape as _};
-use fontcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
-use fontcraft_testkit::temp_dir;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::stroke::{CAP_AXIS_KEY, layer_outline};
+use glyphcraft_engine::io::{SaveFormat, open, save};
+use glyphcraft_engine::model::corner::{self, CornerHint, CornerTarget};
+use glyphcraft_engine::model::{Component, Dimension, Family, Layer, Node, NodeKind, Path, Shape, ShapeAttrs};
+use glyphcraft_geom::{BezPath, Point, Shape as _};
+use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -115,7 +115,7 @@ fn stroke_attributes_survive_saving() {
     let dir = temp_dir("stroke-save");
     let mut s = Session::with_document();
     add_line(&mut s, "A");
-    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": fontcraft_testkit::rect(0.0, 0.0, 50.0, 50.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 50.0, 50.0)}));
     run(
         &mut s,
         "path.setStroke",
@@ -134,7 +134,7 @@ fn stroke_attributes_survive_saving() {
 
     // The forced cap axis has no key in that format; the native file keeps it.
     run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "capEnd": "axisAligned", "capAxis": "x"}));
-    let native = dir.join("strokes.fontcraft");
+    let native = dir.join("strokes.glyphcraft");
     save(s.font().unwrap(), &native, SaveFormat::Native).unwrap();
     let (back, _) = open(&native, None).unwrap();
     let Shape::Path(p) = &back.glyph("A").unwrap().layer("m01").unwrap().shapes[0] else { panic!("not a path") };
@@ -145,7 +145,7 @@ fn stroke_attributes_survive_saving() {
 fn expand_outline_replaces_a_stroke_by_its_outline() {
     let mut s = Session::with_document();
     add_line(&mut s, "A");
-    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": fontcraft_testkit::rect(200.0, 0.0, 300.0, 100.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(200.0, 0.0, 300.0, 100.0)}));
     run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "width": 20}));
     assert!(near(area(&outline(&s, "A")), 2000.0 + 10_000.0), "the composite draws the stroke");
 
@@ -279,7 +279,7 @@ fn expand_outline_for_all_masters() {
 /// square above both. `B` is filled by `path.addPath`.
 fn masked() -> Session {
     let mut s = Session::with_document();
-    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": fontcraft_testkit::rect(0.0, 0.0, 100.0, 100.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 100.0, 100.0)}));
     s.edit("setup", |font| {
         let mut g = font.glyph_mut("A")?;
         let l = g.layer_mut("m01").unwrap();

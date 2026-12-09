@@ -282,7 +282,7 @@ pub fn render_markdown(doc: &ReportDoc) -> String {
     if !doc.profile.is_empty() {
         let _ = writeln!(out, "- Profile: {}", md(&doc.profile));
     }
-    let _ = writeln!(out, "- Tool: fontcraft {}", md(&doc.tool_version));
+    let _ = writeln!(out, "- Tool: glyphcraft {}", md(&doc.tool_version));
     let s = &doc.summary;
     out.push_str("\n| Fail | Warn | Info | Passed | Skipped |\n|---:|---:|---:|---:|---:|\n");
     let _ = writeln!(out, "| {} | {} | {} | {} | {} |", s.fail, s.warn, s.info, s.passed, s.skipped);
@@ -352,7 +352,7 @@ pub fn render_html(doc: &ReportDoc) -> String {
     if !doc.profile.is_empty() {
         let _ = write!(out, "<br>Profile: {}", html(&doc.profile));
     }
-    let _ = writeln!(out, "<br>Tool: fontcraft {}</p>", html(&doc.tool_version));
+    let _ = writeln!(out, "<br>Tool: glyphcraft {}</p>", html(&doc.tool_version));
     let s = &doc.summary;
     let _ = writeln!(
         out,

@@ -506,7 +506,7 @@ fn cross_axis_store(
     design_triples: &[(f64, f64, f64)],
     mappings: &[CrossAxisMapping],
 ) -> Result<(write_fonts::tables::variations::ItemVariationStore, DeltaSetIndexMap)> {
-    use fontcraft_geom::variation::{VariationError, VariationModel};
+    use glyphcraft_geom::variation::{VariationError, VariationModel};
     if mappings.len() > MAX_CROSS_AXIS_MAPPINGS {
         return Err(TablesError::TooLarge { what: "the cross-axis mapping count", limit: MAX_CROSS_AXIS_MAPPINGS });
     }

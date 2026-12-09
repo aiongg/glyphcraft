@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-audit"
-description = "FontCraft font audit: the check registry and the outline checks (L2)"
+name = "glyphcraft-audit"
+description = "GlyphCraft font audit: the check registry and the outline checks (L2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,9 +11,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-geom.workspace = true
-fontcraft-model.workspace = true
-fontcraft-spacing.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-spacing.workspace = true
 serde.workspace = true
 read-fonts.workspace = true
 skrifa.workspace = true

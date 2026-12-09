@@ -3,9 +3,9 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::model::Shape;
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_testkit::rect;
+use glyphcraft_engine::model::Shape;
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -157,7 +157,7 @@ fn results_are_kept_and_fixed_by_id() {
     overlapping_squares(&mut s, "A");
 
     let doc = run(&mut s, "audit.run", json!({"checks": ["check.outlines.overlap"], "glyphs": ["A"]}));
-    assert_eq!(doc["schema"], json!("fontcraft.audit/1"));
+    assert_eq!(doc["schema"], json!("glyphcraft.audit/1"));
     assert_eq!(doc["summary"]["warn"], json!(1));
     let r = &doc["results"][0];
     assert_eq!(r["id"], json!("r1"));
@@ -169,9 +169,9 @@ fn results_are_kept_and_fixed_by_id() {
     assert_eq!(r["stale"], json!(false));
 
     // Saving keeps the run.
-    let dir = std::env::temp_dir().join(format!("fontcraft-audit-kept-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-kept-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    run(&mut s, "file.save", json!({"path": dir.join("kept.fontcraft").to_string_lossy()}));
+    run(&mut s, "file.save", json!({"path": dir.join("kept.glyphcraft").to_string_lossy()}));
     assert_eq!(run(&mut s, "audit.results", json!({}))["results"][0]["id"], json!("r1"), "saving keeps the run");
     let _ = std::fs::remove_dir_all(&dir);
 
@@ -316,7 +316,7 @@ fn the_registry_is_listed_and_described() {
     let list = run(&mut s, "audit.list", json!({}));
     let checks = list["checks"].as_array().unwrap();
     let listed: Vec<&str> = checks.iter().map(|c| c["id"].as_str().unwrap()).collect();
-    let registered: Vec<&str> = fontcraft_audit::CHECKS.iter().map(|c| c.id).collect();
+    let registered: Vec<&str> = glyphcraft_audit::CHECKS.iter().map(|c| c.id).collect();
     assert_eq!(listed.len(), registered.len());
     assert!(listed.iter().all(|id| registered.contains(id)));
     let by_id = |id: &str| checks.iter().find(|c| c["id"] == id).unwrap().clone();
@@ -349,7 +349,7 @@ fn the_registry_is_listed_and_described() {
 /// byte limit before any table is inflated.
 #[test]
 fn a_woff_claiming_a_huge_font_is_refused_before_it_is_unwrapped() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-audit-woff-claim-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-woff-claim-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Claim.woff");
     let mut woff = Vec::new();
@@ -384,7 +384,7 @@ fn a_second_run_reuses_the_layer_reports_of_unchanged_glyphs() {
         }
         (results, doc["summary"].clone())
     };
-    let examined = || fontcraft_audit::layers_examined();
+    let examined = || glyphcraft_audit::layers_examined();
 
     let at = examined();
     let first = run(&mut s, "audit.run", select.clone());
@@ -436,7 +436,7 @@ fn a_changed_profile_threshold_examines_the_glyphs_again() {
         );
     };
     let select = json!({"profile": "house", "glyphs": ["A"]});
-    let examined = || fontcraft_audit::layers_examined();
+    let examined = || glyphcraft_audit::layers_examined();
 
     save(&mut s, 50.0);
     let first = run(&mut s, "audit.run", select.clone());
@@ -457,7 +457,7 @@ fn a_changed_profile_threshold_examines_the_glyphs_again() {
 /// `all` is checked for file targets too.
 #[test]
 fn a_file_target_refuses_an_all_that_is_not_a_boolean() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-audit-all-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-all-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Any.ttf");
     std::fs::write(&path, b"not a font").unwrap();

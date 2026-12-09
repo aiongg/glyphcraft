@@ -32,7 +32,7 @@
 //! Tunni lines and `Shift`+`Alt` presses on nodes to [`crate::drag_aids`], which also gives
 //! drags the lever (`Cmd`) and the points that follow a move.
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 use serde_json::{Value, json};
 
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
@@ -223,8 +223,8 @@ impl Reshape {
         let path = scene.path(shape)?;
         let seg = path.segment_ending_at(node)?;
         let curve = path.nodes.get(node).is_some_and(|n| match n.kind {
-            fontcraft_model::NodeKind::Curve => seg.handles.len() == 2,
-            fontcraft_model::NodeKind::QCurve => !seg.handles.is_empty(),
+            glyphcraft_model::NodeKind::Curve => seg.handles.len() == 2,
+            glyphcraft_model::NodeKind::QCurve => !seg.handles.is_empty(),
             _ => false,
         });
         if !curve || !t.is_finite() {

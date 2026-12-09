@@ -7,9 +7,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{AlignmentZone, Node, NodeKind, Path, Shape, StemDef};
-use fontcraft_hinting::{Edge, NodeRef, PsHint, PsHintKind, ps_hints};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{AlignmentZone, Node, NodeKind, Path, Shape, StemDef};
+use glyphcraft_hinting::{Edge, NodeRef, PsHint, PsHintKind, ps_hints};
 use serde_json::{Value, json};
 
 fn node(path: usize, node: usize) -> Edge {

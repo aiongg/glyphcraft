@@ -2,7 +2,7 @@
 //! `compile.productionNameSanitising`).
 //!
 //! With production names on, each glyph is written under its production name (the one it stores,
-//! else the glyph database's, [`fontcraft_model::Resolved::apply_glyph_data`]), made valid as
+//! else the glyph database's, [`glyphcraft_model::Resolved::apply_glyph_data`]), made valid as
 //! fontc makes it: every character outside `A-Z`, `a-z`, `0-9`, period and underscore is removed,
 //! and a name already written gets `.1`, `.2`… appended. Ported from fontc's
 //! `fontbe/src/post.rs` (Apache-2.0, see `NOTICE`). A name that still breaks the Adobe Glyph List
@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use fontcraft_model::{Resolved, ResolvedGlyph, is_ufo_family};
+use glyphcraft_model::{Resolved, ResolvedGlyph, is_ufo_family};
 
 /// Longest name the `post` table can store (a Pascal string).
 const MAX_STORED_NAME: usize = 255;

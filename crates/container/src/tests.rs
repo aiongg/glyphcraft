@@ -24,7 +24,7 @@ fn tables(truetype: bool) -> Vec<(Tag, Vec<u8>)> {
         noise.push((x >> 16) as u8);
     }
     let mut t: Vec<(Tag, Vec<u8>)> = vec![
-        (*b"name", b"FontCraft test font, FontCraft test font, FontCraft test font".repeat(4)),
+        (*b"name", b"GlyphCraft test font, GlyphCraft test font, GlyphCraft test font".repeat(4)),
         (*b"cmap", noise),
         (*b"post", vec![0, 3, 0, 0, 1, 2, 3]),
         (*b"head", head_table()),
@@ -241,7 +241,7 @@ fn outline_font(lsb: i16) -> Vec<u8> {
         (*b"hmtx", hmtx),
         (*b"loca", loca),
         (*b"glyf", glyf),
-        (*b"name", b"FontCraft".to_vec()),
+        (*b"name", b"GlyphCraft".to_vec()),
     ];
     let list: Vec<Table<'_>> = owned.iter().map(|(tag, data)| Table { tag: *tag, data }).collect();
     sfnt::assemble(sfnt::TRUETYPE, &list).unwrap()

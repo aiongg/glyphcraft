@@ -7,8 +7,8 @@
 //! code has); removed (no generator writes the entry for these glyphs); no generator (a name
 //! Update does not write). Entries Update would add that the source lacks are listed too.
 //!
-//! `cargo test -p fontcraft-features --test corpus_auto -- --ignored --nocapture` for the whole
-//! corpus; `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`),
+//! `cargo test -p glyphcraft-features --test corpus_auto -- --ignored --nocapture` for the whole
+//! corpus; `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`),
 //! `AUTO_LIST=<n>` shows more than 60 differing entries, `AUTO_MATCH=<text>` keeps the sources
 //! whose path contains the text. The test without `--ignored` checks the entries listed in
 //! [`EQUAL`].
@@ -17,13 +17,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use fontcraft_features::auto::{AutoContext, update};
-use fontcraft_features::source_map::EntryKind;
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Font, Snippet};
+use glyphcraft_features::auto::{AutoContext, update};
+use glyphcraft_features::source_map::EntryKind;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Snippet};
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 /// Every `.glyphs` file and `.glyphspackage` folder under `dir`, sorted.
@@ -52,7 +52,7 @@ fn sources(dir: &Path) -> Vec<PathBuf> {
 
 fn read(path: &Path) -> Option<Font> {
     if path.is_dir() {
-        let mut files = fontcraft_io_glyphs::Files::new();
+        let mut files = glyphcraft_io_glyphs::Files::new();
         let mut stack = vec![path.to_path_buf()];
         while let Some(d) = stack.pop() {
             for e in std::fs::read_dir(&d).ok()?.flatten() {
@@ -65,9 +65,9 @@ fn read(path: &Path) -> Option<Font> {
                 }
             }
         }
-        fontcraft_io_glyphs::read_package(&files).ok()
+        glyphcraft_io_glyphs::read_package(&files).ok()
     } else {
-        fontcraft_io_glyphs::read(&std::fs::read_to_string(path).ok()?).ok()
+        glyphcraft_io_glyphs::read(&std::fs::read_to_string(path).ok()?).ok()
     }
 }
 
@@ -112,8 +112,8 @@ struct Compared {
 fn compare(font: &Font, data: &GlyphData) -> (Vec<Compared>, Vec<(EntryKind, String)>) {
     let cx = AutoContext::from_font(font, data, None).unwrap();
     let report = update(&font.features, &cx).unwrap();
-    let known: Vec<&str> = fontcraft_features::auto::generators().iter().flat_map(|g| g.names().iter().copied()).collect();
-    let lists = |f: &fontcraft_model::Features| -> Vec<(EntryKind, Vec<Snippet>)> {
+    let known: Vec<&str> = glyphcraft_features::auto::generators().iter().flat_map(|g| g.names().iter().copied()).collect();
+    let lists = |f: &glyphcraft_model::Features| -> Vec<(EntryKind, Vec<Snippet>)> {
         vec![(EntryKind::Prefix, f.prefixes.clone()), (EntryKind::Class, f.classes.clone()), (EntryKind::Feature, f.features.clone())]
     };
     let after = lists(&report.features);

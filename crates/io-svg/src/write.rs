@@ -2,8 +2,8 @@
 
 use std::fmt::Write as _;
 
-use fontcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
-use fontcraft_model::{Component, MAX_OUTLINE_ELEMENTS, Shape};
+use glyphcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
+use glyphcraft_model::{Component, MAX_OUTLINE_ELEMENTS, Shape};
 
 use crate::SvgError;
 

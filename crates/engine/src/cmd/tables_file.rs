@@ -1,4 +1,4 @@
-//! Table actions on compiled fonts: `tables.extract`, `.add`, `.delete`, `.edit`, `.checksum`, `.reorder` and `tables.show` (M12.2; `fontcraft_tables::edit`, `fontcraft_tables::show`).
+//! Table actions on compiled fonts: `tables.extract`, `.add`, `.delete`, `.edit`, `.checksum`, `.reorder` and `tables.show` (M12.2; `glyphcraft_tables::edit`, `glyphcraft_tables::show`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web. A WOFF or WOFF2 input is unwrapped, edited and
@@ -12,11 +12,11 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_container::{Extras, woff, woff2};
-use fontcraft_tables::edit::{EditOptions, checksums, edit};
-use fontcraft_tables::sfnt::{parse_tag, tag_str};
-use fontcraft_tables::show::{ShowNode, ShowOptions, find, prune, show};
-use fontcraft_tables::{SfntFont, TableOrder, TablesError, Tag, WriteOptions};
+use glyphcraft_container::{Extras, woff, woff2};
+use glyphcraft_tables::edit::{EditOptions, checksums, edit};
+use glyphcraft_tables::sfnt::{parse_tag, tag_str};
+use glyphcraft_tables::show::{ShowNode, ShowOptions, find, prune, show};
+use glyphcraft_tables::{SfntFont, TableOrder, TablesError, Tag, WriteOptions};
 use serde_json::{Map, Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
@@ -133,13 +133,13 @@ pub(super) fn load(p: &Params<'_>, key: &str, face_key: &str) -> Result<Loaded> 
     };
     let (font, wrap) = match input.kind {
         InputKind::TrueType | InputKind::Cff => {
-            let font = fontcraft_tables::read(&input.bytes, 0)?;
+            let font = glyphcraft_tables::read(&input.bytes, 0)?;
             plain_face(p, &font)?;
             (font, Wrap::Plain)
         }
         InputKind::Woff => {
             let unwrapped = woff::decode(&input.bytes).map_err(tables_err)?;
-            let font = fontcraft_tables::read(&unwrapped.sfnt, 0)?;
+            let font = glyphcraft_tables::read(&unwrapped.sfnt, 0)?;
             plain_face(p, &font)?;
             let extras = Extras { version: Some(unwrapped.version), metadata: unwrapped.metadata, private: unwrapped.private };
             (font, Wrap::Woff(extras))
@@ -149,13 +149,13 @@ pub(super) fn load(p: &Params<'_>, key: &str, face_key: &str) -> Result<Loaded> 
             let transformed = |tag: &Tag| dir.tables.iter().any(|t| &t.tag == tag && t.transformed());
             let (transform_glyf, transform_hmtx) = (transformed(b"glyf"), transformed(b"hmtx"));
             let unwrapped = woff2::decode(&input.bytes).map_err(tables_err)?;
-            let font = fontcraft_tables::read(&unwrapped.sfnt, 0)?;
+            let font = glyphcraft_tables::read(&unwrapped.sfnt, 0)?;
             plain_face(p, &font)?;
             let extras = Extras { version: Some(unwrapped.version), metadata: unwrapped.metadata, private: unwrapped.private };
             (font, Wrap::Woff2(woff2::Options { transform_glyf, transform_hmtx, extras }))
         }
         InputKind::Collection => {
-            let fonts = fontcraft_tables::collection::unpack(&input.bytes)?;
+            let fonts = glyphcraft_tables::collection::unpack(&input.bytes)?;
             let index = member(p, face_key, &fonts)?;
             let font = fonts.get(index).cloned().ok_or_else(|| p.bad(format!("the collection has no font number {index}")))?;
             (font, Wrap::Collection(fonts, index))
@@ -208,13 +208,13 @@ pub(super) fn postscript_name(font: &SfntFont) -> Option<String> {
 /// The bytes of `font` stored as `wrap` says.
 pub(super) fn save(wrap: &Wrap, font: &SfntFont, order: TableOrder) -> Result<Vec<u8>> {
     match wrap {
-        Wrap::Plain => Ok(fontcraft_tables::write(font, &WriteOptions { order })?),
+        Wrap::Plain => Ok(glyphcraft_tables::write(font, &WriteOptions { order })?),
         Wrap::Woff(extras) => {
-            let sfnt = fontcraft_tables::write(font, &WriteOptions { order })?;
+            let sfnt = glyphcraft_tables::write(font, &WriteOptions { order })?;
             woff::encode(&sfnt, extras).map_err(tables_err)
         }
         Wrap::Woff2(options) => {
-            let sfnt = fontcraft_tables::write(font, &WriteOptions { order })?;
+            let sfnt = glyphcraft_tables::write(font, &WriteOptions { order })?;
             woff2::encode(&sfnt, options).map_err(tables_err)
         }
         Wrap::Collection(fonts, index) => {
@@ -222,7 +222,7 @@ pub(super) fn save(wrap: &Wrap, font: &SfntFont, order: TableOrder) -> Result<Ve
             if let Some(slot) = fonts.get_mut(*index) {
                 *slot = font.clone();
             }
-            Ok(fontcraft_tables::collection::pack(&fonts, &fontcraft_tables::collection::PackOptions::default())?)
+            Ok(glyphcraft_tables::collection::pack(&fonts, &glyphcraft_tables::collection::PackOptions::default())?)
         }
     }
 }
@@ -277,8 +277,8 @@ fn table_files(p: &Params<'_>, key: &str, items: &[Value]) -> Result<Vec<(Tag, O
             }
             _ => return Err(p.bad(format!("`{key}` must list tags, \"TAG=FILE\" strings or {{tag, file}} objects"))),
         }
-        if out.len() > fontcraft_tables::limits::MAX_TABLES {
-            return Err(p.bad(format!("`{key}` names more than {} tables", fontcraft_tables::limits::MAX_TABLES)));
+        if out.len() > glyphcraft_tables::limits::MAX_TABLES {
+            return Err(p.bad(format!("`{key}` names more than {} tables", glyphcraft_tables::limits::MAX_TABLES)));
         }
     }
     Ok(out)
@@ -348,7 +348,7 @@ fn write_extracted(p: &Params<'_>, loaded: &Loaded, items: &[(Tag, Option<PathBu
 
 #[cfg(not(target_arch = "wasm32"))]
 fn create_dir(dir: &Path) -> Result<()> {
-    fontcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))
+    glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -380,8 +380,8 @@ fn added_tables(p: &Params<'_>, key: &str) -> Result<Vec<(Tag, Vec<u8>)>> {
             let file = file.ok_or_else(|| p.bad(format!("'{}' in `{key}` needs a file (TAG=FILE) or `from`", tag_text(tag))))?;
             out.push((tag, file_io::read_input(&file)?.bytes));
         }
-        if out.len() > fontcraft_tables::limits::MAX_TABLES {
-            return Err(p.bad(format!("`{key}` names more than {} tables", fontcraft_tables::limits::MAX_TABLES)));
+        if out.len() > glyphcraft_tables::limits::MAX_TABLES {
+            return Err(p.bad(format!("`{key}` names more than {} tables", glyphcraft_tables::limits::MAX_TABLES)));
         }
     }
     Ok(out)
@@ -501,7 +501,7 @@ fn tables_checksum(_: &mut Session, p: &Value) -> Result<Value> {
     if !input.kind.is_font() {
         return Err(EngineError::Io(format!("{} is not a compiled font", path.display())));
     }
-    let count = fontcraft_tables::sfnt::face_count(&input.bytes)?;
+    let count = glyphcraft_tables::sfnt::face_count(&input.bytes)?;
     let faces: Vec<u32> = match p.get("face") {
         None => (0..count).collect(),
         Some(Value::String(s)) if s == "all" => (0..count).collect(),
@@ -510,7 +510,7 @@ fn tables_checksum(_: &mut Session, p: &Value) -> Result<Value> {
         }
         Some(Value::String(s)) if s.parse::<u32>().is_ok() => vec![s.parse::<u32>().unwrap_or_default()],
         Some(Value::String(_)) => {
-            let fonts = fontcraft_tables::collection::unpack(&input.bytes)?;
+            let fonts = glyphcraft_tables::collection::unpack(&input.bytes)?;
             vec![u32::try_from(member(&p, "face", &fonts)?).unwrap_or(u32::MAX)]
         }
         Some(_) => return Err(p.bad("`face` must be a member index, a PostScript name or \"all\"")),
@@ -561,8 +561,8 @@ fn tables_reorder(_: &mut Session, p: &Value) -> Result<Value> {
     let laid_out = match write_order {
         TableOrder::Keep => result.font.tags(),
         TableOrder::Recommended => {
-            let bytes = fontcraft_tables::write(&result.font, &WriteOptions::default())?;
-            fontcraft_tables::read(&bytes, 0)?.order
+            let bytes = glyphcraft_tables::write(&result.font, &WriteOptions::default())?;
+            glyphcraft_tables::read(&bytes, 0)?.order
         }
     };
     Ok(json!({ "output": output, "order": laid_out.into_iter().map(tag_text).collect::<Vec<_>>() }))
@@ -597,7 +597,7 @@ fn tables_show(_: &mut Session, p: &Value) -> Result<Value> {
         let mut row = json!({
             "tag": tag_text(table.tag),
             "length": table.length,
-            "checksum": hex32(fontcraft_container::sfnt::table_checksum(table.tag, data)),
+            "checksum": hex32(glyphcraft_container::sfnt::table_checksum(table.tag, data)),
             "decoded": table.decoded,
             "truncated": table.truncated,
             "tree": node_json(&tree, offsets),

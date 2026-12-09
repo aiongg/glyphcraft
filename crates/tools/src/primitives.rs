@@ -11,7 +11,7 @@
 //!
 //! The press and the pointer snap like dragged points (`Ctrl` suspends it).
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 use serde_json::{Map, Value, json};
 
 use crate::draw::params;

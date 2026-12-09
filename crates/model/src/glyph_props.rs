@@ -8,7 +8,7 @@
 //! Values keep the spellings source files use (`Letter`, `Decimal Digit`, `smallCaps`, `RTL`), so
 //! a stored value the vocabulary does not know is shown as stored instead of being dropped.
 
-use fontcraft_glyphdata::{GlyphData, Source, Sourced, Via};
+use glyphcraft_glyphdata::{GlyphData, Source, Sourced, Via};
 use serde::Serialize;
 
 use crate::Glyph;
@@ -238,9 +238,9 @@ mod tests {
         assert_eq!(unknown.category, Prop::NONE);
         assert_eq!(unknown.production_name.source, PropSource::Default);
 
-        let custom = GlyphData::with_custom(vec![vec![fontcraft_glyphdata::Record {
+        let custom = GlyphData::with_custom(vec![vec![glyphcraft_glyphdata::Record {
             name: "myglyph".into(),
-            category: Some(fontcraft_glyphdata::Category::Symbol),
+            category: Some(glyphcraft_glyphdata::Category::Symbol),
             sort_name: Some("0001".into()),
             sort_name_keep: Some("0002".into()),
             ..Default::default()

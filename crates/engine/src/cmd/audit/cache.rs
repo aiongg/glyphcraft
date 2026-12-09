@@ -19,8 +19,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use super::Run;
-use fontcraft_audit::{AuditContext, CheckSpec, Config, CurveType, LayerReport};
-use fontcraft_model::{Font, Glyph, GlyphTable, Shape};
+use glyphcraft_audit::{AuditContext, CheckSpec, Config, CurveType, LayerReport};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Shape};
 
 /// Most glyphs one glyph's components may reach for its reports to be kept; a deeper or wider
 /// tree is examined on every run.

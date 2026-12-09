@@ -6,20 +6,20 @@
 //!
 //! Coordinates are internal unless a parameter says otherwise. The mapping commands edit the
 //! font's Axis Mappings parameter, or a variable font setting's when `variableFontSetting` names
-//! one; the checks and the refusals are `fontcraft_interp::mapping`'s, so an edit that breaks the
+//! one; the checks and the refusals are `glyphcraft_interp::mapping`'s, so an edit that breaks the
 //! increasing order changes nothing.
 
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use fontcraft_fontinfo::target;
-use fontcraft_interp::compat::{self, MismatchKind};
-use fontcraft_interp::designspace::{Designspace, Location, Placement, Space, UserLocation};
-use fontcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer};
-use fontcraft_interp::mapping::{self, MappingEdit};
-use fontcraft_interp::params::{self as iparams, AXIS_MAPPINGS};
-use fontcraft_interp::{GlyphSources, InterpError, MAX_INSTANCES, Mismatch};
-use fontcraft_model::{Font, Layer};
+use glyphcraft_fontinfo::target;
+use glyphcraft_interp::compat::{self, MismatchKind};
+use glyphcraft_interp::designspace::{Designspace, Location, Placement, Space, UserLocation};
+use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer};
+use glyphcraft_interp::mapping::{self, MappingEdit};
+use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS};
+use glyphcraft_interp::{GlyphSources, InterpError, MAX_INSTANCES, Mismatch};
+use glyphcraft_model::{Font, Layer};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -180,7 +180,7 @@ fn external_json(ds: &Designspace, location: &Location) -> Value {
     }
 }
 
-fn range_json(r: &fontcraft_model::AxisRange) -> Value {
+fn range_json(r: &glyphcraft_model::AxisRange) -> Value {
     json!({"minimum": r.minimum, "default": r.default, "maximum": r.maximum})
 }
 
@@ -263,7 +263,7 @@ fn interpolate_glyph(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// Whether a glyph has a layer that could be an intermediate or alternate layer, so the full
 /// source reading runs only for those.
-fn has_special_layers(g: &fontcraft_model::Glyph) -> bool {
+fn has_special_layers(g: &glyphcraft_model::Glyph) -> bool {
     g.layers.iter().any(|l| !l.info.attrs.axis_rules.is_empty() || (!l.is_master_layer() && !l.info.attrs.coordinates.is_empty()))
 }
 
@@ -372,7 +372,7 @@ fn describe_designspace(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// The problems of the font's designspace.
 fn problems_json(font: &Font) -> Vec<Value> {
-    fontcraft_interp::problems::problems(font)
+    glyphcraft_interp::problems::problems(font)
         .into_iter()
         .map(|p| {
             let masters: Vec<&str> = p.masters.iter().filter_map(|&i| font.masters.get(i)).map(|m| m.id.as_str()).collect();
@@ -523,7 +523,7 @@ fn edit_mapping(
 }
 
 fn index_param(p: &Params) -> Result<usize> {
-    let max = i64::try_from(fontcraft_interp::MAX_MAPPING_POINTS).unwrap_or(i64::MAX);
+    let max = i64::try_from(glyphcraft_interp::MAX_MAPPING_POINTS).unwrap_or(i64::MAX);
     let i = p.opt_int("index", 0, max)?.ok_or_else(|| p.bad("`index` is required"))?;
     usize::try_from(i).map_err(|_| p.bad("`index` must be a whole number from 0"))
 }
@@ -541,7 +541,7 @@ fn add_point(s: &mut Session, p: &Value) -> Result<Value> {
         let external = match external {
             Some(e) => e,
             // On the line the axis maps by now, so adding the point changes no location.
-            None => fontcraft_model::axes::mapping(base, axis).to_user(internal),
+            None => glyphcraft_model::axes::mapping(base, axis).to_user(internal),
         };
         if !external.is_finite() {
             return Err(p.bad("the point has no external value on the current mapping"));

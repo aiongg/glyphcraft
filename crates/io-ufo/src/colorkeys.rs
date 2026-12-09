@@ -21,7 +21,7 @@
 //! The writer writes a glyph's colour layers as pairs when all are palette layers, else as a
 //! `PaintColrLayers` (the form the file had: a list, or one paint alone, is kept). A palette layer
 //! among full-colour layers becomes a `PaintGlyph` of a `PaintSolid` with alpha 1. Gradient
-//! geometry is written as the compiler paints it (`fontcraft-color`'s `paint::glyph_paint`): a
+//! geometry is written as the compiler paints it (`glyphcraft-color`'s `paint::glyph_paint`): a
 //! linear gradient's third point is the start-to-end vector turned −90° about the start, a radial
 //! gradient with both radii 0 runs from its start point to the box's farthest corner, stops are
 //! sorted and their offsets clamped to 0..1. Under any other transform than an even scale, the
@@ -51,11 +51,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fontcraft_model::{
+use glyphcraft_model::{
     Color, ColorStop, Component, ComponentInfo, Extend, Family, Font, Glyph, Gradient, GradientKind, Layer, MAX_COORDINATE, MAX_GRADIENT_STOPS,
     Master, PaletteEntry, Shape, ShapeAttrs, Transform,
 };
-use fontcraft_plist::{Dict, Num, Number, Value};
+use glyphcraft_plist::{Dict, Num, Number, Value};
 
 use crate::glyphkeys::{array, coordinate, dict, int, number, string, synthetic_id};
 
@@ -74,7 +74,7 @@ const PAINT_VAR: &str = "paintVar";
 /// later pass waits for it.
 const MAX_PASSES: usize = 16;
 /// Deepest chain of `PaintColrGlyph` paints followed when reading, as the compiler caps a paint
-/// graph (`fontcraft-color`'s `MAX_PAINT_DEPTH`).
+/// graph (`glyphcraft-color`'s `MAX_PAINT_DEPTH`).
 const MAX_COLR_DEPTH: usize = 64;
 /// Most colour layers read for one base glyph.
 const MAX_LIST_LAYERS: usize = 1024;
@@ -255,7 +255,7 @@ pub(crate) fn close(a: &Value, b: &Value) -> bool {
 }
 
 fn close_at(a: &Value, b: &Value, depth: usize) -> bool {
-    if depth > fontcraft_plist::MAX_DEPTH {
+    if depth > glyphcraft_plist::MAX_DEPTH {
         return false;
     }
     match (a, b) {

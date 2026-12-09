@@ -9,9 +9,9 @@
 //! segment; several go onto as many segments, in path order. A selection that holds no fitting
 //! segment is refused, and so is `edit.cut`: attachments are copied, then removed with Delete.
 
-use fontcraft_geom::Vec2;
-use fontcraft_model::attach::{self, Attachment, CapHint, MAX_CAP_SCALE, SegmentHint};
-use fontcraft_model::{Font, Hint, Layer, LayerSide, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
+use glyphcraft_geom::Vec2;
+use glyphcraft_model::attach::{self, Attachment, CapHint, MAX_CAP_SCALE, SegmentHint};
+use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -20,7 +20,7 @@ use super::*;
 use crate::params::{Params, Targets};
 
 /// The `format` of the clipboard text.
-pub const ATTACHMENTS_FORMAT: &str = "fontcraft-attachments";
+pub const ATTACHMENTS_FORMAT: &str = "glyphcraft-attachments";
 /// The newest version of that text this version writes and reads.
 const ATTACHMENTS_VERSION: u32 = 1;
 /// Longest clipboard text read as copied attachments, in bytes.
@@ -191,7 +191,7 @@ fn clip_text<'a>(p: &Params<'a>) -> Result<Option<&'a str>> {
 struct Copied {
     name: String,
     scale: Vec2,
-    alignment: fontcraft_model::corner::CornerAlignment,
+    alignment: glyphcraft_model::corner::CornerAlignment,
     fit: bool,
 }
 

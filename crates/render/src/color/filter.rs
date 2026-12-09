@@ -1,5 +1,5 @@
 //! SVG filters run on a glyph's sprite (M11.17d, M11.17e): the filters
-//! `fontcraft_color::svg_filter` reads from an `SVG ` document, applied to the layer a filtered
+//! `glyphcraft_color::svg_filter` reads from an `SVG ` document, applied to the layer a filtered
 //! group is drawn on.
 //!
 //! Contract:
@@ -26,8 +26,8 @@
 
 use std::borrow::Cow;
 
-use fontcraft_color::svg_filter::{BlendMode, CompositeOperator, EdgeMode, FilterInput, FilterKind, SvgFilter};
-use fontcraft_geom::{Affine, Point, Rect};
+use glyphcraft_color::svg_filter::{BlendMode, CompositeOperator, EdgeMode, FilterInput, FilterKind, SvgFilter};
+use glyphcraft_geom::{Affine, Point, Rect};
 use skrifa::color::CompositeMode;
 
 use super::{MAX_BLUR_SIGMA, MAX_FILTER_PIXELS, MAX_MORPHOLOGY_RADIUS, PixBox, composite_px};
@@ -62,7 +62,7 @@ pub(super) fn plan(filter: &SvgFilter, to_pixels: Affine, width: u32, height: u3
             FilterKind::ConvolveMatrix { columns, rows, .. } => 4 + 4 * u64::from(*columns) * u64::from(*rows),
             FilterKind::Morphology { .. } => 32,
             // An octave evaluates gradient noise for each of the four channels.
-            FilterKind::Turbulence { octaves, .. } => 4 + 128 * u64::from((*octaves).min(fontcraft_color::svg_filter::MAX_TURBULENCE_OCTAVES)),
+            FilterKind::Turbulence { octaves, .. } => 4 + 128 * u64::from((*octaves).min(glyphcraft_color::svg_filter::MAX_TURBULENCE_OCTAVES)),
             // A Sobel normal, the light vector and a power for each pixel.
             FilterKind::DiffuseLighting { .. } | FilterKind::SpecularLighting { .. } => 64,
             _ => 6,
@@ -522,7 +522,7 @@ impl Run {
                     (det.is_finite() && det.abs() > 1e-12).then(|| to_image.inverse()).filter(|t| t.as_coeffs().iter().all(|v| v.is_finite()));
                 let t = turbulence::Turbulence {
                     base_frequency: *base_frequency,
-                    octaves: (*octaves).min(fontcraft_color::svg_filter::MAX_TURBULENCE_OCTAVES),
+                    octaves: (*octaves).min(glyphcraft_color::svg_filter::MAX_TURBULENCE_OCTAVES),
                     seed: *seed,
                     stitch: stitch.then_some(subregion),
                     fractal: *fractal,
@@ -698,8 +698,8 @@ pub(super) fn blur(px: &mut [u8], w: usize, h: usize, (sx, sy): (f64, f64)) {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_color::svg_filter::FilterPrimitive;
-    use fontcraft_geom::Rect;
+    use glyphcraft_color::svg_filter::FilterPrimitive;
+    use glyphcraft_geom::Rect;
 
     use super::*;
 

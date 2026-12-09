@@ -7,11 +7,11 @@
 //!
 //! | Target | Stored as | Read at export |
 //! |---|---|---|
-//! | `{glyph}` | the layer's glyph program (`fontcraft_hinting::imported`), with a fingerprint of the outline it was written for | while the outline keeps that fingerprint; a program that calls functions or uses control values or storage only when the master carries a cvt Table, prep Table Assembly or fpgm Table Assembly parameter (the command warns otherwise, and also when those parameters do not define the functions the program calls) |
+//! | `{glyph}` | the layer's glyph program (`glyphcraft_hinting::imported`), with a fingerprint of the outline it was written for | while the outline keeps that fingerprint; a program that calls functions or uses control values or storage only when the master carries a cvt Table, prep Table Assembly or fpgm Table Assembly parameter (the command warns otherwise, and also when those parameters do not define the functions the program calls) |
 //! | `"fpgm"` | the master's fpgm Table Assembly parameter | instance, then master, then font |
 //! | `"prep"` | the master's prep Table Assembly parameter | instance, then master, then font |
 //!
-//! The text syntax is the assembler's (`fontcraft_ttasm`), plus one shorthand: numbers written
+//! The text syntax is the assembler's (`glyphcraft_ttasm`), plus one shorthand: numbers written
 //! after an instruction that is not a push become a `PUSH` of those numbers just before it, in
 //! the order written, so the last number ends up on top of the stack (`MDAP[1] 3` is
 //! `PUSH 3` then `MDAP[1]`). The text is stored with the shorthand written out, comments kept,
@@ -21,12 +21,12 @@
 
 use std::sync::Arc;
 
-use fontcraft_hinting::imported::{ImportedProgram, imported_program, remove_imported_program, set_imported_program};
-use fontcraft_hinting::settings::{CVT_TABLE, FPGM_TABLE_ASSEMBLY, IMPORTED_GLYPH_PROGRAM_KEY, PREP_TABLE_ASSEMBLY, main_master};
-use fontcraft_hinting::tt_instructions;
-use fontcraft_hinting::ttasm::{self, AsmError, MAX_GLYPH_PROGRAM_BYTES, MAX_PROGRAM_TEXT};
-use fontcraft_model::Font;
-use fontcraft_model::plist::{Str, Value as PValue};
+use glyphcraft_hinting::imported::{ImportedProgram, imported_program, remove_imported_program, set_imported_program};
+use glyphcraft_hinting::settings::{CVT_TABLE, FPGM_TABLE_ASSEMBLY, IMPORTED_GLYPH_PROGRAM_KEY, PREP_TABLE_ASSEMBLY, main_master};
+use glyphcraft_hinting::tt_instructions;
+use glyphcraft_hinting::ttasm::{self, AsmError, MAX_GLYPH_PROGRAM_BYTES, MAX_PROGRAM_TEXT};
+use glyphcraft_model::Font;
+use glyphcraft_model::plist::{Str, Value as PValue};
 use serde_json::{Value, json};
 
 use super::{CommandSpec, cmd, has_doc};
@@ -478,7 +478,7 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
                 None => None,
             };
             let wanted = (!remove).then(|| assembled.text.clone());
-            let differs = |params: &fontcraft_model::Params| params.get(name).and_then(PValue::as_str) != wanted.as_deref();
+            let differs = |params: &glyphcraft_model::Params| params.get(name).and_then(PValue::as_str) != wanted.as_deref();
             let changed = match &only {
                 Some(id) => font.master(id).is_ok_and(|m| differs(&m.params)),
                 None => font.masters.iter().any(|m| differs(&m.params)) || font.info.params.get(name).is_some(),
@@ -486,7 +486,7 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
             if changed {
                 let label = if remove { "Remove TrueType Instructions" } else { "Set TrueType Instructions" };
                 s.edit(label, |font| {
-                    let write = |params: &mut fontcraft_model::Params| match &wanted {
+                    let write = |params: &mut glyphcraft_model::Params| match &wanted {
                         Some(text) => params.set(name, PValue::String(Str::new(text.as_str()))),
                         None => _ = params.remove(name),
                     };

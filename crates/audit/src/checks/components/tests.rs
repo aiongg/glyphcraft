@@ -1,4 +1,4 @@
-use fontcraft_model::{Component, Font, Glyph, Layer, Path, Shape, Transform};
+use glyphcraft_model::{Component, Font, Glyph, Layer, Path, Shape, Transform};
 
 use crate::{AuditContext, BinaryCtx, CheckSpec, Config, LayerReport, NoServices, Severity, audit_binary, audit_layer, find};
 

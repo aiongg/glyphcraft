@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_model::{Font, SourceFormat};
+use glyphcraft_model::{Font, SourceFormat};
 use serde_json::Value;
 
 use super::super::file_io::resolved;

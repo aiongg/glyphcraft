@@ -7,14 +7,14 @@
 //!
 //! It needs the corpus (`cargo xtask corpus --fetch`) and compiles every hinted TrueType font,
 //! so it is left out of the normal test run:
-//! `cargo test -p fontcraft-decompile --release --test corpus_import -- --ignored --nocapture`.
+//! `cargo test -p glyphcraft-decompile --release --test corpus_import -- --ignored --nocapture`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use fontcraft_compile::{Options, compile_ttf};
-use fontcraft_decompile::decompile;
+use glyphcraft_compile::{Options, compile_ttf};
+use glyphcraft_decompile::decompile;
 use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::cs::CommandSink;
 use skrifa::raw::tables::glyf::Glyph as RawGlyph;

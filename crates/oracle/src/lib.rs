@@ -1,8 +1,8 @@
-//! The oracle harness (L3): FontCraft's compiled font compared, table by table, with a reference
+//! The oracle harness (L3): GlyphCraft's compiled font compared, table by table, with a reference
 //! compiler's build of the same source.
 //!
 //! A run ([`check`]) builds the source both ways with the same options and a fixed timestamp
-//! (FontCraft through a closure the caller supplies, the reference through [`tools`]), reads both
+//! (GlyphCraft through a closure the caller supplies, the reference through [`tools`]), reads both
 //! fonts back and compares them normalised ([`compare`]). Each table comes out identical,
 //! equivalent (it differs only where normalisation allows), coverage-equal (outline tables only:
 //! some glyphs differ in their points but cover the same pixels), allowed (every difference is on
@@ -147,11 +147,11 @@ pub struct Finding {
 #[serde(rename_all = "camelCase")]
 pub enum Outcome {
     Compared,
-    /// The reference compiler failed; FontCraft's build is not compared.
+    /// The reference compiler failed; GlyphCraft's build is not compared.
     ReferenceFailed,
-    FontcraftFailed,
+    GlyphcraftFailed,
     BothFailed,
-    /// FontCraft cannot build this kind of font yet; the reference build was still tried.
+    /// GlyphCraft cannot build this kind of font yet; the reference build was still tried.
     NotCompared,
 }
 
@@ -182,7 +182,7 @@ impl SourceReport {
     }
 }
 
-/// FontCraft's side of a comparison.
+/// GlyphCraft's side of a comparison.
 #[derive(Clone, Debug, Default)]
 pub struct Ours {
     pub bytes: Vec<u8>,
@@ -190,10 +190,10 @@ pub struct Ours {
     pub hint: Hint,
 }
 
-/// Why FontCraft's side has no font.
+/// Why GlyphCraft's side has no font.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OursError {
-    /// FontCraft does not build this yet (the message says when it will). The hint still helps
+    /// GlyphCraft does not build this yet (the message says when it will). The hint still helps
     /// pick the reference build.
     Unsupported {
         message: String,
@@ -219,7 +219,7 @@ pub struct Settings {
     pub allow: AllowList,
 }
 
-/// Compares `source` built by FontCraft (`ours`) and by the reference compiler. `label` names
+/// Compares `source` built by GlyphCraft (`ours`) and by the reference compiler. `label` names
 /// the source in the report and in allow-list matches.
 pub fn check(source: &Path, label: &str, settings: &Settings, ours: impl FnOnce() -> Result<Ours, OursError>) -> SourceReport {
     let mut report = SourceReport {
@@ -268,12 +268,12 @@ pub fn check(source: &Path, label: &str, settings: &Settings, ours: impl FnOnce(
         (Err(OursError::Unsupported { .. }), _) => Outcome::NotCompared,
         (Ok(_), Ok(_)) => Outcome::Compared,
         (Ok(_), Err(_)) => Outcome::ReferenceFailed,
-        (Err(_), Ok(_)) => Outcome::FontcraftFailed,
+        (Err(_), Ok(_)) => Outcome::GlyphcraftFailed,
         (Err(_), Err(_)) => Outcome::BothFailed,
     };
     match &ours {
-        Ok(o) => report.notes.extend(o.warnings.iter().map(|w| format!("FontCraft: {w}"))),
-        Err(OursError::Unsupported { message: m, .. } | OursError::Failed(m)) => report.messages.push(format!("FontCraft: {m}")),
+        Ok(o) => report.notes.extend(o.warnings.iter().map(|w| format!("GlyphCraft: {w}"))),
+        Err(OursError::Unsupported { message: m, .. } | OursError::Failed(m)) => report.messages.push(format!("GlyphCraft: {m}")),
     }
     match built {
         Ok(b) => {
@@ -282,11 +282,11 @@ pub fn check(source: &Path, label: &str, settings: &Settings, ours: impl FnOnce(
         }
         Err(e) => report.messages.push(e),
     }
-    // FontCraft's font is kept whenever it was built, compared or not.
+    // GlyphCraft's font is kept whenever it was built, compared or not.
     if let (Ok(o), Some(_)) = (&ours, &settings.keep) {
-        let path = work.path.join(format!("fontcraft.{}", settings.flavour.extension()));
+        let path = work.path.join(format!("glyphcraft.{}", settings.flavour.extension()));
         if let Err(e) = std::fs::write(&path, &o.bytes) {
-            report.notes.push(format!("cannot keep FontCraft's font at {}: {e}", path.display()));
+            report.notes.push(format!("cannot keep GlyphCraft's font at {}: {e}", path.display()));
         }
     }
     if let (Ok(o), Some(theirs)) = (&ours, &reference) {
@@ -374,7 +374,7 @@ pub(crate) fn work_dir(settings: &Settings, label: &str) -> Result<Work, String>
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let (path, remove) = match &settings.keep {
         Some(root) => (root.join(slug(label)), false),
-        None => (std::env::temp_dir().join(format!("fontcraft-oracle-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))), true),
+        None => (std::env::temp_dir().join(format!("glyphcraft-oracle-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))), true),
     };
     if path.exists() {
         // Outputs of an earlier run would be mistaken for this one's.
@@ -408,7 +408,7 @@ pub struct Summary {
     pub sources: usize,
     pub compared: usize,
     pub reference_built: usize,
-    pub fontcraft_built: usize,
+    pub glyphcraft_built: usize,
     /// Compared sources with a source-reading finding.
     pub source_reading: usize,
     /// Per table tag, over the compared sources whose fonts have the table.
@@ -424,7 +424,7 @@ pub fn summarise(reports: &[SourceReport]) -> Summary {
             s.reference_built += 1;
         }
         if matches!(r.outcome, Outcome::Compared | Outcome::ReferenceFailed) {
-            s.fontcraft_built += 1;
+            s.glyphcraft_built += 1;
         }
         if r.outcome != Outcome::Compared {
             continue;
@@ -457,7 +457,7 @@ pub fn render(r: &SourceReport) -> String {
     let outcome = match r.outcome {
         Outcome::Compared => "compared",
         Outcome::ReferenceFailed => "reference build failed",
-        Outcome::FontcraftFailed => "FontCraft build failed",
+        Outcome::GlyphcraftFailed => "GlyphCraft build failed",
         Outcome::BothFailed => "both builds failed",
         Outcome::NotCompared => "not compared",
     };
@@ -497,8 +497,8 @@ pub fn render_summary(s: &Summary) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "{} sources: reference built {}, FontCraft built {}, compared {}; {} with a source-reading difference",
-        s.sources, s.reference_built, s.fontcraft_built, s.compared, s.source_reading
+        "{} sources: reference built {}, GlyphCraft built {}, compared {}; {} with a source-reading difference",
+        s.sources, s.reference_built, s.glyphcraft_built, s.compared, s.source_reading
     );
     let _ = writeln!(
         out,

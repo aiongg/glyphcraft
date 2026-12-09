@@ -8,7 +8,7 @@
 //! cubic split in two, the unsplit cubic is tried as well. The work is bounded: a fixed number
 //! of samples and iterations, whatever the input.
 
-use fontcraft_geom::{CubicBez, ParamCurve, ParamCurveNearest, Piece, Point, Vec2, cubics_to_quadratic_splines};
+use glyphcraft_geom::{CubicBez, ParamCurve, ParamCurveNearest, Piece, Point, Vec2, cubics_to_quadratic_splines};
 
 use super::ops::{EPS, end_tangent, start_tangent};
 

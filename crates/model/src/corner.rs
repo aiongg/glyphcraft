@@ -25,8 +25,8 @@
 //!   the paths' own nodes go with the nodes; one on a node that lies inside the outline is left
 //!   out, and so is a corner on two segments that do not cross or whose outline cannot be told.
 
-use fontcraft_geom::{Affine, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveNearest, PathSeg, Point, QuadBez, Vec2};
-use fontcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
+use glyphcraft_geom::{Affine, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveNearest, PathSeg, Point, QuadBez, Vec2};
+use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
 use crate::corner_join::Joined;
 use crate::{Family, Font, Glyph, Hint, Layer, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape, in_range};

@@ -1,4 +1,4 @@
-//! Stopping before an instruction and copying out the interpreter's state (FontCraft's addition
+//! Stopping before an instruction and copying out the interpreter's state (GlyphCraft's addition
 //! to the ported interpreter).
 //!
 //! [`Engine::run_stepping`] is [`Engine::run`] with a question asked before each instruction:

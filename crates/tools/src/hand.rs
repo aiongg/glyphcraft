@@ -1,6 +1,6 @@
 //! The Hand tool (`H`, or hold `Space`): drag to scroll the canvas.
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 
 use crate::event::{PointerEvent, PointerKind};
 use crate::geometry::finite;

@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use fontcraft_model::MAX_COORDINATE;
+use glyphcraft_model::MAX_COORDINATE;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 

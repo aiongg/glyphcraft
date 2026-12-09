@@ -1,12 +1,12 @@
 //! Build `CFF ` tables from JSON font descriptions: the Rust half of the cross-check against the
 //! reference writer (`crates/cff/crosscheck/crosscheck.py`, which writes the JSON and compares).
 //!
-//! Usage: `cargo run -p fontcraft-cff --example cff_from_json -- FILE.json…`. Each `FILE.json`
+//! Usage: `cargo run -p glyphcraft-cff --example cff_from_json -- FILE.json…`. Each `FILE.json`
 //! gives `FILE.ours.cff`, or `FILE.ours.err` with the error. The JSON keys are the CFF DICT names;
 //! a JSON integer becomes an integer operand and a JSON real a real one.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_cff::{Font, Glyph, Number, PathOp, PrivateDict, TopDict, Widths, build};
+use glyphcraft_cff::{Font, Glyph, Number, PathOp, PrivateDict, TopDict, Widths, build};
 use serde_json::Value;
 
 fn number(v: &Value) -> Number {

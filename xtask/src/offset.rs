@@ -22,10 +22,10 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use fontcraft_engine::model::Shape as ModelShape;
-use fontcraft_geom::{BezPath, PathEl, Point, Vec2};
-use fontcraft_pathops::filters::offset_curve::{CapStyle, OffsetOptions, offset_curve};
-use fontcraft_pathops::{Cap, Contour, CoverageDiff, Join, StrokeStyle, coverage_difference, stroke_outline, union};
+use glyphcraft_engine::model::Shape as ModelShape;
+use glyphcraft_geom::{BezPath, PathEl, Point, Vec2};
+use glyphcraft_pathops::filters::offset_curve::{CapStyle, OffsetOptions, offset_curve};
+use glyphcraft_pathops::{Cap, Contour, CoverageDiff, Join, StrokeStyle, coverage_difference, stroke_outline, union};
 use serde_json::{Value, json};
 
 use crate::overlap::contour_of;
@@ -104,7 +104,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     }
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let corpus = root.join("corpus");
-    let sources = fontcraft_oracle::corpus::discover(&corpus)?;
+    let sources = glyphcraft_oracle::corpus::discover(&corpus)?;
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     let mut rows = Vec::new();
@@ -114,7 +114,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
         if filter.as_ref().is_some_and(|f| !rel.contains(f.as_str())) {
             continue;
         }
-        let font = match catch_unwind(|| fontcraft_engine::io::open(source, None)) {
+        let font = match catch_unwind(|| glyphcraft_engine::io::open(source, None)) {
             Ok(Ok((font, _))) => font,
             Ok(Err(e)) => {
                 failures.push(format!("{rel}: {e}"));
@@ -241,7 +241,7 @@ fn ours(row: &Row, run: Run) -> Result<(Vec<BezPath>, f64), String> {
             };
             out.map(|o| (o, start.elapsed().as_secs_f64() * 1e3)).map_err(|e| e.to_string())
         }));
-        let result = result.unwrap_or_else(|p| Err(format!("panicked: {}", fontcraft_engine::guard::panic_message(p.as_ref()))));
+        let result = result.unwrap_or_else(|p| Err(format!("panicked: {}", glyphcraft_engine::guard::panic_message(p.as_ref()))));
         let _ = tx.send(result);
     });
     rx.recv_timeout(TIMEOUT).unwrap_or_else(|_| Err("hung".to_string()))
@@ -348,7 +348,7 @@ fn svg(paths: &[BezPath]) -> String {
 }
 
 fn area(paths: &[BezPath]) -> f64 {
-    use fontcraft_geom::Shape as _;
+    use glyphcraft_geom::Shape as _;
     paths.iter().map(|p| p.area()).sum()
 }
 

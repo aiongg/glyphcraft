@@ -7,7 +7,7 @@
 
 use std::borrow::Cow;
 
-use fontcraft_model::{Font, PropertyValue, Resolved, Target};
+use glyphcraft_model::{Font, PropertyValue, Resolved, Target};
 
 use crate::{CompileError, Flavour, Options, fill_glyph_data, info, names, order, preflight};
 
@@ -138,7 +138,7 @@ pub fn file_stem(font: Option<&Font>, resolved: &Resolved, options: &Options, so
 /// compile expands them. Borrowed when there is no source or nothing to expand. The copy holds
 /// no glyphs: no name depends on them.
 pub fn with_expanded_names<'a>(font: Option<&Font>, resolved: &'a Resolved) -> Cow<'a, Resolved> {
-    use fontcraft_fontinfo::tokens::has_tokens;
+    use glyphcraft_fontinfo::tokens::has_tokens;
     let in_properties = || {
         resolved.properties.0.iter().any(|p| match &p.value {
             PropertyValue::Single(v) => has_tokens(v),

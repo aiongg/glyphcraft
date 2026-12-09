@@ -4,7 +4,7 @@
 //!
 //! A variable TrueType font writes the default master's `cvt `. Each other master's control
 //! values are worked out the way [`crate::tt_hints::tt_hinting`] works out the default's: our
-//! zones and stems ([`fontcraft_hinting::control_values`], plus the autohinter's entries when
+//! zones and stems ([`glyphcraft_hinting::control_values`], plus the autohinter's entries when
 //! Autohint is on), or the master's cvt Table. `cvar` then holds, per master region, the
 //! differences from the default, so zone positions and stem widths follow the designspace.
 //!
@@ -21,12 +21,12 @@
 //! No `cvar` is written, with a warning, when the masters' values do not line up: a master with a
 //! different number of entries, zones or stems in a different order, a different source (cvt
 //! Table on one master, our zones on another), or settings that cannot be read. fontTools drops
-//! the font's hinting in that case; FontCraft keeps the default master's (`docs/spec/40-compile.md`).
+//! the font's hinting in that case; GlyphCraft keeps the default master's (`docs/spec/40-compile.md`).
 
-use fontcraft_geom::variation::VariationModel;
-use fontcraft_hinting::settings::family_tt_zones;
-use fontcraft_hinting::{HintSettings, TtZone, autohint_prep, control_values, prepare_settings};
-use fontcraft_model::Font;
+use glyphcraft_geom::variation::VariationModel;
+use glyphcraft_hinting::settings::family_tt_zones;
+use glyphcraft_hinting::{HintSettings, TtZone, autohint_prep, control_values, prepare_settings};
+use glyphcraft_model::Font;
 use write_fonts::tables::cvar::{Cvar, CvtDeltas};
 
 use super::gvar;

@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use fontcraft_geom::{CubicBez, ParamCurve, Point};
+use glyphcraft_geom::{CubicBez, ParamCurve, Point};
 
 use crate::PathOpError;
 use crate::contour::{Contour, Piece, RNode, Ring, round_to_grid, split_segment};
@@ -147,7 +147,7 @@ mod tests {
     use super::*;
     use crate::contour::contours_from_bez;
     use crate::coverage_difference;
-    use fontcraft_geom::{BezPath, Point};
+    use glyphcraft_geom::{BezPath, Point};
 
     #[test]
     fn an_s_curve_gets_a_node_at_its_inflection() {

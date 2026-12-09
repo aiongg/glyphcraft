@@ -38,7 +38,7 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
     // Taken before the files are read, so a change made while they are read counts as one made after.
     let mut read = crate::io::stamp(input);
     let (mut font, mut problems) = crate::io::open(input, None)?;
-    if font.source.format == fontcraft_model::SourceFormat::Binary {
+    if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("fixing this kind of compiled font; open it and save it as a source first".into()));
     }
     let output = file_io::output_path(input, &req, SUFFIX, None)?;
@@ -47,7 +47,7 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
     }
     let format = if req.in_place { SaveFormat::of_source(font.source.format) } else { SaveFormat::of_path(&output) }.ok_or_else(|| {
         p.bad(format!(
-            "{} is not in a format a source is saved in: give an `output` ending in .fontcraft, .glyphs, .glyphspackage, .ufo or .ufoz",
+            "{} is not in a format a source is saved in: give an `output` ending in .glyphcraft, .glyphs, .glyphspackage, .ufo or .ufoz",
             output.display()
         ))
     })?;

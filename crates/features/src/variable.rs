@@ -4,7 +4,7 @@
 //! every target: the variable font gets feature variations and variable values, a static
 //! target the values at its location and the rules whose conditions hold there.
 
-use fontcraft_fea::{Diagnostic, Severity};
+use glyphcraft_fea::{Diagnostic, Severity};
 
 use crate::fea_variable::{VariableSyntax, VariableSyntaxError};
 use crate::source_map::OffsetMap;

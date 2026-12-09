@@ -1,20 +1,20 @@
 //! Measure (M6 plan § 5, alignment against the reference's stored output): for every corpus
-//! `.glyphs` and `.glyphspackage` source, every master layer FontCraft aligns is re-aligned from
+//! `.glyphs` and `.glyphspackage` source, every master layer GlyphCraft aligns is re-aligned from
 //! its base glyphs as stored, and each component's offset and the layer's width are compared
 //! with the stored ones (within 0.5 unit). Differing layers are counted by setup and by what the
 //! rest of the source says about them (see [`class`]), and listed with that class: the human
 //! classification (out of date in the file, a construct the rules do not cover, our error) starts
 //! from the layers that differ on every master.
-//! `cargo test -p fontcraft-engine --test engine corpus_alignment:: -- --ignored --nocapture`; set
+//! `cargo test -p glyphcraft-engine --test engine corpus_alignment:: -- --ignored --nocapture`; set
 //! `ALIGN_LIST=<n>` to list more than 40 differing layers.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use fontcraft_components::align::aligned_placement;
-use fontcraft_components::metrics::derived_metrics;
-use fontcraft_model::{Font, Glyph, Layer, MetricsKeys, Shape};
+use glyphcraft_components::align::aligned_placement;
+use glyphcraft_components::metrics::derived_metrics;
+use glyphcraft_model::{Font, Glyph, Layer, MetricsKeys, Shape};
 
 const TOLERANCE: f64 = 0.5;
 
@@ -115,7 +115,7 @@ fn corpus_alignment() {
     let mut by_class: BTreeMap<&str, usize> = BTreeMap::new();
     let mut listed = Vec::new();
     for p in &all {
-        let Ok((font, _)) = fontcraft_engine::io::open(p, None) else { continue };
+        let Ok((font, _)) = glyphcraft_engine::io::open(p, None) else { continue };
         read += 1;
         let source = p.strip_prefix(&corpus).unwrap_or(p).display().to_string();
         let mut rows = Vec::new();

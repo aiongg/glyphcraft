@@ -12,7 +12,7 @@
 //!   and the records sorted;
 //! - a vendor ID of `NONE`, spaces or NULs, in `OS/2` and in the unique ID, written as spaces;
 //!   Macintosh Roman English name records dropped; a compiler's own version stamp (`;fontc 1.2`,
-//!   `;FontCraft 1.2`) removed from the version string; name ID 25 dropped when only one font has it;
+//!   `;GlyphCraft 1.2`) removed from the version string; name ID 25 dropped when only one font has it;
 //! - `head.checkSumAdjustment` blanked; `STAT` 1.2 written as 1.1;
 //! - kerning, mark and cursive lookups emptied in `GPOS`, and the ligature carets and variation
 //!   store removed from `GDEF`: the layout normaliser compares them instead
@@ -426,13 +426,13 @@ fn blank_unique_id_vendor(text: &str) -> String {
     out.join(";")
 }
 
-/// The version string without compiler stamps: `;fontc ` or `;FontCraft ` followed by a digit,
+/// The version string without compiler stamps: `;fontc ` or `;GlyphCraft ` followed by a digit,
 /// up to the next `;` or white space.
 fn strip_version_stamps(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     'outer: while !rest.is_empty() {
-        for stamp in [";fontc ", ";FontCraft "] {
+        for stamp in [";fontc ", ";GlyphCraft "] {
             if let Some(after) = rest.strip_prefix(stamp)
                 && after.starts_with(|c: char| c.is_ascii_digit())
             {

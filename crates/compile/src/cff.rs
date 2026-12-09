@@ -4,7 +4,7 @@
 //! What goes into the table is decided as ufo2ft 3.x decides it (`outlineCompiler.py`,
 //! `OutlineOTFCompiler.setupTable_CFF` and `getCharStringForGlyph`, with the fallbacks of
 //! `fontInfoData.py`; MIT, Copyright (c) 2015-2016 Tal Leming, Ben Kiel, Cosimo Lupo and
-//! contributors, see `NOTICE`); [`fontcraft_cff`] writes it byte for byte as fontTools does.
+//! contributors, see `NOTICE`); [`glyphcraft_cff`] writes it byte for byte as fontTools does.
 //!
 //! | Entry | Value |
 //! |---|---|
@@ -25,12 +25,12 @@
 //! the start (the reference's segment pens keep that one to keep the duplicate point), and
 //! quadratic segments become cubic ones by the exact two-thirds rule of fontTools' `BasePen`.
 
-use fontcraft_cff::{self as cff, Number, PathOp, PrivateDict, TopDict, Widths};
-use fontcraft_geom::{BezPath, PathEl, Point};
-use fontcraft_hinting::HintSettings;
-use fontcraft_hinting::settings::{DEFAULT_BLUE_FUZZ, DEFAULT_BLUE_SCALE};
-use fontcraft_model::plist::{Num, Value};
-use fontcraft_model::{AlignmentZone, Font, Resolved, ResolvedGlyph, blue_values, is_ufo_family};
+use glyphcraft_cff::{self as cff, Number, PathOp, PrivateDict, TopDict, Widths};
+use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_hinting::HintSettings;
+use glyphcraft_hinting::settings::{DEFAULT_BLUE_FUZZ, DEFAULT_BLUE_SCALE};
+use glyphcraft_model::plist::{Num, Value};
+use glyphcraft_model::{AlignmentZone, Font, Resolved, ResolvedGlyph, blue_values, is_ufo_family};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::info::{Info, boolean, float, param, text};
@@ -415,7 +415,7 @@ pub(crate) fn private_dict(font: &Resolved, settings: Option<&HintSettings>, war
 /// the CFF default the writer leaves out. For queries that show the values without compiling.
 pub fn private_dict_entries(
     font: &Font,
-    target: &fontcraft_model::Target,
+    target: &glyphcraft_model::Target,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<(&'static str, Vec<f64>)>, CompileError> {
     let instance_font = match crate::needs_instance_font(font, target) {

@@ -37,8 +37,8 @@
 //! Instruction badges belong to the canvas (`canvas::tt_badges` in the egui shell), which takes
 //! clicks and drags on them before the tool sees them.
 
-use fontcraft_geom::Point;
-use fontcraft_model::{LayerSide, Shape};
+use glyphcraft_geom::Point;
+use glyphcraft_model::{LayerSide, Shape};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -373,7 +373,7 @@ impl Tool for TtInstructorTool {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::{Component, Layer, Path};
+    use glyphcraft_model::{Component, Layer, Path};
 
     use serde_json::Value;
 

@@ -4,7 +4,7 @@
 //! Metrics With First Master* wins; *Link Metrics With Master* names a master by id, then by
 //! name. One step only: the source's own parameters are not followed.
 
-use fontcraft_model::{Font, Master, param_flag};
+use glyphcraft_model::{Font, Master, param_flag};
 
 pub const LINK_WITH_FIRST_MASTER: &str = "Link Metrics With First Master";
 pub const LINK_WITH_MASTER: &str = "Link Metrics With Master";

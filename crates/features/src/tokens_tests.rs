@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Anchor, Font, Layer, Master, NumberDef, Path, Shape};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Anchor, Font, Layer, Master, NumberDef, Path, Shape};
 
 use super::{MAX_EXPRESSION_BYTES, MAX_TOKENS, TokenValue, evaluate, expand, token_ranges};
 use crate::source_map::EntryKind;
@@ -97,7 +97,7 @@ fn handbook_examples_expand_with_sidebearings_and_anchors() {
 fn results_round_half_away_from_zero() {
     let f = font();
     let data = GlyphData::new().unwrap();
-    // 2.5 and −0.5: the reference library truncates to 2 and 0; FontCraft rounds as the
+    // 2.5 and −0.5: the reference library truncates to 2 and 0; GlyphCraft rounds as the
     // feature compiler does (`token.numberValue.expressionDetails`).
     assert_eq!(expanded(&f, &data, "m01", "${tracking/4} ${shift/8}"), "3 -1");
     assert_eq!(expanded(&f, &data, "m01", "${2 + 4 * 5 / 7 - 3}"), "2");
@@ -251,7 +251,7 @@ fn master_values_read_the_master_layer() {
 fn variable_tokens_vary_only_in_metric_statements() {
     // token.numberValue.variable: masters at wght 100 (origin) and 900, `tracking` 10 and 30.
     let mut f = font();
-    f.axes = Arc::new(vec![fontcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
     {
         let masters = Arc::make_mut(&mut f.masters);
         masters[0].location = vec![100.0];
@@ -277,7 +277,7 @@ fn variable_tokens_vary_only_in_metric_statements() {
 #[test]
 fn two_masters_at_one_location_with_different_token_values_are_an_error() {
     let mut f = font();
-    f.axes = Arc::new(vec![fontcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
     {
         let masters = Arc::make_mut(&mut f.masters);
         masters[0].location = vec![400.0];

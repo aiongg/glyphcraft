@@ -1,7 +1,7 @@
 //! Behaviour tests of the syntax extensions: each lowering compiles to the tables its standard
 //! spelling gives, and offsets map back to the written code.
 
-use fontcraft_fea::{CompileRequest, Compiled, GlyphOrder, Tag, VirtualFiles};
+use glyphcraft_fea::{CompileRequest, Compiled, GlyphOrder, Tag, VirtualFiles};
 use read_fonts::tables::gsub::Gsub;
 use read_fonts::{FontData, FontRead};
 
@@ -33,7 +33,7 @@ fn static_text(code: &str) -> String {
 fn compile(code: &str) -> Compiled {
     let files = VirtualFiles::new("features.fea", code).unwrap();
     let order = GlyphOrder::new(GLYPHS.iter().map(|g| g.to_string()).collect()).unwrap();
-    fontcraft_fea::compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{code}\n{d:?}"))
+    glyphcraft_fea::compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{code}\n{d:?}"))
 }
 
 fn gsub(code: &str) -> Vec<u8> {

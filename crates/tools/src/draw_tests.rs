@@ -1,9 +1,9 @@
 //! The drawing tools without an engine: tool letters, the primitives' parameters, and what a
 //! fitted stroke turns into.
 
-use fontcraft_geom::fit::fit_polyline;
-use fontcraft_geom::{BezPath, Point};
-use fontcraft_model::{Layer, NodeKind};
+use glyphcraft_geom::fit::fit_polyline;
+use glyphcraft_geom::{BezPath, Point};
+use glyphcraft_model::{Layer, NodeKind};
 use serde_json::json;
 
 use crate::cycling::tool_for_letter;

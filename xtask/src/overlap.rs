@@ -1,4 +1,4 @@
-//! `cargo xtask overlap`: overlap removal (`fontcraft_pathops::union`) on every glyph layer of
+//! `cargo xtask overlap`: overlap removal (`glyphcraft_pathops::union`) on every glyph layer of
 //! the corpus comparison set, measured as `docs/plans/M3.md` § 5 asks.
 //!
 //! For each layer with closed paths (components and open paths are left out) it records the
@@ -8,7 +8,7 @@
 //! `OUT/layers.jsonl`, for `crates/pathops/crosscheck/reference.py`; given that script's output
 //! with `--reference` (once per operation), it also compares each result with the reference's.
 //!
-//! `--editor` runs the command's contour-level path (`fontcraft_pathops::remove_overlap`, results
+//! `--editor` runs the command's contour-level path (`glyphcraft_pathops::remove_overlap`, results
 //! on the grid) in place of the path-level union, and also reports start points kept or moved and
 //! merge points left on straight lines.
 //!
@@ -22,9 +22,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use fontcraft_engine::model::{Font, NodeKind as ModelKind, Path as ModelPath, Shape as ModelShape, metric};
-use fontcraft_geom::{Affine, BezPath, PathEl, Point, Rect, Shape};
-use fontcraft_pathops::{
+use glyphcraft_engine::model::{Font, NodeKind as ModelKind, Path as ModelPath, Shape as ModelShape, metric};
+use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Rect, Shape};
+use glyphcraft_pathops::{
     BoolOp, Contour, CoverageDiff, Node, NodeKind, OpenPaths, OverlapOptions, boolean, contours_from_bez, coverage_difference, remove_overlap,
     round_to_grid, union,
 };
@@ -115,7 +115,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     }
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let corpus = root.join("corpus");
-    let sources = fontcraft_oracle::corpus::discover(&corpus)?;
+    let sources = glyphcraft_oracle::corpus::discover(&corpus)?;
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
 
@@ -127,7 +127,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
         if filter.as_ref().is_some_and(|f| !rel.contains(f.as_str())) {
             continue;
         }
-        let font = match catch_unwind(|| fontcraft_engine::io::open(source, None)) {
+        let font = match catch_unwind(|| glyphcraft_engine::io::open(source, None)) {
             Ok(Ok((font, _))) => font,
             Ok(Err(e)) => {
                 load_failures.push(format!("{rel}: {e}"));
@@ -151,7 +151,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
                     }
                     match p.to_bez() {
                         Ok(b) if b.elements().len() > 1 && quadratic => {
-                            let q = fontcraft_geom::to_quadratic(&b, fontcraft_geom::CUBIC_TO_QUAD_TOLERANCE);
+                            let q = glyphcraft_geom::to_quadratic(&b, glyphcraft_geom::CUBIC_TO_QUAD_TOLERANCE);
                             contours.extend(contours_from_bez(&q));
                             input.push(q);
                         }
@@ -251,7 +251,7 @@ fn timed(job: impl FnOnce() -> Outcome + Send + 'static) -> Outcome {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let outcome = catch_unwind(AssertUnwindSafe(job));
-        let outcome = outcome.unwrap_or_else(|p| Outcome::Panic(fontcraft_engine::guard::panic_message(p.as_ref())));
+        let outcome = outcome.unwrap_or_else(|p| Outcome::Panic(glyphcraft_engine::guard::panic_message(p.as_ref())));
         let _ = tx.send(outcome);
     });
     rx.recv_timeout(TIMEOUT).unwrap_or(Outcome::Hang)

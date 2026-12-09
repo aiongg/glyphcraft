@@ -25,8 +25,8 @@
 //! has none. A component's outline is measured from its nodes and handles, which can give a
 //! slightly larger box than the curves.
 
-use fontcraft_geom::{Point, Rect, Shape as _};
-use fontcraft_model::{Node, Shape};
+use glyphcraft_geom::{Point, Rect, Shape as _};
+use glyphcraft_model::{Node, Shape};
 use serde_json::{Value, json};
 
 use crate::event::{Modifiers, PointerEvent, PointerKind};
@@ -113,25 +113,25 @@ pub fn center(r: Rect) -> Point {
 pub fn selection_box(scene: &Scene, selection: &Selection) -> Option<Rect> {
     let layer = &scene.layer;
     let anchors = |names: Option<&Selection>| {
-        fontcraft_geom::bounds(layer.anchors.iter().filter(|a| names.is_none_or(|s| s.anchors.contains(&a.name))).map(|a| Point::new(a.x, a.y)))
+        glyphcraft_geom::bounds(layer.anchors.iter().filter(|a| names.is_none_or(|s| s.anchors.contains(&a.name))).map(|a| Point::new(a.x, a.y)))
     };
     if selection.is_empty() {
         let shapes = (0..layer.shapes.len()).filter_map(|i| shape_box(scene, i)).reduce(|a, b| a.union(b));
         return shapes.or_else(|| anchors(None));
     }
     // The points of a whole shape count through the shape's box.
-    let points = fontcraft_geom::bounds(
+    let points = glyphcraft_geom::bounds(
         selection.points.iter().filter(|(s, _)| !selection.shapes.contains(s)).filter_map(|&(s, n)| scene.node(s, n)).map(Node::point),
     );
     let shapes = selection.shapes.iter().filter_map(|&i| shape_box(scene, i)).reduce(|a, b| a.union(b));
-    let guides = fontcraft_geom::bounds(selection.guides.iter().filter_map(|g| {
+    let guides = glyphcraft_geom::bounds(selection.guides.iter().filter_map(|g| {
         let list = match g.scope {
             crate::selection::GuideScope::Local => scene.local_guides(),
             crate::selection::GuideScope::Global => scene.global_guides,
         };
         list.get(g.index).map(|g| scene.knob(g))
     }));
-    let notes = fontcraft_geom::bounds(selection.annotations.iter().filter_map(|&i| layer.info.annotations.get(i)).map(|a| Point::new(a.x, a.y)));
+    let notes = glyphcraft_geom::bounds(selection.annotations.iter().filter_map(|&i| layer.info.annotations.get(i)).map(|a| Point::new(a.x, a.y)));
     [points, shapes, anchors(Some(selection)), guides, notes].into_iter().flatten().reduce(|a, b| a.union(b))
 }
 
@@ -141,10 +141,10 @@ fn shape_box(scene: &Scene, index: usize) -> Option<Rect> {
     match scene.layer.shapes.get(index)? {
         Shape::Path(p) => match p.to_bez() {
             Ok(b) if !b.elements().is_empty() => Some(b.bounding_box()).filter(|r| rect_finite(*r)),
-            _ => fontcraft_geom::bounds(p.nodes.iter().map(Node::point)),
+            _ => glyphcraft_geom::bounds(p.nodes.iter().map(Node::point)),
         },
         Shape::Component(c) => match scene.components().iter().find(|g| g.shape == index) {
-            Some(g) if !g.nodes.is_empty() => fontcraft_geom::bounds(g.nodes.iter().chain(&g.handles).copied()),
+            Some(g) if !g.nodes.is_empty() => glyphcraft_geom::bounds(g.nodes.iter().chain(&g.handles).copied()),
             _ => dot(c.affine() * Point::ZERO),
         },
         Shape::Image(img) => dot(img.transform.affine() * Point::ZERO),

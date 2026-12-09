@@ -11,8 +11,8 @@
 
 use std::collections::VecDeque;
 
-use fontcraft_color::svg_filter::{ColorChannel, EdgeMode, TransferFunction};
-use fontcraft_geom::Affine;
+use glyphcraft_color::svg_filter::{ColorChannel, EdgeMode, TransferFunction};
+use glyphcraft_geom::Affine;
 
 use super::{get, put};
 

@@ -1,6 +1,6 @@
 //! The filters of an SVG file as data for a raster drawing (M11.17d, M11.17e): each `filter`
 //! usvg resolved on a group, its region and primitives in the group's user space, with the affine
-//! from that space to font units. `fontcraft_render::color` runs them on pixels.
+//! from that space to font units. `glyphcraft_render::color` runs them on pixels.
 //!
 //! Rows: `color.preview.textPreview`, `color.preview.editViewOtherGlyphs`.
 //!
@@ -23,7 +23,7 @@
 //! - A file in which an `feConvolveMatrix` gives an `order` past [`MAX_PARSED_ORDER`], or one
 //!   that is not a number, is refused before usvg reads it ([`check_orders`]).
 
-use fontcraft_geom::{Affine, Rect};
+use glyphcraft_geom::{Affine, Rect};
 
 /// Most primitives the filters of one element hold together (each `feMerge` input counts as one
 /// more), so a filter's work stays within its region's pixels times this.

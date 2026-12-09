@@ -7,12 +7,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_components::compose;
-use fontcraft_components::recipe::{self, Recipe};
-use fontcraft_geom::{Rect, Shape as _};
-use fontcraft_model::glyphdata::{GlyphData, items, validate};
-use fontcraft_model::guide_follow::{BothGuides, follow_width};
-use fontcraft_model::{
+use glyphcraft_components::compose;
+use glyphcraft_components::recipe::{self, Recipe};
+use glyphcraft_geom::{Rect, Shape as _};
+use glyphcraft_model::glyphdata::{GlyphData, items, validate};
+use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::{
     Component, Font, Glyph, GlyphTable, Layer, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN, ModelError, Shape, glyph_order, insert_by_sort_key,
 };
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ use super::*;
 use crate::params::{Params, TargetKind, kind};
 
 /// The `format` value of copied glyphs on the clipboard.
-pub(crate) const GLYPHS_FORMAT: &str = "fontcraft-glyphs";
+pub(crate) const GLYPHS_FORMAT: &str = "glyphcraft-glyphs";
 /// The version of the copied-glyphs text this build writes, and the newest it reads.
 const GLYPHS_VERSION: u32 = 1;
 /// Largest copied-glyphs text, in bytes.

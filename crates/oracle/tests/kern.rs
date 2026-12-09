@@ -2,13 +2,13 @@
 //! feature in its feature code (or a top-level include that may hold one) that both reference
 //! compilers build, the effective value of every
 //! pair of glyphs that a stored pair of the compiled master covers (groups expanded, at most 1,000,000 pairs per
-//! source) is the same in FontCraft's `GPOS` as in fontc's (built with features) and fontmake's.
+//! source) is the same in GlyphCraft's `GPOS` as in fontc's (built with features) and fontmake's.
 //! Pairs are compared in every script either font has records for. The sources are the oracle
 //! corpus and Inter's roman `.glyphspackage` when it is fetched. A multi-master `.glyphs` source
 //! is compiled at its origin master, the default of fontc's variable font.
 //!
-//! Opt-in and slow: `cargo test -p fontcraft-oracle --features oracle --test kern -- --ignored
-//! --nocapture`. `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's
+//! Opt-in and slow: `cargo test -p glyphcraft-oracle --features oracle --test kern -- --ignored
+//! --nocapture`. `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's
 //! `corpus/`). Skips, with a message, when a tool is not installed.
 #![cfg(feature = "oracle")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
@@ -16,13 +16,13 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use fontcraft_compile::{Options, compile};
-use fontcraft_engine::io::open;
-use fontcraft_features::evaluate::{PairEvaluator, script_tags};
-use fontcraft_model::{Font, side_group};
-use fontcraft_oracle::tools::{Request, build_with_features, locate};
-use fontcraft_oracle::{Flavour, Hint, Oracle};
-use fontcraft_spacing::kerning::{Direction, KernIndex, Position, facing};
+use glyphcraft_compile::{Options, compile};
+use glyphcraft_engine::io::open;
+use glyphcraft_features::evaluate::{PairEvaluator, script_tags};
+use glyphcraft_model::{Font, side_group};
+use glyphcraft_oracle::tools::{Request, build_with_features, locate};
+use glyphcraft_oracle::{Flavour, Hint, Oracle};
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, facing};
 use skrifa::raw::TableProvider;
 use skrifa::raw::types::{GlyphId16, Tag};
 use skrifa::{FontRef, MetadataProvider};
@@ -40,13 +40,13 @@ const KNOWN: &[(&str, &str, &str, usize, &str)] = &[
         "fontc",
         "hebr",
         1,
-        "fontc builds the variable font of both masters: the second master's right-to-left pairs give its font a hebr script whose lookups hold only them, and a Latin pair read in hebr gets 0; FontCraft builds the first master, which has no right-to-left pairs, so hebr falls back to DFLT",
+        "fontc builds the variable font of both masters: the second master's right-to-left pairs give its font a hebr script whose lookups hold only them, and a Latin pair read in hebr gets 0; GlyphCraft builds the first master, which has no right-to-left pairs, so hebr falls back to DFLT",
     ),
     ("Oswald.glyphs", "fontc", "cyrl", 13, OSWALD_LIGATURES),
     ("Oswald.glyphs", "fontmake", "cyrl", 13, OSWALD_LIGATURES),
 ];
 
-const OSWALD_LIGATURES: &str = "the unencoded ligature f_f gets the Latin script from the liga substitution that makes it, so the references put its pairs in the Latin lookup; FontCraft compiles no feature code before M8, so f_f has no script and its pairs are common, in every script's lookups";
+const OSWALD_LIGATURES: &str = "the unencoded ligature f_f gets the Latin script from the liga substitution that makes it, so the references put its pairs in the Latin lookup; GlyphCraft compiles no feature code before M8, so f_f has no script and its pairs are common, in every script's lookups";
 
 /// Sources whose compiled kerning differs from the stored pairs `KernIndex` reads: the file
 /// name, the reference, how many pairs differ, and the cause. The lookup measure reports them and
@@ -75,7 +75,7 @@ fn file_name(label: &str) -> &str {
 }
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 /// The glyph pairs the stored pairs of `master` cover, by source glyph name.
@@ -151,9 +151,9 @@ fn generated_kerning_equals_both_references() {
         eprintln!("skipped: fontmake is not installed ({})", Oracle::Fontmake.install_hint());
         return;
     };
-    let mut sources = fontcraft_oracle::corpus::discover(&corpus()).unwrap();
+    let mut sources = glyphcraft_oracle::corpus::discover(&corpus()).unwrap();
     sources.extend(EXTRA.iter().map(|p| corpus().join(p)).filter(|p| p.exists()));
-    let scratch = std::env::temp_dir().join(format!("fontcraft-kern-measure-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("glyphcraft-kern-measure-{}", std::process::id()));
     let (mut compared, mut skipped) = (0usize, Vec::new());
     let mut pairs_compared: HashMap<&str, usize> = HashMap::new();
     let mut with_code = 0usize;
@@ -168,7 +168,7 @@ fn generated_kerning_equals_both_references() {
         // fontc builds a `.glyphs` source with several masters as a variable font, whose default
         // is the origin master; fontmake's file of that master is compared too.
         let glyphs = matches!(source.extension().and_then(|e| e.to_str()), Some("glyphs" | "glyphspackage"));
-        let compiled = if glyphs { fontcraft_model::axes::origin(&font) } else { font.default_master().ok() };
+        let compiled = if glyphs { glyphcraft_model::axes::origin(&font) } else { font.default_master().ok() };
         let Some((master, master_name)) = compiled.map(|m| (m.id.clone(), m.name.clone())) else { continue };
         let index = KernIndex::new(&font);
         let pairs = covered(&font, &index, &master);
@@ -180,12 +180,15 @@ fn generated_kerning_equals_both_references() {
             with_code += 1;
             continue;
         }
-        let options =
-            Options { timestamp: fontcraft_oracle::DEFAULT_TIMESTAMP, feature_dir: fontcraft_engine::io::feature_dir(source), ..Default::default() };
-        let ours = match compile(&font, &fontcraft_model::Target::Master(master.clone()), fontcraft_compile::Flavour::TrueType, &options) {
+        let options = Options {
+            timestamp: glyphcraft_oracle::DEFAULT_TIMESTAMP,
+            feature_dir: glyphcraft_engine::io::feature_dir(source),
+            ..Default::default()
+        };
+        let ours = match compile(&font, &glyphcraft_model::Target::Master(master.clone()), glyphcraft_compile::Flavour::TrueType, &options) {
             Ok(c) => c,
             Err(e) => {
-                skipped.push(format!("{label}: FontCraft: {e}"));
+                skipped.push(format!("{label}: GlyphCraft: {e}"));
                 continue;
             }
         };
@@ -210,8 +213,8 @@ fn generated_kerning_equals_both_references() {
                 source,
                 flavour: Flavour::TrueType,
                 work_dir: &work,
-                timestamp: fontcraft_oracle::DEFAULT_TIMESTAMP,
-                timeout: fontcraft_oracle::DEFAULT_TIMEOUT,
+                timestamp: glyphcraft_oracle::DEFAULT_TIMESTAMP,
+                timeout: glyphcraft_oracle::DEFAULT_TIMEOUT,
                 hint: &hint,
             };
             match build_with_features(&req).and_then(|b| std::fs::read(&b.path).map_err(|e| e.to_string())) {
@@ -321,9 +324,9 @@ fn index_lookup_equals_both_references() {
         return;
     };
     let dflt = Tag::new(b"DFLT");
-    let mut sources = fontcraft_oracle::corpus::discover(&corpus()).unwrap();
+    let mut sources = glyphcraft_oracle::corpus::discover(&corpus()).unwrap();
     sources.extend(EXTRA.iter().map(|p| corpus().join(p)).filter(|p| p.exists()));
-    let scratch = std::env::temp_dir().join(format!("fontcraft-kern-lookup-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!("glyphcraft-kern-lookup-{}", std::process::id()));
     let mut skipped = Vec::new();
     // label, kern feature code, oracle, pairs compared, differences
     let mut rows: Vec<(String, bool, &str, usize, usize)> = Vec::new();
@@ -334,7 +337,7 @@ fn index_lookup_equals_both_references() {
             continue;
         };
         let glyphs = matches!(source.extension().and_then(|e| e.to_str()), Some("glyphs" | "glyphspackage"));
-        let compiled = if glyphs { fontcraft_model::axes::origin(&font) } else { font.default_master().ok() };
+        let compiled = if glyphs { glyphcraft_model::axes::origin(&font) } else { font.default_master().ok() };
         let Some((master, master_name)) = compiled.map(|m| (m.id.clone(), m.name.clone())) else { continue };
         let index = KernIndex::new(&font);
         let pairs = covered_by_direction(&font, &index, &master);
@@ -342,13 +345,16 @@ fn index_lookup_equals_both_references() {
             continue;
         }
         let hand_written = has_kern_feature_code(&font);
-        let options =
-            Options { timestamp: fontcraft_oracle::DEFAULT_TIMESTAMP, feature_dir: fontcraft_engine::io::feature_dir(source), ..Default::default() };
+        let options = Options {
+            timestamp: glyphcraft_oracle::DEFAULT_TIMESTAMP,
+            feature_dir: glyphcraft_engine::io::feature_dir(source),
+            ..Default::default()
+        };
         // Our build gives the production names that match unencoded glyphs.
-        let ours = match compile(&font, &fontcraft_model::Target::Master(master.clone()), fontcraft_compile::Flavour::TrueType, &options) {
+        let ours = match compile(&font, &glyphcraft_model::Target::Master(master.clone()), glyphcraft_compile::Flavour::TrueType, &options) {
             Ok(c) => c,
             Err(e) => {
-                skipped.push(format!("{label}: FontCraft: {e}"));
+                skipped.push(format!("{label}: GlyphCraft: {e}"));
                 continue;
             }
         };
@@ -369,8 +375,8 @@ fn index_lookup_equals_both_references() {
                 source,
                 flavour: Flavour::TrueType,
                 work_dir: &work,
-                timestamp: fontcraft_oracle::DEFAULT_TIMESTAMP,
-                timeout: fontcraft_oracle::DEFAULT_TIMEOUT,
+                timestamp: glyphcraft_oracle::DEFAULT_TIMESTAMP,
+                timeout: glyphcraft_oracle::DEFAULT_TIMEOUT,
                 hint: &hint,
             };
             match build_with_features(&req).and_then(|b| std::fs::read(&b.path).map_err(|e| e.to_string())) {

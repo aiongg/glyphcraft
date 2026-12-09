@@ -1,10 +1,10 @@
 # Writing modules
 
-A module is a WebAssembly file that adds a filter, a reporter or a check to FontCraft. It gets
+A module is a WebAssembly file that adds a filter, a reporter or a check to GlyphCraft. It gets
 one layer as JSON and returns JSON. It runs in a sandbox: it cannot read files, use the network,
 read the clock or draw interface, and every run has an instruction, memory and time budget.
 
-Modules are one of two ways to extend FontCraft. The other is macros: JSON files of command
+Modules are one of two ways to extend GlyphCraft. The other is macros: JSON files of command
 steps, described in [`macros.md`](macros.md). Anything that needs files, the network or a
 language runtime runs outside the app and drives it over the control channel, MCP or the
 command line ([`control-protocol.md`](control-protocol.md), [`mcp.md`](mcp.md)). Authors coming
@@ -130,7 +130,7 @@ Every kind receives one JSON object per run:
 |---|---|---|
 | `glyph` | string | the glyph's name |
 | `unicodes` | [number] | the glyph's code points |
-| `layer` | object | the layer in FontCraft's native layer form (below) |
+| `layer` | object | the layer in GlyphCraft's native layer form (below) |
 | `metrics` | {kind: number} | the positions of the layer's master's metrics: `ascender`, `cap height`, `x-height`, `baseline`, `descender`, `italic angle`, and any other metric kind the font defines |
 | `selection` | [{shape, node}] | filters run from Edit View: the selected nodes, as indexes into `layer.shapes` and that path's `nodes`. Left out when nothing is selected |
 | `scale` | number | reporters: the view scale in screen pixels per font unit |
@@ -138,7 +138,7 @@ Every kind receives one JSON object per run:
 
 ### The layer form
 
-The layer is the same JSON the native `.fontcraft` format stores. Empty lists, `false` flags and
+The layer is the same JSON the native `.glyphcraft` format stores. Empty lists, `false` flags and
 default values are left out, so read every key as optional.
 
 ```json
@@ -162,7 +162,7 @@ default values are left out, so read every key as optional.
 
 | Item | Keys |
 |---|---|
-| shape | one of `{"path": …}`, `{"component": …}`, `{"image": …}`, `{"raw": …}`. Images and raw shapes (data FontCraft keeps as it was read) are best returned unchanged |
+| shape | one of `{"path": …}`, `{"component": …}`, `{"image": …}`, `{"raw": …}`. Images and raw shapes (data GlyphCraft keeps as it was read) are best returned unchanged |
 | path | `nodes`; `closed` (left out when `true`); `info` (lock, attributes, identifier) |
 | node | `x`, `y`, `type` (`line`, `curve`, `qcurve`, `offcurve`); `smooth`, `locked`, `name` and others when set. Off-curve nodes come before the on-curve node that ends their segment; in a closed path the first segment wraps around from the last nodes |
 | component | `glyph`; `transform`, either `{"decomposed": {"pos", "scale", "angle", "slant"}}` (angle and slant in degrees) or `{"matrix": [xx, yx, xy, yy, dx, dy]}`, and left out when it is the identity; `info` |
@@ -276,18 +276,18 @@ A module that goes past a limit fails with a message naming the limit, and chang
 
   | System | Folder |
   |---|---|
-  | macOS | `~/Library/Application Support/FontCraft/Modules` |
-  | Windows | `%APPDATA%\FontCraft\Modules` |
-  | Linux and others | `$XDG_CONFIG_HOME/fontcraft/Modules` (`~/.config/fontcraft/Modules`) |
+  | macOS | `~/Library/Application Support/GlyphCraft/Modules` |
+  | Windows | `%APPDATA%\GlyphCraft\Modules` |
+  | Linux and others | `$XDG_CONFIG_HOME/glyphcraft/Modules` (`~/.config/glyphcraft/Modules`) |
 
-  `FONTCRAFT_SETTINGS_DIR` replaces the settings folder. The app checks the folder when it gains
+  `GLYPHCRAFT_SETTINGS_DIR` replaces the settings folder. The app checks the folder when it gains
   focus and every 5 seconds while it has focus. A module copied into the folder by hand is listed
   as new and stays off until you turn it on (`plugin.setEnabled`, or `plugin.installFromFile`
   with its file `name`).
 - **Replace**: install a module with the same id and `replace: true`.
 - **Remove**: `pluginManager.remove {"id"}`. The file moves to the Removed folder beside the
   Modules folder, so you can take it back by hand.
-- **Safe mode**: start with `fontcraft --safe-mode`, or hold Alt and Shift while the window
+- **Safe mode**: start with `glyphcraft --safe-mode`, or hold Alt and Shift while the window
   opens. Modules are listed but none runs; Help › Load Extensions (`app.loadExtensions`) turns
   them on for the session.
 
@@ -298,7 +298,7 @@ installed module for that session only. `plugin.installFromFile` also takes the 
 `dataBase64`, for clients that cannot share a path with the app.
 
 ```sh
-fontcraft-cli run --in MyFont.glyphs \
+glyphcraft-cli run --in MyFont.glyphs \
   --cmd plugin.installFromFile --params '{"path": "shift.wasm"}' \
   --cmd plugin.runFilter --params '{"id": "org.example.shift", "glyphs": ["A", "B"], "params": {"dx": 20}}' \
   --save Shifted.glyphs
@@ -337,7 +337,7 @@ installed fails before any step runs, with a message naming the module. See
 - **Test the logic natively.** Keep the module's work in a function from input bytes to output
   bytes, as the templates do, and call it from `cargo test` on your own machine with layer JSON
   you write by hand.
-- **See a real input.** `layer.inspect` shows a layer's shapes and nodes; the native `.fontcraft`
+- **See a real input.** `layer.inspect` shows a layer's shapes and nodes; the native `.glyphcraft`
   file holds layers in exactly the form a module receives.
 - **Log lines** from a filter's `log` appear in the Command Console with the command that ran.
 - **The last error** of each module is in `plugin.info` under `lastError`.

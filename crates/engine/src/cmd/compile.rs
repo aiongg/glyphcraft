@@ -15,11 +15,11 @@ use serde_json::{Map, Value, json};
 
 use std::sync::Arc;
 
-use fontcraft_compile::{AssetsRef, DataRef, Flavour, Options};
+use glyphcraft_compile::{AssetsRef, DataRef, Flavour, Options};
 #[cfg(not(target_arch = "wasm32"))]
-use fontcraft_format::output;
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Font, Resolved, SourceFormat, Target};
+use glyphcraft_format::output;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Resolved, SourceFormat, Target};
 
 use super::shared::source_feature_dir;
 use super::*;
@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Compile Fonts",
             [],
             None,
-            "{formats?: [\"ttf\"|\"otf\"|\"variable\"|\"variable-cff2\"|\"otf-cff2\"|\"ttf-interpolatable\"|\"otf-interpolatable\"], containers?: [\"plain\"|\"woff\"|\"woff2\"], instances?: bool|[string]|regex, mastersAsInstances?: bool, variableFonts?: regex|[string], familyName?: string, optimizeDeltas?: bool, destination?: string, outputLayout?: \"flat\"|\"by-format\", nameBy?: \"filename\"|\"postscript-name\", outlines?: {keepDirection?: bool, conversionError?: number, removeOverlaps?: bool, flattenComponents?: bool, decomposeComponents?: bool, decomposeTransformedComponents?: bool, curves?: \"cu2qu\"|\"keep-quad\", dropImpliedOnCurves?: bool, preferSimpleGlyphs?: bool, eraseOpenCorners?: bool, propagateAnchors?: bool, autoUseMyMetrics?: bool, filters?: [string]}, skipFeatures?: bool, features?: {file?: path, includeDir?: path, mtiSource?: path, writers?: \"none\"|[string], generateGdef?: bool, variable?: bool, expandToInstances?: bool, debugFile?: path, stubGsub?: bool, namesOverride?: bool}, cff?: {roundTolerance?: number, optimize?: 0|1|2, maxSubrs?: number, optimizeWidths?: bool, cidKeyed?: bool|string, warnUnhinted?: bool}, glyphs?: [name], notdef?: \"auto\"|\"replace\"|\"allow-missing\", glyphData?: [path], productionNames?: bool, postFormat?: 2|3, bumpVersion?: true|number|string, colrLayerReuse?: bool, excludeTables?: [tag], checkCompatibility?: bool|\"fix\", autohint?: bool, tables?: [tag], warnings?: \"default\"|\"all\"|\"none\", subroutinize?: bool, cbdt?: bool, subset?: bool, stubDsig?: bool, passThroughTables?: bool, collection?: bool, interpolateBinaryLayout?: bool|path, timestamp?: number|\"now\", versionStamp?: bool, projectFile?: path, projectOptions?: [string], fontinfo?: path, menuNames?: path, goadb?: path, projectDefaults?: bool, featureFile?: path, licenseCode?: string, os2BitsOn?: [number], os2BitsOff?: [number], os2Version?: number, cidCmap?: path, cidMacCmap?: path, cidMacScript?: number, cidMacLanguage?: number, uvsFile?: path} build fonts from the active document. Static fonts (formats ttf: TrueType outlines, otf: CFF): every exportable instance (instances: true, the default; a font without instances builds its first master), the named instances (a list), those whose name or family and style name (`Noto Sans Bold`) a regular expression matches in full (a string, as the reference compiler's -i), or none (false); mastersAsInstances adds one font per master; an instance away from the masters is built from the font interpolated at it. A designspace without axes builds its masters, and its instances only when it has one source; one that states a location anyway is refused. Variable fonts (formats variable: glyf and gvar, variable-cff2: CFF2) are built as file.exportVariable builds them, one per variable font setting or one for the whole designspace, into the same destination: variableFonts picks those whose setting name or file name a regular expression matches in full (a pattern matching none is a warning), or the settings a list names; optimizeDeltas as in file.exportVariable; a variable or interpolatable format does not go with interpolateBinaryLayout or a project compile, collection packs either static or variable fonts, and without a static format the static options (instances, mastersAsInstances, cbdt) are refused. otf-cff2 is otf with the outlines in a CFF2 table and the glyph names in post; it does not go with otf, a collection or a project compile. Interpolatable masters (formats ttf-interpolatable, otf-interpolatable) are one font per master with the same points in every glyph: overlaps kept, curves converted in all masters at once, components and the on-curve points that could be implied kept (TrueType) or plain charstring operators without subroutines (CFF), no hints, the master's own kerning and marks; each location of intermediate layers adds a sparse font of the glyphs drawn there, named after its master with the location. A font whose glyphs are not compatible is refused. Without formats a font with several masters and an axis builds a variable TTF, unless static options, a project compile or a .otf destination file ask for static fonts; any other font a static TTF. familyName: the family name the masters and variable fonts are built with; only instances of that family (their own family name, else the font's) are built, the others listed as skipped. Each font is written once per container (default plain). destination: a folder (files named by the instance's fileName parameter, else, for a master of a designspace, by its UFO, else by the PostScript name, with `Unnamed font` standing in for a missing family name in a .glyphs source and the document's file name in any other; nameBy: postscript-name ignores the fileName parameter and the UFO's name; variable fonts are named as file.exportVariable names them; outputLayout: flat (default) writes into the folder itself, with both TrueType and CFF outlines each in a ttf or otf subfolder; by-format writes into the reference compiler's folders: master_ttf or master_otf for a font without instances built from its first master, instance_ttf or instance_otf for instances and masters built as instances, variable_ttf or variable_otf for variable fonts, master_ttf_interpolatable or master_otf_interpolatable for interpolatable masters, which the flat layout puts into a folder named by their format when other formats are built too; an Export Folder parameter puts a font's files in that sub-folder, `..` climbing out of the destination; outside the desktop app a font whose files would land outside the destination is skipped), or a file path when exactly one file results; without it the fonts are built in memory and only described. conversionError: in em, default 0.001. curves: how TrueType curves are made: cu2qu (default) converts every cubic curve to quadratic ones; keep-quad converts nothing, and a glyph with a cubic curve stops the build. dropImpliedOnCurves: leave out of TrueType glyphs every on-curve point halfway between two off-curve points (default true); false leaves out only the points the conversion and quadratic splines imply and keeps every on-curve node. removeOverlaps: merge overlapping contours in every glyph (default true; a glyph whose overlaps cannot be removed keeps them, with a warning). decomposeComponents: write every composite as contours (default false: only the composites the source's parameters and filter list name). decomposeTransformedComponents: write as contours every composite with a scaled, mirrored, slanted or rotated component (default: as the source's filter list says). flattenComponents: replace a component that points at a composite by the glyphs it reaches, so no composite is nested (default: as the source's filter list says). The feature code is compiled with the generated kerning and mark attachment, its automatic code regenerated for each font's glyphs unless Update Features is off; an error in it skips the font with the error. skipFeatures: leave out GSUB, GPOS and GDEF, for a fast build (default false). features: file names feature code that replaces the source's (its includes read from its folder); mtiSource names a property list of FontDame layout sources (a dictionary from master name to a dictionary from GDEF, GSUB or GPOS to a file beside the list; the default master's entry, or the only one), converted to feature code that replaces the source's, with no feature writer; neither goes with a project compile. includeDir: the folder include statements read from (default the feature file's, else the source's). writers: the feature writers that run, replacing the source's feature-writer setting: \"none\", or a list of kern, mark (mark, mkmk, abvm and blwm), curs and gdef, each optionally with (mode=append) or (mode=skip), and \"...\" once for the source's writers (all four without a setting). generateGdef: false leaves the GDEF writer out, so GDEF holds only what the feature code states (default true). debugFile: write the feature code the first font compiled to this file once the fonts are written (not with collection). stubGsub: write an empty GSUB when the font gets none (default false). variable: false (layout per master, merged) and expandToInstances: true are refused; namesOverride: true is what every build does (the feature code's name records replace the generated ones), false is refused. preferSimpleGlyphs: true is what every build does (a glyph with contours and components is written as contours); false is refused. eraseOpenCorners: erase the small loops of open corners before anything else is done to the outlines, so they do not show (default: as the source asks, every glyph of a .glyphs or .fontcraft source without a filter list and the glyphs the filter list names otherwise; a glyph whose masters differ in them keeps them in a variable font). propagateAnchors: false passes no anchor on from components, true passes them on whatever the Propagate Anchors parameter says (a UFO still needs the filter in its list; default: as the source asks). filters: filter strings (`RoundCorner;10`), run after the source's own Filter parameters on the glyphs of each static font, and after those of the setting on every master of a variable font, which is refused when they leave its outlines incompatible. autoUseMyMetrics: false sets USE_MY_METRICS on no TrueType component (default true). cff: roundTolerance rounds a charstring coordinate to an integer only when that moves it by at most this much, 0 to 0.5 (default 0.5: every coordinate; a project compile keeps two decimals); optimize: 2 (default) writes specialised operators and subroutines as subroutinize says, 1 specialised operators without subroutines, 0 only rlineto and rrcurveto without subroutines (not with subroutinize: true); maxSubrs: most subroutines in one index, 0 for the format's limit of 65535 (default 65533); optimizeWidths: choose defaultWidthX and nominalWidthX so the widths take the fewest bytes (default false: the source's values); cidKeyed (a name-keyed source made CID-keyed) and warnUnhinted are refused. glyphs: build only these glyphs, with .notdef and every glyph their components use in any layer; the others stop exporting, so the feature code is compiled against the reduced set. notdef: auto (default) and allow-missing keep the source's .notdef and draw one when it has none; replace draws a new one whatever the source holds. glyphData: glyph data files (GlyphData XML) read on top of the user's and the source's, for production names, categories and scripts; a file that cannot be read stops the build. productionNames: false writes the source names (as the Don't use Production Names parameter), true production names whatever the source says. bumpVersion: raise the version (head fontRevision and name ID 5) by 0.005 (true), by a number of thousandths, or set it to a version written X.YYY. Not with a collection or an interpolatable format: postFormat 3 writes post without glyph names (2, the default, changes nothing; a CFF font keeps its names in the CFF table and has format 3 already); excludeTables leaves these tables out of each font (head, maxp, hhea, hmtx, glyf, loca, CFF and CFF2 are refused, and fvar and gvar with a variable format); tables writes these tables of each font as raw files named after the font file with the tag as extension (<stem>.GPOS) into the destination folder, listed in the result's tables. colrLayerReuse changes nothing (no variable COLR is built). checkCompatibility: false and \"fix\" are refused with a variable format, which always checks; \"fix\" is refused everywhere. autohint: the export's Autohint option (default false; an instance's Autohint parameter overrides it). warnings: none leaves every warning out of the result; all is the default. The parameters of options with no counterpart are refused with the reason: masterFinder, sparseGlyphs, emitDesignspace, ufoStructure, buildDir, emitDebug, roundInstances, debugLookups, keepMvar, designspace. validateSources changes nothing: every source is checked as it is read. subroutinize: move repeated CFF charstring fragments into subroutines (default true unless the Disable Subroutines parameter is set; a table beyond the subroutiniser's limits is written without them, with a warning). cbdt: also write CBDT and CBLC bitmap tables from the iColor layers (default false). subset: apply the Keep Glyphs and Remove Glyphs parameters (default true; false builds every glyph whose export flag is set). stubDsig: add an empty DSIG table (default false). passThroughTables: copy the legacy, bitmap and Apple tables a compiled font kept when it was opened (LTSH, VDMX, hdmx, JSTF, EBDT, EBLC, EBSC, morx, mort, feat, ltag, kerx, ankr, trak) when the glyph order is still theirs; otherwise they are left out with a warning (default false). collection: pack the fonts of each format into one collection file that stores identical tables once, plain container only: <document name>.ttc for TrueType and .otc for CFF (variable fonts when `formats` names only those) in a destination folder, or the destination file when it ends in .ttc or .otc (which also asks for a collection); the fonts' own files are not written and their results list no files. interpolateBinaryLayout: true, or a folder relative to the source's folder (default master_ttf, or master_otf for otf), holding the compiled masters, named as the source's master UFOs are with the font extension: each compiled instance then gets the GPOS interpolated from those masters at its location, and the GDEF and GSUB of the default master when it has them; masters built with mastersAsInstances keep their own layout; the source must be a designspace or a .glyphs file or package with a file; not with collection or a project compile; a master that cannot be found or read stops the build before anything is written. timestamp: seconds since the Unix epoch for the head table (default SOURCE_DATE_EPOCH, else now). versionStamp: append `;FontCraft <version>` to the version string (name ID 5) unless the font states its own (default true). A project compile, as the reference compiler's project workflow builds a font, runs when any of these is given: projectFile (a `current.fpr` project file, read first; the paths it names are relative to it: FontMenuDBPath, GlyphAliasDBPath, FeaturePath, the CMap and variation sequence files, and OutputFontPath, where the fonts are written when no destination is given; its InputFontPath is not read, the open document is built), projectOptions (option words applied left to right after it, a later one overriding an earlier: release, no-release, subroutinize, no-subroutinize, apply-goadb, no-apply-goadb, subset-to-goadb, no-subset-to-goadb, stub-dsig, no-stub-dsig, bold, no-bold, italic, no-italic, mac-names, no-mac-names, stub-cmap4, legacy-double-mapping, kern-class0-optimization, no-kern-class0-optimization; release turns on subroutinizing, renaming and ordering by the GlyphOrderAndAliasDB and a stub DSIG), fontinfo (a keyword file read last, filling only what is still unset), menuNames (a FontMenuNameDB), goadb (a GlyphOrderAndAliasDB: its code points always apply; renaming, ordering and subsetting only when asked), projectDefaults (look for fontinfo and a feature file called features or features.fea beside the source and for FontMenuNameDB and GlyphOrderAndAliasDB beside it or up to 4 folders above), featureFile (feature code that replaces the source's), licenseCode (appended to the unique font identifier, name ID 3, after a semicolon), os2BitsOn and os2BitsOff (OS/2 fsSelection bits 0 to 15 to turn on, then off; bits 7, 8 and 9 must all be given a value when one is turned on; bit 0 cannot be turned off; bit 15 does not take effect and drops the bits turned on before it, as in the reference), os2Version (the OS/2 version where the table needs no higher one; default 3, or 4 when a bit from 7 up is set). The source's own code points are replaced by those the GlyphOrderAndAliasDB and the glyph names give; without renaming, glyphs named by CFF standard strings come first in that list's order; menu names follow the FontMenuNameDB entry of the font's PostScript name, else the source's family and style names, with bold and italic setting the style link; CFF charstrings are subroutinized only when asked; overlaps are kept unless outlines.removeOverlaps is given; charstring coordinates keep two decimals; the version is 1.000 unless the feature code's head table sets a FontRevision; the weight and width classes come from the full name, the style bits from bold and italic, and the typographic, Windows and hhea metrics and the cap and x-heights from the glyphs d, O, o and the font box, as the reference computes them, with the feature code's OS/2 and hhea blocks overriding them; the source's kerning, anchors and name records other than the family, style, full and PostScript names are not used. A CID-keyed source (one with a Registry-Ordering-Supplement and a glyph-to-CID map) builds a CID-keyed CFF: glyphs in CID order, one font dictionary per sub-font with its own hinting values; cidCmap names a Unicode (UTF-32) CMap file of its character collection, which then gives every code point of the cmap table (without it the source's own code points are used); cidMacCmap names a one-byte Macintosh CMap file, written as a Macintosh cmap subtable with the script cidMacScript (default: from the ordering, Roman for an unknown one) and the language cidMacLanguage (default 0); a CMap file that cannot be read stops the build. uvsFile names a Unicode Variation Sequences file (lines of base character, variation selector and glyph name, or collection and CID+number for a CID-keyed font), written as a cmap format 14 subtable for any font; a sequence whose glyph the cmap already maps from the base character is a default sequence. Glyphs are written under their production names unless the Don't use Production Names parameter or Use Custom Naming is on; a name the font cannot hold is made valid, with a warning → {fonts: [{instance, source (instance, master, default, variable, or intermediate for a sparse master), format, outlines, fileName? (variable fonts), glyphs, warnings, files: [{name, container, bytes, path?}]}], collections?: [{name, format, fonts, bytes, path?}], tables?: [{font, table, name, bytes, path?}], skipped: [{instance, source, reason}], warnings}",
+            "{formats?: [\"ttf\"|\"otf\"|\"variable\"|\"variable-cff2\"|\"otf-cff2\"|\"ttf-interpolatable\"|\"otf-interpolatable\"], containers?: [\"plain\"|\"woff\"|\"woff2\"], instances?: bool|[string]|regex, mastersAsInstances?: bool, variableFonts?: regex|[string], familyName?: string, optimizeDeltas?: bool, destination?: string, outputLayout?: \"flat\"|\"by-format\", nameBy?: \"filename\"|\"postscript-name\", outlines?: {keepDirection?: bool, conversionError?: number, removeOverlaps?: bool, flattenComponents?: bool, decomposeComponents?: bool, decomposeTransformedComponents?: bool, curves?: \"cu2qu\"|\"keep-quad\", dropImpliedOnCurves?: bool, preferSimpleGlyphs?: bool, eraseOpenCorners?: bool, propagateAnchors?: bool, autoUseMyMetrics?: bool, filters?: [string]}, skipFeatures?: bool, features?: {file?: path, includeDir?: path, mtiSource?: path, writers?: \"none\"|[string], generateGdef?: bool, variable?: bool, expandToInstances?: bool, debugFile?: path, stubGsub?: bool, namesOverride?: bool}, cff?: {roundTolerance?: number, optimize?: 0|1|2, maxSubrs?: number, optimizeWidths?: bool, cidKeyed?: bool|string, warnUnhinted?: bool}, glyphs?: [name], notdef?: \"auto\"|\"replace\"|\"allow-missing\", glyphData?: [path], productionNames?: bool, postFormat?: 2|3, bumpVersion?: true|number|string, colrLayerReuse?: bool, excludeTables?: [tag], checkCompatibility?: bool|\"fix\", autohint?: bool, tables?: [tag], warnings?: \"default\"|\"all\"|\"none\", subroutinize?: bool, cbdt?: bool, subset?: bool, stubDsig?: bool, passThroughTables?: bool, collection?: bool, interpolateBinaryLayout?: bool|path, timestamp?: number|\"now\", versionStamp?: bool, projectFile?: path, projectOptions?: [string], fontinfo?: path, menuNames?: path, goadb?: path, projectDefaults?: bool, featureFile?: path, licenseCode?: string, os2BitsOn?: [number], os2BitsOff?: [number], os2Version?: number, cidCmap?: path, cidMacCmap?: path, cidMacScript?: number, cidMacLanguage?: number, uvsFile?: path} build fonts from the active document. Static fonts (formats ttf: TrueType outlines, otf: CFF): every exportable instance (instances: true, the default; a font without instances builds its first master), the named instances (a list), those whose name or family and style name (`Noto Sans Bold`) a regular expression matches in full (a string, as the reference compiler's -i), or none (false); mastersAsInstances adds one font per master; an instance away from the masters is built from the font interpolated at it. A designspace without axes builds its masters, and its instances only when it has one source; one that states a location anyway is refused. Variable fonts (formats variable: glyf and gvar, variable-cff2: CFF2) are built as file.exportVariable builds them, one per variable font setting or one for the whole designspace, into the same destination: variableFonts picks those whose setting name or file name a regular expression matches in full (a pattern matching none is a warning), or the settings a list names; optimizeDeltas as in file.exportVariable; a variable or interpolatable format does not go with interpolateBinaryLayout or a project compile, collection packs either static or variable fonts, and without a static format the static options (instances, mastersAsInstances, cbdt) are refused. otf-cff2 is otf with the outlines in a CFF2 table and the glyph names in post; it does not go with otf, a collection or a project compile. Interpolatable masters (formats ttf-interpolatable, otf-interpolatable) are one font per master with the same points in every glyph: overlaps kept, curves converted in all masters at once, components and the on-curve points that could be implied kept (TrueType) or plain charstring operators without subroutines (CFF), no hints, the master's own kerning and marks; each location of intermediate layers adds a sparse font of the glyphs drawn there, named after its master with the location. A font whose glyphs are not compatible is refused. Without formats a font with several masters and an axis builds a variable TTF, unless static options, a project compile or a .otf destination file ask for static fonts; any other font a static TTF. familyName: the family name the masters and variable fonts are built with; only instances of that family (their own family name, else the font's) are built, the others listed as skipped. Each font is written once per container (default plain). destination: a folder (files named by the instance's fileName parameter, else, for a master of a designspace, by its UFO, else by the PostScript name, with `Unnamed font` standing in for a missing family name in a .glyphs source and the document's file name in any other; nameBy: postscript-name ignores the fileName parameter and the UFO's name; variable fonts are named as file.exportVariable names them; outputLayout: flat (default) writes into the folder itself, with both TrueType and CFF outlines each in a ttf or otf subfolder; by-format writes into the reference compiler's folders: master_ttf or master_otf for a font without instances built from its first master, instance_ttf or instance_otf for instances and masters built as instances, variable_ttf or variable_otf for variable fonts, master_ttf_interpolatable or master_otf_interpolatable for interpolatable masters, which the flat layout puts into a folder named by their format when other formats are built too; an Export Folder parameter puts a font's files in that sub-folder, `..` climbing out of the destination; outside the desktop app a font whose files would land outside the destination is skipped), or a file path when exactly one file results; without it the fonts are built in memory and only described. conversionError: in em, default 0.001. curves: how TrueType curves are made: cu2qu (default) converts every cubic curve to quadratic ones; keep-quad converts nothing, and a glyph with a cubic curve stops the build. dropImpliedOnCurves: leave out of TrueType glyphs every on-curve point halfway between two off-curve points (default true); false leaves out only the points the conversion and quadratic splines imply and keeps every on-curve node. removeOverlaps: merge overlapping contours in every glyph (default true; a glyph whose overlaps cannot be removed keeps them, with a warning). decomposeComponents: write every composite as contours (default false: only the composites the source's parameters and filter list name). decomposeTransformedComponents: write as contours every composite with a scaled, mirrored, slanted or rotated component (default: as the source's filter list says). flattenComponents: replace a component that points at a composite by the glyphs it reaches, so no composite is nested (default: as the source's filter list says). The feature code is compiled with the generated kerning and mark attachment, its automatic code regenerated for each font's glyphs unless Update Features is off; an error in it skips the font with the error. skipFeatures: leave out GSUB, GPOS and GDEF, for a fast build (default false). features: file names feature code that replaces the source's (its includes read from its folder); mtiSource names a property list of FontDame layout sources (a dictionary from master name to a dictionary from GDEF, GSUB or GPOS to a file beside the list; the default master's entry, or the only one), converted to feature code that replaces the source's, with no feature writer; neither goes with a project compile. includeDir: the folder include statements read from (default the feature file's, else the source's). writers: the feature writers that run, replacing the source's feature-writer setting: \"none\", or a list of kern, mark (mark, mkmk, abvm and blwm), curs and gdef, each optionally with (mode=append) or (mode=skip), and \"...\" once for the source's writers (all four without a setting). generateGdef: false leaves the GDEF writer out, so GDEF holds only what the feature code states (default true). debugFile: write the feature code the first font compiled to this file once the fonts are written (not with collection). stubGsub: write an empty GSUB when the font gets none (default false). variable: false (layout per master, merged) and expandToInstances: true are refused; namesOverride: true is what every build does (the feature code's name records replace the generated ones), false is refused. preferSimpleGlyphs: true is what every build does (a glyph with contours and components is written as contours); false is refused. eraseOpenCorners: erase the small loops of open corners before anything else is done to the outlines, so they do not show (default: as the source asks, every glyph of a .glyphs or .glyphcraft source without a filter list and the glyphs the filter list names otherwise; a glyph whose masters differ in them keeps them in a variable font). propagateAnchors: false passes no anchor on from components, true passes them on whatever the Propagate Anchors parameter says (a UFO still needs the filter in its list; default: as the source asks). filters: filter strings (`RoundCorner;10`), run after the source's own Filter parameters on the glyphs of each static font, and after those of the setting on every master of a variable font, which is refused when they leave its outlines incompatible. autoUseMyMetrics: false sets USE_MY_METRICS on no TrueType component (default true). cff: roundTolerance rounds a charstring coordinate to an integer only when that moves it by at most this much, 0 to 0.5 (default 0.5: every coordinate; a project compile keeps two decimals); optimize: 2 (default) writes specialised operators and subroutines as subroutinize says, 1 specialised operators without subroutines, 0 only rlineto and rrcurveto without subroutines (not with subroutinize: true); maxSubrs: most subroutines in one index, 0 for the format's limit of 65535 (default 65533); optimizeWidths: choose defaultWidthX and nominalWidthX so the widths take the fewest bytes (default false: the source's values); cidKeyed (a name-keyed source made CID-keyed) and warnUnhinted are refused. glyphs: build only these glyphs, with .notdef and every glyph their components use in any layer; the others stop exporting, so the feature code is compiled against the reduced set. notdef: auto (default) and allow-missing keep the source's .notdef and draw one when it has none; replace draws a new one whatever the source holds. glyphData: glyph data files (GlyphData XML) read on top of the user's and the source's, for production names, categories and scripts; a file that cannot be read stops the build. productionNames: false writes the source names (as the Don't use Production Names parameter), true production names whatever the source says. bumpVersion: raise the version (head fontRevision and name ID 5) by 0.005 (true), by a number of thousandths, or set it to a version written X.YYY. Not with a collection or an interpolatable format: postFormat 3 writes post without glyph names (2, the default, changes nothing; a CFF font keeps its names in the CFF table and has format 3 already); excludeTables leaves these tables out of each font (head, maxp, hhea, hmtx, glyf, loca, CFF and CFF2 are refused, and fvar and gvar with a variable format); tables writes these tables of each font as raw files named after the font file with the tag as extension (<stem>.GPOS) into the destination folder, listed in the result's tables. colrLayerReuse changes nothing (no variable COLR is built). checkCompatibility: false and \"fix\" are refused with a variable format, which always checks; \"fix\" is refused everywhere. autohint: the export's Autohint option (default false; an instance's Autohint parameter overrides it). warnings: none leaves every warning out of the result; all is the default. The parameters of options with no counterpart are refused with the reason: masterFinder, sparseGlyphs, emitDesignspace, ufoStructure, buildDir, emitDebug, roundInstances, debugLookups, keepMvar, designspace. validateSources changes nothing: every source is checked as it is read. subroutinize: move repeated CFF charstring fragments into subroutines (default true unless the Disable Subroutines parameter is set; a table beyond the subroutiniser's limits is written without them, with a warning). cbdt: also write CBDT and CBLC bitmap tables from the iColor layers (default false). subset: apply the Keep Glyphs and Remove Glyphs parameters (default true; false builds every glyph whose export flag is set). stubDsig: add an empty DSIG table (default false). passThroughTables: copy the legacy, bitmap and Apple tables a compiled font kept when it was opened (LTSH, VDMX, hdmx, JSTF, EBDT, EBLC, EBSC, morx, mort, feat, ltag, kerx, ankr, trak) when the glyph order is still theirs; otherwise they are left out with a warning (default false). collection: pack the fonts of each format into one collection file that stores identical tables once, plain container only: <document name>.ttc for TrueType and .otc for CFF (variable fonts when `formats` names only those) in a destination folder, or the destination file when it ends in .ttc or .otc (which also asks for a collection); the fonts' own files are not written and their results list no files. interpolateBinaryLayout: true, or a folder relative to the source's folder (default master_ttf, or master_otf for otf), holding the compiled masters, named as the source's master UFOs are with the font extension: each compiled instance then gets the GPOS interpolated from those masters at its location, and the GDEF and GSUB of the default master when it has them; masters built with mastersAsInstances keep their own layout; the source must be a designspace or a .glyphs file or package with a file; not with collection or a project compile; a master that cannot be found or read stops the build before anything is written. timestamp: seconds since the Unix epoch for the head table (default SOURCE_DATE_EPOCH, else now). versionStamp: append `;GlyphCraft <version>` to the version string (name ID 5) unless the font states its own (default true). A project compile, as the reference compiler's project workflow builds a font, runs when any of these is given: projectFile (a `current.fpr` project file, read first; the paths it names are relative to it: FontMenuDBPath, GlyphAliasDBPath, FeaturePath, the CMap and variation sequence files, and OutputFontPath, where the fonts are written when no destination is given; its InputFontPath is not read, the open document is built), projectOptions (option words applied left to right after it, a later one overriding an earlier: release, no-release, subroutinize, no-subroutinize, apply-goadb, no-apply-goadb, subset-to-goadb, no-subset-to-goadb, stub-dsig, no-stub-dsig, bold, no-bold, italic, no-italic, mac-names, no-mac-names, stub-cmap4, legacy-double-mapping, kern-class0-optimization, no-kern-class0-optimization; release turns on subroutinizing, renaming and ordering by the GlyphOrderAndAliasDB and a stub DSIG), fontinfo (a keyword file read last, filling only what is still unset), menuNames (a FontMenuNameDB), goadb (a GlyphOrderAndAliasDB: its code points always apply; renaming, ordering and subsetting only when asked), projectDefaults (look for fontinfo and a feature file called features or features.fea beside the source and for FontMenuNameDB and GlyphOrderAndAliasDB beside it or up to 4 folders above), featureFile (feature code that replaces the source's), licenseCode (appended to the unique font identifier, name ID 3, after a semicolon), os2BitsOn and os2BitsOff (OS/2 fsSelection bits 0 to 15 to turn on, then off; bits 7, 8 and 9 must all be given a value when one is turned on; bit 0 cannot be turned off; bit 15 does not take effect and drops the bits turned on before it, as in the reference), os2Version (the OS/2 version where the table needs no higher one; default 3, or 4 when a bit from 7 up is set). The source's own code points are replaced by those the GlyphOrderAndAliasDB and the glyph names give; without renaming, glyphs named by CFF standard strings come first in that list's order; menu names follow the FontMenuNameDB entry of the font's PostScript name, else the source's family and style names, with bold and italic setting the style link; CFF charstrings are subroutinized only when asked; overlaps are kept unless outlines.removeOverlaps is given; charstring coordinates keep two decimals; the version is 1.000 unless the feature code's head table sets a FontRevision; the weight and width classes come from the full name, the style bits from bold and italic, and the typographic, Windows and hhea metrics and the cap and x-heights from the glyphs d, O, o and the font box, as the reference computes them, with the feature code's OS/2 and hhea blocks overriding them; the source's kerning, anchors and name records other than the family, style, full and PostScript names are not used. A CID-keyed source (one with a Registry-Ordering-Supplement and a glyph-to-CID map) builds a CID-keyed CFF: glyphs in CID order, one font dictionary per sub-font with its own hinting values; cidCmap names a Unicode (UTF-32) CMap file of its character collection, which then gives every code point of the cmap table (without it the source's own code points are used); cidMacCmap names a one-byte Macintosh CMap file, written as a Macintosh cmap subtable with the script cidMacScript (default: from the ordering, Roman for an unknown one) and the language cidMacLanguage (default 0); a CMap file that cannot be read stops the build. uvsFile names a Unicode Variation Sequences file (lines of base character, variation selector and glyph name, or collection and CID+number for a CID-keyed font), written as a cmap format 14 subtable for any font; a sequence whose glyph the cmap already maps from the base character is a default sequence. Glyphs are written under their production names unless the Don't use Production Names parameter or Use Custom Naming is on; a name the font cannot hold is made valid, with a warning → {fonts: [{instance, source (instance, master, default, variable, or intermediate for a sparse master), format, outlines, fileName? (variable fonts), glyphs, warnings, files: [{name, container, bytes, path?}]}], collections?: [{name, format, fonts, bytes, path?}], tables?: [{font, table, name, bytes, path?}], skipped: [{instance, source, reason}], warnings}",
             has_doc,
             compile
         ).files(const { &[FileParam::write("destination"), FileParam::read("projectFile"), FileParam::read("menuNames"), FileParam::read("goadb"), FileParam::read("fontinfo"), FileParam::read("cidCmap"), FileParam::read("cidMacCmap"), FileParam::read("uvsFile"), FileParam::read("featureFile")] }).writes_files(),
@@ -55,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Variable Fonts",
             [],
             None,
-            "{settings?: [string], outlines?: \"truetype\"|\"cff2\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, optimizeDeltas?: bool, timestamp?: number|\"now\", versionStamp?: bool, useDestination?: bool} compile the active document's variable fonts: one per variable font setting (or the settings named), or one for the whole designspace when the font has none. Each is written once per container (default plain). destination: a folder, created when missing, where each file is named by the setting's Variable Font File Name or fileName parameter, else the family name, the setting's name unless it is Regular, and VF; or one file path ending in .ttf (.otf for CFF2), .woff or .woff2 when one font results; without it the fonts are returned as dataBase64. The export stops while an exported glyph's layers are incompatible, naming the glyphs. outlines: truetype (default: glyf and gvar) or cff2 (cubic outlines with blends in a CFF2 table, hmtx with HVAR, glyph names in post; manual hints are left out, with a warning). optimizeDeltas: leave out the deltas of points that interpolation between their neighbours gives within half a unit (default: the Optimize Variable Deltas parameter, else true). timestamp: seconds since the Unix epoch for the head table (default SOURCE_DATE_EPOCH, else now). versionStamp: append `;FontCraft <version>` to the version string unless the font states its own (default true). Existing files are replaced; a failing export writes nothing. A successful export keeps its outlines, containers and destination folder for the document as the Export dialog's Variable Fonts settings (file.exportSettings); useDestination: whether the dialog's Export Destination box was ticked, kept with them (default true) → {fonts: [{setting, fileName, glyphs, warnings, files: [{name, container, bytes, path? | dataBase64?}]}], warnings}",
+            "{settings?: [string], outlines?: \"truetype\"|\"cff2\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, optimizeDeltas?: bool, timestamp?: number|\"now\", versionStamp?: bool, useDestination?: bool} compile the active document's variable fonts: one per variable font setting (or the settings named), or one for the whole designspace when the font has none. Each is written once per container (default plain). destination: a folder, created when missing, where each file is named by the setting's Variable Font File Name or fileName parameter, else the family name, the setting's name unless it is Regular, and VF; or one file path ending in .ttf (.otf for CFF2), .woff or .woff2 when one font results; without it the fonts are returned as dataBase64. The export stops while an exported glyph's layers are incompatible, naming the glyphs. outlines: truetype (default: glyf and gvar) or cff2 (cubic outlines with blends in a CFF2 table, hmtx with HVAR, glyph names in post; manual hints are left out, with a warning). optimizeDeltas: leave out the deltas of points that interpolation between their neighbours gives within half a unit (default: the Optimize Variable Deltas parameter, else true). timestamp: seconds since the Unix epoch for the head table (default SOURCE_DATE_EPOCH, else now). versionStamp: append `;GlyphCraft <version>` to the version string unless the font states its own (default true). Existing files are replaced; a failing export writes nothing. A successful export keeps its outlines, containers and destination folder for the document as the Export dialog's Variable Fonts settings (file.exportSettings); useDestination: whether the dialog's Export Destination box was ticked, kept with them (default true) → {fonts: [{setting, fileName, glyphs, warnings, files: [{name, container, bytes, path? | dataBase64?}]}], warnings}",
             has_doc,
             export_variable
         ).files(const { &[FileParam::write("destination")] }).writes_files(),
@@ -105,7 +105,7 @@ impl Container {
     }
 
     pub(super) fn wrap(self, sfnt: &[u8]) -> Result<Vec<u8>> {
-        use fontcraft_container::{Error, Extras, woff, woff2};
+        use glyphcraft_container::{Error, Extras, woff, woff2};
         let wrapped = match self {
             Container::Plain => return Ok(sfnt.to_vec()),
             Container::Woff => woff::encode(sfnt, &Extras::default()),
@@ -234,7 +234,7 @@ pub(super) enum Pick {
     Named(Vec<String>),
     /// The exportable static instances whose name, or family and style name, the pattern
     /// matches in full.
-    Pattern(fontcraft_glyphquery::Pattern),
+    Pattern(glyphcraft_glyphquery::Pattern),
     /// No instance.
     None,
 }
@@ -274,7 +274,7 @@ pub(super) fn jobs(font: &Font, pick: &Pick, masters: bool, p: &Params) -> Resul
     let mut jobs = Vec::new();
     match pick {
         Pick::Exportable => {
-            let statics: Vec<(usize, &fontcraft_model::Instance)> = font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none()).collect();
+            let statics: Vec<(usize, &glyphcraft_model::Instance)> = font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none()).collect();
             if statics.is_empty() && !masters {
                 let m = font.default_master()?;
                 jobs.push(Job { label: m.name.clone(), source: "default", target: Target::Master(m.id.clone()) });
@@ -398,8 +398,8 @@ fn master_ufo_stem(font: &Font, target: &Target, format: SourceFormat) -> Option
 }
 
 /// The name of the UFO `master` is the main source of, without its folder and extension.
-fn ufo_stem(master: &fontcraft_model::Master) -> Option<&str> {
-    use fontcraft_model::Family;
+fn ufo_stem(master: &glyphcraft_model::Master) -> Option<&str> {
+    use glyphcraft_model::Family;
     if master.extra.get(Family::Designspace, "layer").is_some() {
         return None;
     }
@@ -426,9 +426,9 @@ pub(super) fn stem(font: &Font, target: &Target, resolved: &Resolved, options: &
         .map(str::to_string)
         .filter(|s| !s.trim().is_empty())
         .or_else(|| master_ufo_stem(font, target, resolved.format).filter(|_| !postscript_names))
-        .or_else(|| fontcraft_compile::plan::file_stem(Some(font), resolved, options, source))
+        .or_else(|| glyphcraft_compile::plan::file_stem(Some(font), resolved, options, source))
         .unwrap_or_else(|| {
-            let named = fontcraft_compile::plan::with_expanded_names(Some(font), resolved);
+            let named = glyphcraft_compile::plan::with_expanded_names(Some(font), resolved);
             let family = if named.family_name.trim().is_empty() { source } else { named.family_name.as_str() };
             format!("{family}-{}", named.style_name)
         });
@@ -487,10 +487,10 @@ fn skip(job: &Job, reason: &str) -> Value {
 
 /// [`skip`] of a job of `font` that could not be interpolated: with the glyphs that keep it from
 /// being, when that is why. They are the font's, so `incompatible` keeps them for the other jobs.
-fn skip_interpolated(job: &Job, e: &fontcraft_compile::CompileError, font: &Font, incompatible: &mut Option<Vec<Value>>) -> Value {
-    use fontcraft_compile::CompileError;
+fn skip_interpolated(job: &Job, e: &glyphcraft_compile::CompileError, font: &Font, incompatible: &mut Option<Vec<Value>>) -> Value {
+    use glyphcraft_compile::CompileError;
     let mut skipped = skip(job, &format!("it cannot be interpolated: {e}"));
-    if let (CompileError::Interp(fontcraft_interp::InterpError::Incompatible { .. }), Some(entry)) = (e, skipped.as_object_mut()) {
+    if let (CompileError::Interp(glyphcraft_interp::InterpError::Incompatible { .. }), Some(entry)) = (e, skipped.as_object_mut()) {
         let glyphs = incompatible.get_or_insert_with(|| super::export_check::skipped_glyphs(font));
         if !glyphs.is_empty() {
             entry.insert("glyphs".into(), json!(glyphs));
@@ -706,7 +706,7 @@ fn build_with(
     if options.project.is_none() && options.feature_dir.is_none() {
         source_includes(&mut options, path);
     }
-    let prepared = fontcraft_compile::prepare_source(font, &mut report.warnings);
+    let prepared = glyphcraft_compile::prepare_source(font, &mut report.warnings);
     if found.is_none() {
         work::plan(jobs.len().saturating_mul(req.flavours.len()));
     }
@@ -720,8 +720,8 @@ fn build_with(
         // Propagation reads the job's source as stored; the drawing reads it prepared.
         let source_job = crate::export_steps::prepare(font, job, &ctx, &mut report.warnings)?;
         // An instance away from the masters is built from the font interpolated at it.
-        let instanced = match fontcraft_compile::needs_instance_font(&source_job, &job.target) {
-            Some(_) => match fontcraft_compile::sources_at(&source_job, &job.target, &mut report.warnings) {
+        let instanced = match glyphcraft_compile::needs_instance_font(&source_job, &job.target) {
+            Some(_) => match glyphcraft_compile::sources_at(&source_job, &job.target, &mut report.warnings) {
                 Ok((s, p)) => Some((s.into_owned(), p.into_owned())),
                 Err(e) => {
                     report.skipped.push(skip_interpolated(job, &e, whole, incompatible));
@@ -736,12 +736,12 @@ fn build_with(
                 &source_job,
                 match &source_job {
                     std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(&*prepared),
-                    std::borrow::Cow::Owned(f) => fontcraft_compile::prepare_source(f, &mut report.warnings),
+                    std::borrow::Cow::Owned(f) => glyphcraft_compile::prepare_source(f, &mut report.warnings),
                 },
             ),
         };
-        let resolved = fontcraft_compile::drawing::resolve(&prepared_job, &job.target)?;
-        let job_options = fontcraft_compile::with_instance_feature_axes(&options, &source_job, &job.target);
+        let resolved = glyphcraft_compile::drawing::resolve(&prepared_job, &job.target)?;
+        let job_options = glyphcraft_compile::with_instance_feature_axes(&options, &source_job, &job.target);
         let stem = stem(font, &job.target, &resolved, &options, source, req.naming.postscript_names);
         let folder = match crate::export_steps::export_folder(&resolved, &options) {
             Ok(folder) => folder,
@@ -770,7 +770,7 @@ fn build_with(
         if let Some(found) = found.as_deref_mut() {
             for &flavour in &flavours {
                 work::check()?;
-                match fontcraft_compile::plan::plan_resolved_from(font, resolved.clone(), flavour, job_options.as_ref()) {
+                match glyphcraft_compile::plan::plan_resolved_from(font, resolved.clone(), flavour, job_options.as_ref()) {
                     Ok(mut plan) => report.warnings.append(&mut plan.warnings),
                     Err(e) => match EngineError::from(e) {
                         EngineError::Cancelled => return Err(EngineError::Cancelled),
@@ -781,7 +781,7 @@ fn build_with(
             report.planned = report.planned.saturating_add(flavours.len().saturating_mul(containers.len()));
             continue;
         }
-        let build_one = |flavour: Flavour, web_container: bool| -> Result<fontcraft_compile::Compiled> {
+        let build_one = |flavour: Flavour, web_container: bool| -> Result<glyphcraft_compile::Compiled> {
             let web_options;
             let options = if web_container {
                 web_options = Options { web_container, ..job_options.as_ref().clone() };
@@ -789,7 +789,7 @@ fn build_with(
             } else {
                 job_options.as_ref()
             };
-            let mut compiled = fontcraft_compile::compile_resolved_from(font, resolved.clone(), flavour, options)?;
+            let mut compiled = glyphcraft_compile::compile_resolved_from(font, resolved.clone(), flavour, options)?;
             if flavour == Flavour::TrueType
                 && let Some(external) =
                     crate::external_autohint::External::wanted(font, &resolved, job_options.hinting.autohint, req.autohinter.as_deref())
@@ -808,7 +808,7 @@ fn build_with(
         };
         for &flavour in &flavours {
             work::check()?;
-            let mut built = ByContainer::new(fontcraft_compile::export_params::differs_by_container(&resolved.params));
+            let mut built = ByContainer::new(glyphcraft_compile::export_params::differs_by_container(&resolved.params));
             let mut files = Vec::with_capacity(containers.len());
             for &container in &containers {
                 let data = container.wrap(&built.get(container, |web| build_one(flavour, web))?.bytes)?;
@@ -833,12 +833,12 @@ fn build_with(
 }
 
 /// The compiles of one font: one for all its containers, or, when its parameters tell web
-/// containers from plain files ([`fontcraft_compile::export_params::differs_by_container`]), one
+/// containers from plain files ([`glyphcraft_compile::export_params::differs_by_container`]), one
 /// for each kind asked for.
 pub(super) struct ByContainer {
     split: bool,
     /// What was compiled, the plain files' first.
-    built: [Option<fontcraft_compile::Compiled>; 2],
+    built: [Option<glyphcraft_compile::Compiled>; 2],
 }
 
 impl ByContainer {
@@ -851,8 +851,8 @@ impl ByContainer {
     pub(super) fn get(
         &mut self,
         container: Container,
-        make: impl FnOnce(bool) -> Result<fontcraft_compile::Compiled>,
-    ) -> Result<&fontcraft_compile::Compiled> {
+        make: impl FnOnce(bool) -> Result<glyphcraft_compile::Compiled>,
+    ) -> Result<&glyphcraft_compile::Compiled> {
         let web = self.split && container != Container::Plain;
         let [plain, web_font] = &mut self.built;
         let slot = if web { web_font } else { plain };
@@ -863,7 +863,7 @@ impl ByContainer {
     }
 
     /// The first compile and the warnings of all, each once; `None` when nothing was compiled.
-    pub(super) fn finish(self) -> Option<(fontcraft_compile::Compiled, Vec<String>)> {
+    pub(super) fn finish(self) -> Option<(glyphcraft_compile::Compiled, Vec<String>)> {
         let mut built = self.built.into_iter().flatten();
         let mut first = built.next()?;
         let mut warnings = std::mem::take(&mut first.warnings);
@@ -952,7 +952,7 @@ fn scratch_path(dir: &std::path::Path, kind: &str) -> std::path::PathBuf {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    dir.join(format!(".fontcraft-export-{}-{n}.{kind}", std::process::id()))
+    dir.join(format!(".glyphcraft-export-{}-{n}.{kind}", std::process::id()))
 }
 
 /// Creates a new temporary file in `dir`, never opening one that exists.
@@ -1160,7 +1160,7 @@ fn swap(stages: &mut [Stage]) -> Result<()> {
         }
     }
     let Some(failure) = failure else {
-        stages.iter().flat_map(|stage| &stage.staged).for_each(|(_, target)| fontcraft_format::written::record(target));
+        stages.iter().flat_map(|stage| &stage.staged).for_each(|(_, target)| glyphcraft_format::written::record(target));
         for (backup, _) in &aside {
             let _ = std::fs::remove_file(backup);
         }
@@ -1206,7 +1206,7 @@ impl Drop for Stage {
 #[cfg(test)]
 mod ufo_name_tests {
     use super::*;
-    use fontcraft_model::{Family, plist::Value as Plist};
+    use glyphcraft_model::{Family, plist::Value as Plist};
 
     #[test]
     fn masters_whose_ufos_share_a_name_are_not_named_by_it() {
@@ -1216,7 +1216,7 @@ mod ufo_name_tests {
         *masters = ["a/Regular.ufo", "b/regular.ufo", "b/Bold.ufo"]
             .into_iter()
             .map(|file| {
-                let mut m = fontcraft_model::Master { id: file.into(), ..master.clone() };
+                let mut m = glyphcraft_model::Master { id: file.into(), ..master.clone() };
                 m.extra.push(Family::Designspace, "filename", Plist::String(file.into()));
                 m
             })
@@ -1233,7 +1233,7 @@ mod stage_tests {
 
     #[test]
     fn a_failed_move_puts_back_the_files_it_replaced() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-stage-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-stage-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("A.ttf"), b"old").unwrap();
@@ -1257,7 +1257,7 @@ mod stage_tests {
     #[cfg(unix)]
     #[test]
     fn a_folder_link_out_of_the_write_root_is_refused() {
-        let base = std::env::temp_dir().join(format!("fontcraft-stage-link-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("glyphcraft-stage-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("out")).unwrap();
         std::fs::create_dir_all(base.join("outside")).unwrap();
@@ -1275,7 +1275,7 @@ mod stage_tests {
     /// back the files the first one already moved in and puts back the file it replaced.
     #[test]
     fn a_failed_move_in_one_stage_undoes_the_stages_before_it() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-stages-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-stages-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("one")).unwrap();
         std::fs::write(dir.join("one/A.ttf"), b"old").unwrap();
@@ -1352,7 +1352,7 @@ fn outline_options(p: &Params, options: &mut Options) -> Result<()> {
     }
     if let Some(v) = group.get("curves").filter(|v| !v.is_null()) {
         let name = v.as_str().ok_or_else(|| p.bad("`outlines.curves` is \"cu2qu\" or \"keep-quad\""))?;
-        options.curves = match fontcraft_compile::outline::CurveMode::parse(name) {
+        options.curves = match glyphcraft_compile::outline::CurveMode::parse(name) {
             Some(mode) => mode,
             None if matches!(name, "mixed" | "keep-cubic") => {
                 return Err(EngineError::Unsupported(format!(
@@ -1735,12 +1735,12 @@ fn compile_collection(
                 .fonts
                 .iter()
                 .filter_map(|f| f.files.first().and_then(|file| file.data.as_deref()))
-                .map(|bytes| fontcraft_tables::read(bytes, 0))
+                .map(|bytes| glyphcraft_tables::read(bytes, 0))
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             if members.is_empty() {
                 continue;
             }
-            (fontcraft_tables::collection::pack(&members, &fontcraft_tables::collection::PackOptions::default())?, members.len())
+            (glyphcraft_tables::collection::pack(&members, &glyphcraft_tables::collection::PackOptions::default())?, members.len())
         };
         for f in &mut part.fonts {
             f.files.clear();
@@ -1782,7 +1782,7 @@ fn compile_variable_collection(
         if sel.formats.variable.len() > 1 {
             return Err(p.bad("`destination` is one collection file, but this export builds two formats: give a folder"));
         }
-        if collection_extension(path) == Some("otc") && sel.formats.variable.contains(&fontcraft_compile::var::VarFlavour::TrueType) {
+        if collection_extension(path) == Some("otc") && sel.formats.variable.contains(&glyphcraft_compile::var::VarFlavour::TrueType) {
             return Err(p.bad("`destination` ends in .otc, which holds CFF fonts; TrueType fonts go into a .ttc file"));
         }
     }
@@ -1825,7 +1825,7 @@ fn compile_variable_collection(
 
 /// The variable fonts an export of `font` builds: `settings`, or all of them.
 pub(super) fn picked_settings(p: &Params, font: &Font) -> Result<Vec<Option<usize>>> {
-    let targets = fontcraft_compile::var::variable_targets(font);
+    let targets = glyphcraft_compile::var::variable_targets(font);
     let picked: Vec<Option<usize>> = match p.opt_strings("settings")? {
         None => targets,
         Some(names) => {
@@ -1844,7 +1844,7 @@ pub(super) fn picked_settings(p: &Params, font: &Font) -> Result<Vec<Option<usiz
 }
 
 fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
-    use fontcraft_compile::var::{self, VarFlavour, VariableOptions};
+    use glyphcraft_compile::var::{self, VarFlavour, VariableOptions};
     let p = Params::new("file.exportVariable", p)?;
     let dest = Dest::read(&p)?;
     let containers = containers(&p, "containers", &dest)?;
@@ -1902,7 +1902,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
         let mut stem = String::new();
         let ctx = crate::export_steps::StepContext { data: &glyph_data };
         let filtered = crate::export_steps::prepare_variable(&linked, setting, &[], &ctx, &mut warnings)?;
-        let mut built = ByContainer::new(fontcraft_compile::export_params::may_differ_by_container(&filtered));
+        let mut built = ByContainer::new(glyphcraft_compile::export_params::may_differ_by_container(&filtered));
         let mut files = Vec::with_capacity(containers.len());
         for &container in &containers {
             let font = built.get(container, |web_container| {
@@ -1993,7 +1993,7 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
     let font: &Font = &linked;
     let ctx = crate::export_steps::StepContext { data: &data };
     let (mut outputs, mut instances, mut skipped) = (Vec::new(), Vec::new(), sel.skipped.clone());
-    let prepared = fontcraft_compile::prepare_source(font, &mut warnings);
+    let prepared = glyphcraft_compile::prepare_source(font, &mut warnings);
     let mut glyph_order: Option<Vec<String>> = None;
     let mut production_names: Option<Map<String, Value>> = None;
     work::plan(jobs.len());
@@ -2003,8 +2003,8 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
         // Propagation reads the job's source as stored; the drawing reads it prepared.
         let source_job = crate::export_steps::prepare(font, job, &ctx, &mut warnings)?;
         // An instance away from the masters is built from the font interpolated at it.
-        let instanced = match fontcraft_compile::needs_instance_font(&source_job, &job.target) {
-            Some(_) => match fontcraft_compile::sources_at(&source_job, &job.target, &mut warnings) {
+        let instanced = match glyphcraft_compile::needs_instance_font(&source_job, &job.target) {
+            Some(_) => match glyphcraft_compile::sources_at(&source_job, &job.target, &mut warnings) {
                 Ok((s, p)) => Some((s.into_owned(), p.into_owned())),
                 Err(e) => {
                     skipped.push(skip(job, &format!("it cannot be interpolated: {e}")));
@@ -2019,11 +2019,11 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
                 &source_job,
                 match &source_job {
                     std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(&*prepared),
-                    std::borrow::Cow::Owned(f) => fontcraft_compile::prepare_source(f, &mut warnings),
+                    std::borrow::Cow::Owned(f) => glyphcraft_compile::prepare_source(f, &mut warnings),
                 },
             ),
         };
-        let resolved = fontcraft_compile::drawing::resolve(&prepared_job, &job.target)?;
+        let resolved = glyphcraft_compile::drawing::resolve(&prepared_job, &job.target)?;
         let stem = stem(font, &job.target, &resolved, &req.options, source, req.naming.postscript_names);
         let folder = match crate::export_steps::export_folder(&resolved, &req.options) {
             Ok(folder) => folder,
@@ -2041,8 +2041,8 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
         };
         instances.push(json!({ "instance": job.label, "source": job.source, "master": resolved.master, "location": resolved.location }));
         for &flavour in &flavours {
-            let plan_options = fontcraft_compile::with_instance_feature_axes(&req.options, &source_job, &job.target);
-            let plan = fontcraft_compile::plan::plan_resolved_from(font, resolved.clone(), flavour, &plan_options)?;
+            let plan_options = glyphcraft_compile::with_instance_feature_axes(&req.options, &source_job, &job.target);
+            let plan = glyphcraft_compile::plan::plan_resolved_from(font, resolved.clone(), flavour, &plan_options)?;
             let files: Vec<Value> = containers
                 .iter()
                 .map(|&c| {

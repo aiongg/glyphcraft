@@ -25,10 +25,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_color::export::CbdtPlan;
-use fontcraft_color::strike::StrikeGlyph;
-use fontcraft_color::{AssetStore, MAX_STRIKES};
-use fontcraft_imagery::{ImageFormat, MAX_PIXELS, decode_rgba, sniff, to_png};
+use glyphcraft_color::export::CbdtPlan;
+use glyphcraft_color::strike::StrikeGlyph;
+use glyphcraft_color::{AssetStore, MAX_STRIKES};
+use glyphcraft_imagery::{ImageFormat, MAX_PIXELS, decode_rgba, sniff, to_png};
 
 use super::GlyphOrder;
 use crate::CompileError;
@@ -316,10 +316,10 @@ fn write(strikes: &[Strike]) -> Result<CbdtOutput, CompileError> {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_color::layers::with_kind;
-    use fontcraft_color::strike;
-    use fontcraft_color::{ColorLayerKind, MemoryAssets};
-    use fontcraft_model::{Font, Image, Layer, LayerAttrs, ResolvedGlyph, Transform};
+    use glyphcraft_color::layers::with_kind;
+    use glyphcraft_color::strike;
+    use glyphcraft_color::{ColorLayerKind, MemoryAssets};
+    use glyphcraft_model::{Font, Image, Layer, LayerAttrs, ResolvedGlyph, Transform};
     use read_fonts::tables::bitmap::{BitmapContent, BitmapDataFormat, BitmapMetrics};
     use read_fonts::tables::cbdt::Cbdt;
     use read_fonts::tables::cblc::Cblc;
@@ -434,7 +434,7 @@ mod tests {
             placement: Transform::Decomposed { pos, scale: (scale, scale), angle: 0.0, slant: (0.0, 0.0) },
         };
         let plan = CbdtPlan {
-            strikes: vec![fontcraft_color::Strike {
+            strikes: vec![glyphcraft_color::Strike {
                 ppem: 100,
                 // `t` at twice its iColor scale: exported unscaled, with a warning.
                 glyphs: vec![glyph("t", "t.tif", (0.0, 0.0), 20.0), glyph("far", "far.png", (1.0e9, 0.0), 10.0)],
@@ -456,7 +456,7 @@ mod tests {
         assert!(warnings.iter().any(|w| w.contains("glyph `far`") && w.contains("beyond what CBDT's small metrics")), "{warnings:#?}");
 
         // Every glyph left out: empty tables with a warning.
-        let only_far = CbdtPlan { strikes: vec![fontcraft_color::Strike { ppem: 100, glyphs: vec![glyph("far", "far.png", (1.0e9, 0.0), 10.0)] }] };
+        let only_far = CbdtPlan { strikes: vec![glyphcraft_color::Strike { ppem: 100, glyphs: vec![glyph("far", "far.png", (1.0e9, 0.0), 10.0)] }] };
         let mut warnings = Vec::new();
         let out = build(&only_far, &order, &assets, 1000, &mut warnings).unwrap();
         assert_eq!(Cblc::read(FontData::new(&out.cblc)).unwrap().num_sizes(), 0);

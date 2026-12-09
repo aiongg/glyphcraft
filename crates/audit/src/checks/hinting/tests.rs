@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::{AlignmentZone, Font, StemDef};
+use glyphcraft_model::{AlignmentZone, Font, StemDef};
 
 use super::*;
 use crate::{AuditContext, CheckSpec, Config, LayerReport, NoServices, Profile, Severity, audit_binary, audit_source, find, select};

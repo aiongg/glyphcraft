@@ -115,7 +115,7 @@ pub use sides::{GroupSide, Side, SideError, facing, prefix};
 
 use std::collections::HashSet;
 
-use fontcraft_model::{Font, KernTable, Kerning};
+use glyphcraft_model::{Font, KernTable, Kerning};
 
 /// A kerning direction: each has its own pairs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -179,7 +179,7 @@ pub struct NamedPair {
 /// Group sides are not matched. In stored order, directions in [`Direction::ALL`] order.
 pub fn pairs_naming(font: &Font, glyphs: &[&str]) -> Vec<NamedPair> {
     let names: HashSet<&str> = glyphs.iter().copied().collect();
-    let names_glyph = |side: &str| fontcraft_model::side_group(side).is_none() && names.contains(side);
+    let names_glyph = |side: &str| glyphcraft_model::side_group(side).is_none() && names.contains(side);
     let mut out = Vec::new();
     for direction in Direction::ALL {
         for m in &direction.table(&font.kerning).0 {

@@ -24,7 +24,7 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_model::ModelError;
+use glyphcraft_model::ModelError;
 
 mod colorglyphs;
 mod colorkeys;
@@ -51,7 +51,7 @@ pub type Files = BTreeMap<String, Vec<u8>>;
 #[derive(Debug, thiserror::Error)]
 pub enum UfoError {
     #[error("{file}: {error}")]
-    Syntax { file: String, error: fontcraft_plist::Error },
+    Syntax { file: String, error: glyphcraft_plist::Error },
     #[error("{at}: {message}")]
     Bad { at: String, message: String },
     #[error("not supported yet: {0}")]

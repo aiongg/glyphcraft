@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Anchor, ColorLabel, Font, Glyph, Layer, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Anchor, ColorLabel, Font, Glyph, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 const ID: &str = "font.buildFromConstructions";
@@ -150,7 +150,7 @@ fn font_build_from_constructions_decomposes_kerns_and_marks() {
 
 #[test]
 fn font_build_from_constructions_reads_a_rules_file() {
-    let dir = fontcraft_testkit::temp_dir("construction");
+    let dir = glyphcraft_testkit::temp_dir("construction");
     let path = dir.join("accents.txt");
     std::fs::write(&path, "$mark = acute\nAacute = A + {mark}@center,top\n").unwrap();
     let mut s = session();

@@ -10,8 +10,8 @@
 //! would spell it the same way; otherwise it stays in `Extra` as written. Empty containers stay in
 //! `Extra` too, since the model does not tell an empty one from none.
 
-use fontcraft_model::{Localized, Param, Params, Properties, Property, PropertyValue, Settings, UserData};
-use fontcraft_plist::{Dict, Num, Str, Value};
+use glyphcraft_model::{Localized, Param, Params, Properties, Property, PropertyValue, Settings, UserData};
+use glyphcraft_plist::{Dict, Num, Str, Value};
 
 use crate::{Result, as_bool01, finish, int, into_extra, list, num, string, take};
 
@@ -42,8 +42,8 @@ fn text_value(d: &mut Dict, key: &str) -> Option<String> {
 }
 
 /// `text` as a value, in the spelling `extra` kept for `key` while it is still that text.
-fn spelled(text: &str, extra: &fontcraft_model::Extra, key: &str) -> Value {
-    match extra.get(fontcraft_model::Family::Glyphs, key) {
+fn spelled(text: &str, extra: &glyphcraft_model::Extra, key: &str) -> Value {
+    match extra.get(glyphcraft_model::Family::Glyphs, key) {
         Some(v @ Value::String(s)) if s.as_str() == text => v.clone(),
         _ => string(text),
     }
@@ -76,7 +76,7 @@ pub(crate) fn take_params(d: &mut Dict) -> Params {
 }
 
 pub(crate) fn write_param(p: &Param) -> Value {
-    let value = if p.name == fontcraft_model::axes::AXIS_MAPPINGS { number_keys(&p.value) } else { p.value.clone() };
+    let value = if p.name == glyphcraft_model::axes::AXIS_MAPPINGS { number_keys(&p.value) } else { p.value.clone() };
     let mut e = vec![("name".into(), string(&p.name)), ("value".into(), value)];
     if p.disabled {
         e.push(("disabled".into(), int(1)));

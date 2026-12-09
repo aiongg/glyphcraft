@@ -17,9 +17,9 @@ mod refit;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use fontcraft_geom::{Point, Rect, Shape as _, Vec2, round_point};
-use fontcraft_model::guide_follow::placed_x;
-use fontcraft_model::{Font, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape};
+use glyphcraft_geom::{Point, Rect, Shape as _, Vec2, round_point};
+use glyphcraft_model::guide_follow::placed_x;
+use glyphcraft_model::{Font, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape};
 use serde_json::{Map, Value, json};
 
 pub(super) use self::matching::{Plan, undo_label};
@@ -472,7 +472,7 @@ fn selection_bounds(font: &Font, r: &ResolvedTargets, t: &Targets) -> Option<Rec
         pts.extend(guide.map(|g| Point::new(placed_x(g, r.layer.width), g.y)));
     }
     pts.extend(t.annotations.iter().filter_map(|&i| parts.annotations.get(i)).map(|a| Point::new(a.x, a.y)));
-    if let Some(b) = fontcraft_geom::bounds(pts) {
+    if let Some(b) = glyphcraft_geom::bounds(pts) {
         add(b);
     }
     rect
@@ -629,7 +629,7 @@ fn toggle(s: &mut Session, v: &Value, command: &'static str, keep_outline: bool)
 /// Whether new curves on the layer `t` names are quadratic: as its own curves, else as the font's.
 fn draws_quadratic(font: &Font, t: &Targets) -> Result<bool> {
     let r = t.resolve(font)?;
-    Ok(fontcraft_model::curve_type::quadratic_curves(r.parts.shapes).unwrap_or_else(|| font.draws_quadratic()))
+    Ok(glyphcraft_model::curve_type::quadratic_curves(r.parts.shapes).unwrap_or_else(|| font.draws_quadratic()))
 }
 
 fn convert_segment_to_curve(s: &mut Session, v: &Value) -> Result<Value> {

@@ -3,7 +3,7 @@
 //! Every count read from a font, an image, an SVG file or a command parameter is checked against
 //! one of these limits before the work it bounds.
 
-use fontcraft_model::ModelError;
+use glyphcraft_model::ModelError;
 
 use crate::assets::AssetError;
 
@@ -13,17 +13,17 @@ pub const MAX_PALETTES: usize = 256;
 pub const MAX_PALETTE_ROWS: usize = 65_534;
 /// Most colour layers of one glyph for one master.
 pub const MAX_COLOR_LAYERS: usize = 1_024;
-/// Most stops in one gradient ([`fontcraft_model::MAX_GRADIENT_STOPS`]).
-pub const MAX_STOPS: usize = fontcraft_model::MAX_GRADIENT_STOPS;
+/// Most stops in one gradient ([`glyphcraft_model::MAX_GRADIENT_STOPS`]).
+pub const MAX_STOPS: usize = glyphcraft_model::MAX_GRADIENT_STOPS;
 /// Deepest paint graph built or followed.
 pub const MAX_PAINT_DEPTH: usize = 64;
 /// Most layer glyphs one export adds; with the source glyphs they also stay within
-/// [`fontcraft_model::MAX_GLYPHS`].
+/// [`glyphcraft_model::MAX_GLYPHS`].
 pub const MAX_LAYER_GLYPHS: usize = 65_535;
 /// Most bitmap strikes in one `sbix` or `CBLC` table.
 pub const MAX_STRIKES: usize = 64;
 /// Largest image file read for display or export (the same value as
-/// `fontcraft_imagery::MAX_FILE_BYTES`, which this crate does not depend on).
+/// `glyphcraft_imagery::MAX_FILE_BYTES`, which this crate does not depend on).
 pub const MAX_ASSET_BYTES: usize = 64 << 20;
 /// Largest SVG file read for an svg layer.
 pub const MAX_SVG_FILE_BYTES: usize = 16 << 20;

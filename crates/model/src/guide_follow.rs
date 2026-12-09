@@ -9,7 +9,7 @@
 //! it stands).
 //!
 //! The reference is the only source of the key in the files written. A key of either version's
-//! spelling ([`REFERENCE_KEYS`]) that a guide holds as unknown data (documents FontCraft wrote while
+//! spelling ([`REFERENCE_KEYS`]) that a guide holds as unknown data (documents GlyphCraft wrote while
 //! it kept the reference there have one) is never written, so that a guide placed in a layer is not
 //! read again as an offset: the writers take a guide's unknown data from [`unknown_data`].
 //!

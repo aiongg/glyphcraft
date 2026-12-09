@@ -17,8 +17,8 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_interp::{Designspace, InterpError};
-use fontcraft_model::{Font, Instance};
+use glyphcraft_interp::{Designspace, InterpError};
+use glyphcraft_model::{Font, Instance};
 use write_fonts::types::NameId;
 
 use crate::CompileError;
@@ -137,12 +137,12 @@ pub struct VariableNames {
 }
 
 /// A text parameter's value, trimmed; `None` when absent, not text, or empty.
-fn param_text(params: &fontcraft_model::Params, name: &str) -> Option<String> {
+fn param_text(params: &glyphcraft_model::Params, name: &str) -> Option<String> {
     params.get(name).and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 /// A property's default-language value, trimmed; `None` when absent or empty.
-fn property_text(properties: &fontcraft_model::Properties, key: &str) -> Option<String> {
+fn property_text(properties: &glyphcraft_model::Properties, key: &str) -> Option<String> {
     properties.value(key).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
@@ -271,8 +271,8 @@ pub fn instance_postscript_name(instance: &Instance) -> Option<String> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::plist::{Str, Value};
-    use fontcraft_model::{Instance, Param};
+    use glyphcraft_model::plist::{Str, Value};
+    use glyphcraft_model::{Instance, Param};
 
     use super::*;
 

@@ -1,25 +1,25 @@
 //! The codecs `cargo xtask roundtrip` runs, by mode and source kind.
 //!
-//! - `plist`: the generic property-list layer alone (`fontcraft_plist`), no model. Every property
+//! - `plist`: the generic property-list layer alone (`glyphcraft_plist`), no model. Every property
 //!   list in a source is parsed and written back; other files in a package are copied. This is
 //!   the M1.1 measure: the layer must not lose or respell anything. Each written file is read
 //!   again and must mean the same as the original, so a "different" result is layout only
 //!   (indentation, blank lines, spaces a hand edit left), never lost data.
-//!   For UFOs and designspace files the layer is the XML tree (`fontcraft_plist::xml`, every
-//!   file) and XML property lists (`fontcraft_plist::xmlplist`, every `.plist`).
-//! - `model`: through the font model: read into a `Font`, written back from it (`fontcraft_io_glyphs`
-//!   for `.glyphs`, `fontcraft_io_ufo` for UFOs and designspace files; a designspace is read with
+//!   For UFOs and designspace files the layer is the XML tree (`glyphcraft_plist::xml`, every
+//!   file) and XML property lists (`glyphcraft_plist::xmlplist`, every `.plist`).
+//! - `model`: through the font model: read into a `Font`, written back from it (`glyphcraft_io_glyphs`
+//!   for `.glyphs`, `glyphcraft_io_ufo` for UFOs and designspace files; a designspace is read with
 //!   its UFOs and only the document is compared, the UFOs being samples of their own). The
 //!   `spellings` count is not measured in this mode.
-//! - `native`: through the native format as well: read into a `Font`, saved as `.fontcraft`
+//! - `native`: through the native format as well: read into a `Font`, saved as `.glyphcraft`
 //!   bytes, loaded again, written back (`roundtrip.nativeLosslessFromGlyphs`).
 //! - `stable`: what `model` writes, read and written again, gives the same bytes; it compares two
 //!   outputs, not the original, and lives in `stable.rs`.
 
 use std::path::Path;
 
-use fontcraft_plist::openstep::{self, Dialect};
-use fontcraft_plist::{Num, Value};
+use glyphcraft_plist::openstep::{self, Dialect};
+use glyphcraft_plist::{Num, Value};
 
 use crate::roundtrip::{Codec, Coded, Failure, Kind, Written, read_tree};
 
@@ -87,42 +87,42 @@ fn glyphs_package(path: &Path) -> Result<Coded, Failure> {
 }
 
 fn glyphs_file_model(path: &Path) -> Result<Coded, Failure> {
-    let font = fontcraft_io_glyphs::read(&read_text(path)?).map_err(|e| e.to_string())?;
-    let out = fontcraft_io_glyphs::write(&font).map_err(|e| format!("writing: {e}"))?;
+    let font = glyphcraft_io_glyphs::read(&read_text(path)?).map_err(|e| e.to_string())?;
+    let out = glyphcraft_io_glyphs::write(&font).map_err(|e| format!("writing: {e}"))?;
     Ok(Coded { written: Written::File(out.into_bytes()), spellings: 0 })
 }
 
 fn glyphs_package_model(path: &Path) -> Result<Coded, Failure> {
     let files = read_tree(path)?;
-    let font = fontcraft_io_glyphs::read_package(&files).map_err(|e| e.to_string())?;
-    let out = fontcraft_io_glyphs::write_package(&font).map_err(|e| format!("writing: {e}"))?;
+    let font = glyphcraft_io_glyphs::read_package(&files).map_err(|e| e.to_string())?;
+    let out = glyphcraft_io_glyphs::write_package(&font).map_err(|e| format!("writing: {e}"))?;
     Ok(Coded { written: Written::Tree(out), spellings: 0 })
 }
 
 /// A font through the native format and back.
-fn via_native(font: &fontcraft_engine::model::Font) -> Result<fontcraft_engine::model::Font, String> {
-    let bytes = fontcraft_engine::format::save(font).map_err(|e| format!("saving .fontcraft: {e}"))?;
-    let back = fontcraft_engine::format::load(&bytes).map_err(|e| format!("loading .fontcraft: {e}"))?;
+fn via_native(font: &glyphcraft_engine::model::Font) -> Result<glyphcraft_engine::model::Font, String> {
+    let bytes = glyphcraft_engine::format::save(font).map_err(|e| format!("saving .glyphcraft: {e}"))?;
+    let back = glyphcraft_engine::format::load(&bytes).map_err(|e| format!("loading .glyphcraft: {e}"))?;
     if !back.same_as(font) {
-        return Err("the .fontcraft file reads back to a different font".into());
+        return Err("the .glyphcraft file reads back to a different font".into());
     }
     Ok(back)
 }
 
 fn glyphs_file_native(path: &Path) -> Result<Coded, Failure> {
-    let font = fontcraft_io_glyphs::read(&read_text(path)?).map_err(|e| e.to_string())?;
-    let out = fontcraft_io_glyphs::write(&via_native(&font)?).map_err(|e| format!("writing: {e}"))?;
+    let font = glyphcraft_io_glyphs::read(&read_text(path)?).map_err(|e| e.to_string())?;
+    let out = glyphcraft_io_glyphs::write(&via_native(&font)?).map_err(|e| format!("writing: {e}"))?;
     Ok(Coded { written: Written::File(out.into_bytes()), spellings: 0 })
 }
 
 fn glyphs_package_native(path: &Path) -> Result<Coded, Failure> {
-    let font = fontcraft_io_glyphs::read_package(&read_tree(path)?).map_err(|e| e.to_string())?;
-    let out = fontcraft_io_glyphs::write_package(&via_native(&font)?).map_err(|e| format!("writing: {e}"))?;
+    let font = glyphcraft_io_glyphs::read_package(&read_tree(path)?).map_err(|e| e.to_string())?;
+    let out = glyphcraft_io_glyphs::write_package(&via_native(&font)?).map_err(|e| format!("writing: {e}"))?;
     Ok(Coded { written: Written::Tree(out), spellings: 0 })
 }
 
 fn ufo_plist(path: &Path) -> Result<Coded, Failure> {
-    use fontcraft_plist::{xml, xmlplist};
+    use glyphcraft_plist::{xml, xmlplist};
     let mut tree = read_tree(path)?;
     let mut spellings = 0;
     for (name, bytes) in &mut tree {
@@ -144,43 +144,43 @@ fn ufo_plist(path: &Path) -> Result<Coded, Failure> {
 }
 
 fn designspace_xml(path: &Path) -> Result<Coded, Failure> {
-    let doc = fontcraft_plist::xml::parse(&read_text(path)?).map_err(|e| e.to_string())?;
+    let doc = glyphcraft_plist::xml::parse(&read_text(path)?).map_err(|e| e.to_string())?;
     Ok(Coded { written: Written::File(doc.write().into_bytes()), spellings: 0 })
 }
 
 fn ufo_model(path: &Path) -> Result<Coded, Failure> {
-    let font = fontcraft_io_ufo::ufo::read(&read_tree(path)?).map_err(|e| e.to_string())?;
-    let out = fontcraft_io_ufo::ufo::write(&font).map_err(|e| format!("writing: {e}"))?;
+    let font = glyphcraft_io_ufo::ufo::read(&read_tree(path)?).map_err(|e| e.to_string())?;
+    let out = glyphcraft_io_ufo::ufo::write(&font).map_err(|e| format!("writing: {e}"))?;
     Ok(Coded { written: Written::Tree(out), spellings: 0 })
 }
 
 /// A designspace read with the UFOs it names, relative to its folder.
-fn read_designspace(path: &Path) -> Result<fontcraft_engine::model::Font, Failure> {
+fn read_designspace(path: &Path) -> Result<glyphcraft_engine::model::Font, Failure> {
     let text = read_text(path)?;
     let dir = path.parent().ok_or("a designspace without a folder")?;
     let mut ufos = std::collections::BTreeMap::new();
-    for rel in fontcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| e.to_string())? {
+    for rel in glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| e.to_string())? {
         let ufo = dir.join(&rel);
         if !ufo.join("metainfo.plist").is_file() {
             return Err(Failure::NotApplicable(format!("the master `{rel}` is not a UFO in the corpus")));
         }
         ufos.insert(rel, read_tree(&ufo)?);
     }
-    fontcraft_io_ufo::designspace::read(&text, &ufos).map_err(|e| e.to_string().into())
+    glyphcraft_io_ufo::designspace::read(&text, &ufos).map_err(|e| e.to_string().into())
 }
 
 fn designspace_model(path: &Path) -> Result<Coded, Failure> {
-    let out = fontcraft_io_ufo::designspace::write(&read_designspace(path)?).map_err(|e| format!("writing: {e}"))?;
+    let out = glyphcraft_io_ufo::designspace::write(&read_designspace(path)?).map_err(|e| format!("writing: {e}"))?;
     Ok(Coded { written: Written::File(out.document.into_bytes()), spellings: 0 })
 }
 
 fn ufo_native(path: &Path) -> Result<Coded, Failure> {
-    let font = fontcraft_io_ufo::ufo::read(&read_tree(path)?).map_err(|e| e.to_string())?;
-    let out = fontcraft_io_ufo::ufo::write(&via_native(&font)?).map_err(|e| format!("writing: {e}"))?;
+    let font = glyphcraft_io_ufo::ufo::read(&read_tree(path)?).map_err(|e| e.to_string())?;
+    let out = glyphcraft_io_ufo::ufo::write(&via_native(&font)?).map_err(|e| format!("writing: {e}"))?;
     Ok(Coded { written: Written::Tree(out), spellings: 0 })
 }
 
 fn designspace_native(path: &Path) -> Result<Coded, Failure> {
-    let out = fontcraft_io_ufo::designspace::write(&via_native(&read_designspace(path)?)?).map_err(|e| format!("writing: {e}"))?;
+    let out = glyphcraft_io_ufo::designspace::write(&via_native(&read_designspace(path)?)?).map_err(|e| format!("writing: {e}"))?;
     Ok(Coded { written: Written::File(out.document.into_bytes()), spellings: 0 })
 }

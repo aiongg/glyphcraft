@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::math_base::{BaseAxis, BaseExtent, BaseScript, Baselines, baselines, find_base, glyph_math, math_constants};
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::math_base::{BaseAxis, BaseExtent, BaseScript, Baselines, baselines, find_base, glyph_math, math_constants};
+use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -80,7 +80,7 @@ fn math_data_is_set_read_back_and_survives_glyphs_and_ufo() {
     assert_eq!(ic.x, layer.width + 40.0);
     assert_eq!(layer.anchors.iter().filter(|a| a.name.starts_with("math.tr")).count(), 2);
     assert!(
-        fontcraft_compile::plan::plan(font, &font.default_target().unwrap(), fontcraft_compile::Flavour::TrueType, &Default::default())
+        glyphcraft_compile::plan::plan(font, &font.default_target().unwrap(), glyphcraft_compile::Flavour::TrueType, &Default::default())
             .unwrap()
             .tables
             .contains(&"MATH".to_string())
@@ -99,7 +99,7 @@ fn math_data_is_set_read_back_and_survives_glyphs_and_ufo() {
     run(&mut s, "edit.undo", json!({}));
 
     let expected = state(s.font().unwrap());
-    let dir = std::env::temp_dir().join(format!("fontcraft-math-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-math-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for (file, params) in [("Math2.glyphs", json!({"version": 2})), ("Math3.glyphs", json!({"version": 3})), ("Math.ufo", json!({}))] {
@@ -144,9 +144,9 @@ fn refused_math_data_changes_nothing() {
 /// written back shorter.
 #[test]
 fn an_overlong_extended_shape_list_is_refused() {
-    use fontcraft_compile::math::EXTENDED_SHAPE_KEY;
-    use fontcraft_engine::model::plist::{Array, Str, Value as PValue};
-    use fontcraft_engine::model::{MAX_GLYPHS, SourceFormat};
+    use glyphcraft_compile::math::EXTENDED_SHAPE_KEY;
+    use glyphcraft_engine::model::plist::{Array, Str, Value as PValue};
+    use glyphcraft_engine::model::{MAX_GLYPHS, SourceFormat};
     let mut s = session();
     s.edit("setup", |font| {
         font.source.format = SourceFormat::Ufo;

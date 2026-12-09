@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_compile::{Options, compile_ttf};
-use fontcraft_model::{Font, Path, Shape};
+use glyphcraft_compile::{Options, compile_ttf};
+use glyphcraft_model::{Font, Path, Shape};
 use lopdf::content::{Content as Ops, Operation};
 use skrifa::raw::TableProvider;
 

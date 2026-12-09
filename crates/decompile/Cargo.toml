@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-decompile"
-description = "FontCraft: compiled fonts (TrueType, CFF, collections, WOFF) read into the source model (L3)"
+name = "glyphcraft-decompile"
+description = "GlyphCraft: compiled fonts (TrueType, CFF, collections, WOFF) read into the source model (L3)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,15 +11,15 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-hinting.workspace = true
-fontcraft-model.workspace = true
-fontcraft-container.workspace = true
-fontcraft-spacing.workspace = true
-fontcraft-ttasm.workspace = true
+glyphcraft-hinting.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-container.workspace = true
+glyphcraft-spacing.workspace = true
+glyphcraft-ttasm.workspace = true
 skrifa.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-fontcraft-compile.workspace = true
-fontcraft-geom.workspace = true
+glyphcraft-compile.workspace = true
+glyphcraft-geom.workspace = true
 write-fonts.workspace = true

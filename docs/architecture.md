@@ -1,6 +1,6 @@
 # Architecture
 
-How FontCraft is put together, and why. The M0 skeleton implements the shape described here with a
+How GlyphCraft is put together, and why. The M0 skeleton implements the shape described here with a
 thin slice of behaviour; sections say **today** for what exists and **planned** for what the
 milestones add. Decisions with alternatives are recorded in [`decisions/`](decisions/).
 
@@ -10,7 +10,7 @@ milestones add. Decisions with alternatives are recorded in [`decisions/`](decis
             people                         agents                       scripts, CI
               │                              │                               │
         ┌─────▼─────┐   JSON lines    ┌──────▼──────┐  stdio JSON-RPC  ┌─────▼──────┐
-        │ fontcraft │◄────────────────│ control     │◄─────────────────│ fontcraft- │
+        │ glyphcraft │◄────────────────│ control     │◄─────────────────│ glyphcraft- │
         │ (desktop, │  127.0.0.1:port │ protocol    │   MCP (attached) │ cli        │
         │  web)     │                 └─────────────┘                  │ run, mcp…  │
         └─────┬─────┘                                                  └─────┬──────┘
@@ -60,13 +60,13 @@ Nothing below L6 may depend on a UI toolkit. Everything from L0 to L6 builds for
 | L2 | `glyphquery` | today (M4.5) | which glyphs Font View shows: the search matcher, smart-filter rule trees compiled to the glyph predicate language (the Custom rule, global-guide filters and, in M8, the feature-code glyph tokens), list filters and folders, sidebar entries (categories, scripts and languages, `Groups*.plist` entries) and how a selection of them combines, and the glyphs an entry expects that the font lacks. Rule trees, predicates and patterns are read within depth, length and regex size limits |
 | L2 | `audit` | today (M3.17: 34 outline checks); the rest M12 | the checks of `spec/inventory/21-qa-checks.toml`: a registry with ids, severities, profiles, thresholds and fixes, and pure check functions from one layer to findings. The `audit.*` commands run them |
 | L2 | `plugins` | interface fixed (M13.1); the host M13.2 | sandboxed WebAssembly modules of three kinds (filter, reporter, check) on `wasmi`: the manifest and parameter schema (the sibling apps' format), loading and one call under fuel, memory, time and call-depth limits, the layer JSON modules read and the checked filter output, reporter drawings and their cache, check findings, the session's registry of installed modules, and the `Filter` export parameter string. Depends on `model` and `geom`; builds for wasm32. The engine keeps the registry, the macros (`macros.rs`), the command log (`log.rs`) and extension indexes (`extension_index.rs`) in `extensions.rs` |
-| L3 | `format` | today | the native `.fontcraft` format, atomic writes |
+| L3 | `format` | today | the native `.glyphcraft` format, atomic writes |
 | L3 | `compile` | today (M2.1: staged pipeline) | model → OpenType binary |
 | L3 | `decompile` | M1 | OpenType binary → model, for opening compiled fonts. In M12: Type 1 (PFA, PFB) and bare CFF reading |
 | L3 | `io-glyphs` | M1 | `.glyphs` 2, 3, 4 and `.glyphspackage`, reading and writing, lossless |
 | L3 | `io-ufo` | M1 | UFO and designspace, reading and writing, lossless |
 | L3 | `io-svg` | today (M3.8) | SVG outlines in and out, and the clipboard fragment format. Reading runs on usvg, after a first pass that checks the limits and rewrites the document as geometry only. In M12: SVG fonts |
-| L3 | `oracle` | M2 | compiled fonts compared table by table with a reference compiler's build (the oracle harness behind `fontcraft-cli oracle`); runs the reference tools as subprocesses |
+| L3 | `oracle` | M2 | compiled fonts compared table by table with a reference compiler's build (the oracle harness behind `glyphcraft-cli oracle`); runs the reference tools as subprocesses |
 | L3 | `tables` | today (M12.1a: sfnt reading and writing; the tools are skeletons) | the binary tools behind the CLI: sfnt reading and writing with table pass-through, table actions and `tables show`, collections, TTX, text views, layout normaliser and feature writer, rename and reorder, metrics, subset, instance, merge, transform, optimize, dehint, outline repairs, conversion, diff, variation utilities. One module per tool. Same-layer order: uses `compile` and `decompile` |
 | L3 | `proof` | today (M12.1a: skeleton) | proof sheets: page layout and the SVG, HTML and PDF (pdf-writer) writers. Same-layer order: uses `render` and `tables` |
 | L3 | `render` | today (M3.2) | glyph layers and lines of glyphs to RGBA images and PNG (tiny-skia, nonzero fill): `ui.render`, Edit View's filled glyphs, coverage measures |
@@ -74,10 +74,10 @@ Nothing below L6 may depend on a UI toolkit. Everything from L0 to L6 builds for
 | L5 | `engine-core` | today | the session-free parts of the engine: `EngineError`, command parameters, user settings, the edit clock and the panic guard. Same-layer order: `engine` builds on it and re-exports each at its old path |
 | L5 | `engine` | today | sessions, history, the command registry |
 | L6 | `ui` | today | the UI on the craft framework ([ui.md](ui.md)). Same-layer order: uses `craft-ext` |
-| L6 | `craft-ext` | today (UI.34) | framework pieces craft lacks, in craft-libs' layout and free of FontCraft code, used by `ui` ([decision 0009](decisions/0009-framework-gaps-staged-here.md)) |
+| L6 | `craft-ext` | today (UI.34) | framework pieces craft lacks, in craft-libs' layout and free of GlyphCraft code, used by `ui` ([decision 0009](decisions/0009-framework-gaps-staged-here.md)) |
 | L6 | `mcp` | today | the MCP server |
 | – | `testkit` | today | fixtures, junk parameters, invariants |
-| L7 | `fontcraft`, `fontcraft-cli`, `xtask` | today | apps and tooling. `fontcraft-web` (the same app in the browser) joins at M3 |
+| L7 | `glyphcraft`, `glyphcraft-cli`, `xtask` | today | apps and tooling. `glyphcraft-web` (the same app in the browser) joins at M3 |
 
 A new crate is created in the lowest layer that works, starts with the no-panic lints (they are
 inherited from the workspace), and is registered in the layering table in the same change.
@@ -245,16 +245,16 @@ source model
 - We write tables with `write-fonts` where it has them, and ourselves where it does not: CFF and
   CFF2 in full, TrueType instructions, WOFF and WOFF2, collections, `kern`, the bitmap and SVG
   colour tables (`docs/spec/40-compile.md` § 3).
-- **Oracles decide.** For every table, FontCraft's output from a corpus source is compared with
+- **Oracles decide.** For every table, GlyphCraft's output from a corpus source is compared with
   fontc's and fontmake's (TrueType flavour) and fontmake's and makeotf's (CFF), by the `oracle`
-  crate and `fontcraft-cli oracle`. See [`testing.md`](testing.md).
+  crate and `glyphcraft-cli oracle`. See [`testing.md`](testing.md).
 - **Incremental by design.** Table builders are functions of small parts of the resolved font, so
   editing one glyph recompiles that glyph's entries and the tables that depend on bounds. The
   editor's live preview and the final export are the same code.
 
 ## File formats (L3)
 
-- **Native** `.fontcraft`: JSON, `{format, version, generator, font}`, stable key order, two-space
+- **Native** `.glyphcraft`: JSON, `{format, version, generator, font}`, stable key order, two-space
   indent, written atomically. Readers reject newer versions and oversized files. Planned: optional
   gzip, an embedded preview, a package (folder) form for version control.
 - **`.glyphs` 2, 3 and 4 and `.glyphspackage`:** our own reader and writer, on our `plist` crate.
@@ -277,18 +277,18 @@ command's result, so an agent can read them.
 
 | Surface | Transport | Where | Today |
 |---|---|---|---|
-| CLI | process, JSON on stdout | `apps/fontcraft-cli` | `commands`, `run`, `convert`, `info`, `mcp`. Planned set: `spec/inventory/20-cli.toml` (70 rows) |
+| CLI | process, JSON on stdout | `apps/glyphcraft-cli` | `commands`, `run`, `convert`, `info`, `mcp`. Planned set: `spec/inventory/20-cli.toml` (70 rows) |
 | Control channel | JSON lines, loopback TCP | `crates/ui/src/control/` | `engine.execute`, `engine.commands`, `document.inspect`, `ui.inspect`, `ui.menu.list`, `ui.menu.invoke`, `ui.screenshot`, `ui.render`, `control.methods`. Planned: pointer and key injection, dialogs ([`control-protocol.md`](control-protocol.md)) |
 | MCP | stdio JSON-RPC | `crates/mcp` | three tools (`list_commands`, `run_command`, `inspect_document`), headless or attached to the app. Planned: resources, prompts, completions, renders ([`mcp.md`](mcp.md)) |
 
 The request and reply shapes are the sibling apps'. The conventional control port is 7985 (theirs
-is 7979), so an agent can drive FontCraft and VectorCraft side by side; the app listens only when
+is 7979), so an agent can drive GlyphCraft and VectorCraft side by side; the app listens only when
 started with `--control PORT`.
 
 ## The UI (L6)
 
-The crate `fontcraft-ui` (`crates/ui`) on the craft framework (egui on wgpu through eframe), run by
-the desktop app `apps/fontcraft`. `FontCraftApp` owns the `Session`, the view state and the
+The crate `glyphcraft-ui` (`crates/ui`) on the craft framework (egui on wgpu through eframe), run by
+the desktop app `apps/glyphcraft`. `GlyphCraftApp` owns the `Session`, the view state and the
 view models; views read props and push messages, and only `drain()` runs commands. The menu bar is
 generated from the command catalog: a command with a menu path appears by itself. Tests run frames
 without a window. [`ui.md`](ui.md) is the contract for writing panels, dialogs and canvas layers.
@@ -335,7 +335,7 @@ modules belong to the session, not to documents.
 
 ## Performance targets
 
-To be turned into a measured budget suite (`fontcraft-cli bench`, in the inventory at M12; bring
+To be turned into a measured budget suite (`glyphcraft-cli bench`, in the inventory at M12; bring
 it forward when M3 starts). Until measured, these are aims, not facts.
 
 | Operation | Target |

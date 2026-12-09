@@ -3,7 +3,7 @@
 //! `user.keepGlyphNamesFromImportedFiles`) and production names in `file.exportUfo`
 //! (`export.ufoProductionNames`).
 //!
-//! Both go through [`fontcraft_model::rename_glyphs`], so components, kerning, groups and the
+//! Both go through [`glyphcraft_model::rename_glyphs`], so components, kerning, groups and the
 //! `glyphOrder` parameter follow. Feature code, custom parameters, hints and display strings are
 //! text the model does not parse: a glyph whose old name appears there keeps it, so the font
 //! still compiles, and the caller is told which glyphs those are. Renamed glyphs keep their
@@ -12,10 +12,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_compile::extras::{GLYPH_SET_KEY, glyph_set_checksum};
-use fontcraft_model::glyphdata::{GlyphData, validate};
-use fontcraft_model::plist::{Str, Value as PlistValue};
-use fontcraft_model::{Family, Font, GLYPH_ORDER_PARAM, MAX_NAME_LEN, ModelError, RenameReport, Renamed, SourceFormat, rename_glyphs};
+use glyphcraft_compile::extras::{GLYPH_SET_KEY, glyph_set_checksum};
+use glyphcraft_model::glyphdata::{GlyphData, validate};
+use glyphcraft_model::plist::{Str, Value as PlistValue};
+use glyphcraft_model::{Family, Font, GLYPH_ORDER_PARAM, MAX_NAME_LEN, ModelError, RenameReport, Renamed, SourceFormat, rename_glyphs};
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -27,7 +27,7 @@ pub(crate) const KEEP_GLYPH_NAMES: &str = "user.keepGlyphNamesFromImportedFiles"
 const MAX_LISTED: usize = 5;
 
 /// Whether opening a file of this format renames glyphs: a UFO, a designspace or a compiled
-/// font. `.fontcraft` and `.glyphs` sources already hold the names the user chose.
+/// font. `.glyphcraft` and `.glyphs` sources already hold the names the user chose.
 fn imports(format: SourceFormat) -> bool {
     matches!(format, SourceFormat::Ufo | SourceFormat::Ufoz | SourceFormat::Designspace | SourceFormat::Binary)
 }

@@ -8,9 +8,9 @@
 //! the key every writer runs; with it only the writers it lists, so an empty list turns the
 //! generated kerning off. An entry that is malformed, or has an option the writer does not take,
 //! is dropped. Where fontc refuses to build (a value that is not a list, a kern option it does not
-//! implement), FontCraft builds and warns.
+//! implement), GlyphCraft builds and warns.
 
-use fontcraft_model::plist::{Num, Value};
+use glyphcraft_model::plist::{Num, Value};
 
 /// The key that holds the setting.
 pub const FEATURE_WRITERS_KEY: &str = "com.github.googlei18n.ufo2ft.featureWriters";

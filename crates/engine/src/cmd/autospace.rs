@@ -7,9 +7,9 @@
 //! Per master, each glyph belongs to one of two groups: capitals and figures (case `upper` or
 //! category `Number`), measured over the band from the baseline less its overshoot to the cap
 //! height plus its overshoot; and everything else, over the band up to the x-height. Each side's
-//! profile ([`fontcraft_spacing::profile`]) is clipped to `depth` inward from its extreme.
+//! profile ([`glyphcraft_spacing::profile`]) is clipped to `depth` inward from its extreme.
 //!
-//! Model `classes` (the default, [`fontcraft_spacing::space_model`]): a side takes the spacing of
+//! Model `classes` (the default, [`glyphcraft_spacing::space_model`]): a side takes the spacing of
 //! the control side whose shape it resembles most, corrected for the difference between the two
 //! shapes. The controls are the sides of the font's own `n`, `o` and `v` (capitals and figures:
 //! `H`, `O` and `V`) as they are spaced, then those of the glyphs in `references`; they keep their
@@ -36,12 +36,12 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::guide_follow::{BothGuides, follow_width};
-use fontcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, Master, MetricValue, glyph_props, metric};
-use fontcraft_spacing::profile::{self, Band, Side};
-use fontcraft_spacing::space_model::{ClassModel, Control, SideShape};
-use fontcraft_spacing::{self as spacing, Field, SIDEBEARING_RANGE, Scope, WIDTH_RANGE};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, Master, MetricValue, glyph_props, metric};
+use glyphcraft_spacing::profile::{self, Band, Side};
+use glyphcraft_spacing::space_model::{ClassModel, Control, SideShape};
+use glyphcraft_spacing::{self as spacing, Field, SIDEBEARING_RANGE, Scope, WIDTH_RANGE};
 use serde_json::{Map, Value, json};
 
 use super::common::{self, in_range, master_metrics};
@@ -359,7 +359,7 @@ impl MasterSpacing {
         let Some(l) = font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == m.id)) else { return Ok(sides) };
         let Ok(outline) = spacing::measure::measured_outline(font, l) else { return Ok(sides) };
         let (left, right) = profile::profiles(&outline, *band, step).map_err(|e| format!("master `{}`: {e}", m.name))?;
-        let bounds = fontcraft_geom::Shape::bounding_box(&outline);
+        let bounds = glyphcraft_geom::Shape::bounding_box(&outline);
         for p in [left, right] {
             let Some(x) = p.extreme() else { continue };
             let (white, overhang) = match p.side {
@@ -505,7 +505,7 @@ fn plan_layer(font: &Font, g: &Glyph, l: &Layer, capital: bool, ms: &MasterSpaci
     if outline.elements().is_empty() {
         return Err("the layer is empty".into());
     }
-    let b = fontcraft_geom::Shape::bounding_box(&outline);
+    let b = glyphcraft_geom::Shape::bounding_box(&outline);
     if ![b.x0, b.x1].iter().all(|v| in_range(*v)) {
         return Err(format!("the outline reaches beyond ±{MAX_COORDINATE}"));
     }
@@ -801,7 +801,7 @@ fn vertical_advance(font: &Font, l: &Layer) -> f64 {
 /// Removes the metrics key that `field` of layer `id` shows, wherever it is stored.
 fn clear_key(g: &mut Glyph, id: &str, field: Field) {
     let scope = g.layers.iter().find(|l| l.id == id).and_then(|l| spacing::effective_key(g, l, field)).map(|(scope, _)| scope);
-    let slot = |keys: &mut fontcraft_model::MetricsKeys| match field {
+    let slot = |keys: &mut glyphcraft_model::MetricsKeys| match field {
         Field::Left => keys.left = None,
         Field::Right => keys.right = None,
         Field::Width => keys.width = None,

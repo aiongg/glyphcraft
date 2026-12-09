@@ -1,14 +1,14 @@
 //! Corner and point helpers from the secondary reference (`docs/spec/90-secondary-references.md`):
 //! Make Ink Trap, Loop Corner, Replace with Corner, Align Points to Background, Collapse Points
-//! and Same Width / Same Height. The geometry is in `fontcraft_pathops::corner_helpers`; this
+//! and Same Width / Same Height. The geometry is in `glyphcraft_pathops::corner_helpers`; this
 //! module reads the parameters, converts paths to contours and back, and keeps the data of every
 //! node that survives (name, identifier, lock, user data) and of every path.
 
 use std::collections::{BTreeMap, HashSet};
 
-use fontcraft_geom::Point;
-use fontcraft_model::{Font, Glyph, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path};
-use fontcraft_pathops::{self as po, corner_helpers as ch};
+use glyphcraft_geom::Point;
+use glyphcraft_model::{Font, Glyph, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path};
+use glyphcraft_pathops::{self as po, corner_helpers as ch};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range, master_metrics};
@@ -180,7 +180,7 @@ fn opt_size(p: &Params, key: &str, min: f64, max: f64) -> Result<Option<f64>> {
 
 /// The master's `inkTrapWidth`, when it is a usable number.
 fn master_ink_trap_width(master: &Master) -> Option<f64> {
-    use fontcraft_model::plist::Value as Plist;
+    use glyphcraft_model::plist::Value as Plist;
     let v = match master.params.get(INK_TRAP_WIDTH_PARAM)? {
         Plist::Number(n) => n.value().as_f64(),
         Plist::String(s) => s.as_str().trim().parse().ok()?,

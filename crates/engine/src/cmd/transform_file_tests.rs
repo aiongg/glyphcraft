@@ -14,13 +14,13 @@ fn drawn() -> Session {
 }
 
 fn scratch(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-transform-file-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-transform-file-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
 fn upem_of(path: &std::path::Path) -> u16 {
-    let font = fontcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap();
     let head = font.get(*b"head").unwrap();
     u16::from_be_bytes([head[18], head[19]])
 }
@@ -29,7 +29,7 @@ fn upem_of(path: &std::path::Path) -> u16 {
 fn font_transform_scales_units_per_em_and_rotates_a_binary() {
     let dir = scratch("binary");
     let s = drawn();
-    let ttf = fontcraft_compile::compile_ttf(s.font().unwrap(), &fontcraft_compile::Options::default()).unwrap();
+    let ttf = glyphcraft_compile::compile_ttf(s.font().unwrap(), &glyphcraft_compile::Options::default()).unwrap();
     let binary = dir.join("in.ttf");
     std::fs::write(&binary, &ttf.bytes).unwrap();
     let before = std::fs::read(&binary).unwrap();
@@ -68,17 +68,17 @@ fn font_transform_scales_units_per_em_and_rotates_a_binary() {
 fn font_transform_scales_a_source_and_refuses_its_glyph_transforms() {
     let dir = scratch("source");
     let s = drawn();
-    let source = dir.join("in.fontcraft");
+    let source = dir.join("in.glyphcraft");
     crate::io::save(s.font().unwrap(), &source, crate::io::SaveFormat::Native).unwrap();
     let mut session = Session::new();
-    let out = dir.join("out.fontcraft");
+    let out = dir.join("out.glyphcraft");
     let r = session.execute("font.transform", &json!({"font": source, "unitsPerEm": 2000, "output": out})).unwrap();
     assert_eq!(r["unitsPerEm"], json!({"from": 1000, "to": 2000}));
     let (font, _) = crate::io::open(&out, None).unwrap();
     assert_eq!(font.units_per_em, 2000);
     let (input, _) = crate::io::open(&source, None).unwrap();
     assert_eq!(input.units_per_em, 1000, "the input is never changed");
-    let refused = dir.join("refused.fontcraft");
+    let refused = dir.join("refused.glyphcraft");
     assert!(session.execute("font.transform", &json!({"font": source, "rotate": 90, "output": refused})).is_err());
     assert!(!refused.exists());
     let _ = std::fs::remove_dir_all(&dir);
@@ -88,7 +88,7 @@ fn font_transform_scales_a_source_and_refuses_its_glyph_transforms() {
 fn font_transform_converts_with_to_and_scales_cff_outlines() {
     let dir = scratch("to");
     let s = drawn();
-    let ttf = fontcraft_compile::compile_ttf(s.font().unwrap(), &fontcraft_compile::Options::default()).unwrap();
+    let ttf = glyphcraft_compile::compile_ttf(s.font().unwrap(), &glyphcraft_compile::Options::default()).unwrap();
     let binary = dir.join("in.ttf");
     std::fs::write(&binary, &ttf.bytes).unwrap();
     let mut session = Session::new();
@@ -96,7 +96,7 @@ fn font_transform_converts_with_to_and_scales_cff_outlines() {
     let r = session.execute("font.transform", &json!({"font": binary, "unitsPerEm": 2048, "to": "otf"})).unwrap();
     let otf = std::path::PathBuf::from(r["output"].as_str().unwrap());
     assert!(otf.to_string_lossy().ends_with("in.transformed.otf"), "{otf:?}");
-    let font = fontcraft_tables::read(&std::fs::read(&otf).unwrap(), 0).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(&otf).unwrap(), 0).unwrap();
     assert!(font.get(*b"CFF ").is_some() && font.get(*b"glyf").is_none(), "the outlines are converted to CFF");
     assert_eq!(upem_of(&otf), 2048);
 
@@ -105,9 +105,9 @@ fn font_transform_converts_with_to_and_scales_cff_outlines() {
     let r = session.execute("font.transform", &json!({"font": otf, "unitsPerEm": 1000, "output": back})).unwrap();
     assert_eq!(r["unitsPerEm"], json!({"from": 2048, "to": 1000}));
     assert_eq!(upem_of(&back), 1000);
-    let font = fontcraft_tables::read(&std::fs::read(&back).unwrap(), 0).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(&back).unwrap(), 0).unwrap();
     let head = font.get(*b"head").unwrap();
-    let original = fontcraft_tables::read(&ttf.bytes, 0).unwrap();
+    let original = glyphcraft_tables::read(&ttf.bytes, 0).unwrap();
     let original_head = original.get(*b"head").unwrap();
     assert_eq!(head[36..44], original_head[36..44], "the font box comes back");
 
@@ -120,7 +120,7 @@ fn font_transform_converts_with_to_and_scales_cff_outlines() {
     let r = session.execute("font.transform", &json!({"font": otf, "rotate": 90, "output": turned})).unwrap();
     assert!(r["glyphsChanged"].as_u64().unwrap() >= 1);
     assert_eq!(r["hintsKept"], json!(true), "a quarter turn keeps the stem hints");
-    let font = fontcraft_tables::read(&std::fs::read(&turned).unwrap(), 0).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(&turned).unwrap(), 0).unwrap();
     let hmtx = font.get(*b"hmtx").unwrap();
     let hhea = font.get(*b"hhea").unwrap();
     assert_eq!(u16::from_be_bytes([hmtx[0], hmtx[1]]), 2048, "the auto width of a turn is the em");
@@ -134,7 +134,7 @@ fn font_transform_follows_a_glyph_table() {
     let mut s = drawn();
     let nodes = json!([{"x": 0, "y": 0}, {"x": 50, "y": 0}, {"x": 50, "y": 50}]);
     s.execute("path.addPath", &json!({"glyph": "B", "nodes": nodes})).unwrap();
-    let ttf = fontcraft_compile::compile_ttf(s.font().unwrap(), &fontcraft_compile::Options::default()).unwrap();
+    let ttf = glyphcraft_compile::compile_ttf(s.font().unwrap(), &glyphcraft_compile::Options::default()).unwrap();
     let binary = dir.join("in.ttf");
     std::fs::write(&binary, &ttf.bytes).unwrap();
     let table = dir.join("table.txt");
@@ -143,8 +143,8 @@ fn font_transform_follows_a_glyph_table() {
     let out = dir.join("out.ttf");
     let r = session.execute("font.transform", &json!({"font": binary, "rotate": 90, "glyphTable": table, "output": out})).unwrap();
     assert!(r["glyphsChanged"].as_u64().unwrap() >= 1);
-    let font = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
-    let bytes = fontcraft_tables::write(&font, &fontcraft_tables::WriteOptions::default()).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+    let bytes = glyphcraft_tables::write(&font, &glyphcraft_tables::WriteOptions::default()).unwrap();
     let f = skrifa::FontRef::new(&bytes).unwrap();
     let names: Vec<String> = skrifa::GlyphNames::new(&f).iter().map(|(_, n)| n.as_str().to_string()).collect();
     assert_eq!(names, vec![".notdef", "A.vert"], "only the listed glyphs are kept, renamed");

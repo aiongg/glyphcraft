@@ -8,8 +8,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Alignment, Anchor, Component, Font, Glyph, Layer, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Glyph, Layer, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -26,7 +26,7 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-aligned-metrics-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-aligned-metrics-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -239,7 +239,7 @@ fn file_open_aligns_an_imported_ufo_unless_the_user_setting_disables_it() {
     assert_eq!(kept.font().unwrap().info.settings.disables_automatic_alignment, Some(true));
 
     // A native file made of it keeps the positions, read again for a review too.
-    let native = dir.join("Stale.fontcraft");
+    let native = dir.join("Stale.glyphcraft");
     run(&mut s, "file.saveAs", json!({ "path": native }));
     let mut opened = Session::new();
     let r = run(&mut opened, "file.open", json!({ "path": native }));

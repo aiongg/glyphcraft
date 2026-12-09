@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use fontcraft_io_ufo::{Files, designspace};
+use glyphcraft_io_ufo::{Files, designspace};
 
 fn documents(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };

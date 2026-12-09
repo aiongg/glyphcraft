@@ -11,13 +11,13 @@ use std::path::Path;
 
 use crate::spec::{self, Inventory, KINDS};
 
-/// The window's shell commands: view and window state only (`fontcraft_ui::shell::commands`).
-fn ui_commands() -> impl Iterator<Item = &'static fontcraft_ui::shell::commands::UiCommand> {
-    fontcraft_ui::shell::commands::MODULES.iter().flat_map(|m| m.commands.iter())
+/// The window's shell commands: view and window state only (`glyphcraft_ui::shell::commands`).
+fn ui_commands() -> impl Iterator<Item = &'static glyphcraft_ui::shell::commands::UiCommand> {
+    glyphcraft_ui::shell::commands::MODULES.iter().flat_map(|m| m.commands.iter())
 }
 
 pub fn live_ids() -> BTreeSet<&'static str> {
-    fontcraft_engine::command_specs().iter().map(|c| c.id).chain(ui_commands().map(|c| c.id)).collect()
+    glyphcraft_engine::command_specs().iter().map(|c| c.id).chain(ui_commands().map(|c| c.id)).collect()
 }
 
 fn pct(done: usize, total: usize) -> String {
@@ -143,10 +143,10 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
         return Err(format!("these commands are registered in the engine but marked ui in the inventory, or the other way round: {wrong:?}"));
     }
     // What users see of a live command (label, menu, shortcut) must be what its row says.
-    let registered: Vec<(&str, &str, Vec<&str>, &str)> = fontcraft_engine::command_specs()
+    let registered: Vec<(&str, &str, Vec<&str>, &str)> = glyphcraft_engine::command_specs()
         .iter()
         .map(|c| (c.id, c.label, c.menu.to_vec(), c.shortcut.unwrap_or("")))
-        .chain(ui_commands().map(|c| (c.id, c.label, c.menu.to_vec(), fontcraft_ui::shell::commands::shown_shortcut(c).unwrap_or(""))))
+        .chain(ui_commands().map(|c| (c.id, c.label, c.menu.to_vec(), glyphcraft_ui::shell::commands::shown_shortcut(c).unwrap_or(""))))
         .collect();
     let mut drift = Vec::new();
     for (id, label, menu, shortcut) in &registered {

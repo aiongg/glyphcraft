@@ -25,8 +25,8 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
-use fontcraft_model::{Node, Path, fc_keys};
+use glyphcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
+use glyphcraft_model::{Node, Path, fc_keys};
 use serde_json::{Map, Value, json};
 
 use crate::event::{Modifiers, PointerEvent, PointerKind};

@@ -11,8 +11,8 @@
 //! each component's base glyph and transform. It is FNV-1a over that data, written as 16
 //! hexadecimal digits, so it stays the same across builds and platforms.
 
-use fontcraft_model::plist::{Str, Value};
-use fontcraft_model::{Layer, Shape};
+use glyphcraft_model::plist::{Str, Value};
+use glyphcraft_model::{Layer, Shape};
 
 use crate::settings::{IMPORTED_GLYPH_PROGRAM_KEY, IMPORTED_OUTLINE_KEY};
 
@@ -114,7 +114,7 @@ pub fn remove_imported_program(layer: &mut Layer) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::{Component, Node, NodeKind, Path, Transform};
+    use glyphcraft_model::{Component, Node, NodeKind, Path, Transform};
 
     use super::*;
 

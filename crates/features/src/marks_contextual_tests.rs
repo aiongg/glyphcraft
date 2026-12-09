@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_fea::{CompileRequest, GlyphOrder, VirtualFiles};
+use glyphcraft_fea::{CompileRequest, GlyphOrder, VirtualFiles};
 use read_fonts::tables::gpos::{Gpos, PositionLookup};
 use read_fonts::{FontData, FontRead};
 
@@ -142,7 +142,7 @@ fn contextual_code_compiles_to_chained_lookups_after_the_plain_ones() {
     let files = with_code(&empty, &found.code).unwrap();
     assert!(files.root_text().ends_with(&format!("include({CONTEXTUAL_FILE});\n")));
     let order = GlyphOrder::new(input.glyphs.iter().map(|g| g.name.clone()).collect()).unwrap();
-    let compiled = fontcraft_fea::compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{}\n{d:?}", found.code));
+    let compiled = glyphcraft_fea::compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{}\n{d:?}", found.code));
     let bytes = compiled.gpos.expect("GPOS");
     let gpos = Gpos::read(FontData::new(&bytes)).unwrap();
     let kinds: Vec<&str> = gpos

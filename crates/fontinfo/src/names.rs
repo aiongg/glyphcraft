@@ -2,8 +2,8 @@
 //! (`fontInfo.rows.valueEditors`, M7.33). Nothing here refuses a value: a list may name glyphs the font does not have
 //! yet, so the editors only point them out.
 
-use fontcraft_model::Font;
-use fontcraft_model::plist::Value;
+use glyphcraft_model::Font;
+use glyphcraft_model::plist::Value;
 
 use crate::catalog::{self, Names};
 use crate::value::lines;
@@ -118,7 +118,7 @@ pub fn with_glyph(param: &str, text: &str, glyph: &str, on: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::plist::Str;
+    use glyphcraft_model::plist::Str;
 
     use super::*;
 

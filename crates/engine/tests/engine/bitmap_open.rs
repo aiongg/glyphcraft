@@ -7,8 +7,8 @@
 
 use std::path::PathBuf;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{BitmapStrike, SourceFormat, metric};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{BitmapStrike, SourceFormat, metric};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -16,7 +16,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-bitmap-open-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-bitmap-open-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -124,7 +124,7 @@ fn a_bdf_opens_as_a_bitmap_only_font() {
     assert_eq!(font.metric_pos(m, metric::CAP_HEIGHT, 0.0), 750.0);
 
     // The strike is the file's, every bitmap under the glyph made for it.
-    let file = fontcraft_io_bitmap::read(BDF.as_bytes()).unwrap().font;
+    let file = glyphcraft_io_bitmap::read(BDF.as_bytes()).unwrap().font;
     let strike = strikes(&s).remove(0);
     assert_eq!((strike.ppem, strike.depth, strike.ascent, strike.descent), (8, 1, 7, 1));
     assert_eq!(strike.name, file.name);

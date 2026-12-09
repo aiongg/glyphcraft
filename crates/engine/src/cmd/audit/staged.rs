@@ -319,7 +319,7 @@ fn cancel(s: &mut Session, v: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_testkit::rect;
+    use glyphcraft_testkit::rect;
 
     fn session() -> Session {
         let mut s = Session::with_document();

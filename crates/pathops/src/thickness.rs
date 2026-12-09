@@ -17,7 +17,7 @@
 //! Hermite pieces through points of the exact edge, split until they lie within
 //! [`STROKE_TOLERANCE`] of it.
 
-use fontcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Shape, Vec2};
+use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Shape, Vec2};
 use kurbo::ParamCurveDeriv;
 
 use crate::stroke::{Cap, Join, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, MITER_LIMIT, STROKE_TOLERANCE, StrokeStyle};

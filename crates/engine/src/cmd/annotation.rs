@@ -2,7 +2,7 @@
 //! design notes only; nothing reads them when compiling. The Annotation tool and its sub-tools
 //! call these commands.
 
-use fontcraft_model::{Annotation, Extra, MAX_ANNOTATIONS, MAX_COORDINATE};
+use glyphcraft_model::{Annotation, Extra, MAX_ANNOTATIONS, MAX_COORDINATE};
 use serde_json::{Map, Value, json};
 
 use super::common::in_range;
@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Annotation",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", annotation: index, position?: [x, y], text?: string (text only; \"\" clears it), width?: number (text only), angle?: degrees (arrow only), diameter?: number (circle only)} change one annotation; give at least one value. An annotation of a type FontCraft does not know takes only `position` → {glyph, layer, annotation: index, selection: {glyph, layer, annotations: [index]}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", annotation: index, position?: [x, y], text?: string (text only; \"\" clears it), width?: number (text only), angle?: degrees (arrow only), diameter?: number (circle only)} change one annotation; give at least one value. An annotation of a type GlyphCraft does not know takes only `position` → {glyph, layer, annotation: index, selection: {glyph, layer, annotations: [index]}}",
             has_doc,
             update
         )
@@ -108,7 +108,7 @@ impl Kind {
         }
     }
 
-    /// The type an annotation read from a file has, if FontCraft knows it.
+    /// The type an annotation read from a file has, if GlyphCraft knows it.
     fn of(a: &Annotation) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.stored().eq_ignore_ascii_case(&a.kind))
     }
@@ -342,12 +342,12 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "glyph": r.glyph.name, "layer": r.layer.id, "side": t.side.as_str(), "annotations": notes }))
 }
 
-/// The type name commands report: lower-case for the types FontCraft knows, as stored otherwise.
+/// The type name commands report: lower-case for the types GlyphCraft knows, as stored otherwise.
 pub(crate) fn type_name(a: &Annotation) -> &str {
     Kind::of(a).map_or(a.kind.as_str(), |k| k.param())
 }
 
-/// One annotation with the values its type uses. A type FontCraft does not know is given as
+/// One annotation with the values its type uses. A type GlyphCraft does not know is given as
 /// stored, with every value the file holds.
 fn describe(index: usize, a: &Annotation) -> Value {
     let kind = Kind::of(a);

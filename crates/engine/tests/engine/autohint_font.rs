@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_engine::Session;
-use fontcraft_engine::model::plist::openstep::parse_value;
-use fontcraft_engine::model::{AlignmentZone, Node, NodeKind, Param, Path as ModelPath, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::plist::openstep::parse_value;
+use glyphcraft_engine::model::{AlignmentZone, Node, NodeKind, Param, Path as ModelPath, Shape};
 use serde_json::{Value, json};
 use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::cs::CommandSink;
@@ -36,7 +36,7 @@ fn session() -> Session {
 }
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-autohint-font-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-autohint-font-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -252,8 +252,8 @@ fn variable_session(dir: &Path) -> Session {
 
 /// A CFF2 variable export of the session's font, autohinted or not.
 fn variable_export(s: &Session, autohint: bool) -> Vec<u8> {
-    use fontcraft_engine::compile::var::{VarFlavour, VariableOptions, compile_variable};
-    use fontcraft_engine::compile::{HintingOptions, Options};
+    use glyphcraft_engine::compile::var::{VarFlavour, VariableOptions, compile_variable};
+    use glyphcraft_engine::compile::{HintingOptions, Options};
     let options = Options { hinting: HintingOptions { autohint, strip: false }, ..Options::default() };
     let var = VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() };
     compile_variable(s.font().unwrap(), None, &options, &var).unwrap().compiled.bytes

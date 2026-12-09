@@ -1,7 +1,7 @@
 //! Variable TrueType fonts merged as variable fonts (M12.23c).
 //!
 //! fontTools' merge (4.66.1) has no rule for any variation table: it leaves them out. Every
-//! rule here is therefore FontCraft's own, recorded as a guess in the `merge` row:
+//! rule here is therefore GlyphCraft's own, recorded as a guess in the `merge` row:
 //!
 //! | Table | Rule |
 //! |---|---|

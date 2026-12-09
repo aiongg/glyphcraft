@@ -1,5 +1,5 @@
 //! Export entry commands: the ten `font.instance.*` commands of M7, addressed through
-//! `fontcraft_fontinfo::target`, classes within `fontcraft_fontinfo::WEIGHT_CLASS_RANGE` and
+//! `glyphcraft_fontinfo::target`, classes within `glyphcraft_fontinfo::WEIGHT_CLASS_RANGE` and
 //! `WIDTH_CLASS_RANGE`.
 //!
 //! Rows: `font.instance.list`, `get`, `set`, `add`, `remove`, `reorder`, `setActive`,
@@ -8,14 +8,14 @@
 //! `instances.weightWidthClassIndependent`.
 //!
 //! Every edit validates all its parameters before it changes anything, and several targets get the
-//! same change in one undo step. Warnings come from `fontcraft_fontinfo::warnings`: the edits
+//! same change in one undo step. Warnings come from `glyphcraft_fontinfo::warnings`: the edits
 //! return those of the fields they set, and the queries give every entry's, by field. The weight
 //! and width classes are stored apart from the axis coordinates: no command here derives one from
 //! the other.
 
-use fontcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, WEIGHT_CLASS_RANGE, WIDTH_CLASS_RANGE, target, value, warnings as warn};
-use fontcraft_model::axes::design_value;
-use fontcraft_model::{Font, Instance, PropertyValue, StyleClass};
+use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, WEIGHT_CLASS_RANGE, WIDTH_CLASS_RANGE, target, value, warnings as warn};
+use glyphcraft_model::axes::design_value;
+use glyphcraft_model::{Font, Instance, PropertyValue, StyleClass};
 use serde_json::{Map, json};
 
 use super::masters::moved_order;

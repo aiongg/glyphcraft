@@ -23,9 +23,9 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use fontcraft_model::Font;
-use fontcraft_shaping::{Direction as ShapeDirection, FeatureSetting, ShapeRequest, VerticalMetrics};
-use fontcraft_spacing::kerning::Direction;
+use glyphcraft_model::Font;
+use glyphcraft_shaping::{Direction as ShapeDirection, FeatureSetting, ShapeRequest, VerticalMetrics};
+use glyphcraft_spacing::kerning::Direction;
 
 use crate::line_shape::vertical_features;
 use crate::linebreak::Break;
@@ -223,7 +223,7 @@ fn shape_segment(with: &With<'_>, text: &str, direction: ShapeDirection) -> Resu
     let vertical = !direction.is_horizontal();
     let live_advance = |gid: u16| with.live.advance(gid);
     let live_vertical = |gid: u16| with.live.vertical(gid);
-    for script in fontcraft_shaping::script::itemize(text) {
+    for script in glyphcraft_shaping::script::itemize(text) {
         let Some(slice) = text.get(script.range.clone()) else { continue };
         let request = ShapeRequest {
             text: slice,
@@ -234,7 +234,7 @@ fn shape_segment(with: &With<'_>, text: &str, direction: ShapeDirection) -> Resu
             advances: Some(&live_advance),
             vertical: vertical.then_some(&live_vertical as &dyn Fn(u16) -> Option<VerticalMetrics>),
         };
-        let glyphs = fontcraft_shaping::shape(with.shaper.shaping_font(), &request).map_err(|e| e.to_string())?;
+        let glyphs = glyphcraft_shaping::shape(with.shaper.shaping_font(), &request).map_err(|e| e.to_string())?;
         for g in glyphs {
             let at = script.range.start + g.cluster as usize;
             let k = starts.partition_point(|b| *b <= at).saturating_sub(1);

@@ -1,7 +1,7 @@
 //! A WOFF2 file with transformed tables opens, is inspected and lists its table directory.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -10,14 +10,14 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 
 #[test]
 fn a_woff2_file_opens_view_only() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-woff2-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-woff2-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
     let ttf = dir.join("Untitled.ttf");
     run(&mut s, "file.exportStatic", json!({ "destination": ttf, "timestamp": 0 }));
     let woff2 = dir.join("Untitled.woff2");
-    let wrapped = fontcraft_decompile::container::woff2::encode(&std::fs::read(&ttf).unwrap(), &Default::default()).unwrap();
+    let wrapped = glyphcraft_decompile::container::woff2::encode(&std::fs::read(&ttf).unwrap(), &Default::default()).unwrap();
     std::fs::write(&woff2, wrapped).unwrap();
 
     let from_ttf = run(&mut s, "file.open", json!({ "path": ttf }));

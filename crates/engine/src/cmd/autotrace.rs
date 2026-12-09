@@ -1,4 +1,4 @@
-//! Autotrace: a layer's placed image traced into outlines ([`fontcraft_pathops::trace`]).
+//! Autotrace: a layer's placed image traced into outlines ([`glyphcraft_pathops::trace`]).
 //! Row: `glyph.autotraceImage`.
 //!
 //! The image file is read through the session's asset store and decoded within the trace's
@@ -8,11 +8,11 @@
 //! font's grid. Images are decoded and traced before the edit, which then applies every glyph's
 //! result as one undo step.
 
-use fontcraft_color::AssetStore;
-use fontcraft_geom::{Affine, Point, Vec2, round_point};
-use fontcraft_model::{Image, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape};
-use fontcraft_pathops::trace::{self, Bitmap, TraceOptions};
-use fontcraft_pathops::{Contour, contours_from_bez};
+use glyphcraft_color::AssetStore;
+use glyphcraft_geom::{Affine, Point, Vec2, round_point};
+use glyphcraft_model::{Image, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape};
+use glyphcraft_pathops::trace::{self, Bitmap, TraceOptions};
+use glyphcraft_pathops::{Contour, contours_from_bez};
 use serde_json::{Value, json};
 
 use super::common::grid;
@@ -181,12 +181,12 @@ fn crop_box([x, y, w, h]: [f64; 4], width: u32, height: u32) -> Option<(u32, u32
     (x1 > x0 && y1 > y0).then_some((x0, y0, x1 - x0, y1 - y0))
 }
 
-fn node_kind(k: fontcraft_pathops::NodeKind) -> NodeKind {
+fn node_kind(k: glyphcraft_pathops::NodeKind) -> NodeKind {
     match k {
-        fontcraft_pathops::NodeKind::Line => NodeKind::Line,
-        fontcraft_pathops::NodeKind::Curve => NodeKind::Curve,
-        fontcraft_pathops::NodeKind::QCurve => NodeKind::QCurve,
-        fontcraft_pathops::NodeKind::OffCurve => NodeKind::OffCurve,
+        glyphcraft_pathops::NodeKind::Line => NodeKind::Line,
+        glyphcraft_pathops::NodeKind::Curve => NodeKind::Curve,
+        glyphcraft_pathops::NodeKind::QCurve => NodeKind::QCurve,
+        glyphcraft_pathops::NodeKind::OffCurve => NodeKind::OffCurve,
     }
 }
 

@@ -4,7 +4,7 @@
 //!
 //! Rows: `interpolation.describeDesignspace`, `masters.mustCoverDesignspace`, `masters.minimalSetup`.
 
-use fontcraft_model::{Font, axes};
+use glyphcraft_model::{Font, axes};
 
 use crate::designspace::{Designspace, Location, variable_settings};
 use crate::instance::instances_beyond_masters;
@@ -241,7 +241,7 @@ fn extrapolated(font: &Font, out: &mut Vec<Problem>) {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::Instance;
+    use glyphcraft_model::Instance;
 
     use super::*;
     use crate::designspace::tests::font;

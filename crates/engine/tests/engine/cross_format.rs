@@ -11,12 +11,12 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_io_ufo::designspace;
-use fontcraft_io_ufo::features::{FEATURE_LOSSES, label_record};
-use fontcraft_io_ufo::kerning::KERNING_LOSSES;
-use fontcraft_io_ufo::ufo::{GLYPH_LOSSES, LAYER_LOSSES, SHAPE_LOSSES, ufo_layer_name};
-use fontcraft_model::plist::{Array, Dict, Value};
-use fontcraft_model::{
+use glyphcraft_io_ufo::designspace;
+use glyphcraft_io_ufo::features::{FEATURE_LOSSES, label_record};
+use glyphcraft_io_ufo::kerning::KERNING_LOSSES;
+use glyphcraft_io_ufo::ufo::{GLYPH_LOSSES, LAYER_LOSSES, SHAPE_LOSSES, ufo_layer_name};
+use glyphcraft_model::plist::{Array, Dict, Value};
+use glyphcraft_model::{
     Anchor, Background, ColorLabel, Family, Font, Glyph, GlyphInfo, Guide, Image, Instance, Layer, Master, Param, Params, Properties, Settings,
     Shape, UserData, axes, metric,
 };
@@ -224,7 +224,7 @@ fn color_form(c: &Option<ColorLabel>) -> Option<(Option<u8>, [i64; 4])> {
 
 /// What a glyph's metrics keys hold: the left, right and width keys glyphsLib's lib keys carry,
 /// and the rest.
-fn metrics_keys(k: &fontcraft_model::MetricsKeys) -> (String, String) {
+fn metrics_keys(k: &glyphcraft_model::MetricsKeys) -> (String, String) {
     (format!("{:?}", (&k.left, &k.right, &k.width)), format!("{:?}", (&k.top, &k.bottom, &k.vert_width, &k.vert_origin)))
 }
 
@@ -332,7 +332,7 @@ fn shape_fields(shapes: &[Shape], anchors: &[Anchor], background: bool) -> Vec<(
                 out[1].push(format!("{:?}", p.nodes.iter().map(|n| (n.locked, n.orientation)).collect::<Vec<_>>()));
                 out[2].push(format!("{:?}", p.nodes.iter().map(|n| n.tangent).collect::<Vec<_>>()));
                 out[3].push(format!("{:?}", !p.closed && p.nodes.first().is_some_and(|n| n.smooth)));
-                let attr = |n: &fontcraft_model::Node| n.info.extra.get(Family::Glyphs, "attr").map(canonical);
+                let attr = |n: &glyphcraft_model::Node| n.info.extra.get(Family::Glyphs, "attr").map(canonical);
                 out[10].push(format!("{:?}", p.nodes.iter().map(|n| (user_data_form(&n.info.user_data), attr(n))).collect::<Vec<_>>()));
             }
             Shape::Component(c) => {
@@ -374,7 +374,7 @@ fn image_form(i: &Option<Image>) -> String {
 /// The guides of a layer `width` wide at their places, which is what a UFO holds of a guide
 /// referenced to the right sidebearing.
 fn guides_form(g: &[Guide], width: f64) -> Vec<(f64, f64, f64, String, bool)> {
-    g.iter().map(|g| guide_form(&fontcraft_engine::model::guide_follow::placed(g, width))).collect()
+    g.iter().map(|g| guide_form(&glyphcraft_engine::model::guide_follow::placed(g, width))).collect()
 }
 
 fn background_form(b: &Option<Background>, width: f64) -> String {
@@ -382,8 +382,8 @@ fn background_form(b: &Option<Background>, width: f64) -> String {
 }
 
 /// Hints in glyphsLib's form, whatever format they were read from.
-fn hints_form(h: &[fontcraft_model::Hint]) -> Vec<String> {
-    h.iter().map(|h| fontcraft_io_ufo::glyphkeys::hint_to_ufo(h).map_or_else(|| format!("{h:?}"), |(v, _)| canonical(&v))).collect()
+fn hints_form(h: &[glyphcraft_model::Hint]) -> Vec<String> {
+    h.iter().map(|h| glyphcraft_io_ufo::glyphkeys::hint_to_ufo(h).map_or_else(|| format!("{h:?}"), |(v, _)| canonical(&v))).collect()
 }
 
 /// Whether a layer is an alternate layer.
@@ -444,7 +444,7 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
                 }
                 hit
             } else {
-                let Some(name) = fontcraft_io_ufo::ufo::ufo_layer_name(font, l) else { continue };
+                let Some(name) = glyphcraft_io_ufo::ufo::ufo_layer_name(font, l) else { continue };
                 let hit = b.layers.iter().find(|x| {
                     let n = x.info.name.as_deref().unwrap_or("");
                     x.master == l.master
@@ -476,7 +476,7 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
                 diffs.push(format!("{}: {at} {:?}", LAYER_LOSSES[0], l.info.name));
             }
             let master = font.masters.iter().find(|m| m.id == l.master);
-            let default = master.and_then(|m| fontcraft_io_ufo::ufo::default_vertical_width(font, m));
+            let default = master.and_then(|m| glyphcraft_io_ufo::ufo::default_vertical_width(font, m));
             let width = |l: &Layer| l.info.vert_width.filter(|v| *v != 0.0 && Some(*v) != default);
             let bg_hints = |l: &Layer| l.info.background.as_ref().map(|b| hints_form(&b.hints));
             let bg_notes = |l: &Layer| l.info.background.as_ref().map(|b| format!("{:?}", b.annotations));
@@ -594,7 +594,7 @@ fn intermediate_and_alternate_layers_survive_a_designspace() {
     let (mut intermediate, mut alternate, mut as_written, mut failures) = (0, 0, 0, Vec::new());
     for path in &paths {
         let Ok(text) = std::fs::read_to_string(path) else { continue };
-        let Ok(font) = fontcraft_io_glyphs::read(&text) else { continue };
+        let Ok(font) = glyphcraft_io_glyphs::read(&text) else { continue };
         let layers = || font.glyphs.iter().flat_map(|g| g.layers.iter());
         let (braces, brackets) = (layers().any(is_intermediate), layers().any(|l| is_alternate(l) && !font.axes.is_empty()));
         if !braces && !brackets {
@@ -656,7 +656,7 @@ fn intermediate_and_alternate_layers_survive_a_designspace() {
 
 /// The left-to-right pairs, with sides spelled as the reference's format spells them.
 fn pairs(font: &Font) -> Vec<(String, String, String, f64)> {
-    let side = |s: &str| fontcraft_model::glyphs_side(s).into_owned();
+    let side = |s: &str| glyphcraft_model::glyphs_side(s).into_owned();
     let mut out: Vec<_> = font
         .kerning
         .ltr
@@ -719,14 +719,14 @@ fn features_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
     let manual_labels: Vec<String> = f.features.iter().filter(|s| !s.automatic && !s.labels.is_empty()).map(|s| s.name.clone()).collect();
     lost[1] = !manual_labels.is_empty();
     diffs.extend(FEATURE_LOSSES.iter().zip(lost).filter(|(_, on)| *on).map(|(what, _)| what.to_string()));
-    let fields = |s: &fontcraft_model::Snippet| (s.name.clone(), s.code.clone(), s.automatic, s.disabled, s.notes.clone(), s.labels.clone());
+    let fields = |s: &glyphcraft_model::Snippet| (s.name.clone(), s.code.clone(), s.automatic, s.disabled, s.notes.clone(), s.labels.clone());
     let lists = [("prefixes", &f.prefixes, &back.features.prefixes), ("classes", &f.classes, &back.features.classes)];
     for (what, before, after) in lists {
         if before.iter().map(fields).ne(after.iter().map(fields)) {
             diffs.push(format!("features: {what} {before:?} → {after:?}"));
         }
     }
-    let kept = |list: &[fontcraft_model::Snippet]| list.iter().filter(|s| !manual_labels.contains(&s.name)).map(fields).collect::<Vec<_>>();
+    let kept = |list: &[glyphcraft_model::Snippet]| list.iter().filter(|s| !manual_labels.contains(&s.name)).map(fields).collect::<Vec<_>>();
     if kept(&f.features) != kept(&back.features.features) || f.features.len() != back.features.features.len() {
         diffs.push(format!("features: features {:?} → {:?}", f.features, back.features.features));
     }
@@ -738,14 +738,14 @@ fn canonical(v: &Value) -> String {
     fn sort(v: &Value) -> Value {
         match v {
             Value::Dict(d) => {
-                let mut entries: Vec<_> = d.entries.iter().map(|(k, v)| (fontcraft_model::plist::Str::new(k.as_str()), sort(v))).collect();
+                let mut entries: Vec<_> = d.entries.iter().map(|(k, v)| (glyphcraft_model::plist::Str::new(k.as_str()), sort(v))).collect();
                 entries.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
                 Value::Dict(Dict { entries, ..Default::default() })
             }
             Value::Array(a) => Value::Array(Array { items: a.items.iter().map(sort).collect(), ..Default::default() }),
             // `500` and `500.0` are one value.
             Value::Number(n) => {
-                Value::Number(fontcraft_model::plist::Number::float(n.value().as_f64()).unwrap_or_else(|| fontcraft_model::plist::Number::int(0)))
+                Value::Number(glyphcraft_model::plist::Number::float(n.value().as_f64()).unwrap_or_else(|| glyphcraft_model::plist::Number::int(0)))
             }
             other => other.without_spellings(),
         }
@@ -757,7 +757,7 @@ fn canonical(v: &Value) -> String {
 fn numbered(u: &UserData) -> UserData {
     fn walk(v: &Value) -> Value {
         match v {
-            Value::Bool(b) => Value::Number(fontcraft_model::plist::Number::int(i64::from(*b))),
+            Value::Bool(b) => Value::Number(glyphcraft_model::plist::Number::int(i64::from(*b))),
             Value::Dict(d) => Value::Dict(Dict { entries: d.entries.iter().map(|(k, v)| (k.clone(), walk(v))).collect(), ..Default::default() }),
             Value::Array(a) => Value::Array(Array { items: a.items.iter().map(walk).collect(), ..Default::default() }),
             other => other.clone(),
@@ -822,8 +822,8 @@ fn lib_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
 }
 
 fn info_trip(font: &Font) -> Vec<String> {
-    let written = fontcraft_io_ufo::designspace::write(font).unwrap();
-    let back = fontcraft_io_ufo::designspace::read(&written.document, &written.ufos).unwrap();
+    let written = glyphcraft_io_ufo::designspace::write(font).unwrap();
+    let back = glyphcraft_io_ufo::designspace::read(&written.document, &written.ufos).unwrap();
     trip_diffs(font, &back)
 }
 
@@ -884,7 +884,7 @@ fn font_information_survives_a_designspace() {
         {
             continue;
         }
-        let Ok(font) = fontcraft_io_glyphs::read(&text) else { continue };
+        let Ok(font) = glyphcraft_io_glyphs::read(&text) else { continue };
         if font.source.glyphs_version != Some(3) {
             continue;
         }
@@ -898,7 +898,7 @@ fn font_information_survives_a_designspace() {
         coloured += usize::from(font.glyphs.iter().any(|g| g.info.color.is_some()));
         produced += usize::from(font.glyphs.iter().any(|g| g.info.production.is_some()));
         let any_layer = |f: &dyn Fn(&Layer) -> bool| usize::from(font.glyphs.iter().flat_map(|g| g.layers.iter()).any(f));
-        layered += any_layer(&|l| !l.is_master_layer() && fontcraft_io_ufo::ufo::ufo_layer_name(&font, l).is_some());
+        layered += any_layer(&|l| !l.is_master_layer() && glyphcraft_io_ufo::ufo::ufo_layer_name(&font, l).is_some());
         backgrounds += any_layer(&|l| l.info.background.as_ref().is_some_and(|b| !b.shapes.is_empty()));
         layer_guides += any_layer(&|l| !l.info.guides.is_empty());
         images += any_layer(&|l| l.info.image.is_some());
@@ -909,7 +909,7 @@ fn font_information_survives_a_designspace() {
         user_data += usize::from(!font.info.user_data.is_empty());
         settings += usize::from(travelling_settings(&font.info.settings) != (None, None, None));
         tabs += usize::from(!font.display_strings.is_empty());
-        let carried = |p: &Params| p.0.iter().any(fontcraft_io_ufo::ufo::lib_carries);
+        let carried = |p: &Params| p.0.iter().any(glyphcraft_io_ufo::ufo::lib_carries);
         lib_params += usize::from(carried(&font.info.params) || font.masters.iter().any(|m| carried(&m.params)));
         icons += usize::from(font.masters.iter().any(|m| m.icon.is_some()));
         let glyph_has = |f: &dyn Fn(&GlyphInfo) -> bool| font.glyphs.iter().any(|g| f(&g.info));
@@ -930,7 +930,7 @@ fn font_information_survives_a_designspace() {
             ("paths and components in one layer", layers().any(|l| {
                 l.shapes.iter().any(|s| matches!(s, Shape::Path(_))) && l.shapes.iter().any(|s| matches!(s, Shape::Component(_)))
             })),
-            ("component alignment and anchors", components().any(|c| c.info.anchor.is_some() || c.info.alignment != fontcraft_model::Alignment::Default)),
+            ("component alignment and anchors", components().any(|c| c.info.anchor.is_some() || c.info.alignment != glyphcraft_model::Alignment::Default)),
             ("smart-component values", components().any(|c| !c.info.smart_values.is_empty())),
             ("node user data", shapes().any(|s| matches!(s, Shape::Path(p) if p.nodes.iter().any(|n| !n.info.user_data.is_empty() || n.info.extra.get(Family::Glyphs, "attr").is_some())))),
             ("anchor user data", layers().any(|l| l.anchors.iter().any(|a| !a.info.user_data.is_empty()))),
@@ -976,7 +976,7 @@ fn font_information_survives_a_designspace() {
 fn params_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
     let form = |p: &Params| {
         let mut v: Vec<(String, String)> =
-            p.0.iter().filter(|p| fontcraft_io_ufo::ufo::lib_carries(p)).map(|p| (p.name.clone(), canonical(&p.value))).collect();
+            p.0.iter().filter(|p| glyphcraft_io_ufo::ufo::lib_carries(p)).map(|p| (p.name.clone(), canonical(&p.value))).collect();
         v.sort();
         v
     };
@@ -1010,8 +1010,8 @@ fn designspaces(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn ufo_tree(root: &Path) -> fontcraft_io_ufo::Files {
-    let mut out = fontcraft_io_ufo::Files::new();
+fn ufo_tree(root: &Path) -> glyphcraft_io_ufo::Files {
+    let mut out = glyphcraft_io_ufo::Files::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(d) = stack.pop() {
         for e in std::fs::read_dir(&d).unwrap().flatten() {
@@ -1050,13 +1050,13 @@ fn axes_and_instances_survive_a_glyphs_file() {
         let ufos = paths.iter().map(|p| (p.clone(), ufo_tree(&dir.join(p)))).collect();
         let Ok(font) = designspace::read(&text, &ufos) else { continue };
         checked += 1;
-        let glyphs = fontcraft_io_glyphs::write(&font).unwrap();
-        let mut back = fontcraft_io_glyphs::read(&glyphs).unwrap();
+        let glyphs = glyphcraft_io_glyphs::write(&font).unwrap();
+        let mut back = glyphcraft_io_glyphs::read(&glyphs).unwrap();
         // As saved as a new designspace from the `.glyphs` file.
         back.source = font.source.clone();
         let written = designspace::write(&back).unwrap();
         let again = designspace::read(&written.document, &written.ufos).unwrap();
-        let mut losses = fontcraft_io_glyphs::info_losses(&font);
+        let mut losses = glyphcraft_io_glyphs::info_losses(&font);
         losses.extend(designspace::info_losses(&back));
         let mut diffs = Vec::new();
         axes_trip(&font, &again, &mut diffs);
@@ -1111,17 +1111,17 @@ fn kerning_groups_and_features_survive_a_glyphs_file() {
     all.sort();
     let (mut checked, mut grouped, mut ufo2_kerned, mut split, mut failures) = (0, 0, 0, 0, Vec::new());
     for path in &all {
-        let Ok(font) = fontcraft_io_ufo::ufo::read(&ufo_tree(path)) else { continue };
+        let Ok(font) = glyphcraft_io_ufo::ufo::read(&ufo_tree(path)) else { continue };
         checked += 1;
         grouped += usize::from(!font.groups.is_empty());
         ufo2_kerned += usize::from(font.source.ufo_version == Some(2) && font.glyphs.iter().any(|g| !g.kern_groups.is_empty()));
-        split += usize::from(!fontcraft_io_ufo::features::is_kept_text(&font.features) && !font.features.is_empty());
-        let glyphs = fontcraft_io_glyphs::write(&font).unwrap();
-        let mut back = fontcraft_io_glyphs::read(&glyphs).unwrap();
+        split += usize::from(!glyphcraft_io_ufo::features::is_kept_text(&font.features) && !font.features.is_empty());
+        let glyphs = glyphcraft_io_glyphs::write(&font).unwrap();
+        let mut back = glyphcraft_io_glyphs::read(&glyphs).unwrap();
         back.source = font.source.clone();
-        let again = fontcraft_io_ufo::ufo::read(&fontcraft_io_ufo::ufo::write(&back).unwrap()).unwrap();
-        let mut losses = fontcraft_io_glyphs::info_losses(&font);
-        losses.extend(fontcraft_io_ufo::ufo::info_losses(&back));
+        let again = glyphcraft_io_ufo::ufo::read(&glyphcraft_io_ufo::ufo::write(&back).unwrap()).unwrap();
+        let mut losses = glyphcraft_io_glyphs::info_losses(&font);
+        losses.extend(glyphcraft_io_ufo::ufo::info_losses(&back));
         let mut diffs = Vec::new();
         glyphs_trip(&font, &again, &mut diffs);
         layers_trip(&font, &again, &mut diffs);
@@ -1254,14 +1254,14 @@ fn reference_sources_survive_a_designspace_and_back() {
         let name = path.strip_prefix(&corpus).unwrap().display().to_string();
         let package = path.is_dir();
         let font = if package {
-            fontcraft_io_glyphs::read_package(&ufo_tree(path)).unwrap()
+            glyphcraft_io_glyphs::read_package(&ufo_tree(path)).unwrap()
         } else {
-            fontcraft_io_glyphs::read(&std::fs::read_to_string(path).unwrap()).unwrap()
+            glyphcraft_io_glyphs::read(&std::fs::read_to_string(path).unwrap()).unwrap()
         };
         checked += 1;
         // Saved as a designspace (the engine's `file.saveAs`).
         let mut out = font.clone();
-        out.source.format = fontcraft_model::SourceFormat::Designspace;
+        out.source.format = glyphcraft_model::SourceFormat::Designspace;
         out.source.ufo_version = Some(3);
         let written = designspace::write(&out).unwrap();
         let mut losses = designspace::info_losses(&out);
@@ -1269,11 +1269,11 @@ fn reference_sources_survive_a_designspace_and_back() {
         let mut back = designspace::read(&written.document, &written.ufos).unwrap();
         back.source.format = font.source.format;
         back.source.glyphs_version = font.source.glyphs_version;
-        losses.extend(fontcraft_io_glyphs::info_losses(&back));
+        losses.extend(glyphcraft_io_glyphs::info_losses(&back));
         let again = if package {
-            fontcraft_io_glyphs::read_package(&fontcraft_io_glyphs::write_package(&back).unwrap()).unwrap()
+            glyphcraft_io_glyphs::read_package(&glyphcraft_io_glyphs::write_package(&back).unwrap()).unwrap()
         } else {
-            fontcraft_io_glyphs::read(&fontcraft_io_glyphs::write(&back).unwrap()).unwrap()
+            glyphcraft_io_glyphs::read(&glyphcraft_io_glyphs::write(&back).unwrap()).unwrap()
         };
         let mut diffs = trip_diffs(&font, &again);
         params_trip(&font, &again, &mut diffs);

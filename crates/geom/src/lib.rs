@@ -1,4 +1,4 @@
-//! FontCraft geometry (L0).
+//! GlyphCraft geometry (L0).
 //!
 //! A thin layer over [`kurbo`]: the rest of the workspace names geometry types through this crate
 //! so the curve library stays one decision in one place. Font-specific geometry lives here too:

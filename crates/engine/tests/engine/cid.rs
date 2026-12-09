@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_model::cid::{CidFont, is_cid_keyed};
+use glyphcraft_engine::Session;
+use glyphcraft_model::cid::{CidFont, is_cid_keyed};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -38,7 +38,7 @@ fn names(s: &Session) -> Vec<String> {
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-cid-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cid-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

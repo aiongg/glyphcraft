@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use fontcraft_tables::{TableOrder, TablesError, WriteOptions};
+use glyphcraft_tables::{TableOrder, TablesError, WriteOptions};
 use skrifa::instance::{Location, LocationRef, Size};
 use skrifa::metrics::GlyphMetrics;
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -58,9 +58,9 @@ pub(crate) struct FontBytes {
 
 /// Unwraps face `face` of `bytes` (WOFF, WOFF2 and collections included).
 pub(crate) fn load(bytes: &[u8], face: u32) -> Result<FontBytes, ProofError> {
-    let font = fontcraft_tables::read(bytes, face)?;
+    let font = glyphcraft_tables::read(bytes, face)?;
     let cff = font.is_cff();
-    let sfnt = fontcraft_tables::write(&font, &WriteOptions { order: TableOrder::Keep })?;
+    let sfnt = glyphcraft_tables::write(&font, &WriteOptions { order: TableOrder::Keep })?;
     if bytes.starts_with(b"wOF2") {
         return Ok(FontBytes { sfnt, embed: bytes.to_vec(), container: Container::Woff2 });
     }
@@ -74,8 +74,8 @@ pub(crate) fn font_ref(sfnt: &[u8]) -> Result<FontRef<'_>, ProofError> {
 
 /// The location of `settings` (axis tag, user value), checked against the font's axes.
 pub(crate) fn location(font: &FontRef<'_>, settings: &[([u8; 4], f64)]) -> Result<Location, ProofError> {
-    if settings.len() > fontcraft_model::MAX_AXIS_VALUES {
-        return Err(ProofError::BadOptions(format!("a location has at most {} axes", fontcraft_model::MAX_AXIS_VALUES)));
+    if settings.len() > glyphcraft_model::MAX_AXIS_VALUES {
+        return Err(ProofError::BadOptions(format!("a location has at most {} axes", glyphcraft_model::MAX_AXIS_VALUES)));
     }
     let axes = font.axes();
     for (tag, value) in settings {
@@ -251,7 +251,7 @@ impl<'a> Face<'a> {
         self.font
             .axes()
             .iter()
-            .take(fontcraft_model::MAX_AXIS_VALUES)
+            .take(glyphcraft_model::MAX_AXIS_VALUES)
             .filter(|a| !a.is_hidden())
             .map(|a| AxisInfo {
                 tag: a.tag().to_string(),

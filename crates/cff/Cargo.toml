@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-cff"
-description = "FontCraft CFF table writer: DICTs, INDEXes, charsets and Type 2 charstrings (L0, standalone)"
+name = "glyphcraft-cff"
+description = "GlyphCraft CFF table writer: DICTs, INDEXes, charsets and Type 2 charstrings (L0, standalone)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

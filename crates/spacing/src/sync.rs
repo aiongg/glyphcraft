@@ -11,7 +11,7 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
-use fontcraft_model::{Font, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape};
 
 use crate::aligned::{alignment_off, is_derived_field};
 use crate::eval::{Collect, Ctx, EvalError, LayerBounds, Read, effective_key};

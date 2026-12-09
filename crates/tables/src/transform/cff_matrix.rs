@@ -119,7 +119,7 @@ pub(super) fn apply_matrix_within(data: &[u8], cff2: bool, job: &MatrixJob<'_>, 
     if job.matrix.iter().chain(job.glyphs.iter().flatten().flatten()).any(|v| !v.is_finite()) {
         return Err(TablesError::BadOptions("the matrix values must be finite".into()));
     }
-    let flat = fontcraft_cff::subr::desubroutinize_table_within(data, cff2, max_bytes).map_err(subr_error)?;
+    let flat = glyphcraft_cff::subr::desubroutinize_table_within(data, cff2, max_bytes).map_err(subr_error)?;
     let mut memory = CharstringMemory::new(max_bytes);
     memory.charge(flat.len())?;
     let mut table = Table::read(&flat, cff2)?;
@@ -187,7 +187,7 @@ pub(super) fn apply_matrix_within(data: &[u8], cff2: bool, job: &MatrixJob<'_>, 
     if !cff2 {
         for (p, slot) in width_defaults.iter_mut().enumerate() {
             let all: Vec<i64> = widths.iter().enumerate().filter(|(g, _)| fd_of(*g) == p).map(|(_, w)| w.round() as i64).collect();
-            if let Some((d, n)) = fontcraft_cff::optimize_widths(&all) {
+            if let Some((d, n)) = glyphcraft_cff::optimize_widths(&all) {
                 *slot = (d as f64, n as f64);
             }
         }

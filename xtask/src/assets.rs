@@ -7,7 +7,7 @@
 //!   real fonts come from the pinned corpus (`cargo xtask corpus --fetch`, git-ignored). A font is
 //!   recognised by its extension and by its first bytes, whatever it is called.
 //! * Font *sources* (`.glyphs`, `.ufo`, `.designspace`…) may be committed only as small fixtures
-//!   written for FontCraft, under `tests/data/`, with an `ASSETS.md` row.
+//!   written for GlyphCraft, under `tests/data/`, with an `ASSETS.md` row.
 
 use std::path::Path;
 

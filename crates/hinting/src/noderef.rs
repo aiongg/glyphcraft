@@ -26,8 +26,8 @@
 //! The format's three-number form (an inflection on a curve) is not read: no source uses it and no
 //! instruction type of the Instructor creates it.
 
-use fontcraft_model::plist::{Array, Dict, Layout, Num, Number, Str, Value};
-use fontcraft_model::{Family, Layer, LayerInfo, Node, Path, Shape};
+use glyphcraft_model::plist::{Array, Dict, Layout, Num, Number, Str, Value};
+use glyphcraft_model::{Family, Layer, LayerInfo, Node, Path, Shape};
 
 use crate::HintingError;
 
@@ -337,7 +337,7 @@ pub(crate) fn read_int(v: &Value) -> Option<i64> {
 
 /// A flag: a boolean, a number or a string that reads as one; `None` when it is none of these.
 pub(crate) fn read_flag(v: &Value) -> Option<bool> {
-    fontcraft_model::param_flag(v)
+    glyphcraft_model::param_flag(v)
 }
 
 /// A list of numbers: a list value, or a brace string (`"{-46, 58}"`).

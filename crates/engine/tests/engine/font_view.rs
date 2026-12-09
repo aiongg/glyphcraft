@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::settings::Reserved;
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_model::{Path, Shape};
+use glyphcraft_engine::settings::Reserved;
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_model::{Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -35,7 +35,7 @@ fn two_masters() -> Session {
         Arc::make_mut(&mut font.masters).push(m);
         for i in 0..font.glyphs.len() {
             if let Some(mut g) = font.glyphs.get_mut_at(i) {
-                g.layers.push(fontcraft_model::Layer::new("m02", 600.0));
+                g.layers.push(glyphcraft_model::Layer::new("m02", 600.0));
             }
         }
         font.glyph_mut("A")?.layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)));

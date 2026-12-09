@@ -10,8 +10,8 @@
 
 use std::collections::BTreeSet;
 
-use fontcraft_model::plist::{Str, Value as Plist};
-use fontcraft_model::{Family, LayerParts, MAX_NAME_LEN, Node, Path, Shape, ShapeAttrs};
+use glyphcraft_model::plist::{Str, Value as Plist};
+use glyphcraft_model::{Family, LayerParts, MAX_NAME_LEN, Node, Path, Shape, ShapeAttrs};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -21,7 +21,7 @@ use super::*;
 use crate::params::{Params, TargetKind as K, Targets};
 
 /// The `format` of the clipboard text.
-pub const ATTRIBUTES_FORMAT: &str = "fontcraft-attributes";
+pub const ATTRIBUTES_FORMAT: &str = "glyphcraft-attributes";
 /// The newest version of that text this version writes and reads.
 const ATTRIBUTES_VERSION: u32 = 1;
 /// Longest clipboard text read as copied attributes, in bytes.

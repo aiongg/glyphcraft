@@ -20,13 +20,13 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use fontcraft_compile::cff::private_dict_entries;
-use fontcraft_hinting::ps::{has_ps_hints, ps_hint_layer};
-use fontcraft_hinting::settings::main_master;
-use fontcraft_hinting::{
+use glyphcraft_compile::cff::private_dict_entries;
+use glyphcraft_hinting::ps::{has_ps_hints, ps_hint_layer};
+use glyphcraft_hinting::settings::main_master;
+use glyphcraft_hinting::{
     Edge, HintSettings, MAX_LAYER_HINTS, NodeRef, PsHint, PsHintKind, PsZone, Severity, ps_hints, set_ps_hints, validate_font_hints,
 };
-use fontcraft_model::{Font, Layer, MAX_COORDINATE, Node, Shape, Target};
+use glyphcraft_model::{Font, Layer, MAX_COORDINATE, Node, Shape, Target};
 use serde_json::{Value, json};
 
 use super::*;
@@ -266,7 +266,7 @@ fn kind_name(k: PsHintKind) -> &'static str {
     }
 }
 
-fn paths(layer: &Layer) -> impl Iterator<Item = &fontcraft_model::Path> {
+fn paths(layer: &Layer) -> impl Iterator<Item = &glyphcraft_model::Path> {
     layer.shapes.iter().filter_map(|s| match s {
         Shape::Path(p) => Some(p),
         _ => None,

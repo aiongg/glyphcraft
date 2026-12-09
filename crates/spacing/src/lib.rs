@@ -1,6 +1,6 @@
-//! FontCraft spacing (L2): metrics keys, sidebearings, the out-of-sync scan, linked metrics and
+//! GlyphCraft spacing (L2): metrics keys, sidebearings, the out-of-sync scan, linked metrics and
 //! kerning.
-//! Pure functions over a [`fontcraft_model::Font`]; no I/O. Behaviour notes:
+//! Pure functions over a [`glyphcraft_model::Font`]; no I/O. Behaviour notes:
 //! `docs/spec/08-spacing-kerning.md` § 2; rows `metricsKey.*` in
 //! `spec/inventory/08-spacing-kerning.toml`.
 //!
@@ -113,7 +113,7 @@ pub use link::{LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
 pub use measure::{metric, sidebearings_at_height};
 pub use sync::{Finding, Problem, Slot, SyncCache, scan, scan_glyph, update_order};
 
-use fontcraft_model::{Glyph, Layer, MetricsKeys};
+use glyphcraft_model::{Glyph, Layer, MetricsKeys};
 
 /// Longest metrics key, in bytes.
 pub const MAX_KEY_LEN: usize = 256;

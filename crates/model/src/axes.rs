@@ -12,7 +12,7 @@
 //! `varLib.models.piecewiseLinearMap` (MIT). Where these rules differ from glyphsLib, the
 //! function says so.
 
-use fontcraft_plist::{Num, Value};
+use glyphcraft_plist::{Num, Value};
 
 use crate::{Font, Instance, Master, Params, StyleClass};
 
@@ -440,8 +440,8 @@ pub fn whole(v: f64) -> Option<i64> {
 /// A number as a property-list value: an integer when whole.
 pub fn number_value(v: f64) -> Option<Value> {
     match whole(v) {
-        Some(i) => Some(Value::Number(fontcraft_plist::Number::int(i))),
-        None => fontcraft_plist::Number::float(v).map(Value::Number),
+        Some(i) => Some(Value::Number(glyphcraft_plist::Number::int(i))),
+        None => glyphcraft_plist::Number::float(v).map(Value::Number),
     }
 }
 
@@ -454,7 +454,7 @@ pub fn is_whole(v: &Value) -> bool {
 mod tests {
     use super::*;
     use crate::{Axis, Param};
-    use fontcraft_plist::{Dict, Number, Str};
+    use glyphcraft_plist::{Dict, Number, Str};
     use std::sync::Arc;
 
     fn font(axes: &[(&str, &str)], masters: &[(&str, &[f64])]) -> Font {
@@ -499,9 +499,9 @@ mod tests {
         let params = &mut Arc::make_mut(&mut f.info).params.0;
         params.push(Param::new(
             VIRTUAL_MASTER,
-            Value::Array(fontcraft_plist::Array { items: vec![vm("Cap Height", 600), vm("Weight", 400)], ..Default::default() }),
+            Value::Array(glyphcraft_plist::Array { items: vec![vm("Cap Height", 600), vm("Weight", 400)], ..Default::default() }),
         ));
-        params.push(Param::new(VIRTUAL_MASTER, Value::Array(fontcraft_plist::Array { items: vec![vm("Cap Height", 800)], ..Default::default() })));
+        params.push(Param::new(VIRTUAL_MASTER, Value::Array(glyphcraft_plist::Array { items: vec![vm("Cap Height", 800)], ..Default::default() })));
         let m = mapping(&f, 1);
         assert_eq!((m.minimum(), m.default, m.maximum()), (600.0, 700.0, 800.0));
         assert!(m.is_identity());
@@ -547,7 +547,7 @@ mod tests {
                 entries: vec![(Str::new("Axis"), Value::String(Str::new(name))), (Str::new("Location"), Value::Number(Number::int(v)))],
                 ..Default::default()
             };
-            Param::new(AXIS_LOCATION, Value::Array(fontcraft_plist::Array { items: vec![Value::Dict(d)], ..Default::default() }))
+            Param::new(AXIS_LOCATION, Value::Array(glyphcraft_plist::Array { items: vec![Value::Dict(d)], ..Default::default() }))
         };
         i.params.0.push(loc("Weight", 650));
         assert_eq!(instance_user_value(&f, 0, &i), 650.0);

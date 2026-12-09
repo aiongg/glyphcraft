@@ -15,7 +15,7 @@
 //! The ruler stays after the button comes up, until the next press or a tool change. The tool
 //! changes nothing but the guide `G` asks for.
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 use serde_json::{Value, json};
 
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};

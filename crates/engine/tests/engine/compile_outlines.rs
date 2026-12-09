@@ -6,8 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Glyph, Layer};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Glyph, Layer};
 use serde_json::{Value, json};
 use skrifa::raw::TableProvider;
 use skrifa::raw::types::Tag;
@@ -17,7 +17,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-compile-outlines-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-compile-outlines-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

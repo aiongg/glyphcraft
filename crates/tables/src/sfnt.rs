@@ -4,12 +4,12 @@
 //! [`read`] accepts a TrueType or CFF-flavoured font, one face of a collection, or a WOFF or
 //! WOFF2 file (unwrapped first). Every table record is checked against the file; tables may
 //! overlap (they are only read) but no tag may repeat. [`write`] lays the tables out again with
-//! `fontcraft_container::sfnt::assemble`, which recomputes the directory, the checksums and
+//! `glyphcraft_container::sfnt::assemble`, which recomputes the directory, the checksums and
 //! `head.checkSumAdjustment`.
 
 use std::collections::BTreeMap;
 
-use fontcraft_container::sfnt as csfnt;
+use glyphcraft_container::sfnt as csfnt;
 
 use crate::limits::{MAX_COLLECTION_FONTS, MAX_SFNT, MAX_TABLES};
 use crate::{Result, TablesError};
@@ -157,7 +157,7 @@ pub fn read(bytes: &[u8], face: u32) -> Result<SfntFont> {
     if bytes.len() > MAX_SFNT {
         return Err(TablesError::TooLarge { what: "the font file", limit: MAX_SFNT });
     }
-    let unwrapped = fontcraft_container::to_sfnt(bytes)?;
+    let unwrapped = glyphcraft_container::to_sfnt(bytes)?;
     let bytes: &[u8] = &unwrapped;
     read_directory(bytes, directory_at(bytes, face)?)
 }

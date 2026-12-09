@@ -1,5 +1,5 @@
 //! `layout.convertSyntax` (M12.13): a VOLT project or FontDame layout text to feature code
-//! (`fontcraft_tables::volt`, `fontcraft_tables::fontdame`), or to the TTX text of the tables
+//! (`glyphcraft_tables::volt`, `glyphcraft_tables::fontdame`), or to the TTX text of the tables
 //! that code compiles to against a font's glyph names.
 
 use std::path::{Path, PathBuf};
@@ -9,9 +9,9 @@ use serde_json::{Value, json};
 use super::super::file_io::{OutputRequest, read_input, write_output};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
-use fontcraft_tables::fontdame::{self, FontDameOptions};
-use fontcraft_tables::sfnt::{SfntFont, Tag, parse_tag};
-use fontcraft_tables::volt::{self, VoltOptions};
+use glyphcraft_tables::fontdame::{self, FontDameOptions};
+use glyphcraft_tables::sfnt::{SfntFont, Tag, parse_tag};
+use glyphcraft_tables::volt::{self, VoltOptions};
 
 /// Most compiler errors quoted when the converted code does not compile.
 const MAX_QUOTED_ERRORS: usize = 10;
@@ -32,8 +32,8 @@ fn open_font(p: &Params, path: &str) -> Result<(SfntFont, Vec<String>)> {
     if !input.kind.is_font() {
         return Err(p.bad(format!("{path} is not a compiled font (it holds {})", input.kind.name())));
     }
-    let font = fontcraft_tables::read(&input.bytes, face)?;
-    let order = fontcraft_tables::ttx::glyph_order(&font)?;
+    let font = glyphcraft_tables::read(&input.bytes, face)?;
+    let order = glyphcraft_tables::ttx::glyph_order(&font)?;
     Ok((font, order))
 }
 
@@ -46,10 +46,10 @@ fn read_sources(p: &Params, inputs: &[String], output: Option<&Path>) -> Result<
         }
         let input = read_input(Path::new(path))?;
         if input.kind.is_font() {
-            let font = fontcraft_tables::read(&input.bytes, 0)?;
+            let font = glyphcraft_tables::read(&input.bytes, 0)?;
             let tsiv = font.get(*b"TSIV").ok_or_else(|| EngineError::Io(format!("{path} is a font without a VOLT project (no TSIV table)")))?;
             let text = std::str::from_utf8(tsiv).map_err(|_| EngineError::Io(format!("the TSIV table of {path} is not UTF-8 text")))?;
-            let order = fontcraft_tables::ttx::glyph_order(&font)?;
+            let order = glyphcraft_tables::ttx::glyph_order(&font)?;
             volt_sources.push((text.trim_end_matches('\0').to_string(), Some(order)));
             continue;
         }
@@ -75,11 +75,11 @@ fn read_sources(p: &Params, inputs: &[String], output: Option<&Path>) -> Result<
 /// The feature code compiled against the font's glyph names, its layout tables put into the
 /// font, and those tables as TTX text.
 fn compile_to_ttx(fea: &str, mut font: SfntFont, order: Vec<String>, tables: &[Tag]) -> Result<String> {
-    let files = fontcraft_fea::VirtualFiles::new("converted.fea", fea).map_err(|d| EngineError::Interaction(d.message))?;
-    let glyph_order = fontcraft_fea::GlyphOrder::new(order).map_err(|d| EngineError::Interaction(d.message))?;
-    let compiled = fontcraft_fea::compile(&fontcraft_fea::CompileRequest::new(&files, &glyph_order)).map_err(|diagnostics| {
+    let files = glyphcraft_fea::VirtualFiles::new("converted.fea", fea).map_err(|d| EngineError::Interaction(d.message))?;
+    let glyph_order = glyphcraft_fea::GlyphOrder::new(order).map_err(|d| EngineError::Interaction(d.message))?;
+    let compiled = glyphcraft_fea::compile(&glyphcraft_fea::CompileRequest::new(&files, &glyph_order)).map_err(|diagnostics| {
         let errors: Vec<String> =
-            diagnostics.iter().filter(|d| d.severity == fontcraft_fea::Severity::Error).take(MAX_QUOTED_ERRORS).map(|d| d.message.clone()).collect();
+            diagnostics.iter().filter(|d| d.severity == glyphcraft_fea::Severity::Error).take(MAX_QUOTED_ERRORS).map(|d| d.message.clone()).collect();
         EngineError::Interaction(format!("the converted feature code does not compile against the font: {}", errors.join("; ")))
     })?;
     let mut written = Vec::new();
@@ -95,8 +95,8 @@ fn compile_to_ttx(fea: &str, mut font: SfntFont, order: Vec<String>, tables: &[T
     if written.is_empty() {
         return Ok(String::new());
     }
-    let options = fontcraft_tables::ttx::DumpOptions { tables: written, ..Default::default() };
-    Ok(fontcraft_tables::ttx::dump(&font, &options)?)
+    let options = glyphcraft_tables::ttx::DumpOptions { tables: written, ..Default::default() };
+    Ok(glyphcraft_tables::ttx::dump(&font, &options)?)
 }
 
 pub(super) fn convert_syntax(_: &mut Session, p: &Value) -> Result<Value> {

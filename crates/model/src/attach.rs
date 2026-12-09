@@ -52,8 +52,8 @@
 //! the brush outline before `start` and after `end` does not stretch: it moves rigidly with the
 //! host's direction at that end. Fitting order: caps, then segment components, then brushes.
 
-use fontcraft_geom::{Affine, CubicBez, ParamCurve, ParamCurveNearest, Point, QuadBez, Shape as _, Vec2};
-use fontcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
+use glyphcraft_geom::{Affine, CubicBez, ParamCurve, ParamCurveNearest, Point, QuadBez, Shape as _, Vec2};
+use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
 use crate::corner::{CORNER_HINT, CornerAlignment};
 use crate::{Family, Font, Glyph, Hint, Layer, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape, in_range};

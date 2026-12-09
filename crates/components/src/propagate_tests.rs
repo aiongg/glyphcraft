@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::plist::Value;
-use fontcraft_model::{Anchor, Component, Font, Glyph, GlyphTable, Layer, Param, Shape, Transform};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Anchor, Component, Font, Glyph, GlyphTable, Layer, Param, Shape, Transform};
 
 use crate::propagate::{AnchorCache, AnchorSource, effective_anchors, effective_anchors_for_master, master_anchors, propagate_anchors_enabled};
 use crate::{ComponentsError, MAX_COMPONENT_DEPTH};
@@ -371,7 +371,7 @@ fn the_cache_reuses_results_until_a_reached_glyph_changes() {
 /// `connect`.
 #[test]
 fn smart_components_pass_on_anchors_interpolated_at_their_values() {
-    use fontcraft_model::{ComponentInfo, ComponentInfoBox, LayerAttrs, LayerInfo, LayerInfoBox, PartProperty, Path, SmartPole, SmartValue};
+    use glyphcraft_model::{ComponentInfo, ComponentInfoBox, LayerAttrs, LayerInfo, LayerInfoBox, PartProperty, Path, SmartPole, SmartValue};
     let property = |name: &str, bottom_value: f64, top_value: f64| PartProperty {
         name: name.into(),
         bottom_value,
@@ -485,7 +485,7 @@ fn nesting_past_the_limit_fails_the_same_glyphs_in_any_order() {
 type Pole = (String, Vec<bool>, Vec<Anchor>, Vec<Shape>);
 
 fn smart_base(name: &str, properties: usize, poles: Vec<Pole>) -> Glyph {
-    use fontcraft_model::{LayerAttrs, LayerInfo, LayerInfoBox, PartProperty, SmartPole};
+    use glyphcraft_model::{LayerAttrs, LayerInfo, LayerInfoBox, PartProperty, SmartPole};
     let mut g = Glyph::new(name);
     g.info.category = Some("Letter".into());
     g.info.sub_category = Some("Lowercase".into());
@@ -513,7 +513,7 @@ fn smart_base(name: &str, properties: usize, poles: Vec<Pole>) -> Glyph {
 
 /// A component of `base` with every property `p0`, `p1`… at `value`.
 fn smart_use(base: &str, properties: usize, value: f64) -> Shape {
-    use fontcraft_model::{ComponentInfo, ComponentInfoBox, SmartValue};
+    use glyphcraft_model::{ComponentInfo, ComponentInfoBox, SmartValue};
     let mut c = Component::new(base, 0.0, 0.0);
     let smart_values = (0..properties).map(|i| SmartValue { property: format!("p{i}"), value }).collect();
     c.info = ComponentInfoBox::new(ComponentInfo { smart_values, ..Default::default() });
@@ -598,7 +598,7 @@ fn smart_glyphs_built_from_components_interpolate_their_propagated_anchors() {
 /// worked out once, not once per component.
 #[test]
 fn many_smart_components_read_their_pole_layers_once() {
-    use fontcraft_model::Path;
+    use glyphcraft_model::Path;
     let shapes = || (0..100_000).map(|_| Shape::Path(Path::new(false, Vec::new()))).collect::<Vec<_>>();
     let base = smart_base(
         "_wide",
@@ -616,7 +616,7 @@ fn many_smart_components_read_their_pole_layers_once() {
 /// interpolations tells apart components that give the same values in another order.
 #[test]
 fn a_smart_property_given_twice_reads_the_first_value() {
-    use fontcraft_model::{ComponentInfo, ComponentInfoBox, SmartValue};
+    use glyphcraft_model::{ComponentInfo, ComponentInfoBox, SmartValue};
     let twice = |first: f64, second: f64| {
         let mut c = Component::new("_wide", 0.0, 0.0);
         let smart_values = vec![SmartValue { property: "p0".into(), value: first }, SmartValue { property: "p0".into(), value: second }];

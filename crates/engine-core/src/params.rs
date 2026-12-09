@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 
-use fontcraft_model::{Font, Glyph, Layer, LayerParts, LayerSide, MAX_GLYPHS, Master};
+use glyphcraft_model::{Font, Glyph, Layer, LayerParts, LayerSide, MAX_GLYPHS, Master};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 

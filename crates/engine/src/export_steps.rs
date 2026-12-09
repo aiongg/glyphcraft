@@ -5,21 +5,21 @@
 //! 1. linked sources: Import Font and Import Master refreshed from their files ([`crate::linked`]),
 //!    once per export ([`linked`]);
 //! 2. PreFilter strings on the target master's layers, components still in place;
-//! 3. Scale to UPM, through `fontcraft_fontinfo::scale`;
+//! 3. Scale to UPM, through `glyphcraft_fontinfo::scale`;
 //! 4. Filter strings, after every composite of the target master's layers is decomposed.
 //!
 //! Every job built here is a static font, so PreFilter always runs. Filter and PreFilter strings
 //! come from the font, the master and the instance, in that order, and all of them run; at most
-//! [`fontcraft_fontinfo::MAX_FILTER_STRINGS`] of both together. Scale to UPM is one value: the
+//! [`glyphcraft_fontinfo::MAX_FILTER_STRINGS`] of both together. Scale to UPM is one value: the
 //! instance's, else the master's, else the font's. Each string that names a built-in filter runs
 //! through `filter.apply` in a session of its own that holds the copy, so export and the Filter
 //! menu share one implementation per filter. Locked glyphs and paths are unlocked in that copy
 //! first: a lock guards editing, not export.
 //!
 //! A string whose name is no built-in filter names an installed filter module, by id or by name
-//! (`fontcraft_plugins::export_filter`). The module runs on the target master's layer of every
+//! (`glyphcraft_plugins::export_filter`). The module runs on the target master's layer of every
 //! glyph that `include:` and `exclude:` let through, through the same
-//! `fontcraft_plugins::export_filter::run_on_layer` as `plugin.runFilter`, and all its layers
+//! `glyphcraft_plugins::export_filter::run_on_layer` as `plugin.runFilter`, and all its layers
 //! change in one edit. A name that is neither a built-in filter nor an installed module, or a
 //! module that is turned off or not loaded (safe mode), refuses the export with a message naming
 //! it: the font would come out without a filter its source asks for. Parameters the module cannot
@@ -46,7 +46,7 @@
 //! cannot be applied refuses the export, since the font would come out at the wrong size. Export
 //! Folder ([`export_folder`]) names the sub-folder of the destination the job's files go to.
 //! The compiler's stage (glyph sets, names, the `kern` table) runs after resolving, in
-//! `fontcraft_compile::export_params`.
+//! `glyphcraft_compile::export_params`.
 //!
 //! File › Export, `font.compile`, the CLI, the control channel and the oracle harness all build
 //! through `cmd::compile::build`, which calls [`linked`] once and [`prepare`] for every job.
@@ -62,14 +62,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_compile::export_params::DISABLE_AUTOMATIC;
-use fontcraft_compile::{Flavour, Options};
-use fontcraft_geom::{Affine, Point};
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::plist::{Num, Number, Value as PValue};
-use fontcraft_model::{Anchor, Font, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, Params, Resolved, Shape, Target, Transform, param_flag};
-use fontcraft_plugins::Plugin;
-use fontcraft_plugins::export_filter::{self as module_filter, FilterCall};
+use glyphcraft_compile::export_params::DISABLE_AUTOMATIC;
+use glyphcraft_compile::{Flavour, Options};
+use glyphcraft_geom::{Affine, Point};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::plist::{Num, Number, Value as PValue};
+use glyphcraft_model::{Anchor, Font, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, Params, Resolved, Shape, Target, Transform, param_flag};
+use glyphcraft_plugins::Plugin;
+use glyphcraft_plugins::export_filter::{self as module_filter, FilterCall};
 use serde_json::{Map, Value};
 
 use crate::cmd::compile::{Container, Job};
@@ -84,7 +84,7 @@ const SAVE_AS_TRUETYPE: &str = "Save as TrueType";
 const WEBFONT_FORMATS: &str = "Webfont Formats";
 /// The filter string of the app function that runs the autohinter (`filter.customParameter.autohinting`).
 const AUTOHINTING: &str = "Autohinting";
-/// The instance parameter Autohinting turns on (`fontcraft_hinting::settings::AUTOHINT`).
+/// The instance parameter Autohinting turns on (`glyphcraft_hinting::settings::AUTOHINT`).
 const AUTOHINT: &str = "Autohint";
 
 /// Most nodes and components decomposition for Filter may write for one job, over all glyphs.
@@ -122,13 +122,13 @@ pub(crate) fn prepare<'f>(font: &'f Font, job: &Job, ctx: &StepContext, warnings
         let mut pre = filter_strings(&levels, PRE_FILTER, warnings);
         let mut post = filter_strings(&levels, FILTER, warnings);
         let total = pre.len().saturating_add(post.len());
-        if total > fontcraft_fontinfo::MAX_FILTER_STRINGS {
-            pre.truncate(fontcraft_fontinfo::MAX_FILTER_STRINGS);
-            post.truncate(fontcraft_fontinfo::MAX_FILTER_STRINGS.saturating_sub(pre.len()));
+        if total > glyphcraft_fontinfo::MAX_FILTER_STRINGS {
+            pre.truncate(glyphcraft_fontinfo::MAX_FILTER_STRINGS);
+            post.truncate(glyphcraft_fontinfo::MAX_FILTER_STRINGS.saturating_sub(pre.len()));
             warnings.push(format!(
                 "{} has {total} Filter and PreFilter parameters; only the first {} were run",
                 job.label,
-                fontcraft_fontinfo::MAX_FILTER_STRINGS
+                glyphcraft_fontinfo::MAX_FILTER_STRINGS
             ));
         }
         (usable(pre, warnings)?, usable(post, warnings)?, scale_target(&levels, warnings), autohinting)
@@ -141,7 +141,7 @@ pub(crate) fn prepare<'f>(font: &'f Font, job: &Job, ctx: &StepContext, warnings
         font = Cow::Owned(run_filters(font.into_owned(), &master, &pre, warnings)?);
     }
     if let Some(upm) = upm.filter(|u| *u != font.units_per_em) {
-        let scaled = fontcraft_fontinfo::scale::scale_font(&font, upm).map_err(|e| EngineError::BadParams {
+        let scaled = glyphcraft_fontinfo::scale::scale_font(&font, upm).map_err(|e| EngineError::BadParams {
             command: SCALE_TO_UPM.into(),
             message: format!("{} cannot be scaled to {upm} units per em: {e}", job.label),
         })?;
@@ -178,8 +178,8 @@ pub(crate) fn prepare_variable<'f>(
     let pre = filter_strings(&levels, PRE_FILTER, &mut notes);
     let mut post = filter_strings(&levels, FILTER, &mut notes);
     post.extend(extra.iter().map(|text| (FILTER, text.clone())));
-    if pre.len().saturating_add(post.len()) > fontcraft_fontinfo::MAX_FILTER_STRINGS {
-        return Err(EngineError::Unsupported(format!("more than {} filters for one variable font", fontcraft_fontinfo::MAX_FILTER_STRINGS)));
+    if pre.len().saturating_add(post.len()) > glyphcraft_fontinfo::MAX_FILTER_STRINGS {
+        return Err(EngineError::Unsupported(format!("more than {} filters for one variable font", glyphcraft_fontinfo::MAX_FILTER_STRINGS)));
     }
     let (pre, post) = (usable(pre, &mut notes)?, usable(post, &mut notes)?);
     let mut out = Cow::Borrowed(font);
@@ -247,7 +247,7 @@ pub(crate) fn setting_containers(font: &Font, setting: Option<usize>, containers
 /// reported, and `None` when nothing is left.
 fn webfont_containers(params: &Params, label: &str, warnings: &mut Vec<String>) -> Option<Vec<Container>> {
     let value = params.get(WEBFONT_FORMATS)?;
-    let Some(names) = fontcraft_fontinfo::value::lines(value) else {
+    let Some(names) = glyphcraft_fontinfo::value::lines(value) else {
         warnings.push(format!("{label}: `{WEBFONT_FORMATS}` was not applied: its value is not a list of text"));
         return None;
     };
@@ -282,10 +282,10 @@ fn target_master(font: &Font, target: &Target) -> Option<String> {
         Target::Master(id) => font.master(id).ok().map(|m| m.id.clone()),
         Target::Instance(i) => {
             let inst = font.instances.get(*i).filter(|inst| inst.kind.is_none())?;
-            let at = |m: &&fontcraft_model::Master| {
+            let at = |m: &&glyphcraft_model::Master| {
                 let n = font.axes.len().max(m.location.len()).max(inst.location.len());
                 (0..n).all(|a| {
-                    let (x, y) = (fontcraft_model::axes::design_value(&m.location, a), fontcraft_model::axes::design_value(&inst.location, a));
+                    let (x, y) = (glyphcraft_model::axes::design_value(&m.location, a), glyphcraft_model::axes::design_value(&inst.location, a));
                     (x - y).abs() <= SAME_LOCATION
                 })
             };
@@ -335,13 +335,13 @@ fn scale_target(levels: &[Option<&Params>; 3], warnings: &mut Vec<String>) -> Op
         PValue::String(s) => s.as_str().trim().parse::<u16>().ok(),
         _ => None,
     };
-    match upm.filter(|u| fontcraft_fontinfo::UPM_RANGE.contains(u)) {
+    match upm.filter(|u| glyphcraft_fontinfo::UPM_RANGE.contains(u)) {
         Some(u) => Some(u),
         None => {
             warnings.push(format!(
                 "the {SCALE_TO_UPM} parameter was not used: its value must be a whole number from {} to {}",
-                fontcraft_fontinfo::UPM_RANGE.start(),
-                fontcraft_fontinfo::UPM_RANGE.end()
+                glyphcraft_fontinfo::UPM_RANGE.start(),
+                glyphcraft_fontinfo::UPM_RANGE.end()
             ));
             None
         }
@@ -443,7 +443,7 @@ fn usable(strings: Vec<(&'static str, String)>, warnings: &mut Vec<String>) -> R
 /// Whether `name` is a built-in filter, with an export string form or without one, or the
 /// [`AUTOHINTING`] app function.
 fn is_builtin(name: &str) -> bool {
-    autohinting_name(name) || crate::cmd::filter::parse_filter_string(name).is_ok() || fontcraft_pathops::filters::find(name).is_some()
+    autohinting_name(name) || crate::cmd::filter::parse_filter_string(name).is_ok() || glyphcraft_pathops::filters::find(name).is_some()
 }
 
 /// The installed filter module `name` names (its id, else its name exactly, else its name with
@@ -580,7 +580,7 @@ fn unlock(font: &mut Font, master: &str) {
 /// resolved keeps them, with a warning.
 fn decompose_master(font: &Font, master: &str, data: &GlyphData, propagates: bool, warnings: &mut Vec<String>) -> Font {
     let inherited = if propagates { inherited_anchors(font, master, data, warnings) } else { None };
-    let mut out = fontcraft_compile::prepare_source(font, warnings).into_owned();
+    let mut out = glyphcraft_compile::prepare_source(font, warnings).into_owned();
     let mut budget = MAX_DECOMPOSED_ELEMENTS;
     let mut changes: Vec<(usize, Vec<Shape>)> = Vec::new();
     let mut kept: Vec<(String, String)> = Vec::new();
@@ -624,10 +624,10 @@ fn decompose_master(font: &Font, master: &str, data: &GlyphData, propagates: boo
 /// The anchors each glyph of `master` has once its components pass theirs on, by glyph name;
 /// `None` for a UFO-family source or when they cannot be worked out (with a warning).
 fn inherited_anchors(font: &Font, master: &str, data: &GlyphData, warnings: &mut Vec<String>) -> Option<HashMap<String, Vec<Anchor>>> {
-    if fontcraft_model::is_ufo_family(font.source.format) {
+    if glyphcraft_model::is_ufo_family(font.source.format) {
         return None;
     }
-    match fontcraft_components::propagate::effective_anchors_for_master_with(font, Some(data), master) {
+    match glyphcraft_components::propagate::effective_anchors_for_master_with(font, Some(data), master) {
         Ok(m) => Some(m.anchors.into_iter().map(|(name, list)| (name, list.into_iter().map(|a| Anchor::new(a.name, a.x, a.y)).collect())).collect()),
         Err(e) => {
             warnings.push(format!("composites decomposed for the Filter parameters keep only their own anchors: {e}"));
@@ -695,8 +695,8 @@ fn decompose(
 
 /// The sub-folder of the destination the files of `resolved` go to (its Export Folder
 /// parameter), relative, or `None` for the destination itself. An absolute path, more than
-/// [`fontcraft_fontinfo::MAX_EXPORT_FOLDER_SEGMENTS`] segments or
-/// [`fontcraft_fontinfo::MAX_EXPORT_FOLDER_BYTES`] bytes is refused.
+/// [`glyphcraft_fontinfo::MAX_EXPORT_FOLDER_SEGMENTS`] segments or
+/// [`glyphcraft_fontinfo::MAX_EXPORT_FOLDER_BYTES`] bytes is refused.
 pub(crate) fn export_folder(resolved: &Resolved, options: &Options) -> Result<Option<PathBuf>> {
     let _ = options;
     let Some(value) = resolved.params.get(EXPORT_FOLDER) else { return Ok(None) };
@@ -708,8 +708,8 @@ pub(crate) fn export_folder(resolved: &Resolved, options: &Options) -> Result<Op
 /// Reads an Export Folder value: `/`-separated folder names, `..` climbing out of the
 /// destination, `.` and one trailing `/` ignored.
 fn folder_path(text: &str) -> std::result::Result<Option<PathBuf>, String> {
-    if text.len() > fontcraft_fontinfo::MAX_EXPORT_FOLDER_BYTES {
-        return Err(format!("the value is longer than {} bytes", fontcraft_fontinfo::MAX_EXPORT_FOLDER_BYTES));
+    if text.len() > glyphcraft_fontinfo::MAX_EXPORT_FOLDER_BYTES {
+        return Err(format!("the value is longer than {} bytes", glyphcraft_fontinfo::MAX_EXPORT_FOLDER_BYTES));
     }
     if text.trim().is_empty() {
         return Ok(None);
@@ -719,8 +719,8 @@ fn folder_path(text: &str) -> std::result::Result<Option<PathBuf>, String> {
     }
     let text = text.strip_suffix('/').unwrap_or(text);
     let segments: Vec<&str> = text.split('/').collect();
-    if segments.len() > fontcraft_fontinfo::MAX_EXPORT_FOLDER_SEGMENTS {
-        return Err(format!("\"{text}\" has more than {} folder levels", fontcraft_fontinfo::MAX_EXPORT_FOLDER_SEGMENTS));
+    if segments.len() > glyphcraft_fontinfo::MAX_EXPORT_FOLDER_SEGMENTS {
+        return Err(format!("\"{text}\" has more than {} folder levels", glyphcraft_fontinfo::MAX_EXPORT_FOLDER_SEGMENTS));
     }
     let mut out = PathBuf::new();
     for segment in segments {

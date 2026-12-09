@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare FontBakery's verdicts with FontCraft's audit, check by check, over the corpus.
+"""Compare FontBakery's verdicts with GlyphCraft's audit, check by check, over the corpus.
 
 Oracle: FontBakery 1.1.0 (Apache-2.0, github.com/fonttools/fontbakery). This script runs the
 FontBakery executable and reads its JSON report; it copies no FontBakery code.
@@ -9,9 +9,9 @@ real-world corpus sources, the script runs
 
   * FontBakery, through a generated profile holding every FontBakery check that a row of
     `spec/inventory/21-qa-checks.toml` names in its `ref` ("fontbakery <check id>"), and
-  * `fontcraft-cli check --profile strict`, which runs every FontCraft check,
+  * `glyphcraft-cli check --profile strict`, which runs every GlyphCraft check,
 
-and compares the verdicts of each FontBakery check with those of the FontCraft check(s) the
+and compares the verdicts of each FontBakery check with those of the GlyphCraft check(s) the
 inventory maps it to. A verdict is "flagged" (WARN, FAIL or FATAL upstream; warn or fail here) or
 "clean" (PASS, INFO or SKIP upstream; pass, info or skipped here). An ERROR on either side is its
 own verdict. Each disagreement is classified through `KNOWN` below as
@@ -24,7 +24,7 @@ own verdict. Each disagreement is classified through `KNOWN` below as
 Usage (Python run isolated, from the repository root):
 
   python3 -I crates/audit/crosscheck/fontbakery_verdicts.py \
-      --cli target/release/fontcraft-cli --corpus corpus --out ~/.cache/scratch/fontcraft/M12.81
+      --cli target/release/glyphcraft-cli --corpus corpus --out ~/.cache/scratch/glyphcraft/M12.81
 
 Reports land in --out: `report.md` (agreement per check, the disagreements by class),
 `disagreements.json`, and the raw reports of both tools under `fb/` and `fc/` (reused on a rerun
@@ -70,11 +70,11 @@ FB_CLEAN = {"PASS", "INFO", "SKIP"}
 FC_FLAGGED = {"warn", "fail"}
 FC_CLEAN = {"pass", "info", "skipped"}
 
-# FontCraft checks that run only with --network.
+# GlyphCraft checks that run only with --network.
 NETWORK_CHECKS = {"check.files.auditorVersion", "check.names.nameCollision"}
 
 # Known disagreements: (FontBakery check, direction) -> (class, reason). The direction is
-# "fb" when only FontBakery flags, "fc" when only FontCraft flags, "error" when either side
+# "fb" when only FontBakery flags, "fc" when only GlyphCraft flags, "error" when either side
 # errors. A value may also be a function (font path, FontBakery check result, our checks) ->
 # (class, reason) or None, for differences that hold for some fonts only.
 AOTS = "/aots/"
@@ -295,9 +295,9 @@ SKIP_CONDITIONS = {
     "not is_variable_font": ("purpose", "upstream skips variable fonts; ours checks their default outlines"),
 }
 
-# Codes of a merged FontCraft check that belong to one upstream check; a merged check's result
+# Codes of a merged GlyphCraft check that belong to one upstream check; a merged check's result
 # counts for an upstream check only when one of its codes belongs to it or to none listed here.
-# "" marks a code that belongs to no upstream check (a FontCraft addition); a tuple, a code that
+# "" marks a code that belongs to no upstream check (a GlyphCraft addition); a tuple, a code that
 # several upstream checks share.
 # A code may carry "#<name ID>" when the finding names one record; without its own entry it
 # belongs where its bare code does.
@@ -359,7 +359,7 @@ def for_upstream(fb_check: str, check: str, res: dict) -> dict:
 
 
 def load_mapping() -> dict[str, list[str]]:
-    """FontBakery check id -> FontCraft check ids, from the inventory's `ref` fields."""
+    """FontBakery check id -> GlyphCraft check ids, from the inventory's `ref` fields."""
     rows = tomllib.loads(INVENTORY.read_text(encoding="utf-8")).get("check", [])
     mapping: dict[str, list[str]] = defaultdict(list)
     for row in rows:
@@ -387,7 +387,7 @@ def fb_version(fb: Path) -> str:
 
 
 def write_profile(path: Path, checks: list[str]) -> None:
-    body = json.dumps({"name": "fontcraft_crosscheck", "sections": {"crosscheck": checks}}, indent=1)
+    body = json.dumps({"name": "glyphcraft_crosscheck", "sections": {"crosscheck": checks}}, indent=1)
     path.write_text(f"PROFILE = {body}\n", encoding="utf-8")
 
 
@@ -557,7 +557,7 @@ def fb_results(path: Path) -> dict[str, dict]:
 
 
 def fc_results(path: Path) -> tuple[dict[str, dict], str | None]:
-    """FontCraft check id -> {"status", "codes"} for one font, and a run error if any."""
+    """GlyphCraft check id -> {"status", "codes"} for one font, and a run error if any."""
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
@@ -629,10 +629,10 @@ def classify(fb_check: str, direction: str, font: Path, fb_res: dict, ours: dict
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--cli", type=Path, default=REPO / "target/release/fontcraft-cli")
+    ap.add_argument("--cli", type=Path, default=REPO / "target/release/glyphcraft-cli")
     ap.add_argument("--fontbakery", type=Path, default=FB_DEFAULT)
     ap.add_argument("--corpus", type=Path, default=REPO / "corpus")
-    ap.add_argument("--out", type=Path, default=Path.home() / ".cache/scratch/fontcraft/fontbakery-verdicts")
+    ap.add_argument("--out", type=Path, default=Path.home() / ".cache/scratch/glyphcraft/fontbakery-verdicts")
     ap.add_argument("--fonttools-python", type=Path, default=FONTTOOLS_PY,
                     help="a Python with fontTools and brotli, to decode WOFF and WOFF2 for FontBakery")
     ap.add_argument("--jobs", type=int, default=6)
@@ -742,7 +742,7 @@ def write_report(out, version, n_fonts, compared, missing_upstream, mapping, per
                  disagreements, severity_mismatch, fc_run_errors, fb_run_errors, vendor_only) -> None:
     cols = ["agree-flagged", "agree-clean", "agree-error", "purpose", "data", "ours"]
     lines = [
-        "# FontBakery verdicts against the FontCraft audit",
+        "# FontBakery verdicts against the GlyphCraft audit",
         "",
         f"FontBakery {version}; {n_fonts} fonts; {len(compared)} FontBakery checks compared "
         f"(mapped from the inventory; {len(missing_upstream)} mapped ids are not FontBakery checks: "
@@ -759,7 +759,7 @@ def write_report(out, version, n_fonts, compared, missing_upstream, mapping, per
         totals.update(c)
     lines += ["## Totals", "", "| " + " | ".join(cols) + " |", "|" + "---|" * len(cols),
               "| " + " | ".join(str(totals[c]) for c in cols) + " |", ""]
-    lines += ["## Per check", "", "| FontBakery check | FontCraft | " + " | ".join(cols) + " |",
+    lines += ["## Per check", "", "| FontBakery check | GlyphCraft | " + " | ".join(cols) + " |",
               "|---|---|" + "---|" * len(cols)]
     for fb_check in compared:
         if fb_check in vendor_only:
@@ -782,7 +782,7 @@ def write_report(out, version, n_fonts, compared, missing_upstream, mapping, per
         for (fb_check, change), n in sorted(severity_mismatch.items()):
             lines.append(f"- `{fb_check}` {change}: {n}")
     if fc_run_errors:
-        lines += ["", "## FontCraft run errors", ""]
+        lines += ["", "## GlyphCraft run errors", ""]
         lines += [f"- {e['font']}: {e['error']}" for e in fc_run_errors]
     if fb_run_errors:
         lines += ["", "## Fonts FontBakery could not report on", ""]

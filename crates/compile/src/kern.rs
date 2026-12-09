@@ -1,7 +1,7 @@
 //! The kern writer's input for a static master build (`kerning.implicitKernFeature`): the glyphs
 //! of the compiled font with their marks, and the generated features the source's
 //! feature-writer setting asks for. The layout stage ([`crate::layout`]) runs the writer
-//! (`fontcraft_features::kern_lookups`) next to the feature code, as fontc does.
+//! (`glyphcraft_features::kern_lookups`) next to the feature code, as fontc does.
 //!
 //! A glyph of the mark class is one of category `Mark` and subcategory `Nonspacing` or `Spacing
 //! Combining` (after the glyph database filled what the glyph does not state), or one the code's
@@ -10,9 +10,9 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_fea::{GlyphClass, GlyphId16};
-use fontcraft_features::{FEATURE_WRITERS_KEY, KernGlyph, KernLimits, KernTags, MarkSpacing, kern_tags};
-use fontcraft_model::{Font, ResolvedGlyph};
+use glyphcraft_fea::{GlyphClass, GlyphId16};
+use glyphcraft_features::{FEATURE_WRITERS_KEY, KernGlyph, KernLimits, KernTags, MarkSpacing, kern_tags};
+use glyphcraft_model::{Font, ResolvedGlyph};
 
 #[cfg(test)]
 thread_local! {

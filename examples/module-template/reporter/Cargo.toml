@@ -1,10 +1,10 @@
 [package]
-name = "fontcraft-reporter-template"
+name = "glyphcraft-reporter-template"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
-description = "A FontCraft reporter module that marks the on-curve nodes and the x-height"
+description = "A GlyphCraft reporter module that marks the on-curve nodes and the x-height"
 publish = false
 
 # A crate of its own, outside any enclosing workspace.

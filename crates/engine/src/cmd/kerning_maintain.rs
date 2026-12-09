@@ -1,7 +1,7 @@
 //! Kerning maintenance from the Kerning window's actions menu: Clean Up, Compress, and renaming a
-//! kerning group. The logic is `fontcraft_spacing::kerning::maintain`.
+//! kerning group. The logic is `glyphcraft_spacing::kerning::maintain`.
 
-use fontcraft_spacing::kerning::{self, CompressReport, Direction, KeptWhy, MaintainError, NamedPair, Obsolete, Pair, Position, RenameScope, Side};
+use glyphcraft_spacing::kerning::{self, CompressReport, Direction, KeptWhy, MaintainError, NamedPair, Obsolete, Pair, Position, RenameScope, Side};
 use serde_json::{Value, json};
 
 use super::shared::{direction, master};

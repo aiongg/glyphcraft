@@ -4,11 +4,11 @@
 //! transformed) and `OUT_DIR/n.h.woff2` (WOFF2 with the `hmtx` transform too). A WOFF or WOFF2
 //! input is unwrapped first. Errors go to stderr, one line per file.
 //!
-//!     cargo run -p fontcraft-container --example wrap -- OUT_DIR FILE...
+//!     cargo run -p glyphcraft-container --example wrap -- OUT_DIR FILE...
 
 use std::path::PathBuf;
 
-use fontcraft_container::{Extras, to_sfnt, woff, woff2};
+use glyphcraft_container::{Extras, to_sfnt, woff, woff2};
 
 fn main() {
     let mut args = std::env::args().skip(1);

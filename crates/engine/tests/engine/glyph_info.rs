@@ -5,11 +5,11 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::compile::{Options, compile_ttf};
-use fontcraft_engine::model::plist::{Array, Str, Value as Plist};
-use fontcraft_engine::model::{Alignment, ColorLabel, Component, ComponentInfo, ComponentInfoBox, GLYPH_ORDER_PARAM, Shape};
-use fontcraft_testkit::{check_session, rect};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::compile::{Options, compile_ttf};
+use glyphcraft_engine::model::plist::{Array, Str, Value as Plist};
+use glyphcraft_engine::model::{Alignment, ColorLabel, Component, ComponentInfo, ComponentInfoBox, GLYPH_ORDER_PARAM, Shape};
+use glyphcraft_testkit::{check_session, rect};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -52,7 +52,7 @@ fn built(part: &str) -> Session {
         let k = Arc::make_mut(&mut f.kerning);
         k.ltr.set("m01", part, "V", -40.0);
         k.ltr.set("m01", "V", part, -30.0);
-        Arc::make_mut(&mut f.groups).push(fontcraft_engine::model::Group { name: "parts".into(), members: vec![part.into(), "B".into()] });
+        Arc::make_mut(&mut f.groups).push(glyphcraft_engine::model::Group { name: "parts".into(), members: vec![part.into(), "B".into()] });
         let mut order: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).filter(|n| n != part).collect();
         order.insert(2, part.to_string());
         let items = order.iter().map(|n| Plist::String(Str::new(n.as_str()))).collect();

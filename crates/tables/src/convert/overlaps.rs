@@ -2,7 +2,7 @@
 //! --remove-overlaps`), for `font.convert` (M12.30d).
 //!
 //! Each glyph is drawn from its expanded charstring ([`Programs`]), its contours are merged with
-//! the editor's Remove Overlap (`fontcraft_pathops`, nonzero fill, result points on the
+//! the editor's Remove Overlap (`glyphcraft_pathops`, nonzero fill, result points on the
 //! one-unit grid), and a glyph whose outline changes gets a new, unhinted charstring with the
 //! same width operand. Every other charstring, the subroutines and the DICTs are copied as they
 //! are. A `seac` glyph draws nothing of its own and is left alone; its base and accent are merged
@@ -10,8 +10,8 @@
 
 use std::collections::HashMap;
 
-use fontcraft_geom::{BezPath, PathEl, Point};
-use fontcraft_pathops as po;
+use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_pathops as po;
 
 use super::cff_table::{Programs, path_charstring};
 use super::outline::{Contour, P, Seg, path_ops};

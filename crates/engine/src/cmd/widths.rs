@@ -8,11 +8,11 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::guide_follow::{BothGuides, follow_width};
-use fontcraft_model::plist::Value as PValue;
-use fontcraft_model::{Font, Layer, data_props, glyph_props};
-use fontcraft_spacing::WIDTH_RANGE;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::plist::Value as PValue;
+use glyphcraft_model::{Font, Layer, data_props, glyph_props};
+use glyphcraft_spacing::WIDTH_RANGE;
 
 /// The custom parameter that sets the width of new glyphs and layers.
 pub(crate) const DEFAULT_LAYER_WIDTH: &str = "Default Layer Width";
@@ -116,7 +116,7 @@ pub(crate) fn color_layers_follow_master(next: &mut Font, before: &Font) {
             let Some(was) = was.filter(|b| !Arc::ptr_eq(b, g)) else { return false };
             g.layers.iter().any(|l| {
                 !l.is_master_layer()
-                    && fontcraft_color::layers::kind(l).is_some()
+                    && glyphcraft_color::layers::kind(l).is_some()
                     && g.layer(&l.master).is_some_and(|m| m.width != l.width && was.layer(&m.id).is_some_and(|b| b.width != m.width))
             })
         })
@@ -126,7 +126,7 @@ pub(crate) fn color_layers_follow_master(next: &mut Font, before: &Font) {
     for i in changed {
         let Some(mut g) = next.glyphs.get_mut_at(i) else { continue };
         let widths: Vec<(String, f64)> = g.layers.iter().filter(|l| l.is_master_layer()).map(|l| (l.id.clone(), l.width)).collect();
-        for layer in g.layers.iter_mut().filter(|l| !l.is_master_layer() && fontcraft_color::layers::kind(l).is_some()) {
+        for layer in g.layers.iter_mut().filter(|l| !l.is_master_layer() && glyphcraft_color::layers::kind(l).is_some()) {
             if let Some((_, width)) = widths.iter().find(|(id, _)| *id == layer.master) {
                 let before = layer.width;
                 layer.width = *width;
@@ -140,7 +140,7 @@ pub(crate) fn color_layers_follow_master(next: &mut Font, before: &Font) {
 mod measure {
     use std::time::Instant;
 
-    use fontcraft_model::Font;
+    use glyphcraft_model::Font;
 
     use super::color_layers_follow_master;
 

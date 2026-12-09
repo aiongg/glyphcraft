@@ -1,14 +1,14 @@
 //! The metrics-key measure of `docs/plans/M5.md` § 5: every key in the corpus's `.glyphs`
 //! sources and packages is parsed, and every key that applies to a master layer is evaluated and
 //! compared with the layer's metric. Prints the counts per class and samples of each.
-//! `cargo test --release -p fontcraft-io-glyphs --test io_glyphs metrics_keys:: -- --ignored --nocapture`.
+//! `cargo test --release -p glyphcraft-io-glyphs --test io_glyphs metrics_keys:: -- --ignored --nocapture`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use fontcraft_model::{Alignment, Font, Shape};
-use fontcraft_spacing::{EvalError, Field, Scope, effective_key, evaluate, metric, parse_stored, round_half_up};
+use glyphcraft_model::{Alignment, Font, Shape};
+use glyphcraft_spacing::{EvalError, Field, Scope, effective_key, evaluate, metric, parse_stored, round_half_up};
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -25,7 +25,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn read_tree(dir: &Path, root: &Path, out: &mut fontcraft_io_glyphs::Files) {
+fn read_tree(dir: &Path, root: &Path, out: &mut glyphcraft_io_glyphs::Files) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -38,12 +38,12 @@ fn read_tree(dir: &Path, root: &Path, out: &mut fontcraft_io_glyphs::Files) {
 
 fn load(path: &Path) -> Result<Font, String> {
     if path.is_dir() {
-        let mut files = fontcraft_io_glyphs::Files::new();
+        let mut files = glyphcraft_io_glyphs::Files::new();
         read_tree(path, path, &mut files);
-        fontcraft_io_glyphs::read_package(&files).map_err(|e| e.to_string())
+        glyphcraft_io_glyphs::read_package(&files).map_err(|e| e.to_string())
     } else {
         let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-        fontcraft_io_glyphs::read(&text).map_err(|e| e.to_string())
+        glyphcraft_io_glyphs::read(&text).map_err(|e| e.to_string())
     }
 }
 
@@ -154,9 +154,9 @@ fn every_corpus_metrics_key_parses_and_evaluates() {
             with_keys += 1;
             let shared = std::sync::Arc::new(font.clone());
             let t = std::time::Instant::now();
-            let found = fontcraft_spacing::scan(&shared);
+            let found = glyphcraft_spacing::scan(&shared);
             let full = t.elapsed();
-            let mut cache = fontcraft_spacing::SyncCache::default();
+            let mut cache = glyphcraft_spacing::SyncCache::default();
             cache.update(&shared);
             let mut edited = shared.clone();
             if let Some(name) = shared.glyphs.as_arcs().iter().find(|g| g.name == "n").map(|g| g.name.clone()) {

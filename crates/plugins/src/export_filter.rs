@@ -3,7 +3,7 @@
 //! Form: `Name; key:value; bare value; …; include:A,B` or `exclude:A,B`, parts separated by `;`
 //! with surrounding spaces trimmed and empty parts ignored. The first part names the filter: a
 //! built-in filter of the engine, or an installed module by id or name. `include:` and `exclude:`
-//! take glyph names separated by spaces or commas and are applied by FontCraft, not passed to the
+//! take glyph names separated by spaces or commas and are applied by GlyphCraft, not passed to the
 //! module (a guess recorded on `filter.customParameter.thirdParty`). `key:value` parts become
 //! parameters by name (exact, else ASCII case ignored); bare values become parameters by
 //! position: to the parameters named `0`, `1`, … when the manifest declares such names, else to
@@ -15,7 +15,7 @@
 //! export. Rows: `filter.customParameter.thirdParty`, `filter.menu.pluginFiltersListed` (the
 //! export half).
 
-use fontcraft_model::{Font, Glyph, Layer};
+use glyphcraft_model::{Font, Glyph, Layer};
 use serde_json::{Map, Value, json};
 
 pub use crate::error::{MAX_FILTER_PARTS, MAX_FILTER_STRING_BYTES};
@@ -186,7 +186,7 @@ pub fn run_on_layer(plugin: &Plugin, font: &Font, glyph: &Glyph, layer: &Layer, 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 mod tests {
-    use fontcraft_model::{Node, NodeKind, Path, Shape};
+    use glyphcraft_model::{Node, NodeKind, Path, Shape};
 
     use super::*;
     use crate::runtime::Limits;

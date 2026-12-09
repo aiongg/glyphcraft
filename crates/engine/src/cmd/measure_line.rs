@@ -1,8 +1,8 @@
 //! The numbers of the text-mode measurement line: `measure.sidebearingsAtHeight` measures each
-//! glyph's sidebearings on one horizontal line (`fontcraft_spacing::sidebearings_at_height`), so
+//! glyph's sidebearings on one horizontal line (`glyphcraft_spacing::sidebearings_at_height`), so
 //! the shell's line and this query print the same values.
 
-use fontcraft_model::MAX_COORDINATE;
+use glyphcraft_model::MAX_COORDINATE;
 use serde_json::{Value, json};
 
 use super::*;
@@ -41,7 +41,7 @@ fn sidebearings_at_height(s: &mut Session, v: &Value) -> Result<Value> {
             out.push(json!({"glyph": name, "layer": null, "width": null, "left": null, "right": null}));
             continue;
         };
-        let sides = fontcraft_spacing::sidebearings_at_height(font, layer, y).map_err(|e| p.bad(format!("`{name}`: {e}")))?;
+        let sides = glyphcraft_spacing::sidebearings_at_height(font, layer, y).map_err(|e| p.bad(format!("`{name}`: {e}")))?;
         let (left, right) = match sides {
             Some((l, r)) if l.is_finite() && r.is_finite() => (json!(l), json!(r)),
             _ => (Value::Null, Value::Null),

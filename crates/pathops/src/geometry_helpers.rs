@@ -3,18 +3,18 @@
 //!
 //! Every function works on plain points and segment pieces ([`Piece`]), so the engine decides
 //! which nodes they come from and where results go. Segment parameters follow
-//! [`fontcraft_geom::Segment`]: 0 at the start node, 1 at the end node, spread evenly across the
+//! [`glyphcraft_geom::Segment`]: 0 at the start node, 1 at the end node, spread evenly across the
 //! pieces of a quadratic segment with several off-curve points.
 //!
 //! The geometry is our own, written from the user documentation's descriptions of what each
 //! command does and from textbook Bézier and conic geometry.
 
-pub use fontcraft_geom::crossings::{
+pub use glyphcraft_geom::crossings::{
     CROSSING_TOLERANCE, MAX_CROSSING_SEGMENTS, MAX_CROSSING_WORK, MAX_CROSSINGS, MAX_PAIR_WORK, SegmentCrossing, piece_crossings,
     segment_crossing_pairs_within, segment_crossings, segment_crossings_within,
 };
-use fontcraft_geom::crossings::{SAME_T, line_piece_crossings, piece_hull, subpiece};
-use fontcraft_geom::{CubicBez, Line, Piece, Point, Vec2};
+use glyphcraft_geom::crossings::{SAME_T, line_piece_crossings, piece_hull, subpiece};
+use glyphcraft_geom::{CubicBez, Line, Piece, Point, Vec2};
 
 /// The cubic handle length, as a share of the tangent run, that draws a quarter circle (and,
 /// through an affine map, a quarter ellipse).
@@ -281,7 +281,7 @@ pub fn elliptical_arc(p0: Point, d0: Vec2, p1: Point, d1: Vec2) -> Option<Vec<Cu
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_geom::{ParamCurve as _, QuadBez};
+    use glyphcraft_geom::{ParamCurve as _, QuadBez};
 
     use super::*;
 

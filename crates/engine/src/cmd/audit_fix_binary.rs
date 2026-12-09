@@ -1,4 +1,4 @@
-//! Audit fixes on compiled fonts: the `tables.*` fix options `patchTable`, `dropTables`, `cleanNameRecords`, `cleanInstances`, `rebuildCmap`, `recompileCff`, `recompileLayout` (M12.61; `fontcraft_tables::patch`).
+//! Audit fixes on compiled fonts: the `tables.*` fix options `patchTable`, `dropTables`, `cleanNameRecords`, `cleanInstances`, `rebuildCmap`, `recompileCff`, `recompileLayout` (M12.61; `glyphcraft_tables::patch`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web.
@@ -12,9 +12,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use fontcraft_tables::TableOrder;
-use fontcraft_tables::patch::{self, NameOptions, PatchValue};
-use fontcraft_tables::sfnt::parse_tag;
+use glyphcraft_tables::TableOrder;
+use glyphcraft_tables::patch::{self, NameOptions, PatchValue};
+use glyphcraft_tables::sfnt::parse_tag;
 use serde_json::{Map, Value, json};
 
 use super::audit_fix_recalc::{self, canonical};
@@ -109,7 +109,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 const SUFFIX: &str = ".fixed";
 
-fn tables_err(e: fontcraft_tables::TablesError) -> EngineError {
+fn tables_err(e: glyphcraft_tables::TablesError) -> EngineError {
     EngineError::Tables(e)
 }
 
@@ -424,7 +424,7 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let safe_only = p.bool_or("safeOnly", true)?;
     // The fixes work on a copy on disk, so a dry run of the process plans them too.
-    let dry_process = fontcraft_format::output::dry_run();
+    let dry_process = glyphcraft_format::output::dry_run();
     let dry = p.bool_or("dryRun", false)? || dry_process;
     let req = OutputRequest::from_params(&p)?;
     let input = PathBuf::from(&target);
@@ -448,7 +448,7 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
     let mut report = FileReport::default();
     let calls = plan(&results, safe_only, matches!(source.kind, file_io::InputKind::TrueType), &mut report);
     if dry_process && !calls.is_empty() {
-        fontcraft_format::output::plan_whole(&output, None)?;
+        glyphcraft_format::output::plan_whole(&output, None)?;
     }
     if dry {
         let planned: Vec<Value> =
@@ -530,7 +530,7 @@ struct FamilyFile {
 /// The value of `name` (`table.field`) in face `face` of `bytes`.
 fn field_value(bytes: &[u8], face: u64, name: &str) -> Option<f64> {
     let (table, field) = name.split_once('.')?;
-    let font = fontcraft_tables::read(bytes, u32::try_from(face).ok()?).ok()?;
+    let font = glyphcraft_tables::read(bytes, u32::try_from(face).ok()?).ok()?;
     match patch::read_field(&font, parse_tag(table).ok()?, field).ok()? {
         PatchValue::Number(n) => Some(n),
         PatchValue::Text(_) => None,
@@ -548,8 +548,8 @@ type FamilyValues = (Map<String, Value>, Vec<String>);
 /// call on every file succeeded.
 fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
     let targets = p.strings("target")?;
-    if targets.is_empty() || targets.len() > fontcraft_audit::run::MAX_TARGET_FONTS {
-        return Err(p.bad(format!("`target` lists 1 to {} files", fontcraft_audit::run::MAX_TARGET_FONTS)));
+    if targets.is_empty() || targets.len() > glyphcraft_audit::run::MAX_TARGET_FONTS {
+        return Err(p.bad(format!("`target` lists 1 to {} files", glyphcraft_audit::run::MAX_TARGET_FONTS)));
     }
     if let Some(key) = DOCUMENT_KEYS.iter().find(|k| p.get(k).is_some()) {
         return Err(p.bad(format!("`{key}` applies to a source; on compiled fonts, select results with `checks` and the other filters")));
@@ -559,7 +559,7 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
     }
     let safe_only = p.bool_or("safeOnly", true)?;
     // The fixes work on a copy on disk, so a dry run of the process plans them too.
-    let dry_process = fontcraft_format::output::dry_run();
+    let dry_process = glyphcraft_format::output::dry_run();
     let dry = p.bool_or("dryRun", false)? || dry_process;
     let req = OutputRequest::from_params(p)?;
     let mut files: Vec<FamilyFile> = Vec::with_capacity(targets.len());
@@ -695,7 +695,7 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
     let outputs: Vec<&PathBuf> = files.iter().filter(|f| !f.calls.is_empty()).map(|f| &f.output).collect();
     if dry_process {
         for path in &outputs {
-            fontcraft_format::output::plan_whole(path, None)?;
+            glyphcraft_format::output::plan_whole(path, None)?;
         }
     }
     if dry {

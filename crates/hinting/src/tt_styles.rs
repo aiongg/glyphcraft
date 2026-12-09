@@ -19,8 +19,8 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_geom::{BezPath, PathEl, Point};
-use fontcraft_model::{Font, Glyph, glyph_props};
+use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_model::{Font, Glyph, glyph_props};
 
 use crate::settings::glyph_data;
 use crate::{HintSettings, MAX_TT_ZONES, TtAutohintOptions, TtZone};
@@ -448,7 +448,7 @@ pub(crate) fn measure_scripts(font: &Font, settings: &HintSettings, main_zones: 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
-    use fontcraft_model::{Path, Shape};
+    use glyphcraft_model::{Path, Shape};
 
     use super::*;
     use crate::tt_testfont as tt;
@@ -464,7 +464,7 @@ mod tests {
                     let name = format!("uni{cp:04X}");
                     let mut g = Glyph::new(&name);
                     g.unicodes.push(cp);
-                    g.layers.push(fontcraft_model::Layer::new("m01", 600.0));
+                    g.layers.push(glyphcraft_model::Layer::new("m01", 600.0));
                     font.glyphs.push(g);
                     name
                 }
@@ -527,7 +527,7 @@ mod tests {
         let mut font = boxes(&[('x', 500.0), ('H', 700.0), ('п', 520.0), ('н', 520.0), ('т', 520.0)]);
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
-        bold.params.set(crate::settings::TTF_BLUE_FUZZ, fontcraft_model::plist::Value::Number(fontcraft_model::plist::Number::int(10)));
+        bold.params.set(crate::settings::TTF_BLUE_FUZZ, glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::int(10)));
         Arc::make_mut(&mut font.masters).push(bold);
         for name in font.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
             let mut g = font.glyph_mut(&name).unwrap();

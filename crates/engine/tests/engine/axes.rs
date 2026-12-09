@@ -7,13 +7,13 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_interp::params::{
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_interp::params::{
     AXIS_MAPPINGS, AxisLocationEntry, VIRTUAL_MASTER, VirtualMasterEntry, axis_location, axis_mappings, set_axis_location, set_axis_mappings,
     set_virtual_masters, virtual_masters,
 };
-use fontcraft_interp::{Designspace, GlyphSources};
-use fontcraft_model::{Axis, AxisRule, Font, Instance, Layer, Master};
+use glyphcraft_interp::{Designspace, GlyphSources};
+use glyphcraft_model::{Axis, AxisRule, Font, Instance, Layer, Master};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

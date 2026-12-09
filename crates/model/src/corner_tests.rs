@@ -369,7 +369,7 @@ fn corners_on_extra_nodes_are_fitted_on_the_joined_paths() {
         set_hints(&mut font, "Tjoined", [0, 2, 3].map(|n| CornerHint::new("_corner.one", 0, n).to_hint()).to_vec());
         let got = fitted(&font, "T");
         assert_eq!(turned(&got), turned(&fitted(&font, "Tjoined")), "flush: {flush}");
-        let area = |g: &str| fontcraft_geom::Shape::area(&font.outline(g, "m01").unwrap());
+        let area = |g: &str| glyphcraft_geom::Shape::area(&font.outline(g, "m01").unwrap());
         assert!((area("T") - area("Tjoined")).abs() < 1e-6, "flush: {flush}");
     }
 }
@@ -451,8 +451,9 @@ fn corner_hints_read_both_format_versions() {
     hint.scale = Vec2::new(1.1, 0.9);
     hint.alignment = CornerAlignment::Right;
     assert_eq!(corner_hint(&hint.to_hint()).unwrap(), Some(hint.clone()));
-    let v2 = fontcraft_plist::openstep::parse_value("{name = _corner.cut; options = 1; origin = \"{0, 7}\"; scale = \"{1.1, 0.9}\"; type = Corner;}")
-        .unwrap();
+    let v2 =
+        glyphcraft_plist::openstep::parse_value("{name = _corner.cut; options = 1; origin = \"{0, 7}\"; scale = \"{1.1, 0.9}\"; type = Corner;}")
+            .unwrap();
     assert_eq!(corner_hint(&Hint { family: Family::Glyphs, value: v2 }).unwrap(), Some(hint));
 }
 

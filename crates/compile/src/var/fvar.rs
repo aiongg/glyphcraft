@@ -13,8 +13,8 @@
 //! record holds its name. When one instance has a PostScript name, the others get the "no name"
 //! ID 0xFFFF.
 
-use fontcraft_interp::Designspace;
-use fontcraft_model::Font;
+use glyphcraft_interp::Designspace;
+use glyphcraft_model::Font;
 use write_fonts::tables::fvar::{AxisInstanceArrays, Fvar, InstanceRecord, VariationAxisRecord};
 use write_fonts::types::{Fixed, NameId};
 

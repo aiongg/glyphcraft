@@ -16,7 +16,7 @@
 //! Scopes. The handbook's parameter descriptions name no scope for most hinting parameters, so a
 //! parameter is read where it is most specific: the instance's (when the settings are for one),
 //! else the master's, else the font's, as the compiler reads every other parameter
-//! (`fontcraft_model::Font::resolve`; guess on `hinting.ps.blueShift`). The exceptions:
+//! (`glyphcraft_model::Font::resolve`; guess on `hinting.ps.blueShift`). The exceptions:
 //!
 //! | Parameter | Read from |
 //! |---|---|
@@ -38,9 +38,9 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::plist::{Dict, Value};
-use fontcraft_model::{Font, Instance, Master, MetricDef, metric};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::plist::{Dict, Value};
+use glyphcraft_model::{Font, Instance, Master, MetricDef, metric};
 
 use crate::noderef::{read_flag, read_number, read_numbers};
 use crate::{
@@ -85,9 +85,9 @@ const MAX_TEXT: usize = MAX_CONTROL_TEXT;
 
 /// Layer user-data key of an imported glyph program (assembly text), written when a hinted
 /// TrueType font is opened and written back at export while the outline is unchanged.
-pub const IMPORTED_GLYPH_PROGRAM_KEY: &str = "com.fontcraft.ttGlyphProgram";
+pub const IMPORTED_GLYPH_PROGRAM_KEY: &str = "com.glyphcraft.ttGlyphProgram";
 /// Layer user-data key of the outline fingerprint the imported program belongs to.
-pub const IMPORTED_OUTLINE_KEY: &str = "com.fontcraft.ttGlyphProgramOutline";
+pub const IMPORTED_OUTLINE_KEY: &str = "com.glyphcraft.ttGlyphProgramOutline";
 
 pub const DEFAULT_BLUE_SCALE: f64 = 0.037;
 pub const DEFAULT_BLUE_SHIFT: f64 = 7.0;
@@ -291,7 +291,7 @@ impl HintSettings {
         })
     }
 
-    /// The TT zones that apply to `glyph` (filters evaluated with `fontcraft-glyphquery`). A
+    /// The TT zones that apply to `glyph` (filters evaluated with `glyphcraft-glyphquery`). A
     /// filter that cannot be read applies to no glyph; an unknown glyph gets the zones without a
     /// filter.
     pub fn tt_zones_for(&self, font: &Font, glyph: &str) -> Vec<usize> {
@@ -305,14 +305,14 @@ impl HintSettings {
 
     fn in_scope<'a>(&self, font: &Font, glyph: &str, filters: impl Iterator<Item = Option<&'a str>>) -> Vec<usize> {
         let g = font.glyph(glyph);
-        let env = glyph_data().and_then(|data| fontcraft_glyphquery::Env::new(font, data, Some(&self.master)).ok());
+        let env = glyph_data().and_then(|data| glyphcraft_glyphquery::Env::new(font, data, Some(&self.master)).ok());
         filters
             .enumerate()
             .filter(|(_, f)| match f {
                 None => true,
                 Some(text) => match (&g, &env) {
                     (Some(g), Some(env)) => {
-                        fontcraft_glyphquery::parse_predicate(text).map(|e| e.matches(&fontcraft_glyphquery::Subject::new(g), env)).unwrap_or(false)
+                        glyphcraft_glyphquery::parse_predicate(text).map(|e| e.matches(&glyphcraft_glyphquery::Subject::new(g), env)).unwrap_or(false)
                     }
                     _ => false,
                 },
@@ -516,7 +516,7 @@ fn glyph_names(v: &Value) -> Option<Vec<String>> {
         Value::String(s) => s.as_str().split(|c: char| c.is_whitespace() || c == ',').filter(|n| !n.is_empty()).map(str::to_string).collect(),
         _ => return None,
     };
-    (names.len() <= fontcraft_model::MAX_GLYPHS).then_some(names)
+    (names.len() <= glyphcraft_model::MAX_GLYPHS).then_some(names)
 }
 
 /// Zones as dictionaries `{pos, size}` (`position` also read), pairs, or brace strings.
@@ -598,7 +598,7 @@ fn read_tt_stems(v: &Value) -> Result<Vec<TtStem>, HintingError> {
 
 fn entry_name(d: &Dict, index: usize, what: &str) -> Option<String> {
     match d.get("name") {
-        Some(v) => v.as_str().map(|n| n.chars().take(fontcraft_model::MAX_NAME_LEN).collect()),
+        Some(v) => v.as_str().map(|n| n.chars().take(glyphcraft_model::MAX_NAME_LEN).collect()),
         None => Some(format!("{what} {}", index + 1)),
     }
 }
@@ -698,8 +698,8 @@ pub(crate) fn glyph_data() -> Option<&'static GlyphData> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::plist::openstep;
-    use fontcraft_model::{Font, Instance, Master, Param, StemDef};
+    use glyphcraft_model::plist::openstep;
+    use glyphcraft_model::{Font, Instance, Master, Param, StemDef};
 
     use super::*;
 
@@ -862,15 +862,15 @@ mod tests {
         master_mut(&mut font, 0).params.set(TTF_ZONES, value(&many));
         assert!(matches!(HintSettings::for_master(&font, "m01"), Err(HintingError::LimitExceeded { .. })));
         let mut font = Font::new("T");
-        master_mut(&mut font, 0).zones = vec![fontcraft_model::AlignmentZone { pos: 1.0, size: 1.0 }; 1_000];
+        master_mut(&mut font, 0).zones = vec![glyphcraft_model::AlignmentZone { pos: 1.0, size: 1.0 }; 1_000];
         assert!(matches!(HintSettings::for_master(&font, "m01"), Err(HintingError::LimitExceeded { .. })));
         // The main master's zones are counted before TT zones are derived from them.
         let mut font = two_masters();
         font_param(&mut font, GET_HINTS_FROM_MASTER, value("m02"));
-        master_mut(&mut font, 1).zones = vec![fontcraft_model::AlignmentZone { pos: 1.0, size: 1.0 }; 200_000];
+        master_mut(&mut font, 1).zones = vec![glyphcraft_model::AlignmentZone { pos: 1.0, size: 1.0 }; 200_000];
         assert!(matches!(HintSettings::for_master(&font, "m01"), Err(HintingError::LimitExceeded { .. })));
         let mut font = Font::new("T");
-        master_mut(&mut font, 0).zones = vec![fontcraft_model::AlignmentZone { pos: 1.0, size: f64::INFINITY }];
+        master_mut(&mut font, 0).zones = vec![glyphcraft_model::AlignmentZone { pos: 1.0, size: f64::INFINITY }];
         assert!(matches!(HintSettings::for_master(&font, "m01"), Err(HintingError::BadNumber { .. })));
     }
 

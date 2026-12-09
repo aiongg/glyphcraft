@@ -15,9 +15,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_geom::variation::{MAX_AXES, VariationModel, normalize_value};
-use fontcraft_geom::{Affine, Point};
-use fontcraft_plist::{Dict, Num, Value};
+use glyphcraft_geom::variation::{MAX_AXES, VariationModel, normalize_value};
+use glyphcraft_geom::{Affine, Point};
+use glyphcraft_plist::{Dict, Num, Value};
 
 use crate::{Component, Font, Glyph, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, Path, Shape, axes, fc_keys, in_range};
 

@@ -1,4 +1,4 @@
-//! Find and Replace Outline, on `fontcraft_pathops::matcher` (M13.15). Rows:
+//! Find and Replace Outline, on `glyphcraft_pathops::matcher` (M13.15). Rows:
 //! `path.findOutlinePattern`, `path.replaceOutlinePattern` (`spec/inventory/90-secondary.toml`).
 //!
 //! The pattern is a list of paths, given as nodes or as the paths of a glyph's layer with the same
@@ -19,11 +19,11 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use fontcraft_geom::{Affine, round_point};
-use fontcraft_hinting::Renumbered;
-use fontcraft_model::{Font, Glyph, Layer, LayerSide, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape};
-use fontcraft_pathops::matcher::{MAX_MATCHES, MAX_PATTERN_NODES, MatchOptions, MatchedRun, match_outline_within};
-use fontcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
+use glyphcraft_geom::{Affine, round_point};
+use glyphcraft_hinting::Renumbered;
+use glyphcraft_model::{Font, Glyph, Layer, LayerSide, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape};
+use glyphcraft_pathops::matcher::{MAX_MATCHES, MAX_PATTERN_NODES, MatchOptions, MatchedRun, match_outline_within};
+use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, grid, in_range};

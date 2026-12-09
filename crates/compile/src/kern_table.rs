@@ -7,8 +7,8 @@
 //! left out. Stored pairs are expanded in lookup order (glyph–glyph, glyph–group, group–glyph,
 //! group–group), so when the table is full the exceptions are the pairs that stay.
 //!
-//! A subtable holds at most [`fontcraft_fontinfo::MAX_KERN_SUBTABLE_PAIRS`] pairs (its 16-bit
-//! length) and the table [`fontcraft_fontinfo::MAX_KERN_PAIRS`]; the rest are dropped with a
+//! A subtable holds at most [`glyphcraft_fontinfo::MAX_KERN_SUBTABLE_PAIRS`] pairs (its 16-bit
+//! length) and the table [`glyphcraft_fontinfo::MAX_KERN_PAIRS`]; the rest are dropped with a
 //! warning. Subtables follow each other in glyph order and never share a pair, since a reader
 //! adds up the values of every subtable. CFF exports get no `kern` table.
 //!
@@ -16,9 +16,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use fontcraft_fontinfo::{MAX_KERN_PAIRS, MAX_KERN_SUBTABLE_PAIRS};
-use fontcraft_model::{Font, Resolved, ResolvedGlyph, param_flag, side_group};
-use fontcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, facing};
+use glyphcraft_fontinfo::{MAX_KERN_PAIRS, MAX_KERN_SUBTABLE_PAIRS};
+use glyphcraft_model::{Font, Resolved, ResolvedGlyph, param_flag, side_group};
+use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, facing};
 
 use crate::export_params::ExportEdits;
 use crate::outline::Flavour;
@@ -196,9 +196,9 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
-    use fontcraft_model::plist::Value;
-    use fontcraft_model::{Font, Param};
-    use fontcraft_spacing::kerning::GroupSide;
+    use glyphcraft_model::plist::Value;
+    use glyphcraft_model::{Font, Param};
+    use glyphcraft_spacing::kerning::GroupSide;
     use skrifa::FontRef;
     use skrifa::raw::TableProvider;
     use skrifa::raw::tables::kern::SubtableKind;

@@ -1,7 +1,7 @@
 //! Pointer and key events, as the shell and the control channel (`ui.pointer`, `ui.key`) deliver
 //! them.
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 use serde::{Deserialize, Serialize};
 
 /// The modifier keys held during an event. `cmd` is Command on a Mac and Control elsewhere;

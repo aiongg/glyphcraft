@@ -2,9 +2,9 @@
 //! values follow makeotf 5.0.1 on the same synthetic CID-keyed UFO.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
-use fontcraft_model::cid::{CidFont as CidState, Ros, SubFont};
-use fontcraft_model::plist::{Array, Dict, Number as PNumber, Str, Value};
-use fontcraft_model::{Font, Path, Shape};
+use glyphcraft_model::cid::{CidFont as CidState, Ros, SubFont};
+use glyphcraft_model::plist::{Array, Dict, Number as PNumber, Str, Value};
+use glyphcraft_model::{Font, Path, Shape};
 use read_fonts::ps::cff::CffFontRef;
 use read_fonts::ps::cs::CommandSink;
 use read_fonts::tables::cmap::CmapSubtable;
@@ -226,7 +226,7 @@ fn cmap_files_that_cannot_be_used_stop_the_compile() {
     // Malformed CID data stops the compile.
     let mut bad = cid_source();
     for m in std::sync::Arc::make_mut(&mut bad.masters) {
-        m.user_data.0.insert(fontcraft_model::cid::ROS_KEY, Value::String(Str::new("Test-Latin1")));
+        m.user_data.0.insert(glyphcraft_model::cid::ROS_KEY, Value::String(Str::new("Test-Latin1")));
     }
     let e = compile(&bad, &bad.default_target().unwrap(), Flavour::Cff, &options()).map(|_| ()).unwrap_err().to_string();
     assert!(e.contains("cannot be read"), "{e}");

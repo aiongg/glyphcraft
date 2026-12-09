@@ -3,7 +3,7 @@
 //! Rows: `hoi.defaultLinear`, `hoi.curveTypes`, `hoi.rotationApproximation`,
 //! `hoi.appliesToAllExports` (static half), `hoi.timingGraph` (the timing function).
 //!
-//! A node's curve ([`fontcraft_model::hoi`]) is kept in the node of the lower layer of a span
+//! A node's curve ([`glyphcraft_model::hoi`]) is kept in the node of the lower layer of a span
 //! along one axis. Along that span, at the fraction `s` from the lower layer (0) to the upper
 //! layer (1), the node is at [`position`]:
 //!
@@ -25,7 +25,7 @@
 //! The editing commands (`hoi.*`) find a span with [`neighbour_layer`] and [`node_span`], and turn
 //! dragged handles into a timing with [`handles_to_timing`].
 
-use fontcraft_model::{Hoi, HoiCenter, HoiCurve, HoiDirection, HoiTiming, Layer, Path, Rare, Shape};
+use glyphcraft_model::{Hoi, HoiCenter, HoiCurve, HoiDirection, HoiTiming, Layer, Path, Rare, Shape};
 
 use crate::{Designspace, GlyphSources, InterpError, MAX_COORDINATE, Source};
 

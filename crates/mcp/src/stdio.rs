@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use fontcraft_engine::work::Token;
+use glyphcraft_engine::work::Token;
 use serde_json::Value;
 
 use crate::{INVALID_REQUEST, MAX_LINE, PARSE_ERROR, Server, error, request_key};
@@ -259,7 +259,7 @@ pub(crate) mod tests {
     use std::io::BufReader;
     use std::sync::mpsc;
 
-    use fontcraft_engine::work;
+    use glyphcraft_engine::work;
     use serde_json::json;
 
     use super::*;
@@ -394,14 +394,14 @@ pub(crate) mod tests {
         let ask = |id: u64, method: &str, uri: &str| json!({"jsonrpc": "2.0", "id": id, "method": method, "params": {"uri": uri}});
         let first = [
             json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
-            ask(2, "resources/subscribe", "fontcraft://document"),
-            ask(3, "resources/subscribe", "fontcraft://glyph/A"),
-            ask(4, "resources/subscribe", "fontcraft://glyph/no-such-glyph"),
-            ask(5, "resources/subscribe", "fontcraft://command/edit.undo"),
+            ask(2, "resources/subscribe", "glyphcraft://document"),
+            ask(3, "resources/subscribe", "glyphcraft://glyph/A"),
+            ask(4, "resources/subscribe", "glyphcraft://glyph/no-such-glyph"),
+            ask(5, "resources/subscribe", "glyphcraft://command/edit.undo"),
             call(6, "glyph.newGlyph", json!({"name": "agent"}), json!({})),
             call(7, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 10, "height": 10}), json!({})),
             json!({"jsonrpc": "2.0", "id": 8, "method": "ping"}),
-            ask(9, "resources/unsubscribe", "fontcraft://glyph/A"),
+            ask(9, "resources/unsubscribe", "glyphcraft://glyph/A"),
             call(10, "edit.undo", json!({}), json!({})),
             json!({"jsonrpc": "2.0", "id": 99, "method": "ping"}),
         ];
@@ -413,9 +413,9 @@ pub(crate) mod tests {
             let update = |l: &'_ &Value| l["method"] == "notifications/resources/updated";
             lines[from..to].iter().filter(update).map(|l| l["params"]["uri"].as_str().unwrap()).collect()
         };
-        assert_eq!(updates(0, at(6)), ["fontcraft://document"], "before the reply of the new glyph");
-        assert_eq!(updates(at(6), at(7)), ["fontcraft://document", "fontcraft://glyph/A"]);
+        assert_eq!(updates(0, at(6)), ["glyphcraft://document"], "before the reply of the new glyph");
+        assert_eq!(updates(at(6), at(7)), ["glyphcraft://document", "glyphcraft://glyph/A"]);
         assert_eq!(updates(at(7), at(9)), Vec::<&str>::new());
-        assert_eq!(updates(at(9), lines.len()), ["fontcraft://document"]);
+        assert_eq!(updates(at(9), lines.len()), ["glyphcraft://document"]);
     }
 }

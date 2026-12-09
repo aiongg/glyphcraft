@@ -11,7 +11,7 @@
 //! | [`variable`] | M11.19 | colour layers in interpolated instances and variable fonts |
 //!
 //! How they join the pipeline (`lib.rs`, `plan.rs`): [`plan`] reads the export plan from
-//! `fontcraft_color::export` once per compile; [`append_layer_glyphs`] adds the layer glyphs
+//! `glyphcraft_color::export` once per compile; [`append_layer_glyphs`] adds the layer glyphs
 //! `<base>.color<i>` after the source glyphs, before outline preparation, so they are drawn and
 //! written like any glyph; [`build`] makes the tables, which `build::assemble` adds raw. `CPAL`
 //! alone is built there ([`PendingCpal`]): its labels take name IDs above the font's other names.
@@ -29,13 +29,13 @@ pub mod variable;
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_color::Paint;
-use fontcraft_color::export::{
+use glyphcraft_color::Paint;
+use glyphcraft_color::export::{
     ColrVersion, ExportPlan, Problem, ProblemKind, Switches, has_color_layers, plan_between_masters, plan_master, read_switches,
 };
-use fontcraft_color::paint::{ShapeRef, numbered_shape_refs, outline_fill};
-use fontcraft_color::{AssetStore, MemoryAssets};
-use fontcraft_model::{Font, Glyph, Layer, Resolved, ResolvedComponent, ResolvedGlyph, Shape, Target};
+use glyphcraft_color::paint::{ShapeRef, numbered_shape_refs, outline_fill};
+use glyphcraft_color::{AssetStore, MemoryAssets};
+use glyphcraft_model::{Font, Glyph, Layer, Resolved, ResolvedComponent, ResolvedGlyph, Shape, Target};
 use write_fonts::types::Tag;
 
 use crate::drawing::{format_version, has_strokes_or_masks, shapes_outline};
@@ -78,8 +78,8 @@ pub struct ColorTables {
 /// What [`cpal::build`] needs besides the first free name ID: the plan and the colours COLR added.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PendingCpal {
-    pub plan: fontcraft_color::export::CpalPlan,
-    pub added: Vec<fontcraft_color::Rgba>,
+    pub plan: glyphcraft_color::export::CpalPlan,
+    pub added: Vec<glyphcraft_color::Rgba>,
 }
 
 /// The export plan of a compile of `resolved`, read from `font`; empty without a source font
@@ -115,12 +115,12 @@ pub fn check_instance(font: &Font, target: &Target) -> Result<(), CompileError> 
 /// The plan of a variable compile at the default master `master`, `masters` being the variable
 /// font's master sources with their normalized locations (the default's all zeros).
 ///
-/// `COLR` and `CPAL` are the default master's, with the [`fontcraft_color::paint::PaintVariation`]
+/// `COLR` and `CPAL` are the default master's, with the [`glyphcraft_color::paint::PaintVariation`]
 /// of the other masters ([`variable::variation`]): its layer glyphs are glyphs of the font that
 /// vary as any glyph does ([`variable::split_layer_glyphs`]), and the paints' numbers that
 /// differ become `PaintVar*` paints, so a glyph whose paints vary needs `COLR` version 1. `sbix`,
 /// `SVG ` and `CBDT` are static and are not written into a variable font, with a warning.
-pub fn variable_plan(font: Option<&Font>, master: &str, switches: &Switches, masters: &[fontcraft_features::var_layout::VarMaster]) -> ExportPlan {
+pub fn variable_plan(font: Option<&Font>, master: &str, switches: &Switches, masters: &[glyphcraft_features::var_layout::VarMaster]) -> ExportPlan {
     let Some(font) = font.filter(|f| has_color_layers(f)) else { return ExportPlan::default() };
     let mut plan = plan_master(font, master, switches);
     if plan.refused() {
@@ -198,7 +198,7 @@ pub fn outline_missing_targets(plan: &mut ExportPlan, glyphs: &[ResolvedGlyph], 
 }
 
 fn outline_missing(paint: &mut Paint, names: &HashSet<&str>, missing: &mut Vec<String>, depth: usize) {
-    if depth > fontcraft_color::MAX_PAINT_DEPTH {
+    if depth > glyphcraft_color::MAX_PAINT_DEPTH {
         return;
     }
     match paint {
@@ -213,7 +213,7 @@ fn outline_missing(paint: &mut Paint, names: &HashSet<&str>, missing: &mut Vec<S
     }
 }
 
-/// The layer glyphs of `plan`'s COLR paints: one per [`fontcraft_color::ShapeRef`], named
+/// The layer glyphs of `plan`'s COLR paints: one per [`glyphcraft_color::ShapeRef`], named
 /// `<base>.color<i>` by its number ([`numbered_shape_refs`]), with the base glyph's
 /// production name in place of its name where it has one, outlines resolved at the resolved
 /// master, never shared between base glyphs. `glyphs` are the final source glyphs: a base glyph
@@ -426,16 +426,16 @@ pub fn build(
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_color::export::{
+    use glyphcraft_color::export::{
         COLOR_LAYERS_TO_COLR, COLOR_PALETTE_FOR_CPAL, EXPORT_COLR_TABLE, ExportPlan, MASTER_COLOR, SvgDocument, SvgPlan, SvgSource, Switches,
     };
-    use fontcraft_color::layers::with_kind;
-    use fontcraft_color::paint::Paint;
-    use fontcraft_color::palette::to_param;
-    use fontcraft_color::{ColorLayerKind, Palettes, Rgba};
-    use fontcraft_geom::Point;
-    use fontcraft_model::plist::{Number, Str, Value};
-    use fontcraft_model::{
+    use glyphcraft_color::layers::with_kind;
+    use glyphcraft_color::paint::Paint;
+    use glyphcraft_color::palette::to_param;
+    use glyphcraft_color::{ColorLayerKind, Palettes, Rgba};
+    use glyphcraft_geom::Point;
+    use glyphcraft_model::plist::{Number, Str, Value};
+    use glyphcraft_model::{
         Color, ColorStop as GradientStop, Component, Dimension, Extend, Font, Gradient, GradientKind, Instance, Layer, LayerAttrs, Master,
         PaletteEntry, Param, Path, ResolvedGlyph, Shape, Target,
     };
@@ -589,8 +589,8 @@ mod tests {
             vec![Rgba::new(250, 250, 250, 255), Rgba::new(200, 200, 200, 255)],
         ])
         .unwrap();
-        let value = fontcraft_color::palette::store_dark(None, &palettes, "Night");
-        Arc::make_mut(&mut f.info).params.set(fontcraft_color::palette::COLOR_PALETTES_PARAM, value);
+        let value = glyphcraft_color::palette::store_dark(None, &palettes, "Night");
+        Arc::make_mut(&mut f.info).params.set(glyphcraft_color::palette::COLOR_PALETTES_PARAM, value);
         for flavour in [Flavour::TrueType, Flavour::Cff] {
             let out = compile(&f, &f.default_target().unwrap(), flavour, &Options::default()).unwrap();
             let font = FontRef::new(&out.bytes).unwrap();
@@ -756,7 +756,7 @@ mod tests {
             l.shapes = shapes;
             l
         };
-        let styled = |rect: [f64; 4], style: &dyn Fn(&mut fontcraft_model::ShapeAttrs)| {
+        let styled = |rect: [f64; 4], style: &dyn Fn(&mut glyphcraft_model::ShapeAttrs)| {
             let mut p = Path::rect(rect[0], rect[1], rect[2], rect[3]);
             style(&mut p.info.attrs);
             Shape::Path(p)
@@ -804,7 +804,7 @@ mod tests {
 
         // A variable font: the layer glyphs vary as any glyph, so the tables are written.
         let mut v = listed_font();
-        v.axes = Arc::new(vec![fontcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        v.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
         let masters = Arc::make_mut(&mut v.masters);
         masters[0].location = vec![400.0];
         let mut bold = masters[0].clone();
@@ -875,10 +875,10 @@ mod tests {
 
         // Added colours are numbered in source order, also when a glyph order puts B first.
         let mut reordered = f.clone();
-        let names = ["B", "A"].iter().map(|n| fontcraft_model::plist::Value::String(fontcraft_model::plist::Str::new(*n))).collect();
+        let names = ["B", "A"].iter().map(|n| glyphcraft_model::plist::Value::String(glyphcraft_model::plist::Str::new(*n))).collect();
         Arc::make_mut(&mut reordered.info).params.set(
-            fontcraft_model::GLYPH_ORDER_PARAM,
-            fontcraft_model::plist::Value::Array(fontcraft_model::plist::Array { items: names, ..Default::default() }),
+            glyphcraft_model::GLYPH_ORDER_PARAM,
+            glyphcraft_model::plist::Value::Array(glyphcraft_model::plist::Array { items: names, ..Default::default() }),
         );
         if let Some(Shape::Path(p)) = reordered.glyph_mut("B").unwrap().layers[1].shapes.get_mut(0) {
             p.info.attrs.fill_color = Some(Color::Rgba([1.0, 1.0, 0.0, 1.0]));
@@ -906,7 +906,7 @@ mod tests {
         };
         let component = |glyph: &str, affine: [f64; 6]| {
             let mut c = Component::new(glyph, 0.0, 0.0);
-            c.transform = fontcraft_model::Transform::Matrix(affine);
+            c.transform = glyphcraft_model::Transform::Matrix(affine);
             Shape::Component(c)
         };
         let (red, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
@@ -997,7 +997,7 @@ mod tests {
     #[test]
     fn a_reference_to_a_removed_glyph_is_drawn_as_its_outline() {
         let mut f = colr_glyph_font();
-        let remove = Value::Array(fontcraft_model::plist::Array { items: vec![Value::String(Str::new("A"))], ..Default::default() });
+        let remove = Value::Array(glyphcraft_model::plist::Array { items: vec![Value::String(Str::new("A"))], ..Default::default() });
         Arc::make_mut(&mut f.masters)[0].params.0.push(Param::new("Remove Glyphs", remove));
         let out = compile(&f, &f.default_target().unwrap(), Flavour::TrueType, &Options::default()).unwrap();
         assert!(!out.glyph_order.iter().any(|n| n == "A"), "{:?}", out.glyph_order);
@@ -1024,7 +1024,7 @@ mod tests {
         let mut f = Font::new("Var Colour");
         let palettes = Palettes::new(vec![vec![Rgba::new(255, 0, 0, 255), Rgba::new(0, 0, 255, 255)]]).unwrap();
         Arc::make_mut(&mut f.info).params.0.push(to_param(&palettes));
-        f.axes = Arc::new(vec![fontcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
         let masters = Arc::make_mut(&mut f.masters);
         masters[0].location = vec![400.0];
         let mut bold = masters[0].clone();

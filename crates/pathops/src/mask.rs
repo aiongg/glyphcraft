@@ -5,7 +5,7 @@
 //! order (or, as an intersecting mask, keeps only what lies inside it). [`composite`] is what the
 //! canvas draws and what export compiles; overlap removal comes after it.
 
-use fontcraft_geom::{BezPath, PathEl};
+use glyphcraft_geom::{BezPath, PathEl};
 
 use crate::stroke::{StrokeStyle, stroke_outline};
 use crate::{PathOpError, difference, intersection};
@@ -133,7 +133,7 @@ fn closed_only(paths: &[BezPath]) -> Vec<BezPath> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
-    use fontcraft_geom::{Point, Shape};
+    use glyphcraft_geom::{Point, Shape};
 
     fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> BezPath {
         BezPath::from_svg(&format!("M{x0},{y0} L{x1},{y0} L{x1},{y1} L{x0},{y1} Z")).unwrap()

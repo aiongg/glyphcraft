@@ -9,7 +9,7 @@
 //! | Case | What the font gets |
 //! |---|---|
 //! | hints stripped, Export TrueType Hints off, or no glyph with instructions and no imported tables | no TrueType hinting |
-//! | Autohint on (the instance's Autohint parameter, else the export option) | our `cvt `, `fpgm` and `prep` with what the TTFAutohint options add, and the autohinter's program for every simple glyph ([`fontcraft_hinting::autohint_glyph`] on the layer being exported); manual instructions and imported tables are not written; with the Dehint option, no TrueType hinting |
+//! | Autohint on (the instance's Autohint parameter, else the export option) | our `cvt `, `fpgm` and `prep` with what the TTFAutohint options add, and the autohinter's program for every simple glyph ([`glyphcraft_hinting::autohint_glyph`] on the layer being exported); manual instructions and imported tables are not written; with the Dehint option, no TrueType hinting |
 //! | the same with bit 1 of `fsType` set and without the Ignore Restrictions option | no TrueType hinting, with a warning |
 //! | the same with the Hint Composites option | every composite is written as contours and hinted as one outline ([`component_options`]) |
 //! | cvt Table, prep Table Assembly or fpgm Table Assembly on the master or instance | those tables as they are; manual instructions are not compiled, with a warning, since they call functions of our own `fpgm` |
@@ -23,7 +23,7 @@
 //! numbers of the outline being written ([`crate::points`]) with the zones, stems and Delta
 //! column of the build. Composites get none. A glyph whose instructions cannot be compiled is
 //! exported without them, with a warning naming the glyph and the reason. `maxp` takes the
-//! largest needs [`fontcraft_ttasm::analyse`] finds in `fpgm`, `prep` and every glyph program.
+//! largest needs [`glyphcraft_ttasm::analyse`] finds in `fpgm`, `prep` and every glyph program.
 //! A variable font gets the default master's programs without Delta instructions (the handbook
 //! leaves them out of variable fonts) and without instructions on extra nodes, which have no
 //! point in an outline that keeps its overlaps (one warning per glyph); its `cvt ` follows the
@@ -32,16 +32,16 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_hinting::control::ControlInstructions;
-use fontcraft_hinting::imported::{ImportedProgram, imported_program};
-use fontcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, family_tt_zones, main_master};
-use fontcraft_hinting::tt::delta_column_key;
-use fontcraft_hinting::{
+use glyphcraft_hinting::control::ControlInstructions;
+use glyphcraft_hinting::imported::{ImportedProgram, imported_program};
+use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, family_tt_zones, main_master};
+use glyphcraft_hinting::tt::delta_column_key;
+use glyphcraft_hinting::{
     AutoGlyph, FontPrograms, GlyphContext, GlyphOutline, HintSettings, TtAutohintOptions, autohint_glyph, glyph_program, tt_instructions,
 };
-use fontcraft_model::plist::{Array, Dict, Number, Value};
-use fontcraft_model::{Font, Layer, Param, Resolved, ResolvedGlyph};
-use fontcraft_ttasm::{FunctionTable, ProgramLimits, analyse, uses_font_programs};
+use glyphcraft_model::plist::{Array, Dict, Number, Value};
+use glyphcraft_model::{Font, Layer, Param, Resolved, ResolvedGlyph};
+use glyphcraft_ttasm::{FunctionTable, ProgramLimits, analyse, uses_font_programs};
 use read_fonts::tables::glyf::CurvePoint;
 use write_fonts::tables::glyf::{Contour, SimpleGlyph};
 
@@ -51,8 +51,8 @@ use crate::points::exported;
 use crate::{CompileError, Options};
 
 /// Whether an instruction names an extra node (the intersection of two segments).
-fn on_extra_node(t: &fontcraft_hinting::TtInstruction) -> bool {
-    t.points().iter().any(|p| matches!(p, fontcraft_hinting::TtPoint::Intersection { .. }))
+fn on_extra_node(t: &glyphcraft_hinting::TtInstruction) -> bool {
+    t.points().iter().any(|p| matches!(p, glyphcraft_hinting::TtPoint::Intersection { .. }))
 }
 
 /// `maxStackElements` written when the analysis could not follow an imported program, so the
@@ -138,7 +138,7 @@ impl AutoSetup {
         if options.dehint {
             return None;
         }
-        let control = match settings.tt_autohint_control.as_deref().map(fontcraft_hinting::control::parse) {
+        let control = match settings.tt_autohint_control.as_deref().map(glyphcraft_hinting::control::parse) {
             None => ControlInstructions::default(),
             Some(Ok(c)) => c,
             Some(Err(e)) => {
@@ -229,7 +229,7 @@ pub fn tt_hinting(
     }
 
     // The glyphs whose main-master layer has instructions, with them.
-    let mut instructed: Vec<(usize, Vec<fontcraft_hinting::TtInstruction>)> = Vec::new();
+    let mut instructed: Vec<(usize, Vec<glyphcraft_hinting::TtInstruction>)> = Vec::new();
     let mut unreadable = Vec::new();
     for (gid, g) in order.iter().enumerate() {
         let Some(layer) = source.glyph(&g.name).and_then(|sg| sg.layer(&settings.main_master)) else { continue };
@@ -245,7 +245,7 @@ pub fn tt_hinting(
     }
 
     let mut raw = Imported::default();
-    let mut measured = fontcraft_hinting::MeasuredZones::default();
+    let mut measured = glyphcraft_hinting::MeasuredZones::default();
     let auto = if autohinted(&settings, options) {
         let Some(auto) = AutoSetup::new(&settings, warnings) else { return Ok(None) };
         if restricted(fs_type, &auto.options) {
@@ -257,13 +257,13 @@ pub fn tt_hinting(
             warnings.push(format!("Autohint is on, so the TrueType autohinter replaced the manual instructions of {}", names(&list)));
         }
         instructed = (0..order.len()).map(|gid| (gid, Vec::new())).collect();
-        measured = fontcraft_hinting::prepare_settings(source, &mut settings, &auto.options);
+        measured = glyphcraft_hinting::prepare_settings(source, &mut settings, &auto.options);
         if auto.options.windows_compatibility {
             // Zones at the heights Windows clips to, so extremes there land on a pixel row.
             let (ascent, descent) = win_metrics;
             for (name, position, size) in [("winAscent", ascent, 1.0), ("winDescent", -descent, -1.0)] {
                 if position.is_finite() && !settings.tt_zones.iter().any(|z| z.name == name) {
-                    settings.tt_zones.push(fontcraft_hinting::TtZone { name: name.into(), position, size, ..Default::default() });
+                    settings.tt_zones.push(glyphcraft_hinting::TtZone { name: name.into(), position, size, ..Default::default() });
                 }
             }
         }
@@ -308,7 +308,7 @@ pub fn tt_hinting(
     };
     let instance = settings.instance.and_then(|i| source.instances.get(i));
     let column = instance.map_or(settings.master.clone(), |i| i.name.clone());
-    let programs: FontPrograms = match fontcraft_hinting::font_programs(&settings, &family, &column) {
+    let programs: FontPrograms = match glyphcraft_hinting::font_programs(&settings, &family, &column) {
         Ok(p) => p,
         Err(e) => {
             warnings.push(format!("the TrueType font programs cannot be built ({e}); its TrueType hints were left out"));
@@ -319,7 +319,7 @@ pub fn tt_hinting(
     warnings.extend(programs.warnings.iter().cloned());
     let mut programs = programs;
     if auto.is_some() {
-        match fontcraft_hinting::autohint_fpgm() {
+        match glyphcraft_hinting::autohint_fpgm() {
             Ok(f) => programs.fpgm.extend(f),
             Err(e) => {
                 warnings.push(format!("the TrueType autohinter's font program cannot be built ({e}); its TrueType hints were left out"));
@@ -340,7 +340,7 @@ pub fn tt_hinting(
             Ok(l) => programs.limits.merge(&l),
             Err(_) => programs.limits.uncertain = true,
         }
-        match fontcraft_hinting::autohint_prep(&auto.options, &settings, &programs.layout, &measured) {
+        match glyphcraft_hinting::autohint_prep(&auto.options, &settings, &programs.layout, &measured) {
             Ok((cvt, extra)) => {
                 match analyse(&extra, &functions) {
                     Ok(l) => programs.limits.merge(&l),
@@ -374,7 +374,7 @@ pub fn tt_hinting(
         }
         let Some(mut built) = source.glyph(&g.name).and_then(|sg| sg.layer(&settings.master)) else { continue };
         let decomposed;
-        if auto.is_some() && built.shapes.iter().any(|s| !matches!(s, fontcraft_model::Shape::Path(_))) {
+        if auto.is_some() && built.shapes.iter().any(|s| !matches!(s, glyphcraft_model::Shape::Path(_))) {
             // A layer with components is hinted as the outline the export writes.
             let Some(glyph) = source.glyph(&g.name) else { continue };
             let Ok(outline) = source.outline_of(glyph, &settings.master) else { continue };
@@ -384,14 +384,14 @@ pub fn tt_hinting(
         let mut zones = settings.tt_zones_for(source, &g.name);
         let mut group = 0;
         if let Some(auto) = &auto {
-            let fontcraft_hinting::GlyphStyle::Group(own) = measured.styles.of(source, &g.name, &auto.options) else { continue };
+            let glyphcraft_hinting::GlyphStyle::Group(own) = measured.styles.of(source, &g.name, &auto.options) else { continue };
             group = own;
             zones = measured.styles.zones_of(group, &zones);
         }
         let stems = settings.tt_stems_for(source, &g.name);
         let autohinted;
         let mut after_iup = Vec::new();
-        let instructions: &[fontcraft_hinting::TtInstruction] = match &auto {
+        let instructions: &[glyphcraft_hinting::TtInstruction] = match &auto {
             Some(auto) => {
                 let Some(e) = exported(built, &[], prepared, options.remove_overlap && !variable) else { continue };
                 let control = per_glyph.get(g.name.as_str()).unwrap_or(&no_control);
@@ -441,7 +441,7 @@ pub fn tt_hinting(
             warnings.push(format!("glyph `{}`: its exported points cannot be numbered, so it was exported without TrueType instructions", g.name));
             continue;
         };
-        deltas_dropped |= variable && instructions.iter().any(|t| matches!(t.kind, fontcraft_hinting::TtKind::Delta { .. }));
+        deltas_dropped |= variable && instructions.iter().any(|t| matches!(t.kind, glyphcraft_hinting::TtKind::Delta { .. }));
         let cx = GlyphContext {
             glyph: &g.name,
             instructions,
@@ -461,9 +461,9 @@ pub fn tt_hinting(
                 warnings.extend(p.warnings.iter().map(|w| format!("glyph {w}")));
                 let mut bytes = p.bytes;
                 // The control instructions' corrections after IUP.
-                match fontcraft_hinting::shift_program(&after_iup, &e.map) {
+                match glyphcraft_hinting::shift_program(&after_iup, &e.map) {
                     Ok(extra) if extra.is_empty() => {}
-                    Ok(extra) if bytes.len().saturating_add(extra.len()) <= fontcraft_ttasm::MAX_GLYPH_PROGRAM_BYTES => {
+                    Ok(extra) if bytes.len().saturating_add(extra.len()) <= glyphcraft_ttasm::MAX_GLYPH_PROGRAM_BYTES => {
                         match analyse(&extra, &functions) {
                             Ok(l) => limits.merge(&l),
                             Err(_) => limits.uncertain = true,
@@ -498,7 +498,7 @@ pub fn tt_hinting(
     finish(&mut limits, warnings);
     let (version_suffix, ttfa) = match &auto {
         Some(a) => (
-            a.options.detailed_info.then(|| format!("; FontCraft TrueType autohinter ({})", a.options.to_text())),
+            a.options.detailed_info.then(|| format!("; GlyphCraft TrueType autohinter ({})", a.options.to_text())),
             a.options.ttfa_table.then(|| a.ttfa()),
         ),
         None => (None, None),
@@ -509,14 +509,14 @@ pub fn tt_hinting(
 /// A copy of `layer` whose shapes are the closed contours of `outline` (the layer's outline with
 /// its components drawn in), for the autohinter; the export's point map matches its nodes by
 /// position, as it does a layer's own.
-fn outline_layer(layer: &Layer, outline: &fontcraft_geom::BezPath) -> Layer {
-    use fontcraft_geom::PathEl;
-    use fontcraft_model::{Node, NodeKind, Path, Shape};
+fn outline_layer(layer: &Layer, outline: &glyphcraft_geom::BezPath) -> Layer {
+    use glyphcraft_geom::PathEl;
+    use glyphcraft_model::{Node, NodeKind, Path, Shape};
     let mut out = layer.clone();
     out.shapes.clear();
     let mut nodes: Vec<Node> = Vec::new();
     let mut start = None;
-    let finish = |nodes: &mut Vec<Node>, start: Option<fontcraft_geom::Point>, shapes: &mut Vec<Shape>| {
+    let finish = |nodes: &mut Vec<Node>, start: Option<glyphcraft_geom::Point>, shapes: &mut Vec<Shape>| {
         if let (Some(p), Some(last)) = (start, nodes.last()) {
             // A contour that ends on its start point keeps that node once, at the end.
             if (last.x, last.y) != (p.x, p.y) {
@@ -559,7 +559,7 @@ fn outline_layer(layer: &Layer, outline: &fontcraft_geom::BezPath) -> Layer {
 fn imported_tables(
     source: &Font,
     settings: &HintSettings,
-    instructed: &[(usize, Vec<fontcraft_hinting::TtInstruction>)],
+    instructed: &[(usize, Vec<glyphcraft_hinting::TtInstruction>)],
     order: &[ResolvedGlyph],
     outlines: &[Prepared],
     variable: bool,
@@ -567,7 +567,7 @@ fn imported_tables(
 ) -> Option<TtHinting> {
     let program = |text: &Option<String>, name: &str, warnings: &mut Vec<String>| -> Option<Vec<u8>> {
         let text = text.as_deref()?;
-        match fontcraft_ttasm::assemble(text) {
+        match glyphcraft_ttasm::assemble(text) {
             Ok(b) => Some(b),
             Err(e) => {
                 warnings.push(format!("the {name} parameter cannot be assembled ({e}), so it was left out"));
@@ -632,7 +632,7 @@ impl Imported {
     }
 
     /// Removes the programs that need the font programs they were written for (see
-    /// [`fontcraft_ttasm::uses_font_programs`]); answers the names of their glyphs.
+    /// [`glyphcraft_ttasm::uses_font_programs`]); answers the names of their glyphs.
     fn drop_dependent(&mut self, order: &[ResolvedGlyph]) -> Vec<String> {
         let mut dropped = Vec::new();
         let mut keep = |gid: usize, program: &[u8]| {
@@ -675,7 +675,7 @@ fn raw_only(raw: Imported, warnings: &mut Vec<String>) -> Option<TtHinting> {
     Some(TtHinting { glyphs: raw.glyphs, composites: raw.composites, limits, ..TtHinting::default() })
 }
 
-/// The glyphs' own programs (`fontcraft_hinting::imported`: imported with an opened font or set
+/// The glyphs' own programs (`glyphcraft_hinting::imported`: imported with an opened font or set
 /// as assembly) of the layers being built, for the glyphs whose outline is unchanged since the
 /// program was stored; they win over the glyphs' Instructor hints. A simple glyph is written from its layer's nodes as they
 /// are, in their order and without overlap removal or a change of direction, since the program
@@ -710,8 +710,8 @@ fn imported_glyph_programs(
             dropped += 1;
             continue;
         }
-        let bytes = match fontcraft_ttasm::assemble(text) {
-            Ok(b) if b.len() <= fontcraft_ttasm::MAX_GLYPH_PROGRAM_BYTES => b,
+        let bytes = match glyphcraft_ttasm::assemble(text) {
+            Ok(b) if b.len() <= glyphcraft_ttasm::MAX_GLYPH_PROGRAM_BYTES => b,
             Ok(_) => {
                 unwritable.push(format!("{} (the program is too long)", g.name));
                 continue;
@@ -758,8 +758,8 @@ fn imported_glyph_programs(
 fn layer_points(layer: &Layer) -> Option<SimpleGlyph> {
     let mut contours = Vec::with_capacity(layer.shapes.len());
     for shape in &layer.shapes {
-        let fontcraft_model::Shape::Path(p) = shape else { return None };
-        if !p.closed || p.nodes.is_empty() || p.nodes.iter().any(|n| n.kind == fontcraft_model::NodeKind::Curve) {
+        let glyphcraft_model::Shape::Path(p) = shape else { return None };
+        if !p.closed || p.nodes.is_empty() || p.nodes.iter().any(|n| n.kind == glyphcraft_model::NodeKind::Curve) {
             return None;
         }
         let coordinate = |v: f64| i16::try_from(crate::ot_round(v) as i64).ok();
@@ -829,7 +829,7 @@ pub(crate) fn finish_instance(font: &Font, out: &mut Font) {
         l.shapes
             .iter()
             .filter_map(|s| match s {
-                fontcraft_model::Shape::Path(p) => Some(p.nodes.len()),
+                glyphcraft_model::Shape::Path(p) => Some(p.nodes.len()),
                 _ => None,
             })
             .collect()

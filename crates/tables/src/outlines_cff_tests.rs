@@ -74,12 +74,12 @@ fn drawn(font: &SfntFont, gid: usize) -> Vec<Contour> {
 
 fn charstrings(font: &SfntFont) -> Vec<Vec<u8>> {
     let (t, cff2) = table(font);
-    fontcraft_cff::subr::charstrings_of_table(t, cff2).unwrap().charstrings
+    glyphcraft_cff::subr::charstrings_of_table(t, cff2).unwrap().charstrings
 }
 
 fn has_subroutines(font: &SfntFont) -> bool {
     let (t, cff2) = table(font);
-    let set = fontcraft_cff::subr::charstrings_of_table(t, cff2).unwrap();
+    let set = glyphcraft_cff::subr::charstrings_of_table(t, cff2).unwrap();
     !set.global_subrs.is_empty() || set.local_subrs.iter().any(|l| !l.is_empty())
 }
 
@@ -191,8 +191,8 @@ fn a_subroutinised_cff_stays_subroutinised() {
         glyphs.push(cs(&[(&[600.0, x, 0.0], 21), (stairs.as_slice(), 5), (&[], 14)]));
     }
     let mut input = font_of(&[".notdef", "A", "F", "G", "H", "I"], glyphs);
-    let options = fontcraft_cff::subr::SubrOptions::default();
-    let table = fontcraft_cff::subr::subroutinize_table(input.get(CFF).unwrap(), false, &options).unwrap();
+    let options = glyphcraft_cff::subr::SubrOptions::default();
+    let table = glyphcraft_cff::subr::subroutinize_table(input.get(CFF).unwrap(), false, &options).unwrap();
     input.insert(CFF, table);
     assert!(has_subroutines(&input), "the input is subroutinised");
 

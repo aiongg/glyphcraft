@@ -1,7 +1,7 @@
 //! Checks against the font's metrics and grid: points just off a metric line or an alignment
 //! zone, points off the grid, coordinates out of range.
 
-use fontcraft_model::metric;
+use glyphcraft_model::metric;
 
 use crate::contour::Contour;
 use crate::{Hit, LayerInput, Nth, Params, Severity, Sink, Threshold, num};
@@ -49,7 +49,7 @@ enum Case {
 
 /// The case of the glyph's first code point, or of its name when it is one letter (with any
 /// suffix).
-fn case(glyph: &fontcraft_model::Glyph) -> Case {
+fn case(glyph: &glyphcraft_model::Glyph) -> Case {
     let c = glyph.unicodes.first().and_then(|u| char::from_u32(*u)).or_else(|| {
         let base = glyph.name.split('.').next().unwrap_or("");
         let mut chars = base.chars();

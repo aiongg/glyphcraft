@@ -1,5 +1,5 @@
 //! Import kerning from a legacy metrics file beside a Type 1 font: AFM (through the M5 reader in
-//! `fontcraft_spacing::afm`) or PFM (`fontcraft_spacing::pfm`). Rows: `file.importMetricsFile`,
+//! `glyphcraft_spacing::afm`) or PFM (`glyphcraft_spacing::pfm`). Rows: `file.importMetricsFile`,
 //! `pfm`.
 //!
 //! The pairs merge into the left-to-right kerning of each named master as glyph–glyph pairs, as
@@ -10,11 +10,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::Font;
-use fontcraft_spacing::kerning::pairs::{self, NewPair};
-use fontcraft_spacing::kerning::{Direction, Side};
-use fontcraft_spacing::kerning_text::VALUE_RANGE;
-use fontcraft_spacing::{afm, metrics_source, pfm, round_half_up};
+use glyphcraft_model::Font;
+use glyphcraft_spacing::kerning::pairs::{self, NewPair};
+use glyphcraft_spacing::kerning::{Direction, Side};
+use glyphcraft_spacing::kerning_text::VALUE_RANGE;
+use glyphcraft_spacing::{afm, metrics_source, pfm, round_half_up};
 use serde_json::{Value, json};
 
 use super::*;

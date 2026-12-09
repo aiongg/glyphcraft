@@ -6,13 +6,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 use skrifa::raw::TableProvider;
 use skrifa::{FontRef, MetadataProvider};
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-project-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-project-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -274,7 +274,7 @@ fn the_compile_plan_gives_the_glyph_order_of_the_project_compile() {
 
 #[test]
 fn a_confined_project_compile_reads_no_derived_path_outside_the_read_root() {
-    use fontcraft_engine::file_access::{AutomationRoots, confine};
+    use glyphcraft_engine::file_access::{AutomationRoots, confine};
     let base = temp("confined");
     let inside = base.join("in");
     let outside = base.join("outside");
@@ -713,7 +713,7 @@ fn the_menu_name_db_is_read_by_the_expanded_postscript_name() {
         .replace("<key>postscriptFontName</key><string>Synth-Regular</string>", "");
     std::fs::write(ufo.join("fontinfo.plist"), info).unwrap();
     let db = dir.join("FontMenuNameDB");
-    let name = format!("Synth{}-Regular", fontcraft_fontinfo::tokens::BUILD_NUMBER);
+    let name = format!("Synth{}-Regular", glyphcraft_fontinfo::tokens::BUILD_NUMBER);
     std::fs::write(&db, format!("[{name}]\n\tf=Found\n")).unwrap();
     let mut s = Session::new();
     s.execute("file.open", &json!({ "path": ufo, "keepGlyphNames": true })).unwrap();

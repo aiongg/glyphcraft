@@ -1,7 +1,7 @@
 //! Queries on one layer: `layer.inspect`, the outline with the address of everything in it.
 
-use fontcraft_model::guide_follow::placed_x;
-use fontcraft_model::{NodeKind, Shape};
+use glyphcraft_model::guide_follow::placed_x;
+use glyphcraft_model::{NodeKind, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -61,7 +61,7 @@ fn inspect(s: &mut Session, p: &Value) -> Result<Value> {
         })
         .collect();
     let anchors: Vec<Value> = r.parts.anchors.iter().map(|a| json!({"name": a.name, "x": a.x, "y": a.y})).collect();
-    let guide = |scope: GuideScope, (index, g): (usize, &fontcraft_model::Guide)| json!({"scope": scope.as_str(), "index": index, "x": placed_x(g, r.layer.width), "y": g.y, "angle": g.angle, "locked": g.locked});
+    let guide = |scope: GuideScope, (index, g): (usize, &glyphcraft_model::Guide)| json!({"scope": scope.as_str(), "index": index, "x": placed_x(g, r.layer.width), "y": g.y, "angle": g.angle, "locked": g.locked});
     let guides: Vec<Value> = r
         .parts
         .guides

@@ -1,4 +1,4 @@
-//! The audit commands (M3.17): run the outline checks of `fontcraft-audit` on the open document,
+//! The audit commands (M3.17): run the outline checks of `glyphcraft-audit` on the open document,
 //! list and describe them, return the last run's results, and fix what they report
 //! (`docs/spec/21-qa.md` §§ 3–5).
 //!
@@ -18,10 +18,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_audit::profile::{self as prof, DocumentSettings};
-use fontcraft_audit::{self as audit, AuditContext, CHECKS, CheckScope, CheckSpec, Config, CurveType, Finding, FixSpec, Profile, Severity};
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Font, Glyph, Layer, Path, Shape};
+use glyphcraft_audit::profile::{self as prof, DocumentSettings};
+use glyphcraft_audit::{self as audit, AuditContext, CHECKS, CheckScope, CheckSpec, Config, CurveType, Finding, FixSpec, Profile, Severity};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Glyph, Layer, Path, Shape};
 use serde_json::{Map, Value, json};
 
 use super::audit_services::EngineServices;
@@ -29,7 +29,7 @@ use super::*;
 use crate::params::Params;
 use crate::{DocState, EngineError, work};
 
-const SCHEMA: &str = "fontcraft.audit/1";
+const SCHEMA: &str = "glyphcraft.audit/1";
 /// Most entries in a `checks`, `exclude`, `groups` or `scope` list.
 const MAX_PATTERNS: usize = 1024;
 /// Longest check id or pattern, in bytes.
@@ -445,8 +445,8 @@ fn glyph_param(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Op
     match p.get("glyphs") {
         None => {}
         Some(Value::String(s)) => entries.push(s.clone()),
-        Some(Value::Array(a)) if a.len() > fontcraft_model::MAX_GLYPHS => {
-            return Err(p.bad(format!("`glyphs` holds {} entries; at most {} are allowed", a.len(), fontcraft_model::MAX_GLYPHS)));
+        Some(Value::Array(a)) if a.len() > glyphcraft_model::MAX_GLYPHS => {
+            return Err(p.bad(format!("`glyphs` holds {} entries; at most {} are allowed", a.len(), glyphcraft_model::MAX_GLYPHS)));
         }
         Some(_) => entries.extend(p.strings("glyphs")?.into_iter().map(str::to_string)),
     }
@@ -933,7 +933,7 @@ fn starts_as_font(_: &std::path::Path) -> bool {
 fn starts_as_font(path: &std::path::Path) -> bool {
     use std::io::Read as _;
     let mut head = [0u8; 4];
-    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && fontcraft_container::sniff(&head).is_some()
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && glyphcraft_container::sniff(&head).is_some()
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -957,7 +957,7 @@ fn load_one(path: &std::path::Path, t: &mut Target) -> Result<()> {
             if let Some(declared) = declared_sfnt_size(&input.bytes) {
                 over_limit(t.bytes_read.saturating_add(declared), &text)?;
             }
-            let unwrapped = match fontcraft_container::to_sfnt(&input.bytes).map_err(|e| EngineError::Io(format!("cannot read {text}: {e}")))? {
+            let unwrapped = match glyphcraft_container::to_sfnt(&input.bytes).map_err(|e| EngineError::Io(format!("cannot read {text}: {e}")))? {
                 std::borrow::Cow::Borrowed(_) => None,
                 std::borrow::Cow::Owned(sfnt) => Some(sfnt),
             };
@@ -978,7 +978,7 @@ fn load_one(path: &std::path::Path, t: &mut Target) -> Result<()> {
                         "{text}: the target's compiled fonts hold more than {MAX_RUN_GLYPHS} glyphs; audit fewer fonts at a time"
                     )));
                 }
-                let decoded = fontcraft_decompile::decompile(&sfnt, Some(face));
+                let decoded = glyphcraft_decompile::decompile(&sfnt, Some(face));
                 let (model, warnings) = match decoded {
                     Ok(d) => (Some(d.font), d.warnings),
                     Err(e) => (None, vec![format!("its outlines cannot be decoded, so the outline checks skip it: {e}")]),
@@ -1038,8 +1038,8 @@ fn over_limit(total: u64, text: &str) -> Result<()> {
 /// in both headers); `None` for other files.
 #[cfg(not(target_arch = "wasm32"))]
 fn declared_sfnt_size(bytes: &[u8]) -> Option<u64> {
-    use fontcraft_container::Kind;
-    if !matches!(fontcraft_container::sniff(bytes), Some(Kind::Woff | Kind::Woff2)) {
+    use glyphcraft_container::Kind;
+    if !matches!(glyphcraft_container::sniff(bytes), Some(Kind::Woff | Kind::Woff2)) {
         return None;
     }
     let field: [u8; 4] = bytes.get(16..20)?.try_into().ok()?;
@@ -1279,7 +1279,7 @@ fn document(t: &Target, run: &Run, ex: &Examined, how: FixParams, all_results: b
     let [fail, warn, info] = counts;
     let mut out = json!({
         "schema": SCHEMA,
-        "tool": {"name": "fontcraft", "version": env!("CARGO_PKG_VERSION")},
+        "tool": {"name": "glyphcraft", "version": env!("CARGO_PKG_VERSION")},
         "target": {"kind": t.kind, "path": t.path, "fonts": t.fonts},
         "profile": run.profile,
         "config": run.config_json,
@@ -1497,8 +1497,8 @@ fn results(s: &mut Session, v: &Value) -> Result<Value> {
     let include = patterns(&p, "checks")?;
     let exclude = patterns(&p, "exclude")?;
     let glyphs: Option<HashSet<&str>> = match p.opt_array("glyphs")? {
-        Some(a) if a.len() > fontcraft_model::MAX_GLYPHS => {
-            return Err(p.bad(format!("`glyphs` holds {} names; at most {} are allowed", a.len(), fontcraft_model::MAX_GLYPHS)));
+        Some(a) if a.len() > glyphcraft_model::MAX_GLYPHS => {
+            return Err(p.bad(format!("`glyphs` holds {} names; at most {} are allowed", a.len(), glyphcraft_model::MAX_GLYPHS)));
         }
         _ => p.opt_strings("glyphs")?.map(|v| v.into_iter().collect()),
     };

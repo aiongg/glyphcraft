@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_model::plist::{Number, Value as Plist};
-use fontcraft_model::{Component, Font, LayerSide, Node, NodeKind, Path, Shape};
-use fontcraft_testkit::snapshot;
+use glyphcraft_engine::Session;
+use glyphcraft_model::plist::{Number, Value as Plist};
+use glyphcraft_model::{Component, Font, LayerSide, Node, NodeKind, Path, Shape};
+use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::{Component, Font, Path, Shape};
+use glyphcraft_model::{Component, Font, Path, Shape};
 
 use super::*;
 
@@ -99,16 +99,16 @@ fn sample() -> Font {
     f
 }
 
-fn measured(flavour: fontcraft_compile::Flavour, options: &MetricsOptions) -> MetricsReport {
+fn measured(flavour: glyphcraft_compile::Flavour, options: &MetricsOptions) -> MetricsReport {
     let f = sample();
-    let bytes = fontcraft_compile::compile(&f, &f.default_target().unwrap(), flavour, &fontcraft_compile::Options::default()).unwrap().bytes;
+    let bytes = glyphcraft_compile::compile(&f, &f.default_target().unwrap(), flavour, &glyphcraft_compile::Options::default()).unwrap().bytes;
     report(&crate::sfnt::read(&bytes, 0).unwrap(), options).unwrap()
 }
 
 #[test]
 fn font_report_metrics_measures_compiled_fonts() {
     let options = MetricsOptions { kerning: true, statistics: true, ..MetricsOptions::default() };
-    for (flavour, sign) in [(fontcraft_compile::Flavour::TrueType, -1.0), (fontcraft_compile::Flavour::Cff, 1.0)] {
+    for (flavour, sign) in [(glyphcraft_compile::Flavour::TrueType, -1.0), (glyphcraft_compile::Flavour::Cff, 1.0)] {
         let r = measured(flavour, &options);
         assert_eq!(r.units_per_em, 1000);
         let a = r.glyphs.iter().find(|g| g.name == "A").unwrap();
@@ -133,7 +133,7 @@ fn font_report_metrics_measures_compiled_fonts() {
 fn font_report_metrics_selects_glyphs_and_writes_text_forms() {
     let options =
         MetricsOptions { glyphs: vec!["A,C".into(), "V".into()], exclude_glyphs: vec!["C".into()], kerning: true, ..MetricsOptions::default() };
-    let r = measured(fontcraft_compile::Flavour::Cff, &options);
+    let r = measured(glyphcraft_compile::Flavour::Cff, &options);
     let names: Vec<&str> = r.glyphs.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(names, ["A", "V"]);
     let text = to_text(&r, &TextOptions { sidebearings: true, aggregate_bbox: true, ..TextOptions::default() });
@@ -147,11 +147,12 @@ fn font_report_metrics_selects_glyphs_and_writes_text_forms() {
     let csv = to_csv(&r.rescaled(2000.0), &TextOptions::default());
     assert!(csv.contains("2,A,U+0041,1240,120,0,1120,1400"), "{csv}");
 
-    let all = measured(fontcraft_compile::Flavour::Cff, &MetricsOptions { glyphs: vec!["0-2".into(), "U+0043".into()], ..MetricsOptions::default() });
+    let all =
+        measured(glyphcraft_compile::Flavour::Cff, &MetricsOptions { glyphs: vec!["0-2".into(), "U+0043".into()], ..MetricsOptions::default() });
     let names: Vec<&str> = all.glyphs.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(names, [".notdef", "space", "A", "C"]);
     let f = sample();
-    let bytes = fontcraft_compile::compile_ttf(&f, &fontcraft_compile::Options::default()).unwrap().bytes;
+    let bytes = glyphcraft_compile::compile_ttf(&f, &glyphcraft_compile::Options::default()).unwrap().bytes;
     let font = crate::sfnt::read(&bytes, 0).unwrap();
     assert!(matches!(report(&font, &MetricsOptions { glyphs: vec!["nosuch".into()], ..MetricsOptions::default() }), Err(TablesError::BadOptions(_))));
     assert!(matches!(report(&font, &MetricsOptions { glyphs: vec!["70000".into()], ..MetricsOptions::default() }), Err(TablesError::BadOptions(_))));
@@ -160,7 +161,7 @@ fn font_report_metrics_selects_glyphs_and_writes_text_forms() {
 #[test]
 fn font_report_metrics_refuses_damaged_fonts_without_panicking() {
     let f = sample();
-    let bytes = fontcraft_compile::compile_ttf(&f, &fontcraft_compile::Options::default()).unwrap().bytes;
+    let bytes = glyphcraft_compile::compile_ttf(&f, &glyphcraft_compile::Options::default()).unwrap().bytes;
     let font = crate::sfnt::read(&bytes, 0).unwrap();
     let mut no_head = font.clone();
     no_head.remove(*b"head");

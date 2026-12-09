@@ -25,9 +25,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_geom::{Affine, BezPath, PathEl, Point};
-use fontcraft_interp::{Designspace, GlyphSources, Location};
-use fontcraft_model::{Font, Resolved, ResolvedComponent, ResolvedGlyph, Target};
+use glyphcraft_geom::{Affine, BezPath, PathEl, Point};
+use glyphcraft_interp::{Designspace, GlyphSources, Location};
+use glyphcraft_model::{Font, Resolved, ResolvedComponent, ResolvedGlyph, Target};
 use read_fonts::{FontRef, tables::glyf::CurvePoint};
 use write_fonts::FontBuilder;
 use write_fonts::tables::glyf::{Contour, SimpleGlyph};
@@ -89,7 +89,7 @@ fn intermediates<'a>(
         }
         if out.len().saturating_add(outside.len()) >= MAX_INTERMEDIATE_LOCATIONS {
             return Err(
-                fontcraft_interp::InterpError::LimitExceeded { what: "intermediate layer locations", limit: MAX_INTERMEDIATE_LOCATIONS }.into()
+                glyphcraft_interp::InterpError::LimitExceeded { what: "intermediate layer locations", limit: MAX_INTERMEDIATE_LOCATIONS }.into()
             );
         }
         if designspace.to_normalized(&s.location)?.0.iter().any(|v| !(-1.0..=1.0).contains(v)) {
@@ -140,7 +140,7 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
     let font: &Font = aligned.as_ref().unwrap_or(font);
     let with_brackets = super::featvar::with_bracket_glyphs(font, &designspace)?;
     let font: &Font = with_brackets.as_ref().unwrap_or(font);
-    let switches = fontcraft_color::export::read_switches(font, &Target::Master(origin.id.clone())).unwrap_or_default();
+    let switches = glyphcraft_color::export::read_switches(font, &Target::Master(origin.id.clone())).unwrap_or_default();
     let split = crate::color::variable::split_layer_glyphs(font, &designspace, &switches, &mut notes)?;
     let prepared = crate::prepare_source(split.as_ref().unwrap_or(font), &mut notes);
     let prepared: &Font = &prepared;
@@ -244,7 +244,7 @@ fn master_options(options: &Options) -> Options {
     out.project = None;
     out.cid = crate::cid::CidOptions::default();
     if out.glyph_data.0.is_none()
-        && let Ok(data) = fontcraft_model::glyphdata::GlyphData::new()
+        && let Ok(data) = glyphcraft_model::glyphdata::GlyphData::new()
     {
         out.glyph_data = crate::DataRef(Some(std::sync::Arc::new(data)));
     }

@@ -25,8 +25,8 @@
 //! Writing back changes only the keys whose meaning changed, so unknown keys, key order and the
 //! source's spellings survive a read and write of an unchanged instruction byte for byte.
 
-use fontcraft_model::plist::{Dict, Str, Value};
-use fontcraft_model::{Family, Glyph, Hint, Layer};
+use glyphcraft_model::plist::{Dict, Str, Value};
+use glyphcraft_model::{Family, Glyph, Hint, Layer};
 
 use crate::noderef::{Syntax, number, put, put_if_changed, read_flag, read_int, read_number, remove, type_is};
 use crate::ps::splice;
@@ -494,7 +494,7 @@ pub fn delta_column_key(location: &[f64]) -> String {
 }
 
 /// The layer's TrueType instructions in execution order, each with its index in
-/// [`fontcraft_model::LayerInfo::hints`].
+/// [`glyphcraft_model::LayerInfo::hints`].
 ///
 /// Stem instructions flagged as part of a triple hint get group ids 0, 1, 2… by threes in list
 /// order. Node references count in the model's order (`noderef` module doc).
@@ -559,8 +559,8 @@ pub fn tt_hint_layer<'a>(glyph: &'a Glyph, settings: &HintSettings, built: &'a L
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::plist::openstep::{self, Dialect};
-    use fontcraft_model::{Family, Hint, Layer};
+    use glyphcraft_model::plist::openstep::{self, Dialect};
+    use glyphcraft_model::{Family, Hint, Layer};
 
     use super::*;
     use crate::NodeRef;

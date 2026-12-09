@@ -8,8 +8,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Array, Dict, Layout, Number, Value};
-use fontcraft_model::{Extra, Family, GlyphTable, MetricDef, MetricValue, NodeKind, Transform, metric};
+use glyphcraft_model::plist::{Array, Dict, Layout, Number, Value};
+use glyphcraft_model::{Extra, Family, GlyphTable, MetricDef, MetricValue, NodeKind, Transform, metric};
 use serde::Deserialize;
 use serde_json::Map;
 
@@ -155,12 +155,12 @@ fn extra_of(json: JsonExtra) -> Extra {
 }
 
 impl Font {
-    pub fn upgrade(self) -> fontcraft_model::Font {
+    pub fn upgrade(self) -> glyphcraft_model::Font {
         let kinds = [metric::ASCENDER, metric::CAP_HEIGHT, metric::X_HEIGHT, metric::DESCENDER];
         let masters = self
             .masters
             .into_iter()
-            .map(|m| fontcraft_model::Master {
+            .map(|m| glyphcraft_model::Master {
                 id: m.id,
                 name: m.name,
                 metric_values: [m.ascender, m.cap_height, m.x_height, m.descender].into_iter().map(|pos| MetricValue { pos, over: 0.0 }).collect(),
@@ -169,8 +169,8 @@ impl Font {
             })
             .collect();
         let glyphs = self.glyphs.into_iter().map(|g| Arc::new(g.upgrade())).collect();
-        fontcraft_model::Font {
-            source: fontcraft_model::Source::default(),
+        glyphcraft_model::Font {
+            source: glyphcraft_model::Source::default(),
             family_name: self.family_name,
             units_per_em: self.units_per_em,
             version_major: self.version_major,
@@ -196,8 +196,8 @@ impl Font {
 }
 
 impl Glyph {
-    fn upgrade(self) -> fontcraft_model::Glyph {
-        fontcraft_model::Glyph {
+    fn upgrade(self) -> glyphcraft_model::Glyph {
+        glyphcraft_model::Glyph {
             name: self.name,
             unicodes: self.unicodes,
             export: self.export,
@@ -211,23 +211,23 @@ impl Glyph {
 }
 
 impl Layer {
-    fn upgrade(self) -> fontcraft_model::Layer {
-        fontcraft_model::Layer {
+    fn upgrade(self) -> glyphcraft_model::Layer {
+        glyphcraft_model::Layer {
             id: self.master.clone(),
             master: self.master,
             width: self.width,
-            info: fontcraft_model::LayerInfoBox::default(),
+            info: glyphcraft_model::LayerInfoBox::default(),
             shapes: self
                 .shapes
                 .into_iter()
                 .map(|s| match s {
-                    Shape::Path(p) => fontcraft_model::Shape::Path(fontcraft_model::Path {
+                    Shape::Path(p) => glyphcraft_model::Shape::Path(glyphcraft_model::Path {
                         closed: p.closed,
                         nodes: p
                             .nodes
                             .into_iter()
                             .map(|n| {
-                                let mut node = fontcraft_model::Node::new(n.x, n.y, n.kind);
+                                let mut node = glyphcraft_model::Node::new(n.x, n.y, n.kind);
                                 node.smooth = n.smooth;
                                 let extra = extra_of(n.extra);
                                 if !extra.is_empty() {
@@ -239,7 +239,7 @@ impl Layer {
                         info: Default::default(),
                         extra: extra_of(p.extra),
                     }),
-                    Shape::Component(c) => fontcraft_model::Shape::Component(fontcraft_model::Component {
+                    Shape::Component(c) => glyphcraft_model::Shape::Component(glyphcraft_model::Component {
                         glyph: c.glyph,
                         transform: Transform::Matrix(c.transform),
                         info: Default::default(),
@@ -250,7 +250,7 @@ impl Layer {
             anchors: self
                 .anchors
                 .into_iter()
-                .map(|a| fontcraft_model::Anchor { name: a.name, x: a.x, y: a.y, info: Default::default(), extra: extra_of(a.extra) })
+                .map(|a| glyphcraft_model::Anchor { name: a.name, x: a.x, y: a.y, info: Default::default(), extra: extra_of(a.extra) })
                 .collect(),
             extra: extra_of(self.extra),
         }

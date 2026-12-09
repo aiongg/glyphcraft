@@ -3,12 +3,12 @@
 //!
 //! Row: `spec/inventory/90-secondary.toml` (`component.setInstanceLocation`). The pin is the
 //! component's `master_id` (a master's id, or the id of another layer of the base glyph); the
-//! location is kept in its user data (`com.fontcraft.componentLocation`) in design coordinates.
-//! `fontcraft_model::pinned` draws both.
+//! location is kept in its user data (`com.glyphcraft.componentLocation`) in design coordinates.
+//! `glyphcraft_model::pinned` draws both.
 
 use std::collections::BTreeMap;
 
-use fontcraft_model::{Component, Font, Glyph, Layer, MAX_COORDINATE, Shape};
+use glyphcraft_model::{Component, Font, Glyph, Layer, MAX_COORDINATE, Shape};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -112,7 +112,7 @@ fn set_instance_location(s: &mut Session, v: &Value) -> Result<Value> {
         if !base.info.parts.is_empty() {
             return Err(p.bad(format!("`location`: `{}` is a smart glyph; set the component's smart values instead", base.name)));
         }
-        fontcraft_model::pinned::component_paths(&font, &c, &r.layer.master).map_err(|e| p.bad(format!("`location`: {e}")))?;
+        glyphcraft_model::pinned::component_paths(&font, &c, &r.layer.master).map_err(|e| p.bad(format!("`location`: {e}")))?;
     }
     let layer_id = r.layer.id.clone();
     let result = json!({ "glyph": t.glyph, "layer": layer_id, "component": i, "pinned": c.info.master_id, "location": c.location() });

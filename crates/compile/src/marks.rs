@@ -3,25 +3,25 @@
 //! and the generated features the source asks for. The layout stage ([`crate::layout`]) runs
 //! the writer and hands its lookups to the feature compiler.
 //!
-//! - Anchors: the effective anchors of `fontcraft_components::propagate` on the compiled master,
+//! - Anchors: the effective anchors of `glyphcraft_components::propagate` on the compiled master,
 //!   with categories from the compile's glyph data, for the reference's format; for a UFO or
 //!   designspace source only when its ufo2ft filter list has a `propagateAnchors` entry, and then
 //!   only for the glyphs the entry reaches, as both reference compilers decide. Every other glyph
 //!   gives its own anchors. With DisableAllAutomaticBehaviour on, every glyph of the reference's
 //!   format gives its own anchors.
 //! - Classes: worked out from the categories and anchors for the reference's format; for a UFO,
-//!   the stated `public.openTypeCategories` (`fontcraft_model::ufo_classes::stated`), those the
+//!   the stated `public.openTypeCategories` (`glyphcraft_model::ufo_classes::stated`), those the
 //!   reader left off the glyphs included.
 //! - Which features: the feature-writer setting (as for the kerning), less the features the code
 //!   declares without an `# Automatic Code` marker (`implicit.markerMissing`).
 
 use std::collections::HashMap;
 
-use fontcraft_components::propagate::{EffectiveAnchor, effective_anchors_for_master_with};
-use fontcraft_features::FEATURE_WRITERS_KEY;
-use fontcraft_features::marks::{MarkAnchor, MarkGlyph, MarkInput, MarkTags, MasterAnchors, mark_tags};
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Font, ORIGIN_ANCHOR, Resolved, ResolvedGlyph, is_ufo_family, ufo_classes};
+use glyphcraft_components::propagate::{EffectiveAnchor, effective_anchors_for_master_with};
+use glyphcraft_features::FEATURE_WRITERS_KEY;
+use glyphcraft_features::marks::{MarkAnchor, MarkGlyph, MarkInput, MarkTags, MasterAnchors, mark_tags};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, ORIGIN_ANCHOR, Resolved, ResolvedGlyph, is_ufo_family, ufo_classes};
 
 use crate::components_opt::{Scope, listed_filter, reaches};
 use crate::layout::OtherMaster;

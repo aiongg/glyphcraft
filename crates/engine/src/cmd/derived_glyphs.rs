@@ -4,7 +4,7 @@
 //! Both commands make new glyphs from the outlines of existing ones and never touch the
 //! originals. Each new layer is the source layer scaled about the origin (and, for subscripts and
 //! superscripts, shifted up or down), with its stems then made thicker or thinner by the stem
-//! filters' code (`fontcraft_pathops::stem_filters`):
+//! filters' code (`glyphcraft_pathops::stem_filters`):
 //!
 //! 1. Change Weight, method lcg, by the vertical stems' change, so the new glyph's zones (its
 //!    baseline and top) stay where the scaling put them.
@@ -29,17 +29,17 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_features::auto::{self, AutoContext};
-use fontcraft_features::{EntryKind, EntryRef, MAX_ENTRIES, MAX_ENTRY_BYTES};
-use fontcraft_geom::{Affine, Point};
-use fontcraft_model::glyphdata::{Category, GlyphData, validate};
-use fontcraft_model::plist::Value as PValue;
-use fontcraft_model::{
+use glyphcraft_features::auto::{self, AutoContext};
+use glyphcraft_features::{EntryKind, EntryRef, MAX_ENTRIES, MAX_ENTRY_BYTES};
+use glyphcraft_geom::{Affine, Point};
+use glyphcraft_model::glyphdata::{Category, GlyphData, validate};
+use glyphcraft_model::plist::Value as PValue;
+use glyphcraft_model::{
     Component, Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN, Master, Metrics, NodeKind, Shape, Snippet, Transform, insert_by_sort_key,
 };
-use fontcraft_pathops::stem_filters::{self as sf, AdjustStems, ChangeWeight, CounterMode, StemRule, WeightMethod};
-use fontcraft_pathops::stems::{StemDirection, StemOptions, detect_stems};
-use fontcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
+use glyphcraft_pathops::stem_filters::{self as sf, AdjustStems, ChangeWeight, CounterMode, StemRule, WeightMethod};
+use glyphcraft_pathops::stems::{StemDirection, StemOptions, detect_stems};
+use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::json;
 
 use super::common::{grid, in_range, master_metrics};

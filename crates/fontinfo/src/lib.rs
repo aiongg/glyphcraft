@@ -1,5 +1,5 @@
-//! FontCraft font information (L2): what Font Info edits and what the export-time parameters
-//! mean, as pure functions over a [`fontcraft_model::Font`]. No I/O. Plan: `docs/plans/M7.md`
+//! GlyphCraft font information (L2): what Font Info edits and what the export-time parameters
+//! mean, as pure functions over a [`glyphcraft_model::Font`]. No I/O. Plan: `docs/plans/M7.md`
 //! § 3 and § 4 (M7.2 to M7.13). Behaviour notes: `docs/spec/06-font-info.md` and
 //! `docs/spec/18-custom-parameters.md`; rows in `spec/inventory/06-font-info.toml` and
 //! `spec/inventory/18-custom-parameters.toml`.
@@ -60,7 +60,7 @@ pub const MAX_VALUE_BYTES: usize = 4 << 20;
 /// Most items of one list or dictionary in a parameter value.
 pub const MAX_VALUE_ITEMS: usize = 65_535;
 /// Deepest nesting of a parameter value.
-pub const MAX_VALUE_DEPTH: usize = fontcraft_plist::MAX_DEPTH;
+pub const MAX_VALUE_DEPTH: usize = glyphcraft_plist::MAX_DEPTH;
 
 /// Most masters of a font.
 pub const MAX_MASTERS: usize = 256;
@@ -74,7 +74,7 @@ pub const MAX_METRIC_DEFS: usize = 256;
 pub const MAX_STEM_DEFS: usize = 256;
 
 /// Units per em a font may have (the `head` table's range).
-pub const UPM_RANGE: std::ops::RangeInclusive<u16> = fontcraft_model::UPM_RANGE;
+pub const UPM_RANGE: std::ops::RangeInclusive<u16> = glyphcraft_model::UPM_RANGE;
 /// Largest magnitude a scaled coordinate may reach; a scaling past it is refused.
 pub const MAX_SCALED_COORDINATE: f64 = 32_768.0;
 /// Weight Class of an instance (OS/2 `usWeightClass`).

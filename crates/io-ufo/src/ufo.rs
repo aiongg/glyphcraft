@@ -18,7 +18,7 @@
 //! |---|---|
 //! | family name, units per em, version, note | `fontinfo.plist` `familyName`, `unitsPerEm`, `versionMajor`, `versionMinor`, `note` |
 //! | the font's properties, parameters and date; a master's where its file differs from the default master's | the other `fontinfo.plist` keys, through [`crate::fontinfo`] |
-//! | a `styleMapStyleName` parameter other than `regular`, `italic`, `bold` and `bold italic`, which ufoLib and fontc refuse in `fontinfo.plist` | `lib.plist` `com.fontcraft.styleMapStyleName` |
+//! | a `styleMapStyleName` parameter other than `regular`, `italic`, `bold` and `bold italic`, which ufoLib and fontc refuse in `fontinfo.plist` | `lib.plist` `com.glyphcraft.styleMapStyleName` |
 //! | the master's user data | `lib.plist`, except the keys below |
 //! | the font's settings, app version, edit-tab texts and parameters with no `fontinfo.plist` key; a master's icon, name parts and such parameters; in a single UFO the font's user data and the master id | glyphsLib's `lib.plist` keys ([`crate::libkeys`]): `com.schriftgestaltung.*`, `com.github.googlei18n.ufo2ft.colorPalettes`… |
 //! | master name; metrics `ascender`, `cap height`, `x-height`, `descender`, `italic angle` | `styleName`; `ascender`, `capHeight`, `xHeight`, `descender`, `italicAngle` (counter-clockwise, so the sign is flipped) |
@@ -45,12 +45,12 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::{
+use glyphcraft_model::{
     Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Group, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, MetricDef,
     MetricValue, Param, Source, SourceFormat, StemDef, UserData, metric,
 };
-use fontcraft_plist::xml::{self, Node as XNode};
-use fontcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value, xmlplist};
+use glyphcraft_plist::xml::{self, Node as XNode};
+use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value, xmlplist};
 
 use crate::design::{self, Design};
 use crate::fontinfo::{self, Info};
@@ -85,13 +85,13 @@ const STYLE_MAP_STYLE: &str = "styleMapStyleName";
 const STYLE_MAP_STYLES: [&str; 4] = ["regular", "italic", "bold", "bold italic"];
 /// Where the lib keeps a stated style-map style outside [`STYLE_MAP_STYLES`] (fontTools'
 /// instantiator writes such a style, `thin` say, into an instance UFO's `fontinfo.plist`).
-pub const STYLE_MAP_STYLE_LIB: &str = "com.fontcraft.styleMapStyleName";
+pub const STYLE_MAP_STYLE_LIB: &str = "com.glyphcraft.styleMapStyleName";
 /// The font lib's production names, by glyph name.
 const POSTSCRIPT_NAMES: &str = "public.postscriptNames";
 /// The font lib's `GDEF` classes, by glyph name.
 const OPENTYPE_CATEGORIES: &str = "public.openTypeCategories";
-/// The creator written into a UFO FontCraft makes.
-pub const CREATOR: &str = "org.fontcraft";
+/// The creator written into a UFO GlyphCraft makes.
+pub const CREATOR: &str = "org.glyphcraft";
 
 /// The `fontinfo.plist` keys that are metrics, with the model's kind for each.
 pub(crate) const METRICS: [(&str, &str); 5] = [
@@ -275,7 +275,7 @@ fn strings(v: Option<&Value>) -> Vec<String> {
 }
 
 /// The colour a master layer's lib gives its glyph, when its `public.markColor` reads as one.
-pub(crate) fn glif_mark_color(layer: &Layer) -> Option<fontcraft_model::ColorLabel> {
+pub(crate) fn glif_mark_color(layer: &Layer) -> Option<glyphcraft_model::ColorLabel> {
     ufo_get(&layer.extra, "lib").and_then(Value::as_dict).and_then(|d| d.get(glif::MARK_COLOR)).and_then(Value::as_str).and_then(glif::mark_color)
 }
 
@@ -814,7 +814,7 @@ pub(crate) const BACKGROUND_LAYER: &str = "backgroundLayer";
 /// `_get_typo_ascender_descender`).
 type Frame = (Option<f64>, Option<f64>);
 
-fn vertical_frame(params: &fontcraft_model::Params, metrics: &[(&str, f64)]) -> Frame {
+fn vertical_frame(params: &glyphcraft_model::Params, metrics: &[(&str, f64)]) -> Frame {
     let one = |param: &str, kind: &str| {
         let p = params.get(param).and_then(|v| match v {
             Value::String(s) => s.as_str().trim().parse::<f64>().ok(),
@@ -853,7 +853,7 @@ fn vertical_origin_of(lib: Option<&Dict>, ascender: Option<f64>) -> Option<f64> 
     let y = lib?.get(glif::VERTICAL_ORIGIN)?.as_num()?.as_f64();
     let a = ascender?;
     let o = a - y;
-    (y.is_finite() && y != a && o.abs() <= fontcraft_model::MAX_COORDINATE && a - o == y).then_some(o)
+    (y.is_finite() && y != a && o.abs() <= glyphcraft_model::MAX_COORDINATE && a - o == y).then_some(o)
 }
 
 /// The parameters that make a UFO vertical for ufo2ft: its `openTypeVheaVertTypo…` keys.
@@ -878,7 +878,7 @@ fn type_vertical(l: &mut Layer, frame: Frame) {
 pub(crate) fn is_vertical(font: &Font) -> bool {
     let pairs =
         [["vheaVertAscender", "vheaVertTypoAscender"], ["vheaVertDescender", "vheaVertTypoDescender"], ["vheaVertLineGap", "vheaVertTypoLineGap"]];
-    let all = |p: &fontcraft_model::Params| pairs.iter().all(|pair| pair.iter().any(|n| p.get(n).is_some()));
+    let all = |p: &glyphcraft_model::Params| pairs.iter().all(|pair| pair.iter().any(|n| p.get(n).is_some()));
     if all(&font.info.params) || font.masters.iter().any(|m| all(&m.params)) {
         return true;
     }
@@ -917,7 +917,7 @@ fn attach_backgrounds(g: &mut Glyph, master_id: &str) {
 
 /// A background layer's GLIF as a background: shapes, anchors, guides and image as fields; the
 /// advance (`width`, `height`) and everything the GLIF reader kept in its `Extra`.
-pub(crate) fn background_of(l: Layer) -> fontcraft_model::Background {
+pub(crate) fn background_of(l: Layer) -> glyphcraft_model::Background {
     let mut extra = l.extra;
     if l.width != 0.0 {
         extra.push(Family::Ufo, "width", num_value(l.width));
@@ -925,7 +925,7 @@ pub(crate) fn background_of(l: Layer) -> fontcraft_model::Background {
     if let Some(h) = l.info.vert_width {
         extra.push(Family::Ufo, "height", num_value(h));
     }
-    fontcraft_model::Background {
+    glyphcraft_model::Background {
         shapes: l.shapes,
         anchors: l.anchors,
         guides: l.info.guides.clone(),
@@ -940,15 +940,15 @@ pub(crate) fn background_of(l: Layer) -> fontcraft_model::Background {
 /// (glyphsLib's `backgroundWidth`); its user data is its lib but the keys
 /// [`crate::glyphkeys`] typed. `over` is the width of the layer it belongs to, whose sidebearings
 /// its guides are referenced to.
-pub(crate) fn background_layer(b: &fontcraft_model::Background, master: &str, over: f64) -> Layer {
+pub(crate) fn background_layer(b: &glyphcraft_model::Background, master: &str, over: f64) -> Layer {
     let number = |k: &str| ufo_get(&b.extra, k).and_then(Value::as_num).map(|n| n.as_f64());
     let mut l = Layer::new(master, number("width").or_else(|| glyphkeys::background_width(b)).unwrap_or(0.0));
     l.id = format!("{master}#{BACKGROUND}");
     l.shapes = b.shapes.clone();
     l.anchors = b.anchors.clone();
-    l.info.guides = b.guides.iter().map(|g| fontcraft_model::guide_follow::placed(g, over)).collect();
+    l.info.guides = b.guides.iter().map(|g| glyphcraft_model::guide_follow::placed(g, over)).collect();
     l.info.image = b.image.clone();
-    l.info.vert_width = number("height").filter(|h| h.abs() <= fontcraft_model::MAX_COORDINATE);
+    l.info.vert_width = number("height").filter(|h| h.abs() <= glyphcraft_model::MAX_COORDINATE);
     if let Some(lib) = ufo_get(&b.extra, "lib").and_then(Value::as_dict) {
         l.info.user_data = glyphkeys::untyped_user_data(lib, |k| glyphkeys::background_typed(b, k));
     }
@@ -1546,7 +1546,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     // own map is written as read: its entries that equal those classes are not stored on the
     // glyphs (`gdef::strip_derived`) and come back here.
     let derived = crate::gdef::derived(font, &master.id);
-    let from_other = !fontcraft_model::is_ufo_family(font.source.format);
+    let from_other = !glyphcraft_model::is_ufo_family(font.source.format);
     let kept_classes = |d: &Dict, g: &Glyph| {
         d.get(OPENTYPE_CATEGORIES).and_then(Value::as_dict).and_then(|m| m.get(&g.name)).and_then(Value::as_str).map(str::to_string)
     };
@@ -1701,8 +1701,8 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
             let shaped: Cow<'_, Layer> = if keys.paths_first || keys.zero_width || !keys.anchor_ids.is_empty() {
                 let mut l = Layer::clone(layer);
                 if keys.paths_first {
-                    let (paths, components): (Vec<fontcraft_model::Shape>, Vec<fontcraft_model::Shape>) =
-                        l.shapes.into_iter().partition(|s| !matches!(s, fontcraft_model::Shape::Component(_)));
+                    let (paths, components): (Vec<glyphcraft_model::Shape>, Vec<glyphcraft_model::Shape>) =
+                        l.shapes.into_iter().partition(|s| !matches!(s, glyphcraft_model::Shape::Component(_)));
                     l.shapes = paths;
                     l.shapes.extend(components);
                 }
@@ -1765,7 +1765,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         }
     }
     // Other files, as read. Only a UFO's: another format's side files have no place here.
-    if fontcraft_model::is_ufo_family(font.source.format) {
+    if glyphcraft_model::is_ufo_family(font.source.format) {
         for (path, bytes) in &font.files.0 {
             if let Some(rel) = path.strip_prefix(target.prefix.as_str()) {
                 out.entry(rel.to_string()).or_insert_with(|| bytes.to_vec());
@@ -2015,7 +2015,7 @@ fn document_data(text: &str, rules_raised: bool) -> Vec<String> {
 /// The glyph metadata a UFO has no place for, not even in glyphsLib's lib keys
 /// ([`crate::glyphkeys`]), one line per kind with the number of glyphs that have it.
 pub(crate) fn glyph_losses(font: &Font) -> Vec<String> {
-    use fontcraft_model::GlyphInfo;
+    use glyphcraft_model::GlyphInfo;
     type Has = fn(&Font, &Glyph, &GlyphInfo) -> bool;
     let kinds: [(&str, Has); 10] = [
         (GLYPH_LOSSES[0], |_, _, i| i.case.is_some() || i.direction.is_some()),
@@ -2046,13 +2046,13 @@ pub(crate) fn layer_losses(font: &Font, files: FilesFrom) -> Vec<String> {
     // Colour layers in the list are measured once for the whole walk.
     let _boxes = crate::colorkeys::Scope::enter();
     let designspace = files == FilesFrom::Designspace;
-    use fontcraft_model::{Background, Image, LayerInfo};
+    use glyphcraft_model::{Background, Image, LayerInfo};
     let unfiled = |i: &Option<Image>| i.as_ref().is_some_and(|i| i.path.is_none());
     // A GLIF image names a PNG file in the UFO's `images/` folder. Only a UFO source's files
     // travel, from where the writer finds them ([`FilesFrom`]); other formats are not converted.
     // `None`: the writer finds none of the master's files.
     let ufo_prefix = |master: &str| -> Option<String> {
-        if !fontcraft_model::is_ufo_family(font.source.format) {
+        if !glyphcraft_model::is_ufo_family(font.source.format) {
             return None;
         }
         files_prefix(font, files, master)
@@ -2063,7 +2063,7 @@ pub(crate) fn layer_losses(font: &Font, files: FilesFrom) -> Vec<String> {
             !png || prefix.is_none_or(|prefix| !font.files.0.contains_key(&format!("{prefix}images/{p}")))
         })
     };
-    let guide_extras = |guides: &[fontcraft_model::Guide]| {
+    let guide_extras = |guides: &[glyphcraft_model::Guide]| {
         guides.iter().any(|g| g.filter.is_some() || g.angle_locked || g.show_measurement || g.orientation.is_some())
     };
     let bg = |i: &LayerInfo, f: &dyn Fn(&Background) -> bool| i.background.as_ref().is_some_and(f);
@@ -2099,7 +2099,7 @@ pub(crate) fn layer_losses(font: &Font, files: FilesFrom) -> Vec<String> {
         // A second layer of one name in a glyph goes to `<name> #<n>`.
         let renamed = !alternate && written.as_ref().is_some_and(|n| !seen.insert((g.name.as_str(), l.master.as_str(), n.clone())));
         let i = &*l.info;
-        let mut other_attrs = fontcraft_model::LayerAttrs { color_palette: None, ..i.attrs.clone() };
+        let mut other_attrs = glyphcraft_model::LayerAttrs { color_palette: None, ..i.attrs.clone() };
         if designspace && crate::designspace::intermediate_comes_back(font, l) {
             other_attrs.coordinates.clear();
         }
@@ -2155,7 +2155,7 @@ pub(crate) fn layer_losses(font: &Font, files: FilesFrom) -> Vec<String> {
 pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
     // Colour layers in the list are measured once for the whole walk.
     let _boxes = crate::colorkeys::Scope::enter();
-    use fontcraft_model::Shape;
+    use glyphcraft_model::Shape;
     let mut counts = [0usize; SHAPE_LOSSES.len()];
     let ufo2 = font.source.ufo_version == Some(2);
     let layer_master = |id: &str| font.masters.iter().any(|m| m.id == id && m.extra.get(Family::Designspace, "layer").is_some());
@@ -2182,7 +2182,7 @@ pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
                 }
                 Shape::Component(c) => {
                     let i = &*c.info;
-                    let placed = i.alignment != fontcraft_model::Alignment::Default || i.anchor.is_some() || i.locked || !i.smart_values.is_empty();
+                    let placed = i.alignment != glyphcraft_model::Alignment::Default || i.anchor.is_some() || i.locked || !i.smart_values.is_empty();
                     counts[4] += usize::from(in_background && placed);
                     counts[5] += usize::from(i.master_id.is_some() || !i.orientation.is_left() || !i.attrs.is_empty() || !i.user_data.is_empty());
                     counts[9] += usize::from(ufo2 && i.identifier.is_some());
@@ -2250,7 +2250,7 @@ pub const GLYPH_LOSSES: [&str; 10] = [
 /// What one glyph puts into a UFO layer: a layer, or a layer's background with the layer's width.
 enum Part<'a> {
     Layer(&'a Layer),
-    Background(&'a fontcraft_model::Background, f64),
+    Background(&'a glyphcraft_model::Background, f64),
 }
 
 impl<'a> Part<'a> {
@@ -2332,7 +2332,7 @@ fn plan_add<'a>(plan: &mut Plan<'a>, name: String, g: &'a Glyph, part: Part<'a>,
 /// those separate glyphs with designspace rules), for a layer without a name, which a UFO
 /// cannot hold, and for a colour layer the lib's font-wide list holds ([`crate::colorkeys`]).
 pub fn ufo_layer_name(font: &Font, l: &Layer) -> Option<String> {
-    use fontcraft_model::PaletteEntry;
+    use glyphcraft_model::PaletteEntry;
     let a = &l.info.attrs;
     if !a.axis_rules.is_empty() || crate::colorkeys::listed(font, l).is_some() || crate::colorglyphs::expands(l) {
         return None;
@@ -2372,7 +2372,7 @@ pub(crate) fn braced_coordinates(name: &str) -> Option<Vec<f64>> {
     let rest = name.get(open + 1..)?;
     let inner = rest.get(..rest.find('}')?)?;
     let v: Vec<f64> = inner.split(',').map(|p| p.trim().parse::<f64>().ok().filter(|f| f.is_finite())).collect::<Option<_>>()?;
-    (v.len() <= fontcraft_model::MAX_AXIS_VALUES).then_some(v)
+    (v.len() <= glyphcraft_model::MAX_AXIS_VALUES).then_some(v)
 }
 
 /// How many layers other than master layers the files cannot hold: layers without a name, the
@@ -2492,7 +2492,7 @@ fn write_kerning(font: &Font, master: &Master, version: u32) -> Dict {
     let from_ufo = ufo_get(&master.extra, METAINFO).is_some();
     let renames = kept_renames(font, master, version);
     let side = |s: &str| {
-        let s = if from_ufo { Cow::Borrowed(s) } else { fontcraft_model::ufo_side(s) };
+        let s = if from_ufo { Cow::Borrowed(s) } else { glyphcraft_model::ufo_side(s) };
         if (s.starts_with(KERN1) || s.starts_with(KERN2)) && version == 2 { file_group_name(&s, version, &renames) } else { s.into_owned() }
     };
     for f in &mk.firsts {
@@ -2548,7 +2548,7 @@ pub fn write(font: &Font) -> Result<Files> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_model::{Component, Node, NodeKind, Path, Shape, Transform};
+    use glyphcraft_model::{Component, Node, NodeKind, Path, Shape, Transform};
 
     fn s(b: &[u8]) -> &str {
         std::str::from_utf8(b).unwrap()
@@ -2753,7 +2753,7 @@ mod tests {
     fn groups_go_to_groups_plist_not_to_the_feature_code() {
         let mut font = Font::new("Groups");
         Arc::make_mut(&mut font.groups).push(Group { name: "round".into(), members: vec!["O".into(), "Q".into()] });
-        Arc::make_mut(&mut font.features).classes.push(fontcraft_model::Snippet { name: "Upper".into(), code: "A B".into(), ..Default::default() });
+        Arc::make_mut(&mut font.features).classes.push(glyphcraft_model::Snippet { name: "Upper".into(), code: "A B".into(), ..Default::default() });
         let files = write(&font).unwrap();
         assert!(s(&files[GROUPS]).contains(&format!("<key>round</key>\n{}", list(&["O", "Q"]))));
         assert_eq!(s(&files[FEATURES]), "@Upper = [ A B\n];\n");
@@ -2829,7 +2829,7 @@ mod tests {
         let k = Arc::make_mut(&mut font.kerning);
         k.rtl.set("m01", "A", "B", -10.0);
         k.vertical.set("m01", "A", "B", -5.0);
-        k.context.push(fontcraft_model::KernContext { context: "A | B".into(), values: vec![("m01".into(), 3.0)] });
+        k.context.push(glyphcraft_model::KernContext { context: "A | B".into(), values: vec![("m01".into(), 3.0)] });
         font.glyph_mut("A").unwrap().kern_groups.top = Some("top".into());
         let losses = info_losses(&font);
         for line in [
@@ -2860,7 +2860,7 @@ mod tests {
         let files = write(&font).unwrap();
         assert_eq!(
             s(&files["metainfo.plist"]),
-            "<?xml version='1.0' encoding='UTF-8'?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n  <dict>\n    <key>creator</key>\n    <string>org.fontcraft</string>\n    <key>formatVersion</key>\n    <integer>3</integer>\n  </dict>\n</plist>\n"
+            "<?xml version='1.0' encoding='UTF-8'?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n  <dict>\n    <key>creator</key>\n    <string>org.glyphcraft</string>\n    <key>formatVersion</key>\n    <integer>3</integer>\n  </dict>\n</plist>\n"
         );
         let info = s(&files["fontinfo.plist"]);
         assert!(info.contains("<key>italicAngle</key>\n    <integer>-12</integer>"), "{info}");
@@ -2885,7 +2885,7 @@ mod tests {
 
     #[test]
     fn a_font_from_another_format_gets_opentype_categories_and_a_ufo_keeps_its_own() {
-        use fontcraft_model::Anchor;
+        use glyphcraft_model::Anchor;
         let mut font = Font::new("Classes");
         let m = font.masters[0].id.clone();
         font.add_glyph("acutecomb", vec![0x301], 0.0).unwrap();
@@ -2913,9 +2913,9 @@ mod tests {
         assert_eq!(stored, [("B", "component")]);
         assert!(s(&write(&back).unwrap()["lib.plist"]).contains(classes));
         // The compiler still sees every class the map states.
-        let data = fontcraft_model::glyphdata::GlyphData::new().unwrap();
-        let rules = fontcraft_model::ufo_classes::rule_classes(&back, &m, &data);
-        let mut effective: Vec<(String, String)> = fontcraft_model::ufo_classes::stated(&back, &m, &rules).into_iter().collect();
+        let data = glyphcraft_model::glyphdata::GlyphData::new().unwrap();
+        let rules = glyphcraft_model::ufo_classes::rule_classes(&back, &m, &data);
+        let mut effective: Vec<(String, String)> = glyphcraft_model::ufo_classes::stated(&back, &m, &rules).into_iter().collect();
         effective.sort();
         let want = [("A", "base"), ("Aacute", "base"), ("B", "component"), ("acutecomb", "mark"), ("f_f", "ligature")];
         assert_eq!(effective, want.map(|(g, c)| (g.to_string(), c.to_string())));
@@ -2929,7 +2929,7 @@ mod tests {
 
     #[test]
     fn glyph_notes_colours_production_names_and_categories_travel() {
-        use fontcraft_model::ColorLabel;
+        use glyphcraft_model::ColorLabel;
         let mut font = Font::new("Meta");
         {
             let mut a = font.glyph_mut("A").unwrap();
@@ -2993,7 +2993,7 @@ mod tests {
         let font = read(&files).unwrap();
         let a = font.glyph("a").unwrap();
         assert_eq!(a.info.note, "Indented\nnote", "read as fontTools reads it");
-        assert_eq!(a.info.color, Some(fontcraft_model::ColorLabel::Rgba([1.0, 0.0, 0.0, 1.0])));
+        assert_eq!(a.info.color, Some(glyphcraft_model::ColorLabel::Rgba([1.0, 0.0, 0.0, 1.0])));
         assert_eq!(s(&write(&font).unwrap()["glyphs/a.glif"]), glif);
         // A production name map with entries for glyphs the font lacks stays as written.
         let lib = s(&files["lib.plist"]).replace(
@@ -3032,7 +3032,7 @@ mod tests {
 
     #[test]
     fn zones_stems_and_guides_reach_fontinfo_and_come_back() {
-        use fontcraft_model::{AlignmentZone, Guide, StemDef};
+        use glyphcraft_model::{AlignmentZone, Guide, StemDef};
         let mut font = Font::new("Design");
         font.stems = Arc::new(vec![StemDef { name: "stem".into(), ..Default::default() }, StemDef { horizontal: true, ..Default::default() }]);
         let m = &mut Arc::make_mut(&mut font.masters)[0];
@@ -3122,7 +3122,7 @@ mod tests {
 
     #[test]
     fn right_referenced_guides_go_to_their_place() {
-        use fontcraft_model::{Background, Guide};
+        use glyphcraft_model::{Background, Guide};
         let mut font = Font::new("Guides");
         let right = Guide { x: -74.0, angle: 90.0, orientation: Some("right".into()), ..Default::default() };
         {
@@ -3142,7 +3142,7 @@ mod tests {
 
     /// A font whose glyph `A` has, beside its master layer, the layers a `.glyphs` source has.
     fn layered() -> Font {
-        use fontcraft_model::{AxisRule, Background, Guide, Image, PaletteEntry};
+        use glyphcraft_model::{AxisRule, Background, Guide, Image, PaletteEntry};
         let mut font = Font::new("Layers");
         Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
         let mut a = font.glyph_mut("A").unwrap();
@@ -3218,7 +3218,7 @@ mod tests {
         let lost = |losses: Vec<String>| losses.iter().any(|l| l == LOST);
         let holding = |font: &Font, path: &str| {
             let mut font = font.clone();
-            let mut files = fontcraft_model::FileStore::default();
+            let mut files = glyphcraft_model::FileStore::default();
             files.0.insert(path.into(), std::sync::Arc::from(&b"png"[..]));
             font.files = std::sync::Arc::new(files);
             font
@@ -3443,8 +3443,8 @@ mod tests {
             l.shapes
                 .iter()
                 .map(|s| match s {
-                    fontcraft_model::Shape::Path(p) => format!("{} {:?}", p.closed, p.nodes.iter().map(|n| (n.x, n.y, n.kind)).collect::<Vec<_>>()),
-                    fontcraft_model::Shape::Component(c) => format!("{} {:?}", c.glyph, c.transform),
+                    glyphcraft_model::Shape::Path(p) => format!("{} {:?}", p.closed, p.nodes.iter().map(|n| (n.x, n.y, n.kind)).collect::<Vec<_>>()),
+                    glyphcraft_model::Shape::Component(c) => format!("{} {:?}", c.glyph, c.transform),
                     other => format!("{other:?}"),
                 })
                 .collect()

@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-hinting"
-description = "FontCraft hinting: typed PostScript hints and TrueType instructions, hint settings, the TrueType compiler and autohinter (L2)"
+name = "glyphcraft-hinting"
+description = "GlyphCraft hinting: typed PostScript hints and TrueType instructions, hint settings, the TrueType compiler and autohinter (L2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,11 +11,11 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-autohint.workspace = true
-fontcraft-geom.workspace = true
-fontcraft-glyphquery.workspace = true
-fontcraft-model.workspace = true
-fontcraft-ttasm.workspace = true
+glyphcraft-autohint.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-glyphquery.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-ttasm.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

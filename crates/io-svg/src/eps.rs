@@ -43,7 +43,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use fontcraft_model::{MAX_COORDINATE, Path};
+use glyphcraft_model::{MAX_COORDINATE, Path};
 
 use crate::read::{Collected, Contour, Pt, round};
 use crate::{Dropped, MAX_SVG_NODES, MAX_SVG_PATHS, Placement, SvgError};

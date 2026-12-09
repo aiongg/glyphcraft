@@ -1,11 +1,11 @@
 //! Unicode properties and production names, read from the built-in glyph database
-//! (`fontcraft-glyphdata`: the Unicode Character Database and the glyph data it is built from).
+//! (`glyphcraft-glyphdata`: the Unicode Character Database and the glyph data it is built from).
 //! Case partners follow Unicode's case mappings as the standard library carries them, the way
 //! FontBakery's `case_mapping` swaps case: only one-character results count.
 
 use std::sync::OnceLock;
 
-use fontcraft_model::glyphdata::{GeneralCategory, GlyphData};
+use glyphcraft_model::glyphdata::{GeneralCategory, GlyphData};
 
 /// The built-in glyph database, opened once. `None` when its tables cannot be read, in which
 /// case the checks that need it skip.

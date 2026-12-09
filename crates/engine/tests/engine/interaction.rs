@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::model::{Anchor, Annotation, Component, Guide, LayerSide, Path, Shape};
-use fontcraft_engine::params::{GuideScope, Params, Targets};
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_testkit::{rect, snapshot};
+use glyphcraft_engine::model::{Anchor, Annotation, Component, Guide, LayerSide, Path, Shape};
+use glyphcraft_engine::params::{GuideScope, Params, Targets};
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_testkit::{rect, snapshot};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -49,7 +49,7 @@ fn session() -> Session {
     s
 }
 
-fn targets(v: Value) -> fontcraft_engine::Result<Targets> {
+fn targets(v: Value) -> glyphcraft_engine::Result<Targets> {
     Targets::parse(&Params::new("test.cmd", &v)?)
 }
 
@@ -123,7 +123,7 @@ fn stale_and_hostile_addresses_are_errors_that_change_nothing() {
         json!({"glyph": "A", "anchors": [1]}),
         json!({"glyph": "A", "side": "middle"}),
         json!({"glyph": "A", "glyphs": ["A", "B"], "shapes": [0]}),
-        json!({"glyph": "A", "shapes": vec![0; fontcraft_engine::params::MAX_TARGETS + 1]}),
+        json!({"glyph": "A", "shapes": vec![0; glyphcraft_engine::params::MAX_TARGETS + 1]}),
     ];
     for params in bad {
         let before = snapshot(&s);

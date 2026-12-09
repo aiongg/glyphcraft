@@ -15,8 +15,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_features::{EntryKind, EntryRef, MAX_ENTRY_BYTES};
-use fontcraft_model::Features;
+use glyphcraft_features::{EntryKind, EntryRef, MAX_ENTRY_BYTES};
+use glyphcraft_model::Features;
 use regex::{Regex, RegexBuilder};
 use serde_json::{Value, json};
 

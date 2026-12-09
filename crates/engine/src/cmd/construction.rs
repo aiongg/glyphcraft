@@ -1,4 +1,4 @@
-//! Build glyphs from construction rules (M13.17), on `fontcraft_components::construction`.
+//! Build glyphs from construction rules (M13.17), on `glyphcraft_components::construction`.
 //! Rows: `font.buildFromConstructions`, `constructions.ruleGrammar`.
 //!
 //! The rules run in file order on a working copy of the font, and each built glyph is added before
@@ -16,11 +16,11 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 #[cfg(not(target_arch = "wasm32"))]
-use fontcraft_components::construction::MAX_RULES_BYTES;
-use fontcraft_components::construction::{ApplyOptions, Built, MAX_RULES, Rule, RuleFile, build_rule, construct_glyph, parse_rules};
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Font, Glyph, MAX_GLYPHS, Shape};
-use fontcraft_spacing::kerning::{Direction, KernIndex};
+use glyphcraft_components::construction::MAX_RULES_BYTES;
+use glyphcraft_components::construction::{ApplyOptions, Built, MAX_RULES, Rule, RuleFile, build_rule, construct_glyph, parse_rules};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Glyph, MAX_GLYPHS, Shape};
+use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use serde_json::{Value, json};
 
 use super::*;

@@ -3,8 +3,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Path, Shape};
 use serde_json::json;
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::glyf::Glyph;
@@ -27,7 +27,7 @@ fn point_indexes_match_the_exported_outline() {
     assert_eq!(count, 8, "the union of the squares has eight corners: {out}");
 
     let font = s.font().unwrap().clone();
-    let compiled = fontcraft_compile::compile_ttf(&font, &fontcraft_compile::Options::default()).unwrap();
+    let compiled = glyphcraft_compile::compile_ttf(&font, &glyphcraft_compile::Options::default()).unwrap();
     let file = FontRef::new(&compiled.bytes).unwrap();
     let gid = GlyphId::new(u32::try_from(compiled.glyph_order.iter().position(|n| n == "I").unwrap()).unwrap());
     let Some(Glyph::Simple(glyph)) = file.loca(None).unwrap().get_glyf(gid, &file.glyf().unwrap()).unwrap() else { panic!("I is a simple glyph") };

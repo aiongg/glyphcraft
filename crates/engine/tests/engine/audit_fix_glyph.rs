@@ -2,9 +2,9 @@
 //! steps of `audit.fix` that call them. Fixtures are built in code.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Anchor, Component, Shape};
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Anchor, Component, Shape};
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -99,9 +99,9 @@ fn path_erase_open_corners_trims_the_loop_to_one_corner_node() {
 /// path after it stays on its nodes and a corner component on that path follows it to shape 2.
 #[test]
 fn component_flatten_keeps_hints_on_the_path_after_the_component() {
-    use fontcraft_engine::model::Path;
-    use fontcraft_engine::model::corner::{self, CornerHint, CornerTarget};
-    use fontcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+    use glyphcraft_engine::model::Path;
+    use glyphcraft_engine::model::corner::{self, CornerHint, CornerTarget};
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
     let mut s = Session::with_document();
     add(&mut s, "a", rect(0.0, 0.0, 100.0, 100.0));
     run(&mut s, "glyph.newGlyph", json!({"name": "_corner.one"}));
@@ -235,7 +235,7 @@ fn audit_fix_zeroes_a_mark_width_reported_by_a_compiled_instance() {
 
 #[test]
 fn audit_fix_puts_the_shapes_of_a_master_in_the_proposed_contour_order() {
-    use fontcraft_engine::model::{Axis, Glyph, Layer, Master, Path};
+    use glyphcraft_engine::model::{Axis, Glyph, Layer, Master, Path};
     use std::sync::Arc;
     let mut s = Session::with_document();
     let small = || Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0));
@@ -318,7 +318,7 @@ fn audit_fix_last_stage_deletes_obsolete_and_redundant_kerning() {
 
 #[test]
 fn audit_fix_reverses_a_path_that_runs_the_other_way_in_a_master() {
-    use fontcraft_engine::model::{Axis, Glyph, Layer, Master, Node, NodeKind, Path};
+    use glyphcraft_engine::model::{Axis, Glyph, Layer, Master, Node, NodeKind, Path};
     use std::sync::Arc;
     let mut s = Session::with_document();
     let poly = |points: &[(f64, f64)]| Shape::Path(Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect()));
@@ -391,7 +391,7 @@ fn audit_fix_last_stage_moves_small_caps_before_ligatures() {
 
 #[test]
 fn audit_fix_last_stage_removes_the_stored_pairs_behind_tabular_kerning() {
-    use fontcraft_engine::model::{Glyph, Layer};
+    use glyphcraft_engine::model::{Glyph, Layer};
     use std::sync::Arc;
     let mut s = Session::with_document();
     let master = s.font().unwrap().masters[0].id.clone();
@@ -474,7 +474,7 @@ fn audit_fix_adds_the_anchors_marks_and_letters_lack() {
 /// alignment off is left alone.
 #[test]
 fn audit_fix_realigns_misaligned_components() {
-    use fontcraft_engine::model::Alignment;
+    use glyphcraft_engine::model::Alignment;
     let check = "check.components.misaligned";
     let place = |s: &mut Session, x: f64, alignment: Alignment, width: f64| {
         s.edit("misplace", |font| {

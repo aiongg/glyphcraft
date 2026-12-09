@@ -1,10 +1,10 @@
 //! Gzip-compressed bitmap fonts: `.pcf.gz` and `.bdf.gz`, the form X11 font folders keep them in.
 //!
-//! The stream is inflated by the gzip reader of `fontcraft-container`, with every member's CRC
+//! The stream is inflated by the gzip reader of `glyphcraft-container`, with every member's CRC
 //! and length checked and the inflated size capped by [`MAX_GUNZIPPED_BYTES`], then read as the
 //! PCF or BDF file it holds.
 
-use fontcraft_container::gzip::{self, GunzipError};
+use glyphcraft_container::gzip::{self, GunzipError};
 
 use crate::{BitmapError, BitmapFont, Import, MAX_FILE_BYTES, PcfLayout, Result};
 

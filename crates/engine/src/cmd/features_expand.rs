@@ -10,13 +10,13 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use fontcraft_compile::var::{VariableOptions, compile_variable};
-use fontcraft_compile::{DataRef, Flavour, Options};
-use fontcraft_features::tokens::{self, TokenValue};
-use fontcraft_features::{FeatureError, MasterValues, assemble};
-use fontcraft_fontinfo::target as lists;
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{Font, Shape};
+use glyphcraft_compile::var::{VariableOptions, compile_variable};
+use glyphcraft_compile::{DataRef, Flavour, Options};
+use glyphcraft_features::tokens::{self, TokenValue};
+use glyphcraft_features::{FeatureError, MasterValues, assemble};
+use glyphcraft_fontinfo::target as lists;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Shape};
 use serde_json::{Map, Value, json};
 
 use super::features_check::{CheckContext, check_context};
@@ -108,13 +108,13 @@ fn exported_code(font: &Font, cx: &CheckContext, target: &CheckTarget) -> Result
         include_check: crate::file_access::include_check(),
         ..Options::default()
     };
-    let static_code = |target: fontcraft_model::Target| -> Result<Option<String>> {
-        let with_axes = fontcraft_compile::with_instance_feature_axes(&options, font, &target);
-        Ok(fontcraft_compile::plan::plan(font, &target, Flavour::TrueType, &with_axes)?.features)
+    let static_code = |target: glyphcraft_model::Target| -> Result<Option<String>> {
+        let with_axes = glyphcraft_compile::with_instance_feature_axes(&options, font, &target);
+        Ok(glyphcraft_compile::plan::plan(font, &target, Flavour::TrueType, &with_axes)?.features)
     };
     let code = match target {
-        CheckTarget::Master(id) => static_code(fontcraft_model::Target::Master(id.clone()))?,
-        CheckTarget::Instance(index) => static_code(fontcraft_model::Target::Instance(*index))?,
+        CheckTarget::Master(id) => static_code(glyphcraft_model::Target::Master(id.clone()))?,
+        CheckTarget::Instance(index) => static_code(glyphcraft_model::Target::Instance(*index))?,
         CheckTarget::Variable => compile_variable(font, None, &options, &VariableOptions::default())?.compiled.feature_code,
     };
     Ok(code.unwrap_or_default())

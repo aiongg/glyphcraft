@@ -5,7 +5,7 @@
 //! `io::save` calls before every format's writer).
 //!
 //! No nesting: a linked file's own Import Font is ignored with a warning. At most
-//! [`fontcraft_fontinfo::MAX_IMPORT_FONT`] and [`fontcraft_fontinfo::MAX_IMPORT_MASTER`]
+//! [`glyphcraft_fontinfo::MAX_IMPORT_FONT`] and [`glyphcraft_fontinfo::MAX_IMPORT_MASTER`]
 //! parameters; each file within the readers' input limit. A missing file is a warning, not an
 //! error. In the browser there are no files to read: the parameters are kept and warned about.
 //!
@@ -26,7 +26,7 @@
 //! Outlines and metrics are taken as the file holds them: a file with other units per em than the
 //! font is not scaled, and a warning says so.
 //!
-//! Marks: [`fontcraft_model::fc_keys::LINKED_SOURCE`] in the user data of each linked glyph and
+//! Marks: [`glyphcraft_model::fc_keys::LINKED_SOURCE`] in the user data of each linked glyph and
 //! master, holding the parameter's path. A layer belongs to a linked master by its master id.
 //!
 //! Rows: `Import Font`, `Import Master` (M7.12).
@@ -36,10 +36,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use fontcraft_fontinfo::{MAX_IMPORT_FONT, MAX_IMPORT_MASTER, MAX_MASTERS};
-use fontcraft_model::fc_keys::LINKED_SOURCE;
-use fontcraft_model::plist::{Str, Value};
-use fontcraft_model::{Font, Glyph, Layer, MAX_GLYPHS, UserData};
+use glyphcraft_fontinfo::{MAX_IMPORT_FONT, MAX_IMPORT_MASTER, MAX_MASTERS};
+use glyphcraft_model::fc_keys::LINKED_SOURCE;
+use glyphcraft_model::plist::{Str, Value};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_GLYPHS, UserData};
 
 use crate::Result;
 
@@ -437,7 +437,7 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_model::Param;
+    use glyphcraft_model::Param;
 
     fn font_with(names: &[&str]) -> Font {
         let mut f = Font::new("Host");
@@ -487,10 +487,10 @@ mod tests {
 
     #[test]
     fn values_are_read_in_both_forms() {
-        let mut d = fontcraft_model::plist::Dict::new();
+        let mut d = glyphcraft_model::plist::Dict::new();
         d.insert("Path", Value::String(Str::new("files/Linked.glyphs")));
         assert_eq!(font_path(&Value::Dict(d.clone())), Some("files/Linked.glyphs"));
-        assert_eq!(font_path(&Value::Dict(fontcraft_model::plist::Dict::new())), None, "an empty dictionary names no file");
+        assert_eq!(font_path(&Value::Dict(glyphcraft_model::plist::Dict::new())), None, "an empty dictionary names no file");
         assert_eq!(master_ref(&Value::String(Str::new("B.glyphs;Bold"))), Some(("B.glyphs", Some("Bold"))));
         d.insert("Master", Value::String(Str::new("m02")));
         assert_eq!(master_ref(&Value::Dict(d)), Some(("files/Linked.glyphs", Some("m02"))));

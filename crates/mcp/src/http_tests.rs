@@ -399,12 +399,12 @@ fn a_session_hears_of_a_change_by_another_with_its_next_reply() {
     let open = || post_raw(addr, "", initialize.as_bytes()).header("mcp-session-id").unwrap().to_string();
     let (one, two) = (open(), open());
     let post = |session: &str, message: Value| post_raw(addr, &format!("Mcp-Session-Id: {session}\r\n"), message.to_string().as_bytes());
-    post(&one, json!({"jsonrpc": "2.0", "id": 2, "method": "resources/subscribe", "params": {"uri": "fontcraft://glyph/A"}}));
+    post(&one, json!({"jsonrpc": "2.0", "id": 2, "method": "resources/subscribe", "params": {"uri": "glyphcraft://glyph/A"}}));
     let draw = json!({"command": "path.addRectangle", "params": {"glyph": "A", "x": 0, "y": 0, "width": 10, "height": 10}});
     let changed = post(&two, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "run_command", "arguments": draw}}));
     assert_eq!(changed.json()["result"]["isError"], false, "the other session has no subscription: {}", changed.body);
     let ping = json!({"jsonrpc": "2.0", "id": 3, "method": "ping"});
     let told = post(&one, ping.clone());
-    assert!(told.body.contains("notifications/resources/updated") && told.body.contains("fontcraft://glyph/A"), "{}", told.body);
+    assert!(told.body.contains("notifications/resources/updated") && told.body.contains("glyphcraft://glyph/A"), "{}", told.body);
     assert_eq!(post(&one, ping).json()["result"], json!({}), "once");
 }

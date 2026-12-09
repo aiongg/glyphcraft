@@ -1,4 +1,4 @@
-"""Cross-check fontcraft-container against fontTools' WOFF and WOFF2 writers and readers. Run
+"""Cross-check glyphcraft-container against fontTools' WOFF and WOFF2 writers and readers. Run
 locally; not part of the gate.
 
 For every TTF and OTF under corpus/ (or the fonts named), the Rust example `wrap` writes a WOFF,
@@ -135,7 +135,7 @@ def unwrapped_tables(data):
 
 def run_example(name, out, files):
     run = subprocess.run(
-        ["cargo", "run", "-q", "-p", "fontcraft-container", "--example", name, "--", str(out)] + [str(p) for p in files],
+        ["cargo", "run", "-q", "-p", "glyphcraft-container", "--example", name, "--", str(out)] + [str(p) for p in files],
         cwd=REPO,
         capture_output=True,
         text=True,

@@ -4,9 +4,9 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_compile::{Flavour, Options, compile};
-use fontcraft_io_ufo::Files;
-use fontcraft_model::{PaletteEntry, Shape};
+use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_io_ufo::Files;
+use glyphcraft_model::{PaletteEntry, Shape};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
 
@@ -75,7 +75,7 @@ fn ufo_with(colours: [[f64; 4]; 4]) -> Files {
 
 #[test]
 fn a_ufo_colour_layer_list_exports_colr_and_cpal_as_the_lib_says() {
-    let font = fontcraft_io_ufo::ufo::read(&ufo()).unwrap();
+    let font = glyphcraft_io_ufo::ufo::read(&ufo()).unwrap();
     let a = font.glyph("a").unwrap();
     let layers: Vec<(String, Option<PaletteEntry>)> = a
         .layers
@@ -127,8 +127,8 @@ fn cpal_palettes(f: &FontRef) -> Vec<Vec<(u8, u8, u8, u8)>> {
 fn palette_colours_with_four_decimals_open_as_color_palettes_and_export_cpal() {
     // Four-place components, as a decompiled font's version 4 palettes are written (128 → 0.502):
     // the lib key is typed as the font's Color Palettes rather than kept as user data.
-    let font =
-        fontcraft_io_ufo::ufo::read(&ufo_with([[0.502, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 0.502], [0.0, 0.2, 0.0, 1.0], [1.0, 1.0, 0.0, 1.0]])).unwrap();
+    let font = glyphcraft_io_ufo::ufo::read(&ufo_with([[0.502, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 0.502], [0.0, 0.2, 0.0, 1.0], [1.0, 1.0, 0.0, 1.0]]))
+        .unwrap();
     assert!(font.info.params.get("Color Palettes").is_some(), "{:?}", font.masters[0].user_data);
     assert!(font.masters[0].user_data.get("com.github.googlei18n.ufo2ft.colorPalettes").is_none());
     let out = compile(&font, &font.default_target().unwrap(), Flavour::TrueType, &Options::default()).unwrap();
@@ -164,7 +164,7 @@ fn a_ufo_colour_layer_paint_exports_colr_version_1_with_the_ufo_s_layer_glyphs()
     assert!(lib.contains(&pairs));
     files.insert("lib.plist".into(), lib.replace(&pairs, &paint).into_bytes());
 
-    let font = fontcraft_io_ufo::ufo::read(&files).unwrap();
+    let font = glyphcraft_io_ufo::ufo::read(&files).unwrap();
     let a = font.glyph("a").unwrap();
     let full: Vec<&str> = a
         .layers

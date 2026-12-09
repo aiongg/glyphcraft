@@ -5,7 +5,7 @@
 //! own `id`, `name` and parameters, and rewrite [`filter`]. `abi.rs` stays as it is.
 //!
 //! Input: `{"glyph", "unicodes", "layer", "metrics", "selection"?}`, where `layer` is the layer
-//! in FontCraft's native layer form. Output: `{"shapes", "anchors"?, "width"?, "log"?}`, or
+//! in GlyphCraft's native layer form. Output: `{"shapes", "anchors"?, "width"?, "log"?}`, or
 //! `{"error": "…"}`. The shapes replace the layer's shapes, so every shape the module does not
 //! change must be returned as it came. `docs/plugins.md` describes both in full.
 
@@ -54,7 +54,7 @@ fn filter(input: &[u8], params: &[u8]) -> Result<Value, String> {
         {
             shift_component(component, dx, dy);
         }
-        // Images and shapes FontCraft keeps as read are returned unchanged.
+        // Images and shapes GlyphCraft keeps as read are returned unchanged.
     }
 
     let mut output = json!({

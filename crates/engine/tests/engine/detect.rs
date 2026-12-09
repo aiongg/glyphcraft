@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Alignment, Anchor, Component, Font, Glyph, Layer, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Glyph, Layer, Node, NodeKind, Path, Shape, Transform};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -155,7 +155,7 @@ fn detect_component_replaces_the_chosen_paths_with_the_glyph_they_repeat() {
 /// stem hint; the stem on the acute's nodes is unlinked at its places.
 #[test]
 fn detect_component_keeps_stem_hints_on_their_nodes() {
-    use fontcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
     let mut s = flattened();
     let node = |path, n| Edge::Node(NodeRef::new(path, n));
     s.edit("stems", |f| {
@@ -492,7 +492,7 @@ fn detect_composites_keeps_undecomposed_letters_and_stacked_marks_as_parts() {
     assert_eq!(parts(&s, "iotapsilivaria"), vec![part("idotless", 0.0, 0.0), part("psilivaria", 40.0, 200.0)]);
 }
 
-fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut fontcraft_io_glyphs::Files) {
+fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut glyphcraft_io_glyphs::Files) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -506,7 +506,7 @@ fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut fontcraft_
 /// `docs/plans/M13.md` § 5: Inter Roman's Regular exported as OTF (which flattens every
 /// composite) and opened again; Detect Composites at tolerance 0.5 and 1 rebuilds the source's
 /// composites made only of unscaled, unrotated components, with the same base glyphs.
-/// `cargo test --release -p fontcraft-engine --test engine detect:: -- --ignored --nocapture`.
+/// `cargo test --release -p glyphcraft-engine --test engine detect:: -- --ignored --nocapture`.
 #[test]
 #[ignore = "corpus measure"]
 fn composite_recovery_on_inter() {
@@ -514,9 +514,9 @@ fn composite_recovery_on_inter() {
     if !dir.is_dir() {
         return;
     }
-    let mut files = fontcraft_io_glyphs::Files::new();
+    let mut files = glyphcraft_io_glyphs::Files::new();
     read_tree(&dir, &dir, &mut files);
-    let source = fontcraft_io_glyphs::read_package(&files).unwrap();
+    let source = glyphcraft_io_glyphs::read_package(&files).unwrap();
     let master = source.masters.iter().find(|m| m.name == "Regular").unwrap().id.clone();
     // Each composite of the source to look for: its name and its base glyphs, sorted.
     let mut wanted: Vec<(String, Vec<String>)> = Vec::new();
@@ -537,7 +537,7 @@ fn composite_recovery_on_inter() {
             wanted.push((g.name.clone(), bases));
         }
     }
-    let out = std::env::temp_dir().join(format!("fontcraft-recovery-{}", std::process::id()));
+    let out = std::env::temp_dir().join(format!("glyphcraft-recovery-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let otf = out.join("Inter-Regular.otf");
     let mut s = Session::new();

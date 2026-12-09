@@ -15,20 +15,20 @@
 //! nowhere, each diagnostic in code a parameter added or replaced naming that parameter.
 //!
 //! Limits: a draft holds at most [`MAX_DRAFT_BYTES`], the most one entry may hold; the compiler caps the rules it
-//! generates and the diagnostics it reports (`fontcraft_fea` limits), so the work grows at most with the font's code
+//! generates and the diagnostics it reports (`glyphcraft_fea` limits), so the work grows at most with the font's code
 //! plus one capped entry.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fontcraft_fea::{CompileRequest, GlyphOrder};
-use fontcraft_features::EntryKind;
-use fontcraft_features::params::{ADD_CLASS, ADD_FEATURE, ADD_PREFIX, REPLACE_CLASS, REPLACE_FEATURE, REPLACE_PREFIX, apply_instance_params};
-use fontcraft_features::{EntryDiagnostic, FeatureError, MAX_ENTRY_BYTES, MasterValues};
-use fontcraft_fontinfo::target;
-use fontcraft_model::Font;
-use fontcraft_model::glyphdata::GlyphData;
+use glyphcraft_fea::{CompileRequest, GlyphOrder};
+use glyphcraft_features::EntryKind;
+use glyphcraft_features::params::{ADD_CLASS, ADD_FEATURE, ADD_PREFIX, REPLACE_CLASS, REPLACE_FEATURE, REPLACE_PREFIX, apply_instance_params};
+use glyphcraft_features::{EntryDiagnostic, FeatureError, MAX_ENTRY_BYTES, MasterValues};
+use glyphcraft_fontinfo::target;
+use glyphcraft_model::Font;
+use glyphcraft_model::glyphdata::GlyphData;
 use serde_json::{Value, json};
 
 use super::features_compile::{
@@ -106,7 +106,7 @@ pub fn check_font(font: &Font, cx: &CheckContext, raw: &Value) -> Result<Value> 
         Err(other) => vec![request_diagnostic(other.to_string())],
         Ok(Prepared { map, files, .. }) => match GlyphOrder::new(glyph_order(font)) {
             Err(d) => vec![EntryDiagnostic { place: None, diagnostic: d }],
-            Ok(order) => match fontcraft_fea::compile(&CompileRequest::new(&files, &order)) {
+            Ok(order) => match glyphcraft_fea::compile(&CompileRequest::new(&files, &order)) {
                 Ok(compiled) => compiled.warnings.into_iter().map(|d| map.map(d)).collect(),
                 Err(found) => found.into_iter().map(|d| map.map(d)).collect(),
             },
@@ -136,7 +136,7 @@ const CODE_PARAMS: [(&str, EntryKind); 6] = [
 /// The compiled diagnostics of `features` (the font's entries as one export would hold them) for `master`.
 pub(super) fn compile_entries(
     font: &Font,
-    features: &fontcraft_model::Features,
+    features: &glyphcraft_model::Features,
     master: &str,
     cx: &CheckContext,
     values: &MasterValues,
@@ -148,7 +148,7 @@ pub(super) fn compile_entries(
         Err(other) => vec![request_diagnostic(other.to_string())],
         Ok(Prepared { map, files, .. }) => match GlyphOrder::new(glyph_order(font)) {
             Err(d) => vec![EntryDiagnostic { place: None, diagnostic: d }],
-            Ok(order) => match fontcraft_fea::compile(&CompileRequest::new(&files, &order)) {
+            Ok(order) => match glyphcraft_fea::compile(&CompileRequest::new(&files, &order)) {
                 Ok(compiled) => compiled.warnings.into_iter().map(|d| map.map(d)).collect(),
                 Err(found) => found.into_iter().map(|d| map.map(d)).collect(),
             },
@@ -182,7 +182,7 @@ pub fn compile_instance(font: &Font, cx: &CheckContext, raw: &Value) -> Result<V
         if param.disabled {
             continue;
         }
-        match apply_instance_params(&features, &fontcraft_model::Params(vec![param.clone()])) {
+        match apply_instance_params(&features, &glyphcraft_model::Params(vec![param.clone()])) {
             Ok(next) => features = next,
             Err(e) => {
                 refused.push(json!({ "param": { "name": param.name, "index": index }, "message": e.to_string() }));

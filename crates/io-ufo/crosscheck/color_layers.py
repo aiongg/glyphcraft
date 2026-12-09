@@ -1,14 +1,14 @@
-"""Cross-check FontCraft's UFO colour layer list against glyphsLib (M11.5c). Run locally; not part
+"""Cross-check GlyphCraft's UFO colour layer list against glyphsLib (M11.5c). Run locally; not part
 of the gate.
 
 For every corpus Glyphs source with full-colour layers, glyphsLib's `to_ufos(minimal=True)` (the
-UFOs fontmake compiles) and `fontcraft-cli convert` each write UFOs. Per master, the script
+UFOs fontmake compiles) and `glyphcraft-cli convert` each write UFOs. Per master, the script
 compares the glyph entries of `com.github.googlei18n.ufo2ft.colorLayers` that are paints (numbers
 to six significant digits), `com.github.googlei18n.ufo2ft.colorPalettes`, and the outlines of the
 layer glyphs the entries name. Palette-only entries (`[[glyph, index], ...]`) are not compared:
-FontCraft writes palette layers in the `colorLayerMapping` form glyphsLib's full UFOs use.
+GlyphCraft writes palette layers in the `colorLayerMapping` form glyphsLib's full UFOs use.
 
-Then each glyphsLib UFO goes through FontCraft and back (`convert IN.ufo OUT.ufo`); the script
+Then each glyphsLib UFO goes through GlyphCraft and back (`convert IN.ufo OUT.ufo`); the script
 checks that the list, the palettes and the layer glyphs come back as they were and that no layer
 glyph is lost or added.
 
@@ -16,7 +16,7 @@ Usage (with the fontmake tool environment's Python, which has glyphsLib and ufoL
 
     python -I crates/io-ufo/crosscheck/color_layers.py OUT_DIR [--cli PATH] [SOURCE.glyphs ...]
 
-With no sources it uses the corpus colour sources. `--cli` defaults to target/release/fontcraft-cli.
+With no sources it uses the corpus colour sources. `--cli` defaults to target/release/glyphcraft-cli.
 """
 
 import math
@@ -100,7 +100,7 @@ def compare(want, got):
     return out
 
 
-def fontcraft_ufos(path):
+def glyphcraft_ufos(path):
     if path.suffix == ".ufo":
         return [ufoLib2.Font.open(path)]
     doc = DesignSpaceDocument.fromfile(path)
@@ -112,7 +112,7 @@ def main():
     if not args:
         sys.exit(__doc__)
     out = Path(args.pop(0))
-    cli = REPO / "target/release/fontcraft-cli"
+    cli = REPO / "target/release/glyphcraft-cli"
     if args[:1] == ["--cli"]:
         cli = Path(args[1])
         args = args[2:]
@@ -125,20 +125,20 @@ def main():
             continue
         totals["sources"] += 1
         stem = src.stem
-        target = out / "fontcraft" / (stem + (".ufo" if len(ref) == 1 else ".designspace"))
+        target = out / "glyphcraft" / (stem + (".ufo" if len(ref) == 1 else ".designspace"))
         target.parent.mkdir(parents=True, exist_ok=True)
         run = subprocess.run([str(cli), "convert", str(src), str(target)], capture_output=True, text=True)
         if run.returncode != 0:
             totals["failed"] += 1
             print(f"{stem}: convert failed: {run.stderr.strip()[:300]}")
             continue
-        ours = fontcraft_ufos(target)
+        ours = glyphcraft_ufos(target)
         lines = [f"master {i}: {line}" for i, (r, o) in enumerate(zip(ref, ours)) for line in compare(r, o)]
         totals["different" if lines else "equal"] += 1
         print(f"{stem}: {'equal to glyphsLib' if not lines else 'differs from glyphsLib'}")
         for line in lines[:12]:
             print("   ", line)
-        # glyphsLib's UFOs through FontCraft and back.
+        # glyphsLib's UFOs through GlyphCraft and back.
         rt_lines = []
         for i, r in enumerate(ref):
             ufo_in = out / "glyphslib" / f"{stem}-{i}.ufo"

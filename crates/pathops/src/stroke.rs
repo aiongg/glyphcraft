@@ -23,7 +23,7 @@
 
 use std::f64::consts::PI;
 
-use fontcraft_geom::{Affine, BezPath, CubicBez, Line, ParamCurve, PathEl, Point, Shape, Vec2};
+use glyphcraft_geom::{Affine, BezPath, CubicBez, Line, ParamCurve, PathEl, Point, Shape, Vec2};
 use kurbo::{ParamCurveArclen, PathSeg};
 
 pub use crate::stroker::MITER_LIMIT;
@@ -309,7 +309,7 @@ fn subpaths(path: &BezPath) -> Result<Vec<Subpath>, PathOpError> {
                 continue;
             }
             PathEl::LineTo(p) => PathSeg::Line(Line::new(last, p)),
-            PathEl::QuadTo(a, p) => PathSeg::Quad(fontcraft_geom::QuadBez::new(last, a, p)),
+            PathEl::QuadTo(a, p) => PathSeg::Quad(glyphcraft_geom::QuadBez::new(last, a, p)),
             PathEl::CurveTo(a, b, p) => PathSeg::Cubic(CubicBez::new(last, a, b, p)),
             PathEl::ClosePath => {
                 if let Some(mut sub) = current.take() {

@@ -20,7 +20,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_model::{Font, Transform};
+use glyphcraft_model::{Font, Transform};
 
 use crate::MAX_STRIKES;
 use crate::export::{Problem, ProblemKind};
@@ -191,7 +191,7 @@ fn same_ratio((_, w1, h1): (u16, u32, u32), (_, w2, h2): (u16, u32, u32)) -> boo
 mod tests {
     use std::collections::HashMap;
 
-    use fontcraft_model::{Font, Image, Layer, LayerAttrs, Transform};
+    use glyphcraft_model::{Font, Image, Layer, LayerAttrs, Transform};
 
     use super::*;
     use crate::layers::with_kind;

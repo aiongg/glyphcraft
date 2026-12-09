@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_model::{MAX_COORDINATE, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, MAX_UNICODES, Node, NodeKind, Path};
+use glyphcraft_model::{MAX_COORDINATE, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, MAX_UNICODES, Node, NodeKind, Path};
 
 use crate::header::{RawFont, short, skip_a85, skip_instructions, skip_to};
 use crate::lines::{self, Lines, Tok};

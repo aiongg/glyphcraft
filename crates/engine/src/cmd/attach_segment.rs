@@ -1,7 +1,7 @@
 //! Segment components (`segmentComponent.*`) and brushes (`brush.*`): attach a segment glyph or
 //! a brush glyph to path segments, decompose them and swap their glyph.
 //!
-//! Each is a `Segment` or `Brush` hint on the layer (`fontcraft_model::attach`) that names the
+//! Each is a `Segment` or `Brush` hint on the layer (`glyphcraft_model::attach`) that names the
 //! on-curve node ending its host segment; outline resolution bends the glyph along that segment.
 //! Commands address them by their position in the layer's hint list (`segmentComponents` or
 //! `brushes: [indices]`), segments by the node that ends them and nodes in the model's order
@@ -9,9 +9,9 @@
 //! order, start node last, as a corner's does. They live on the foreground only. An edit keeps
 //! every other key of the stored hint and its spelling.
 
-use fontcraft_model::attach::{self, Attachment, BRUSH_PREFIX, SEGMENT_PREFIX, SegmentHint};
-use fontcraft_model::plist::{Str, Value as Plist};
-use fontcraft_model::{Font, Hint, Layer, LayerSide, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
+use glyphcraft_model::attach::{self, Attachment, BRUSH_PREFIX, SEGMENT_PREFIX, SegmentHint};
+use glyphcraft_model::plist::{Str, Value as Plist};
+use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
 use serde_json::{Value, json};
 
 use super::corner::{file_index, set_entry};

@@ -64,7 +64,7 @@ impl Generator for Cpsp {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{Features, Snippet};
+    use glyphcraft_model::{Features, Snippet};
 
     use super::*;
     use crate::auto::AutoGlyph;

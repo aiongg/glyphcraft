@@ -17,7 +17,7 @@
 
 use std::collections::HashSet;
 
-use fontcraft_model::strike::MAX_STRIKE_COORDINATE;
+use glyphcraft_model::strike::MAX_STRIKE_COORDINATE;
 use serde_json::{Value, json};
 
 /// Largest pixel position either way a stroke takes; further positions are clamped to it. A bitmap is at most 1,024

@@ -1,7 +1,7 @@
 //! `GSUB`, `GPOS` and `GDEF` compared lookup by lookup (M8.7).
 //!
-//! Each font's table is decompiled to feature code by `fontcraft_tables::fea_write` (glyphs by
-//! name, the reference's glyphs under FontCraft's names where the two name a glyph differently)
+//! Each font's table is decompiled to feature code by `glyphcraft_tables::fea_write` (glyphs by
+//! name, the reference's glyphs under GlyphCraft's names where the two name a glyph differently)
 //! and split into its parts: the lines outside lookups and features (language systems, the
 //! `table GDEF` block), each lookup with the `markClass` statements written before it, and the
 //! feature blocks. A lookup's name carries its index in the lookup list; names are replaced by
@@ -12,15 +12,15 @@
 //! differently. Otherwise each part that differs is one difference, keyed by the part (`lookup
 //! 3`, `features`, `outside lookups`), with the first line found on one side only.
 //!
-//! The glyphs a reference makes of alternate layers (`*.BRACKET.*`) and FontCraft's static font does
+//! The glyphs a reference makes of alternate layers (`*.BRACKET.*`) and GlyphCraft's static font does
 //! not have (`alternateLayer.staticExport`) leave the reference's classes, and in `GPOS` and `GDEF` its
 //! rules about them alone, before the comparison. Where that takes something away, it is one
 //! difference of its own, [`ALTERNATE_GLYPHS`], so that the rest of the table is still compared.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_tables::fea_write::{DecompileOptions, decompile};
-use fontcraft_tables::sfnt::read;
+use glyphcraft_tables::fea_write::{DecompileOptions, decompile};
+use glyphcraft_tables::sfnt::read;
 
 use crate::Difference;
 
@@ -208,8 +208,8 @@ fn part(key: String, a: &[String], b: &[String], out: &mut Vec<Difference>) {
 }
 
 /// The differences between the two fonts' table `tag`, lookup by lookup. `rename` maps the
-/// reference's glyph names to FontCraft's; `alternates` are the reference's alternate-layer glyphs
-/// that FontCraft's font does not have. An empty list means equivalent.
+/// reference's glyph names to GlyphCraft's; `alternates` are the reference's alternate-layer glyphs
+/// that GlyphCraft's font does not have. An empty list means equivalent.
 pub(crate) fn compare(
     tag: &str,
     ours: &[u8],
@@ -217,7 +217,7 @@ pub(crate) fn compare(
     rename: &BTreeMap<String, String>,
     alternates: &BTreeSet<String>,
 ) -> Result<Vec<Difference>, String> {
-    let a = parts(&text(ours, tag, &BTreeMap::new()).map_err(|e| format!("FontCraft's {tag}: {e}"))?);
+    let a = parts(&text(ours, tag, &BTreeMap::new()).map_err(|e| format!("GlyphCraft's {tag}: {e}"))?);
     let b = text(theirs, tag, rename).map_err(|e| format!("the reference's {tag}: {e}"))?;
     let mut out = Vec::new();
     let b = if alternates.is_empty() {

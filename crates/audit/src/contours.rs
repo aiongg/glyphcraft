@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use fontcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
-use fontcraft_model::{NodeKind, Shape};
+use glyphcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
+use glyphcraft_model::{NodeKind, Shape};
 
 use crate::contour::{Bez, MAX_NESTING_CONTOURS, ZERO_AREA_TOLERANCE, cross, nesting, overlaps, polylines_cross, proper_cross, regions};
 use crate::{CurveType, Hit, LayerInput, MAX_LAYER_NODES, Nth, Params, Severity, Sink, Threshold, num};
@@ -214,7 +214,7 @@ fn is_space_codepoint(u: u32) -> bool {
 
 /// Is the glyph a space: mapped from a space code point, or named like one (`space`,
 /// `nbspace`, `uni00A0`, with any suffix)?
-fn is_space(glyph: &fontcraft_model::Glyph) -> bool {
+fn is_space(glyph: &glyphcraft_model::Glyph) -> bool {
     if glyph.unicodes.iter().any(|u| is_space_codepoint(*u)) {
         return true;
     }

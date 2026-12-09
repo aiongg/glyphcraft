@@ -3,8 +3,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_testkit::snapshot;
+use glyphcraft_engine::Session;
+use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -187,7 +187,7 @@ fn rotating_an_arrow_by_drag_is_one_undo_step() {
 
 #[test]
 fn annotations_survive_saving_in_both_glyphs_versions() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-annotations-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-annotations-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let list = |s: &mut Session, side: &str| run(s, "annotation.list", json!({"glyph": "A", "side": side}))["annotations"].clone();
     // A new session per version: a document saved in one version is not converted to the other.

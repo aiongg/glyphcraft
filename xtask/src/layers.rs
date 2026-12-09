@@ -18,7 +18,7 @@ pub enum Class {
     Exempt,
 }
 
-/// The layering table. Names are package names without the `fontcraft-` prefix. **Register every
+/// The layering table. Names are package names without the `glyphcraft-` prefix. **Register every
 /// new crate here** (append; `cargo xtask layers` fails on an unknown crate). Planned crates and
 /// their layers are listed in docs/architecture.md.
 pub const TABLE: &[(&str, Class)] = &[
@@ -66,7 +66,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("mcp", Class::Layer(6)),
     ("testkit", Class::Testkit),
     // L7: apps and tooling
-    ("fontcraft", Class::Exempt),
+    ("glyphcraft", Class::Exempt),
     ("cli", Class::Exempt),
     ("web", Class::Exempt),
     ("xtask", Class::Exempt),
@@ -106,7 +106,7 @@ pub const UI_MIN_LAYER: u8 = 6;
 const TESTKIT_LAYER: u8 = 6;
 
 pub fn short_name(pkg: &str) -> &str {
-    pkg.strip_prefix("fontcraft-").unwrap_or(pkg)
+    pkg.strip_prefix("glyphcraft-").unwrap_or(pkg)
 }
 
 pub fn classify(pkg: &str) -> Option<Class> {
@@ -291,12 +291,12 @@ mod tests {
     #[test]
     fn downward_dependencies_pass() {
         let crates = [
-            krate("fontcraft-geom", &[("kurbo", DepKind::Normal, false)]),
-            krate("fontcraft-model", &[("fontcraft-geom", DepKind::Normal, true)]),
-            krate("fontcraft-engine", &[("fontcraft-model", DepKind::Normal, true), ("fontcraft-testkit", DepKind::Dev, true)]),
-            krate("fontcraft-testkit", &[("fontcraft-engine", DepKind::Normal, true)]),
-            krate("fontcraft-ui", &[("fontcraft-engine", DepKind::Normal, true), ("egui", DepKind::Normal, false)]),
-            krate("fontcraft", &[("fontcraft-ui", DepKind::Normal, true), ("eframe", DepKind::Normal, false)]),
+            krate("glyphcraft-geom", &[("kurbo", DepKind::Normal, false)]),
+            krate("glyphcraft-model", &[("glyphcraft-geom", DepKind::Normal, true)]),
+            krate("glyphcraft-engine", &[("glyphcraft-model", DepKind::Normal, true), ("glyphcraft-testkit", DepKind::Dev, true)]),
+            krate("glyphcraft-testkit", &[("glyphcraft-engine", DepKind::Normal, true)]),
+            krate("glyphcraft-ui", &[("glyphcraft-engine", DepKind::Normal, true), ("egui", DepKind::Normal, false)]),
+            krate("glyphcraft", &[("glyphcraft-ui", DepKind::Normal, true), ("eframe", DepKind::Normal, false)]),
         ];
         assert_eq!(check(&crates), vec![]);
     }
@@ -304,42 +304,48 @@ mod tests {
     #[test]
     fn violations_are_found() {
         let crates = [
-            krate("fontcraft-model", &[("fontcraft-engine", DepKind::Normal, true)]),
-            krate("fontcraft-compile", &[("fontcraft-format", DepKind::Normal, true)]),
-            krate("fontcraft-engine", &[("egui", DepKind::Normal, false), ("fontcraft-testkit", DepKind::Normal, true)]),
-            krate("fontcraft-new", &[]),
-            krate("fontcraft-mcp", &[("fontcraft-ui", DepKind::Normal, true)]),
-            krate("fontcraft-format", &[("fontcraft-cli", DepKind::Normal, true)]),
+            krate("glyphcraft-model", &[("glyphcraft-engine", DepKind::Normal, true)]),
+            krate("glyphcraft-compile", &[("glyphcraft-format", DepKind::Normal, true)]),
+            krate("glyphcraft-engine", &[("egui", DepKind::Normal, false), ("glyphcraft-testkit", DepKind::Normal, true)]),
+            krate("glyphcraft-new", &[]),
+            krate("glyphcraft-mcp", &[("glyphcraft-ui", DepKind::Normal, true)]),
+            krate("glyphcraft-format", &[("glyphcraft-cli", DepKind::Normal, true)]),
             krate(
-                "fontcraft-compile",
+                "glyphcraft-compile",
                 &[("egui-winit", DepKind::Normal, false), ("epaint", DepKind::Build, false), ("accesskit_winit", DepKind::Normal, false)],
             ),
-            krate("fontcraft-testkit", &[("egui", DepKind::Normal, false)]),
+            krate("glyphcraft-testkit", &[("egui", DepKind::Normal, false)]),
         ];
         let v = check(&crates);
         assert!(v.contains(&Violation::Upward {
-            krate: "fontcraft-model".into(),
-            dep: "fontcraft-engine".into(),
+            krate: "glyphcraft-model".into(),
+            dep: "glyphcraft-engine".into(),
             from: 1,
             to: 5,
             kind: DepKind::Normal
         }));
         assert!(v.contains(&Violation::Upward {
-            krate: "fontcraft-compile".into(),
-            dep: "fontcraft-format".into(),
+            krate: "glyphcraft-compile".into(),
+            dep: "glyphcraft-format".into(),
             from: 3,
             to: 3,
             kind: DepKind::Normal
         }));
-        assert!(v.contains(&Violation::UiBelowUiLayer { krate: "fontcraft-engine".into(), dep: "egui".into(), layer: 5 }));
-        assert!(v.contains(&Violation::TestkitAsNormalDep { krate: "fontcraft-engine".into() }));
-        assert!(v.contains(&Violation::Unregistered { krate: "fontcraft-new".into() }));
-        assert!(v.contains(&Violation::Upward { krate: "fontcraft-mcp".into(), dep: "fontcraft-ui".into(), from: 6, to: 6, kind: DepKind::Normal }));
-        assert!(v.iter().any(|x| matches!(x, Violation::Upward { krate, to: 7, .. } if krate == "fontcraft-format")));
+        assert!(v.contains(&Violation::UiBelowUiLayer { krate: "glyphcraft-engine".into(), dep: "egui".into(), layer: 5 }));
+        assert!(v.contains(&Violation::TestkitAsNormalDep { krate: "glyphcraft-engine".into() }));
+        assert!(v.contains(&Violation::Unregistered { krate: "glyphcraft-new".into() }));
+        assert!(v.contains(&Violation::Upward {
+            krate: "glyphcraft-mcp".into(),
+            dep: "glyphcraft-ui".into(),
+            from: 6,
+            to: 6,
+            kind: DepKind::Normal
+        }));
+        assert!(v.iter().any(|x| matches!(x, Violation::Upward { krate, to: 7, .. } if krate == "glyphcraft-format")));
         for dep in ["egui-winit", "epaint", "accesskit_winit"] {
-            assert!(v.contains(&Violation::UiBelowUiLayer { krate: "fontcraft-compile".into(), dep: dep.into(), layer: 3 }), "{dep}");
+            assert!(v.contains(&Violation::UiBelowUiLayer { krate: "glyphcraft-compile".into(), dep: dep.into(), layer: 3 }), "{dep}");
         }
-        assert!(v.iter().any(|x| matches!(x, Violation::UiBelowUiLayer { krate, .. } if krate == "fontcraft-testkit")));
+        assert!(v.iter().any(|x| matches!(x, Violation::UiBelowUiLayer { krate, .. } if krate == "glyphcraft-testkit")));
         assert_eq!(v.len(), 11);
     }
 }

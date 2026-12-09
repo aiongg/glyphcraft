@@ -12,7 +12,7 @@ Two things meet here and both are requirements:
   after it, the tools in a toolbar, an inspector area under the canvas, a sidebar on the right.
 - **Visual language follows the sibling Crafting Apps**: their dark medium theme by default with
   four brightness levels, flat panels, small radii, the app bar doubling as the title bar on
-  Windows and Linux, a hint line, a command palette. A user with VectorCraft open beside FontCraft
+  Windows and Linux, a hint line, a command palette. A user with VectorCraft open beside GlyphCraft
   should see one family of apps.
 
 Nothing is traced or measured from a reference's pixels beyond layout proportions; icons and

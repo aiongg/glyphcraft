@@ -2,7 +2,7 @@
 //! Plan: `docs/plans/M13.md` § 3 (decision D8, running and recording), § 4 › M13.7.
 //!
 //! Format (JSON, at most [`MAX_MACRO_BYTES`]):
-//! `{"format": "fontcraft.macro", "version": 1, "title", "description", "args": {name: spec},
+//! `{"format": "glyphcraft.macro", "version": 1, "title", "description", "args": {name: spec},
 //! "requires": [module ids], "steps": [{"command", "params"}]}`. A value `{"$arg": "name"}`
 //! anywhere in a step's params is replaced by the argument; `glyphs` and `layers` are built-in
 //! arguments the shell fills from the selection. No conditionals or loops. A reader refuses a
@@ -38,7 +38,7 @@ use crate::EngineError;
 use crate::extensions::{ExtensionState, FileStamp, FolderStamps, MAX_FOLDER_FILES, MAX_MACRO_FOLDER_DEPTH};
 
 /// The `format` value of a macro file.
-pub const MACRO_FORMAT: &str = "fontcraft.macro";
+pub const MACRO_FORMAT: &str = "glyphcraft.macro";
 /// The newest macro format version this build reads and the one it writes.
 pub const MACRO_FORMAT_VERSION: u32 = 1;
 /// The file name extension of macros (without the dot).
@@ -701,15 +701,15 @@ mod tests {
 
     #[test]
     fn a_macro_with_no_steps_parses_and_writes_back() {
-        let m = Macro::parse(br#"{"format": "fontcraft.macro", "version": 1}"#).unwrap();
+        let m = Macro::parse(br#"{"format": "glyphcraft.macro", "version": 1}"#).unwrap();
         assert!(m.steps.is_empty());
         assert_eq!(Macro::parse(m.to_json().to_string().as_bytes()).unwrap(), m);
-        assert!(matches!(Macro::parse(br#"{"format": "fontcraft.macro", "version": 2}"#), Err(MacroError::NewerVersion(2))));
+        assert!(matches!(Macro::parse(br#"{"format": "glyphcraft.macro", "version": 2}"#), Err(MacroError::NewerVersion(2))));
     }
 
     #[test]
     fn a_macro_round_trips_through_its_file_form() {
-        let text = br#"{"format": "fontcraft.macro", "version": 1, "title": "Widen", "description": "Two\nlines",
+        let text = br#"{"format": "glyphcraft.macro", "version": 1, "title": "Widen", "description": "Two\nlines",
             "args": {"width": {"type": "int", "min": 0, "max": 2000, "default": 600}}, "requires": ["com.example.shift"],
             "steps": [{"command": "spacing.setWidth", "params": {"glyphs": {"$arg": "glyphs"}, "value": {"$arg": "width"}}}]}"#;
         let m = Macro::parse(text).unwrap();

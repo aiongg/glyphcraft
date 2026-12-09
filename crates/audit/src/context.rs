@@ -4,7 +4,7 @@
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
-use fontcraft_model::Glyph;
+use glyphcraft_model::Glyph;
 use read_fonts::FontRef;
 
 use crate::AuditContext;
@@ -139,7 +139,7 @@ impl<'a> BinaryCtx<'a> {
     }
 }
 
-/// Two or more compiled fonts of one family (at most `MAX_FAMILY_FONTS` of `fontcraft-tables`,
+/// Two or more compiled fonts of one family (at most `MAX_FAMILY_FONTS` of `glyphcraft-tables`,
 /// checked by the caller).
 pub struct FamilyCtx<'a> {
     pub fonts: &'a [BinaryCtx<'a>],

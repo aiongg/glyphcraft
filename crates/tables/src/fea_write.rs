@@ -25,17 +25,17 @@
 //! and listed in [`Decompiled::unsupported`], so nothing is dropped silently.
 //!
 //! The rules, blocks and notes come from the one feature-code writer,
-//! [`fontcraft_decompile::fea::write`], which also rebuilds the feature entries of a compiled font
+//! [`glyphcraft_decompile::fea::write`], which also rebuilds the feature entries of a compiled font
 //! when it is opened; this module lays its lines out as one file.
 //!
 //! Input is untrusted: every record, glyph and rule read is charged to a work budget
 //! ([`crate::features::MAX_LAYOUT_WORK`]), the text is capped at
 //! [`crate::limits::MAX_FEATURE_SOURCE`] bytes, and lookup nesting is followed at most
-//! [`fontcraft_decompile::fea::MAX_NESTING`] deep.
+//! [`glyphcraft_decompile::fea::MAX_NESTING`] deep.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use fontcraft_decompile::fea::write::{FeaError, Line, Piece, ReadOptions, Writer};
+use glyphcraft_decompile::fea::write::{FeaError, Line, Piece, ReadOptions, Writer};
 use read_fonts::TableProvider;
 
 use crate::features::{BASE, Budget, DFLT_LANG, GDEF, GPOS, GSUB, MAX_LAYOUT_WORK, Provider, glyph_names, read_err};

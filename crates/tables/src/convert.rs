@@ -1,6 +1,6 @@
 //! Format conversion of compiled fonts (M12.30; rows `convert`, `font.convert`). Oracles: AFDKO
 //! otf2ttf and `tx`, fontTools `cffLib.CFFToCFF2` and `CFF2ToCFF`, `ttx`. Type 1 (PFA, PFB) and
-//! bare CFF inputs are read with `fontcraft-decompile` (M12.31) and wrapped in an sfnt first
+//! bare CFF inputs are read with `glyphcraft-decompile` (M12.31) and wrapped in an sfnt first
 //! ([`read_postscript`], M12.30b).
 //!
 //! | From → to | Outlines | Other tables |
@@ -22,7 +22,7 @@
 //! subsetting and ordering, and overlap removal ([`prepare`], M12.30c and M12.30d).
 //!
 //! The reference converter's CFF-writing switches (M12.70) shape every CFF and CFF2 result:
-//! [`ConvertOptions::cff_write`] ([`fontcraft_cff::write_options`]), [`ConvertOptions::flatten_seac`]
+//! [`ConvertOptions::cff_write`] ([`glyphcraft_cff::write_options`]), [`ConvertOptions::flatten_seac`]
 //! (`tx -Z`) and [`ConvertOptions::decid`] (`tx -decid`, `-usefd`); the glyph order and `.notdef`
 //! switches of a Type 1 input are [`PsReadOptions`]'.
 //!
@@ -54,8 +54,8 @@ use read_fonts::{FontData, FontRead};
 
 use crate::sfnt::{Flavour, SfntFont, Tag, WriteOptions};
 use crate::{Result, TablesError};
-pub use fontcraft_cff::cid::Ros as CidCollection;
-pub use fontcraft_cff::write_options::{CffWriteOptions, CharstringForm};
+pub use glyphcraft_cff::cid::Ros as CidCollection;
+pub use glyphcraft_cff::write_options::{CffWriteOptions, CharstringForm};
 pub use outline::QuadToCubic;
 use outline::{Contour, GlyfOutlines, PsOutlines};
 pub use postscript::{PsInput, PsReadOptions, PsSource, convert_postscript, read_postscript, read_postscript_with};
@@ -130,7 +130,7 @@ pub struct ConvertOptions {
     pub modified: Option<i64>,
     /// Make a name-keyed CFF result CID-keyed with this character collection (makeotf `-cn`
     /// writes Adobe-Identity-0): CID n is glyph n, one Font DICT.
-    pub cid_keyed: Option<fontcraft_cff::cid::Ros>,
+    pub cid_keyed: Option<glyphcraft_cff::cid::Ros>,
     /// The reference converter's CFF-writing switches, applied to a CFF or CFF2 result.
     pub cff_write: CffWriteOptions,
     /// Draw `seac` glyphs out and remove `dotsection` from a CFF result (`tx -Z`).
@@ -289,9 +289,9 @@ pub fn convert_with(font: &SfntFont, options: &ConvertOptions) -> Result<Convert
             w.drop_dotsection |= options.flatten_seac;
             let rewrites = w.charstrings.is_some() || w.drop_dotsection || w.optimize_widths == Some(true);
             let had_subrs = rewrites
-                && fontcraft_cff::subr::charstrings_of_table(table, cff2)
+                && glyphcraft_cff::subr::charstrings_of_table(table, cff2)
                     .is_ok_and(|s| !s.global_subrs.is_empty() || s.local_subrs.iter().any(|l| !l.is_empty()));
-            let report = fontcraft_cff::write_options::apply(table, cff2, &w).map_err(cff_table::subr_error)?;
+            let report = glyphcraft_cff::write_options::apply(table, cff2, &w).map_err(cff_table::subr_error)?;
             warnings.extend(report.warnings);
             warnings.extend(report.notes);
             expanded = report.expanded && had_subrs;
@@ -309,7 +309,7 @@ pub fn convert_with(font: &SfntFont, options: &ConvertOptions) -> Result<Convert
             let table = if subroutinize {
                 subroutinize_table(table, to == Outlines::Cff2, options)?
             } else if options.subroutinize == Some(false) || options.optimize_for_speed {
-                fontcraft_cff::subr::desubroutinize_table(table, to == Outlines::Cff2).map_err(cff_table::subr_error)?
+                glyphcraft_cff::subr::desubroutinize_table(table, to == Outlines::Cff2).map_err(cff_table::subr_error)?
             } else {
                 table.to_vec()
             };
@@ -354,9 +354,9 @@ fn check_options(o: &ConvertOptions) -> Result<()> {
         return Err(TablesError::BadOptions("optimizing for speed expands subroutines: leave out subroutinizing".into()));
     }
     if let Some(n) = o.max_subrs
-        && !(1..=fontcraft_cff::subr::MAX_SUBRS_PER_INDEX).contains(&n)
+        && !(1..=glyphcraft_cff::subr::MAX_SUBRS_PER_INDEX).contains(&n)
     {
-        return Err(TablesError::BadOptions(format!("the subroutine limit must be 1 to {}", fontcraft_cff::subr::MAX_SUBRS_PER_INDEX)));
+        return Err(TablesError::BadOptions(format!("the subroutine limit must be 1 to {}", glyphcraft_cff::subr::MAX_SUBRS_PER_INDEX)));
     }
     Ok(())
 }
@@ -384,11 +384,11 @@ fn rebuild(work: &SfntFont, which: &RebuildTables, keep_bounds: bool, warnings: 
 }
 
 fn subroutinize_table(table: &[u8], cff2: bool, o: &ConvertOptions) -> Result<Vec<u8>> {
-    let mut subr = fontcraft_cff::subr::SubrOptions::default();
+    let mut subr = glyphcraft_cff::subr::SubrOptions::default();
     if let Some(n) = o.max_subrs {
         subr.max_subrs = n;
     }
-    fontcraft_cff::subr::subroutinize_table(table, cff2, &subr).map_err(cff_table::subr_error)
+    glyphcraft_cff::subr::subroutinize_table(table, cff2, &subr).map_err(cff_table::subr_error)
 }
 
 // ── CFF or CFF2 to TrueType ─────────────────────────────────────────────────────────────────────
@@ -599,23 +599,23 @@ fn truetype_to_cff(font: &mut SfntFont, o: &ConvertOptions, left_behind: &mut Ve
             cubic.push(if o.reverse_direction { k.reversed() } else { k });
         }
         let path = outline::path_ops(&cubic).map_err(|e| in_glyph(e, gid))?;
-        glyphs.push(fontcraft_cff::Glyph { name: name.clone(), advance: f64::from(metrics.advance(gid)), path, hints: None });
+        glyphs.push(glyphcraft_cff::Glyph { name: name.clone(), advance: f64::from(metrics.advance(gid)), path, hints: None });
     }
-    let cff_font = fontcraft_cff::Font {
+    let cff_font = glyphcraft_cff::Font {
         name: postscript_name(font),
         top: top_dict(font),
-        private: fontcraft_cff::PrivateDict::default(),
+        private: glyphcraft_cff::PrivateDict::default(),
         glyphs,
         // `tx -W`: the widths are not optimised, so both stay 0.
         widths: if o.cff_write.optimize_widths == Some(false) {
-            fontcraft_cff::Widths::Fixed { default_width_x: 0, nominal_width_x: 0 }
+            glyphcraft_cff::Widths::Fixed { default_width_x: 0, nominal_width_x: 0 }
         } else {
-            fontcraft_cff::Widths::Optimise
+            glyphcraft_cff::Widths::Optimise
         },
         round_tolerance: 0.5,
         specialise: true,
     };
-    let built = fontcraft_cff::build(&cff_font).map_err(|e| TablesError::Unsupported(format!("the CFF table cannot be written: {e}")))?;
+    let built = glyphcraft_cff::build(&cff_font).map_err(|e| TablesError::Unsupported(format!("the CFF table cannot be written: {e}")))?;
 
     let mut bounds: Vec<Option<[i16; 4]>> = Vec::with_capacity(n);
     for (gid, b) in built.glyph_bounds.iter().enumerate() {
@@ -656,16 +656,16 @@ fn truetype_to_cff(font: &mut SfntFont, o: &ConvertOptions, left_behind: &mut Ve
 }
 
 /// Top DICT strings and numbers from `name`, `head` and `post`, as compilers fill them.
-fn top_dict(font: &SfntFont) -> fontcraft_cff::TopDict {
-    use fontcraft_cff::Number;
+fn top_dict(font: &SfntFont) -> glyphcraft_cff::TopDict {
+    use glyphcraft_cff::Number;
     let latin = |s: Option<String>| s.map(|s| s.chars().filter(|c| u32::from(*c) <= 0xFF && !c.is_control()).collect::<String>());
     let ascii = |s: Option<String>| s.map(|s| s.chars().filter(|c| c.is_ascii() && !c.is_control()).collect::<String>());
-    let defaults = fontcraft_cff::TopDict::default();
+    let defaults = glyphcraft_cff::TopDict::default();
     let post = font.get(*b"post");
     let number = |v: f64| if v.fract() == 0.0 { Number::Int(v as i64) } else { Number::Real(v) };
     let italic_angle = post.and_then(|p| u32_at(p, 4)).map_or(defaults.italic_angle, |a| number(f64::from(a as i32) / 65_536.0));
     let underline = post.and_then(|p| Some((u16_at(p, 8)?, u16_at(p, 10)?)));
-    fontcraft_cff::TopDict {
+    glyphcraft_cff::TopDict {
         copyright: latin(name_string(font, 0)),
         notice: latin(name_string(font, 7)),
         full_name: latin(name_string(font, 4)),
@@ -739,13 +739,13 @@ fn cff2_to_cff(font: &mut SfntFont, left_behind: &mut Vec<String>) -> Result<()>
 /// Makes the `CFF ` table of `font` CID-keyed with `ros`. A table already CID-keyed with the
 /// same collection is kept; another collection is refused, since its CIDs would mean other
 /// characters.
-fn cid_key(font: &mut SfntFont, ros: &fontcraft_cff::cid::Ros, left_behind: &mut Vec<String>) -> Result<()> {
+fn cid_key(font: &mut SfntFont, ros: &glyphcraft_cff::cid::Ros, left_behind: &mut Vec<String>) -> Result<()> {
     let printable = |s: &str| !s.is_empty() && s.len() <= 127 && s.bytes().all(|b| b.is_ascii_graphic() && !b"[](){}<>/%".contains(&b));
     if !printable(&ros.registry) || !printable(&ros.ordering) {
         return Err(TablesError::BadOptions("the registry and ordering must be ASCII words without spaces or PostScript delimiters".into()));
     }
-    if !(0..=fontcraft_cff::cid::MAX_SUPPLEMENT).contains(&ros.supplement) {
-        return Err(TablesError::BadOptions(format!("the supplement must be 0 to {}", fontcraft_cff::cid::MAX_SUPPLEMENT)));
+    if !(0..=glyphcraft_cff::cid::MAX_SUPPLEMENT).contains(&ros.supplement) {
+        return Err(TablesError::BadOptions(format!("the supplement must be 0 to {}", glyphcraft_cff::cid::MAX_SUPPLEMENT)));
     }
     let n = num_glyphs(font)?;
     let fd_name = postscript_name(font);
@@ -818,7 +818,7 @@ fn flatten_seac(font: &mut SfntFont, left_behind: &mut Vec<String>) -> Result<()
 /// another Private DICT keeps its advance.
 fn decid(font: &mut SfntFont, forced: Option<u16>, left_behind: &mut Vec<String>) -> Result<()> {
     let n = num_glyphs(font)?;
-    let data = fontcraft_cff::subr::desubroutinize_table(table(font, CFF)?, false).map_err(cff_table::subr_error)?;
+    let data = glyphcraft_cff::subr::desubroutinize_table(table(font, CFF)?, false).map_err(cff_table::subr_error)?;
     let cff = crate::reorder::cff::parse(&data, n)?;
     if !cff.is_cid() {
         return Err(TablesError::BadOptions("only a CID-keyed CFF font can be made name-keyed".into()));
@@ -863,7 +863,7 @@ fn decid(font: &mut SfntFont, forced: Option<u16>, left_behind: &mut Vec<String>
             continue;
         }
         let code = cff.charstring(g).ok_or_else(|| TablesError::invalid("a glyph has no charstring"))?;
-        let moved = fontcraft_cff::write_options::reencode_width(code, own, target).map_err(|e| in_glyph(cff_table::subr_error(e), g))?;
+        let moved = glyphcraft_cff::write_options::reencode_width(code, own, target).map_err(|e| in_glyph(cff_table::subr_error(e), g))?;
         replace.insert(g, moved);
     }
     let keyed = cff.to_name_keyed(fd, &names, &replace)?;

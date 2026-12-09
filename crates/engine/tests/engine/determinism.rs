@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::json;
 
 /// Two masters with an instance at each; a curved glyph (converted to quadratics for TrueType),
@@ -250,7 +250,7 @@ fn build(source: &Path, out: &Path) -> Vec<(String, Vec<u8>)> {
 
 #[test]
 fn the_same_source_and_timestamp_give_the_same_bytes() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-determinism-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-determinism-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("SameBytes.glyphs");

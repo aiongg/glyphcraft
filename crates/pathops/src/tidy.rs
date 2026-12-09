@@ -121,7 +121,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
     use crate::contour::{Node, contours_from_bez};
-    use fontcraft_geom::{BezPath, Point};
+    use glyphcraft_geom::{BezPath, Point};
 
     #[test]
     fn redundant_points_go_and_node_types_are_set() {

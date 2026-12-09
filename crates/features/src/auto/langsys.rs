@@ -17,7 +17,7 @@
 //! The prefix depends on the `locl` code Update writes, so [`super::update`] computes it from its
 //! merged list with [`code_for`]; the generator projects that list from the entries before Update.
 
-use fontcraft_model::{Features, Snippet};
+use glyphcraft_model::{Features, Snippet};
 
 use super::indic::parse;
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator, locl_languages};

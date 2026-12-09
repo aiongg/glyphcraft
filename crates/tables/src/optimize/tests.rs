@@ -4,7 +4,7 @@ use read_fonts::types::{Fixed, GlyphId};
 
 use super::*;
 use crate::Flavour;
-use fontcraft_cff::{Font, Glyph, PathOp, Widths};
+use glyphcraft_cff::{Font, Glyph, PathOp, Widths};
 
 const GLYPHS: usize = 40;
 
@@ -31,7 +31,7 @@ fn cff_table() -> Vec<u8> {
         })
         .collect();
     let font = Font { name: "OptimizeTest".into(), glyphs, widths: Widths::Fixed { default_width_x: 0, nominal_width_x: 0 }, ..Font::default() };
-    fontcraft_cff::build(&font).unwrap().table
+    glyphcraft_cff::build(&font).unwrap().table
 }
 
 fn otf(cff: Vec<u8>) -> SfntFont {

@@ -17,21 +17,21 @@
 //! table, without a target, therefore takes every letter and figure that is not aligned, its keys
 //! removed first: the sidebearings the source's keys give are the designer's spacing too.
 //!
-//! `cargo test --release -p fontcraft-engine --test engine corpus_autospace:: -- --ignored --nocapture`.
-//! `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
+//! `cargo test --release -p glyphcraft-engine --test engine corpus_autospace:: -- --ignored --nocapture`.
+//! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Font, Glyph, glyph_props};
-use fontcraft_spacing::{Field, derives_metrics, effective_key, metric};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Font, Glyph, glyph_props};
+use glyphcraft_spacing::{Field, derives_metrics, effective_key, metric};
 use serde_json::json;
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 /// The report group of a glyph.

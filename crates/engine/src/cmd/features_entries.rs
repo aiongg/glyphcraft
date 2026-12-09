@@ -37,8 +37,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_features::{EntryKind, EntryRef, MAX_ENTRIES, MAX_ENTRY_BYTES};
-use fontcraft_model::{Extra, Features, Localized, Snippet};
+use glyphcraft_features::{EntryKind, EntryRef, MAX_ENTRIES, MAX_ENTRY_BYTES};
+use glyphcraft_model::{Extra, Features, Localized, Snippet};
 use serde::Serialize;
 use serde_json::{Value, json};
 

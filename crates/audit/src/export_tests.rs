@@ -305,7 +305,7 @@ fn sample_doc() -> ReportDoc {
         tool_version: "0.12.0".into(),
         profile: "universal".into(),
         target_kind: "source".into(),
-        target_path: Some("Test.fontcraft".into()),
+        target_path: Some("Test.glyphcraft".into()),
         fonts: vec![ReportFont { id: "f0".into(), name: "Test".into() }],
         summary: ReportSummary { fail: 1, warn: 0, info: 0, passed: 3, skipped: 1, ..ReportSummary::default() },
         checks: vec![

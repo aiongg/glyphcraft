@@ -3,8 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
-use fontcraft_engine::settings::{Reserved, UserSettings};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::settings::{Reserved, UserSettings};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -12,7 +12,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-export-settings-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-export-settings-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -89,10 +89,10 @@ fn export_all_needs_a_ticked_folder() {
 fn saved_documents_keep_their_settings_in_the_settings_file() {
     let dir = temp("saved");
     let mut s = font_with_outline();
-    run(&mut s, "file.saveAs", json!({"path": dir.join("Kept.fontcraft")}));
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Kept.glyphcraft")}));
     run(&mut s, "file.exportStatic", json!({"containers": ["woff2"], "destination": dir.join("out"), "timestamp": 0}));
     let stored: Value = s.settings().reserved(Reserved::ExportSettings).unwrap().unwrap();
-    assert!(stored[0]["path"].as_str().unwrap().ends_with("Kept.fontcraft"), "{stored}");
+    assert!(stored[0]["path"].as_str().unwrap().ends_with("Kept.glyphcraft"), "{stored}");
     assert_eq!(stored[0]["otf"]["containers"], json!(["woff2"]));
 
     // Through the settings file and back, as the app saves and loads it.
@@ -100,12 +100,12 @@ fn saved_documents_keep_their_settings_in_the_settings_file() {
     assert!(problems.is_empty(), "{problems:?}");
     let mut fresh = Session::with_document();
     *fresh.settings_mut() = back;
-    run(&mut fresh, "file.open", json!({"path": dir.join("Kept.fontcraft")}));
+    run(&mut fresh, "file.open", json!({"path": dir.join("Kept.glyphcraft")}));
     let kept = run(&mut fresh, "file.exportSettings", json!({"tab": "otf"}));
     assert_eq!(kept["settings"]["containers"], json!(["woff2"]), "{kept}");
 
     // A hand-edited settings file: an entry that does not check out is reported and not used.
-    let hostile = json!([{"path": dir.join("Kept.fontcraft"), "otf": {"outlines": "cff", "script": "x"}}]);
+    let hostile = json!([{"path": dir.join("Kept.glyphcraft"), "otf": {"outlines": "cff", "script": "x"}}]);
     fresh.settings_mut().set_reserved(Reserved::ExportSettings, &hostile).unwrap();
     let kept = run(&mut fresh, "file.exportSettings", json!({}));
     assert_eq!(kept["otf"], Value::Null);

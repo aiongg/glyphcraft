@@ -20,7 +20,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_geom::{Point, Vec2};
+use glyphcraft_geom::{Point, Vec2};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -425,7 +425,7 @@ impl Tool for HoiTool {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
-    use fontcraft_model::{Layer, Path, Shape};
+    use glyphcraft_model::{Layer, Path, Shape};
 
     use super::*;
     use crate::{Modifiers, Selection, ToolSettings, View};

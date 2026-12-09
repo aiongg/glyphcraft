@@ -7,8 +7,8 @@
 //! coordinates with the master's value for an axis the coordinates leave out, named
 //! `<master source> <layer>`, after its master's source, sorted by location).
 
-use fontcraft_model::{Family, Font, Layer};
-use fontcraft_plist::xml::{Element, Node as XNode};
+use glyphcraft_model::{Family, Font, Layer};
+use glyphcraft_plist::xml::{Element, Node as XNode};
 
 use crate::ufo;
 
@@ -45,7 +45,7 @@ fn location(font: &Font, l: &Layer) -> Vec<f64> {
                 .get(i)
                 .copied()
                 .flatten()
-                .unwrap_or_else(|| master.map_or(0.0, |m| fontcraft_model::axes::design_value(&m.location, i)))
+                .unwrap_or_else(|| master.map_or(0.0, |m| glyphcraft_model::axes::design_value(&m.location, i)))
         })
         .collect()
 }

@@ -3,7 +3,7 @@
 //! `ttLib.removeOverlaps`, checkoutlinesufo `-e`, ttfdecomponentizer. Untouched tables are copied
 //! byte for byte.
 //!
-//! The geometry is the editor's (`fontcraft_pathops`, decision D2: one implementation per
+//! The geometry is the editor's (`glyphcraft_pathops`, decision D2: one implementation per
 //! action); this module reads and writes the `glyf` outlines around it. Rules, by action:
 //!
 //! | Action | What changes |
@@ -29,8 +29,8 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use fontcraft_geom::{BezPath, Point};
-use fontcraft_pathops as po;
+use glyphcraft_geom::{BezPath, Point};
+use glyphcraft_pathops as po;
 use read_fonts::tables::glyf::SimpleGlyph as RawSimple;
 use read_fonts::tables::post::Post;
 use read_fonts::types::GlyphId16;
@@ -617,7 +617,7 @@ fn from_po(contours: &[po::Contour]) -> std::result::Result<Outline, String> {
     for c in contours {
         if c.nodes.iter().any(|n| n.kind == po::NodeKind::Curve) {
             let bez = c.to_bez().map_err(|e| e.to_string())?;
-            let quadratic = fontcraft_compile::outline::to_quadratic(&bez, QUADRATIC_TOLERANCE);
+            let quadratic = glyphcraft_compile::outline::to_quadratic(&bez, QUADRATIC_TOLERANCE);
             for q in po::contours_from_bez(&quadratic) {
                 out.push(q.nodes.iter().map(|n| Pt { x: n.point.x, y: n.point.y, on: n.kind != po::NodeKind::OffCurve }).collect());
             }

@@ -1,6 +1,6 @@
 //! Curve conversion and componentizing on compiled fonts (M12.29; rows `outlines to-quadratic`,
 //! `to-cubic`, `componentize`, `outlines.convertCurves`, `outlines.componentize`). Oracles: cu2qu,
-//! qu2cu, ttfcomponentizer. The converters live in `fontcraft-geom`; the `glyf` work is in
+//! qu2cu, ttfcomponentizer. The converters live in `glyphcraft-geom`; the `glyf` work is in
 //! `outlines` (its `outlines_curves.rs` part), next to the other outline edits.
 //!
 //! | Action | What changes |

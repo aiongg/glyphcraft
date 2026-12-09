@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use fontcraft_model::{Font, Glyph, Layer, LayerAttrs};
+use glyphcraft_model::{Font, Glyph, Layer, LayerAttrs};
 use serde_json::{Value, json};
 
 use super::*;

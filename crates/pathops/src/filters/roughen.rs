@@ -10,7 +10,7 @@
 //! The random numbers come from SplitMix64 (Vigna, public domain), seeded with `seed`, and are
 //! drawn in node order, so one seed gives one result.
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 
 use super::{Args, Context, Filter, Param, ParamKind, Slot, Value};
 use crate::contour::{Contour, Node, NodeKind, Piece, Ring, Seg, round_to_grid};

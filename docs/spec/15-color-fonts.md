@@ -7,7 +7,7 @@ Inventory: `spec/inventory/15-color-fonts.toml`. Date: 2026-10-07.
 
 Status words used below: **stated** = the chapter says so; **appendix** = only the handbook appendix
 says so; **docs** = taken from a permissively licensed compiler or the OpenType spec; **ours** = a
-FontCraft design decision the reference does not document.
+GlyphCraft design decision the reference does not document.
 
 ## 1. Data model
 
@@ -55,7 +55,7 @@ names its source master) to follow some other master. Rows: `color.metrics.linkW
 - The Preview area under Edit View and the Preview Panel draw a glyph in colour only while one of
   its colour layers is selected (`color.preview.previewArea`).
 - Text Preview shows the system text engine's rendering, i.e. the compiled result
-  (`color.preview.textPreview`). FontCraft has to compile the instance and render that; the editor's
+  (`color.preview.textPreview`). GlyphCraft has to compile the instance and render that; the editor's
   own layer compositing must not be reused there, or table bugs stay invisible.
 - Font View cells show palette colours once `Color Palettes` exists (appendix;
   `color.preview.paletteDrivesFontView`).
@@ -107,7 +107,7 @@ parameter's value (`colorPalette.edit`, panel `dialog.colorPalettes`).
 - Gear menu › Add Palette adds a column (`colorPalette.addPalette`); clicking a column heading
   offers Remove Palette (`colorPalette.removePalette`).
 - OK commits, Cancel restores the previous palettes (`color.palette.editorIsTransactional`). In
-  FontCraft the dialog yields a single undo step; the engine commands above remain individually
+  GlyphCraft the dialog yields a single undo step; the engine commands above remain individually
   callable for agents.
 - Because rows span all columns, every palette has the same number of entries, which is what CPAL
   needs (`color.palette.multiplePalettes`).
@@ -260,7 +260,7 @@ written and why.
 | Full-colour layers | `Color` layers with path attributes | SVG, when `Color Layers to SVG` is checked (stated) | CPAL + COLR v1: BaseGlyphList → PaintColrLayers → PaintGlyph → PaintSolid / PaintLinearGradient / PaintRadialGradient, plus ClipList (docs) | master layer outline |
 | Bitmap layers | `iColor <size>` layers with referenced images | sbix: one Strike per pixel size, GlyphData per glyph with a graphic type tag (`png `, `jpg `, `tiff`) | SVG (`SBIX to SVG`); none (`Export sbix Table` off) | master layer (corner paths only) |
 | SVG layers | `svg` layers with referenced files | SVG: SVGDocumentList of records mapping glyph id ranges to documents | none stated | master layer outline |
-| (not in the reference) | `iColor` layers | none | CBDT + CBLC as a FontCraft-only option (`color.export.cbdtNotInReference`) | master layer |
+| (not in the reference) | `iColor` layers | none | CBDT + CBLC as a GlyphCraft-only option (`color.export.cbdtNotInReference`) | master layer |
 
 Notes for the compiler:
 
@@ -290,10 +290,10 @@ pins write-fonts 0.54.0 and skrifa 0.48.0.
 | CBDT | yes (`tables/cbdt.rs`, shared code in `tables/bitmap.rs`) | **no** module | skrifa `bitmap` reads strikes from sbix, CBDT and EBDT, in that order of preference |
 | CBLC | yes (`tables/cblc.rs`, shared code in `tables/bitmap.rs`) | **no** module | as CBDT |
 
-Consequences for FontCraft:
+Consequences for GlyphCraft:
 
 - CPAL and COLR v0/v1 can be written with write-fonts today (`write = "write-fonts"`). sbix is
-  serialised by FontCraft (`write = "own"`) and added with `FontBuilder::add_raw`, as SVG, CBDT
+  serialised by GlyphCraft (`write = "own"`) and added with `FontBuilder::add_raw`, as SVG, CBDT
   and CBLC will be.
 - SVG, CBDT and CBLC need `write = "own"` (or `"none-yet"` until built). The SVG table container is
   small (header, document records, concatenated documents); the work is generating the documents.
@@ -319,24 +319,24 @@ Settle these by observing the reference app or its exported fonts.
 1. Stacking order of colour palette layers in COLR: does the top entry in the Layers palette become
    the top (last) COLR layer?
    **Answered for M11 (oracle):** both fontc 1.0.0 and fontmake 3.12.1 write the first colour layer
-   in the file as the first layer record, painted at the bottom; FontCraft does the same (guess on
+   in the file as the first layer record, painted at the bottom; GlyphCraft does the same (guess on
    `color.export.colrFromPaletteLayers`, to observe).
 2. Names and order of the generated COLR layer glyphs, and whether identical layers across glyphs
    are shared.
    **Answered for M11 (oracle):** both oracles name layer glyphs `<base>.color<i>` by position among
    the colour layers, merge consecutive shapes with equal attributes into one layer glyph, and share
    nothing between glyphs. fontc names from the production name and orders numerically; fontmake
-   names from the source name and sorts as strings. FontCraft follows fontc.
+   names from the source name and sorts as strings. GlyphCraft follows fontc.
 3. Does `Color Palette for CPAL` write only the chosen palette, or all palettes with the chosen one
    moved to position 0?
    **Answered for M11 (ours):** every palette is written, the chosen one moved to position 0.
    Neither oracle reads the parameter (guess on `color.export.colorPaletteForCpal`).
 4. Is CPAL version 0 always written? Are palette labels or light/dark palette type flags ever set?
    **Answered for M11 (oracle):** both oracles write CPAL version 0 with no labels or palette types;
-   FontCraft does the same. fontc also writes CPAL when no colour layer uses it, fontmake does not;
-   FontCraft follows fontmake.
+   GlyphCraft does the same. fontc also writes CPAL when no colour layer uses it, fontmake does not;
+   GlyphCraft follows fontmake.
    **M13.65 (ours):** the version 4 `Color Palettes` form stores palette names, background styles
-   (`light`, `dark`) and colour names. When any of them is present FontCraft writes CPAL version 1:
+   (`light`, `dark`) and colour names. When any of them is present GlyphCraft writes CPAL version 1:
    `light` sets palette type bit 0, `dark` bit 1, and each name becomes a palette or palette entry
    label with a name ID above the font's other names. `color.generateDarkPalette` appends a
    palette marked `dark` (OKLab lightness inverted, hue and alpha kept). Without names or styles
@@ -365,7 +365,7 @@ Settle these by observing the reference app or its exported fonts.
    **Answered for M11 (oracle, to observe):** both oracles compile full-colour layers to COLR. fontc
    writes version 0 when every fill is solid and version 1 otherwise, and reads only colour
    attributes on the master layer itself; fontmake writes version 1 for every full-colour glyph and
-   reads separate Color layers. FontCraft reads separate Color layers and chooses the version as
+   reads separate Color layers. GlyphCraft reads separate Color layers and chooses the version as
    fontc does; no switch (guesses on `color.export.colrVersionChoice`,
    `color.export.fullColorToColrV1`).
 9. `Export SVG Table`: the chapter asks for it to be checked for conversions, the appendix says SVG
@@ -418,7 +418,7 @@ Settle these by observing the reference app or its exported fonts.
 19. Do Shadow, Inner Shadow and Pattern Image have further controls? The chapter lists only their
     names.
     **Answered for M11 (format):** Shadow and Inner Shadow store blur, x and y offset and colour
-    (`shadow`, `shadowIn`); FontCraft stores them and never exports them. Pattern Image's fields are
+    (`shadow`, `shadowIn`); GlyphCraft stores them and never exports them. Pattern Image's fields are
     unknown (guess on `attributes.addAttribute`).
 20. Can a glyph mix colour layer types (e.g. palette layers and an svg layer), and which tables are
     then written?
@@ -428,7 +428,7 @@ Settle these by observing the reference app or its exported fonts.
     master only? The chapter is silent.
     **Answered for M11 (oracle, to observe):** fontmake writes variable COLR for fontc's COLRv1-var
     source (PaintVarLinearGradient, an ItemVariationStore and a DeltaSetIndexMap); fontc writes it
-    static. Palette-layer glyphs vary through their own outline variations in both. FontCraft
+    static. Palette-layer glyphs vary through their own outline variations in both. GlyphCraft
     follows fontmake (`color.export.variableColr`): colour layers match across masters by
     position, numbers that differ become `PaintVar*` paints, and a static instance between masters
     interpolates its colour layers.

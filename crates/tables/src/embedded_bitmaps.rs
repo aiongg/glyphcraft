@@ -22,7 +22,7 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_model::strike::{BitmapStrike, StrikeGlyph};
+use glyphcraft_model::strike::{BitmapStrike, StrikeGlyph};
 
 use crate::limits::{MAX_BITMAP_SUBTABLES, MAX_SFNT};
 use crate::sfnt::{Flavour, SfntFont, Tag};

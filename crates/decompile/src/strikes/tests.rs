@@ -1,6 +1,6 @@
-use fontcraft_compile::{Options, compile_ttf};
-use fontcraft_model::strike::{BitmapStrike, StrikeGlyph};
-use fontcraft_model::{Font, Path, Shape};
+use glyphcraft_compile::{Options, compile_ttf};
+use glyphcraft_model::strike::{BitmapStrike, StrikeGlyph};
+use glyphcraft_model::{Font, Path, Shape};
 
 fn base() -> Vec<u8> {
     let mut f = Font::new("Embedded");

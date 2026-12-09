@@ -23,8 +23,8 @@
 //! A locked image is never hit ([`ImageGeom::contains`] says no), so clicks and drags pass
 //! through it; the context menu finds it with [`ImageGeom::covers`].
 
-use fontcraft_geom::{Affine, Point, Rect, Vec2};
-use fontcraft_model::{Image, MAX_COORDINATE, Transform};
+use glyphcraft_geom::{Affine, Point, Rect, Vec2};
+use glyphcraft_model::{Image, MAX_COORDINATE, Transform};
 use serde_json::{Map, Value, json};
 
 use crate::bbox::{Knob, rotation_angle, scale_factors, snap_angle};

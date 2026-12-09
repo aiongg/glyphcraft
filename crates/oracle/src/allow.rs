@@ -31,7 +31,7 @@ pub struct Entry {
     /// More parts of source paths the entry applies to, beside `source`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<String>,
-    /// FontCraft's value, as the report prints it; any value when absent.
+    /// GlyphCraft's value, as the report prints it; any value when absent.
     #[serde(default)]
     pub ours: Option<String>,
     /// The reference's value, as the report prints it; any value when absent.

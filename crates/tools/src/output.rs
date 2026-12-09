@@ -1,6 +1,6 @@
 //! What a tool asks the shell to do, and what it asks the canvas to draw.
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 use serde::Serialize;
 use serde_json::Value;
 

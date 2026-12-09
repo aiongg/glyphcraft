@@ -8,7 +8,7 @@
 //! equal distance. It also finds the implied nodes of quadratic segments, behind the other points.
 //! Other tools act on the outline under a corner or an implied node. The tolerance is in screen points, so it feels the same at every zoom.
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 use serde::Serialize;
 
 use crate::geometry::{dist, finite, line_distance, near_box};

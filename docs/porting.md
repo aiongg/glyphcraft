@@ -1,12 +1,12 @@
 # Porting scripts and plug-ins
 
 Scripts for the reference app are Python programs that run inside it against its object API
-(`Glyphs.font`, `GSGlyph`, `GSLayer`…). FontCraft does not run Python and has no object API, so
+(`Glyphs.font`, `GSGlyph`, `GSLayer`…). GlyphCraft does not run Python and has no object API, so
 those scripts do not load. Its API is the command registry: every action, from adding a node to
 exporting a family, is a command with an id and JSON parameters, and the same commands run from
 the menus, macros, the command line, the control channel and MCP.
 
-This guide maps common tasks of the reference API to FontCraft commands. It names the reference
+This guide maps common tasks of the reference API to GlyphCraft commands. It names the reference
 API only to show what each task looked like there.
 
 ## Choosing what to port to
@@ -14,10 +14,10 @@ API only to show what each task looked like there.
 | The reference script or plug-in… | Port it to |
 |---|---|
 | runs a fixed list of menu actions on the selected glyphs | a macro ([`macros.md`](macros.md)) |
-| needs loops, conditions, files, the network or Python libraries | a program outside the app that sends commands over the control channel (below), MCP or `fontcraft-cli run` |
+| needs loops, conditions, files, the network or Python libraries | a program outside the app that sends commands over the control channel (below), MCP or `glyphcraft-cli run` |
 | is a filter, reporter or palette plug-in that works on one layer | a module ([`plugins.md`](plugins.md)): filters and palettes become filter modules, reporters become reporter modules |
 | checks glyphs and reports problems | a check module, run by the audit |
-| is a tool, file-format or general plug-in | a program outside the app; FontCraft has no module kind for interface code |
+| is a tool, file-format or general plug-in | a program outside the app; GlyphCraft has no module kind for interface code |
 
 You can keep writing Python: a short client reaches the running app over the control channel
 ([`control-protocol.md`](control-protocol.md#clients) has clients in Python, JavaScript, Rust and
@@ -25,7 +25,7 @@ the shell). The repository ships no Python package; the examples are short enoug
 
 ## What works differently
 
-| In the reference API | In FontCraft |
+| In the reference API | In GlyphCraft |
 |---|---|
 | Objects you read and change (`layer.LSB = 50`) | Commands you run (`spacing.setLeftSidebearing {"glyphs": ["a"], "value": 50}`); queries return JSON |
 | The current font, the selected layers, the active master | Explicit targets: every command names its glyphs, layers and nodes in its parameters. `ui.inspect` returns the selection when a program needs it |
@@ -38,11 +38,11 @@ the shell). The repository ships no Python package; the examples are short enoug
 ## Common tasks
 
 Command ids are listed with the parameters that matter for the task. `commands.list` (or
-`fontcraft-cli commands`) shows every parameter of every command.
+`glyphcraft-cli commands`) shows every parameter of every command.
 
 ### Files and fonts
 
-| Task | Reference API | FontCraft |
+| Task | Reference API | GlyphCraft |
 |---|---|---|
 | Open a font | `Glyphs.open(path)` | `file.open` `{"path"}` |
 | Create a font | `GSFont()` | `file.new` |
@@ -59,7 +59,7 @@ Command ids are listed with the parameters that matter for the task. `commands.l
 
 ### Glyphs
 
-| Task | Reference API | FontCraft |
+| Task | Reference API | GlyphCraft |
 |---|---|---|
 | List the glyphs | `font.glyphs` | `font.listGlyphs` |
 | Read a glyph's properties | `font.glyphs["a"]` | `glyph.getInfo` `{"glyphs": ["a"]}` |
@@ -79,7 +79,7 @@ Command ids are listed with the parameters that matter for the task. `commands.l
 
 ### Layers and metrics
 
-| Task | Reference API | FontCraft |
+| Task | Reference API | GlyphCraft |
 |---|---|---|
 | Read a layer's shapes, nodes and anchors | `layer.shapes`, `layer.paths`, `layer.anchors` | `layer.inspect` `{"glyph", "layer"?}` |
 | Read the width and sidebearings | `layer.width`, `layer.LSB`, `layer.RSB` | `spacing.getMetrics` `{"glyph"}` |
@@ -94,7 +94,7 @@ Command ids are listed with the parameters that matter for the task. `commands.l
 
 ### Outlines
 
-| Task | Reference API | FontCraft |
+| Task | Reference API | GlyphCraft |
 |---|---|---|
 | Draw a path | `layer.shapes.append(GSPath())` with `GSNode`s | `path.addPath` `{"glyph", "nodes": [{"x", "y", "type"}]}` |
 | Move nodes | `node.position = (x, y)` | `selection.move` `{"glyph", "points", "dx", "dy"}` |
@@ -111,7 +111,7 @@ Command ids are listed with the parameters that matter for the task. `commands.l
 
 ### Components and anchors
 
-| Task | Reference API | FontCraft |
+| Task | Reference API | GlyphCraft |
 |---|---|---|
 | Add a component | `layer.shapes.append(GSComponent("acutecomb", (x, y)))` | `glyph.addComponent` `{"glyph", "component"}`, then `component.setTransform` |
 | Build composites from the glyph data | the Glyph › Create Composite menu item | `glyph.createComposite` |
@@ -123,7 +123,7 @@ Command ids are listed with the parameters that matter for the task. `commands.l
 
 ### Kerning
 
-| Task | Reference API | FontCraft |
+| Task | Reference API | GlyphCraft |
 |---|---|---|
 | Set a pair | `font.setKerningForPair(master.id, "T", "o", -40)` | `kerning.setPair` `{"left", "right", "value", "master"}` |
 | Read a pair | `font.kerningForPair(master.id, "T", "o")` | `kerning.getPair` `{"left", "right", "master"}` |
@@ -133,7 +133,7 @@ Command ids are listed with the parameters that matter for the task. `commands.l
 
 ### Features
 
-| Task | Reference API | FontCraft |
+| Task | Reference API | GlyphCraft |
 |---|---|---|
 | Add a feature | `font.features.append(GSFeature("ss01", code))` | `font.features.addFeature` `{"tag", "code"}` |
 | Change a feature's code | `feature.code = …` | `font.features.setCode` `{"kind", "name", "code"}` |
@@ -143,14 +143,14 @@ Command ids are listed with the parameters that matter for the task. `commands.l
 
 ### Checks
 
-| Task | Reference API | FontCraft |
+| Task | Reference API | GlyphCraft |
 |---|---|---|
 | Check that masters are compatible | `glyph.mastersCompatible` | `audit.run` |
 | Check a font with your own rules | a script that loops over the glyphs | a check module, run by `audit.run` |
 
 ### Several steps as one
 
-| Task | Reference API | FontCraft |
+| Task | Reference API | GlyphCraft |
 |---|---|---|
 | Group edits into one undo step | `glyph.beginUndo()`, `glyph.endUndo()` | `command.batch` `{"label", "steps"}` |
 | Run a saved script | the Script menu | `script.run` `{"macro"}` |
@@ -159,10 +159,10 @@ Command ids are listed with the parameters that matter for the task. `commands.l
 ## Plug-ins
 
 The reference app's plug-ins are Python or Objective-C bundles built from its SDK templates.
-FontCraft modules are WebAssembly files built from the templates in
+GlyphCraft modules are WebAssembly files built from the templates in
 [`examples/module-template/`](../examples/module-template/).
 
-| Reference plug-in | FontCraft module | What changes |
+| Reference plug-in | GlyphCraft module | What changes |
 |---|---|---|
 | Filter with or without dialog: `filter(layer, inEditView, customParameters)` | filter module | the layer arrives as JSON and the module returns its new shapes; the dialog is built from the manifest's parameters |
 | Reporter: `foreground(layer)`, `background(layer)` | reporter module | the module returns drawing primitives instead of drawing; sizes in screen pixels, coordinates in font units |
@@ -187,7 +187,7 @@ As a macro, saved in the Macros folder and run from the Script menu:
 
 ```json
 {
-  "format": "fontcraft.macro",
+  "format": "glyphcraft.macro",
   "version": 1,
   "title": "Sidebearings 50",
   "description": "Sets both sidebearings of the selected glyphs to 50 units.",
@@ -203,7 +203,7 @@ As a Python program outside the app, with the client from
 The program reads the selection itself and can add any logic around the commands:
 
 ```python
-fc = FontCraft()
+fc = GlyphCraft()
 glyphs = fc.request("ui.inspect")["selected_glyphs"]
 fc.run("command.batch", label="Sidebearings 50", steps=[
     {"command": "spacing.setLeftSidebearing", "params": {"glyphs": glyphs, "value": 50}},
@@ -214,7 +214,7 @@ fc.run("command.batch", label="Sidebearings 50", steps=[
 Without the app, on a file:
 
 ```sh
-fontcraft-cli run --in MyFont.glyphs \
+glyphcraft-cli run --in MyFont.glyphs \
   --cmd spacing.setLeftSidebearing --params '{"glyphs": ["a", "b"], "value": 50}' \
   --cmd spacing.setRightSidebearing --params '{"glyphs": ["a", "b"], "value": 50}' \
   --save MyFont.glyphs

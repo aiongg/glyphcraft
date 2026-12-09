@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::{Session, clock::fixed_clock};
-use fontcraft_model::plist::Value as PlistValue;
-use fontcraft_model::{Font, Instance, Master, Param, PropertyValue};
+use glyphcraft_engine::{Session, clock::fixed_clock};
+use glyphcraft_model::plist::Value as PlistValue;
+use glyphcraft_model::{Font, Instance, Master, Param, PropertyValue};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -341,7 +341,7 @@ fn settings_and_note_round_trip_through_glyphs() {
     assert_eq!((set["gridSpacing"].as_f64(), set["fontType"].as_str(), set["useCustomNaming"].as_bool()), (Some(5.0), Some("variable"), Some(true)));
     assert_eq!(run(&mut s, "font.settings.get", json!({"keys": ["gridSubdivision"]})), json!({"gridSubdivision": 2.0}));
 
-    let dir = fontcraft_testkit::temp_dir("font-fields");
+    let dir = glyphcraft_testkit::temp_dir("font-fields");
     let path = dir.join("settings.glyphs").to_string_lossy().into_owned();
     run(&mut s, "file.saveAs", json!({"path": path}));
     let mut t = Session::new();
@@ -376,7 +376,7 @@ fn settings_and_note_round_trip_through_glyphs() {
 fn pasted_parameters_match_other_spellings_and_name_parameters_become_properties() {
     let mut s = session();
     s.edit("An alias spelling", |f| {
-        Arc::make_mut(&mut f.info).params.0.push(Param::new("postscriptBlueFuzz", PlistValue::Number(fontcraft_model::plist::Number::int(1))));
+        Arc::make_mut(&mut f.info).params.0.push(Param::new("postscriptBlueFuzz", PlistValue::Number(glyphcraft_model::plist::Number::int(1))));
         Ok(())
     })
     .unwrap();

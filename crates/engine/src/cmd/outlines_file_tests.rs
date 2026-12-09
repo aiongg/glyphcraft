@@ -16,29 +16,29 @@ fn drawn() -> Session {
 }
 
 fn scratch(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-outlines-file-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-outlines-file-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-fn paths_of(font: &fontcraft_model::Font, glyph: &str) -> usize {
+fn paths_of(font: &glyphcraft_model::Font, glyph: &str) -> usize {
     let g = font.glyph(glyph).unwrap();
-    g.layers[0].shapes.iter().filter(|s| matches!(s, fontcraft_model::Shape::Path(_))).count()
+    g.layers[0].shapes.iter().filter(|s| matches!(s, glyphcraft_model::Shape::Path(_))).count()
 }
 
 #[test]
 fn outlines_remove_overlaps_on_a_source_and_a_binary() {
     let dir = scratch("overlaps");
     let s = drawn();
-    let source = dir.join("in.fontcraft");
+    let source = dir.join("in.glyphcraft");
     crate::io::save(s.font().unwrap(), &source, crate::io::SaveFormat::Native).unwrap();
-    let options = fontcraft_compile::Options { remove_overlap: false, ..fontcraft_compile::Options::default() };
-    let ttf = fontcraft_compile::compile_ttf(s.font().unwrap(), &options).unwrap();
+    let options = glyphcraft_compile::Options { remove_overlap: false, ..glyphcraft_compile::Options::default() };
+    let ttf = glyphcraft_compile::compile_ttf(s.font().unwrap(), &options).unwrap();
     let binary = dir.join("in.ttf");
     std::fs::write(&binary, &ttf.bytes).unwrap();
 
     let mut session = Session::new();
-    let out = dir.join("out.fontcraft");
+    let out = dir.join("out.glyphcraft");
     let r = session.execute("outlines.removeOverlaps", &json!({"input": source, "output": out})).unwrap();
     assert_eq!(r["changed"], json!(["A"]));
     let (font, _) = crate::io::open(&out, None).unwrap();
@@ -51,10 +51,10 @@ fn outlines_remove_overlaps_on_a_source_and_a_binary() {
     let r = session.execute("outlines.removeOverlaps", &json!({"input": binary, "output": out})).unwrap();
     assert_eq!(r["kind"], json!("ttf"));
     assert_eq!(r["changed"], json!(["A"]));
-    let before = fontcraft_tables::read(&std::fs::read(&binary).unwrap(), 0).unwrap();
-    let after = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+    let before = glyphcraft_tables::read(&std::fs::read(&binary).unwrap(), 0).unwrap();
+    let after = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
     for tag in [*b"name", *b"cmap", *b"OS/2", *b"post"] {
-        assert_eq!(before.get(tag), after.get(tag), "{} is copied", fontcraft_tables::sfnt::tag_str(tag));
+        assert_eq!(before.get(tag), after.get(tag), "{} is copied", glyphcraft_tables::sfnt::tag_str(tag));
     }
     assert_ne!(before.get(*b"glyf"), after.get(*b"glyf"));
 
@@ -68,8 +68,8 @@ fn outlines_repairs_on_a_cff_font() {
     let dir = scratch("cff");
     let s = drawn();
     let font = s.font().unwrap();
-    let options = fontcraft_compile::Options { remove_overlap: false, ..fontcraft_compile::Options::default() };
-    let otf = fontcraft_compile::compile(font, &font.default_target().unwrap(), fontcraft_compile::Flavour::Cff, &options).unwrap();
+    let options = glyphcraft_compile::Options { remove_overlap: false, ..glyphcraft_compile::Options::default() };
+    let otf = glyphcraft_compile::compile(font, &font.default_target().unwrap(), glyphcraft_compile::Flavour::Cff, &options).unwrap();
     let binary = dir.join("in.otf");
     std::fs::write(&binary, &otf.bytes).unwrap();
 
@@ -78,8 +78,8 @@ fn outlines_repairs_on_a_cff_font() {
     let r = session.execute("outlines.removeOverlaps", &json!({"input": binary, "output": out, "keepUnusedSubroutines": true})).unwrap();
     assert_eq!(r["kind"], json!("otf"));
     assert_eq!(r["changed"], json!(["A"]));
-    let before = fontcraft_tables::read(&std::fs::read(&binary).unwrap(), 0).unwrap();
-    let after = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+    let before = glyphcraft_tables::read(&std::fs::read(&binary).unwrap(), 0).unwrap();
+    let after = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
     // head.checkSumAdjustment covers the whole file, so it follows the changed CFF.
     let blank_adjustment = |t: [u8; 4], data: Option<&[u8]>| {
         let mut data = data.map(<[u8]>::to_vec);
@@ -93,7 +93,7 @@ fn outlines_repairs_on_a_cff_font() {
             blank_adjustment(tag, before.get(tag)),
             blank_adjustment(tag, after.get(tag)),
             "{} is copied",
-            fontcraft_tables::sfnt::tag_str(tag)
+            glyphcraft_tables::sfnt::tag_str(tag)
         );
     }
     assert_ne!(before.get(*b"CFF "), after.get(*b"CFF "));
@@ -110,8 +110,8 @@ fn outlines_repairs_on_a_cff_font() {
 fn outlines_direction_extremes_round_and_decompose() {
     let dir = scratch("others");
     let s = drawn();
-    let options = fontcraft_compile::Options { remove_overlap: false, ..fontcraft_compile::Options::default() };
-    let ttf = fontcraft_compile::compile_ttf(s.font().unwrap(), &options).unwrap();
+    let options = glyphcraft_compile::Options { remove_overlap: false, ..glyphcraft_compile::Options::default() };
+    let ttf = glyphcraft_compile::compile_ttf(s.font().unwrap(), &options).unwrap();
     let binary = dir.join("in.ttf");
     std::fs::write(&binary, &ttf.bytes).unwrap();
     let mut session = Session::new();

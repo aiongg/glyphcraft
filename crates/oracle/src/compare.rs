@@ -7,7 +7,7 @@
 //! | head | `checksumAdjustment`, `created`, `modified`; `indexToLocFormat` (an offset size) |
 //! | hhea, vhea | `numberOfHMetrics`, `numberOfLongVerMetrics` (how many advances are spelt out; `hmtx` and `vmtx` compare the values) |
 //! | hmtx, vmtx | compared as advance and side bearing per glyph, by glyph name |
-//! | name | compared as a set of records; the compiler's own stamp at the end of the version string (ID 5: `;fontc …`, `;FontCraft …`) on either side; IDs 256 and up (feature and variation names) left out |
+//! | name | compared as a set of records; the compiler's own stamp at the end of the version string (ID 5: `;fontc …`, `;GlyphCraft …`) on either side; IDs 256 and up (feature and variation names) left out |
 //! | cmap | compared as code point → glyph name mappings over all Unicode subtables, plus the list of subtables and the variation sequences |
 //! | glyf, CFF | outlines drawn and compared within half a unit, start points free; for `glyf` also each glyph's kind (empty, simple, composite), components, flags, bounds and instructions. With overlaps removed on both sides ([`Outlines::Coverage`]), outlines that differ are compared by rendered coverage, and a simple glyph whose outline is coverage-equal is not compared by contour count or bounds |
 //! | loca | offsets: compared through `glyf` |
@@ -39,7 +39,7 @@ const MAX_MAPPINGS: usize = 0x11_0000;
 /// Most glyph names listed in a source-reading finding.
 const MAX_LISTED: usize = 10;
 
-/// The tables FontCraft writes in M2, in report order.
+/// The tables GlyphCraft writes in M2, in report order.
 pub const CORE: &[&str] = &["head", "hhea", "maxp", "OS/2", "hmtx", "cmap", "name", "post", "glyf", "loca", "CFF ", "vhea", "vmtx"];
 /// Layout tables.
 pub const LAYOUT: &[&str] = &["GSUB", "GPOS", "GDEF", "kern", "BASE", "JSTF", "MATH"];
@@ -162,7 +162,7 @@ pub fn compare(ours: &[u8], theirs: &[u8]) -> Result<Comparison, String> {
 
 /// Compares `ours` with `theirs`, outlines as `outlines` says.
 pub fn compare_with(ours: &[u8], theirs: &[u8], outlines: Outlines) -> Result<Comparison, String> {
-    let a = Side::new(ours, "FontCraft's font")?;
+    let a = Side::new(ours, "GlyphCraft's font")?;
     let b = Side::new(theirs, "the reference font")?;
     let mut out = Comparison::default();
     if b.font.fvar().is_ok() {
@@ -187,7 +187,7 @@ pub fn compare_with(ours: &[u8], theirs: &[u8], outlines: Outlines) -> Result<Co
         out.source_reading.push(Finding {
             kind: FindingKind::GlyphSet,
             message: format!(
-                "glyph sets differ: {} only in FontCraft's ({}), {} only in the reference's ({})",
+                "glyph sets differ: {} only in GlyphCraft's ({}), {} only in the reference's ({})",
                 only_a.len(),
                 list(&only_a),
                 only_b.len(),
@@ -199,7 +199,7 @@ pub fn compare_with(ours: &[u8], theirs: &[u8], outlines: Outlines) -> Result<Co
         out.source_reading.push(Finding {
             kind: FindingKind::GlyphOrder,
             message: format!(
-                "glyph order differs from glyph {at}: `{}` in FontCraft's, `{}` in the reference's",
+                "glyph order differs from glyph {at}: `{}` in GlyphCraft's, `{}` in the reference's",
                 a.names.get(at).map(String::as_str).unwrap_or(""),
                 b.names.get(at).map(String::as_str).unwrap_or("")
             ),
@@ -278,7 +278,7 @@ fn table(
     match (in_a, in_b) {
         (true, false) => return result(tag, false, vec![diff("table", "present", "absent")], None),
         (false, true) if CORE.contains(&tag) => return result(tag, false, vec![diff("table", "absent", "present")], None),
-        (false, true) => return skipped(tag, "not written by FontCraft yet (outside M2's core tables)"),
+        (false, true) => return skipped(tag, "not written by GlyphCraft yet (outside M2's core tables)"),
         _ => {}
     }
     let (Some(raw_a), Some(raw_b)) = (a.table(tag), b.table(tag)) else { return skipped(tag, "cannot be read") };
@@ -548,10 +548,10 @@ fn post(a: &Side, b: &Side, renamed: &[(u32, String, String)]) -> Vec<Difference
 type NameKey = (u16, u16, u16, u16);
 
 /// A compiler's own stamp at the end of a version string (`Version 1.000;fontc 1.0.0`,
-/// `Version 1.000;FontCraft 0.1.0`).
+/// `Version 1.000;GlyphCraft 0.1.0`).
 pub(crate) fn strip_tool_stamp(s: &str) -> (&str, bool) {
     match s.rsplit_once(';') {
-        Some((head, tail)) if tail.trim_start().starts_with("fontc ") || tail.trim_start().starts_with("FontCraft ") => (head, true),
+        Some((head, tail)) if tail.trim_start().starts_with("fontc ") || tail.trim_start().starts_with("GlyphCraft ") => (head, true),
         _ => (s, false),
     }
 }
@@ -599,7 +599,7 @@ fn name(a: &Side, b: &Side) -> (Vec<Difference>, Option<String>) {
         notes.push("the compilers' stamps in the version string are not compared".to_string());
     }
     if high_a + high_b > 0 {
-        notes.push(format!("records with name id 256 or more left out ({high_a} in FontCraft's, {high_b} in the reference's)"));
+        notes.push(format!("records with name id 256 or more left out ({high_a} in GlyphCraft's, {high_b} in the reference's)"));
     }
     (out, (!notes.is_empty()).then(|| notes.join("; ")))
 }

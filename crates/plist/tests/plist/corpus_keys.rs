@@ -1,12 +1,12 @@
 //! Diagnostic: which keys occur on objects at a given path (`.axes[]`, `.instances[]`…), and how
-//! often, in the files listed in the file named by `FONTCRAFT_FILES`. `FONTCRAFT_PATHS` is a
-//! comma-separated list of paths. `cargo test -p fontcraft-plist --test plist corpus_keys:: -- --ignored
+//! often, in the files listed in the file named by `GLYPHCRAFT_FILES`. `GLYPHCRAFT_PATHS` is a
+//! comma-separated list of paths. `cargo test -p glyphcraft-plist --test plist corpus_keys:: -- --ignored
 //! --nocapture`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 
-use fontcraft_plist::Value;
+use glyphcraft_plist::Value;
 
 fn walk(v: &Value, path: &str, want: &[String], out: &mut BTreeMap<String, BTreeMap<String, usize>>) {
     match v {
@@ -28,14 +28,14 @@ fn walk(v: &Value, path: &str, want: &[String], out: &mut BTreeMap<String, BTree
 }
 
 #[test]
-#[ignore = "diagnostic; needs FONTCRAFT_FILES and FONTCRAFT_PATHS"]
+#[ignore = "diagnostic; needs GLYPHCRAFT_FILES and GLYPHCRAFT_PATHS"]
 fn keys_at_paths() {
-    let (Ok(list), Ok(paths)) = (std::env::var("FONTCRAFT_FILES"), std::env::var("FONTCRAFT_PATHS")) else { return };
+    let (Ok(list), Ok(paths)) = (std::env::var("GLYPHCRAFT_FILES"), std::env::var("GLYPHCRAFT_PATHS")) else { return };
     let want: Vec<String> = paths.split(',').map(str::to_string).collect();
     let mut out = BTreeMap::new();
     for path in std::fs::read_to_string(list).unwrap().lines().filter(|l| !l.is_empty()) {
         let Ok(text) = std::fs::read_to_string(path) else { continue };
-        let Ok(doc) = fontcraft_plist::openstep::parse(&text) else { continue };
+        let Ok(doc) = glyphcraft_plist::openstep::parse(&text) else { continue };
         walk(&doc.root, "", &want, &mut out);
     }
     for (path, keys) in &out {

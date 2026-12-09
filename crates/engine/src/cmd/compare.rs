@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use fontcraft_model::{Font, Glyph, Layer, MAX_GLYPHS, MetricDef, MetricValue, Param, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_GLYPHS, MetricDef, MetricValue, Param, Shape};
 use serde_json::json;
 
 use super::*;
@@ -608,7 +608,7 @@ impl Transfer<'_> {
         Ok(())
     }
 
-    fn receiving_master<'f>(&self, font: &'f mut Font) -> Result<&'f mut fontcraft_model::Master> {
+    fn receiving_master<'f>(&self, font: &'f mut Font) -> Result<&'f mut glyphcraft_model::Master> {
         let to = self.to;
         Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == to).ok_or_else(|| self.p.bad(format!("the receiving font has no master `{to}`")))
     }

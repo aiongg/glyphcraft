@@ -4,15 +4,15 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_tables::subset::{SubsetOptions, subset};
-use fontcraft_tables::{TableOrder, WriteOptions};
+use glyphcraft_tables::subset::{SubsetOptions, subset};
+use glyphcraft_tables::{TableOrder, WriteOptions};
 use skrifa::MetadataProvider;
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::types::GlyphId;
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 /// The pen commands, coordinates to a hundredth of a unit.
@@ -66,9 +66,9 @@ fn varc_composites_draw_the_same_after_subsetting() {
     ];
     for (name, options) in cases {
         let bytes = std::fs::read(dir.join(name)).unwrap();
-        let result = subset(&fontcraft_tables::read(&bytes, 0).unwrap(), &options).unwrap();
+        let result = subset(&glyphcraft_tables::read(&bytes, 0).unwrap(), &options).unwrap();
         assert!(result.font.get(*b"VARC").is_some(), "{name}: the VARC table is kept");
-        let out = fontcraft_tables::write(&result.font, &WriteOptions { order: TableOrder::Keep }).unwrap();
+        let out = glyphcraft_tables::write(&result.font, &WriteOptions { order: TableOrder::Keep }).unwrap();
         let reference = skrifa::FontRef::new(&bytes).unwrap();
         let mut locations = vec![Vec::new()];
         for axis in reference.axes().iter() {

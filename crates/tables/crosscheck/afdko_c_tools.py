@@ -16,7 +16,7 @@ Measures (`--measure`, all by default):
   goadb     `tx -dump -4 -gf` against `glyphs rename --goadb`: the glyph names
   nohints   `tx -dump -6 -n` against `dehint`, its result read back with `tx -dump -6`: the paths
 
-    python3 -I crates/tables/crosscheck/afdko_c_tools.py --cli target/release/fontcraft-cli \\
+    python3 -I crates/tables/crosscheck/afdko_c_tools.py --cli target/release/glyphcraft-cli \\
         --corpus corpus --out DIR [--measure NAME ...] [--jobs 4] [--limit N] [--match TEXT]
         [--reference-only] [--fresh]
 

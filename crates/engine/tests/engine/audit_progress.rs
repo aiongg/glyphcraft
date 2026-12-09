@@ -3,8 +3,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -78,7 +78,7 @@ fn audit_start_and_audit_step_give_the_result_of_audit_run_and_keep_it_under_a_n
     assert_eq!(run(&mut s, "audit.results", json!({"runId": id}))["runId"], json!(id));
     let msg = refused(&mut s, "audit.fix", json!({"results": ["r1"], "runId": first_id, "safeOnly": false}));
     assert!(msg.contains("no longer kept"), "{msg}");
-    let path = std::env::temp_dir().join(format!("fontcraft-audit-run-id-{}.json", std::process::id()));
+    let path = std::env::temp_dir().join(format!("glyphcraft-audit-run-id-{}.json", std::process::id()));
     let msg = refused(&mut s, "audit.export", json!({"path": path.to_string_lossy(), "runId": first_id}));
     assert!(msg.contains("no longer kept"), "{msg}");
     assert!(!path.exists(), "a refused export writes nothing");
@@ -136,7 +136,7 @@ fn audit_cancel_drops_the_run_and_returns_its_partial_results_without_changing_a
 /// is undone, and one cancelled after its end stands.
 #[test]
 fn a_cancelled_request_stops_and_changes_nothing() {
-    use fontcraft_engine::{EngineError, work};
+    use glyphcraft_engine::{EngineError, work};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -179,15 +179,15 @@ fn a_cancelled_request_stops_and_changes_nothing() {
     let report: work::Report = Rc::new(move |_, _, _: &str| {
         stop.cancel();
     });
-    let dir = std::env::temp_dir().join(format!("fontcraft-batch-cancel-{}", std::process::id()));
-    let written = dir.join("kept.fontcraft");
+    let dir = std::env::temp_dir().join(format!("glyphcraft-batch-cancel-{}", std::process::id()));
+    let written = dir.join("kept.glyphcraft");
     std::fs::create_dir_all(&dir).unwrap();
     let saving = json!({"steps": [
         {"command": "file.saveAs", "params": {"path": written}},
         {"command": "glyph.newGlyph", "params": {"name": "two.test"}},
     ]});
     let refused = work::with(token, Some(report), || s.execute("command.batch", &saving)).unwrap_err().to_string();
-    assert!(refused.contains("stay: ") && refused.contains("kept.fontcraft"), "{refused}");
+    assert!(refused.contains("stay: ") && refused.contains("kept.glyphcraft"), "{refused}");
     assert!(written.exists());
     assert_eq!(s.inspect(), before);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -196,7 +196,7 @@ fn a_cancelled_request_stops_and_changes_nothing() {
     let token = work::Token::new();
     let asked = Rc::new(RefCell::new(0usize));
     let (count, stop) = (Rc::clone(&asked), token.clone());
-    let stopping: fontcraft_compile::stop::Ask = Rc::new(move || {
+    let stopping: glyphcraft_compile::stop::Ask = Rc::new(move || {
         *count.borrow_mut() += 1;
         if *count.borrow() == 6 {
             stop.cancel();
@@ -204,11 +204,11 @@ fn a_cancelled_request_stops_and_changes_nothing() {
         stop.is_cancelled()
     });
     let font = s.font().unwrap().clone();
-    let compile = || fontcraft_compile::compile_ttf(&font, &fontcraft_compile::Options::default()).map(|_| ());
-    assert!(matches!(fontcraft_compile::stop::with(Some(stopping), compile), Err(fontcraft_compile::CompileError::Cancelled)));
+    let compile = || glyphcraft_compile::compile_ttf(&font, &glyphcraft_compile::Options::default()).map(|_| ());
+    assert!(matches!(glyphcraft_compile::stop::with(Some(stopping), compile), Err(glyphcraft_compile::CompileError::Cancelled)));
     assert_eq!(*asked.borrow(), 6, "it asked no further");
     assert!(compile().is_ok());
-    let cancelled = fontcraft_compile::stop::with(Some(Rc::new(|| true)), || s.execute("font.compile", &json!({})));
+    let cancelled = glyphcraft_compile::stop::with(Some(Rc::new(|| true)), || s.execute("font.compile", &json!({})));
     assert!(matches!(cancelled, Err(EngineError::Cancelled)), "{cancelled:?}");
 
     // A command that ended cannot be cancelled any more.

@@ -6,7 +6,7 @@
 //! Rows: `fontInfo.unitsPerEm.limits`, `fontInfo.styleName.limits`,
 //! `fontInfo.styleLinking.sameFamily`, `fontInfo.weightClass.range` (M7.23).
 
-use fontcraft_model::{Font, Instance, StyleClass};
+use glyphcraft_model::{Font, Instance, StyleClass};
 
 /// Family and style name together longer than this may fail in older software.
 pub const MAX_SAFE_NAME_CHARS: usize = 20;

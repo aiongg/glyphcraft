@@ -3,27 +3,27 @@
 //! `TokenExpander` on both masters, apart from the differences listed in [`DIFFERENT`].
 //! `oracle/tokens.py` writes the expected texts from `data/tokens/{font.glyphs,cases.txt}`.
 //!
-//! glyphsLib lists the glyphs of an OR in the order its parts found them, FontCraft in the
+//! glyphsLib lists the glyphs of an OR in the order its parts found them, GlyphCraft in the
 //! font's order (`token.predicate.resultOrder`): the names inside brackets are compared sorted.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
 
 use std::path::Path;
 
-use fontcraft_features::source_map::EntryKind;
-use fontcraft_features::{MasterValues, tokens};
-use fontcraft_model::glyphdata::GlyphData;
+use glyphcraft_features::source_map::EntryKind;
+use glyphcraft_features::{MasterValues, tokens};
+use glyphcraft_model::glyphdata::GlyphData;
 
-/// Code, FontCraft's texts on the two masters, and why they differ from glyphsLib's.
+/// Code, GlyphCraft's texts on the two masters, and why they differ from glyphsLib's.
 const DIFFERENT: &[(&str, [&str; 2], &str)] = &[
     (
         r#"sub [$[category == "Letter" AND case == lower OR "draft" in tags]] by x;"#,
         ["sub [A a b a.sc alpha star] by x;"; 2],
-        "precedence: glyphsLib reads AND and OR right to left, FontCraft binds AND tighter",
+        "precedence: glyphsLib reads AND and OR right to left, GlyphCraft binds AND tighter",
     ),
     (
         r#"sub [$[name matches "a.*"]] by x;"#,
         ["sub [a a.sc alpha acutecomb] by x;"; 2],
-        "glyphsLib finds the expression anywhere in the value, FontCraft matches the whole value",
+        "glyphsLib finds the expression anywhere in the value, GlyphCraft matches the whole value",
     ),
     ("sub [$[countOfLayers => 4]] by x;", ["sub [Alpha] by x;"; 2], "glyphsLib refuses the spelling `=>`"),
     ("sub [$[export == false]] by x;", ["sub [] by x;"; 2], "glyphsLib does not know `export`; only exported glyphs are selected"),
@@ -32,7 +32,7 @@ const DIFFERENT: &[(&str, [&str; 2], &str)] = &[
         ["pos A <20 0 80 0>;", "pos A <24 0 84 0>;"],
         "glyphsLib does not know the sidebearings the handbook documents",
     ),
-    ("pos A ${tracking/4} ${shift/8};", ["pos A 3 -1;", "pos A 8 1;"], "glyphsLib truncates, FontCraft rounds half away from zero"),
+    ("pos A ${tracking/4} ${shift/8};", ["pos A 3 -1;", "pos A 8 1;"], "glyphsLib truncates, GlyphCraft rounds half away from zero"),
     ("pos A ${2 + 4 * 5 / 7 - 3};", ["pos A 2;"; 2], "glyphsLib truncates"),
 ];
 
@@ -51,7 +51,7 @@ fn sorted(text: &str) -> String {
 #[test]
 fn tokens_expand_as_the_reference_library_expands_them() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/tokens");
-    let font = fontcraft_io_glyphs::read(&std::fs::read_to_string(dir.join("font.glyphs")).unwrap()).unwrap();
+    let font = glyphcraft_io_glyphs::read(&std::fs::read_to_string(dir.join("font.glyphs")).unwrap()).unwrap();
     let data = GlyphData::new().unwrap();
     let expected = std::fs::read_to_string(dir.join("expected.tsv")).unwrap();
     let (mut equal, mut listed, mut refused, mut wrong) = (0, 0, 0, Vec::new());

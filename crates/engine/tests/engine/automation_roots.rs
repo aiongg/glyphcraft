@@ -6,8 +6,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::file_access::{AutomationRoots, confine};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::file_access::{AutomationRoots, confine};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -23,7 +23,7 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 
 /// `in` (the read root), `out` (the write root) and `outside`, each holding a saved font.
 fn folders(name: &str) -> (PathBuf, Arc<AutomationRoots>) {
-    let base = std::env::temp_dir().join(format!("fontcraft-automation-{name}-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("glyphcraft-automation-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     for d in ["in", "out", "outside"] {
         std::fs::create_dir_all(base.join(d)).unwrap();
@@ -117,7 +117,7 @@ fn save_ufo(path: &std::path::Path, glyph: &str) {
 
 #[test]
 fn a_designspace_source_above_its_folder_is_not_written_under_roots() {
-    let base = std::env::temp_dir().join(format!("fontcraft-automation-dsup-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("glyphcraft-automation-dsup-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     for d in ["src", "out", "masters"] {
         std::fs::create_dir_all(base.join(d)).unwrap();
@@ -171,7 +171,7 @@ fn a_linked_designspace_reads_no_ufo_outside_the_read_root() {
 #[cfg(unix)]
 #[test]
 fn a_link_inside_a_ufo_does_not_lead_a_save_out_of_the_write_root() {
-    let base = std::env::temp_dir().join(format!("fontcraft-automation-ufolink-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("glyphcraft-automation-ufolink-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     for d in ["out", "outside"] {
         std::fs::create_dir_all(base.join(d)).unwrap();

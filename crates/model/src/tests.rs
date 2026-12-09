@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fontcraft_geom::{PathEl, Point, Shape as _};
+use glyphcraft_geom::{PathEl, Point, Shape as _};
 
 use crate::*;
 
@@ -37,7 +37,7 @@ fn metrics_are_set_through_their_definitions() {
 fn rect_is_a_closed_four_segment_path() {
     let bez = Path::rect(0.0, 0.0, 10.0, 20.0).to_bez().unwrap();
     assert_eq!(bez.elements().len(), 5); // move, three lines, close
-    assert_eq!(bez.bounding_box(), fontcraft_geom::Rect::new(0.0, 0.0, 10.0, 20.0));
+    assert_eq!(bez.bounding_box(), glyphcraft_geom::Rect::new(0.0, 0.0, 10.0, 20.0));
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn components_resolve_and_cycles_are_errors() {
     let mut f = Font::new("Test");
     f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
     f.glyph_mut("B").unwrap().layers[0].shapes.push(Shape::Component(Component::new("A", 50.0, 0.0)));
-    assert_eq!(f.outline("B", "m01").unwrap().bounding_box(), fontcraft_geom::Rect::new(50.0, 0.0, 150.0, 100.0));
+    assert_eq!(f.outline("B", "m01").unwrap().bounding_box(), glyphcraft_geom::Rect::new(50.0, 0.0, 150.0, 100.0));
     f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Component(Component::new("B", 0.0, 0.0)));
     assert!(matches!(f.outline("B", "m01"), Err(ModelError::ComponentCycle(_))));
 }

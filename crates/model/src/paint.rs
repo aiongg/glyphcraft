@@ -2,7 +2,7 @@
 //! palette reference, gradients, and shadows (`docs/spec/15-color-fonts.md` § 6; plan
 //! `docs/plans/M11.md` § 3 › Paint attributes in the model).
 //!
-//! These are the fields of [`crate::ShapeAttrs`] that `fontcraft-color` reads to build the paint
+//! These are the fields of [`crate::ShapeAttrs`] that `glyphcraft-color` reads to build the paint
 //! graph. The `.glyphs` readers fill them from the `attr` keys `fillColor`, `strokeColor`,
 //! `gradient`, `shadow` and `shadowIn`; gray colours become RGBA colours with equal components.
 //! A radial gradient from a version 3 file, which stores no radii, has both radii 0.
@@ -11,7 +11,7 @@
 //! shape's bounding box (0,0 its bottom left, 1,1 its top right), so a gradient follows its path
 //! when the path moves or is scaled.
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 use serde::{Deserialize, Serialize};
 
 /// Most stops in one gradient. Offsets are finite; writers clamp them to 0..1.

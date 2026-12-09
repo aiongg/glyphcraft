@@ -6,10 +6,10 @@
 //! (`_valid_designspace`) and `builder/stat.py` (`is_stat_only_ital`). The element layout follows
 //! fontTools' `designspaceLib` writer (MIT).
 
-use fontcraft_model::axes::{self as rules, AXIS_MAPPINGS};
-use fontcraft_model::{Axis, AxisLabel, AxisRange, Font, LangName};
-use fontcraft_plist::xml::Element;
-use fontcraft_plist::{Dict, Str, Value};
+use glyphcraft_model::axes::{self as rules, AXIS_MAPPINGS};
+use glyphcraft_model::{Axis, AxisLabel, AxisRange, Font, LangName};
+use glyphcraft_plist::xml::Element;
+use glyphcraft_plist::{Dict, Str, Value};
 
 use super::{DOC, MAX_ITEMS, int_or_float, number};
 use crate::{Result, bad};

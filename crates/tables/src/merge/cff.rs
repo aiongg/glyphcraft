@@ -22,7 +22,7 @@
 
 use std::collections::HashMap;
 
-use fontcraft_cff::subr::{SubrOptions, desubroutinize_table, subroutinize_table};
+use glyphcraft_cff::subr::{SubrOptions, desubroutinize_table, subroutinize_table};
 
 use super::MapHeader;
 use super::plan::Plan;

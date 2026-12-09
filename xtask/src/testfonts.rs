@@ -15,7 +15,7 @@ mod middle;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_engine::model::Font;
+use glyphcraft_engine::model::Font;
 
 /// One generated item: a font (or other test material) with what the README says about it.
 pub struct Built {
@@ -82,9 +82,9 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let mut total = 0usize;
     for b in &built {
         if let Some(font) = &b.font {
-            let text = fontcraft_io_glyphs::write(font).map_err(|e| format!("{}: {e}", b.file))?;
+            let text = glyphcraft_io_glyphs::write(font).map_err(|e| format!("{}: {e}", b.file))?;
             // The file must load again: a font this reader refuses would fail the check too.
-            fontcraft_io_glyphs::read(&text).map_err(|e| format!("{}: reading it back: {e}", b.file))?;
+            glyphcraft_io_glyphs::read(&text).map_err(|e| format!("{}: reading it back: {e}", b.file))?;
             total += write(&out_dir, &b.file, text.as_bytes())?;
         }
         for (path, bytes) in &b.files {
@@ -187,9 +187,9 @@ mod tests {
     fn every_test_font_round_trips_through_the_glyphs_reader() {
         for b in super::all() {
             let Some(font) = &b.font else { continue };
-            let text = fontcraft_io_glyphs::write(font).unwrap_or_else(|e| panic!("{}: write: {e}", b.file));
-            let back = fontcraft_io_glyphs::read(&text).unwrap_or_else(|e| panic!("{}: read: {e}", b.file));
-            let names = |f: &fontcraft_engine::model::Font| f.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+            let text = glyphcraft_io_glyphs::write(font).unwrap_or_else(|e| panic!("{}: write: {e}", b.file));
+            let back = glyphcraft_io_glyphs::read(&text).unwrap_or_else(|e| panic!("{}: read: {e}", b.file));
+            let names = |f: &glyphcraft_engine::model::Font| f.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
             assert_eq!(names(&back), names(font), "{}", b.file);
             assert_eq!(back.masters.len(), font.masters.len(), "{}", b.file);
         }

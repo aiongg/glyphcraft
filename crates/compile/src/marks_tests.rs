@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_features::evaluate::PairEvaluator;
-use fontcraft_model::{Anchor, Component, Font, Path, Shape, Snippet};
+use glyphcraft_features::evaluate::PairEvaluator;
+use glyphcraft_model::{Anchor, Component, Font, Path, Shape, Snippet};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::gpos::PositionSubtables;
@@ -149,8 +149,8 @@ fn mark_bases(out: &Compiled) -> Vec<String> {
 /// and then only for the glyphs the entry reaches, as both reference compilers do.
 #[test]
 fn a_ufo_source_propagates_anchors_only_when_its_filter_list_says_so() {
-    use fontcraft_model::plist::{Dict, openstep::parse_value};
-    use fontcraft_model::{SourceFormat, UserData};
+    use glyphcraft_model::plist::{Dict, openstep::parse_value};
+    use glyphcraft_model::{SourceFormat, UserData};
     let mut f = font();
     f.source.format = SourceFormat::Ufo;
     assert_eq!(mark_bases(&compile_ttf(&f, &Options::default()).unwrap()), ["A"]);
@@ -206,7 +206,7 @@ fn a_ligature_of_abvm_marks_joins_the_abvm_mark_to_mark_lookup() {
         m.layers[0].shapes.push(Shape::Path(Path::rect(50.0, 500.0, 150.0, 1100.0)));
         m.layers[0].anchors.push(Anchor::new("_top", 100.0, 500.0));
         m.layers[0].anchors.push(Anchor::new("top", 100.0, 1100.0));
-        m.info = fontcraft_model::GlyphInfoBox::new(fontcraft_model::GlyphInfo {
+        m.info = glyphcraft_model::GlyphInfoBox::new(glyphcraft_model::GlyphInfo {
             category: Some("Mark".into()),
             sub_category: Some("Nonspacing".into()),
             ..Default::default()
@@ -233,7 +233,7 @@ fn a_ligature_of_abvm_marks_joins_the_abvm_mark_to_mark_lookup() {
 /// the smart component is drawn as contours.
 #[test]
 fn a_smart_component_passes_its_anchors_to_mark_attachment() {
-    use fontcraft_model::{
+    use glyphcraft_model::{
         ComponentInfo, ComponentInfoBox, Glyph, GlyphInfo, GlyphInfoBox, Layer, LayerAttrs, LayerInfo, LayerInfoBox, PartProperty, SmartPole,
         SmartValue,
     };

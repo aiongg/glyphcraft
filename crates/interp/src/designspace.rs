@@ -14,7 +14,7 @@
 //!   variations) and when a command asks for them. Normalized coordinates (−1…1, 0 at the
 //!   origin) are what the variation model works in.
 //! - The map from external to internal coordinates is the font's Axis Mappings parameter, else
-//!   the masters' Axis Location parameters, else identity (`fontcraft_model::axes::mapping`
+//!   the masters' Axis Location parameters, else identity (`glyphcraft_model::axes::mapping`
 //!   derives it as the oracles do); with both present the oracles' precedence applies. A
 //!   variable font setting's own Axis Mappings replaces the font's for that setting. A map that
 //!   neither rises nor falls throughout is ignored with a warning ([`Designspace::warnings`]).
@@ -39,9 +39,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_geom::variation::normalize_value;
-use fontcraft_model::axes::{self, Mapping};
-use fontcraft_model::{AxisRange, Font, Master};
+use glyphcraft_geom::variation::normalize_value;
+use glyphcraft_model::axes::{self, Mapping};
+use glyphcraft_model::{AxisRange, Font, Master};
 
 use crate::params::{self, ORIGIN, ORIGIN_BY_NAME};
 use crate::{InterpError, MAX_AXES, MAX_COORDINATE, MAX_INSTANCES, MAX_MAPPING_POINTS, MAX_SOURCES};
@@ -514,9 +514,9 @@ fn axis_info(font: &Font, i: usize, tag: &str, origin: f64, designs: &[f64], war
         .info
         .params
         .get(params::AXIS_MAPPINGS)
-        .and_then(fontcraft_model::plist::Value::as_dict)
+        .and_then(glyphcraft_model::plist::Value::as_dict)
         .and_then(|d| d.get(&axis.tag))
-        .and_then(fontcraft_model::plist::Value::as_dict)
+        .and_then(glyphcraft_model::plist::Value::as_dict)
         .map_or(0, |d| d.entries.len());
     if raw_points > MAX_MAPPING_POINTS {
         return Err(InterpError::LimitExceeded { what: "points in an axis mapping", limit: MAX_MAPPING_POINTS });
@@ -597,13 +597,13 @@ pub fn variable_settings(font: &Font) -> Vec<usize> {
 #[cfg(test)]
 pub(crate) mod tests {
     //! Expected values: the `fvar` axes and `avar` maps fontc 1.0.0 and fontmake 3.12.1 write
-    //! for fontc's test sources of the same names, rebuilt here in code. Where FontCraft's origin
+    //! for fontc's test sources of the same names, rebuilt here in code. Where GlyphCraft's origin
     //! (the first master) differs from theirs, the test also checks the values with the origin
     //! named, which are the oracles' own.
     use super::*;
     use crate::params::{self, AxisLocationEntry, VirtualMasterEntry};
-    use fontcraft_model::plist::{Dict, Str, Value};
-    use fontcraft_model::{Axis, Instance, Params, StyleClass};
+    use glyphcraft_model::plist::{Dict, Str, Value};
+    use glyphcraft_model::{Axis, Instance, Params, StyleClass};
 
     pub(crate) fn font(axes: &[(&str, &str)], masters: &[(&str, &[f64])]) -> Font {
         let mut f = Font::new("Interp");
@@ -818,8 +818,8 @@ pub(crate) mod tests {
     fn a_falling_map_normalizes_with_the_external_axis() {
         let mut f = font(&[("Weight", "wght")], &[("Light", &[100.0]), ("Bold", &[50.0])]);
         let mut inner = Dict::new();
-        inner.insert("300", Value::Number(fontcraft_model::plist::Number::int(100)));
-        inner.insert("700", Value::Number(fontcraft_model::plist::Number::int(50)));
+        inner.insert("300", Value::Number(glyphcraft_model::plist::Number::int(100)));
+        inner.insert("700", Value::Number(glyphcraft_model::plist::Number::int(50)));
         let mut outer = Dict::new();
         outer.insert("wght", Value::Dict(inner));
         Arc::make_mut(&mut f.info).params.set(params::AXIS_MAPPINGS, Value::Dict(outer));
@@ -835,7 +835,7 @@ pub(crate) mod tests {
     fn an_oversized_axis_mapping_is_refused_before_it_is_read() {
         // Half a million points: reading them into a map first would take pairwise work.
         let mut f = font(&[("Weight", "wght")], &[("Light", &[100.0]), ("Bold", &[900.0])]);
-        let entries = (0..500_000i64).map(|k| (Str::new(k.to_string()), Value::Number(fontcraft_model::plist::Number::int(k)))).collect();
+        let entries = (0..500_000i64).map(|k| (Str::new(k.to_string()), Value::Number(glyphcraft_model::plist::Number::int(k)))).collect();
         let mut outer = Dict::new();
         outer.insert("wght", Value::Dict(Dict { entries, ..Default::default() }));
         Arc::make_mut(&mut f.info).params.set(params::AXIS_MAPPINGS, Value::Dict(outer));

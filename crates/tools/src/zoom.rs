@@ -2,7 +2,7 @@
 //! out, drag a rectangle to fill the window with it. One step is a factor of √2 (`docs/spec/03b`
 //! question 8).
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};

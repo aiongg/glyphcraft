@@ -6,10 +6,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::model::plist::{Str, Value as Plist};
-use fontcraft_engine::model::{Layer, Node, NodeKind, Path, Shape};
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_testkit::{oval, rect, snapshot};
+use glyphcraft_engine::model::plist::{Str, Value as Plist};
+use glyphcraft_engine::model::{Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_testkit::{oval, rect, snapshot};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -210,8 +210,8 @@ fn moving_shapes_anchors_and_guides_and_duplicating() {
     s.edit("setup", |font| {
         let mut g = font.glyph_mut("A")?;
         let l = g.layers.first_mut().unwrap();
-        l.anchors.push(fontcraft_engine::model::Anchor::new("top", 50.0, 700.0));
-        l.info.guides.push(fontcraft_engine::model::Guide { x: 20.0, ..Default::default() });
+        l.anchors.push(glyphcraft_engine::model::Anchor::new("top", 50.0, 700.0));
+        l.info.guides.push(glyphcraft_engine::model::Guide { x: 20.0, ..Default::default() });
         Ok(())
     })
     .unwrap();

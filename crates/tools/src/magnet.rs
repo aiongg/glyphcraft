@@ -13,9 +13,9 @@
 //! While a node is dragged, a line runs from it to the pointer and the guide under the pointer is
 //! marked. Nothing changes until the release, and each gesture runs one command.
 
-use fontcraft_geom::Point;
-use fontcraft_model::guide_data;
-use fontcraft_model::{Guide, LayerSide};
+use glyphcraft_geom::Point;
+use glyphcraft_model::guide_data;
+use glyphcraft_model::{Guide, LayerSide};
 use serde_json::{Map, Value, json};
 
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
@@ -265,8 +265,8 @@ fn release(cx: &Context<'_>, press: Press, pos: Point) -> Option<Invocation> {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::guide_data::Link;
-    use fontcraft_model::{Layer, Node, NodeKind, Path, Shape};
+    use glyphcraft_model::guide_data::Link;
+    use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape};
 
     use super::*;
     use crate::{Modifiers, Selection, ToolSettings, View};

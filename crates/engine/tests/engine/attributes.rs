@@ -3,9 +3,9 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Color, Dimension, Extend, GradientKind, Layer, Shadow, Shape, ShapeAttrs};
-use fontcraft_geom::Point;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Color, Dimension, Extend, GradientKind, Layer, Shadow, Shape, ShapeAttrs};
+use glyphcraft_geom::Point;
 use serde_json::{Value, json};
 
 const GRAY: Color = Color::Rgba([0.5, 0.5, 0.5, 1.0]);

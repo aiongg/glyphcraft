@@ -4,12 +4,12 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_geom::Vec2;
-use fontcraft_model::attach::{Attachment, CapHint, SegmentHint, attachment};
-use fontcraft_model::corner::{CornerAlignment, CornerHint, CornerTarget, corner_hint, insert_corners};
-use fontcraft_model::{Font, Node, NodeKind, Path, Shape};
-use fontcraft_testkit::snapshot;
+use glyphcraft_engine::Session;
+use glyphcraft_geom::Vec2;
+use glyphcraft_model::attach::{Attachment, CapHint, SegmentHint, attachment};
+use glyphcraft_model::corner::{CornerAlignment, CornerHint, CornerTarget, corner_hint, insert_corners};
+use glyphcraft_model::{Font, Node, NodeKind, Path, Shape};
+use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

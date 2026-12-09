@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-render"
-description = "FontCraft rasterising: glyph layers and lines of glyphs to RGBA images and PNG (L3)"
+name = "glyphcraft-render"
+description = "GlyphCraft rasterising: glyph layers and lines of glyphs to RGBA images and PNG (L3)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,11 +11,11 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-color.workspace = true
-fontcraft-container.workspace = true
-fontcraft-geom.workspace = true
-fontcraft-imagery.workspace = true
-fontcraft-model.workspace = true
+glyphcraft-color.workspace = true
+glyphcraft-container.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-imagery.workspace = true
+glyphcraft-model.workspace = true
 skrifa.workspace = true
 thiserror.workspace = true
 tiny-skia.workspace = true

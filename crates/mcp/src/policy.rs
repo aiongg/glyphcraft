@@ -3,7 +3,7 @@
 //! Whether a command is a query and whether it writes to disk come from the command catalogue
 //! (`query`, `writes_files`, `file_params`): the engine declares them for every command. Which
 //! files a command may reach is the engine's business: the automation roots
-//! (`fontcraft_engine::file_access`), which the server puts in force around every request.
+//! (`glyphcraft_engine::file_access`), which the server puts in force around every request.
 //!
 //! Every check fails closed: a command the policy cannot place (an unknown id under
 //! `--read-only`, a macro whose steps it cannot see) is refused, never run.
@@ -20,7 +20,7 @@ pub const MAX_BATCH_NESTING: usize = 8;
 /// Commands that run other commands or open files the server cannot see in their parameters
 /// (macro files, recent-document lists, URLs). They are refused whenever the policy restricts
 /// anything, and by the engine while automation roots are in force.
-pub use fontcraft_engine::file_access::command::INDIRECT_COMMANDS;
+pub use glyphcraft_engine::file_access::command::INDIRECT_COMMANDS;
 
 /// The batch command: its steps are checked one by one.
 pub const BATCH_COMMAND: &str = "command.batch";

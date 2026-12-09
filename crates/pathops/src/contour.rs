@@ -6,7 +6,7 @@
 //! on-curve node wraps around from the last nodes. A command converts a model path to a contour
 //! and back field by field, and node addresses (`[shape, node]`) are the same in both.
 
-use fontcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Rect, Shape, Vec2};
+use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Rect, Shape, Vec2};
 
 use crate::{PathOpError, check};
 

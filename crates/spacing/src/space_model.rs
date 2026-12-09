@@ -175,7 +175,7 @@ impl ClassModel {
 mod tests {
     use super::*;
     use crate::profile::{Band, profiles};
-    use fontcraft_geom::{BezPath, Shape as _};
+    use glyphcraft_geom::{BezPath, Shape as _};
 
     const BAND: Band = Band { bottom: 0.0, top: 500.0 };
     const DEPTH: f64 = 75.0;
@@ -186,7 +186,7 @@ mod tests {
     }
 
     fn stem() -> BezPath {
-        fontcraft_geom::Rect::new(0.0, 0.0, 80.0, 500.0).to_path(0.1)
+        glyphcraft_geom::Rect::new(0.0, 0.0, 80.0, 500.0).to_path(0.1)
     }
 
     fn round(rx: f64) -> BezPath {

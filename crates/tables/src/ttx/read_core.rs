@@ -558,7 +558,7 @@ fn post_name_data(format: i64, ctx: &ReadContext, mapping: &HashMap<&str, &str>,
             }
         }
         0x0004_0000 => {
-            let data = fontcraft_model::glyphdata::GlyphData::new().ok();
+            let data = glyphcraft_model::glyphdata::GlyphData::new().ok();
             for glyph in ctx.order()? {
                 let base = glyph.split('#').next().unwrap_or_default();
                 out.u16(i64::from(post4_code(base, data.as_ref())), "a post format 4 code")?;
@@ -587,7 +587,7 @@ pub(crate) fn reload_post(data: &[u8], count: usize, ctx: &ReadContext) -> Resul
 
 /// The code `post` format 4 stores for a glyph name: its Adobe Glyph List code point, the
 /// value of a `uniXXXX` name, else 0xFFFF.
-fn post4_code(name: &str, data: Option<&fontcraft_model::glyphdata::GlyphData>) -> u32 {
+fn post4_code(name: &str, data: Option<&glyphcraft_model::glyphdata::GlyphData>) -> u32 {
     if name.len() == 7
         && let Some(hex) = name.strip_prefix("uni")
         && let Ok(c) = u32::from_str_radix(hex, 16)

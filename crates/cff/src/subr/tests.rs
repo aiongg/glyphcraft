@@ -342,13 +342,13 @@ fn work_beyond_the_memory_budget_is_refused_with_a_message() {
     assert!(matches!(refused, Err(SubrError::TooLarge { .. })), "{refused:?}");
 }
 
-/// Subroutinises the `CFF ` table of the font that `FONTCRAFT_CJK_FONT` names (a full CJK font,
+/// Subroutinises the `CFF ` table of the font that `GLYPHCRAFT_CJK_FONT` names (a full CJK font,
 /// read where it is) and reports what it took. Run with `--ignored --nocapture`.
 #[test]
-#[ignore = "needs a large CFF font named by FONTCRAFT_CJK_FONT"]
+#[ignore = "needs a large CFF font named by GLYPHCRAFT_CJK_FONT"]
 fn a_full_cjk_font_subroutinises() {
-    let Some(path) = std::env::var_os("FONTCRAFT_CJK_FONT") else {
-        eprintln!("skipped: set FONTCRAFT_CJK_FONT to the path of an OpenType font with a CFF table");
+    let Some(path) = std::env::var_os("GLYPHCRAFT_CJK_FONT") else {
+        eprintln!("skipped: set GLYPHCRAFT_CJK_FONT to the path of an OpenType font with a CFF table");
         return;
     };
     let data = std::fs::read(&path).unwrap();

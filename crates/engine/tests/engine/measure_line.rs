@@ -3,8 +3,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Node, NodeKind, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 /// `A`: a right triangle (100, 0), (500, 0), (100, 600) in a 600-unit advance, so the right

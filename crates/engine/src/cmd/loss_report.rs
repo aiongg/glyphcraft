@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Loss Report",
         [],
         None,
-        "{format?: \"fontcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, smartComponents?: \"components\"|\"outlines\", exportUfo?: bool, decomposeSmartStuff?: bool} what saving the document in this format would leave out, without writing anything: what file.save and file.saveAs return as losses, the smart components drawn (or not drawable) as outlines included. The format defaults to the one Save writes. exportUfo: the report of file.exportUfo instead (decomposeSmartStuff as there). privateData lists what a UFO holds only in glyph lib keys that other UFO tools ignore (corner components, caps, brushes, segments, smart components kept as components). fresh lists the entries of both that the document's file, as last saved, does not already leave out; it is empty when a save loses nothing new. glyphs names the glyphs of an entry, at most 256 → {format, version?, losses: [{family, entries, what, items?, files?, glyphs?}], privateData: [same], fresh: [same], smartComponents: number}",
+        "{format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, smartComponents?: \"components\"|\"outlines\", exportUfo?: bool, decomposeSmartStuff?: bool} what saving the document in this format would leave out, without writing anything: what file.save and file.saveAs return as losses, the smart components drawn (or not drawable) as outlines included. The format defaults to the one Save writes. exportUfo: the report of file.exportUfo instead (decomposeSmartStuff as there). privateData lists what a UFO holds only in glyph lib keys that other UFO tools ignore (corner components, caps, brushes, segments, smart components kept as components). fresh lists the entries of both that the document's file, as last saved, does not already leave out; it is empty when a save loses nothing new. glyphs names the glyphs of an entry, at most 256 → {format, version?, losses: [{family, entries, what, items?, files?, glyphs?}], privateData: [same], fresh: [same], smartComponents: number}",
         has_doc,
         report
     )]
@@ -77,12 +77,12 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let format = match (export, p.opt_str("format")?) {
         (true, _) => SaveFormat::Ufo,
         (false, Some(f)) => SaveFormat::parse(f).ok_or_else(|| {
-            p.bad(format!("`format` must be \"fontcraft\", \"glyphs\", \"glyphspackage\", \"ufo\", \"ufoz\" or \"designspace\", got \"{f}\""))
+            p.bad(format!("`format` must be \"glyphcraft\", \"glyphs\", \"glyphspackage\", \"ufo\", \"ufoz\" or \"designspace\", got \"{f}\""))
         })?,
         (false, None) => own.ok_or_else(|| p.bad("this document is view-only: give the `format` to save it in"))?,
     };
     let version = p.opt_int("version", 2, 4)?.map(|v| v as u32);
-    let mut font = fontcraft_model::Font::clone(&doc.font);
+    let mut font = glyphcraft_model::Font::clone(&doc.font);
     let (version, left_out, outlines) = if export {
         (Some(3), super::file::parked_export_loss(doc).into_iter().collect(), p.bool_or("decomposeSmartStuff", true)?)
     } else {
@@ -93,7 +93,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let smart = if format.is_ufo() { super::format_warnings::smart_components(&font) } else { 0 };
     let (drawn, smart_losses) = super::file::smart_choice(&font, outlines);
     let written = drawn.as_ref().unwrap_or(&font);
-    let losses_of = |font: &fontcraft_model::Font| if export { io::export_losses(font) } else { io::save_losses(font, format) };
+    let losses_of = |font: &glyphcraft_model::Font| if export { io::export_losses(font) } else { io::save_losses(font, format) };
     let mut losses = losses_of(written);
     losses.extend(left_out);
     let private = if format.is_ufo() { super::format_warnings::private_features(written) } else { Vec::new() };

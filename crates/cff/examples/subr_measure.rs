@@ -7,7 +7,7 @@
 //! `--reference DIR`) in the font of the same name in DIR, typically cffsubr's output; then
 //! ours divided by the reference, whether the outlines are equal, and the time taken.
 //!
-//!     cargo run --release -p fontcraft-cff --example subr_measure -- \
+//!     cargo run --release -p glyphcraft-cff --example subr_measure -- \
 //!         [--reference DIR] [--out DIR] FONT...
 //!
 //! `--out DIR` writes each font with our table into DIR, for `crosscheck/subr_check.py` to
@@ -18,7 +18,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use fontcraft_cff::subr::{CharstringSet, SubrOptions, charstrings_of_table, desubroutinize, subroutinize_table};
+use glyphcraft_cff::subr::{CharstringSet, SubrOptions, charstrings_of_table, desubroutinize, subroutinize_table};
 use read_fonts::ps::cff::CffFontRef;
 use read_fonts::ps::cs::CommandSink;
 use read_fonts::types::{Fixed, GlyphId};

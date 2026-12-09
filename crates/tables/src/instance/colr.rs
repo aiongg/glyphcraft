@@ -1,4 +1,4 @@
-//! Variable `COLR` (version 1) in instances. fontTools' instancer leaves `COLR` as it is; FontCraft
+//! Variable `COLR` (version 1) in instances. fontTools' instancer leaves `COLR` as it is; GlyphCraft
 //! instances it as the instancer instances `GDEF`: the item variation store is rebased (or goes
 //! with the last axis), and each varied field of a paint, colour stop or clip box takes the
 //! delta the location folds into the default, rounded, in the field's own units. While the

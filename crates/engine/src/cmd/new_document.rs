@@ -8,9 +8,9 @@
 
 use std::collections::HashSet;
 
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::glyphdata::sets::{self, GlyphSet, SetGlyph};
-use fontcraft_model::{Font, Glyph, GlyphTable, MAX_GLYPHS, insert_by_sort_key};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::glyphdata::sets::{self, GlyphSet, SetGlyph};
+use glyphcraft_model::{Font, Glyph, GlyphTable, MAX_GLYPHS, insert_by_sort_key};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 

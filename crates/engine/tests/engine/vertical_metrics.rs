@@ -7,9 +7,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_spacing::{Field, metric};
-use fontcraft_testkit::{rect, snapshot};
+use glyphcraft_engine::Session;
+use glyphcraft_spacing::{Field, metric};
+use glyphcraft_testkit::{rect, snapshot};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -142,7 +142,7 @@ fn vertical_keys_survive_a_glyphs_round_trip() {
     run(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["n"], "value": "=o+20"}));
     run(&mut s, "spacing.setVerticalOrigin", json!({"glyphs": ["n"], "value": "==o"}));
     let font = s.font().unwrap();
-    let back = fontcraft_io_glyphs::read(&fontcraft_io_glyphs::write(font).unwrap()).unwrap();
+    let back = glyphcraft_io_glyphs::read(&glyphcraft_io_glyphs::write(font).unwrap()).unwrap();
     let (a, b) = (font.glyph("n").unwrap(), back.glyph("n").unwrap());
     assert_eq!(b.info.metrics_keys.vert_width, a.info.metrics_keys.vert_width);
     assert_eq!(b.layers[0].info.metrics_keys.vert_origin, a.layers[0].info.metrics_keys.vert_origin);

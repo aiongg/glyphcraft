@@ -1,13 +1,13 @@
 //! Glyphs, their layers, and what a layer holds.
 
-use fontcraft_geom::{Affine, BezPath, Point};
+use glyphcraft_geom::{Affine, BezPath, Point};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     AnchorInfoBox, ComponentInfoBox, Extra, Family, GlyphInfoBox, Hoi, Image, KernGroups, LayerInfoBox, MAX_COORDINATE, NodeInfo, NodeInfoBox,
     Orientation, PathInfoBox, UserData, in_range,
 };
-use fontcraft_plist::Value;
+use glyphcraft_plist::Value;
 
 fn yes() -> bool {
     true

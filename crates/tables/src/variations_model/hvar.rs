@@ -9,8 +9,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fontcraft_compile::var::hvar::{build_hvar, build_vvar};
-use fontcraft_compile::var::{Region, RegionAxis, VarValue};
+use glyphcraft_compile::var::hvar::{build_hvar, build_vvar};
+use glyphcraft_compile::var::{Region, RegionAxis, VarValue};
 use read_fonts::tables::glyf::Glyph;
 use read_fonts::tables::gvar::Gvar;
 use read_fonts::types::{GlyphId, Tag as RTag};
@@ -168,7 +168,7 @@ pub fn build_hvar_with(font: &SfntFont, options: &HvarOptions) -> Result<HvarBui
         }
     }
 
-    let compile_error = |e: fontcraft_compile::CompileError| TablesError::invalid(e.to_string());
+    let compile_error = |e: glyphcraft_compile::CompileError| TablesError::invalid(e.to_string());
     let mut out = font.clone();
     let hvar_action = if want_hvar {
         let table = build_hvar(axis_count, &horizontal).map_err(compile_error)?;

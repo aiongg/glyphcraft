@@ -11,10 +11,10 @@
 //! `edit.copy` (`corners`, `caps`, `segmentComponents`, `brushes`) and the attachment commands
 //! take.
 
-use fontcraft_geom::{BezPath, ParamCurve, ParamCurveExtrema, ParamCurveNearest, Point};
-use fontcraft_model::attach::{Attachment, attachment, fit_brush, fit_cap, fit_segment};
-use fontcraft_model::corner::{CornerHint, CornerTarget, corner_hint, fit_extra_corners, insert_corners, is_corner};
-use fontcraft_model::{Font, Hint, Layer, Node, Path, Shape};
+use glyphcraft_geom::{BezPath, ParamCurve, ParamCurveExtrema, ParamCurveNearest, Point};
+use glyphcraft_model::attach::{Attachment, attachment, fit_brush, fit_cap, fit_segment};
+use glyphcraft_model::corner::{CornerHint, CornerTarget, corner_hint, fit_extra_corners, insert_corners, is_corner};
+use glyphcraft_model::{Font, Hint, Layer, Node, Path, Shape};
 
 use crate::geometry::finite;
 use crate::scene::Scene;

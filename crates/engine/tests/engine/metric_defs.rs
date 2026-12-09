@@ -7,10 +7,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::model::{AlignmentZone, metric};
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_spacing::Field;
-use fontcraft_testkit::{rect, snapshot};
+use glyphcraft_engine::model::{AlignmentZone, metric};
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_spacing::Field;
+use glyphcraft_testkit::{rect, snapshot};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -145,7 +145,7 @@ fn the_italic_angle_feeds_the_sidebearings() {
     let lsb = |s: &Session| {
         let font = s.font().unwrap();
         let layer = &font.glyph("A").unwrap().layers[0];
-        fontcraft_spacing::metric(font, layer, Field::Left).unwrap().unwrap()
+        glyphcraft_spacing::metric(font, layer, Field::Left).unwrap().unwrap()
     };
     assert!((lsb(&s) - 100.0).abs() < 1e-6);
     run(&mut s, "font.metrics.add", json!({"category": "italic angle"}));

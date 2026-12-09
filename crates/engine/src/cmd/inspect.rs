@@ -78,10 +78,10 @@ fn tables_list(_: &mut Session, p: &Value) -> Result<Value> {
         Some(v) => Some(v.as_u64().and_then(|f| u32::try_from(f).ok()).ok_or_else(|| p.bad("`face` must be a number or \"all\""))?),
     };
     let bytes = read_bytes(path)?;
-    let format = fontcraft_decompile::sniff(&bytes).ok_or_else(|| p.bad(format!("{path} is not a compiled font")))?;
+    let format = glyphcraft_decompile::sniff(&bytes).ok_or_else(|| p.bad(format!("{path} is not a compiled font")))?;
     let mut faces = Vec::new();
     if format == "WOFF" {
-        let tables = fontcraft_decompile::woff_directory(&bytes)?;
+        let tables = glyphcraft_decompile::woff_directory(&bytes)?;
         let mut rows: Vec<(String, u32, u32, u32, Value)> = tables
             .into_iter()
             .map(|t| {
@@ -94,7 +94,7 @@ fn tables_list(_: &mut Session, p: &Value) -> Result<Value> {
         return Ok(json!({ "format": format, "faces": faces }));
     }
     if format == "WOFF2" {
-        let dir = fontcraft_decompile::woff2_directory(&bytes)?;
+        let dir = glyphcraft_decompile::woff2_directory(&bytes)?;
         let mut rows: Vec<(String, u32, u32, u32, Value)> = dir
             .tables
             .iter()
@@ -186,11 +186,11 @@ fn inspect(_: &mut Session, p: &Value) -> Result<Value> {
     let all_names = p.bool_or("allNames", false)?;
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let held = fontcraft_format::output::held(std::path::Path::new(path)).is_some();
+        let held = glyphcraft_format::output::held(std::path::Path::new(path)).is_some();
         let folder = !held && std::fs::metadata(path).map_err(|e| EngineError::Io(format!("cannot open {path}: {e}")))?.is_dir();
         let bytes = if folder { Vec::new() } else { read_bytes(path)? };
         if !folder
-            && let Some(kind) = fontcraft_decompile::sniff(&bytes)
+            && let Some(kind) = glyphcraft_decompile::sniff(&bytes)
             && !matches!(kind, "Type 1" | "bare CFF")
         {
             return inspect_binary(path, kind, &bytes, face, &wanted, all_names);
@@ -215,7 +215,7 @@ fn section(out: &mut Map<String, Value>, wanted: &[&str], key: &str, f: impl FnO
 
 #[cfg(not(target_arch = "wasm32"))]
 fn inspect_binary(path: &str, kind: &str, bytes: &[u8], face: Option<u32>, wanted: &[&str], all_names: bool) -> Result<Value> {
-    let unwrapped = fontcraft_decompile::to_sfnt(bytes)?;
+    let unwrapped = glyphcraft_decompile::to_sfnt(bytes)?;
     let sfnt = unwrapped.as_ref();
     let bad = |e: skrifa::raw::ReadError| EngineError::Io(format!("{path}: {e}"));
     let (font, member_count) = match FileRef::new(sfnt).map_err(bad)? {
@@ -387,13 +387,13 @@ fn inspect_binary(path: &str, kind: &str, bytes: &[u8], face: Option<u32>, wante
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn inspect_source(path: &str, font: &fontcraft_model::Font, wanted: &[&str]) -> Value {
-    use fontcraft_model::{SourceFormat, metric};
+fn inspect_source(path: &str, font: &glyphcraft_model::Font, wanted: &[&str]) -> Value {
+    use glyphcraft_model::{SourceFormat, metric};
     let mut out = Map::new();
     out.insert("path".into(), json!(path));
     section(&mut out, wanted, "format", || {
         let kind = match font.source.format {
-            SourceFormat::Native => "fontcraft",
+            SourceFormat::Native => "glyphcraft",
             SourceFormat::Glyphs => "glyphs",
             SourceFormat::GlyphsPackage => "glyphspackage",
             SourceFormat::Ufo => "ufo",

@@ -4,8 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
-use fontcraft_engine::io::{SaveFormat, open, save};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::io::{SaveFormat, open, save};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -13,7 +13,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-linked-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-linked-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -185,7 +185,7 @@ fn import_font_shows_the_missing_glyphs_locked_and_saving_leaves_them_out() {
     run(&mut s, "file.save", json!({ "force": true }));
     let text = std::fs::read_to_string(&host).unwrap();
     assert_eq!(text, std::fs::read_to_string(&expected).unwrap());
-    assert!(!text.contains("glyphname = C;") && !text.contains("com.fontcraft.linkedSource"), "{text}");
+    assert!(!text.contains("glyphname = C;") && !text.contains("com.glyphcraft.linkedSource"), "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -245,7 +245,7 @@ fn a_file_linking_to_itself_or_back_does_not_recurse() {
 
 #[test]
 fn the_format_samples_with_import_font_open() {
-    let root = std::env::var_os("FONTCRAFT_CORPUS")
+    let root = std::env::var_os("GLYPHCRAFT_CORPUS")
         .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
         .join("glyphssdk/GlyphsFileFormat");
     if !root.is_dir() {

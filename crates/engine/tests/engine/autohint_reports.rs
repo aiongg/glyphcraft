@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::plist::{Str, Value as Plist};
-use fontcraft_engine::model::{Glyph, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::plist::{Str, Value as Plist};
+use glyphcraft_engine::model::{Glyph, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 /// `l`: a stem 80 units wide from 0 to 700; `a.sc` and `b.sc` (added): the same, for override
@@ -108,7 +108,7 @@ fn autohint_ps_list_fd_dicts_assigns_glyphs_to_override_sets() {
 /// More standard stems than a CFF font keeps are cut to the first 12, and the reports say so.
 #[test]
 fn autohint_ps_list_fd_dicts_warns_when_the_stems_are_cut() {
-    use fontcraft_engine::model::StemDef;
+    use glyphcraft_engine::model::StemDef;
     let mut s = session();
     let r = run(&mut s, "autohint.ps.listFdDicts", json!({}));
     assert_eq!(r["warnings"], json!([]), "{r}");

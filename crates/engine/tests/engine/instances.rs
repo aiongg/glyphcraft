@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_model::{Axis, Font, Instance};
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_model::{Axis, Font, Instance};
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
 use skrifa::raw::TableProvider;

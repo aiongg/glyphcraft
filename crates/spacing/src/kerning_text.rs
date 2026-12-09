@@ -26,7 +26,7 @@
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
-use fontcraft_model::{Font, MAX_GLYPHS, MAX_NAME_LEN};
+use glyphcraft_model::{Font, MAX_GLYPHS, MAX_NAME_LEN};
 
 use crate::kerning::pairs::{NewPair, stored_pairs};
 use crate::kerning::{Direction, GroupSide, Position, Side, facing, group_list};

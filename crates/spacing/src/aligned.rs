@@ -5,7 +5,7 @@
 //!
 //! A layer that holds only components, at least one of them aligned automatically, takes its
 //! width and its left and right sidebearings from its base components. The alignment itself
-//! lives in `fontcraft_components` (`align`, `metrics`), which this crate does not depend on;
+//! lives in `glyphcraft_components` (`align`, `metrics`), which this crate does not depend on;
 //! [`derives_metrics`] repeats its rule for when a layer's width is derived, and an engine test
 //! keeps the two in step.
 //!
@@ -17,7 +17,7 @@
 //!
 //! The top and bottom sidebearings are not derived; their keys work as on any layer.
 
-use fontcraft_model::{Alignment, Font, Layer, Shape};
+use glyphcraft_model::{Alignment, Font, Layer, Shape};
 
 use crate::Field;
 use crate::keys::{Body, Key};

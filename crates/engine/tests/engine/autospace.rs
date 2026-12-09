@@ -7,10 +7,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::model::Anchor;
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_spacing::{Field, metric, sidebearings_at_height};
-use fontcraft_testkit::{oval, rect, snapshot};
+use glyphcraft_engine::model::Anchor;
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_spacing::{Field, metric, sidebearings_at_height};
+use glyphcraft_testkit::{oval, rect, snapshot};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

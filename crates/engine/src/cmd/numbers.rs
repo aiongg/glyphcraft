@@ -2,13 +2,13 @@
 //!
 //! Commands: `font.numbers.list`, `add`, `rename`, `remove`, `font.master.setNumber`.
 //!
-//! The font holds the names ([`fontcraft_model::Font::numbers`]); each master holds its values in
-//! the same order ([`fontcraft_model::Master::number_values`]), where a missing value counts as 0.
+//! The font holds the names ([`glyphcraft_model::Font::numbers`]); each master holds its values in
+//! the same order ([`glyphcraft_model::Master::number_values`]), where a missing value counts as 0.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_model::{Font, MAX_COORDINATE, MAX_NAME_LEN, Master, NumberDef};
+use glyphcraft_model::{Font, MAX_COORDINATE, MAX_NAME_LEN, Master, NumberDef};
 use serde_json::{Map, Value, json};
 
 use super::*;

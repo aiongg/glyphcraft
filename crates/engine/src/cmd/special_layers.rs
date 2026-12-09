@@ -3,7 +3,7 @@
 //!
 //! Rows: `layers.setIntermediate`, `layers.clearIntermediate`, `layers.setAlternate`,
 //! `layers.clearAlternate`, `layers.reInterpolate`, `glyph.setShapeOrder`, `glyph.swapShapes`.
-//! The labels these layers are shown with are `fontcraft_interp::labels` (same package).
+//! The labels these layers are shown with are `glyphcraft_interp::labels` (same package).
 //!
 //! Coordinates and ranges are internal (design) coordinates, keyed by axis tag. A change that
 //! would leave a glyph unable to interpolate (two sources at one location, for one) is refused,
@@ -11,12 +11,12 @@
 
 use std::collections::HashSet;
 
-use fontcraft_hinting::Renumbered;
-use fontcraft_interp::instance::interpolate_layer;
-use fontcraft_interp::labels::{layer_title, special_label};
-use fontcraft_interp::sources::set_inactive;
-use fontcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
-use fontcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, LayerSide, Shape};
+use glyphcraft_hinting::Renumbered;
+use glyphcraft_interp::instance::interpolate_layer;
+use glyphcraft_interp::labels::{layer_title, special_label};
+use glyphcraft_interp::sources::set_inactive;
+use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
+use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, LayerSide, Shape};
 use serde_json::{Map, Value, json};
 
 use super::common::{Outcome, in_range, layer_ids, scope};

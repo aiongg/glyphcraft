@@ -1,4 +1,4 @@
-//! The autohinter's read-only reports (`fontcraft_autohint::report`, `fontcraft_autohint::fontinfo`):
+//! The autohinter's read-only reports (`glyphcraft_autohint::report`, `glyphcraft_autohint::fontinfo`):
 //! the stem widths and the zone positions the glyphs of a master suggest, and the zone-and-stem
 //! sets the autohinter would use, with override sets from fontinfo text.
 //!
@@ -11,13 +11,13 @@
 
 use std::collections::HashSet;
 
-use fontcraft_autohint::fontinfo::{self, FontInfo};
-use fontcraft_autohint::report::{self, StemReport, ZoneReport};
-use fontcraft_autohint::{BlueValue, FdDict, HintInput, Options, StemSet, Zone, ZoneSet};
-use fontcraft_geom::{BezPath, PathEl, Point};
-use fontcraft_hinting::HintSettings;
-use fontcraft_hinting::settings::DEFAULT_BLUE_FUZZ;
-use fontcraft_model::Font;
+use glyphcraft_autohint::fontinfo::{self, FontInfo};
+use glyphcraft_autohint::report::{self, StemReport, ZoneReport};
+use glyphcraft_autohint::{BlueValue, FdDict, HintInput, Options, StemSet, Zone, ZoneSet};
+use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_hinting::HintSettings;
+use glyphcraft_hinting::settings::DEFAULT_BLUE_FUZZ;
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::*;
@@ -68,7 +68,7 @@ fn master_id(p: &Params, font: &Font) -> Result<String> {
 /// A master's zones in the autohinter's form, split as the CFF Private dict splits them: a zone
 /// at 0 or with a positive size is a BlueValues zone, any other an OtherBlues zone.
 fn zone_set(settings: &HintSettings) -> ZoneSet {
-    let split = |zones: &[fontcraft_hinting::PsZone]| {
+    let split = |zones: &[glyphcraft_hinting::PsZone]| {
         let mut sorted: Vec<_> = zones.iter().filter(|z| z.position.is_finite() && z.size.is_finite()).collect();
         sorted.sort_by(|a, b| a.position.total_cmp(&b.position).then(a.size.total_cmp(&b.size)));
         let (mut blues, mut others) = (Vec::new(), Vec::new());

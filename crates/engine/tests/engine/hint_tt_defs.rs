@@ -6,10 +6,10 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::plist::{Value as PValue, openstep};
-use fontcraft_engine::model::{Font, Path, Shape, StemDef};
-use fontcraft_hinting::{Direction, HintSettings, NodeRef, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, set_tt_instructions, tt_instructions};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::plist::{Value as PValue, openstep};
+use glyphcraft_engine::model::{Font, Path, Shape, StemDef};
+use glyphcraft_hinting::{Direction, HintSettings, NodeRef, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, set_tt_instructions, tt_instructions};
 use serde_json::{Value, json};
 
 fn snap(zone: usize, node: usize) -> TtInstruction {
@@ -131,7 +131,7 @@ fn family_zones_are_edited_on_the_font() {
     let out = run(&mut s, "hint.tt.addZone", json!({"family": true, "position": 600, "size": 12}));
     assert_eq!(names(&out, "zones").last().map(String::as_str), Some("zone 6"));
     run(&mut s, "hint.tt.removeZone", json!({"family": true, "zone": "x"}));
-    let family = fontcraft_hinting::settings::family_tt_zones(font(&s)).unwrap();
+    let family = glyphcraft_hinting::settings::family_tt_zones(font(&s)).unwrap();
     assert_eq!(family.len(), masters.len());
     assert!(family.iter().all(|z| z.align.is_none() && z.name != "x"), "{family:?}");
     assert_eq!(settings(&s, "m01").tt_zones, masters, "the masters keep their zones");
@@ -265,8 +265,8 @@ fn written_definitions_round_trip_through_glyphs_and_keep_unknown_keys() {
         Some(plist("({horizontal = 1; name = Thin; size = 18; note = kept; deltas = {m01 = {9 = 1;};};}, {name = Stem; width = 80;})"))
     );
 
-    let text = fontcraft_io_glyphs::write(font(&s)).unwrap();
-    let back = fontcraft_io_glyphs::read(&text).unwrap();
+    let text = glyphcraft_io_glyphs::write(font(&s)).unwrap();
+    let back = glyphcraft_io_glyphs::read(&text).unwrap();
     for m in ["m01", second.as_str()] {
         for name in ["TTFZones", "TTFStems"] {
             assert_eq!(back.master(m).unwrap().params.get(name), param(&s, m, name).as_ref(), "{m} {name}");

@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-autohint"
-description = "FontCraft PostScript autohinter: stem hints, hint masks and flex from outlines (L1)"
+name = "glyphcraft-autohint"
+description = "GlyphCraft PostScript autohinter: stem hints, hint masks and flex from outlines (L1)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,5 +11,5 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-geom.workspace = true
+glyphcraft-geom.workspace = true
 thiserror.workspace = true

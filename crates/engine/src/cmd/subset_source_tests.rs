@@ -4,14 +4,14 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fontcraft_model::{Component, Font, Group, Path, Shape, Snippet};
+use glyphcraft_model::{Component, Font, Group, Path, Shape, Snippet};
 use serde_json::json;
 
 use super::fea::Pruner;
 use crate::Session;
 
 fn dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("fontcraft-subset-source-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("glyphcraft-subset-source-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -65,12 +65,12 @@ fn source() -> Font {
 #[test]
 fn a_source_subset_keeps_components_and_loses_what_names_removed_glyphs() {
     let d = dir("behaviour");
-    let input = d.join("Subset.fontcraft");
+    let input = d.join("Subset.glyphcraft");
     crate::io::save(&source(), &input, crate::io::SaveFormat::Native).unwrap();
     let before = std::fs::read(&input).unwrap();
     let mut s = Session::new();
     let r = s.execute("font.subset", &json!({"font": input, "keep": {"glyphs": ["Aacute", "B", "A.sc", "B.sc"]}})).unwrap();
-    let output = d.join("Subset.subset.fontcraft");
+    let output = d.join("Subset.subset.glyphcraft");
     assert_eq!(r["output"], json!(output.display().to_string()), "{r}");
     assert_eq!(r["retained"], json!([".notdef", "A", "B", "A.sc", "B.sc", "acutecomb", "Aacute"]), "components come along: {r}");
     assert_eq!(r["featureRulesRemoved"], json!(2), "{r}");
@@ -91,19 +91,19 @@ fn a_source_subset_keeps_components_and_loses_what_names_removed_glyphs() {
     // Export flags narrow a selection; Font DICTs and containers are refused for a source.
     let mut hidden = source();
     hidden.glyph_mut("B").unwrap().export = false;
-    let flagged = d.join("Flagged.fontcraft");
+    let flagged = d.join("Flagged.glyphcraft");
     crate::io::save(&hidden, &flagged, crate::io::SaveFormat::Native).unwrap();
     let r = s.execute("font.subset", &json!({"font": flagged, "keep": {"exportFlags": true, "excludeGlyphs": ["f", "i", "f_i"]}})).unwrap();
     let kept: Vec<&str> = r["retained"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
     assert!(!kept.contains(&"B") && kept.contains(&"C") && !kept.contains(&"f"), "{kept:?}");
     for bad in [
-        json!({"font": input, "keep": {"glyphs": ["A"], "fd": [0]}, "output": d.join("x.fontcraft")}),
-        json!({"font": input, "keep": {"glyphs": ["A"]}, "container": "woff2", "output": d.join("x.fontcraft")}),
-        json!({"font": input, "keep": {"glyphs": ["nosuch"]}, "output": d.join("x.fontcraft")}),
+        json!({"font": input, "keep": {"glyphs": ["A"], "fd": [0]}, "output": d.join("x.glyphcraft")}),
+        json!({"font": input, "keep": {"glyphs": ["A"]}, "container": "woff2", "output": d.join("x.glyphcraft")}),
+        json!({"font": input, "keep": {"glyphs": ["nosuch"]}, "output": d.join("x.glyphcraft")}),
     ] {
         assert!(s.execute("font.subset", &bad).is_err(), "{bad}");
     }
-    assert!(!d.join("x.fontcraft").exists(), "a refused subset writes nothing");
+    assert!(!d.join("x.glyphcraft").exists(), "a refused subset writes nothing");
     let _ = std::fs::remove_dir_all(&d);
 }
 

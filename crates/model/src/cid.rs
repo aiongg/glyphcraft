@@ -22,7 +22,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use fontcraft_plist::{Array, Dict, Num, Number, Str, Value};
+use glyphcraft_plist::{Array, Dict, Num, Number, Str, Value};
 
 use crate::{Font, Group, MAX_GLYPHS};
 

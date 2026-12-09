@@ -6,12 +6,12 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::interp::Designspace;
-use fontcraft_engine::interp::designspace::Location;
-use fontcraft_engine::interp::instance::{InterpOptions, instance_font, master_weights};
-use fontcraft_engine::{EngineError, Session};
-use fontcraft_model::plist::{Str, Value as Plist};
-use fontcraft_model::{Axis, Font, Glyph, Instance, Layer, Master, Param, Path, Shape};
+use glyphcraft_engine::interp::Designspace;
+use glyphcraft_engine::interp::designspace::Location;
+use glyphcraft_engine::interp::instance::{InterpOptions, instance_font, master_weights};
+use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_model::plist::{Str, Value as Plist};
+use glyphcraft_model::{Axis, Font, Glyph, Instance, Layer, Master, Param, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -311,13 +311,13 @@ fn generate_instances_opens_a_one_master_document_per_instance() {
 #[test]
 fn generate_instances_saves_into_a_folder_without_opening() {
     let mut s = thin_bold();
-    let dir = fontcraft_testkit::temp_dir("generate-instances");
+    let dir = glyphcraft_testkit::temp_dir("generate-instances");
     let out = run(&mut s, "file.generateInstances", json!({"open": false, "destination": dir.to_string_lossy()}));
     let docs = out["documents"].as_array().unwrap();
     assert_eq!(docs.len(), 5, "every active static instance");
     assert_eq!(s.documents().len(), 1);
     let path = std::path::PathBuf::from(docs[2]["path"].as_str().unwrap());
-    assert_eq!(path.file_name().unwrap().to_string_lossy(), "Test-Regular.fontcraft");
+    assert_eq!(path.file_name().unwrap().to_string_lossy(), "Test-Regular.glyphcraft");
     assert!(path.exists());
 
     refused(&mut s, "file.generateInstances", json!({"open": false}), "destination");

@@ -219,8 +219,8 @@ pub(crate) fn read_file(lines: &mut Lines<'_>, raw: &mut RawFont, report: &mut R
         if k == "StartChar" {
             let g = glyph::read_char(lines, raw, report, v)?;
             raw.glyphs.push(g);
-            if raw.glyphs.len() > fontcraft_model::MAX_GLYPHS {
-                return Err(SfdError::Model(fontcraft_model::ModelError::TooManyGlyphs));
+            if raw.glyphs.len() > glyphcraft_model::MAX_GLYPHS {
+                return Err(SfdError::Model(glyphcraft_model::ModelError::TooManyGlyphs));
             }
             continue;
         }

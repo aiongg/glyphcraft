@@ -1,11 +1,11 @@
 //! Exported TrueType point numbers of a glyph (the compiler's point map,
-//! `fontcraft_compile::points`).
+//! `glyphcraft_compile::points`).
 //!
 //! Rows: `hint.tt.getPointIndexes`, and the numbers `hint.tt.showPointIndexes` draws.
 
-use fontcraft_compile::Options;
-use fontcraft_hinting::settings::main_master;
-use fontcraft_model::Target;
+use glyphcraft_compile::Options;
+use glyphcraft_hinting::settings::main_master;
+use glyphcraft_model::Target;
 use serde_json::{Value, json};
 
 use super::*;
@@ -45,7 +45,7 @@ fn get_point_indexes(s: &mut Session, v: &Value) -> Result<Value> {
         }
     };
     let options = Options { remove_overlap: p.bool_or("removeOverlaps", true)?, ..Options::default() };
-    let map = fontcraft_compile::points::point_indexes(font, &target, name, &options)?;
+    let map = glyphcraft_compile::points::point_indexes(font, &target, name, &options)?;
     let mut out = json!({"glyph": name, "composite": map.is_none()});
     if let (Some(o), Value::Object(l)) = (out.as_object_mut(), label) {
         o.extend(l);

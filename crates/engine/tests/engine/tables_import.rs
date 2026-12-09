@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -11,7 +11,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-import-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-import-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -28,7 +28,7 @@ fn font(dir: &Path) -> (Session, PathBuf) {
 
 fn table(path: &Path, tag: &[u8; 4]) -> Option<Vec<u8>> {
     let bytes = std::fs::read(path).unwrap();
-    fontcraft_tables::read(&bytes, 0).unwrap().get(*tag).map(<[u8]>::to_vec)
+    glyphcraft_tables::read(&bytes, 0).unwrap().get(*tag).map(<[u8]>::to_vec)
 }
 
 #[test]
@@ -148,10 +148,10 @@ fn tables_import_ttx_reads_a_dump_split_by_glyph() {
 const BITMAP_FONT: &str = include_str!("../../../tables/src/ttx/read_bitmap/testdata/forms_row.ttx");
 
 fn bitmap_font(dir: &Path) -> PathBuf {
-    use fontcraft_tables::ttx::{ImportOptions, import};
-    let font = import(fontcraft_tables::SfntFont::new(fontcraft_tables::Flavour::TrueType), BITMAP_FONT, &ImportOptions::default()).unwrap();
+    use glyphcraft_tables::ttx::{ImportOptions, import};
+    let font = import(glyphcraft_tables::SfntFont::new(glyphcraft_tables::Flavour::TrueType), BITMAP_FONT, &ImportOptions::default()).unwrap();
     let path = dir.join("Bitmap.ttf");
-    std::fs::write(&path, fontcraft_tables::write(&font, &fontcraft_tables::WriteOptions::default()).unwrap()).unwrap();
+    std::fs::write(&path, glyphcraft_tables::write(&font, &glyphcraft_tables::WriteOptions::default()).unwrap()).unwrap();
     path
 }
 

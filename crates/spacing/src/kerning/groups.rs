@@ -1,6 +1,6 @@
 //! Kerning groups: the name check and the members of a group on one side.
 
-use fontcraft_model::{Font, MAX_NAME_LEN};
+use glyphcraft_model::{Font, MAX_NAME_LEN};
 
 use super::sides::GroupSide;
 

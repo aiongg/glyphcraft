@@ -1,15 +1,15 @@
 //! `CFF2` in a subset, and the subroutine steps, on a variable font built in code. The table
-//! rules themselves are checked against pyftsubset in `fontcraft_cff::subr::subset_table`'s
+//! rules themselves are checked against pyftsubset in `glyphcraft_cff::subr::subset_table`'s
 //! tests; here the whole subset must draw every kept glyph as the input draws it, at the default
 //! and at two other weights.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::sync::Arc;
 
-use fontcraft_cff::subr::{CharstringSet, SubrOptions, charstrings_of_table, prune_unused, subroutinize_table};
-use fontcraft_compile::Options;
-use fontcraft_compile::var::{VarFlavour, VariableOptions, compile_variable};
-use fontcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_cff::subr::{CharstringSet, SubrOptions, charstrings_of_table, prune_unused, subroutinize_table};
+use glyphcraft_compile::Options;
+use glyphcraft_compile::var::{VarFlavour, VariableOptions, compile_variable};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
 use read_fonts::ps::cff::CffFontRef;
 use read_fonts::ps::cs::CommandSink;
 use read_fonts::types::{F2Dot14, Fixed, GlyphId};

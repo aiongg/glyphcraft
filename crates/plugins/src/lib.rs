@@ -1,8 +1,8 @@
-//! FontCraft modules (L2): sandboxed WebAssembly extensions of three kinds, run under resource
+//! GlyphCraft modules (L2): sandboxed WebAssembly extensions of three kinds, run under resource
 //! limits. Plan: `docs/plans/M13.md` § 3 (the extension model, ABI v1, limits) and § 4 (M13.2
 //! to M13.6). Decision: `docs/decisions/0005-*.md` (extensions are wasm modules and commands).
 //!
-//! A module is a WebAssembly binary that exports the FontCraft module ABI v1:
+//! A module is a WebAssembly binary that exports the GlyphCraft module ABI v1:
 //! `memory`, `fc_abi_version() -> i32` (returns [`ABI_VERSION`]), `fc_manifest() -> i64`,
 //! `fc_alloc(size) -> ptr` and `fc_run(input, len, params, len) -> i64`. A returned `i64` packs a
 //! length (high 32 bits) and a pointer (low 32 bits) of UTF-8 JSON in the module's memory; a

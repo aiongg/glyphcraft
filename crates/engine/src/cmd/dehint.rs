@@ -1,4 +1,4 @@
-//! `hints.remove` (M12.27; `fontcraft_tables::dehint`).
+//! `hints.remove` (M12.27; `glyphcraft_tables::dehint`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web.
@@ -10,9 +10,9 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use fontcraft_tables::dehint::{DehintOptions, GaspMode, dehint_with_report};
-use fontcraft_tables::sfnt::{parse_tag, tag_str};
-use fontcraft_tables::{SfntFont, TableOrder, WriteOptions};
+use glyphcraft_tables::dehint::{DehintOptions, GaspMode, dehint_with_report};
+use glyphcraft_tables::sfnt::{parse_tag, tag_str};
+use glyphcraft_tables::{SfntFont, TableOrder, WriteOptions};
 use serde_json::{Value, json};
 use skrifa::MetadataProvider as _;
 
@@ -48,7 +48,7 @@ fn remove_hints(_: &mut Session, v: &Value) -> Result<Value> {
         Some(text) => GaspMode::parse(text).map_err(|e| p.bad(e.to_string()))?,
     };
     let hinting_tables = match p.opt_strings("hintingTables")? {
-        None => fontcraft_tables::dehint::DEFAULT_HINTING_TABLES.to_vec(),
+        None => glyphcraft_tables::dehint::DEFAULT_HINTING_TABLES.to_vec(),
         Some(tags) => tags.iter().map(|t| parse_tag(t)).collect::<std::result::Result<_, _>>().map_err(|e| p.bad(e.to_string()))?,
     };
 
@@ -60,12 +60,12 @@ fn remove_hints(_: &mut Session, v: &Value) -> Result<Value> {
         )));
     }
     let face = face_index(&p, &file.bytes)?;
-    let font = fontcraft_tables::read(&file.bytes, face)?;
+    let font = glyphcraft_tables::read(&file.bytes, face)?;
 
     let selected = selection(&p, &font)?;
     let options = DehintOptions { glyphs: selected, keep_font_hints, hinting_tables, keep_flex, gasp };
     let (out, report) = dehint_with_report(&font, &options)?;
-    let bytes = fontcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?;
+    let bytes = glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?;
 
     let extension = match file.kind {
         InputKind::TrueType | InputKind::Cff => None,
@@ -91,7 +91,7 @@ pub(super) fn face_index(p: &Params<'_>, bytes: &[u8]) -> Result<u32> {
             n.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| p.bad("`face` must be a face index or a PostScript name"))
         }
         Some(Value::String(name)) => {
-            let count = fontcraft_tables::sfnt::face_count(bytes)?;
+            let count = glyphcraft_tables::sfnt::face_count(bytes)?;
             for i in 0..count {
                 let Ok(font) = skrifa::FontRef::from_index(bytes, i) else { continue };
                 let ps = font.localized_strings(skrifa::string::StringId::POSTSCRIPT_NAME).english_or_first().map(|s| s.chars().collect::<String>());
@@ -112,7 +112,7 @@ pub(super) fn selection(p: &Params<'_>, font: &SfntFont) -> Result<Option<BTreeS
     if include.is_none() && exclude.is_none() {
         return Ok(None);
     }
-    let bytes = fontcraft_tables::write(font, &WriteOptions::default())?;
+    let bytes = glyphcraft_tables::write(font, &WriteOptions::default())?;
     let font_ref = skrifa::FontRef::new(&bytes).map_err(|e| EngineError::Io(format!("the font cannot be read: {e}")))?;
     let names = skrifa::GlyphNames::new(&font_ref);
     let count = names.num_glyphs();
@@ -207,7 +207,7 @@ fn resolve_item(
 #[cfg(not(target_arch = "wasm32"))]
 mod tests {
     use super::*;
-    use fontcraft_tables::Flavour;
+    use glyphcraft_tables::Flavour;
 
     /// A TrueType font with one instructed glyph, `fpgm` and `prep`, built here.
     fn hinted_font() -> Vec<u8> {
@@ -239,12 +239,12 @@ mod tests {
         font.insert(*b"glyf", glyph);
         font.insert(*b"fpgm", vec![0xB0, 0, 0x2C, 0x2D]);
         font.insert(*b"prep", vec![0xB0, 1]);
-        fontcraft_tables::write(&font, &WriteOptions::default()).unwrap()
+        glyphcraft_tables::write(&font, &WriteOptions::default()).unwrap()
     }
 
     #[test]
     fn hints_remove_writes_a_font_without_hinting_and_leaves_the_input() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-dehint-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-dehint-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let input = dir.join("A.ttf");
         let original = hinted_font();
@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(result["glyphsChanged"], json!(1));
         assert_eq!(result["tablesRemoved"], json!(["fpgm", "prep"]));
         assert_eq!(std::fs::read(&input).unwrap(), original, "the input is never changed");
-        let out = fontcraft_tables::read(&std::fs::read(&output).unwrap(), 0).unwrap();
+        let out = glyphcraft_tables::read(&std::fs::read(&output).unwrap(), 0).unwrap();
         assert!(out.get(*b"fpgm").is_none() && out.get(*b"prep").is_none());
 
         let e = session.execute("hints.remove", &json!({"input": input.display().to_string(), "gasp": "bogus"})).unwrap_err();

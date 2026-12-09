@@ -7,9 +7,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::{Font, Layer};
-use fontcraft_spacing::pfm;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Font, Layer};
+use glyphcraft_spacing::pfm;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -26,7 +26,7 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-metrics-files-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-metrics-files-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -19,7 +19,7 @@ fn fails(s: &mut Session, id: &str, p: Value) -> String {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-projects-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-projects-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -30,13 +30,13 @@ fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Value {
 }
 
 /// Saves a one-master font with a drawn `A` and the instances Regular and Bold to
-/// `dir/Family.fontcraft`, closes it, and returns its path.
+/// `dir/Family.glyphcraft`, closes it, and returns its path.
 fn saved_font(dir: &Path) -> PathBuf {
     let mut s = Session::with_document();
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
     run(&mut s, "font.instance.add", json!({"styleName": "Regular"}));
     run(&mut s, "font.instance.add", json!({"styleName": "Bold", "weightClass": 700}));
-    let path = dir.join("Family.fontcraft");
+    let path = dir.join("Family.glyphcraft");
     run(&mut s, "file.saveAs", json!({"path": path.to_string_lossy()}));
     run(&mut s, "file.close", json!({}));
     assert!(s.documents().is_empty());
@@ -94,13 +94,13 @@ fn a_project_is_linked_edited_saved_reopened_reverted_and_exported_with_its_font
     let err = fails(&mut s, "project.export", json!({"timestamp": 0}));
     assert!(err.contains("save"), "{err}");
 
-    let project_path = dir.join("web.fontcraftproject");
+    let project_path = dir.join("web.glyphcraftproject");
     let saved = run(&mut s, "project.save", json!({"path": project_path.to_string_lossy()}));
     assert_eq!(saved["project"]["title"], "web");
     assert_eq!(saved["project"]["modified"], false);
     let text = std::fs::read_to_string(&project_path).unwrap();
-    assert!(text.contains("\"format\": \"fontcraft-project\""), "{text}");
-    assert!(text.contains("\"font\": \"Family.fontcraft\""), "the link is stored relative: {text}");
+    assert!(text.contains("\"format\": \"glyphcraft-project\""), "{text}");
+    assert!(text.contains("\"font\": \"Family.glyphcraft\""), "the link is stored relative: {text}");
     assert!(text.contains("\"destination\": \"out\""), "{text}");
 
     let exported = run(&mut s, "project.export", json!({"timestamp": 0}));
@@ -137,10 +137,10 @@ fn a_broken_link_is_refused_at_export_and_reported_on_open() {
     let mut s = Session::new();
     run(&mut s, "file.newProject", json!({"font": font_path.to_string_lossy()}));
     run(&mut s, "project.setExportDestination", json!({"folder": dir.join("out").to_string_lossy()}));
-    let project_path = dir.join("p.fontcraftproject");
+    let project_path = dir.join("p.glyphcraftproject");
     run(&mut s, "project.save", json!({"path": project_path.to_string_lossy()}));
 
-    std::fs::rename(&font_path, dir.join("Renamed.fontcraft")).unwrap();
+    std::fs::rename(&font_path, dir.join("Renamed.glyphcraft")).unwrap();
     let err = fails(&mut s, "project.export", json!({"timestamp": 0}));
     assert!(err.contains("choose the font again"), "{err}");
     assert!(!dir.join("out").exists(), "a failed export writes nothing");
@@ -154,7 +154,7 @@ fn a_broken_link_is_refused_at_export_and_reported_on_open() {
     assert_eq!(names(&opened["project"]), ["Regular", "Bold"], "the instances stay");
 
     // Choosing the font again mends the link and keeps the project's instances.
-    let relinked = run(&mut s, "project.linkFont", json!({"font": dir.join("Renamed.fontcraft").to_string_lossy()}));
+    let relinked = run(&mut s, "project.linkFont", json!({"font": dir.join("Renamed.glyphcraft").to_string_lossy()}));
     assert_eq!(relinked["copied"], 0);
     assert_eq!(relinked["project"]["fontRead"], true);
     let _ = std::fs::remove_dir_all(&dir);
@@ -193,14 +193,14 @@ fn a_refused_project_command_changes_nothing() {
     }
 
     // A hostile project file is refused with a message and opens nothing.
-    let junk = dir.join("junk.fontcraftproject");
-    std::fs::write(&junk, br#"{"format": "fontcraft-project", "instances": [{"name": "A", "location": [1e308]}]}"#).unwrap();
+    let junk = dir.join("junk.glyphcraftproject");
+    std::fs::write(&junk, br#"{"format": "glyphcraft-project", "instances": [{"name": "A", "location": [1e308]}]}"#).unwrap();
     fails(&mut s, "project.open", json!({"path": junk.to_string_lossy()}));
     assert_eq!(s.projects().len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Saves a two-master font with a drawn `A` and no instances to `dir/Axis.fontcraft`, closes it, and returns its path.
+/// Saves a two-master font with a drawn `A` and no instances to `dir/Axis.glyphcraft`, closes it, and returns its path.
 fn saved_variable_font(dir: &Path) -> PathBuf {
     let mut s = Session::with_document();
     run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
@@ -218,7 +218,7 @@ fn saved_variable_font(dir: &Path) -> PathBuf {
         Ok(())
     })
     .unwrap();
-    let path = dir.join("Axis.fontcraft");
+    let path = dir.join("Axis.glyphcraft");
     run(&mut s, "file.saveAs", json!({"path": path.to_string_lossy()}));
     path
 }
@@ -240,7 +240,7 @@ fn variable_font_settings_of_a_project_export_as_the_fonts_own_do() {
     }
     run(&mut s, "project.editInstance", json!({"instance": "Off", "changes": {"active": false}}));
     run(&mut s, "project.setExportDestination", json!({"folder": out.to_string_lossy()}));
-    run(&mut s, "project.save", json!({"path": dir.join("p.fontcraftproject").to_string_lossy()}));
+    run(&mut s, "project.save", json!({"path": dir.join("p.glyphcraftproject").to_string_lossy()}));
     let r = run(&mut s, "project.export", json!({"timestamp": 0}));
     assert_eq!(r["written"], 2, "{r}");
 
@@ -278,7 +278,7 @@ fn a_project_edits_fields_and_coordinates_and_survives_a_removed_axis() {
     assert_eq!(edited["changed"].as_array().unwrap().len(), 2, "{edited}");
     let medium = |s: &Session| s.projects()[0].data.instances.iter().find(|i| i.name == "Medium").unwrap().clone();
     assert_eq!(medium(&s).location, [600.0]);
-    let project_path = dir.join("p.fontcraftproject");
+    let project_path = dir.join("p.glyphcraftproject");
     run(&mut s, "project.save", json!({"path": project_path.to_string_lossy()}));
     run(&mut s, "project.close", json!({}));
 
@@ -303,7 +303,7 @@ fn an_export_that_would_replace_the_linked_font_is_refused() {
     let file_name = json!({"customParameters": [{"action": "add", "name": "fileName", "value": "Shared"}]});
     run(&mut s, "project.editInstance", json!({"instance": "Regular", "changes": file_name}));
     run(&mut s, "project.setExportDestination", json!({"folder": out.to_string_lossy()}));
-    run(&mut s, "project.save", json!({"path": dir.join("first.fontcraftproject").to_string_lossy()}));
+    run(&mut s, "project.save", json!({"path": dir.join("first.glyphcraftproject").to_string_lossy()}));
     run(&mut s, "project.export", json!({"timestamp": 0}));
     let compiled = out.join("Shared.ttf");
     let compiled_bytes = std::fs::read(&compiled).unwrap();
@@ -314,7 +314,7 @@ fn an_export_that_would_replace_the_linked_font_is_refused() {
     run(&mut s, "project.addInstance", json!({"styleName": "Again"}));
     run(&mut s, "project.editInstance", json!({"instance": copied, "changes": file_name}));
     run(&mut s, "project.setExportDestination", json!({"folder": out.to_string_lossy()}));
-    run(&mut s, "project.save", json!({"path": dir.join("second.fontcraftproject").to_string_lossy()}));
+    run(&mut s, "project.save", json!({"path": dir.join("second.glyphcraftproject").to_string_lossy()}));
     let err = fails(&mut s, "project.export", json!({"timestamp": 0}));
     assert!(err.contains("replace the linked font"), "{err}");
     assert_eq!(std::fs::read(&compiled).unwrap(), compiled_bytes, "the linked font is unchanged");
@@ -331,7 +331,7 @@ fn file_open_opens_a_project_file_as_a_project_and_activates_one_already_open() 
     run(&mut s, "file.newProject", json!({}));
     run(&mut s, "project.linkFont", json!({"font": font_path.to_string_lossy()}));
     // Any case of the extension names a project file.
-    let project_path = dir.join("web.FontCraftProject");
+    let project_path = dir.join("web.GlyphCraftProject");
     run(&mut s, "project.save", json!({"path": project_path.to_string_lossy()}));
     run(&mut s, "project.close", json!({}));
 

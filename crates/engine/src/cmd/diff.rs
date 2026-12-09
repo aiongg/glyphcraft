@@ -1,4 +1,4 @@
-//! `font.diff` (M12.32; `fontcraft_tables::diff`): two compiled fonts, or two folders of fonts,
+//! `font.diff` (M12.32; `glyphcraft_tables::diff`): two compiled fonts, or two folders of fonts,
 //! compared table by table.
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
@@ -15,8 +15,8 @@
 
 use std::path::{Path, PathBuf};
 
-use fontcraft_tables::diff::{DiffMode, DiffOptions, DiffStatus, TableDiff};
-use fontcraft_tables::sfnt::{SfntFont, parse_tag};
+use glyphcraft_tables::diff::{DiffMode, DiffOptions, DiffStatus, TableDiff};
+use glyphcraft_tables::sfnt::{SfntFont, parse_tag};
 use serde_json::{Map, Value, json};
 
 use super::file_io::read_input;
@@ -92,8 +92,8 @@ fn request(p: &Params<'_>) -> Result<Request> {
     };
     let tags = |key: &str| -> Result<Vec<[u8; 4]>> {
         let names = p.opt_strings(key)?.unwrap_or_default();
-        if names.len() > fontcraft_tables::limits::MAX_TABLES {
-            return Err(p.bad(format!("`{key}` names more than {} tables", fontcraft_tables::limits::MAX_TABLES)));
+        if names.len() > glyphcraft_tables::limits::MAX_TABLES {
+            return Err(p.bad(format!("`{key}` names more than {} tables", glyphcraft_tables::limits::MAX_TABLES)));
         }
         names.into_iter().map(|t| parse_tag(t).map_err(EngineError::from)).collect()
     };
@@ -159,7 +159,7 @@ fn open(p: &Params<'_>, path: &Path, face: Option<&Value>, key: &str) -> Result<
             v.as_u64().and_then(|f| u32::try_from(f).ok()).ok_or_else(|| p.bad(format!("`{key}` must be a face number or a PostScript name")))?
         }
     };
-    Ok(fontcraft_tables::read(&input.bytes, face)?)
+    Ok(glyphcraft_tables::read(&input.bytes, face)?)
 }
 
 /// The face of a collection whose PostScript name (name ID 6) is `name`.
@@ -171,9 +171,9 @@ fn face_by_name(p: &Params<'_>, bytes: &[u8], name: &str, key: &str) -> Result<u
         return Err(p.bad(format!("`{key}` is longer than {MAX_FACE_NAME} characters")));
     }
     use skrifa::raw::{FontData, FontRead};
-    let count = fontcraft_tables::sfnt::face_count(bytes)?;
+    let count = glyphcraft_tables::sfnt::face_count(bytes)?;
     for face in 0..count {
-        let font = fontcraft_tables::read(bytes, face)?;
+        let font = glyphcraft_tables::read(bytes, face)?;
         let Some(table) = font.get(*b"name") else { continue };
         let Ok(names) = skrifa::raw::tables::name::Name::read(FontData::new(table)) else { continue };
         let data = names.string_data();
@@ -201,7 +201,7 @@ fn pair(p: &Params<'_>, a: &Path, b: &Path, request: &Request) -> Result<Value> 
 fn compare(p: &Params<'_>, a: &Path, b: &Path, request: &Request, prefix: &str) -> Result<(Value, Vec<(String, String)>)> {
     let fa = open(p, a, request.face_a.as_ref(), "faceA")?;
     let fb = open(p, b, request.face_b.as_ref(), "faceB")?;
-    let diffs = fontcraft_tables::diff::diff(&fa, &fb, &request.options)?;
+    let diffs = glyphcraft_tables::diff::diff(&fa, &fb, &request.options)?;
     let mut tables = Map::new();
     let mut texts = Vec::new();
     for d in &diffs {
@@ -230,7 +230,7 @@ fn table_json(d: &TableDiff, with_lines: bool) -> Value {
     };
     let pseudo = d.size_a.is_none() && d.size_b.is_none();
     let mut o = Map::new();
-    o.insert("tag".into(), json!(fontcraft_tables::sfnt::tag_str(d.tag)));
+    o.insert("tag".into(), json!(glyphcraft_tables::sfnt::tag_str(d.tag)));
     o.insert("a".into(), json!(d.status != DiffStatus::OnlySecond && (pseudo || d.size_a.is_some())));
     o.insert("b".into(), json!(d.status != DiffStatus::OnlyFirst && (pseudo || d.size_b.is_some())));
     o.insert("equal".into(), json!(d.bytes_equal));
@@ -330,10 +330,10 @@ fn write_texts(dir: &Path, texts: &[(String, String)]) -> Result<Vec<PathBuf>> {
     for (name, text) in texts {
         let path = dir.join(name);
         let result =
-            super::file_io::check_write(&path).and_then(|()| fontcraft_format::write_atomic(&path, text.as_bytes()).map_err(EngineError::from));
+            super::file_io::check_write(&path).and_then(|()| glyphcraft_format::write_atomic(&path, text.as_bytes()).map_err(EngineError::from));
         if let Err(e) = result {
             for f in &written {
-                let _ = fontcraft_format::output::remove_file(f);
+                let _ = glyphcraft_format::output::remove_file(f);
             }
             super::file_io::remove_created(&created);
             return Err(e);

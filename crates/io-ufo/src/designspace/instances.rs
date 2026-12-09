@@ -14,12 +14,12 @@
 
 use std::collections::HashMap;
 
-use fontcraft_model::axes::{Mapping, number_value};
-use fontcraft_model::{
+use glyphcraft_model::axes::{Mapping, number_value};
+use glyphcraft_model::{
     DEFAULT_LANGUAGE, Font, Instance, Localized, Param, Params, Properties, Property, PropertyValue, StyleClass, StyleMapStated, UserData,
 };
-use fontcraft_plist::xml::{self, Element, Node as XNode};
-use fontcraft_plist::{Array, Dict, Str, Value, xmlplist};
+use glyphcraft_plist::xml::{self, Element, Node as XNode};
+use glyphcraft_plist::{Array, Dict, Str, Value, xmlplist};
 
 use super::{AxisInfo, DOC, MAX_ITEMS, append_child, location_element, patch_location, read_location, remove_child};
 use crate::libkeys::sorted_keys;
@@ -483,7 +483,7 @@ pub(super) fn static_element(font: &Font, inst: &Instance, names: &[String], axe
     let family = family_of(inst, &font.family_name);
     let mut el = Element::new("instance").with_attr("name", format!("{family} {}", inst.name)).with_attr("familyname", &family);
     el.set_attr("stylename", &inst.name);
-    let loc: Vec<f64> = (0..names.len()).map(|i| fontcraft_model::axes::design_value(&inst.location, i)).collect();
+    let loc: Vec<f64> = (0..names.len()).map(|i| glyphcraft_model::axes::design_value(&inst.location, i)).collect();
     if let Some(l) = location_element(names, &loc) {
         el = el.with_child(l);
     }

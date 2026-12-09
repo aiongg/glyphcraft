@@ -1,9 +1,9 @@
 //! Where the tools run: in this process, or in a running app.
 
-use fontcraft_engine::{Session, work};
+use glyphcraft_engine::{Session, work};
 use serde_json::{Value, json};
 
-/// The app's default control port. The sibling Crafting Apps default to 7979; FontCraft uses its
+/// The app's default control port. The sibling Crafting Apps default to 7979; GlyphCraft uses its
 /// own so agents driving two apps at once do not reach the wrong one.
 pub const DEFAULT_ADDR: &str = "127.0.0.1:7985";
 
@@ -28,7 +28,7 @@ pub trait Backend {
 
 /// Why a window tool fails without the app; it follows the tool's or method's name.
 pub const NEEDS_APP: &str =
-    "needs the running app: start it with `fontcraft --control 7985` and attach with `fontcraft-cli mcp --connect 127.0.0.1:7985`";
+    "needs the running app: start it with `glyphcraft --control 7985` and attach with `glyphcraft-cli mcp --connect 127.0.0.1:7985`";
 
 /// An engine session inside this process: everything except UI-only commands.
 pub struct Headless(pub Session);
@@ -52,7 +52,7 @@ impl Backend for Headless {
     fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
         self.0.execute(command, params).map_err(|e| match e {
             // Commands that only change the window live in the app, not in the engine.
-            fontcraft_engine::EngineError::UnknownCommand(_) => {
+            glyphcraft_engine::EngineError::UnknownCommand(_) => {
                 format!(
                     "{e} (if it is a window or view command, it needs the running app: start the app with --control and attach with `mcp --connect`)"
                 )

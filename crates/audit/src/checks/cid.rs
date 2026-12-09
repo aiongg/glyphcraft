@@ -1,9 +1,9 @@
 //! The CID check (M13.50): `check.cid.definedTwiceOrMissing` on a CID-keyed source
-//! (`fontcraft_model::cid`).
+//! (`glyphcraft_model::cid`).
 
 use std::collections::{BTreeMap, HashSet};
 
-use fontcraft_model::cid::CidFont;
+use glyphcraft_model::cid::CidFont;
 
 use crate::{Hit, Location, Params, Sink, SourceCtx};
 
@@ -73,8 +73,8 @@ pub(crate) fn defined_twice_or_missing(ctx: &SourceCtx<'_>, _: &Params<'_>, sink
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-    use fontcraft_model::Font;
-    use fontcraft_model::cid::{CidFont, Ros, SubFont};
+    use glyphcraft_model::Font;
+    use glyphcraft_model::cid::{CidFont, Ros, SubFont};
 
     use crate::{AuditContext, Config, LayerReport, NoServices, SourceCtx, audit_source, find};
 

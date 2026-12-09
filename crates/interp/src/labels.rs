@@ -16,7 +16,7 @@
 //!   An alternate layer without any bound is `[]`.
 //! - Numbers are written in their shortest form, rounded to three decimals: `90`, `90.5`.
 
-use fontcraft_model::{Axis, Font, Layer, axes};
+use glyphcraft_model::{Axis, Font, Layer, axes};
 
 /// The intermediate-layer label of `layer` (`{400}`, `{400, 100}`); `None` when it is not an
 /// intermediate layer.
@@ -104,7 +104,7 @@ fn number(v: f64) -> String {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{Axis, AxisRule, Font, Layer, Master};
+    use glyphcraft_model::{Axis, AxisRule, Font, Layer, Master};
 
     use super::*;
 

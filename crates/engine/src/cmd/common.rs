@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use fontcraft_model::{Font, Layer, MAX_COORDINATE, MAX_UNICODES, Master, Metrics, metric};
+use glyphcraft_model::{Font, Layer, MAX_COORDINATE, MAX_UNICODES, Master, Metrics, metric};
 use serde_json::{Value, json};
 
 use crate::EngineError;
@@ -18,7 +18,7 @@ const MAX_LAYER_IDS: usize = 1024;
 /// rounding (`fontInfo.grid.*`).
 pub(crate) fn grid(font: &Font) -> f64 {
     let s = &font.info.settings;
-    fontcraft_geom::grid_step(s.grid_length.unwrap_or(1.0), s.grid_sub_division.unwrap_or(1.0))
+    glyphcraft_geom::grid_step(s.grid_length.unwrap_or(1.0), s.grid_sub_division.unwrap_or(1.0))
 }
 
 /// Whether a coordinate is finite and within the model's limit.

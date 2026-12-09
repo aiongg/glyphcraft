@@ -12,7 +12,7 @@
 
 use std::collections::HashSet;
 
-use fontcraft_plist::{Dict, Value};
+use glyphcraft_plist::{Dict, Value};
 
 /// The old and new names of the kerning groups of a UFO 2, first and second sides, in file order.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -99,7 +99,7 @@ pub const KERNING_LOSSES: [&str; 4] =
 
 /// What a UFO's `kerning.plist` and `groups.plist` have no place for, one line per kind with a
 /// count: a UFO holds left-to-right pairs and first and second side groups only.
-pub fn losses(font: &fontcraft_model::Font) -> Vec<String> {
+pub fn losses(font: &glyphcraft_model::Font) -> Vec<String> {
     let k = &font.kerning;
     let counts = [
         k.rtl.pair_count(),
@@ -113,7 +113,7 @@ pub fn losses(font: &fontcraft_model::Font) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_plist::{Array, Str};
+    use glyphcraft_plist::{Array, Str};
 
     fn list(names: &[&str]) -> Value {
         Value::Array(Array { items: names.iter().map(|n| Value::String(Str::new(*n))).collect(), ..Default::default() })

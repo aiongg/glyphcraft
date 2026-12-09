@@ -34,9 +34,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use fontcraft_model::axes::{AXIS_MAPPINGS, MAX_MAPPING_POINTS, ORIGIN, number_value, piecewise_linear_map, whole};
-use fontcraft_model::plist::{Dict, Str, Value};
-use fontcraft_model::{
+use glyphcraft_model::axes::{AXIS_MAPPINGS, MAX_MAPPING_POINTS, ORIGIN, number_value, piecewise_linear_map, whole};
+use glyphcraft_model::plist::{Dict, Str, Value};
+use glyphcraft_model::{
     Axis, AxisLabel, AxisRange, Component, Font, Instance, Layer, LayerAttrs, LayerInfo, LayerInfoBox, MAX_AXIS_VALUES, Master, Node, NodeKind, Path,
     Shape, Transform, metric,
 };
@@ -153,7 +153,7 @@ impl<'a> Names<'a> {
 }
 
 /// Most characters of one name string decoded: well beyond what a model name keeps.
-const MAX_DECODED_CHARS: usize = 4 * fontcraft_model::MAX_NAME_LEN;
+const MAX_DECODED_CHARS: usize = 4 * glyphcraft_model::MAX_NAME_LEN;
 
 /// An `fvar` axis with its `avar` map.
 struct VarAxis {
@@ -708,7 +708,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     let default_design: Vec<f64> = axes.iter().map(|a| a.default).collect();
     let mut sources = vec![Source { peak: vec![0; axis_count], coords: vec![F2Dot14::ZERO; axis_count], master: MASTER.to_string() }];
     let mut masters: Vec<Master> = d.font.masters.iter().take(1).cloned().collect();
-    let Some(first) = masters.first_mut() else { return Err(DecompileError::Model(fontcraft_model::ModelError::NoMaster)) };
+    let Some(first) = masters.first_mut() else { return Err(DecompileError::Model(glyphcraft_model::ModelError::NoMaster)) };
     first.location = default_design;
     let base_master = first.clone();
     for (i, peak) in master_peaks.iter().enumerate() {

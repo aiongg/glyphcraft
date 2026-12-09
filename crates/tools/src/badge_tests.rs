@@ -1,7 +1,7 @@
 //! Drag badges: the numbers each drag shows beside the pointer while it runs.
 
-use fontcraft_geom::Point;
-use fontcraft_model::{Layer, Path, Shape};
+use glyphcraft_geom::Point;
+use glyphcraft_model::{Layer, Path, Shape};
 
 use crate::event::PointerKind::{Down, Drag};
 use crate::output::{badge_number, badge_percent};

@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::{ColorLabel, Font, Layer, Snippet};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{ColorLabel, Font, Layer, Snippet};
 
 use super::*;
 use crate::target::MasterValues;
@@ -79,10 +79,10 @@ fn select(font: &Font, data: &GlyphData, predicate: &str) -> Result<Vec<String>,
 
 /// 46 predicates, each with the glyphs glyphsLib 6's `TokenExpander` selected on the same
 /// glyphs, put in the font's order. glyphsLib lists the glyphs of an OR in the order its parts
-/// found them; FontCraft lists them in the font's order (`token.predicate.resultOrder`). The
+/// found them; GlyphCraft lists them in the font's order (`token.predicate.resultOrder`). The
 /// marked rows differ in content:
-/// - precedence: glyphsLib reads AND and OR right to left, FontCraft binds AND tighter;
-/// - `matches`: glyphsLib finds the expression anywhere in the value, FontCraft matches the
+/// - precedence: glyphsLib reads AND and OR right to left, GlyphCraft binds AND tighter;
+/// - `matches`: glyphsLib finds the expression anywhere in the value, GlyphCraft matches the
 ///   whole value, as Apple's predicate format does;
 /// - `=>` and `export`: glyphsLib refuses them.
 #[test]

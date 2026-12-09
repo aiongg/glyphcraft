@@ -1,6 +1,6 @@
 //! `public.openTypeCategories` for a UFO written from a font that was not read from a UFO
 //! (`docs/spec/30-source-formats.md` § Glyph classification). The rules are
-//! [`fontcraft_model::ufo_classes::rule_classes`]; a glyph that states its own class keeps it.
+//! [`glyphcraft_model::ufo_classes::rule_classes`]; a glyph that states its own class keeps it.
 //!
 //! Reading a UFO, a class its map gives a glyph is stored on the glyph only where it differs from
 //! the class the rules give ([`strip_derived`]): a font written from another format and read
@@ -9,9 +9,9 @@
 
 use std::collections::HashMap;
 
-use fontcraft_model::Font;
-use fontcraft_model::glyphdata::GlyphData;
-use fontcraft_model::ufo_classes::rule_classes;
+use glyphcraft_model::Font;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::ufo_classes::rule_classes;
 
 /// The class of each glyph by the rules, for the master `master`, from the built-in glyph
 /// database; empty when that cannot be read.

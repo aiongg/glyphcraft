@@ -5,7 +5,7 @@
 //! The document is one JSON object:
 //!
 //! ```json
-//! {"format": "fontcraft-clipboard", "version": 1,
+//! {"format": "glyphcraft-clipboard", "version": 1,
 //!  "shapes": [{"path": {…}}, {"component": {…}}],
 //!  "anchors": [{"name": "top", "x": 250, "y": 700}],
 //!  "guides": [{"scope": "local", "guide": {"x": 0, "y": 500}}]}
@@ -16,11 +16,11 @@
 //! are ignored. Pasted text is untrusted: [`decode`] caps its size and its counts and checks every
 //! number before the engine sees it.
 
-use fontcraft_model::{Anchor, Component, Guide, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Path, Shape};
+use glyphcraft_model::{Anchor, Component, Guide, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Path, Shape};
 use serde::{Deserialize, Serialize};
 
 /// The `format` value that marks our fragment.
-pub const FRAGMENT_FORMAT: &str = "fontcraft-clipboard";
+pub const FRAGMENT_FORMAT: &str = "glyphcraft-clipboard";
 /// The fragment version this build writes, and the newest it reads.
 pub const FRAGMENT_VERSION: u32 = 1;
 /// Largest fragment, in bytes.
@@ -40,7 +40,7 @@ pub enum ClipboardError {
     TooLarge { size: usize },
     #[error("the clipboard text is not JSON: {0}")]
     NotJson(String),
-    #[error("the clipboard text is not a FontCraft fragment")]
+    #[error("the clipboard text is not a GlyphCraft fragment")]
     NotAFragment,
     #[error("the clipboard fragment has version {0}; this version reads up to {FRAGMENT_VERSION}")]
     TooNew(u32),

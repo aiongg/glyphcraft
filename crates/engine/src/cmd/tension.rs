@@ -2,7 +2,7 @@
 //! curve tension, Harmonize). Rows: `path.setCurveTension`, `path.harmonizeNodes`,
 //! `path.harmonizeHandles`, `path.selectTunniLines`, and the master parameter `curveTension`.
 //!
-//! The geometry is `fontcraft_pathops::tension`. Tension is a handle's length as a percentage of
+//! The geometry is `glyphcraft_pathops::tension`. Tension is a handle's length as a percentage of
 //! the distance from its node to the Tunni point, where the two handle lines of a segment meet.
 //! A segment whose handle lines do not meet ahead of both nodes has no tension: Set Curve
 //! Tension leaves it as it is and lists it. Harmonizing works on smooth nodes between two curve
@@ -11,9 +11,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use fontcraft_geom::{CubicBez, Point, Segment, round_point};
-use fontcraft_model::{Font, Layer, LayerParts, LayerSide, NodeKind, Path, Shape};
-use fontcraft_pathops::tension::{self as tn, Joint, Order};
+use glyphcraft_geom::{CubicBez, Point, Segment, round_point};
+use glyphcraft_model::{Font, Layer, LayerParts, LayerSide, NodeKind, Path, Shape};
+use glyphcraft_pathops::tension::{self as tn, Joint, Order};
 use serde_json::{Value, json};
 
 use super::common::{Scope, each_layer, grid, in_range, scope};
@@ -80,7 +80,7 @@ pub fn master_tension(font: &Font, master: &str) -> f64 {
     font.master(master)
         .ok()
         .and_then(|m| m.params.get(PARAMETER))
-        .and_then(fontcraft_fontinfo::value::number)
+        .and_then(glyphcraft_fontinfo::value::number)
         .filter(|v| (MIN_TENSION..=MAX_TENSION).contains(v))
         .unwrap_or(DEFAULT_TENSION)
 }
@@ -463,8 +463,8 @@ fn select_tunni_lines(s: &mut Session, v: &Value) -> Result<Value> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::plist::{Str, Value as Plist};
-    use fontcraft_model::{Glyph, Node};
+    use glyphcraft_model::plist::{Str, Value as Plist};
+    use glyphcraft_model::{Glyph, Node};
 
     use super::*;
 

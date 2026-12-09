@@ -7,14 +7,14 @@
 //! The font holds `head`, `maxp`, `cmap`, `hhea`, `hmtx`, `GDEF`, `GSUB`, `GPOS` (for
 //! [`PreviewKind::Full`]) and `post`, built for one master. Glyphs without a code point get a
 //! private-use code point of plane 15 or 16, kept in [`PreviewFont::private_use`] beside the
-//! font, not in its `cmap`; `fontcraft_shaping` reads them from there.
+//! font, not in its `cmap`; `glyphcraft_shaping` reads them from there.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use fontcraft_fea::FeatureSummary;
-use fontcraft_features::EntryDiagnostic;
-use fontcraft_model::{Font, Resolved, ResolvedGlyph, Target};
+use glyphcraft_fea::FeatureSummary;
+use glyphcraft_features::EntryDiagnostic;
+use glyphcraft_model::{Font, Resolved, ResolvedGlyph, Target};
 use write_fonts::FontBuilder;
 use write_fonts::tables::cmap::Cmap;
 use write_fonts::tables::head::Head;
@@ -128,7 +128,7 @@ pub fn layout_fonts_with(font: &Font, master: &str, options: &Options) -> Result
     let full = stages.font(master, PreviewKind::Full)?;
     let gsub_only = stages.font(master, PreviewKind::GsubOnly)?;
     let declared = &stages.layout.declared;
-    let code_features = full.features.iter().filter(|f| f.table == fontcraft_fea::LayoutTable::Gsub || declared.contains(&f.tag)).cloned().collect();
+    let code_features = full.features.iter().filter(|f| f.table == glyphcraft_fea::LayoutTable::Gsub || declared.contains(&f.tag)).cloned().collect();
     Ok(PreviewBuild { diagnostics: full.diagnostics.clone(), code_features, full: Arc::new(full), gsub_only: Arc::new(gsub_only) })
 }
 
@@ -181,7 +181,7 @@ impl Stages {
             .compiled
             .features
             .iter()
-            .filter(|f| kind == PreviewKind::Full || f.table == fontcraft_fea::LayoutTable::Gsub)
+            .filter(|f| kind == PreviewKind::Full || f.table == glyphcraft_fea::LayoutTable::Gsub)
             .cloned()
             .collect();
         Ok(PreviewFont {

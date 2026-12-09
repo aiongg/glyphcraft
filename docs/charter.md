@@ -1,6 +1,6 @@
-# FontCraft charter
+# GlyphCraft charter
 
-What FontCraft is, what it is for, and the rules it is built under. Everything else in `docs/`
+What GlyphCraft is, what it is for, and the rules it is built under. Everything else in `docs/`
 elaborates this page; where another page disagrees with it, this page wins until it is changed.
 
 ## The idea
@@ -23,11 +23,11 @@ over an engine in which every action is a command.
 2. **Agent-native.** Every action is a command with an id, a parameter description and a JSON
    result, reachable from the UI, the CLI, a JSON control channel and an MCP server. Nothing a
    person can do requires a pointer.
-3. **Correct output, checked against oracles.** A font is an exact artefact. FontCraft's compiled
+3. **Correct output, checked against oracles.** A font is an exact artefact. GlyphCraft's compiled
    fonts are compared table by table with what the reference compilers produce from the same
    source; every difference is either fixed or documented with its reason.
 4. **Lossless interchange.** `.glyphs`, UFO and designspace sources open and save without losing
-   data FontCraft does not understand. A family can move between FontCraft and the tools a studio
+   data GlyphCraft does not understand. A family can move between GlyphCraft and the tools a studio
    already uses, in both directions.
 5. **Never lose work.** No panics in shipped code, transactions around every command, atomic
    saves, recovery after a crash.
@@ -37,7 +37,7 @@ over an engine in which every action is a command.
 
 ## Not goals
 
-- Compatibility with a reference app's plug-ins or its Python scripting API. FontCraft's
+- Compatibility with a reference app's plug-ins or its Python scripting API. GlyphCraft's
   extension surface is its command registry plus sandboxed WebAssembly plug-ins (`docs/spec/17-extensions.md`).
 - Reading undocumented proprietary formats. We read what has a public description.
 - Cloud services, accounts, telemetry.
@@ -76,15 +76,15 @@ holds them.
 
 ## Name
 
-**FontCraft** is the working name: it follows the Crafting Apps' `{Function}Craft` pattern
-(PascalCase in user-facing text; lowercase `fontcraft` for crates, binaries, file names and ids).
-Two unrelated projects already use the name (a browser handwriting-to-font app and a GitHub
-project; both seen in a web search on 2026-10-07), so it must be cleared with the ArtCraft team and checked for trademarks before any
-release. **GlyphCraft** is the fallback. The sibling apps have been renamed after launch and kept
-old file extensions working; if FontCraft is renamed, `.fontcraft` files must keep opening.
+**GlyphCraft** is the name (owner, 2026-12-09): it follows the Crafting Apps' `{Function}Craft`
+pattern (PascalCase in user-facing text; lowercase `glyphcraft` for crates, binaries, file names
+and ids). The name FontCraft belongs to a separate font manager app. The name must be cleared
+with the ArtCraft team and checked for trademarks before any release. The sibling apps have been
+renamed after launch and kept old file extensions working; if GlyphCraft is renamed after a
+release, `.glyphcraft` files must keep opening.
 
-Until that is settled: the native extension is `.fontcraft`, the format name inside files is
-`fontcraft`, the conventional control port is 7985 (what `fontcraft-cli mcp` tries; the app
+The native extension is `.glyphcraft`, the format name inside files is
+`glyphcraft`, the conventional control port is 7985 (what `glyphcraft-cli mcp` tries; the app
 listens only when started with `--control PORT`), and no application id is set yet.
 
 ## Relationship to ArtCraft
@@ -102,7 +102,7 @@ PhotoCraft repositories on 2026-10-07:
   and PhotoCraft quote it. When access is granted, check this repository against it
   ([`00-open-decisions.md`](spec/00-open-decisions.md), O3).
 
-The Crafting Apps do not share code between repositories; they share written standards. FontCraft
+The Crafting Apps do not share code between repositories; they share written standards. GlyphCraft
 does the same: nothing here is copied from them.
 
 ## What "done" means for a feature

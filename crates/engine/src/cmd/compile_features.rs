@@ -6,7 +6,7 @@
 //! The replacement code and the writer list are applied to a copy of the font before the build,
 //! as the project compile applies its feature file: the code becomes the font's only feature
 //! entry, and the writer list becomes the source's feature-writer setting
-//! ([`fontcraft_features::FEATURE_WRITERS_KEY`]), which every writer reads. Every path is checked
+//! ([`glyphcraft_features::FEATURE_WRITERS_KEY`]), which every writer reads. Every path is checked
 //! against the automation roots here, since the group's paths are not top-level parameters.
 //!
 //! Rows: the `compile` options `--features`, `--include-dir`, `--mti-source`,
@@ -19,11 +19,11 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-use fontcraft_compile::Options;
-use fontcraft_features::FEATURE_WRITERS_KEY;
-use fontcraft_model::Font;
-use fontcraft_model::plist::{self, Array, Dict, Str};
-use fontcraft_tables::fontdame::{self, FontDameOptions};
+use glyphcraft_compile::Options;
+use glyphcraft_features::FEATURE_WRITERS_KEY;
+use glyphcraft_model::Font;
+use glyphcraft_model::plist::{self, Array, Dict, Str};
+use glyphcraft_tables::fontdame::{self, FontDameOptions};
 
 use crate::params::Params;
 use crate::{EngineError, Result};
@@ -177,8 +177,8 @@ impl FeatureRequest {
         }
         let mut out = font.clone();
         if let Some(code) = &self.code {
-            let entry = fontcraft_model::Snippet { code: code.clone(), ..Default::default() };
-            out.features = Arc::new(fontcraft_model::Features { prefixes: vec![entry], ..Default::default() });
+            let entry = glyphcraft_model::Snippet { code: code.clone(), ..Default::default() };
+            out.features = Arc::new(glyphcraft_model::Features { prefixes: vec![entry], ..Default::default() });
         }
         if let Some(setting) = setting {
             Arc::make_mut(&mut out.info).user_data.0.insert(FEATURE_WRITERS_KEY, setting);

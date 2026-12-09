@@ -91,7 +91,7 @@ impl Generator for AllAlternates {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{Features, Snippet};
+    use glyphcraft_model::{Features, Snippet};
 
     use super::super::AutoGlyph;
     use super::*;

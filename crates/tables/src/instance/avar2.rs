@@ -18,7 +18,7 @@
 //!    coordinate back to the old one, so the final coordinates stay what they were.
 //!
 //! fontTools then removes regions of the other variation tables that the new ranges can no
-//! longer reach, and packs the store; neither changes a value, and FontCraft does neither.
+//! longer reach, and packs the store; neither changes a value, and GlyphCraft does neither.
 
 use super::{
     Limits, SegmentMap, TupleVar, UserRange, bad, charge, piecewise, read_store, rebase_vars, rebased_segment_maps, write_avar, write_store,

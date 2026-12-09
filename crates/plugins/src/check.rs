@@ -6,7 +6,7 @@
 //! rule (`[A-Za-z0-9._-]`, at most `MAX_ID_LEN`), messages are 1 to [`MAX_MESSAGE_CHARS`]
 //! characters, positions are within the model's `MAX_COORDINATE`.
 
-use fontcraft_model::MAX_COORDINATE;
+use glyphcraft_model::MAX_COORDINATE;
 use serde::{Deserialize, Serialize};
 
 use crate::capped::{capped, with_budget};

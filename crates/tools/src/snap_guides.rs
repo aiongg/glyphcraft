@@ -13,8 +13,8 @@
 //! lands exactly on both. Metric lines and sidebearings on their own stay with
 //! [`crate::snap::snap`], after guides.
 
-use fontcraft_geom::Point;
-use fontcraft_model::Shape;
+use glyphcraft_geom::Point;
+use glyphcraft_model::Shape;
 
 use crate::geometry::{direction, dist, finite};
 use crate::scene::Scene;

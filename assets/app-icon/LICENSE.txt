@@ -1,8 +1,8 @@
-FontCraft app icon (fontcraft.svg, fontcraft-small.svg and every file derived from them in this
-directory: fontcraft-1024.png, fontcraft-macos-512.png, fontcraft.icns, fontcraft.ico, hicolor/).
+GlyphCraft app icon (glyphcraft.svg, glyphcraft-small.svg and every file derived from them in this
+directory: glyphcraft-1024.png, glyphcraft-macos-512.png, glyphcraft.icns, glyphcraft.ico, hicolor/).
 
 Original artwork made for this project by the project owner, drawn in ArtCraft and vectorised for
-FontCraft (no third-party material). Licensed like the rest of FontCraft, under either of
+GlyphCraft (no third-party material). Licensed like the rest of GlyphCraft, under either of
 
   * Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
   * MIT license (https://opensource.org/licenses/MIT)

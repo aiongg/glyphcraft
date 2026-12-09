@@ -1659,8 +1659,8 @@ mod tests {
 
     use std::sync::Arc;
 
-    use fontcraft_compile::{Options, compile_ttf};
-    use fontcraft_model::{Font, Path, Shape};
+    use glyphcraft_compile::{Options, compile_ttf};
+    use glyphcraft_model::{Font, Path, Shape};
 
     use super::*;
     use crate::sfnt::read;

@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
-use fontcraft_engine::Session;
-use fontcraft_engine::container::{self, sfnt};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::container::{self, sfnt};
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
 
@@ -15,7 +15,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-export-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-export-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -380,7 +380,7 @@ fn a_failing_export_changes_nothing_and_writes_nothing() {
     let out_dir = dir.join("out");
     std::fs::create_dir_all(&out_dir).unwrap();
     std::fs::write(out_dir.join("TestSans-Regular.ttf"), b"old").unwrap();
-    let before = fontcraft_testkit::snapshot(&s);
+    let before = glyphcraft_testkit::snapshot(&s);
 
     for destination in [out_dir.clone(), out_dir.join("new/deeper")] {
         let e = s.execute("file.exportStatic", &json!({"destination": destination, "containers": ["plain", "woff"]})).unwrap_err().to_string();
@@ -392,7 +392,7 @@ fn a_failing_export_changes_nothing_and_writes_nothing() {
     }
     assert_eq!(names(&out_dir), ["TestSans-Regular.ttf"], "no new files, no temporary files, no new folders");
     assert_eq!(std::fs::read(out_dir.join("TestSans-Regular.ttf")).unwrap(), b"old");
-    assert_eq!(fontcraft_testkit::snapshot(&s), before);
+    assert_eq!(glyphcraft_testkit::snapshot(&s), before);
     assert!(!out_dir.join("new").exists());
 
     // Bad parameters name the parameter and write nothing either.
@@ -622,7 +622,7 @@ fn export_refuses_an_invalid_glyph_name_while_compile_writes_a_clean_one() {
 /// The component flags of `font.compile`'s `outlines` group decompose and flatten composites.
 #[test]
 fn compile_component_flags_decompose_and_flatten() {
-    use fontcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Shape, Transform};
+    use glyphcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Shape, Transform};
     use skrifa::raw::TableProvider;
     use skrifa::raw::tables::glyf::Glyph;
     let mut s = drawn();

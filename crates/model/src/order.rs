@@ -8,8 +8,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_glyphdata::{Category, GlyphData, SortKey};
-use fontcraft_plist::Value;
+use glyphcraft_glyphdata::{Category, GlyphData, SortKey};
+use glyphcraft_plist::Value;
 
 use crate::{Font, Glyph, GlyphTable, MAX_GLYPHS, ModelError, glyph_props};
 
@@ -205,7 +205,7 @@ fn merge_by_sort_key(font: &Font, data: &GlyphData, rest: Vec<Arc<Glyph>>, new: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_plist::{Array, Str};
+    use glyphcraft_plist::{Array, Str};
 
     fn font(names: &[&str]) -> Font {
         let mut f = Font::new("T");

@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use fontcraft_compile::{Flavour as CompileFlavour, Options, compile};
-use fontcraft_model::{Component, Font, Path, Shape};
+use glyphcraft_compile::{Flavour as CompileFlavour, Options, compile};
+use glyphcraft_model::{Component, Font, Path, Shape};
 use read_fonts::tables::glyf::Glyph;
 use read_fonts::types::GlyphId;
 use read_fonts::{FontRef, TableProvider};

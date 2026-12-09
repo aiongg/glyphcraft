@@ -1,6 +1,6 @@
 //! SVG drawings as glyph paths.
 
-use fontcraft_model::{MAX_COORDINATE, Node, NodeKind, Path};
+use glyphcraft_model::{MAX_COORDINATE, Node, NodeKind, Path};
 use usvg::tiny_skia_path::{self, PathSegment};
 
 use crate::sanitize::{Sanitized, sanitize};

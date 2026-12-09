@@ -31,8 +31,8 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_model::{DEFAULT_LANGUAGE, Family, Localized, Param, Params, Properties, Property, PropertyValue};
-use fontcraft_plist::{Array, Dict, Num, Number, Value};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Family, Localized, Param, Params, Properties, Property, PropertyValue};
+use glyphcraft_plist::{Array, Dict, Num, Number, Value};
 
 use crate::design::{self, Design};
 
@@ -318,16 +318,16 @@ const CODE_PAGE_BITS: &[(i64, i64)] = &[
 const DEFAULT_LANGUAGES: [&str; 3] = [DEFAULT_LANGUAGE, "default", "ENG"];
 
 pub(crate) fn language_id(tag: &str) -> Option<u16> {
-    fontcraft_model::language_id(tag)
+    glyphcraft_model::language_id(tag)
 }
 
 /// The language-system tag of a Windows language id, `ENG` included.
 pub(crate) fn language_tag_any(id: u16) -> Option<&'static str> {
-    fontcraft_model::LANGUAGES.iter().find(|(_, i)| *i == id).map(|(t, _)| *t)
+    glyphcraft_model::LANGUAGES.iter().find(|(_, i)| *i == id).map(|(t, _)| *t)
 }
 
 fn language_tag(id: u16) -> Option<&'static str> {
-    fontcraft_model::LANGUAGES.iter().find(|(t, i)| *i == id && !DEFAULT_LANGUAGES.contains(t)).map(|(t, _)| *t)
+    glyphcraft_model::LANGUAGES.iter().find(|(t, i)| *i == id && !DEFAULT_LANGUAGES.contains(t)).map(|(t, _)| *t)
 }
 
 /// The values the reference and ufo2ft give a key the file does not have.
@@ -1146,7 +1146,7 @@ fn model_date_to_ufo(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fontcraft_plist::xmlplist;
+    use glyphcraft_plist::xmlplist;
 
     fn dict(xml: &str) -> Dict {
         let doc = xmlplist::parse(&format!("<plist version=\"1.0\"><dict>{xml}</dict></plist>")).unwrap();

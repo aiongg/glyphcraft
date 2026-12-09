@@ -6,11 +6,11 @@
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::tt_assembly::{ProgramTarget, stored_program};
-use fontcraft_engine::model::{Font, Path, Shape};
-use fontcraft_hinting::settings::{FPGM_TABLE_ASSEMBLY, PREP_TABLE_ASSEMBLY};
-use fontcraft_hinting::ttasm;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::tt_assembly::{ProgramTarget, stored_program};
+use glyphcraft_engine::model::{Font, Path, Shape};
+use glyphcraft_hinting::settings::{FPGM_TABLE_ASSEMBLY, PREP_TABLE_ASSEMBLY};
+use glyphcraft_hinting::ttasm;
 use serde_json::{Value, json};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider as _;

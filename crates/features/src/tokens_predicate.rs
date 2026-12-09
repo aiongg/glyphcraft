@@ -1,6 +1,6 @@
 //! Glyph predicate tokens `$[…]` (M8.6; `docs/spec/12-feature-code.md` § 3): the glyphs a
 //! predicate selects, as a space-separated list inside the brackets of a class or rule. The
-//! language and evaluator are `fontcraft_glyphquery::predicate`.
+//! language and evaluator are `glyphcraft_glyphquery::predicate`.
 //!
 //! Rows: `token.predicate.*`.
 //!
@@ -9,7 +9,7 @@
 //! which [`check_placement`] tests. A token ends at the `]` that closes it outside quoted
 //! text ([`token_len`]), so `$[name matches "[a-z]"]` is one token.
 
-use fontcraft_glyphquery::predicate::{parse, predicate_len_within};
+use glyphcraft_glyphquery::predicate::{parse, predicate_len_within};
 
 use crate::TargetValues;
 use crate::source_map::EntryKind;

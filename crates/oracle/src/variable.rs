@@ -106,7 +106,7 @@ fn number(v: f64) -> String {
     if r == r.trunc() && r.abs() < 1e15 { format!("{}", r as i64) } else { format!("{r}") }
 }
 
-/// A source's designspace as FontCraft reads it, in user coordinates: what the locations are
+/// A source's designspace as GlyphCraft reads it, in user coordinates: what the locations are
 /// made from. Each location has one value per axis.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Space {
@@ -118,7 +118,7 @@ pub struct Space {
 
 impl Space {
     /// The axes and named instances of a variable font, with its default and axis ends as
-    /// masters: the locations when FontCraft could not read the source.
+    /// masters: the locations when GlyphCraft could not read the source.
     pub fn of_font(font: &FontRef) -> Space {
         let axes: Vec<Axis> = font
             .axes()
@@ -317,7 +317,7 @@ pub struct VarComparison {
 /// Compares two variable fonts at the locations of `space` (the reference's axes and named
 /// instances when it is `None`) and their `fvar`, `avar` and `STAT` structures.
 pub fn compare_variable(ours: &[u8], theirs: &[u8], space: Option<&Space>) -> Result<VarComparison, String> {
-    let a = Side::new(ours).map_err(|e| format!("FontCraft's font cannot be read: {e}"))?;
+    let a = Side::new(ours).map_err(|e| format!("GlyphCraft's font cannot be read: {e}"))?;
     let b = Side::new(theirs).map_err(|e| format!("the reference font cannot be read: {e}"))?;
     let fallback;
     let space = match space {
@@ -332,7 +332,7 @@ pub fn compare_variable(ours: &[u8], theirs: &[u8], space: Option<&Space>) -> Re
     if dropped > 0 {
         notes.push(format!("{dropped} locations left out (outside the axes, or beyond {MAX_LOCATIONS})"));
     }
-    // Glyphs both fonts have, in FontCraft's order.
+    // Glyphs both fonts have, in GlyphCraft's order.
     let mut common: Vec<(String, GlyphId, GlyphId)> = Vec::new();
     let mut ours_only = 0usize;
     let mut gids: Vec<(&u32, &String)> = a.names.iter().collect();
@@ -345,7 +345,7 @@ pub fn compare_variable(ours: &[u8], theirs: &[u8], space: Option<&Space>) -> Re
     }
     let theirs_only = b.names.len().saturating_sub(common.len());
     if ours_only + theirs_only > 0 {
-        notes.push(format!("glyphs only FontCraft's font has: {ours_only}; only the reference has: {theirs_only} (not compared)"));
+        notes.push(format!("glyphs only GlyphCraft's font has: {ours_only}; only the reference has: {theirs_only} (not compared)"));
     }
     if common.len() > MAX_GLYPHS {
         notes.push(format!("{} glyphs compared per location, of {}", MAX_GLYPHS, common.len()));
@@ -559,8 +559,8 @@ fn report(label: &str, settings: &Settings) -> SourceReport {
     }
 }
 
-/// Compares `source`'s variable font built by FontCraft (`ours`) with the reference compiler's,
-/// at the locations of `space` (FontCraft's reading of the source). When FontCraft does not
+/// Compares `source`'s variable font built by GlyphCraft (`ours`) with the reference compiler's,
+/// at the locations of `space` (GlyphCraft's reading of the source). When GlyphCraft does not
 /// build the font yet, the outcome is "not compared" and the reference is still built and read
 /// at every location, compared with itself, so the harness is known to work on it.
 pub fn check_variable(
@@ -590,12 +590,12 @@ pub fn check_variable(
         (Err(OursError::Unsupported { .. }), _) => Outcome::NotCompared,
         (Ok(_), Ok(_)) => Outcome::Compared,
         (Ok(_), Err(_)) => Outcome::ReferenceFailed,
-        (Err(_), Ok(_)) => Outcome::FontcraftFailed,
+        (Err(_), Ok(_)) => Outcome::GlyphcraftFailed,
         (Err(_), Err(_)) => Outcome::BothFailed,
     };
     match &ours {
-        Ok(o) => r.notes.extend(o.warnings.iter().map(|w| format!("FontCraft: {w}"))),
-        Err(OursError::Unsupported { message: m, .. } | OursError::Failed(m)) => r.messages.push(format!("FontCraft: {m}")),
+        Ok(o) => r.notes.extend(o.warnings.iter().map(|w| format!("GlyphCraft: {w}"))),
+        Err(OursError::Unsupported { message: m, .. } | OursError::Failed(m)) => r.messages.push(format!("GlyphCraft: {m}")),
     }
     let reference = match built {
         Ok(b) => {
@@ -610,9 +610,9 @@ pub fn check_variable(
         }
     };
     if let (Ok(o), Some(_)) = (&ours, &settings.keep) {
-        let path = work.path.join(if settings.flavour == crate::Flavour::Cff { "fontcraft-variable.otf" } else { "fontcraft-variable.ttf" });
+        let path = work.path.join(if settings.flavour == crate::Flavour::Cff { "glyphcraft-variable.otf" } else { "glyphcraft-variable.ttf" });
         if let Err(e) = std::fs::write(&path, &o.bytes) {
-            r.notes.push(format!("cannot keep FontCraft's font at {}: {e}", path.display()));
+            r.notes.push(format!("cannot keep GlyphCraft's font at {}: {e}", path.display()));
         }
     }
     match (&ours, &reference) {
@@ -671,7 +671,7 @@ pub struct InstanceJob {
     pub name: String,
 }
 
-/// Compares each of `instances` built by FontCraft (`ours(index)`) with the reference's static
+/// Compares each of `instances` built by GlyphCraft (`ours(index)`) with the reference's static
 /// instance of the same name (fontmake `-i`), one report per instance labelled
 /// `<label> › <instance>`. `family` names the reference's output files.
 pub fn check_instances(
@@ -710,20 +710,20 @@ pub fn check_instances(
             (Err(OursError::Unsupported { .. }), _) => Outcome::NotCompared,
             (Ok(_), Ok(_)) => Outcome::Compared,
             (Ok(_), Err(_)) => Outcome::ReferenceFailed,
-            (Err(_), Ok(_)) => Outcome::FontcraftFailed,
+            (Err(_), Ok(_)) => Outcome::GlyphcraftFailed,
             (Err(_), Err(_)) => Outcome::BothFailed,
         };
         match &ours {
-            Ok(o) => r.notes.extend(o.warnings.iter().map(|w| format!("FontCraft: {w}"))),
-            Err(OursError::Unsupported { message: m, .. } | OursError::Failed(m)) => r.messages.push(format!("FontCraft: {m}")),
+            Ok(o) => r.notes.extend(o.warnings.iter().map(|w| format!("GlyphCraft: {w}"))),
+            Err(OursError::Unsupported { message: m, .. } | OursError::Failed(m)) => r.messages.push(format!("GlyphCraft: {m}")),
         }
         if let Err(e) = &theirs {
             r.messages.push(e.clone());
         }
         if let (Ok(o), Some(_), Ok(w)) = (&ours, &settings.keep, &work) {
-            let path = w.path.join(format!("fontcraft-{}.ttf", crate::slug(&job.name)));
+            let path = w.path.join(format!("glyphcraft-{}.ttf", crate::slug(&job.name)));
             if let Err(e) = std::fs::write(&path, &o.bytes) {
-                r.notes.push(format!("cannot keep FontCraft's font at {}: {e}", path.display()));
+                r.notes.push(format!("cannot keep GlyphCraft's font at {}: {e}", path.display()));
             }
         }
         if let (Ok(o), Ok(t)) = (&ours, &theirs) {
@@ -755,7 +755,7 @@ pub fn check_instances(
 
 /// How the sources or instances of a run came out, as the variable and instance measures count
 /// them: compared and equal (every check identical, equivalent, coverage-equal or allowed),
-/// compared with a difference, not built by FontCraft, and failed (a build or a read).
+/// compared with a difference, not built by GlyphCraft, and failed (a build or a read).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Measure {
@@ -780,7 +780,7 @@ pub fn measure(reports: &[SourceReport]) -> Measure {
 
 pub fn render_measure(what: &str, m: &Measure) -> String {
     let mut out = String::new();
-    let _ = write!(out, "{what}: {} equal, {} different, {} not built by FontCraft, {} failed", m.equal, m.different, m.not_built, m.failed);
+    let _ = write!(out, "{what}: {} equal, {} different, {} not built by GlyphCraft, {} failed", m.equal, m.different, m.not_built, m.failed);
     out
 }
 

@@ -11,7 +11,7 @@
 //! they carry from the default source: the font info that is not specific to one style, the
 //! instance's PostScript and style-map names from the designspace, and the OS/2 weight and width
 //! classes from the `wght` and `wdth` locations by the rule static export of a UFO-family source
-//! uses ([`fontcraft_model::strip_instance_info`], [`fontcraft_model::location_class`]), and
+//! uses ([`glyphcraft_model::strip_instance_info`], [`glyphcraft_model::location_class`]), and
 //! the instance's custom parameters and properties as glyphsLib applies them to a UFO instance
 //! ([`custom_params`]). Between masters, the PostScript weight name follows the interpolated
 //! weight class and PANOSE keeps only the digits every source shares ([`shared_panose`]); every
@@ -29,12 +29,12 @@
 use std::path::{Component, Path, PathBuf};
 
 #[cfg(not(target_arch = "wasm32"))]
-use fontcraft_format::output;
-use fontcraft_interp::compat::{self, MasterPairs};
-use fontcraft_interp::{Designspace, GlyphSources, UserLocation};
-use fontcraft_model::plist::xml;
-use fontcraft_model::plist::{Number, Value as PValue};
-use fontcraft_model::{Family, Font, Instance, SourceFormat};
+use glyphcraft_format::output;
+use glyphcraft_interp::compat::{self, MasterPairs};
+use glyphcraft_interp::{Designspace, GlyphSources, UserLocation};
+use glyphcraft_model::plist::xml;
+use glyphcraft_model::plist::{Number, Value as PValue};
+use glyphcraft_model::{Family, Font, Instance, SourceFormat};
 use serde_json::{Map, Value, json};
 
 use super::super::file_io::{self, OutputRequest};
@@ -252,11 +252,11 @@ pub(super) fn jobs(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: boo
     }
     let is_static = |inst: &Instance| inst.kind.is_none();
     let picked: Vec<usize> = if let Some(source) = pattern {
-        let re = fontcraft_glyphquery::Pattern::new(&format!(".*(?:{source}).*"), false).map_err(|e| p.bad(e.to_string()))?;
+        let re = glyphcraft_glyphquery::Pattern::new(&format!(".*(?:{source}).*"), false).map_err(|e| p.bad(e.to_string()))?;
         (0..font.instances.len())
             .filter(|&i| {
                 font.instances.get(i).is_some_and(|inst| {
-                    let names = fontcraft_io_ufo::designspace::instance_names(font, inst);
+                    let names = glyphcraft_io_ufo::designspace::instance_names(font, inst);
                     is_static(inst)
                         && (re.is_match(&inst.name) || names.postscript.as_deref().is_some_and(|ps| re.is_match(ps)) || re.is_match(&names.filename))
                 })
@@ -285,8 +285,8 @@ pub(super) fn jobs(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: boo
             _ => p.bad("no instance of the source matches"),
         });
     }
-    if picked.len() > fontcraft_tables::limits::MAX_NAMED_INSTANCES {
-        return Err(p.bad(format!("one run builds at most {} instances", fontcraft_tables::limits::MAX_NAMED_INSTANCES)));
+    if picked.len() > glyphcraft_tables::limits::MAX_NAMED_INSTANCES {
+        return Err(p.bad(format!("one run builds at most {} instances", glyphcraft_tables::limits::MAX_NAMED_INSTANCES)));
     }
     picked
         .into_iter()
@@ -301,8 +301,8 @@ pub(super) fn jobs(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: boo
 /// default), added to `font`.
 fn location_job(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: bool) -> Result<Job> {
     let given = p.opt_object("location")?.cloned().unwrap_or_default();
-    if given.len() > fontcraft_tables::limits::MAX_AXES {
-        return Err(p.bad(format!("`location` names more than {} axes", fontcraft_tables::limits::MAX_AXES)));
+    if given.len() > glyphcraft_tables::limits::MAX_AXES {
+        return Err(p.bad(format!("`location` names more than {} axes", glyphcraft_tables::limits::MAX_AXES)));
     }
     if let Some(unknown) = given.keys().find(|k| ds.axis(k).is_none()) {
         let tags: Vec<&str> = ds.axes().iter().map(|a| a.tag.as_str()).collect();
@@ -420,10 +420,10 @@ fn build_ufos(
 ) -> Result<Vec<Value>> {
     let sources = source_paths(input)?;
     // Every target is worked out and checked before anything is built.
-    let mut plans: Vec<(&Job, &Instance, fontcraft_io_ufo::designspace::InstanceNames, PathBuf, String)> = Vec::with_capacity(jobs.len());
+    let mut plans: Vec<(&Job, &Instance, glyphcraft_io_ufo::designspace::InstanceNames, PathBuf, String)> = Vec::with_capacity(jobs.len());
     for job in jobs {
         let inst = font.instances.get(job.index).ok_or_else(|| p.bad(format!("there is no instance #{}", job.index)))?;
-        let names = fontcraft_io_ufo::designspace::instance_names(font, inst);
+        let names = glyphcraft_io_ufo::designspace::instance_names(font, inst);
         let label = &inst.name;
         if names.filename_from_names && !job.from_location && (label.contains('/') || names.family.contains('/')) {
             return Err(EngineError::Io(format!(
@@ -468,7 +468,7 @@ fn build_ufos(
         // A postscriptFontName parameter of the instance wins over its stated name.
         let postscript = master.params.get("postscriptFontName").and_then(PValue::as_str).map(str::to_string).or_else(|| names.postscript.clone());
         let master = master.id.clone();
-        let files = fontcraft_io_ufo::ufo::write_one(&made, &master)?;
+        let files = glyphcraft_io_ufo::ufo::write_one(&made, &master)?;
         created.push(make_parent(out)?);
         let is_ufo = |dir: &Path| dir.join("metainfo.plist").is_file() || std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none());
         staged.push(stage_folder(out, &files, staged.len(), is_ufo)?);
@@ -582,7 +582,7 @@ fn finish(
     font: &Font,
     made: Font,
     inst: &Instance,
-    names: &fontcraft_io_ufo::designspace::InstanceNames,
+    names: &glyphcraft_io_ufo::designspace::InstanceNames,
     steps: &Steps,
     skipped: &[String],
     label: &str,
@@ -596,16 +596,16 @@ fn finish(
     made.source.ufo_version = Some(steps.ufo_version);
     let lone = font.masters.len() == 1 && font.master_at(&inst.location).is_some();
     let info = std::sync::Arc::make_mut(&mut made.info);
-    let has = |params: &fontcraft_model::Params, keys: &[&str]| keys.iter().any(|k| params.get(k).is_some());
+    let has = |params: &glyphcraft_model::Params, keys: &[&str]| keys.iter().any(|k| params.get(k).is_some());
     let font_weight = has(&info.params, &["weightClass", "openTypeOS2WeightClass"]);
     let font_width = has(&info.params, &["widthClass", "openTypeOS2WidthClass"]);
-    fontcraft_model::strip_instance_info(&mut info.properties, &mut info.params, lone);
+    glyphcraft_model::strip_instance_info(&mut info.properties, &mut info.params, lone);
     let masters = std::sync::Arc::make_mut(&mut made.masters);
     let master = masters.first_mut().ok_or_else(|| p.bad(format!("instance `{label}` has no master")))?;
-    fontcraft_model::strip_instance_info(&mut master.properties, &mut master.params, lone);
+    glyphcraft_model::strip_instance_info(&mut master.properties, &mut master.params, lone);
     // The instance lists only the layers its glyphs use, not the ones the default source lists
     // without having them on disk.
-    master.extra.remove(fontcraft_model::Family::Ufo, "missingLayers");
+    master.extra.remove(glyphcraft_model::Family::Ufo, "missingLayers");
     if !lone {
         // Before the class is set from the location below.
         let class = ["weightClass", "openTypeOS2WeightClass"]
@@ -634,9 +634,9 @@ fn finish(
     // instance's own class when the masters state none.
     let class = |tag: &str, param: &str, known: bool| {
         inst.params.get(param).cloned().or_else(|| {
-            let value = fontcraft_model::location_class(font, &inst.location, tag).or_else(|| {
+            let value = glyphcraft_model::location_class(font, &inst.location, tag).or_else(|| {
                 let own = if tag == "wght" { inst.weight_class.is_some() } else { inst.width_class.is_some() };
-                (own && !known).then(|| fontcraft_model::user_class(tag, fontcraft_model::axes::instance_class_value(inst, tag))).flatten()
+                (own && !known).then(|| glyphcraft_model::user_class(tag, glyphcraft_model::axes::instance_class_value(inst, tag))).flatten()
             });
             value.map(|v| PValue::Number(Number::int(v)))
         })
@@ -669,7 +669,7 @@ fn postscript_weight_name(class: f64) -> Option<&'static str> {
 /// when the default source has some, each digit the sources that have PANOSE share, 0 where they
 /// differ, and none when every digit is 0.
 #[allow(clippy::cast_possible_truncation)]
-fn shared_panose(font: &Font, info: &mut fontcraft_model::Params, own: &mut fontcraft_model::Params) {
+fn shared_panose(font: &Font, info: &mut glyphcraft_model::Params, own: &mut glyphcraft_model::Params) {
     const PANOSE: &str = "panose";
     const DIGITS: usize = 10;
     let has_default = own.get(PANOSE).or_else(|| info.get(PANOSE)).is_some();
@@ -693,7 +693,7 @@ fn shared_panose(font: &Font, info: &mut fontcraft_model::Params, own: &mut font
         .collect();
     if shared.iter().any(|d| *d != 0) {
         let items = shared.into_iter().map(|d| PValue::Number(Number::int(d))).collect();
-        own.set(PANOSE, PValue::Array(fontcraft_model::plist::Array { items, ..Default::default() }));
+        own.set(PANOSE, PValue::Array(glyphcraft_model::plist::Array { items, ..Default::default() }));
     }
 }
 
@@ -710,12 +710,12 @@ const GLYPHS_DEFAULTS: [(&str, &str, i64); 3] = [
 /// default source's for the embedding type, which is copied from it, any source's for the
 /// underline, which is interpolated. Each value is put in the instance's font information as
 /// read, so that the UFO writer writes it even where it equals ufo2ft's default.
-fn glyphs_defaults(font: &Font, info: &mut fontcraft_model::Params, master: &mut fontcraft_model::Master) {
-    use fontcraft_model::Family;
+fn glyphs_defaults(font: &Font, info: &mut glyphcraft_model::Params, master: &mut glyphcraft_model::Master) {
+    use glyphcraft_model::Family;
     const FONTINFO: &str = "fontinfo.plist";
     let file_has =
-        |m: &fontcraft_model::Master, key: &str| m.extra.get(Family::Ufo, FONTINFO).and_then(PValue::as_dict).is_some_and(|d| d.get(key).is_some());
-    let ufo = fontcraft_model::is_ufo_family(font.source.format);
+        |m: &glyphcraft_model::Master, key: &str| m.extra.get(Family::Ufo, FONTINFO).and_then(PValue::as_dict).is_some_and(|d| d.get(key).is_some());
+    let ufo = glyphcraft_model::is_ufo_family(font.source.format);
     for (param, key, value) in GLYPHS_DEFAULTS {
         let stated = if !ufo {
             master.params.get(param).or_else(|| info.get(param)).is_some()
@@ -730,7 +730,7 @@ fn glyphs_defaults(font: &Font, info: &mut fontcraft_model::Params, master: &mut
         info.remove(param);
         master.params.remove(param);
         let value = if param == "fsType" {
-            PValue::Array(fontcraft_model::plist::Array { items: vec![PValue::Number(Number::int(value))], ..Default::default() })
+            PValue::Array(glyphcraft_model::plist::Array { items: vec![PValue::Number(Number::int(value))], ..Default::default() })
         } else {
             PValue::Number(Number::int(value))
         };
@@ -776,7 +776,7 @@ const CARRIED_PROPERTIES: [&str; 10] = [
 /// or the lib; Rename Glyphs and Reencode Glyphs applied to the glyphs, and Replace Feature and
 /// Replace Prefix to the features. Values that cannot be used are skipped with a warning.
 fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut Vec<String>) {
-    let params: Vec<&fontcraft_model::Param> = inst.params.0.iter().filter(|p| !p.disabled).collect();
+    let params: Vec<&glyphcraft_model::Param> = inst.params.0.iter().filter(|p| !p.disabled).collect();
     if let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut() {
         for p in params.iter().filter(|p| !NOT_CARRIED.contains(&p.name.as_str())) {
             master.params.set(&p.name, p.value.clone());
@@ -811,11 +811,11 @@ fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut V
     for p in params.iter().filter(|p| p.name == "Reencode Glyphs") {
         reencode(made, &entries(&p.value), label, warnings);
     }
-    let feature_params = fontcraft_model::Params(
+    let feature_params = glyphcraft_model::Params(
         params.iter().filter(|p| matches!(p.name.as_str(), "Replace Feature" | "Replace Prefix")).map(|p| (*p).clone()).collect(),
     );
     if !feature_params.0.is_empty() {
-        match fontcraft_features::params::apply_instance_params(&made.features, &feature_params) {
+        match glyphcraft_features::params::apply_instance_params(&made.features, &feature_params) {
             Ok(features) => made.features = std::sync::Arc::new(features),
             Err(e) => warnings.push(format!("instance `{label}`: the feature parameters were not applied: {e}")),
         }
@@ -882,7 +882,7 @@ fn run_steps(font: Font, steps: &Steps, label: &str, warnings: &mut Vec<String>)
         for i in 0..font.glyphs.len() {
             if let Some(mut g) = font.glyphs.get_mut_at(i) {
                 for l in g.layers.iter_mut() {
-                    l.width = fontcraft_compile::ot_round(l.width);
+                    l.width = glyphcraft_compile::ot_round(l.width);
                 }
             }
         }
@@ -890,7 +890,7 @@ fn run_steps(font: Font, steps: &Steps, label: &str, warnings: &mut Vec<String>)
         for table in [&mut kerning.ltr, &mut kerning.rtl, &mut kerning.vertical] {
             for pairs in table.0.iter_mut().flat_map(|m| m.firsts.iter_mut()) {
                 for (_, v) in pairs.seconds.iter_mut() {
-                    *v = fontcraft_compile::ot_round(*v);
+                    *v = glyphcraft_compile::ot_round(*v);
                 }
             }
         }
@@ -1117,7 +1117,7 @@ impl Scratch {
         let made = make_parent(&base.join("scratch"))?;
         let mut scratch = Self { folder: PathBuf::new(), base, made, keep_made: false };
         for n in 0..MAX_SCRATCH_NAMES {
-            let folder = scratch.base.join(format!(".fontcraft-instances.{}-{n}.tmp", std::process::id()));
+            let folder = scratch.base.join(format!(".glyphcraft-instances.{}-{n}.tmp", std::process::id()));
             file_io::check_write(&folder)?;
             if output::dry_run() {
                 // Compiled into memory instead: the layout step reads the fonts from there.
@@ -1235,7 +1235,7 @@ mod tests {
     /// Light (wght 300) and Bold (700) masters; `A` is compatible, `B` has one contour in Light
     /// and two in Bold. One instance, Regular at 500, written to `instances/Test-Regular.ufo`.
     fn source(tag: &str) -> (PathBuf, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("fontcraft-instance-source-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-instance-source-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         ufo(&dir.join("Light.ufo"), "Light", (100, 400, 500), &rect(100, 400));
@@ -1286,7 +1286,7 @@ mod tests {
             .shapes
             .iter()
             .filter_map(|s| match s {
-                fontcraft_model::Shape::Path(p) => Some(p.nodes.iter().map(|n| n.x).collect::<Vec<_>>()),
+                glyphcraft_model::Shape::Path(p) => Some(p.nodes.iter().map(|n| n.x).collect::<Vec<_>>()),
                 _ => None,
             })
             .flatten()
@@ -1535,7 +1535,7 @@ mod tests {
         let info = std::fs::read_to_string(instance.join("fontinfo.plist")).unwrap();
         assert!(!info.contains("styleMapStyleName") && info.contains("<key>styleMapFamilyName</key>"), "{info}");
         let lib = std::fs::read_to_string(instance.join("lib.plist")).unwrap();
-        let kept = lib.split("<key>com.fontcraft.styleMapStyleName</key>").nth(1).map(str::trim_start);
+        let kept = lib.split("<key>com.glyphcraft.styleMapStyleName</key>").nth(1).map(str::trim_start);
         assert!(kept.is_some_and(|k| k.starts_with("<string>thin</string>")), "{lib}");
 
         s.execute("file.open", &json!({ "path": ds })).unwrap();
@@ -1564,7 +1564,7 @@ mod tests {
     /// sets no style bit and is written title-cased as name ID 2 (checked with fontmake 3.12.1).
     #[test]
     fn a_ufo_style_map_style_is_compared_exactly() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-instance-source-boldcap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-instance-source-boldcap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("Bold.ufo");
         ufo(&path, "Bold", (100, 400, 500), &rect(100, 400));
@@ -1586,7 +1586,7 @@ mod tests {
     /// states no location, so it compiles as a designspace without axes and one source does.
     #[test]
     fn a_font_saved_as_a_designspace_compiles() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-instance-source-saved-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-instance-source-saved-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("Light.ufo");
         ufo(&path, "Light", (100, 400, 500), &rect(100, 400));
@@ -1746,7 +1746,7 @@ mod tests {
         let results = r["results"].as_array().unwrap();
         assert_eq!(results.len(), 1, "{r}");
         assert_eq!(results[0]["location"]["wght"], json!(600.0));
-        let font = fontcraft_tables::read(&std::fs::read(results[0]["output"].as_str().unwrap()).unwrap(), 0).unwrap();
+        let font = glyphcraft_tables::read(&std::fs::read(results[0]["output"].as_str().unwrap()).unwrap(), 0).unwrap();
         assert_eq!(font.get(*b"OS/2").unwrap()[4..6], 600u16.to_be_bytes(), "the second instance, not the first of that name");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1787,7 +1787,7 @@ mod tests {
         let results = r["results"].as_array().unwrap();
         assert_eq!(results.len(), 1, "{r}");
         assert_eq!(results[0]["location"]["wght"], json!(600.0));
-        let font = fontcraft_tables::read(&std::fs::read(results[0]["output"].as_str().unwrap()).unwrap(), 0).unwrap();
+        let font = glyphcraft_tables::read(&std::fs::read(results[0]["output"].as_str().unwrap()).unwrap(), 0).unwrap();
         assert_eq!(font.get(*b"OS/2").unwrap()[4..6], 600u16.to_be_bytes(), "the later instance");
         let warned = r["warnings"].as_array().unwrap().iter().filter_map(Value::as_str).any(|w| w.contains("not kept"));
         assert!(warned, "{r}");
@@ -1831,7 +1831,7 @@ mod tests {
             .shapes
             .iter()
             .filter_map(|s| match s {
-                fontcraft_model::Shape::Component(c) => {
+                glyphcraft_model::Shape::Component(c) => {
                     let m = c.transform.affine().as_coeffs();
                     Some((m[4], m[5]))
                 }
@@ -1944,7 +1944,7 @@ mod tests {
             s.execute("font.instantiate", &json!({ "input": ds, "all": true, "to": "ttf", "outputDir": dir.join("ttf"), "timestamp": 0 })).unwrap();
         let out = r["results"][0]["output"].as_str().unwrap().to_string();
         assert!(out.ends_with(".ttf"), "{r}");
-        let font = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+        let font = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
         assert!(font.get(*b"fvar").is_none() && font.get(*b"glyf").is_some());
         assert_eq!(font.get(*b"OS/2").unwrap()[4..6], 500u16.to_be_bytes(), "usWeightClass of the instance");
 

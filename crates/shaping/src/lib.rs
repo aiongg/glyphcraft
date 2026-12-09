@@ -1,4 +1,4 @@
-//! FontCraft shaping (L2): text shaped through a compiled layout font with harfrust, the
+//! GlyphCraft shaping (L2): text shaped through a compiled layout font with harfrust, the
 //! HarfBuzz project's Rust port (`docs/plans/M8.md` § 3, The shaper), plus the bidirectional
 //! runs of the Unicode Bidirectional Algorithm (UAX #9) and script runs from the Unicode
 //! Script_Extensions property.
@@ -8,7 +8,7 @@
 //! chain in `xtask/src/layers.rs`).
 //!
 //! Contract:
-//! - The font is a layout font from `fontcraft_compile::preview` (bytes). Glyphs without a code
+//! - The font is a layout font from `glyphcraft_compile::preview` (bytes). Glyphs without a code
 //!   point are reached through private-use code points (planes 15 and 16) that the preview font
 //!   keeps beside `cmap`, not in it: [`ShapingFont::new`] takes that map, and the shaper's
 //!   character-to-glyph step reads it, so a glyph typed by name in Edit View is shaped like any

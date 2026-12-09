@@ -4,8 +4,8 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_engine::Session;
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -15,7 +15,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 /// Installs a check module `id` that reports `output` on every layer.
 fn install_check(s: &mut Session, id: &str, output: Value) {
     let manifest = json!({"id": id, "name": format!("Test {id}"), "version": "1", "kind": "check", "params": {}}).to_string();
-    s.extensions_mut().registry.install_bytes(&fontcraft_plugins::fixtures::returning(&manifest, &output.to_string()), None).unwrap();
+    s.extensions_mut().registry.install_bytes(&glyphcraft_plugins::fixtures::returning(&manifest, &output.to_string()), None).unwrap();
 }
 
 /// A document whose `A` has one square, with the id of `A`'s master layer.

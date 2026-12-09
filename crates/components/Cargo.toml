@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-components"
-description = "FontCraft components: the component index, anchor propagation, automatic alignment and composition (L2)"
+name = "glyphcraft-components"
+description = "GlyphCraft components: the component index, anchor propagation, automatic alignment and composition (L2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-geom.workspace = true
-fontcraft-glyphdata.workspace = true
-fontcraft-model.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-glyphdata.workspace = true
+glyphcraft-model.workspace = true
 thiserror.workspace = true

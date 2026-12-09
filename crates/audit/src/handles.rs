@@ -2,7 +2,7 @@
 //! and unbalanced handles, kinks at smooth nodes, smooth-looking corner nodes and curvature
 //! breaks.
 
-use fontcraft_geom::{Point, Vec2};
+use glyphcraft_geom::{Point, Vec2};
 
 use crate::contour::{Bez, Seg, angle_between, proper_cross, sign_changing_roots};
 use crate::{Hit, LayerInput, Nth, Params, Sink, Threshold, num};

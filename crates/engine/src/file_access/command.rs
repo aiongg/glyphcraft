@@ -294,7 +294,7 @@ mod tests {
 
     /// `in` is both roots; `outside` is not.
     fn roots(name: &str) -> (std::path::PathBuf, std::sync::Arc<AutomationRoots>) {
-        let base = std::env::temp_dir().join(format!("fontcraft-access-cmd-{name}-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("glyphcraft-access-cmd-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("in")).unwrap();
         let inside = std::fs::canonicalize(base.join("in")).unwrap();

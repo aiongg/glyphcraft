@@ -3,8 +3,8 @@
 //! order, deltas, delta sets and devices.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use fontcraft_compile::{Flavour, Options, compile};
-use fontcraft_model::{Component, Font, Path, Shape};
+use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_model::{Component, Font, Path, Shape};
 use read_fonts::{FontData, FontRead};
 use write_fonts::dump_table;
 use write_fonts::tables::fvar::{AxisInstanceArrays, Fvar, InstanceRecord, VariationAxisRecord};

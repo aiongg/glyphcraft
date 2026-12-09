@@ -6,12 +6,12 @@
 use std::sync::Arc;
 
 use base64::Engine as _;
-use fontcraft_engine::Session;
-use fontcraft_engine::compile::{Options, compile_ttf};
-use fontcraft_engine::model::plist::{Dict, Number, Str, Value as PValue};
-use fontcraft_engine::model::{Font, Path, Shape};
-use fontcraft_hinting::imported::{ImportedProgram, imported_program, set_imported_program};
-use fontcraft_hinting::settings::{CVT_TABLE, FPGM_TABLE_ASSEMBLY, GASP_TABLE, PREP_TABLE_ASSEMBLY};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::compile::{Options, compile_ttf};
+use glyphcraft_engine::model::plist::{Dict, Number, Str, Value as PValue};
+use glyphcraft_engine::model::{Font, Path, Shape};
+use glyphcraft_hinting::imported::{ImportedProgram, imported_program, set_imported_program};
+use glyphcraft_hinting::settings::{CVT_TABLE, FPGM_TABLE_ASSEMBLY, GASP_TABLE, PREP_TABLE_ASSEMBLY};
 use serde_json::{Value, json};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider as _;
@@ -37,7 +37,7 @@ fn opened_session(tag: &str) -> Session {
     Arc::make_mut(&mut f.info).params.set(GASP_TABLE, PValue::Dict(gasp));
     let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
 
-    let dir = std::env::temp_dir().join(format!("fontcraft-hint-import-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-hint-import-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Hinted.ttf");
     std::fs::write(&path, bytes).unwrap();
@@ -126,7 +126,7 @@ fn bad_parameters_are_refused_and_change_nothing() {
 /// point and its imported program: outline preparation alone would write it empty.
 #[test]
 fn a_one_point_glyph_keeps_its_imported_program() {
-    use fontcraft_engine::model::{Node, NodeKind};
+    use glyphcraft_engine::model::{Node, NodeKind};
     let mut f = Font::new("One Point");
     f.add_glyph(".ttfautohint", vec![], 0.0).unwrap();
     {

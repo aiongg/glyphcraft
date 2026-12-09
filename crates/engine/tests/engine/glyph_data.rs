@@ -2,10 +2,10 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use fontcraft_engine::Session;
-use fontcraft_engine::clock::fixed_clock;
-use fontcraft_engine::model::plist::{Str, Value as Plist};
-use fontcraft_engine::model::{PropSource, glyph_props};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::clock::fixed_clock;
+use glyphcraft_engine::model::plist::{Str, Value as Plist};
+use glyphcraft_engine::model::{PropSource, glyph_props};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -30,7 +30,7 @@ fn new_glyph_gets_database_properties_and_its_place() {
     // Move `space` to the end: the stored order is kept, not re-sorted.
     s.edit("move", |f| {
         let a = f.glyphs.remove("space").unwrap();
-        f.glyphs.insert(usize::MAX, fontcraft_engine::model::Glyph::clone(&a));
+        f.glyphs.insert(usize::MAX, glyphcraft_engine::model::Glyph::clone(&a));
         Ok(())
     })
     .unwrap();
@@ -100,7 +100,7 @@ fn edits_stamp_last_changed_unless_the_font_says_not_to() {
 /// broken one is reported and the others hold.
 #[test]
 fn the_settings_folders_info_folder_is_read() {
-    let dir = std::env::temp_dir().join(format!("fontcraft-info-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-info-{}", std::process::id()));
     let info = dir.join("Info");
     std::fs::create_dir_all(&info).unwrap();
     let data: &[u8] = br#"<glyphData><glyph unicode="E123" name="myGlyph" category="Letter" script="latin"/></glyphData>"#;

@@ -1,16 +1,16 @@
 //! Every-command sweep: each registered command, in every fixture state, with hostile parameters,
 //! must return `Ok` or `Err` (never panic). After `Err` the session is unchanged; after `Ok` every
 //! invariant still holds, and no hint node reference dangles (M10.3). Extend
-//! `fontcraft_testkit::junk_values` when a new kind of parameter appears; a command added to the
+//! `glyphcraft_testkit::junk_values` when a new kind of parameter appears; a command added to the
 //! registry is swept without further work.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use fontcraft_engine::{Session, command_specs};
-use fontcraft_hinting::{
+use glyphcraft_engine::{Session, command_specs};
+use glyphcraft_hinting::{
     Direction, Edge, NodeRef, PsHint, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, ps_hints, set_ps_hints, set_tt_instructions, tt_instructions,
 };
-use fontcraft_testkit::{Fixture, catch_quiet, check_session, junk_params, snapshot, temp_dir};
+use glyphcraft_testkit::{Fixture, catch_quiet, check_session, junk_params, snapshot, temp_dir};
 
 type State = (&'static str, fn() -> Session);
 
@@ -22,8 +22,8 @@ fn states() -> [State; 4] {
 
 fn hinted() -> Session {
     let mut s = Session::with_document();
-    s.execute("path.addPath", &serde_json::json!({"glyph": "A", "nodes": fontcraft_testkit::rect(60.0, 0.0, 560.0, 700.0)})).unwrap();
-    s.execute("path.addPath", &serde_json::json!({"glyph": "O", "nodes": fontcraft_testkit::oval(350.0, 350.0, 300.0, 360.0)})).unwrap();
+    s.execute("path.addPath", &serde_json::json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(60.0, 0.0, 560.0, 700.0)})).unwrap();
+    s.execute("path.addPath", &serde_json::json!({"glyph": "O", "nodes": glyphcraft_testkit::oval(350.0, 350.0, 300.0, 360.0)})).unwrap();
     let node = |p, n| Edge::Node(NodeRef::new(p, n));
     let point = |p, n| TtPoint::Node(NodeRef::new(p, n));
     s.edit("hints", |font| {
@@ -171,6 +171,6 @@ fn the_chunk_tests_cover_every_state_and_chunk() {
 #[test]
 fn an_internal_panic_is_reported_and_rolled_back() {
     // The guard is exercised directly: no shipped command panics, so there is none to call.
-    let caught = fontcraft_engine::guard::catch_panic(|| -> u8 { panic!("bug") });
+    let caught = glyphcraft_engine::guard::catch_panic(|| -> u8 { panic!("bug") });
     assert_eq!(caught, Err("bug".to_string()));
 }

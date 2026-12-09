@@ -6,8 +6,8 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_compile::{Flavour, Options, compile};
-use fontcraft_model::{Component, Font, Path, Shape};
+use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_model::{Component, Font, Path, Shape};
 use read_fonts::{FontData, FontRead};
 use write_fonts::dump_table;
 use write_fonts::tables::gdef as wdef;

@@ -1,6 +1,6 @@
 //! The view transform between font units and screen points.
 
-use fontcraft_geom::Point;
+use glyphcraft_geom::Point;
 
 /// How font units map to the screen: `screen = origin + (x · scale, −y · scale)`. The y axis
 /// flips because font units grow upwards and screen points downwards.

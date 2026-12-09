@@ -545,7 +545,7 @@ fn post(data: &[u8], font: &SfntFont, w: &mut XmlWriter) -> Result<()> {
 
 /// The name fontTools gives a code point: its AGLFN name, else `uniXXXX` or `uXXXXX`.
 pub(crate) fn agl_name(code: u32) -> String {
-    match fontcraft_model::glyphdata::GlyphData::new().ok().and_then(|d| d.aglfn_name(code)) {
+    match glyphcraft_model::glyphdata::GlyphData::new().ok().and_then(|d| d.aglfn_name(code)) {
         Some(name) => name.to_string(),
         None if code <= 0xFFFF => format!("uni{code:04X}"),
         None => format!("u{code:X}"),

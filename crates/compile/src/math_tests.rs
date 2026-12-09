@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::plist::{Dict, Value};
-use fontcraft_model::{Anchor, Font, Path, Shape};
+use glyphcraft_model::plist::{Dict, Value};
+use glyphcraft_model::{Anchor, Font, Path, Shape};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
 use skrifa::raw::types::GlyphId16;
@@ -76,7 +76,7 @@ fn stored_variants_read_back_equal() {
     assert!(!is_extended_shape(&f, &master, "f"));
     // A part that is not four values makes ufo2ft refuse the assembly; it is left out here.
     let mut d = Dict::new();
-    d.insert("vAssembly", Value::Array(fontcraft_model::plist::Array { items: vec![Value::String("x".into())], ..Default::default() }));
+    d.insert("vAssembly", Value::Array(glyphcraft_model::plist::Array { items: vec![Value::String("x".into())], ..Default::default() }));
     assert!(GlyphVariants::from_plist(&Value::Dict(d)).v_assembly.is_empty());
 }
 
@@ -170,7 +170,7 @@ fn a_font_without_math_data_has_no_math_table() {
 fn a_base_block_in_the_feature_code_is_written() {
     let mut f = math_font();
     let code = "table BASE {\n  HorizAxis.BaseTagList ideo romn;\n  HorizAxis.BaseScriptList latn romn -120 0;\n  HorizAxis.MinMax latn dflt -300, 900;\n} BASE;\n";
-    Arc::make_mut(&mut f.features).prefixes.push(fontcraft_model::Snippet { name: "Baselines".into(), code: code.into(), ..Default::default() });
+    Arc::make_mut(&mut f.features).prefixes.push(glyphcraft_model::Snippet { name: "Baselines".into(), code: code.into(), ..Default::default() });
     let out = compile_ttf(&f, &Options::default()).unwrap();
     let base = FontRef::new(&out.bytes).unwrap().base().unwrap();
     let axis = base.horiz_axis().unwrap().unwrap();

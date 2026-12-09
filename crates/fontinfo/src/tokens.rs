@@ -26,8 +26,8 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_geom::{Rect, Shape as _};
-use fontcraft_model::{Font, Instance, Master, StyleClass};
+use glyphcraft_geom::{Rect, Shape as _};
+use glyphcraft_model::{Font, Instance, Master, StyleClass};
 
 use crate::{MAX_EXPANDED_BYTES, MAX_TOKENS};
 
@@ -40,7 +40,7 @@ pub const CLOSE: &str = "}}}";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// What `{{{buildNumber}}}` gives: the release's build number, set when a release is built, `0`
 /// in development builds.
-pub const BUILD_NUMBER: &str = match option_env!("FONTCRAFT_BUILD_NUMBER") {
+pub const BUILD_NUMBER: &str = match option_env!("GLYPHCRAFT_BUILD_NUMBER") {
     Some(b) => b,
     None => "0",
 };
@@ -341,7 +341,7 @@ fn style_class(c: Option<&StyleClass>, default: f64) -> Option<String> {
 
 /// A property by its plural (format 3) or singular key, or the singular key as a custom
 /// parameter (format 2).
-fn named(props: &fontcraft_model::Properties, params: &fontcraft_model::Params, plural: &str, singular: &str) -> Option<String> {
+fn named(props: &glyphcraft_model::Properties, params: &glyphcraft_model::Params, plural: &str, singular: &str) -> Option<String> {
     props.value(plural).or_else(|| props.value(singular)).or_else(|| params.get(singular).and_then(|v| v.as_str())).map(str::to_string)
 }
 
@@ -402,8 +402,8 @@ fn number_value(font: &Font, master: &Master, key: &str) -> Option<String> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{Anchor, Glyph, Layer, NumberDef, Path, Shape};
-    use fontcraft_plist::{Str, Value};
+    use glyphcraft_model::{Anchor, Glyph, Layer, NumberDef, Path, Shape};
+    use glyphcraft_plist::{Str, Value};
 
     use super::*;
 

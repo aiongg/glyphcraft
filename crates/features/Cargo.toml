@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-features"
-description = "FontCraft features: feature-code assembly, tokens, syntax extensions, automatic and implicit features, editor helpers (L2)"
+name = "glyphcraft-features"
+description = "GlyphCraft features: feature-code assembly, tokens, syntax extensions, automatic and implicit features, editor helpers (L2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,13 +11,13 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-fea.workspace = true
-fontcraft-glyphquery.workspace = true
-fontcraft-geom.workspace = true
-fontcraft-interp.workspace = true
-fontcraft-model.workspace = true
-fontcraft-plist.workspace = true
-fontcraft-spacing.workspace = true
+glyphcraft-fea.workspace = true
+glyphcraft-glyphquery.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-interp.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-plist.workspace = true
+glyphcraft-spacing.workspace = true
 icu_properties.workspace = true
 read-fonts.workspace = true
 thiserror.workspace = true
@@ -25,4 +25,4 @@ toml.workspace = true
 write-fonts.workspace = true
 
 [dev-dependencies]
-fontcraft-io-glyphs.workspace = true
+glyphcraft-io-glyphs.workspace = true

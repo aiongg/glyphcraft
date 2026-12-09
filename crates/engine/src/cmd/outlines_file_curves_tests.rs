@@ -6,7 +6,7 @@ use serde_json::json;
 use crate::Session;
 
 fn scratch(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-outlines-curves-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-outlines-curves-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -24,13 +24,13 @@ fn curved() -> Session {
     s
 }
 
-fn kinds(font: &fontcraft_model::Font, glyph: &str) -> Vec<fontcraft_model::NodeKind> {
+fn kinds(font: &glyphcraft_model::Font, glyph: &str) -> Vec<glyphcraft_model::NodeKind> {
     let g = font.glyph(glyph).unwrap();
     g.layers[0]
         .shapes
         .iter()
         .filter_map(|s| match s {
-            fontcraft_model::Shape::Path(p) => Some(p.nodes.iter().map(|n| n.kind).collect::<Vec<_>>()),
+            glyphcraft_model::Shape::Path(p) => Some(p.nodes.iter().map(|n| n.kind).collect::<Vec<_>>()),
             _ => None,
         })
         .flatten()
@@ -39,12 +39,12 @@ fn kinds(font: &fontcraft_model::Font, glyph: &str) -> Vec<fontcraft_model::Node
 
 #[test]
 fn outlines_convert_curves_on_a_source_and_a_binary() {
-    use fontcraft_model::NodeKind;
+    use glyphcraft_model::NodeKind;
     let dir = scratch("convert");
     let s = curved();
-    let source = dir.join("in.fontcraft");
+    let source = dir.join("in.glyphcraft");
     crate::io::save(s.font().unwrap(), &source, crate::io::SaveFormat::Native).unwrap();
-    let ttf = fontcraft_compile::compile_ttf(s.font().unwrap(), &fontcraft_compile::Options::default()).unwrap();
+    let ttf = glyphcraft_compile::compile_ttf(s.font().unwrap(), &glyphcraft_compile::Options::default()).unwrap();
     let binary = dir.join("in.ttf");
     std::fs::write(&binary, &ttf.bytes).unwrap();
     let mut session = Session::new();
@@ -55,7 +55,7 @@ fn outlines_convert_curves_on_a_source_and_a_binary() {
     assert_eq!(result["kind"], json!("source"));
     assert_eq!(result["changed"], json!([".notdef", "L", "O"]), "the contours of all three are reversed as TrueType wants them");
     let out = std::path::PathBuf::from(result["output"].as_str().unwrap());
-    assert_eq!(out, dir.join("in.quadratic.fontcraft"));
+    assert_eq!(out, dir.join("in.quadratic.glyphcraft"));
     let (font, _) = crate::io::open(&out, None).unwrap();
     let k = kinds(&font, "O");
     assert!(k.contains(&NodeKind::QCurve) && !k.contains(&NodeKind::Curve), "{k:?}");
@@ -72,16 +72,16 @@ fn outlines_convert_curves_on_a_source_and_a_binary() {
     assert_eq!(result["kind"], json!("ttf"));
     assert!(result["changed"].as_array().unwrap().contains(&json!("O")), "{result}");
     assert_eq!(result["maxError"], json!(1.0));
-    let after = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+    let after = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
     assert_eq!(after.get(*b"head").unwrap()[52..54], [0, 1], "glyphDataFormat 1: glyf holds cubic curves");
-    let before = fontcraft_tables::read(&ttf.bytes, 0).unwrap();
+    let before = glyphcraft_tables::read(&ttf.bytes, 0).unwrap();
     for tag in [*b"name", *b"cmap", *b"OS/2", *b"post"] {
-        assert_eq!(before.get(tag), after.get(tag), "{} is copied", fontcraft_tables::sfnt::tag_str(tag));
+        assert_eq!(before.get(tag), after.get(tag), "{} is copied", glyphcraft_tables::sfnt::tag_str(tag));
     }
     // And back: no cubic curve is left.
     let back = dir.join("back.ttf");
     session.execute("outlines.convertCurves", &json!({"input": out, "to": "quadratic", "output": back})).unwrap();
-    let back = fontcraft_tables::read(&std::fs::read(&back).unwrap(), 0).unwrap();
+    let back = glyphcraft_tables::read(&std::fs::read(&back).unwrap(), 0).unwrap();
     assert_eq!(back.get(*b"head").unwrap()[52..54], [0, 0]);
 
     // Refusals change nothing.
@@ -92,11 +92,11 @@ fn outlines_convert_curves_on_a_source_and_a_binary() {
         json!({"input": binary, "to": "quadratic", "allCubic": true, "output": refused}),
         json!({"input": binary, "to": "cubic", "maxError": 0, "output": refused}),
         json!({"inputs": [binary, source], "to": "quadratic", "interpolatable": true, "outputDir": dir.join("set")}),
-        json!({"input": source, "to": "quadratic", "mixed": true, "output": dir.join("mixed.fontcraft")}),
+        json!({"input": source, "to": "quadratic", "mixed": true, "output": dir.join("mixed.glyphcraft")}),
     ] {
         assert!(session.execute("outlines.convertCurves", &bad).is_err(), "{bad}");
     }
-    assert!(!refused.exists() && !dir.join("set").exists() && !dir.join("mixed.fontcraft").exists());
+    assert!(!refused.exists() && !dir.join("set").exists() && !dir.join("mixed.glyphcraft").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -118,7 +118,7 @@ fn outlines_componentize_with_a_reference_and_by_detection() {
     std::fs::create_dir_all(&ufo_dir).unwrap();
     let source = ufo_dir.join("Dots.ufo");
     crate::io::save(s.font().unwrap(), &source, crate::io::SaveFormat::Ufo).unwrap();
-    let ttf = fontcraft_compile::compile_ttf(s.font().unwrap(), &fontcraft_compile::Options::default()).unwrap();
+    let ttf = glyphcraft_compile::compile_ttf(s.font().unwrap(), &glyphcraft_compile::Options::default()).unwrap();
     let composite = ufo_dir.join("Dots-composite.ttf");
     std::fs::write(&composite, &ttf.bytes).unwrap();
     let mut session = Session::new();
@@ -131,7 +131,7 @@ fn outlines_componentize_with_a_reference_and_by_detection() {
     assert_eq!(r["reference"], json!(source.display().to_string()));
     let out = std::path::PathBuf::from(r["output"].as_str().unwrap());
     assert_eq!(out, ufo_dir.join("Dots.components.ttf"));
-    let font = fontcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
     let again = session.execute("outlines.decompose", &json!({"input": out, "output": dir.join("again.ttf")})).unwrap();
     assert_eq!(again["results"][0]["changed"], json!(["colon"]), "colon is a composite again");
     assert!(font.get(*b"glyf").is_some());

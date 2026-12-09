@@ -21,8 +21,8 @@
 //! (the same damping as above). The only handle of a segment moves freely, and the handles beyond
 //! its smooth ends follow as when it is dragged ([`super::node::move_handle`]).
 
-use fontcraft_geom::{Point, Vec2, round_point};
-use fontcraft_model::{MAX_COORDINATE, NodeKind, Path};
+use glyphcraft_geom::{Point, Vec2, round_point};
+use glyphcraft_model::{MAX_COORDINATE, NodeKind, Path};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};
@@ -360,7 +360,7 @@ mod tests {
         let font = s.font().unwrap();
         let master = font.default_master().unwrap().id.clone();
         match font.glyph("A").unwrap().layer(&master).unwrap().shapes.last() {
-            Some(fontcraft_model::Shape::Path(p)) => p.nodes.iter().map(|n| n.point()).collect(),
+            Some(glyphcraft_model::Shape::Path(p)) => p.nodes.iter().map(|n| n.point()).collect(),
             other => panic!("not a path: {other:?}"),
         }
     }
@@ -487,7 +487,7 @@ mod tests {
         let mut s = session(chain);
         let at = |s: &Session, t: f64| {
             s.font().unwrap().glyph("A").unwrap().layers[0].shapes.iter().find_map(|shape| match shape {
-                fontcraft_model::Shape::Path(p) => p.segment_ending_at(4).and_then(|seg| seg.eval(t)),
+                glyphcraft_model::Shape::Path(p) => p.segment_ending_at(4).and_then(|seg| seg.eval(t)),
                 _ => None,
             })
         };

@@ -19,23 +19,23 @@
 //! Both measures print a sweep of the clipping depth (`depthShare`); only the defaults have
 //! targets.
 //!
-//! `cargo test --release -p fontcraft-engine --test engine corpus_autokern:: -- --ignored --nocapture`.
-//! `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
+//! `cargo test --release -p glyphcraft-engine --test engine corpus_autokern:: -- --ignored --nocapture`.
+//! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::glyph_props;
-use fontcraft_spacing::kerning::pairs::stored_pairs;
-use fontcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, Side, facing};
-use fontcraft_spacing::metrics_source;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::glyph_props;
+use glyphcraft_spacing::kerning::pairs::stored_pairs;
+use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, Side, facing};
+use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 /// Whether the command accepts the side: a glyph of the font, or a group with members.

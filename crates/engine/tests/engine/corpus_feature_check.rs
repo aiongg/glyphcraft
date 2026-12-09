@@ -1,18 +1,18 @@
 //! Measure (`docs/plans/M8.md` § M8.25): `font.features.check` on Inter Roman's largest feature entry, its stored code
 //! as the draft, under 250 ms in a release build. Skipped when the corpus is not fetched.
 //!
-//! `cargo test --release -p fontcraft-engine --test engine corpus_feature_check:: -- --ignored --nocapture`.
-//! `FONTCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
+//! `cargo test --release -p glyphcraft-engine --test engine corpus_feature_check:: -- --ignored --nocapture`.
+//! `GLYPHCRAFT_CORPUS` names the corpus folder (default: the repository's `corpus/`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use fontcraft_engine::Session;
+use glyphcraft_engine::Session;
 use serde_json::json;
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 #[test]

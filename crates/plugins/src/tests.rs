@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use fontcraft_model::{Anchor, Font, Glyph, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Anchor, Font, Glyph, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -295,7 +295,7 @@ fn the_registry_installs_replaces_and_removes() {
 
 /// The module speed targets of `docs/plans/M13.md` § 5 on 1,000 synthetic layers of three
 /// 24-node contours each (about the size of a Latin text glyph). Run with
-/// `cargo test -p fontcraft-plugins --profile measure -- --ignored --nocapture measure`.
+/// `cargo test -p glyphcraft-plugins --profile measure -- --ignored --nocapture measure`.
 #[test]
 #[ignore]
 fn measure_module_speed() {

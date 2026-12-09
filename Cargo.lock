@@ -2593,576 +2593,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fontcraft"
-version = "0.0.1"
-dependencies = [
- "clipboard-win",
- "craft",
- "eframe",
- "fontcraft-engine",
- "fontcraft-ui",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "serde",
- "serde_json",
- "toml",
- "ureq",
- "winresource",
-]
-
-[[package]]
-name = "fontcraft-audit"
-version = "0.0.1"
-dependencies = [
- "fontcraft-geom",
- "fontcraft-model",
- "fontcraft-spacing",
- "read-fonts 0.45.0",
- "serde",
- "serde_json",
- "skrifa 0.48.0",
-]
-
-[[package]]
-name = "fontcraft-autohint"
-version = "0.0.1"
-dependencies = [
- "fontcraft-geom",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-cff"
-version = "0.0.1"
-dependencies = [
- "read-fonts 0.45.0",
- "serde_json",
-]
-
-[[package]]
-name = "fontcraft-cli"
-version = "0.0.1"
-dependencies = [
- "fontcraft-engine",
- "fontcraft-mcp",
- "fontcraft-oracle",
- "log",
- "serde_json",
- "toml",
-]
-
-[[package]]
-name = "fontcraft-color"
-version = "0.0.1"
-dependencies = [
- "fontcraft-geom",
- "fontcraft-model",
- "thiserror 2.0.21",
- "usvg 0.47.0",
-]
-
-[[package]]
-name = "fontcraft-compile"
-version = "0.0.1"
-dependencies = [
- "fontcraft-autohint",
- "fontcraft-cff",
- "fontcraft-color",
- "fontcraft-components",
- "fontcraft-fea",
- "fontcraft-features",
- "fontcraft-fontinfo",
- "fontcraft-geom",
- "fontcraft-hinting",
- "fontcraft-imagery",
- "fontcraft-interp",
- "fontcraft-model",
- "fontcraft-pathops",
- "fontcraft-spacing",
- "fontcraft-ttasm",
- "read-fonts 0.45.0",
- "skrifa 0.48.0",
- "thiserror 2.0.21",
- "unicode-normalization",
- "write-fonts 0.54.0",
-]
-
-[[package]]
-name = "fontcraft-components"
-version = "0.0.1"
-dependencies = [
- "fontcraft-geom",
- "fontcraft-glyphdata",
- "fontcraft-model",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-container"
-version = "0.0.1"
-dependencies = [
- "brotli",
- "miniz_oxide 0.8.9",
- "read-fonts 0.45.0",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-craft-ext"
-version = "0.0.1"
-dependencies = [
- "craft",
- "eframe",
- "egui",
- "web-sys",
-]
-
-[[package]]
-name = "fontcraft-decompile"
-version = "0.0.1"
-dependencies = [
- "fontcraft-compile",
- "fontcraft-container",
- "fontcraft-geom",
- "fontcraft-hinting",
- "fontcraft-model",
- "fontcraft-spacing",
- "fontcraft-ttasm",
- "skrifa 0.48.0",
- "thiserror 2.0.21",
- "write-fonts 0.54.0",
-]
-
-[[package]]
-name = "fontcraft-engine"
-version = "0.0.1"
-dependencies = [
- "base64 0.22.1",
- "fontcraft-audit",
- "fontcraft-autohint",
- "fontcraft-color",
- "fontcraft-compile",
- "fontcraft-components",
- "fontcraft-container",
- "fontcraft-decompile",
- "fontcraft-engine-core",
- "fontcraft-fea",
- "fontcraft-features",
- "fontcraft-fontinfo",
- "fontcraft-format",
- "fontcraft-geom",
- "fontcraft-glyphquery",
- "fontcraft-hinting",
- "fontcraft-imagery",
- "fontcraft-interp",
- "fontcraft-io-bitmap",
- "fontcraft-io-glyphs",
- "fontcraft-io-pdf",
- "fontcraft-io-sfd",
- "fontcraft-io-svg",
- "fontcraft-io-ufo",
- "fontcraft-model",
- "fontcraft-pathops",
- "fontcraft-plugins",
- "fontcraft-proof",
- "fontcraft-render",
- "fontcraft-shaping",
- "fontcraft-spacing",
- "fontcraft-tables",
- "fontcraft-testkit",
- "fontcraft-textlayout",
- "log",
- "regex",
- "serde",
- "serde_json",
- "skrifa 0.48.0",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-engine-core"
-version = "0.0.1"
-dependencies = [
- "fontcraft-compile",
- "fontcraft-decompile",
- "fontcraft-format",
- "fontcraft-io-glyphs",
- "fontcraft-io-ufo",
- "fontcraft-model",
- "fontcraft-proof",
- "fontcraft-tables",
- "log",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-fea"
-version = "0.0.1"
-dependencies = [
- "fea-rs",
- "fontdrasil",
- "thiserror 2.0.21",
- "write-fonts 0.52.0",
-]
-
-[[package]]
-name = "fontcraft-features"
-version = "0.0.1"
-dependencies = [
- "fontcraft-fea",
- "fontcraft-geom",
- "fontcraft-glyphquery",
- "fontcraft-interp",
- "fontcraft-io-glyphs",
- "fontcraft-model",
- "fontcraft-plist",
- "fontcraft-spacing",
- "icu_properties",
- "read-fonts 0.45.0",
- "thiserror 2.0.21",
- "toml",
- "write-fonts 0.54.0",
-]
-
-[[package]]
-name = "fontcraft-fontinfo"
-version = "0.0.1"
-dependencies = [
- "fontcraft-geom",
- "fontcraft-model",
- "fontcraft-plist",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-format"
-version = "0.0.1"
-dependencies = [
- "craft-atomic",
- "fontcraft-model",
- "miniz_oxide 0.8.9",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-geom"
-version = "0.0.1"
-dependencies = [
- "kurbo",
-]
-
-[[package]]
-name = "fontcraft-glyphdata"
-version = "0.0.1"
-dependencies = [
- "miniz_oxide 0.8.9",
-]
-
-[[package]]
-name = "fontcraft-glyphquery"
-version = "0.0.1"
-dependencies = [
- "fontcraft-glyphdata",
- "fontcraft-model",
- "fontcraft-plist",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "fontcraft-hinting"
-version = "0.0.1"
-dependencies = [
- "fontcraft-autohint",
- "fontcraft-geom",
- "fontcraft-glyphquery",
- "fontcraft-model",
- "fontcraft-ttasm",
- "skrifa 0.48.0",
- "thiserror 2.0.21",
- "write-fonts 0.54.0",
-]
-
-[[package]]
-name = "fontcraft-imagery"
-version = "0.0.1"
-dependencies = [
- "image",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-interp"
-version = "0.0.1"
-dependencies = [
- "fontcraft-geom",
- "fontcraft-model",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-io-bitmap"
-version = "0.0.1"
-dependencies = [
- "fontcraft-container",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-io-glyphs"
-version = "0.0.1"
-dependencies = [
- "fontcraft-geom",
- "fontcraft-model",
- "fontcraft-plist",
- "fontcraft-spacing",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-io-pdf"
-version = "0.0.1"
-dependencies = [
- "fontcraft-imagery",
- "fontcraft-model",
- "lopdf",
- "sha2 0.11.1",
-]
-
-[[package]]
-name = "fontcraft-io-sfd"
-version = "0.0.1"
-dependencies = [
- "fontcraft-model",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-io-svg"
-version = "0.0.1"
-dependencies = [
- "fontcraft-geom",
- "fontcraft-model",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "usvg 0.47.0",
-]
-
-[[package]]
-name = "fontcraft-io-ufo"
-version = "0.0.1"
-dependencies = [
- "fontcraft-model",
- "fontcraft-plist",
- "miniz_oxide 0.8.9",
- "norad",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-mcp"
-version = "0.0.1"
-dependencies = [
- "fontcraft-engine",
- "log",
- "serde_json",
-]
-
-[[package]]
-name = "fontcraft-model"
-version = "0.0.1"
-dependencies = [
- "base64 0.22.1",
- "fontcraft-geom",
- "fontcraft-glyphdata",
- "fontcraft-plist",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-oracle"
-version = "0.0.1"
-dependencies = [
- "fontcraft-compile",
- "fontcraft-engine",
- "fontcraft-features",
- "fontcraft-geom",
- "fontcraft-model",
- "fontcraft-pathops",
- "fontcraft-spacing",
- "fontcraft-tables",
- "serde",
- "skrifa 0.48.0",
- "toml",
-]
-
-[[package]]
-name = "fontcraft-pathops"
-version = "0.0.1"
-dependencies = [
- "fontcraft-geom",
- "kurbo",
- "linesweeper",
-]
-
-[[package]]
-name = "fontcraft-plist"
-version = "0.0.1"
-
-[[package]]
-name = "fontcraft-plugins"
-version = "0.0.1"
-dependencies = [
- "fontcraft-geom",
- "fontcraft-model",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "wasmi",
- "wat",
-]
-
-[[package]]
-name = "fontcraft-proof"
-version = "0.0.1"
-dependencies = [
- "fontcraft-compile",
- "fontcraft-decompile",
- "fontcraft-model",
- "fontcraft-render",
- "fontcraft-tables",
- "lopdf",
- "pdf-writer",
- "skrifa 0.48.0",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-render"
-version = "0.0.1"
-dependencies = [
- "fontcraft-color",
- "fontcraft-container",
- "fontcraft-geom",
- "fontcraft-imagery",
- "fontcraft-model",
- "skrifa 0.48.0",
- "thiserror 2.0.21",
- "tiny-skia",
-]
-
-[[package]]
-name = "fontcraft-shaping"
-version = "0.0.1"
-dependencies = [
- "harfrust 0.14.0",
- "icu_properties",
- "read-fonts 0.45.0",
- "thiserror 2.0.21",
- "unicode-bidi",
-]
-
-[[package]]
-name = "fontcraft-spacing"
-version = "0.0.1"
-dependencies = [
- "fontcraft-geom",
- "fontcraft-model",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-tables"
-version = "0.0.1"
-dependencies = [
- "fontcraft-cff",
- "fontcraft-compile",
- "fontcraft-container",
- "fontcraft-decompile",
- "fontcraft-geom",
- "fontcraft-model",
- "fontcraft-pathops",
- "fontcraft-plugins",
- "miniz_oxide 0.8.9",
- "read-fonts 0.45.0",
- "thiserror 2.0.21",
- "write-fonts 0.54.0",
-]
-
-[[package]]
-name = "fontcraft-testkit"
-version = "0.0.1"
-dependencies = [
- "fontcraft-engine",
- "fontcraft-model",
- "serde_json",
-]
-
-[[package]]
-name = "fontcraft-textlayout"
-version = "0.0.1"
-dependencies = [
- "fontcraft-io-glyphs",
- "fontcraft-model",
- "fontcraft-shaping",
- "fontcraft-spacing",
- "icu_properties",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-tools"
-version = "0.0.1"
-dependencies = [
- "fontcraft-components",
- "fontcraft-geom",
- "fontcraft-model",
- "fontcraft-pathops",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "fontcraft-ttasm"
-version = "0.0.1"
-dependencies = [
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "fontcraft-ui"
-version = "0.0.1"
-dependencies = [
- "base64 0.22.1",
- "craft",
- "eframe",
- "egui",
- "fontcraft-craft-ext",
- "fontcraft-decompile",
- "fontcraft-engine",
- "fontcraft-geom",
- "fontcraft-glyphquery",
- "fontcraft-io-pdf",
- "fontcraft-model",
- "fontcraft-render",
- "fontcraft-spacing",
- "fontcraft-textlayout",
- "fontcraft-tools",
- "log",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "fontdrasil"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3515,6 +2945,576 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2c4ee00b289aba7a9e5306d57c2d05499b2e5dc427f84ac708bd2c090212cf3e"
 dependencies = [
  "gl_generator",
+]
+
+[[package]]
+name = "glyphcraft"
+version = "0.0.1"
+dependencies = [
+ "clipboard-win",
+ "craft",
+ "eframe",
+ "glyphcraft-engine",
+ "glyphcraft-ui",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "serde",
+ "serde_json",
+ "toml",
+ "ureq",
+ "winresource",
+]
+
+[[package]]
+name = "glyphcraft-audit"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-geom",
+ "glyphcraft-model",
+ "glyphcraft-spacing",
+ "read-fonts 0.45.0",
+ "serde",
+ "serde_json",
+ "skrifa 0.48.0",
+]
+
+[[package]]
+name = "glyphcraft-autohint"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-geom",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-cff"
+version = "0.0.1"
+dependencies = [
+ "read-fonts 0.45.0",
+ "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-cli"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-engine",
+ "glyphcraft-mcp",
+ "glyphcraft-oracle",
+ "log",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "glyphcraft-color"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-geom",
+ "glyphcraft-model",
+ "thiserror 2.0.21",
+ "usvg 0.47.0",
+]
+
+[[package]]
+name = "glyphcraft-compile"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-autohint",
+ "glyphcraft-cff",
+ "glyphcraft-color",
+ "glyphcraft-components",
+ "glyphcraft-fea",
+ "glyphcraft-features",
+ "glyphcraft-fontinfo",
+ "glyphcraft-geom",
+ "glyphcraft-hinting",
+ "glyphcraft-imagery",
+ "glyphcraft-interp",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "glyphcraft-spacing",
+ "glyphcraft-ttasm",
+ "read-fonts 0.45.0",
+ "skrifa 0.48.0",
+ "thiserror 2.0.21",
+ "unicode-normalization",
+ "write-fonts 0.54.0",
+]
+
+[[package]]
+name = "glyphcraft-components"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-geom",
+ "glyphcraft-glyphdata",
+ "glyphcraft-model",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-container"
+version = "0.0.1"
+dependencies = [
+ "brotli",
+ "miniz_oxide 0.8.9",
+ "read-fonts 0.45.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-craft-ext"
+version = "0.0.1"
+dependencies = [
+ "craft",
+ "eframe",
+ "egui",
+ "web-sys",
+]
+
+[[package]]
+name = "glyphcraft-decompile"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-compile",
+ "glyphcraft-container",
+ "glyphcraft-geom",
+ "glyphcraft-hinting",
+ "glyphcraft-model",
+ "glyphcraft-spacing",
+ "glyphcraft-ttasm",
+ "skrifa 0.48.0",
+ "thiserror 2.0.21",
+ "write-fonts 0.54.0",
+]
+
+[[package]]
+name = "glyphcraft-engine"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "glyphcraft-audit",
+ "glyphcraft-autohint",
+ "glyphcraft-color",
+ "glyphcraft-compile",
+ "glyphcraft-components",
+ "glyphcraft-container",
+ "glyphcraft-decompile",
+ "glyphcraft-engine-core",
+ "glyphcraft-fea",
+ "glyphcraft-features",
+ "glyphcraft-fontinfo",
+ "glyphcraft-format",
+ "glyphcraft-geom",
+ "glyphcraft-glyphquery",
+ "glyphcraft-hinting",
+ "glyphcraft-imagery",
+ "glyphcraft-interp",
+ "glyphcraft-io-bitmap",
+ "glyphcraft-io-glyphs",
+ "glyphcraft-io-pdf",
+ "glyphcraft-io-sfd",
+ "glyphcraft-io-svg",
+ "glyphcraft-io-ufo",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "glyphcraft-plugins",
+ "glyphcraft-proof",
+ "glyphcraft-render",
+ "glyphcraft-shaping",
+ "glyphcraft-spacing",
+ "glyphcraft-tables",
+ "glyphcraft-testkit",
+ "glyphcraft-textlayout",
+ "log",
+ "regex",
+ "serde",
+ "serde_json",
+ "skrifa 0.48.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-engine-core"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-compile",
+ "glyphcraft-decompile",
+ "glyphcraft-format",
+ "glyphcraft-io-glyphs",
+ "glyphcraft-io-ufo",
+ "glyphcraft-model",
+ "glyphcraft-proof",
+ "glyphcraft-tables",
+ "log",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-fea"
+version = "0.0.1"
+dependencies = [
+ "fea-rs",
+ "fontdrasil",
+ "thiserror 2.0.21",
+ "write-fonts 0.52.0",
+]
+
+[[package]]
+name = "glyphcraft-features"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-fea",
+ "glyphcraft-geom",
+ "glyphcraft-glyphquery",
+ "glyphcraft-interp",
+ "glyphcraft-io-glyphs",
+ "glyphcraft-model",
+ "glyphcraft-plist",
+ "glyphcraft-spacing",
+ "icu_properties",
+ "read-fonts 0.45.0",
+ "thiserror 2.0.21",
+ "toml",
+ "write-fonts 0.54.0",
+]
+
+[[package]]
+name = "glyphcraft-fontinfo"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-geom",
+ "glyphcraft-model",
+ "glyphcraft-plist",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-format"
+version = "0.0.1"
+dependencies = [
+ "craft-atomic",
+ "glyphcraft-model",
+ "miniz_oxide 0.8.9",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-geom"
+version = "0.0.1"
+dependencies = [
+ "kurbo",
+]
+
+[[package]]
+name = "glyphcraft-glyphdata"
+version = "0.0.1"
+dependencies = [
+ "miniz_oxide 0.8.9",
+]
+
+[[package]]
+name = "glyphcraft-glyphquery"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-glyphdata",
+ "glyphcraft-model",
+ "glyphcraft-plist",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-hinting"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-autohint",
+ "glyphcraft-geom",
+ "glyphcraft-glyphquery",
+ "glyphcraft-model",
+ "glyphcraft-ttasm",
+ "skrifa 0.48.0",
+ "thiserror 2.0.21",
+ "write-fonts 0.54.0",
+]
+
+[[package]]
+name = "glyphcraft-imagery"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-interp"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-geom",
+ "glyphcraft-model",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-io-bitmap"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-container",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-io-glyphs"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-geom",
+ "glyphcraft-model",
+ "glyphcraft-plist",
+ "glyphcraft-spacing",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-io-pdf"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-imagery",
+ "glyphcraft-model",
+ "lopdf",
+ "sha2 0.11.1",
+]
+
+[[package]]
+name = "glyphcraft-io-sfd"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-model",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-io-svg"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-geom",
+ "glyphcraft-model",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "usvg 0.47.0",
+]
+
+[[package]]
+name = "glyphcraft-io-ufo"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-model",
+ "glyphcraft-plist",
+ "miniz_oxide 0.8.9",
+ "norad",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-mcp"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-engine",
+ "log",
+ "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-model"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "glyphcraft-geom",
+ "glyphcraft-glyphdata",
+ "glyphcraft-plist",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-oracle"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-compile",
+ "glyphcraft-engine",
+ "glyphcraft-features",
+ "glyphcraft-geom",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "glyphcraft-spacing",
+ "glyphcraft-tables",
+ "serde",
+ "skrifa 0.48.0",
+ "toml",
+]
+
+[[package]]
+name = "glyphcraft-pathops"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-geom",
+ "kurbo",
+ "linesweeper",
+]
+
+[[package]]
+name = "glyphcraft-plist"
+version = "0.0.1"
+
+[[package]]
+name = "glyphcraft-plugins"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-geom",
+ "glyphcraft-model",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "wasmi",
+ "wat",
+]
+
+[[package]]
+name = "glyphcraft-proof"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-compile",
+ "glyphcraft-decompile",
+ "glyphcraft-model",
+ "glyphcraft-render",
+ "glyphcraft-tables",
+ "lopdf",
+ "pdf-writer",
+ "skrifa 0.48.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-render"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-color",
+ "glyphcraft-container",
+ "glyphcraft-geom",
+ "glyphcraft-imagery",
+ "glyphcraft-model",
+ "skrifa 0.48.0",
+ "thiserror 2.0.21",
+ "tiny-skia",
+]
+
+[[package]]
+name = "glyphcraft-shaping"
+version = "0.0.1"
+dependencies = [
+ "harfrust 0.14.0",
+ "icu_properties",
+ "read-fonts 0.45.0",
+ "thiserror 2.0.21",
+ "unicode-bidi",
+]
+
+[[package]]
+name = "glyphcraft-spacing"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-geom",
+ "glyphcraft-model",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-tables"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-cff",
+ "glyphcraft-compile",
+ "glyphcraft-container",
+ "glyphcraft-decompile",
+ "glyphcraft-geom",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "glyphcraft-plugins",
+ "miniz_oxide 0.8.9",
+ "read-fonts 0.45.0",
+ "thiserror 2.0.21",
+ "write-fonts 0.54.0",
+]
+
+[[package]]
+name = "glyphcraft-testkit"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-engine",
+ "glyphcraft-model",
+ "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-textlayout"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-io-glyphs",
+ "glyphcraft-model",
+ "glyphcraft-shaping",
+ "glyphcraft-spacing",
+ "icu_properties",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-tools"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-components",
+ "glyphcraft-geom",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-ttasm"
+version = "0.0.1"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-ui"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "craft",
+ "eframe",
+ "egui",
+ "glyphcraft-craft-ext",
+ "glyphcraft-decompile",
+ "glyphcraft-engine",
+ "glyphcraft-geom",
+ "glyphcraft-glyphquery",
+ "glyphcraft-io-pdf",
+ "glyphcraft-model",
+ "glyphcraft-render",
+ "glyphcraft-spacing",
+ "glyphcraft-textlayout",
+ "glyphcraft-tools",
+ "log",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -8985,15 +8985,15 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 name = "xtask"
 version = "0.0.0"
 dependencies = [
- "fontcraft-engine",
- "fontcraft-geom",
- "fontcraft-glyphdata",
- "fontcraft-io-glyphs",
- "fontcraft-io-ufo",
- "fontcraft-oracle",
- "fontcraft-pathops",
- "fontcraft-plist",
- "fontcraft-ui",
+ "glyphcraft-engine",
+ "glyphcraft-geom",
+ "glyphcraft-glyphdata",
+ "glyphcraft-io-glyphs",
+ "glyphcraft-io-ufo",
+ "glyphcraft-oracle",
+ "glyphcraft-pathops",
+ "glyphcraft-plist",
+ "glyphcraft-ui",
  "serde",
  "serde_json",
  "toml",

@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use fontcraft_model::Font;
-use fontcraft_spacing::kerning::GroupSide;
+use glyphcraft_model::Font;
+use glyphcraft_spacing::kerning::GroupSide;
 
 use super::*;
 
@@ -321,7 +321,7 @@ fn kerning_modes() {
     assert_eq!(x_of(KerningMode::None), (600.0, 0.0, 0.0));
     assert_eq!(x_of(KerningMode::Kerning), (550.0, -50.0, 0.0));
     assert_eq!(x_of(KerningMode::Locked), (550.0, -50.0, 0.0));
-    let index = fontcraft_spacing::kerning::KernIndex::new(&f);
+    let index = glyphcraft_spacing::kerning::KernIndex::new(&f);
     let l = layout(&f, "m01", &t, &Options { index: Some(&index), ..Options::default() }).unwrap();
     assert_eq!(l.placed[1].kern, -50.0);
     assert_eq!(GroupSide::Left.name(), "left");
@@ -354,7 +354,7 @@ fn edits_stay_within_the_item_limit() {
 #[test]
 fn a_picked_layer_gives_its_glyph_its_width() {
     let mut f = font();
-    f.glyph_mut("A").unwrap().layers.push(fontcraft_model::Layer::new("alt", 900.0));
+    f.glyph_mut("A").unwrap().layers.push(glyphcraft_model::Layer::new("alt", 900.0));
     let t = text(&f, "AB");
     let picked = std::collections::BTreeMap::from([("A".to_string(), "alt".to_string()), ("B".to_string(), "none".to_string())]);
     let l = layout(&f, "m01", &t, &Options { layers: Some(&picked), ..Options::default() }).unwrap();
@@ -369,7 +369,7 @@ fn a_pair_kerns_in_the_master_both_items_show() {
     bold.id = "m02".into();
     Arc::make_mut(&mut f.masters).push(bold);
     for name in ["A", "B"] {
-        f.glyph_mut(name).unwrap().layers.push(fontcraft_model::Layer::new("m02", 700.0));
+        f.glyph_mut(name).unwrap().layers.push(glyphcraft_model::Layer::new("m02", 700.0));
     }
     kern(&mut f, Direction::Ltr, "A", "B", -10.0);
     Direction::Ltr.table_mut(Arc::make_mut(&mut f.kerning)).set("m02", "A", "B", -30.0);
@@ -393,7 +393,7 @@ fn a_pair_kerns_in_the_master_both_items_show() {
 #[test]
 fn insert_and_delete_keep_item_layers_aligned() {
     let mut f = font();
-    f.glyph_mut("A").unwrap().layers.push(fontcraft_model::Layer::new("alt", 900.0));
+    f.glyph_mut("A").unwrap().layers.push(glyphcraft_model::Layer::new("alt", 900.0));
     let mut t = text(&f, "AAB");
     assert!(t.set_layer(1, Some("alt")));
     assert!(!t.set_layer(3, Some("alt")), "the text has no item 3");
@@ -437,7 +437,7 @@ fn cursive_attachment_joins_entry_to_exit_in_right_to_left_text() {
     {
         let mut g = f.glyphs.get_mut(glyph).unwrap();
         for (name, x, y) in anchors {
-            g.layers[0].anchors.push(fontcraft_model::Anchor::new(name, x, y));
+            g.layers[0].anchors.push(glyphcraft_model::Anchor::new(name, x, y));
         }
     }
     let t = text(&f, "abc");

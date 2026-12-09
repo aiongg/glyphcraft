@@ -126,7 +126,7 @@ fn read(path: &Path) -> Result<String, String> {
 }
 
 /// The parsed sources, ready for the builder.
-pub fn sources(root: &Path, pins: &Pins) -> Result<fontcraft_glyphdata::build::Sources, String> {
+pub fn sources(root: &Path, pins: &Pins) -> Result<glyphcraft_glyphdata::build::Sources, String> {
     let d = dir(root);
     for (name, pin) in [("glyphsinfo", &pins.glyphsinfo), ("agl-aglfn", &pins.agl)] {
         let head = git(&d.join(name), &["rev-parse", "HEAD"]).unwrap_or_default();
@@ -141,17 +141,17 @@ pub fn sources(root: &Path, pins: &Pins) -> Result<fontcraft_glyphdata::build::S
             return Err(format!("{} does not match its pin (run `cargo xtask glyphdata --fetch`)", p.display()));
         }
     }
-    let xml = |file: &str| -> Result<Vec<fontcraft_glyphdata::Record>, String> {
+    let xml = |file: &str| -> Result<Vec<glyphcraft_glyphdata::Record>, String> {
         let p = d.join("glyphsinfo").join(file);
         let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-        let parsed = fontcraft_glyphdata::xml::parse(&bytes).map_err(|e| format!("{file}: {e}"))?;
+        let parsed = glyphcraft_glyphdata::xml::parse(&bytes).map_err(|e| format!("{file}: {e}"))?;
         if let Some(w) = parsed.warnings.first() {
             return Err(format!("{file}: {w}"));
         }
         Ok(parsed.records)
     };
     let ucd = |path: &str| read(&ucd_file(root, &pins.ucd, path));
-    Ok(fontcraft_glyphdata::build::Sources {
+    Ok(glyphcraft_glyphdata::build::Sources {
         meta: vec![
             ("glyphsinfo".into(), format!("{} {}", pins.glyphsinfo.repo, pins.glyphsinfo.commit)),
             ("agl".into(), format!("{} {}", pins.agl.repo, pins.agl.commit)),
@@ -202,7 +202,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
         did = true;
     }
     if args.contains(&"--generate") {
-        let built = fontcraft_glyphdata::build::build(&sources(root, &pins)?)?;
+        let built = glyphcraft_glyphdata::build::build(&sources(root, &pins)?)?;
         let data = root.join("crates/glyphdata/data");
         std::fs::write(data.join("glyphdata.bin"), &built.blob).map_err(|e| format!("glyphdata.bin: {e}"))?;
         for (file, text) in notices(root, &pins)? {

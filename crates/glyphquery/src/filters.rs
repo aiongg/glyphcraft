@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::rules::{GroupKind, Property, Rule, RuleNode, RuleOp, RuleTree, RuleValue};
 use crate::{MAX_FILTER_NAME_BYTES, MAX_FILTERS, MAX_FOLDER_DEPTH, MAX_LIST_NAMES, QueryError, fail, short};
-use fontcraft_glyphdata::MAX_NAME_BYTES;
+use glyphcraft_glyphdata::MAX_NAME_BYTES;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]

@@ -3,7 +3,7 @@
 //! [`crate::Sink`]; their registry entries go in `registry/`.
 //!
 //! The source checks read one layer and look its component bases up in the font, on the master
-//! layer of the same master, as [`fontcraft_model::Font::outline`] draws them. Checks about what a
+//! layer of the same master, as [`glyphcraft_model::Font::outline`] draws them. Checks about what a
 //! compiled font stores (`nested`, `transformed`, `overlap`, `mixedWithOutlines`,
 //! `nonExportingBase`) only look at glyphs that export.
 //!
@@ -13,8 +13,8 @@
 
 use std::collections::{HashSet, VecDeque};
 
-use fontcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
-use fontcraft_model::{Component, Glyph, Layer, Shape};
+use glyphcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
+use glyphcraft_model::{Component, Glyph, Layer, Shape};
 use read_fonts::tables::glyf::Glyph as TtGlyph;
 use read_fonts::tables::loca::LocaGlyph;
 use read_fonts::types::GlyphId;
@@ -28,7 +28,7 @@ use crate::{BinaryCtx, GlyphCtx, Hit, LayerInput, Location, MAX_LAYER_NODES, Nth
 /// Most glyph layers the search for a component cycle visits from one layer.
 pub(crate) const MAX_CHAIN_VISITS: usize = 10_000;
 /// Longest component chain followed; a longer one is reported, as the outline code refuses it.
-pub(crate) const MAX_CHAIN_DEPTH: usize = fontcraft_model::MAX_COMPONENT_DEPTH;
+pub(crate) const MAX_CHAIN_DEPTH: usize = glyphcraft_model::MAX_COMPONENT_DEPTH;
 /// Transform coefficients this close to the identity's are the identity: half a step of the
 /// 2.14 fixed-point numbers a compiled `glyf` stores them in.
 pub(crate) const TRANSFORM_TOLERANCE: f64 = 0.5 / 16384.0;
@@ -121,7 +121,7 @@ pub(crate) fn misaligned(ctx: &GlyphCtx<'_>, params: &Params<'_>, sink: &mut Sin
             let horizontal = found
                 .aligned
                 .iter()
-                .any(|&i| matches!(layer.shapes.get(i), Some(Shape::Component(c)) if c.info.alignment == fontcraft_model::Alignment::Horizontal));
+                .any(|&i| matches!(layer.shapes.get(i), Some(Shape::Component(c)) if c.info.alignment == glyphcraft_model::Alignment::Horizontal));
             sink.push(if horizontal { hit.without_fix() } else { hit });
         }
     }

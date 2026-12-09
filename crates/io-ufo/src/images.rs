@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_model::{Font, Image};
+use glyphcraft_model::{Font, Image};
 
 use crate::ufo::FilesFrom;
 
@@ -32,14 +32,14 @@ fn convertible(path: &str) -> bool {
 /// Where the writer `files` names finds master `master`'s files in [`Font::files`]; `None` when
 /// it finds none (a document that is not a UFO source, or a designspace master without a file).
 fn prefix(font: &Font, files: FilesFrom, master: &str) -> Option<String> {
-    if !fontcraft_model::is_ufo_family(font.source.format) {
+    if !glyphcraft_model::is_ufo_family(font.source.format) {
         return None;
     }
     crate::ufo::files_prefix(font, files, master)
 }
 
 /// The images of a layer: its own and its background's.
-fn images(l: &fontcraft_model::Layer) -> impl Iterator<Item = &Image> {
+fn images(l: &glyphcraft_model::Layer) -> impl Iterator<Item = &Image> {
     l.info.image.iter().chain(l.info.background.iter().flat_map(|b| b.image.iter()))
 }
 
@@ -125,7 +125,7 @@ pub fn to_png(font: &Font, files: FilesFrom, convert: &dyn Fn(&[u8]) -> Option<V
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::SourceFormat;
+    use glyphcraft_model::SourceFormat;
 
     use super::*;
 
@@ -133,15 +133,15 @@ mod tests {
         let mut font = Font::new("Images");
         font.glyphs.retain(|_| false);
         font.source.format = SourceFormat::Ufo;
-        let mut store = fontcraft_model::FileStore::default();
+        let mut store = glyphcraft_model::FileStore::default();
         for (k, v) in files {
             store.0.insert((*k).to_string(), Arc::from(*v));
         }
         font.files = Arc::new(store);
         let master = font.masters.first().map(|m| m.id.clone()).unwrap();
         for (glyph, path) in images {
-            let mut g = fontcraft_model::Glyph::new(*glyph);
-            let mut l = fontcraft_model::Layer::new(&master, 500.0);
+            let mut g = glyphcraft_model::Glyph::new(*glyph);
+            let mut l = glyphcraft_model::Layer::new(&master, 500.0);
             l.info.image = Some(Image { path: Some((*path).to_string()), ..Default::default() });
             g.layers.push(l);
             font.glyphs.push(g);

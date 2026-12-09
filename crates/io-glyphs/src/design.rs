@@ -20,9 +20,9 @@
 //! stays in `Extra` as written. A key the writer leaves out (a flag at its default) stays in
 //! `Extra` too, and is written from there.
 
-use fontcraft_model::{Guide, Instance, NumberDef, StemDef, StyleClass, guide_follow};
-use fontcraft_plist::openstep::{self, Dialect};
-use fontcraft_plist::{Dict, Layout, Num, Str, Value};
+use glyphcraft_model::{Guide, Instance, NumberDef, StemDef, StyleClass, guide_follow};
+use glyphcraft_plist::openstep::{self, Dialect};
+use glyphcraft_plist::{Dict, Layout, Num, Str, Value};
 
 use crate::{as_pair, finish, int, into_extra, list, num, pair, string, take};
 
@@ -256,9 +256,9 @@ pub(crate) fn with_own_reference(d: &mut Dict, key: &str, own: &str, take: impl 
 
 /// The guide list with each guide's reference under `own` alone; `None` when it is so already.
 ///
-/// Version 2 reads version 3's `orientation` as its own key where it has none: FontCraft wrote it
+/// Version 2 reads version 3's `orientation` as its own key where it has none: GlyphCraft wrote it
 /// there for guides of version 3 files, with the offset. A later version drops `alignment`, whose x
-/// may be a place (FontCraft kept the reference of every version under it, and its x was one).
+/// may be a place (GlyphCraft kept the reference of every version under it, and its x was one).
 fn own_reference(list: &Value, own: &str) -> Option<Value> {
     let Value::Array(a) = list else { return None };
     let other = |k: &Str| k.as_str() != own && guide_follow::REFERENCE_KEYS.contains(&k.as_str());

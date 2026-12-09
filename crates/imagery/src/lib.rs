@@ -1,4 +1,4 @@
-//! FontCraft image decoding (standalone, builds for wasm): what an image file is and how large,
+//! GlyphCraft image decoding (standalone, builds for wasm): what an image file is and how large,
 //! read from its header alone, then PNG, JPEG and TIFF decoded to RGBA within named limits, and
 //! RGBA encoded as PNG. Plan: `docs/plans/M11.md` § 3 › Image decoding and § 4 › M11.12; rows
 //! `image-png`, `image-jpeg`, `image-tiff`, `image.supportedFormats`.
@@ -12,7 +12,7 @@
 //! - [`resolution`] reads the pixels per inch a header states, which Add Image uses to place an
 //!   image at one point per font unit.
 //! - PDF and PSD are recognised and kept as references; they are not decoded here
-//!   ([`ImageError::Unsupported`]). `fontcraft-io-pdf`, which builds on this crate, draws a PDF's
+//!   ([`ImageError::Unsupported`]). `glyphcraft-io-pdf`, which builds on this crate, draws a PDF's
 //!   first page; a PSD is shown as an unsupported-image marker.
 //! - Backed by the `image` crate with its `png`, `jpeg` and `tiff` decoders only. Nothing here
 //!   panics on input: errors are [`ImageError`].
@@ -677,7 +677,7 @@ mod tests {
     }
 
     /// The decoding speed target of the M11 plan (§ 5): a 1024 × 1024 PNG in under 20 ms. Run
-    /// with `cargo test --release -p fontcraft-imagery -- --ignored decode_speed`.
+    /// with `cargo test --release -p glyphcraft-imagery -- --ignored decode_speed`.
     #[test]
     #[ignore = "a measure, run in release"]
     fn decode_speed_of_a_1024_png() {

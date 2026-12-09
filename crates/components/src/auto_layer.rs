@@ -5,7 +5,7 @@
 //!
 //! Contract:
 //! - The recipe is a string in the layer's user data under
-//!   [`fontcraft_model::fc_keys::AUTO_LAYER_RECIPE`]. A layer that holds one is automatic.
+//!   [`glyphcraft_model::fc_keys::AUTO_LAYER_RECIPE`]. A layer that holds one is automatic.
 //! - Recipe text ([`parse_auto_recipe`]): one line of component names joined by `+`
 //!   (`a+acutecomb`, spaces around `+` allowed), optionally followed by `=` and the glyph's own
 //!   name. Directives may follow `#` on any line: `#!` copies the rest of the line into the glyph
@@ -23,9 +23,9 @@
 
 use std::collections::HashSet;
 
-use fontcraft_model::fc_keys::AUTO_LAYER_RECIPE;
-use fontcraft_model::plist::{Str, Value};
-use fontcraft_model::{Component, Font, Glyph, Layer, Shape};
+use glyphcraft_model::fc_keys::AUTO_LAYER_RECIPE;
+use glyphcraft_model::plist::{Str, Value};
+use glyphcraft_model::{Component, Font, Glyph, Layer, Shape};
 
 use crate::recipe::parse_recipe;
 use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_BYTES};

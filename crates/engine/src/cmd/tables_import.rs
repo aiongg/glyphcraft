@@ -1,4 +1,4 @@
-//! `tables.importTtx`: tables from TTX text into a compiled font (M12.8; `fontcraft_tables::ttx::import`).
+//! `tables.importTtx`: tables from TTX text into a compiled font (M12.8; `glyphcraft_tables::ttx::import`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web. The font is read and written as `tables.add` reads
@@ -19,10 +19,10 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use fontcraft_tables::limits::{MAX_TTX_BYTES, MAX_TTX_GLYPH_PARTS, MAX_TTX_PARTS};
-use fontcraft_tables::sfnt::tag_str;
-use fontcraft_tables::ttx::{Element, ImportOptions, ParseBudget, import_tree_with_warnings, parse_within};
-use fontcraft_tables::{TableOrder, TablesError};
+use glyphcraft_tables::limits::{MAX_TTX_BYTES, MAX_TTX_GLYPH_PARTS, MAX_TTX_PARTS};
+use glyphcraft_tables::sfnt::tag_str;
+use glyphcraft_tables::ttx::{Element, ImportOptions, ParseBudget, import_tree_with_warnings, parse_within};
+use glyphcraft_tables::{TableOrder, TablesError};
 use serde_json::{Value, json};
 
 use super::file_io::{self, InputKind};

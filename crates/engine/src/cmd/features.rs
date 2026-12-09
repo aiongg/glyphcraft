@@ -3,7 +3,7 @@
 //! Commands: `font.features.list`, `get`, `listAvailable`, `addPrefix`, `addClass`, `addFeature`,
 //! `remove`, `rename`, `reorder`, `setCode`, `setAutomatic`, `setNotes`, `update`, `updateEntry`,
 //! `setLabel`, `removeLabel`, `openSpec`, and the row of `expandCode` (`features_expand`). Entry data and Update logic live in
-//! `fontcraft_features` (`auto`, `assemble`, `registry`).
+//! `glyphcraft_features` (`auto`, `assemble`, `registry`).
 //!
 //! An entry is named by its group (`kind`), its name (a feature's tag, a class name without `@`)
 //! and, when a name occurs more than once, its `index` in the group as `font.features.list`
@@ -14,9 +14,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use fontcraft_features::auto::{self, AutoContext};
-use fontcraft_features::{EntryKind, EntryRef, FeatureError, MAX_ENTRIES, MAX_ENTRY_BYTES, registry};
-use fontcraft_model::{DEFAULT_LANGUAGE, Extra, Features, Localized, MAX_NAME_LEN, Snippet, language_id};
+use glyphcraft_features::auto::{self, AutoContext};
+use glyphcraft_features::{EntryKind, EntryRef, FeatureError, MAX_ENTRIES, MAX_ENTRY_BYTES, registry};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Features, Localized, MAX_NAME_LEN, Snippet, language_id};
 use serde_json::{Value, json};
 
 use super::*;

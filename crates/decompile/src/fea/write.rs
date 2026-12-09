@@ -1,6 +1,6 @@
 //! Layout tables read into lines of feature code: the one feature-code writer. [`super`] lays
 //! the lines out as a document's entries when a compiled font is opened (M8.23), and
-//! `fontcraft_tables::fea_write` lays them out as one feature file (M12.12, `features
+//! `glyphcraft_tables::fea_write` lays them out as one feature file (M12.12, `features
 //! decompile`).
 //!
 //! [`Writer::read`] reads `GSUB`, `GPOS`, `GDEF` and `BASE` through any [`TableProvider`] into a

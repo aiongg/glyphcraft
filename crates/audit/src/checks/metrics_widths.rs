@@ -15,8 +15,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use fontcraft_geom::{BezPath, Shape};
-use fontcraft_model::glyphdata::GeneralCategory;
+use glyphcraft_geom::{BezPath, Shape};
+use glyphcraft_model::glyphdata::GeneralCategory;
 use read_fonts::tables::gsub::{SingleSubst, SubstitutionLookup, SubstitutionSubtables};
 use read_fonts::types::{GlyphId, Tag};
 use read_fonts::{FontRef, TableProvider};
@@ -845,7 +845,7 @@ pub(crate) fn accented_widths(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &m
 
 /// The layers whose widths are compiled or shown: master layers and layers with attributes
 /// (intermediate, alternate, colour); backup layers are left out.
-fn live_layers<'a>(ctx: &'a GlyphCtx<'_>) -> impl Iterator<Item = &'a fontcraft_model::Layer> {
+fn live_layers<'a>(ctx: &'a GlyphCtx<'_>) -> impl Iterator<Item = &'a glyphcraft_model::Layer> {
     ctx.glyph.layers.iter().filter(|l| l.is_master_layer() || !l.info.attrs.is_empty())
 }
 
@@ -854,20 +854,20 @@ fn live_layers<'a>(ctx: &'a GlyphCtx<'_>) -> impl Iterator<Item = &'a fontcraft_
 /// an unlinked or unreadable key needs a new key first.
 pub(crate) fn metrics_key_out_of_sync(ctx: &GlyphCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let font = ctx.audit.font;
-    for f in fontcraft_spacing::sync::scan_glyph(font, ctx.glyph) {
+    for f in glyphcraft_spacing::sync::scan_glyph(font, ctx.glyph) {
         let field = f.field.name();
         let hit = match &f.problem {
-            fontcraft_spacing::sync::Problem::OutOfSync { value, actual } => Hit::new(
+            glyphcraft_spacing::sync::Problem::OutOfSync { value, actual } => Hit::new(
                 "out-of-sync",
                 format!("The {field} key \"{}\" of {} gives {} but the {field} is {}.", f.key, f.glyph, num(*value), num(*actual)),
             )
             .data("expected", *value)
             .data("actual", *actual),
-            fontcraft_spacing::sync::Problem::Unlinked { glyph } => {
+            glyphcraft_spacing::sync::Problem::Unlinked { glyph } => {
                 Hit::new("unlinked", format!("The {field} key \"{}\" of {} names {glyph}, which the font does not have.", f.key, f.glyph))
                     .without_fix()
             }
-            fontcraft_spacing::sync::Problem::Error(e) => {
+            glyphcraft_spacing::sync::Problem::Error(e) => {
                 Hit::new("key-error", format!("The {field} key \"{}\" of {} cannot be used: {e}", f.key, f.glyph)).without_fix()
             }
         };

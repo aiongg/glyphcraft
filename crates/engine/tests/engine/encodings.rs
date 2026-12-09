@@ -5,10 +5,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::cmd::encodings::{NameSource, PlannedRename, compare_documents, preview_renames, resolve_documents};
-use fontcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, Layer, Shape};
-use fontcraft_testkit::rect;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::encodings::{NameSource, PlannedRename, compare_documents, preview_renames, resolve_documents};
+use glyphcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, Layer, Shape};
+use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -17,7 +17,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 
 /// A name-list file in the system's temporary folder, unique to the test.
 fn namelist(test: &str, text: &str) -> String {
-    let path: PathBuf = std::env::temp_dir().join(format!("fontcraft-namelist-{}-{test}.nam", std::process::id()));
+    let path: PathBuf = std::env::temp_dir().join(format!("glyphcraft-namelist-{}-{test}.nam", std::process::id()));
     std::fs::write(&path, text).unwrap();
     path.to_string_lossy().into_owned()
 }

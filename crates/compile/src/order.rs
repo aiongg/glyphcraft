@@ -15,8 +15,8 @@
 //! Glyphs the compiler makes ([`MadeGlyph`]: colour layer glyphs) follow the source glyphs
 //! ([`append_made`]).
 
-use fontcraft_geom::BezPath;
-use fontcraft_model::{Resolved, ResolvedGlyph};
+use glyphcraft_geom::BezPath;
+use glyphcraft_model::{Resolved, ResolvedGlyph};
 
 use crate::outline::Flavour;
 use crate::{CompileError, MAX_FONT_GLYPHS, export_params, ot_round};
@@ -39,7 +39,7 @@ pub struct MadeGlyph {
 #[derive(Clone, Debug, PartialEq)]
 pub enum MadeFrom {
     /// The alternate layers of one range set of `glyph` (a variable font's
-    /// `<glyph>.BRACKET.varAltNN`); `set` indexes `fontcraft_interp::GlyphSources::alternates`.
+    /// `<glyph>.BRACKET.varAltNN`); `set` indexes `glyphcraft_interp::GlyphSources::alternates`.
     Alternate { glyph: String, set: usize },
     /// Shapes of the colour layer `layer` (its id) of the source glyph `glyph`.
     ColorLayer { glyph: String, layer: String },

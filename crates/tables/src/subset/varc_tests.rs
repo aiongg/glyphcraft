@@ -6,8 +6,8 @@
 
 use std::path::{Path as FsPath, PathBuf};
 
-use fontcraft_compile::{Flavour, Options, compile};
-use fontcraft_model::{Font, Path, Shape};
+use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_model::{Font, Path, Shape};
 use read_fonts::tables::varc::{Condition, Varc};
 use read_fonts::{FontData, FontRead};
 
@@ -403,7 +403,7 @@ fn damaged_varc_tables_are_refused_without_panicking() {
 }
 
 fn corpus() -> PathBuf {
-    std::env::var_os("FONTCRAFT_CORPUS").map_or_else(|| FsPath::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
+    std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| FsPath::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from)
 }
 
 /// The VARC test fonts of the fontTools corpus, subset as pyftsubset subsets them (the counts of

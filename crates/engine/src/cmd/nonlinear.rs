@@ -1,5 +1,5 @@
 //! Filter › Non-Linear Transform: every point of a layer's unlocked paths and its anchors goes
-//! through two expressions in `x` and `y` (the grammar of `fontcraft_geom::expr`) that give its
+//! through two expressions in `x` and `y` (the grammar of `glyphcraft_geom::expr`) that give its
 //! new x and new y. Rows: `filter.nonLinearTransform`.
 //!
 //! Mapping only the nodes of a curve is exact for an affine map and approximate for any other,
@@ -21,9 +21,9 @@
 
 use std::collections::HashMap;
 
-use fontcraft_geom::expr::{Expr, ExprError};
-use fontcraft_geom::{CubicBez, Line, ParamCurve, Point, QuadBez, round_point};
-use fontcraft_model::{Layer, MAX_COORDINATE, Metrics, Node, NodeKind, Path, Shape};
+use glyphcraft_geom::expr::{Expr, ExprError};
+use glyphcraft_geom::{CubicBez, Line, ParamCurve, Point, QuadBez, round_point};
+use glyphcraft_model::{Layer, MAX_COORDINATE, Metrics, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 use super::common::{each_layer, grid, in_range, master_metrics, scope};
@@ -476,7 +476,7 @@ fn non_linear_transform(s: &mut Session, v: &Value) -> Result<Value> {
 mod tests {
     use std::sync::Arc;
 
-    use fontcraft_model::{Anchor, Glyph};
+    use glyphcraft_model::{Anchor, Glyph};
 
     use super::*;
 

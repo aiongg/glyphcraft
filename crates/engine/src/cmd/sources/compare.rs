@@ -12,8 +12,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-use fontcraft_geom::PathEl;
-use fontcraft_model::{Font, Glyph, KernTable, Kerning, Layer, Shape};
+use glyphcraft_geom::PathEl;
+use glyphcraft_model::{Font, Glyph, KernTable, Kerning, Layer, Shape};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -862,7 +862,7 @@ fn kern_pairs(t: &KernTable, mm: Option<&MasterMap>) -> BTreeMap<(String, String
 }
 
 /// B's kerning contexts with master ids in A's terms.
-pub(super) fn mapped_context(k: &Kerning, mm: &MasterMap) -> Vec<fontcraft_model::KernContext> {
+pub(super) fn mapped_context(k: &Kerning, mm: &MasterMap) -> Vec<glyphcraft_model::KernContext> {
     k.context
         .iter()
         .map(|c| {
@@ -922,7 +922,7 @@ pub(super) struct What {
 }
 
 fn same_outline(a: &[PathEl], b: &[PathEl], tol: f64) -> bool {
-    let close = |p: fontcraft_geom::Point, q: fontcraft_geom::Point| (p.x - q.x).abs() <= tol && (p.y - q.y).abs() <= tol;
+    let close = |p: glyphcraft_geom::Point, q: glyphcraft_geom::Point| (p.x - q.x).abs() <= tol && (p.y - q.y).abs() <= tol;
     a.len() == b.len()
         && a.iter().zip(b).all(|pair| match pair {
             (PathEl::MoveTo(p), PathEl::MoveTo(q)) | (PathEl::LineTo(p), PathEl::LineTo(q)) => close(*p, *q),

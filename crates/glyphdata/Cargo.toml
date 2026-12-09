@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-glyphdata"
-description = "FontCraft glyph database: names, code points, categories, scripts and production names (L0, standalone)"
+name = "glyphcraft-glyphdata"
+description = "GlyphCraft glyph database: names, code points, categories, scripts and production names (L0, standalone)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

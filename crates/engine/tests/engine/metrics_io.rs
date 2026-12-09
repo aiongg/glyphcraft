@@ -8,12 +8,12 @@
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
-use fontcraft_engine::Session;
-use fontcraft_engine::model::plist::Value as Plist;
-use fontcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Font, Layer, Param, Path, Shape, SourceFormat};
-use fontcraft_spacing::Field;
-use fontcraft_spacing::afm;
-use fontcraft_spacing::kerning::Direction;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::plist::Value as Plist;
+use glyphcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Font, Layer, Param, Path, Shape, SourceFormat};
+use glyphcraft_spacing::Field;
+use glyphcraft_spacing::afm;
+use glyphcraft_spacing::kerning::Direction;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -30,7 +30,7 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fontcraft-metrics-io-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-metrics-io-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -141,7 +141,7 @@ fn disturbed(font: &Font) -> Font {
 
 fn metric(font: &Font, glyph: &str, master: &str, field: Field) -> f64 {
     let l = font.glyph(glyph).unwrap().layers.iter().find(|l| l.id == master).unwrap();
-    fontcraft_spacing::metric(font, l, field).unwrap().unwrap()
+    glyphcraft_spacing::metric(font, l, field).unwrap().unwrap()
 }
 
 /// Expanded pairs of a master, rounded half up as AFM writes them.
@@ -149,7 +149,7 @@ fn expanded(font: &Font, master: &str) -> Vec<(String, String, f64)> {
     afm::covered_pairs(font, Direction::Ltr, master)
         .unwrap()
         .into_iter()
-        .map(|p| (p.left, p.right, fontcraft_spacing::round_half_up(p.value)))
+        .map(|p| (p.left, p.right, glyphcraft_spacing::round_half_up(p.value)))
         .collect()
 }
 
@@ -218,7 +218,7 @@ fn afm_export_expands_groups_and_imports_back_as_glyph_pairs() {
 #[test]
 fn afm_export_then_import_leaves_an_italic_master_unchanged() {
     let mut original = font();
-    original.set_metric_pos("m01", fontcraft_engine::model::metric::ITALIC_ANGLE, 12.0).unwrap();
+    original.set_metric_pos("m01", glyphcraft_engine::model::metric::ITALIC_ANGLE, 12.0).unwrap();
     let mut s = Session::new();
     s.add_document(original.clone(), None).unwrap();
     let text = run(&mut s, "file.exportMetrics", json!({"format": "afm"}))["text"].as_str().unwrap().to_string();
@@ -369,10 +369,10 @@ fn fonts_and_open_documents_give_kerning_and_groups_but_a_glyphs_file_no_kerning
 #[test]
 fn hostile_files_and_bad_requests_fail_with_a_message_and_change_nothing() {
     let mut s = session();
-    let huge = "a\tb\t1\n".repeat(fontcraft_spacing::kerning_text::MAX_TEXT_BYTES / 6 + 1);
+    let huge = "a\tb\t1\n".repeat(glyphcraft_spacing::kerning_text::MAX_TEXT_BYTES / 6 + 1);
     assert!(refused(&mut s, "file.importMetrics", json!({"text": huge})).contains("bytes long"));
     assert!(refused(&mut s, "file.importMetrics", json!({"text": "x".repeat(5000)})).contains("line 1"));
-    let many = format!("StartFontMetrics 2.0\n{}", "KPX a b 1\n".repeat(fontcraft_spacing::afm::MAX_PAIRS + 1));
+    let many = format!("StartFontMetrics 2.0\n{}", "KPX a b 1\n".repeat(glyphcraft_spacing::afm::MAX_PAIRS + 1));
     assert!(refused(&mut s, "file.importMetrics", json!({"text": many})).contains("pairs"));
     let long_line = format!("StartFontMetrics 2.0\nC 1 ; WX 1 ; N {} ;\n", "a".repeat(5000));
     assert!(refused(&mut s, "file.importMetrics", json!({"text": long_line})).contains("line 2"));
@@ -388,7 +388,7 @@ fn hostile_files_and_bad_requests_fail_with_a_message_and_change_nothing() {
         (json!({"text": "A\tV\t-50", "sourceMaster": "m01"}), "font source"),
         (json!({"text": "A\tV\t-50", "master": "m09"}), "m09"),
         (json!({"text": "A\tV\t-50", "glyphs": ["nothing"]}), "nothing"),
-        (json!({"file": "/nonexistent/fontcraft/metrics.tsv"}), "metrics.tsv"),
+        (json!({"file": "/nonexistent/glyphcraft/metrics.tsv"}), "metrics.tsv"),
     ] {
         let e = refused(&mut s, "file.importMetrics", params.clone());
         assert!(e.contains(says), "{params}: {e}");
@@ -462,14 +462,14 @@ fn afmlib(afm_path: &FsPath, out: &FsPath, dir: &FsPath) -> (std::collections::B
 }
 
 /// `docs/plans/M5.md` § 5, AFM: an AFM exported from Inter Roman's Regular master reads back
-/// with afmLib with FontCraft's widths and every expanded pair; the AFM afmLib writes from it
+/// with afmLib with GlyphCraft's widths and every expanded pair; the AFM afmLib writes from it
 /// imports into the master with the same values.
-/// `cargo test --release -p fontcraft-engine --test engine metrics_io:: -- --ignored --nocapture`
+/// `cargo test --release -p glyphcraft-engine --test engine metrics_io:: -- --ignored --nocapture`
 #[test]
 #[ignore = "needs corpus/ (cargo xtask corpus --fetch) and fontTools (the fontmake tool's Python)"]
 fn afm_from_inter_regular_reads_back_with_afmlib_both_ways() {
     let path = FsPath::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/inter/src/Inter-Roman.glyphspackage");
-    let (font, _) = fontcraft_engine::io::open(&path, None).unwrap();
+    let (font, _) = glyphcraft_engine::io::open(&path, None).unwrap();
     let master = font.masters.iter().find(|m| m.name == "Regular").expect("a Regular master").id.clone();
     let dir = temp("inter");
     let ours = dir.join("Inter-Regular.afm");
@@ -480,7 +480,7 @@ fn afm_from_inter_regular_reads_back_with_afmlib_both_ways() {
     eprintln!("exported {} glyphs and {} pairs, {} bytes", out["glyphs"], out["pairs"], out["bytes"]);
 
     let widths: std::collections::BTreeMap<String, f64> =
-        font.glyphs.iter().filter_map(|g| g.layer(&master).map(|l| (g.name.clone(), fontcraft_spacing::round_half_up(l.width)))).collect();
+        font.glyphs.iter().filter_map(|g| g.layer(&master).map(|l| (g.name.clone(), glyphcraft_spacing::round_half_up(l.width)))).collect();
     let pairs: Pairs = expanded(&font, &master).into_iter().map(|(l, r, v)| ((l, r), v)).collect();
     let (lib_widths, lib_pairs) = afmlib(&ours, &back, &dir);
     assert_eq!(lib_widths.len(), widths.len(), "afmLib reads every glyph");

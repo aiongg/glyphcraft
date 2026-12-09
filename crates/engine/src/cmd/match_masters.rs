@@ -28,8 +28,8 @@
 //! Relocate Start Points gives each closed path the start node nearest the bottom-left corner of
 //! the layer's outline (the box of its paths).
 
-use fontcraft_geom::Shape as _;
-use fontcraft_model::{Component, Font, Glyph, Layer, NodeKind, Path, Shape};
+use glyphcraft_geom::Shape as _;
+use glyphcraft_model::{Component, Font, Glyph, Layer, NodeKind, Path, Shape};
 use serde_json::Value;
 
 use super::common::{Outcome, in_range, scope};

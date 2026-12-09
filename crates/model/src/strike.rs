@@ -11,7 +11,7 @@
 //! ([`BitmapReference`]). References nest at most [`MAX_BITMAP_REFERENCE_DEPTH`] deep and never
 //! loop; [`BitmapStrike::flattened`] draws them in for the file writers, which know only pixels.
 //!
-//! The limits match those of the bitmap file readers (`fontcraft-io-bitmap`), so whatever they
+//! The limits match those of the bitmap file readers (`glyphcraft-io-bitmap`), so whatever they
 //! read fits a strike.
 
 use std::collections::{HashMap, HashSet};

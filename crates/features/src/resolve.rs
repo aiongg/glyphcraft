@@ -19,8 +19,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use fontcraft_model::side_group;
-use fontcraft_spacing::kerning::{Direction, GroupSide};
+use glyphcraft_model::side_group;
+use glyphcraft_spacing::kerning::{Direction, GroupSide};
 use read_fonts::collections::IntSet;
 use write_fonts::tables::gpos::builders::ValueRecordBuilder;
 use write_fonts::types::GlyphId16;

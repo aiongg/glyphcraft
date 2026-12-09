@@ -2,7 +2,7 @@
 //! expected values of the original library's own tests (Glyph Construction, MIT, Copyright (c)
 //! 2014 Frederik Berlaen; `Lib/glyphConstruction.py`), which use a small font of triangles.
 
-use fontcraft_model::{Anchor, Font, Glyph, Guide, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Anchor, Font, Glyph, Guide, Layer, Node, NodeKind, Path, Shape};
 
 use crate::construction::*;
 
@@ -114,7 +114,7 @@ fn parts_join_with_plus_and_a_missing_suffix_falls_back() {
     for layer in &b.layers {
         for s in &layer.shapes {
             let Shape::Component(c) = s else { panic!("only components") };
-            assert_eq!(c.info.alignment, fontcraft_model::Alignment::Disabled, "rule positions are kept");
+            assert_eq!(c.info.alignment, glyphcraft_model::Alignment::Disabled, "rule positions are kept");
         }
     }
 }
@@ -267,7 +267,7 @@ fn construct_glyph_keeps_what_the_rule_does_not_set() {
     let g = construct_glyph(&f, None, &rule, &built, &opts);
     assert_eq!(g.unicodes, vec![0xC1]);
     assert_eq!(g.info.note, "keep me");
-    assert_eq!(g.info.color, Some(fontcraft_model::ColorLabel::Rgba([0.0, 0.0, 1.0, 1.0])));
+    assert_eq!(g.info.color, Some(glyphcraft_model::ColorLabel::Rgba([0.0, 0.0, 1.0, 1.0])));
     assert_eq!(g.layers.len(), 1);
     assert_eq!(g.layers[0].width, 600.0);
     assert_eq!(g.layers[0].shapes.len(), 2);
@@ -276,7 +276,7 @@ fn construct_glyph_keeps_what_the_rule_does_not_set() {
     let built = build_rule(&f, None, &no_kern, &rule, &["m01".to_string()]).unwrap();
     let g = construct_glyph(&f, None, &rule, &built, &opts);
     assert_eq!((g.unicodes.clone(), g.info.note.as_str()), (vec![0xE1], "new"));
-    assert_eq!(g.info.color, Some(fontcraft_model::ColorLabel::Rgba([1.0, 0.0, 0.0, 1.0])));
+    assert_eq!(g.info.color, Some(glyphcraft_model::ColorLabel::Rgba([1.0, 0.0, 0.0, 1.0])));
 }
 
 // ── The original library's own expected values ─────────────────────────────────────────────────
@@ -386,7 +386,7 @@ fn a_rule_that_would_contain_itself_fails() {
     assert!(err.to_string().contains("itself"), "{err}");
     let mut x = Glyph::new("wrapsA");
     let mut l = Layer::new("m01", 100.0);
-    l.shapes.push(Shape::Component(fontcraft_model::Component::new("A", 0.0, 0.0)));
+    l.shapes.push(Shape::Component(glyphcraft_model::Component::new("A", 0.0, 0.0)));
     x.layers.push(l);
     f.glyphs.push(x);
     let err = build_rule(&f, None, &no_kern, &one("A = wrapsA"), &["m01".to_string()]).unwrap_err();

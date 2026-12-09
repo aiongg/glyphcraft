@@ -127,7 +127,7 @@ fn read_index(data: &[u8], at: usize) -> Result<Vec<Vec<i64>>> {
     if u32_at(data, at)? > MAX_AXIS_INDEXES {
         return Err(TablesError::TooLarge { what: "the axis indexes of a VARC table", limit: MAX_AXIS_INDEXES });
     }
-    let index = fontcraft_cff::raw::read_index(data, at, true).map_err(|e| bad(format!("the VARC axis index list cannot be read: {e}")))?;
+    let index = glyphcraft_cff::raw::read_index(data, at, true).map_err(|e| bad(format!("the VARC axis index list cannot be read: {e}")))?;
     let mut lists = Vec::new();
     let mut total = 0usize;
     for item in index.items {

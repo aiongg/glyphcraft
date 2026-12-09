@@ -16,11 +16,11 @@ features that own them).
 The buttons in the reference are icons without text, so most command labels in the inventory
 are ours.
 
-FontCraft's Transformations buttons are icons too, from the framework's icon catalog and our
+GlyphCraft's Transformations buttons are icons too, from the framework's icon catalog and our
 own shape icons (`crates/craft-ext/src/ui/primitives/shape_icons.rs`), so they show even where
 the interface font has no arrow symbols. Each keeps its command label as hover text.
 
-**How FontCraft builds it (M3.15).** The section settings are UI state, changed only by shell
+**How GlyphCraft builds it (M3.15).** The section settings are UI state, changed only by shell
 commands: `palette.toggleSection`, `fitCurve.setRange`, `transform.setOrigin`,
 `transform.setScaleLock`, `transform.setSettings` (the field values) and the two Layers filters.
 Every button passes the values it applies to its engine command, so the engine never reads the
@@ -38,7 +38,7 @@ scale 110 % (lock closed), rotation 90° and slant 10°; the handbook gives no d
 
 Data: a per-master map from field key to number. The corpus `.glyphs` files keep it in the font's
 user data under `GSDimensionPlugin.Dimensions`, one dictionary per master id; some write the
-numbers as text. FontCraft reads and writes that key and keeps a field's text form when it has
+numbers as text. GlyphCraft reads and writes that key and keeps a field's text form when it has
 one. The keys per script are not documented; the corpus has `HH`, `HV`, `OH`, `OV`, `nV`, `nd`,
 `oH`, `oV`, `tH` (Latin) and `arAlef`, `arBar` (Arabic).
 
@@ -105,7 +105,7 @@ in `segments`. Only cubic segments have handles to set. The commands take the ra
 layer. (2) The chosen backup's content becomes the master layer's content. (3) The chosen
 backup layer is deleted. Dragging a backup row onto a master row does the same.
 
-**FontCraft's rules** (our decisions where the handbook is silent):
+**GlyphCraft's rules** (our decisions where the handbook is silent):
 
 - `layers.list` orders rows by master in master order: the master layer, then that master's other
   layers in file order. Kinds: `master`, `backup` (no special attributes), `intermediate`,
@@ -191,7 +191,7 @@ normally add.
 the selection's bounding box, ignoring the origin. Path > Align Selection (Cmd+Shift+A) is a
 separate command that does respect the origin setting (see the path editing notes).
 
-**How FontCraft applies them (our design).**
+**How GlyphCraft applies them (our design).**
 
 - Every button is one affine map about the origin. A tool or the bounding box passes its own
   point as `origin` (`{mode: "reference", point: [x, y]}`) and runs the same command inside an
@@ -232,7 +232,7 @@ separate command that does respect the origin setting (see the path editing note
 Paths taking part in a subtraction are merged first so the outcome is stable. Union is the
 operation the Remove Overlap export option runs on every glyph.
 
-FontCraft's buttons pass the selected paths as `shapes`: a path counts as selected when it is
+GlyphCraft's buttons pass the selected paths as `shapes`: a path counts as selected when it is
 selected whole or any of its nodes or handles is. With none selected they pass no `shapes`, so
 the command takes every path; in Font View they pass the selected glyphs.
 
@@ -268,7 +268,7 @@ the command takes every path; in Font View they pass the selected glyphs.
    **Answered for M3 (our decision, 2026-10-09):** slant is a shear by the tangent of the angle
    about the origin. The rest of this question stays open.
    **Built in M3.24 (our decision, 2026-11-22), unconfirmed:** opposite buttons are exact for
-   every pair, through a remembered pre-state (see "How FontCraft applies them").
+   every pair, through a remembered pre-state (see "How GlyphCraft applies them").
    **Further choices made when building it (2026-10-10), unconfirmed:** Slant Up moves what lies
    right of the origin up, Slant Down moves it down. The metrics-point origin sits at half the
    advance width for every operation, not only mirroring. Opposite buttons are exact because

@@ -381,7 +381,7 @@ Headless: `hoi.setControlPoints`.
 
 ### 9.1 Evaluation
 
-`fontcraft_interp::hoi` evaluates the curves. Each curve sits in a node of the lower layer of a
+`glyphcraft_interp::hoi` evaluates the curves. Each curve sits in a node of the lower layer of a
 span along one axis. The upper layer is the next layer up along that axis with the same
 coordinates on the other axes. `s` is the fraction of the way from the lower layer (0) to the
 upper layer (1).
@@ -671,14 +671,14 @@ the check in the reference app that would settle it.
 16. STAT derivation from instance names: the algorithm, which axis value formats are written,
     how range bounds are chosen, treatment of names that combine several axes.
     **Oracles:** both reproduce the reference's output (fontc `glyphs2fontir/src/stat.rs`,
-    glyphsLib `builder/stat.py`); FontCraft ports fontc's.
+    glyphsLib `builder/stat.py`); GlyphCraft ports fontc's.
 17. Whether `Variable Font Origin` and `Virtual Master` may also sit on a variable font setting.
     **Guess:** font level only, as both oracles read them.
 18. Extrapolation limits: whether the reference clamps or warns, and how extrapolation behaves
     with more than two masters on an axis and with the Variable interpolation model.
     **Handbook and oracle differ:** the handbook extrapolates static instances; fontmake clamps.
     **Decided** (`docs/plans/M9.md` § 7, question 6 (a), decided by the orchestrator on the
-    owner's behalf): FontCraft extrapolates, and the difference from fontmake is in
+    owner's behalf): GlyphCraft extrapolates, and the difference from fontmake is in
     `40-compile.md` § 4a. With more masters, the variation model's outermost regions extend.
 19. Compare Fonts: whether identical rows are listed, how outline differences are shown, what
     Use Left/Right copies for a glyph row (outline only, or metrics and anchors too), undo scope

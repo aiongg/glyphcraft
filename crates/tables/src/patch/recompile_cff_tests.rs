@@ -1,8 +1,8 @@
 //! `recompile_cff` on CFF fonts built in code.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use fontcraft_cff::subr::{TableRewrite, rewrite_table};
-use fontcraft_cff::{Font, Glyph, Number, PathOp, PrivateDict};
+use glyphcraft_cff::subr::{TableRewrite, rewrite_table};
+use glyphcraft_cff::{Font, Glyph, Number, PathOp, PrivateDict};
 use read_fonts::ps::cff::CffFontRef;
 use read_fonts::ps::cs::CommandSink;
 use read_fonts::types::{Fixed, GlyphId};
@@ -91,7 +91,7 @@ fn font() -> SfntFont {
     for i in 0..40 {
         glyphs.push(Glyph { name: format!("g{i:02}"), advance: 700.0, path: shape.clone(), ..Glyph::default() });
     }
-    let built = fontcraft_cff::build(&Font {
+    let built = glyphcraft_cff::build(&Font {
         name: "Test".into(),
         private: PrivateDict { force_bold: Number::Int(1), ..PrivateDict::default() },
         glyphs,
@@ -125,8 +125,8 @@ fn recompile_cff_draws_seac_out_keeps_outlines_and_subroutinises() {
     assert_eq!(r.removed_keys, vec!["ForceBold"]);
     assert!(after.len() < before.len(), "repeated charstrings go into subroutines: {} → {}", before.len(), after.len());
     assert!(
-        fontcraft_cff::subr::charstrings_of_table(&after, false).unwrap().local_subrs.iter().any(|l| !l.is_empty())
-            || !fontcraft_cff::subr::charstrings_of_table(&after, false).unwrap().global_subrs.is_empty()
+        glyphcraft_cff::subr::charstrings_of_table(&after, false).unwrap().local_subrs.iter().any(|l| !l.is_empty())
+            || !glyphcraft_cff::subr::charstrings_of_table(&after, false).unwrap().global_subrs.is_empty()
     );
 
     let (old, new) = (drawn(&before), drawn(&after));

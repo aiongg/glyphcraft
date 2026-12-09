@@ -8,16 +8,16 @@
 //! A metric is addressed by its index or by a name: its own name, else its category (format
 //! spelling or readable label, any case); where several share a category, the one without a name
 //! and scope wins. A stem is addressed by its index or its name. Masters are addressed through
-//! [`fontcraft_fontinfo::target`].
+//! [`glyphcraft_fontinfo::target`].
 //!
 //! New documents made from glyph sets take the default metrics of their scripts
 //! ([`script_defaults`], `fontInfo.metrics.defaultsByScript`).
 
 use std::sync::Arc;
 
-use fontcraft_fontinfo::target::{self, TargetRef};
-use fontcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS};
-use fontcraft_model::{Font, MAX_NAME_LEN, Master, MetricDef, MetricValue, StemDef, metric};
+use glyphcraft_fontinfo::target::{self, TargetRef};
+use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS};
+use glyphcraft_model::{Font, MAX_NAME_LEN, Master, MetricDef, MetricValue, StemDef, metric};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -273,7 +273,7 @@ fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
     }
     for n in position.iter().chain(zone.iter()) {
         if !super::common::in_range(*n) {
-            return Err(p.bad(format!("{n} is beyond ±{}", fontcraft_model::MAX_COORDINATE)));
+            return Err(p.bad(format!("{n} is beyond ±{}", glyphcraft_model::MAX_COORDINATE)));
         }
     }
     let mut report = Vec::with_capacity(masters.len());
@@ -443,8 +443,8 @@ fn add_stem(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let mut values = vec![0.0; font.masters.len()];
     if let Some(given) = p.opt_object("values")? {
-        if given.len() > fontcraft_fontinfo::MAX_MASTERS {
-            return Err(p.bad(format!("`values` names more than {} masters", fontcraft_fontinfo::MAX_MASTERS)));
+        if given.len() > glyphcraft_fontinfo::MAX_MASTERS {
+            return Err(p.bad(format!("`values` names more than {} masters", glyphcraft_fontinfo::MAX_MASTERS)));
         }
         for (key, value) in given {
             let i = target::master(font, &TargetRef::Key(key.clone())).map_err(|e| p.bad(format!("`values`: {e}")))?;
@@ -663,7 +663,7 @@ fn opt_scope(p: &Params) -> Result<Option<String>> {
     if text.is_empty() {
         return Ok(None);
     }
-    fontcraft_glyphquery::parse_predicate(text).map_err(|e| p.bad(format!("`scope`: {e}")))?;
+    glyphcraft_glyphquery::parse_predicate(text).map_err(|e| p.bad(format!("`scope`: {e}")))?;
     Ok(Some(text.to_string()))
 }
 

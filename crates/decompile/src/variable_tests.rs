@@ -1,7 +1,7 @@
 use crate::decompile;
-use fontcraft_compile::{Options, compile_ttf};
-use fontcraft_geom::Shape as _;
-use fontcraft_model::{Component, Font, Path, Shape, Transform};
+use glyphcraft_compile::{Options, compile_ttf};
+use glyphcraft_geom::Shape as _;
+use glyphcraft_model::{Component, Font, Path, Shape, Transform};
 use skrifa::MetadataProvider;
 use skrifa::outline::DrawSettings;
 use skrifa::prelude::{LocationRef, Size};
@@ -17,7 +17,7 @@ use write_fonts::types::{Fixed, NameId, Tag};
 use super::*;
 
 /// A, B: rectangles; C: A as a component, 50 units to the right.
-fn source() -> (Font, fontcraft_compile::Compiled) {
+fn source() -> (Font, glyphcraft_compile::Compiled) {
     let mut f = Font::new("Var Test");
     for name in ["A", "B"] {
         let mut g = f.glyph_mut(name).unwrap();
@@ -142,7 +142,7 @@ fn variable_font() -> Vec<u8> {
 }
 
 /// The bounds skrifa draws a glyph with at `coords`, and its advance there.
-fn drawn(bytes: &[u8], gid: u32, coords: &[F2Dot14]) -> (Option<fontcraft_geom::Rect>, f64) {
+fn drawn(bytes: &[u8], gid: u32, coords: &[F2Dot14]) -> (Option<glyphcraft_geom::Rect>, f64) {
     let font = FontRef::new(bytes).unwrap();
     let id = GlyphId::new(gid);
     let mut pen = crate::CubicPen::default();
@@ -154,7 +154,7 @@ fn drawn(bytes: &[u8], gid: u32, coords: &[F2Dot14]) -> (Option<fontcraft_geom::
     (bounds, f64::from(advance).round())
 }
 
-fn assert_near(a: Option<fontcraft_geom::Rect>, b: Option<fontcraft_geom::Rect>, what: &str) {
+fn assert_near(a: Option<glyphcraft_geom::Rect>, b: Option<glyphcraft_geom::Rect>, what: &str) {
     match (a, b) {
         (None, None) => {}
         (Some(a), Some(b)) => {
@@ -165,7 +165,7 @@ fn assert_near(a: Option<fontcraft_geom::Rect>, b: Option<fontcraft_geom::Rect>,
     }
 }
 
-fn bounds_of(b: fontcraft_geom::BezPath) -> Option<fontcraft_geom::Rect> {
+fn bounds_of(b: glyphcraft_geom::BezPath) -> Option<glyphcraft_geom::Rect> {
     (!b.elements().is_empty()).then(|| b.bounding_box())
 }
 
@@ -187,12 +187,12 @@ fn a_variable_font_opens_into_masters_and_intermediate_layers() {
     assert_eq!(axis.ordering, Some(0));
 
     // The avar map as the Axis Mappings parameter: user 550 sits at design 625.
-    assert_eq!(fontcraft_model::axes::mapping_parameter(&f, "wght"), Some(vec![(300.0, 300.0), (400.0, 400.0), (550.0, 625.0), (700.0, 700.0)]));
+    assert_eq!(glyphcraft_model::axes::mapping_parameter(&f, "wght"), Some(vec![(300.0, 300.0), (400.0, 400.0), (550.0, 625.0), (700.0, 700.0)]));
 
     // The default master first and named as the origin, then one master per axis end.
     let masters: Vec<_> = f.masters.iter().map(|m| (m.id.as_str(), m.name.as_str(), m.location.clone())).collect();
     assert_eq!(masters, vec![("m01", "Regular", vec![400.0]), ("m02", "Light", vec![300.0]), ("m03", "Bold", vec![700.0])]);
-    assert_eq!(f.info.params.get(fontcraft_model::axes::ORIGIN).and_then(Value::as_str), Some("m01"));
+    assert_eq!(f.info.params.get(glyphcraft_model::axes::ORIGIN).and_then(Value::as_str), Some("m01"));
     let instances: Vec<_> = f.instances.iter().map(|i| (i.name.as_str(), i.location.clone())).collect();
     assert_eq!(instances, vec![("Light", vec![300.0]), ("Regular", vec![400.0]), ("Medium", vec![625.0]), ("Bold", vec![700.0])]);
 
@@ -269,7 +269,7 @@ fn a_static_font_opens_as_the_static_reader_opens_it() {
 fn a_reopened_variable_font_compiles_to_the_same_outlines_and_advances() {
     let bytes = variable_font();
     let opened = decompile(&bytes, None).unwrap().font;
-    let again = fontcraft_compile::var::compile_variable(&opened, None, &Options::default(), &Default::default()).unwrap().compiled;
+    let again = glyphcraft_compile::var::compile_variable(&opened, None, &Options::default(), &Default::default()).unwrap().compiled;
     let one = FontRef::new(&bytes).unwrap();
     let two = FontRef::new(&again.bytes).unwrap();
     let names_one: Vec<String> =

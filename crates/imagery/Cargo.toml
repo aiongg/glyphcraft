@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-imagery"
-description = "FontCraft image decoding: format and size sniffing, PNG, JPEG and TIFF decoding within limits, PNG encoding (standalone)"
+name = "glyphcraft-imagery"
+description = "GlyphCraft image decoding: format and size sniffing, PNG, JPEG and TIFF decoding within limits, PNG encoding (standalone)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

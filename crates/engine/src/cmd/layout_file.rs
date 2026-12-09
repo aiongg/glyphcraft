@@ -48,11 +48,11 @@ fn normalize(_: &mut Session, p: &Value) -> Result<Value> {
     };
     let mut location = Vec::new();
     if let Some(axes) = p.opt_object("location")? {
-        if axes.len() > fontcraft_tables::limits::MAX_AXES {
-            return Err(p.bad(format!("`location` names more than {} axes", fontcraft_tables::limits::MAX_AXES)));
+        if axes.len() > glyphcraft_tables::limits::MAX_AXES {
+            return Err(p.bad(format!("`location` names more than {} axes", glyphcraft_tables::limits::MAX_AXES)));
         }
         for (axis, value) in axes {
-            let tag = fontcraft_tables::sfnt::parse_tag(axis)?;
+            let tag = glyphcraft_tables::sfnt::parse_tag(axis)?;
             let value = value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| p.bad(format!("`location.{axis}` must be a number")))?;
             location.push((tag, value));
         }
@@ -71,9 +71,9 @@ fn normalize(_: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::String(name)) => face_by_name(&p, &input.bytes, name)?,
         Some(v) => v.as_u64().and_then(|f| u32::try_from(f).ok()).ok_or_else(|| p.bad("`face` must be a face number or a face name"))?,
     };
-    let font = fontcraft_tables::read(&input.bytes, face)?;
-    let options = fontcraft_tables::normalize::NormalizeOptions { tables, location };
-    let text = fontcraft_tables::normalize::normalize(&font, &options)?;
+    let font = glyphcraft_tables::read(&input.bytes, face)?;
+    let options = glyphcraft_tables::normalize::NormalizeOptions { tables, location };
+    let text = glyphcraft_tables::normalize::normalize(&font, &options)?;
     match output {
         None => Ok(json!({ "text": text })),
         Some(out) => {
@@ -94,9 +94,9 @@ fn face_by_name(p: &Params<'_>, bytes: &[u8], name: &str) -> Result<u32> {
         return Err(p.bad(format!("`face` is longer than {MAX_FACE_NAME} characters")));
     }
     use skrifa::raw::{FontData, FontRead};
-    let count = fontcraft_tables::sfnt::face_count(bytes)?;
+    let count = glyphcraft_tables::sfnt::face_count(bytes)?;
     for face in 0..count {
-        let font = fontcraft_tables::read(bytes, face)?;
+        let font = glyphcraft_tables::read(bytes, face)?;
         let Some(table) = font.get(*b"name") else { continue };
         let Ok(names) = skrifa::raw::tables::name::Name::read(FontData::new(table)) else { continue };
         let data = names.string_data();
@@ -145,9 +145,9 @@ mod m12_12 {
     use super::super::file_io::{OutputRequest, output_path, read_input, write_output};
     use crate::params::Params;
     use crate::{Result, Session};
-    use fontcraft_tables::fea_write::{DecompileOptions, decompile_report};
-    use fontcraft_tables::features::{FeatureEntry, list_features as list, lookup_kinds};
-    use fontcraft_tables::sfnt::{SfntFont, Tag, parse_tag, tag_str};
+    use glyphcraft_tables::fea_write::{DecompileOptions, decompile_report};
+    use glyphcraft_tables::features::{FeatureEntry, list_features as list, lookup_kinds};
+    use glyphcraft_tables::sfnt::{SfntFont, Tag, parse_tag, tag_str};
 
     fn tag_text(t: Tag) -> String {
         tag_str(t).trim_end().to_string()
@@ -165,7 +165,7 @@ mod m12_12 {
             Some(Value::String(name)) => super::face_by_name(p, &input.bytes, name)?,
             _ => p.opt_int("face", 0, i64::from(u32::MAX))?.and_then(|f| u32::try_from(f).ok()).unwrap_or(0),
         };
-        let font = fontcraft_tables::read(&input.bytes, face)?;
+        let font = glyphcraft_tables::read(&input.bytes, face)?;
         Ok((path.to_string(), font))
     }
 
@@ -268,7 +268,7 @@ mod m12_12 {
                     p.opt_str("goadb")?.ok_or_else(|| p.bad("`names: \"source\"` needs `goadb`, the file that maps final names to source names"))?;
                 let bytes = read_input(Path::new(goadb))?.bytes;
                 let text = String::from_utf8(bytes).map_err(|_| p.bad(format!("{goadb} is not UTF-8 text")))?;
-                for entry in fontcraft_tables::goadb::parse(&text)?.entries {
+                for entry in glyphcraft_tables::goadb::parse(&text)?.entries {
                     options.rename.insert(entry.final_name, entry.source_name);
                 }
             }

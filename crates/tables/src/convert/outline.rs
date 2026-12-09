@@ -12,9 +12,9 @@
 
 use std::collections::HashMap;
 
-use fontcraft_geom::cu2qu_multi::curves_to_quadratic;
-use fontcraft_geom::qu2cu::{Curve, quadratic_to_curves};
-use fontcraft_geom::{BezPath, CubicBez, Point, Shape as _};
+use glyphcraft_geom::cu2qu_multi::curves_to_quadratic;
+use glyphcraft_geom::qu2cu::{Curve, quadratic_to_curves};
+use glyphcraft_geom::{BezPath, CubicBez, Point, Shape as _};
 use read_fonts::ps::cff::CffFontRef;
 use read_fonts::tables::glyf::{Anchor, CompositeGlyphFlags, Glyf, Glyph};
 use read_fonts::tables::loca::{Loca, LocaGlyph};
@@ -598,8 +598,8 @@ fn pt(p: P) -> Point {
 }
 
 /// The drawing steps of cubic contours for the CFF writer: the implied closing line left out.
-pub(crate) fn path_ops(contours: &[Contour]) -> Result<Vec<fontcraft_cff::PathOp>> {
-    use fontcraft_cff::PathOp;
+pub(crate) fn path_ops(contours: &[Contour]) -> Result<Vec<glyphcraft_cff::PathOp>> {
+    use glyphcraft_cff::PathOp;
     let mut ops = Vec::new();
     for c in contours {
         ops.push(PathOp::MoveTo(c.start));

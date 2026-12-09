@@ -21,7 +21,7 @@ turned into compiler input.
 Stored data (per font): ordered lists of prefixes, classes and features. Each entry has a name
 (features: a tag), code, an automatic flag and notes; ss01-ss20 also carry localised names.
 
-FontCraft builds one standard feature file per export target. The steps below are our design
+GlyphCraft builds one standard feature file per export target. The steps below are our design
 (`featureEditor.afdkoSyntax`, `token.expansionTiming`); the reference documents only the results.
 
 1. Pick the target: a static instance, the variable font, or a master for the Edit View preview.
@@ -129,7 +129,7 @@ AND/OR without parentheses, and refuses NOT and parentheses altogether.
   `anchors.<name>.x` / `anchors.<name>.y` (`token.glyphProperty.*`).
 - Arithmetic as above: `${comma:RSB*3}`.
 - Read from the glyph's layer for the target master or the interpolated instance
-  (`token.glyphProperty.layerChoice`, inferred). For the variable font FontCraft emits a variable
+  (`token.glyphProperty.layerChoice`, inferred). For the variable font GlyphCraft emits a variable
   value built from the master layers.
 - Missing glyph, missing anchor or unknown property: compile error at the token (inferred).
 
@@ -159,16 +159,16 @@ Attributes named in the handbook:
 | `layer.anchors.<name>.x/.y`, `layer.maxX` | number | `layer.anchors.center.y > 250` | `token.predicate.keyPaths` |
 
 The reference evaluates predicates against its object model, so more attributes exist than the
-handbook lists. FontCraft implements the table above first and reports any other attribute as an
+handbook lists. GlyphCraft implements the table above first and reports any other attribute as an
 error naming the attribute.
 
 Compiler support: fea-rs evaluates only `name` predicates with string operators
-(`token.predicate.compilerSupport`). FontCraft therefore expands every predicate itself in step 4
+(`token.predicate.compilerSupport`). GlyphCraft therefore expands every predicate itself in step 4
 and never passes `$[...]` through.
 
 ## 4. Syntax extensions
 
-The reference accepts these additions to the AFDKO language. "Lowering" is what FontCraft emits.
+The reference accepts these additions to the AFDKO language. "Lowering" is what GlyphCraft emits.
 
 | Extension | Meaning | Lowering | fea-rs accepts as is | Rows |
 |---|---|---|---|---|
@@ -196,7 +196,7 @@ substitution in chaining rules, which fea-rs supports (`contextual_gsub2` tests)
 - The directives stand on their own lines. Only the symbol VARIABLE is documented; no `#else`,
   no nesting (`featureCode.ifdefOtherSymbols`).
 - Because `#` starts a comment in standard syntax, a tool that does not know the directives sees
-  both branches. FontCraft always resolves them before compiling.
+  both branches. GlyphCraft always resolves them before compiling.
 
 ### `condition`
 
@@ -215,7 +215,7 @@ sub yen by yen.heavynarrow;
 - Lowering (`featureCode.conditionLowering`): one `conditionset` per distinct condition and a
   `variation <feature tag> <set> { rules } <feature tag>;` block. Both are fea-rs / feaLib syntax,
   not part of AFDKO spec 1.27 (`fea.var.conditionset`, `fea.var.variation`).
-- Scope and coordinate scale are not in the handbook. FontCraft follows glyphsLib's converter
+- Scope and coordinate scale are not in the handbook. GlyphCraft follows glyphsLib's converter
   (`featureCode.conditionScope`): a condition covers the rules after it up to the next
   `condition`, a bare `condition;` or the end of the feature block; it must stand in a feature
   block, outside any lookup block; its limits are internal coordinates, mapped to external ones,
@@ -239,7 +239,7 @@ pos @Figure period' <12 0 24 0 (wght:700) 18 0 36 0 (wght:300 opsz:10) 6 0 12 0>
   assumes without one before relying on it.
 - Static instance: interpolate to plain numbers, with the variation model the variable font uses
   at that location.
-- Compiled (M9.12) by fea-rs with `fontcraft_features::var_info::VariableFeatures` as its
+- Compiled (M9.12) by fea-rs with `glyphcraft_features::var_info::VariableFeatures` as its
   variation info: axes in user coordinates with their maps, so a scalar's or condition set's
   user values normalise through the axis mapping; values over the masters' locations resolve
   through the variable layout's model, so they share one `GDEF` variation store and one rounding
@@ -385,7 +385,7 @@ against the reference's output.
 
 Automatic classes: the handbook names `All` and uses `@Uppercase` in an example; the full list is
 an open question (`autoClass.general`). The corpus has `Uppercase`, `Lowercase`, `AllLetters` and
-`All`, one glyph name per line in glyph order; FontCraft writes those four.
+`All`, one glyph name per line in glyph order; GlyphCraft writes those four.
 
 Languagesystems prefix (`autoFeature.languageSystems`): `languagesystem DFLT dflt;`, then for each
 script the `locl` code names, a blank line, the script's `dflt` line and one line per language,
@@ -416,7 +416,7 @@ last, from the merged list. The measure against the reference's stored code is
 | number value name | master | that master's number value |
 | `glyph:path`, e.g. `space:width` | font, master or instance | layer property of the glyph, as in section 3 |
 
-The reference resolves key paths through its scripting API. FontCraft defines its own list of
+The reference resolves key paths through its scripting API. GlyphCraft defines its own list of
 paths (family name, style name, full name, version, designer and the other Font Info fields) and
 reports unknown paths; fields that accept tokens are listed in `fontInfo.general.textTokens`.
 
@@ -442,10 +442,10 @@ Engine: Rust `regex`; `\N` in replacements is rewritten to `${N}` (`regex.engine
 ## 11. URL scheme
 
 The reference registers a generic and a version-specific scheme with one documented action, `show`.
-FontCraft proposal (`url.*`, all inferred):
+GlyphCraft proposal (`url.*`, all inferred):
 
 ```
-fontcraft://show/?path=/abs/One.fontcraft&glyph=A&layer=<id>&layer=<id>&glyph=B
+glyphcraft://show/?path=/abs/One.glyphcraft&glyph=A&layer=<id>&layer=<id>&glyph=B
                  &path=/abs/Two.glyphs&glyph=Gbreve&production=uni01F4
 ```
 
@@ -464,7 +464,7 @@ fontcraft://show/?path=/abs/One.fontcraft&glyph=A&layer=<id>&layer=<id>&glyph=B
   `font.features.insertSnippet`).
 - User files: `FeatureSnippets<NAME>.plist` in the snippet folder (`font.features.showSnippetFolder`);
   content is an array of dictionaries with `title` and `code` (`snippet.fileNaming`,
-  `snippet.fileFormat`). FontCraft also reads the same structure as TOML (`snippet.nativeFormat`).
+  `snippet.fileFormat`). GlyphCraft also reads the same structure as TOML (`snippet.nativeFormat`).
 - Insertion at the caret, replacing the selection (`snippet.insertion`, inferred).
 
 ## 13. The feature-file language in brief
@@ -510,7 +510,7 @@ specification v1.27.
 ### Compliance checklist
 
 177 constructs. fea-rs status from its sources and tests: 155 yes, 6 partial, 5 no,
-11 unknown. Tick a box when FontCraft has a passing test for the construct.
+11 unknown. Tick a box when GlyphCraft has a passing test for the construct.
 
 **Lexical structure**
 
@@ -726,7 +726,7 @@ specification v1.27.
 
 | Row | fea-rs | Detail |
 |---|---|---|
-| `fea.gsub8.null` | no | rsub_null is an expected parse error, as in feaLib; FontCraft's message says why |
+| `fea.gsub8.null` | no | rsub_null is an expected parse error, as in feaLib; GlyphCraft's message says why |
 | `fea.table.base.minMax` | partial | the extents are written, the per-feature ones dropped |
 | `fea.table.gdef.ligatureCaretByDev` | no | the statement is parsed and discarded |
 | `fea.table.hhea` | partial | CaretOffset, Ascender, Descender and LineGap only; the caret slope keywords are not in its grammar |
@@ -738,13 +738,13 @@ specification v1.27.
 | `fea.var.locationDef` | no | keyword not present |
 | `fea.var.tableValues` | partial | parsed; the validator rejects variable metrics in several table blocks as not yet supported |
 
-FontCraft compiles what the table lists from `fea.table.*` down to `fea.legacy.except`:
+GlyphCraft compiles what the table lists from `fea.table.*` down to `fea.legacy.except`:
 `crates/fea/src/lift.rs` takes those statements out of the code before fea-rs parses it (keeping
 message positions) and applies them to what fea-rs builds, and `base.rs` adds the per-feature
 extents of `BASE`. Measured against makeotf (the caret slope, `OS/2` and `except` statements) and
 feaLib (`MinMax` extents); `LigatureCaretByDev` and per-feature extents exist in neither.
 
-Glyphs extensions fea-rs lacks, to be handled by FontCraft's lowering step or contributed
+Glyphs extensions fea-rs lacks, to be handled by GlyphCraft's lowering step or contributed
 upstream: `delete`, `standalone`, optional lookup end name, empty `lookupflag;`, `#ifdef`,
 `condition`, the `(axis:coord) value` positioning form, glyph property tokens, and predicates
 beyond `name`.
@@ -783,9 +783,9 @@ Tokens
    comparators `==` `=` `!=` `<>` `<` `<=` `=<` `>` `>=` `=>` `beginswith` `contains` `endswith`
    `like` `matches` `in` `between`, keywords in any case, `AND`/`&&`, `OR`/`||`, `NOT`/`!`, values
    in double or single quotes, `true`/`yes`/`false`/`no`, integers, bare words. glyphsLib reads
-   AND and OR right to left without precedence; FontCraft uses NOT before AND before OR with
+   AND and OR right to left without precedence; GlyphCraft uses NOT before AND before OR with
    parentheses, as the documented predicate format does. Attributes: glyphsLib accepts about 60
-   glyph properties; FontCraft implements the handbook's table plus `production`,
+   glyph properties; GlyphCraft implements the handbook's table plus `production`,
    `leftKerningGroup`, `rightKerningGroup`, `leftMetricsKey`, `rightMetricsKey`, `unicode`,
    `subCategory`, `export`, `hasComponents`, `hasCorners`, `isSmartGlyph`, and reports others
    by name.
@@ -798,7 +798,7 @@ Tokens
    zero is a compile error at the token.
 9. May a number-value expression contain a second number value, and may it start with a literal?
    **Answered from glyphsLib and fea-rs:** both accept further number values and literals anywhere
-   in the expression; glyphsLib also accepts parentheses, which FontCraft accepts too.
+   in the expression; glyphsLib also accepts parentheses, which GlyphCraft accepts too.
 10. How do number and glyph property tokens behave in a variable export: variable values, or the
     value of the default master?
    **M9.** fea-rs resolves `$name` to a variable value through its variation-info interface;
@@ -859,6 +859,6 @@ Language
 25. fea-rs rows marked unknown in the checklist need a test each before they are relied on.
    **Planned:** M8.2 adds one test per such row through the wrapper.
 26. AFDKO v1.27 variable syntax (units required, `locationDef`, per-location records) and the
-    fea-rs/feaLib syntax differ; decide which FontCraft writes and whether it reads both.
-   **Answered (open decision D5):** FontCraft writes what fea-rs accepts (the feaLib form) when it
+    fea-rs/feaLib syntax differ; decide which GlyphCraft writes and whether it reads both.
+   **Answered (open decision D5):** GlyphCraft writes what fea-rs accepts (the feaLib form) when it
     lowers the reference's variable syntax, and reads AFDKO's form where fea-rs does; built in M9.

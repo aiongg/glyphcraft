@@ -1,4 +1,4 @@
-//! `font.optimize` (M12.26; `fontcraft_tables::optimize`).
+//! `font.optimize` (M12.26; `glyphcraft_tables::optimize`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web. A WOFF, WOFF2 or collection input is written back
@@ -8,18 +8,18 @@
 //! delta optimisation, the `GDEF` variation store and `COLR` layer reuse. Naming steps runs only
 //! those. GPOS compaction runs only when a level above 0 is given, and implied on-curve points
 //! are dropped only when named, as in the reference tools. `charstrings` rewrites CFF and CFF2
-//! charstrings in the short or the general operator forms (`fontcraft_cff::write_options`), and
+//! charstrings in the short or the general operator forms (`glyphcraft_cff::write_options`), and
 //! the speed preset ([`OptimizeOptions::speed`]) expands subroutines and writes every `gvar`
 //! delta.
 
 use std::path::PathBuf;
 
-use fontcraft_tables::convert::CharstringForm;
-use fontcraft_tables::optimize::gpos::MAX_LEVEL;
-use fontcraft_tables::optimize::varstore::MAX_QUANTUM;
-use fontcraft_tables::optimize::{DeltaMode, OptimizeOptions, optimize};
-use fontcraft_tables::sfnt::tag_str;
-use fontcraft_tables::{SfntFont, TableOrder};
+use glyphcraft_tables::convert::CharstringForm;
+use glyphcraft_tables::optimize::gpos::MAX_LEVEL;
+use glyphcraft_tables::optimize::varstore::MAX_QUANTUM;
+use glyphcraft_tables::optimize::{DeltaMode, OptimizeOptions, optimize};
+use glyphcraft_tables::sfnt::tag_str;
+use glyphcraft_tables::{SfntFont, TableOrder};
 use serde_json::{Value, json};
 
 use super::file_io::{self, OutputRequest};
@@ -189,7 +189,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
     use super::*;
-    use fontcraft_model::{Font, Path, Shape};
+    use glyphcraft_model::{Font, Path, Shape};
 
     /// A CFF font whose capitals are the same two bars, compiled without subroutines.
     fn plain_otf() -> Vec<u8> {
@@ -200,8 +200,8 @@ mod tests {
                 f.glyph_mut(&name).unwrap().layers[0].shapes.push(Shape::Path(Path::rect(x0, 0.0, x1, 700.0)));
             }
         }
-        let options = fontcraft_compile::Options { subroutinize: Some(false), ..fontcraft_compile::Options::default() };
-        fontcraft_compile::compile(&f, &f.default_target().unwrap(), fontcraft_compile::Flavour::Cff, &options).unwrap().bytes
+        let options = glyphcraft_compile::Options { subroutinize: Some(false), ..glyphcraft_compile::Options::default() };
+        glyphcraft_compile::compile(&f, &f.default_target().unwrap(), glyphcraft_compile::Flavour::Cff, &options).unwrap().bytes
     }
 
     /// The `CFF ` table's size before and after, from a result.
@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn font_optimize_subroutinises_a_cff_font_and_leaves_the_input() {
-        let dir = std::env::temp_dir().join(format!("fontcraft-optimize-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("glyphcraft-optimize-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let input = dir.join("A.otf");
         let original = plain_otf();
@@ -274,11 +274,11 @@ mod tests {
 
     #[test]
     fn font_optimize_in_place_keeps_the_container() {
-        use fontcraft_tables::collection::{PackOptions, pack, unpack};
-        let dir = std::env::temp_dir().join(format!("fontcraft-optimize-wrap-{}", std::process::id()));
+        use glyphcraft_tables::collection::{PackOptions, pack, unpack};
+        let dir = std::env::temp_dir().join(format!("glyphcraft-optimize-wrap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let otf = plain_otf();
-        let member = fontcraft_tables::read(&otf, 0).unwrap();
+        let member = glyphcraft_tables::read(&otf, 0).unwrap();
         let mut session = Session::new();
 
         // Optimising one member of a collection in place keeps the other.
@@ -294,7 +294,7 @@ mod tests {
 
         // A WOFF stays a WOFF, in place and under its default name.
         let woff = dir.join("A.woff");
-        std::fs::write(&woff, fontcraft_container::woff::encode(&otf, &fontcraft_container::Extras::default()).unwrap()).unwrap();
+        std::fs::write(&woff, glyphcraft_container::woff::encode(&otf, &glyphcraft_container::Extras::default()).unwrap()).unwrap();
         let derived = session.execute("font.optimize", &json!({"font": woff.display().to_string()})).unwrap();
         let out = dir.join("A.optimized.woff");
         assert_eq!(derived["output"], json!(out.display().to_string()));

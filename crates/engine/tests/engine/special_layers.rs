@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use fontcraft_engine::interp::instance::interpolate_layer;
-use fontcraft_engine::interp::{AlternateSet, Designspace, GlyphSources, InterpOptions, Location, RangeSet};
-use fontcraft_engine::model::corner::{CornerHint, corner_hint};
-use fontcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
-use fontcraft_engine::{EngineError, Session};
+use glyphcraft_engine::interp::instance::interpolate_layer;
+use glyphcraft_engine::interp::{AlternateSet, Designspace, GlyphSources, InterpOptions, Location, RangeSet};
+use glyphcraft_engine::model::corner::{CornerHint, corner_hint};
+use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -329,8 +329,8 @@ fn glyph_set_shape_order_and_swap_shapes() {
 /// the second path follows it to the front as path 0.
 #[test]
 fn glyph_set_shape_order_moves_stem_hints_by_path_index() {
-    use fontcraft_engine::model::Component;
-    use fontcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+    use glyphcraft_engine::model::Component;
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
     let mut s = session(&[("m", 400.0)], vec![layer("m", "m", vec![rect(0.0, 10.0), rect(200.0, 30.0)])]);
     run(&mut s, "glyph.newGlyph", json!({"name": "dot"}));
     let node = |path, n| Edge::Node(NodeRef::new(path, n));

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 
-use fontcraft_model::{Font, Glyph, Kerning, Master, side_group};
+use glyphcraft_model::{Font, Glyph, Kerning, Master, side_group};
 
 use super::sides::{GroupSide, Side, facing};
 use super::{Direction, Position};

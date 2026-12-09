@@ -7,9 +7,9 @@
 
 use std::path::PathBuf;
 
-use fontcraft_engine::find_command;
-use fontcraft_engine::macros::Macro;
-use fontcraft_plugins::Manifest;
+use glyphcraft_engine::find_command;
+use glyphcraft_engine::macros::Macro;
+use glyphcraft_plugins::Manifest;
 
 fn repo_file(path: &str) -> String {
     let full = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join(path);
@@ -40,12 +40,12 @@ fn porting_guide_names_only_registered_commands() {
 #[test]
 fn macro_examples_in_the_docs_are_valid_macros() {
     // Steps resolve against the installed command tables; no session installs them here.
-    fontcraft_engine::cmd::install().unwrap();
+    glyphcraft_engine::cmd::install().unwrap();
     let mut examples = 0;
     for doc in ["docs/macros.md", "docs/porting.md"] {
         let text = repo_file(doc);
         for block in text.split("```json\n").skip(1).filter_map(|b| b.split("\n```").next()) {
-            if !block.contains("\"fontcraft.macro\"") {
+            if !block.contains("\"glyphcraft.macro\"") {
                 continue;
             }
             let parsed = Macro::parse(block.as_bytes()).unwrap_or_else(|e| panic!("{doc}: {e}\n{block}"));

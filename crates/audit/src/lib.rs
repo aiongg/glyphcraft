@@ -1,4 +1,4 @@
-//! FontCraft font audit (L2): the check registry and the checks.
+//! GlyphCraft font audit (L2): the check registry and the checks.
 //!
 //! A check is a pure function from a target to a list of [`Finding`]s. Its [`CheckScope`] says
 //! which target: one layer ([`audit_layer`]), every master of a glyph ([`audit_glyph`]), the
@@ -35,8 +35,8 @@ pub mod services;
 
 use std::collections::BTreeMap;
 
-use fontcraft_geom::{Point, Rect};
-use fontcraft_model::{Font, Glyph, Layer, Master, NodeKind, Shape};
+use glyphcraft_geom::{Point, Rect};
+use glyphcraft_model::{Font, Glyph, Layer, Master, NodeKind, Shape};
 use serde::Serialize;
 
 pub use checks::compat::structural_report;

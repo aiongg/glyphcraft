@@ -13,18 +13,18 @@
 //! | the components' locks and smart-component values | `com.schriftgestaltung.componentsLocked`, `…componentsSmartComponentValues`: one entry per component |
 //! | a node's user data, higher-order interpolation data (`hoi`) and other keys of its attribute dictionary | `com.schriftgestaltung.Glyphs.nodeUserData.<path>.<node>` (indices as the `.glyphs` format counts them: paths only, a closed path's start node last) |
 //! | an anchor's user data | `public.objectLibs`, under the anchor's identifier |
-//! | a path's lock and drawing attributes | FontCraft's `com.fontcraft.pathAttributes` ([`crate::pathkeys`]); glyphsLib keeps none |
+//! | a path's lock and drawing attributes | GlyphCraft's `com.glyphcraft.pathAttributes` ([`crate::pathkeys`]); glyphsLib keeps none |
 //!
 //! glyphsLib writes `shapeOrder` whenever a layer has both kinds of shape, so it follows the
 //! defaults rule of [`crate::libkeys`]. A smart component stays a component, with its values in
 //! `componentsSmartComponentValues` (glyphsLib draws it as outlines; the engine does that first,
-//! with `fontcraft_model::smart`, when asked). An anchor with user data and
+//! with `glyphcraft_model::smart`, when asked). An anchor with user data and
 //! no identifier gets one derived from the glyph's name and the anchor's name and position in the
 //! layer, so that saving twice writes the same file (glyphsLib makes a random one); reading takes
 //! that identifier off again.
 
-use fontcraft_model::{Alignment, Anchor, Family, Hoi, Node, NodeInfo, Rare, Shape, SmartValue, UserData};
-use fontcraft_plist::{Dict, Num, Value};
+use glyphcraft_model::{Alignment, Anchor, Family, Hoi, Node, NodeInfo, Rare, Shape, SmartValue, UserData};
+use glyphcraft_plist::{Dict, Num, Value};
 
 use crate::glyphkeys::{Glif, Written, array, coordinate, dict, int, number, string};
 use crate::libkeys::sorted_keys;
@@ -125,7 +125,7 @@ pub(crate) fn derived_id(glyph: &str, index: usize, name: &str) -> String {
 /// Adds the shape keys of one GLIF to `w`.
 pub(crate) fn entries(c: &Glif<'_>, w: &mut Written) {
     let l = c.layer;
-    let comps: Vec<&fontcraft_model::Component> = l.shapes.iter().filter_map(|s| if let Shape::Component(x) = s { Some(x) } else { None }).collect();
+    let comps: Vec<&glyphcraft_model::Component> = l.shapes.iter().filter_map(|s| if let Shape::Component(x) = s { Some(x) } else { None }).collect();
     if !c.background {
         let paths = l.shapes.iter().filter(|s| matches!(s, Shape::Path(_))).count();
         let raw = l.shapes.iter().any(|s| matches!(s, Shape::Raw(_)));
@@ -217,7 +217,7 @@ pub(crate) struct Typed {
 }
 
 /// Types the shape keys of a layer's user data, but those `skip` names.
-pub(crate) fn apply(glyph: &str, l: &mut fontcraft_model::Layer, skip: &dyn Fn(&str) -> bool) -> Typed {
+pub(crate) fn apply(glyph: &str, l: &mut glyphcraft_model::Layer, skip: &dyn Fn(&str) -> bool) -> Typed {
     let mut out = Typed::default();
     let data = l.info.user_data.0.clone();
     for (k, v) in &data.entries {
@@ -255,7 +255,7 @@ pub(crate) fn apply(glyph: &str, l: &mut fontcraft_model::Layer, skip: &dyn Fn(&
 /// Types the node and anchor keys of a background's lib, but those `skip` names. A background's
 /// keys are typed all or none ([`crate::glyphkeys`]), so object libs with entries for other
 /// objects stay as they are.
-pub(crate) fn apply_background(glyph: &str, b: &mut fontcraft_model::Background, lib: &Dict, skip: &dyn Fn(&str) -> bool) -> Vec<String> {
+pub(crate) fn apply_background(glyph: &str, b: &mut glyphcraft_model::Background, lib: &Dict, skip: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut out = Vec::new();
     for (k, v) in &lib.entries {
         let k = k.as_str();
@@ -318,7 +318,7 @@ fn shape_order(shapes: &mut Vec<Shape>, v: &Value) -> bool {
     true
 }
 
-fn components_mut(shapes: &mut [Shape]) -> Vec<&mut fontcraft_model::Component> {
+fn components_mut(shapes: &mut [Shape]) -> Vec<&mut glyphcraft_model::Component> {
     shapes.iter_mut().filter_map(|s| if let Shape::Component(c) = s { Some(c) } else { None }).collect()
 }
 
@@ -391,7 +391,7 @@ fn components_smart(shapes: &mut [Shape], v: &Value) -> bool {
     let mut all: Vec<Vec<SmartValue>> = Vec::new();
     for e in &items.items {
         let Some(d) = e.as_dict() else { return false };
-        if d.len() > fontcraft_model::MAX_PART_PROPERTIES {
+        if d.len() > glyphcraft_model::MAX_PART_PROPERTIES {
             return false;
         }
         let values: Option<Vec<SmartValue>> =
@@ -468,7 +468,7 @@ fn anchor_libs(glyph: &str, anchors: &mut [Anchor], v: &Value) -> Option<Dict> {
 /// Whether a layer's anchors have user data its GLIF cannot keep: in a UFO 2 (GLIF format 1) an
 /// anchor has no identifier to keep it under, and a lib whose `public.objectLibs` is not a
 /// dictionary has no place for it.
-pub(crate) fn anchor_data_lost(l: &fontcraft_model::Layer, ufo2: bool) -> bool {
+pub(crate) fn anchor_data_lost(l: &glyphcraft_model::Layer, ufo2: bool) -> bool {
     ufo2 && l.anchors.iter().any(|a| !a.info.user_data.is_empty())
         || l.info.user_data.get(OBJECT_LIBS).is_some_and(|v| v.as_dict().is_none()) && l.anchors.iter().any(|a| !a.info.user_data.is_empty())
 }
@@ -477,7 +477,7 @@ pub(crate) fn anchor_data_lost(l: &fontcraft_model::Layer, ufo2: bool) -> bool {
 mod tests {
     use super::*;
     use crate::ufo;
-    use fontcraft_model::{Background, Component, ComponentInfo, Font, Layer, Path};
+    use glyphcraft_model::{Background, Component, ComponentInfo, Font, Layer, Path};
 
     fn text(files: &crate::Files, path: &str) -> String {
         String::from_utf8(files[path].clone()).unwrap()
@@ -498,7 +498,7 @@ mod tests {
         let mut a = font.glyph_mut("A").unwrap();
         let l: &mut Layer = a.layers.get_mut(0).unwrap();
         // As a UFO holds a placement: a matrix.
-        let matrix = |dx: f64| fontcraft_model::Transform::Matrix([1.0, 0.0, 0.0, 1.0, dx, 0.0]);
+        let matrix = |dx: f64| glyphcraft_model::Transform::Matrix([1.0, 0.0, 0.0, 1.0, dx, 0.0]);
         let mut first = Component::new("B", 0.0, 0.0);
         first.transform = matrix(0.0);
         first.info = Rare::new(ComponentInfo { alignment: Alignment::Disabled, anchor: Some("top".into()), locked: true, ..Default::default() });

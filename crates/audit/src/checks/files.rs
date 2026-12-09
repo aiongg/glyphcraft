@@ -232,7 +232,7 @@ fn first_error<T>(items: impl Iterator<Item = Result<T, ReadError>>) -> Option<(
     items.enumerate().find_map(|(i, r)| r.err().map(|e| (i, e)))
 }
 
-/// Parses every table the directory lists and FontCraft can read; tables whose data lies
+/// Parses every table the directory lists and GlyphCraft can read; tables whose data lies
 /// outside the file were reported with the directory.
 fn check_tables(ctx: &BinaryCtx<'_>, sink: &mut Sink) {
     let font = &ctx.font;

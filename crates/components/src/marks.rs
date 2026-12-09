@@ -6,8 +6,8 @@
 //! `top_viet`) when it has the partner of the whole name or else of the part before the last underscore. Marks may hold
 //! the partner in a component (anchors propagate).
 
-use fontcraft_glyphdata::{Category, GlyphData};
-use fontcraft_model::Font;
+use glyphcraft_glyphdata::{Category, GlyphData};
+use glyphcraft_model::Font;
 
 use crate::compose::category_of;
 use crate::propagate::effective_anchors_with;
@@ -27,7 +27,7 @@ pub struct AttachingMark {
 
 /// The marks the glyph database lists for `glyph`; `None` when it lists none.
 pub fn listed_marks(data: &GlyphData, glyph: &str) -> Option<Vec<String>> {
-    if glyph.is_empty() || glyph.len() > fontcraft_model::MAX_NAME_LEN {
+    if glyph.is_empty() || glyph.len() > glyphcraft_model::MAX_NAME_LEN {
         return None;
     }
     let (base, _) = data.split_suffix(glyph);
@@ -75,8 +75,8 @@ pub fn attaching_marks(font: &Font, data: &GlyphData, listed: Option<&[String]>,
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use fontcraft_glyphdata::{GlyphData, Record};
-    use fontcraft_model::{Anchor, Component, Font, Shape};
+    use glyphcraft_glyphdata::{GlyphData, Record};
+    use glyphcraft_model::{Anchor, Component, Font, Shape};
 
     use super::{attaching_marks, listed_marks};
 

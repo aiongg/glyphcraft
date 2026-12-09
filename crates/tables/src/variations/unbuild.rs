@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use fontcraft_geom::variation::{VariationError, VariationModel};
+use glyphcraft_geom::variation::{VariationError, VariationModel};
 use read_fonts::tables::fvar::Fvar;
 use read_fonts::tables::variations::DeltaSetIndex;
 use read_fonts::{FontData, FontRead};
@@ -26,7 +26,7 @@ use crate::sfnt::{SfntFont, tag_str};
 use crate::{Result, TablesError};
 
 /// Most input locations the version 2 mappings consider (the variation model's master limit).
-const MAX_INPUT_LOCATIONS: usize = fontcraft_geom::variation::MAX_MASTERS;
+const MAX_INPUT_LOCATIONS: usize = glyphcraft_geom::variation::MAX_MASTERS;
 
 /// A normalised location: `(axis index, value)` pairs in axis order, zeros left out.
 type Location = Vec<(usize, f64)>;

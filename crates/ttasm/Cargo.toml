@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-ttasm"
-description = "FontCraft TrueType bytecode assembler, disassembler and stack analysis (L0, standalone)"
+name = "glyphcraft-ttasm"
+description = "GlyphCraft TrueType bytecode assembler, disassembler and stack analysis (L0, standalone)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

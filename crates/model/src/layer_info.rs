@@ -8,7 +8,7 @@
 
 use std::sync::LazyLock;
 
-use fontcraft_plist::Value;
+use glyphcraft_plist::Value;
 use serde::{Deserialize, Serialize};
 
 use crate::rare::{Rare, RareDefault};

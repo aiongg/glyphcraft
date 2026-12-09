@@ -2,9 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use fontcraft_geom::{CubicBez, ParamCurve, Point};
-use fontcraft_model::plist::{Dict, Str, Value as PValue};
-use fontcraft_model::{Layer, Node, NodeKind, Path, Shape, fc_keys};
+use glyphcraft_geom::{CubicBez, ParamCurve, Point};
+use glyphcraft_model::plist::{Dict, Str, Value as PValue};
+use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape, fc_keys};
 use serde_json::Value;
 
 use super::*;

@@ -8,10 +8,10 @@
 
 use std::collections::HashMap;
 
-use fontcraft_geom::round_to_grid;
-use fontcraft_model::guide_follow::{BothGuides, follow_width};
-use fontcraft_model::{Font, Layer};
-use fontcraft_spacing::{Field, SIDEBEARING_RANGE, WIDTH_RANGE, metric};
+use glyphcraft_geom::round_to_grid;
+use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::{Font, Layer};
+use glyphcraft_spacing::{Field, SIDEBEARING_RANGE, WIDTH_RANGE, metric};
 use serde_json::{Value, json};
 
 use super::common::{each_layer, grid, scope};

@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fontcraft_geom::Rect;
-use fontcraft_model::{Font, Glyph, Layer, MAX_COMPONENT_DEPTH, Shape};
+use glyphcraft_geom::Rect;
+use glyphcraft_model::{Font, Glyph, Layer, MAX_COMPONENT_DEPTH, Shape};
 
 use crate::aligned::{derived_field, derives_metrics, is_derived_field};
 use crate::keys::{Body, Key, KeyError, Op, Scope, parse_stored};

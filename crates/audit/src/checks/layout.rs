@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use fontcraft_model::glyphdata::GeneralCategory;
+use glyphcraft_model::glyphdata::GeneralCategory;
 use read_fonts::tables::gpos::PositionSubtables;
 use read_fonts::tables::gsub::{SingleSubst, SubstitutionSubtables};
 use read_fonts::tables::layout::{ClassDef, FeatureList, FeatureParams, ScriptList};
@@ -830,7 +830,7 @@ pub(crate) fn shaping_regression(_: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
 }
 
 /// `check.layout.languageShaping`: needs a database of shaping expectations per language, which
-/// FontCraft does not have.
+/// GlyphCraft does not have.
 pub(crate) fn language_shaping(_: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     sink.skip("no database of shaping expectations per language is available");
 }

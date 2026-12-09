@@ -16,14 +16,14 @@
 //! | `clearInfoFields` | `font.info.clearGeneratedFields` | values the compiler generates, and the obsolete year |
 //!
 //! The values the compiler derives when a parameter is absent are the ones of
-//! `fontcraft_compile`'s `info::metrics` (fontc's defaults), so a fix starts from what the font
+//! `glyphcraft_compile`'s `info::metrics` (fontc's defaults), so a fix starts from what the font
 //! compiles to today.
 
 use std::sync::Arc;
 
-use fontcraft_compile::{Flavour, Options, ot_round};
-use fontcraft_model::plist::{Num, Number, Str, Value as Plist};
-use fontcraft_model::{Font, Instance, Master, Params as InfoParams, Properties, PropertyValue, Target};
+use glyphcraft_compile::{Flavour, Options, ot_round};
+use glyphcraft_model::plist::{Num, Number, Str, Value as Plist};
+use glyphcraft_model::{Font, Instance, Master, Params as InfoParams, Properties, PropertyValue, Target};
 use serde_json::json;
 use skrifa::raw::TableProvider as _;
 
@@ -362,7 +362,7 @@ impl Vertical {
 /// The highest and lowest point of any glyph of master `m`, as its compiled font's `head` table
 /// gives them, counting 0 as `check.metrics.winAscentDescent` does.
 fn extents(p: &Params, font: &Font, m: &Master) -> Result<(f64, f64)> {
-    let compiled = fontcraft_compile::compile(font, &Target::Master(m.id.clone()), Flavour::TrueType, &Options::default())
+    let compiled = glyphcraft_compile::compile(font, &Target::Master(m.id.clone()), Flavour::TrueType, &Options::default())
         .map_err(|e| p.bad(format!("the master {} could not be compiled to measure its glyphs: {e}", m.name)))?;
     let font = skrifa::FontRef::new(&compiled.bytes).map_err(|e| EngineError::Internal(format!("the compiled master cannot be read: {e}")))?;
     let head = font.head().map_err(|e| EngineError::Internal(format!("the compiled master has no readable head table: {e}")))?;
@@ -962,11 +962,11 @@ mod tests {
     #[test]
     fn sorted_pairs_swaps_only_reversed_pairs() {
         let list = |v: &[i64]| {
-            Plist::Array(fontcraft_model::plist::Array { items: v.iter().map(|n| Plist::Number(Number::int(*n))).collect(), ..Default::default() })
+            Plist::Array(glyphcraft_model::plist::Array { items: v.iter().map(|n| Plist::Number(Number::int(*n))).collect(), ..Default::default() })
         };
         assert_eq!(sorted_pairs(&list(&[-15, 0, 715, 700, 500])), Some(list(&[-15, 0, 700, 715, 500])));
         assert_eq!(sorted_pairs(&list(&[-15, 0, 700, 715])), None);
-        let text = fontcraft_model::plist::Array { items: vec![Plist::String(Str::new("x")), Plist::Number(Number::int(0))], ..Default::default() };
+        let text = glyphcraft_model::plist::Array { items: vec![Plist::String(Str::new("x")), Plist::Number(Number::int(0))], ..Default::default() };
         assert_eq!(sorted_pairs(&Plist::Array(text)), None, "a list with text is left alone");
     }
 

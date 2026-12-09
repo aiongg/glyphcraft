@@ -7,10 +7,10 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use fontcraft_compile::{Options, compile_ttf};
-use fontcraft_decompile::decompile;
-use fontcraft_model::Font;
-use fontcraft_spacing::kerning::{Direction, KernIndex};
+use glyphcraft_compile::{Options, compile_ttf};
+use glyphcraft_decompile::decompile;
+use glyphcraft_model::Font;
+use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use skrifa::raw::tables::gpos::{PairPos, PositionSubtables};
 use skrifa::raw::types::{GlyphId16, Tag};
 use skrifa::raw::{FontRef, TableProvider};
@@ -430,16 +430,16 @@ fn fonts(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The measure "Kerning from compiled fonts" (`docs/plans/M5.md` § 5): for every font with a
-/// `kern` feature under `FONTCRAFT_KERN_FONTS` (a folder searched recursively, such as the
-/// `--output-dir` of `fontcraft-cli oracle --corpus --against fontmake`; `corpus/` when unset),
+/// `kern` feature under `GLYPHCRAFT_KERN_FONTS` (a folder searched recursively, such as the
+/// `--output-dir` of `glyphcraft-cli oracle --corpus --against fontmake`; `corpus/` when unset),
 /// the opened document gives every covered pair the GPOS value. Pairs whose second glyph is in
 /// class 0 of a class table are not listed here. Prints each difference and fails when there is
-/// one. Run with `cargo test --release -p fontcraft-decompile --test decompile gpos_kern:: -- --ignored`.
+/// one. Run with `cargo test --release -p glyphcraft-decompile --test decompile gpos_kern:: -- --ignored`.
 #[test]
 #[ignore = "a measure over many fonts: run it on purpose"]
 fn measure_kerning_from_compiled_fonts() {
     let root =
-        std::env::var_os("FONTCRAFT_KERN_FONTS").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"));
+        std::env::var_os("GLYPHCRAFT_KERN_FONTS").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"));
     let mut all = Vec::new();
     fonts(&root, &mut all);
     all.sort();

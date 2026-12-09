@@ -1,6 +1,6 @@
 # spec/: the feature inventory as data
 
-Everything FontCraft is meant to do, as rows a tool can read. `cargo xtask spec` checks the files;
+Everything GlyphCraft is meant to do, as rows a tool can read. `cargo xtask spec` checks the files;
 `cargo xtask parity` compares them with the live command registry and writes `docs/parity.md`;
 `cargo xtask guesses` writes every row's `guesses` to `docs/guesses.md`; `cargo xtask observe` writes
 the checklist of rows the running reference app could settle to `docs/observe.md`.
@@ -36,7 +36,7 @@ rows: the inventory is the authority for every value.
 [[command]]
 id = "path.reverseContours"       # <menu or noun>.<camelCaseVerb>; ids follow the reference's menu structure
 label = "Reverse Contours"
-menu = ["Path"]                   # menu path in FontCraft; [] when it is not in a menu
+menu = ["Path"]                   # menu path in GlyphCraft; [] when it is not in a menu
 shortcut = "Cmd+Ctrl+Alt+R"       # Mac notation, "" when none; the UI maps it per platform
 kind = "engine"                   # engine (changes or reads the document) | ui (view and window state only)
 params = "{glyphs?, layer?}"      # proposed JSON params for agents and the CLI; "{}" when none
@@ -124,12 +124,12 @@ ref = "Edit View › Draw Tool"
 status = "handbook"
 ```
 
-### `[[cli]]`: a command-line subcommand of `fontcraft-cli`
+### `[[cli]]`: a command-line subcommand of `glyphcraft-cli`
 
 ```toml
 [[cli]]
-id = "dump"                        # the subcommand: fontcraft-cli dump …
-usage = "fontcraft-cli dump FONT [--table TAG]... [--format text|json|xml]"
+id = "dump"                        # the subcommand: glyphcraft-cli dump …
+usage = "glyphcraft-cli dump FONT [--table TAG]... [--format text|json|xml]"
 options = ["--table TAG: only these tables", "--format: output syntax"]
 command = "font.dumpTables"        # the engine command it runs ("" when it is a pure shell around others)
 equivalents = ["spot", "ttx -t", "tx -dump"]   # reference tools that cover the same job
@@ -196,11 +196,11 @@ status = "docs"
 | `notes` | any row | facts about the row that are not behaviour: why it is deferred, which tutorial video confirmed it (title, channel, URL, time in the video), which parts wait for a later milestone |
 | `guesses` | any row | a list of sentences, one per choice of ours where no source says what the reference does: what we chose and, when useful, what would settle it (an observation, an oracle). Behaviour that follows the handbook but is not yet observed is not a guess. `cargo xtask guesses` lists them all in `docs/guesses.md` |
 | `observe` | any row | a list of steps to carry out in the running reference app, one per string: what to do and what to look for. `cargo xtask observe` lists them in `docs/observe.md` with the row's guesses. Remove a step once it is done and its result is in `notes` |
-| `own` | any row | `true` when the row has no counterpart in the reference app (an agent query, a headless form, a FontCraft-only rule), so nothing about the reference is guessed. It may still carry `guesses` |
+| `own` | any row | `true` when the row has no counterpart in the reference app (an agent query, a headless form, a GlyphCraft-only rule), so nothing about the reference is guessed. It may still carry `guesses` |
 | `when` | `[[command]]`, `[[tool]]` | where the shortcut works (decision 0004): `editView`, `textMode`, `fontView`, `dialog`, `tool:<tool id>` or `panel:<panel id>`. Without it the shortcut is global. A tool's letter always works in Edit View |
 | `context` | `[[command]]` | the context menus that show the command: `canvas` (empty canvas), `canvas.node`, `canvas.segment`, `canvas.path`, `canvas.guide`, `canvas.anchor`, `canvas.component`, `canvas.image` (a placed image), `layers.row` (a row of the Palette's layer list), `toolbar` (a tool button) |
 
-A `[[cli]]` id may hold a space for an action of a subcommand: `"tables list"` is `fontcraft-cli
+A `[[cli]]` id may hold a space for an action of a subcommand: `"tables list"` is `glyphcraft-cli
 tables list`.
 
 ## Rules the checker enforces

@@ -1,6 +1,6 @@
 [package]
-name = "fontcraft-testkit"
-description = "FontCraft test helpers: fixtures, junk parameters, invariants (dev-dependency only)"
+name = "glyphcraft-testkit"
+description = "GlyphCraft test helpers: fixtures, junk parameters, invariants (dev-dependency only)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,6 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-fontcraft-model.workspace = true
-fontcraft-engine.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-engine.workspace = true
 serde_json.workspace = true

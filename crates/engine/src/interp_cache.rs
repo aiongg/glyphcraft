@@ -24,7 +24,7 @@
 //! An instance view ([`InterpCache::instance_view`]) is a font the preview lays out and draws
 //! like any other: one master at the instance, named [`view_master_id`], with the instance's
 //! metrics and kerning, holding the glyphs asked for and the glyphs their components use, each
-//! with its interpolated layer. Instance layers come from `fontcraft_interp::instance`'s
+//! with its interpolated layer. Instance layers come from `glyphcraft_interp::instance`'s
 //! [`instance_font_with_notes`] run on a copy of the font reduced to the glyphs still missing, so
 //! the preview applies exactly what a static instance applies: intermediate and alternate layers,
 //! manual master weights, Local Interpolation and InterpolationWeightY
@@ -41,12 +41,12 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use fontcraft_color::export::has_color_layers;
-use fontcraft_compile::color::variable::interpolate_color_layers;
-use fontcraft_interp::compat::{check_glyph, scope};
-use fontcraft_interp::instance::{instance_font_with_notes, options_for};
-use fontcraft_interp::{Compat, Designspace, GlyphSources, InterpError, InterpOptions, MAX_AXES, MAX_COORDINATE, MasterPairs, ModelCache};
-use fontcraft_model::{Font, Glyph, GlyphTable, Instance, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, Shape};
+use glyphcraft_color::export::has_color_layers;
+use glyphcraft_compile::color::variable::interpolate_color_layers;
+use glyphcraft_interp::compat::{check_glyph, scope};
+use glyphcraft_interp::instance::{instance_font_with_notes, options_for};
+use glyphcraft_interp::{Compat, Designspace, GlyphSources, InterpError, InterpOptions, MAX_AXES, MAX_COORDINATE, MasterPairs, ModelCache};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Instance, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, Shape};
 
 /// Most interpolated instance layers kept.
 pub const MAX_INSTANCE_LAYERS: usize = 100_000;
@@ -446,7 +446,7 @@ impl InterpCache {
     }
 
     /// [`InterpCache::instance_view`] with each glyph's colour layers as the static instance has them
-    /// (`fontcraft_compile::color::variable`), and the glyphs any layer's components use. The plain view
+    /// (`glyphcraft_compile::color::variable`), and the glyphs any layer's components use. The plain view
     /// for a font without colour layers, and when the colour layers cannot be interpolated.
     pub fn instance_color_view(&mut self, font: &Arc<Font>, revision: u64, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, InterpError> {
         if !has_color_layers(font) {
@@ -704,7 +704,7 @@ fn kerning_between(font: &Font, names: &[String]) -> Kerning {
         if font.glyphs.get(side).is_some() {
             return glyphs.contains(side);
         }
-        match fontcraft_model::side_group(side) {
+        match glyphcraft_model::side_group(side) {
             Some(group) => groups.is_empty() || groups.contains(group),
             None => true,
         }
@@ -936,7 +936,7 @@ impl SessionInterpExt for crate::Session {
 
 #[cfg(test)]
 mod tests {
-    use fontcraft_model::{Axis, Instance, KernFirst, KernTable, MasterKerning, Path};
+    use glyphcraft_model::{Axis, Instance, KernFirst, KernTable, MasterKerning, Path};
 
     use super::*;
 
@@ -1078,7 +1078,7 @@ mod tests {
         let mut composite = Glyph::new("c");
         for master in ["thin", "black"] {
             let mut l = Layer::new(master, 500.0);
-            l.shapes = vec![Shape::Component(fontcraft_model::Component::new("a", 0.0, 0.0))];
+            l.shapes = vec![Shape::Component(glyphcraft_model::Component::new("a", 0.0, 0.0))];
             composite.layers.push(l);
         }
         f.glyphs.push(composite);

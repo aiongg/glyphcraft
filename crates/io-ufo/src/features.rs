@@ -29,7 +29,7 @@
 //! The text is scanned once, without recursion; braces only count a depth (capped at
 //! [`MAX_DEPTH`]). An `anon` block, whose content is not feature syntax, keeps the text as written.
 
-use fontcraft_model::{Features, Localized, Snippet};
+use glyphcraft_model::{Features, Localized, Snippet};
 
 /// glyphsLib's name for a prefix the text gives no name.
 pub const ANONYMOUS: &str = "<anonymous>";
@@ -82,7 +82,7 @@ pub fn label_record(l: &Localized) -> Option<String> {
     if l.value.is_empty() {
         return None;
     }
-    if l.language == fontcraft_model::DEFAULT_LANGUAGE {
+    if l.language == glyphcraft_model::DEFAULT_LANGUAGE {
         return Some(format!("  name \"{}\";", escape(&l.value)));
     }
     let id = crate::fontinfo::language_id(&l.language)?;
@@ -361,7 +361,7 @@ fn read_label(line: &str) -> Option<Localized> {
     let (head, string) = (body.get(..i)?, body.get(i..)?);
     let value = unescape(string.strip_prefix('"')?.strip_suffix('"')?);
     let language = match head {
-        "" => fontcraft_model::DEFAULT_LANGUAGE.to_string(),
+        "" => glyphcraft_model::DEFAULT_LANGUAGE.to_string(),
         h => {
             let hex = h.strip_prefix("3 1 0x")?.strip_suffix(' ')?;
             let id = u16::from_str_radix(hex, 16).ok()?;

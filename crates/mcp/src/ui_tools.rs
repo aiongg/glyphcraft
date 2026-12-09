@@ -9,7 +9,7 @@
 //! (`pointer`, `click`, `set`, `key`, `text`) are not listed and are refused; `menu` and the dialog tools
 //! check the command they would run before they run it.
 
-use fontcraft_engine::cmd::preview_line::{RENDER_KEYS, request};
+use glyphcraft_engine::cmd::preview_line::{RENDER_KEYS, request};
 use serde_json::{Map, Value, json};
 
 use crate::backend::NEEDS_APP;
@@ -504,7 +504,7 @@ mod tests {
         assert_eq!((same["isError"].clone(), same["content"][0]["type"].clone()), (json!(false), json!("text")), "{same}");
         assert_eq!(call(&mut s, "render", json!({"compare": {"steps": 10_000}}))["isError"], true);
 
-        let target = std::env::temp_dir().join(format!("fontcraft-render-{}.ttf", std::process::id()));
+        let target = std::env::temp_dir().join(format!("glyphcraft-render-{}.ttf", std::process::id()));
         command(&mut s, "file.exportStatic", json!({"destination": target.to_string_lossy()}));
         assert!(std::fs::remove_file(&target).is_ok());
     }
