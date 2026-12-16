@@ -5266,7 +5266,7 @@ label = "Set Cross-Axis Mappings"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{mappings: [{input: {axisTag: number}, output: {axisTag: number}, description?: string}], description?: string} → {description?, mappings}"
+params = "{mappings: [{input: {axisTag: number} | [{axis, on, value}], output: {axisTag: number} | [{axis, on, value}], description?: string}], description?: string} → {description?, mappings}"
 area = "interpolation"
 milestone = "M13"
 summary = "Replaces the font's list of cross-axis mappings; the compiler writes them as a version 2 avar table. A view option applies the mappings to the axis sliders while previewing."
@@ -5276,6 +5276,22 @@ origin = "fontra"
 notes = "Documented in the secondary reference's manual, not yet observed. Built (M13.48): the mappings are kept in the font's user data under `com.glyphcraft.crossAxisMappings`, so `.glyphs`, UFO and designspace keep them (a designspace 5.1 file also keeps them in its `<mappings>` element). Locations are design coordinates by axis tag, each side naming at least one of the font's axes; the optional `description` describes the whole list. A variable export writes them into a version 2 avar table (H9.var.1: `glyphcraft_compile::var::avar`). Not built yet: the view option that applies them to the axis sliders, and reading them back from a compiled font's avar table."
 guesses = [
   "Locations are design coordinates, as the designspace format stores them, not user coordinates; the secondary reference's fields on a font whose axes have a user-to-design map would settle it.",
+]
+
+[[command]]
+id = "font.crossAxisMappings.draft"
+label = "Draft Cross-Axis Mappings"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{} → {axes: [{tag, name, default}], description, cards: [{description, input: [{axis, on, value}], output: [{axis, on, value}]}], newCard}"
+area = "interpolation"
+milestone = "M13"
+summary = "Query: the font's cross-axis mappings as the cards the Cross-Axis Mappings window edits, one cell per font axis on each side; an axis a mapping names is on with its value, the others are off at the default master's location. font.setCrossAxisMappings takes the cards back, keeping the cells that are on."
+ref = "Fontra reference › Font menu › Cross-axis mapping"
+status = "inferred"
+guesses = [
+  "An axis a mapping leaves out shows the first master's location, switched off.",
 ]
 
 [[panel]]
