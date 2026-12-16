@@ -363,6 +363,33 @@ fn designspace_checks_find_shared_locations_and_extrapolated_instances() {
 }
 
 #[test]
+fn instances_outside_the_axis_range_follow_the_static_exports_test() {
+    let mut font = font();
+    let instances = Arc::make_mut(&mut font.instances);
+    instances.push(Instance { name: "Regular".into(), location: vec![400.0], ..Default::default() });
+    instances.push(Instance { name: "Hair".into(), location: vec![400.0 - 1e-12], ..Default::default() });
+    instances.push(Instance { name: "Setting".into(), kind: Some("variable".into()), location: vec![900.0], ..Default::default() });
+    // Without the engine, the masters' range with no tolerance: the export extrapolates Hair.
+    let r = run_source(&font, "check.variations.instanceOutsideAxisRange", &NoServices);
+    let names: Vec<Option<&str>> = r.findings.iter().map(|f| f.location.instance.as_deref()).collect();
+    assert_eq!(names, [Some("Hair")], "{:#?}", r.findings);
+
+    // With the engine, the export's own answer, which an axis range can widen past the masters.
+    struct Export;
+    impl AuditServices for Export {
+        fn instances_beyond_masters(&self, font: &Font, instances: &[usize]) -> Result<Vec<Vec<usize>>, Unavailable> {
+            assert!(instances.iter().all(|&i| font.instances[i].kind.is_none()), "a variable setting is no static instance");
+            Ok(instances.iter().map(|&i| if font.instances[i].name == "Regular" { vec![0] } else { Vec::new() }).collect())
+        }
+    }
+    let r = run_source(&font, "check.variations.instanceOutsideAxisRange", &Export);
+    assert_eq!(r.findings.len(), 1, "{:#?}", r.findings);
+    let f = &r.findings[0];
+    assert_eq!((f.location.instance.as_deref(), f.location.axis.as_deref()), (Some("Regular"), Some("wght")));
+    assert!(f.message.contains("axis range the designspace gives it"), "{}", f.message);
+}
+
+#[test]
 fn single_master_sources_and_hostile_outlines_report_nothing_and_never_panic() {
     let mut single = Font::new("Test");
     single.glyphs.push({

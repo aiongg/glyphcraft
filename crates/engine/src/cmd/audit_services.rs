@@ -64,6 +64,10 @@ impl AuditServices for EngineServices {
         Ok(problems.collect())
     }
 
+    fn instances_beyond_masters(&self, font: &Font, instances: &[usize]) -> std::result::Result<Vec<Vec<usize>>, Unavailable> {
+        Ok(glyphcraft_interp::instance::instances_beyond_masters(font, instances))
+    }
+
     fn shape(&self, bytes: &[u8], request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
         shape_compiled(bytes, request)
     }

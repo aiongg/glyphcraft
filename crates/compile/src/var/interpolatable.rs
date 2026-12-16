@@ -20,8 +20,9 @@
 //!   location, and, as empty glyphs with that advance, the base glyphs their components need; it
 //!   has only the tables of [`SPARSE_TABLES`].
 //!
-//! A glyph without a layer in one master is drawn there as the variable font would draw it. No
-//! hints are written: TrueType instructions would be compiled against each master's own points.
+//! A glyph without a layer in one master, or whose layer there is left out of interpolation, is
+//! drawn there as the variable font would draw it. No hints are written: TrueType instructions
+//! would be compiled against each master's own points.
 
 use std::collections::{HashMap, HashSet};
 
@@ -133,6 +134,11 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
     let designspace = designspace(font)?;
     notes.extend(designspace.warnings().iter().cloned());
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
+    // As in the variable compile: an inactive master layer is drawn as its glyph interpolates
+    // there, also where another glyph uses it as a component.
+    let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
+    let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear);
+    let font: &Font = drawn.as_ref().unwrap_or(font);
     super::refuse_incompatible(font, &designspace)?;
     let mut options = master_options(options);
 

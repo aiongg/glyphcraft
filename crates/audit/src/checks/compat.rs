@@ -579,31 +579,65 @@ pub(crate) fn designspace_setup(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut 
     }
 }
 
+/// Shares the static export's test ([`AuditServices::instances_beyond_masters`]), so the check, the
+/// export's warning and the instance placement query name the same instances. Without the engine
+/// each coordinate is compared with the masters' range on its axis, exactly, as that test does
+/// when the designspace cannot be built.
+///
+/// [`AuditServices::instances_beyond_masters`]: crate::AuditServices::instances_beyond_masters
 pub(crate) fn instance_outside_axis_range(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let font = ctx.audit.font;
     if font.masters.len() < 2 {
         return;
     }
-    for (i, axis) in font.axes.iter().enumerate() {
-        let (lo, hi) = font
-            .masters
+    let ranges: Vec<(f64, f64)> = (0..font.axes.len())
+        .map(|i| {
+            font.masters
+                .iter()
+                .map(|m| axes::design_value(&m.location, i))
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))
+        })
+        .collect();
+    let exported: Vec<usize> =
+        font.instances.iter().enumerate().filter(|(_, x)| x.exports && x.kind.as_deref() != Some("variable")).map(|(i, _)| i).collect();
+    let beyond: Vec<Vec<usize>> = ctx.services.instances_beyond_masters(font, &exported).unwrap_or_else(|_| {
+        exported
             .iter()
-            .map(|m| axes::design_value(&m.location, i))
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
-        for inst in font.instances.iter().filter(|x| x.exports && x.kind.as_deref() != Some("variable")) {
+            .filter_map(|&k| font.instances.get(k))
+            .map(|inst| {
+                ranges
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, &(lo, hi))| {
+                        let v = axes::design_value(&inst.location, i);
+                        lo <= hi && (v < lo || v > hi)
+                    })
+                    .map(|(i, _)| i)
+                    .collect()
+            })
+            .collect()
+    });
+    for (i, (axis, &(lo, hi))) in font.axes.iter().zip(&ranges).enumerate() {
+        for (inst, _) in exported.iter().zip(&beyond).filter(|(_, axes)| axes.contains(&i)).filter_map(|(&k, a)| Some((font.instances.get(k)?, a))) {
             let v = axes::design_value(&inst.location, i);
-            if v >= lo - SAME && v <= hi + SAME {
-                continue;
-            }
             let place = Location { instance: Some(inst.name.clone()), axis: Some(axis.tag.clone()), ..Location::default() };
-            let message = format!(
-                "Instance {} sits at {} on {}, outside the masters' range {} to {}: it needs extrapolation.",
-                inst.name,
-                num(v),
-                axis.name,
-                num(lo),
-                num(hi)
-            );
+            let message = if v < lo || v > hi {
+                format!(
+                    "Instance {} sits at {} on {}, outside the masters' range {} to {}: it needs extrapolation.",
+                    inst.name,
+                    num(v),
+                    axis.name,
+                    num(lo),
+                    num(hi)
+                )
+            } else {
+                format!(
+                    "Instance {} sits at {} on {}, outside the axis range the designspace gives it: it needs extrapolation.",
+                    inst.name,
+                    num(v),
+                    axis.name
+                )
+            };
             sink.push(Hit::new("outside-axis-range", message).data("value", v).data("minimum", lo).data("maximum", hi).place(place));
         }
     }

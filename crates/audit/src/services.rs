@@ -286,6 +286,15 @@ pub trait AuditServices {
         Err(Unavailable::new("the designspace cannot be read here"))
     }
 
+    /// For each of `instances` (indexes into `Font::instances`), the axes (indexes into
+    /// `Font::axes`) on which a static export extrapolates it: the test the export and the
+    /// instance placement query make. Unavailable where the designspace cannot be read; the check
+    /// then compares each coordinate with the masters' range on its axis.
+    fn instances_beyond_masters(&self, font: &Font, instances: &[usize]) -> Result<Vec<Vec<usize>>, Unavailable> {
+        let _ = (font, instances);
+        Err(Unavailable::new("the designspace cannot be read here"))
+    }
+
     /// Runs an external tool on the compiled font and returns its messages (at most
     /// [`MAX_EXTERNAL_MESSAGES`]). Unavailable when the tool is not installed or the run did not
     /// ask for it.
