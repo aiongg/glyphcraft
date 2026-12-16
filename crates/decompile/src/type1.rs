@@ -245,6 +245,12 @@ pub fn read_type1(bytes: &[u8], warnings: &mut Vec<String>) -> Result<PsFont, De
 /// [`read_type1`] keeping at most `max_ops` hint and path operations for the whole font (never
 /// more than [`MAX_FONT_OPS`]), for callers with a smaller memory budget.
 pub fn read_type1_within(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usize) -> Result<PsFont, DecompileError> {
+    read_type1_with(bytes, warnings, max_ops, None)
+}
+
+/// [`read_type1_within`] with the charstring padding length `len_iv` (-1 to 64: -1 for charstrings
+/// that are not encrypted) in place of the font's own `lenIV`, which is 4 when the font names none.
+pub fn read_type1_with(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usize, len_iv: Option<i64>) -> Result<PsFont, DecompileError> {
     if bytes.len() > MAX_PS_BYTES {
         return Err(bad(format!("the font is {} bytes; the limit is {MAX_PS_BYTES}", bytes.len())));
     }
@@ -257,7 +263,7 @@ pub fn read_type1_within(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usiz
     let encoding = parse_clear(&clear, &mut font);
     // A font without an encrypted part keeps its private dictionary in the clear.
     let private_text: &[u8] = if private.is_empty() { &clear } else { &private };
-    let (subrs, charstrings) = parse_private(private_text, &mut font)?;
+    let (subrs, charstrings) = parse_private(private_text, &mut font, len_iv)?;
     if charstrings.is_empty() {
         return Err(bad("the Type 1 font has no CharStrings"));
     }
@@ -682,9 +688,9 @@ type Charstrings = Vec<(String, Vec<u8>)>;
 
 /// The Subrs array: one charstring per index, `None` where the font leaves a gap.
 type Subrs = Vec<Option<Vec<u8>>>;
-fn parse_private(text: &[u8], font: &mut PsFont) -> Result<(Subrs, Charstrings), DecompileError> {
+fn parse_private(text: &[u8], font: &mut PsFont, forced_len_iv: Option<i64>) -> Result<(Subrs, Charstrings), DecompileError> {
     let mut lx = Lexer::new(text);
-    let mut len_iv: i64 = 4;
+    let mut len_iv: i64 = forced_len_iv.unwrap_or(4);
     let mut subrs = Vec::new();
     let mut charstrings = Vec::new();
     let p = &mut font.private;
@@ -705,7 +711,7 @@ fn parse_private(text: &[u8], font: &mut PsFont) -> Result<(Subrs, Charstrings),
             b"ForceBold" => p.force_bold = lx.boolean(),
             b"LanguageGroup" => p.language_group = lx.number().map(|v| v as i64),
             b"ExpansionFactor" => p.expansion_factor = lx.number(),
-            b"lenIV" => len_iv = lx.number().map_or(4, |v| v as i64).clamp(-1, 64),
+            b"lenIV" if forced_len_iv.is_none() => len_iv = lx.number().map_or(4, |v| v as i64).clamp(-1, 64),
             b"Subrs" if subrs.is_empty() => subrs = read_subrs(&mut lx, len_iv),
             b"CharStrings" => {
                 charstrings = read_charstrings(&mut lx, len_iv);

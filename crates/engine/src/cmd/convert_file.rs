@@ -45,6 +45,8 @@ const MAX_INPUTS: usize = 100_000;
 const EPOCH_1904: i64 = 2_082_844_800;
 /// Largest GOADB file read.
 pub(super) const MAX_GOADB_BYTES: usize = 64 << 20;
+/// Most bytes of a cidfontinfo file.
+const MAX_CID_INFO_BYTES: usize = 1 << 20;
 /// Most axes a location names.
 const MAX_LOCATION_AXES: usize = glyphcraft_tables::limits::MAX_AXES;
 /// Most Font DICTs a CFF table holds (an FDSelect index is one byte).
@@ -68,12 +70,12 @@ pub fn specs() -> Vec<CommandSpec> {
             "Convert Font Format",
             [],
             None,
-            "{inputs: [path] | input: path, to: \"ttf\"|\"otf\"|\"otf-cff2\"|\"cff\"|\"cff2\"|\"ufo\"|\"ufoz\"|\"svg-font\", output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool, face?: int|name, container?: \"plain\"|\"woff\"|\"woff2\", nameBy?: \"filename\"|\"postscript-name\", curves?: {maxError?: em fraction (default one font unit), conversion?: \"optimized\"|\"exact\", keepDirection?: bool}, postFormat?: 2|3, cff?: {subroutinize?: bool, maxSubrs?: int, charstringOptimize?: \"specialize\"|\"none\", optimizeWidths?: bool, keepGlyphOrder?: bool, flattenSeac?: bool, embedMinimal?: bool, dedupeFamilyBlues?: bool (default true), standardEncoding?: bool, allowMissingNotdef?: bool, keepUniqueId?: bool (default true), warnHints?: bool (default true)}, hints?: bool, cid?: {keyed?: bool|\"REGISTRY-ORDERING-SUPPLEMENT\", decid?: bool, fd?: int}, glyphs?: selector, excludeGlyphs?: selector, fdSelect?: [int], excludeFd?: [int], goadb?: path, goadbRename?: bool (default true), goadbSubset?: bool, goadbOrder?: bool, location?: {axis: number}, clamp?: bool (default true), removeOverlaps?: bool, ignoreOverlapErrors?: bool, timestamp?: \"keep\"|\"now\"|int (seconds since 1970), recalcBounds?: bool (default true), rebuildTables?: [tag]|\"all\", optimizeFor?: \"size\"|\"speed\", ufo?: {structure?: \"package\"|\"zip\", skipExportKey?: \"public\"|\"glyphs\"}, svg?: {glyphNames?: \"none\"|\"non-ascii\"|\"all\", absolute?: bool, standalone?: bool}, newline?: \"lf\"|\"cr\"|\"crlf\"}. Inputs: compiled fonts, TTX text (compiled first), Type 1 fonts (PFA, PFB) and bare CFF tables (wrapped in an OpenType CFF font first; bare tables are written without subroutines unless cff.subroutinize says otherwise). CFF or static CFF2 to TrueType (cubic to quadratic within maxError, contours reversed), TrueType to CFF or CFF2 (components decomposed, instructions dropped), CFF to CFF2 and back with hints kept, the bare outline table (cff, cff2), a UFO of the font as file.open reads it (a folder, or with ufo.structure zip or to ufoz a UFOZ archive; ufo.skipExportKey names where non-exporting glyphs would be listed, and a compiled font has none), or an SVG font of it (svg-font: the font element alone unless svg.standalone; svg.glyphNames chooses which glyphs carry glyph-name, default none; path data relative unless svg.absolute; glyphs without a character get private-use ones from U+E000 in glyph order; newline sets the line ending). curves, postFormat, cff, hints, timestamp, rebuildTables and optimizeFor shape compiled output only and are refused with ufo and svg-font. recalcBounds false keeps the bounding boxes, maxp maxima and hhea extremes a TTX input states and those of rebuilt tables. rebuildTables compiles the named tables of the result (all: every table) again from their parsed form instead of copying their bytes. optimizeFor speed writes CFF and CFF2 charstrings without subroutines and every gvar delta (cff.subroutinize and cff.maxSubrs are refused with it). A variable font converted to UFO or to another outline flavour is snapshotted at its default location unless location is given. cid.keyed makes a name-keyed CFF result CID-keyed, CID n for glyph n (true: the Identity ordering, supplement 0; or a REGISTRY-ORDERING-SUPPLEMENT string). cid.decid makes a CID-keyed CFF result name-keyed, glyphs named cid and their CID, with the Private DICT of the one Font DICT the glyphs come from, or of cid.fd for all. The cff keys shape a CFF or CFF2 result: charstringOptimize rewrites every charstring in the short operator forms or with rmoveto, rlineto and rrcurveto only; optimizeWidths chooses defaultWidthX and nominalWidthX again (false leaves both 0 in a table built from TrueType); flattenSeac draws accented seac glyphs out and drops dotsection; embedMinimal drops the descriptive Top DICT strings; dedupeFamilyBlues drops FamilyBlues and FamilyOtherBlues equal to BlueValues and OtherBlues; standardEncoding drops a custom Encoding; keepUniqueId false drops UniqueID and XUID; warnHints reports glyphs drawn without stem hints and repeated hint masks; keepGlyphOrder keeps a Type 1 font's glyph order (.notdef first) instead of the standard-string order; allowMissingNotdef lets the first glyph of a Type 1 font without .notdef take glyph 0. nameBy postscript-name names each output after the font's PostScript name. Before converting: location snapshots a variable font (axes not named at their default; clamped to the axis ranges unless clamp is false), glyphs and excludeGlyphs keep a subset (names, glyph ids, ranges such as 3-9, U+0041, and in a CID-keyed font /CID or /CID-CID; .notdef always stays), fdSelect and excludeFd keep the glyphs of some Font DICTs of a CID-keyed CFF or a CFF2 font (indexes from 0), goadb renames glyphs from its second column to its first (goadbRename), keeps only the glyphs it lists (goadbSubset) and orders them as it does (goadbOrder); removeOverlaps merges overlapping contours (TrueType outlines before converting a TrueType font or after converting to TrueType; CFF and CFF2 outlines before converting, a merged glyph losing its stem hints), and ignoreOverlapErrors keeps a glyph that cannot be merged. Without output the result goes beside the input with the new extension → {results: [{input, output, bytes, glyphs, leftBehind: [text], warnings: [text]}]}",
+            "{inputs: [path] | input: path, to: \"ttf\"|\"otf\"|\"otf-cff2\"|\"cff\"|\"cff2\"|\"ufo\"|\"ufoz\"|\"svg-font\", output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool, face?: int|name, container?: \"plain\"|\"woff\"|\"woff2\", nameBy?: \"filename\"|\"postscript-name\", curves?: {maxError?: em fraction (default one font unit), conversion?: \"optimized\"|\"exact\", keepDirection?: bool}, postFormat?: 2|3, cff?: {subroutinize?: bool, maxSubrs?: int, charstringOptimize?: \"specialize\"|\"none\", optimizeWidths?: bool, keepGlyphOrder?: bool, flattenSeac?: bool, embedMinimal?: bool, dedupeFamilyBlues?: bool (default true), standardEncoding?: bool, allowMissingNotdef?: bool, t1Leniv?: int (-1 to 64), keepUniqueId?: bool (default true), warnHints?: bool (default true)}, hints?: bool, cid?: {keyed?: bool|\"REGISTRY-ORDERING-SUPPLEMENT\", decid?: bool, fd?: int}, cidInfo?: path, glyphs?: selector, excludeGlyphs?: selector, fdSelect?: [int], excludeFd?: [int], goadb?: path, goadbRename?: bool (default true), goadbSubset?: bool, goadbOrder?: bool, location?: {axis: number}, clamp?: bool (default true), removeOverlaps?: bool, ignoreOverlapErrors?: bool, timestamp?: \"keep\"|\"now\"|int (seconds since 1970), recalcBounds?: bool (default true), rebuildTables?: [tag]|\"all\", optimizeFor?: \"size\"|\"speed\", ufo?: {structure?: \"package\"|\"zip\", skipExportKey?: \"public\"|\"glyphs\"}, svg?: {glyphNames?: \"none\"|\"non-ascii\"|\"all\", absolute?: bool, standalone?: bool}, newline?: \"lf\"|\"cr\"|\"crlf\"}. Inputs: compiled fonts, TTX text (compiled first), Type 1 fonts (PFA, PFB) and bare CFF tables (wrapped in an OpenType CFF font first; bare tables are written without subroutines unless cff.subroutinize says otherwise). CFF or static CFF2 to TrueType (cubic to quadratic within maxError, contours reversed), TrueType to CFF or CFF2 (components decomposed, instructions dropped), CFF to CFF2 and back with hints kept, the bare outline table (cff, cff2), a UFO of the font as file.open reads it (a folder, or with ufo.structure zip or to ufoz a UFOZ archive; ufo.skipExportKey names where non-exporting glyphs would be listed, and a compiled font has none), or an SVG font of it (svg-font: the font element alone unless svg.standalone; svg.glyphNames chooses which glyphs carry glyph-name, default none; path data relative unless svg.absolute; glyphs without a character get private-use ones from U+E000 in glyph order; newline sets the line ending). curves, postFormat, cff, hints, timestamp, rebuildTables and optimizeFor shape compiled output only and are refused with ufo and svg-font. recalcBounds false keeps the bounding boxes, maxp maxima and hhea extremes a TTX input states and those of rebuilt tables. rebuildTables compiles the named tables of the result (all: every table) again from their parsed form instead of copying their bytes. optimizeFor speed writes CFF and CFF2 charstrings without subroutines and every gvar delta (cff.subroutinize and cff.maxSubrs are refused with it). A variable font converted to UFO or to another outline flavour is snapshotted at its default location unless location is given. cid.keyed makes a name-keyed CFF result CID-keyed, CID n for glyph n (true: the Identity ordering, supplement 0; or a REGISTRY-ORDERING-SUPPLEMENT string). cid.decid makes a CID-keyed CFF result name-keyed, glyphs named cid and their CID, with the Private DICT of the one Font DICT the glyphs come from, or of cid.fd for all. The cff keys shape a CFF or CFF2 result: charstringOptimize rewrites every charstring in the short operator forms or with rmoveto, rlineto and rrcurveto only; optimizeWidths chooses defaultWidthX and nominalWidthX again (false leaves both 0 in a table built from TrueType); flattenSeac draws accented seac glyphs out and drops dotsection; embedMinimal drops the descriptive Top DICT strings; dedupeFamilyBlues drops FamilyBlues and FamilyOtherBlues equal to BlueValues and OtherBlues; standardEncoding drops a custom Encoding; keepUniqueId false drops UniqueID and XUID; warnHints reports glyphs drawn without stem hints and repeated hint masks; keepGlyphOrder keeps a Type 1 font's glyph order (.notdef first) instead of the standard-string order; allowMissingNotdef lets the first glyph of a Type 1 font without .notdef take glyph 0; t1Leniv reads the charstrings of a Type 1 font with this padding length (4 is usual, -1 for charstrings that are not encrypted) in place of the font's own lenIV. cidInfo is a cidfontinfo file (as font.merge reads it): the result is CID-keyed with its Registry, Ordering and Supplement; the Top DICT strings stay the font's own. nameBy postscript-name names each output after the font's PostScript name. Before converting: location snapshots a variable font (axes not named at their default; clamped to the axis ranges unless clamp is false), glyphs and excludeGlyphs keep a subset (names, glyph ids, ranges such as 3-9, U+0041, and in a CID-keyed font /CID or /CID-CID; .notdef always stays), fdSelect and excludeFd keep the glyphs of some Font DICTs of a CID-keyed CFF or a CFF2 font (indexes from 0), goadb renames glyphs from its second column to its first (goadbRename), keeps only the glyphs it lists (goadbSubset) and orders them as it does (goadbOrder); removeOverlaps merges overlapping contours (TrueType outlines before converting a TrueType font or after converting to TrueType; CFF and CFF2 outlines before converting, a merged glyph losing its stem hints), and ignoreOverlapErrors keeps a glyph that cannot be merged. Without output the result goes beside the input with the new extension → {results: [{input, output, bytes, glyphs, leftBehind: [text], warnings: [text]}]}",
             always,
             convert_fonts
         )
         .files(const {
-            &[FileParam::read("input"), FileParam::read("inputs"), FileParam::read("goadb"), FileParam::write("output"), FileParam::write("outputDir")]
+            &[FileParam::read("input"), FileParam::read("inputs"), FileParam::read("goadb"), FileParam::read("cidInfo"), FileParam::write("output"), FileParam::write("outputDir")]
         })
         .writes_files(),
     ]
@@ -355,6 +357,13 @@ impl Settings {
                     "flattenSeac" => flatten_seac = flag()?,
                     "keepGlyphOrder" => ps_read.keep_glyph_order = flag()?,
                     "allowMissingNotdef" => ps_read.allow_missing_notdef = flag()?,
+                    "t1Leniv" => {
+                        let n = value
+                            .as_i64()
+                            .filter(|n| (-1..=64).contains(n))
+                            .ok_or_else(|| p.bad("`cff.t1Leniv` must be a whole number from -1 to 64"))?;
+                        ps_read.len_iv = Some(n);
+                    }
                     other => return Err(p.bad(format!("`cff.{other}` is not a CFF setting"))),
                 }
             }
@@ -521,9 +530,11 @@ impl Settings {
     }
 
     /// `cid`: `keyed` (`true` is Adobe-Identity-0, a string names
-    /// registry-ordering-supplement), `decid` and `fd`. `info` is refused.
+    /// registry-ordering-supplement), `decid` and `fd`; the top-level `cidInfo` file names the
+    /// collection instead.
     fn cid(p: &Params<'_>) -> Result<(Option<CidCollection>, Option<Decid>)> {
-        let Some(cid) = p.opt_object("cid")? else { return Ok((None, None)) };
+        let none = serde_json::Map::new();
+        let cid = p.opt_object("cid")?.unwrap_or(&none);
         let mut keyed = None;
         let mut decid = false;
         let mut fd = None;
@@ -557,11 +568,20 @@ impl Settings {
         if fd.is_some() && !decid {
             return Err(p.bad("`cid.fd` forces a Font DICT on a font made name-keyed: it needs `cid.decid`"));
         }
-        let keyed = keyed.map(|(registry, ordering, supplement)| CidCollection {
+        let mut keyed = keyed.map(|(registry, ordering, supplement)| CidCollection {
             registry: registry.to_string(),
             ordering: ordering.to_string(),
             supplement,
         });
+        if let Some(path) = p.opt_str("cidInfo")? {
+            if keyed.is_some() || decid {
+                return Err(p.bad("`cidInfo` gives the character collection: leave out `cid.keyed` and `cid.decid`"));
+            }
+            let text = goadb_text(Path::new(path), MAX_CID_INFO_BYTES)?;
+            let info = glyphcraft_tables::merge::parse_cid_info(text.strip_prefix('\u{feff}').unwrap_or(&text))
+                .map_err(|e| p.bad(format!("`cidInfo` {path}: {e}")))?;
+            keyed = Some(CidCollection { registry: info.registry, ordering: info.ordering, supplement: info.supplement });
+        }
         Ok((keyed, decid.then_some(Decid { fd })))
     }
 

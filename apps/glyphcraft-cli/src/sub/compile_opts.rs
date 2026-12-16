@@ -254,7 +254,6 @@ const REFUSED: &[&str] = &[
     "debugLookups",
     "keepMvar",
     "designspace",
-    "cff.cidKeyed",
     "cff.warnUnhinted",
     "features.expandToInstances",
     "features.variable",

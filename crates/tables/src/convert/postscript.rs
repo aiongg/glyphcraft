@@ -26,7 +26,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_cff::{BuildOptions, CharstringHints, Mask, Number, PathOp, StemHint, Widths};
 use glyphcraft_decompile::bare_cff::{is_bare_cff, read_cff_with_ops};
-use glyphcraft_decompile::type1::{PrivateDict, PsFont, PsGlyph, PsOp, StemKind, TopDict, is_type1, read_type1_within};
+use glyphcraft_decompile::type1::{PrivateDict, PsFont, PsGlyph, PsOp, StemKind, TopDict, is_type1, read_type1_with};
 use glyphcraft_geom::{CubicBez, ParamCurveExtrema as _, Point};
 use read_fonts::ps::encoding::PredefinedEncoding;
 use read_fonts::ps::string::STANDARD_STRINGS;
@@ -114,6 +114,9 @@ pub struct PsReadOptions {
     pub keep_glyph_order: bool,
     /// Add no empty `.notdef` to a font without one (`tx -amnd`).
     pub allow_missing_notdef: bool,
+    /// The charstring padding length of a Type 1 font, in place of the font's own `lenIV`
+    /// (-1 to 64; -1 reads the charstrings as not encrypted).
+    pub len_iv: Option<i64>,
 }
 
 /// [`read_postscript`] with the glyph order and `.notdef` switches of `options`.
@@ -121,7 +124,7 @@ pub fn read_postscript_with(bytes: &[u8], options: &PsReadOptions) -> Result<PsI
     let source = PsSource::sniff(bytes).ok_or_else(|| TablesError::invalid("the file is neither a Type 1 font nor a bare CFF table"))?;
     let mut notes = Vec::new();
     let ps = match source {
-        PsSource::Type1 => read_type1_within(bytes, &mut notes, MAX_PS_OPS).map_err(unreadable)?,
+        PsSource::Type1 => read_type1_with(bytes, &mut notes, MAX_PS_OPS, options.len_iv).map_err(unreadable)?,
         PsSource::BareCff => {
             let fonts = bytes
                 .get(2)
