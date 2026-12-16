@@ -380,3 +380,38 @@ fn a_full_cjk_font_subroutinises() {
     );
     assert!(after < before);
 }
+
+/// Charstrings made of one repeated segment, and subroutines that call each other, finish with a
+/// result that expands to the input, or with a message, in a short time.
+#[test]
+fn repetitive_and_cyclic_charstrings_finish_in_time() {
+    let start = std::time::Instant::now();
+    // The longest charstring the format holds, as three-byte segments: 21 000 identical ones.
+    let line = "10 20 rlineto ";
+    let long = cs(&format!("0 0 rmoveto {}endchar", line.repeat(21_000)));
+    assert!(long.len() <= MAX_CHARSTRING, "{}", long.len());
+    // The same glyph forty times, and with a different tail each time.
+    let glyphs: Vec<Vec<u8>> =
+        (0..40).map(|g| cs(&format!("0 0 rmoveto {}{} 5 hlineto endchar", line.repeat(21_000 - g), "7 8 rlineto ".repeat(g)))).collect();
+    for charstrings in [vec![long.clone()], vec![long; 40], glyphs] {
+        let set = CharstringSet { charstrings, ..CharstringSet::default() };
+        let sub = subroutinize(&set, &SubrOptions::default()).unwrap();
+        assert_eq!(desubroutinize(&sub).unwrap().charstrings, set.charstrings);
+    }
+    // Two subroutines calling each other, through a glyph, and a chain one call past the depth.
+    let cyclic = CharstringSet {
+        charstrings: vec![cs("-107 callgsubr endchar")],
+        global_subrs: vec![cs("-106 callgsubr return"), cs("-107 callgsubr return")],
+        ..CharstringSet::default()
+    };
+    assert!(matches!(desubroutinize(&cyclic), Err(SubrError::Invalid(_))));
+    assert!(matches!(subroutinize(&cyclic, &SubrOptions::default()), Err(SubrError::Invalid(_))));
+    let chain: Vec<Vec<u8>> = (0..=MAX_CALL_DEPTH + 1).map(|i| cs(&format!("{} callgsubr return", i as i64 + 1 - 107))).collect();
+    let deep = CharstringSet { charstrings: vec![cs("-107 callgsubr endchar")], global_subrs: chain, ..CharstringSet::default() };
+    assert!(subroutinize(&deep, &SubrOptions::default()).is_err() || desubroutinize(&deep).is_err());
+    // More subroutines in an INDEX than the format counts.
+    let many =
+        CharstringSet { charstrings: vec![cs("endchar")], global_subrs: vec![cs("return"); MAX_SUBRS_PER_INDEX + 1], ..CharstringSet::default() };
+    assert!(matches!(subroutinize(&many, &SubrOptions::default()), Err(SubrError::TooLarge { .. })));
+    assert!(start.elapsed() < std::time::Duration::from_secs(30), "{:?}", start.elapsed());
+}
