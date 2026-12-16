@@ -58,6 +58,7 @@ pub mod fontdame;
 pub mod goadb;
 pub mod instance;
 pub mod interpolate_layout;
+mod keyed;
 mod layout_budget;
 pub mod layout_install;
 pub mod layout_rules;

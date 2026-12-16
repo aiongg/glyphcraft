@@ -194,6 +194,132 @@ fn volt_bad_projects_fail_with_a_place_and_never_panic() {
     assert!(!looks_like_volt("feature liga { } liga;"));
 }
 
+/// Cut-short projects and numbers beyond every range end with a result or a message, never a
+/// panic.
+#[test]
+fn volt_cut_short_projects_and_huge_numbers_end_with_a_message() {
+    let whole = concat!(
+        "DEF_GLYPH \"f_f\" ID 1 TYPE LIGATURE COMPONENTS 2 END_GLYPH\n",
+        "DEF_GLYPH \"acutecomb\" ID 2 TYPE MARK END_GLYPH\n",
+        "DEF_SCRIPT NAME \"Latin\" TAG \"latn\"\nDEF_LANGSYS NAME \"Default\" TAG \"dflt\"\n",
+        "DEF_FEATURE NAME \"Mark\" TAG \"mark\"\nLOOKUP \"TestLookup\"\nEND_FEATURE\nEND_LANGSYS\nEND_SCRIPT\n",
+        "DEF_GROUP \"Märks\" ENUM GLYPH \"acutecomb\" END_ENUM END_GROUP\n",
+        "DEF_LOOKUP \"TestLookup\" PROCESS_BASE PROCESS_MARKS ALL DIRECTION LTR\nIN_CONTEXT\nEND_CONTEXT\n",
+        "AS_POSITION\nATTACH GLYPH \"f_f\"\nTO GROUP \"Märks\" AT ANCHOR \"top\"\nEND_ATTACH\nEND_POSITION\n",
+        "DEF_LOOKUP \"kern\" PROCESS_BASE PROCESS_MARKS ALL DIRECTION LTR\nIN_CONTEXT\nEND_CONTEXT\n",
+        "AS_POSITION\nADJUST_PAIR\n FIRST GLYPH \"A\"\n SECOND GLYPH \"V\"\n",
+        " 1 1 BY POS ADV -30 ADJUST_BY 2 AT 12 END_POS POS END_POS\nEND_ADJUST\nEND_POSITION\n",
+        "DEF_ANCHOR \"top\" ON 1 GLYPH f_f COMPONENT 1 AT POS DX 250 DY 450 END_POS END_ANCHOR\n",
+        "DEF_ANCHOR \"MARK_top\" ON 2 GLYPH acutecomb COMPONENT 1 AT POS END_POS END_ANCHOR\n",
+    );
+    volt_to_fea(whole).unwrap_or_else(|e| panic!("{e}"));
+    for (end, _) in whole.char_indices() {
+        let _ = volt_to_fea(whole.get(..end).unwrap());
+    }
+
+    let attach = |components: &str, anchor_component: &str| {
+        format!(
+            "DEF_GLYPH \"f_f\" ID 1 TYPE LIGATURE COMPONENTS {components} END_GLYPH\n\
+             DEF_ANCHOR \"top\" ON 1 GLYPH f_f COMPONENT {anchor_component} AT POS END_POS END_ANCHOR\n\
+             DEF_ANCHOR \"MARK_top\" ON 2 GLYPH m COMPONENT 1 AT POS END_POS END_ANCHOR\n\
+             DEF_LOOKUP \"l\" AS_POSITION ATTACH GLYPH \"f_f\" TO GLYPH \"m\" AT ANCHOR \"top\" END_ATTACH END_POSITION"
+        )
+    };
+    let pair = |a: &str, b: &str| {
+        format!(
+            "DEF_LOOKUP \"k\" AS_POSITION ADJUST_PAIR FIRST GLYPH \"A\" SECOND GLYPH \"V\" {a} {b} BY POS END_POS POS END_POS END_ADJUST END_POSITION"
+        )
+    };
+    for (project, needle) in [
+        (attach("65536", "1"), "more than 65535 components"),
+        (attach("9223372036854775807", "1"), "more than 65535 components"),
+        (pair("9223372036854775807", "1"), "ADJUST_PAIR names coverage"),
+        (pair("1", "-9223372036854775808"), "ADJUST_PAIR names coverage"),
+        (pair("0", "1"), "ADJUST_PAIR names coverage"),
+        ("DEF_GLYPH \"a\" ID -99999999999999999999 END_GLYPH".to_string(), "out of range"),
+        ("DEF_LOOKUP \"c\" AS_POSITION ATTACH_CURSIVE EXIT GLYPH \"a\" ENTER GLYPH \"a\" END_ATTACH END_POSITION".to_string(), "no anchor"),
+    ] {
+        let e = volt_to_fea(&project).expect_err(&project).to_string();
+        assert!(e.contains(needle), "{project}: {e}");
+    }
+    let short = VoltOptions { tables: Vec::new(), glyph_order: Some(vec![".notdef".into()]) };
+    assert!(convert("DEF_GLYPH \"a\" ID 9223372036854775807 END_GLYPH", &short).is_err());
+    for project in [
+        attach("-3", "1"),
+        attach("0", "1"),
+        attach("2", "9223372036854775807"),
+        attach("2", "-9223372036854775808"),
+        "DEF_LOOKUP \"s\" AS_POSITION ADJUST_SINGLE GLYPH \"a\" BY POS ADV -9223372036854775808 ADJUST_BY 9223372036854775807 AT -9223372036854775808 END_POS END_ADJUST END_POSITION".to_string(),
+        "DEF_ANCHOR \"MARK_top\" ON 9223372036854775807 GLYPH m COMPONENT -1 AT POS DX 9223372036854775807 END_POS END_ANCHOR".to_string(),
+    ] {
+        let _ = volt_to_fea(&project);
+    }
+    // A ligature at the largest component count converts, each component written.
+    let (text, _) = volt_to_fea(&attach("65535", "1")).unwrap();
+    assert_eq!(text.matches("ligComponent").count(), 65_534);
+}
+
+/// Long projects of every kind, and many lookup names that clean up to the same text, convert
+/// in time that grows with the project, not with its square.
+#[test]
+fn volt_long_projects_convert_in_linear_time() {
+    const N: usize = 50_000;
+    let start = std::time::Instant::now();
+    let lines = |line: &dyn Fn(usize) -> String| -> String { (0..N).map(line).collect() };
+    let lookup =
+        |name: &str, body: &str| format!("DEF_LOOKUP \"{name}\" PROCESS_BASE PROCESS_MARKS ALL DIRECTION LTR\nIN_CONTEXT\nEND_CONTEXT\n{body}\n");
+    let sub = |body: String| format!("AS_SUBSTITUTION\n{body}END_SUBSTITUTION");
+    let glyphs = |prefix: &str| -> String { (0..N).map(|i| format!("GLYPH \"{prefix}{i}\" ")).collect() };
+    let projects = [
+        // Many groups, lookups, scripts with features, and anchors on one glyph.
+        lines(&|i| format!("DEF_GROUP \"g{i}\" ENUM GLYPH \"a\" END_ENUM END_GROUP\n")),
+        lines(&|i| lookup(&format!("l{i}"), &sub("SUB GLYPH \"a\"\nWITH GLYPH \"b\"\nEND_SUB\n".to_string()))),
+        lookup("l0", &sub("SUB GLYPH \"a\"\nWITH GLYPH \"b\"\nEND_SUB\n".to_string()))
+            + &lines(&|i| {
+                format!(
+                    "DEF_SCRIPT TAG \"s{i}\" DEF_LANGSYS TAG \"dflt\" DEF_FEATURE NAME \"f\" TAG \"f{i}\" LOOKUP \"l0\" END_FEATURE END_LANGSYS END_SCRIPT\n"
+                )
+            }),
+        lines(&|i| format!("DEF_ANCHOR \"a{i}\" ON 1 GLYPH base COMPONENT 1 AT POS END_POS END_ANCHOR\n")),
+        // One lookup of many alternates, of many pairs, attaching to many bases, and cursive.
+        lookup("alt", &sub(lines(&|i| format!("SUB GLYPH \"g{}\"\nWITH GLYPH \"g{i}.alt\"\nEND_SUB\n", i / 2)))),
+        lookup(
+            "kern",
+            &format!(
+                "AS_POSITION\nADJUST_PAIR\n{}SECOND GLYPH \"V\"\n{}END_ADJUST\nEND_POSITION",
+                lines(&|i| format!("FIRST GLYPH \"g{i}\"\n")),
+                lines(&|i| format!("{} 1 BY POS ADV -1 END_POS POS END_POS\n", i + 1))
+            ),
+        ),
+        lookup("mark", &format!("AS_POSITION\nATTACH {}TO GLYPH \"m\" AT ANCHOR \"top\"\nEND_ATTACH\nEND_POSITION", glyphs("b")))
+            + "DEF_ANCHOR \"MARK_top\" ON 1 GLYPH m COMPONENT 1 AT POS END_POS END_ANCHOR\n"
+            + &lines(&|i| format!("DEF_ANCHOR \"top\" ON 2 GLYPH b{i} COMPONENT 1 AT POS DX 1 END_POS END_ANCHOR\n")),
+        lookup("curs", &format!("AS_POSITION\nATTACH_CURSIVE EXIT {} ENTER {} END_ATTACH\nEND_POSITION", glyphs("c"), glyphs("c")))
+            + &lines(&|i| {
+                format!(
+                    "DEF_ANCHOR \"entry\" ON 3 GLYPH c{i} COMPONENT 1 AT POS END_POS END_ANCHOR\n\
+                     DEF_ANCHOR \"exit\" ON 3 GLYPH c{i} COMPONENT 1 AT POS DX 9 END_POS END_ANCHOR\n"
+                )
+            }),
+    ];
+    for project in &projects {
+        volt_to_fea(project).unwrap_or_else(|e| panic!("{e}: {:.200}", project));
+    }
+    let (text, _) = volt_to_fea(projects.get(7).unwrap()).unwrap();
+    assert_eq!(text.matches("pos cursive").count(), N);
+    // Lookup names that differ only in characters feature code cannot hold all clean up to
+    // `l_`; the names given stay short.
+    let names = lines(&|i| {
+        let c = char::from_u32(0x4E00 + u32::try_from(i).unwrap()).unwrap();
+        lookup(&format!("l{c}"), &sub("SUB GLYPH \"a\"\nWITH GLYPH \"b\"\nEND_SUB\n".to_string()))
+    });
+    let (text, _) = volt_to_fea(&names).unwrap();
+    let defined: Vec<&str> = text.lines().filter(|l| l.starts_with("lookup l_")).collect();
+    assert_eq!(defined.len(), N);
+    assert!(defined.iter().all(|l| l.len() < 40), "{:?}", defined.iter().max_by_key(|l| l.len()));
+    assert!(start.elapsed() < std::time::Duration::from_secs(30), "{:?}", start.elapsed());
+}
+
 /// fontTools' own conversions of two real projects, when the corpus is fetched.
 #[test]
 fn volt_corpus_projects_equal_the_reference_conversion() {

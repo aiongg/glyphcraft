@@ -39,6 +39,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use parse::{AnchorPt, Gdef, Kind, Layout, Lookup, Reader, Record, Rules, Subtable, Table, Value};
 
+use crate::keyed::UniqueNames;
 use crate::limits::{MAX_FEATURE_SOURCE, MAX_LAYOUT_ITEMS, MAX_LOOKUP_NESTING};
 use crate::sfnt::Tag;
 use crate::volt::fea_glyph;
@@ -227,9 +228,10 @@ struct Writer<'a> {
     filter_sets: BTreeMap<u32, String>,
     used_attach: BTreeSet<u16>,
     used_filter: BTreeSet<u32>,
-    names: HashSet<String>,
+    names: UniqueNames,
     /// The language systems the features name, in the order first written.
     systems: Vec<(String, String)>,
+    systems_seen: HashSet<(String, String)>,
     work: usize,
 }
 
@@ -252,8 +254,9 @@ impl<'a> Writer<'a> {
             filter_sets: BTreeMap::new(),
             used_attach: BTreeSet::new(),
             used_filter: BTreeSet::new(),
-            names: HashSet::new(),
+            names: UniqueNames::default(),
             systems: Vec::new(),
+            systems_seen: HashSet::new(),
             work: 0,
         }
     }
@@ -267,12 +270,7 @@ impl<'a> Writer<'a> {
     }
 
     fn unique(&mut self, base: &str) -> String {
-        let mut name = sanitize(base);
-        while self.names.contains(&name) {
-            name.push('_');
-        }
-        self.names.insert(name.clone());
-        name
+        self.names.take(sanitize(base))
     }
 
     /// `@name = [glyphs];` written into `defs`, and the name.
@@ -379,11 +377,12 @@ impl<'a> Writer<'a> {
         let mut calls: Vec<Vec<usize>> = Vec::new();
         for l in lookups {
             let mut list = Vec::new();
+            let mut seen = HashSet::new();
             for (_, name) in lookup_records(l) {
                 let callee = index.get(name).copied().ok_or_else(|| {
                     TablesError::Invalid(format!("{prefix} lookup \"{}\" calls lookup \"{name}\", which the file does not define", l.name))
                 })?;
-                if !list.contains(&callee) {
+                if seen.insert(callee) {
                     list.push(callee);
                 }
             }
@@ -628,11 +627,15 @@ impl<'a> Writer<'a> {
             };
             defs.push(format!("markClass {} {} @{name};", fea_glyph(g), anchor(a)));
         }
+        // The base lines of each glyph, glyphs in the order first listed.
         let mut glyphs: Vec<&str> = Vec::new();
-        for (g, ..) in bases {
-            if !glyphs.contains(&g.as_str()) {
-                glyphs.push(g);
+        let mut of_glyph: HashMap<&str, Vec<&(String, u16, Option<(u16, u16)>, AnchorPt)>> = HashMap::new();
+        for b in bases {
+            let list = of_glyph.entry(b.0.as_str()).or_default();
+            if list.is_empty() {
+                glyphs.push(b.0.as_str());
             }
+            list.push(b);
         }
         self.spend(bases.len().saturating_add(marks.len()))?;
         let mut unknown = BTreeSet::new();
@@ -651,15 +654,23 @@ impl<'a> Writer<'a> {
                 .join(" ")
         };
         for g in glyphs {
-            let mine: Vec<&(String, u16, Option<(u16, u16)>, AnchorPt)> = bases.iter().filter(|b| b.0 == g).collect();
+            let mine = of_glyph.remove(&g).unwrap_or_default();
             if l.kind == Kind::MarkLigature {
                 let count = mine.first().and_then(|b| b.2).map_or(0, |(_, n)| n);
                 if mine.iter().any(|b| b.2.map(|(_, n)| n) != Some(count)) {
                     return Err(TablesError::Invalid(format!("FontDame line {line}: ligature {g} is given different component counts")));
                 }
+                // Every component is written, so a large count costs its size even without anchors.
+                self.spend(usize::from(count))?;
+                let mut by_component: HashMap<u16, Vec<(u16, &AnchorPt)>> = HashMap::new();
+                for b in &mine {
+                    if let Some((i, _)) = b.2 {
+                        by_component.entry(i).or_default().push((b.1, &b.3));
+                    }
+                }
                 let mut parts = Vec::new();
                 for comp in 1..=count {
-                    let mut entries: Vec<(u16, &AnchorPt)> = mine.iter().filter(|b| b.2.map(|(i, _)| i) == Some(comp)).map(|b| (b.1, &b.3)).collect();
+                    let mut entries = by_component.remove(&comp).unwrap_or_default();
                     let text = mark_text(&mut entries, &mut unknown);
                     parts.push(if text.is_empty() { "<anchor NULL>".to_string() } else { text });
                 }
@@ -882,18 +893,34 @@ impl<'a> Writer<'a> {
             }
             lookups_of.push(list);
         }
-        let mut tags: Vec<&str> = Vec::new();
-        for f in features {
-            if !tags.contains(&f.tag.as_str()) {
-                tags.push(&f.tag);
+        // The language systems that list each feature, in the order of `systems`.
+        let mut users_of: Vec<Vec<usize>> = vec![Vec::new(); features.len()];
+        for (si, (_, _, list, req)) in systems.iter().enumerate() {
+            for f in list.iter().chain(req.iter()) {
+                if let Some(users) = users_of.get_mut(*f)
+                    && users.last() != Some(&si)
+                {
+                    users.push(si);
+                }
             }
+        }
+        // The features of each tag, tags in the order first listed.
+        let mut tags: Vec<&str> = Vec::new();
+        let mut of_tag: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (fi, f) in features.iter().enumerate() {
+            let list = of_tag.entry(f.tag.as_str()).or_default();
+            if list.is_empty() {
+                tags.push(f.tag.as_str());
+            }
+            list.push(fi);
         }
         for tag in tags {
             let aalt = tag == "aalt";
             let mut body: Vec<String> = Vec::new();
-            for (fi, f) in features.iter().enumerate().filter(|(_, f)| f.tag == tag) {
+            for &fi in of_tag.get(tag).map(Vec::as_slice).unwrap_or_default() {
+                let Some(f) = features.get(fi) else { continue };
                 let users: Vec<&(String, String, Vec<usize>, Option<usize>)> =
-                    systems.iter().filter(|(_, _, list, req)| list.contains(&fi) || *req == Some(fi)).collect();
+                    users_of.get(fi).into_iter().flatten().filter_map(|si| systems.get(*si)).collect();
                 if users.is_empty() {
                     self.warnings.push(format!("{prefix}: feature \"{}\" ({tag}) is listed by no language system and is left out", f.name));
                     continue;
@@ -910,8 +937,9 @@ impl<'a> Writer<'a> {
                     continue;
                 }
                 for (script, lang, _, req) in users {
+                    self.spend(lookups.len().saturating_add(2))?;
                     let system = (script.clone(), lang.clone());
-                    if !self.systems.contains(&system) {
+                    if self.systems_seen.insert(system.clone()) {
                         self.systems.push(system);
                     }
                     body.push(format!("script {script};"));

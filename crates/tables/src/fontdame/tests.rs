@@ -231,3 +231,109 @@ fn fontdame_corpus_test_files_convert() {
         }
     }
 }
+
+/// Cut-short files and numbers beyond every range end with a result or a message, never a panic.
+#[test]
+fn fontdame_cut_short_files_and_huge_numbers_end_with_a_message() {
+    let whole = tabs(concat!(
+        "FontDame GPOS table\nscript table begin\nlatn\\tdefault\\t\\t0\nscript table end\n",
+        "feature table begin\n0\\tkern\\tkern\nfeature table end\n",
+        "lookup\\tkern\\tkernset\nleft x advance\\tA\\tV\\t-10\nsubtable end\n",
+        "firstclass definition begin\nA\\t1\nO\\t2\nclass definition end\n",
+        "secondclass definition begin\nV\\t1\nclass definition end\n",
+        "left x advance\\t1\\t1\\t-50\nlookup end\n",
+        "lookup\\tmarks\\tmark to ligature\nmark\\tacute\\t0\\t100, 500\nligature\\tf_i\\t1\\t2\\t0\\t300, 700\\t4\nlookup end\n",
+        "lookup\\tcurs\\tcursive\nentry\\tB\\t0, 0\nexit\\tB\\t500, 0\nlookup end\n",
+    ));
+    assert!(fontdame_to_fea(&whole, &[]).is_ok());
+    for (end, _) in whole.char_indices() {
+        let _ = fontdame_to_fea(&whole[..end], &[]);
+    }
+    for text in [
+        "FontDame GSUB table\nlookup\\tl\\tsingle\n# 99999999999999999999999\\tb\nlookup end\n",
+        "FontDame GSUB table\nlookup\\tl\\tsingle\nU 99999999999\\tb\nlookup end\n",
+        "FontDame GSUB table\nlookup\\tl\\tchained\nglyph\\ta\\tb\\t\\t99999999999999999999,l2\nlookup end\n",
+        "FontDame GSUB table\nlookup\\tl\\tchained\nclass definition begin\na\\t1\nclass definition end\nclass\\t\\t1,70000\\t\\t1,l2\nlookup end\n",
+        "FontDame GSUB table\nlookup\\tl\\tsingle\nMarkFilterType\\t4294967296\na\\tb\nlookup end\n",
+        "FontDame GSUB table\nlookup\\tl\\tsingle\nMarkAttachmentType\\t-1\na\\tb\nlookup end\n",
+        "FontDame GPOS table\nlookup\\tl\\tmark to base\nbase\\tA\\t65536\\t1, 1\nlookup end\n",
+        "FontDame GPOS table\nlookup\\tl\\tmark to ligature\nligature\\tf_i\\t0\\t65535\\t0\\t1, 1\nlookup end\n",
+        "FontDame GPOS table\nlookup\\tl\\tcursive\nentry\\tB\\t99999999999999999999, 0\nlookup end\n",
+        "FontDame GDEF table\ncarets begin\nfi\\t-1\ncarets end\n",
+        "FontDame GDEF table\ncarets begin\nfi\\t18446744073709551615\\t1\ncarets end\n",
+        "FontDame GDEF table\nmarkfilter set definition begin\na\\t-1\nset definition end\n",
+    ] {
+        assert!(fontdame_to_fea(&tabs(text), &[]).is_err(), "{text}");
+    }
+    for text in [
+        "FontDame GSUB table\nlookup\\tl\\tsingle\nU FFFFFFFF\\tb\nlookup end\n",
+        "FontDame GPOS table\nlookup\\tl\\tsingle\nx advance\\ta\\t-9223372036854775808\nlookup end\n",
+        "FontDame GPOS table\nlookup\\tl\\tmark to ligature\nligature\\tf_i\\t1\\t0\\t0\\t1, 1\nlookup end\n",
+    ] {
+        let _ = fontdame_to_fea(&tabs(text), &[]);
+    }
+    // The largest glyph id names a glyph past the order; the largest code point a `u` name.
+    let (fea, _) = fontdame_to_fea(&tabs("FontDame GSUB table\nlookup\\tl\\tsingle\n# 18446744073709551615\\tU 10FFFF\nlookup end\n"), &[]).unwrap();
+    assert!(fea.contains("sub glyph18446744073709551615 by u10FFFF;"), "{fea}");
+}
+
+/// A ligature's component count is written out component by component, so it counts against
+/// the layout budget: one at the largest count converts, many of them stop with a message.
+#[test]
+fn fontdame_ligature_component_counts_count_against_the_budget() {
+    let one =
+        tabs("FontDame GPOS table\nlookup\\tl\\tmark to ligature\nmark\\tacute\\t0\\t1, 1\nligature\\tf_i\\t1\\t65535\\t0\\t1, 1\nlookup end\n");
+    let (fea, _) = fontdame_to_fea(&one, &[]).unwrap();
+    assert_eq!(fea.matches("ligComponent").count(), 65_534);
+    let mut many = String::from("FontDame GPOS table\nlookup\tl\tmark to ligature\nmark\tacute\t0\t1, 1\n");
+    for i in 0..160 {
+        many.push_str(&format!("ligature\tlig{i}\t1\t65535\t0\t1, 1\n"));
+    }
+    many.push_str("lookup end\n");
+    assert!(matches!(fontdame_to_fea(&many, &[]), Err(TablesError::TooLarge { .. })));
+}
+
+/// Long blocks of every kind, many features and many lookup names that clean up to the same
+/// text convert in time that grows with the file, not with its square.
+#[test]
+fn fontdame_long_blocks_convert_in_linear_time() {
+    const N: usize = 50_000;
+    let start = std::time::Instant::now();
+    let block = |head: &str, line: &dyn Fn(usize) -> String| -> String {
+        let mut text = String::from(head);
+        for i in 0..N {
+            text.push_str(&line(i));
+        }
+        text
+    };
+    let files = [
+        block("FontDame GSUB table\nlookup\tl\tsingle\n", &|i| format!("g{i}\tg{i}.alt\n")) + "lookup end\n",
+        block("FontDame GSUB table\nlookup\tl\tligature\n", &|i| format!("g{i}_x\tg{i}\tx\n")) + "lookup end\n",
+        block("FontDame GPOS table\nlookup\tl\tpair\n", &|i| format!("left x advance\tg{i}\tV\t-10\n")) + "lookup end\n",
+        block("FontDame GPOS table\nlookup\tl\tsingle\n", &|i| format!("x advance\tg{i}\t10\n")) + "lookup end\n",
+        block("FontDame GPOS table\nlookup\tl\tcursive\n", &|i| format!("entry\tg{i}\t0, 0\nexit\tg{i}\t9, 0\n")) + "lookup end\n",
+        block("FontDame GPOS table\nlookup\tl\tmark to base\nmark\tacute\t0\t1, 1\n", &|i| format!("base\tg{i}\t0\t2, 2\n")) + "lookup end\n",
+        block("FontDame GDEF table\nclass definition begin\n", &|i| format!("g{i}\t1\n")) + "class definition end\n",
+        block("FontDame GDEF table\ncarets begin\n", &|i| format!("g{i}\t1\t100\n")) + "carets end\n",
+        // Many features of different tags, all in one language system.
+        block("FontDame GSUB table\nfeature table begin\n", &|i| format!("{i}\tt{i}\tl\n"))
+            + "feature table end\nscript table begin\nlatn\tdefault\t\t"
+            + &(0..N).map(|i| i.to_string()).collect::<Vec<_>>().join(", ")
+            + "\nscript table end\nlookup\tl\tsingle\na\tb\nlookup end\n",
+    ];
+    for text in &files {
+        let (fea, _) = fontdame_to_fea(text, &[]).unwrap_or_else(|e| panic!("{e}"));
+        assert!(fea.len() > N, "{:.200}", fea);
+    }
+    // Lookup names that differ only in characters feature code cannot hold all clean up to
+    // `l_`; the names given stay short.
+    let names = block("FontDame GSUB table\n", &|i| {
+        let c = char::from_u32(0x4E00 + u32::try_from(i).unwrap()).unwrap();
+        format!("lookup\tl{c}\tsingle\na\tb\nlookup end\n")
+    });
+    let (fea, _) = fontdame_to_fea(&names, &[]).unwrap();
+    let defined: Vec<&str> = fea.lines().filter(|l| l.starts_with("lookup GSUB_l")).collect();
+    assert_eq!(defined.len(), N);
+    assert!(defined.iter().all(|l| l.len() < 48), "{:?}", defined.iter().max_by_key(|l| l.len()));
+    assert!(start.elapsed() < std::time::Duration::from_secs(30), "{:?}", start.elapsed());
+}

@@ -352,3 +352,136 @@ fn pdf_parsed_once_for_drawing_and_measuring_and_the_cache_is_bounded() {
     assert!(pdfs[1..].iter().all(|pdf| held.holds(pdf)));
     assert_eq!(parses.load(Ordering::Relaxed), 2 + MAX_PDF_CACHE_ENTRIES);
 }
+
+/// Every cut and every corrupted byte of a small file, garbled content, structures that refer to
+/// themselves, and counts beyond the limits end with a drawing or a message, never a panic.
+#[test]
+fn pdf_cut_garbled_and_self_referring_files_end_with_a_message() {
+    let start = std::time::Instant::now();
+    let whole = save(document(&[b"0 0 10 10 re f 1 0 0 rg 5 5 m 9 9 l 20 20 30 30 40 40 c S"], Dictionary::new(), Dictionary::new(), true));
+    assert!(read_pdf(&whole, TOP_200).is_ok());
+    for end in 0..whole.len() {
+        let _ = read_pdf(&whole[..end], TOP_200);
+    }
+    for i in 0..whole.len() {
+        let mut bad = whole.clone();
+        bad[i] ^= 0xff;
+        let _ = read_pdf(&bad, TOP_200);
+        let _ = page_size(&bad);
+    }
+
+    // Content that is not text, unterminated strings, names and inline images, and bytes that
+    // are not UTF-8.
+    let contents: [&[u8]; 9] = [
+        b"/\xff\xfe#zz#4 0 0 m \x80\x81 l (\xff\\",
+        b"0 0 m 1 1 l S (((((((((",
+        b"<abc 0 0 m",
+        b"BI /W 1 /H 1 ID \xff\xff\xff",
+        b"BI /W 1",
+        b"0 0 m 1 1 l S %\xff\xfe comment without an end",
+        b"\0\0\0 0 0 10 10 re f",
+        b"1e400 0 m 1 1 l S",
+        b"nan 0 m inf 1 l S",
+    ];
+    for content in contents {
+        let _ = read_pdf(&save(document(&[content], Dictionary::new(), Dictionary::new(), false)), TOP_200);
+    }
+    // Operands without an operator, and brackets that never close, stop at the operand limit.
+    assert_eq!(err(&one_page(&"[ ".repeat(MAX_PDF_OPERANDS + 1))), PdfError::TooMuchData);
+    assert_eq!(err(&one_page(&"<< ".repeat(MAX_PDF_OPERANDS + 1))), PdfError::TooMuchData);
+    // More segments than the limit in one path.
+    assert_eq!(err(&one_page(&format!("0 0 m {}S", "1 1 l ".repeat(MAX_PDF_SEGMENTS + 1)))), PdfError::TooMuchData);
+
+    // A page tree that lists itself as its own kid, and one too wide to search.
+    let cyclic = raw_pdf(&[b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(), b"<< /Type /Pages /Kids [2 0 R 2 0 R] /Count 1 >>".to_vec()]);
+    assert!(matches!(err(&cyclic), PdfError::TooDeep | PdfError::TooMuchWork));
+    let wide = raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!("<< /Type /Pages /Kids [{}] /Count 1 >>", "3 0 R ".repeat(MAX_PDF_PAGE_NODES + 1)).into_bytes(),
+        b"<< >>".to_vec(),
+    ]);
+    assert_eq!(err(&wide), PdfError::TooMuchWork);
+    // References that point at each other, for the contents and for the page tree.
+    let looping = raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>".to_vec(),
+        b"5 0 R".to_vec(),
+        b"4 0 R".to_vec(),
+    ]);
+    let _ = read_pdf(&looping, TOP_200);
+    let looping_root = raw_pdf(&[b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(), b"3 0 R".to_vec(), b"2 0 R".to_vec()]);
+    assert!(read_pdf(&looping_root, TOP_200).is_err());
+    // Arrays and dictionaries nested far deeper than the parser follows, in the page itself.
+    let deep = raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>".to_vec(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /X {}0{} /Y {}0{} >>",
+            "[".repeat(100_000),
+            "]".repeat(100_000),
+            "<< /A ".repeat(50_000),
+            " >>".repeat(50_000)
+        )
+        .into_bytes(),
+    ]);
+    let _ = read_pdf(&deep, TOP_200);
+    // Counts and boxes beyond any range.
+    let huge = raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 99999999999999999999 /MediaBox [0 0 1e300 -1e300] /Rotate 9223372036854775807 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /CropBox [5 5 5 5] >>".to_vec(),
+        b"<< /Length 99999999999 >>\nstream\n0 0 10 10 re f\nendstream".to_vec(),
+    ]);
+    let _ = read_pdf(&huge, TOP_200);
+    let _ = page_size(&huge);
+    let _ = render_pdf(&huge, 1e9, u64::MAX);
+    assert!(start.elapsed() < std::time::Duration::from_secs(60), "{:?}", start.elapsed());
+}
+
+/// Forms that each draw the one below twice double the work at every level; the work limit
+/// stops them, as does a contents array that names one compressed stream many times.
+#[test]
+fn pdf_doubling_forms_and_repeated_streams_stop_at_a_limit() {
+    let start = std::time::Instant::now();
+    let mut doc = document(&[b"/F Do"], Dictionary::new(), Dictionary::new(), false);
+    let mut inner = doc.add_object(stream(dictionary! { "Subtype" => name("Form"), "BBox" => ints(&[0, 0, 1, 1]) }, b"0 0 1 1 re f", false));
+    for _ in 0..40 {
+        inner = doc.add_object(stream(
+            dictionary! {
+                "Subtype" => name("Form"),
+                "BBox" => ints(&[0, 0, 1, 1]),
+                "Resources" => dictionary! { "XObject" => dictionary! { "A" => inner } },
+            },
+            b"/A Do /A Do",
+            false,
+        ));
+    }
+    set_resources(&mut doc, dictionary! { "XObject" => dictionary! { "F" => inner } });
+    let doubling = save(doc);
+    assert!(
+        matches!(err(&doubling), PdfError::TooMuchWork | PdfError::TooMuchData | PdfError::TooManyPaths | PdfError::TooManyNodes),
+        "{:?}",
+        err(&doubling)
+    );
+    let _ = render_pdf(&doubling, 1.0, 1 << 20);
+
+    // One compressed stream of a megabyte of comments that compress little, named 300 times by
+    // the page's contents: each part is within its allowance, the parts together are not.
+    let mut doc = document(&[b"0 0 10 10 re f"], Dictionary::new(), Dictionary::new(), false);
+    let mut noise = Vec::with_capacity((1 << 20) + 64);
+    let mut seed = 1u32;
+    while noise.len() < 1 << 20 {
+        noise.push(b'%');
+        for _ in 0..63 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            noise.push(b'a' + (seed >> 16) as u8 % 26);
+        }
+        noise.push(b'\n');
+    }
+    let big = doc.add_object(stream(Dictionary::new(), &noise, true));
+    let page = doc.get_pages().into_values().next().unwrap();
+    doc.get_dictionary_mut(page).unwrap().set("Contents", Object::Array(vec![Object::Reference(big); 300]));
+    assert_eq!(err(&save(doc)), PdfError::StreamTooLarge);
+    assert!(start.elapsed() < std::time::Duration::from_secs(60), "{:?}", start.elapsed());
+}
