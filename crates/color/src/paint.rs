@@ -71,12 +71,15 @@ pub enum Paint {
         p2: Point,
         line: ColorLine,
     },
-    /// A gradient between two circles.
+    /// A gradient between two circles, drawn through `transform` when there is one: the squash
+    /// and turn that make a version 4 radial gradient's circles ellipses
+    /// (`compile.colrGradientGeometry`).
     Radial {
         c0: Point,
         r0: f64,
         c1: Point,
         r1: f64,
+        transform: Option<Affine>,
         line: ColorLine,
     },
     /// A conic gradient around `center` from angle `start` to `end`, in degrees counter-clockwise
@@ -604,7 +607,10 @@ fn run_bounds(font: &Font, layer: &Layer, shapes: &[usize]) -> Result<Rect, Stri
 /// of the box, radii fractions of its width. A linear gradient's third point is the start-to-end
 /// vector turned −90° about the start. A radial gradient with both radii 0 (a version 3 file,
 /// which stores none) is a circle around `start` from radius 0 to the farthest corner of the box,
-/// as both oracles write it. Stops are sorted by offset and their offsets clamped to 0..1.
+/// as both oracles write it. A radial gradient with radii has circles in the box's own
+/// proportions: in a box that is not square they are ellipses, squashed by its height over its
+/// width and turned by the gradient's angle, written as circles drawn through that transform
+/// ([`ellipse`]). Stops are sorted by offset and their offsets clamped to 0..1.
 fn gradient_paint(gradient: &Gradient, bounds: Rect) -> Result<Paint, String> {
     if gradient.stops.len() > crate::MAX_STOPS {
         return Err(format!("a gradient has more than {} stops", crate::MAX_STOPS));
@@ -622,21 +628,43 @@ fn gradient_paint(gradient: &Gradient, bounds: Rect) -> Result<Paint, String> {
             let (p0, p1) = (at(start), at(end));
             Paint::Linear { p0, p1, p2: Point::new(p0.x + (p1.y - p0.y), p0.y - (p1.x - p0.x)), line }
         }
-        GradientKind::Radial { start, end, start_radius, end_radius, .. } => {
+        GradientKind::Radial { start, end, start_radius, end_radius, angle } => {
             let c0 = at(start);
             if start_radius == 0.0 && end_radius == 0.0 {
                 let corners = [(bounds.x0, bounds.y0), (bounds.x1, bounds.y0), (bounds.x0, bounds.y1), (bounds.x1, bounds.y1)];
                 let r1 = corners.iter().map(|&(x, y)| (x - c0.x).hypot(y - c0.y)).fold(0.0, f64::max);
-                Paint::Radial { c0, r0: 0.0, c1: c0, r1, line }
+                Paint::Radial { c0, r0: 0.0, c1: c0, r1, transform: None, line }
             } else {
                 let w = bounds.width();
-                Paint::Radial { c0, r0: (start_radius * w).abs(), c1: at(end), r1: (end_radius * w).abs(), line }
+                let (r0, r1, end) = ((start_radius * w).abs(), (end_radius * w).abs(), at(end));
+                match ellipse(c0, angle, bounds) {
+                    // The end centre is given where it lies after the transform.
+                    Some(t) => Paint::Radial { c0, r0, c1: t.inverse() * end, r1, transform: Some(t), line },
+                    None => Paint::Radial { c0, r0, c1: end, r1, transform: None, line },
+                }
             }
         }
         GradientKind::Conic { center, start_angle, angle, .. } => {
             Paint::Sweep { center: at(center), start: start_angle, end: start_angle + angle, line }
         }
     })
+}
+
+/// Largest squash of a radial gradient's circles that is written; a flatter box draws circles.
+const MAX_SQUASH: f64 = 10_000.0;
+
+/// The transform that turns the circles of a version 4 radial gradient into the ellipses they
+/// become in `bounds`: squashed vertically by the box's height over its width, then turned
+/// `angle` degrees counter-clockwise, both about the start centre `c0`. `None` for a square box,
+/// where the circles stay circles whatever the angle, and for a box with no width or height.
+fn ellipse(c0: Point, angle: f64, bounds: Rect) -> Option<Affine> {
+    let (w, h) = (bounds.width(), bounds.height());
+    let squash = h / w;
+    if !(squash.is_finite() && squash > 1.0 / MAX_SQUASH && squash < MAX_SQUASH) || (squash - 1.0).abs() < 1e-9 {
+        return None;
+    }
+    let pivot = c0.to_vec2();
+    Some(Affine::translate(pivot) * Affine::rotate(angle.to_radians()) * Affine::scale_non_uniform(1.0, squash) * Affine::translate(-pivot))
 }
 
 /// The indices of the shapes in `shapes` that have an outline: paths and components.
@@ -828,7 +856,8 @@ pub fn numbers(paint: &Paint) -> Vec<f64> {
                 out.extend([p0.x, p0.y, p1.x, p1.y, p2.x, p2.y]);
                 line(l, out);
             }
-            Paint::Radial { c0, r0, c1, r1, line: l } => {
+            // The default master's transform is written; it does not vary.
+            Paint::Radial { c0, r0, c1, r1, line: l, .. } => {
                 out.extend([c0.x, c0.y, *r0, c1.x, c1.y, *r1]);
                 line(l, out);
             }
@@ -1071,6 +1100,36 @@ mod tests {
         let Paint::Radial { c0, r0, c1, r1, .. } = paint.as_ref() else { panic!("a radial gradient: {paint:?}") };
         assert_eq!((*c0, *r0, *c1), (Point::new(100.0, 150.0), 0.0, Point::new(100.0, 150.0)));
         assert!((r1 - 300f64.hypot(150.0)).abs() < 1e-9, "{r1}");
+
+        // A radial gradient with radii in a box twice as wide as it is tall is drawn through a
+        // transform that halves it vertically about its start centre; the end centre is given
+        // before the transform, so it lands where the fractions put it.
+        let ellipse_of = |box_: [f64; 4], angle: f64| {
+            let radial = Gradient {
+                kind: GradientKind::Radial { start: Point::new(0.5, 0.5), end: Point::new(0.75, 0.5), start_radius: 0.0, end_radius: 0.25, angle },
+                stops: gradient.stops.clone(),
+                extend: Extend::Pad,
+            };
+            let (font, g) = glyph_with(|m| vec![colour_layer(m, "c", vec![path(box_, |a| a.gradient = Some(radial))])]);
+            let Some(Paint::Layers(list)) = paint_of(&font, &g).unwrap() else { panic!("one layer") };
+            let Paint::Glyph { paint, .. } = &list[0] else { panic!("a glyph paint") };
+            let Paint::Radial { c0, r0, c1, r1, transform, .. } = paint.as_ref() else { panic!("a radial gradient: {paint:?}") };
+            (*c0, *r0, *c1, *r1, *transform)
+        };
+        let (c0, r0, c1, r1, transform) = ellipse_of([0.0, 0.0, 400.0, 200.0], 0.0);
+        assert_eq!((c0, r0, r1), (Point::new(200.0, 100.0), 0.0, 100.0));
+        let t = transform.expect("a squashed ellipse has a transform");
+        let [xx, yx, xy, yy, _, _] = t.as_coeffs();
+        assert_eq!((xx, yx, xy, yy), (1.0, 0.0, 0.0, 0.5));
+        assert!((t * Point::new(200.0, 100.0) - Point::new(200.0, 100.0)).hypot() < 1e-9, "the start centre stays put");
+        assert!((t * c1 - Point::new(300.0, 100.0)).hypot() < 1e-9, "{c1:?}");
+        // Turned, the transform squashes and then turns.
+        let (_, _, _, _, transform) = ellipse_of([0.0, 0.0, 400.0, 200.0], 90.0);
+        let [xx, yx, xy, yy, _, _] = transform.unwrap().as_coeffs();
+        assert!(xx.abs() < 1e-9 && (yx - 1.0).abs() < 1e-9 && (xy + 0.5).abs() < 1e-9 && yy.abs() < 1e-9, "{xx} {yx} {xy} {yy}");
+        // In a square box the circles stay round, whatever the angle.
+        let (_, _, c1, r1, transform) = ellipse_of([0.0, 0.0, 300.0, 300.0], 30.0);
+        assert_eq!((transform, c1, r1), (None, Point::new(225.0, 150.0), 75.0));
 
         // A stroke width that is not a number is refused with the glyph's name.
         let (font, g) = glyph_with(|m| {
