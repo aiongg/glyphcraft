@@ -486,9 +486,18 @@ struct CffInput<'a> {
     cff: &'a crate::CffOptions,
 }
 
+/// Adds the names the feature code's `name` block writes. A variable font's names are allocated
+/// after the layout stage, so the code's IDs may meet them; `allocated` (the IDs and texts the
+/// variable compile added) keep their IDs.
+pub(crate) fn merge_code_names(names: &mut Vec<info::NameRecord>, code: Option<&[u8]>, allocated: &[(u16, String)], warnings: &mut Vec<String>) {
+    let Some(code) = code else { return };
+    let protected: Vec<u16> = allocated.iter().map(|(id, _)| *id).filter(|id| *id >= crate::var::names::FIRST_FONT_NAME_ID).collect();
+    crate::layout_tables::merge_names(names, code, &protected, warnings);
+}
+
 /// The `CPAL` table, its labels given name IDs above every font-specific ID in `names`, to
 /// which their records are added.
-fn cpal_with_labels(
+pub(crate) fn cpal_with_labels(
     pending: &crate::color::PendingCpal,
     names: &mut Vec<info::NameRecord>,
     warnings: &mut Vec<String>,
@@ -528,12 +537,7 @@ pub fn assemble(
     let blocks = &layout.compiled;
     let generated_version = info.name(5);
     let generated_unique = info.name(3);
-    if let Some(code_names) = &blocks.name {
-        // A variable font's names are allocated after the layout stage, so the code's IDs may
-        // meet them; those names keep their IDs.
-        let protected: Vec<u16> = extra.names.iter().map(|(id, _)| *id).filter(|id| *id >= crate::var::names::FIRST_FONT_NAME_ID).collect();
-        crate::layout_tables::merge_names(&mut info.names, code_names, &protected, warnings);
-    }
+    merge_code_names(&mut info.names, blocks.name.as_deref(), &extra.names, warnings);
     // A project compile's version string follows the feature code's FontRevision, unless the
     // code names the version itself.
     if let (true, Some(revision)) = (options.project.is_some(), blocks.head.font_revision)

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_compile::{Flavour, Options, compile};
 use glyphcraft_engine::cmd::instance_names::names_of;
-use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, Target};
+use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, Snippet, Target};
 use glyphcraft_engine::{EngineError, Session, work};
 use serde_json::{Value, json};
 use skrifa::FontRef;
@@ -83,6 +83,11 @@ fn answered(entry: &Value) -> Vec<(u16, u16, u16, String)> {
 
 fn options() -> Options {
     Options { version_stamp: true, skip_features: true, remove_overlap: false, ..Options::default() }
+}
+
+/// The options of the query: the feature code is compiled.
+fn with_features() -> Options {
+    Options { skip_features: false, ..options() }
 }
 
 /// The names and classes `font.instance.names` gives for `index` are those of the font built from it.
@@ -183,4 +188,62 @@ fn corpus_instances_have_the_names_of_their_fonts() {
             assert_same(&font, entry, index, source);
         }
     }
+}
+
+/// Stylistic set names written by feature code are in the answer, with the IDs the compiler gives them.
+#[test]
+fn feature_code_names_are_in_the_answer() {
+    let mut font = family();
+    let code = "featureNames { name \"Alternate B\"; name 1 0 0 \"Alt B (Mac)\"; };\nsub A by B;";
+    Arc::make_mut(&mut font.features).features.push(Snippet { name: "ss01".into(), code: code.into(), ..Default::default() });
+    let mut s = Session::new();
+    s.add_document(font.clone(), None).unwrap();
+    let out = run(&mut s, "font.instance.names", json!({"instances": [0, 2]}));
+    for (at, index) in [(0, 0), (1, 2)] {
+        let entry = &out["instances"][at];
+        assert_eq!(entry["error"], Value::Null, "{entry}");
+        let names = answered(entry);
+        let set = names.iter().find(|r| r.3 == "Alternate B").unwrap_or_else(|| panic!("{names:?}"));
+        assert!(set.2 >= 256, "{names:?}");
+        let built = compile(&font, &Target::Instance(index), Flavour::TrueType, &with_features()).unwrap();
+        assert_eq!(names, records(&built.bytes));
+    }
+}
+
+/// M7.32: on every `.glyphs` source of the corpus, the query equals the `name` table `font.compile` writes for each
+/// static instance, and 60 instances take under 50 ms. Run in release:
+/// `cargo test --release -p glyphcraft-engine --test engine corpus_names_query_equals_compile -- --ignored --nocapture`.
+#[test]
+#[ignore = "needs the corpus and a release build"]
+fn corpus_names_query_equals_compile() {
+    let root = std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
+    let mut checked = 0;
+    let mut wrong = Vec::new();
+    for dir in ["fontc/resources/testdata/glyphs3", "fontc/resources/testdata/glyphs2"] {
+        let Ok(listing) = std::fs::read_dir(root.join(dir)) else { continue };
+        let mut paths: Vec<PathBuf> =
+            listing.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "glyphs")).collect();
+        paths.sort();
+        for path in paths {
+            let Ok((font, _)) = glyphcraft_engine::io::open(&path, None) else { continue };
+            let started = std::time::Instant::now();
+            let Ok(out) = names_of(&font, "source", &json!({})) else { continue };
+            let elapsed = started.elapsed();
+            let statics: Vec<&Value> =
+                out["instances"].as_array().unwrap().iter().filter(|e| e["type"] == "static" && e["error"].is_null()).collect();
+            if statics.len() >= 60 && elapsed.as_millis() > 50 {
+                wrong.push(format!("{}: {} instances took {elapsed:?}", path.display(), statics.len()));
+            }
+            for entry in statics {
+                let index = usize::try_from(entry["index"].as_u64().unwrap()).unwrap();
+                let Ok(built) = compile(&font, &Target::Instance(index), Flavour::TrueType, &with_features()) else { continue };
+                checked += 1;
+                if answered(entry) != records(&built.bytes) {
+                    wrong.push(format!("{} instance {index}: names differ", path.display()));
+                }
+            }
+        }
+    }
+    eprintln!("{checked} instances compared");
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
