@@ -314,3 +314,97 @@ fn the_knobs_section_checks_the_kind_the_picked_knobs_share() {
     let mixed = menu(&mut s, picks(["handles", "linear"]));
     assert!(item(&mixed, "hoi.setInterpolationType").unwrap()["choices"].as_array().unwrap().iter().all(|c| c["checked"] == false));
 }
+
+/// The ids the window's own canvas menu (`crates/ui/src/app/context_menu`) shows for a click on node 2 of the rectangle,
+/// and in its glyph section: the query lists each of them.
+const WINDOW_NODE_ITEMS: &[&str] = &[
+    "path.toggleNodeType",
+    "path.toggleNodeTypeInAllMasters",
+    "path.openCorner",
+    "path.openCornerInAllMasters",
+    "path.makeNodeFirst",
+    "path.makeNodeFirstInAllMasters",
+    "path.lockPath",
+    "guide.add",
+];
+const WINDOW_GLYPH_ITEMS: &[&str] = &["glyph.setExport", "glyph.toggleLocked", "contextMenu.showGlyphInFontView", "glyph.copyGlyphNames"];
+
+#[test]
+fn every_item_the_window_menu_shows_on_a_node_is_listed() {
+    let mut s = session();
+    let out = menu(&mut s, json!({"object": {"kind": "node", "shape": 0, "node": 2}, "at": [200, 700]}));
+    assert_eq!(sections(&out), ["canvas.node", "canvas"], "{out}");
+    for id in WINDOW_NODE_ITEMS {
+        let found = out["sections"][0]["items"].as_array().unwrap().iter().any(|i| i["command"] == *id);
+        assert!(found, "{id} is in the node section: {out}");
+    }
+    for id in WINDOW_GLYPH_ITEMS {
+        let found = out["sections"][1]["items"].as_array().unwrap().iter().any(|i| i["command"] == *id);
+        assert!(found, "{id} is in the glyph section: {out}");
+    }
+    // Every item, or each choice of a submenu, says what choosing it runs; a plain engine item runs its own command
+    // with its params.
+    for section in out["sections"].as_array().unwrap() {
+        for i in section["items"].as_array().unwrap() {
+            assert!(i["steps"].as_array().is_some_and(|s| !s.is_empty()) || i["choices"].is_array(), "{i}");
+        }
+    }
+    let toggle = item(&out, "path.toggleNodeType").unwrap();
+    assert_eq!(toggle["steps"], json!([{"command": "path.toggleNodeType", "params": toggle["params"]}]));
+}
+
+#[test]
+fn a_guide_item_runs_the_command_then_selects_the_new_guide() {
+    let mut s = session();
+    let out = menu(&mut s, json!({"at": [50, 300]}));
+    let add = item(&out, "guide.add").unwrap();
+    let steps = add["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 2, "{add}");
+    assert_eq!((steps[0]["command"].as_str(), &steps[0]["params"]), (Some("guide.add"), &add["params"]));
+    assert_eq!(steps[1], json!({"command": "selection.set", "params": {"guides": [{"scope": "local", "index": 0}]}, "shell": true}));
+    s.execute("guide.add", &steps[0]["params"]).unwrap();
+    // The new guide sits at the index the second step selects.
+    let again = menu(&mut s, json!({"at": [50, 300]}));
+    assert_eq!(item(&again, "guide.add").unwrap()["steps"][1]["params"]["guides"][0]["index"], 1);
+}
+
+#[test]
+fn show_in_font_view_and_the_swatches_carry_their_steps_and_text_mode_acts_on_the_text_glyphs() {
+    let mut s = session();
+    let out = menu(&mut s, json!({}));
+    let show = item(&out, "contextMenu.showGlyphInFontView").unwrap();
+    assert_eq!(
+        show["steps"],
+        json!([
+            {"command": "fontView.setSelection", "params": {"glyphs": ["T"], "reveal": true}, "shell": true},
+            {"command": "fontView.show", "params": {}, "shell": true},
+        ])
+    );
+    let glyph = out["sections"].as_array().unwrap().iter().find(|s| s["context"] == "canvas").unwrap();
+    let colors = glyph["colors"].as_array().unwrap();
+    assert_eq!(colors.len(), 13, "twelve label colours and No Color");
+    assert_eq!(colors[0]["steps"], json!([{"command": "glyph.setColorLabel", "params": {"glyphs": ["T"], "color": 0}}]));
+    assert_eq!(colors[12]["value"], Value::Null);
+    s.execute("glyph.setColorLabel", &colors[3]["steps"][0]["params"]).unwrap();
+    let out = menu(&mut s, json!({}));
+    let glyph = out["sections"].as_array().unwrap().iter().find(|s| s["context"] == "canvas").unwrap();
+    assert_eq!(glyph["colors"][3]["checked"], true);
+
+    // Text mode: only the glyph section, with the items that act on whole glyphs, on the text's glyphs.
+    let text = menu(&mut s, json!({"selection": {"points": [[0, 0]]}, "textGlyphs": ["A", "B", "nosuch"]}));
+    assert_eq!(sections(&text), ["canvas"], "{text}");
+    assert!(item(&text, "guide.add").is_none(), "{text}");
+    assert_eq!(item(&text, "glyph.setExport").unwrap()["params"]["glyphs"], json!(["A", "B"]));
+    assert_eq!(item(&text, "contextMenu.showGlyphInFontView").unwrap()["steps"][0]["params"]["glyphs"], json!(["A", "B"]));
+}
+
+#[test]
+fn delete_instructions_clears_the_instruction_selection_after_it_and_is_destructive() {
+    let mut s = tt_session();
+    let out = tt_menu(&mut s, json!({"object": {"kind": "instruction", "index": 0}}));
+    let delete = item(&out, "hint.tt.deleteInstructions").unwrap();
+    assert_eq!(delete["destructive"], true, "{delete}");
+    let steps = delete["steps"].as_array().unwrap();
+    assert_eq!(steps[0]["command"], "hint.tt.deleteInstructions");
+    assert_eq!(steps[1], json!({"command": "hint.tt.selectInstructions", "params": {"instructions": [], "mode": "replace"}, "shell": true}));
+}

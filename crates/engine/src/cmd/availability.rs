@@ -1,6 +1,7 @@
 //! Which commands a menu bar shows greyed out, as a query: the engine's own `enabled` rule, then what the chosen glyphs
-//! and selected objects give the command as targets. A pure function of the document and the parameters; the window's
-//! live state (check marks of view switches, open dialogs) stays in the shell.
+//! and selected objects give the command as targets. A pure function of the document, the settings and the parameters.
+//! The reply also lists the menu's on/off switches ([`SWITCHES`]), with the check mark of each one whose state the
+//! engine holds; the view switches' state stays in the window.
 
 use serde_json::{Value, json};
 
@@ -38,6 +39,63 @@ const OBJECT_TARGETS: &[(TargetKind, &str, &str)] = &[
 /// Selected attachments reach a command under their own keys (Delete takes `hints`, the mirrors `corners`…).
 const ATTACHMENT_KEYS: &[&str] = &["hints", "corners", "caps", "segmentComponents", "brushes", "extraNodes"];
 
+/// The menu commands that flip an on/off switch: each row shows a check mark while its switch is on. A command that
+/// only opens a window (its row never closes it) is not a switch.
+pub const SWITCHES: &[&str] = &[
+    "audit.toggleLiveAudit",
+    "view.showNodes",
+    "view.showNodesInForeground",
+    "view.showNodesInBackground",
+    "view.showExtraNodes",
+    "view.showMetrics",
+    "view.showMetricsNames",
+    "view.showInfo",
+    "view.showBackground",
+    "view.showGuides",
+    "view.showBoundingBox",
+    "view.showAnnotations",
+    "view.showAnchors",
+    "view.fillPreview",
+    "view.showImage",
+    "view.showOutlineAtLocation",
+    "view.showMasterCompatibility",
+    "edit.keepLayerSelectionInSync",
+    "edit.toggleMatchWhenEditing",
+    "view.showGroupMembers",
+    "view.showHints",
+    "view.showTunniLines",
+    "view.showCurveTension",
+    "view.showCurveLength",
+    "view.showIndexes",
+    "view.showDetailsAcrossGlyphs",
+    "view.lockOutline",
+    "view.showMetricsBeam",
+    "view.suggestHandles",
+    "view.suggestLines",
+    "view.suggestDistance",
+    "view.suggestStems",
+    "view.showStemWidths",
+    "view.showCounterWidths",
+    "view.showCornerAngles",
+    "view.showQuickMeasurement",
+    "view.showMeasurementLine",
+    "view.setSpacingCutOff",
+    "path.editBackground",
+    "path.togglePowerNudge",
+    "window.palette",
+    "window.previewPanel",
+    "view.animateAxis",
+    "audit.showPanel",
+];
+
+/// The state of switch `id` when the engine holds it: Power Nudge is a user setting. `None` for a view switch.
+fn switch_state(s: &Session, id: &str) -> Option<bool> {
+    match id {
+        "path.togglePowerNudge" => Some(s.settings().get_bool(super::drag_aids::POWER_NUDGE_SETTING).unwrap_or(false)),
+        _ => None,
+    }
+}
+
 /// Every key the `targets` object may hold.
 const TARGET_KEYS: &[&str] = &["glyphs", "layer", "points", "segments", "shapes", "anchors", "guides", "annotations", "image"];
 
@@ -47,7 +105,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Command Availability",
         [],
         None,
-        "{ids?: [id], view?: \"edit\"|\"fontView\" (default edit), targets?: {glyphs?: [name] (the glyph shown, or the glyphs selected in Font View), layer?: id, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?: [entries] (what is selected on the canvas), image?: bool (a placed image is selected)}, textMode?: bool, dialogs?: [id] (commands whose dialog asks for what is missing)} → {commands: [{id, enabled, reason?}]}: whether each command (those named in `ids`, else every command with a menu row) can be chosen now, and why not. A command is disabled when its own enabled rule refuses (the reason `commands.list` gives), else when it takes targets and none are supplied: `<label>: select a glyph first` with no glyphs, `edit a glyph first` or `edit a glyph and select nodes first` in Font View, `select nodes first` in the edit view. Never disabled for the targets: the clipboard rows of the Edit menu, the component pickers, `edit.delete` in text mode, and the commands in `dialogs`. The window's view switches are not part of it",
+        "{ids?: [id], view?: \"edit\"|\"fontView\" (default edit), targets?: {glyphs?: [name] (the glyph shown, or the glyphs selected in Font View), layer?: id, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?: [entries] (what is selected on the canvas), image?: bool (a placed image is selected)}, textMode?: bool, dialogs?: [id] (commands whose dialog asks for what is missing)} → {commands: [{id, enabled, reason?}], switches: [{id, checked?}]}: whether each command (those named in `ids`, else every command with a menu row) can be chosen now, and why not. A command is disabled when its own enabled rule refuses (the reason `commands.list` gives), else when it takes targets and none are supplied: `<label>: select a glyph first` with no glyphs, `edit a glyph first` or `edit a glyph and select nodes first` in Font View, `select nodes first` in the edit view. Never disabled for the targets: the clipboard rows of the Edit menu, the component pickers, `edit.delete` in text mode, and the commands in `dialogs`. `switches` lists the menu commands that flip an on/off switch, whose rows show a check mark while it is on; `checked` is given where the engine holds the state (Power Nudge, a setting) and left out for the view switches, whose state is the window's",
         always,
         availability
     )]
@@ -84,7 +142,15 @@ fn availability(s: &mut Session, v: &Value) -> Result<Value> {
             }
         })
         .collect();
-    Ok(json!({ "commands": commands }))
+    let session: &Session = s;
+    let switches: Vec<Value> = SWITCHES
+        .iter()
+        .map(|&id| match switch_state(session, id) {
+            Some(on) => json!({"id": id, "checked": on}),
+            None => json!({"id": id}),
+        })
+        .collect();
+    Ok(json!({ "commands": commands, "switches": switches }))
 }
 
 /// What the window says about where it is.
