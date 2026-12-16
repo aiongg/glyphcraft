@@ -165,6 +165,7 @@ mod kerning_views;
 mod kerning_window;
 mod languages;
 mod layer_display;
+mod layers_menu;
 mod layers_rows;
 mod layout_compile;
 mod layout_convert;

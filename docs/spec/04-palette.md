@@ -139,6 +139,11 @@ backup layer is deleted. Dragging a backup row onto a master row does the same.
   nothing selected the section is empty (guesses, `palette.layers`).
 - The row menu acts on every selected row when the clicked one is selected. When the active layer is deleted, its master
   layer becomes active.
+- The row menu and the row drag are engine commands, so any front end gets the same rules: `layers.rowMenu` lists the
+  items with their ticks and refusals for a clicked row and a selection, `layers.menuAction` runs one as a single undo
+  step, and `layers.drop` takes the dragged row with the rows it lands between and the row under the pointer. A drop
+  between rows of the dragged row's master reorders it; onto its master's row a backup becomes the master layer; any other
+  drop is refused.
 
 ## Transformations (`palette.transformations`)
 
