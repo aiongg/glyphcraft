@@ -425,9 +425,10 @@ pub fn read(text: &str) -> Result<Afm, ReadError> {
     }
     let mut doc = Afm::default();
     let mut started = false;
-    // The glyph index of each code, built at the first `KPH` line and again when glyph lines
-    // came after it: (glyphs it covers, code → index).
-    let mut codes: Option<(usize, HashMap<i64, usize>)> = None;
+    // The glyph index of each code for `KPH` lines, extended at each `KPH` line by the glyph
+    // lines read since the last one, so interleaved lines stay linear.
+    let mut codes: HashMap<i64, usize> = HashMap::new();
+    let mut coded = 0usize;
     for (line_no, raw) in lines(text.strip_prefix('\u{feff}').unwrap_or(text)) {
         if raw.len() > MAX_LINE_BYTES {
             return Err(ReadError::LineTooLong { line: line_no, len: raw.len() });
@@ -480,14 +481,11 @@ pub fn read(text: &str) -> Result<Afm, ReadError> {
                 let left = read_hex_code(left).map_err(|m| bad(format!("left glyph: {m}")))?;
                 let right = read_hex_code(right).map_err(|m| bad(format!("right glyph: {m}")))?;
                 let value = read_number(value, &VALUE_RANGE).map_err(bad)?;
-                if codes.as_ref().is_none_or(|(covered, _)| *covered != doc.chars.len()) {
-                    let mut map = HashMap::with_capacity(doc.chars.len());
-                    for (i, c) in doc.chars.iter().enumerate() {
-                        map.entry(c.code).or_insert(i);
-                    }
-                    codes = Some((doc.chars.len(), map));
+                for (i, c) in doc.chars.iter().enumerate().skip(coded) {
+                    codes.entry(c.code).or_insert(i);
                 }
-                let name = |code: i64| codes.as_ref().and_then(|(_, map)| map.get(&code)).and_then(|i| doc.chars.get(*i)).map(|c| c.name.clone());
+                coded = doc.chars.len();
+                let name = |code: i64| codes.get(&code).and_then(|i| doc.chars.get(*i)).map(|c| c.name.clone());
                 if let (Some(left), Some(right)) = (name(left), name(right)) {
                     doc.pairs.push(KernPair { left, right, value });
                 }
