@@ -2342,7 +2342,10 @@ milestone = "M4"
 summary = "A sidebar entry with a known full set shows a grey badge with glyphs present and glyphs expected when some are missing, a checkmark when all are present, and a plain count when no expected total is known."
 ref = "Font View › Filtering Font View › Categories; Adding From the Sidebar"
 status = "handbook"
-notes = "The expected glyphs are glyph names: a glyph with the character but another name counts as missing (developer's answer in the thread \"Sidebar 'Missing Glyphs' - conceptual flaw\", forum.glyphsapp.com/t/5422, 2016-11-21, version 2; Unicode lists were then only considered). GlyphCraft counts a glyph that has the character too (05 question 21)."
+notes = "The expected glyphs are glyph names: a glyph with the character but another name counts as missing (developer's answer in the thread \"Sidebar 'Missing Glyphs' - conceptual flaw\", forum.glyphsapp.com/t/5422, 2016-11-21, version 2; Unicode lists were then only considered). GlyphCraft counts a glyph that has the character too by default; `Catalog::with_missing_by_name(true)` counts by name alone (05 question 21)."
+guesses = [
+  "An expected glyph also counts as present when the font has a glyph with the expected code point under another name: the code point rule serves fonts with other naming schemes. The source says a renamed glyph counts as missing; settled by the observe step.",
+]
 observe = [
   "In a font whose euro glyph is named Euro (with U+20AC), read the badge of Symbol › Currency or a language that needs it: is the glyph counted as missing?",
 ]
@@ -3268,7 +3271,9 @@ ref = "Font View › Filtering Font View › Search Field"
 status = "handbook"
 notes = "Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html): the search takes more than one name part (version 3, build 3201), and a search by character also finds its unencoded alternates (build 3193). How the parts are separated and combined is not stated."
 guesses = [
-  "A plain term matches names and notes by substring; it matches a code point when it is four to six hexadecimal digits (optionally after U+ or 0x) equal to it, and a character when it is that one character. Shorter hexadecimal terms such as FE only match names, so a term like a does not also find every code point containing A. The reference also takes several name parts and finds the unencoded alternates of a character (note), which GlyphCraft does not yet (05 question 22). Settled by observing a search for 00FE and for FE.",
+  "A plain term matches names and notes by substring; it matches a code point when it is four to six hexadecimal digits (optionally after U+ or 0x) equal to it, and a character when it is that one character. Shorter hexadecimal terms such as FE only match names, so a term like a does not also find every code point containing A. Settled by observing a search for 00FE and for FE.",
+  "A term is split at runs of white space into parts and a glyph must match every part, each part in any selected field, so `cy a-` finds A-cy. A regular expression is not split. The reference states neither the separator nor the combination (05 question 22).",
+  "A one-character part also finds the alternates of the glyph encoded with it: a glyph whose name is that glyph's name, a dot and a suffix (`a` finds `a.ss01`), encoded or not. Only the Unicode field of the magnifier menu enables it.",
 ]
 observe = [
   "Search `FE`, `00FE`, `U+00FE`, `þ`, `thorn alt` and `þ` in a font with thorn and thorn.alt: note the glyphs found each time.",

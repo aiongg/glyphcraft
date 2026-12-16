@@ -307,6 +307,25 @@ fn search_matches_names_code_points_characters_and_notes() {
     assert_eq!(find("", &[], false, true).len(), font.glyphs.len());
 }
 
+#[test]
+fn search_terms_hold_several_parts_and_characters_find_alternates() {
+    let (font, data) = (font(), data());
+    let find = |query: &str| {
+        let m = Matcher::new(&Search { query: query.into(), ..Search::default() }).unwrap();
+        select(&font, &data, None, Selection { search: Some(m), ..Selection::default() })
+    };
+    // Every part must match, in any order and any field.
+    assert_eq!(find("cy a-"), vec!["A-cy"]);
+    assert_eq!(find("  a-   cy "), vec!["A-cy"]);
+    assert!(find("a-cy zero").is_empty());
+    assert_eq!(find("0410 cy"), vec!["A-cy"]);
+    // A character also finds the alternates of the glyph encoded with it.
+    let unicode_only = Matcher::new(&Search { query: "x".into(), fields: vec![SearchField::Unicode], ..Search::default() }).unwrap();
+    assert_eq!(select(&font, &data, None, Selection { search: Some(unicode_only), ..Selection::default() }), vec!["x", "x.ss01"]);
+    assert_eq!(find("\u{0410}"), vec!["A-cy"]);
+    assert_eq!(find("x ss01"), vec!["x.ss01"]);
+}
+
 fn filters() -> Vec<Filter> {
     let mut items = Vec::new();
     add_filter(&mut items, &[], Filter::List { name: "List".into(), glyphs: list_names(["C B", "A\nzz"]).unwrap() }).unwrap();
@@ -348,6 +367,24 @@ fn sidebar_entries_combine_by_section() {
     for bad in ["nowhere", "categories/Letter/Tall", "filters/None", "languages/LATIN"] {
         assert!(catalog.resolve(&path(bad)).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn a_renamed_glyph_is_missing_by_name_and_present_by_code_point() {
+    let (mut font, data) = (font(), data());
+    font.glyph_mut("A").unwrap().name = "Alpha".into();
+    let items = filters();
+    let languages = vec![LanguageSet { id: "xx".into(), name: "Test".into(), script: "latin".into(), characters: vec![0x41, 0x42] }];
+    let names = |by_name: bool| {
+        let catalog = Catalog::new(Env::new(&font, &data, None).unwrap())
+            .with_filters(&items)
+            .with_languages(&languages)
+            .unwrap()
+            .with_missing_by_name(by_name);
+        catalog.missing(&catalog.resolve(&path("languages/latin/xx")).unwrap()).map(|v| v.into_iter().map(|e| e.name).collect::<Vec<_>>())
+    };
+    assert_eq!(names(false), Some(vec![]));
+    assert_eq!(names(true), Some(vec!["A".to_string()]));
 }
 
 #[test]

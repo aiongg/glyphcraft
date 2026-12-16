@@ -3,15 +3,20 @@
 //! A term matches a glyph by name, by code point written in hexadecimal, by the character itself,
 //! or by its note. Plain terms match names and notes by substring, ignoring letter case unless
 //! Match Case is on; a hexadecimal term of four to six digits (`00FE`, `U+00FE`) equals a code
-//! point; a one-character term equals a character. With Regex on, the term is a regular
-//! expression that must match a whole field: the name, the note, a code point's hexadecimal form
-//! or a character.
+//! point; a one-character term equals a character and also finds that glyph's alternates, the
+//! glyphs named like it with a suffix (`a` finds `a.ss01`). A plain term holds several parts
+//! split at spaces, and a glyph must match every part. With Regex on, the whole term is one
+//! regular expression that must match a whole field: the name, the note, a code point's
+//! hexadecimal form or a character.
+
+use std::collections::HashSet;
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
 use crate::predicate::Pattern;
 use crate::{MAX_SEARCH_BYTES, QueryError, fail};
-use glyphcraft_model::Glyph;
+use glyphcraft_model::{Font, Glyph};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -46,8 +51,23 @@ pub struct Matcher {
 
 enum How {
     Everything,
-    Text { needle: String, code_point: Option<u32>, character: Option<u32> },
+    /// Every part must match.
+    Text(Vec<Part>),
     Regex(Pattern),
+}
+
+/// One space-separated part of a plain term.
+struct Part {
+    needle: String,
+    code_point: Option<u32>,
+    character: Option<u32>,
+    /// The names of the glyphs encoded with `character`, found in the font on first use.
+    bases: OnceLock<HashSet<String>>,
+}
+
+/// The name before the first dot: `a` of `a.ss01`; `None` for a name without a suffix.
+fn base_of(name: &str) -> Option<&str> {
+    name.split_once('.').map(|(base, _)| base).filter(|b| !b.is_empty())
 }
 
 /// `00FE`, `U+00FE`, `0x00fe`: four to six hexadecimal digits.
@@ -71,13 +91,20 @@ impl Matcher {
         } else if search.regex {
             How::Regex(Pattern::new(&search.query, !search.match_case)?)
         } else {
-            let mut chars = search.query.chars();
-            let character = match (chars.next(), chars.next()) {
-                (Some(c), None) => Some(c as u32),
-                _ => None,
-            };
-            let needle = if search.match_case { search.query.clone() } else { search.query.to_lowercase() };
-            How::Text { needle, code_point: hex_code_point(&search.query), character }
+            let parts = search
+                .query
+                .split_whitespace()
+                .map(|text| {
+                    let mut chars = text.chars();
+                    let character = match (chars.next(), chars.next()) {
+                        (Some(c), None) => Some(c as u32),
+                        _ => None,
+                    };
+                    let needle = if search.match_case { text.to_string() } else { text.to_lowercase() };
+                    Part { needle, code_point: hex_code_point(text), character, bases: OnceLock::new() }
+                })
+                .collect();
+            How::Text(parts)
         };
         Ok(Matcher {
             how,
@@ -93,17 +120,23 @@ impl Matcher {
         matches!(self.how, How::Everything)
     }
 
+    /// Whether `glyph` matches. A character term finds the glyph encoded with it only; see
+    /// [`Matcher::matches_in`].
     pub fn matches(&self, glyph: &Glyph) -> bool {
+        self.test(glyph, None)
+    }
+
+    /// Whether `glyph` of `font` matches. A character term also finds the alternates of the
+    /// glyph encoded with it: glyphs whose name is that glyph's name plus a suffix.
+    pub fn matches_in(&self, glyph: &Glyph, font: &Font) -> bool {
+        self.test(glyph, Some(font))
+    }
+
+    fn test(&self, glyph: &Glyph, font: Option<&Font>) -> bool {
         let note = glyph.info.note.as_str();
         match &self.how {
             How::Everything => true,
-            How::Text { needle, code_point, character } => {
-                let contains =
-                    |field: &str| if self.match_case { field.contains(needle.as_str()) } else { field.to_lowercase().contains(needle.as_str()) };
-                (self.name && contains(&glyph.name))
-                    || (self.note && !note.is_empty() && contains(note))
-                    || (self.unicode && glyph.unicodes.iter().any(|cp| Some(*cp) == *code_point || Some(*cp) == *character))
-            }
+            How::Text(parts) => parts.iter().all(|part| self.part_matches(part, glyph, note, font)),
             How::Regex(p) => {
                 (self.name && p.is_match(&glyph.name))
                     || (self.note && !note.is_empty() && p.is_match(note))
@@ -113,5 +146,20 @@ impl Matcher {
                         }))
             }
         }
+    }
+
+    fn part_matches(&self, part: &Part, glyph: &Glyph, note: &str, font: Option<&Font>) -> bool {
+        let contains =
+            |field: &str| if self.match_case { field.contains(part.needle.as_str()) } else { field.to_lowercase().contains(part.needle.as_str()) };
+        (self.name && contains(&glyph.name))
+            || (self.note && !note.is_empty() && contains(note))
+            || (self.unicode
+                && (glyph.unicodes.iter().any(|cp| Some(*cp) == part.code_point || Some(*cp) == part.character)
+                    || self.is_alternate(part, glyph, font)))
+    }
+
+    fn is_alternate(&self, part: &Part, glyph: &Glyph, font: Option<&Font>) -> bool {
+        let (Some(font), Some(cp), Some(base)) = (font, part.character, base_of(&glyph.name)) else { return false };
+        part.bases.get_or_init(|| font.glyphs.iter().filter(|g| g.unicodes.contains(&cp)).map(|g| g.name.clone()).collect()).contains(base)
     }
 }
