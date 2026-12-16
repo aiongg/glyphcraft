@@ -330,6 +330,9 @@ recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the
 15. Behaviour of instructions on glyphs with components, and on Alternate/Intermediate layers.
     **Answer (guess):** composites get no program of their own, their components' programs apply;
     special layers that replace the main master's layer carry their own instructions.
+    An intermediate (brace) layer's instructions are used by a static instance exactly at its
+    location; between layers the main master's apply; a variable export keeps the default
+    master's program and warns once for the glyphs whose intermediate layers differ.
 16. Whether horizontal-direction Snap honours any zones (the text defines Auto for vertical mode
     only).
     **Answer (guess):** no; it rounds to the nearest pixel edge.

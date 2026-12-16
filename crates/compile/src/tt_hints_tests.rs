@@ -608,3 +608,44 @@ fn a_variable_export_drops_instructions_on_extra_nodes_with_one_warning_per_glyp
     assert!(!program(&font, gid(out, "X")).is_empty(), "the Snap on a regular node is kept: {:?}", out.warnings);
     runs_everywhere(&out.bytes);
 }
+
+/// [`two_masters`] with an intermediate layer of `o` at weight 150 that carries only the first
+/// of the main master's instructions.
+fn with_brace_layer() -> Font {
+    let mut f = two_masters();
+    let mut o = f.glyph_mut("o").unwrap();
+    let mut brace = o.layers[0].clone();
+    brace.id = "brace".into();
+    brace.info.attrs.coordinates = vec![Some(150.0)];
+    let first = glyphcraft_hinting::tt_instructions(&brace).unwrap().into_iter().take(1).map(|(_, t)| t).collect::<Vec<_>>();
+    set_tt_instructions(&mut brace, &first).unwrap();
+    o.layers.push(brace);
+    drop(o);
+    f
+}
+
+#[test]
+fn a_static_instance_at_an_intermediate_layer_takes_its_instructions() {
+    let len = |f: &Font| {
+        let out = compile(f, &Target::Instance(0), crate::Flavour::TrueType, &Options::default()).unwrap();
+        let font = FontRef::new(&out.bytes).unwrap();
+        program(&font, gid(&out, "o")).len()
+    };
+    let main = len(&two_masters());
+    let brace = len(&with_brace_layer());
+    assert!(brace > 0 && brace < main, "the brace layer's one instruction, not the main master's six: {brace} against {main}");
+    let mut away = with_brace_layer();
+    away.instances = std::sync::Arc::new(vec![glyphcraft_model::Instance { name: "Near".into(), location: vec![130.0], ..Default::default() }]);
+    assert_eq!(len(&away), main, "between the layers the main master's instructions apply");
+}
+
+#[test]
+fn a_variable_export_warns_that_an_intermediate_layer_s_instructions_are_left_out() {
+    let var = crate::var::compile_variable(&with_brace_layer(), None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+    let out = &var.compiled;
+    let about: Vec<&String> = out.warnings.iter().filter(|w| w.contains("intermediate layers")).collect();
+    assert_eq!(about.len(), 1, "{:?}", out.warnings);
+    assert!(about[0].contains('o'), "{about:?}");
+    let plain = crate::var::compile_variable(&two_masters(), None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+    assert!(!plain.compiled.warnings.iter().any(|w| w.contains("intermediate layers")));
+}
