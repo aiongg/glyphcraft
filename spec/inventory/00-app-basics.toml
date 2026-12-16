@@ -642,3 +642,41 @@ guesses = [
   "Rules that read the drawing itself (Connect Nodes needs two open ends, Close Open Paths an open path) are not part of it; the answer depends on the targets named, not on the outlines.",
   "The query answers for the active document; naming a document to ask about is not supported.",
 ]
+
+[[command]]
+id = "commands.describeResult"
+label = "Describe Command Result"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{command: id, params?: object, reply: value} → {notice?: {key, args, text}, selectGlyphs?: [names]}"
+area = "ui-chrome"
+milestone = "M3"
+summary = "What the window says in its status line and selects in Font View after a command ran, as a query on the command's id, parameters and reply. Notices, first match wins: the glyphs Tidy up Paths or Round Coordinates left incompatible across masters (also as steps of a batch); what a command that adds glyphs did (counts of added, replaced, renamed, already there and skipped, the first skip reason, then the first format warning); the glyphs, component bases or Font Info rows a command skipped, each with its reason (at most 20 named, then `…`); Compile's error and warning counts; the entries Update added, changed and removed; the dark palette Generate Dark Palette added; the first format or command warning and how many follow; the locked glyphs of the active font the reply skipped. Each notice carries its catalogue key, the values it is built from, and the English sentence. The glyphs New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs and Paste Special added become the Font View selection."
+ref = "GlyphCraft design (decision 0004; plan 36 owner decision 5)"
+status = "inferred"
+own = true
+guesses = [
+  "Each notice family has one catalogue key (`glyphcraftNotice.skipped`, `.incompatible`, `.locked`, `.darkPalette`, `.compiled`, `.updated`, `.addedGlyphs`, `.firstWarning`); the window's word keys are reused where a family starts with that word, and the arguments are named values, not positional ones.",
+  "A notice for glyphs added carries the format warning that follows it as a nested notice under `args.warning`.",
+  "A skipped list whose entries name no glyph, base or row gives no notice, where the window shows the label and the word alone.",
+]
+
+[[command]]
+id = "export.resultRows"
+label = "List Export Results"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{reply: value, command?: id} → {rows: [{group, subject, text, target?}], counts: {written, skipped, warnings}, truncated, notice?}"
+area = "compile"
+milestone = "M3"
+summary = "The rows of the Export Results list as a query on an export's reply or its error's data: errors first, then skipped fonts and their glyphs, warnings (each subject and message once), and written files. A row's target is a glyph of an open document (the document the reply names by id or title, else the active one; the layer only when the glyph has it), a feature code entry with its line and column, or a file; a compiler message that names a glyph `NAME` targets that glyph. Counts: files written (the reply's `written`, else the file rows), fonts skipped across documents and profiles, warning rows. At most 5000 rows of at most 2000 characters each; nested documents and profiles are read four levels deep. With `command`, also the status line `<label>: wrote N files, M skipped, K warnings`."
+ref = "GlyphCraft design (decision 0004; plan 36 owner decision 5)"
+status = "inferred"
+own = true
+guesses = [
+  "A feature target names the entry by `feature` (its name) with `kind` and `index`, so a front end can find a prefix or class entry too.",
+  "The status line notice is given only when the request names the export command; its key is `glyphcraftExportStatus.wrote`.",
+  "Rows past the 5000 limit are dropped and the reply says `truncated: true`; the warning count counts listed warning rows only.",
+]
