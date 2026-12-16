@@ -588,6 +588,10 @@ Combination rules:
 
 Filtering never affects export order.
 
+Headless, `fontView.selectEntries` gives the entries a click, Cmd-click or Shift-click selects and
+the selected glyphs that stay shown, without changing state: a Shift-click range stays inside the
+clicked entry's section, in sidebar order, with the last entry selected there kept last.
+
 ### 6.3 Smart filters
 
 `fontView.addSmartFilter`, `fontView.editFilter` (or double-click the gear icon); panel
