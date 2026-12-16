@@ -456,6 +456,9 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
 
     let mut options = options.clone();
     options.remove_overlap = false;
+    // A composite's advance can differ from its component's at another source, and the flag
+    // would make glyf and gvar give the component's (`compile.useMyMetrics`).
+    options.use_my_metrics = false;
     if options.glyph_data.0.is_none()
         && let Ok(data) = glyphcraft_model::glyphdata::GlyphData::new()
     {
@@ -884,6 +887,38 @@ impl Outlines<'_> {
         out
     }
 
+    /// The intermediate sources (indices into `sources`) at the locations of the intermediate
+    /// layers of the glyphs that do not export and are inlined into `name` (its components at the
+    /// origin, and their components while those do not export either). An exported component
+    /// stays a component and varies on its own, so the walk stops there.
+    fn inlined_sources(&self, name: &str) -> Vec<usize> {
+        let mut out = Vec::new();
+        // Each name enters `todo` once, so the walk is linear in the components it reads.
+        let mut seen: HashSet<&str> = HashSet::from([name]);
+        let mut todo: Vec<&str> = vec![name];
+        while let Some(current) = todo.pop() {
+            let Some(layer) = self.prepared.glyph(current).and_then(|p| p.layer(self.origin)) else { continue };
+            for shape in &layer.shapes {
+                let glyphcraft_model::Shape::Component(c) = shape else { continue };
+                let hidden = self.prepared.glyph(&c.glyph).is_some_and(|b| !b.export);
+                if !hidden || seen.len() >= MAX_COMPONENT_CLOSURE || !seen.insert(c.glyph.as_str()) {
+                    continue;
+                }
+                todo.push(c.glyph.as_str());
+                let Some(gs) = self.glyph_sources.get(c.glyph.as_str()) else { continue };
+                for s in gs.main.iter().filter(|s| !s.is_master) {
+                    if let Some(k) = self.sources.iter().position(|o| o.master.is_none() && o.location == s.location)
+                        && !out.contains(&k)
+                    {
+                        out.push(k);
+                    }
+                }
+            }
+        }
+        out.sort_unstable();
+        out
+    }
+
     /// The sources (indices into `sources`) that sample the interpolation curves `g` is drawn
     /// with: its own, and those of the glyphs its outline holds as contours. `decomposed`: its
     /// components are written as contours; a component that is not has its own sources.
@@ -944,20 +979,21 @@ impl Outlines<'_> {
                     || model_reason.is_some();
             }
         }
-        // A CFF2 composite is decomposed, so it varies with its components' intermediate layers
-        // too, as the TrueType composite does through its components.
+        // A decomposed composite (every composite of CFF2) varies with its components'
+        // intermediate layers too, as a kept composite does through its components. A kept
+        // composite takes the intermediate layers of the glyphs inlined into it because they do
+        // not export, as both oracles build it (fontc's NonExportWithBraceLayer tests).
         let mut own = own;
-        if self.flavour == Flavour::Cff {
-            for (i, g) in glyphs.iter().enumerate() {
-                if !decompose.get(i).copied().unwrap_or(false) {
-                    continue;
-                }
-                let extra = self.component_sources(g, glyphs, &index);
-                if let Some(list) = own.get_mut(i) {
-                    for k in extra {
-                        if !list.contains(&k) && self.sources.get(k).is_some_and(|o| o.index.contains_key(&g.name)) {
-                            list.push(k);
-                        }
+        for (i, g) in glyphs.iter().enumerate() {
+            let extra =
+                if decompose.get(i).copied().unwrap_or(false) { self.component_sources(g, glyphs, &index) } else { self.inlined_sources(&g.name) };
+            // A TrueType glyph without sources of its own does not vary, and gains none here.
+            if let Some(list) = own.get_mut(i)
+                && (self.flavour == Flavour::Cff || !list.is_empty())
+            {
+                for k in extra {
+                    if !list.contains(&k) && self.sources.get(k).is_some_and(|o| o.index.contains_key(&g.name)) {
+                        list.push(k);
                     }
                 }
             }

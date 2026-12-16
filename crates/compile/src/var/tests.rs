@@ -1351,3 +1351,92 @@ fn a_cid_keyed_source_gets_a_font_dict_per_sub_font() {
     }
     assert_like_truetype(&plain, &built, &[100.0, 500.0, 900.0]);
 }
+
+/// fontc's NonExportWithBraceLayer in small: Light (wght 400) and Bold (900), with
+/// - `A`: a rectangle 200, 300 or 400 wide at 400, 700 (an intermediate layer) and 900;
+/// - `acute`: a mark; `_moved` (not exported): `acute` at x 500, 700 (intermediate) or 900;
+///   `_plain` (not exported): `acute` at x 0; `_dot` (not exported): a square;
+/// - `Amoved` = `A` + `_moved`, `Aplain` = `A` + `_plain`, `Adot` = `A` + `_dot`, each 400 or
+///   600 wide, as wide as `A` at both masters.
+fn brace_composites() -> Font {
+    let mut f = Font::new("Brace Composites");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.masters = Arc::new(vec![
+        Master { id: "light".into(), name: "Regular".into(), location: vec![400.0], ..Master::default() },
+        Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..Master::default() },
+    ]);
+    let brace = |width: f64, shapes: Vec<Shape>| {
+        let mut l = layer("light", width, shapes);
+        l.id = "brace".into();
+        l.info.attrs.coordinates = vec![Some(700.0)];
+        l
+    };
+    let at_x = |base: &str, x: f64| Shape::Component(Component::new(base, x, 0.0));
+    let mark = Shape::Path(Path::rect(0.0, 800.0, 50.0, 900.0));
+    let hidden = |name: &str, layers: Vec<Layer>| {
+        let mut g = Glyph::new(name);
+        g.export = false;
+        g.layers = layers;
+        g
+    };
+    let composite = |name: &str, unicode: u32, other: &str| {
+        glyph(
+            name,
+            unicode,
+            vec![layer("light", 400.0, vec![at_x("A", 0.0), at_x(other, 0.0)]), layer("bold", 600.0, vec![at_x("A", 0.0), at_x(other, 0.0)])],
+        )
+    };
+    let glyphs = vec![
+        glyph("A", 0x41, vec![layer("light", 400.0, vec![rect(200.0)]), brace(500.0, vec![rect(300.0)]), layer("bold", 600.0, vec![rect(400.0)])]),
+        glyph("acute", 0x301, vec![layer("light", 0.0, vec![mark.clone()]), layer("bold", 0.0, vec![mark.clone()])]),
+        hidden(
+            "_moved",
+            vec![
+                layer("light", 0.0, vec![at_x("acute", 500.0)]),
+                brace(0.0, vec![at_x("acute", 700.0)]),
+                layer("bold", 0.0, vec![at_x("acute", 900.0)]),
+            ],
+        ),
+        hidden("_plain", vec![layer("light", 0.0, vec![at_x("acute", 0.0)]), layer("bold", 0.0, vec![at_x("acute", 0.0)])]),
+        hidden(
+            "_dot",
+            vec![
+                layer("light", 0.0, vec![Shape::Path(Path::rect(0.0, 800.0, 50.0, 850.0))]),
+                layer("bold", 0.0, vec![Shape::Path(Path::rect(0.0, 800.0, 50.0, 850.0))]),
+            ],
+        ),
+        composite("Amoved", 0xC0, "_moved"),
+        composite("Aplain", 0xC1, "_plain"),
+        composite("Adot", 0xC2, "_dot"),
+    ];
+    f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+    f
+}
+
+/// The advance `name`'s phantom points give at `wght` (glyf and gvar, not HVAR).
+fn phantom_advance(v: &VariableFont, name: &str, wght: f32) -> f32 {
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let gid = GlyphId::new(v.compiled.glyph_order.iter().position(|g| g == name).unwrap() as u32);
+    let location = font.axes().location([("wght", wght)]);
+    let metrics = font.outline_glyphs().get(gid).unwrap().draw(DrawSettings::unhinted(Size::unscaled(), &location), &mut Bounds::default()).unwrap();
+    metrics.advance_width.unwrap()
+}
+
+#[test]
+fn composites_take_the_intermediate_layers_of_what_they_inline_or_decompose() {
+    let v = build(&brace_composites(), None);
+    // The intermediate layer of `_moved` places the mark at 700 (linear: 740).
+    assert_eq!(at(&v, "Amoved", &[("wght", 700.0)]).0.2, 750.0);
+    // `Adot` is decomposed (contours and a component), so `A`'s intermediate layer reaches it
+    // (linear: 320).
+    assert_eq!(at(&v, "Adot", &[("wght", 700.0)]).0.2, 300.0);
+    // `_plain` has no intermediate layer: `Aplain` keeps its own two sources, while `A` drawn
+    // inside it follows its own.
+    assert_eq!(at(&v, "Aplain", &[("wght", 700.0)]).0.2, 300.0);
+    // Every advance is the glyph's own (520 at 700, between 400 and 600), from HVAR and from
+    // the phantom points alike, which `USE_MY_METRICS` on `A` would make `A`'s 500.
+    for name in ["Amoved", "Aplain", "Adot"] {
+        assert_eq!(at(&v, name, &[("wght", 700.0)]).1, 520.0, "{name}");
+        assert_eq!(phantom_advance(&v, name, 700.0), 520.0, "{name}");
+    }
+}

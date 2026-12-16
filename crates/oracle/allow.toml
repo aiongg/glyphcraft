@@ -599,6 +599,34 @@ key = "* phantom advance at instance *"
 sources = ["oswald/sources/Oswald.glyphs", "/Oswald-AE-comb.glyphs", "/Oswald-O.glyphs"]
 reason = "Follows from the origin, as the outlines at instances do (see outlines)."
 
+# The same rule in fontc's test sources (M9.39b): MasterNames-Italic's masters share the word
+# "Italic", so the references take the master named Italic (400); UnnamedMaster's have no names, so
+# they take the one at the default weight; WghtVar_Avar and Alexandria-bracketglyphs list Light
+# before Regular. GlyphCraft takes the first master of each.
+[[allow]]
+table = "fvar"
+key = "fvar axis * wght"
+sources = ["/MasterNames-Italic.glyphs", "/UnnamedMaster.glyphs", "/UnnamedMaster-Italic.glyphs", "/WghtVar_Avar.glyphs", "/WghtVar_Avar.glyphspackage", "/Alexandria-bracketglyphs.glyphs"]
+reason = "Decided difference: GlyphCraft's origin is the first master, the handbook's rule; the references take the master the shared words of the master names point to, so the axis default differs (docs/spec/40-compile.md § 4a)."
+
+[[allow]]
+table = "avar"
+key = "avar wght"
+sources = ["/WghtVar_Avar.glyphs", "/WghtVar_Avar.glyphspackage"]
+reason = "Follows from the origin (see the fvar entry above): the axis mapping is normalized around a different default."
+
+[[allow]]
+table = "outlines"
+key = "* outline at midpoint *"
+sources = ["/WghtVar_Avar.glyphs", "/WghtVar_Avar.glyphspackage"]
+reason = "Follows from the origin (see the fvar entry above): the normalized coordinates of a midpoint are quantized around a different default, which moves a value at a half unit by one unit when rounded. The masters agree."
+
+[[allow]]
+table = "MVAR"
+key = "* delta at *"
+sources = ["/WghtVar_Avar.glyphs", "/WghtVar_Avar.glyphspackage"]
+reason = "Follows from the origin (see the fvar entry above): every delta is measured from a different default master. The values at each master agree."
+
 # --- Variable kerning and marks (M9.9) ------------------------------------------------------------
 
 [[allow]]
@@ -668,6 +696,22 @@ key = "rvrn: * at *"
 oracle = "fontc"
 sources = ["decreasing_axis/axis.glyphs", "decreasing_axis/axis.designspace"]
 reason = "Follows from fontc's invalid `avar` of a decreasing axis (see avar): its feature variation ranges lie outside the axis, so no substitution applies at any location; GlyphCraft's apply inside their ranges."
+
+# A layer whose axis rules have every bound empty (`BlankAlternateLayers`, `ReverseBracketLayers`,
+# `ReverseBracketLayersMirror`): GlyphCraft reads it as an alternate set covering the whole
+# designspace; both references take it as the `[]` partner of a master layer with a range, which
+# stands in as that master's main source (docs/spec/40-compile.md § 4a, M9.3; listed in M9.39b).
+[[allow]]
+table = "GSUB variations"
+key = "rvrn: * at *"
+sources = ["/BlankAlternateLayers.glyphs", "/ReverseBracketLayers.glyphs", "/ReverseBracketLayersMirror.glyphs"]
+reason = "Decided difference: a layer whose axis rules have every bound empty is an alternate set covering the whole designspace in GlyphCraft and a master's main source in both references, so the substitutions of its glyph differ (docs/spec/40-compile.md § 4a)."
+
+[[allow]]
+table = "GPOS marks"
+key = "base * * attachment at *"
+sources = ["/BlankAlternateLayers.glyphs", "/ReverseBracketLayers.glyphs", "/ReverseBracketLayersMirror.glyphs"]
+reason = "Follows from the alternate set of a layer whose axis rules have every bound empty (see the GSUB variations entry above): the alternate glyphs' mark attachments differ, and in the references the `[]` layer gives its glyph's own anchors at that master."
 
 [[allow]]
 table = "GPOS marks"

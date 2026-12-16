@@ -808,6 +808,10 @@ milestone = "M2"
 summary = "USE_MY_METRICS is set on the first component whose glyph has the same advance as the composite, an identity 2x2 and no x offset that survives rounding (y offset is allowed), and only in static fonts. In variable fonts it is never set automatically because composite and component advances may differ in other masters. fontmake exposes --auto-use-my-metrics / --no-auto-use-my-metrics with the same static-only default."
 ref = "fontc fontbe/src/glyphs.rs (can_reuse_metrics, create_composite); fontmake Lib/fontmake/__main__.py; runs of fontc 1.0.0 on the corpus (M2.2)"
 status = "observed"
+notes = "M9.39b: the variable compile clears the option, so `outlines.autoUseMyMetrics` acts on static fonts only. With the flag on `A` in fontc's `NonExportWithBraceLayer.glyphs`, the phantom points of `Aacute` gave `A`'s advance (shaped by its intermediate layer) instead of `Aacute`'s own, which neither oracle does."
+guesses = [
+  "An explicit request for the flag (`outlines.autoUseMyMetrics: true`) is not honoured in a variable font, where fontmake's `--auto-use-my-metrics` would set it; settle by building a variable font with fontmake and the option and reading the composite flags.",
+]
 
 [[behavior]]
 id = "compile.nonSpacingMarkWidth"
@@ -933,6 +937,7 @@ milestone = "M2"
 summary = "Glyph id 0 is always .notdef: if the source has one elsewhere in the order it is moved to the front, and if it has none a glyph is generated."
 ref = "fontc fontir/src/glyph.rs (ensure_notdef_exists_and_is_gid_0); runs of fontc 1.0.0 on the corpus (M2.1)"
 status = "observed"
+notes = "The two `.notdef` glyphs once seen in the instance built from fontTools' `InterpolateLayout3.designspace` came from its lack of axes; such a designspace is refused for variable fonts and instances, as fontTools refuses it (X.var3; checked again in M9.39b)."
 
 [[behavior]]
 id = "compile.notdefSynthesis"
