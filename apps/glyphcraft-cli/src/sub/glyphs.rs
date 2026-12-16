@@ -36,8 +36,9 @@ const USAGE: &str = "\
 const FACE: OptSpec = OptSpec::value("face", "N", "", "the member of a collection, by number");
 const JSON: OptSpec = OptSpec::switch("json", false, "print the engine result as JSON");
 const ONE_PER_LINE: OptSpec = OptSpec::switch("one-per-line", false, "list: one glyph per line");
-const COLUMNS: OptSpec = OptSpec::list("columns", "COLS", "", "list: one row per glyph with these fields: gid, name, unicodes, advance, bbox, kind");
-const GLYPHS: OptSpec = OptSpec::list("glyphs", "SELECTOR", "", "list: only these glyphs (names, ids, U+XXXX, A..B, *)").repeat();
+const COLUMNS: OptSpec =
+    OptSpec::list("columns", "COLS", "", "list: one row per glyph with these fields: gid, name, cid, unicodes, advance, bbox, fd, kind");
+const GLYPHS: OptSpec = OptSpec::list("glyphs", "SELECTOR", "", "list: only these glyphs (names, ids, U+XXXX, A..B, /CID, re:PATTERN, *)").repeat();
 const EXCLUDE: OptSpec = OptSpec::list("exclude-glyphs", "SELECTOR", "", "list: leave these glyphs out (never .notdef)").repeat();
 const NAMES: OptSpec = OptSpec::value("names", "final|source", "", "list: the names to show (default: source with --goadb, else final)");
 const GOADB: OptSpec = OptSpec::value("goadb", "FILE", "", "list: map names back to source names; rename and reorder: names and order from FILE");

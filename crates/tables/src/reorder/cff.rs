@@ -763,10 +763,18 @@ impl<'a> Cff<'a> {
         let n = new_to_old.len();
         let mut strings: Vec<Vec<u8>> = self.strings.iter().map(|s| s.to_vec()).collect();
         let mut charset: Vec<u16> = (0..n).map(|g| self.charset.get(old(g)).copied().unwrap_or(0)).collect();
-        if let Some(names) = names {
-            if self.cid {
-                return Err(TablesError::Unsupported("renaming the glyphs of a CID-keyed font".into()));
+        if let Some(names) = names
+            && self.cid
+        {
+            // The names of a CID-keyed font stand for its CIDs: `cidNNNNN` sets glyph g's CID.
+            for (g, name) in names.iter().enumerate().skip(1) {
+                let cid =
+                    cid_of_name(name).ok_or_else(|| TablesError::BadOptions(format!("`{name}` is not a CID name (cidNNNNN, up to cid65535)")))?;
+                if let Some(slot) = charset.get_mut(g) {
+                    *slot = cid;
+                }
             }
+        } else if let Some(names) = names {
             let mut known: HashMap<Vec<u8>, u16> = HashMap::new();
             for (sid, s) in STANDARD_STRINGS.iter().enumerate() {
                 known.entry(s.as_bytes().to_vec()).or_insert(sid as u16);
@@ -1042,6 +1050,15 @@ fn encode_private(p: &Private<'_>) -> Result<Vec<u8>> {
     }
     let len = encode(&p.dict, &[(SUBRS, vec![0])])?.len();
     encode(&p.dict, &[(SUBRS, vec![len])])
+}
+
+/// The CID a `cidNNNNN` glyph name stands for.
+pub(crate) fn cid_of_name(name: &str) -> Option<u16> {
+    let digits = name.strip_prefix("cid")?;
+    if digits.is_empty() || digits.len() > 5 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 /// A charset in the smallest of the three formats.

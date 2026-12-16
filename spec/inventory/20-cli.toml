@@ -789,7 +789,7 @@ status = "docs"
 id = "glyphs list"
 usage = "glyphcraft-cli glyphs list FONT [--one-per-line | --columns COLS] [--glyphs SELECTOR] [--exclude-glyphs SELECTOR] [--names source --goadb FILE] [--face N] [--json]"
 options = [
-  "--columns gid,name,unicodes,advance,bbox,kind: one row per glyph, glyph[GID] {FIELD,...}, under a ## glyph[tag] header (cid and fd are not built)",
+  "--columns gid,name,cid,unicodes,advance,bbox,fd,kind: one row per glyph, glyph[GID] {FIELD,...}, under a ## glyph[tag] header",
   "--one-per-line: one glyph per line instead of a wrapped listing",
   "--glyphs SELECTOR, --exclude-glyphs SELECTOR: restrict the listing",
   "--names source|final, --goadb FILE: show development names by mapping back through a GOADB (source is the default when --goadb is given)",
@@ -806,8 +806,8 @@ milestone = "M1"
 summary = "Lists the glyphs in glyph order with index, name (or CID), code points and optionally advance, bounding box, font dict and component flag. The default is a compact multi-column listing of index and name."
 ref = "AFDKO spot -n / -nc; tx -dump -4"
 status = "docs"
-notes = "M12.68: the default listing is spot -n's: a --- names[glyphId]=<name> header, then [GID]=<NAME> items separated by spaces; --one-per-line is spot -nc's, one item per line. --columns gid,name,unicodes prints tx -dump -4's rows: header ## glyph[tag] {name,encoding}, rows glyph[GID] {NAME,U+XXXX}, - for a glyph without a code point. Measured by crates/tables/crosscheck/spot_tx.py --listings against spot -ngid -n, spot -nc and tx -dump -4. The glyph selector reads names, glyph ids, U+XXXX, A..B and N-M ranges and *; /CID and re: items are refused. The options use the shared option parser."
-guesses = ["spot prints the whole -n listing on one line; ours wraps it at 100 characters, with the same items. A user who pipes the listing into a line-based tool would settle it.", "spot adds @GID to the names of TrueType glyphs unless -ngid is given; ours never does, since the index is already in the item.", "A glyph with several code points prints them joined by + (U+0041+U+0391), where tx -dump -4 prints the first only; a script reading tx's rows would settle it.", "kind is composite for a glyph with any component, simple for outlines only, empty otherwise.", "advance and bbox print as integers when whole, bbox as x0 y0 x1 y1, inside the braces of the --columns row."]
+notes = "M12.68: the default listing is spot -n's: a --- names[glyphId]=<name> header, then [GID]=<NAME> items separated by spaces; --one-per-line is spot -nc's, one item per line. --columns gid,name,unicodes prints tx -dump -4's rows: header ## glyph[tag] {name,encoding}, rows glyph[GID] {NAME,U+XXXX}, - for a glyph without a code point. Measured by crates/tables/crosscheck/spot_tx.py --listings against spot -ngid -n, spot -nc and tx -dump -4. The glyph selector reads names, glyph ids, U+XXXX, A..B and N-M ranges, *, the /N, /N-M and cidN items of a CID-keyed font, and re:PATTERN (H.cli.10). The cid and fd columns come from the CFF or CFF2 table of a compiled font and from the CID-keyed data of a source, - for a glyph without one. The options use the shared option parser."
+guesses = ["spot prints the whole -n listing on one line; ours wraps it at 100 characters, with the same items. A user who pipes the listing into a line-based tool would settle it.", "spot adds @GID to the names of TrueType glyphs unless -ngid is given; ours never does, since the index is already in the item.", "A glyph with several code points prints them joined by + (U+0041+U+0391), where tx -dump -4 prints the first only; a script reading tx's rows would settle it.", "kind is composite for a glyph with any component, simple for outlines only, empty otherwise.", "advance and bbox print as integers when whole, bbox as x0 y0 x1 y1, inside the braces of the --columns row.", "The --columns header names the CID and Font DICT fields cid and fd, and a cidN item is read as a CID only when no glyph has that name; tx -dump -4 on a CID-keyed font would settle the header."]
 
 [[cli]]
 id = "glyphs rename"
@@ -832,9 +832,10 @@ milestone = "M12"
 summary = "Renames glyphs everywhere they are referenced: outline table, post or CFF names, and for sources also components, kerning, groups and feature code. Names come from a GOADB (source name to final name), a two-column map, the production-name rules, or pairs on the command line. Renaming two glyphs to the same name is an error."
 ref = "AFDKO tx -gf / -gr, MakeOTFUserGuide.md › GlyphOrderAndAliasDB; mergefonts glyph alias file"
 status = "docs"
-notes = "Built in M12.15 (crates/tables/src/rename.rs, cmd/glyph_order_file.rs). A compiled font gets new names in post (version 2) and, for a CFF font, in the charset; a CID-keyed font is refused. A source is renamed with the model's rename, so components, kerning, groups and the glyph order parameter follow; feature code is not rewritten yet: the result lists where an old name is still used. --update-unicodes works on sources only; on a compiled font it is refused."
+notes = "Built in M12.15 (crates/tables/src/rename.rs, cmd/glyph_order_file.rs). A compiled font gets new names in post (version 2) and, for a CFF font, in the charset. The glyphs of a CID-keyed font are named cidNNNNN after their CIDs; renaming one to cidN or /N gives it that CID in the charset (H.cli.10), and glyph 0 keeps CID 0. A source is renamed with the model's rename, so components, kerning, groups and the glyph order parameter follow; feature code is not rewritten yet: the result lists where an old name is still used. --update-unicodes works on sources only; on a compiled font it is refused."
 guesses = [
   "Names a GOADB or map lists that the font lacks are reported as missing, not refused, since one GOADB serves a whole family. Settled by running tx -gf with a GOADB that names an absent glyph.",
+  "Renaming a glyph of a CID-keyed font changes its CID in the charset, since the font has no glyph names to change; running tx -gf on a CID-keyed font would settle what the reference does.",
 ]
 
 [[cli]]
@@ -892,11 +893,16 @@ milestone = "M12"
 summary = "Reports glyph metrics computed from the outlines: per glyph the identity, advance width and exact bounding box, optionally side bearings, the font-wide bounding box with the glyphs that set each edge, the kerning pair list, and shape statistics (area, centre of mass, slant). It can also write an AFM file."
 ref = "AFDKO tx -mtx / -afm help, spot hmtx and kern views; fontTools pens.statisticsPen, cffLib.width"
 status = "docs"
-notes = "Statistics are reported in font units (the statistics pen scales to the em first); the area is signed, negative for clockwise outer contours as in TrueType. Bounds checked against tx -mtx -1 and statistics against pens.statisticsPen on a font built with fontTools. Not yet: vertical side bearings, sources as input (compile first), re: items in glyph lists; --location needs the instancer (M12.20)."
+notes = "Statistics are reported in font units (the statistics pen scales to the em first); the area is signed, negative for clockwise outer contours as in TrueType. Bounds checked against tx -mtx -1 and statistics against pens.statisticsPen on a font built with fontTools. H.cli.10: with --sidebearings a font with vhea and vmtx also gets each glyph's vertical advance and top and bottom side bearings, measured from the vertical origin (VORG, else the vmtx top side bearing above the exact box); a source is compiled in memory (the default master as CFF, several masters as a CFF2 variable font) and measured like a compiled font; glyph lists take re:PATTERN items; --location instantiates a variable font with the instancer (M12.20) before measuring."
 guesses = [
   "The text form adds statistics, font-statistics and kerning sections in the same bracketed style as the glyph lines; a comparison with a future tx release or user feedback would settle the layout.",
   "Glyph names come from post, then the CFF charset, then uniXXXX from the cmap, then glyphNNNNN, with #n added to repeats as fontTools does; tx's own fallback names (g1, g2) were not followed.",
   "With several fonts on the command line the text forms print a '## FONT' line before each report.",
+  "The vertical columns follow the side bearings as vwidth,tsb,bsb in the text form and vadvance,tsb,bsb in CSV; tx -mtx output for a font with vmtx would settle the names and order.",
+  "A glyph with no outline gets a top side bearing of 0 and a bottom side bearing equal to its vertical advance, mirroring the horizontal case.",
+  "Without VORG the vertical origin is the vmtx top side bearing above the top of the exact bounding box, not of the box stored in glyf; the two differ only for curves whose extremes are off-curve points.",
+  "A source is measured as its default master compiled as CFF, or as the CFF2 variable font when it has several masters, so cubic outlines are measured exactly; a source with exporting instances is not measured per instance.",
+  "A re: item ends at the next comma like every item, so a pattern cannot contain a comma.",
 ]
 
 [[cli]]
@@ -2651,13 +2657,13 @@ label = "List Glyphs"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{font: path, face?: int|name, glyphs?: selector, excludeGlyphs?: selector, columns?: [\"gid\"|\"name\"|\"unicodes\"|\"advance\"|\"bbox\"|\"kind\"], names?: \"source\"|\"final\", goadb?: path}"
+params = "{font: path, face?: int|name, glyphs?: selector, excludeGlyphs?: selector, columns?: [\"gid\"|\"name\"|\"cid\"|\"unicodes\"|\"advance\"|\"bbox\"|\"fd\"|\"kind\"], names?: \"source\"|\"final\", goadb?: path}"
 area = "cli-tools"
 milestone = "M1"
 summary = "Read-only query returning the glyph list of a binary font or source in glyph order with the requested fields per glyph."
 ref = "docs/spec/20-cli.md › glyphs"
 status = "docs"
-notes = "M12.68: glyphs and excludeGlyphs (names, glyph ids, U+XXXX, A..B and N-M ranges, *; .notdef is never excluded), columns (gid always; bbox comes back as bounds; kind is empty, simple or composite), names and goadb (names source maps each final name to the GOADB's source name). The cid and fd columns are refused as not built, as are /CID and re: selector items. Without columns each glyph also gives export and shapes."
+notes = "M12.68: glyphs and excludeGlyphs (names, glyph ids, U+XXXX, A..B and N-M ranges, *; .notdef is never excluded), columns (gid always; bbox comes back as bounds; kind is empty, simple or composite), names and goadb (names source maps each final name to the GOADB's source name). H.cli.10: cid and fd give a glyph's CID and Font DICT index (from a compiled font's CFF or CFF2 table, else the source's CID-keyed data; null when it has none); the selectors read /N, /N-M and cidN items of a CID-keyed font and re:PATTERN, matched against whole names. Without columns each glyph also gives export and shapes."
 
 [[command]]
 id = "font.renameGlyphs"

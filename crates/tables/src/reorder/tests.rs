@@ -223,3 +223,28 @@ fn shared_layout_subtables_are_refused_before_they_are_copied() {
     let e = apply_order(font, &order).unwrap_err();
     assert!(e.to_string().contains("too large"), "{e}");
 }
+
+#[test]
+fn renaming_a_cid_keyed_font_sets_cids() {
+    use crate::convert::{ConvertOptions, ConvertTarget, convert_with, glyph_cids};
+    let ros = glyphcraft_cff::cid::Ros { registry: "Adobe".into(), ordering: "Identity".into(), supplement: 0 };
+    let options = ConvertOptions { cid_keyed: Some(ros), subroutinize: Some(false), ..ConvertOptions::new(ConvertTarget::Cff) };
+    let keyed = convert_with(&built(CompileFlavour::Cff), &options).unwrap().font.unwrap();
+    let before = glyph_cids(&keyed).unwrap().unwrap();
+    assert_eq!(glyph_names(&keyed).unwrap()[1], "cid00001");
+
+    let map = vec![("cid00001".into(), "/500".into()), ("cid00002".into(), "cid60042".into())];
+    let out = rename_glyphs(keyed.clone(), &RenameOptions { map, ..Default::default() }).unwrap();
+    assert_eq!(out.renamed, 2);
+    let after = glyph_cids(&out.font).unwrap().unwrap();
+    assert_eq!((after[1], after[2]), (500, 60042));
+    assert_eq!(after[3..], before[3..], "other glyphs keep their CIDs");
+    assert_eq!(glyph_names(&out.font).unwrap()[1], "cid00500");
+
+    for bad in [vec![("cid00001".into(), "A".into())], vec![("cid00001".into(), "cid00002".into())], vec![("cid00001".into(), "/0".into())]] {
+        assert!(
+            matches!(rename_glyphs(keyed.clone(), &RenameOptions { map: bad.clone(), ..Default::default() }), Err(TablesError::BadOptions(_))),
+            "{bad:?}"
+        );
+    }
+}

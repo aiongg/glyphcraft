@@ -1,4 +1,5 @@
-//! `glyphcraft-cli metrics` (M12.16): a shell over `font.reportMetrics`, one run per FONT.
+//! `glyphcraft-cli metrics` (M12.16): a shell over `font.reportMetrics`, one run per FONT (a
+//! compiled font or a source, which the command compiles in memory).
 
 use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
@@ -20,13 +21,17 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("format", "FORMAT", "text", "text (the default), json, csv or afm (a font metrics file)"),
     OptSpec::value("precision", "integer|real", "integer", "round values to integers, or print exact values"),
     OptSpec::switch("aggregate-bbox", false, "add the font bounding box and the glyphs that set its edges"),
-    OptSpec::switch("sidebearings", false, "add the left and right side bearings"),
+    OptSpec::switch(
+        "sidebearings",
+        false,
+        "add the left and right side bearings, and the vertical advance and top and bottom side bearings of a font with vertical metrics",
+    ),
     OptSpec::value("units", "font|1000", "font", "values in font units, or rescaled to 1000 per em"),
     OptSpec::switch("kerning", false, "add the kerning pairs, flattened from GPOS (or the kern table)"),
     OptSpec::switch("statistics", false, "add area, centre of mass, variance, covariance, correlation and slant, and font-wide estimates"),
     OptSpec::switch("control-box", false, "with --statistics, measure the control polygon instead of the curves"),
     OptSpec::switch("font-only", false, "with --statistics, print only the font-wide values"),
-    OptSpec::list("glyphs", "SELECTOR", "", "glyphs to measure: names, glyph ids, /CID, U+XXXX, ranges, *"),
+    OptSpec::list("glyphs", "SELECTOR", "", "glyphs to measure: names, glyph ids, /CID, U+XXXX, ranges, re:PATTERN, *"),
     OptSpec::list("exclude-glyphs", "SELECTOR", "", "glyphs to leave out"),
     OptSpec::list("fd", "LIST", "", "font dictionaries of a CID-keyed font to keep"),
     OptSpec::list("location", "AXIS=VALUE", "", "measure a variable font at this location (axis tags)"),

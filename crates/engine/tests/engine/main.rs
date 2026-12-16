@@ -116,6 +116,7 @@ mod glyph_data;
 mod glyph_data_file;
 mod glyph_info;
 mod glyph_search;
+mod glyph_selectors;
 mod glyph_set;
 mod glyph_sources;
 mod glyphs_kept_extras;
