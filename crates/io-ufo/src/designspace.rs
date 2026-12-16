@@ -1117,10 +1117,8 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
     let mut doc = xml::parse(kept).map_err(|e| UfoError::Syntax { file: DOC.into(), error: e })?;
     let unit = indent_unit(&doc.root);
     let axes = read_axes(&doc.root)?;
-    if axes.len() != font.axes.len() {
-        return Err(UfoError::Unsupported("adding or removing axes of a designspace".into()));
-    }
     let names: Vec<String> = font.axes.iter().map(|a| a.name.clone()).collect();
+    let pairing = pair_axes(&axes, &font.axes);
     // What the kept document says, read as the reader reads it.
     let kept_axes = model_axes(&doc.root)?;
     let labels = read_labels(&doc.root, &axes)?;
@@ -1128,37 +1126,8 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
     let refs: Vec<&[f64]> = kept_locations.iter().map(Vec::as_slice).collect();
     let maps_changed = doc_mappings(&doc.root, &kept_axes, &refs)?.as_ref() != axes::model_mappings(font);
     // Axes.
-    if let Some(axes_el) = doc.root.elements_mut().find(|e| e.name() == "axes") {
-        let axis_els = axes_el.elements_mut().filter(|e| e.name() == "axis");
-        for (i, ((el, axis), was)) in axis_els.zip(font.axes.iter()).zip(&kept_axes).enumerate() {
-            el.set_attr("name", &axis.name);
-            el.set_attr("tag", &axis.tag);
-            let hidden = el.attr("hidden").is_some_and(|h| h == "1" || h == "true");
-            if hidden != axis.hidden {
-                if axis.hidden {
-                    el.set_attr("hidden", "1");
-                } else {
-                    el.remove_attr("hidden");
-                }
-            }
-            if was.range != axis.range || was.values != axis.values {
-                axes::set_range(el, axis, glyphcraft_model::axes::range(font, i));
-            }
-            if was.label_names != axis.label_names {
-                replace_children(el, "labelname", axes::label_name_elements(axis), &[], &unit, 2);
-            }
-            if (&was.labels, was.ordering) != (&axis.labels, axis.ordering) {
-                replace_children(el, "labels", axes::labels_element(axis).into_iter().collect(), &["labelname", "map"], &unit, 2);
-            }
-            if maps_changed {
-                let desired =
-                    glyphcraft_model::axes::mapping_parameter(font, &axis.tag).filter(|m| m.iter().any(|(u, d)| u != d)).unwrap_or_default();
-                if axes::read_map(el)? != desired {
-                    replace_children(el, "map", axes::map_elements(&desired), &["labelname"], &unit, 2);
-                }
-            }
-        }
-    }
+    patch_axes(&mut doc.root, font, &pairing, &kept_axes, maps_changed, &unit)?;
+    let added: Vec<&str> = pairing.iter().zip(&names).filter(|(p, _)| p.is_none()).map(|(_, n)| n.as_str()).collect();
     let axes = read_axes(&doc.root)?;
     patch_rules(&mut doc.root, font, layers.rules, &unit)?;
     patch_sources(&mut doc.root, font, file_of, layers.braces, &axes, &names, &unit);
@@ -1208,9 +1177,201 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
         let at = doc.root.elements().position(|e| e.name() == "instances").unwrap_or(usize::MAX);
         insert_child(&mut doc.root, at, list, &unit, 0);
     }
+    drop_stale_dimensions(&mut doc.root, &names, &added, &unit);
     patch_cross_mappings(&mut doc.root, font, &unit)?;
     patch_root_lib(&mut doc.root, font, &unit)?;
     Ok(doc.write())
+}
+
+/// For each model axis, the kept axis it continues: by name, then by tag, then (when as many are
+/// left on both sides, a rename) in order. `None`: a new axis. Kept axes no model axis continues
+/// are gone.
+fn pair_axes(kept: &[AxisInfo], model: &[glyphcraft_model::Axis]) -> Vec<Option<usize>> {
+    let mut pairing: Vec<Option<usize>> = vec![None; model.len()];
+    let mut taken = vec![false; kept.len()];
+    for by in [|k: &AxisInfo, m: &glyphcraft_model::Axis| k.name == m.name, |k: &AxisInfo, m: &glyphcraft_model::Axis| k.tag == m.tag] {
+        for (slot, m) in pairing.iter_mut().zip(model).filter(|(s, _)| s.is_none()) {
+            if let Some(k) = kept.iter().enumerate().position(|(i, k)| !taken.get(i).copied().unwrap_or(true) && by(k, m)) {
+                *slot = Some(k);
+                if let Some(t) = taken.get_mut(k) {
+                    *t = true;
+                }
+            }
+        }
+    }
+    let free_kept: Vec<usize> = (0..kept.len()).filter(|i| !taken.get(*i).copied().unwrap_or(true)).collect();
+    let free_model: Vec<usize> = (0..model.len()).filter(|i| pairing.get(*i).is_some_and(Option::is_none)).collect();
+    if free_kept.len() == free_model.len() {
+        for (m, k) in free_model.into_iter().zip(free_kept) {
+            if let Some(slot) = pairing.get_mut(m) {
+                *slot = Some(k);
+            }
+        }
+    }
+    pairing
+}
+
+/// The positions among `axes_el`'s child elements of its `<axis>` elements.
+fn axis_positions(axes_el: &Element) -> Vec<usize> {
+    axes_el.elements().enumerate().filter(|(_, e)| e.name() == "axis").map(|(i, _)| i).collect()
+}
+
+/// Brings the `<axes>` element to the font's axes: kept axes patched, vanished ones removed, new
+/// ones added at their place. The element goes when no axis is left, and comes when there was
+/// none.
+fn patch_axes(
+    root: &mut Element,
+    font: &Font,
+    pairing: &[Option<usize>],
+    kept_axes: &[glyphcraft_model::Axis],
+    maps_changed: bool,
+    unit: &str,
+) -> Result<()> {
+    if font.axes.is_empty() {
+        let at = root.elements().position(|e| e.name() == "axes");
+        if let Some(i) = at {
+            remove_child(root, i);
+        }
+        return Ok(());
+    }
+    if root.child("axes").is_none() {
+        let mut axes_el = Element::new("axes");
+        for i in 0..font.axes.len() {
+            axes_el.children.push(XNode::Element(axes::axis_element(font, i)));
+        }
+        insert_child(root, 0, axes_el, unit, 0);
+        return Ok(());
+    }
+    let Some(axes_el) = root.elements_mut().find(|e| e.name() == "axes") else { return Ok(()) };
+    {
+        let mut els: Vec<&mut Element> = axes_el.elements_mut().filter(|e| e.name() == "axis").collect();
+        for (i, (axis, kept)) in font.axes.iter().zip(pairing).enumerate() {
+            let Some(k) = *kept else { continue };
+            let (Some(el), Some(was)) = (els.get_mut(k), kept_axes.get(k)) else { continue };
+            patch_axis(el, font, i, axis, was, maps_changed, unit)?;
+        }
+    }
+    // Axes the model dropped.
+    let positions = axis_positions(axes_el);
+    for k in (0..positions.len()).rev().filter(|k| !pairing.contains(&Some(*k))) {
+        if let Some(at) = positions.get(k) {
+            remove_child(axes_el, *at);
+        }
+    }
+    // The kept axes in the model's order: a reordered set is taken out and put back.
+    let order: Vec<usize> = pairing.iter().flatten().copied().collect();
+    let mut survivors: Vec<usize> = order.clone();
+    survivors.sort_unstable();
+    if order != survivors {
+        let moved: Vec<Element> = axes_el.elements().filter(|e| e.name() == "axis").cloned().collect();
+        for at in axis_positions(axes_el).into_iter().rev() {
+            remove_child(axes_el, at);
+        }
+        for (n, k) in order.iter().enumerate() {
+            let el = survivors.iter().position(|s| s == k).and_then(|p| moved.get(p));
+            if let Some(el) = el {
+                insert_child(axes_el, n, el.clone(), unit, 1);
+            }
+        }
+    }
+    // New axes, in the model's order, each after the axis before it.
+    for (i, _) in pairing.iter().enumerate().filter(|(_, k)| k.is_none()) {
+        let positions = axis_positions(axes_el);
+        let at = match i.checked_sub(1) {
+            None => positions.first().copied().unwrap_or(0),
+            Some(prev) => positions.get(prev).map_or(usize::MAX, |p| p + 1),
+        };
+        insert_child(axes_el, at, axes::axis_element(font, i), unit, 1);
+    }
+    Ok(())
+}
+
+fn patch_axis(
+    el: &mut Element,
+    font: &Font,
+    i: usize,
+    axis: &glyphcraft_model::Axis,
+    was: &glyphcraft_model::Axis,
+    maps_changed: bool,
+    unit: &str,
+) -> Result<()> {
+    el.set_attr("name", &axis.name);
+    el.set_attr("tag", &axis.tag);
+    let hidden = el.attr("hidden").is_some_and(|h| h == "1" || h == "true");
+    if hidden != axis.hidden {
+        if axis.hidden {
+            el.set_attr("hidden", "1");
+        } else {
+            el.remove_attr("hidden");
+        }
+    }
+    if was.range != axis.range || was.values != axis.values {
+        axes::set_range(el, axis, glyphcraft_model::axes::range(font, i));
+    }
+    if was.label_names != axis.label_names {
+        replace_children(el, "labelname", axes::label_name_elements(axis), &[], unit, 2);
+    }
+    if (&was.labels, was.ordering) != (&axis.labels, axis.ordering) {
+        replace_children(el, "labels", axes::labels_element(axis).into_iter().collect(), &["labelname", "map"], unit, 2);
+    }
+    if maps_changed {
+        let desired = glyphcraft_model::axes::mapping_parameter(font, &axis.tag).filter(|m| m.iter().any(|(u, d)| u != d)).unwrap_or_default();
+        if axes::read_map(el)? != desired {
+            replace_children(el, "map", axes::map_elements(&desired), &["labelname"], unit, 2);
+        }
+    }
+    Ok(())
+}
+
+/// Removes what names an axis the font no longer has: `<dimension>` elements of locations (a
+/// location left empty goes when no axis is), and the `<axis-subset>` of a variable font. A new
+/// axis joins the subsets that list every axis.
+fn drop_stale_dimensions(root: &mut Element, names: &[String], added: &[&str], unit: &str) {
+    fn walk(el: &mut Element, names: &[String], added: &[&str], unit: &str) {
+        if el.name() == "location" {
+            let stale: Vec<usize> = el
+                .elements()
+                .enumerate()
+                .filter(|(_, d)| d.name() == "dimension" && !d.attr("name").is_some_and(|n| names.iter().any(|x| x == n)))
+                .map(|(i, _)| i)
+                .collect();
+            for i in stale.into_iter().rev() {
+                remove_child(el, i);
+            }
+        }
+        if el.name() == "axis-subsets" {
+            let stale: Vec<usize> = el
+                .elements()
+                .enumerate()
+                .filter(|(_, d)| d.name() == "axis-subset" && !d.attr("name").is_some_and(|n| names.iter().any(|x| x == n)))
+                .map(|(i, _)| i)
+                .collect();
+            for i in stale.into_iter().rev() {
+                remove_child(el, i);
+            }
+            for n in added {
+                append_child(el, Element::new("axis-subset").with_attr("name", *n), unit, 3);
+            }
+        }
+        for c in el.elements_mut() {
+            walk(c, names, added, unit);
+        }
+    }
+    walk(root, names, added, unit);
+    if names.is_empty() {
+        // fontTools refuses a location without axes.
+        fn empty_locations(el: &mut Element) {
+            let gone: Vec<usize> =
+                el.elements().enumerate().filter(|(_, c)| c.name() == "location" && c.elements().next().is_none()).map(|(i, _)| i).collect();
+            for i in gone.into_iter().rev() {
+                remove_child(el, i);
+            }
+            for c in el.elements_mut() {
+                empty_locations(c);
+            }
+        }
+        empty_locations(root);
+    }
 }
 
 /// Brings the axes' `<mappings>` to the font's cross-axis mappings. An unchanged value leaves the
@@ -1553,6 +1714,86 @@ mod tests {
         let ufos =
             BTreeMap::from([("Duo-Light.ufo".to_string(), ufo::write(&light).unwrap()), ("Duo-Bold.ufo".to_string(), ufo::write(&bold).unwrap())]);
         (doc.to_string(), ufos)
+    }
+
+    fn width_axis() -> glyphcraft_model::Axis {
+        glyphcraft_model::Axis {
+            name: "Width".into(),
+            tag: "wdth".into(),
+            range: Some(glyphcraft_model::AxisRange { minimum: 75.0, default: 100.0, maximum: 125.0 }),
+            ..Default::default()
+        }
+    }
+
+    /// Adding an axis to an opened designspace and saving patches `<axes>` and the locations;
+    /// removing it again does the same, and what lies outside them stays as written.
+    #[test]
+    fn adding_and_removing_an_axis_patches_the_kept_document() {
+        let (doc, ufos) = two_masters();
+        let mut font = read(&doc, &ufos).unwrap();
+        Arc::make_mut(&mut font.axes).push(width_axis());
+        for (m, w) in Arc::make_mut(&mut font.masters).iter_mut().zip([100.0, 125.0]) {
+            m.location.push(w);
+        }
+        Arc::make_mut(&mut font.instances)[0].location.push(90.0);
+        let out = write(&font).unwrap();
+        assert!(out.document.contains("<!-- kept -->"), "{}", out.document);
+        assert!(out.document.contains("<axis tag=\"wdth\" name=\"Width\""), "{}", out.document);
+        assert!(out.document.contains("<map input=\"300\" output=\"0\"/>"), "the Weight axis stays as written");
+        let back = read(&out.document, &out.ufos).unwrap();
+        assert_eq!(back.axes.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Weight", "Width"]);
+        assert_eq!(back.masters.iter().map(|m| m.location.clone()).collect::<Vec<_>>(), [vec![0.0, 100.0], vec![1000.0, 125.0]]);
+        assert_eq!(back.instances[0].location, [500.0, 90.0]);
+
+        // Removing the first axis leaves the second, with no dimension of the removed one.
+        let mut font = back;
+        Arc::make_mut(&mut font.axes).remove(0);
+        for m in Arc::make_mut(&mut font.masters).iter_mut() {
+            m.location.remove(0);
+        }
+        Arc::make_mut(&mut font.instances)[0].location.remove(0);
+        let out = write(&font).unwrap();
+        assert!(out.document.contains("<!-- kept -->"), "{}", out.document);
+        assert!(!out.document.contains("Weight"), "{}", out.document);
+        let back = read(&out.document, &out.ufos).unwrap();
+        assert_eq!(back.axes.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Width"]);
+        assert_eq!(back.masters.iter().map(|m| m.location.clone()).collect::<Vec<_>>(), [vec![100.0], vec![125.0]]);
+        assert_eq!(back.instances[0].location, [90.0]);
+    }
+
+    /// Removing the last axis takes `<axes>` and every location with it.
+    #[test]
+    fn removing_the_last_axis_leaves_no_location() {
+        let (doc, ufos) = two_masters();
+        let mut font = read(&doc, &ufos).unwrap();
+        Arc::make_mut(&mut font.axes).clear();
+        let out = write(&font).unwrap();
+        assert!(!out.document.contains("<axes") && !out.document.contains("<location"), "{}", out.document);
+        assert_eq!(read(&out.document, &out.ufos).unwrap().masters.len(), 2);
+    }
+
+    /// A new axis comes into a variable font's axis subsets, and a removed one leaves them.
+    #[test]
+    fn variable_font_axis_subsets_follow_the_axes() {
+        let mut font = duo();
+        font.source.format = glyphcraft_model::SourceFormat::Designspace;
+        Arc::make_mut(&mut font.instances).push(Instance { name: "VF".into(), kind: Some("variable".into()), ..Default::default() });
+        let first = write(&font).unwrap();
+        let mut font = read(&first.document, &first.ufos).unwrap();
+        Arc::make_mut(&mut font.axes).push(width_axis());
+        for m in Arc::make_mut(&mut font.masters).iter_mut() {
+            m.location.push(100.0);
+        }
+        let out = write(&font).unwrap();
+        assert!(out.document.contains("<axis-subset name=\"Width\"/>"), "{}", out.document);
+        let mut font = read(&out.document, &out.ufos).unwrap();
+        Arc::make_mut(&mut font.axes).remove(0);
+        for m in Arc::make_mut(&mut font.masters).iter_mut() {
+            m.location.remove(0);
+        }
+        let out = write(&font).unwrap();
+        assert!(!out.document.contains("Weight"), "{}", out.document);
+        assert!(out.document.contains("<axis-subset name=\"Width\"/>"), "{}", out.document);
     }
 
     #[test]
