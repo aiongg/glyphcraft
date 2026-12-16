@@ -257,6 +257,65 @@ fn font_compare_glyphs_reports_and_copies_differences_to_the_background() {
     // Near matching accepts the 10-unit move.
     let near = run(&mut s, "font.compareGlyphs", json!({ "a": a, "b": b, "what": ["outlines"], "tolerance": 10 }));
     assert_eq!(near["outlines"], json!([]));
-    let err = s.execute("font.compareGlyphs", &json!({ "a": a, "b": b, "what": ["bitmaps"] })).unwrap_err();
-    assert!(err.to_string().contains("not supported"));
+    assert!(s.execute("font.compareGlyphs", &json!({ "a": a, "b": b, "what": ["kerning"] })).is_err());
+}
+
+/// A font with an f_i or f_l ligature, A V kerning of `kern`, and one 12 pixel strike.
+fn layout_version(ligature: &str, kern_value: f64, pixels: u8) -> Font {
+    let mut f = Font::new("Layout");
+    for name in ["f_i", "f_l"] {
+        let mut g = Glyph::new(name);
+        g.layers.push(Layer::new("m01", 500.0));
+        f.glyphs.push(g);
+    }
+    let second = if ligature == "f_i" { "i" } else { "l" };
+    f.features = Arc::new(Features { features: vec![snippet("liga", &format!("sub f {second} by {ligature};"))], ..Features::default() });
+    f.kerning = Arc::new(kern(&[("m01", "A", "V", kern_value)]));
+    let mut strike = glyphcraft_model::BitmapStrike::new(12, 1);
+    let bitmap = |glyph: &str, data: u8| glyphcraft_model::StrikeGlyph {
+        glyph: glyph.into(),
+        code: None,
+        advance: 8,
+        scalable_width: None,
+        width: 8,
+        height: 1,
+        left: 0,
+        bottom: 0,
+        data: vec![data],
+        references: Vec::new(),
+    };
+    strike.glyphs.push(bitmap("A", pixels));
+    strike.glyphs.push(bitmap("B", 0xFF));
+    if ligature == "f_l" {
+        strike.glyphs.push(bitmap("C", 0x0F));
+    }
+    f.bitmap_strikes = Arc::new(vec![strike]);
+    f
+}
+
+#[test]
+fn font_compare_glyphs_compares_substitutions_positioning_and_bitmaps() {
+    let d = dir("compare-layout");
+    let (a, b) = (d.join("A.glyphs"), d.join("B.glyphs"));
+    save(&layout_version("f_i", -50.0, 0xF0), &a);
+    save(&layout_version("f_l", -60.0, 0xF0), &b);
+    let mut s = Session::new();
+    let r = run(&mut s, "font.compareGlyphs", json!({ "a": a, "b": b, "what": ["substitutions", "positioning"] }));
+    assert_eq!(r["same"], json!(false));
+    assert_eq!(r["substitutions"], json!([{ "glyph": "f", "onlyInA": ["liga: f i -> f_i"], "onlyInB": ["liga: f l -> f_l"] }]), "{r}");
+    let kern = &r["positioning"][0];
+    assert_eq!(kern["glyph"], json!("A"), "{r}");
+    assert!(kern["onlyInA"][0].as_str().unwrap().contains("-50") && kern["onlyInB"][0].as_str().unwrap().contains("-60"), "{r}");
+    let same = run(&mut s, "font.compareGlyphs", json!({ "a": a, "b": a, "what": ["substitutions", "positioning"] }));
+    assert_eq!((same["same"].clone(), same["substitutions"].clone()), (json!(true), json!([])));
+
+    let x = layout_version("f_i", -50.0, 0xF0);
+    let mut y = layout_version("f_l", -50.0, 0xAA);
+    let rows = super::compare_extra::compare_bitmaps(&x, &y).unwrap();
+    let kinds: Vec<(Value, Value)> = rows.iter().map(|r| (r["glyph"].clone(), r["difference"].clone())).collect();
+    assert_eq!(kinds, [(json!("A"), json!("pixels")), (json!("C"), json!("onlyInB"))]);
+    Arc::make_mut(&mut y.bitmap_strikes)[0].ppem = 16;
+    let rows = super::compare_extra::compare_bitmaps(&x, &y).unwrap();
+    let kinds: Vec<Value> = rows.iter().map(|r| r["difference"].clone()).collect();
+    assert_eq!(kinds, [json!("strikeOnlyInA"), json!("strikeOnlyInB")]);
 }

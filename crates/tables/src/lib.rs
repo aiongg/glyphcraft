@@ -60,6 +60,7 @@ pub mod instance;
 pub mod interpolate_layout;
 mod layout_budget;
 pub mod layout_install;
+pub mod layout_rules;
 pub mod limits;
 pub mod merge;
 pub mod metrics;
