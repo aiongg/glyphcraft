@@ -183,6 +183,7 @@ mod corner_helpers;
 pub mod cross_axis;
 mod derived_glyphs;
 mod detect;
+mod display_aids;
 mod drag_aids;
 pub mod encodings;
 mod export_check;
@@ -540,6 +541,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     attach_cap::specs,
     component_describe::specs,
     layer_display::specs,
+    display_aids::specs,
     component_instance::specs,
     attach_segment::specs,
     export_profiles::specs,

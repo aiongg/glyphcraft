@@ -40,6 +40,25 @@ guesses = [
 ]
 
 [[command]]
+id = "layer.displayAids"
+label = "Describe Display Aids"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", aids: [names], combScale?: number, beamY?: number} → {glyph, layer, master, side, width, aids: [...]}"
+area = "drawing"
+milestone = "M13"
+summary = "Query returning the display aids the canvas draws in front of a layer's outline, as data: Tunni lines and points, handle tensions in percent, curve lengths, index numbers of contours, segments, nodes, components and anchors, the metrics beam with the sidebearings measured on it, and the curvature comb with its steps at smooth joins. Each aid is asked for by name; positions are in font units. Our own command: the canvas overlay calls the same function."
+ref = "Glyphs tutorial › Harmonization (curvature comb); Edit View options"
+status = "inferred"
+own = true
+notes = "H.draw.3: `crates/tools/src/aids.rs` (moved from `crates/ui/src/canvas/overlays/aids.rs`), `crates/geom/src/curvature.rs`, `crates/engine/src/cmd/display_aids.rs`. The switches stay the view rows `view.showTunniLines`, `view.showCurveTension`, `view.showCurveLength`, `view.showIndexes`, `view.showMetricsBeam` and `view.showCurvature`; only the data is headless. Label aids stop at `MAX_LABELS` and comb teeth at `MAX_COMB_TEETH`."
+guesses = [
+  "Each curved piece gets 16 comb samples and a straight piece none; a join counts as smooth for the comb's steps when the sine of the angle between the tangents is under 0.001.",
+  "Without `combScale` a tooth is the curvature times 10000 font units long, so a curve of radius 500 gets a 20 unit tooth.",
+]
+
+[[command]]
 id = "view.showCurvature"
 label = "Curvature"
 menu = ["View"]
@@ -51,7 +70,7 @@ milestone = "M13"
 summary = "Toggles a curvature comb on every curve segment of the shown layers: short lines drawn along the curve, perpendicular to it, whose lengths follow the curvature at each point, with their ends joined into an outline. Breaks in curvature at smooth nodes show as steps in the comb, which makes it the visual check for Harmonize Nodes and Harmonize Handles."
 ref = "Glyphs tutorial › Harmonization (names the Speed Punk plug-in for curvature combs)"
 status = "inferred"
-notes = "Display only. The reference app has no built-in comb; its tutorial points to a plug-in, so the look and the controls are our design. Curvature comes from the segment's first and second derivatives (glyphcraft-geom); straight segments draw nothing."
+notes = "Display only. The reference app has no built-in comb; its tutorial points to a plug-in, so the look and the controls are our design. Curvature comes from the segment's first and second derivatives (glyphcraft-geom); straight segments draw nothing. The data half is `layer.displayAids` with `aids: [\"curvature\"]`; the switch becomes live when the new UI draws it."
 guesses = [
   "The comb sits on the outside of each curve and its length scales with curvature times a user factor, not with the square root of curvature or with zoom.",
   "Combs show for cubic and quadratic segments alike, and on every master layer in the edit view text, not only the active glyph.",
