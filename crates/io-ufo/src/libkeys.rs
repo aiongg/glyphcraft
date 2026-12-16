@@ -471,7 +471,16 @@ pub(crate) fn entries(c: &Ctx<'_>) -> Entries {
         // glyphsLib writes the weight always, the others when not zero.
         c.key(&mut out, &format!("{PLAIN}{name}"), None, (i == 0 || v != 0.0).then(|| fontinfo::number(v)), true, "a design coordinate");
     }
-    c.params(&mut out, &m.params, false);
+    // The TrueType programs and `maxp` values, in their public key unless the file held them as
+    // master parameters.
+    if crate::ttkeys::writes_font_key(m, c.kept, MASTER_PARAM) {
+        c.params(&mut out, &crate::ttkeys::without_folded(&m.params), false);
+        if let Some(v) = crate::ttkeys::font_to_ufo(m, c.kept.get(crate::ttkeys::INSTRUCTIONS)) {
+            out.map.insert(crate::ttkeys::INSTRUCTIONS.to_string(), v);
+        }
+    } else {
+        c.params(&mut out, &m.params, false);
+    }
     // Each glyph's user data, in every master's UFO that has a layer of the glyph.
     for g in font.glyphs.iter().filter(|g| !g.info.user_data.is_empty() && g.layer(&m.id).is_some()) {
         let data = sorted_keys(Value::Dict(g.info.user_data.0.clone()).without_spellings());
@@ -643,6 +652,7 @@ fn apply(f: &mut Font, designspace: bool, default_id: &str, excluded: &HashSet<A
                 WEIGHT => part(v).map(|p| m.name_parts.weight = p),
                 WIDTH => part(v).map(|p| m.name_parts.width = p),
                 CUSTOM => v.as_str().filter(|t| !t.is_empty()).map(|t| m.name_parts.custom = Some(t.to_string())),
+                crate::ttkeys::INSTRUCTIONS => crate::ttkeys::font_to_model(v, m),
                 _ => {
                     if let Some((name, key, conv)) = OWN_KEYS.iter().find(|(_, key, _)| *key == k) {
                         // The default master's is the font's; another master's is its own where

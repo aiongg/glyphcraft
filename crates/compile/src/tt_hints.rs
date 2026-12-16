@@ -299,7 +299,11 @@ pub fn tt_hinting(
         Some(auto)
     } else {
         if imported(&settings) {
-            return Ok(imported_tables(source, &settings, &instructed, order, outlines, variable, warnings));
+            let mut tables = imported_tables(source, &settings, &instructed, order, outlines, variable, warnings);
+            if let Some(t) = tables.as_mut() {
+                stated_maxp(source, &resolved.master, &mut t.limits);
+            }
+            return Ok(tables);
         }
         // A glyph's own program wins over its Instructor hints.
         raw = imported_glyph_programs(source, &settings, order, outlines, variable, warnings);
@@ -646,6 +650,33 @@ fn imported_tables(
         version_suffix: None,
         ttfa: None,
     })
+}
+
+/// A master's user-data key with the `maxp` values its UFO states for its programs
+/// (`public.truetype.instructions`; the UFO reader's `glyphcraft_io_ufo::ttkeys::MAXP_KEY`).
+const STATED_MAXP_KEY: &str = "com.glyphcraft.ttMaxp";
+
+/// Raises `limits` to the `maxp` values the master's UFO stated, which the analysis may not see
+/// (an index computed at run time). ufo2ft writes the stated values as they are; a stated value
+/// below what the programs need is not taken.
+fn stated_maxp(source: &Font, master: &str, limits: &mut ProgramLimits) {
+    let Some(d) = source.masters.iter().find(|m| m.id == master).and_then(|m| m.user_data.get(STATED_MAXP_KEY)).and_then(Value::as_dict) else {
+        return;
+    };
+    for (k, v) in &d.entries {
+        let Some(n) = v.as_num().map(|n| n.as_f64()).filter(|n| n.is_finite() && *n >= 0.0) else { continue };
+        let n = n.min(f64::from(u16::MAX)) as u16;
+        let (slot, cap) = match k.as_str() {
+            "maxFunctionDefs" => (&mut limits.max_function_defs, u16::MAX),
+            "maxInstructionDefs" => (&mut limits.max_instruction_defs, u16::MAX),
+            "maxStackElements" => (&mut limits.max_stack_elements, u16::MAX),
+            "maxStorage" => (&mut limits.max_storage, u16::MAX),
+            "maxTwilightPoints" => (&mut limits.max_twilight_points, u16::MAX),
+            "maxZones" => (&mut limits.max_zones, 2),
+            _ => continue,
+        };
+        *slot = (*slot).max(n.min(cap));
+    }
 }
 
 /// Glyph programs kept from an opened font, ready to write.

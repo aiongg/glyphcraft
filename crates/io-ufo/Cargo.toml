@@ -11,8 +11,11 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+glyphcraft-hinting.workspace = true
 glyphcraft-model.workspace = true
 glyphcraft-plist.workspace = true
+glyphcraft-ttasm.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 miniz_oxide = "0.8"
 

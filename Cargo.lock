@@ -3336,10 +3336,13 @@ dependencies = [
 name = "glyphcraft-io-ufo"
 version = "0.0.1"
 dependencies = [
+ "glyphcraft-hinting",
  "glyphcraft-model",
  "glyphcraft-plist",
+ "glyphcraft-ttasm",
  "miniz_oxide 0.8.9",
  "norad",
+ "sha2 0.11.1",
  "thiserror 2.0.21",
 ]
 

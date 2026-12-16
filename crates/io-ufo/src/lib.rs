@@ -41,6 +41,7 @@ pub(crate) mod libkeys;
 pub mod names;
 mod pathkeys;
 mod shapekeys;
+pub mod ttkeys;
 pub mod ufo;
 mod ufo1;
 pub mod zip;
