@@ -240,7 +240,10 @@ gesture. Without parameters it reads the state.
 Rotate and Scale tools' reference point, `[x, y]` in font units, or null. `ttDirection` is `vertical` (the start) or
 `horizontal`, the TrueType Instructor's direction. `showHints` (false at the start) puts the layer's PostScript hint
 marks in the scene; `hoiAxis` is the axis tag the Higher-Order Interpolation tool works along (the first axis when null or
-unknown), whose picked knobs the state lists in `hoiPicks`. With `lockOutline` on, the tools' edits of paths, nodes and
+unknown), whose picked knobs the state lists in `hoiPicks`. `suggest` is an object of true/false switches, `handles`, `lines`,
+`distance` and `stems` (all off at the start; the ones not named stay), the View menu's Suggest switches: with them on,
+dragged points snap to the suggestions as in the window, `stems` to the stem widths the master declares for the glyph
+and `distance` to the master's `suggestDistance`. With `lockOutline` on, the tools' edits of paths, nodes and
 components are dropped and `errors` says so; commands run by name (`engine.execute`) still edit. `tunniLines` lets
 a drag on a Tunni line or point act, `boundingBox` makes the selection's knobs take presses. The state reports them
 in `options`.
@@ -252,7 +255,7 @@ selection's targets, as a shortcut does in the window (`Delete` removes the sele
 
 The scale is one screen point per font unit, so the hit distance of 6 points and the snap distance of 4 points
 are 6 and 4 font units. Smart-component handles and sizes, PostScript-hint marks (with `showHints`) and interpolation knobs (with the Higher-Order Interpolation tool current) are in the scene as the window has them. A hint mark stands 18 points to the left of the glyph's origin (horizontal hints) or 18 points below the master's descender (vertical hints), so a drag on it starts at that point. Not available
-headless: suggestions and text mode. The Primitives tool's click asks for a size in a dialog there;
+headless: the parallel outlines Suggest Distance draws, and text mode. The Primitives tool's click asks for a size in a dialog there;
 headless it answers with an error that names `path.addRectangle` and `path.addEllipse`. Code:
 `crates/editing/src/driver.rs` (`ToolSession::call`).
 
@@ -596,11 +599,14 @@ and a `kind`:
 | `document` | `action` (`opened`, `saved`, `closed`), `document`, `title`, `path` | a document was opened, saved (also under a new path) or closed |
 | `dialog` | `action` (`opened`, `closed`), `dialog` | a form dialog opened or closed |
 | `error` | `message` | a failure that was not a command run: a tool's input, a view change, a file chooser's answer |
+| `tool` | `tool`, `previous` | the chosen tool changed (headless `edit.*` methods; a tool held for the length of a key is not a change) |
+| `selection` | `glyph`, `layer`, `master`, `nodes`, `paths`, `anchors`, `components`, `guides`, `hints`, `total` | the edit selection differs after an `edit.*` request (headless); the counts are by kind, `total` counts every item |
 
 The engine session keeps the same ring for headless hosts (`Session::events`, `Session::clear_events`,
 `Session::record_error` in `crates/engine/src/events.rs`), fed by every top-level command that is not a read-only
 query, an interaction's commit, and the documents found opened, saved or closed before and after each of them and
-when the ring is read; `dialog` events stay the window's. MCP's `list_events` tool reads it headless.
+when the ring is read; `dialog` events stay the window's. A host records `tool` and `selection` events with `Session::record_host_event`, whose `HostEvent`
+kinds are a closed list; the headless tool driver (`crates/editing/src/driver.rs`) records them after each request. MCP's `list_events` tool reads it headless.
 
 Pass the reply's `last` as `since` next time to read only newer events. `dropped: true` says that events after
 `since` have already left the ring. Error texts are cut at 2,000 bytes.

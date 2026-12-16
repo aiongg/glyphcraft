@@ -7,14 +7,18 @@
 //! `tool.select` switches the tool. Overlays and badges come back as data in the [`Report`].
 //!
 //! Not part of a headless session: the window's view (the scale stays 1 screen point per font unit unless a tool
-//! zooms), suggestions (they need a scene part only the window works out), and text mode. Smart handles and sizes,
+//! zooms), the parallel outlines Suggest Distance draws, and text mode. Smart handles and sizes,
 //! the PostScript hint marks and the interpolation knobs are in the scene as the window has them; Lock Outline, Tunni
-//! lines, the bounding box, the reference point, the Instructor direction, Show Hints and the interpolation axis are
-//! [`Options`](crate::Options). Hint marks stand at the window's default lane and badge sizes, in screen points.
+//! lines, the bounding box, the reference point, the Instructor direction, Show Hints, the interpolation axis and the
+//! snapping suggestions are [`Options`](crate::Options). Hint marks stand at the window's default lane and badge sizes, in screen points.
+//!
+//! After each request the session's event log gets a `tool` event when the chosen tool changed and a `selection`
+//! event when the selection did ([`Session::record_host_event`]).
 //!
 //! [`ToolSession::call`] is the JSON face the headless MCP backend and the control channel route: `edit.tool.select`,
 //! `edit.tool.list`, `edit.pointer`, `edit.key` and `edit.selection` (`docs/control-protocol.md`).
 
+use glyphcraft_engine::events::HostEvent;
 use glyphcraft_engine::model::LayerSide;
 use glyphcraft_engine::{Session, find_command};
 use glyphcraft_geom::Point;
@@ -31,6 +35,7 @@ use crate::marks::{hoi_marks, ps_marks};
 use crate::options::Options;
 use crate::selection::{KeptSelection, retain_valid, selection_targets};
 use crate::smart::SmartCache;
+use crate::suggest::suggest;
 use crate::target::{EditTarget, SceneOptions, Target, resolve, scene};
 
 /// Most pointer events one request may carry.
@@ -95,6 +100,12 @@ pub struct ToolSession {
     /// a tool began runs.
     before: Option<Selection>,
     view: View,
+}
+
+/// The tool and the selection before a request ([`ToolSession::record_changes`]).
+struct Seen {
+    tool: &'static str,
+    selection: Selection,
 }
 
 impl Default for ToolSession {
@@ -183,9 +194,12 @@ impl ToolSession {
     /// `previous` by [`ToolSession::call`].
     pub fn select_tool(&mut self, session: &mut Session, id: &str) -> Result<Report, String> {
         self.sync(session);
+        let before = self.seen();
         let switch = self.toolbox.select(id)?;
         let errors = self.apply(session, switch.output);
-        Ok(self.report(session, errors))
+        let report = self.report(session, errors);
+        self.record_changes(session, before);
+        Ok(report)
     }
 
     /// Hands pointer events to the active tool, in order. Each sees what the one before it did.
@@ -197,6 +211,7 @@ impl ToolSession {
         if session.font().ok().and_then(|font| resolve(font, &self.edit)).is_none() {
             return Err("no glyph is being edited (open a font with a glyph first)".into());
         }
+        let before = self.seen();
         let mut errors = Vec::new();
         for ev in events {
             match self.run_tool(session, |toolbox, cx| toolbox.pointer(cx, ev)) {
@@ -204,7 +219,9 @@ impl ToolSession {
                 Err(e) => errors.push(e),
             }
         }
-        Ok(self.report(session, errors))
+        let report = self.report(session, errors);
+        self.record_changes(session, before);
+        Ok(report)
     }
 
     /// Hands a key to the active tool, then the Edit View keys. `handled` is false for a key no tool takes.
@@ -213,15 +230,19 @@ impl ToolSession {
         if session.font().ok().and_then(|font| resolve(font, &self.edit)).is_none() {
             return Err("no glyph is being edited (open a font with a glyph first)".into());
         }
+        let before = self.seen();
         let out = self.run_tool(session, |toolbox, cx| toolbox.key(cx, &ev))?;
         let handled = out.handled;
         let errors = self.apply(session, out);
-        Ok((self.report(session, errors), handled))
+        let report = self.report(session, errors);
+        self.record_changes(session, before);
+        Ok((report, handled))
     }
 
     /// Replaces the selection by `selection`, keeping only the addresses the edited layer has.
     pub fn set_selection(&mut self, session: &mut Session, mut selection: Selection) -> Report {
         self.sync(session);
+        let before = self.seen();
         if let Ok(font) = session.font()
             && let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.scene_options)
         {
@@ -231,7 +252,62 @@ impl ToolSession {
             selection = Selection::new();
         }
         self.kept.selection = selection;
-        self.report(session, Vec::new())
+        let report = self.report(session, Vec::new());
+        self.record_changes(session, before);
+        report
+    }
+
+    /// The tool and the selection now, to compare after a request ([`ToolSession::record_changes`]).
+    fn seen(&self) -> Seen {
+        Seen { tool: self.toolbox.base_id(), selection: self.kept.selection.clone() }
+    }
+
+    /// Records a `tool` event when the chosen tool differs from `before`'s, and a `selection` event when the selection
+    /// does, in the session's event log. The chosen tool is the base tool: a tool held for the length of a key (the
+    /// hand on Space) is not a change.
+    fn record_changes(&self, session: &mut Session, before: Seen) {
+        let tool = self.toolbox.base_id();
+        if tool != before.tool {
+            session.record_host_event(HostEvent::Tool, json!({"tool": tool, "previous": before.tool}));
+        }
+        if self.kept.selection != before.selection {
+            let data = self.selection_event(session);
+            session.record_host_event(HostEvent::Selection, data);
+        }
+    }
+
+    /// The `selection` event's data: what is edited and how many items of each kind are selected.
+    fn selection_event(&self, session: &Session) -> Value {
+        let sel = &self.kept.selection;
+        let mut paths = sel.shapes.len();
+        let mut master = None;
+        if let Ok(font) = session.font() {
+            master = crate::target::active_master(font, &self.edit).map(|m| m.id.clone());
+            if let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.scene_options) {
+                paths = sel.shapes.iter().filter(|&&shape| scene.path(shape).is_some()).count();
+            }
+        }
+        let components = sel.shapes.len().saturating_sub(paths);
+        let total = sel.points.len()
+            + sel.shapes.len()
+            + sel.anchors.len()
+            + sel.guides.len()
+            + sel.annotations.len()
+            + sel.hints.len()
+            + sel.intersections.len();
+        let target = self.kept.target();
+        json!({
+            "glyph": target.map(|t| t.glyph.as_str()),
+            "layer": target.map(|t| t.layer.as_str()),
+            "master": master,
+            "nodes": sel.points.len(),
+            "paths": paths,
+            "anchors": sel.anchors.len(),
+            "components": components,
+            "guides": sel.guides.len(),
+            "hints": sel.hints.len(),
+            "total": total,
+        })
     }
 
     /// The settings the tools work with: the screen distances of the canvas, arrow steps and curve tension from the
@@ -261,6 +337,7 @@ impl ToolSession {
         self.smart.update(session, &self.edit, &self.kept.selection);
         self.smart.fill(&mut scene);
         scene.ps_hints = marks;
+        scene.suggest = suggest(session, font, &self.edit, self.options.suggest);
         if self.toolbox.base_id() == glyphcraft_tools::hoi::ID {
             scene.hoi = hoi_marks(font, &self.edit, self.options.hoi_axis.as_deref());
         }
@@ -540,11 +617,13 @@ impl ToolSession {
             options.set_from(value).map_err(|e| format!("{M}: {e}"))?;
         }
         self.sync(session);
+        let before = self.seen();
         self.options = options;
         if edit != self.edit {
             self.edit = edit;
             self.sync(session);
         }
+        self.record_changes(session, before);
         let clear = params.get("clear").and_then(Value::as_bool).unwrap_or(false);
         if let Some(selection) = selection {
             self.set_selection(session, selection);
