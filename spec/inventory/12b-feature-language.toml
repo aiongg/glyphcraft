@@ -917,17 +917,19 @@ status = "docs"
 id = "fea.gpos8.inlineCursive"
 area = "features"
 milestone = "M8"
-summary = "A cursive rule becomes contextual by writing glyphs before the `cursive` keyword or after the anchors; the cursive glyph itself must be marked. fea-rs: no, a parse error (test in crates/fea)."
+summary = "A cursive rule becomes contextual by writing glyphs before the `cursive` keyword or after the anchors; the cursive glyph itself must be marked. fea-rs: no, a parse error; GlyphCraft writes the attachment as a named lookup before the enclosing block and applies it from a chaining rule (H2.ot.3, crates/fea/src/lift.rs)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §6.h.iv"
 status = "docs"
+guesses = ["Each contextual cursive rule gets its own lookup, written before the enclosing feature or lookup block with the lookupflag in force at the rule; makeotf's lookup order and sharing are not known.", "Glyphs before or after the cursive glyph keep their marks as written, so a marked context glyph widens the input sequence."]
 
 [[behavior]]
 id = "fea.gpos8.inlineMark"
 area = "features"
 milestone = "M8"
-summary = "Mark-to-base, mark-to-ligature and mark-to-mark rules become contextual by adding glyphs before the leading keyword, after the base, or after the last mark clause. At least one mark class must be marked; all marked mark classes merge into one input class. fea-rs: no, a parse error (test in crates/fea)."
+summary = "Mark-to-base, mark-to-ligature and mark-to-mark rules become contextual by adding glyphs before the leading keyword, after the base, or after the last mark clause. At least one mark class must be marked; all marked mark classes merge into one input class. fea-rs: no, a parse error; GlyphCraft writes the attachment as a named lookup before the enclosing block and applies it from a chaining rule at the merged class (H2.ot.3, crates/fea/src/lift.rs)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §6.h.v"
 status = "docs"
+guesses = ["A rule that marks the base or another glyph but no mark class (§6.h.iii example 4) takes all its mark classes as the input class.", "Each contextual mark rule gets its own lookup holding every mark clause, marked or not, written before the enclosing feature or lookup block with the lookupflag in force at the rule.", "A lookup block inside a feature block starts with the feature's lookupflag."]
 
 [[behavior]]
 id = "fea.gpos8.ignore"

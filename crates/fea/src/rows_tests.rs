@@ -900,14 +900,78 @@ fn fea_gpos8_pair_shorthand() {
     assert_eq!(gpos(&ok("feature kern { pos x a' 20 b; pos [y z] a' -20 c; } kern;")), [8, 1, 1]);
 }
 
-#[test]
-fn fea_gpos8_inline_cursive_gap() {
-    fails("feature curs { pos x cursive a' <anchor 0 0> <anchor 500 0>; } curs;");
+/// The `GPOS` of `code`, which must compile.
+fn gpos_bytes(code: &str) -> Vec<u8> {
+    ok(code).gpos.expect("a GPOS table").to_vec()
 }
 
 #[test]
-fn fea_gpos8_inline_mark_gap() {
-    fails("markClass acute <anchor 0 500> @TOP; feature mark { pos x base a' <anchor 250 450> mark @TOP; } mark;");
+fn fea_gpos8_inline_cursive() {
+    let inline = "feature curs { pos x cursive a' <anchor 0 0> <anchor 500 0> b; } curs;";
+    assert_eq!(gpos(&ok(inline)), [3, 8]);
+    // The same as the attachment written in a named lookup and applied in context.
+    let explicit = "lookup C { pos cursive a <anchor 0 0> <anchor 500 0>; } C; feature curs { pos x a' lookup C b; } curs;";
+    assert_eq!(gpos_bytes(inline), gpos_bytes(explicit));
+    fails_with("feature curs { pos x cursive a <anchor 0 0> <anchor 500 0>; } curs;", "its glyph marked");
+}
+
+#[test]
+fn fea_gpos8_inline_mark() {
+    // The base marked and the mark class not (specification §6.h.iii, example 4).
+    let inline = "markClass acute <anchor 0 500> @TOP; feature mark { pos x base a' <anchor 250 450> mark @TOP; } mark;";
+    assert_eq!(gpos(&ok(inline)), [4, 8]);
+    let explicit = "markClass acute <anchor 0 500> @TOP; lookup M { pos base a <anchor 250 450> mark @TOP; } M; \
+        feature mark { pos x a' @TOP' lookup M; } mark;";
+    assert_eq!(gpos_bytes(inline), gpos_bytes(explicit));
+    fails_with("markClass acute <anchor 0 500> @TOP; feature mark { pos x base a <anchor 250 450> mark @TOP; } mark;", "marks the mark classes");
+}
+
+#[test]
+fn fea_gpos8_inline_mark_merges_the_marked_classes() {
+    // Specification §6.h.v: both marked classes form one input class; context goes before the
+    // keyword and after the last clause, and a comment and a line break inside are kept out.
+    let inline = "markClass acute <anchor 0 500> @TOP; markClass dotbelow <anchor 0 0> @BOTTOM;
+        feature mark { pos [t v f] base [a e o u] <anchor 250 450> mark @TOP' # top
+            <anchor 250 -10> mark @BOTTOM' [a e]; } mark;";
+    assert_eq!(gpos(&ok(inline)), [4, 8]);
+    let explicit = "markClass acute <anchor 0 500> @TOP; markClass dotbelow <anchor 0 0> @BOTTOM;
+        lookup M { pos base [a e o u] <anchor 250 450> mark @TOP <anchor 250 -10> mark @BOTTOM; } M;
+        feature mark { pos [t v f] [a e o u] [@TOP @BOTTOM]' lookup M [a e]; } mark;";
+    assert_eq!(gpos_bytes(inline), gpos_bytes(explicit));
+}
+
+#[test]
+fn fea_gpos8_inline_mark_ligature_and_mark_to_mark() {
+    let inline = "markClass acute <anchor 0 500> @TOP;
+        feature mark { pos ligature f_i <anchor 100 600> mark @TOP' ligComponent <anchor NULL> x; } mark;
+        feature mkmk { pos a mark grave <anchor 0 800> mark @TOP'; } mkmk;";
+    assert_eq!(gpos(&ok(inline)), [5, 8, 6, 8]);
+}
+
+#[test]
+fn fea_gpos8_inline_attachment_keeps_the_lookup_flags() {
+    let flags = |code: &str| {
+        let bytes = gpos_bytes(code);
+        let list = be16(&bytes, 8);
+        (0..be16(&bytes, list)).map(|i| be16(&bytes, list + be16(&bytes, list + 2 + 2 * i) + 2)).collect::<Vec<_>>()
+    };
+    let code = "markClass acute <anchor 0 500> @TOP; feature mark { lookupflag RightToLeft; pos x base a <anchor 250 450> mark @TOP'; } mark;";
+    assert_eq!(flags(code), [1, 1]);
+    // A lookup of the generated name already in the code is not reused.
+    let taken = "markClass acute <anchor 0 500> @TOP; lookup inline_attachment_1 { pos a 10; } inline_attachment_1;
+        feature mark { lookup inline_attachment_1; pos x base a <anchor 250 450> mark @TOP'; } mark;";
+    assert_eq!(gpos(&ok(taken)), [1, 4, 8]);
+}
+
+#[test]
+fn fea_gpos8_inline_attachment_errors_point_at_the_rule() {
+    // Context after the clauses stays where it is written, so its errors do too.
+    let code = "markClass acute <anchor 0 500> @TOP;\nfeature mark {\n  pos x base a <anchor 250 450> mark @TOP' nosuch;\n} mark;";
+    let at = code.find("nosuch").unwrap();
+    let d = fails(code);
+    assert!(d.iter().any(|d| d.span.start == at), "{d:#?}");
+    // Outside a block there is nowhere to put the lookup.
+    fails_with("markClass acute <anchor 0 500> @TOP; pos x base a <anchor 250 450> mark @TOP';", "inside a feature or lookup block");
 }
 
 #[test]

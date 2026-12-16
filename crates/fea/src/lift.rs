@@ -17,9 +17,10 @@
 //! | a quoted tag after `feature`, `script`, `language`, `languagesystem` or a block's closing brace | the bare tag, with a warning (`fea.tagQuoted`) |
 //! | `pos a 80 0 -160 0;` | `pos a <80 0 -160 0>;`, with a warning (`fea.legacy.bareValueRecord`) |
 //! | `nameid 1` to `nameid 6` in `table name` | written as spaces, with a warning (`fea.table.name.reserved`) |
+//! | `pos x base a <anchor 250 450> mark @TOP' y;`, `pos x cursive a' <anchor 0 0> <anchor 500 0> y;` (H2.ot.3) | a named lookup holding the attachment rule without its context goes in before the enclosing block, and the rule becomes `pos x a @TOP' lookup inline_attachment_1 y;` |
 //!
-//! Line breaks stay where they are and all but the `except` and device caret rewrites keep the
-//! text's length; [`Lifted::source`] takes a place in the rewritten text back to the file.
+//! Line breaks stay where they are and all but the `except`, in-line attachment and device caret
+//! rewrites keep the text's length; [`Lifted::source`] takes a place in the rewritten text back to the file.
 //!
 //! Each file is read by itself (fea-rs reads an include statement outside every block or in a
 //! feature block only, so no table block goes over into another file), once and without
@@ -55,6 +56,8 @@ const MARKERS: [&str; 14] =
     ["except", "anon", "rsub", "reversesub", "Caret", "scriptX", "scriptY", "Strikeout", "(", "locationDef", "-", "\"", "pos", "nameid"];
 /// Most members one glyph range is expanded to.
 const MAX_RANGE_MEMBERS: usize = 65_536;
+/// Most lookups in-line contextual attachment rules make, one each.
+const MAX_INLINE_LOOKUPS: usize = 16_384;
 
 /// The code without the statements, and what they said.
 pub(crate) struct Lifted {
@@ -323,6 +326,7 @@ pub(crate) fn lift(files: &Loaded, order: &GlyphOrder, limits: &Limits) -> Resul
         locations: HashMap::new(),
         max_messages: limits.diagnostics.max(1),
         errors: Vec::new(),
+        inline_lookups: 0,
         out: Lifted {
             files: files.clone(),
             edits: HashMap::new(),
@@ -535,6 +539,8 @@ struct Lifter<'a> {
     locations: HashMap<String, String>,
     max_messages: usize,
     errors: Vec<Diagnostic>,
+    /// The lookups made for in-line contextual attachment rules so far.
+    inline_lookups: usize,
     out: Lifted,
 }
 
@@ -543,6 +549,10 @@ struct File<'a> {
     path: &'a str,
     text: &'a str,
     edits: Vec<Edit>,
+    /// Where the outermost open block's statement starts, while a block is open.
+    outer: Option<usize>,
+    /// The `lookupflag` statement in force in each open block, as written; empty for none.
+    flags: Vec<String>,
 }
 
 impl Lifter<'_> {
@@ -559,9 +569,12 @@ impl Lifter<'_> {
     }
 
     fn file(&mut self, path: &str, text: &str) {
-        let mut file = File { path, text, edits: Vec::new() };
+        let mut file = File { path, text, edits: Vec::new(), outer: None, flags: Vec::new() };
         self.scan(&mut file);
-        let File { edits, .. } = file;
+        let File { mut edits, .. } = file;
+        // The lookup of an in-line attachment rule goes in at its block's start, before text that
+        // earlier edits changed.
+        edits.sort_by_key(|e| e.range.start);
         if edits.is_empty() {
             return;
         }
@@ -620,6 +633,11 @@ impl Lifter<'_> {
                         _ => table,
                     };
                     // The nesting check of `resolve` bounds the depth.
+                    if blocks.is_empty() {
+                        file.outer = Some(statement.first().map_or(tok.start, |t| t.start));
+                    }
+                    let inherited = file.flags.last().cloned().unwrap_or_default();
+                    file.flags.push(inherited);
                     blocks.push(named);
                     statement.clear();
                     whole = true;
@@ -627,11 +645,20 @@ impl Lifter<'_> {
                 }
                 Kind::Punct(b'}') => {
                     blocks.pop();
+                    file.flags.pop();
+                    if blocks.is_empty() {
+                        file.outer = None;
+                    }
                     statement.clear();
                     whole = true;
                     label = true;
                 }
                 Kind::Punct(b';') => {
+                    if let Some(first) = statement.first().filter(|t| whole && !label && word(text, **t) == "lookupflag")
+                        && let Some(flag) = file.flags.last_mut()
+                    {
+                        *flag = text.get(first.start..tok.start).unwrap_or("").trim_end().to_string();
+                    }
                     if whole && !label {
                         self.statement(file, &statement, tok.end, table);
                     }
@@ -746,6 +773,7 @@ impl Lifter<'_> {
                 }
             }
             ("except", None) => self.except(file, *first, rest, span),
+            ("pos" | "position", None) if self.inline_attachment(file, rest, span.clone()) => {}
             ("pos" | "position", None) if self.bare_value_record(file, rest) => {}
             ("nameid", Some(Table::Name)) if self.reserved_name_id(file, rest, span.clone()) => self.remove(file, span),
             _ if !self.locations.is_empty() => self.expand_locations(file, tokens),
@@ -1357,4 +1385,202 @@ mod tests {
         let files: Loaded = Arc::new(BTreeMap::from([("f.fea".to_string(), Arc::from(many.as_str()))]));
         assert!(lift(&files, &GlyphOrder::default(), &Limits::default()).is_ok());
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// In-line contextual mark and cursive attachment (rows `fea.gpos8.inlineMark`,
+// `fea.gpos8.inlineCursive`; AFDKO feature file specification §6.h.iv and §6.h.v)
+
+/// A glyph or glyph class of a sequence: its first and last token, its mark not counted.
+#[derive(Clone, Copy)]
+struct Glyphs {
+    first: Tok,
+    last: Tok,
+    marked: bool,
+}
+
+/// The glyphs and glyph classes from `tokens[at]` on, and the index after them.
+fn sequence(tokens: &[Tok], mut at: usize) -> (Vec<Glyphs>, usize) {
+    let mut out = Vec::new();
+    while let Some(first) = tokens.get(at).copied() {
+        let last = match first.kind {
+            Kind::Word => first,
+            Kind::Punct(b'[') => {
+                let Some(close) = tokens.get(at..).and_then(|rest| rest.iter().position(|t| t.is(b']'))) else { break };
+                at = at.saturating_add(close);
+                let Some(last) = tokens.get(at).copied() else { break };
+                last
+            }
+            _ => break,
+        };
+        at = at.saturating_add(1);
+        let marked = tokens.get(at).is_some_and(|t| t.is(b'\''));
+        at = at.saturating_add(usize::from(marked));
+        out.push(Glyphs { first, last, marked });
+    }
+    (out, at)
+}
+
+/// The index after the angle-bracket group that opens at `tokens[at]`, groups inside it
+/// (an anchor's device tables) included.
+fn angle_group(tokens: &[Tok], at: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, t) in tokens.iter().enumerate().skip(at) {
+        if t.is(b'<') {
+            depth = depth.saturating_add(1);
+        } else if t.is(b'>') {
+            depth = depth.checked_sub(1)?;
+            if depth == 0 {
+                return Some(i.saturating_add(1));
+            }
+        } else if depth == 0 {
+            return None;
+        }
+    }
+    None
+}
+
+/// `text` with its line breaks only, to keep a rewrite on the lines it replaced.
+fn line_breaks(text: &str) -> String {
+    text.chars().filter(|c| matches!(c, '\n' | '\r')).collect()
+}
+
+impl Lifter<'_> {
+    /// A mark or cursive attachment rule written in context (`pos x base a <anchor …> mark @TOP' y;`,
+    /// `pos x cursive a' <anchor …> <anchor …> y;`): its attachment goes into a named lookup before
+    /// the enclosing block, with the block's lookup flags, and the rule becomes a chaining rule that
+    /// applies it. `true` when `rest` (the rule after `pos`) was one, or was refused as one.
+    fn inline_attachment(&mut self, file: &mut File<'_>, rest: &[Tok], span: Range<usize>) -> bool {
+        let text = file.text;
+        let mut depth = 0usize;
+        let mut found = None;
+        for (i, t) in rest.iter().enumerate() {
+            match t.kind {
+                Kind::Punct(b'[' | b'<' | b'(') => depth = depth.saturating_add(1),
+                Kind::Punct(b']' | b'>' | b')') => depth = depth.saturating_sub(1),
+                Kind::Word if depth == 0 && matches!(word(text, *t), "base" | "ligature" | "mark" | "cursive") => {
+                    found = Some(i);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let Some(at) = found else { return false };
+        let (Some(prefix), Some(keyword), Some(body)) = (rest.get(..at), rest.get(at).copied(), rest.get(at.saturating_add(1)..)) else {
+            return false;
+        };
+        let (before, prefix_end) = sequence(prefix, 0);
+        if prefix_end != prefix.len() {
+            return false;
+        }
+        let kind = word(text, keyword);
+        let cursive = kind == "cursive";
+        let (base, clauses_start) = sequence(body, 0);
+        let Some(target) = base.first().copied() else { return false };
+
+        // The anchors, and for mark attachment the mark class after each.
+        let mut classes: Vec<(Tok, bool)> = Vec::new();
+        let mut anchors = 0usize;
+        let mut i = clauses_start;
+        let mut clauses_end = clauses_start;
+        loop {
+            if kind == "ligature" && body.get(i).is_some_and(|t| word(text, *t) == "ligComponent") {
+                i = i.saturating_add(1);
+                continue;
+            }
+            if !body.get(i).is_some_and(|t| t.is(b'<')) {
+                break;
+            }
+            let Some(after) = angle_group(body, i) else { return false };
+            i = after;
+            anchors = anchors.saturating_add(1);
+            if !cursive && body.get(i).is_some_and(|t| word(text, *t) == "mark") {
+                let Some(class) = body.get(i.saturating_add(1)).copied().filter(|t| word(text, *t).starts_with('@')) else { return false };
+                i = i.saturating_add(2);
+                let marked = body.get(i).is_some_and(|t| t.is(b'\''));
+                i = i.saturating_add(usize::from(marked));
+                classes.push((class, marked));
+            }
+            clauses_end = i;
+        }
+        let (after, end) = sequence(body, clauses_end);
+        if end != body.len() || anchors == 0 || (!cursive && classes.is_empty()) {
+            return false;
+        }
+        let marked = before.iter().chain(&base).chain(&after).any(|g| g.marked) || classes.iter().any(|(_, m)| *m);
+        if before.is_empty() && after.is_empty() && base.len() == 1 && !marked {
+            // The plain rule, which fea-rs reads.
+            return false;
+        }
+
+        let refuse = if file.outer.is_none() {
+            Some("a contextual attachment rule must be inside a feature or lookup block of the same file")
+        } else if cursive && (base.len() != 1 || !target.marked || anchors != 2) {
+            Some(
+                "a contextual cursive rule is written `pos <glyphs before> cursive <glyph>' <entry anchor> <exit anchor> <glyphs after>;`, its glyph marked with `'`",
+            )
+        } else if !marked {
+            Some("a contextual mark attachment rule marks the mark classes it attaches with `'`")
+        } else if self.inline_lookups >= MAX_INLINE_LOOKUPS {
+            Some("the feature code has too many contextual attachment rules")
+        } else {
+            None
+        };
+        if let Some(message) = refuse {
+            self.error(file.path, span, message);
+            return true;
+        }
+        let (Some(outer), Some(first_clause), Some(last_clause)) =
+            (file.outer, body.get(clauses_start).copied(), clauses_end.checked_sub(1).and_then(|n| body.get(n)).copied())
+        else {
+            return false;
+        };
+
+        let name = loop {
+            self.inline_lookups = self.inline_lookups.saturating_add(1);
+            let name = format!("inline_attachment_{}", self.inline_lookups);
+            if !self.files.values().any(|t| t.contains(&name)) || self.inline_lookups >= MAX_INLINE_LOOKUPS {
+                break name;
+            }
+        };
+        // Joined token by token, so a comment inside the rule does not hide the rest of the lookup.
+        let clauses = joined(text, body.get(clauses_start..clauses_end).unwrap_or_default());
+        let attached = joined(text, glyph_tokens(body, target));
+        let flag = file.flags.last().filter(|f| !f.is_empty()).map(|f| format!("{f}; ")).unwrap_or_default();
+        let lookup = format!("lookup {name} {{ {flag}pos {kind} {attached} {clauses}; }} {name}; ");
+        let replaced = text.get(first_clause.start..last_clause.end).unwrap_or("");
+        let input = if cursive {
+            String::new()
+        } else {
+            let mut names: Vec<&str> = Vec::new();
+            let any = classes.iter().any(|(_, m)| *m);
+            for (class, m) in &classes {
+                let class = word(text, *class);
+                if (*m || !any) && !names.contains(&class) {
+                    names.push(class);
+                }
+            }
+            match names.as_slice() {
+                [one] => format!("{one}' "),
+                _ => format!("[{}]' ", names.join(" ")),
+            }
+        };
+        file.edits.push(Edit { range: outer..outer, with: lookup });
+        file.edits.push(Edit { range: keyword.start..keyword.end, with: blank(kind) });
+        file.edits.push(Edit { range: first_clause.start..last_clause.end, with: format!("{input}lookup {name}{}", line_breaks(replaced)) });
+        true
+    }
+}
+
+/// The tokens of `body` that `glyphs` takes, its mark not counted.
+fn glyph_tokens(body: &[Tok], glyphs: Glyphs) -> &[Tok] {
+    let from = body.iter().position(|t| t.start == glyphs.first.start).unwrap_or(0);
+    let to = body.iter().position(|t| t.start == glyphs.last.start).map_or(from, |i| i.saturating_add(1));
+    body.get(from..to).unwrap_or_default()
+}
+
+/// The tokens' text with a space between each, marks left out.
+fn joined(text: &str, tokens: &[Tok]) -> String {
+    let parts: Vec<&str> = tokens.iter().filter(|t| !t.is(b'\'')).map(|t| text.get(t.start..t.end).unwrap_or("")).collect();
+    parts.join(" ")
 }
