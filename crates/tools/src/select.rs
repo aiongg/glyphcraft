@@ -25,7 +25,7 @@
 //! | double-click an anchor | `anchor.editName`: its name is typed on the canvas |
 //! | drag a guide's knob, or the guide elsewhere; double-click it | see [`crate::guide_drag`] |
 //! | drag a smart handle of a selected smart component | `smartComponent.setValue` in one interaction |
-//! | click or drag a PostScript hint's badge or marker; `Tab`, `Delete` with hints selected | see [`crate::hint_drag`] |
+//! | click or drag a PostScript hint's badge or marker, `Shift`+press on a marker and drag to move the selected hints; `Tab`, `Delete` with hints selected | see [`crate::hint_drag`] |
 //! | `Escape` during a gesture | cancel it |
 //!
 //! Presses on the bounding box's knobs and just outside it go to [`crate::bbox`] first, then

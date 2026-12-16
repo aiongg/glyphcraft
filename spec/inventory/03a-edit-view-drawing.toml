@@ -926,7 +926,7 @@ milestone = "M3"
 summary = "A press with Shift held on an object that is not selected adds it to the selection at once, and a drag from there moves the whole selection. On a selected object the press changes nothing yet: released in place it drops the object from the selection, dragged it moves the selection. Annotations behave the same with the annotation tools."
 ref = "Edit View › Selecting Nodes and Paths"
 status = "inferred"
-notes = "The handbook says only that Shift extends or reduces the selection. A segment that is only half selected joins as a whole."
+notes = "The handbook says only that Shift extends or reduces the selection. A segment that is only half selected joins as a whole. On a PostScript hint's marker the drag moves the selected hints that run the same way (one `hint.ps.moveHints`); a press on a hint's badge toggles it at once, since a badge does not drag."
 guesses = [
   "Shift on an unselected object adds it at mouse-down, and Shift on a selected one drops it at the release, so both presses can drag.",
   "A guide that a Shift press added to other objects moves with them; alone it turns or moves as in guides.knobAndSelection.",
