@@ -32,6 +32,7 @@ Other clients take the same command in their configuration:
 | `list_commands` | `{pattern?}` | every command (or those whose id or label contains `pattern`): id, label, menu path, shortcut, a description of its parameters and result, whether it is enabled |
 | `run_command` | `{command, params?}` | the command's JSON result. A failed command is a result with `isError: true` and the reason; it changes nothing |
 | `inspect_document` | `{}` | the open fonts: title, path, unsaved changes, revision, family name, glyph count, masters, undo and redo steps |
+| `list_events` | `{since?}` | `{events, last, dropped}`: what happened after sequence number `since` (default 0), oldest first: commands run, documents opened, saved and closed, refused requests. Pass `last` as `since` next time. Headless, the session keeps the ring; attached, the app's `events.list` answers (`docs/control-protocol.md`, Events) |
 
 An agent's first call is `list_commands`; every command documents its own parameters. Example:
 

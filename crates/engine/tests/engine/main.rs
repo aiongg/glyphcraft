@@ -167,6 +167,7 @@ mod quadratic_edit;
 mod realign;
 mod registry;
 mod selections;
+mod session_events;
 mod settings;
 mod shaping_fonts;
 mod smart;
