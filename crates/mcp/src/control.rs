@@ -1,7 +1,7 @@
 //! The control channel without a window: `glyphcraft-cli control --listen PORT`.
 //!
 //! Serves the methods of `docs/control-protocol.md` that need no window over an engine session: `engine.execute`,
-//! `engine.commands`, `document.inspect`, `events.list`, `events.clear`, `events.subscribe`, `events.unsubscribe`,
+//! `engine.queries`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`, `events.subscribe`, `events.unsubscribe`,
 //! `control.cancel` and `control.methods`.
 //! A headless backend also answers the `edit.*` methods of the pointer tools ([`glyphcraft_editing::METHODS`]). The `ui.*` methods answer that they need the running app. The wire format, line limit, `cancelKey`, `progress`
 //! and error replies are those of the window server (`crates/ui/src/control/server.rs`).
@@ -60,6 +60,7 @@ pub const DEFAULT_PORT: u16 = 7985;
 /// The methods this server answers itself.
 const METHODS: &[&str] = &[
     "engine.execute",
+    "engine.queries",
     "engine.commands",
     "document.inspect",
     "events.list",
@@ -119,6 +120,7 @@ impl Control {
                 let inner = params.get("params").cloned().filter(|p| !p.is_null()).unwrap_or_else(|| json!({}));
                 self.server.run_command(command, &inner)
             }
+            "engine.queries" => self.server.run_queries(params),
             "engine.commands" => self.server.list_commands(None),
             "document.inspect" => self.server.backend.inspect(),
             "events.list" => {
@@ -693,6 +695,33 @@ mod tests {
         let Ok(Out::Line(line)) = lines.try_recv() else { panic!("a dropped line") };
         assert_eq!(line, json!({"event": null, "dropped": true}));
         assert!(lines.try_recv().is_err());
+    }
+
+    #[test]
+    fn several_queries_answer_in_one_request_and_each_fails_alone() {
+        let mut c = Client::connect(start(headless));
+        let before = c.call("document.inspect", json!({}));
+        let revision = before["result"]["documents"][0]["revision"].clone();
+        let queries = json!({"queries": [
+            {"command": "glyph.getInfo", "params": {}},
+            {"command": "no.such.query"},
+            {"command": "commands.list", "params": {"pattern": "glyph.newGlyph"}},
+            {"command": "glyph.newGlyph", "params": {"name": "Q.alt"}},
+            42,
+        ]});
+        let answer = c.call("engine.queries", queries);
+        assert_eq!(answer["ok"], true, "{answer}");
+        let result = &answer["result"];
+        assert_eq!((&result["document"], &result["revision"]), (&json!(0), &revision), "{result}");
+        let oks: Vec<bool> = result["results"].as_array().unwrap().iter().map(|r| r["ok"].as_bool().unwrap()).collect();
+        assert_eq!(oks, [true, false, true, false, false], "{result}");
+        assert!(result["results"][2]["result"]["commands"].as_array().unwrap().iter().any(|e| e["id"] == "glyph.newGlyph"));
+        assert!(result["results"][3]["error"].as_str().unwrap().contains("not a query"), "{result}");
+        let after = c.call("document.inspect", json!({}));
+        assert_eq!(after["result"]["documents"][0]["revision"], revision, "the command item changed nothing");
+        assert_eq!(after["result"]["documents"][0]["undo"], json!([]));
+        assert_eq!(c.call("engine.queries", json!({"queries": vec![json!({"command": "glyph.getInfo"}); crate::MAX_QUERIES + 1]}))["ok"], false);
+        assert_eq!(c.call("engine.queries", json!({}))["ok"], false);
     }
 
     #[test]

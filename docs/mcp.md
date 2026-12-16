@@ -39,6 +39,7 @@ Other clients take the same command in their configuration:
 | `run_command` | `{command, params?}` | the command's JSON result. A failed command is a result with `isError: true` and the reason; it changes nothing |
 | `inspect_document` | `{}` | the open fonts: title, path, unsaved changes, revision, family name, glyph count, masters, undo and redo steps |
 | `list_events` | `{since?}` | `{events, last, dropped}`: what happened after sequence number `since` (default 0), oldest first: commands run, documents opened, saved and closed, refused requests. Pass `last` as `since` next time. Headless, the session keeps the ring; attached, the app's `events.list` answers (`docs/control-protocol.md`, Events) |
+| `run_queries` | `{queries: [{command, params?}]}` | up to 64 read-only queries from one state, in order: `{revision, document, results: [{ok: true, result} \| {ok: false, error}]}`, where `document` is the active document's index and `revision` its revision. A failing query, one the server's restrictions refuse, or a command that changes something fails in its own result; the others still run |
 
 ### Task tools
 

@@ -11,6 +11,11 @@ pub const DEFAULT_ADDR: &str = "127.0.0.1:7985";
 pub trait Backend {
     /// Runs a command; `Err` is the message shown to the agent.
     fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String>;
+    /// Runs a read-only query (a command that changes nothing). The default runs it as a command; the caller has
+    /// checked that it is a query.
+    fn query(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        self.execute(command, params)
+    }
     /// The command catalogue, optionally filtered.
     fn commands(&mut self, pattern: Option<&str>) -> Result<Value, String>;
     fn inspect(&mut self) -> Result<Value, String>;
@@ -81,6 +86,9 @@ impl Backend for Headless {
             }
             other => other.to_string(),
         })
+    }
+    fn query(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        self.0.query(command, params).map_err(|e| e.to_string())
     }
     fn commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {
         self.execute("commands.list", &json!({"pattern": pattern}))

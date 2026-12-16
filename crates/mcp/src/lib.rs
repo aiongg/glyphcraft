@@ -134,6 +134,9 @@ pub struct Server {
     token: Option<Arc<Token>>,
 }
 
+/// Most queries one `run_queries` call or `engine.queries` request runs.
+pub const MAX_QUERIES: usize = 64;
+
 /// The tools offered to agents. `run_command` reaches every command; the others save a round trip.
 fn tools() -> Value {
     json!([
@@ -156,6 +159,11 @@ fn tools() -> Value {
             "name": "list_events",
             "description": "List what happened since a point: commands run (id, ok, the active document's revision after it, error), documents opened, saved and closed, and other failures, oldest first, from a ring of the last 1,000. Pass the reply's last as since next time; dropped: true says some events after since already left the ring.",
             "inputSchema": {"type": "object", "properties": {"since": {"type": "integer", "minimum": 0, "description": "Only events with a larger sequence number (default 0: all the ring holds)."}}}
+        },
+        {
+            "name": "run_queries",
+            "description": "Run up to 64 read-only queries (commands that change nothing, such as glyph.getInfo) in one call, all from the same state. Returns the active document's index and revision and one result per query, in order: {ok: true, result} or {ok: false, error}. A query that fails, or a command that is not a query, fails alone.",
+            "inputSchema": {"type": "object", "required": ["queries"], "properties": {"queries": {"type": "array", "maxItems": 64, "description": "The queries, in order.", "items": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string", "description": "A query's command id."}, "params": {"type": "object", "description": "Its parameters."}}}}}}
         }
     ])
 }
@@ -379,6 +387,7 @@ impl Server {
                         Ok(since) => self.backend.events(since),
                         Err(e) => Err(self.refuse(format!("`list_events`: {e}"))),
                     },
+                    "run_queries" => self.run_queries(&args),
                     other if tasks::NAMES.contains(&other) => match tasks::call(self, other, &args) {
                         Some(result) => result,
                         None => Err(format!("unknown tool `{other}`")),
@@ -536,6 +545,40 @@ impl Server {
         result
     }
 
+    /// Runs `{queries: [{command, params?}]}` from one state: `{revision, document, results}`, one result per query in
+    /// order, `{ok: true, result}` or `{ok: false, error}`. An item the policy refuses, or whose command is not a
+    /// query, fails alone; the others still run.
+    fn run_queries(&mut self, params: &Value) -> Result<Value, String> {
+        let Some(list) = params.get("queries").and_then(Value::as_array).filter(|list| list.len() <= MAX_QUERIES) else {
+            return Err(self.refuse(format!("`queries` is a list of at most {MAX_QUERIES} queries, each {{command, params?}}")));
+        };
+        let inspect = self.backend.inspect()?;
+        let document = inspect.get("active").cloned().unwrap_or(Value::Null);
+        let revision =
+            document.as_u64().and_then(|i| inspect.get("documents")?.get(usize::try_from(i).ok()?)?.get("revision").cloned()).unwrap_or(Value::Null);
+        let mut results = Vec::with_capacity(list.len());
+        for item in list {
+            results.push(match self.run_query(item) {
+                Ok(result) => json!({"ok": true, "result": result}),
+                Err(error) => json!({"ok": false, "error": error}),
+            });
+        }
+        Ok(json!({"revision": revision, "document": document, "results": results}))
+    }
+
+    /// One item of [`Server::run_queries`].
+    fn run_query(&mut self, item: &Value) -> Result<Value, String> {
+        let command = item.get("command").and_then(Value::as_str).ok_or("each query is {command, params?} with a command id")?;
+        let params = item.get("params").cloned().filter(|p| !p.is_null()).unwrap_or_else(|| json!({}));
+        self.check_command(command, &params, 0)?;
+        if let Some(facts) = self.facts(command)?
+            && !facts.query
+        {
+            return Err(format!("`{command}` changes the document, so it is not a query: run it with engine.execute or run_command"));
+        }
+        self.backend.query(command, &params)
+    }
+
     fn list_commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {
         let mut all = self.backend.commands(pattern)?;
         if self.policy.is_restricted() || self.roots.is_some() {
@@ -657,6 +700,7 @@ mod tests {
                 "run_command",
                 "inspect_document",
                 "list_events",
+                "run_queries",
                 "open_font",
                 "draw_path",
                 "set_metrics",
@@ -758,6 +802,21 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["events"], json!([]));
         let (is_error, text) = tool(&mut s, "list_events", json!({"since": "x"}));
         assert!(is_error && text.contains("since"), "{text}");
+    }
+
+    #[test]
+    fn run_queries_answers_each_query_and_respects_the_policy() {
+        let mut s = restricted(Policy::unrestricted().read_only(true));
+        let queries = json!({"queries": [{"command": "glyph.getInfo", "params": {}}, {"command": "glyph.newGlyph", "params": {"name": "q"}}]});
+        let (is_error, text) = tool(&mut s, "run_queries", queries);
+        assert!(!is_error, "{text}");
+        let reply: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(reply["results"][0]["ok"], true, "{reply}");
+        assert_eq!(reply["results"][1]["ok"], false, "{reply}");
+        assert!(reply["results"][1]["error"].as_str().unwrap().contains("read-only"), "{reply}");
+        assert!(reply["revision"].is_u64(), "{reply}");
+        let (is_error, _) = tool(&mut s, "run_queries", json!({"queries": "glyph.getInfo"}));
+        assert!(is_error);
     }
 
     fn restricted(policy: Policy) -> Server {
