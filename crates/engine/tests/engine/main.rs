@@ -137,6 +137,7 @@ mod kerning_maintain;
 mod kerning_pairs;
 mod kerning_window;
 mod languages;
+mod layer_display;
 mod layout_compile;
 mod layout_convert;
 mod layout_features;

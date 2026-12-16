@@ -188,6 +188,7 @@ mod file_helpers;
 mod find_outline;
 mod geometry_helpers;
 mod kerning_audit;
+pub mod layer_display;
 pub mod math_base;
 pub mod measurements;
 mod metrics_files;
@@ -527,6 +528,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     status::specs,
     attach_cap::specs,
     component_describe::specs,
+    layer_display::specs,
     component_instance::specs,
     attach_segment::specs,
     export_profiles::specs,
