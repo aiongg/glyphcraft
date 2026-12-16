@@ -98,6 +98,13 @@ fn plan_stages(font: Option<&Font>, mut resolved: Resolved, flavour: Flavour, op
     {
         layout_tags.extend(crate::extras::passed_through(font, &glyph_order));
     }
+    if let Some(device) = options.device_tables.as_ref().filter(|_| flavour == Flavour::TrueType) {
+        for (on, tag) in [(device.hdmx, "hdmx"), (device.ltsh, "LTSH"), (device.vdmx, "VDMX")] {
+            if on && !layout_tags.iter().any(|t| t == tag) {
+                layout_tags.push(tag.into());
+            }
+        }
+    }
     Ok(Plan {
         glyph_order,
         final_names,

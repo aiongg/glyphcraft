@@ -27,9 +27,8 @@ glyphcraft-pathops.workspace = true
 glyphcraft-spacing.workspace = true
 glyphcraft-ttasm.workspace = true
 read-fonts.workspace = true
+skrifa.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true
 write-fonts.workspace = true
 
-[dev-dependencies]
-skrifa.workspace = true

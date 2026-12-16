@@ -5,6 +5,7 @@
 //! |---|---|---|
 //! | `meta` | the meta Table parameter names design or supported languages | [`meta_table`]; both reference compilers write it from the same parameter |
 //! | `VORG` | a CFF font with vertical metrics | [`vorg_table`], as ufo2ft's `setupTable_VORG` builds it (MIT) |
+//! | `hdmx`, `LTSH`, `VDMX` | [`crate::Options::device_tables`] and a static TrueType font with instructions | [`crate::device_tables`]: computed by running the font's programs at each size |
 //! | `DSIG` | [`crate::Options::stub_dsig`] | the empty table of a project compile ([`crate::makeotf::STUB_DSIG`]) |
 //! | stored tables | [`crate::Options::pass_through_tables`] and a source that holds them | [`stored_tables`]: the bytes a compiled font had when it was opened, copied unchanged |
 //!
@@ -304,7 +305,8 @@ fn pass_through(font: &Font, compiled: &mut Compiled) -> Result<(), CompileError
     Ok(())
 }
 
-/// What the options add to a built font after assembly: the stored tables, then a stub `DSIG`.
+/// What the options add to a built font after assembly: the stored tables, the kept outline
+/// table, the device tables ([`crate::device_tables`]), then a stub `DSIG`.
 /// `font` is the source (`None` for a resolved font compiled on its own, which keeps no tables).
 pub(crate) fn finish(font: Option<&Font>, compiled: &mut Compiled, options: &Options) -> Result<(), CompileError> {
     if options.pass_through_tables {
@@ -318,6 +320,9 @@ pub(crate) fn finish(font: Option<&Font>, compiled: &mut Compiled, options: &Opt
             Some(font) => keep_outline_table(font, compiled)?,
             None => compiled.warnings.push("the outline table was not kept: the compile was given no source".into()),
         }
+    }
+    if let Some(device) = &options.device_tables {
+        crate::device_tables::add(compiled, device)?;
     }
     if options.stub_dsig {
         crate::makeotf::finish(compiled, &crate::makeotf::Finish { stub_dsig: true, ..Default::default() })?;

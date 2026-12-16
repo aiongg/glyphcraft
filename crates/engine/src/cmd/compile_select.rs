@@ -147,6 +147,7 @@ const STATIC_ONLY: &[&str] = &[
     "cbdt",
     "passThroughTables",
     "keepOutlineTable",
+    "deviceTables",
     "stubDsig",
     "subset",
 ];

@@ -517,37 +517,40 @@ guesses = ["The stub DSIG is off by default, as fontmake and fontc build fonts; 
 tag = "hdmx"
 flavour = ["ttf"]
 read = "read-fonts"
-write = "none-yet"
+write = "own"
 area = "compile"
 milestone = "M12"
 summary = "Pre-computed hinted advance widths per ppem. read-fonts reads it; write-fonts ships generated/generated_hdmx.rs without a module that includes it. Only meaningful for hinted fonts, and producing it needs a TrueType interpreter run per size."
 ref = "read-fonts src/tables/hdmx.rs; write-fonts generated/generated_hdmx.rs, src/tables.rs"
 status = "docs"
-notes = "Copied unchanged into a build by font.compile's passThroughTables (CLI --pass-through-tables) from the bytes a compiled font kept when it was opened, only while the glyph order has the checksum they were stored with (crates/compile/src/extras.rs; roundtrip.binaryPassThroughTables). Opening a compiled font stores them (crates/engine/src/io.rs), indexed by the opened font's glyph order. The binary tools copy the table byte for byte when they do not touch it."
+notes = "H.out.7: font.compile's deviceTables (CLI --device-tables) computes it for a static TrueType font with instructions (crates/compile/src/device_tables.rs): version 0, one record per size, each width the advance skrifa's interpreter gives with the monochrome target, rounded to whole pixels and capped at 255; the sizes deviceTables.hdmxSizes lists, else every size from 1 to 255 at which some glyph does not scale linearly (the LTSH rule). Copied unchanged into a build by font.compile's passThroughTables (CLI --pass-through-tables) from the bytes a compiled font kept when it was opened, only while the glyph order has the checksum they were stored with (crates/compile/src/extras.rs; roundtrip.binaryPassThroughTables). Opening a compiled font stores them (crates/engine/src/io.rs), indexed by the opened font's glyph order. The binary tools copy the table byte for byte when they do not touch it."
+guesses = ["Without hdmxSizes the records are the sizes at which some glyph does not scale linearly, since the rasterizer computes the others itself; no source gives a size list, and a hinted font from the reference app's export with hdmx would show its choice.", "Widths come from the monochrome (v35) interpreter, which lets instructions move the advance point, as the bi-level rasterizers the table was made for do; checked only against skrifa, since neither reference compiler writes hdmx."]
 
 [[table]]
 tag = "LTSH"
 flavour = ["ttf"]
 read = "own"
-write = "none-yet"
+write = "own"
 area = "compile"
 milestone = "M12"
 summary = "Per-glyph ppem above which advances scale linearly. Neither fontations crate knows the table; it only appears as a name in write-fonts's recommended table order. Preserve on round trip, generate only if a hinted legacy target asks for it."
 ref = "write-fonts src/font_builder.rs; read-fonts src/table_provider.rs"
 status = "docs"
-notes = "Copied unchanged into a build by font.compile's passThroughTables (CLI --pass-through-tables) from the bytes a compiled font kept when it was opened, only while the glyph order has the checksum they were stored with (crates/compile/src/extras.rs; roundtrip.binaryPassThroughTables). Opening a compiled font stores them (crates/engine/src/io.rs), indexed by the opened font's glyph order. The binary tools copy the table byte for byte when they do not touch it."
+notes = "H.out.7: font.compile's deviceTables (CLI --device-tables) computes it for a static TrueType font with instructions (crates/compile/src/device_tables.rs): per glyph the smallest size from which its hinted width (skrifa's interpreter, monochrome target) counts as linear at every size up to 255, linear meaning equal to the scaled advance rounded, or from 50 pixels per em within 2% of the scaled advance; head flag bit 4 is set when some glyph has a value above 1. Copied unchanged into a build by font.compile's passThroughTables (CLI --pass-through-tables) from the bytes a compiled font kept when it was opened, only while the glyph order has the checksum they were stored with (crates/compile/src/extras.rs; roundtrip.binaryPassThroughTables). Opening a compiled font stores them (crates/engine/src/io.rs), indexed by the opened font's glyph order. The binary tools copy the table byte for byte when they do not touch it."
+guesses = ["A width counts as linear from 50 pixels per em when it is within 2% of the scaled advance, as recalled from Microsoft's description of its font tools; the OpenType text does not state the test, and an LTSH from a font built by those tools would settle it.", "head flag bit 4 (instructions may alter advance width) is set whenever some glyph does not scale linearly at some size; a font built by the reference app with hinting and device tables would settle whether it does the same."]
 
 [[table]]
 tag = "VDMX"
 flavour = ["ttf"]
 read = "own"
-write = "none-yet"
+write = "own"
 area = "compile"
 milestone = "M12"
 summary = "Vertical device metrics (yMax/yMin per ppem). Unknown to both fontations crates apart from its slot in the recommended table order. Same policy as LTSH."
 ref = "write-fonts src/font_builder.rs; read-fonts src/table_provider.rs"
 status = "docs"
-notes = "Copied unchanged into a build by font.compile's passThroughTables (CLI --pass-through-tables) from the bytes a compiled font kept when it was opened, only while the glyph order has the checksum they were stored with (crates/compile/src/extras.rs; roundtrip.binaryPassThroughTables). Opening a compiled font stores them (crates/engine/src/io.rs), indexed by the opened font's glyph order. The binary tools copy the table byte for byte when they do not touch it."
+notes = "H.out.7: font.compile's deviceTables (CLI --device-tables) computes it for a static TrueType font with instructions (crates/compile/src/device_tables.rs): version 1, one ratio record 0:0:0 with character set 0 (every aspect ratio, all glyphs), one group with an entry per size from 8 to 255 holding the highest pixel (rounded up) and lowest (rounded down) of all hinted outlines, curve extremes included. Copied unchanged into a build by font.compile's passThroughTables (CLI --pass-through-tables) from the bytes a compiled font kept when it was opened, only while the glyph order has the checksum they were stored with (crates/compile/src/extras.rs; roundtrip.binaryPassThroughTables). Opening a compiled font stores them (crates/engine/src/io.rs), indexed by the opened font's glyph order. The binary tools copy the table byte for byte when they do not touch it."
+guesses = ["One ratio record 0:0:0 over all glyphs (character set 0) from 8 to 255 pixels per em; Microsoft's tools write 1:1 and other ratios for the Windows ANSI subset, which a font built by them would show."]
 
 [[table]]
 tag = "MATH"
@@ -583,7 +586,7 @@ milestone = "M12"
 summary = "Embedded monochrome or grey bitmaps with their location table EBLC (and EBSC scaling). read-fonts reads EBDT and EBLC through the shared bitmap code; GlyphCraft writes them itself from the bitmap strikes (crates/tables/src/embedded_bitmaps.rs)."
 ref = "read-fonts src/tables/ebdt.rs, eblc.rs, bitmap.rs; write-fonts src/tables.rs"
 status = "docs"
-notes = "Copied unchanged into a build by font.compile's passThroughTables (CLI --pass-through-tables) from the bytes a compiled font kept when it was opened, only while the glyph order has the checksum they were stored with (crates/compile/src/extras.rs; roundtrip.binaryPassThroughTables). Opening a compiled font stores them (crates/engine/src/io.rs), indexed by the opened font's glyph order. The binary tools copy the table byte for byte when they do not touch it. Opening a compiled font also reads EBLC and EBDT, or the Apple bloc and bdat with the same layout, into the font's bitmap strikes (M13.55d, crates/decompile/src/strikes.rs): every image format 1 to 9, bit-aligned images cut into byte-padded rows, composite images (8 and 9) flattened, the strike size from ppemY and the ascent and descent from the horizontal line metrics. Left out with a warning: a strike at a depth other than 1, 2, 4 or 8, a strike repeating an earlier size and depth, a strike past the model's limits, and images that cannot be read. Bounds: 64 strikes, 4,194,304 index entries, composites 8 deep and 64 Mi pixels drawn. A strike written by bitmap.exportStrikes (embedded or otb) opens back with the same sizes, line metrics and images (crates/engine/tests/engine/bitmap_open.rs)."
+notes = "Written by GlyphCraft itself from the bitmap strikes (crates/tables/src/embedded_bitmaps.rs): bitmap.exportStrikes with format embedded adds EBDT and EBLC to a compiled TrueType or OpenType font, and with format otb writes a bitmap-only font. Copied unchanged into a build by font.compile's passThroughTables (CLI --pass-through-tables) from the bytes a compiled font kept when it was opened, only while the glyph order has the checksum they were stored with (crates/compile/src/extras.rs; roundtrip.binaryPassThroughTables). Opening a compiled font stores them (crates/engine/src/io.rs), indexed by the opened font's glyph order. The binary tools copy the table byte for byte when they do not touch it. Opening a compiled font also reads EBLC and EBDT, or the Apple bloc and bdat with the same layout, into the font's bitmap strikes (M13.55d, crates/decompile/src/strikes.rs): every image format 1 to 9, bit-aligned images cut into byte-padded rows, composite images (8 and 9) flattened, the strike size from ppemY and the ascent and descent from the horizontal line metrics. Left out with a warning: a strike at a depth other than 1, 2, 4 or 8, a strike repeating an earlier size and depth, a strike past the model's limits, and images that cannot be read. Bounds: 64 strikes, 4,194,304 index entries, composites 8 deep and 64 Mi pixels drawn. A strike written by bitmap.exportStrikes (embedded or otb) opens back with the same sizes, line metrics and images (crates/engine/tests/engine/bitmap_open.rs)."
 guesses = [
   "A composite image's component is drawn with its offset measured from the composite's top-left corner, rows counting down, clipped to the composite's box, the darker pixel winning where components overlap; the OpenType text says only that the offsets give the component's left and top. A font with composite bitmaps opened in the secondary reference would settle it.",
   "A glyph listed twice in one strike keeps its first image; fontTools keeps the last. A font with a glyph in two index subtables opened in the secondary reference would settle it.",

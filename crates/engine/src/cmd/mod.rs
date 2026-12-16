@@ -30,6 +30,7 @@ mod common;
 mod compare;
 pub(crate) mod compile;
 mod compile_cid;
+mod compile_device;
 mod compile_export;
 mod compile_features;
 mod compile_layout;

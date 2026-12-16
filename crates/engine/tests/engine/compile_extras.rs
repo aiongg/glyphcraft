@@ -175,3 +175,40 @@ fn tables_kept_on_open_pass_through_unchanged_until_the_glyph_order_changes() {
     let font = FontRef::new(&bytes).unwrap();
     assert!(kept.iter().all(|(tag, _)| font.table_data(Tag::new(tag)).is_none()));
 }
+
+#[test]
+fn device_tables_are_computed_from_the_glyph_programs_when_asked() {
+    let mut s = Session::with_document();
+    let bar = json!([{"x": 100, "y": 0}, {"x": 200, "y": 0}, {"x": 200, "y": 700}, {"x": 100, "y": 700}]);
+    run(&mut s, "path.addPath", json!({"glyph": "I", "nodes": bar}));
+    // Moves the advance point (phantom point 5) a pixel right at every size.
+    run(&mut s, "hint.tt.setAssembly", json!({"target": {"glyph": "I"}, "assembly": "SVTCA[1]\nPUSHB[ ] 5 64\nSHPIX[ ]"}));
+    let dir = temp("device");
+    let file = dir.join("d.ttf");
+    run(&mut s, "font.compile", json!({"destination": file, "timestamp": 0, "deviceTables": {"hdmxSizes": [12]}}));
+    let bytes = std::fs::read(&file).unwrap();
+    let font = FontRef::new(&bytes).unwrap();
+    for tag in [b"hdmx", b"LTSH", b"VDMX"] {
+        assert!(font.table_data(Tag::new(tag)).is_some(), "{}", String::from_utf8_lossy(tag));
+    }
+    assert_eq!(font.table_data(Tag::new(b"hdmx")).unwrap().as_bytes()[8], 12);
+
+    let only = dir.join("only.ttf");
+    run(&mut s, "font.compile", json!({"destination": only, "timestamp": 0, "deviceTables": {"tables": ["LTSH"]}}));
+    let bytes = std::fs::read(&only).unwrap();
+    let font = FontRef::new(&bytes).unwrap();
+    assert!(font.table_data(Tag::new(b"LTSH")).is_some());
+    assert!(font.table_data(Tag::new(b"hdmx")).is_none() && font.table_data(Tag::new(b"VDMX")).is_none());
+
+    for (bad, wanted) in [
+        (json!({"tables": ["gasp"]}), "tables"),
+        (json!({"hdmxSizes": [0]}), "hdmxSizes"),
+        (json!({"hdmxSizes": [256]}), "hdmxSizes"),
+        (json!({"tables": ["LTSH"], "hdmxSizes": [12]}), "hdmxSizes"),
+        (json!({"sizes": [12]}), "sizes"),
+        (json!("yes"), "deviceTables"),
+    ] {
+        let e = s.execute("font.compile", &json!({"deviceTables": bad})).unwrap_err().to_string();
+        assert!(e.contains(wanted), "{bad}: {e}");
+    }
+}

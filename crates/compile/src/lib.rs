@@ -46,6 +46,7 @@ pub mod cff_hints;
 pub mod cid;
 pub mod color;
 pub mod components_opt;
+pub mod device_tables;
 pub mod drawing;
 pub mod export_params;
 pub mod exported;
@@ -247,6 +248,9 @@ pub struct Options {
     /// place of the one built from the model, while the glyph order is still the font's
     /// (makeotf's `-dr`).
     pub keep_outline_table: bool,
+    /// Compute `hdmx`, `LTSH` and `VDMX` by running the font's TrueType programs at each size
+    /// ([`device_tables`]); `None` writes none of them.
+    pub device_tables: Option<device_tables::DeviceTableOptions>,
     /// The CMap files and Macintosh `cmap` ids of a CID-keyed CFF build ([`cid`]).
     pub cid: cid::CidOptions,
     /// Write an empty `GSUB` table when the layout stage gives none, for software that expects
@@ -385,6 +389,7 @@ impl Default for Options {
             stub_dsig: false,
             pass_through_tables: false,
             keep_outline_table: false,
+            device_tables: None,
             cid: cid::CidOptions::default(),
             stub_gsub: false,
             cff: CffOptions::default(),

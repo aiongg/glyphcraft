@@ -20,7 +20,8 @@ const USAGE: &str = "\
                         [--family-name NAME] [--keep-overlaps] [--keep-direction] [--conversion-error EM]
                         [--no-subroutinize] [--ttf-curves cu2qu|keep-quad]
                         [--drop-implied-oncurves | --keep-implied-oncurves]
-                        [--subset | --no-subset] [--dsig] [--pass-through-tables] [--keep-outline-table] [--collection]
+                        [--subset | --no-subset] [--dsig] [--pass-through-tables] [--keep-outline-table] [--device-tables]
+                        [--collection]
                         [--timestamp SECS|now] [--ttfautohint PATH] [--cbdt] [--plan] [--json]
                         [--project-file FILE] [--project-defaults] [--menu-names FILE] [--goadb FILE]
                         [--fontinfo FILE] [--feature-file FILE] [--license-code CODE]
@@ -45,7 +46,8 @@ const USAGE: &str = "\
       in every glyph, plus a sparse font per location of intermediate layers. --variable is
       --format variable. Without --format a SOURCE with several masters and an axis builds a
       variable TTF, unless --instances, --masters-as-instances, --collection,
-      --interpolate-binary-layout, --cbdt, --subset, --dsig, --pass-through-tables, --keep-outline-table or a project
+      --interpolate-binary-layout, --cbdt, --subset, --dsig, --pass-through-tables, --keep-outline-table,
+      --device-tables or a project
       option asks for static fonts; any other SOURCE a static TTF.
       Static fonts: every exportable instance (a font without instances builds its first master),
       or with --instances=NAME,... the named ones, or with --instances=REGEX the exportable ones
@@ -78,6 +80,8 @@ const USAGE: &str = "\
       tables a compiled SOURCE kept when it was opened, while its glyph order is unchanged.
       --keep-outline-table (-dr) embeds the CFF or CFF2 table of a compiled SOURCE unchanged, in
       place of the one built from its outlines, while its glyph order is unchanged.
+      --device-tables computes hdmx, LTSH and VDMX for each static TrueType font that has
+      TrueType instructions, by running its programs at every pixel size up to 255.
       --collection packs the fonts of each format into one collection that stores identical
       tables once (SOURCE.ttc, or .otc for CFF); -o FILE.ttc or FILE.otc does the same.
       With only variable formats the static options (--instances, --masters-as-instances, --cbdt)
