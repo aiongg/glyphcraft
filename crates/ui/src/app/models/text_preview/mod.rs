@@ -36,13 +36,13 @@ use glyphcraft_model::Font;
 use glyphcraft_render::color::{ColorOptions, FrameBudget, GlyphRaster};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_textlayout::{
-    Charmap, Direction, Embedding, Item, KerningMode, LENGTH_RANGE, Layout, Measure, Options, Placed, ShapedLine, Text, WidthCache,
+    Charmap, Direction, Embedding, Item, KerningMode, LENGTH_RANGE, Layout, Measure, Options, Placed, ShapedLine, Text, WidthCache, preview,
 };
 
 use self::color_font::{BUILD_POLL, ColorFont, Drawing, MAX_WARNINGS, warning_line};
 use self::shaping::{FontKey, FontSlot};
 use super::{ProjectCx, set};
-use crate::shell::text_preview::{self as tp, Area, BaseDirection, FindState, MAX_CHARS, Orientation, TextPreviewState, base_is_rtl, find_matches};
+use crate::shell::text_preview::{self as tp, Area, BaseDirection, FindState, Orientation, TextPreviewState, find_matches};
 
 /// Lines placed before the view reports which lines it shows.
 const DEFAULT_LINES: usize = 40;
@@ -290,31 +290,17 @@ pub fn lay_out(
     index: Option<&KernIndex>,
     measure: Option<Measure<'_>>,
 ) -> Result<(Text, Layout), String> {
-    let map = Charmap::new(font);
-    let items: Vec<Item> = state.text.chars().map(|c| map.item(c)).collect();
-    let mut text = Text::with_limit(MAX_CHARS).map_err(|e| e.to_string())?;
-    text.insert(0, items).map_err(|e| e.to_string())?;
-    let rtl = base_is_rtl(&state.text, state.direction);
-    let direction = match (state.orientation, rtl) {
-        (Orientation::Vertical, _) => Direction::Vertical,
-        (Orientation::Horizontal, true) => Direction::Rtl,
-        (Orientation::Horizontal, false) => Direction::Ltr,
-    };
-    let line_width = line_width.clamp(*LENGTH_RANGE.start(), *LENGTH_RANGE.end());
     let embeddings: Vec<Embedding> = state.runs.iter().map(|r| Embedding { items: r.start..r.end, rtl: r.direction == BaseDirection::Rtl }).collect();
-    let options = Options {
-        direction,
-        kerning: KerningMode::Kerning,
+    let what = preview::PreviewText {
+        text: &state.text,
+        vertical: state.orientation == Orientation::Vertical,
+        rtl: tp::rtl_of(state.direction),
+        runs: &embeddings,
         line_width,
         index,
-        bidi: true,
-        embeddings: &embeddings,
-        break_opportunities: true,
         measure,
-        ..Options::default()
     };
-    let layout = glyphcraft_textlayout::layout(font, master, &text, &options).map_err(|e| e.to_string())?;
-    Ok((text, layout))
+    preview::lay_out(font, master, &what)
 }
 
 /// Projects the Text Preview while its panel shows.
@@ -412,7 +398,7 @@ pub fn project(models: &mut TextPreviewModels, cx: &mut ProjectCx<'_>, host: &Ho
         cache.layout_key = Some(layout_key);
         let index = cx.session.kern_index().ok();
         let widths = cache.widths.as_ref().map(|(_, c)| c.clone());
-        let measure = shaper.as_deref().zip(widths.as_deref()).map(|(shaper, cache)| Measure { shaper, cache });
+        let measure = shaper.as_deref().zip(widths.as_deref()).map(|(shaper, cache)| Measure { shaper, cache, features: &[] });
         let result =
             cx.session.font().map_err(|e| e.to_string()).and_then(|font| lay_out(font, &master, state, line_width, index.as_deref(), measure));
         match result {
@@ -787,11 +773,7 @@ struct PageInput<'a> {
 impl PageInput<'_> {
     /// An item as drawn: from its shaped line when there is one.
     fn placed_of(&self, i: usize) -> Option<&Placed> {
-        let p = self.layout.placed.get(i)?;
-        match (self.shaped.get(&p.line), self.layout.lines.get(p.line)) {
-            (Some(s), Some(line)) => s.placed.get(i.checked_sub(line.items.start)?),
-            _ => Some(p),
-        }
+        preview::placed_of(self.layout, self.shaped, i)
     }
 
     /// The box of item `i` across its line, in layout coordinates.
@@ -817,29 +799,18 @@ impl PageInput<'_> {
 /// outlines of the glyphs placed added to `outlines`. The page's colour drawings are left empty.
 fn page(input: &PageInput<'_>, outlines: &mut Arc<Outlines>, key: u64, scale: f64, upm: f64, shaped: usize) -> Page {
     let layout = input.layout;
-    let items = match (layout.lines.get(input.placed.start), input.placed.end.checked_sub(1).and_then(|l| layout.lines.get(l))) {
-        (Some(a), Some(b)) if input.placed.start < input.placed.end => a.items.start..b.items.end,
-        _ => 0..0,
-    };
+    let items = preview::items_of(layout, input.placed.clone());
+    let mut drawn = Vec::new();
+    preview::drawn(input.text, layout, input.shaped, input.placed.clone(), usize::MAX, &mut drawn);
     let mut glyphs = Vec::new();
     let mut fallback = Vec::new();
-    for i in items.clone() {
-        let Some(p) = input.placed_of(i) else { break };
-        match (p.glyph.as_ref(), input.text.items().get(i)) {
-            (Some(name), _) => {
-                glyphs.push(PageGlyph { name: name.clone(), line: p.line, x: p.x, y: p.y });
-                for (name, x, y) in &p.extra {
-                    glyphs.push(PageGlyph { name: name.clone(), line: p.line, x: *x, y: *y });
-                }
+    for d in drawn {
+        match d.source {
+            preview::Source::Glyph(ref name) => glyphs.push(PageGlyph { name: name.clone(), line: d.line, x: d.x, y: d.y }),
+            preview::Source::Fallback(c) => {
+                let (x, y) = d.centre(layout.direction, upm);
+                fallback.push(PageChar { c, line: d.line, x, y });
             }
-            (None, Some(Item::Missing(c))) if !c.is_whitespace() && !c.is_control() => {
-                let (x, y) = match layout.direction {
-                    Direction::Vertical => (p.x + p.advance / 2.0, p.y - p.advance / 2.0),
-                    Direction::Ltr | Direction::Rtl => (p.x + p.advance / 2.0, p.y + upm * 0.35),
-                };
-                fallback.push(PageChar { c: *c, line: p.line, x, y });
-            }
-            _ => {}
         }
     }
     let missing: Vec<&Arc<str>> = glyphs.iter().map(|g| &g.name).filter(|n| !outlines.paths.contains_key(*n)).collect();

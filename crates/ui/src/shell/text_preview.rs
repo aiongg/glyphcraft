@@ -589,10 +589,15 @@ fn set_run(runs: &[Run], start: usize, end: usize, direction: BaseDirection) -> 
 
 /// Whether the text runs right to left: as set, or by default from its first letter.
 pub fn base_is_rtl(text: &str, direction: BaseDirection) -> bool {
+    glyphcraft_textlayout::preview::base_is_rtl(text, rtl_of(direction))
+}
+
+/// The paragraph direction `direction` sets: `None` for the default, the first letter's.
+pub fn rtl_of(direction: BaseDirection) -> Option<bool> {
     match direction {
-        BaseDirection::Ltr => false,
-        BaseDirection::Rtl => true,
-        BaseDirection::Default => text.chars().find(|c| c.is_alphabetic()).is_some_and(bidi::is_strong_rtl),
+        BaseDirection::Ltr => Some(false),
+        BaseDirection::Rtl => Some(true),
+        BaseDirection::Default => None,
     }
 }
 

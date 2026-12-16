@@ -76,6 +76,20 @@ fn finite_or_zero(v: f64) -> f64 {
 /// from `text` in `master` with [`crate::Options::bidi`]. `None` for a line the layout does not
 /// have.
 pub fn shape_line(font: &Font, master: &str, text: &Text, layout: &Layout, line: usize, shaper: &PreviewShaper) -> Option<ShapedLine> {
+    shape_line_with(font, master, text, layout, line, shaper, &[])
+}
+
+/// [`shape_line`] with `extra` features switched on or off beyond the script's defaults (and the
+/// vertical features of a column); the layout should have been measured with the same ones.
+pub fn shape_line_with(
+    font: &Font,
+    master: &str,
+    text: &Text,
+    layout: &Layout,
+    line: usize,
+    shaper: &PreviewShaper,
+    extra: &[FeatureSetting],
+) -> Option<ShapedLine> {
     let info = layout.lines.get(line)?;
     let vertical = layout.direction == Direction::Vertical;
     let rtl = layout.direction == Direction::Rtl;
@@ -95,7 +109,8 @@ pub fn shape_line(font: &Font, master: &str, text: &Text, layout: &Layout, line:
         .collect();
 
     let live = Live::new(font, master, shaper);
-    let features = if vertical { vertical_features(shaper) } else { Vec::new() };
+    let mut features = if vertical { vertical_features(shaper) } else { Vec::new() };
+    features.extend_from_slice(extra);
     let how = How { live: &live, features: &features, vertical };
 
     let mut error: Option<String> = None;

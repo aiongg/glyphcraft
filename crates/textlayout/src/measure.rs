@@ -43,7 +43,10 @@ pub const MAX_CACHED_SEGMENTS: usize = 65_536;
 #[derive(Clone, Copy, Debug)]
 pub struct Measure<'a> {
     pub shaper: &'a PreviewShaper,
+    /// Holds widths shaped with `features` only: a different feature list needs its own cache.
     pub cache: &'a WidthCache,
+    /// Features switched on or off beyond the script's defaults, as [`crate::shape_line_with`] takes them.
+    pub features: &'a [FeatureSetting],
 }
 
 /// One character of a shaped segment.
@@ -101,7 +104,7 @@ struct Segment {
 struct With<'a> {
     shaper: &'a PreviewShaper,
     live: &'a Live<'a>,
-    /// The features beyond the shaper's defaults: none in horizontal text.
+    /// The features beyond the shaper's defaults.
     features: &'a [FeatureSetting],
 }
 
@@ -120,7 +123,8 @@ pub(crate) fn measure(
     let n = items.len();
     let mut out = Measured { advances: vec![None; n], joined: vec![false; n], error: None };
     let live = Live::new(font, master, m.shaper);
-    let features = if direction == Direction::Vertical { vertical_features(m.shaper) } else { Vec::new() };
+    let mut features = if direction == Direction::Vertical { vertical_features(m.shaper) } else { Vec::new() };
+    features.extend_from_slice(m.features);
     let with = With { shaper: m.shaper, live: &live, features: &features };
     let paragraph = u8::from(direction == Direction::Rtl);
     let direction_of = |i: usize| match direction {

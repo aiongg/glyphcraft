@@ -100,8 +100,14 @@ pub fn layout_font_with(font: &Font, master: &str, kind: PreviewKind, options: &
 /// swaps, are as in the exported instance. Options as for [`layout_font_with`];
 /// [`PreviewFont::master`] is empty.
 pub fn instance_layout_font(font: &Font, instance: usize, options: &Options) -> Result<PreviewFont, CompileError> {
-    let stages = Stages::run(font, &Target::Instance(instance), options, false)?;
-    stages.font("", PreviewKind::GsubOnly)
+    instance_layout_font_of(font, instance, PreviewKind::GsubOnly, options)
+}
+
+/// [`instance_layout_font`] of either kind: [`PreviewKind::Full`] adds the instance's `GPOS`,
+/// its kerning and marks generated at the instance.
+pub fn instance_layout_font_of(font: &Font, instance: usize, kind: PreviewKind, options: &Options) -> Result<PreviewFont, CompileError> {
+    let stages = Stages::run(font, &Target::Instance(instance), options, kind == PreviewKind::Full)?;
+    stages.font("", kind)
 }
 
 /// Both preview fonts of one master from one compile of its feature code, with what the code

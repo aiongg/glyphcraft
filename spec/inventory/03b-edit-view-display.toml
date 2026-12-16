@@ -2790,6 +2790,27 @@ observe = [
 ]
 
 [[command]]
+id = "textPreview.layout"
+label = "Text Preview Layout"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text, master?|instance?|location?, size?, lineLength?, lineUnit?: units|em|points, direction?: default|ltr|rtl, orientation?: horizontal|vertical, runs?, features?, color?, palette?, firstLine?, lineCount?} → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, shaped, features, message, lineTotal, firstLine, nextLine, lines: [{index, baseline, length, items, end, shaped, runs, glyphs: [{name|char, source, item, x, y, advance, centre?}]}], colors?}"
+area = "proofing"
+milestone = "M8"
+summary = "Query returning Text Preview's layout of a text without a window: the lines as broken and ordered, each glyph placed with its advance and source (a glyph of the font, or a character drawn in the interface font), the bidirectional runs, why each line ends, and with `color` the colour layers of the glyphs. Our own command: the window and the query share the layout code (`crates/textlayout/src/preview.rs`)."
+ref = "Edit View › Entering Text › Text Preview"
+status = "inferred"
+own = true
+notes = "Laid out as rows `textPreview.shaping`, `textPreview.unicodeBidi` and `textPreview.lineBreaking` describe: one item per character, lines broken on widths shaped through the full preview font, each listed line shaped through it. A master shapes with the master's preview font, the one `font.features.compile` and the window keep; an instance with a font compiled as that instance (`instance_layout_font_of`, `GPOS` included), so its kerning, marks and feature parameters apply. `end` is `mandatory` after a hard line break, `allowed` at a UAX #14 opportunity, `forced` inside a word wider than the line and `end` for the last line."
+guesses = [
+  "A location has no compiled font, so its text is laid out by code point with the kerning interpolated there, unshaped, and `message` says so.",
+  "`features` switch features on top of the script's defaults (a leading `-` switches one off), for the widths lines break on as well as for the shaped lines; the window itself shapes with the defaults only.",
+  "`colors` lists each glyph's colour layers in the model with the palette's colours; the window draws from the compiled colour font, which the query does not build.",
+  "An answer lists at most 5,000 glyphs and 1,000 lines; `nextLine` is where the next call starts, and a single line longer than the limit is listed only in part.",
+]
+
+[[command]]
 id = "view.togglePreviewArea"
 label = "Preview"
 menu = []
