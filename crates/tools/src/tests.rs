@@ -395,6 +395,53 @@ fn snapping_prefers_nodes_over_guides() {
 }
 
 #[test]
+fn guide_bands_markers_and_magnetism_snap() {
+    use glyphcraft_model::guide_data;
+    let view = View::default();
+    let none = Moving::default();
+
+    // A 20-unit band above the guide along y = 300: its centre line at y = 310 catches a point
+    // 3 units away, before the guide and the second edge.
+    let mut layer = test_layer();
+    guide_data::set_thickness(&mut layer.info.guides[0], Some(20.0)).unwrap();
+    let scene = Scene::new("A", "m01", &layer);
+    let s = snap(&scene, &view, Point::new(150.0, 313.0), &none, 4.0);
+    assert_eq!((s.kind, s.point), (Some(SnapKind::Guide), Point::new(150.0, 310.0)));
+    let s = snap(&scene, &view, Point::new(150.0, 322.0), &none, 4.0);
+    assert_eq!(s.point, Point::new(150.0, 320.0));
+
+    // A marker 150 units along the guide offers the line across the guide there.
+    let mut layer = test_layer();
+    guide_data::set_markers(&mut layer.info.guides[0], &[150.0]).unwrap();
+    let scene = Scene::new("A", "m01", &layer);
+    let s = snap(&scene, &view, Point::new(152.0, 200.0), &none, 4.0);
+    assert_eq!((s.kind, s.point), (Some(SnapKind::Guide), Point::new(150.0, 200.0)));
+    assert_eq!(s.lines, vec![(Point::new(150.0, 300.0), Point::new(150.0, 200.0))]);
+    // Near the guide too, the point lands where the marker line crosses it.
+    let s = snap(&scene, &view, Point::new(152.0, 302.0), &none, 4.0);
+    assert_eq!(s.point, Point::new(150.0, 300.0));
+    // A drag held to the horizontal axis meets the marker line.
+    let s = snap_along(&scene, &view, Point::new(153.0, 200.0), HoldAxis::Horizontal, &none, 4.0);
+    assert_eq!((s.kind, s.point), (Some(SnapKind::Guide), Point::new(150.0, 200.0)));
+
+    // Magnetism 2 replaces the snap distance of 8: a point 5 screen points away stays free.
+    let mut layer = test_layer();
+    let scene = Scene::new("A", "m01", &layer);
+    assert_eq!(snap(&scene, &view, Point::new(150.0, 305.0), &none, 8.0).kind, Some(SnapKind::Guide));
+    guide_data::set_magnetism(&mut layer.info.guides[0], Some(2.0)).unwrap();
+    let scene = Scene::new("A", "m01", &layer);
+    let s = snap(&scene, &view, Point::new(150.0, 305.0), &none, 8.0);
+    assert_eq!((s.kind, s.point), (None, Point::new(150.0, 305.0)));
+    assert_eq!(snap(&scene, &view, Point::new(150.0, 301.0), &none, 8.0).point, Point::new(150.0, 300.0));
+    // A stronger magnetism reaches farther than the snap distance; it is in screen points.
+    guide_data::set_magnetism(&mut layer.info.guides[0], Some(10.0)).unwrap();
+    let scene = Scene::new("A", "m01", &layer);
+    assert_eq!(snap(&scene, &view, Point::new(150.0, 309.0), &none, 4.0).point, Point::new(150.0, 300.0));
+    let zoomed = View::new(2.0, Point::ZERO);
+    assert_eq!(snap(&scene, &zoomed, Point::new(150.0, 309.0), &none, 4.0).kind, None);
+}
+
+#[test]
 fn ctrl_suspends_snapping_during_a_drag() {
     let mut h = Harness::new(test_layer());
     let mut t = SelectTool::default();

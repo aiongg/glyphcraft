@@ -1092,9 +1092,10 @@ summary = "Gives a guide a second edge at the given distance so it shows as a ba
 ref = "FontLab 8 What's new › Consistency & precision › Snapping suggestions (Centerline snapping); Ghost hints (Guide conversion)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the thickness in the guide's `.glyphs` user data (`com.glyphcraft.guideThickness`) and draws the second edge and a dashed centre line. Centreline snapping, the conversion to a hint and the Shift+drag gesture on the canvas are not built yet."
+notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the thickness in the guide's `.glyphs` user data (`com.glyphcraft.guideThickness`) and draws the second edge and a dashed centre line. A dragged point snaps to the second edge and to the centre line as to the guide itself (`glyphcraft_tools::snap_guides`). The conversion to a hint and the Shift+drag gesture on the canvas are not built yet."
 guesses = [
   "A positive thickness puts the second edge on the left of the guide's direction, a negative one on the right.",
+  "The second edge snaps as well as the centre line, each with the guide's own snap distance.",
 ]
 
 
@@ -1111,9 +1112,10 @@ summary = "Places measurement markers along a guide, either at given positions o
 ref = "FontLab 8 What's new › Consistency & precision › Snapping suggestions (Guide markers); Guides and hints in the Glyph window"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the markers as distances from the guide's knob in its `.glyphs` user data (`com.glyphcraft.guideMarkers`), at most 256, and draws a tick across the guide at each. `auto` finds where the guide crosses the layer side's paths. Perpendicular snap lines at markers and the Alt-click and double-click gestures are not built yet."
+notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the markers as distances from the guide's knob in its `.glyphs` user data (`com.glyphcraft.guideMarkers`), at most 256, and draws a tick across the guide at each. `auto` finds where the guide crosses the layer side's paths. Each marker offers a snap line across the guide through it; a point snapped to one reports a line from the marker to where it landed, and a drag held to an axis stops where it meets one (`glyphcraft_tools::snap_guides`). The Alt-click and double-click gestures are not built yet."
 guesses = [
   "Marker positions are measured along the guide from its knob, in the guide's direction; `clear: true` removes them all.",
+  "The snap line at a marker is infinite, like a guide, rather than a short segment near the guide.",
 ]
 
 
@@ -4966,9 +4968,10 @@ summary = "Sets per-guide display and snapping properties: an individual colour,
 ref = "RoboFont reference › Guidelines (popover fields: Color, Magnetic, Show Measurements)"
 status = "docs"
 origin = "robofont"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft writes the colour to the guide's own colour (the one `guide.setProperties` sets), `showMeasurements` to its measurement switch, and the magnetism, a snapping distance in screen points, to its `.glyphs` user data (`com.glyphcraft.guideMagnetic`). Snapping a dragged selection with that distance is not built yet."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft writes the colour to the guide's own colour (the one `guide.setProperties` sets), `showMeasurements` to its measurement switch, and the magnetism, a snapping distance in screen points, to its `.glyphs` user data (`com.glyphcraft.guideMagnetic`). A dragged point snaps to a guide with magnetism within that distance instead of the snap distance, nearer or farther, for every snap line the guide offers (`glyphcraft_tools::snap_guides`)."
 guesses = [
   "Magnetism is a distance in screen points from 0 to 100, 0 meaning not magnetic, as the manual's number field suggests.",
+  "A guide without magnetism still snaps with the ordinary snap distance; magnetism replaces that distance for its guide, also when it is smaller.",
 ]
 
 
