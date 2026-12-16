@@ -379,11 +379,12 @@ pub fn rebase_image_paths(font: &mut glyphcraft_model::Font, old_path: Option<&P
 
 /// `font` with its image paths rewritten from `old_path`'s folder to `new_path`'s, for a font kept
 /// from before a save into another folder (an undo step, a batch's starting point). The same
-/// font when nothing changes.
+/// font when nothing changes. A UFO file family (`ufo`) names its images by file name inside its
+/// own `images/` folder, so those paths never change.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn rebased(font: Arc<glyphcraft_model::Font>, old_path: Option<&Path>, new_path: Option<&Path>) -> Arc<glyphcraft_model::Font> {
+pub(crate) fn rebased(font: Arc<glyphcraft_model::Font>, old_path: Option<&Path>, new_path: Option<&Path>, ufo: bool) -> Arc<glyphcraft_model::Font> {
     let Some(new_path) = new_path else { return font };
-    if old_path == Some(new_path) {
+    if ufo || old_path == Some(new_path) {
         return font;
     }
     let mut copy = glyphcraft_model::Font::clone(&font);
@@ -392,7 +393,7 @@ pub(crate) fn rebased(font: Arc<glyphcraft_model::Font>, old_path: Option<&Path>
 
 /// The web build stores uploaded file names, which no save rewrites.
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn rebased(font: Arc<glyphcraft_model::Font>, _: Option<&Path>, _: Option<&Path>) -> Arc<glyphcraft_model::Font> {
+pub(crate) fn rebased(font: Arc<glyphcraft_model::Font>, _: Option<&Path>, _: Option<&Path>, _: bool) -> Arc<glyphcraft_model::Font> {
     font
 }
 

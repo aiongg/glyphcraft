@@ -126,24 +126,27 @@ fn summary(changes: &[Change], parts: &BTreeSet<Part>) -> Value {
     Value::Object(m)
 }
 
-/// A source read from `path`; compiled fonts are refused.
+/// A source read from `path` with the format of its file; compiled fonts are refused (a native
+/// file that holds one is a source).
 #[cfg(not(target_arch = "wasm32"))]
-fn load_source(path: &std::path::Path) -> Result<Font> {
-    let (font, _) = crate::io::open(path, None)?;
-    if font.source.format == glyphcraft_model::SourceFormat::Binary {
+fn load_source(path: &std::path::Path) -> Result<(Font, glyphcraft_model::SourceFormat)> {
+    let mut native = false;
+    let (font, _) = crate::io::open_source(path, None, &mut native)?;
+    let format = crate::io::file_format_of(path, &font, native)?;
+    if format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Io(format!(
             "{} is a compiled font: comparing and merging sources reads .glyphs, .glyphspackage, .glyphcraft, UFO and designspace files (compare compiled fonts with font.diff)",
             path.display()
         )));
     }
-    Ok(font)
+    Ok((font, format))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn diff(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("source.diff", p)?;
-    let a = load_source(std::path::Path::new(p.str("a")?))?;
-    let b = load_source(std::path::Path::new(p.str("b")?))?;
+    let (a, _) = load_source(std::path::Path::new(p.str("a")?))?;
+    let (b, _) = load_source(std::path::Path::new(p.str("b")?))?;
     let opts = options(&p)?;
     let d = compare::diff(&a, &b, &opts)?;
     let changes: Vec<Value> = d.changes.iter().map(Change::to_json).collect();
@@ -180,7 +183,7 @@ fn compare_with_file(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("document.compareWithFile", p)?;
     let path = std::path::PathBuf::from(p.str("path")?);
     let opts = options(&p)?;
-    let b = load_source(&path)?;
+    let (b, _) = load_source(&path)?;
     let d = compare::diff(s.font()?, &b, &opts)?;
     let changes: Vec<Value> = d.changes.iter().map(Change::to_json).collect();
     Ok(json!({ "same": d.changes.is_empty(), "changes": changes, "summary": summary(&d.changes, &opts.parts) }))
@@ -192,7 +195,7 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
     let path = std::path::PathBuf::from(p.str("path")?);
     let take = take(&p)?;
     let opts = options(&p)?;
-    let other = load_source(&path)?;
+    let (other, _) = load_source(&path)?;
     let base = s.font()?;
     let d = compare::diff(base, &other, &opts)?;
     let chosen = chosen(
@@ -226,9 +229,9 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad("give `output`, `outputDir`, or `inPlace` to replace BASE"));
     }
     let out_path = output_path(&base_path, &req, ".merged", None)?;
-    let base = load_source(&base_path)?;
-    let other = load_source(&other_path)?;
-    let format = SaveFormat::of_source(base.source.format)
+    let (base, base_format) = load_source(&base_path)?;
+    let (other, _) = load_source(&other_path)?;
+    let format = SaveFormat::of_source(base_format)
         .ok_or_else(|| p.bad(format!("{} is in a format that cannot be written; convert it first", base_path.display())))?;
     if let Some(named) = SaveFormat::of_path(&out_path)
         && named != format

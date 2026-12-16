@@ -261,7 +261,10 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
         }
         None => Font::clone(&doc.font),
     };
-    crate::assets::rebase_image_paths(&mut font, doc.path.as_deref(), &path);
+    // A UFO names its images by file name inside its own images folder: nothing to rebase.
+    if !format.is_ufo() {
+        crate::assets::rebase_image_paths(&mut font, doc.path.as_deref(), &path);
+    }
     let Prepared { version, losses: left_out, parked } = prepare(p, doc, &mut font, format, version)?;
     let (smart, smart_losses) = smart_choice(&font, outlines);
     if p.bool_or("strict", false)? {
@@ -286,7 +289,7 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     doc.remove_ext::<crate::CollectionFace>();
     // Undo steps carry their own folder (`HistoryEntry::path`). The starting font of a running
     // batch or interaction becomes an undo step under the new folder, so it is rewritten here.
-    let rebase = |font: &mut Arc<Font>| *font = crate::assets::rebased(Arc::clone(font), old_path.as_deref(), Some(&path));
+    let rebase = |font: &mut Arc<Font>| *font = crate::assets::rebased(Arc::clone(font), old_path.as_deref(), Some(&path), format.is_ufo());
     if let Some(batch) = s.batch.as_mut() {
         batch.before.iter_mut().filter(|(d, ..)| *d == id).for_each(|(_, before, _)| rebase(before));
     }
