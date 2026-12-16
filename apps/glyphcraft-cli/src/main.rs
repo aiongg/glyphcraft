@@ -9,6 +9,7 @@
 //! glyphcraft-cli tables list FONT... [--sort file|tag|size] [--face N|all] [--json]
 //! glyphcraft-cli glyphs list FONT [--one-per-line | --columns COLS] [--glyphs SELECTOR] [--json]
 //! glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow P]... [--deny P]... [--settings-dir DIR]
+//! glyphcraft-cli control [--listen PORT|ADDR] [--headless] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow P]... [--deny P]...
 //! glyphcraft-cli oracle (SOURCE... | --corpus [DIR]) [--against fontc|fontmake] [--format ttf|otf] [--variable | --instances] [--json] …
 //! ```
 //! Every subcommand is a thin shell over engine commands (`spec/inventory/20-cli.toml` lists the
@@ -95,6 +96,11 @@ USAGE:
   (Info/Groups*.plist) of the app's settings folder and write changed settings back, as the app
   does. --settings-dir DIR or GLYPHCRAFT_SETTINGS_DIR names another folder; an empty DIR keeps the
   settings in memory. --dry-run writes no settings.
+
+  glyphcraft-cli control [--listen PORT|ADDR] [--headless] [--automation-read-root DIR]
+                        [--automation-write-root DIR] [--read-only] [--allow PATTERN]... [--deny PATTERN]...
+      Serve the control channel (docs/control-protocol.md) over an engine session in this process,
+      without a window: JSON lines on 127.0.0.1:PORT (default 7985). The ui.* methods need the app.
 
   glyphcraft-cli oracle (SOURCE... | --corpus [DIR]) [--against fontc|fontmake] [--format ttf|otf]
                       [--reference-bin PATH] [--output-dir DIR] [--timestamp SECS] [--timeout SECS]

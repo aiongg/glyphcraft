@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 mod backend;
+pub mod control;
 pub mod http;
 pub mod policy;
 mod prompts;

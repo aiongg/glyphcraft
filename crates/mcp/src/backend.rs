@@ -29,6 +29,10 @@ pub trait Backend {
     fn events(&mut self, since: u64) -> Result<Value, String> {
         self.control("events.list", &json!({"since": since}))
     }
+    /// Empties the event log: `{cleared}`. A running app answers its `events.clear` method.
+    fn clear_events(&mut self) -> Result<Value, String> {
+        self.control("events.clear", &json!({}))
+    }
     /// Records a failure that was not a command run in the event log. A running app keeps its own
     /// log of what reaches it, so only the in-process session records here.
     fn record_error(&mut self, _message: &str) {}
@@ -76,6 +80,9 @@ impl Backend for Headless {
     }
     fn events(&mut self, since: u64) -> Result<Value, String> {
         Ok(self.0.events(since).to_json())
+    }
+    fn clear_events(&mut self) -> Result<Value, String> {
+        Ok(json!({"cleared": self.0.clear_events()}))
     }
     fn record_error(&mut self, message: &str) {
         self.0.record_error(message);

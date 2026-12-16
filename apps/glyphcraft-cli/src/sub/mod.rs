@@ -11,6 +11,7 @@ mod commands;
 mod compile;
 mod compile_opts;
 mod completion;
+mod control;
 mod convert;
 mod dehint;
 mod diff;
@@ -64,6 +65,7 @@ pub const ALL: &[Subcommand] = &[
     tables::SUBCOMMAND,
     glyphs::SUBCOMMAND,
     mcp::SUBCOMMAND,
+    control::SUBCOMMAND,
     oracle::SUBCOMMAND,
     dump::SUBCOMMAND,
     metrics::SUBCOMMAND,
@@ -93,7 +95,7 @@ pub const PLANNED: &[&str] = &[];
 
 /// Subcommands that read their arguments without [`args::parse`] and do not answer `--help`
 /// themselves: [`run`] answers it and takes the common options out first.
-const OWN_PARSERS: &[&str] = &["compile", "mcp", "oracle"];
+const OWN_PARSERS: &[&str] = &["compile", "control", "mcp", "oracle"];
 
 /// The subcommand named `name`.
 pub fn find(name: &str) -> Option<&'static Subcommand> {
@@ -118,6 +120,7 @@ pub fn lookup(given: &str) -> Result<Option<&'static Subcommand>, Failure> {
 fn own_spellings(name: &str) -> Vec<&'static str> {
     match name {
         "compile" => compile_opts::OPTIONS.iter().flat_map(|o| o.flags.iter().copied()).collect(),
+        "control" => control::SPELLINGS.to_vec(),
         "mcp" => mcp::SPELLINGS.to_vec(),
         "oracle" => oracle::SPELLINGS.to_vec(),
         _ => Vec::new(),
