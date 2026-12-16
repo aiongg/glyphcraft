@@ -8,6 +8,7 @@
 //! parameters through [`crate::params::Params`] and changes fonts only through
 //! [`crate::Session::edit`], which makes the change one undo step.
 
+mod all_masters;
 mod anchor;
 mod anchor_context;
 mod annotation;
@@ -406,6 +407,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     compile_export::specs,
     export_check::specs,
     export_settings::specs,
+    all_masters::specs,
     edit::specs,
     clipboard::specs,
     attributes_clipboard::specs,

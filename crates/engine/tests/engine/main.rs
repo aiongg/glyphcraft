@@ -4,6 +4,7 @@
 //! once. Run one module with `cargo test -p glyphcraft-engine --test engine <module>::`.
 
 mod aligned_metrics;
+mod all_masters;
 mod all_masters_edits;
 mod anchor_context;
 mod anchors;
