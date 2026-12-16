@@ -25,6 +25,7 @@ use serde_json::{Map, Value, json};
 use super::compile::{self, Job, Report, Request, Sink};
 use super::features_check::{CheckContext, compile_entries};
 use super::features_compile::{entry_json, group, positions, snippet_of};
+use super::features_targets::{CheckTarget, check_targets};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -47,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Check Export",
         [],
         None,
-        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, the feature code of each font, and everything else that decides a font's glyphs and tables; outlines are not prepared. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, instances?: [name], document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text], files: how many font files it would write (otf)}",
+        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text], files: how many font files it would write (otf)}",
         has_doc,
         export_check
     )]
@@ -219,6 +220,13 @@ pub(super) fn skipped_glyphs(font: &Font) -> Vec<Value> {
 /// The errors among `list`, the diagnostics of the feature code as `job` compiles it. The entry
 /// is the font's own; an entry that only the job's parameters write has no index.
 fn features(found: &mut Problems, font: &Font, job: Option<&Job>, list: &[EntryDiagnostic]) {
+    features_at(found, font, job, list, &[]);
+}
+
+/// [`features`], each error naming `masters` (by name) when there are any: the masters of a
+/// variable font whose code meets it.
+fn features_at(found: &mut Problems, font: &Font, job: Option<&Job>, list: &[EntryDiagnostic], masters: &[&str]) {
+    let masters = if masters.is_empty() { Value::Null } else { json!(masters) };
     let params = job.and_then(|j| match j.target {
         Target::Instance(i) => font.instances.get(i).map(|i| &i.params),
         _ => None,
@@ -228,7 +236,7 @@ fn features(found: &mut Problems, font: &Font, job: Option<&Job>, list: &[EntryD
     for d in list.iter().filter(|d| d.diagnostic.is_error()) {
         let place = d.place.as_ref().and_then(|place| Some((place, snippet_of(code, place.entry)?)));
         let Some((place, snippet)) = place else {
-            found.add("features", format!("feature code: {}", d.message()), job.map(|j| j.label.as_str()), Value::Null);
+            found.add("features", format!("feature code: {}", d.message()), job.map(|j| j.label.as_str()), json!({ "masters": masters }));
             continue;
         };
         let (line, column) = positions(&snippet.code, &[place.range.start]).first().copied().unwrap_or((1, 1));
@@ -251,7 +259,7 @@ fn features(found: &mut Problems, font: &Font, job: Option<&Job>, list: &[EntryD
             "features",
             format!("{kind} {}, line {line}: {}", snippet.name, d.message()),
             job.map(|j| j.label.as_str()),
-            json!({ "entry": entry, "line": line, "column": column }),
+            json!({ "entry": entry, "line": line, "column": column, "masters": masters }),
         );
     }
 }
@@ -286,17 +294,6 @@ pub(super) fn add_error(found: &mut Problems, font: &Font, job: Option<&Job>, e:
 }
 
 // ── Checking an export ──────────────────────────────────────────────────────────────────────────
-
-/// Whether the feature code uses the variable syntax: a `variation` block or an axis location.
-fn varies_features(font: &Font) -> bool {
-    let axes: Vec<String> = font.axes.iter().map(|a| format!("{}=", a.tag)).collect();
-    let f = &font.features;
-    f.prefixes
-        .iter()
-        .chain(&f.classes)
-        .chain(&f.features)
-        .any(|e| e.code.contains("variation ") || axes.iter().any(|axis| e.code.contains(axis.as_str())))
-}
 
 /// What an export builds from a font.
 pub(super) enum Build<'a> {
@@ -363,10 +360,7 @@ impl Subject<'_> {
                     }
                 }
                 codepoints(&font, found);
-                // The check below compiles one master's code, which variable syntax is no part of.
-                if !varies_features(&font) {
-                    self.feature_code(&font, found);
-                }
+                self.variable_feature_code(&font, found)?;
                 Ok(Checked { warnings, ..Checked::default() })
             }
         }
@@ -384,6 +378,38 @@ impl Subject<'_> {
         if let Ok(list) = compile_entries(font, &font.features, &master.id, &cx, &values, &p) {
             features(found, font, None, &list);
         }
+    }
+}
+
+impl Subject<'_> {
+    /// The feature code of `font` as the variable export compiles it (variable syntax lowered for
+    /// the variable font, number tokens of metric statements resolved at every master), checked
+    /// with each master's own code as well: an error the variable compile meets names the masters
+    /// whose code meets it, unless that is every master. Errors only a master's own code meets
+    /// (variable syntax a static font cannot hold) are not the variable export's and are left
+    /// out. A font without a usable designspace is reported by the compatibility check instead.
+    fn variable_feature_code(&self, font: &Font, found: &mut Problems) -> Result<()> {
+        if glyphcraft_compile::var::feature_layout(font).is_err() {
+            return Ok(());
+        }
+        let cx = CheckContext { glyph_data: self.data.clone(), include_dir: self.path.and_then(super::shared::source_feature_dir) };
+        let mut targets = vec![CheckTarget::Variable];
+        targets.extend(font.masters.iter().map(|m| CheckTarget::Master(m.id.clone())));
+        let check = check_targets(font, &font.features, &cx, targets)?;
+        let masters: Vec<&str> = check
+            .targets
+            .iter()
+            .filter_map(|(t, _)| match t {
+                CheckTarget::Master(id) => Some(font.masters.iter().find(|m| m.id == *id).map_or(id.as_str(), |m| m.name.as_str())),
+                _ => None,
+            })
+            .collect();
+        for d in check.found.iter().filter(|d| d.targets.first() == Some(&0)) {
+            let hit: Vec<&str> = d.targets.iter().filter_map(|t| t.checked_sub(1).and_then(|i| masters.get(i).copied())).collect();
+            let named = if hit.len() < masters.len() { hit } else { Vec::new() };
+            features_at(found, font, None, std::slice::from_ref(&d.found), &named);
+        }
+        Ok(())
     }
 }
 

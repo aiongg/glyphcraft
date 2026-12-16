@@ -111,3 +111,44 @@ fn errors_of_documents_with_one_title_name_the_document() {
     assert_eq!((&bad["document"], &bad["documentId"]), (&json!("TestSans"), &json!(id)), "{data}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The `features` errors of a check of the Variable Fonts tab.
+fn variable_feature_errors(s: &mut Session) -> Vec<Value> {
+    let check = run(s, "file.exportCheck", json!({ "tab": "variable" }));
+    check["errors"].as_array().unwrap().iter().filter(|e| e["kind"] == "features").cloned().collect()
+}
+
+const HEAVY: &str = "conditionset heavy {\n  wght 600 700;\n} heavy;\n";
+
+/// H4.cmpl.1: the Variable Fonts tab compiles the feature code as the variable export does,
+/// variable syntax included, and names the masters an error is met at.
+#[test]
+fn the_variable_tab_checks_variable_feature_code_at_every_master() {
+    let dir = temp("variable-code");
+    let mut s = two_masters(&dir, false);
+
+    // A clean variation block: nothing to report.
+    let block = |glyph: &str| format!("{HEAVY}variation rvrn heavy {{\n  sub A by {glyph};\n}} rvrn;\n");
+    run(&mut s, "font.features.addPrefix", json!({ "name": "conditions", "code": block("A") }));
+    assert_eq!(variable_feature_errors(&mut s), Vec::<Value>::new());
+
+    // A bad glyph name inside it is the variable export's error.
+    run(&mut s, "font.features.setCode", json!({ "kind": "prefix", "name": "conditions", "code": block("nothere") }));
+    let errors = variable_feature_errors(&mut s);
+    assert!(errors.iter().any(|e| e["entry"]["name"] == "conditions" && e["line"] == 5), "{errors:?}");
+    assert!(errors.iter().all(|e| e.get("masters").is_none()), "{errors:?}");
+    run(&mut s, "font.features.setCode", json!({ "kind": "prefix", "name": "conditions", "code": block("A") }));
+
+    // A number value the second master lacks reads 0 there, where the token divides by it.
+    s.edit("Numbers", |font| {
+        std::sync::Arc::make_mut(&mut font.numbers).push(glyphcraft_model::NumberDef { name: "shift".into(), ..Default::default() });
+        std::sync::Arc::make_mut(&mut font.masters)[0].number_values = vec![2.0];
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.features.addFeature", json!({ "tag": "kern", "code": "pos A ${100 / shift};" }));
+    let errors = variable_feature_errors(&mut s);
+    let zero = errors.iter().find(|e| e["message"].as_str().unwrap().contains("divides by zero")).unwrap_or_else(|| panic!("{errors:?}"));
+    assert_eq!(zero["masters"], json!(["Bold"]), "{errors:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
