@@ -22,7 +22,8 @@ use skrifa::raw::tables::layout::{
     ChainedSequenceContext, ClassDef, CoverageTable, DeviceOrVariationIndex, FeatureList, FeatureParams, LangSys, ScriptList, SequenceContext,
     SequenceLookupRecord,
 };
-use skrifa::raw::types::{BigEndian, GlyphId16, Tag};
+use skrifa::raw::tables::variations::{DeltaSetIndex, ItemVariationStore};
+use skrifa::raw::types::{BigEndian, F2Dot14, GlyphId16, Tag};
 use skrifa::raw::{FontRef, ReadError, TableProvider};
 
 use super::MAX_NESTING;
@@ -341,6 +342,11 @@ pub struct Writer<'a> {
     lookup_names: HashMap<T4, Vec<String>>,
     used_lookup_names: Taken,
     mark_class_names: HashSet<String>,
+    /// The `GDEF` item variation store the variation indices of `GPOS` and `GDEF` point into.
+    store: Option<ItemVariationStore<'a>>,
+    /// The masters of a variable font: each non-default location as feature code (`wght=1n`) and
+    /// as normalized coordinates, in `fvar` order.
+    masters: Vec<(String, Vec<F2Dot14>)>,
 }
 
 impl<'a> Writer<'a> {
@@ -358,7 +364,26 @@ impl<'a> Writer<'a> {
             lookup_names: HashMap::new(),
             used_lookup_names: Taken::new(HashSet::new()),
             mark_class_names: HashSet::new(),
+            store: None,
+            masters: Vec::new(),
         }
+    }
+
+    /// Names the masters of a variable font, so variation indices are written as variable values
+    /// (`(100 wght=1n:140)`). `locations` holds each non-default master as `(axis tag, normalized
+    /// coordinate)` pairs in `fvar` order; the axes a master leaves at the default are written out
+    /// as 0 and left out of the text.
+    pub fn set_masters(&mut self, locations: &[Vec<(String, f64)>]) {
+        self.masters = locations
+            .iter()
+            .filter(|location| location.iter().any(|(_, v)| *v != 0.0))
+            .map(|location| {
+                let text: Vec<String> =
+                    location.iter().filter(|(_, v)| *v != 0.0 && v.is_finite()).map(|(tag, v)| format!("{}={v}n", tag.trim_end())).collect();
+                let coords: Vec<F2Dot14> = location.iter().map(|(_, v)| F2Dot14::from_f32(*v as f32)).collect();
+                (text.join(","), coords)
+            })
+            .collect();
     }
 
     /// Records a construct without feature syntax and returns its comment line.
@@ -375,6 +400,7 @@ impl<'a> Writer<'a> {
     pub fn read<P: TableProvider<'a>>(&mut self, font: &P, options: &ReadOptions) -> R<Layout> {
         let mut out = Layout::default();
         self.gdef = font.gdef().ok();
+        self.store = self.gdef.as_ref().and_then(|g| g.item_var_store()).and_then(Result::ok);
         for table in [GSUB, GPOS] {
             if !options.tables.contains(&table) {
                 continue;
@@ -1018,20 +1044,64 @@ impl<'a> Writer<'a> {
         Line::new(1, pieces)
     }
 
-    /// A value record: a bare number when it holds only an x advance and `short` allows it.
+    /// A value record: a bare number when it holds only an x advance and `short` allows it. A
+    /// metric with a variation index is written as a variable value.
     fn value(&mut self, vr: &ValueRecord, short: bool) -> String {
         let (xp, yp, xa, ya) = (vr.x_placement(), vr.y_placement(), vr.x_advance(), vr.y_advance());
         let devices = [vr.x_placement_device(), vr.y_placement_device(), vr.x_advance_device(), vr.y_advance_device()];
-        let has_device = devices.iter().any(Option::is_some);
-        if short && !has_device && xp.is_none() && yp.is_none() && ya.is_none() {
+        let mut numbers: Vec<String> = Vec::with_capacity(4);
+        let mut devs: Vec<Option<String>> = Vec::with_capacity(4);
+        let mut variable = false;
+        for (n, d) in [xp, yp, xa, ya].into_iter().zip(devices) {
+            let (number, dev) = self.metric(n.unwrap_or(0), d);
+            variable |= number.starts_with('(');
+            numbers.push(number);
+            devs.push(dev);
+        }
+        let has_device = devs.iter().any(Option::is_some);
+        if short && !has_device && !variable && xp.is_none() && yp.is_none() && ya.is_none() {
             return xa.unwrap_or(0).to_string();
         }
-        let nums = format!("{} {} {} {}", xp.unwrap_or(0), yp.unwrap_or(0), xa.unwrap_or(0), ya.unwrap_or(0));
+        let nums = numbers.join(" ");
         if !has_device {
             return format!("<{nums}>");
         }
-        let devs: Vec<String> = devices.into_iter().map(|d| self.device(d)).collect();
+        let devs: Vec<String> = devs.into_iter().map(|d| d.unwrap_or_else(|| "<device NULL>".into())).collect();
         format!("<{nums} {}>", devs.join(" "))
+    }
+
+    /// One metric and its device: the number as feature code (a variable value when `device` is a
+    /// variation index the masters can resolve) and the device table's code when it is a static one.
+    fn metric(&mut self, base: i16, device: Option<Result<DeviceOrVariationIndex, ReadError>>) -> (String, Option<String>) {
+        if let Some(Ok(DeviceOrVariationIndex::VariationIndex(v))) = &device
+            && let Some(text) = self.variable_number(base, v.delta_set_outer_index(), v.delta_set_inner_index())
+        {
+            return (text, None);
+        }
+        let has = device.is_some();
+        let text = self.device(device);
+        (base.to_string(), has.then_some(text))
+    }
+
+    /// A number that varies with the axes, `(default wght=1n:value …)`, from the variation index
+    /// `outer`, `inner` of the `GDEF` store, with the value at every master; the plain number when
+    /// no master differs. `None` when the font has no store or masters to write it with.
+    fn variable_number(&mut self, base: i16, outer: u16, inner: u16) -> Option<String> {
+        if self.masters.is_empty() {
+            return None;
+        }
+        self.budget.charge(self.masters.len()).ok()?;
+        let store = self.store.as_ref()?;
+        let index = DeltaSetIndex { outer, inner };
+        let mut out = format!("({base}");
+        let mut varies = false;
+        for (location, coords) in &self.masters {
+            let delta = store.compute_delta(index, coords)?.to_f64().round();
+            varies |= delta != 0.0;
+            out.push_str(&format!(" {location}:{}", i64::from(base) + delta as i64));
+        }
+        out.push(')');
+        Some(if varies { out } else { base.to_string() })
     }
 
     fn device(&mut self, d: Option<Result<DeviceOrVariationIndex, ReadError>>) -> String {
@@ -1066,11 +1136,12 @@ impl<'a> Writer<'a> {
             Some(Ok(AnchorTable::Format3(f))) => {
                 let (x, y) = (f.x_coordinate(), f.y_coordinate());
                 let (dx, dy) = (f.x_device(), f.y_device());
+                let ((x, dx), (y, dy)) = (self.metric(x, dx), self.metric(y, dy));
                 if dx.is_none() && dy.is_none() {
                     format!("<anchor {x} {y}>")
                 } else {
-                    let (dx, dy) = (self.device(dx), self.device(dy));
-                    format!("<anchor {x} {y} {dx} {dy}>")
+                    let null = || "<device NULL>".to_string();
+                    format!("<anchor {x} {y} {} {}>", dx.unwrap_or_else(null), dy.unwrap_or_else(null))
                 }
             }
         }
@@ -1361,8 +1432,20 @@ impl<'a> Writer<'a> {
                         CaretValue::Format1(c) => by_pos.push(c.coordinate().to_string()),
                         CaretValue::Format2(c) => by_index.push(c.caret_value_point_index().to_string()),
                         CaretValue::Format3(c) => {
-                            self.unsupported.push("a ligature caret's device table".into());
-                            by_pos.push(c.coordinate().to_string());
+                            let coordinate = c.coordinate();
+                            let variable = match c.device() {
+                                Ok(DeviceOrVariationIndex::VariationIndex(v)) => {
+                                    self.variable_number(coordinate, v.delta_set_outer_index(), v.delta_set_inner_index())
+                                }
+                                _ => None,
+                            };
+                            match variable {
+                                Some(text) => by_pos.push(text),
+                                None => {
+                                    self.unsupported.push("a ligature caret's device table".into());
+                                    by_pos.push(coordinate.to_string());
+                                }
+                            }
                         }
                     }
                 }
