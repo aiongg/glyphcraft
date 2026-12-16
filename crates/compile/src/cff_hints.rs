@@ -249,6 +249,19 @@ pub fn autohinted_on_steps(name: &str, path: &[PathOp], dict: &FdDict, options: 
 /// `path` as it is. A glyph whose overlaps cannot be removed is hinted on its own outline, with a
 /// warning.
 pub fn autohinted(name: &str, path: &[PathOp], dict: &FdDict, options: &Options, warnings: &mut Vec<String>) -> Option<CharstringHints> {
+    autohinted_reporting(name, path, dict, options, warnings, &mut Vec::new())
+}
+
+/// [`autohinted`], with the autohinter's near-miss reports ([`glyphcraft_autohint::GlyphHints::info`])
+/// appended to `info`, also when the glyph gets no hints.
+pub fn autohinted_reporting(
+    name: &str,
+    path: &[PathOp],
+    dict: &FdDict,
+    options: &Options,
+    warnings: &mut Vec<String>,
+    info: &mut Vec<String>,
+) -> Option<CharstringHints> {
     let (contours, starts) = contours(path);
     let wanted = options.overlap_forcing.unwrap_or_else(|| options.overlap_list.contains(name));
     let free = if wanted {
@@ -267,6 +280,7 @@ pub fn autohinted(name: &str, path: &[PathOp], dict: &FdDict, options: &Options,
             return None;
         }
     };
+    info.extend(hints.info.iter().cloned());
     if hints.is_empty() {
         return None;
     }

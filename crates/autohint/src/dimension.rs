@@ -6,7 +6,7 @@
 
 use crate::fddict::BlueValue;
 use crate::glyph::Dim;
-use crate::hinter::DimHinter;
+use crate::hinter::{DimHinter, NEAR_FUZZ};
 use crate::state::SegId;
 
 impl DimHinter<'_> {
@@ -116,10 +116,17 @@ impl DimHinter<'_> {
         pairs.iter().any(|p| loc <= p.top && loc >= p.bottom)
     }
 
-    /// `checkNearBands`.
+    /// `checkNearBands`: reports an edge within [`NEAR_FUZZ`] units outside a zone. The words
+    /// are otfautohint's: "above" when the edge lies just below the zone's bottom, "below" when
+    /// it lies just above its top.
     pub fn check_near_bands(&mut self, loc: f64, pairs: &[BlueValue]) {
-        // otfautohint logs these near misses at info level only; GlyphHints::warnings carries
-        // warning-level messages, so nothing is kept.
-        let _ = (loc, pairs);
+        for p in pairs {
+            if loc >= p.bottom - NEAR_FUZZ && loc < p.bottom {
+                self.st.note(format!("Near miss above horizontal zone at {loc:.6} instead of {:.6}.", p.bottom));
+            }
+            if loc <= p.top + NEAR_FUZZ && loc > p.top {
+                self.st.note(format!("Near miss below horizontal zone at {loc:.6} instead of {:.6}.", p.top));
+            }
+        }
     }
 }

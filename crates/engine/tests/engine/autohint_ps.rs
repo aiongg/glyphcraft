@@ -120,3 +120,26 @@ fn autohint_ps_run_leaves_hinted_layers_unless_hint_all() {
         assert!(s.execute("autohint.ps.run", &bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn autohint_ps_run_reports_near_misses_when_verbose() {
+    // `l` 81 units wide against standard stems of 80: a near miss the verbose run reports.
+    let mut s = session();
+    s.edit("widen", |font| {
+        let n = |x, y| Node::new(x, y, NodeKind::Line);
+        let stem = Shape::Path(Path::new(true, vec![n(100.0, 0.0), n(181.0, 0.0), n(181.0, 700.0), n(100.0, 700.0)]));
+        font.glyph_mut("l")?.layer_mut("m01").unwrap().shapes = vec![stem];
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "autohint.ps.run", json!({"glyphs": ["l"]}));
+    assert!(r.get("nearMisses").is_none(), "{r}");
+    let r = run(&mut s, "autohint.ps.run", json!({"glyphs": ["l"], "hintAll": true, "verbose": true}));
+    let misses = r["nearMisses"].as_array().unwrap();
+    assert!(
+        misses
+            .iter()
+            .any(|m| m["glyph"] == "l" && m["master"] == "m01" && m["message"].as_str().unwrap().contains("stem near miss: 81 instead of 80")),
+        "{r}"
+    );
+}
