@@ -94,6 +94,13 @@ sources = ["decreasing_axis/axis.designspace", "dspace_rules/", "/mapping.design
 reason = "Source reading: `bonus_bar` (see maxp)."
 
 [[allow]]
+table = "OS/2"
+key = "OS/2.xAvgCharWidth"
+oracle = "fontmake"
+sources = ["wght_var.designspace › ", "wght_var_instance_stylename.designspace › "]
+reason = "Source reading: the instance has `bonus_bar` (see maxp), which fontmake's instance, made from the first source's glyphs, leaves out, so the average of the advances differs. Every shared advance is equal."
+
+[[allow]]
 table = "cmap"
 key = "cmap U+007F"
 sources = ["decreasing_axis/axis.designspace", "dspace_rules/", "/mapping.designspace", "/wght_var"]
@@ -799,3 +806,33 @@ key = "OS/2.xAvgCharWidth"
 oracle = "fontmake"
 sources = ["AxisLocationBeyondMasters.glyphs › Black", "AxisLocationOverridesMaster.glyphs › Black", "AxisMappingsBeyondMasters.glyphs › Light", "AxisMappingsBeyondMasters.glyphs › Black", "InstanceMappingBeyondMasters.glyphs › Light", "InstanceMappingBeyondMasters.glyphs › Black", "InstanceMappingNotExtendable.glyphs › Black"]
 reason = "Follows from the extrapolated advances of a static instance beyond the masters (see hmtx); decided difference (docs/spec/40-compile.md § 4a)."
+
+# --- Static instances inside two overlapping bracket ranges (H.int.1) ----------------------------
+# glyphsLib writes one designspace rule per range of bracket thresholds, and the ranges share
+# their bounds. At an instance whose location is a bound (or inside two overlapping ranges), both
+# rules hold and each swaps the glyph with its alternate, so fontmake's two swaps cancel and the
+# master glyph stays, while the alternate glyph keeps the alternate's outlines. GlyphCraft
+# applies the alternate layer once (docs/spec/40-compile.md § 4a).
+
+[[allow]]
+table = "hmtx"
+key = "hmtx * advance"
+keys = ["hmtx * lsb"]
+oracle = "fontmake"
+sources = ["bracket-rules-processed-in-glyph-order.glyphs › ExtraBold Italic", "bracket-rules-processed-in-glyph-order.glyphs › Black Italic", "manual_bracket_layer_and_component_has_one_too.glyphs › Black"]
+reason = "Known difference: fontmake swaps a glyph once per rule that holds at the instance and glyphsLib's overlapping bracket ranges make two rules hold, so the swaps cancel (docs/spec/40-compile.md § 4a)."
+
+[[allow]]
+table = "hhea"
+key = "hhea.advanceWidthMax"
+oracle = "fontmake"
+sources = ["bracket-rules-processed-in-glyph-order.glyphs › ExtraBold Italic", "bracket-rules-processed-in-glyph-order.glyphs › Black Italic"]
+reason = "fontmake keeps the glyph of each alternate layer in the instance, here with the master's advance after the swaps; GlyphCraft has no such glyph. See hmtx (docs/spec/40-compile.md § 4a)."
+
+[[allow]]
+table = "glyf"
+key = "glyf * outline"
+keys = ["glyf * bounds"]
+oracle = "fontmake"
+sources = ["manual_bracket_layer_and_component_has_one_too.glyphs › Black"]
+reason = "Known difference: two overlapping bracket ranges swap a glyph twice in fontmake, so e and estroke keep their master outlines (see hmtx; docs/spec/40-compile.md § 4a)."

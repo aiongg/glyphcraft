@@ -794,11 +794,24 @@ causes; none comes from the handbook's keys, which no corpus instance at a maste
 | Family, style, PostScript and style-map names | the `<instance>` element; style-map names it leaves out are ufo2ft's fallbacks from the style name. A stated style-map style is lower-cased, as fontTools' instantiator writes it, so `Bold` is bold. One other than the four (`thin`) is kept; compiled, it is name ID 2 title-cased (`Thin`) with no REGULAR, BOLD or ITALIC bit. Bold or Italic set on the instance later wins over it |
 | Names of one style in the masters' UFOs (PostScript, full, typographic, WWS, compatible, unique id, style-map) | left out, unless the source has one master and the instance sits at it |
 | Other font information | the default source's; numbers interpolated over the masters |
+| Vertical advance and origin of a glyph | the advance interpolated, a master at the default (the UFO reader drops a stated default) counting as its typographic ascender minus descender; the origin the default source's, not interpolated, as the instancer leaves the lib key alone |
 | PostScript weight name, between masters | from the interpolated weight class, rounded to hundreds (fontMath's names, `Thin` to `Black`) |
 | PANOSE, between masters | the digits every source with PANOSE shares, 0 where they differ; none when all are 0 or the default source has none |
 | Embedding type, underline thickness and position | glyphsLib's `[3]`, 50 and -100 where no source states them |
 | `usWeightClass`, `usWidthClass` | the user location on a `wght` or `wdth` axis (weight truncated, width the nearest class), over the masters' classes; the instance's own parameters win |
 | `<rules>` the reader does not make alternate layers | glyphs swapped where a rule holds at the instance's design location; in a variable font, feature variations under each tag of the lib key, `rclt` for `processing="last"`, else `rvrn` |
+
+**Static instances inside overlapping bracket ranges.** glyphsLib writes one designspace rule per
+range between bracket thresholds and gives neighbouring ranges the same bound (`155–165` and
+`165–193`). At an instance on that bound, or in any two overlapping ranges, both rules hold, and
+fontmake's instancer swaps each glyph they name once per rule. A glyph in both rules is swapped
+twice and keeps its master outlines and advance; a glyph in one rule is swapped. GlyphCraft picks
+each glyph's alternate layer once, as the handbook describes. The difference shows in
+`bracket-rules-processed-in-glyph-order` (ExtraBold Italic, Black Italic: `hbar`'s advance, 604
+against 605) and `manual_bracket_layer_and_component_has_one_too` (Black: `e` and `estroke` keep
+their master outlines). fontmake also keeps the glyph of each alternate layer in the instance, with
+the master's contents after the swaps, so `hhea.advanceWidthMax` can come from it. All three
+instances are allow-listed by source.
 
 One case is known to differ: a single-source designspace whose instance states no style-map
 names takes ufo2ft's fallbacks, where fontmake keeps the UFO's own style-map names.
