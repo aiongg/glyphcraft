@@ -11,6 +11,10 @@ _Updated: 2026-12-16: plan36 integration cycle 2, master fcaab92 plus X.integ2. 
   - From 16 Dec evening lanes build nothing: they commit on branches and list them in `.thoughts/plan36/ready.txt`; the
     integrator merges them in batches, builds and tests once and fixes what breaks (integration-brief.md, "Merge batches").
     Tests that need more than a small fix are ignored with a line in `.thoughts/plan36/fix-queue.txt`.
+  - Batch 1a (30 branches: H4.io.1 … H7.open.3): one compile error, two clippy groups, a TOML row three lanes edited, and 20
+    tests the lanes had not run (fixtures and expectations) fixed; H5.test.7's planAvar test ignored with a fix-queue line.
+    Registration files (`cmd/mod.rs`, the engine test mod list, `command_ids.txt`, inventory TOMLs) merge as a union
+    (`.git/info/attributes`); a row two lanes edited comes out with its key twice, which the TOML parser reports.
   - X.integ2 (cycle 2, through master fcaab92, 103 more packages): `glyphcraft-net` builds for the browser without its HTTPS
     client; the Draw tool passes the curve type of the path it continues to path.addPath (H4.draw.1 had turned its cubic
     pieces quadratic); a format 3 designspace without `<axes>` keeps its locations on save (H5.ds.1);
