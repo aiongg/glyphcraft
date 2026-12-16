@@ -202,6 +202,7 @@ mod session_events;
 mod settings;
 mod shape_order_view;
 mod shaping_fonts;
+mod shortcut_resolve;
 mod smart;
 mod snippets;
 mod sources_document;
