@@ -93,6 +93,7 @@ struct Probe {
     x_min: f32,
     x_max: f32,
     curves: usize,
+    quads: usize,
     points: usize,
 }
 
@@ -116,6 +117,7 @@ impl skrifa::outline::OutlinePen for Probe {
         self.at(x);
     }
     fn quad_to(&mut self, _: f32, _: f32, x: f32, _: f32) {
+        self.quads += 1;
         self.at(x);
     }
     fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, x: f32, _: f32) {
@@ -131,6 +133,16 @@ fn probe(bytes: &[u8], c: char) -> Probe {
     let mut pen = Probe::default();
     let settings = skrifa::outline::DrawSettings::unhinted(skrifa::instance::Size::unscaled(), skrifa::instance::LocationRef::default());
     glyph.draw(settings, &mut pen).unwrap();
+    pen
+}
+
+/// [`probe`] of a variable font at `wght`.
+fn probe_at(bytes: &[u8], c: char, wght: f32) -> Probe {
+    let font = skrifa::FontRef::new(bytes).unwrap();
+    let glyph = font.outline_glyphs().get(font.charmap().map(c).unwrap()).unwrap();
+    let mut pen = Probe::default();
+    let location = font.axes().location([("wght", wght)]);
+    glyph.draw(skrifa::outline::DrawSettings::unhinted(skrifa::instance::Size::unscaled(), &location), &mut pen).unwrap();
     pen
 }
 
@@ -465,4 +477,55 @@ fn filter_menu_plugin_filters_listed_a_module_gives_the_same_outline_from_the_me
     let (a, b) = (probe(&from_menu[0].1, 'A'), probe(&exported[0].1, 'A'));
     assert_eq!((a.x_min, a.x_max, a.points, a.curves), (b.x_min, b.x_max, b.points, b.curves));
     assert_eq!(a.x_max, 300.0);
+}
+
+/// `variableFontSetting.wholeFontParameters`: a setting's Filter that changes the point structure
+/// (RoundCorner) also runs on the intermediate layers, so the variable font builds. Thin (100) and
+/// Black (900); `n` a rectangle 100 wide in Thin, 300 in Black and 260 in an intermediate layer at
+/// 500; `m` a composite of `n` in every source, its intermediate layer's component drawn at 500.
+#[test]
+fn a_setting_filter_reaches_the_intermediate_layers_of_a_variable_font() {
+    use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Layer, Master};
+    let layer = |master: &str, id: &str, width: f64, shapes: Vec<Shape>| {
+        let mut l = Layer::new(master, width);
+        l.id = id.into();
+        l.shapes = shapes;
+        l
+    };
+    let rect = |x1: f64| Shape::Path(Contour::rect(0.0, 0.0, x1, 700.0));
+    let component = || Shape::Component(Component::new("n", 0.0, 0.0));
+    let mut f = Font::new("Brace Filter");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let template = f.masters[0].clone();
+    f.masters = Arc::new(vec![
+        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+    ]);
+    let filter = Params(vec![Param::new("Filter", text("RoundCorner; 20"))]);
+    f.instances = Arc::new(vec![Instance { name: "VF".into(), kind: Some("variable".into()), params: filter, ..Instance::default() }]);
+    let mut brace = layer("thin", "n500", 600.0, vec![rect(260.0)]);
+    brace.info.attrs.coordinates = vec![Some(500.0)];
+    let mut composite_brace = layer("thin", "m500", 600.0, vec![component()]);
+    composite_brace.info.attrs.coordinates = vec![Some(500.0)];
+    let mut n = Glyph::new("n");
+    n.unicodes = vec![0x6E];
+    n.layers = vec![layer("thin", "thin", 500.0, vec![rect(100.0)]), layer("black", "black", 700.0, vec![rect(300.0)]), brace];
+    let mut m = Glyph::new("m");
+    m.unicodes = vec![0x6D];
+    m.layers = vec![layer("thin", "thin", 500.0, vec![component()]), layer("black", "black", 700.0, vec![component()]), composite_brace];
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(n), Arc::new(m)]);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+
+    let out = run(&mut s, "file.exportVariable", json!({"timestamp": 0}));
+    let data = out["fonts"][0]["files"][0]["dataBase64"].as_str().unwrap();
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).unwrap();
+    for c in ['n', 'm'] {
+        let thin = probe_at(&bytes, c, 100.0);
+        let middle = probe_at(&bytes, c, 500.0);
+        assert!(thin.quads > 0, "`{c}`: the masters' corners are rounded");
+        assert_eq!(middle.points, thin.points, "`{c}`: one point structure");
+        // Interpolating the masters alone would give 200; the intermediate layer's 260 is kept.
+        assert!((middle.x_max - 260.0).abs() < 0.5, "`{c}` at 500: {}", middle.x_max);
+    }
 }
