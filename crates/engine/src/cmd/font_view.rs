@@ -611,6 +611,8 @@ fn edited_glyphs(p: &Params, font: &Font) -> Result<Vec<String>> {
 fn editor_value(font: &Font, cell: &Cell<'_>, column: Column) -> String {
     match column {
         Column::Category | Column::Case | Column::Direction if cell.is_derived(column) => String::new(),
+        // A stored noCase shows as an empty cell; the pop-up shows its No Case entry.
+        Column::Case if cell.text(column).is_empty() => "noCase".to_string(),
         Column::Color => {
             let text = cell.text(column);
             COLOR_LABEL_NAMES.iter().position(|n| *n == text).map_or(text, |i| i.to_string())

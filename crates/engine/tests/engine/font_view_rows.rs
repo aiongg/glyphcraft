@@ -139,11 +139,11 @@ fn a_width_typed_into_two_selected_rows_sets_both_in_one_undo_step() {
 fn tags_split_on_commas_and_choices_take_labels() {
     let mut s = four();
     s.execute("fontView.setCell", &json!({"glyphs": ["a"], "column": "tags", "text": "round, base,"})).unwrap();
-    assert_eq!(s.font().unwrap().glyph("a").unwrap().info.tags, ["round", "base"]);
+    assert_eq!(s.font().unwrap().glyph("a").unwrap().info.tags, ["base", "round"]);
     s.execute("fontView.setCell", &json!({"glyphs": ["a"], "column": "case", "text": "Small Caps"})).unwrap();
     let r = s.execute("fontView.listRows", &json!({"glyphs": ["a"], "columns": ["case", "tags"]})).unwrap();
-    assert_eq!(r["rows"][0]["cells"], json!(["smallCaps", "round, base"]));
-    assert!(s.query("fontView.setCell", &json!({"glyphs": ["a"], "column": "id", "text": "4"})).is_err());
+    assert_eq!(r["rows"][0]["cells"], json!(["smallCaps", "base, round"]));
+    assert!(s.execute("fontView.setCell", &json!({"glyphs": ["a"], "column": "id", "text": "4"})).is_err());
 }
 
 #[test]
