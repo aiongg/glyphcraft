@@ -111,6 +111,7 @@ pub mod masters;
 mod match_masters;
 mod measure;
 mod measure_line;
+mod menu_bar;
 mod meta;
 mod metric_defs;
 mod metrics_io;
@@ -496,6 +497,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     axes::specs,
     shape_order_view::specs,
     availability::specs,
+    menu_bar::specs,
     special_layers::specs,
     interpolation::specs,
     compat_view::specs,
