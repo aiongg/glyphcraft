@@ -89,12 +89,15 @@ pub struct ExportEdits {
     pub renamed: BTreeMap<String, String>,
     /// Source glyph names left out of the export by Keep or Remove Glyphs.
     pub removed: BTreeSet<String>,
+    /// Palette entries whose shapes `Remove Glyphs` `colorIndex=N` lines take out of the colour
+    /// layers ([`crate::color::remove_palette_entries`]).
+    pub removed_colors: BTreeSet<u16>,
 }
 
 impl ExportEdits {
     /// Whether nothing changed.
     pub fn is_empty(&self) -> bool {
-        self.renamed.is_empty() && self.removed.is_empty()
+        self.renamed.is_empty() && self.removed.is_empty() && self.removed_colors.is_empty()
     }
 
     /// The name `source` is exported under, or `None` when it was removed.
@@ -176,6 +179,7 @@ pub fn apply(font: Option<&Font>, resolved: &mut Resolved, warnings: &mut Vec<St
         let unexported: HashSet<String> =
             if drops_unexported { resolved.glyphs.iter().filter(|g| !g.export).map(|g| g.name.clone()).collect() } else { HashSet::new() };
         let matcher = Matcher::new(list, REMOVE_GLYPHS, resolved.glyphs.len(), warnings);
+        edits.removed_colors.extend(matcher.colors.iter().copied());
         let hits = matcher.hits(&ctx, &resolved.glyphs, &sources);
         for ((g, hit), source) in resolved.glyphs.iter_mut().zip(hits).zip(&sources) {
             if hit && g.export {
@@ -477,6 +481,9 @@ fn listed(names: &[&str]) -> String {
 struct Matcher<'a> {
     names: HashSet<&'a str>,
     others: Vec<&'a GlyphPattern>,
+    /// The palette entries of `colorIndex=N` lines of a Remove Glyphs list: they remove shapes,
+    /// not glyphs, so they match nothing here.
+    colors: BTreeSet<u16>,
 }
 
 impl<'a> Matcher<'a> {
@@ -484,26 +491,22 @@ impl<'a> Matcher<'a> {
         let mut names = HashSet::new();
         let mut others = Vec::new();
         let mut unknown: Vec<&str> = Vec::new();
-        let mut colors: Vec<&str> = Vec::new();
+        let mut colors: BTreeSet<u16> = BTreeSet::new();
         for p in &list.patterns {
             if let Some(name) = p.exact_name() {
                 names.insert(name);
             } else if let Some(key) = p.unknown_key() {
                 unknown.push(key);
-            } else if matches!(p.entry(), Entry::ColorIndex(_)) {
-                colors.push(p.text());
+            } else if param == REMOVE_GLYPHS
+                && let Entry::ColorIndex(i) = p.entry()
+            {
+                colors.extend(u16::try_from(*i));
             } else {
                 others.push(p);
             }
         }
         if !unknown.is_empty() {
             warnings.push(format!("`{param}`: unknown query keys match no glyph: {}", listed(&unknown)));
-        }
-        if !colors.is_empty() {
-            warnings.push(format!(
-                "`{param}`: removing the shapes of one palette colour is not available yet, so these lines were skipped: {}",
-                listed(&colors)
-            ));
         }
         let fit = MAX_PATTERN_TESTS.checked_div(glyphs).unwrap_or(usize::MAX);
         if others.len() > fit {
@@ -515,7 +518,7 @@ impl<'a> Matcher<'a> {
             ));
             others.truncate(fit);
         }
-        Self { names, others }
+        Self { names, others, colors }
     }
 
     /// Whether each glyph matches.

@@ -70,6 +70,7 @@ fn plan_stages(font: Option<&Font>, mut resolved: Resolved, flavour: Flavour, op
     preflight::check_cmap(&glyphs)?;
     let glyph_data = font.and_then(|_| crate::compile_glyph_data(options));
     let mut color_plan = crate::color::plan(font, &resolved, options);
+    crate::color::remove_palette_entries(&mut color_plan, &edits.removed_colors);
     let (glyphs, _) = crate::color::append_layer_glyphs(font, &mut color_plan, &resolved, glyphs, &mut warnings)?;
     let layout = crate::layout_tables(font, glyph_data.as_deref(), &resolved, &glyphs, &edits, options, None, &mut warnings)?;
     let mut layout_tags: Vec<String> = layout.tables().iter().map(|(tag, _)| tag.to_string()).collect();
