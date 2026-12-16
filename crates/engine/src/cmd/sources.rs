@@ -1,10 +1,13 @@
-//! Comparing and merging sources: `source.diff`, `source.merge`, `font.compareGlyphs` (M12.37).
+//! Comparing and merging sources: `source.diff`, `source.merge`, `font.compareGlyphs` (M12.37),
+//! and the same two for the open document: `document.compareWithFile`, `document.mergeFromFile`.
 //! A refused or stale merge writes nothing.
 //!
 //! `source.diff` compares two source files part by part ([`compare`]); every change has an id.
 //! `source.merge` compares the same two files again, applies the changes whose ids it is given
 //! ([`apply`]), checks the result and only then writes it, in BASE's format. A change whose
 //! place in BASE holds something else than the comparison saw has another id, so it is refused.
+//! The document commands take the active document as A (BASE) and apply a merge to it as one
+//! undo step instead of writing a file.
 // In the browser only `font.compareGlyphs` on open documents runs; the file commands refuse.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
@@ -55,6 +58,24 @@ pub fn specs() -> Vec<CommandSpec> {
             always,
             merge
         ).files(const { &[FileParam::read("base"), FileParam::read("other"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
+        cmd!(
+            query "document.compareWithFile",
+            "Compare Document with File",
+            [],
+            None,
+            "{path: path, parts?: [\"glyphs\"|\"info\"|\"masters\"|\"instances\"|\"axes\"|\"kerning\"|\"features\"], glyphs?: [name], tolerance?: number} compare the active document with a source file as source.diff compares two files, with the document as A and the file as B (parts, glyphs and tolerance as there). The document is compared as it is now, saved or not. Changes nothing → {same: bool, changes: [{id, part, kind, glyph?, master?, field?, a?, b?}], summary: {part: count}}",
+            has_doc,
+            compare_with_file
+        ).files(const { &[FileParam::read("path")] }),
+        cmd!(
+            "document.mergeFromFile",
+            "Merge Changes from File",
+            [],
+            None,
+            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [name], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font or that changes a locked glyph; then the document is unchanged. Nothing is written to disk → {applied: [id]}",
+            has_doc,
+            merge_from_file
+        ).files(const { &[FileParam::read("path")] }),
         cmd!(
             "font.compareGlyphs",
             "Compare Glyphs of Two Fonts…",
@@ -129,6 +150,68 @@ fn diff(_: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "same": d.changes.is_empty(), "changes": changes, "summary": summary(&d.changes, &opts.parts) }))
 }
 
+/// The `take` parameter: `None` for "all".
+fn take<'a>(p: &'a Params<'_>) -> Result<Option<Vec<&'a str>>> {
+    match p.get("take") {
+        Some(Value::String(s)) if s == "all" => Ok(None),
+        Some(_) => Ok(Some(p.strings("take")?)),
+        None => Err(p.bad("`take` is required: a list of change ids, or \"all\"")),
+    }
+}
+
+/// The changes of `d` named by `take` (all of them for `None`), each once, in the order given.
+/// `refusal` finishes the message for an id that is not among them.
+fn chosen<'d>(d: &'d compare::Diff, take: &Option<Vec<&str>>, refusal: &str) -> Result<Vec<&'d Change>> {
+    let Some(ids) = take else { return Ok(d.changes.iter().collect()) };
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for id in ids {
+        if !seen.insert(*id) {
+            continue;
+        }
+        let c = d.changes.iter().find(|c| c.id == *id).ok_or_else(|| EngineError::Interaction(format!("change {id} {refusal}")))?;
+        out.push(c);
+    }
+    Ok(out)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn compare_with_file(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("document.compareWithFile", p)?;
+    let path = std::path::PathBuf::from(p.str("path")?);
+    let opts = options(&p)?;
+    let b = load_source(&path)?;
+    let d = compare::diff(s.font()?, &b, &opts)?;
+    let changes: Vec<Value> = d.changes.iter().map(Change::to_json).collect();
+    Ok(json!({ "same": d.changes.is_empty(), "changes": changes, "summary": summary(&d.changes, &opts.parts) }))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("document.mergeFromFile", p)?;
+    let path = std::path::PathBuf::from(p.str("path")?);
+    let take = take(&p)?;
+    let opts = options(&p)?;
+    let other = load_source(&path)?;
+    let base = s.font()?;
+    let d = compare::diff(base, &other, &opts)?;
+    let chosen = chosen(
+        &d,
+        &take,
+        "is not among the changes from the document to the file as they are now (one of them changed since it was listed, or the parts or glyphs differ): the document is unchanged",
+    )?;
+    let merged = apply::apply(base, &other, &d, &chosen)?;
+    merged
+        .check()
+        .map_err(|e| EngineError::Interaction(format!("the merged document would not be a consistent font ({e}): the document is unchanged")))?;
+    let applied: Vec<String> = chosen.iter().map(|c| c.id.clone()).collect();
+    s.edit("Merge Changes from File", |font| {
+        *font = merged;
+        Ok(())
+    })?;
+    Ok(json!({ "applied": applied }))
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn merge(_: &mut Session, p: &Value) -> Result<Value> {
     use super::file_io::{OutputRequest, output_path};
@@ -136,11 +219,7 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("source.merge", p)?;
     let base_path = std::path::PathBuf::from(p.str("base")?);
     let other_path = std::path::PathBuf::from(p.str("other")?);
-    let take: Option<Vec<&str>> = match p.get("take") {
-        Some(Value::String(s)) if s == "all" => None,
-        Some(_) => Some(p.strings("take")?),
-        None => return Err(p.bad("`take` is required: a list of change ids, or \"all\"")),
-    };
+    let take = take(&p)?;
     let opts = options(&p)?;
     let req = OutputRequest::from_params(&p)?;
     if req.output.is_none() && req.output_dir.is_none() && !req.in_place {
@@ -166,25 +245,11 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad("a merged designspace beside BASE would overwrite BASE's UFOs: write it to another folder, or pass inPlace"));
     }
     let d = compare::diff(&base, &other, &opts)?;
-    let chosen: Vec<&Change> = match &take {
-        None => d.changes.iter().collect(),
-        Some(ids) => {
-            let mut seen = BTreeSet::new();
-            let mut out = Vec::new();
-            for id in ids {
-                if !seen.insert(*id) {
-                    continue;
-                }
-                let c = d.changes.iter().find(|c| c.id == *id).ok_or_else(|| {
-                    EngineError::Interaction(format!(
-                        "change {id} is not among the changes from BASE to OTHER as they are now (one of them changed since it was listed, or the parts or glyphs differ): nothing was written"
-                    ))
-                })?;
-                out.push(c);
-            }
-            out
-        }
-    };
+    let chosen = chosen(
+        &d,
+        &take,
+        "is not among the changes from BASE to OTHER as they are now (one of them changed since it was listed, or the parts or glyphs differ): nothing was written",
+    )?;
     let merged = apply::apply(&base, &other, &d, &chosen)?;
     merged.check().map_err(|e| EngineError::Interaction(format!("the merged source would not be a consistent font ({e}): nothing was written")))?;
     if req.no_clobber && !req.in_place && out_path.exists() {
@@ -203,6 +268,16 @@ fn diff(_: &mut Session, _: &Value) -> Result<Value> {
 #[cfg(target_arch = "wasm32")]
 fn merge(_: &mut Session, _: &Value) -> Result<Value> {
     Err(EngineError::Unsupported("merging source files by path in the browser".into()))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn compare_with_file(_: &mut Session, _: &Value) -> Result<Value> {
+    Err(EngineError::Unsupported("comparing the document with a source file by path in the browser".into()))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn merge_from_file(_: &mut Session, _: &Value) -> Result<Value> {
+    Err(EngineError::Unsupported("merging from a source file by path in the browser".into()))
 }
 
 /// An open document named by title or path, else a file read from `r`; with the open
