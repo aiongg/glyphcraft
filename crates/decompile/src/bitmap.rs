@@ -95,7 +95,7 @@ pub(crate) fn attach(d: &mut Decompiled, table: &str, strikes: Vec<BitmapStrike>
                 };
                 layer.info.name = Some(format!("iColor {}", strike.ppem));
                 layer.info.attrs.sbix_size = Some(strike.ppem);
-                layer.info.image = Some(Image { path: Some(path.clone()), transform: transform.clone(), ..Image::default() });
+                layer.info.image = Some(Image { path: Some(path.clone()), transform, ..Image::default() });
                 glyph.layers.push(layer);
                 sizes.insert(strike.ppem);
             }

@@ -32,11 +32,11 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1725 rows to check: 3211 guesses and 1215 observe steps.**
+**1727 rows to check: 3219 guesses and 1215 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
-| **Built milestones (M0 to M6)** | all | **615** |
+| **Built milestones (M0 to M6)** | all | **616** |
 | Built milestones (M0 to M6) | Edit View: drawing, guides, layers and the Palette | 155 |
 | Built milestones (M0 to M6) | Edit View: text mode and preview | 33 |
 | Built milestones (M0 to M6) | Components and anchors | 88 |
@@ -46,10 +46,10 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Built milestones (M0 to M6) | Font View | 119 |
 | Built milestones (M0 to M6) | Font Info and features | 30 |
 | Built milestones (M0 to M6) | Interpolation | 1 |
-| Built milestones (M0 to M6) | Files: open, import, export | 60 |
+| Built milestones (M0 to M6) | Files: open, import, export | 61 |
 | Built milestones (M0 to M6) | Settings and the window | 19 |
 | Built milestones (M0 to M6) | Elsewhere | 7 |
-| **Later milestones (after M6)** | all | **1110** |
+| **Later milestones (after M6)** | all | **1111** |
 | Later milestones (after M6) | Edit View: drawing, guides, layers and the Palette | 96 |
 | Later milestones (after M6) | Edit View: text mode and preview | 32 |
 | Later milestones (after M6) | Components and anchors | 51 |
@@ -61,12 +61,12 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Later milestones (after M6) | Interpolation | 111 |
 | Later milestones (after M6) | Hinting | 117 |
 | Later milestones (after M6) | Colour fonts | 85 |
-| Later milestones (after M6) | Files: open, import, export | 75 |
+| Later milestones (after M6) | Files: open, import, export | 76 |
 | Later milestones (after M6) | Settings and the window | 39 |
 | Later milestones (after M6) | Scripts, plug-ins and URLs | 62 |
 | Later milestones (after M6) | Elsewhere | 29 |
 
-## Built milestones (M0 to M6) (615)
+## Built milestones (M0 to M6) (616)
 
 ### Edit View: drawing, guides, layers and the Palette (155)
 
@@ -2060,7 +2060,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: In a two-master font, give `A` an intermediate layer at the midpoint with its `top` anchor moved, and `Aacute` an intermediate layer at the same location under the other master: note where the acute sits on `Aacute`'s intermediate layer.
   - Observe: Remove `A`'s intermediate layer and move `Aacute`'s to a quarter of the way: note whether the acute and the width follow `A` interpolated there or `A`'s master layer.
 
-### Files: open, import, export (60)
+### Files: open, import, export (61)
 
 - [ ] `file.save` (M1, handbook, live): Save
   - Guess: The save chooser offers one filter with every source extension, and the chosen extension picks the format (no extension: the native format); the reference's format pop-up in its save sheet is documented but its layout is not observed.
@@ -2085,6 +2085,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The `OS/2`, `head`, `hhea` and `post` values come back as the parameters the export reads (`weightClass`, `widthClass`, `fsType`, `winAscent`, `winDescent`, `typoLineGap`, `hheaAscender`, `hheaDescender`, `hheaLineGap`, `panose`, `underlinePosition`, `underlineThickness`, `openTypeHeadLowestRecPPEM`, `openTypeHeadFlags`, `Use Typo Metrics`, `isFixedPitch`, `unicodeRanges`, `codePageRanges`), the vendor ID as the `vendorID` property and the `head` created time as the font's date; a value equal to what the export computes (from the opened ascender, descender, units per em and code points) is left unset.
   - Guess: A font without a weight or width axis keeps its `OS/2` classes in the `weightClass` and `widthClass` parameters, which the export also reads for sources that are not UFOs when no axis or instance gives the class.
   - Guess: A Windows record in a language with no OpenType language tag and a Macintosh record in a language other than English are not read; a Macintosh or Unicode-platform record gives the default value only when Windows has no English one.
+- [ ] `open.compiledIsLossy` (behavior, M1, handbook): Opening a compiled font is a reconstruction, not a faithful load: some…
+  - Guess: An opened MATH table puts an italic correction, top accent and kerning anchors at the glyph's top (the table has no height for them; the last kern value of a corner has none either), keeps zero constants out of the constants dictionary, and gives an assembly's italic correction to the anchor of its last part, where the compiler reads it.
+  - Guess: An opened meta table stores the data of tags other than dlng and slng as lowercase hexadecimal text in the meta Table parameter.
 - [ ] `open.compiledIsViewOnly` (behavior, M1, handbook): A compiled font opens in a view-only state
   - Guess: Edits are not blocked in a view-only document; only Save is.
   - Guess: View Only stands in parentheses after the title, and a bar over the document says why; the reference's mark is not documented.
@@ -2364,7 +2367,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `audit.toggleMarkers` (M3, inferred, live): Show Audit Markers
   - Guess: Markers are on when the app starts; the default is ours.
 
-## Later milestones (after M6) (1110)
+## Later milestones (after M6) (1111)
 
 ### Edit View: drawing, guides, layers and the Palette (96)
 
@@ -2407,7 +2410,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `glyph.addImage` (M11, handbook, live): Add Image…
   - Guess: A stored image path that starts with two separators (`//host/share`, `\\host\share`) is refused on every platform, not only on Windows: a document comes from anywhere, and on other systems such a path is either a network share or one whose meaning the system decides. Settled by opening, in the reference app on a Mac, a file whose image path starts with `//`.
   - Guess: Two files that name the same glyph (A.png and A.jpg) refuse the call instead of one winning. Settled by Add Image with both files in the reference.
-  - Guess: A layer holds one placed image, as the version 3 format stores one: Add Image on a layer that has an image replaces it. Image shapes of the version 4 format are read, drawn and written back but not created. Settled by adding a second image to a glyph in the reference and reading the saved file.
+  - Guess: A layer holds one placed image, as the version 3 format stores one: Add Image on a layer that has an image replaces it. Image shapes of the version 4 format are read, drawn and written back but not created. Saved as `.glyphs` version 3 or 2, or as a UFO, the first image shape of a layer without a layer image becomes its layer image (`backgroundImage`, or the GLIF `<image>`) and further image shapes are left out; the save reports both, and reading the file back gives a layer image, not a shape. Settled by adding a second image to a glyph in the reference and reading the saved file.
   - Observe: Image font: add a second image to H; note whether it replaces the first or both stay, and how the file stores them.
   - Observe: Image font: in Font View, Add Image with H.png and H.jpg together; note which one H receives and any message.
 - [ ] `image.setTransform` (M11, handbook, live): Set Image Transform
@@ -3744,6 +3747,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `Remove Glyphs` (parameter, M7, handbook): One entry per line: a full glyph name, a name with `*`…
   - Guess: A removed glyph that a kept composite uses is decomposed into that composite, as non-exported glyphs are (M2 preflight); removing the base of a composite in the reference app settles it.
   - Guess: Queries compare text values exactly except for `*`, are case-sensitive, and an unknown key is a warning that matches nothing; `unicode` compares hexadecimal text in either case, and a glyph without the property compares as empty text; the reference app settles case, empty values and unknown keys.
+  - Guess: `Remove Glyphs` `colorIndex=N` removes the layers whose paint is a solid fill of entry N (foreground for 65535); a gradient with a stop in entry N stays, and in a variable font a colour glyph that lost a layer stops varying in colour; the reference app settles both.
   - Guess: Remove and Keep Glyphs apply after Rename Glyphs, to the names glyphs are exported under, as the handbook's recipe for replacing a glyph needs and as fontmake does; the reference app settles it.
   - Observe: In font C (m7-export), export an instance with Remove Glyphs `A` (A is the base of Aacute); read the exported TTF with ttx: note whether Aacute is decomposed, removed, or kept with a broken component.
   - Observe: In font C (m7-export), export with Remove Glyphs `export=0`, then `unicode=1E*`, then `category=Mark`; read the exported TTF with ttx: note which glyphs each removes.
@@ -4955,6 +4959,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: T1 with every alignment zone removed from the master and no blue parameters: export as CFF and read the Private dict; note whether BlueScale, BlueFuzz and BlueShift are written at all, and with which values.
 - [ ] `hinting.ps.familyAlignmentZones` (behavior, M10, handbook): Family Alignment Zones is an optional custom parameter holding a second zone…
   - Guess: Family Alignment Zones is read where it is most specific (instance, then master, then font) and written as FamilyBlues and FamilyOtherBlues with the same rule as the master zones (a zone at 0 or of positive size to FamilyBlues); an export from the reference app would confirm the scope and the split.
+  - Guess: Opening a CFF font turns FamilyBlues into zones (position the lower edge, size the height) and FamilyOtherBlues into zones with a negative size (position the upper edge) in the font-level Family Alignment Zones parameter, so the export writes the same two lists.
   - Observe: T1: add a Family Alignment Zones parameter with one top zone and two bottom zones, export as CFF and read the Private dict; note which zones go to FamilyBlues and which to FamilyOtherBlues.
 - [ ] `hinting.ps.export.autohintParameter` (behavior, M10, handbook): An Autohint custom parameter forces the autohint setting for an export regardless…
   - Guess: The Autohint parameter is read on the instance only, and covers both outline flavours; when the instance has none the export dialog's checkbox (default off) decides; a reference export would show whether a font-level parameter counts.
@@ -5666,7 +5671,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `bitmapMagnify` (tool, M13, docs): Bitmap Magnify
   - Guess: The pixel clicked moves to the middle of the view, and a drag does nothing more than a click; the secondary reference's magnify tool would settle both.
 
-### Files: open, import, export (75)
+### Files: open, import, export (76)
 
 - [ ] `export.instanceExportFolder` (behavior, M7, handbook): An instance carrying the Export Folder custom parameter is written to that…
   - Guess: The sub-path is used as written, `..` segments included, as the handbook says; an absolute path, an empty segment, a folder name with a character such as `:` or `\`, or a path of more than 32 segments makes export skip that instance with the reason, one trailing `/` is ignored, and the warnings name every file written outside the export destination; an Export Folder of `../x` and one of `/tmp/x` in the reference app settle it.
@@ -5742,6 +5747,11 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A stylistic set's name comes back as the default-language label, read from the name table's English record.
   - Observe: Open a compiled OTF exported from F1 (Latin features) with a lookup used by two features and contextual kerning: note whether a prefix named Prefix holds the shared lookup, and what happens to the contextual kerning.
   - Observe: Open the same OTF and note whether the languagesystem statements appear as their own prefix, and whether lookups used by one feature appear inside that feature or in Prefix.
+- [ ] `metrics.importKerning` (M8, inferred, live): Import Kerning from Feature Code
+  - Guess: Pairs replace the master's pairs in each direction the file has rules for (as file.importMetrics does), so export then import gives back the same table.
+  - Guess: A glyph named in two classes of one side keeps the first class; glyphs no class names keep their groups, since the fea-kern export writes only the groups pairs use.
+  - Guess: A lookup is right to left when it holds `lookupflag RightToLeft` or its name holds `rtl` (the fea-kern export names it `kern_rtl`); every other rule is left to right.
+  - Guess: The value of a value record is its x advance, the third number.
 - [ ] `file.importFeatures` (M8, handbook, live): Features…
   - Guess: A class or prefix whose name the font already has gets the first free numeric suffix from 2 (`Upper2`), and the imported code's references to a renamed class follow it; importing into a font with clashing names in the reference app would settle it.
   - Guess: A feature whose tag the font already has is added as a second entry with that tag, because blocks of one tag add up in the feature-file language and a suffixed tag is not a tag; the same check would settle it.
