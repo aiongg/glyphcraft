@@ -247,7 +247,7 @@ fn get_pair(s: &mut Session, p: &Value) -> Result<Value> {
     }))
 }
 
-fn add_exception(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn add_exception(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("kerning.addException", p)?;
     let index = s.kern_index()?;
     let font = s.font()?;

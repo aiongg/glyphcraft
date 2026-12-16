@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Font, MAX_NAME_LEN};
 use glyphcraft_spacing::kerning::pairs::{self, Column, EntryKind, Filter, Match, NewPair, SearchSide};
-use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
+use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 use glyphcraft_spacing::kerning_text::{self, KerningText, MAX_PAIRS, MAX_TEXT_BYTES};
 use glyphcraft_spacing::{metrics_source, round_half_up};
 use serde_json::{Value, json};
@@ -66,6 +66,24 @@ pub fn specs() -> Vec<CommandSpec> {
             "{pairs?: [{left: name|\"@group\", right: name|\"@group\", value?: number}], query?: {term?, match?, kind?, side?, glyphs?} (the pairs kerning.listPairs lists for it; give one of the two), value?: number, add?: units, factor?: number (one of the three, or a value in every pair), master?: id (default: the first master), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default ltr)} sets the pairs of one master in one undo step: to `value` (or each to its own), each stored value plus `add`, or each stored value times `factor`. Results are rounded half up to whole units and must be from -32767 to 32767. `add` and `factor` need stored pairs; a new pair's glyphs and groups must exist. A refused pair leaves every pair as it was. At most 500000 pairs → {master, direction, count, pairs: [{left, right, value, previous: number|null}]}",
             has_doc,
             set_pairs
+        ),
+        cmd!(
+            query "kerning.expandPair",
+            "Expand Kerning Pair",
+            [],
+            None,
+            "{left: name|\"@group\", right: name|\"@group\", direction?: \"ltr\"|\"rtl\"|\"vertical\" (default ltr)} every glyph pair a row covers, the text Show All Glyphs puts in Edit View: each group side expands to all its members in glyph order, one line per left glyph, its pairs separated by the space glyph when the font has one. At most as many items as a text holds → {left, right, direction, lefts: [names], rights: [names], space: name|null, lines: [[glyph names]], pairs, items}",
+            has_doc,
+            expand_pair
+        ),
+        cmd!(
+            "kerning.makeGroupException",
+            "Make Group Kerning Exception",
+            [],
+            None,
+            "{left: name|\"@group\", right: name|\"@group\", near?: {left: name, right: name}, master?: id (default: the first master), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default ltr)} store the kerning of one glyph pair a row covers as an exception (kerning.addException): the pair `near` when the row covers it, else the first member of each group. A row of two glyphs is refused → {left, right, value, side, master, direction}",
+            has_doc,
+            make_exception
         ),
     ]
 }
@@ -186,6 +204,99 @@ fn rows_param(p: &Params, font: &Font, direction: Direction, source: &str, with_
     Ok(Some(
         listed.iter().map(|r| NewPair { left: r.left(), right: r.right(), value: r.value }).filter(|n| seen.insert(key(&n.left, &n.right))).collect(),
     ))
+}
+
+// ---------- kerning.expandPair, kerning.makeException ----------
+
+/// The glyphs a pair side covers: the glyph itself, or every member of the group on the side facing the pair.
+fn side_glyphs(p: &Params, font: &Font, direction: Direction, position: Position, side: &Side) -> Result<Vec<String>> {
+    if !side.is_group() {
+        let name = side.name();
+        return font.glyph(name).map(|g| vec![g.name.clone()]).ok_or_else(|| p.bad(format!("the font has no glyph `{}`", clip(name))));
+    }
+    let group_side = facing(direction, position);
+    let found: Vec<String> = members(font, group_side, side.name()).into_iter().map(str::to_string).collect();
+    if found.is_empty() {
+        return Err(p.bad(format!("no glyph has the {} kerning group `{}`", group_side.name(), clip(side.name()))));
+    }
+    Ok(found)
+}
+
+/// The sides of `left` and `right`, and the glyphs each covers.
+fn row_glyphs(p: &Params, font: &Font, direction: Direction) -> Result<(Vec<String>, Vec<String>)> {
+    let side = |key: &str| {
+        let text = p.str(key)?;
+        Side::parse(text).map_err(|e| p.bad(format!("`{key}`: {e}")))
+    };
+    let (left, right) = (side("left")?, side("right")?);
+    Ok((side_glyphs(p, font, direction, Position::First, &left)?, side_glyphs(p, font, direction, Position::Second, &right)?))
+}
+
+fn expand_pair(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("kerning.expandPair", p)?;
+    let font = s.font()?;
+    let direction = direction_param(&p)?.unwrap_or(Direction::Ltr);
+    let (lefts, rights) = row_glyphs(&p, font, direction)?;
+    let space = font.glyphs.iter().find(|g| g.unicodes.contains(&0x20)).map(|g| g.name.clone());
+    // Two glyphs a pair, a space between pairs, a line break between lines.
+    let per_line = rights.len().saturating_mul(2).saturating_add(if space.is_some() { rights.len().saturating_sub(1) } else { 0 });
+    let items = lefts.len().saturating_mul(per_line).saturating_add(lefts.len().saturating_sub(1));
+    let pairs = lefts.len().saturating_mul(rights.len());
+    if items > glyphcraft_textlayout::MAX_ITEMS {
+        return Err(p.bad(format!("the row covers {pairs} glyph pairs, {items} items; the text holds at most {}", glyphcraft_textlayout::MAX_ITEMS)));
+    }
+    let lines: Vec<Vec<&str>> = lefts
+        .iter()
+        .map(|l| {
+            let mut line = Vec::with_capacity(per_line);
+            for (j, r) in rights.iter().enumerate() {
+                if let (true, Some(sp)) = (j > 0, &space) {
+                    line.push(sp.as_str());
+                }
+                line.push(l.as_str());
+                line.push(r.as_str());
+            }
+            line
+        })
+        .collect();
+    Ok(json!({
+        "left": p.str("left")?, "right": p.str("right")?, "direction": direction.name(),
+        "lefts": lefts, "rights": rights, "space": space, "lines": lines, "pairs": pairs, "items": items,
+    }))
+}
+
+fn make_exception(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("kerning.makeGroupException", p)?;
+    let font = s.font()?;
+    let direction = direction_param(&p)?.unwrap_or(Direction::Ltr);
+    let (left, right) = (p.str("left")?, p.str("right")?);
+    let which = match (left.starts_with('@'), right.starts_with('@')) {
+        (true, true) => "both",
+        (true, false) => "left",
+        (false, true) => "right",
+        (false, false) => return Err(p.bad("the pair already names two glyphs")),
+    };
+    let (lefts, rights) = row_glyphs(&p, font, direction)?;
+    let near = match p.get("near") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let name = |k: &str| v.get(k).and_then(Value::as_str).ok_or_else(|| p.bad(format!("`near.{k}` must be a glyph name")));
+            Some((name("left")?.to_string(), name("right")?.to_string()))
+        }
+    };
+    let (l, r) = match near.filter(|(l, r)| lefts.contains(l) && rights.contains(r)) {
+        Some(shown) => shown,
+        None => (lefts.first().cloned().unwrap_or_default(), rights.first().cloned().unwrap_or_default()),
+    };
+    let mut params = json!({ "left": l, "right": r, "side": which, "direction": direction.name() });
+    if let (Some(master), Some(map)) = (p.opt_str("master")?, params.as_object_mut()) {
+        map.insert("master".into(), json!(master));
+    }
+    let mut out = super::kerning::add_exception(s, &params)?;
+    if let Some(map) = out.as_object_mut() {
+        map.insert("side".into(), json!(which));
+    }
+    Ok(out)
 }
 
 // ---------- kerning.copyPairs ----------
