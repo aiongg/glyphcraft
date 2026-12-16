@@ -212,6 +212,7 @@ mod selection_describe;
 mod selections;
 mod session_events;
 mod settings;
+mod settings_shortcuts;
 mod shape_order_view;
 mod shaping_fonts;
 mod smart;
