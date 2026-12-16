@@ -31,6 +31,7 @@ pub mod cff_hints;
 pub mod color;
 pub mod fea;
 mod gpos_kern;
+pub mod info;
 pub mod strikes;
 pub mod tt_hints;
 pub mod type1;
@@ -360,6 +361,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         warnings.push(format!("tables not read: {}", left_out.join(", ")));
     }
 
+    let info = info::read(font, &family_name, &style, version_major, version_minor, &mut warnings);
     let sfnt: &FontRef = font;
     let mut font = Font {
         source: Source { format: SourceFormat::Binary, ..Default::default() },
@@ -374,7 +376,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         masters: Arc::new(vec![Master { id: MASTER.into(), name: style, metric_values: values, ..Default::default() }]),
         instances: Arc::default(),
         glyphs: GlyphTable::from_glyphs(glyphs),
-        info: Default::default(),
+        info,
         kerning: Arc::new(recovered.kerning),
         features: Arc::default(),
         groups: Arc::default(),
@@ -471,5 +473,7 @@ impl OutlinePen for CubicPen {
     }
 }
 
+#[cfg(test)]
+mod info_tests;
 #[cfg(test)]
 mod tests;
