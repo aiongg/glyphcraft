@@ -828,7 +828,7 @@ milestone = "M8"
 summary = "Writes a master's kerning as a `kern` feature with class definitions and pair-positioning rules, and reads simple pair rules (glyph or class on each side, x-advance only) from a `kern` or `dist` feature back into kerning and groups. Contextual rules, device adjustments and value records that change more than the advance are left as feature code."
 ref = "AFDKO OpenTypeFeatureFileSpecification › GPOS pair adjustment; Import & Export › Importing OpenType Features"
 status = "docs"
-notes = "Written by file.exportFeatures with format fea-kern (M8.22): group classes, then one lookup per direction with glyph pairs, glyph–group pairs as enum rules and group pairs in that order. Reading is not built: file.importFeatures keeps a kern feature as feature code."
+notes = "Written by file.exportFeatures with format fea-kern (M8.22): group classes, then one lookup per direction with glyph pairs, glyph–group pairs as enum rules and group pairs in that order. Read by metrics.importKerning (H4.io.1): classes become kerning groups, rules become pairs of the chosen master; file.importFeatures keeps a kern feature as feature code."
 
 # ───────────────────────────── Tool formats ─────────────────────────────
 
