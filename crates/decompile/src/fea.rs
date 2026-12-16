@@ -33,6 +33,10 @@
 //! glyph's advance, device tables, other lookup flags, kerning read only in part), the document's
 //! kerning is cleared and the `kern` feature stays code, so export does not kern twice.
 //!
+//! `GSUB` feature variations that open turns into alternate layers ([`crate::feature_variations`])
+//! are not written: their lookups are left out, their substitute glyphs leave the `GDEF` block,
+//! and a record whose substitute glyphs the rest of the code still names is kept as it was.
+//!
 //! Whatever has no feature syntax is written as a `# not written:` comment and listed among the
 //! warnings. Glyph names feature syntax cannot hold, and glyph ids past the font's glyphs, leave
 //! every entry disabled, with a warning, so the font still exports. The kerning read then stays,
@@ -55,6 +59,7 @@ use skrifa::raw::types::Tag;
 use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::StringId;
 
+use crate::feature_variations::Alternates;
 use crate::{DecompileError, Decompiled, MAX_CLASS_RECORDS};
 use write::{FeaError, GPOS, GSUB, Layout, Line, LookupOut, Piece, ReadOptions, SysKey, Systems, T4, Writer, fea_tag};
 
@@ -89,8 +94,10 @@ const CONTEXTUAL_NOT_READ: &str = "(contextual kerning) were not read";
 const NOT_READ: &str = "tables not read: ";
 
 /// Rebuilds the feature code of the opened font `d` from `font`'s layout tables (the hook of
-/// [`crate::decompile`]). Failures become warnings.
-pub(crate) fn import(font: &FontRef, d: &mut Decompiled) {
+/// [`crate::decompile`]). Failures become warnings. The feature variations `alternates` plans to
+/// turn into alternate layers are left out; those whose substitute glyphs the code still names
+/// are dropped from the plan and stay.
+pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Alternates) {
     if !LAYOUT_TABLES.iter().any(|t| font.table_data(Tag::new(t)).is_some()) {
         return;
     }
@@ -102,7 +109,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled) {
     }
     let kerning_read = !d.font.kerning.is_empty() && !d.warnings.iter().any(|w| PARTIAL_KERNING.iter().any(|p| w.contains(p)));
     let not_written = |d: &mut Decompiled, e: FeaError| d.warnings.push(format!("the layout tables were not turned into feature code: {e}"));
-    let mut rebuilt = match rebuild(font, &names, kerning_read, false) {
+    let mut rebuilt = match rebuild(font, &names, kerning_read, false, alternates) {
         Ok(r) => r,
         Err(e) => return not_written(d, e),
     };
@@ -110,7 +117,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled) {
     // kern entry then leaves out the pair lookups the kerning was read from: turned back on, it
     // would kern every pair a second time.
     if rebuilt.kerning_as_code && rebuilt.turned_off() && !d.font.kerning.is_empty() {
-        rebuilt = match rebuild(font, &names, kerning_read, true) {
+        rebuilt = match rebuild(font, &names, kerning_read, true, alternates) {
             Ok(r) => r,
             Err(e) => return not_written(d, e),
         };
@@ -275,8 +282,32 @@ struct Plan {
 /// Lays out the entries. `kerning_read`: the document's kerning was read in full from the
 /// `kern` feature's pair lookups. `kerning_stays`: the kerning stays whatever those lookups hold,
 /// so they are left out of the code even when the kerning gives them back only in part.
-fn rebuild(font: &FontRef, names: &[String], kerning_read: bool, kerning_stays: bool) -> Result<Rebuilt, FeaError> {
+fn rebuild(font: &FontRef, names: &[String], kerning_read: bool, kerning_stays: bool, alternates: &mut Alternates) -> Result<Rebuilt, FeaError> {
+    // Each round drops from the plan the feature variations whose substitute glyphs the rest of
+    // the code names, which writes their lookups again; one round more than there are records
+    // reaches a plan that holds.
+    for _ in 0..=alternates.len() {
+        match rebuild_once(font, names, kerning_read, kerning_stays, alternates)? {
+            Ok(r) => return Ok(r),
+            Err(named) => alternates.keep(&named),
+        }
+    }
+    alternates.clear();
+    rebuild_once(font, names, kerning_read, kerning_stays, alternates)?
+        .map_err(|_| FeaError::Invalid("the feature variations could not be left out of the feature code".into()))
+}
+
+/// One [`rebuild`] with the plan `alternates`: `Err` with the substitute glyphs of the plan that
+/// the code still names.
+fn rebuild_once(
+    font: &FontRef,
+    names: &[String],
+    kerning_read: bool,
+    kerning_stays: bool,
+    alternates: &Alternates,
+) -> Result<Result<Rebuilt, HashSet<u16>>, FeaError> {
     let mut w = Writer::new(names);
+    w.leave_out_variations(alternates.lookups(), alternates.glyphs(), alternates.complete());
     let mut layout: Layout = w.read(font, &ReadOptions { set_names: true, ..ReadOptions::ALL })?;
     let variable = font.fvar().is_ok();
     let kinds: HashMap<Id, u16> = layout.lookups.iter().map(|l| ((l.table, l.index), l.kind)).collect();
@@ -314,6 +345,12 @@ fn rebuild(font: &FontRef, names: &[String], kerning_read: bool, kerning_stays: 
         .filter(|id| only(id) == Some(AALT) && !callers.contains(id))
         .collect();
     let omitted: HashSet<Id> = dropped.iter().copied().filter(|id| !users.contains_key(id) && !callers.contains(id)).collect();
+    if !alternates.is_empty() {
+        let named = w.glyphs_named(&layout, &alternates.glyphs(), &omitted);
+        if !named.is_empty() {
+            return Ok(Err(named));
+        }
+    }
     let base_owner = |id: &Id| -> Option<T4> {
         if callers.contains(id) {
             return None;
@@ -531,7 +568,7 @@ fn rebuild(font: &FontRef, names: &[String], kerning_read: bool, kerning_stays: 
         }
         features.features.push(entry);
     }
-    Ok(Rebuilt { features, kerning_as_code, unsupported: rendered.unsupported, bad_names: rendered.bad_names, beyond: rendered.beyond })
+    Ok(Ok(Rebuilt { features, kerning_as_code, unsupported: rendered.unsupported, bad_names: rendered.bad_names, beyond: rendered.beyond }))
 }
 
 /// A lookup block. A rule calling a lookup not defined before it (a cycle) is commented out.
