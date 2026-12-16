@@ -173,6 +173,20 @@ impl AutoSetup {
         Some(Self { options, control, control_text: settings.tt_autohint_control.clone().unwrap_or_default() })
     }
 
+    /// Turns the glyph indexes and ranges of the control instructions into the names of `order`,
+    /// the font's final glyph order. Instructions that grow past their limits are left out, with
+    /// a warning.
+    pub(crate) fn resolve(&mut self, order: &[ResolvedGlyph], warnings: &mut Vec<String>) {
+        let names: Vec<&str> = order.iter().map(|g| g.name.as_str()).collect();
+        match self.control.resolve_glyphs(&names) {
+            Ok(found) => warnings.extend(found),
+            Err(e) => {
+                warnings.push(format!("the TTFAutohint control instructions cannot be read ({e}); they were left out"));
+                self.control = ControlInstructions::default();
+            }
+        }
+    }
+
     /// The TTFA table: the options, then the control instructions, as text.
     fn ttfa(&self) -> Vec<u8> {
         let mut text = self.options.to_text();
@@ -275,7 +289,8 @@ pub fn tt_hinting(
     let mut raw = Imported::default();
     let mut measured = glyphcraft_hinting::MeasuredZones::default();
     let auto = if autohinted(&settings, options) {
-        let Some(auto) = AutoSetup::new(&settings, warnings) else { return Ok(None) };
+        let Some(mut auto) = AutoSetup::new(&settings, warnings) else { return Ok(None) };
+        auto.resolve(order, warnings);
         if restricted(fs_type, &auto.options) {
             warnings.push("the TrueType autohinter was not run, since bit 1 of fsType (restricted license embedding) is set; the TTFAutohint option Ignore Restrictions lets it run".to_string());
             return Ok(None);

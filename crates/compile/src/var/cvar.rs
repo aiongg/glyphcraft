@@ -26,7 +26,7 @@
 use glyphcraft_geom::variation::VariationModel;
 use glyphcraft_hinting::settings::family_tt_zones;
 use glyphcraft_hinting::{HintSettings, TtZone, autohint_prep, control_values, prepare_settings_with};
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, ResolvedGlyph};
 use write_fonts::tables::cvar::{Cvar, CvtDeltas};
 
 use super::gvar;
@@ -58,8 +58,15 @@ struct MasterValues {
 
 /// The control values of master `master`, chosen as [`crate::tt_hints::tt_hinting`] chooses the
 /// default master's, or `None` when Dehint leaves the master without TrueType hinting.
-/// `win_metrics` are the default master's, so the zones Windows compatibility adds do not vary.
-fn master_values(source: &Font, master: &str, options: &Options, win_metrics: (f64, f64)) -> Result<Option<MasterValues>, String> {
+/// `win_metrics` are the default master's, so the zones Windows compatibility adds do not vary;
+/// `order` is the font's glyph order, which the control instructions' glyph indexes count in.
+fn master_values(
+    source: &Font,
+    master: &str,
+    order: &[ResolvedGlyph],
+    options: &Options,
+    win_metrics: (f64, f64),
+) -> Result<Option<MasterValues>, String> {
     let mut settings = HintSettings::for_master(source, master).map_err(|e| e.to_string())?;
     let names = |s: &HintSettings, family: &[TtZone]| -> Vec<String> {
         let mut out: Vec<String> = s.tt_zones.iter().map(|z| format!("zone {}", z.name)).collect();
@@ -68,9 +75,10 @@ fn master_values(source: &Font, master: &str, options: &Options, win_metrics: (f
         out
     };
     if autohinted(&settings, options) {
-        let Some(auto) = AutoSetup::new(&settings, &mut Vec::new()) else {
+        let Some(mut auto) = AutoSetup::new(&settings, &mut Vec::new()) else {
             return Ok(None);
         };
+        auto.resolve(order, &mut Vec::new());
         let measured = prepare_settings_with(source, &mut settings, &auto.options, &auto.control);
         if auto.options.windows_compatibility {
             let (ascent, descent) = win_metrics;
@@ -101,6 +109,7 @@ fn master_values(source: &Font, master: &str, options: &Options, win_metrics: (f
 pub(crate) fn font_cvar(
     source: &Font,
     masters: &CvarMasters,
+    order: &[ResolvedGlyph],
     written: &[i16],
     options: &Options,
     win_metrics: (f64, f64),
@@ -115,7 +124,7 @@ pub(crate) fn font_cvar(
         ));
         None
     };
-    let origin = match master_values(source, &masters.origin, options, win_metrics) {
+    let origin = match master_values(source, &masters.origin, order, options, win_metrics) {
         Ok(Some(v)) => v,
         Ok(None) => return left_out("the default master has Dehint on".into()),
         Err(e) => return left_out(format!("the default master's control values cannot be read: {e}")),
@@ -126,7 +135,7 @@ pub(crate) fn font_cvar(
     let mut sources: Vec<(Vec<f64>, Vec<i16>)> = Vec::with_capacity(masters.masters.len());
     for (id, location) in &masters.masters {
         let name = source.master(id).map_or(id.as_str(), |m| m.name.as_str());
-        let values = match master_values(source, id, options, win_metrics) {
+        let values = match master_values(source, id, order, options, win_metrics) {
             Ok(Some(v)) => v,
             // Sparse, as in fontTools: the other masters still vary the values.
             Ok(None) => continue,

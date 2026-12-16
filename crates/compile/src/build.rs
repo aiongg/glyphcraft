@@ -572,7 +572,7 @@ pub fn assemble(
     };
     let cvar = match (&tt_hinting, source, &extra.cvar) {
         (Some(h), Some(source), Some(masters)) => {
-            crate::var::cvar::font_cvar(source, masters, &h.cvt, options, (m.win_ascent, m.win_descent), warnings)
+            crate::var::cvar::font_cvar(source, masters, order, &h.cvt, options, (m.win_ascent, m.win_descent), warnings)
         }
         _ => None,
     };
