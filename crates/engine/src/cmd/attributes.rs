@@ -134,7 +134,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Gradient Stop",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), offset: 0..1, color?: \"#RRGGBB\" | \"#RRGGBBAA\" (default: the gradient's colour at `offset`)} insert a colour stop into the gradient of each path, after the stops at the same offset. Refused when a path has no gradient or already has 256 stops → {glyph, layer, shapes, attributes, stops: [index] (the new stop's index, path by path)}",
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), offset?: 0..1 (default: the middle of the widest gap between the path's stops, 0 and 1 counting as ends), color?: \"#RRGGBB\" | \"#RRGGBBAA\" (default: the gradient's colour at `offset`)} insert a colour stop into the gradient of each path, after the stops at the same offset. Refused when a path has no gradient or already has 256 stops → {glyph, layer, shapes, attributes, stops: [index] (the new stop's index, path by path)}",
             has_doc,
             add_gradient_stop
         ),
@@ -155,6 +155,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), stop: index, color?: \"#RRGGBB\" | \"#RRGGBBAA\", offset?: 0..1} recolour or move one colour stop of the gradient of each path; at least one of `color` and `offset`. A moved stop is placed after the stops at its new offset. Refused when a path has no gradient or no such stop → {glyph, layer, shapes, attributes, stops: [index] (the stop's index afterwards, path by path)}",
             has_doc,
             set_gradient_stop_color
+        ),
+        cmd!(
+            "attributes.setGradientStops",
+            "Set Gradient Stops",
+            [],
+            None,
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), stops: [{offset: 0..1, color: \"#RRGGBB\" | \"#RRGGBBAA\"}] (2 to 256)} replace the colour stops of the gradient of each path with `stops`, sorted by offset (stops at one offset keep their order), as one undo step: what a gradient bar edit that adds, removes, moves and recolours stops at once sends. Refused when a path has no gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            has_doc,
+            set_gradient_stops
         ),
         cmd!(
             "attributes.setGradientPosition",
@@ -610,38 +619,7 @@ struct NewGradient {
 impl NewGradient {
     fn read(p: &Params) -> Result<Self> {
         let gradient_kind = default_kind(p, p.opt_str("type")?.unwrap_or("linear"))?;
-        let stops = match p.opt_array("stops")? {
-            None => None,
-            Some(list) => {
-                if list.len() < 2 {
-                    return Err(p.bad(format!("a gradient needs at least two stops, got {}", list.len())));
-                }
-                if list.len() > MAX_GRADIENT_STOPS {
-                    return Err(p.bad(format!("`stops` holds {} stops; at most {MAX_GRADIENT_STOPS} are allowed", list.len())));
-                }
-                let mut stops = list
-                    .iter()
-                    .enumerate()
-                    .map(|(n, v)| {
-                        let Value::Object(o) = v else {
-                            return Err(p.bad(format!("each stop must be an object {{offset, color}}, found {}", kind(v))));
-                        };
-                        let key = format!("stops[{n}].offset");
-                        let offset = o
-                            .get("offset")
-                            .and_then(Value::as_f64)
-                            .filter(|f| f.is_finite())
-                            .ok_or_else(|| p.bad(format!("`{key}` must be a number from 0 to 1")))?;
-                        let offset = check_offset(p, &key, offset)?;
-                        let key = format!("stops[{n}].color");
-                        let color = parse_color(p, &key, o.get("color").ok_or_else(|| p.bad(format!("`{key}` is required")))?)?;
-                        Ok(ColorStop { offset, color })
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
-                Some(stops)
-            }
-        };
+        let stops = stop_list(p, "stops")?;
         Ok(Self { kind: gradient_kind, stops, extend: opt_extend(p)?.unwrap_or_default() })
     }
 
@@ -653,6 +631,39 @@ impl NewGradient {
         attrs.gradient = Some(Gradient { kind: self.kind, stops, extend: self.extend });
         attrs.extra.remove(Family::Glyphs, GLYPHS_GRADIENT_KEY);
     }
+}
+
+/// The colour stops listed under `key`, sorted by offset (a stable sort: stops at one offset keep their order); `None`
+/// when `key` is absent. At least two and at most [`MAX_GRADIENT_STOPS`].
+fn stop_list(p: &Params, key: &str) -> Result<Option<Vec<ColorStop>>> {
+    let Some(list) = p.opt_array(key)? else { return Ok(None) };
+    if list.len() < 2 {
+        return Err(p.bad(format!("a gradient needs at least two stops, got {}", list.len())));
+    }
+    if list.len() > MAX_GRADIENT_STOPS {
+        return Err(p.bad(format!("`{key}` holds {} stops; at most {MAX_GRADIENT_STOPS} are allowed", list.len())));
+    }
+    let mut stops = list
+        .iter()
+        .enumerate()
+        .map(|(n, v)| {
+            let Value::Object(o) = v else {
+                return Err(p.bad(format!("each stop must be an object {{offset, color}}, found {}", kind(v))));
+            };
+            let offset_key = format!("{key}[{n}].offset");
+            let offset = o
+                .get("offset")
+                .and_then(Value::as_f64)
+                .filter(|f| f.is_finite())
+                .ok_or_else(|| p.bad(format!("`{offset_key}` must be a number from 0 to 1")))?;
+            let offset = check_offset(p, &offset_key, offset)?;
+            let color_key = format!("{key}[{n}].color");
+            let color = parse_color(p, &color_key, o.get("color").ok_or_else(|| p.bad(format!("`{color_key}` is required")))?)?;
+            Ok(ColorStop { offset, color })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+    Ok(Some(stops))
 }
 
 fn add_gradient(s: &mut Session, value: &Value) -> Result<Value> {
@@ -706,7 +717,7 @@ fn set_gradient_type(s: &mut Session, value: &Value) -> Result<Value> {
 
 fn add_gradient_stop(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("attributes.addGradientStop", value)?;
-    let offset = opt_offset(&p)?.ok_or_else(|| p.bad("`offset` is required: from 0 to 1"))?;
+    let given = opt_offset(&p)?;
     let c = opt_color(&p, "color")?;
     let t = targets(&p, s)?;
     let indices = edit_paths(s, &p, &t, "Add Gradient Stop", |i, path| {
@@ -714,6 +725,7 @@ fn add_gradient_stop(s: &mut Session, value: &Value) -> Result<Value> {
         if g.stops.len() >= MAX_GRADIENT_STOPS {
             return Err(p.bad(format!("the gradient of path {i} already has {MAX_GRADIENT_STOPS} stops")));
         }
+        let offset = given.unwrap_or_else(|| widest_gap_middle(&g.stops));
         let color = c.unwrap_or_else(|| color_at(&g.stops, offset));
         Ok(insert_stop(&mut g.stops, ColorStop { offset, color }))
     })?;
@@ -768,6 +780,31 @@ fn set_gradient_stop_color(s: &mut Session, value: &Value) -> Result<Value> {
         }
     })?;
     report_with(s, &t, "stops", json!(indices))
+}
+
+/// The offset in the middle of the widest gap between `stops`, 0 and 1 counting as ends: where a stop added without
+/// an offset goes.
+fn widest_gap_middle(stops: &[ColorStop]) -> f64 {
+    let mut at: Vec<f64> = stops.iter().map(|s| s.offset).filter(|o| o.is_finite()).map(|o| o.clamp(0.0, 1.0)).collect();
+    at.push(0.0);
+    at.push(1.0);
+    at.sort_by(f64::total_cmp);
+    at.windows(2)
+        .filter_map(|w| Some((*w.first()?, *w.get(1)?)))
+        .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)))
+        .map_or(0.5, |(a, b)| (a + b) / 2.0)
+}
+
+fn set_gradient_stops(s: &mut Session, value: &Value) -> Result<Value> {
+    let p = Params::new("attributes.setGradientStops", value)?;
+    let stops = stop_list(&p, "stops")?.ok_or_else(|| p.bad("`stops` is required: [{offset, color}], at least two"))?;
+    let t = targets(&p, s)?;
+    edit_paths(s, &p, &t, "Set Gradient Stops", |i, path| {
+        let g = gradient_mut(&p, i, &mut path.info.attrs)?;
+        g.stops.clone_from(&stops);
+        Ok(())
+    })?;
+    report(s, &t)
 }
 
 fn set_gradient_position(s: &mut Session, value: &Value) -> Result<Value> {
