@@ -82,9 +82,17 @@ pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled) {
 }
 
 /// Why reading stopped: a limit for the whole font, or a problem with one image.
-enum Stop {
+pub(crate) enum Stop {
     Limit(String),
     Image(String),
+}
+
+impl Stop {
+    pub(crate) fn message(self) -> String {
+        match self {
+            Stop::Limit(m) | Stop::Image(m) => m,
+        }
+    }
 }
 
 /// What identifies the pixels of an image that is not a composite: its data, and the depth and
@@ -94,7 +102,7 @@ type ImageKey = (u16, usize, usize, u8, u8, u8);
 /// The work done so far, against [`MAX_ENTRIES`], [`MAX_DECODED_BYTES`] and
 /// [`MAX_COMPOSITE_WORK`], and the decoded images kept for reuse.
 #[derive(Default)]
-struct Budget {
+pub(crate) struct Budget {
     entries: usize,
     work: u64,
     decoded: usize,
@@ -103,7 +111,7 @@ struct Budget {
 }
 
 impl Budget {
-    fn entry(&mut self) -> Result<(), Stop> {
+    pub(crate) fn entry(&mut self) -> Result<(), Stop> {
         self.entries += 1;
         if self.entries > MAX_ENTRIES {
             return Err(Stop::Limit(format!("the location table lists more than {MAX_ENTRIES} entries")));
@@ -247,7 +255,13 @@ fn read_strike(eblc: &Eblc<'_>, ebdt: &Ebdt<'_>, size: &BitmapSize, names: &[Str
 
 /// Each glyph an index subtable lists, with where its image lies in the data table. A glyph
 /// whose image range is empty or does not fit an offset is listed with an empty range.
-fn subtable_locations(sub: &IndexSubtable<'_>, first: u16, last: u16, depth: u8, budget: &mut Budget) -> Result<Vec<(u16, BitmapLocation)>, Stop> {
+pub(crate) fn subtable_locations(
+    sub: &IndexSubtable<'_>,
+    first: u16,
+    last: u16,
+    depth: u8,
+    budget: &mut Budget,
+) -> Result<Vec<(u16, BitmapLocation)>, Stop> {
     let at = |format: u16, start: Option<usize>, end: Option<usize>, metrics: Option<BigGlyphMetrics>| {
         let (start, end) = (start.unwrap_or(0), end.unwrap_or(0));
         BitmapLocation { format, data_offset: start, data_size: end.saturating_sub(start), bit_depth: depth, metrics }
