@@ -13,7 +13,6 @@
 //! Planned (see ROADMAP.md, M1): optional gzip, an embedded preview, package (directory) form.
 #![forbid(unsafe_code)]
 
-#[cfg(not(target_arch = "wasm32"))]
 mod atomic;
 mod gzip;
 mod layout;
@@ -26,7 +25,6 @@ pub mod written;
 use glyphcraft_model::Font;
 use serde::Deserialize;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub use atomic::write_atomic;
 
 /// The version this build writes. Older versions are upgraded on load, one step at a time.

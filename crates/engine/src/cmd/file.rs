@@ -1,10 +1,10 @@
 //! File menu: new, open, save, close and the UFO export. The font exports are in
 //! `compile_export.rs`.
 //!
-//! Reading and writing files happens here only in native builds (through [`crate::io`]); on the
-//! web the shell hands bytes to [`crate::Session::add_document`].
+//! Files are read and written through [`crate::io`]. In the browser every path is in the memory
+//! store (`files.put`, `files.get`): the host puts a file there before `file.open` and takes a
+//! saved one back after `file.save`.
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 
 use glyphcraft_model::Font;
@@ -93,7 +93,6 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "title": doc.title, "glyphs": doc.font.glyphs.len() }))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.open", p)?;
     let text = p.str("path")?;
@@ -182,13 +181,11 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// Longest title taken from a collection member's names, in characters.
-#[cfg(not(target_arch = "wasm32"))]
 const MAX_MEMBER_TITLE: usize = 100;
 
 /// The title of a document opened from a collection member: its family and style, which Save As
 /// offers as the file name, so characters a file name cannot have become hyphens. `None` when it
 /// has no family name.
-#[cfg(not(target_arch = "wasm32"))]
 fn member_title(font: &Font) -> Option<String> {
     let family = font.family_name.trim();
     let style = font.masters.first().map(|m| m.name.trim()).unwrap_or_default();
@@ -199,25 +196,17 @@ fn member_title(font: &Font) -> Option<String> {
 
 /// Puts a document just opened or saved first in the recent documents. The list is a
 /// convenience: a path it cannot keep leaves it as it was and does not fail the command.
-#[cfg(not(target_arch = "wasm32"))]
 fn remember(s: &mut Session, path: &std::path::Path) {
     if let Err(e) = s.settings_mut().remember_document(path) {
         log::warn!("recent documents: {e}");
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-pub(super) fn open(_: &mut Session, _: &Value) -> Result<Value> {
-    Err(EngineError::Unsupported("opening a file by path in the browser; the web app passes the file's bytes".into()))
-}
-
 /// The UFO layer the AFDKO tools write corrected outlines to.
-#[cfg(not(target_arch = "wasm32"))]
 const PROCESSED_LAYER: &str = "com.adobe.type.processedglyphs"; // brand-ok: a layer name in UFO files
 
 /// `font`, read from a UFO, with the outlines, anchors and advances of its layer `name` on the
 /// master layers of the glyphs that have it.
-#[cfg(not(target_arch = "wasm32"))]
 fn with_layer(p: &Params, mut font: Font, name: &str) -> Result<Font> {
     if !matches!(
         font.source.format,
@@ -256,7 +245,6 @@ fn with_layer(p: &Params, mut font: Font, name: &str) -> Result<Font> {
     Ok(font)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format: crate::io::SaveFormat, version: Option<u32>) -> Result<Value> {
     use crate::io;
     let outlines = smart_outlines(p)?;
@@ -333,6 +321,12 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     Ok(reply)
 }
 
+/// The browser keeps no versions of files.
+#[cfg(target_arch = "wasm32")]
+fn keep_version(_: &Session, _: &std::path::Path, _: &Font) -> Option<String> {
+    None
+}
+
 /// With `user.useVersions` on, keeps what the file at `path` holds before a save replaces it, unless the save writes
 /// the same font. A failure does not stop the save: it comes back as the reason the version was not kept.
 #[cfg(not(target_arch = "wasm32"))]
@@ -352,7 +346,6 @@ fn keep_version(s: &Session, path: &std::path::Path, next: &Font) -> Option<Stri
 /// untouched, with the document's master layers (outlines, anchors, advance, hints) added to each
 /// glyph as the UFO layer `name` (`processed` is the layer the PostScript tools write). A glyph of
 /// the document the file does not have is left out. Also answers `{name, glyphs, skipped}`.
-#[cfg(not(target_arch = "wasm32"))]
 fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: crate::io::SaveFormat) -> Result<(Font, Value)> {
     if !format.is_ufo() {
         return Err(p.bad("`layer` applies to UFO, UFOZ and designspace files"));
@@ -397,11 +390,9 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
 }
 
 /// Longest UFO layer name a save writes, in bytes.
-#[cfg(not(target_arch = "wasm32"))]
 const MAX_LAYER_NAME: usize = 255;
 
 /// What [`prepare`] did.
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) struct Prepared {
     pub version: Option<u32>,
     /// The files the format has no place for.
@@ -418,7 +409,6 @@ pub(super) struct Prepared {
 /// A `.glyphs` document written in another version than it was read or last saved in has the
 /// values kept in that file's own form converted ([`glyphcraft_io_glyphs::convert`]); what has no
 /// form in the new version is left out and reported. The UFO writer converts as it writes.
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format: crate::io::SaveFormat, version: Option<u32>) -> Result<Prepared> {
     use crate::io::SaveFormat;
     let pick = |have: Option<u32>, range: std::ops::RangeInclusive<u32>| -> Result<u32> {
@@ -477,14 +467,12 @@ pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format
 
 /// The files parked with `doc` ([`crate::io::ParkedFiles`]) that its exported UFOs leave out and
 /// its own file, when that is a UFO, does not already.
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn parked_export_loss(doc: &crate::DocState) -> Option<Value> {
     let own_ufo = glyphcraft_model::is_ufo_family(doc.file_format());
     doc.ext::<crate::io::ParkedFiles>().filter(|k| !own_ufo && k.left_out_of(doc.font.source.format)).map(crate::io::ParkedFiles::loss)
 }
 
 /// `strict`: an error naming what a write in `format` would leave out, when it leaves anything out.
-#[cfg(not(target_arch = "wasm32"))]
 fn refuse_losses(p: &Params, format: &str, losses: &[Value]) -> Result<()> {
     if losses.is_empty() {
         return Ok(());
@@ -494,11 +482,9 @@ fn refuse_losses(p: &Params, format: &str, losses: &[Value]) -> Result<()> {
 }
 
 /// Most losses the `strict` refusal names.
-#[cfg(not(target_arch = "wasm32"))]
 const MAX_NAMED_LOSSES: usize = 5;
 
 /// `smartComponents`: whether a UFO or designspace write draws smart components as outlines.
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn smart_outlines(p: &Params) -> Result<bool> {
     match p.opt_str("smartComponents")? {
         None | Some("components") => Ok(false),
@@ -509,7 +495,6 @@ pub(super) fn smart_outlines(p: &Params) -> Result<bool> {
 
 /// With `outlines`, the font to write with its smart components drawn as outlines, and what that
 /// did, for the losses. The document keeps its components.
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn smart_choice(font: &Font, outlines: bool) -> (Option<Font>, Vec<Value>) {
     if !outlines {
         return (None, Vec::new());
@@ -525,7 +510,6 @@ pub(super) fn smart_choice(font: &Font, outlines: bool) -> (Option<Font>, Vec<Va
     (Some(drawn), losses)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn save(s: &mut Session, p: &Value) -> Result<Value> {
     use crate::io::SaveFormat;
     let p = Params::new("file.save", p)?;
@@ -552,7 +536,6 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
     write_document(s, &p, path, format, None)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
     use crate::io::SaveFormat;
     let p = Params::new("file.saveAs", p)?;
@@ -584,17 +567,6 @@ fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
     write_document(s, &p, path, format, version)
 }
 
-#[cfg(target_arch = "wasm32")]
-fn save(_: &mut Session, _: &Value) -> Result<Value> {
-    Err(EngineError::Unsupported("saving to a path in the browser; the web app downloads the document's bytes".into()))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
-    save(s, p)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.exportUfo", p)?;
     let destination = std::path::PathBuf::from(p.str("destination")?);
@@ -636,11 +608,6 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     let files: Vec<Value> =
         exported.files.iter().map(|(path, master, n)| json!({ "path": path.to_string_lossy(), "master": master, "filesWritten": n })).collect();
     Ok(json!({ "files": files, "losses": exported.losses }))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn export_ufo(_: &mut Session, _: &Value) -> Result<Value> {
-    Err(EngineError::Unsupported("writing UFO folders in the browser".into()))
 }
 
 /// Longest title a recovered document takes, in characters.
@@ -704,7 +671,6 @@ fn close(s: &mut Session, p: &Value) -> Result<Value> {
         if !saves_on_close(s) {
             return Err(p.bad(format!("`{name}` has unsaved changes: save it first, or pass discard: true")));
         }
-        #[cfg(not(target_arch = "wasm32"))]
         save(s, &json!({}))?;
     }
     let title = s.doc()?.title.clone();

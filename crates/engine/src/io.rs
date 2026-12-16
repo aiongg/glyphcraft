@@ -1,5 +1,6 @@
-//! Documents on disk: recognising a source, reading it, writing it back (native builds only; the
-//! web app passes bytes instead).
+//! Documents on disk: recognising a source, reading it, writing it back. A file or folder held by
+//! [`glyphcraft_format::output`] is read from and written to memory instead; in the browser the
+//! session holds `/`, so every absolute path is in that memory store (`files.put`, `files.get`).
 //!
 //! A source is recognised by its content, never by its file name: a folder with `metainfo.plist`
 //! is a UFO and one with `fontinfo.plist` a `.glyphspackage`, a file that starts with an sfnt,
@@ -199,8 +200,30 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Every regular file in a folder, by path relative to it with `/`. Symlinks are not followed.
+/// Whether `path` is a regular file, on disk or in the memory store.
+pub(crate) fn is_file(path: &Path) -> bool {
+    glyphcraft_format::output::held(path).is_some() || path.is_file()
+}
+
+/// Whether `path` is a folder, on disk or in the memory store.
+pub(crate) fn is_folder(path: &Path) -> bool {
+    glyphcraft_format::output::held_dir(path) || path.is_dir()
+}
+
+/// Every regular file in a folder, by path relative to it with `/`. Symlinks are not followed. A
+/// folder in the memory store is read from there.
 pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
+    if glyphcraft_format::output::held_dir(root) {
+        let files = glyphcraft_format::output::held_under(root);
+        if files.len() > MAX_PACKAGE_FILES {
+            return Err(EngineError::Io(format!("{} holds more than {MAX_PACKAGE_FILES} files", root.display())));
+        }
+        let total = files.values().map(Vec::len).fold(0usize, usize::saturating_add);
+        if total > glyphcraft_format::MAX_BYTES {
+            return Err(glyphcraft_format::FormatError::TooLarge(total).into());
+        }
+        return Ok(files);
+    }
     let mut out = BTreeMap::new();
     let mut total = 0usize;
     let mut stack = vec![root.to_path_buf()];
@@ -236,7 +259,7 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
 /// reference compilers resolve them: the folder that holds the UFO (for a designspace, its first
 /// UFO), else the folder the source file is in. `None` when that cannot be told.
 pub fn feature_dir(path: &Path) -> Option<std::path::PathBuf> {
-    if path.join("metainfo.plist").is_file() {
+    if is_file(&path.join("metainfo.plist")) {
         return path.parent().map(Path::to_path_buf);
     }
     let is_designspace = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("designspace"));
@@ -272,16 +295,17 @@ pub(crate) fn file_format_of(path: &Path, font: &Font, native: bool) -> Result<S
 /// format its font was first read from ([`Font::source`]).
 pub(crate) fn open_source(path: &Path, face: Option<u32>, native: &mut bool) -> Result<(Font, Vec<String>)> {
     let held = glyphcraft_format::output::held(path).is_some();
-    if !held && std::fs::metadata(path).map_err(|e| io_err("open", path, e))?.is_dir() {
-        if path.join("metainfo.plist").is_file() {
+    let held_folder = !held && glyphcraft_format::output::held_dir(path);
+    if held_folder || (!held && std::fs::metadata(path).map_err(|e| io_err("open", path, e))?.is_dir()) {
+        if is_file(&path.join("metainfo.plist")) {
             let files = read_folder(path)?;
             return Ok(glyphcraft_io_ufo::ufo::read_reporting(&files)?);
         }
-        if path.join("fontinfo.plist").is_file() {
+        if is_file(&path.join("fontinfo.plist")) {
             let files = read_folder(path)?;
             return Ok(glyphcraft_io_glyphs::read_package_reporting(&files)?);
         }
-        if path.join("font.props").is_file() {
+        if is_file(&path.join("font.props")) {
             let files = read_folder(path)?;
             return sfd_source(path, glyphcraft_io_sfd::read_sfdir(&files));
         }
@@ -402,7 +426,7 @@ fn open_designspace(path: &Path, text: &str) -> Result<(Font, Vec<String>)> {
     for rel in glyphcraft_io_ufo::designspace::ufo_paths(text)? {
         let ufo_dir = dir.join(&rel);
         crate::file_access::check_read(&ufo_dir).map_err(|e| EngineError::Io(format!("{}: the source `{rel}`: {e}", path.display())))?;
-        if !ufo_dir.join("metainfo.plist").is_file() {
+        if !is_file(&ufo_dir.join("metainfo.plist")) {
             return Err(EngineError::Io(format!("{}: the source `{rel}` is not a UFO folder", path.display())));
         }
         let files = read_folder(&ufo_dir)?;
@@ -808,7 +832,7 @@ fn loss_report(font: &Font, format: SaveFormat) -> Vec<Value> {
 
 /// The files already in the folder `path`; none when a dry run has not created it.
 fn folder_files(path: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
-    if path.is_dir() { read_folder(path) } else { Ok(BTreeMap::new()) }
+    if is_folder(path) { read_folder(path) } else { Ok(BTreeMap::new()) }
 }
 
 /// Writes `font` to `path` in `format`. A single file is written atomically. A package writes
@@ -973,6 +997,9 @@ pub fn export_ufos(font: &Font, masters: &[String], destination: &Path) -> Resul
 fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, usize)> {
     if path.exists() && !path.is_dir() {
         return Err(EngineError::Io(format!("cannot write a UFO to {}: it is a file", path.display())));
+    }
+    if glyphcraft_format::output::held_dir(path) && !is_file(&path.join("metainfo.plist")) {
+        return Err(EngineError::Io(format!("cannot write a UFO to {}: the folder is not empty and not a UFO", path.display())));
     }
     if path.is_dir() && !path.join("metainfo.plist").is_file() && std::fs::read_dir(path).map_err(|e| io_err("read", path, e))?.next().is_some() {
         return Err(EngineError::Io(format!("cannot write a UFO to {}: the folder is not empty and not a UFO", path.display())));
