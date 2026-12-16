@@ -48,6 +48,7 @@ mod custom_params;
 mod decompose;
 #[cfg(not(target_arch = "wasm32"))]
 mod designspace_layout;
+mod dialog;
 mod dimensions;
 mod edit;
 mod features;
@@ -604,6 +605,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     metrics_files::specs,
     component::specs,
     overlay::specs,
+    dialog::specs,
 ];
 
 /// Installs every command table for this process; later calls do nothing. Sessions call it when

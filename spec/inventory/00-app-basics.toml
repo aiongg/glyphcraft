@@ -602,6 +602,55 @@ ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true
 
+[[command]]
+id = "dialog.describe"
+label = "Describe Dialog"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{dialog?: id | command?: id | after?: {command, request?, result}, tab?: id | position, params?: {…}, glyphs?: [names], master?: id} → {id, title, command, mode, buttons, message?, third?, actions, tabs?, fields: [{key, label, kind, min?, max?, step?, choices?: [{value, label}], default, doc, group?, sameAs?, lockedWith?, links?, custom?, readOnly?}], values, targets, needsDestination, needsTargets} | null"
+area = "ui-chrome"
+milestone = "M3"
+summary = "What a dialog shows, as data, without opening it: its fields with their kinds, ranges, choices, groups and locks, the values it opens with (defaults read from the font, such as half the units per em for a width, or the first master), its buttons, actions and tabs, and the given parameters that say what it acts on. A dialog is named by its id, by the command whose menu item opens it, or by a command's result that asks a follow-up question (`after`); a result that asks nothing gives null. What a window supplies is given: the selection as `glyphs` or in `params`, the current master as `master`. Filters with parameters get their fields from filter.list. Fields of a kind the UI draws itself (a rule tree) carry `custom` with that kind's id."
+ref = "GlyphCraft design (decision 0004, item 6)"
+status = "inferred"
+own = true
+guesses = [
+  "Dialog ids are ours; several dialogs share one when they are one inventory row (Find and Replace Outline, Primitive Measurements), and the id finds the first.",
+]
+
+[[command]]
+id = "dialog.check"
+label = "Check Dialog Values"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{dialog? | command? | after?, tab?, params?, glyphs?, master?, values: {key: value}, changed?: key} → {ok, errors: [{key: key | null, text}], values}"
+area = "ui-chrome"
+milestone = "M3"
+summary = "Checks values typed into a dialog's fields against each field's kind and range and the dialog's rules across fields, and brings linked fields in step (a closed lock copies one field into the others). Values not given keep what the dialog opens with; a value that does not fit is listed in `errors` and keeps the opening value. Number fields take typed text. A previewing dialog with nothing to act on gives an error of its own (key null)."
+ref = "GlyphCraft design (decision 0004, item 6)"
+status = "inferred"
+own = true
+guesses = [
+  "Transformations refuses a scale of 0 %, which flattens the outline onto a line; the command itself takes it.",
+  "Typed text in a number field is plain decimal notation; arithmetic such as `100+20` is read only by the window's fields.",
+]
+
+[[command]]
+id = "dialog.params"
+label = "Dialog Command"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{dialog? | command? | after?, tab?, params?, glyphs?, master?, values?, changed?, button?: \"ok\" | third button id, also?: [{targets}]} → {command, params}"
+area = "ui-chrome"
+milestone = "M3"
+summary = "The command run a dialog's OK makes from its values: the targets plus the field values shaped into the command's parameters (Transformations leaves out a move of 0 and a scale of 100 %), with empty file and folder fields left out. A third button answers its field with its own value. With more sets of targets (`also`) it is one command.batch that runs the command on each as one undo step. A value that does not fit refuses with its message, and nothing is returned to run."
+ref = "GlyphCraft design (decision 0004, item 6)"
+status = "inferred"
+own = true
+
 [[behavior]]
 id = "dialog.livePreview"
 area = "ui-chrome"
