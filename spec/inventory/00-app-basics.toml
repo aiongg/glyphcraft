@@ -642,3 +642,23 @@ guesses = [
   "Rules that read the drawing itself (Connect Nodes needs two open ends, Close Open Paths an open path) are not part of it; the answer depends on the targets named, not on the outlines.",
   "The query answers for the active document; naming a document to ask about is not supported.",
 ]
+
+[[command]]
+id = "commands.resolveTargets"
+label = "Resolve Command Targets"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{command, params?, front: fontView|editView|text, glyphs?: [{glyph, layer?} | name], editedGlyph?, master?, layer?, side?, selection?, image?: bool} → {run: {command, params}, batch?: {label, steps}} | {refused}"
+area = "automation"
+milestone = "M3"
+summary = "What a command fired from a menu, a shortcut, a dialog or a panel button acts on, as a query; the caller passes what is in front and what is selected. Font View's selected glyphs act in the current master; the glyphs of a text selection act on the layer each item shows, one step of one command.batch per layer, and only for commands that take glyphs; the edit view gives the edited glyph, its layer and the selected objects. Add Component runs once per glyph; the glyph hint commands take the main master. A filter or macro run gets the glyphs and layers. With nothing chosen a command with targets refuses with `<label>: select a glyph first`; a command on one glyph's parts in Font View refuses with `<label>: edit a glyph first` or `<label>: edit a glyph and select nodes first`. A command fired with parameters runs as it was fired."
+ref = "GlyphCraft design (decision 0004)"
+status = "inferred"
+own = true
+guesses = [
+  "The refusal wording is ours, the one the window shows.",
+  "A text item's layer is passed by the caller; an item that names a layer its glyph lacks acts on the current master.",
+  "From Font View a filter run gets the current master's layer as `layers`, as from the text selection; a macro gets `layers` only from the edit view.",
+  "The canvas hint and Instructor targets (selected hints, instructions) are not part of it; the edit view gives only the selection's object lists.",
+]

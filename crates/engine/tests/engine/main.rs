@@ -202,6 +202,7 @@ mod realign;
 mod recovery;
 mod registry;
 mod reporter_draw;
+mod resolve_targets;
 mod sample_strings;
 mod selection_describe;
 mod selections;

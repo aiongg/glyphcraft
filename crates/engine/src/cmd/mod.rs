@@ -144,6 +144,7 @@ mod spacing;
 mod spacing_shared;
 mod special_layers;
 pub mod stroke;
+mod targets;
 mod text;
 mod text_preview;
 mod tokens;
@@ -496,6 +497,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     axes::specs,
     shape_order_view::specs,
     availability::specs,
+    targets::specs,
     special_layers::specs,
     interpolation::specs,
     compat_view::specs,
