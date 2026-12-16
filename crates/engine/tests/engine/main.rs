@@ -150,6 +150,7 @@ mod hoi_describe;
 mod image;
 mod import_naming;
 mod indic_positional;
+mod info_edit_row;
 mod instance_masters;
 mod instance_names;
 mod instance_preview;

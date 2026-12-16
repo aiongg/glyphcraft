@@ -91,6 +91,7 @@ mod hoi_describe;
 mod image;
 #[cfg(not(target_arch = "wasm32"))]
 mod import_naming;
+mod info_edit_row;
 mod inspect;
 mod instance_masters;
 pub mod instance_names;
@@ -472,6 +473,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     custom_params::specs,
     font_fields::specs,
     font_info_rows::specs,
+    info_edit_row::specs,
     scale_upm::specs,
     masters::specs,
     metric_defs::specs,
