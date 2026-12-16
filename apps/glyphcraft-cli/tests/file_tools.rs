@@ -106,7 +106,9 @@ fn transform_scales_units_per_em_and_follows_a_glyph_table() {
     let (code, _, stderr) = cli(&["transform", ttf_s, "--rotate", "90", "--glyph-table", list.to_str().unwrap(), "-o", table_out.to_str().unwrap()]);
     assert_eq!(code, 0, "{stderr}");
     assert_eq!(u16_at(&table(&table_out, b"maxp"), 4), 2, "only the listed glyphs are kept");
-    assert_eq!(u16_at(&table(&table_out, b"hmtx"), 4), 1000, "the table's advance");
+    // .notdef takes the em as its advance too, so hmtx may store a single long metric: read the
+    // advance through the decompiler rather than at a fixed offset.
+    assert_eq!(glyph_shapes(&table_out, "B.rot")["width"].as_f64().unwrap(), 1000.0, "the table's advance");
     let d = glyphcraft_decompile::decompile(&std::fs::read(&table_out).unwrap(), None).unwrap();
     assert!(d.font.glyph("B.rot").is_some(), "the glyph is renamed");
     assert!(d.font.glyph("A").is_none(), "a glyph the table leaves out is dropped");

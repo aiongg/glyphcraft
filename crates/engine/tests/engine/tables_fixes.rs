@@ -400,10 +400,12 @@ fn output_parameters(s: &mut Session, dir: &Path, command: &str, input: &Path, e
     let r = run(s, command, with(json!({})));
     assert_eq!(std::fs::read(r["output"].as_str().unwrap()).unwrap(), first, "{command}: without noClobber the output is replaced");
 
+    // outputDir takes the derived name, not the input's.
     let folder = dir.join("made/by/the/command");
+    let in_folder = folder.join(format!("{stem}.fixed.{ext}"));
     let r = run(s, command, with(json!({"outputDir": folder})));
-    assert_eq!(r["output"], json!(folder.join(&name)), "{command}");
-    assert_eq!(std::fs::read(folder.join(&name)).unwrap(), first, "{command}");
+    assert_eq!(r["output"], json!(in_folder), "{command}");
+    assert_eq!(std::fs::read(&in_folder).unwrap(), first, "{command}");
 
     let exact = dir.join("Exact.out");
     let r = run(s, command, with(json!({"output": exact})));
@@ -555,8 +557,22 @@ fn tables_reorder_lays_the_tables_out_as_asked_or_in_the_recommended_order() {
     let mut want: Vec<&str> = all.iter().map(String::as_str).collect();
     want.sort_unstable();
     assert_eq!(sorted, want, "no table is lost or added");
+    // head.checkSumAdjustment (bytes 8..12) covers the whole file, so it follows the new order.
+    let without_adjustment = |tag: &[u8; 4], bytes: Option<Vec<u8>>| {
+        bytes.map(|mut b| {
+            if tag == b"head" {
+                b.get_mut(8..12).unwrap().fill(0);
+            }
+            b
+        })
+    };
     for tag in &read(&ttf).tags() {
-        assert_eq!(table(&out, tag), table(&ttf, tag), "{} keeps its bytes", String::from_utf8_lossy(tag));
+        assert_eq!(
+            without_adjustment(tag, table(&out, tag)),
+            without_adjustment(tag, table(&ttf, tag)),
+            "{} keeps its bytes",
+            String::from_utf8_lossy(tag)
+        );
     }
     assert!(run(&mut s, "tables.checksum", json!({"font": out}))["ok"].as_bool().unwrap());
     skrifa::FontRef::new(&std::fs::read(&out).unwrap()).expect("the font reads back");

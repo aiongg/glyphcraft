@@ -88,25 +88,24 @@ fn clean_names_is_one_undo_step_and_a_dry_run_changes_nothing() {
     run(&mut s, "font.info.cleanNames", json!({"keepLineBreaks": true}));
     assert_eq!(s.font().unwrap().info.properties.value("designers"), Some("Jane\nDoe"));
 
-    // A clean font gives an empty result.
-    assert!(run(&mut s, "font.info.cleanNames", json!({}))["changed"].as_array().unwrap().is_empty());
+    // A clean font gives an empty result (the kept line break is clean under keepLineBreaks).
+    assert!(run(&mut s, "font.info.cleanNames", json!({"keepLineBreaks": true}))["changed"].as_array().unwrap().is_empty());
 }
 
 #[test]
 fn clean_names_keeps_an_empty_family_name_and_refuses_bad_parameters() {
+    // The model refuses a family name of white space only, but allows an empty one; instance
+    // names may be blank.
     let mut s = Session::with_document();
-    s.edit("setup", |font| {
-        font.family_name = "Test Family".into();
-        Ok(())
-    })
-    .unwrap();
     s.edit("blank", |font| {
-        font.family_name = "   ".into();
+        font.family_name = String::new();
+        font.instances = Arc::new(vec![instance("   ")]);
         Ok(())
     })
     .unwrap();
     run(&mut s, "font.info.cleanNames", json!({}));
-    assert_eq!(s.font().unwrap().family_name, "   ", "an empty family name keeps its old value");
+    assert_eq!(s.font().unwrap().family_name, "", "an empty family name stays empty");
+    assert_eq!(s.font().unwrap().instances[0].name, "   ", "an instance name that would be left empty keeps its old value");
     refused(&mut s, "font.info.cleanNames", json!({"keepLineBreaks": "yes"}));
     refused(&mut s, "font.info.cleanNames", json!({"dryRun": 3}));
 }

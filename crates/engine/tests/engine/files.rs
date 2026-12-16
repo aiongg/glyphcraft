@@ -806,17 +806,18 @@ fn save_as_writes_a_ufo_3_as_a_ufo_2() {
 fn image_shapes_are_saved_as_the_layer_image_in_version_3_and_ufo() {
     use glyphcraft_engine::model::{Image, Shape};
     let dir = temp("image-shapes");
-    let mut s = Session::with_document();
-    s.edit("images", |f| {
-        let mut g = f.glyph_mut("A")?;
-        let layer = g.layers.first_mut().unwrap();
-        for name in ["a.png", "b.png"] {
-            layer.shapes.push(Shape::Image(Box::new(Image { path: Some(name.into()), ..Default::default() })));
-        }
-        Ok(())
-    })
-    .unwrap();
     for (path, version) in [(dir.join("Img.glyphs"), 3), (dir.join("Img.ufo"), 3)] {
+        // A fresh document for each format: a save leaves the document as it was written.
+        let mut s = Session::with_document();
+        s.edit("images", |f| {
+            let mut g = f.glyph_mut("A")?;
+            let layer = g.layers.first_mut().unwrap();
+            for name in ["a.png", "b.png"] {
+                layer.shapes.push(Shape::Image(Box::new(Image { path: Some(name.into()), ..Default::default() })));
+            }
+            Ok(())
+        })
+        .unwrap();
         let saved = run(&mut s, "file.saveAs", json!({"path": path, "version": version}));
         let text = saved.to_string();
         assert!(text.contains("images among the shapes, written as the layer image"), "{path:?}: {text}");
