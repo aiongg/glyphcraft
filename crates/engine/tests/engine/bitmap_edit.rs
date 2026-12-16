@@ -261,3 +261,29 @@ fn references_nest_at_most_eight_deep() {
     let e = refused(&mut s, "bitmap.setPixels", json!({"glyph": "A", "strike": {"ppem": 8}, "references": [{"glyph": "B"}]}));
     assert!(e.contains("more than 8 levels deep"), "{e}");
 }
+
+#[test]
+fn glyph_view_lists_own_pixels_line_band_references_and_the_scaled_outline() {
+    let mut s = outlined(&[(16, 1)]);
+    rows(&mut s, "A", 16, &["#.", ".#"], [1, 2]);
+    run(&mut s, "bitmap.setPixels", json!({"glyph": "B", "strike": {"ppem": 16}, "rows": ["#"], "references": [{"glyph": "A", "x": 3, "y": 1}]}));
+    let v = run(&mut s, "bitmap.glyphView", json!({"glyph": "A", "strike": {"ppem": 16}}));
+    assert_eq!(v["bitmap"]["rows"], json!(["#.", ".#"]));
+    assert_eq!((v["bitmap"]["left"].clone(), v["bitmap"]["bottom"].clone()), (json!(1), json!(2)));
+    assert_eq!(v["strike"]["label"], json!("16"));
+    assert_eq!(v["strike"]["baseline"], json!(0));
+    assert_eq!(v["hasOutlines"], json!(true));
+    let upm = f64::from(s.font().unwrap().units_per_em);
+    let side = 500.0 * 16.0 / upm;
+    let xs: Vec<f64> = v["guide"][0].as_array().unwrap().iter().map(|p| p[0].as_f64().unwrap()).collect();
+    assert!((xs.iter().cloned().fold(f64::MIN, f64::max) - side).abs() < 1e-6, "{xs:?}");
+
+    let b = run(&mut s, "bitmap.glyphView", json!({"glyph": "B"}));
+    assert_eq!(b["references"], json!([{"glyph": "A", "x": 3, "y": 1, "hasBitmap": true}]));
+    assert_eq!(b["bitmap"]["rows"], json!(["#"]), "references are listed, not drawn in");
+
+    let none = run(&mut s, "bitmap.glyphView", json!({"glyph": "C"}));
+    assert_eq!(none["bitmap"], Value::Null);
+    assert!(s.execute("bitmap.glyphView", &json!({"glyph": "A", "strike": {"ppem": 99}})).is_err());
+    assert!(s.execute("bitmap.glyphView", &json!({"glyph": "nope"})).is_err());
+}
