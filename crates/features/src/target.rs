@@ -8,6 +8,7 @@
 //! glyphs are those whose export flag is on, in the font's order.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 
 use glyphcraft_glyphquery::ClassResolver;
 use glyphcraft_glyphquery::predicate::Predicate;
@@ -212,7 +213,13 @@ impl TargetValues for MasterValues<'_> {
             let mut resolver = self.classes.try_borrow_mut().map_err(|_| "the feature classes are already being read".to_string())?;
             resolver.classes(Some(wanted.as_slice())).map_err(|e| e.to_string())?
         };
-        let env = glyphcraft_glyphquery::Env::new(self.font, self.data, master).map_err(|e| e.to_string())?.with_classes(classes);
+        // The compatibility check is worked out only for a predicate that reads it.
+        let incompatible =
+            if predicate.reads(&glyphcraft_glyphquery::predicate::Attr::MasterCompatible) { incompatible_glyphs(self.font) } else { HashSet::new() };
+        let env = glyphcraft_glyphquery::Env::new(self.font, self.data, master)
+            .map_err(|e| e.to_string())?
+            .with_classes(classes)
+            .with_incompatible(&incompatible);
         let names = glyphcraft_glyphquery::predicate::evaluate(predicate, &env).map_err(|e| e.to_string())?;
         Ok(names.into_iter().filter(|n| self.font.glyph(n).is_some_and(|g| g.export)).collect())
     }
@@ -230,4 +237,20 @@ impl TargetValues for MasterValues<'_> {
         }
         (0..self.font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&self.master.location, i)).collect()
     }
+}
+
+/// The glyphs whose masters cannot interpolate, as `interpolation.checkCompatibility` finds them
+/// (a glyph whose sources cannot be read counts as incompatible); none without a usable
+/// designspace.
+fn incompatible_glyphs(font: &Font) -> HashSet<String> {
+    let Ok(ds) = glyphcraft_interp::Designspace::new(font) else { return HashSet::new() };
+    let pairs = glyphcraft_interp::compat::scope(font, &ds);
+    font.glyphs
+        .iter()
+        .filter(|g| match glyphcraft_interp::GlyphSources::of(font, &ds, &g.name) {
+            Ok(sources) => !glyphcraft_interp::compat::check_glyph(font, &sources, &pairs).ok,
+            Err(_) => true,
+        })
+        .map(|g| g.name.clone())
+        .collect()
 }
