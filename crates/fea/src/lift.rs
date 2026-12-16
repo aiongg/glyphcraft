@@ -13,6 +13,10 @@
 //! | a variable value `(…)` for a field of `hhea`, `vhea` or `OS/2` | written as spaces; the value is resolved by `var_values.rs` and set by [`Lifted::finish`], its deltas going to `MVAR` |
 //! | a variable value in `LigatureCaretByPos` or a `BASE` coordinate | compiled as a placeholder number, which `var_values.rs` replaces by the value with a variation index |
 //! | `locationDef <location> @name;` | written as spaces; `@name` in a later variable value is written as the location |
+//! | a glyph range with members the font lacks (`[a.sc-c.sc]`) | the members the font has, with a warning (`fea.glyphRange.missingMembers`) |
+//! | a quoted tag after `feature`, `script`, `language`, `languagesystem` or a block's closing brace | the bare tag, with a warning (`fea.tagQuoted`) |
+//! | `pos a 80 0 -160 0;` | `pos a <80 0 -160 0>;`, with a warning (`fea.legacy.bareValueRecord`) |
+//! | `nameid 1` to `nameid 6` in `table name` | written as spaces, with a warning (`fea.table.name.reserved`) |
 //!
 //! Line breaks stay where they are and all but the `except` and device caret rewrites keep the
 //! text's length; [`Lifted::source`] takes a place in the rewritten text back to the file.
@@ -29,7 +33,7 @@ use write_fonts_052::tables::gdef::{CaretValue, Gdef};
 use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 
 use crate::resolve::{Loaded, skip_comment, skip_string};
-use crate::{AnonymousBlock, Compiled, Diagnostic, Limits, Metric, MetricsValues, Os2Values, Severity, Tag};
+use crate::{AnonymousBlock, Compiled, Diagnostic, GlyphOrder, Limits, Metric, MetricsValues, Os2Values, Severity, Tag};
 
 /// Most tokens of one statement this pass looks at; a longer statement is left to fea-rs.
 const MAX_STATEMENT_TOKENS: usize = 65_536;
@@ -47,7 +51,10 @@ const MAX_SCALAR_LOCATIONS: usize = 1_024;
 const MAX_LOCATION_NAMES: usize = 1_024;
 
 /// Text one of these does not appear in holds none of the statements.
-const MARKERS: [&str; 10] = ["except", "anon", "rsub", "reversesub", "Caret", "scriptX", "scriptY", "Strikeout", "(", "locationDef"];
+const MARKERS: [&str; 14] =
+    ["except", "anon", "rsub", "reversesub", "Caret", "scriptX", "scriptY", "Strikeout", "(", "locationDef", "-", "\"", "pos", "nameid"];
+/// Most members one glyph range is expanded to.
+const MAX_RANGE_MEMBERS: usize = 65_536;
 
 /// The code without the statements, and what they said.
 pub(crate) struct Lifted {
@@ -307,9 +314,10 @@ fn os2_field<'a>(values: &'a mut Os2Values, keyword: &str) -> Option<&'a mut Opt
 }
 
 /// `files` without the statements of this module. Errors name the files as written.
-pub(crate) fn lift(files: &Loaded, limits: &Limits) -> Result<Lifted, Vec<Diagnostic>> {
+pub(crate) fn lift(files: &Loaded, order: &GlyphOrder, limits: &Limits) -> Result<Lifted, Vec<Diagnostic>> {
     let mut lifter = Lifter {
         files,
+        order,
         texts: BTreeMap::new(),
         placeholders: None,
         locations: HashMap::new(),
@@ -401,6 +409,40 @@ fn next_token(bytes: &[u8], mut pos: usize) -> Option<Tok> {
     }
 }
 
+/// The names between the ends of a glyph range: one letter changes (`a.sc-c.sc`), or the last run
+/// of digits counts up (`g01-g03`, kept at the first end's width when both ends have one).
+fn expand(from: &str, to: &str) -> Option<Vec<String>> {
+    let prefix = from.bytes().zip(to.bytes()).take_while(|(a, b)| a == b).count();
+    let (f, t) = (from.get(prefix..)?, to.get(prefix..)?);
+    let suffix = f.bytes().rev().zip(t.bytes().rev()).take_while(|(a, b)| a == b).count();
+    let (fm, tm) = (f.get(..f.len().checked_sub(suffix)?)?, t.get(..t.len().checked_sub(suffix)?)?);
+    if let ([a], [b]) = (fm.as_bytes(), tm.as_bytes())
+        && a.is_ascii_alphabetic()
+        && b.is_ascii_alphabetic()
+        && a.is_ascii_lowercase() == b.is_ascii_lowercase()
+        && a <= b
+    {
+        let (head, tail) = (from.get(..prefix)?, f.get(f.len() - suffix..)?);
+        return Some((*a..=*b).map(|c| format!("{head}{}{tail}", char::from(c))).collect());
+    }
+    // Numbers: split each end at its last run of digits.
+    let split = |s: &str| {
+        let end = s.trim_end_matches(|c: char| !c.is_ascii_digit()).len();
+        let start = s.get(..end)?.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+        Some((s.get(..start)?.to_string(), s.get(start..end)?.to_string(), s.get(end..)?.to_string()))
+    };
+    let ((hf, nf, sf), (ht, nt, st)) = (split(from)?, split(to)?);
+    if nf.is_empty() || hf != ht || sf != st || nf.len() > 9 || nt.len() > 9 {
+        return None;
+    }
+    let (a, b) = (nf.parse::<u32>().ok()?, nt.parse::<u32>().ok()?);
+    if a > b || usize::try_from(b - a).ok()? >= MAX_RANGE_MEMBERS {
+        return None;
+    }
+    let width = if nf.len() == nt.len() { nf.len() } else { 0 };
+    Some((a..=b).map(|n| format!("{hf}{n:0width$}{sf}")).collect())
+}
+
 /// An anonymous block in feature code: byte ranges in the code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnonymousSpan {
@@ -472,6 +514,7 @@ pub(crate) enum Table {
     Os2,
     Gdef,
     Base,
+    Name,
     Other,
 }
 
@@ -483,6 +526,7 @@ struct Edit {
 
 struct Lifter<'a> {
     files: &'a Loaded,
+    order: &'a GlyphOrder,
     texts: BTreeMap<String, Arc<str>>,
     /// Numbers low enough to be placeholders that the code itself uses, once looked for, and
     /// the next one to try.
@@ -570,6 +614,7 @@ impl Lifter<'_> {
                             "OS/2" => Table::Os2,
                             "GDEF" => Table::Gdef,
                             "BASE" => Table::Base,
+                            "name" => Table::Name,
                             _ => Table::Other,
                         }),
                         _ => table,
@@ -599,6 +644,9 @@ impl Lifter<'_> {
                     let Some(len) = bytes.get(tok.end..).and_then(|rest| rest.iter().position(|b| *b == b')')) else { break };
                     pos = tok.end.saturating_add(len).saturating_add(1);
                 }
+                Kind::Str if self.quoted_tag(file, &statement, label, tok) => {
+                    statement.push(Tok { kind: Kind::Word, start: tok.start + 1, end: tok.end - 1 });
+                }
                 _ if statement.len() < MAX_STATEMENT_TOKENS => statement.push(tok),
                 _ => whole = false,
             }
@@ -621,6 +669,33 @@ impl Lifter<'_> {
 
     /// One statement: its tokens without the semicolon, which ends at `end`.
     fn statement(&mut self, file: &mut File<'_>, tokens: &[Tok], end: usize, table: Option<Table>) {
+        let edits_before = file.edits.len();
+        if matches!(table, None | Some(Table::Gdef)) {
+            self.glyph_ranges(file, tokens);
+        }
+        let ranges = file.edits.len();
+        self.dispatch(file, tokens, end, table);
+        // A range rewrite inside text another rewrite replaced is dropped; fea-rs reports the range.
+        if file.edits.len() > ranges && ranges > edits_before {
+            let mut all = file.edits.split_off(edits_before);
+            all.sort_by_key(|e| (e.range.start, e.range.end));
+            let mut kept: Vec<Edit> = Vec::with_capacity(all.len());
+            for edit in all {
+                match kept.last() {
+                    Some(last) if edit.range.start < last.range.end => {
+                        if edit.range.end - edit.range.start >= last.range.end - last.range.start {
+                            kept.pop();
+                            kept.push(edit);
+                        }
+                    }
+                    _ => kept.push(edit),
+                }
+            }
+            file.edits.extend(kept);
+        }
+    }
+
+    fn dispatch(&mut self, file: &mut File<'_>, tokens: &[Tok], end: usize, table: Option<Table>) {
         let Some((first, rest)) = tokens.split_first() else { return };
         let keyword = word(file.text, *first);
         let span = first.start..end;
@@ -671,9 +746,119 @@ impl Lifter<'_> {
                 }
             }
             ("except", None) => self.except(file, *first, rest, span),
+            ("pos" | "position", None) if self.bare_value_record(file, rest) => {}
+            ("nameid", Some(Table::Name)) if self.reserved_name_id(file, rest, span.clone()) => self.remove(file, span),
             _ if !self.locations.is_empty() => self.expand_locations(file, tokens),
             _ => {}
         }
+    }
+
+    /// A quoted tag in the position of a bare one (`feature "liga" { … } "liga";`, older feature
+    /// files): the quotes become spaces. `true` when `tok` was one.
+    fn quoted_tag(&mut self, file: &mut File<'_>, statement: &[Tok], label: bool, tok: Tok) -> bool {
+        let text = file.text;
+        let first = statement.first().map_or("", |t| word(text, *t));
+        let place = label
+            || match first {
+                "feature" | "script" | "language" => statement.len() == 1,
+                "languagesystem" => statement.len() <= 2,
+                _ => false,
+            };
+        let inner = tok.start.checked_add(1).and_then(|s| text.get(s..tok.end.saturating_sub(1))).unwrap_or("");
+        let bare = inner.trim_end_matches(' ');
+        let fits = tok.end > tok.start + 1 && text.as_bytes().get(tok.end - 1) == Some(&b'"') && inner.len() <= 4;
+        if !place || !fits || bare.is_empty() || !bare.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return false;
+        }
+        file.edits.push(Edit { range: tok.start..tok.end, with: format!(" {inner} ") });
+        self.warn(
+            file.path,
+            tok.start..tok.end,
+            format!(
+                "the quoted tag {} is read as the tag `{bare}`; older feature files quote tags, current ones do not",
+                text.get(tok.start..tok.end).unwrap_or("")
+            ),
+        );
+        true
+    }
+
+    /// `pos <glyph or class> 80 0 -160 0;` (files before version 1.2) as `pos … <80 0 -160 0>;`.
+    fn bare_value_record(&mut self, file: &mut File<'_>, rest: &[Tok]) -> bool {
+        let text = file.text;
+        let Some(split) = rest.len().checked_sub(4).filter(|n| *n >= 1) else { return false };
+        let (target, numbers) = rest.split_at(split);
+        let number = |t: &Tok| t.kind == Kind::Word && word(text, *t).parse::<i32>().is_ok();
+        if !numbers.iter().all(number) {
+            return false;
+        }
+        let glyph = match target {
+            [one] => one.kind == Kind::Word,
+            [open, .., close] => open.is(b'[') && close.is(b']') && !target.iter().any(|t| t.is(b'\'')),
+            [] => false,
+        };
+        let (Some(from), Some(to)) = (numbers.first(), numbers.last()) else { return false };
+        if !glyph {
+            return false;
+        }
+        let record = text.get(from.start..to.end).unwrap_or("");
+        file.edits.push(Edit { range: from.start..to.end, with: format!("<{record}>") });
+        self.warn(file.path, from.start..to.end, "a value record without angle brackets is read as `<…>`; older feature files write it so");
+        true
+    }
+
+    /// `nameid 1 …;` to `nameid 6 …;` name what the font compiler sets, and are dropped with a
+    /// warning. `true` when this one is.
+    fn reserved_name_id(&mut self, file: &mut File<'_>, rest: &[Tok], span: Range<usize>) -> bool {
+        let Some(id) = rest.first().and_then(|t| word(file.text, *t).parse::<u32>().ok()).filter(|id| (1..=6).contains(id)) else { return false };
+        self.warn(file.path, span, format!("name ID {id} is set by the font compiler; the record is dropped"));
+        true
+    }
+
+    /// A glyph range in a class (`[a.sc-c.sc]`) with members missing from the font: the range
+    /// becomes the members that exist, as the feature file specification leaves the rest out.
+    fn glyph_ranges(&mut self, file: &mut File<'_>, tokens: &[Tok]) {
+        let text = file.text;
+        let mut depth = 0usize;
+        for tok in tokens {
+            match tok.kind {
+                Kind::Punct(b'[') => depth += 1,
+                Kind::Punct(b']') => depth = depth.saturating_sub(1),
+                Kind::Word if depth > 0 => {
+                    let name = word(text, *tok);
+                    if !name.contains('-') || name.starts_with(['\\', '@']) || self.order.id(name).is_some() {
+                        continue;
+                    }
+                    let Some(members) = self.range_members(name) else { continue };
+                    if members.iter().all(|(_, present)| *present) {
+                        continue;
+                    }
+                    let kept: Vec<&str> = members.iter().filter(|(_, present)| *present).map(|(m, _)| m.as_str()).collect();
+                    let missing = members.len() - kept.len();
+                    file.edits.push(Edit { range: tok.start..tok.end, with: kept.join(" ") });
+                    self.warn(file.path, tok.start..tok.end, format!("the range {name} leaves out {missing} glyph(s) the font does not have"));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The names a range stands for, each with whether the font has it; `None` when `name` is not
+    /// a letter or numeric range, or is too long.
+    fn range_members(&self, name: &str) -> Option<Vec<(String, bool)>> {
+        // The first hyphen that gives two ends of one shape.
+        name.match_indices('-').find_map(|(at, _)| {
+            let (from, to) = (name.get(..at)?, name.get(at + 1..)?);
+            let names = expand(from, to)?;
+            Some(
+                names
+                    .into_iter()
+                    .map(|n| {
+                        let present = self.order.id(&n).is_some();
+                        (n, present)
+                    })
+                    .collect(),
+            )
+        })
     }
 
     /// A field of `hhea`, `vhea` or `OS/2` given as a variable value: `keyword (…)`.
@@ -1116,7 +1301,7 @@ mod tests {
 
     fn lifted(code: &str) -> Lifted {
         let files: Loaded = Arc::new(BTreeMap::from([("f.fea".to_string(), Arc::from(code))]));
-        lift(&files, &Limits::default()).unwrap_or_else(|d| panic!("{d:?}"))
+        lift(&files, &GlyphOrder::default(), &Limits::default()).unwrap_or_else(|d| panic!("{d:?}"))
     }
 
     #[test]
@@ -1166,10 +1351,10 @@ mod tests {
             "\"x rsub",
         ] {
             let files: Loaded = Arc::new(BTreeMap::from([("f.fea".to_string(), Arc::from(code))]));
-            let _ = lift(&files, &Limits::default());
+            let _ = lift(&files, &GlyphOrder::default(), &Limits::default());
         }
         let many = "anon a { } ".repeat(50_000);
         let files: Loaded = Arc::new(BTreeMap::from([("f.fea".to_string(), Arc::from(many.as_str()))]));
-        assert!(lift(&files, &Limits::default()).is_ok());
+        assert!(lift(&files, &GlyphOrder::default(), &Limits::default()).is_ok());
     }
 }
