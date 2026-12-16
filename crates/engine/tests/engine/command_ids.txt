@@ -105,6 +105,7 @@ kerning.groupsEditor
 kerning.reviewRows
 file.exportMetrics
 file.importMetrics
+metrics.importKerning
 font.info.get
 font.info.set
 font.listGlyphs
@@ -476,7 +477,9 @@ font.master.setAxisLocation
 font.instance.setAxisLocation
 font.instance.placement
 glyph.shapeOrderView
+menus.dynamicRows
 commands.availability
+fontView.glyphMenu
 layers.setIntermediate
 layers.addIntermediate
 layers.clearIntermediate

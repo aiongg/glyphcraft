@@ -141,7 +141,7 @@ fn instantiate_at_a_location_matches_the_interpolation_of_the_masters() {
     // `drop` pins the axis at its default; a value beyond the range is clamped to the end.
     run(&mut s, "font.instantiate", json!({"input": input, "location": {"wght": "drop"}, "output": dir.join("dropped.ttf")}));
     assert_eq!(ink(&std::fs::read(dir.join("dropped.ttf")).unwrap(), None), (200.0, 300.0));
-    let r = run(&mut s, "font.instantiate", json!({"input": input, "location": {"wght": 900}, "output": dir.join("clamped.ttf")}));
+    run(&mut s, "font.instantiate", json!({"input": input, "location": {"wght": 900}, "output": dir.join("clamped.ttf")}));
     // (The result echoes the location asked for; the font is what is clamped.)
     assert_eq!(ink(&std::fs::read(dir.join("clamped.ttf")).unwrap(), None), (300.0, 400.0));
 

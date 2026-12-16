@@ -259,7 +259,7 @@ fn the_copied_pre_filter_text_is_what_export_reads() {
 
     // What the export reads from the PreFilter parameter holding the copied text.
     s.edit("parameter", |font| {
-        Arc::make_mut(&mut font.info).params.0.push(Param::new("PreFilter", PValue::String(format!("{text}include:A"))));
+        Arc::make_mut(&mut font.info).params.0.push(Param::new("PreFilter", PValue::String(format!("{text}include:A").into())));
         Ok(())
     })
     .unwrap();
