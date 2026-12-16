@@ -5,15 +5,19 @@
 //! The rules are the compiler's own ([`crate::info`], [`crate::var::names`], [`crate::var::fvar`],
 //! [`crate::var::stat`]); this module runs them on a font without the glyphs they do not read. Only
 //! the glyphs that text tokens name, and the glyphs their components use, are kept and interpolated.
-//! The names that feature code, colour palettes and autohinting add to the `name` table need a whole
-//! build and are not here, and a token that reads a glyph reads it before Filter and PreFilter run.
+//! The names that feature code (`featureNames`, `cvParameters`, `sizemenuname`, a `name` table block)
+//! and colour palettes (CPAL labels) add are here too: the feature code is compiled against the
+//! glyph names alone, with the compiler's own name ID rules ([`crate::build::merge_code_names`],
+//! [`crate::build::cpal_with_labels`]). The names a TrueType autohinting run appends to the version
+//! string are not, and a token that reads a glyph reads it before Filter and PreFilter run.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_color::export::{Switches, has_color_layers};
 use glyphcraft_fontinfo::tokens::{TokenContext, expand, has_tokens, keys};
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Font, GlyphTable, Params, Properties, PropertyValue, Resolved, Shape, Target};
+use glyphcraft_model::{Font, GlyphTable, Params, Properties, PropertyValue, Resolved, ResolvedGlyph, Shape, Target};
 
 use crate::info::{self, Info};
 use crate::var::stat::StatInput;
@@ -90,6 +94,66 @@ impl<'a> ExportedNames<'a> {
         Self { font, reduced }
     }
 
+    /// The `name` table block the feature code of `source` writes, when its code can write one. The code is
+    /// compiled against the names of the exported glyphs, with no kerning or mark positioning added.
+    fn code_names(&self, source: &Font, resolved: &Resolved, style: &str, options: &Options, warnings: &mut Vec<String>) -> Option<Vec<u8>> {
+        if options.skip_features {
+            return None;
+        }
+        let writes_names = source
+            .features
+            .prefixes
+            .iter()
+            .chain(&source.features.classes)
+            .chain(&source.features.features)
+            .any(|s| !s.disabled && NAME_WRITERS.iter().any(|w| s.code.contains(w)));
+        if !writes_names {
+            return None;
+        }
+        let order: Vec<ResolvedGlyph> = glyphcraft_model::glyph_order(self.font)
+            .into_iter()
+            .filter_map(|i| self.font.glyphs.as_arcs().get(i))
+            .filter(|g| g.export)
+            .take(MAX_CODE_GLYPHS)
+            .map(|g| ResolvedGlyph {
+                name: g.name.clone(),
+                unicodes: Vec::new(),
+                export: true,
+                production_name: None,
+                category: None,
+                sub_category: None,
+                width: 0.0,
+                vert_width: None,
+                vert_origin: None,
+                contours: Vec::new(),
+                components: Vec::new(),
+                anchors: Vec::new(),
+            })
+            .collect();
+        let data = crate::compile_glyph_data(options);
+        let edits = crate::export_params::ExportEdits::default();
+        let input = crate::layout::LayoutInput {
+            font: Some(source),
+            data: data.as_deref(),
+            resolved,
+            order: &order,
+            edits: &edits,
+            first_name_id: info::first_free_name_id(resolved, style),
+            include_dir: options.feature_dir.as_deref(),
+            include_check: options.include_check.as_ref(),
+            variable: None,
+            feature_axes: options.feature_axes.as_ref(),
+        };
+        let layout_options = crate::layout::LayoutOptions { regenerate_automatic: false, gpos: false, implicit: false, ..Default::default() };
+        match crate::layout::build(&input, &layout_options, &mut Vec::new()) {
+            Ok(tables) => tables.compiled.name,
+            Err(e) => {
+                warnings.push(format!("the names the feature code writes were left out: {e}"));
+                None
+            }
+        }
+    }
+
     /// What [`crate::compile`] writes for the static instance at `index`.
     pub fn static_instance(&self, index: usize, options: &Options) -> Result<ExportedStatic, CompileError> {
         let target = Target::Instance(index);
@@ -103,8 +167,14 @@ impl<'a> ExportedNames<'a> {
         let mut named = resolved.clone();
         info::expand_tokens(Some(&source), &mut named, &mut warnings);
         let mut info = info::derive(&named, &options.style_name, &mut warnings);
+        let code = self.code_names(&source, &named, &options.style_name, options, &mut warnings);
+        crate::build::merge_code_names(&mut info.names, code.as_deref(), &[], &mut warnings);
         if options.version_stamp {
             info::stamp_version(&mut info, &named);
+        }
+        if has_color_layers(self.font) {
+            let plan = crate::color::plan(Some(self.font), &resolved, options);
+            palette_names(plan, &mut info, &mut warnings);
         }
         let tokens = token_problems(&source, &resolved.master, Some(index));
         Ok(ExportedStatic { resolved, source, info, tokens, warnings })
@@ -126,8 +196,14 @@ impl<'a> ExportedNames<'a> {
         info::expand_tokens(Some(font), &mut resolved, &mut warnings);
         let mut info = info::derive(&resolved, &names.style, &mut warnings);
         info::add_names(&mut info, &tables.names);
+        let code = self.code_names(font, &resolved, &names.style, options, &mut warnings);
+        crate::build::merge_code_names(&mut info.names, code.as_deref(), &tables.names, &mut warnings);
         if options.version_stamp {
             info::stamp_version(&mut info, &resolved);
+        }
+        if has_color_layers(self.font) {
+            let switches = Switches { cbdt: options.cbdt, ..Switches::from_params(&resolved.params) };
+            palette_names(crate::color::variable_plan(Some(self.font), &resolved.master, &switches, &[]), &mut info, &mut warnings);
         }
         Ok(ExportedVariable {
             info,
@@ -138,6 +214,21 @@ impl<'a> ExportedNames<'a> {
             tokens: token_problems(font, &resolved.master, None),
             warnings,
         })
+    }
+}
+
+/// Most glyph names the feature code is compiled against.
+const MAX_CODE_GLYPHS: usize = 200_000;
+
+/// What in feature code writes a name: its blocks and what an `include` may bring in.
+const NAME_WRITERS: [&str; 5] = ["featureNames", "cvParameters", "sizemenuname", "nameid", "include"];
+
+/// Adds the labels of the palettes `plan` writes to `CPAL`, with the compiler's name IDs.
+fn palette_names(plan: glyphcraft_color::export::ExportPlan, info: &mut Info, warnings: &mut Vec<String>) {
+    let Some(cpal) = plan.cpal else { return };
+    let pending = crate::color::PendingCpal { plan: cpal, added: Vec::new() };
+    if let Err(e) = crate::build::cpal_with_labels(&pending, &mut info.names, warnings) {
+        warnings.push(format!("the palette names were left out: {e}"));
     }
 }
 
@@ -311,5 +402,40 @@ mod tests {
             rows,
             [(TextScope::Instance, "descriptions", vec!["no such".to_string()]), (TextScope::Font, "designers", vec!["nothing".to_string()])]
         );
+    }
+
+    /// Stylistic set 1 is named by feature code and a dark palette by its label; both take name IDs from the
+    /// compiler's own rules, in a static and in a variable build.
+    #[test]
+    fn feature_code_and_palette_names_are_in_the_answer() {
+        use glyphcraft_color::layers::with_kind;
+        use glyphcraft_color::palette::{COLOR_PALETTES_PARAM, store_dark};
+        use glyphcraft_color::{ColorLayerKind, Palettes, Rgba};
+        use glyphcraft_model::{Layer, LayerAttrs, PaletteEntry, Snippet};
+
+        let mut f = font();
+        f.add_glyph("A.ss01", Vec::new(), 600.0).unwrap();
+        let palettes = Palettes::new(vec![vec![Rgba::new(1, 2, 3, 255)], vec![Rgba::new(250, 250, 250, 255)]]).unwrap();
+        Arc::make_mut(&mut f.info).params.set(COLOR_PALETTES_PARAM, store_dark(None, &palettes, "Night"));
+        let mut layer = Layer::new("m01", 600.0);
+        layer.id = "A-1".into();
+        layer.info.attrs = with_kind(&LayerAttrs::default(), Some(ColorLayerKind::Palette(PaletteEntry::Index(0))));
+        layer.shapes.push(Shape::Path(Path::rect(50.0, 0.0, 450.0, 700.0)));
+        f.glyph_mut("A").unwrap().layers.push(layer);
+        let code = "featureNames { name \"Alternate A\"; name 1 0 0 \"Alt A (Mac)\"; };\nsub A by A.ss01;".to_string();
+        Arc::make_mut(&mut f.features).features.push(Snippet { name: "ss01".into(), code, ..Default::default() });
+
+        let options = Options { version_stamp: true, ..Options::default() };
+        let names = ExportedNames::new(&f);
+        let out = names.static_instance(0, &options).unwrap();
+        let built = compile(&f, &Target::Instance(0), Flavour::TrueType, &options).unwrap();
+        let mut given: Vec<_> = out.info.names.iter().map(|r| (r.platform, r.encoding, r.language, r.id, r.text.clone())).collect();
+        given.sort();
+        let compiled = records(&built.bytes);
+        assert_eq!(given, compiled);
+        let set = compiled.iter().find(|r| r.4 == "Alternate A").map(|r| r.3).unwrap();
+        let label = compiled.iter().find(|r| r.4 == "Night").map(|r| r.3).unwrap();
+        assert!(set >= 256 && label >= 256 && set != label, "{compiled:?}");
+        assert_eq!(compiled.iter().filter(|r| r.3 == set).count(), 2, "the Mac record shares the ID");
     }
 }
