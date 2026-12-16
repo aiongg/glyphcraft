@@ -33,6 +33,7 @@ mod autospace;
 mod autotrace;
 mod axes;
 mod background_layers;
+mod batch_cancel;
 mod bitmap_edit;
 mod bitmap_open;
 mod bitmap_strikes;

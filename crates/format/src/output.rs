@@ -256,6 +256,7 @@ pub(crate) fn note_written(path: &Path) {
 
 /// With [`set_no_clobber`], refuses a `path` that exists and that this process did not write.
 pub fn check_clobber(path: &Path) -> Result<(), FormatError> {
+    crate::rollback::note(path);
     if !NO_CLOBBER.load(Ordering::Relaxed) || std::fs::symlink_metadata(path).is_err() || state().own.contains(&key(path)) {
         return Ok(());
     }
