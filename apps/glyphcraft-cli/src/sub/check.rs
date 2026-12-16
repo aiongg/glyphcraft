@@ -33,6 +33,7 @@ const USAGE: &str = "\
   glyphcraft-cli check family DIR|FONT... [--tolerance N] [--menu-names] [--metrics] [--panose] [--layout] [--single LIST] [--family LIST] [--no-hints] [-l PATH]
       [--expect-url URL] [--expect-vendor ID]
   glyphcraft-cli check interpolation INPUT... [--glyphs LIST] [--tolerance F] [--kinkiness F] [--show-all] [--ignore-missing] [--master NAME]... [--report PATH]
+      [--pdf PATH] [--html PATH]
 ";
 
 /// Options every form shares: output, report and exit status.
@@ -155,6 +156,13 @@ const INTERPOLATION: &[OptSpec] = &{
         OptSpec::list("master", "NAME", "", "restrict the test to these masters; repeatable").repeat(),
         OptSpec::list("name", "NAME", "", "the same as --master").repeat(),
         OptSpec::value("output", "PATH", "", "the same as --report"),
+        OptSpec::value(
+            "pdf",
+            "PATH",
+            "",
+            "also draw each glyph with problems on a page of a PDF report: both masters and their halfway interpolation",
+        ),
+        OptSpec::value("html", "PATH", "", "the same illustrated report as one HTML page"),
         c[0],
         c[1],
         c[2],
@@ -694,6 +702,17 @@ fn interpolation(argv: &[String]) -> Outcome {
             q.insert(key.into(), json!(true));
         }
     }
-    let doc = exec(&mut s, "audit.checkInterpolation", &Value::Object(q))?;
+    let drawn: Vec<(&str, String)> =
+        ["pdf", "html"].into_iter().filter_map(|k| p.value(k).filter(|v| !v.is_empty()).map(|v| (k, v.to_string()))).collect();
+    if drawn.is_empty() {
+        let doc = exec(&mut s, "audit.checkInterpolation", &Value::Object(q))?;
+        return finish(&mut s, doc, &mut o);
+    }
+    // The illustrated report runs the same check and returns its findings.
+    for (k, v) in drawn {
+        q.insert(k.into(), json!(v));
+    }
+    let mut drawn = exec(&mut s, "audit.interpolationReport", &Value::Object(q))?;
+    let doc = drawn.get_mut("report").map(Value::take).unwrap_or(Value::Null);
     finish(&mut s, doc, &mut o)
 }

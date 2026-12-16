@@ -20,6 +20,9 @@
 //! - `html`: the browser specimen with the font embedded (WOFF2 when the input is WOFF2), sample
 //!   text, waterfall, character set, feature switches and axis stops; it carries no script.
 //!
+//! - `interp_report`: the illustrated interpolation report ([`write_interpolation_report`]), one
+//!   page per glyph with the compared layers and their halfway interpolation.
+//!
 //! [`select_glyphs`] turns a selection with ranges, exclusions and a sort order into the glyph
 //! names [`ProofOptions::glyphs`] takes; [`grid_size_for`] turns a glyphs-per-page count into a
 //! glyph size.
@@ -31,6 +34,7 @@
 mod font;
 mod helvetica;
 mod html;
+mod interp_report;
 mod kern;
 mod layouts;
 mod page;
@@ -40,6 +44,7 @@ mod svg;
 mod text;
 mod vector;
 
+pub use interp_report::{InterpolationReport, MAX_REPORT_DRAWINGS, MAX_REPORT_PROBLEMS, ReportDrawing, ReportGlyph, write_interpolation_report};
 pub use layouts::{ELEMENTS, MAX_SET_FONTS, Metrics, SETTINGS, Setting, SettingValue};
 pub use page::grid_size_for;
 pub use select::{GlyphSort, Selection, known_glyphs, select_glyphs, select_glyphs_lenient};

@@ -175,7 +175,7 @@ fn point([x, y]: [f64; 2]) -> [f64; 2] {
 
 /// The writers' outline of `segments`: coordinates as `f32`, a value that is not finite or lies
 /// beyond the limit dropped to 0, and the bounds of every point, control points included.
-fn outline(segments: &[Segment]) -> Outline {
+pub(crate) fn outline(segments: &[Segment]) -> Outline {
     let mut bounds: Option<[f64; 4]> = None;
     let mut at = |[x, y]: [f64; 2]| -> (f32, f32) {
         let (x, y) = (unit(x), unit(y));
