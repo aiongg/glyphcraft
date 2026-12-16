@@ -79,7 +79,8 @@ pub(super) fn instantiate(p: &Params<'_>, input: &Path, req: &OutputRequest) -> 
     let mut font = read_source(input)?;
     super::source::refuse_without_axes(p, &font)?;
     let ds = Designspace::new(&font).map_err(|e| p.bad(e.to_string()))?;
-    let jobs = jobs(p, &mut font, &ds, p.bool_or("clamp", true)?)?;
+    let mut notes = Vec::new();
+    let jobs = jobs(p, &mut font, &ds, p.bool_or("clamp", true)?, &mut notes)?;
     if jobs.len() > 1 && req.output.is_some() {
         return Err(p.bad("`output` names one file, and this run builds several instances: give `outputDir`"));
     }
@@ -107,7 +108,7 @@ pub(super) fn instantiate(p: &Params<'_>, input: &Path, req: &OutputRequest) -> 
             return Err(e);
         }
     };
-    Ok(json!({ "results": results, "warnings": [] }))
+    Ok(json!({ "results": results, "warnings": notes }))
 }
 
 /// The folder relative paths of a source are resolved against.

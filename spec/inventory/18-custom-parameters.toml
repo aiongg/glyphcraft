@@ -1067,6 +1067,13 @@ effect = "interpolation"
 summary = "When set, instances positioned outside the design space are ignored (the source's example is subsetting the design space)."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
+notes = "crates/interp/src/instance.rs out_of_bounds / without_out_of_bounds: with two or more masters, an instance beyond the masters (instances_beyond_masters, the test that marks an instance extrapolated) is left out where an export chooses the instances itself: font.compile, file.export and the project and profile exports (skipped, with the reason), file.generateInstances and font.instantiate from a source (a warning), color.describeExport, and the feature check targets. problems.rs then reports no instance-extrapolated."
+guesses = [
+    "\"Outside the design space\" means beyond the masters' span on some axis, the same test that marks an instance extrapolated.",
+    "An instance the request names explicitly (instances: [name], indices) is still built; only instances the export chooses itself are left out.",
+    "A font with one master leaves nothing out: its design space is a single point, and its instances are built from that master.",
+]
+observe = ["Set Ignore out of bounds instances on a two-master font with one instance beyond the heavier master, export static fonts, and check that instance's file is missing."]
 
 [[parameter]]
 name = "Ignore Vertical Hints"
