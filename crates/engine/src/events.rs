@@ -60,17 +60,21 @@ pub struct EventLog {
 
 /// What [`EventLog::after`] returns: the entries, oldest first, the newest sequence number, and whether entries
 /// after the asked-for one already left the ring.
+///
+/// `more` is true when a [`ListQuery`]'s `limit` cut the page; `last` is then the last returned entry's number, so
+/// passing it as the next `since` reads on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EventPage {
     pub events: Vec<Value>,
     pub last: u64,
     pub dropped: bool,
+    pub more: bool,
 }
 
 impl EventPage {
-    /// The page as the reply of `events.list`: `{events, last, dropped}`.
+    /// The page as the reply of `events.list`: `{events, last, dropped, more}`.
     pub fn to_json(&self) -> Value {
-        json!({"events": self.events, "last": self.last, "dropped": self.dropped})
+        json!({"events": self.events, "last": self.last, "dropped": self.dropped, "more": self.more})
     }
 }
 
@@ -144,7 +148,13 @@ impl EventLog {
                 Value::Object(map)
             })
             .collect();
-        EventPage { events, last: self.last, dropped }
+        EventPage { events, last: self.last, dropped, more: false }
+    }
+
+    /// The entries `query` asks for: [`EventLog::after`] its `since`, filtered and cut at its `limit`.
+    pub fn after_filtered(&self, query: &ListQuery) -> EventPage {
+        let page = self.after(query.since);
+        query.page(page.events, page.last, page.dropped)
     }
 
     /// The newest sequence number; 0 before the first entry.
@@ -184,6 +194,102 @@ pub fn since_param(params: &Value) -> Result<u64> {
         None | Some(Value::Null) => Ok(0),
         Some(v) => v.as_u64().ok_or_else(|| bad("`since` is a sequence number (a whole number from 0)")),
     }
+}
+
+/// Most kinds one `events.list` request may name.
+pub const MAX_QUERY_KINDS: usize = 32;
+
+/// What an `events.list` request asks for: the entries after `since`, of the `kinds` named (every kind when empty),
+/// about `document` (every entry when `None`), at most `limit` of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListQuery {
+    pub since: u64,
+    pub kinds: Vec<String>,
+    pub document: Option<u64>,
+    pub limit: usize,
+}
+
+impl Default for ListQuery {
+    fn default() -> Self {
+        Self { since: 0, kinds: Vec::new(), document: None, limit: EVENT_RING }
+    }
+}
+
+impl ListQuery {
+    /// Every entry after `since`.
+    pub fn since(since: u64) -> Self {
+        Self { since, ..Self::default() }
+    }
+
+    /// Whether `event`, as `events.list` gives it, is after `since` and passes the kind and document filters. An
+    /// entry is about a document when its `document` is that id, or one of its `documents` (a command that changed
+    /// several) is.
+    pub fn matches(&self, event: &Value) -> bool {
+        let id_of = |v: &Value| v.get("document").and_then(Value::as_u64);
+        let after = event.get("seq").and_then(Value::as_u64).is_some_and(|seq| seq > self.since);
+        let kind = self.kinds.is_empty() || event.get("kind").and_then(Value::as_str).is_some_and(|k| self.kinds.iter().any(|w| w == k));
+        let document = match self.document {
+            None => true,
+            Some(id) => {
+                id_of(event) == Some(id)
+                    || event.get("documents").and_then(Value::as_array).is_some_and(|list| list.iter().any(|d| id_of(d) == Some(id)))
+            }
+        };
+        after && kind && document
+    }
+
+    /// The page made of the matching `events` (oldest first) up to `limit`; `last` and `dropped` are the ring's.
+    pub fn page(&self, events: Vec<Value>, last: u64, dropped: bool) -> EventPage {
+        let mut kept = Vec::new();
+        let mut more = false;
+        for event in events.into_iter().filter(|e| self.matches(e)) {
+            if kept.len() >= self.limit {
+                more = true;
+                break;
+            }
+            kept.push(event);
+        }
+        let last = if more { kept.last().and_then(|e| e.get("seq")).and_then(Value::as_u64).unwrap_or(last) } else { last };
+        EventPage { events: kept, last, dropped, more }
+    }
+
+    /// Filters a reply of an `events.list` that reads only `since` (`{events, last, dropped}`, the window's): the
+    /// reply as this query would have given it. A reply of another shape is returned as it is.
+    pub fn filter_reply(&self, reply: Value) -> Value {
+        let Some(Value::Array(events)) = reply.get("events") else { return reply };
+        let last = reply.get("last").and_then(Value::as_u64).unwrap_or(0);
+        let dropped = reply.get("dropped").and_then(Value::as_bool).unwrap_or(false);
+        self.page(events.clone(), last, dropped).to_json()
+    }
+}
+
+/// The parameters of an `events.list` request: `{since?, kinds?: [kind], document?: id, limit?: 1..1000}`.
+pub fn list_query(params: &Value) -> Result<ListQuery> {
+    let bad = |why: String| EngineError::BadParams { command: "events.list".into(), message: why };
+    let since = since_param(params)?;
+    let Value::Object(map) = params else { return Ok(ListQuery::since(since)) };
+    let kinds = match map.get("kinds") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(list)) if list.len() <= MAX_QUERY_KINDS => list
+            .iter()
+            .map(|k| k.as_str().map(|k| clip(k).to_string()).ok_or_else(|| bad("`kinds` is a list of event kinds (texts)".into())))
+            .collect::<Result<Vec<_>>>()?,
+        Some(Value::Array(_)) => return Err(bad(format!("`kinds` names at most {MAX_QUERY_KINDS} kinds"))),
+        Some(_) => return Err(bad("`kinds` is a list of event kinds (texts)".into())),
+    };
+    let document = match map.get("document") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_u64().ok_or_else(|| bad("`document` is a document id (a whole number)".into()))?),
+    };
+    let limit = match map.get("limit") {
+        None | Some(Value::Null) => EVENT_RING,
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| (1..=EVENT_RING).contains(n))
+            .ok_or_else(|| bad(format!("`limit` is a whole number from 1 to {EVENT_RING}")))?,
+    };
+    Ok(ListQuery { since, kinds, document, limit })
 }
 
 #[cfg(test)]

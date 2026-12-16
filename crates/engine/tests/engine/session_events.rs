@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::events::{EVENT_RING, MAX_EVENT_TEXT, since_param};
+use glyphcraft_engine::events::{EVENT_RING, ListQuery, MAX_EVENT_TEXT, list_query, since_param};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -207,4 +207,63 @@ fn a_change_to_many_glyphs_lists_the_first_thousand() {
     assert_eq!(listed[0], "g0000");
     assert_eq!(changes["glyphsTruncated"], true);
     assert!(changes.get("glyphOrder").is_none());
+}
+
+#[test]
+fn events_list_filters_by_kind_and_document_and_pages_with_a_limit() {
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({"familyName": "One"}));
+    let first = s.doc().unwrap().id;
+    run(&mut s, "file.new", json!({"familyName": "Two"}));
+    let second = s.doc().unwrap().id;
+    run(&mut s, "glyph.newGlyph", json!({"name": "two"}));
+    // command, document, command, document, command
+    assert_eq!(s.events(0).events.len(), 5);
+
+    let documents = s.events_filtered(&list_query(&json!({"kinds": ["document"]})).unwrap());
+    assert_eq!(documents.events.len(), 2);
+    assert!(documents.events.iter().all(|e| e["kind"] == "document"));
+    assert!(!documents.more);
+
+    let of_first = s.events_filtered(&list_query(&json!({"document": first})).unwrap());
+    assert_eq!(summary(&of_first.events), ["command file.new true", "document opened Untitled"]);
+    let of_second = s.events_filtered(&list_query(&json!({"document": second, "kinds": ["command"]})).unwrap());
+    assert_eq!(summary(&of_second.events), ["command file.new true", "command glyph.newGlyph true"]);
+
+    let mut since = 0;
+    let mut pages = Vec::new();
+    loop {
+        let page = s.events_filtered(&list_query(&json!({"since": since, "limit": 2})).unwrap());
+        pages.push(page.events.len());
+        since = page.last;
+        if !page.more {
+            break;
+        }
+    }
+    assert_eq!(pages, [2, 2, 1], "limit 2 pages through the five events");
+    assert_eq!(since, s.events(0).last);
+
+    for bad in [json!({"limit": 0}), json!({"limit": EVENT_RING + 1}), json!({"kinds": "command"}), json!({"kinds": [1]}), json!({"document": "x"})] {
+        assert!(list_query(&bad).is_err(), "{bad}");
+    }
+    assert_eq!(list_query(&Value::Null).unwrap(), ListQuery::default());
+}
+
+#[test]
+fn a_reply_that_reads_only_since_is_filtered_as_the_query_asks() {
+    let reply = json!({"events": [
+        {"seq": 4, "kind": "dialog", "action": "opened", "dialog": "x"},
+        {"seq": 5, "kind": "command", "command": "a", "document": 1},
+        {"seq": 6, "kind": "command", "command": "b", "documents": [{"document": 2}, {"document": 3}]},
+        {"seq": 7, "kind": "command", "command": "c", "document": 3},
+    ], "last": 7, "dropped": false});
+    let q = list_query(&json!({"kinds": ["command"], "document": 3, "limit": 1})).unwrap();
+    let page = q.filter_reply(reply.clone());
+    assert_eq!(page["events"].as_array().unwrap().len(), 1);
+    assert_eq!(page["events"][0]["command"], "b", "one of several documents counts");
+    assert_eq!((page["last"].as_u64(), page["more"].as_bool()), (Some(6), Some(true)));
+    let next = ListQuery { since: 6, ..q }.filter_reply(reply);
+    assert_eq!(next["events"][0]["command"], "c");
+    assert_eq!((next["last"].as_u64(), next["more"].as_bool()), (Some(7), Some(false)));
+    assert_eq!(ListQuery::default().filter_reply(json!({"error": "x"})), json!({"error": "x"}));
 }
