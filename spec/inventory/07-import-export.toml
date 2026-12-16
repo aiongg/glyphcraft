@@ -795,6 +795,12 @@ milestone = "M1"
 summary = "Compiled fonts that can be opened: OpenType with CFF outlines (.otf), OpenType with TrueType outlines (.ttf), TrueType-flavoured OpenType collections (.ttc) and Type 1 binary fonts (.pfb). How a collection's member fonts are presented is not stated."
 ref = "Import & Export › Opening Font Files"
 status = "handbook"
+notes = "GlyphCraft also opens WOFF, WOFF2, bare CFF and Type 1 text fonts. A static or variable font's `name` table comes back as font properties (copyright, trademark, manufacturer, designer, description, license, sample text and compatible full name per language; the URLs, version string, PostScript name and unique ID as plain values), so the same names are written on export."
+guesses = [
+  "A name string longer than 8,000 characters is cut there, the compiler's own limit, and at most 1,000 name records are read, with a warning.",
+  "A version string, PostScript name or unique ID equal to what the export would make from the version, family, style and vendor is not stored, so a later rename still updates it; a `;GlyphCraft x.y` stamp on the version string is not part of the comparison.",
+  "A Windows record in a language with no OpenType language tag and a Macintosh record in a language other than English are not read; a Macintosh or Unicode-platform record gives the default value only when Windows has no English one.",
+]
 
 [[behavior]]
 id = "open.compiledIsLossy"
@@ -803,7 +809,7 @@ milestone = "M1"
 summary = "Opening a compiled font is a reconstruction, not a faithful load: some hinting data and some OpenType tables are dropped, so re-exporting never reproduces the original binary. Sources are the preferred starting point."
 ref = "Import & Export › Opening Font Files"
 status = "handbook"
-notes = "GlyphCraft: what opening a file left out (tables of a compiled font that are not read, parts of a source that were skipped) is in file.open's warnings; the window keeps them per document, counts them in the bar over it and lists them with Show Warnings… (file.openReport)."
+notes = "GlyphCraft: what opening a file left out (tables of a compiled font that are not read, parts of a source that were skipped, name strings that were cut or had no language tag) is in file.open's warnings; the window keeps them per document, counts them in the bar over it and lists them with Show Warnings… (file.openReport)."
 
 [[behavior]]
 id = "open.compiledIsViewOnly"
