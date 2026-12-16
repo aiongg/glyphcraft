@@ -33,6 +33,12 @@
 //! glyph's advance, device tables, other lookup flags, kerning read only in part), the document's
 //! kerning is cleared and the `kern` feature stays code, so export does not kern twice.
 //!
+//! Mark attachment is not written as code when anchors give it back ([`crate::anchors`]): the
+//! mark-to-base, mark-to-ligature, mark-to-mark and cursive lookups the anchors reproduce, and no
+//! other feature or contextual rule uses, are left out, so the mark writer regenerates them at
+//! export; a mark feature that keeps other lookups gets an `# Automatic Code` line where the
+//! first left-out lookup was.
+//!
 //! Whatever has no feature syntax is written as a `# not written:` comment and listed among the
 //! warnings. Glyph names feature syntax cannot hold, and glyph ids past the font's glyphs, leave
 //! every entry disabled, with a warning, so the font still exports. The kerning read then stays,
@@ -102,17 +108,26 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled) {
     }
     let kerning_read = !d.font.kerning.is_empty() && !d.warnings.iter().any(|w| PARTIAL_KERNING.iter().any(|p| w.contains(p)));
     let not_written = |d: &mut Decompiled, e: FeaError| d.warnings.push(format!("the layout tables were not turned into feature code: {e}"));
-    let mut rebuilt = match rebuild(font, &names, kerning_read, false) {
+    let found = crate::anchors::read(font, names.len());
+    let candidates = found.candidates();
+    // Without feature code, the anchors are all the mark attachment the document keeps.
+    let mut rebuilt = match rebuild(font, &names, kerning_read, false, &candidates) {
         Ok(r) => r,
-        Err(e) => return not_written(d, e),
+        Err(e) => {
+            crate::anchors::apply(&found, &candidates, d);
+            return not_written(d, e);
+        }
     };
     // Turned-off entries export nothing, so the kerning read stays and export still kerns. The
     // kern entry then leaves out the pair lookups the kerning was read from: turned back on, it
     // would kern every pair a second time.
     if rebuilt.kerning_as_code && rebuilt.turned_off() && !d.font.kerning.is_empty() {
-        rebuilt = match rebuild(font, &names, kerning_read, true) {
+        rebuilt = match rebuild(font, &names, kerning_read, true, &candidates) {
             Ok(r) => r,
-            Err(e) => return not_written(d, e),
+            Err(e) => {
+                crate::anchors::apply(&found, &candidates, d);
+                return not_written(d, e);
+            }
         };
         d.warnings.push(
             "the kern feature's pair lookups were left out of its code because the kerning read from them stays; values the kerning cannot hold are lost"
@@ -165,6 +180,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled) {
             shown.join(", ")
         ));
     }
+    crate::anchors::apply(&found, &rebuilt.mark_dropped, d);
     d.font.features = Arc::new(rebuilt.features);
 }
 
@@ -177,6 +193,8 @@ struct Rebuilt {
     bad_names: Vec<String>,
     /// Glyph ids the rules use that the font does not have.
     beyond: Vec<u16>,
+    /// The GPOS mark attachment lookups left out because anchors give them back.
+    mark_dropped: HashSet<u16>,
 }
 
 impl Rebuilt {
@@ -275,7 +293,8 @@ struct Plan {
 /// Lays out the entries. `kerning_read`: the document's kerning was read in full from the
 /// `kern` feature's pair lookups. `kerning_stays`: the kerning stays whatever those lookups hold,
 /// so they are left out of the code even when the kerning gives them back only in part.
-fn rebuild(font: &FontRef, names: &[String], kerning_read: bool, kerning_stays: bool) -> Result<Rebuilt, FeaError> {
+/// `anchored`: the GPOS lookups anchors can give back; those only mark features use are left out.
+fn rebuild(font: &FontRef, names: &[String], kerning_read: bool, kerning_stays: bool, anchored: &HashSet<u16>) -> Result<Rebuilt, FeaError> {
     let mut w = Writer::new(names);
     let mut layout: Layout = w.read(font, &ReadOptions { set_names: true, ..ReadOptions::ALL })?;
     let variable = font.fvar().is_ok();
@@ -292,19 +311,33 @@ fn rebuild(font: &FontRef, names: &[String], kerning_read: bool, kerning_stays: 
     let kerning_as_code = !replace && !kern_pairs.is_empty();
     let dropped: HashSet<Id> = if replace { kern_pairs.iter().copied().collect() } else { HashSet::new() };
 
+    let callers: HashSet<Id> = layout.lookups.iter().flat_map(|l| l.refs.iter().map(move |r| (l.table, *r))).collect();
+    // Mark attachment the anchors give back, when only mark features use it.
+    let mark_dropped: HashSet<Id> = anchored
+        .iter()
+        .map(|i| (GPOS, *i))
+        .filter(|id| kinds.contains_key(id) && !callers.contains(id))
+        .filter(|id| {
+            layout
+                .features
+                .iter()
+                .all(|(tag, systems)| crate::anchors::MARK_FEATURES.contains(tag) || !systems.values().any(|(_, ids)| ids.contains(id)))
+        })
+        .collect();
+    let drops = |tag: T4, id: &Id| (tag == KERN && dropped.contains(id)) || mark_dropped.contains(id);
+
     // Who uses each lookup.
     let mut users: HashMap<Id, BTreeSet<T4>> = HashMap::new();
     for (tag, systems) in &layout.features {
         for (_, ids) in systems.values() {
             for id in ids {
-                if *tag == KERN && dropped.contains(id) {
+                if drops(*tag, id) {
                     continue;
                 }
                 users.entry(*id).or_default().insert(*tag);
             }
         }
     }
-    let callers: HashSet<Id> = layout.lookups.iter().flat_map(|l| l.refs.iter().map(move |r| (l.table, *r))).collect();
     let only = |id: &Id| users.get(id).filter(|u| u.len() == 1).and_then(|u| u.iter().next().copied());
     let aalt_rules: HashSet<Id> = layout
         .lookups
@@ -313,7 +346,7 @@ fn rebuild(font: &FontRef, names: &[String], kerning_read: bool, kerning_stays: 
         .map(|l| (l.table, l.index))
         .filter(|id| only(id) == Some(AALT) && !callers.contains(id))
         .collect();
-    let omitted: HashSet<Id> = dropped.iter().copied().filter(|id| !users.contains_key(id) && !callers.contains(id)).collect();
+    let omitted: HashSet<Id> = dropped.iter().chain(&mark_dropped).copied().filter(|id| !users.contains_key(id) && !callers.contains(id)).collect();
     let base_owner = |id: &Id| -> Option<T4> {
         if callers.contains(id) {
             return None;
@@ -470,9 +503,10 @@ fn rebuild(font: &FontRef, names: &[String], kerning_read: bool, kerning_stays: 
             }
         } else {
             let steps = walk(systems, &layout.systems);
-            let kept = steps.iter().any(|s| matches!(s, Step::Lookup(id) if !dropped.contains(id) || tag != KERN));
-            if tag == KERN && !kept {
-                if kern_entry_needed {
+            let kept = steps.iter().any(|s| matches!(s, Step::Lookup(id) if !drops(tag, id)));
+            let any_dropped = steps.iter().any(|s| matches!(s, Step::Lookup(id) if drops(tag, id)));
+            if !kept && (tag == KERN || any_dropped) {
+                if tag == KERN && kern_entry_needed {
                     lines.push(Line::text(0, AUTOMATIC_CODE.into()));
                 }
             } else {
@@ -481,7 +515,7 @@ fn rebuild(font: &FontRef, names: &[String], kerning_read: bool, kerning_stays: 
                     match step {
                         Step::Script(s) => lines.push(Line::text(0, format!("script {};", fea_tag(s)))),
                         Step::Language(l) => lines.push(Line::text(0, l)),
-                        Step::Lookup(id) if tag == KERN && dropped.contains(&id) => {
+                        Step::Lookup(id) if drops(tag, &id) => {
                             if !marker {
                                 lines.push(Line::text(0, AUTOMATIC_CODE.into()));
                                 marker = true;
@@ -531,7 +565,14 @@ fn rebuild(font: &FontRef, names: &[String], kerning_read: bool, kerning_stays: 
         }
         features.features.push(entry);
     }
-    Ok(Rebuilt { features, kerning_as_code, unsupported: rendered.unsupported, bad_names: rendered.bad_names, beyond: rendered.beyond })
+    Ok(Rebuilt {
+        features,
+        kerning_as_code,
+        unsupported: rendered.unsupported,
+        bad_names: rendered.bad_names,
+        beyond: rendered.beyond,
+        mark_dropped: mark_dropped.into_iter().map(|id| id.1).collect(),
+    })
 }
 
 /// A lookup block. A rule calling a lookup not defined before it (a cycle) is commented out.

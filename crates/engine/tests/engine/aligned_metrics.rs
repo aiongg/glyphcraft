@@ -246,12 +246,31 @@ fn file_open_aligns_an_imported_ufo_unless_the_user_setting_disables_it() {
     assert_eq!((&r["aligned"], aacute(&opened)), (&json!(0), (1.0, 0.0, 0.0)), "{r}");
     assert_eq!(run(&mut opened, "file.reviewExternalChanges", json!({}))["glyphs"], json!([]));
 
-    // A compiled font opens view-only and without anchors: its composites stay as compiled.
+    // A compiled font opens view-only with anchors read from its mark attachment, and its
+    // composites are aligned by them.
     let ttf = dir.join("Stale.ttf");
     run(&mut s, "file.exportStatic", json!({ "destination": ttf }));
     let mut compiled = Session::new();
     let r = run(&mut compiled, "file.open", json!({ "path": ttf }));
-    assert_eq!((&r["viewOnly"], &r["aligned"]), (&json!(true), &json!(0)), "{r}");
+    assert_eq!((&r["viewOnly"], &r["aligned"]), (&json!(true), &json!(1)), "{r}");
+    assert_eq!(aacute(&compiled), (600.0, 0.0, 300.0), "the composite follows its base and the mark's anchor");
     assert_eq!(compiled.font().unwrap().info.settings.disables_automatic_alignment, None);
+
+    // One without mark attachment has nothing to align by and stays as compiled.
+    s.edit("no anchors", |f| {
+        for g in f.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
+            for l in &mut f.glyph_mut(&g).unwrap().layers {
+                l.anchors.clear();
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let bare = dir.join("Bare.ttf");
+    run(&mut s, "file.exportStatic", json!({ "destination": bare }));
+    let mut compiled = Session::new();
+    let r = run(&mut compiled, "file.open", json!({ "path": bare }));
+    assert_eq!(r["aligned"], json!(0), "{r}");
+    assert_eq!(aacute(&compiled), (1.0, 0.0, 0.0), "the components stay where the font puts them");
     let _ = std::fs::remove_dir_all(&dir);
 }
