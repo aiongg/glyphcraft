@@ -43,6 +43,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_geom::Point;
+use glyphcraft_model::smart::{anchor_interpolation_cost, component_width};
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE, Shape, Transform};
 
 use crate::propagate::{AnchorCache, EffectiveAnchor, base_layer as base_layer_of};
@@ -322,7 +323,16 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
         let [a, b, cc, d, stored_x, stored_y] = c.affine().as_coeffs();
         let base_glyph = font.glyph(&c.glyph);
         let base_layer = base_glyph.and_then(|g| base_layer_of(g, layer, c));
-        let width = base_layer.map_or(0.0, |l| l.width);
+        let width = match base_glyph.zip(base_layer) {
+            Some((g, bl)) if !g.info.parts.is_empty() => {
+                // A smart part advances by its width at its own values. One that cannot be
+                // interpolated is drawn as a plain component, so it takes the layer's width.
+                work = work.saturating_add(anchor_interpolation_cost(g, c, &bl.master, 0));
+                component_width(font, c, &bl.master).ok().flatten().unwrap_or(bl.width)
+            }
+            Some((_, bl)) => bl.width,
+            None => 0.0,
+        };
         let anchors: Arc<[EffectiveAnchor]> = match base_layer {
             Some(bl) => match anchors_of.get(&(c.glyph.as_str(), bl.id.as_str())) {
                 Some(found) => found.clone(),
