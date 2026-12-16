@@ -138,6 +138,7 @@ mod hint_tt_defs;
 mod hint_tt_more;
 mod hint_upkeep;
 mod hoi;
+mod hoi_describe;
 mod image;
 mod import_naming;
 mod indic_positional;
