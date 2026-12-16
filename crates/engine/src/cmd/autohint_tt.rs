@@ -19,7 +19,7 @@ use glyphcraft_hinting::control::{self, ControlInstructions};
 use glyphcraft_hinting::settings::main_master;
 use glyphcraft_hinting::tt::delta_column_key;
 use glyphcraft_hinting::{
-    AutoGlyph, GlyphStyle, HintSettings, PointMap, TtAutohintOptions, TtInstruction, autohint_glyph, prepare_settings, set_tt_instructions,
+    AutoGlyph, GlyphStyle, HintSettings, PointMap, TtAutohintOptions, TtInstruction, autohint_glyph, prepare_settings_with, set_tt_instructions,
 };
 use glyphcraft_model::{Font, Target};
 use serde_json::{Value, json};
@@ -134,7 +134,8 @@ fn hint_layers(p: &Params, font: &Font, glyphs: &[String], master: &str, setting
     };
     // The zones of each script, as an autohinted export measures them.
     let mut prepared = settings.clone();
-    let measured = prepare_settings(font, &mut prepared, &options);
+    let measured = prepare_settings_with(font, &mut prepared, &options, &control);
+    out.warnings.extend(measured.warnings.iter().cloned());
     let settings = &prepared;
     let column = font.master(master).ok().map(|m| delta_column_key(&m.location));
     let per_glyph = control.by_glyph();
@@ -160,7 +161,7 @@ fn hint_layers(p: &Params, font: &Font, glyphs: &[String], master: &str, setting
             continue;
         };
         let zones = measured.styles.zones_of(group, &settings.tt_zones_for(font, name));
-        let stems = settings.tt_stems_for(font, name);
+        let stems = measured.styles.stems_of(group, settings, settings.tt_stems_for(font, name));
         // Exported point numbers, needed only when control instructions name the glyph.
         let control = per_glyph.get(name.as_str()).unwrap_or(&no_control);
         let map = if !control.lines.is_empty() {

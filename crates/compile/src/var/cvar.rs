@@ -25,7 +25,7 @@
 
 use glyphcraft_geom::variation::VariationModel;
 use glyphcraft_hinting::settings::family_tt_zones;
-use glyphcraft_hinting::{HintSettings, TtZone, autohint_prep, control_values, prepare_settings};
+use glyphcraft_hinting::{HintSettings, TtZone, autohint_prep, control_values, prepare_settings_with};
 use glyphcraft_model::Font;
 use write_fonts::tables::cvar::{Cvar, CvtDeltas};
 
@@ -71,7 +71,7 @@ fn master_values(source: &Font, master: &str, options: &Options, win_metrics: (f
         let Some(auto) = AutoSetup::new(&settings, &mut Vec::new()) else {
             return Ok(None);
         };
-        let measured = prepare_settings(source, &mut settings, &auto.options);
+        let measured = prepare_settings_with(source, &mut settings, &auto.options, &auto.control);
         if auto.options.windows_compatibility {
             let (ascent, descent) = win_metrics;
             for (name, position, size) in [("winAscent", ascent, 1.0), ("winDescent", -descent, -1.0)] {

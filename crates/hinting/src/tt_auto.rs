@@ -946,6 +946,8 @@ pub struct MeasuredZones {
     /// The master's own zones at the start of the settings' list; [`prepare_settings`] appends the
     /// scripts' after them.
     pub own_zones: usize,
+    /// What the control instructions' style lines could not do.
+    pub warnings: Vec<String>,
 }
 
 impl MeasuredZones {
@@ -993,7 +995,7 @@ fn drop_zones(font: &Font, settings: &mut HintSettings, holds: [bool; 2], fuzz: 
         }
     }
     settings.tt_zones.retain(|z| !gone.contains(&z.name));
-    MeasuredZones { left_out: gone, x_height: !lower.is_empty(), styles: Styles::default(), own_zones: settings.tt_zones.len() }
+    MeasuredZones { left_out: gone, x_height: !lower.is_empty(), styles: Styles::default(), own_zones: settings.tt_zones.len(), warnings: Vec::new() }
 }
 
 /// Prepares `settings` for an autohinted build: leaves out the zones without letters
@@ -1003,6 +1005,12 @@ fn drop_zones(font: &Font, settings: &mut HintSettings, holds: [bool; 2], fuzz: 
 /// holds is decided with the main master's TTFBlueFuzz, so every master of a variable font gets the
 /// same entries.
 pub fn prepare_settings(font: &Font, settings: &mut HintSettings, options: &TtAutohintOptions) -> MeasuredZones {
+    prepare_settings_with(font, settings, options, &ControlInstructions::default())
+}
+
+/// [`prepare_settings`] with the style lines of `control` applied: glyphs assigned to scripts, and
+/// stem widths added to the settings' stems for the scripts that name them.
+pub fn prepare_settings_with(font: &Font, settings: &mut HintSettings, options: &TtAutohintOptions, control: &ControlInstructions) -> MeasuredZones {
     let main = match settings.main_master == settings.master {
         true => None,
         false => HintSettings::for_master(font, &settings.main_master).ok(),
@@ -1018,6 +1026,7 @@ pub fn prepare_settings(font: &Font, settings: &mut HintSettings, options: &TtAu
         let size = standard_stem(font, settings, options);
         settings.tt_stems.push(crate::TtStem { name: "autohint standard".into(), horizontal: true, size, ..Default::default() });
     }
+    measured.styles.apply_control(font, settings, control, &mut measured.warnings);
     measured
 }
 
@@ -1123,11 +1132,11 @@ pub fn autohint_tt(
     let layer =
         g.layer(&settings.main_master).ok_or_else(|| HintingError::MissingLayer { glyph: glyph.to_string(), layer: settings.main_master.clone() })?;
     let mut prepared = settings.clone();
-    let measured = prepare_settings(font, &mut prepared, options);
+    let measured = prepare_settings_with(font, &mut prepared, options, control);
     let settings = &prepared;
     let crate::GlyphStyle::Group(group) = measured.styles.of(font, glyph, options) else { return Ok(Vec::new()) };
     let zones = measured.styles.zones_of(group, &settings.tt_zones_for(font, glyph));
-    let stems = settings.tt_stems_for(font, glyph);
+    let stems = measured.styles.stems_of(group, settings, settings.tt_stems_for(font, glyph));
     let column = font.master(&settings.main_master).ok().map(|m| delta_column_key(&m.location));
     let input = AutoGlyph {
         glyph,

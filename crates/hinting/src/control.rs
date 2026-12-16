@@ -16,9 +16,11 @@
 //! | `left` or `right` points [`(` left offset `,` right offset `)`] | a segment of that direction |
 //! | `nodir` points | weak points |
 //! | `touch` or `point` points [`xshift` x] [`yshift` y] `@` sizes | a correction at those sizes |
-//! | script feature `@` glyphs, script feature `width` widths | style forms: read and left out |
+//! | script feature `@` glyphs | the glyphs are hinted as that script's style |
+//! | script feature `width` widths | the style's horizontal stem widths, in font units |
 //!
-//! Each keyword may be shortened to its first letter. Points and sizes are comma-separated
+//! The style forms take an optional font index first, like the others. Tags are four characters;
+//! [`crate::tt_styles`] applies the forms. Each keyword may be shortened to its first letter. Points and sizes are comma-separated
 //! numbers or `a-b` ranges; shifts are pixels from −1 to 1.
 
 use crate::{HintingError, MAX_CONTROL_LINES, MAX_CONTROL_TEXT, MAX_DELTA_PPM};
@@ -27,6 +29,8 @@ use crate::{HintingError, MAX_CONTROL_LINES, MAX_CONTROL_TEXT, MAX_DELTA_PPM};
 pub const MAX_CONTROL_POINTS: usize = 65_536;
 /// Highest point index an entry may name (the TrueType point limit).
 const MAX_POINT_INDEX: u32 = 65_535;
+/// Stem widths one style line may give.
+const MAX_STYLE_WIDTHS: usize = 64;
 /// Largest left or right offset, in font units (the range of a TrueType coordinate).
 const MAX_OFFSET: u32 = 32_767;
 /// Points and sizes all parsed lines hold together: an entry's numbers are copied once per glyph
@@ -72,12 +76,34 @@ pub struct ControlLine {
     pub ppems: Vec<u16>,
 }
 
+/// What a style line gives its style.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StyleForm {
+    /// `script feature @ glyphs`: these glyphs belong to the style.
+    Glyphs(Vec<String>),
+    /// `script feature width widths`: the style's horizontal stem widths in font units.
+    Widths(Vec<u32>),
+}
+
+/// One style line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StyleLine {
+    /// 1-based line in the text, for messages.
+    pub line: usize,
+    pub font_index: u32,
+    /// The script tag, lower case.
+    pub script: String,
+    /// The feature tag, lower case.
+    pub feature: String,
+    pub form: StyleForm,
+}
+
 /// Parsed control instructions.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ControlInstructions {
     pub lines: Vec<ControlLine>,
-    /// Lines of the style forms, which the built-in autohinter does not use.
-    pub ignored: Vec<usize>,
+    /// The style lines, in text order: a later one overrides an earlier one for the same style.
+    pub styles: Vec<StyleLine>,
 }
 
 impl ControlInstructions {
@@ -132,6 +158,11 @@ pub fn parse(text: &str) -> Result<ControlInstructions, HintingError> {
     }
     parse_entry(&entry, entry_line, &mut out, &mut budget)?;
     Ok(out)
+}
+
+/// A script or feature tag: four letters or digits that are no keyword.
+fn tag(word: Option<&String>) -> Option<&String> {
+    word.filter(|w| w.len() == 4 && w.chars().all(|c| c.is_ascii_alphanumeric()) && keyword(w).is_none())
 }
 
 fn keyword(token: &str) -> Option<&'static str> {
@@ -195,12 +226,49 @@ fn parse_entry(text: &str, line: usize, out: &mut ControlInstructions, budget: &
     if t.is_empty() {
         return Ok(());
     }
-    // Style forms: script feature @ glyphs, script feature width widths.
-    if t.len() >= 3
-        && t.get(2).is_some_and(|w| w == "@" || keyword(w) == Some("width"))
-        && t.first().is_some_and(|w| keyword(w).is_none() && w.parse::<u32>().is_err())
-    {
-        out.ignored.push(line);
+    // Style forms: [font index] script feature @ glyphs, [font index] script feature width widths.
+    let style_at = [0usize, 1].into_iter().find(|&o| {
+        (o == 0 || t.first().is_some_and(|w| w.parse::<u32>().is_ok()))
+            && tag(t.get(o)).is_some_and(|w| w.parse::<u32>().is_err())
+            && tag(t.get(o + 1)).is_some()
+            && t.get(o + 2).is_some_and(|w| w == "@" || keyword(w) == Some("width"))
+    });
+    if let Some(o) = style_at {
+        let font_index = if o == 1 { t.first().and_then(|w| w.parse().ok()).unwrap_or(0) } else { 0 };
+        let (script, feature) =
+            (t.get(o).map(|w| w.to_ascii_lowercase()).unwrap_or_default(), t.get(o + 1).map(|w| w.to_ascii_lowercase()).unwrap_or_default());
+        let rest = t.get(o + 3..).unwrap_or_default();
+        let form = if t.get(o + 2).is_some_and(|w| w == "@") {
+            let mut glyphs = Vec::new();
+            let mut i = 0;
+            loop {
+                let g = rest
+                    .get(i)
+                    .filter(|w| !matches!(w.as_str(), "," | "@" | "(" | ")"))
+                    .ok_or_else(|| err(format!("expected glyph names after `@` in `{}`", text.trim())))?;
+                glyphs.push(g.clone());
+                i += 1;
+                match rest.get(i) {
+                    Some(c) if c == "," => i += 1,
+                    Some(w) => return Err(err(format!("unexpected `{w}` after the glyphs"))),
+                    None => break,
+                }
+            }
+            *budget = budget
+                .checked_sub(glyphs.len())
+                .ok_or(HintingError::LimitExceeded { what: "points and sizes in control instructions", limit: MAX_CONTROL_NUMBERS })?;
+            StyleForm::Glyphs(glyphs)
+        } else {
+            let (widths, after) = numbers(rest, MAX_STYLE_WIDTHS, MAX_OFFSET).map_err(|m| err(format!("widths: {m}")))?;
+            if widths.is_empty() || !after.is_empty() || widths.contains(&0) {
+                return Err(err(format!("the widths must be whole font units from 1 to {MAX_OFFSET}")));
+            }
+            StyleForm::Widths(widths)
+        };
+        if out.styles.len() >= MAX_CONTROL_LINES {
+            return Err(HintingError::LimitExceeded { what: "control instructions", limit: MAX_CONTROL_LINES });
+        }
+        out.styles.push(StyleLine { line, font_index, script, feature, form });
         return Ok(());
     }
     // An optional font index, then glyphs joined by commas, then the instruction: a glyph may be
@@ -354,7 +422,23 @@ mod tests {
         assert_eq!((kinds[3].0, kinds[3].1, kinds[3].2), ("d", &ControlKind::Left { left_offset: -10, right_offset: 20 }, &[2, 4][..]));
         assert_eq!((kinds[4].1, kinds[4].3), (&ControlKind::Point { x_shift: -0.25, y_shift: 0.0 }, &[9][..]));
         assert_eq!(c.lines[4].line, 5);
-        assert_eq!(c.ignored, vec![4]);
+        assert_eq!(
+            c.styles,
+            vec![StyleLine { line: 4, font_index: 0, script: "latn".into(), feature: "dflt".into(), form: StyleForm::Glyphs(vec!["e".into()]) }]
+        );
+    }
+
+    #[test]
+    fn style_forms_take_glyph_lists_and_widths() {
+        let c = parse("1 CYRL dflt @ a, b.alt\nlatn smcp width 40, 50-51; grek dflt width 30").unwrap();
+        let forms: Vec<_> = c.styles.iter().map(|s| (s.font_index, s.script.as_str(), s.feature.as_str(), &s.form)).collect();
+        assert_eq!(forms[0], (1, "cyrl", "dflt", &StyleForm::Glyphs(vec!["a".into(), "b.alt".into()])));
+        assert_eq!(forms[1], (0, "latn", "smcp", &StyleForm::Widths(vec![40, 50, 51])));
+        assert_eq!(forms[2], (0, "grek", "dflt", &StyleForm::Widths(vec![30])));
+        assert!(c.lines.is_empty());
+        for text in ["latn dflt @", "latn dflt @ a b", "latn dflt width", "latn dflt width 0", "latn dflt width 40 @ a", "latn dflt width 40000"] {
+            assert!(matches!(parse(text), Err(HintingError::Control { line: 1, .. })), "{text}");
+        }
     }
 
     #[test]

@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_model::{Font, Glyph, glyph_props};
 
+use crate::control::{ControlInstructions, StyleForm};
 use crate::settings::glyph_data;
 use crate::{HintSettings, MAX_TT_ZONES, TtAutohintOptions, TtZone};
 
@@ -166,6 +167,11 @@ pub struct Styles {
     pub own: Vec<ZoneGroup>,
     /// The group of each script that has zones, by its place in [`SCRIPTS`].
     scripts: BTreeMap<usize, usize>,
+    /// Glyphs the control instructions' `@` form assigned to a group.
+    assigned: BTreeMap<String, usize>,
+    /// The horizontal TT stems (indexes into the settings' list) the control instructions'
+    /// `width` form gives a group's glyphs, in place of the master's.
+    widths: BTreeMap<usize, Vec<usize>>,
 }
 
 impl Styles {
@@ -194,10 +200,76 @@ impl Styles {
         all.iter().copied().filter(|z| self.zone_group(*z) == group).collect()
     }
 
+    /// The horizontal TT stems of a glyph of `group`: the control instructions' widths for the
+    /// group when there are any, else `stems`; vertical stems stay as they are.
+    pub fn stems_of(&self, group: usize, settings: &HintSettings, stems: Vec<usize>) -> Vec<usize> {
+        let others = |i: &usize| !self.widths.iter().any(|(g, w)| *g != group && w.contains(i));
+        let Some(widths) = self.widths.get(&group) else { return stems.into_iter().filter(others).collect() };
+        let vertical = |i: &usize| settings.tt_stems.get(*i).is_some_and(|s| !s.horizontal);
+        stems.into_iter().filter(vertical).chain(widths.iter().copied()).collect()
+    }
+
+    /// Applies the style lines of `control`: `@` assigns glyphs to the group of the script, `width`
+    /// appends horizontal stems to `settings` for that group. A line that cannot act is warned
+    /// about, with its line number. Only the default feature has a style here: the styles of
+    /// other features are not told apart from their script.
+    pub(crate) fn apply_control(&mut self, font: &Font, settings: &mut HintSettings, control: &ControlInstructions, warnings: &mut Vec<String>) {
+        for s in &control.styles {
+            let mut warn = |why: String| warnings.push(format!("control instructions, line {}: {why}; the line was left out", s.line));
+            if s.font_index != 0 {
+                warn(format!("font index {} is not the first font", s.font_index));
+                continue;
+            }
+            if s.feature != "dflt" {
+                warn(format!("`{} {}` is not a default style, which are the only ones hinted apart", s.script, s.feature));
+                continue;
+            }
+            let group = if s.script == "none" {
+                Some(NO_ZONES)
+            } else {
+                let Some(key) = SCRIPTS.iter().position(|x| x.tag == s.script) else {
+                    warn(format!("`{}` is not a script the autohinter knows", s.script));
+                    continue;
+                };
+                self.scripts.get(&key).copied()
+            };
+            let Some(group) = group else {
+                warn(format!("the font draws no letters of script `{}`, so it has no zones", s.script));
+                continue;
+            };
+            match &s.form {
+                StyleForm::Glyphs(names) => {
+                    for name in names {
+                        if font.glyph(name).is_some() {
+                            self.assigned.insert(name.clone(), group);
+                        } else {
+                            warnings.push(format!("control instructions, line {}: there is no glyph `{name}`", s.line));
+                        }
+                    }
+                }
+                StyleForm::Widths(sizes) => {
+                    if settings.tt_stems.len().saturating_add(sizes.len()) > crate::MAX_TT_STEMS {
+                        warn(format!("the font would have more than {} TT stems", crate::MAX_TT_STEMS));
+                        continue;
+                    }
+                    let first = settings.tt_stems.len();
+                    for (i, size) in sizes.iter().enumerate() {
+                        let name = format!("autohint {} width {}", s.script, i.saturating_add(1));
+                        settings.tt_stems.push(crate::TtStem { name, horizontal: true, size: f64::from(*size), ..Default::default() });
+                    }
+                    self.widths.insert(group, (first..settings.tt_stems.len()).collect());
+                }
+            }
+        }
+    }
+
     /// How `glyph` is hinted: its script's group, an unencoded glyph of unknown script as the
     /// default script, any other by the fallback options.
     pub fn of(&self, font: &Font, glyph: &str, options: &TtAutohintOptions) -> GlyphStyle {
         let tagged = |tag: &str| SCRIPTS.iter().position(|s| s.tag == tag);
+        if let Some(group) = self.assigned.get(glyph) {
+            return GlyphStyle::Group(*group);
+        }
         if let Some(group) = font.glyph(glyph).and_then(|g| raised(g)).and_then(|key| self.scripts.get(&key)) {
             return GlyphStyle::Group(*group);
         }
@@ -716,5 +788,42 @@ mod tests {
         let list = &letters(&font, "m01")[&1];
         assert!(list.iter().any(|(_, n)| n.ends_with(".alt")), "{list:?}");
         assert!(!list.iter().any(|(_, n)| n.ends_with(".sc")), "{list:?}");
+    }
+
+    /// The `@` form moves a glyph to another script's group, and the `width` form gives the
+    /// glyphs of a script the stem widths named, replacing the master's horizontal ones; lines that
+    /// cannot act are warned about.
+    #[test]
+    fn style_lines_assign_glyphs_and_widths() {
+        let font = boxes(&[('x', 500.0), ('o', 500.0), ('п', 550.0), ('н', 550.0), ('т', 550.0)]);
+        let (x, cyr) = (name_of(&font, 'x'), name_of(&font, 'п'));
+        let options = TtAutohintOptions::default();
+        let prepare = |text: &str| {
+            let mut settings = HintSettings::for_master(&font, "m01").unwrap();
+            let control = crate::control::parse(text).unwrap();
+            let measured = crate::prepare_settings_with(&font, &mut settings, &options, &control);
+            (measured, settings)
+        };
+        let (plain, _) = prepare("");
+        let (Some(GlyphStyle::Group(own)), GlyphStyle::Group(0)) =
+            (Some(plain.styles.of(&font, &cyr, &options)), plain.styles.of(&font, &x, &options))
+        else {
+            panic!("the Cyrillic letters have a group of their own")
+        };
+        assert_ne!(own, 0);
+
+        let (m, settings) = prepare(&format!(
+            "cyrl dflt @ {x}\nlatn dflt width 77, 88\ncyrl smcp @ {cyr}\nlatn dflt @ nothere\nxxxx dflt width 5\ngrek dflt width 9"
+        ));
+        assert_eq!(m.styles.of(&font, &x, &options), GlyphStyle::Group(own), "assigned to Cyrillic");
+        assert_eq!(m.styles.of(&font, &cyr, &options), GlyphStyle::Group(own), "a smcp style has none of its own");
+        let latin = m.styles.stems_of(0, &settings, settings.tt_stems_for(&font, &x));
+        let sizes: Vec<f64> = latin.iter().filter_map(|i| settings.tt_stems.get(*i)).filter(|s| s.horizontal).map(|s| s.size).collect();
+        assert_eq!(sizes, [77.0, 88.0]);
+        let cyrillic = m.styles.stems_of(own, &settings, settings.tt_stems_for(&font, &cyr));
+        assert!(cyrillic.iter().filter_map(|i| settings.tt_stems.get(*i)).all(|s| s.size != 77.0), "other scripts keep their stems");
+        let warned = |what: &str| m.warnings.iter().any(|w| w.contains(what));
+        assert!(warned("line 3") && warned("line 4") && warned("line 5") && warned("line 6"), "{:?}", m.warnings);
+        assert_eq!(m.warnings.len(), 4, "{:?}", m.warnings);
     }
 }
