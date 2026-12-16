@@ -882,12 +882,13 @@ id = "kerning.setMode"
 label = "Kerning Mode"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = '{tab?: id, mode?: "none"|"kerning"|"locked"}'
 area = "spacing-kerning"
 milestone = "M5"
 summary = "Sets the Edit View kerning mode, or with no parameter advances to the next of the three modes, as a click on the mode icon at the bottom right of the canvas does."
 ref = "Spacing & Kerning › Kerning › Kerning Modes"
+notes = "An engine command on the text session of the tab `tab` names (plan36 H.et.1): the window runs it on its live tab's text, headless callers name their own tabs (default `1`)."
 status = "handbook"
 guesses = [
   "A new Edit View tab starts in kerning mode; no source gives the default.",

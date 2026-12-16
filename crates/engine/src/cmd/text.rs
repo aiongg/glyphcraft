@@ -1,0 +1,333 @@
+//! The Edit View text commands (`docs/spec/03b-edit-view-display.md`, Text mode): type, delete, move the cursor, step
+//! the current glyph, set the writing direction and the kerning mode, and read the text and its layout. Each works on
+//! the text session ([`crate::text_session`]) of the tab its `tab` parameter names, which it creates when the
+//! document has none for that tab, and answers with the session as `editView.getText` reports it. The window runs
+//! them on its own tabs' texts; headless callers name their own tabs.
+
+use std::ops::Range;
+
+use glyphcraft_model::MAX_GLYPHS;
+use glyphcraft_textlayout::{DEFAULT_LINE_WIDTH, Item, KerningMode, Options};
+use serde_json::{Value, json};
+
+use super::*;
+use crate::params::Params;
+use crate::prelude::*;
+use crate::text_session::{DEFAULT_TAB, Extent, SessionTextExt, Step, TextSession, WritingDirection, check_tab, parse_items};
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(
+            "editView.insertText",
+            "Insert Text",
+            [],
+            None,
+            "{tab?: id (default \"1\"), text?: string, chars?: string, glyphs?: [names], at?: index, replace?: [start, end]} insert into the tab's text: `text` reads `/name` as the glyph name and `/Placeholder` as a placeholder, `chars` takes every character as typed, `glyphs` names glyphs; they go in place of the selection, at `at`, or in place of the items from start to end, and the cursor ends after them. `chars: \"\"` with `replace` deletes → the text as editView.getText reports it",
+            has_doc,
+            insert_text
+        ),
+        cmd!(
+            "editView.setText",
+            "Set Tab Text",
+            [],
+            None,
+            "{tab?: id (default \"1\"), text?: string, chars?: string, glyphs?: [names]} replace the whole text of the tab (`text`, `chars` and `glyphs` as Insert Text reads them); the cursor ends after it → the text as editView.getText reports it",
+            has_doc,
+            set_text
+        ),
+        cmd!(
+            query "editView.getText",
+            "Get Tab Text",
+            [],
+            None,
+            "{tab?: id (default \"1\"), layout?: bool (default false), master?: id (default: the first master)} the tab's text → {tab, items: [glyph name | {placeholder: true} | {lineBreak: true} | {missing: char}], layers?: [layer id | null] (items with their own layer), text (the display string, with /name escapes), cursor, selection: [start, end], current (the glyph after the cursor, which placeholders show), direction, kerning, layout?: {master, lineHeight, lines: [{start, end, baseline, length}], placed: [{glyph, x, y, advance, kern, line}]}}. The layout places every item in the master with the tab's direction and kerning mode, lines wrapped as Edit View wraps them, without the preview features; a tab with no text yet answers an empty text",
+            has_doc,
+            get_text
+        ),
+        cmd!(
+            "editView.setCursor",
+            "Set Text Cursor",
+            [],
+            None,
+            "{tab?: id (default \"1\"), index: integer, selectionLength?: integer, anchor?: integer, glyph?: string} put the text cursor before item `index` and select the `selectionLength` items after it, or the items between `anchor` and the cursor; the glyph after the cursor becomes the current glyph, or `glyph` when given → the text as editView.getText reports it",
+            has_doc,
+            set_cursor
+        ),
+        cmd!(
+            "editView.moveCursor",
+            "Move Text Cursor",
+            [],
+            None,
+            "{tab?: id (default \"1\"), by: \"item\" | \"word\" | \"text\", forward?: bool (default true), extend?: bool (default false)} move the text cursor one item, to the end of the next word (backward: the start of the word before), or to the end (start) of the text, in text order. A word ends at a space, other white space or a line break. Without `extend` a selection collapses (an item step goes to its edge on that side, a word step starts from there); with it the selection follows the cursor → the text as editView.getText reports it",
+            has_doc,
+            move_cursor
+        ),
+        cmd!(
+            "editView.delete",
+            "Delete Text",
+            [],
+            None,
+            "{tab?: id (default \"1\"), forward?: bool (default false)} remove the selected items, else the item before the cursor (forward: the item after it), as Backspace and Delete do; at the start (end) of the text nothing changes → the text as editView.getText reports it",
+            has_doc,
+            delete
+        ),
+        cmd!(
+            "edit.addPlaceholder",
+            "Add Placeholder",
+            ["Edit"],
+            Some("Cmd+Alt+Shift+P"),
+            "{tab?: id (default \"1\"), at?: index} insert a placeholder, which shows the current glyph, in place of the selection or at `at` → the text as editView.getText reports it",
+            has_doc,
+            add_placeholder
+        ),
+        cmd!(
+            "editView.previousGlyph",
+            "Previous Glyph",
+            [],
+            Some("Home"),
+            "{tab?: id (default \"1\")} replace the current glyph in the text with the glyph before it in the font's glyph order (at the first: nothing changes) → the text as editView.getText reports it",
+            has_doc,
+            previous_glyph
+        )
+        .when("editView"),
+        cmd!(
+            "editView.nextGlyph",
+            "Next Glyph",
+            [],
+            Some("End"),
+            "{tab?: id (default \"1\")} replace the current glyph in the text with the glyph after it in the font's glyph order (at the last: nothing changes) → the text as editView.getText reports it",
+            has_doc,
+            next_glyph
+        )
+        .when("editView"),
+        cmd!(
+            "editView.previousVisibleGlyph",
+            "Previous Glyph in Font View",
+            [],
+            Some("Shift+Home"),
+            "{tab?: id (default \"1\"), listed?: [names] (default: the glyph order)} replace the current glyph with the glyph before it as Font View lists the glyphs now, which `listed` gives (a glyph not listed: the last one listed) → the text as editView.getText reports it",
+            has_doc,
+            previous_visible_glyph
+        )
+        .when("editView"),
+        cmd!(
+            "editView.nextVisibleGlyph",
+            "Next Glyph in Font View",
+            [],
+            Some("Shift+End"),
+            "{tab?: id (default \"1\"), listed?: [names] (default: the glyph order)} replace the current glyph with the glyph after it as Font View lists the glyphs now, which `listed` gives (a glyph not listed: the first one listed) → the text as editView.getText reports it",
+            has_doc,
+            next_visible_glyph
+        )
+        .when("editView"),
+        cmd!(
+            "editView.setWritingDirection",
+            "Writing Direction",
+            [],
+            None,
+            "{tab?: id (default \"1\"), direction: \"ltr\" | \"rtl\" | \"ttb\"} lay the tab's text out left to right, right to left or top to bottom → the text as editView.getText reports it",
+            has_doc,
+            set_direction
+        ),
+        cmd!(
+            "kerning.setMode",
+            "Kerning Mode",
+            [],
+            None,
+            "{tab?: id (default \"1\"), mode?: \"none\" | \"kerning\" | \"locked\"} set the tab's kerning mode (omitted: the next of the three) → the text as editView.getText reports it",
+            has_doc,
+            set_mode
+        ),
+    ]
+}
+
+/// The tab the parameters name: a string or a whole number.
+fn tab(p: &Params) -> Result<String> {
+    let tab = match p.get("tab") {
+        None => DEFAULT_TAB.to_string(),
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) if n.as_u64().is_some() => n.to_string(),
+        Some(_) => return Err(p.bad("`tab` must be a string or a whole number")),
+    };
+    check_tab(&tab).map_err(|e| p.bad(e))?;
+    Ok(tab)
+}
+
+/// A place between items, 0 or more.
+fn index(p: &Params, key: &str) -> Result<Option<usize>> {
+    match p.get(key) {
+        None => Ok(None),
+        Some(v) => {
+            v.as_u64().and_then(|n| usize::try_from(n).ok()).map(Some).ok_or_else(|| p.bad(format!("`{key}` must be a whole number, 0 or more")))
+        }
+    }
+}
+
+/// `replace: [start, end]`.
+fn span(p: &Params) -> Result<Option<Range<usize>>> {
+    let Some(value) = p.get("replace") else { return Ok(None) };
+    let pair = value.as_array().filter(|a| a.len() == 2).ok_or_else(|| p.bad("`replace` must be [start, end]"))?;
+    let whole =
+        |v: Option<&Value>| v.and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).ok_or_else(|| p.bad("`replace` must hold whole numbers"));
+    Ok(Some(whole(pair.first())?..whole(pair.get(1))?))
+}
+
+/// Runs `edit` on a copy of tab `tab`'s session (a new one when the document has none) and keeps the copy when it
+/// succeeds.
+fn edit(
+    s: &mut Session,
+    v: &Value,
+    id: &'static str,
+    edit: impl FnOnce(&Params, &glyphcraft_model::Font, &mut TextSession) -> Result<()>,
+) -> Result<Value> {
+    let p = Params::new(id, v)?;
+    let tab = tab(&p)?;
+    let mut session = s.text_session(&tab).cloned().unwrap_or_default();
+    let font = s.font()?;
+    edit(&p, font, &mut session)?;
+    let reply = session.reply(font, &tab);
+    s.put_text_session(&tab, session).map_err(|e| p.bad(e.to_string()))?;
+    Ok(reply)
+}
+
+fn items(p: &Params, font: &glyphcraft_model::Font, v: &Value) -> Result<Vec<Item>> {
+    let empty = serde_json::Map::new();
+    let map = v.as_object().unwrap_or(&empty);
+    parse_items(font, map).map_err(|e| p.bad(e))?.ok_or_else(|| p.bad("give `text`, `chars` or `glyphs`"))
+}
+
+fn insert_text(s: &mut Session, v: &Value) -> Result<Value> {
+    edit(s, v, "editView.insertText", |p, font, session| {
+        let items = items(p, font, v)?;
+        session.insert(items, index(p, "at")?, span(p)?).map_err(|e| p.bad(e))
+    })
+}
+
+fn set_text(s: &mut Session, v: &Value) -> Result<Value> {
+    edit(s, v, "editView.setText", |p, font, session| {
+        let items = items(p, font, v)?;
+        session.set_text(items).map_err(|e| p.bad(e))
+    })
+}
+
+fn set_cursor(s: &mut Session, v: &Value) -> Result<Value> {
+    edit(s, v, "editView.setCursor", |p, font, session| {
+        let at = index(p, "index")?.ok_or_else(|| p.bad("`index` (a position between items, 0 to the text's length) is required"))?;
+        let extent = match (index(p, "selectionLength")?, index(p, "anchor")?) {
+            (Some(_), Some(_)) => return Err(p.bad("give `selectionLength` or `anchor`, not both")),
+            (None, Some(anchor)) => Extent::Anchor(anchor),
+            (Some(length), None) => Extent::Length(length),
+            (None, None) => Extent::None,
+        };
+        session.set_cursor(font, at, extent, p.opt_str("glyph")?).map_err(|e| p.bad(e))
+    })
+}
+
+fn move_cursor(s: &mut Session, v: &Value) -> Result<Value> {
+    edit(s, v, "editView.moveCursor", |p, _, session| {
+        let by = p.str("by")?;
+        let step = Step::from_name(by).ok_or_else(|| p.bad(format!("`by` must be \"item\", \"word\" or \"text\", got \"{by}\"")))?;
+        session.move_cursor(step, p.bool_or("forward", true)?, p.bool_or("extend", false)?);
+        Ok(())
+    })
+}
+
+fn delete(s: &mut Session, v: &Value) -> Result<Value> {
+    edit(s, v, "editView.delete", |p, _, session| session.delete(p.bool_or("forward", false)?).map_err(|e| p.bad(e)))
+}
+
+fn add_placeholder(s: &mut Session, v: &Value) -> Result<Value> {
+    edit(s, v, "edit.addPlaceholder", |p, _, session| session.insert(vec![Item::Placeholder], index(p, "at")?, None).map_err(|e| p.bad(e)))
+}
+
+fn previous_glyph(s: &mut Session, v: &Value) -> Result<Value> {
+    step(s, v, "editView.previousGlyph", false, false)
+}
+
+fn next_glyph(s: &mut Session, v: &Value) -> Result<Value> {
+    step(s, v, "editView.nextGlyph", true, false)
+}
+
+fn previous_visible_glyph(s: &mut Session, v: &Value) -> Result<Value> {
+    step(s, v, "editView.previousVisibleGlyph", false, true)
+}
+
+fn next_visible_glyph(s: &mut Session, v: &Value) -> Result<Value> {
+    step(s, v, "editView.nextVisibleGlyph", true, true)
+}
+
+/// Replaces the current glyph with the one before or after it in the glyph order, or in `listed` when `listed` is set.
+fn step(s: &mut Session, v: &Value, id: &'static str, forward: bool, listed: bool) -> Result<Value> {
+    edit(s, v, id, |p, font, session| {
+        if !listed {
+            return session.step_glyph(font, forward).map_err(|e| p.bad(e));
+        }
+        let names: Vec<&str> = match p.opt_strings("listed")? {
+            Some(names) if names.len() > MAX_GLYPHS => return Err(p.bad(format!("`listed` holds at most {MAX_GLYPHS} names"))),
+            Some(names) => names,
+            None => font.glyphs.iter().map(|g| g.name.as_str()).collect(),
+        };
+        session.step_listed(font, &names, forward).map_err(|e| p.bad(e))
+    })
+}
+
+fn set_direction(s: &mut Session, v: &Value) -> Result<Value> {
+    edit(s, v, "editView.setWritingDirection", |p, _, session| {
+        let name = p.opt_str("direction")?.ok_or_else(|| p.bad("`direction` (\"ltr\", \"rtl\" or \"ttb\") is required"))?;
+        session.direction =
+            WritingDirection::from_name(name).ok_or_else(|| p.bad(format!("`direction` must be \"ltr\", \"rtl\" or \"ttb\", got \"{name}\"")))?;
+        Ok(())
+    })
+}
+
+fn set_mode(s: &mut Session, v: &Value) -> Result<Value> {
+    edit(s, v, "kerning.setMode", |p, _, session| {
+        session.kerning = match p.opt_str("mode")? {
+            Some(name) => {
+                KerningMode::from_name(name).ok_or_else(|| p.bad(format!("`mode` must be \"none\", \"kerning\" or \"locked\", got \"{name}\"")))?
+            }
+            None => {
+                let at = KerningMode::ALL.iter().position(|m| *m == session.kerning).unwrap_or(0);
+                KerningMode::ALL.get((at + 1) % KerningMode::ALL.len()).copied().unwrap_or_default()
+            }
+        };
+        Ok(())
+    })
+}
+
+fn get_text(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("editView.getText", v)?;
+    let tab = tab(&p)?;
+    let session = s.text_session(&tab).cloned().unwrap_or_default();
+    let with_layout = p.bool_or("layout", false)?;
+    let index = if with_layout && session.kerning.shows_kerning() { Some(s.kern_index()?) } else { None };
+    let font = s.font()?;
+    let mut reply = session.reply(font, &tab);
+    if !with_layout {
+        return Ok(reply);
+    }
+    let master = match p.opt_str("master")? {
+        Some(id) => font.masters.iter().find(|m| m.id == id).ok_or_else(|| p.bad(format!("there is no master `{id}`")))?,
+        None => font.masters.first().ok_or_else(|| p.bad("the font has no master"))?,
+    };
+    let options = Options {
+        direction: session.direction.layout(),
+        kerning: session.kerning,
+        line_width: DEFAULT_LINE_WIDTH,
+        index: index.as_deref(),
+        cursive: true,
+        ..Default::default()
+    };
+    let layout = glyphcraft_textlayout::layout(font, &master.id, &session.text, &options).map_err(|e| p.bad(e.to_string()))?;
+    let placed: Vec<Value> = layout
+        .placed
+        .iter()
+        .map(|g| json!({"glyph": g.glyph.as_deref(), "x": g.x, "y": g.y, "advance": g.advance, "kern": g.kern, "line": g.line}))
+        .collect();
+    let lines: Vec<Value> =
+        layout.lines.iter().map(|l| json!({"start": l.items.start, "end": l.items.end, "baseline": l.baseline, "length": l.length})).collect();
+    if let Some(m) = reply.as_object_mut() {
+        m.insert("layout".into(), json!({"master": master.id, "lineHeight": layout.line_height, "lines": lines, "placed": placed}));
+    }
+    Ok(reply)
+}

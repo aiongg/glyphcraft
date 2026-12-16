@@ -1,14 +1,14 @@
 //! Text in the edit view: a line of glyphs around the edited glyph, and text mode, in which the Text tool types it.
 //!
-//! The edit view's text is view state ([`EditText`] in `ViewState::text`); the shell commands in [`commands`] change
-//! it and never make an undo step. The edited glyph is the text's current glyph (the glyph after the cursor): a text
+//! The edit view's text is view state ([`EditText`] in `ViewState::text`); the engine's text commands change it
+//! ([`commands`]) and never make an undo step. The edited glyph is the text's current glyph (the glyph after the cursor): a text
 //! command that moves the cursor also makes that glyph the shown one (`ViewState::glyph`), and the edited item's own
 //! layer, when it has one, the active layer ([`sync_layer`]). While another glyph is
 //! shown (picked in Font View, say), the text stays as it was and the canvas shows that glyph alone.
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`commands`] | `editView.*` text commands, `kerning.setMode`, `kerning.showPairInEditView`, `view.showGroupMembers`, the measurement line |
+//! | [`commands`] | the window's side of the engine's text commands (`editView.*`, `kerning.setMode`), `kerning.showPairInEditView`, `view.showGroupMembers`, the measurement line |
 //! | [`tool`] | the Text tool: the canvas's active tool in text mode, which takes the whole plain keyboard |
 //! | [`input`] | the Text tool's clicks, drags and keys, run in `drain` |
 //! | [`paint`] | the text's paint layers: kerned gaps, selection, the other glyphs, group members, the cursor, the measurement line |
@@ -39,43 +39,7 @@ use crate::shell::masters::{self, LayersView};
 /// The id of the Text tool (`glyphcraft_tools::TOOLS`), which stands for text mode.
 pub const TEXT_TOOL: &str = "text";
 
-/// The direction the edit view lays its text out in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WritingDirection {
-    #[default]
-    Ltr,
-    Rtl,
-    Ttb,
-}
-
-impl WritingDirection {
-    pub const ALL: [WritingDirection; 3] = [WritingDirection::Ltr, WritingDirection::Rtl, WritingDirection::Ttb];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            WritingDirection::Ltr => "ltr",
-            WritingDirection::Rtl => "rtl",
-            WritingDirection::Ttb => "ttb",
-        }
-    }
-
-    /// `ltr`, `rtl`, `ttb` or `vertical`.
-    pub fn from_name(name: &str) -> Option<WritingDirection> {
-        match name {
-            "vertical" => Some(WritingDirection::Ttb),
-            _ => WritingDirection::ALL.into_iter().find(|d| d.name() == name),
-        }
-    }
-
-    /// The layout's and the kerning lookup's direction.
-    pub fn layout(self) -> Direction {
-        match self {
-            WritingDirection::Ltr => Direction::Ltr,
-            WritingDirection::Rtl => Direction::Rtl,
-            WritingDirection::Ttb => Direction::Vertical,
-        }
-    }
-}
+pub use glyphcraft_engine::text_session::WritingDirection;
 
 /// The edit view's text and how it is laid out.
 #[derive(Clone, Debug, PartialEq)]
@@ -141,11 +105,7 @@ impl EditText {
 
     /// The glyph item `index` shows: its own, or the current glyph for a placeholder.
     pub fn item_glyph(&self, index: usize) -> Option<&str> {
-        match self.text.items().get(index)? {
-            Item::Glyph { name, .. } => Some(name),
-            Item::Placeholder => self.text.current_glyph(),
-            Item::Missing(_) | Item::LineBreak => None,
-        }
+        self.text.item_glyph(index)
     }
 
     /// The master item `index` shows its glyph in.
@@ -181,10 +141,7 @@ impl EditText {
     /// The index of the item that shows the current glyph: the item after the cursor, else the one before it, else
     /// the first item that shows it.
     pub fn edited_index(&self) -> Option<usize> {
-        let current = self.text.current_glyph()?;
-        let shows = |i: usize| self.item_glyph(i) == Some(current);
-        let cursor = self.text.cursor();
-        [Some(cursor), cursor.checked_sub(1)].into_iter().flatten().find(|&i| shows(i)).or_else(|| (0..self.text.len()).find(|&i| shows(i)))
+        self.text.edited_index()
     }
 
     /// Records a change.

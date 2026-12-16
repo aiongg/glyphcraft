@@ -21,13 +21,6 @@ pub type Getter = fn(&GlyphCraftApp) -> Value;
 
 const COMMANDS: &[UiCommand] = &[
     UiCommand {
-        id: "editView.getText",
-        label: "Get Tab Text",
-        menu: &[],
-        shortcut: None,
-        params: "{} the edit view's text → {items: [glyph name | {placeholder} | {lineBreak} | {missing: char}], text (with /name escapes), cursor, selection: [start, end], current (the edited glyph), textMode, direction, kerning, …} as ui.inspect reports it under editText",
-    },
-    UiCommand {
         id: "editView.getFeatures",
         label: "Get Preview Features",
         menu: &[],
@@ -65,7 +58,6 @@ const COMMANDS: &[UiCommand] = &[
 ];
 
 const GETTERS: &[(&str, Getter)] = &[
-    ("editView.getText", crate::canvas::text::reply),
     ("editView.getFeatures", features),
     ("fontView.getState", font_view_state),
     ("transform.getSettings", transform_settings),

@@ -553,12 +553,16 @@ impl GlyphCraftApp {
                 if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     crate::shell::tabs::upkeep::store_display_strings(self);
                 }
+                let window_text = crate::canvas::text::commands::before_engine(self, &command.id, &mut params);
                 let before = self.session.active().map(|d| (d.id, Arc::clone(&d.font)));
                 let work = if origin == Origin::Control { self.control.work.take() } else { None };
                 let result = match work {
                     Some(work) => glyphcraft_engine::work::with(work.token, work.report, || self.session.execute(&command.id, &params)),
                     None => self.session.execute(&command.id, &params),
                 };
+                if let Some(tab) = window_text {
+                    crate::canvas::text::commands::after_engine(self, &command.id, &tab, result.is_ok());
+                }
                 let reply = match result {
                     Ok(reply) => reply,
                     Err(e) => {
@@ -605,6 +609,9 @@ impl GlyphCraftApp {
             Msg::Shell(command) => {
                 if let Some(get) = crate::shell::getters::find(&command.id) {
                     return Ok(get(self));
+                }
+                if crate::canvas::text::commands::ENGINE_TEXT.contains(&command.id.as_str()) {
+                    return self.apply_now(Msg::Run(command), ask_files, origin);
                 }
                 if ask_files && self.picks.ask(&self.host, &self.session, &command) {
                     return Ok(json!({ "picker": true }));

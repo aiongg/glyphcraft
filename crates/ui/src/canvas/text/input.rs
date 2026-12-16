@@ -8,7 +8,7 @@ use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::cmd::CommandSpec;
 use glyphcraft_engine::command_specs;
 use glyphcraft_engine::shortcuts::Custom;
-use glyphcraft_textlayout::{Item, KerningMode, Layout};
+use glyphcraft_textlayout::{KerningMode, Layout};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use serde_json::{Value, json};
 
@@ -54,6 +54,11 @@ fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<(), String>
     app.apply_msg(Msg::Shell(CommandRef::with_params(id, params)))
 }
 
+/// Runs the engine's text command `id` on the live tab's text (`commands::before_engine`).
+fn engine(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<(), String> {
+    app.apply_msg(Msg::run(id, params))
+}
+
 /// The layout of the text as it is now: the projected one while nothing changed since, else a fresh one.
 fn layout(app: &mut GlyphCraftApp) -> Option<Arc<Layout>> {
     let current = model::key(&app.session, &app.view);
@@ -84,7 +89,7 @@ fn pointer(app: &mut GlyphCraftApp, ev: PointerEvent) -> Result<(), String> {
         PointerKind::DoubleClick => {
             app.view.text.drag = None;
             if let Some(item) = model::item_at(&layout, x, y) {
-                shell(app, "editView.setCursor", json!({"index": item}))?;
+                engine(app, "editView.setCursor", json!({"index": item}))?;
                 // Leaving text mode makes the Select tool active, as Escape does.
                 shell(app, "editView.toggleTextMode", json!({"mode": "edit"}))?;
             }
@@ -104,7 +109,7 @@ fn pointer(app: &mut GlyphCraftApp, ev: PointerEvent) -> Result<(), String> {
             let Some(anchor) = anchor else { return Ok(()) };
             let changed = text.selection() != (anchor.min(index)..anchor.max(index)) || text.cursor() != index;
             app.view.text.drag = (ev.kind != PointerKind::Up).then_some(anchor);
-            if changed { shell(app, "editView.setCursor", json!({"index": index, "anchor": anchor})) } else { Ok(()) }
+            if changed { engine(app, "editView.setCursor", json!({"index": index, "anchor": anchor})) } else { Ok(()) }
         }
         PointerKind::Move => Ok(()),
     }
@@ -157,7 +162,7 @@ fn key(app: &mut GlyphCraftApp, ev: KeyEvent) -> Result<(), String> {
                 (false, true) => "editView.previousVisibleGlyph",
                 (true, true) => "editView.nextVisibleGlyph",
             };
-            shell(app, id, json!({}))
+            engine(app, id, json!({}))
         }
         Key::Left | Key::Right | Key::Up | Key::Down => {
             let custom = app.catalog.custom();
@@ -215,29 +220,17 @@ pub fn type_chars(app: &mut GlyphCraftApp, chars: &str) -> Result<(), String> {
     if chars.is_empty() {
         return Ok(());
     }
-    shell(app, "editView.insertText", json!({"chars": chars}))
+    engine(app, "editView.insertText", json!({"chars": chars}))
 }
 
 /// Backspace (`forward` false) or Delete: removes the selection, else the item before or after the cursor.
 fn delete(app: &mut GlyphCraftApp, forward: bool) -> Result<(), String> {
-    let text = &app.view.text.text;
-    let (selection, cursor, len) = (text.selection(), text.cursor(), text.len());
-    let range = if !selection.is_empty() {
-        selection
-    } else if forward {
-        cursor..cursor.saturating_add(1).min(len)
-    } else {
-        cursor.saturating_sub(1)..cursor
-    };
-    if range.is_empty() {
-        return Ok(());
-    }
-    shell(app, "editView.insertText", json!({"chars": "", "replace": [range.start, range.end]}))
+    engine(app, "editView.delete", json!({"forward": forward}))
 }
 
 fn select_all(app: &mut GlyphCraftApp) -> Result<(), String> {
     let len = app.view.text.text.len();
-    shell(app, "editView.setCursor", json!({"index": len, "anchor": 0}))
+    engine(app, "editView.setCursor", json!({"index": len, "anchor": 0}))
 }
 
 /// Whether an arrow key moves forward in the text along the line in `direction` (right to left: Left steps forward;
@@ -250,87 +243,32 @@ fn along_line(direction: WritingDirection, key: Key) -> Option<bool> {
     }
 }
 
-/// Whether `item` ends a word: a line break, or a glyph typed as white space (or the glyph `space` entered by name).
-fn ends_word(item: &Item) -> bool {
-    match item {
-        Item::LineBreak => true,
-        Item::Glyph { typed: Some(c), .. } | Item::Missing(c) => c.is_whitespace(),
-        Item::Glyph { typed: None, name } => &**name == "space",
-        Item::Placeholder => false,
-    }
-}
-
-/// The cursor place one word on from `from`: forward, past any spaces and line breaks and then to the end of the
-/// next word; backward, to the start of the word before.
-pub fn word_boundary(items: &[Item], from: usize, forward: bool) -> usize {
-    let from = from.min(items.len());
-    if forward {
-        let rest = items.get(from..).unwrap_or_default();
-        let gap = rest.iter().take_while(|i| ends_word(i)).count();
-        let word = rest.iter().skip(gap).take_while(|i| !ends_word(i)).count();
-        from.saturating_add(gap).saturating_add(word)
-    } else {
-        let before = items.get(..from).unwrap_or_default();
-        let gap = before.iter().rev().take_while(|i| ends_word(i)).count();
-        let word = before.iter().rev().skip(gap).take_while(|i| !ends_word(i)).count();
-        from.saturating_sub(gap).saturating_sub(word)
-    }
-}
-
 /// Alt with an arrow along the line: the cursor moves to the end of the word after it or the start of the word
-/// before it. Without Shift it starts from the selection's edge on the arrow's side and collapses the selection; with
-/// Shift the selection follows the cursor. Alt with an arrow across lines does nothing.
+/// before it (`editView.moveCursor`). Alt with an arrow across lines does nothing.
 fn move_by_word(app: &mut GlyphCraftApp, key: Key, extend: bool) -> Result<(), String> {
-    let state = &app.view.text;
-    let Some(forward) = along_line(state.direction, key) else { return Ok(()) };
-    let (cursor, selection) = (state.text.cursor(), state.text.selection());
-    let anchor = if cursor == selection.start { selection.end } else { selection.start };
-    let from = match (extend, forward) {
-        (true, _) => cursor,
-        (false, true) => selection.end,
-        (false, false) => selection.start,
-    };
-    let target = word_boundary(state.text.items(), from, forward);
-    let anchor = if extend { anchor } else { target };
-    shell(app, "editView.setCursor", json!({"index": target, "anchor": anchor}))
+    let Some(forward) = along_line(app.view.text.direction, key) else { return Ok(()) };
+    engine(app, "editView.moveCursor", json!({"by": "word", "forward": forward, "extend": extend}))
 }
 
 /// Cmd with an arrow across the line (Up and Down; in top-to-bottom text Right and Left): the cursor to the start (`end`
 /// false) or the end of the text. With Shift the selection runs from where it was anchored to there.
 fn to_text_end(app: &mut GlyphCraftApp, end: bool, extend: bool) -> Result<(), String> {
-    let text = &app.view.text.text;
-    let (cursor, selection) = (text.cursor(), text.selection());
-    let anchor = if cursor == selection.start { selection.end } else { selection.start };
-    let target = if end { text.len() } else { 0 };
-    let anchor = if extend { anchor } else { target };
-    shell(app, "editView.setCursor", json!({"index": target, "anchor": anchor}))
+    engine(app, "editView.moveCursor", json!({"by": "text", "forward": end, "extend": extend}))
 }
 
 /// An arrow key: along the line in the writing direction (right to left: Left steps forward in the text), or to the
 /// nearest place on the line before or after. Without Shift a selection collapses to its end on the arrow's side;
 /// with Shift the selection follows the cursor.
 fn move_cursor(app: &mut GlyphCraftApp, key: Key, extend: bool) -> Result<(), String> {
+    if let Some(forward) = along_line(app.view.text.direction, key) {
+        return engine(app, "editView.moveCursor", json!({"by": "item", "forward": forward, "extend": extend}));
+    }
     let state = &app.view.text;
     let (cursor, len, selection) = (state.text.cursor(), state.text.len(), state.text.selection());
     let anchor = if cursor == selection.start { selection.end } else { selection.start };
-    let forward = along_line(state.direction, key);
-    let target = match forward {
-        Some(forward) if !extend && !selection.is_empty() => {
-            if forward {
-                selection.end
-            } else {
-                selection.start
-            }
-        }
-        Some(true) => cursor.saturating_add(1).min(len),
-        Some(false) => cursor.saturating_sub(1),
-        None => match across_lines(app, key) {
-            Some(at) => at.min(len),
-            None => return Ok(()),
-        },
-    };
+    let Some(target) = across_lines(app, key).map(|at| at.min(len)) else { return Ok(()) };
     let anchor = if extend { anchor } else { target };
-    shell(app, "editView.setCursor", json!({"index": target, "anchor": anchor}))
+    engine(app, "editView.setCursor", json!({"index": target, "anchor": anchor}))
 }
 
 /// Whether an arrow across the line goes forward in the text: lines follow downwards, columns leftwards.
