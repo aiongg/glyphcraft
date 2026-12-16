@@ -2,7 +2,7 @@
 //!
 //! Serves the methods of `docs/control-protocol.md` that need no window over an engine session: `engine.execute`,
 //! `engine.commands`, `document.inspect`, `events.list`, `events.clear`, `control.cancel` and `control.methods`.
-//! The `ui.*` methods answer that they need the running app. The wire format, line limit, `cancelKey`, `progress`
+//! A headless backend also answers the `edit.*` methods of the pointer tools ([`glyphcraft_editing::METHODS`]). The `ui.*` methods answer that they need the running app. The wire format, line limit, `cancelKey`, `progress`
 //! and error replies are those of the window server (`crates/ui/src/control/server.rs`).
 //!
 //! Two layers, so the transport can be swapped (a token handshake, another socket):
@@ -112,6 +112,15 @@ impl Control {
             // A cancel is answered by the connection that reads it; one that reaches here has no connection to
             // find the request by.
             "control.cancel" => Err("control.cancel: this server answers it on the connection that reads it".into()),
+            other if self.server.backend.has_edit() && glyphcraft_editing::METHODS.contains(&other) => {
+                // The pointer and the keyboard run commands the policy cannot name first.
+                if self.server.policy.is_restricted() && matches!(other, "edit.pointer" | "edit.key") {
+                    return Err(self.server.refuse(format!(
+                        "`{other}` acts like the mouse and keyboard, which can run commands this server's restrictions cannot check first; use engine.execute"
+                    )));
+                }
+                self.server.backend.edit(other, params)
+            }
             other => {
                 if let Some((names, handler)) = &mut self.extension
                     && names.iter().any(|n| n == other)
@@ -129,7 +138,8 @@ impl Control {
 
     fn method_names(&self) -> Vec<String> {
         let extra = self.extension.iter().flat_map(|(names, _)| names.iter().cloned());
-        METHODS.iter().map(|m| m.to_string()).chain(extra).collect()
+        let edit = if self.server.backend.has_edit() { glyphcraft_editing::METHODS } else { &[] };
+        METHODS.iter().chain(edit).map(|m| m.to_string()).chain(extra).collect()
     }
 }
 
@@ -399,6 +409,27 @@ mod tests {
         assert!(missing["error"].as_str().unwrap().contains("`command`"));
         let methods = c.call("control.methods", json!({}));
         assert!(methods["result"]["methods"].as_array().unwrap().iter().any(|m| m == "events.list"));
+    }
+
+    #[test]
+    fn the_pointer_tools_draw_over_the_channel_and_a_restricted_server_refuses_them() {
+        let mut c = Client::connect(start(headless));
+        c.call("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "A"}}));
+        let methods = c.call("control.methods", json!({}));
+        assert!(methods["result"]["methods"].as_array().unwrap().iter().any(|m| m == "edit.pointer"));
+        assert_eq!(c.call("edit.tool.select", json!({"tool": "rectangle"}))["result"]["tool"], "rectangle");
+        assert_eq!(c.call("edit.selection", json!({"glyph": "A"}))["result"]["target"]["glyph"], "A");
+        let events =
+            [("down", 100, 0), ("drag", 250, 300), ("drag", 400, 600), ("up", 400, 600)].map(|(kind, x, y)| json!({"kind": kind, "x": x, "y": y}));
+        let drawn = c.call("edit.pointer", json!({"events": events}));
+        assert_eq!(drawn["ok"], true, "{drawn}");
+        assert_eq!((&drawn["result"]["busy"], &drawn["result"]["errors"]), (&json!(false), &json!([])), "{drawn}");
+
+        let mut denied = Client::connect(start(|| Server::with_policy(Box::new(Headless::with_document()), Policy::unrestricted().read_only(true))));
+        let refused = denied.call("edit.pointer", json!({"events": []}));
+        assert_eq!(refused["ok"], false);
+        assert!(refused["error"].as_str().unwrap().contains("mouse and keyboard"), "{refused}");
+        assert_eq!(denied.call("edit.tool.list", json!({}))["ok"], true);
     }
 
     #[test]

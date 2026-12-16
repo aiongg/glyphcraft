@@ -3094,8 +3094,10 @@ name = "glyphcraft-editing"
 version = "0.0.1"
 dependencies = [
  "glyphcraft-engine",
+ "glyphcraft-geom",
  "glyphcraft-tools",
  "serde_json",
+ "skrifa 0.48.0",
 ]
 
 [[package]]
@@ -3341,6 +3343,7 @@ dependencies = [
 name = "glyphcraft-mcp"
 version = "0.0.1"
 dependencies = [
+ "glyphcraft-editing",
  "glyphcraft-engine",
  "log",
  "serde_json",

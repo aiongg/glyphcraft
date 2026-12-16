@@ -85,7 +85,7 @@ glyphcraft-cli control --listen 7985 --automation-read-root /work/fonts --automa
 
 `glyphcraft-cli control` serves the same protocol over an engine session in the CLI process, with no window.
 It answers `engine.execute`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`,
-`control.cancel` and `control.methods`, with the request keys, limits and replies described above: one JSON
+`control.cancel`, `control.methods` and the [`edit.*` methods](#editing-without-a-window), with the request keys, limits and replies described above: one JSON
 object per line with a string `method`, lines of at most 4 MiB, 16 connections, `cancelKey` and `progress`.
 A `ui.*` method answers that it needs the running app. The session starts with a new font; open files with
 `file.open`. `--listen` takes a port (loopback) or an address; the default is 7985, so `mcp --connect` finds
@@ -214,6 +214,37 @@ the keyboard does: characters, `Space`, `Return`, `Backspace`, `Delete` and the 
 leaves text mode. The spacing and kerning shortcuts act on the glyphs at the cursor in the
 tab's master. A character with `cmd` or `ctrl` goes to the menu shortcuts; `Cmd+A`, and
 `ui.menu.invoke` of `edit.copy`, `edit.cut` and `edit.selectAll`, act on the text.
+
+### Editing without a window
+
+A headless session drives the pointer tools with its own methods, not registry commands (window and view
+state have no commands there). They run the same toolbox on the same scene as `ui.pointer` and `ui.key`,
+against an engine session, so a gesture and the command it stands for give the same font.
+
+| Method | Params | Reply |
+|---|---|---|
+| `edit.tool.select` | `{tool}` | the state below, and `previous` (the tool before); a gesture in progress is cancelled |
+| `edit.tool.list` | `{}` | `{active, tools: [{id, label, shortcut, group}]}` |
+| `edit.pointer` | `{events: [{kind, x, y, mods?}]}`, at most 10,000, positions in font units of the edited glyph | the state below |
+| `edit.key` | `{key, mods?, shift?, alt?, cmd?, ctrl?, action?}` as `ui.key`, without the menu shortcuts | the state, and `handled` |
+| `edit.selection` | `{glyph?, layer?, master?, side?, selection?, clear?}` | the state |
+
+`edit.selection` names what is edited: the glyph (the font's first when none was named), its layer (default the
+glyph's layer of the master), the master and `side` (`foreground`, `background`). `selection` replaces the
+selection with the addresses the layer has (`points: [[shape, node]]`, `shapes`, `anchors`, `guides`,
+`annotations`); `clear: true` empties it. Naming another glyph, layer or side empties the selection and ends a
+gesture. Without parameters it reads the state.
+
+The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, errors}` as for
+`ui.pointer`, plus the `target`. A drag is one interaction: one undo step when it ends, and `Escape` or another
+tool puts the font and the selection back as they were. A command a tool runs without parameters takes the
+selection's targets, as a shortcut does in the window (`Delete` removes the selected points).
+
+The scale is one screen point per font unit, so the hit distance of 6 points and the snap distance of 4 points
+are 6 and 4 font units. Not available headless: PostScript-hint badges, smart-component handles, interpolation
+knobs, suggestions, Lock Outline and text mode. The Primitives tool's click asks for a size in a dialog there;
+headless it answers with an error that names `path.addRectangle` and `path.addEllipse`. Code:
+`crates/editing/src/driver.rs` (`ToolSession::call`).
 
 ### Window input
 

@@ -57,6 +57,12 @@ one [control method](control-protocol.md#methods-today) and passes on only the a
 here. Headless, they are not listed, and a call answers that the tool needs the running app; only
 `render` is offered there too, drawn by the same engine commands.
 
+A headless server (`mcp --headless`) offers five tools that drive the pointer tools without a window. Each calls
+the `edit.*` method of [the same name](control-protocol.md#editing-without-a-window): `edit_tool_select`
+`{tool}`, `edit_tool_list` `{}`, `edit_pointer` `{events}`, `edit_key` `{key, mods?, action?}` and
+`edit_selection` `{glyph?, layer?, master?, side?, selection?, clear?}`. Under `--read-only`, `--allow` or
+`--deny`, `edit_pointer` and `edit_key` are not listed and are refused, for the reason `pointer` and `key` are.
+
 | Tool | Arguments | Control method | Returns |
 |---|---|---|---|
 | `screenshot` | `{}` | `ui.screenshot` | the window as a PNG image, then `{width, height, pixelsPerPoint}` as text |

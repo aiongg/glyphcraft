@@ -12,5 +12,9 @@ workspace = true
 
 [dependencies]
 glyphcraft-engine.workspace = true
+glyphcraft-geom.workspace = true
 glyphcraft-tools.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+skrifa.workspace = true
