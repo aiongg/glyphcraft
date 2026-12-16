@@ -442,8 +442,26 @@ fn read_run(p: &Params, s: &Session, font: &Font, settings: &DocumentSettings) -
 }
 
 /// `glyphs` (a list of selection entries) and `glyphFile` (a path to a file of them), read with
-/// the glyph selection syntax; entries that match nothing become warnings.
-fn glyph_param(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Option<HashSet<String>>> {
+/// the glyph selection syntax; entries that match nothing become warnings. `skipGlyphs` (glyph
+/// names) leaves glyphs out of the selection, or out of all glyphs when there is none
+/// ([`selection_param`] is the selection alone).
+pub(super) fn glyph_param(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Option<HashSet<String>>> {
+    let mut selected = selection_param(p, font, warnings)?;
+    let skip = p.opt_strings("skipGlyphs")?.unwrap_or_default();
+    if skip.len() > glyphcraft_model::MAX_GLYPHS {
+        return Err(p.bad(format!("`skipGlyphs` holds {} names; at most {} are allowed", skip.len(), glyphcraft_model::MAX_GLYPHS)));
+    }
+    if !skip.is_empty() {
+        let mut chosen = selected.take().unwrap_or_else(|| font.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect());
+        for name in skip {
+            chosen.remove(name);
+        }
+        selected = Some(chosen);
+    }
+    Ok(selected)
+}
+
+pub(super) fn selection_param(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Option<HashSet<String>>> {
     let mut entries: Vec<String> = Vec::new();
     match p.get("glyphs") {
         None => {}

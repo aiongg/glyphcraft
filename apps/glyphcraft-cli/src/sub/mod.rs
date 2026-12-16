@@ -6,6 +6,7 @@
 mod autohint;
 mod bench;
 mod check;
+mod check_cache;
 mod collection;
 mod commands;
 mod compile;
