@@ -300,14 +300,16 @@ mod tests {
         let t = apply_rule_edit(&tree(), &edit(json!({"op": "addRule", "path": [], "at": 0}))).unwrap();
         assert_eq!(t["all"].as_array().unwrap().len(), 3);
         assert_eq!(t["all"][0]["value"], "");
-        let t = apply_rule_edit(&t, &edit(json!({"op": "remove", "path": [2]}))).unwrap();
+        // Removes the Glyph Name rule, leaving the new rule and the group.
+        let t = apply_rule_edit(&t, &edit(json!({"op": "remove", "path": [1]}))).unwrap();
         assert_eq!(t["all"].as_array().unwrap().len(), 2);
+        assert!(t["all"][1].get("any").is_some());
         assert!(apply_rule_edit(&t, &edit(json!({"op": "remove", "path": []}))).is_err());
         assert!(apply_rule_edit(&t, &edit(json!({"op": "remove", "path": [9]}))).is_err());
         // A rule is no group to add to; a group is no rule to edit.
         assert!(apply_rule_edit(&t, &edit(json!({"op": "addRule", "path": [1]}))).is_ok());
         assert!(apply_rule_edit(&t, &edit(json!({"op": "addRule", "path": [0]}))).is_err());
-        assert!(apply_rule_edit(&t, &edit(json!({"op": "setValue", "path": [2], "value": 1}))).is_err());
+        assert!(apply_rule_edit(&t, &edit(json!({"op": "setValue", "path": [1], "value": 1}))).is_err());
     }
 
     #[test]
