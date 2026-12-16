@@ -277,13 +277,33 @@ summary = "A slide drag moves a node along its existing curve without changing t
 ref = "FontLab 8 What's new › Edit & refine › Contour tool (Slide); RoboFont reference › Editing Tool"
 status = "docs"
 origin = "fontlab"
-notes = "GlyphCraft: Shift+Alt-drag on a node in the Select tool, one interaction and one undo step. The segment slid into is cut at the new place exactly; at a smooth node between two curves the other segment and the slid-over piece become one curve, which is exact when the two came from cutting one curve; past an open end the end curve is extended. The Slide toggle in the toolbox and sliding with arrow keys are not built. Documented, not yet observed in the reference app."
+notes = "GlyphCraft: Shift+Alt-drag on a node in the Select tool, one interaction and one undo step. The segment slid into is cut at the new place exactly; at a smooth node between two curves the other segment and the slid-over piece become one curve, which is exact when the two came from cutting one curve; past an open end the end curve is extended. Headless, `path.slideNode` slides a node by a distance of arc length with the same cut and merge, for the arrow keys to call; the Slide toggle in the toolbox and its arrow-key binding belong to the window and are not built. Documented, not yet observed in the reference app."
 guesses = [
   "Only an open end slides past the end; FontLab also extends at a sharp node, which needs a curve where GlyphCraft has a corner, and sliding past a sharp node in FontLab would show what it adds.",
   "At a corner node, or next to a line, the other segment keeps its far handle and its near handle moves with the node, so that segment changes shape; FontLab says the shape is preserved without saying how in this case.",
 ]
 observe = [
   "Shift+Alt-drag a corner node between a curve and a line in FontLab and note how the curve on the other side changes.",
+]
+
+[[command]]
+id = "path.slideNode"
+label = "Slide Node Along Curve"
+menu = ["Path", "Nodes"]
+shortcut = ""
+kind = "engine"
+params = "{glyph, layer?, side?, node: [shape, node], distance: units}"
+area = "drawing"
+milestone = "M13"
+summary = "Slides one on-curve node along its outline by a distance of arc length, forward or backward, keeping the curve's shape; past an open end it extends the end segment. The arrow keys call it while sliding is on."
+ref = "FontLab 8 What's new › Edit & refine › Contour tool (Slide)"
+status = "docs"
+origin = "fontlab"
+notes = "The arrow-key form of `nodes.slideAlongCurve`, built headless on the slide drag's `glyphcraft_tools::drag_aids::slide_moves`. A slide stops just short of the next node; past an open end it extends at most the end segment's own length again. One undo step. Documented, not yet observed in the reference app."
+guesses = [
+  "The step is a distance along the curve (arc length) in font units, positive toward the next node; the reference's notes say only that arrow keys slide the node.",
+  "A slide does not continue past the next node into the following segment; it stops just short of it, as the drag does.",
+  "Slid points keep their exact positions on the curve instead of landing on the grid, so the curve keeps its shape.",
 ]
 
 [[behavior]]
