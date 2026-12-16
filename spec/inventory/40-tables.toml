@@ -1669,8 +1669,9 @@ milestone = "M6"
 summary = "Ligature caret positions in GDEF come from anchors named caret_N (horizontal text, x coordinate) and vcaret_N (vertical text, y coordinate), and vary with the masters in a variable font."
 ref = "fontmake USAGE.md (GdefFeatureWriter); fontc fontbe/src/features/marks.rs"
 status = "docs"
-notes = "Moved from M8 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 2 (b)): package M6.17 ports fontc's mark writer (`fontbe/src/features/marks.rs`) and GDEF rules to write the GDEF ligature caret list at export from the propagated anchors. Contextual anchors, the zero advance width of marks and hand-written mark features stay in M8. Carets that vary with the masters wait for the variable font (M9). Built in M6.17 (`crates/features/src/gdef.rs`): `caret_N` gives its x, `vcaret_N` its y, written as coordinate carets sorted by position, for every glyph with such anchors."
+notes = "Moved from M8 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 2 (b)): package M6.17 ports fontc's mark writer (`fontbe/src/features/marks.rs`) and GDEF rules to write the GDEF ligature caret list at export from the propagated anchors. Contextual anchors, the zero advance width of marks and hand-written mark features stay in M8. Built in M6.17 (`crates/features/src/gdef.rs`): `caret_N` gives its x, `vcaret_N` its y, written as coordinate carets sorted by position, for every glyph with such anchors. H2.ot.2: in a variable font each caret is a variation-indexed caret (format 3) whose deltas come from the same-numbered caret of every master (carets sorted by position in each master); a glyph whose caret count differs between masters has no carets in the font, with a warning naming the master."
 guesses = [
+  "A glyph whose caret count differs between masters loses all its carets, where fontc would keep the origin's static carets; a source with such a glyph would settle it.",
   "Carets at the same position are all kept, as fontc keeps them, where ufo2ft keeps one; a ligature with two carets at one position in the reference app's export would settle it.",
 ]
 

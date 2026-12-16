@@ -1232,3 +1232,53 @@ fn variable_values_in_table_blocks_vary_and_static_fonts_read_them() {
         assert!(font.mvar().is_err(), "{target:?}");
     }
 }
+
+/// `a` with a ligature caret per master: the caret x values of each master.
+fn with_carets(thin: &[f64], black: &[f64]) -> Font {
+    let mut f = two_masters();
+    let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
+    if let Some(a) = glyphs.iter_mut().find(|g| g.name == "a") {
+        for (layer, xs) in a.layers.iter_mut().zip([thin, black]) {
+            for (i, x) in xs.iter().enumerate() {
+                layer.anchors.push(glyphcraft_model::Anchor::new(format!("caret_{}", i + 1), *x, 0.0));
+            }
+        }
+    }
+    f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+    f
+}
+
+/// The carets of `a` in `GDEF` at normalized `wght`, with their variation deltas applied.
+fn caret_positions(v: &VariableFont, wght: f32) -> Vec<f32> {
+    use skrifa::raw::tables::gdef::CaretValue;
+    use skrifa::raw::tables::layout::DeviceOrVariationIndex;
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let gdef = font.gdef().unwrap();
+    let gid = v.compiled.glyph_order.iter().position(|g| g == "a").unwrap() as u16;
+    let list = gdef.lig_caret_list().unwrap().unwrap();
+    let index = list.coverage().unwrap().get(skrifa::raw::types::GlyphId16::new(gid)).unwrap() as usize;
+    let store = gdef.item_var_store().unwrap().unwrap();
+    let location = font.axes().location([("wght", 100.0 + (wght + 1.0) * 400.0)]);
+    let mut out = Vec::new();
+    for caret in list.lig_glyphs().get(index).unwrap().caret_values().iter() {
+        match caret.unwrap() {
+            CaretValue::Format1(c) => out.push(f32::from(c.coordinate())),
+            CaretValue::Format3(c) => {
+                let DeviceOrVariationIndex::VariationIndex(i) = c.device().unwrap() else { panic!("not a variation index") };
+                let index = skrifa::raw::tables::variations::DeltaSetIndex { outer: i.delta_set_outer_index(), inner: i.delta_set_inner_index() };
+                let delta = store.compute_delta(index, location.coords()).unwrap();
+                out.push(f32::from(c.coordinate()) + delta.to_i32() as f32);
+            }
+            CaretValue::Format2(_) => panic!("point caret"),
+        }
+    }
+    out
+}
+
+#[test]
+fn ligature_carets_vary_with_the_masters() {
+    let v = build(&with_carets(&[300.0], &[400.0]), None);
+    assert_eq!(caret_positions(&v, -1.0), vec![300.0]);
+    assert_eq!(caret_positions(&v, 1.0), vec![400.0]);
+    assert_eq!(caret_positions(&v, 0.0), vec![350.0]);
+}
