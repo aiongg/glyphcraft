@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 
 use skrifa::GlyphId;
-use skrifa::raw::tables::gpos::{Gpos, PairPos, PositionSubtables};
+use skrifa::raw::tables::gpos::{Gpos, PairPos, PositionSubtables, SinglePos};
 use skrifa::raw::tables::kern::SubtableKind;
 use skrifa::raw::types::{GlyphId16, Tag};
 use skrifa::raw::{FontRef, TableProvider};
@@ -43,6 +43,9 @@ enum Source<'a> {
 /// The pair kerning of one font, in font units.
 pub(crate) struct Kerning<'a> {
     source: Source<'a>,
+    /// The single-adjustment subtables of the `palt` feature, per lookup, when the pair value
+    /// takes the left glyph's proportional advance change as well.
+    palt: Vec<Vec<SinglePos<'a>>>,
     cache: HashMap<(u32, u32), f64>,
 }
 
@@ -55,12 +58,20 @@ impl<'a> Kerning<'a> {
             .map(Source::Gpos)
             .or_else(|| kern_subtables(font).map(Source::Kern))
             .unwrap_or(Source::None);
-        Kerning { source, cache: HashMap::new() }
+        Kerning { source, palt: Vec::new(), cache: HashMap::new() }
+    }
+
+    /// As [`Kerning::new`], and each pair also gets the x advance change the `palt` feature gives
+    /// the left glyph (the proportional alternate widths of CJK fonts), as a shaper applies both.
+    pub(crate) fn with_palt(font: &FontRef<'a>) -> Self {
+        let mut k = Kerning::new(font);
+        k.palt = font.gpos().ok().map(|gpos| single_lookups(&gpos, Tag::new(b"palt"))).unwrap_or_default();
+        k
     }
 
     /// The kerning between glyph `left` and glyph `right` that follows it.
     pub(crate) fn pair(&mut self, left: u32, right: u32) -> f64 {
-        if matches!(self.source, Source::None) {
+        if matches!(self.source, Source::None) && self.palt.is_empty() {
             return 0.0;
         }
         if let Some(v) = self.cache.get(&(left, right)) {
@@ -71,6 +82,7 @@ impl<'a> Kerning<'a> {
             Source::Gpos(lookups) => gpos_pair(lookups, left, right),
             Source::Kern(subtables) => kern_pair(subtables, left, right),
         };
+        let value = value + single_advance(&self.palt, left);
         let value = if value.is_finite() { value } else { 0.0 };
         if self.cache.len() < MAX_CACHED_PAIRS {
             self.cache.insert((left, right), value);
@@ -80,11 +92,11 @@ impl<'a> Kerning<'a> {
 }
 
 /// The pair subtables of the chosen `kern` feature, or `None` when no script has one.
-fn gpos_lookups<'a>(gpos: &Gpos<'a>) -> Option<Vec<Vec<PairPos<'a>>>> {
-    let scripts = gpos.script_list().ok()?;
-    let features = gpos.feature_list().ok()?;
+/// The lookup indices of feature `tag` in the default language system of the first script that has
+/// it (`latn`, then `DFLT`, then the others), sorted and without repeats.
+fn feature_lookups(gpos: &Gpos<'_>, tag: Tag) -> Vec<u16> {
+    let (Ok(scripts), Ok(features)) = (gpos.script_list(), gpos.feature_list()) else { return Vec::new() };
     let records = features.feature_records();
-    let kern = Tag::new(b"kern");
     let script_records = scripts.script_records();
     let preferred = [Tag::new(b"latn"), Tag::new(b"DFLT")];
     let order = preferred
@@ -96,7 +108,7 @@ fn gpos_lookups<'a>(gpos: &Gpos<'a>) -> Option<Vec<Vec<PairPos<'a>>>> {
         let Some(Ok(langsys)) = record.script(scripts.offset_data()).ok().and_then(|s| s.default_lang_sys()) else { continue };
         for index in langsys.feature_indices().iter().take(MAX_FEATURE_INDICES) {
             let Some(feature) = records.get(usize::from(index.get())) else { continue };
-            if feature.feature_tag() != kern {
+            if feature.feature_tag() != tag {
                 continue;
             }
             if let Ok(feature) = feature.feature(features.offset_data()) {
@@ -107,12 +119,17 @@ fn gpos_lookups<'a>(gpos: &Gpos<'a>) -> Option<Vec<Vec<PairPos<'a>>>> {
             break;
         }
     }
-    if indices.is_empty() {
-        return None;
-    }
     // Shapers apply a feature's lookups in lookup-list order, whatever order the record lists.
     indices.sort_unstable();
     indices.dedup();
+    indices
+}
+
+fn gpos_lookups<'a>(gpos: &Gpos<'a>) -> Option<Vec<Vec<PairPos<'a>>>> {
+    let indices = feature_lookups(gpos, Tag::new(b"kern"));
+    if indices.is_empty() {
+        return None;
+    }
     let list = gpos.lookup_list().ok()?;
     let lookups = list.lookups();
     let mut budget = MAX_PAIR_SUBTABLES;
@@ -128,6 +145,49 @@ fn gpos_lookups<'a>(gpos: &Gpos<'a>) -> Option<Vec<Vec<PairPos<'a>>>> {
         out.push(pairs);
     }
     Some(out)
+}
+
+/// The single-adjustment subtables of the lookups of feature `tag`, per lookup.
+fn single_lookups<'a>(gpos: &Gpos<'a>, tag: Tag) -> Vec<Vec<SinglePos<'a>>> {
+    let Ok(list) = gpos.lookup_list() else { return Vec::new() };
+    let lookups = list.lookups();
+    let mut budget = MAX_PAIR_SUBTABLES;
+    let mut out = Vec::new();
+    for index in feature_lookups(gpos, tag) {
+        if budget == 0 {
+            break;
+        }
+        let Ok(lookup) = lookups.get(usize::from(index)) else { continue };
+        let Ok(PositionSubtables::Single(subtables)) = lookup.subtables() else { continue };
+        let singles: Vec<SinglePos<'a>> = subtables.iter().take(budget).filter_map(Result::ok).collect();
+        budget = budget.saturating_sub(singles.len().max(1));
+        out.push(singles);
+    }
+    out
+}
+
+/// The x advance the single adjustments give `gid`: per lookup the first subtable that covers it.
+fn single_advance(lookups: &[Vec<SinglePos<'_>>], gid: u32) -> f64 {
+    let Ok(gid) = u16::try_from(gid).map(GlyphId16::new) else { return 0.0 };
+    let mut total = 0.0;
+    for subtables in lookups {
+        for subtable in subtables {
+            let value = match subtable {
+                SinglePos::Format1(t) => t.coverage().ok().and_then(|c| c.get(gid)).map(|_| t.value_record().x_advance().map_or(0.0, f64::from)),
+                SinglePos::Format2(t) => t
+                    .coverage()
+                    .ok()
+                    .and_then(|c| c.get(gid))
+                    .and_then(|i| t.value_records().get(usize::from(i)).ok())
+                    .map(|v| v.x_advance().map_or(0.0, f64::from)),
+            };
+            if let Some(v) = value {
+                total += v;
+                break;
+            }
+        }
+    }
+    total
 }
 
 fn gpos_pair(lookups: &[Vec<PairPos<'_>>], left: u32, right: u32) -> f64 {

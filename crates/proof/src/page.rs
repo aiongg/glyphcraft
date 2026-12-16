@@ -243,10 +243,128 @@ pub(crate) fn check_page(page: [f64; 2]) -> Result<(), ProofError> {
     }
 }
 
+/// The page size the layouts work with when `margins` are set: they keep their 36-point margins,
+/// so the page they see is wider and taller by the difference, and [`apply_margins`] moves
+/// the items afterwards.
+fn margin_page(page: [f64; 2], margins: [f64; 4]) -> Result<[f64; 2], ProofError> {
+    let [t, r, b, l] = margins;
+    let bad = || ProofError::BadOptions("margins must be four numbers (top, right, bottom, left) that leave room for the page".into());
+    if !margins.iter().all(|m| m.is_finite() && *m >= 0.0) || l + r >= page[0] - 1.0 || t + b + HEADER >= page[1] - 1.0 {
+        return Err(bad());
+    }
+    Ok([page[0] - (l + r) + 2.0 * MARGIN, page[1] - (t + b) + 2.0 * MARGIN])
+}
+
+/// Moves what a layout drew with the default margins to the page's own margins.
+fn apply_margins(doc: &mut Document, page: [f64; 2], [t, _, _, l]: [f64; 4]) {
+    let (dx, dy) = (l - MARGIN, t - MARGIN);
+    for p in &mut doc.pages {
+        p.width = page[0];
+        p.height = page[1];
+        for item in &mut p.items {
+            match item {
+                Item::Glyph { x, y, .. } | Item::Rect { x, y, .. } | Item::Point { x, y, .. } | Item::Link { x, y, .. } => {
+                    *x += dx;
+                    *y += dy;
+                }
+                Item::Label { x, y, .. } | Item::Sample { x, y, .. } => {
+                    *x += dx;
+                    *y += dy;
+                }
+                Item::Line { from, to, .. } => {
+                    from[0] += dx;
+                    from[1] += dy;
+                    to[0] += dx;
+                    to[1] += dy;
+                }
+            }
+        }
+    }
+}
+
+/// Adds `other`'s pages and glyphs to `doc`, with the glyph and page numbers its items use moved.
+fn append(doc: &mut Document, mut other: Document) {
+    let (glyphs, pages) = (doc.glyphs.len(), doc.pages.len());
+    for p in &mut other.pages {
+        for item in &mut p.items {
+            match item {
+                Item::Glyph { glyph, .. } => *glyph += glyphs,
+                Item::Link { page, .. } => *page += pages,
+                _ => {}
+            }
+        }
+    }
+    doc.glyphs.append(&mut other.glyphs);
+    doc.pages.append(&mut other.pages);
+    if doc.embedded.is_none() {
+        doc.embedded = other.embedded;
+    }
+}
+
 /// Lays out every sheet of `options`. `gids` are the glyphs to show of the first face; the other
 /// faces of a font set are shown only by the `Compare` sheet, which picks their glyphs itself.
+/// With `page_groups` each group of glyphs starts on its own page, and the sheets are laid out
+/// for each group in turn.
 pub(crate) fn layout(faces: &[Face<'_>], gids: &[u32], options: &ProofOptions, embedded: Option<Embedded>) -> Result<Document, ProofError> {
     check_page(options.page_size)?;
+    let inner_page = match options.margins {
+        Some(m) => margin_page(options.page_size, m)?,
+        None => options.page_size,
+    };
+    let inner = ProofOptions { page_size: inner_page, margins: None, ..options.clone() };
+    let (mut doc, names) = if options.page_groups.is_empty() {
+        layout_sheets(faces, gids, &inner, embedded)?
+    } else {
+        let Some(face) = faces.first() else { return Err(ProofError::BadOptions("a proof needs a font".into())) };
+        if options.page_groups.len() > MAX_PAGES {
+            return Err(ProofError::BadOptions(format!("the layout file has more than {MAX_PAGES} pages")));
+        }
+        let mut doc: Option<Document> = None;
+        let mut names = Vec::new();
+        for group in &options.page_groups {
+            let ids = face.resolve(group)?;
+            let (part, part_names) = layout_sheets(faces, &ids, &inner, embedded.clone())?;
+            names.extend(part_names);
+            match &mut doc {
+                Some(d) => append(d, part),
+                None => doc = Some(part),
+            }
+        }
+        let doc = doc.ok_or_else(|| ProofError::BadOptions("the layout file names no glyphs".into()))?;
+        (doc, names)
+    };
+    let header = crate::layouts::Display::for_title(options)?;
+    if header.page_title && options.header {
+        let total = doc.pages.len();
+        let size = header.page_title_size;
+        for (i, (page, sheet)) in doc.pages.iter_mut().zip(names).enumerate() {
+            let text = format!("{} \u{2014} {sheet} \u{2014} page {} of {total}", doc.title, i + 1);
+            page.items.push(Item::Label { x: MARGIN, y: MARGIN + size, size, text, anchor: Anchor::Start, ink: Ink::Text });
+        }
+    }
+    if options.black {
+        for page in &mut doc.pages {
+            for item in &mut page.items {
+                match item {
+                    Item::Line { ink, .. } | Item::Rect { ink, .. } | Item::Label { ink, .. } | Item::Point { ink, .. } => *ink = ink.black(),
+                    Item::Glyph { .. } | Item::Sample { .. } | Item::Link { .. } => {}
+                }
+            }
+        }
+    }
+    if let Some(m) = options.margins {
+        apply_margins(&mut doc, options.page_size, m);
+    }
+    Ok(doc)
+}
+
+/// The pages of every sheet of `options` for `gids`, with each page's sheet name; no title line.
+fn layout_sheets(
+    faces: &[Face<'_>],
+    gids: &[u32],
+    options: &ProofOptions,
+    embedded: Option<Embedded>,
+) -> Result<(Document, Vec<&'static str>), ProofError> {
     let sizes = check_sizes(&options.sizes, options.page_size)?;
     let Some(face) = faces.first() else {
         return Err(ProofError::BadOptions("a proof needs a font".into()));
@@ -285,7 +403,7 @@ pub(crate) fn layout(faces: &[Face<'_>], gids: &[u32], options: &ProofOptions, e
                 "glyphs"
             }
             Sheet::GlyphPerPage => {
-                outline_pages(face, &mut doc, options.page_size)?;
+                outline_pages(face, &mut doc, options.page_size, options.fit_bbox)?;
                 "outlines"
             }
             Sheet::Waterfall { text } => {
@@ -294,7 +412,7 @@ pub(crate) fn layout(faces: &[Face<'_>], gids: &[u32], options: &ProofOptions, e
                 "waterfall"
             }
             Sheet::GridWithOutlines => {
-                crate::layouts::linked::sheet(face, &mut doc, options.page_size, sizes.first().copied().unwrap_or(24.0))?;
+                crate::layouts::linked::sheet(face, &mut doc, options.page_size, options.fit_bbox, sizes.first().copied().unwrap_or(24.0))?;
                 "glyphs and outlines"
             }
             Sheet::Boxes | Sheet::Hints | Sheet::Digi => {
@@ -353,26 +471,7 @@ pub(crate) fn layout(faces: &[Face<'_>], gids: &[u32], options: &ProofOptions, e
         };
         sheet_names.extend(std::iter::repeat_n(name, doc.pages.len() - before));
     }
-    let header = crate::layouts::Display::for_title(options)?;
-    if header.page_title && options.header {
-        let total = doc.pages.len();
-        let size = header.page_title_size;
-        for (i, (page, sheet)) in doc.pages.iter_mut().zip(sheet_names).enumerate() {
-            let text = format!("{} \u{2014} {sheet} \u{2014} page {} of {total}", doc.title, i + 1);
-            page.items.push(Item::Label { x: MARGIN, y: MARGIN + size, size, text, anchor: Anchor::Start, ink: Ink::Text });
-        }
-    }
-    if options.black {
-        for page in &mut doc.pages {
-            for item in &mut page.items {
-                match item {
-                    Item::Line { ink, .. } | Item::Rect { ink, .. } | Item::Label { ink, .. } | Item::Point { ink, .. } => *ink = ink.black(),
-                    Item::Glyph { .. } | Item::Sample { .. } | Item::Link { .. } => {}
-                }
-            }
-        }
-    }
-    Ok(doc)
+    Ok((doc, sheet_names))
 }
 
 pub(crate) fn check_sizes(sizes: &[f64], page: [f64; 2]) -> Result<Vec<f64>, ProofError> {
@@ -466,7 +565,7 @@ pub(crate) fn grid(face: &Face<'_>, doc: &mut Document, page: [f64; 2], size: f6
     Ok(())
 }
 
-pub(crate) fn outline_pages(face: &Face<'_>, doc: &mut Document, page: [f64; 2]) -> Result<(), ProofError> {
+pub(crate) fn outline_pages(face: &Face<'_>, doc: &mut Document, page: [f64; 2], fit: Option<[f64; 4]>) -> Result<(), ProofError> {
     if doc.pages.len().saturating_add(doc.glyphs.len()) > MAX_PAGES {
         return Err(ProofError::BadOptions(format!("the proof would have more than {MAX_PAGES} pages: select fewer glyphs")));
     }
@@ -477,10 +576,16 @@ pub(crate) fn outline_pages(face: &Face<'_>, doc: &mut Document, page: [f64; 2])
     for (index, g) in doc.glyphs.iter().enumerate() {
         let adv = g.outline.advance;
         let [bx0, by0, bx1, by1] = g.outline.bounds.unwrap_or([0.0, 0.0, adv, 0.0]);
-        let (xmin, xmax) = (bx0.min(0.0), bx1.max(adv));
-        let (ymin, ymax) = (by0.min(face.descender), by1.max(face.ascender));
-        let pad = 0.05 * (xmax - xmin).max(ymax - ymin).max(1.0);
-        let (xmin, xmax, ymin, ymax) = (xmin - pad, xmax + pad, ymin - pad, ymax + pad);
+        let (xmin, xmax, ymin, ymax) = match fit {
+            // The rectangle the caller asked for, as it is.
+            Some([l, b, r, t]) if r > l && t > b => (l, r, b, t),
+            _ => {
+                let (xmin, xmax) = (bx0.min(0.0), bx1.max(adv));
+                let (ymin, ymax) = (by0.min(face.descender), by1.max(face.ascender));
+                let pad = 0.05 * (xmax - xmin).max(ymax - ymin).max(1.0);
+                (xmin - pad, xmax + pad, ymin - pad, ymax + pad)
+            }
+        };
         let scale = (w / (xmax - xmin)).min(draw_h / (ymax - ymin));
         if !scale.is_finite() || scale <= 0.0 {
             return Err(ProofError::BadOptions(format!("glyph `{}` cannot be drawn on this page", g.name)));

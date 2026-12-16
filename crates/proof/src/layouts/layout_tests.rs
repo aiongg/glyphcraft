@@ -39,7 +39,10 @@ const ABC: &[(&str, u32, f64, f64)] = &[("A", 0x41, 60.0, 540.0), ("B", 0x42, 70
 fn layout(fonts: &[Vec<u8>], options: &ProofOptions) -> Document {
     let loaded: Vec<_> = fonts.iter().map(|b| font::load(b, 0).unwrap()).collect();
     let locations: Vec<_> = loaded.iter().map(|l| font::location(&font::font_ref(&l.sfnt).unwrap(), &[]).unwrap()).collect();
-    let faces: Vec<Face<'_>> = loaded.iter().zip(&locations).map(|(l, loc)| Face::new(font::font_ref(&l.sfnt).unwrap(), loc).unwrap()).collect();
+    let mut faces: Vec<Face<'_>> = loaded.iter().zip(&locations).map(|(l, loc)| Face::new(font::font_ref(&l.sfnt).unwrap(), loc).unwrap()).collect();
+    for f in &mut faces {
+        f.scale = options.scale.unwrap_or([1.0, 1.0]);
+    }
     let gids = faces[0].resolve(&options.glyphs).unwrap();
     page::layout(&faces, &gids, options, None).unwrap()
 }
@@ -290,4 +293,124 @@ fn features_sheet_draws_each_rule_under_its_feature_and_lookup() {
     let pdf =
         proof(&font[0], 0, &ProofOptions { format: ProofFormat::Pdf, ..sheet(Sheet::Features { tags: Vec::new(), font_order: false }) }).unwrap();
     assert_eq!(pdf.pages, 3);
+}
+
+fn palt_font() -> Vec<u8> {
+    let mut f = model("Palt", ABC);
+    Arc::make_mut(&mut f.features).features.push(Snippet { name: "palt".into(), code: "pos A <0 0 -100 0>;".into(), ..Default::default() });
+    compile_ttf(&f, &Options::default()).unwrap().bytes
+}
+
+fn rect_xs(doc: &Document, page: usize) -> Vec<f64> {
+    doc.pages[page].items.iter().filter_map(|it| if let Item::Rect { x, .. } = it { Some(*x) } else { None }).collect()
+}
+
+#[test]
+fn margins_move_the_content_and_leave_less_room() {
+    let font = vec![ttf("Margins", ABC)];
+    let plain = ProofOptions { sizes: vec![200.0], ..sheet(Sheet::GlyphGrid) };
+    let wide = ProofOptions { margins: Some([36.0, 200.0, 36.0, 200.0]), ..plain.clone() };
+    let (base, narrow) = (layout(&font, &plain), layout(&font, &wide));
+    assert_eq!(base.pages.len(), 1);
+    assert!(narrow.pages.len() > 1, "one column fits where two did");
+    assert_eq!((narrow.pages[0].width, narrow.pages[0].height), (612.0, 792.0), "the page keeps its size");
+    assert_eq!(rect_xs(&base, 0).first(), Some(&36.0));
+    assert_eq!(rect_xs(&narrow, 0).first(), Some(&200.0), "the grid starts at the left margin");
+    let title = narrow.pages[0]
+        .items
+        .iter()
+        .find_map(|it| if let Item::Label { x, text, .. } = it { text.contains("page 1 of").then_some(*x) } else { None });
+    assert_eq!(title, Some(200.0), "the title line follows the margin");
+    let too_big = ProofOptions { margins: Some([400.0, 400.0, 400.0, 400.0]), ..plain };
+    assert!(proof(&font[0], 0, &too_big).is_err(), "margins that leave no page are refused");
+}
+
+#[test]
+fn scale_stretches_the_glyphs_and_their_advances() {
+    let font = vec![ttf("Scale", ABC)];
+    let doc = layout(&font, &ProofOptions { scale: Some([2.0, 1.0]), ..sheet(Sheet::GlyphGrid) });
+    let a = doc.glyphs.iter().find(|g| g.name == "A").unwrap();
+    assert_eq!(a.outline.advance, 1200.0);
+    assert_eq!(a.outline.bounds.map(|b| (b[0], b[2], b[3])), Some((120.0, 1080.0, 700.0)));
+    let bad = ProofOptions { scale: Some([0.0, 1.0]), ..sheet(Sheet::GlyphGrid) };
+    assert!(proof(&font[0], 0, &bad).is_err());
+}
+
+#[test]
+fn units_rescale_the_printed_numbers_only() {
+    let font = vec![ttf("Units", ABC)];
+    let text = |units: Option<f64>| labels(&layout(&font, &ProofOptions { units, glyphs: vec!["A".into()], ..sheet(Sheet::Boxes) }), 0).join("|");
+    assert!(text(None).contains("Width = 600"), "{}", text(None));
+    assert!(text(Some(500.0)).contains("Width = 300"), "{}", text(Some(500.0)));
+}
+
+#[test]
+fn vertical_text_runs_down_in_columns_from_the_right() {
+    let font = vec![ttf("Vertical", ABC)];
+    let vertical = |text: &str| ProofOptions { vertical: true, ..sheet(Sheet::Text { text: text.into() }) };
+    let doc = layout(&font, &vertical("AB\nI"));
+    let at = origins(&doc, 0);
+    assert_eq!(primary(&doc, 0), ["A", "B", "I"]);
+    assert!(at[1][1] > at[0][1] && at[1][0] == at[0][0], "B is under A: {at:?}");
+    assert!(at[2][0] < at[1][0] && at[2][1] < at[1][1], "a line break starts the next column to the left: {at:?}");
+    let horizontal = layout(&font, &sheet(Sheet::Text { text: "AB".into() }));
+    let (h, v) = (origins(&horizontal, 0), origins(&layout(&font, &vertical("AB")), 0));
+    assert!(h[1][0] > h[0][0] && h[1][1] == h[0][1] && v[1][0] == v[0][0], "the horizontal sheet runs across");
+}
+
+#[test]
+fn palt_advances_join_the_pair_kerning_unless_left_out() {
+    let font = vec![palt_font()];
+    let gap = |palt_in_kern: bool| {
+        let doc = layout(&font, &ProofOptions { palt_in_kern, ..sheet(Sheet::Text { text: "AB".into() }) });
+        let at = origins(&doc, 0);
+        at[1][0] - at[0][0]
+    };
+    let scale = super::spot::TEXT_SIZE / 1000.0;
+    assert!((gap(false) - gap(true) - 100.0 * scale).abs() < 1e-6, "A's palt narrows the pair by 100 units: {} {}", gap(false), gap(true));
+}
+
+#[test]
+fn fit_bbox_sets_the_rectangle_an_outline_page_shows() {
+    let font = vec![ttf("Fit", ABC)];
+    let scale_of = |fit: Option<[f64; 4]>| {
+        let doc = layout(&font, &ProofOptions { fit_bbox: fit, glyphs: vec!["A".into()], ..sheet(Sheet::GlyphPerPage) });
+        doc.pages[0].items.iter().find_map(|it| if let Item::Glyph { scale, primary: true, .. } = it { Some(*scale) } else { None }).unwrap()
+    };
+    assert!((scale_of(Some([0.0, 0.0, 1000.0, 1000.0])) - 0.54).abs() < 1e-9, "the page width over 1000 units");
+    assert!(scale_of(None) != scale_of(Some([0.0, 0.0, 1000.0, 1000.0])));
+}
+
+#[test]
+fn page_groups_start_each_group_on_a_page_and_keep_the_links_right() {
+    let font = vec![ttf("Groups", ABC)];
+    let groups = vec![vec!["A".to_string(), "B".to_string()], vec!["I".to_string()]];
+    let grid = layout(&font, &ProofOptions { page_groups: groups.clone(), ..sheet(Sheet::GlyphGrid) });
+    assert_eq!(grid.pages.len(), 2);
+    assert_eq!((primary(&grid, 0), primary(&grid, 1)), (vec!["A".to_string(), "B".to_string()], vec!["I".to_string()]));
+    assert!(labels(&grid, 1).iter().any(|l| l.ends_with("page 2 of 2")));
+    // Palette with outlines: 1 grid and 2 outline pages, then 1 grid and 1 outline page.
+    let linked = layout(&font, &ProofOptions { page_groups: groups, ..sheet(Sheet::GridWithOutlines) });
+    assert_eq!(linked.pages.len(), 5);
+    let link = |p: usize| linked.pages[p].items.iter().find_map(|it| if let Item::Link { page, .. } = it { Some(*page) } else { None });
+    assert_eq!((link(0), link(3)), (Some(1), Some(4)));
+    let missing = ProofOptions { page_groups: vec![vec!["nope".into()]], ..sheet(Sheet::GlyphGrid) };
+    assert!(proof(&font[0], 0, &missing).is_err());
+}
+
+#[test]
+fn a_baseline_from_base_needs_a_base_table() {
+    let font = [ttf("NoBase", ABC)];
+    assert!(proof(&font[0], 0, &ProofOptions { baseline_from_base: true, ..sheet(Sheet::Boxes) }).is_err());
+}
+
+#[test]
+fn lenient_selection_lists_the_glyphs_the_font_lacks() {
+    let font = ttf("Lenient", ABC);
+    let selection = crate::Selection { glyphs: vec!["A".into(), "Z".into(), "I".into()], ..Default::default() };
+    assert!(crate::select_glyphs(&font, 0, &selection).is_err());
+    let (names, skipped) = crate::select_glyphs_lenient(&font, 0, &selection).unwrap();
+    assert_eq!((names, skipped), (vec!["A".to_string(), "I".to_string()], vec!["Z".to_string()]));
+    let (known, unknown) = crate::known_glyphs(&font, 0, &["I".into(), "q".into(), "A".into()]).unwrap();
+    assert_eq!((known, unknown), (vec!["I".to_string(), "A".to_string()], vec!["q".to_string()]));
 }

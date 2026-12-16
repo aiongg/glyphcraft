@@ -2365,6 +2365,24 @@ others by name, and `--list-settings` lists what it takes with defaults. Values 
 for switches and `(r, g, b)` colours with parts from 0 to 1. A `--set` after `--panel N` changes only
 copy N of the `digi` layout. The frequently used settings have the dedicated options above.
 
+**Layout options.** Each applies to the layouts named and is refused on the others.
+
+| Option | Applies to | Effect |
+|---|---|---|
+| `--vertical` | text | set top to bottom in columns from the right; vertical origin and advance from `VORG` and `vmtx`, else the em box; no pair kerning |
+| `--no-palt-in-kern` | text | leave out the `palt` advance change that otherwise joins each pair's kerning |
+| `--units N` | boxes, hints, digi, synopsis, vorg | print numbers in N units per em; drawings keep their size |
+| `--fit-bbox L,B,R,T` | outline, palette+outline | each page shows this font-unit rectangle |
+| `--scale SX[,SY]` | every layout but waterfall and hints | stretch glyphs and advances (0.05 to 20) |
+| `--margins T,R,B,L` | PDF and SVG | page margins in points, default 36 |
+| `--point-labels LIST` | PDF and SVG | parts of a point label: index, type, position |
+| `--baseline BASE` | boxes, hints, digi | em-box bottom from the ideographic baseline of the `BASE` table |
+| `--cid-layout FILE` | PDF and SVG of font files | one page per line of names, CIDs and CID ranges |
+| `--error-log FILE` | all | glyphs the font lacks are left out and listed in FILE |
+
+`--open` prints the path of each file written, also under `--quiet`, and starts no viewer. These
+readings are guesses recorded in the `font.proof` row.
+
 **Glyph ranges.** In this subcommand `zero-nine` style name ranges are accepted as well as `zero..nine`
 and are resolved by glyph index, as in the reference.
 

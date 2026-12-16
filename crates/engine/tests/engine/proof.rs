@@ -228,3 +228,59 @@ fn proof_spot_layouts_take_show_hide_and_header() {
     assert!(s.execute("font.proof", &json!({ "fonts": [ttf], "layout": "features", "format": "svg", "outputDir": dir.join("features") })).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn proof_layout_options_change_the_pages_and_wrong_layouts_refuse() {
+    let (dir, ttf) = font("options");
+    let mut s = Session::new();
+    let pages = |s: &mut Session, extra: Value, name: &str| -> usize {
+        let mut p = json!({ "fonts": [ttf], "layout": "palette", "format": "svg", "size": 200, "outputDir": dir.join(name) });
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        run(s, "font.proof", p)["proofs"][0]["pages"].as_u64().unwrap() as usize
+    };
+    assert_eq!(pages(&mut s, json!({}), "plain"), 1);
+    assert!(pages(&mut s, json!({ "margins": [36, 200, 36, 200] }), "margins") > 1, "wide margins leave room for fewer glyphs");
+
+    // A page per line of a layout file: names, and a CID range written as numbers.
+    let layout = dir.join("pages.txt");
+    std::fs::write(&layout, "A B # first page\n\nO\n").unwrap();
+    let grouped =
+        run(&mut s, "font.proof", json!({ "fonts": [ttf], "layout": "palette", "format": "svg", "cidLayout": layout, "outputDir": dir.join("cid") }));
+    assert_eq!(grouped["proofs"][0]["pages"], 2);
+    assert_eq!(shown(&std::fs::read_to_string(&files(&grouped)[0]).unwrap()), ["A", "B"]);
+
+    // errorLog turns a missing glyph into a line of the log.
+    let log = dir.join("errors.log");
+    let lenient = run(
+        &mut s,
+        "font.proof",
+        json!({ "fonts": [ttf], "layout": "palette", "format": "svg", "glyphs": ["A", "Zzz"], "errorLog": log, "outputDir": dir.join("lenient") }),
+    );
+    assert_eq!(shown(&std::fs::read_to_string(&files(&lenient)[0]).unwrap()), ["A"]);
+    assert_eq!(lenient["skipped"].as_array().unwrap().len(), 1);
+    assert!(std::fs::read_to_string(&log).unwrap().contains("no glyph `Zzz`"));
+
+    // Each option is refused on a layout that cannot use it, and writes nothing.
+    let out = dir.join("refused");
+    for bad in [
+        json!({ "layout": "palette", "vertical": true }),
+        json!({ "layout": "palette", "units": 1000 }),
+        json!({ "layout": "palette", "fitBbox": [0, 0, 1000, 1000] }),
+        json!({ "layout": "outline", "fitBbox": [0, 0, 0, 1000] }),
+        json!({ "layout": "waterfall", "scale": { "x": 2 } }),
+        json!({ "layout": "palette", "format": "html", "margins": [10, 10, 10, 10] }),
+        json!({ "layout": "palette", "margins": [10, 10, 10] }),
+        json!({ "layout": "boxes", "baseline": "BASE" }),
+        json!({ "layout": "palette", "pointLabels": ["colour"] }),
+        json!({ "layout": "palette", "cidLayout": layout, "glyphs": ["A"] }),
+    ] {
+        let mut p = json!({ "fonts": [ttf], "format": "svg", "outputDir": out });
+        let (p_obj, bad_obj) = (p.as_object_mut().unwrap(), bad.as_object().unwrap());
+        for (k, v) in bad_obj {
+            p_obj.insert(k.clone(), v.clone());
+        }
+        assert!(s.execute("font.proof", &p).is_err(), "{bad}");
+    }
+    assert!(!out.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

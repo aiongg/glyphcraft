@@ -209,6 +209,8 @@ pub(crate) struct Display {
     pub contour_label_colour: [u8; 3],
     pub point_label_colour: [u8; 3],
     pub meta_colour: [u8; 3],
+    /// Units per em the numbers are printed in; `None` prints font units.
+    pub units: Option<f64>,
 }
 
 /// Where a setting's value goes.
@@ -275,6 +277,7 @@ impl Default for Display {
             contour_label_colour: rgb([0.5, 0.0, 0.0]),
             point_label_colour: rgb([0.5, 0.0, 0.0]),
             meta_colour: [0, 0, 0],
+            units: None,
         }
     }
 }
@@ -312,6 +315,7 @@ impl Display {
         if options.black {
             self.make_black();
         }
+        self.units = options.units;
         self.show_all(&options.show, true)?;
         self.show_all(&options.hide, false)?;
         if let Some(m) = options.metrics {
@@ -322,6 +326,11 @@ impl Display {
             self.set(name, *value)?;
         }
         Ok(())
+    }
+
+    /// The factor that turns font units into the units numbers are printed in.
+    pub(crate) fn unit_factor(&self, upem: f64) -> f64 {
+        self.units.filter(|_| upem > 0.0).map_or(1.0, |u| u / upem)
     }
 
     fn show_all(&mut self, elements: &[String], on: bool) -> Result<(), ProofError> {
