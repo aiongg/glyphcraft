@@ -200,6 +200,7 @@ mod proof;
 mod quadratic_edit;
 mod realign;
 mod recovery;
+mod recovery_navigation;
 mod registry;
 mod reporter_draw;
 mod sample_strings;
