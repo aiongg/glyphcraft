@@ -197,6 +197,20 @@ pub(super) fn cid_maps(cid_keyed: &[bool], maps: &[Vec<(String, String)>]) -> Re
     Ok(out)
 }
 
+/// The maps of a name-keyed result with the source names of CID-keyed fonts written as their
+/// glyph names (`cid00123`), so a map may name a CID-keyed font's glyph as `123` too.
+pub(super) fn name_keyed_maps(cid_keyed: &[bool], maps: &[Vec<(String, String)>]) -> Vec<Vec<(String, String)>> {
+    maps.iter()
+        .enumerate()
+        .map(|(i, map)| {
+            let keyed = cid_keyed.get(i).copied().unwrap_or(false);
+            map.iter()
+                .map(|(new, source)| (new.clone(), if keyed { parse_cid(source).map_or_else(|| source.clone(), cid_name) } else { source.clone() }))
+                .collect()
+        })
+        .collect()
+}
+
 /// Puts the plan's glyphs in CID order and returns each one's CID.
 pub(super) fn sort_by_cid(plan: &mut Plan) -> Result<Vec<u16>> {
     let mut order: Vec<(u16, usize)> = Vec::with_capacity(plan.slots.len());

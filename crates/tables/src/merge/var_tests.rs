@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_compile::Options;
-use glyphcraft_compile::var::{VariableOptions, compile_variable};
+use glyphcraft_compile::var::{VarFlavour, VariableOptions, compile_variable};
 use glyphcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
 use read_fonts::tables::glyf::Glyph as RGlyph;
 use read_fonts::types::{F2Dot14, GlyphId};
@@ -23,18 +23,18 @@ use crate::sfnt::{WriteOptions, read, write};
 
 const WGHT: Tag = *b"wght";
 
-fn layer(master: &str, width: f64, shapes: Vec<Shape>) -> Layer {
+pub(super) fn layer(master: &str, width: f64, shapes: Vec<Shape>) -> Layer {
     let mut l = Layer::new(master, width);
     l.id = master.into();
     l.shapes = shapes;
     l
 }
 
-fn rect(x: f64, w: f64) -> Shape {
+pub(super) fn rect(x: f64, w: f64) -> Shape {
     Shape::Path(Path::rect(x, 0.0, x + w, 700.0))
 }
 
-fn glyph(name: &str, unicode: u32, layers: Vec<Layer>) -> Arc<Glyph> {
+pub(super) fn glyph(name: &str, unicode: u32, layers: Vec<Layer>) -> Arc<Glyph> {
     let mut g = Glyph::new(name);
     g.unicodes = vec![unicode];
     g.layers = layers;
@@ -43,7 +43,7 @@ fn glyph(name: &str, unicode: u32, layers: Vec<Layer>) -> Arc<Glyph> {
 
 /// A weight font (Thin 100, the default, to Black 900) with `glyphs`, a kerning pair whose
 /// value is `kern` (Thin, Black) and named instances at `instances` (name, weight).
-fn weight_font(family: &str, glyphs: Vec<Arc<Glyph>>, kern: (&str, &str, f64, f64), instances: &[(&str, f64)]) -> SfntFont {
+fn weight_font(family: &str, glyphs: Vec<Arc<Glyph>>, kern: (&str, &str, f64, f64), instances: &[(&str, f64)], flavour: VarFlavour) -> SfntFont {
     let mut f = Font::new(family);
     f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
     f.masters = Arc::new(vec![
@@ -57,13 +57,18 @@ fn weight_font(family: &str, glyphs: Vec<Arc<Glyph>>, kern: (&str, &str, f64, f6
     f.instances = Arc::new(
         instances.iter().map(|(name, w)| Instance { name: (*name).into(), location: vec![*w], exports: true, ..Instance::default() }).collect(),
     );
-    let built = compile_variable(&f, None, &Options::default(), &VariableOptions::default()).unwrap();
+    let built = compile_variable(&f, None, &Options::default(), &VariableOptions { flavour, ..VariableOptions::default() }).unwrap();
     read(&built.compiled.bytes, 0).unwrap()
 }
 
 /// `a` (a bar 100 → 300 wide), `o` (two bars) and `d` (`a` moved by 0 → 50, a composite), `a`
 /// and `o` kerned −40 → −80.
 fn one() -> SfntFont {
+    one_in(VarFlavour::TrueType)
+}
+
+/// [`one`] with outlines of `flavour`.
+pub(super) fn one_in(flavour: VarFlavour) -> SfntFont {
     let glyphs = vec![
         glyph("a", 0x61, vec![layer("thin", 300.0, vec![rect(0.0, 100.0)]), layer("black", 500.0, vec![rect(0.0, 300.0)])]),
         glyph(
@@ -80,12 +85,17 @@ fn one() -> SfntFont {
             ],
         ),
     ];
-    weight_font("Var One", glyphs, ("a", "o", -40.0, -80.0), &[("Thin", 100.0), ("Black", 900.0)])
+    weight_font("Var One", glyphs, ("a", "o", -40.0, -80.0), &[("Thin", 100.0), ("Black", 900.0)], flavour)
 }
 
 /// `b` (a bar 120 → 320 wide) and `c`, which has an intermediate layer at 500 (so its `gvar`
 /// has a tuple font one lacks), `b` and `c` kerned −20 → −100.
 fn two() -> SfntFont {
+    two_in(VarFlavour::TrueType)
+}
+
+/// [`two`] with outlines of `flavour`.
+pub(super) fn two_in(flavour: VarFlavour) -> SfntFont {
     let mut brace = layer("thin", 450.0, vec![rect(0.0, 260.0)]);
     brace.id = "brace".into();
     brace.info.attrs.coordinates = vec![Some(500.0)];
@@ -93,10 +103,10 @@ fn two() -> SfntFont {
         glyph("b", 0x62, vec![layer("thin", 320.0, vec![rect(0.0, 120.0)]), layer("black", 520.0, vec![rect(0.0, 320.0)])]),
         glyph("c", 0x63, vec![layer("thin", 300.0, vec![rect(0.0, 100.0)]), layer("black", 500.0, vec![rect(0.0, 300.0)]), brace]),
     ];
-    weight_font("Var Two", glyphs, ("b", "c", -20.0, -100.0), &[("Thin", 100.0), ("Medium", 500.0)])
+    weight_font("Var Two", glyphs, ("b", "c", -20.0, -100.0), &[("Thin", 100.0), ("Medium", 500.0)], flavour)
 }
 
-fn at(font: &SfntFont, wght: f64) -> SfntFont {
+pub(super) fn at(font: &SfntFont, wght: f64) -> SfntFont {
     instantiate(font, &InstanceOptions { limits: vec![(WGHT, AxisLimit::Pin(wght))], ..InstanceOptions::default() }).unwrap()
 }
 
@@ -129,7 +139,7 @@ fn glyphs_of(font: &SfntFont) -> BTreeMap<String, (String, u16)> {
 }
 
 /// Every kerning pair of the pair adjustment lookups (first value wins), by glyph names.
-fn kerning(font: &SfntFont) -> BTreeMap<(String, String), i16> {
+pub(super) fn kerning(font: &SfntFont) -> BTreeMap<(String, String), i16> {
     let names = glyph_names(font).unwrap();
     let name = |g: u16| names[usize::from(g)].clone();
     let gpos: Gpos = read_fonts::tables::gpos::Gpos::read(FontData::new(font.get(*b"GPOS").unwrap())).unwrap().to_owned_table();
@@ -163,7 +173,7 @@ fn kerning(font: &SfntFont) -> BTreeMap<(String, String), i16> {
     out
 }
 
-fn pair(map: &BTreeMap<(String, String), i16>, a: &str, b: &str) -> i16 {
+pub(super) fn pair(map: &BTreeMap<(String, String), i16>, a: &str, b: &str) -> i16 {
     map[&(a.to_string(), b.to_string())]
 }
 

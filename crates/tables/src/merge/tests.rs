@@ -241,7 +241,7 @@ fn refusals() {
     assert!(matches!(merge(std::slice::from_ref(&one), &MergeOptions::default()), Err(TablesError::BadOptions(_))), "one font needs a map");
     let cff = built(&source("Cff Sans", &[("A", 0x41, 600.0)], false), CompileFlavour::Cff);
     let e = merge(&[one.clone(), cff], &MergeOptions::default()).unwrap_err();
-    assert!(matches!(e, TablesError::BadOptions(_)) && e.to_string().contains("mix TrueType and CFF"), "{e}");
+    assert!(matches!(e, TablesError::BadOptions(_)) && e.to_string().contains("font 1 has TrueType outlines and font 2 CFF"), "{e}");
 
     let mut other_upem = second();
     let mut head = other_upem.get(*b"head").unwrap().to_vec();
@@ -728,9 +728,41 @@ fn name_keyed_cff_fonts_merge_into_a_cid_keyed_font_with_a_font_dict_each() {
     assert!(e.contains("name-keyed"), "{e}");
     let rename = MergeOptions { duplicates: Some(Duplicates::Rename), ..options.clone() };
     assert!(merge(&[one.clone(), two.clone()], &rename).is_err());
-    // Without a CID-keyed result, a CID-keyed input is refused.
-    let e = merge(&[two.clone(), result.font.clone()], &MergeOptions::default()).unwrap_err().to_string();
-    assert!(e.contains("CID-keyed"), "{e}");
+
+    // After a name-keyed first font, a CID-keyed font merges into a name-keyed result.
+    a_cid_keyed_font_merges_into_a_name_keyed_result(&two, &result.font, &one);
+}
+
+/// `cid` (CID-keyed, CIDs 1 and 2 from `one`'s A and B, CID 10 from `two`'s a) merged after the
+/// name-keyed `two`: its glyphs come as `cidNNNNN`, or under the names a map gives them, with
+/// their outlines, and their widths written for the first font's Private DICT.
+fn a_cid_keyed_font_merges_into_a_name_keyed_result(two: &SfntFont, cid: &SfntFont, one: &SfntFont) {
+    let result = merge_with_report(&[two.clone(), cid.clone()], &MergeOptions::default()).unwrap();
+    let font = &result.font;
+    let names = glyph_names(font).unwrap();
+    let names_two = glyph_names(two).unwrap();
+    assert_eq!(names[names_two.len()..], [".notdef.1", "cid00001", "cid00002", "cid00010"]);
+    let table = font.get(*b"CFF ").unwrap();
+    let parsed = crate::reorder::cff::parse(table, names.len()).unwrap();
+    assert!(!parsed.is_cid(), "the result is name-keyed");
+    assert_eq!(parsed.widths(0), cff_table(two).widths(0), "the first font's Private DICT is kept");
+    assert_eq!(charstring_advances(table, names.len()), advances(font));
+    assert_eq!(advances(font)[names_two.len() + 1], 600.0);
+    let bounds = crate::ttx::read_cff::glyph_bounds(table).unwrap();
+    let bounds_cid = crate::ttx::read_cff::glyph_bounds(cid.get(*b"CFF ").unwrap()).unwrap();
+    assert_eq!(bounds[names_two.len()..], bounds_cid[..]);
+
+    // A map renames them, naming a glyph by its CID or by its name.
+    let options = MergeOptions { glyph_maps: vec![Vec::new(), pairs(&[("A.alt", "1"), ("B.alt", "cid00002")])], ..MergeOptions::default() };
+    let mapped = merge(&[two.clone(), cid.clone()], &options).unwrap();
+    let names = glyph_names(&mapped).unwrap();
+    assert_eq!(names[names_two.len()..], ["A.alt", "B.alt"]);
+    let table = mapped.get(*b"CFF ").unwrap();
+    assert_eq!(charstring_advances(table, names.len()), advances(&mapped));
+    assert_eq!(advances(&mapped)[names_two.len()..], [600.0, 650.0]);
+    let bounds = crate::ttx::read_cff::glyph_bounds(table).unwrap();
+    let bounds_one = crate::ttx::read_cff::glyph_bounds(one.get(*b"CFF ").unwrap()).unwrap();
+    assert_eq!(bounds[names_two.len()], bounds_one[gid(one, "A") as usize]);
 }
 
 #[test]

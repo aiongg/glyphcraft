@@ -9,6 +9,7 @@
 //! | glyph order | every glyph of every font, in font order, named as fontTools names them (the `CFF ` charset, `post` versions 1, 2 and 4, else the Unicode `cmap`); a name already used gets `.1`, `.2`…, and so does a name repeated inside one font, which `post` keeps storing under the repeated name |
 //! | `glyf`, `loca` | glyphs concatenated, components renumbered; glyphs of every font but the first lose their instructions |
 //! | `CFF ` | charstrings concatenated with their subroutines expanded and their widths moved to the first font's Private DICT, which is kept with its Top DICT; `FontBBox` recalculated; then subroutinised again ([`cff`]) |
+//! | `CFF2` | charstrings concatenated with their subroutines expanded; each font's Font DICTs kept; the variation stores joined and the `vsindex` values moved; then subroutinised again ([`cff2`]; fontTools has no rule for `CFF2`) |
 //! | `hmtx`, `vmtx` | concatenated; `hhea` and `vhea` extents recomputed from the glyphs |
 //! | `cmap` | Unicode mappings united, the earlier font keeping a code point; format 4, 12 when needed, 14 for variation sequences |
 //! | `GSUB`, `GPOS` | lookups concatenated; features of a script several fonts share merged by tag; unused features and lookups dropped |
@@ -18,12 +19,13 @@
 //! | `post` names | the highest version of the fonts: 1 and 3 store none, 2 the merged names, 4 a code point for each merged name |
 //! | `maxp`, `head` | then the point, contour and component maxima, the font bounds and `head.flags` bit 1 recalculated from the merged glyphs (`maxp.recalc`), in both forms of merge |
 //! | `name`, `cvt `, `fpgm`, `prep`, `gasp` | the first font's |
-//! | variation tables | variable TrueType fonts with equal axes stay variable ([`var`]; fontTools has no rule for them) |
+//! | variation tables | variable TrueType and `CFF2` fonts with equal axes stay variable ([`var`]; fontTools has no rule for them) |
 //! | anything else | dropped, with a warning |
 //!
-//! Refused, as fontTools cannot merge them: CID-keyed CFF and `CFF2` fonts, `JSTF` tables
-//! (unless dropped), and `BASE` with variation data. The fonts must all have TrueType outlines
-//! or all CFF outlines. Variable fonts must all be variable, with the same axes; with `fvar`
+//! Refused, as fontTools cannot merge them: `JSTF` tables (unless dropped) and `BASE` with
+//! variation data. fontTools also refuses `CFF2` fonts and CID-keyed CFF fonts in a name-keyed
+//! result; GlyphCraft merges them by its own rules ([`cff2`], [`cff`]). The fonts must all have
+//! TrueType outlines, all `CFF ` outlines or all `CFF2` outlines. Variable fonts must all be variable, with the same axes; with `fvar`
 //! dropped they merge as their default outlines instead.
 //!
 //! A code point several fonts map stays with the first; each later font gets a `locl` lookup
@@ -39,6 +41,7 @@
 
 mod base_math;
 mod cff;
+mod cff2;
 mod cid;
 mod cmap;
 mod fixed;
@@ -238,14 +241,21 @@ pub fn merge_with_report(fonts: &[SfntFont], options: &MergeOptions) -> Result<M
     }
     let layout = options.layout.unwrap_or(if map_form { LayoutMode::Drop } else { LayoutMode::Merge });
     let drop: BTreeSet<Tag> = options.drop_tables.iter().copied().collect();
-    let mut kinds: Vec<bool> = Vec::with_capacity(fonts.len());
+    let mut kinds: Vec<Outlines> = Vec::with_capacity(fonts.len());
     for (i, font) in fonts.iter().enumerate() {
         kinds.push(check_input(font, i)?);
     }
-    let is_cff = kinds.first().copied().unwrap_or(false);
-    if kinds.iter().any(|k| *k != is_cff) {
-        return Err(TablesError::BadOptions("the fonts mix TrueType and CFF outlines: convert them to one kind first".into()));
+    let kind = kinds.first().copied().unwrap_or(Outlines::TrueType);
+    if let Some(i) = kinds.iter().position(|k| *k != kind) {
+        return Err(TablesError::BadOptions(format!(
+            "font 1 has {} outlines and font {} {}: convert them to one kind first",
+            kind.describe(),
+            i + 1,
+            kinds.get(i).copied().unwrap_or(kind).describe()
+        )));
     }
+    let is_cff = kind == Outlines::Cff;
+    let is_cff2 = kind == Outlines::Cff2;
     if !is_cff {
         for (given, what) in [
             (options.cid_info.is_some(), "a CID-keyed result"),
@@ -254,7 +264,7 @@ pub fn merge_with_report(fonts: &[SfntFont], options: &MergeOptions) -> Result<M
             (options.language_group.is_some(), "a language group"),
         ] {
             if given {
-                return Err(TablesError::BadOptions(format!("{what} applies to CFF fonts; these fonts have TrueType outlines")));
+                return Err(TablesError::BadOptions(format!("{what} applies to CFF fonts; these fonts have {} outlines", kind.describe())));
             }
         }
     }
@@ -265,8 +275,14 @@ pub fn merge_with_report(fonts: &[SfntFont], options: &MergeOptions) -> Result<M
     if cid_result && duplicates == Duplicates::Rename {
         return Err(TablesError::BadOptions("a CID-keyed result cannot rename a CID two fonts share: give duplicates first, last or error".into()));
     }
-    let cid_maps = if cid_result { cid::cid_maps(&cid_keyed, &options.glyph_maps)? } else { Vec::new() };
-    let glyph_maps: &[Vec<(String, String)>] = if cid_result { &cid_maps } else { &options.glyph_maps };
+    let cid_maps = if cid_result {
+        cid::cid_maps(&cid_keyed, &options.glyph_maps)?
+    } else if cid_keyed.iter().any(|k| *k) {
+        cid::name_keyed_maps(&cid_keyed, &options.glyph_maps)
+    } else {
+        Vec::new()
+    };
+    let glyph_maps: &[Vec<(String, String)>] = if cid_maps.is_empty() { &options.glyph_maps } else { &cid_maps };
     let mut headers: Vec<MapHeader> = (0..fonts.len()).map(|i| options.headers.get(i).cloned().unwrap_or_default()).collect();
     if let Some(h) = headers.first_mut() {
         if options.ps_name.is_some() {
@@ -295,12 +311,21 @@ pub fn merge_with_report(fonts: &[SfntFont], options: &MergeOptions) -> Result<M
     let variations = axes.as_ref().map(|a| var::Glyphs::read(fonts, a.len())).transpose()?;
 
     let (names, stored_names): (Vec<Vec<String>>, Vec<_>) = fonts.iter().map(plan::font_glyph_names).collect::<Result<Vec<_>>>()?.into_iter().unzip();
-    let expanded: Vec<Vec<u8>> =
-        if is_cff { fonts.iter().enumerate().map(|(i, f)| cff::expand(f, i, cid_result)).collect::<Result<_>>()? } else { Vec::new() };
-    let cff_fonts: Vec<cff::Expanded<'_>> =
-        fonts.iter().zip(&expanded).enumerate().map(|(i, (f, e))| cff::Expanded::read(f, e, i)).collect::<Result<_>>()?;
+    let expanded: Vec<Vec<u8>> = match kind {
+        Outlines::Cff => fonts.iter().enumerate().map(|(i, f)| cff::expand(f, i)).collect::<Result<_>>()?,
+        Outlines::Cff2 => fonts.iter().enumerate().map(|(i, f)| cff2::expand(f, i)).collect::<Result<_>>()?,
+        Outlines::TrueType => Vec::new(),
+    };
+    let cff_fonts: Vec<cff::Expanded<'_>> = if is_cff {
+        fonts.iter().zip(&expanded).enumerate().map(|(i, (f, e))| cff::Expanded::read(f, e, i)).collect::<Result<_>>()?
+    } else {
+        Vec::new()
+    };
+    let cff2_fonts = if is_cff2 { Some(cff2::Inputs::read(fonts, &expanded)?) } else { None };
     let sources: Vec<glyphs::Source<'_>> = if is_cff {
         fonts.iter().zip(&cff_fonts).map(|(f, e)| glyphs::Source::read_cff(f, e.charstrings())).collect::<Result<_>>()?
+    } else if let Some(inputs) = &cff2_fonts {
+        fonts.iter().enumerate().map(|(i, f)| glyphs::Source::read_cff(f, inputs.keys(i))).collect::<Result<_>>()?
     } else {
         fonts.iter().enumerate().map(|(i, f)| glyphs::Source::read(f, i)).collect::<Result<_>>()?
     };
@@ -327,9 +352,14 @@ pub fn merge_with_report(fonts: &[SfntFont], options: &MergeOptions) -> Result<M
     }
 
     let first = fonts.first().ok_or_else(|| TablesError::BadOptions("give fonts to merge".into()))?;
-    let mut out = SfntFont::new(if is_cff { Flavour::Cff } else { Flavour::TrueType });
-    let mut built = glyphs::build(&sources, &plan, is_cff, &mut warnings)?;
-    if is_cff {
+    let mut out = SfntFont::new(if kind == Outlines::TrueType { Flavour::TrueType } else { Flavour::Cff });
+    let mut built = glyphs::build(&sources, &plan, kind != Outlines::TrueType, &mut warnings)?;
+    if let Some(inputs) = &cff2_fonts {
+        let table = inputs.build(&plan, &mut warnings)?;
+        built.bounds = table.bounds;
+        built.long_loca = Data::new(*b"head", first.get(*b"head").unwrap_or_default()).i16(50)? != 0;
+        out.insert(*b"CFF2", table.table);
+    } else if is_cff {
         let table = match &cids {
             Some(cids) => {
                 let setup = cid::Setup { info: options.cid_info.as_ref(), headers: &headers, hints: hint_cff.as_ref() };
@@ -457,19 +487,42 @@ pub fn merge_with_report(fonts: &[SfntFont], options: &MergeOptions) -> Result<M
 }
 
 /// Tables merge reads or rebuilds, so they are never reported as dropped.
-const HANDLED: [Tag; 22] = [
-    *b"head", *b"hhea", *b"maxp", *b"hmtx", *b"glyf", *b"loca", *b"CFF ", *b"vhea", *b"vmtx", *b"OS/2", *b"post", *b"name", *b"cvt ", *b"fpgm",
-    *b"prep", *b"gasp", *b"cmap", *b"GSUB", *b"GPOS", *b"GDEF", *b"BASE", *b"MATH",
+const HANDLED: [Tag; 23] = [
+    *b"head", *b"hhea", *b"maxp", *b"hmtx", *b"glyf", *b"loca", *b"CFF ", *b"CFF2", *b"vhea", *b"vmtx", *b"OS/2", *b"post", *b"name", *b"cvt ",
+    *b"fpgm", *b"prep", *b"gasp", *b"cmap", *b"GSUB", *b"GPOS", *b"GDEF", *b"BASE", *b"MATH",
 ];
 
-/// Whether the font has CFF outlines (else TrueType ones). `CFF2` fonts are refused: fontTools
-/// has no rule for `CFF2`, so its merge of them has no outlines.
-fn check_input(font: &SfntFont, index: usize) -> Result<bool> {
-    if font.get(*b"CFF2").is_some() {
-        return Err(TablesError::Unsupported(format!("merging CFF2 fonts (font {})", index + 1)));
+/// The outline tables of a font.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outlines {
+    TrueType,
+    Cff,
+    Cff2,
+}
+
+impl Outlines {
+    fn describe(self) -> &'static str {
+        match self {
+            Outlines::TrueType => "TrueType",
+            Outlines::Cff => "CFF",
+            Outlines::Cff2 => "CFF2",
+        }
     }
-    let cff = font.get(*b"CFF ").is_some();
-    let needed: &[Tag] = if cff { &[*b"head", *b"maxp", *b"hhea", *b"hmtx"] } else { &[*b"head", *b"maxp", *b"hhea", *b"hmtx", *b"glyf", *b"loca"] };
+}
+
+/// The kind of outlines the font has, once it has the tables merge needs.
+fn check_input(font: &SfntFont, index: usize) -> Result<Outlines> {
+    let kind = match (font.get(*b"CFF ").is_some(), font.get(*b"CFF2").is_some()) {
+        (true, true) => return Err(TablesError::BadOptions(format!("font {} has both 'CFF ' and 'CFF2' outlines", index + 1))),
+        (true, false) => Outlines::Cff,
+        (false, true) => Outlines::Cff2,
+        (false, false) => Outlines::TrueType,
+    };
+    let needed: &[Tag] = if kind != Outlines::TrueType {
+        &[*b"head", *b"maxp", *b"hhea", *b"hmtx"]
+    } else {
+        &[*b"head", *b"maxp", *b"hhea", *b"hmtx", *b"glyf", *b"loca"]
+    };
     for tag in needed {
         if font.get(*tag).is_none() {
             return Err(TablesError::BadOptions(format!(
@@ -487,7 +540,7 @@ fn check_input(font: &SfntFont, index: usize) -> Result<bool> {
             return Err(TablesError::Unsupported(format!("merging '{}' feature variations (font {})", tag_str(tag), index + 1)));
         }
     }
-    Ok(cff)
+    Ok(kind)
 }
 
 fn units_per_em(fonts: &[SfntFont]) -> Result<()> {
@@ -527,6 +580,8 @@ fn timestamp(fonts: &[SfntFont], given: Option<i64>) -> Result<(i64, i64)> {
     Ok((created, modified))
 }
 
+#[cfg(test)]
+mod cff2_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

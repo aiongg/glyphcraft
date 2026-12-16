@@ -12,8 +12,11 @@
 //! - The table is subroutinised again. fontTools leaves it without subroutines; when the
 //!   subroutiniser cannot finish, the table stays that way too, with a warning.
 //!
-//! A CID-keyed font merges only into a CID-keyed result ([`super::cid`]); fontTools refuses
-//! them.
+//! A CID-keyed font after a name-keyed first font (GlyphCraft's rule; fontTools refuses them)
+//! gives its glyphs as `cidNNNNN`, or under the names its map gives them. Each glyph's width is
+//! read with its own Font DICT's widths and written for the first font's, and the hint values
+//! of its Private DICT are not carried over, as for any later font. A CID-keyed first font, a
+//! cidfontinfo file or numeric map names make a CID-keyed result instead ([`super::cid`]).
 //!
 //! Options of AFDKO mergefonts: the map header's PostScript name and language group set the
 //! Name INDEX and the Private DICT `LanguageGroup`, and a hint font's hint values (blue zones,
@@ -40,17 +43,9 @@ const METRIC_OPS: [u16; 2] = [1203, 1204];
 /// Operands a `CFF ` charstring may hold on its stack, plus the width.
 const MAX_ARGS: usize = 49;
 
-/// One font's `CFF ` table with every subroutine call expanded. A CID-keyed table is refused
-/// unless `cid_result`.
-pub(super) fn expand(font: &SfntFont, index: usize, cid_result: bool) -> Result<Vec<u8>> {
+/// One font's `CFF ` table with every subroutine call expanded.
+pub(super) fn expand(font: &SfntFont, index: usize) -> Result<Vec<u8>> {
     let data = font.get(*b"CFF ").ok_or_else(|| TablesError::MissingTable("CFF ".into()))?;
-    let parsed = cff::parse(data, num_glyphs(font)?)?;
-    if parsed.is_cid() && !cid_result {
-        return Err(TablesError::Unsupported(format!(
-            "merging a CID-keyed CFF font (font {}) into a name-keyed one; give a cidfontinfo file or numeric map names for a CID-keyed result",
-            index + 1
-        )));
-    }
     desubroutinize_table(data, false).map_err(|e| TablesError::invalid(format!("the 'CFF ' table of font {} cannot be expanded: {e}", index + 1)))
 }
 
@@ -75,9 +70,22 @@ impl<'a> Expanded<'a> {
 
     /// The widths a name-keyed merge rewrites charstrings with.
     fn widths(&self) -> Result<(f64, f64)> {
-        self.widths.ok_or_else(|| {
-            TablesError::Unsupported(format!("merging a CFF font whose Private DICT widths are not whole numbers (font {})", self.index + 1))
-        })
+        self.widths.ok_or_else(|| self.not_whole())
+    }
+
+    /// The widths of the Private DICT glyph `gid` uses (its Font DICT's in a CID-keyed font).
+    fn glyph_widths(&self, gid: u16) -> Result<(f64, f64)> {
+        if !self.cff.is_cid() {
+            return self.widths();
+        }
+        match self.cff.widths(usize::from(gid)) {
+            (Some(default), Some(nominal)) => Ok((default as f64, nominal as f64)),
+            _ => Err(self.not_whole()),
+        }
+    }
+
+    fn not_whole(&self) -> TablesError {
+        TablesError::Unsupported(format!("merging a CFF font whose Private DICT widths are not whole numbers (font {})", self.index + 1))
     }
 
     /// Every charstring, in glyph order.
@@ -113,7 +121,7 @@ pub(super) fn build(
     for (g, slot) in plan.slots.iter().enumerate() {
         let source = fonts.get(slot.font).ok_or_else(|| TablesError::invalid("a glyph comes from a font that was not given"))?;
         let cs = source.cff.charstring(usize::from(slot.gid)).ok_or_else(|| TablesError::invalid("a glyph has no charstring"))?;
-        let widths = source.widths()?;
+        let widths = source.glyph_widths(slot.gid)?;
         let bytes = if widths == first_widths { cs.to_vec() } else { rewrite_width(cs, widths, first_widths)? };
         replace.insert(g, bytes);
         new_to_old.push(if slot.font == 0 { slot.gid } else { 0 });
