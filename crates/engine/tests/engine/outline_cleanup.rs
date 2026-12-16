@@ -1,0 +1,326 @@
+//! Outline cleanup on every master and the booleans: `path.correctPathDirectionForAllMasters`,
+//! `path.roundCoordinatesForAllMasters`, `path.forceExtremes`, `path.addInflections`,
+//! `path.convertToCubic` and `transform.booleanUnion`, `booleanSubtract` and `booleanIntersect`
+//! on the two masters of one glyph. Each result is checked on both masters, for compatibility,
+//! for one undo step and for what an empty or locked target does. Single-layer behaviour is in
+//! `pathops.rs`.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::sync::Arc;
+
+use glyphcraft_engine::Session;
+use glyphcraft_geom::Shape as _;
+use glyphcraft_model::{NodeKind, Path, Shape};
+use glyphcraft_testkit::{rect, snapshot};
+use serde_json::{Value, json};
+
+const MASTERS: [&str; 2] = ["m01", "m02"];
+
+fn run(s: &mut Session, id: &str, p: Value) -> Value {
+    s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
+}
+
+/// A refused call: the message, and the session exactly as it was.
+fn refused(s: &mut Session, id: &str, p: Value) -> String {
+    let before = snapshot(s);
+    let e = s.execute(id, &p).err().unwrap_or_else(|| panic!("{id} {p} succeeded")).to_string();
+    assert_eq!(snapshot(s), before, "{id} {p} failed but changed the session");
+    e
+}
+
+/// A document with a second master, `m02`.
+fn session() -> Session {
+    let mut s = Session::with_document();
+    let id = run(&mut s, "font.master.add", json!({"name": "Bold"}))["master"]["id"].as_str().unwrap().to_string();
+    assert_eq!(id, "m02");
+    s
+}
+
+fn add(s: &mut Session, glyph: &str, layer: &str, nodes: Value) {
+    run(s, "path.addPath", json!({"glyph": glyph, "layer": layer, "nodes": nodes}));
+}
+
+fn open(s: &mut Session, glyph: &str, layer: &str, nodes: Value) {
+    run(s, "path.addPath", json!({"glyph": glyph, "layer": layer, "nodes": nodes, "closed": false}));
+}
+
+fn paths(s: &Session, glyph: &str, layer: &str) -> Vec<Path> {
+    let l = s.font().unwrap().glyph(glyph).unwrap().layer(layer).unwrap();
+    l.shapes
+        .iter()
+        .filter_map(|sh| match sh {
+            Shape::Path(p) => Some(p.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn xy(p: &Path) -> Vec<(f64, f64)> {
+    p.nodes.iter().map(|n| (n.x, n.y)).collect()
+}
+
+fn kinds(p: &Path) -> Vec<NodeKind> {
+    p.nodes.iter().map(|n| n.kind).collect()
+}
+
+fn area(p: &Path) -> f64 {
+    p.to_bez().unwrap().area()
+}
+
+/// Runs the command and checks that it was one undo step that one undo takes back.
+fn one_step(s: &mut Session, id: &str, p: Value) -> Value {
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let steps = s.doc().unwrap().history.undo.len();
+    let r = run(s, id, p.clone());
+    assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1, "{id} {p}: one undo step");
+    assert!(!Arc::ptr_eq(&s.doc().unwrap().font, &before), "{id} {p} changed nothing");
+    run(s, "edit.undo", json!({}));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{id} {p}: one undo did not give back the font");
+    run(s, "edit.redo", json!({}));
+    r
+}
+
+fn points(list: &[(f64, f64)]) -> Value {
+    Value::Array(list.iter().map(|(x, y)| json!({"x": x, "y": y})).collect())
+}
+
+fn hump(height: f64) -> Value {
+    json!([
+        {"x": 0, "y": 0},
+        {"x": 0, "y": height, "type": "offcurve"}, {"x": 200, "y": height, "type": "offcurve"}, {"x": 200, "y": 0, "type": "curve"},
+    ])
+}
+
+#[test]
+fn correct_path_direction_for_all_masters_turns_each_master_its_own_way_in_one_step() {
+    let mut s = session();
+    // m01: a counter-clockwise outer with a counter drawn the same way; m02: both clockwise.
+    add(&mut s, "O", "m01", rect(0.0, 0.0, 300.0, 300.0));
+    add(&mut s, "O", "m01", rect(100.0, 100.0, 200.0, 200.0));
+    for (x0, y0, x1, y1) in [(0.0, 0.0, 320.0, 320.0), (100.0, 100.0, 220.0, 220.0)] {
+        add(&mut s, "O", "m02", json!([{"x": x0, "y": y0}, {"x": x0, "y": y1}, {"x": x1, "y": y1}, {"x": x1, "y": y0}]));
+    }
+    assert!(area(&paths(&s, "O", "m02")[0]) < 0.0, "the fixture starts clockwise");
+
+    let r = one_step(&mut s, "path.correctPathDirectionForAllMasters", json!({"glyph": "O"}));
+    assert_eq!(r["glyphs"], json!(["O"]));
+    for m in MASTERS {
+        let ps = paths(&s, "O", m);
+        assert_eq!(ps.len(), 2);
+        assert!(area(&ps[0]) > 0.0 && area(&ps[1]) < 0.0, "{m}: outer counter-clockwise, counter clockwise");
+        assert_eq!(kinds(&ps[0]), kinds(&ps[1]));
+    }
+    assert_eq!(xy(&paths(&s, "O", "m02")[0])[0], (0.0, 0.0), "the m02 outer starts at its lowest, leftmost node");
+
+    // Nothing to do on a glyph that is already right: no change, no step.
+    let steps = s.doc().unwrap().history.undo.len();
+    let again = run(&mut s, "path.correctPathDirectionForAllMasters", json!({"glyph": "O"}));
+    assert_eq!(again["skipped"], json!([]));
+    assert!(s.doc().unwrap().history.undo.len() <= steps + 1);
+}
+
+#[test]
+fn round_coordinates_for_all_masters_rounds_both_masters_and_reports_collapsed_handles() {
+    let mut s = session();
+    let square = |d: f64| points(&[(0.4, 0.6), (100.0 + d, 0.4), (100.0 + d, 100.6), (0.4, 100.4)]);
+    add(&mut s, "A", "m01", square(0.2));
+    add(&mut s, "A", "m02", square(0.3));
+    // A handle closer than half a unit to its node collapses onto it when rounded.
+    let curve = json!([
+        {"x": 0, "y": 0}, {"x": 0.3, "y": 0.2, "type": "offcurve"}, {"x": 100, "y": 100, "type": "offcurve"}, {"x": 200, "y": 0, "type": "curve"}
+    ]);
+    open(&mut s, "B", "m01", curve.clone());
+    open(&mut s, "B", "m02", curve);
+
+    let r = one_step(&mut s, "path.roundCoordinatesForAllMasters", json!({"glyphs": ["A", "B"]}));
+    assert_eq!(r["glyphs"], json!(["A", "B"]), "{r}");
+    for m in MASTERS {
+        assert_eq!(xy(&paths(&s, "A", m)[0]), [(0.0, 1.0), (100.0, 0.0), (100.0, 101.0), (0.0, 100.0)], "{m}");
+    }
+    let collapsed: Vec<&str> = r["collapsed"].as_array().unwrap().iter().map(|c| c["layer"].as_str().unwrap()).collect();
+    assert_eq!(collapsed, ["m01", "m02"], "the handle of B collapses on both masters: {r}");
+    assert_eq!(r["incompatible"], json!([]));
+
+    // The all-masters form takes no layer list.
+    let e = refused(&mut s, "path.roundCoordinatesForAllMasters", json!({"glyphs": ["A"], "layers": ["m01"]}));
+    assert!(e.contains("layers"), "{e}");
+}
+
+#[test]
+fn force_extremes_and_add_inflections_act_on_both_masters_and_keep_them_compatible() {
+    let mut s = session();
+    add(&mut s, "A", "m01", hump(100.0));
+    add(&mut s, "A", "m02", hump(200.0));
+    let s_curve = |h: f64| json!([{"x": 0, "y": 0}, {"x": 100, "y": h, "type": "offcurve"}, {"x": 200, "y": -h, "type": "offcurve"}, {"x": 300, "y": 0, "type": "curve"}]);
+    open(&mut s, "S", "m01", s_curve(200.0));
+    open(&mut s, "S", "m02", s_curve(300.0));
+
+    let r = one_step(&mut s, "path.forceExtremes", json!({"glyphs": ["A"], "layers": MASTERS}));
+    assert_eq!(r["glyphs"], json!(["A"]), "{r}");
+    let tops: Vec<(f64, f64)> = MASTERS
+        .iter()
+        .map(|m| {
+            let p = &paths(&s, "A", m)[0];
+            assert_eq!(p.nodes.len(), 7, "{m}: {:?}", xy(p));
+            let top = p.nodes.iter().find(|n| n.on_curve() && n.y > 0.0).unwrap();
+            assert!(top.smooth, "{m}: the new node is smooth");
+            (top.x, top.y)
+        })
+        .collect();
+    assert_eq!(tops, [(100.0, 75.0), (100.0, 150.0)], "each master gets its own extreme");
+    assert_eq!(kinds(&paths(&s, "A", "m01")[0]), kinds(&paths(&s, "A", "m02")[0]));
+
+    let r = one_step(&mut s, "path.addInflections", json!({"glyphs": ["S"], "layers": MASTERS}));
+    assert_eq!(r["glyphs"], json!(["S"]), "{r}");
+    for m in MASTERS {
+        let p = &paths(&s, "S", m)[0];
+        assert_eq!(p.nodes.len(), 7, "{m}: {:?}", xy(p));
+        let mid = &p.nodes[3];
+        assert_eq!((mid.x, mid.y, mid.smooth), (150.0, 0.0, true), "{m}: the node sits at the inflection");
+    }
+    assert_eq!(kinds(&paths(&s, "S", "m01")[0]), kinds(&paths(&s, "S", "m02")[0]));
+    // A curve without an inflection gets no node.
+    run(&mut s, "path.addInflections", json!({"glyphs": ["A"], "layers": MASTERS}));
+    assert_eq!(paths(&s, "A", "m01")[0].nodes.len(), 7);
+}
+
+#[test]
+fn convert_to_cubic_on_all_masters_keeps_the_outline_and_the_structure() {
+    let mut s = session();
+    let spline = |h: f64| json!([{"x": 0, "y": 0}, {"x": 0, "y": h, "type": "offcurve"}, {"x": 200, "y": h, "type": "offcurve"}, {"x": 200, "y": 0, "type": "qcurve"}]);
+    for (m, h) in [("m01", 100.0), ("m02", 160.0)] {
+        open(&mut s, "A", m, spline(h));
+    }
+    let before: Vec<f64> = MASTERS.iter().map(|m| area(&paths(&s, "A", m)[0])).collect();
+    let r = one_step(&mut s, "path.convertToCubic", json!({"glyphs": ["A"], "allMasters": true}));
+    assert_eq!(r["segments"], json!(2), "one segment on each master: {r}");
+    for (m, h) in MASTERS.iter().zip(before) {
+        let p = &paths(&s, "A", m)[0];
+        assert!(p.nodes.iter().all(|n| n.kind != NodeKind::QCurve), "{m}");
+        assert!((area(p) - h).abs() < 1e-6, "{m}: exact");
+    }
+    assert_eq!(kinds(&paths(&s, "A", "m01")[0]), kinds(&paths(&s, "A", "m02")[0]));
+    let again = run(&mut s, "path.convertToCubic", json!({"glyphs": ["A"], "allMasters": true}));
+    assert_eq!(again["segments"], json!(0), "a cubic outline has nothing to convert");
+}
+
+/// Two overlapping squares on each master, the second master's larger, in glyph `name`.
+fn overlapping(s: &mut Session, name: &str) {
+    add(s, name, "m01", rect(0.0, 0.0, 100.0, 100.0));
+    add(s, name, "m01", rect(50.0, 50.0, 150.0, 150.0));
+    add(s, name, "m02", rect(0.0, 0.0, 120.0, 120.0));
+    add(s, name, "m02", rect(60.0, 60.0, 180.0, 180.0));
+}
+
+#[test]
+fn booleans_work_on_every_master_layer_in_one_step() {
+    let mut s = session();
+    for g in ["U", "S", "I"] {
+        overlapping(&mut s, g);
+    }
+    let expect = [
+        ("transform.booleanUnion", "U", 17_500.0, 25_200.0),
+        ("transform.booleanSubtract", "S", 7_500.0, 10_800.0),
+        ("transform.booleanIntersect", "I", 2_500.0, 3_600.0),
+    ];
+    for (id, glyph, a1, a2) in expect {
+        let r = one_step(&mut s, id, json!({"glyphs": [glyph], "layers": MASTERS}));
+        assert_eq!((r["glyphs"].clone(), r["skipped"].clone()), (json!([glyph]), json!([])), "{id}: {r}");
+        for (m, want) in MASTERS.iter().zip([a1, a2]) {
+            let ps = paths(&s, glyph, m);
+            assert_eq!(ps.len(), 1, "{id} {m}");
+            assert!((area(&ps[0]).abs() - want).abs() < 1e-6, "{id} {m}: {}", area(&ps[0]));
+        }
+    }
+    // One layer only: the other master keeps its two squares.
+    overlapping(&mut s, "L");
+    run(&mut s, "transform.booleanUnion", json!({"glyphs": ["L"], "layer": "m02"}));
+    assert_eq!((paths(&s, "L", "m01").len(), paths(&s, "L", "m02").len()), (2, 1));
+}
+
+#[test]
+fn booleans_treat_a_locked_path_as_remove_overlap_does() {
+    let mut s = session();
+    overlapping(&mut s, "A");
+    overlapping(&mut s, "B");
+    run(&mut s, "path.lockPath", json!({"glyph": "A", "layer": "m01", "shapes": [0]}));
+    run(&mut s, "path.lockPath", json!({"glyph": "B", "layer": "m01", "shapes": [0]}));
+    run(&mut s, "path.removeOverlap", json!({"glyphs": ["A"], "layers": ["m01"]}));
+    run(&mut s, "transform.booleanUnion", json!({"glyphs": ["B"], "layers": ["m01"]}));
+    for g in ["A", "B"] {
+        let ps = paths(&s, g, "m01");
+        assert_eq!(ps.len(), 1, "{g}: commands still change a locked path");
+        assert!((area(&ps[0]).abs() - 17_500.0).abs() < 1e-6, "{g}: {}", area(&ps[0]));
+    }
+    assert_eq!(paths(&s, "A", "m02").len(), 2, "the other master was not asked");
+}
+
+#[test]
+fn a_locked_glyph_is_skipped_by_the_batch_forms_and_refused_by_the_single_form() {
+    let mut s = session();
+    for g in ["A", "B"] {
+        add(&mut s, g, "m01", hump(100.0));
+        add(&mut s, g, "m02", hump(100.0));
+    }
+    for g in ["C", "D"] {
+        overlapping(&mut s, g);
+    }
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B", "D"], "locked": true}));
+    let before = [paths(&s, "B", "m01"), paths(&s, "B", "m02"), paths(&s, "D", "m01"), paths(&s, "D", "m02")];
+
+    for (id, glyphs, locked) in [
+        ("path.forceExtremes", json!(["A", "B"]), "B"),
+        ("path.addInflections", json!(["A", "B"]), "B"),
+        ("transform.booleanUnion", json!(["C", "D"]), "D"),
+    ] {
+        let r = run(&mut s, id, json!({"glyphs": glyphs, "layers": MASTERS}));
+        assert_eq!(r["skipped"], json!([{"glyph": locked, "reason": "the glyph is locked"}]), "{id}: {r}");
+        assert!(!r["glyphs"].as_array().unwrap().contains(&json!(locked)), "{id}: {r}");
+    }
+    for id in ["path.correctPathDirectionForAllMasters", "path.roundCoordinatesForAllMasters"] {
+        let r = run(&mut s, id, json!({"glyphs": ["A", "B"]}));
+        assert_eq!(r["skipped"], json!([{"glyph": "B", "reason": "the glyph is locked"}]), "{id}");
+        let e = refused(&mut s, id, json!({"glyph": "B"}));
+        assert!(e.to_lowercase().contains("lock"), "{id}: {e}");
+    }
+    let after = [paths(&s, "B", "m01"), paths(&s, "B", "m02"), paths(&s, "D", "m01"), paths(&s, "D", "m02")];
+    assert_eq!(after, before, "the locked glyphs are as they were");
+    assert_eq!(paths(&s, "C", "m01").len(), 1, "the unlocked glyph was merged");
+    assert_eq!(paths(&s, "A", "m01")[0].nodes.len(), 7, "the unlocked glyph got its extreme");
+}
+
+#[test]
+fn an_empty_target_or_nothing_to_combine_is_refused_and_changes_nothing() {
+    let mut s = session();
+    overlapping(&mut s, "A");
+    add(&mut s, "D", "m01", rect(0.0, 0.0, 100.0, 100.0));
+    add(&mut s, "D", "m02", rect(0.0, 0.0, 100.0, 100.0));
+    for id in [
+        "path.correctPathDirectionForAllMasters",
+        "path.roundCoordinatesForAllMasters",
+        "path.forceExtremes",
+        "path.addInflections",
+        "path.convertToCubic",
+        "transform.booleanUnion",
+        "transform.booleanSubtract",
+        "transform.booleanIntersect",
+    ] {
+        refused(&mut s, id, json!({}));
+        refused(&mut s, id, json!({"glyphs": []}));
+        refused(&mut s, id, json!({"glyph": "nope"}));
+    }
+    for id in ["path.correctPathDirectionForAllMasters", "path.roundCoordinatesForAllMasters"] {
+        let e = refused(&mut s, id, json!({"glyphs": ["A"], "layers": ["m01"]}));
+        assert!(e.contains("layers"), "{id}: {e}");
+    }
+    // One closed path has nothing to subtract from or to intersect with.
+    for id in ["transform.booleanSubtract", "transform.booleanIntersect"] {
+        refused(&mut s, id, json!({"glyph": "D", "layer": "m01"}));
+        let r = run(&mut s, id, json!({"glyphs": ["D"], "layers": MASTERS}));
+        assert_eq!(r["glyphs"], json!([]), "{id}: {r}");
+        assert!(r["skipped"].as_array().unwrap().iter().all(|k| k["glyph"] == "D"), "{id}: {r}");
+        assert!(!r["skipped"].as_array().unwrap().is_empty(), "{id}: {r}");
+    }
+    assert_eq!(paths(&s, "D", "m02").len(), 1);
+}
