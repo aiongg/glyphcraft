@@ -138,3 +138,23 @@ fn open_recent_lists_opens_and_clears() {
     assert!(e.contains("no recent documents"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn reset_colors_returns_every_colour_to_its_default_and_leaves_other_settings() {
+    let mut s = Session::new();
+    let light = s.settings().get("appearance.color.canvas.light").unwrap();
+    let dark = s.settings().get("appearance.color.canvas.dark").unwrap();
+    run(&mut s, "settings.set", json!({"id": "appearance.color.canvas.light", "value": "#ff0000"}));
+    run(&mut s, "settings.set", json!({"id": "appearance.color.canvas.dark", "value": "#000000"}));
+    run(&mut s, "settings.set", json!({"id": "appearance.displayUnicodeValue", "value": true}));
+    let r = run(&mut s, "settings.resetColors", json!({}));
+    let reset: Vec<&str> = r["reset"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    assert!(reset.contains(&"appearance.color.canvas.light") && reset.contains(&"appearance.color.canvas.dark"), "{r}");
+    assert!(reset.iter().all(|id| id.starts_with("appearance.color.")), "only colours: {r}");
+    assert_eq!(reset.iter().filter(|id| id.ends_with(".light")).count(), reset.iter().filter(|id| id.ends_with(".dark")).count(), "both sets");
+    assert_eq!(s.settings().get("appearance.color.canvas.light").unwrap(), light);
+    assert_eq!(s.settings().get("appearance.color.canvas.dark").unwrap(), dark);
+    assert_eq!(s.settings().get_bool("appearance.displayUnicodeValue"), Some(true), "a setting that is no colour stays");
+    // Resetting colours already at their defaults changes nothing and lists the same ids.
+    assert_eq!(run(&mut s, "settings.resetColors", json!({}))["reset"], r["reset"]);
+}
