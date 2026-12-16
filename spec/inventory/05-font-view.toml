@@ -1030,6 +1030,42 @@ observe = [
 ]
 
 [[command]]
+id = "fontView.listRows"
+label = "List Font View Rows"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs?: [names] | query?: {entries?, rules?, search?}, columns?: [column], sort?: {column, ascending?}, master?: id, from?: n, count?: n (at most 5,000)} → {columns: [{id, label, numeric}], rows: [{glyph, cells: [text], derived: [column], status: {code, name, color}|null}], total, next}"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless List View: the text of every requested column for a page of rows, in the order the list shows them, so a UI draws the table without computing cells or sort keys itself."
+ref = "Font View › List View"
+status = "inferred"
+guesses = [
+  "Our own query; the column texts follow the window's List View: Unicode as four to six hex digits separated by spaces, Char only for a non-control first code point, Exports as Yes/No, Color as the label name or #RRGGBBAA, Tags joined with commas, Note's first line, metrics rounded to whole units in the requested master.",
+  "Numbers sort as numbers, everything else as lowercased text; Color sorts by label index with own colours after the twelve labels; Exports sorts exported glyphs first.",
+  "Column labels come back in English beside the stable column id; a UI translates by the id.",
+]
+notes = "Built in crates/engine/src/cmd/font_view_rows.rs (H11.fv.1). Column ids are the ones fontView.setColumns and fontView.sortByColumn take."
+
+[[command]]
+id = "fontView.visibleGlyphs"
+label = "List Visible Glyphs"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{query?: {entries?, rules?, search?}, sort?: {column, ascending?}, master?: id} → {glyphs: [names], count}"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless query for the glyphs Font View shows, in the order it shows them; Edit › Select All and Invert Selection act on this list while Font View shows."
+ref = "Font View › Filtering Font View"
+status = "inferred"
+guesses = [
+  "Our own query; without a sort the order is the query's (glyph order, or a list filter's order).",
+]
+notes = "Built in crates/engine/src/cmd/font_view_rows.rs (H11.fv.1)."
+
+[[command]]
 id = "fontView.queryGlyphs"
 label = "Query Glyphs"
 menu = []
