@@ -1,0 +1,63 @@
+//! `glyphcraft-cli features`, run as a user runs it: the reference tools' forms of compile and
+//! decompile.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::path::PathBuf;
+use std::process::Command;
+
+use glyphcraft_engine::Session;
+use serde_json::json;
+
+fn cli(args: &[&str]) -> (i32, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_glyphcraft-cli")).args(args).output().unwrap();
+    (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+/// A folder holding `Font.ttf`, the new document's font (glyphs `a` and `b`).
+fn font() -> (PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cli-features-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::with_document();
+    let ttf = dir.join("Font.ttf");
+    s.execute("file.exportStatic", &json!({ "destination": ttf, "timestamp": 0 })).unwrap();
+    (dir, ttf)
+}
+
+#[test]
+fn features_compile_and_decompile_take_the_reference_tools_forms() {
+    let (dir, ttf) = font();
+    let ttf_s = ttf.to_str().unwrap();
+    let p = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+
+    // Feature code compiled into a font: FEATURES --font FONT.
+    std::fs::write(dir.join("smcp.fea"), "feature smcp {\n  sub a by b;\n} smcp;\n").unwrap();
+    let (code, _, stderr) = cli(&["features", "compile", &p("smcp.fea"), "--font", ttf_s, "-o", &p("Out.ttf")]);
+    assert_eq!(code, 0, "{stderr}");
+    let (code, stdout, stderr) = cli(&["features", "list", &p("Out.ttf")]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("GSUB smcp"), "{stdout}");
+
+    // FontDame text compiled to TTX: FILE --syntax mti --to ttx.
+    std::fs::write(
+        dir.join("gsub.txt"),
+        "FontDame GSUB table\nscript table begin\nlatn\tdefault\t\t0\nscript table end\n\
+         feature table begin\n0\tsmcp\tl\nfeature table end\nlookup\tl\tsingle\na\tb\nlookup end\n",
+    )
+    .unwrap();
+    let (code, _, stderr) = cli(&["features", "compile", &p("gsub.txt"), "--syntax", "mti", "--to", "ttx", "--font", ttf_s, "-o", &p("gsub.ttx")]);
+    assert_eq!(code, 0, "{stderr}");
+    let ttx = std::fs::read_to_string(dir.join("gsub.ttx")).unwrap();
+    assert!(ttx.contains("<GSUB>"), "{ttx}");
+    assert!(ttx.contains("<Substitution in=\"a\" out=\"b\"/>"), "{ttx}");
+
+    // Decompiled with the development names a GOADB maps back: --names source --goadb FILE.
+    std::fs::write(dir.join("GlyphOrderAndAliasDB"), "a src.a\nb src.b\n").unwrap();
+    let (code, stdout, stderr) = cli(&["features", "decompile", &p("Out.ttf"), "--names", "source", "--goadb", &p("GlyphOrderAndAliasDB")]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("src.a") && stdout.contains("src.b"), "{stdout}");
+    let (code, _, _) = cli(&["features", "decompile", &p("Out.ttf"), "--names", "source"]);
+    assert_eq!(code, 2, "--names source without --goadb is a usage error");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

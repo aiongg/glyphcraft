@@ -2047,7 +2047,7 @@ guesses = [
 
 [[cli]]
 id = "features decompile"
-usage = "glyphcraft-cli features decompile FONT [--table GSUB|GPOS|GDEF|BASE,...] [--features TAG,...] [--show-extensions] [-o OUT.fea]"
+usage = "glyphcraft-cli features decompile FONT [--table GSUB|GPOS|GDEF|BASE,...] [--features TAG,...] [--show-extensions] [--names final|source] [--goadb FILE] [--classes auto|inline] [-o OUT.fea]"
 options = [
   "--table TAG,...: tables to decompile; default GSUB, GPOS, GDEF and BASE",
   "--features TAG,...: only these features",

@@ -25,7 +25,7 @@ const USAGE: &str = "\
   glyphcraft-cli features list|compile|decompile|lint|convert|normalize INPUT [args]
   glyphcraft-cli features list FONT [--table GSUB|GPOS] [--lookups] [--face N|NAME] [--json]
   glyphcraft-cli features compile FEATURES... --font FONT [-o OUT] [--tables TAG,...] [--debug-lookups] [--include-dir DIR] [--syntax fea|mti|volt] [--goadb FILE] [--emit-fea FILE] [--ship] [--to font|ttx]
-  glyphcraft-cli features decompile FONT [--table GSUB|GPOS|GDEF|BASE,...] [--features TAG,...] [--show-extensions] [-o OUT.fea]
+  glyphcraft-cli features decompile FONT [--table GSUB|GPOS|GDEF|BASE,...] [--features TAG,...] [--show-extensions] [--names final|source] [--goadb FILE] [--classes auto|inline] [-o OUT.fea]
   glyphcraft-cli features lint FEATURES [--font FONT | --glyph-order FILE] [--include-dir DIR] [--warnings default|all] [--json]
   glyphcraft-cli features convert INPUT --to fea|ttx [-o OUT] [--table GSUB|GPOS|GDEF,...]
   glyphcraft-cli features normalize FONT [--table gpos|gsub|gdef|all] [--location AXIS=VALUE,...] [--face N|NAME] [-o OUT] [--no-clobber]
