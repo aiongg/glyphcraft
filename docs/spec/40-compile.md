@@ -900,7 +900,6 @@ same synthetic CID-keyed UFO and CMaps the CID data, sub-fonts, Private values, 
 | charstring coordinates | fractions kept | rounded, as every GlyphCraft CFF (`compile.cffRoundTolerance`) |
 | `defaultWidthX`, `nominalWidthX` | its own choice per sub-font | fontTools' method per sub-font |
 | no Unicode CMap given | stops | encodes the source's own code points |
-| two-byte Macintosh CMap | a Macintosh subtable (not yet observed) | no Macintosh subtable, with a warning |
 
 **Project compile against makeotf.** A project compile (`font.compile` with project
 parameters) builds what makeotf 5.0.1 builds from a UFO (`compile.makeotfMetrics`). It follows
@@ -918,7 +917,8 @@ makeotf in these points:
 - Components are drawn in with single-precision arithmetic, as AFDKO's UFO reader places them
   (`uforead.cpp`): each coordinate and transform value is read as a 32-bit float, a component
   inside a moved component adds the two offsets, any other nesting multiplies the matrices, and
-  each point is placed in 32-bit arithmetic before it is kept to two decimals. In double
+  each point is placed in 32-bit arithmetic before it is kept to two decimals. A mirrored or
+  flipped component keeps its point order, so its contours run the other way round (H.out.4). In double
   precision, a point at 18.8049629256 in a component moved by 512 lands at 530.81 instead of
   makeotf's 530.80.
 - Each run of a feature block's substitutions of one type gets its own lookup, as the feature
@@ -926,6 +926,31 @@ makeotf in these points:
   ordinary compile follows fea-rs and feaLib instead, where a single substitution joins a
   neighbouring multiple or ligature substitution's lookup. The MakeOTF Compatibility Mode
   parameter turns this rule on for an ordinary export (M12.80).
+- `OS/2` values the feature code does not set (H.out.4): the vendor id is `ADBE` when the
+  trademark notice holds that vendor's name and `UKWN` otherwise (the source's vendor id is not
+  read); `fsType` is 4; `xAvgCharWidth` is the mean of the advances above 0, truncated; the
+  strikeout is as thick as the underline and sits at 0.6 of the measured x-height, truncated, or
+  at 0.22 em when the x-height is 0; Panose leaves the family kind and serif style at 0, takes
+  the weight as the weight class / 100 + 1 and the proportion from the width class (8 for 1 and
+  2, 6 for 3 and 4, 5 for 6 and 7, 7 for 8 and 9) or 9 for a fixed-pitch font. Sub- and
+  superscripts are 0.65 em wide and 0.6 em high, offset 0.075 em down and 0.35 em up (each
+  em fraction truncated to units), with no sideways offset when upright and the vertical offset
+  times the slant's tangent, truncated, when slanted.
+- `post` holds the underline's top edge, the source's position (its centre) plus half its
+  thickness, rounded; `hhea`'s caret rises 1 and runs 0 when upright, rises 1000 and runs the
+  slant's tangent × 1000 when slanted; `head`'s smallest readable size is 3, and a FontRevision
+  from the feature code is truncated, not rounded, to 16.16 bits (2.02 is written as 2.019989).
+- The CFF `Notice` and `Copyright` strings hold the source's trademark and copyright, which
+  stay out of the name table: `©` spelt `Copyright`, other printable ASCII kept, parentheses
+  included, and no string at all when the source has none.
+- The unique identifier (name ID 3) is the version to three decimals, the vendor id (the
+  feature code's when it sets one), the PostScript name and the licence code, joined by
+  semicolons: `1.000;UKWN;Synth-Light`.
+- A name-keyed font gets a Mac Roman `cmap` subtable (platform 1, encoding 0, language 0) beside
+  the Unicode ones: each code maps to the glyph its Mac Roman character maps to, and tab and
+  return map to the space glyph. It is format 6 from the lowest to the highest mapped code when a
+  glyph id is above 255 or that is smaller than format 0's 262 bytes, else format 0. A CID-keyed
+  font keeps the subtable of its Macintosh CMap, or the stub (§ CID-keyed CFF above).
 
 The measure builds the first 10 corpus UFOs that makeotf can build with both tools and compares
 a normalised dump: glyph order, `cmap`, names (ID 3 left out, ID 5 up to the first `;`),
@@ -934,13 +959,27 @@ ignored), the OS/2 weight class, Regular, Bold and Italic bits, typographic and 
 flattened kerning and GSUB single and ligature substitutions, and `DSIG`. makeotf refuses most
 corpus UFOs (no postscriptFontName, keys it does not know, components with an empty base).
 
+H.out.4 (16 Dec 2026) widened the dump to every `OS/2`, `head`, `hhea` and `post` field, every
+name record, every `cmap` subtable, `GDEF`, the `GSUB` and `GPOS` lookup and feature lists and
+the CFF top dictionary strings, and added three synthetic UFOs and seven lookup-flag variants
+(makeotf 5.0.1 against `glyphcraft-cli compile UFO --no-release`). Over the 10 corpus UFOs the
+differing fields (outlines left out) went from 171 to 38; every one left is a row of the table
+below, a negative advance or the `threequarters` move. The three synthetic UFOs went from refused (a code point
+mapped twice) to 13 differing fields, all rows of the table.
+
 These differences are ours on purpose or not yet followed:
 
 | What | makeotf | GlyphCraft | Why |
 |---|---|---|---|
 | a negative advance | wrapped to a large unsigned number (-78 becomes 65458) | 0, with a warning | a negative advance is not a valid `hmtx` value |
 | a contour that starts with a line, in a component drawn in after the reader's list of path operations has grown past a multiple of 50 | the contour's move is sometimes lost, which joins it to the contour before it (`threequarters` of `Oswald-Regular-Round.ufo`) | the contour as drawn | a fault in makeotf: in `parseXMLContour` of `uforead.cpp`, the closing line can move the list, and the move is then written into the old copy |
-| vendor id, unique ID version, Panose weight, xAvgCharWidth, strikeout position, fsType, GDEF | worked out by makeotf | the ordinary compile's values | not yet followed; the measure does not compare them |
+| a UFO without `postscriptUnderlinePosition` | the CFF default −100, so `post` holds −100 plus half the thickness | ufo2ft's −0.075 em, which the UFO reader stores for a missing value, so the compile cannot tell it was missing | the reader keeps the value every other compile needs |
+| `ulUnicodeRange` and `ulCodePageRange` bits | its own coverage rule (`map.cpp`, not ported): a block's bit needs more than a few of its characters (4 Basic Latin characters set none) | the source's stated bits, else the ordinary compile's rule | not yet followed |
+| the default `GDEF` glyph classes, when the feature code has no `GlyphClassDef` and uses a mark class or an ignore flag | also the ligature substitutions' targets as ligatures and their components as components | only what fea-rs infers from the mark and ligature positioning rules | not yet followed |
+| feature records | one per language system, even when two point to the same lookups | one shared record where fea-rs can share it | same lookups for every script and language |
+| CFF `FullName` and `version` | no `FullName` without a `postscriptFullName`; `version` from the source's version numbers | a full name made from the family and style names; `version` 1.0 | not yet followed; no shaping or naming reads these strings |
+| two glyphs whose names give one code point (`Delta` by the glyph name list and `uni2206`) | warns and maps the code point to the `uniXXXX` glyph only | stops: the code point would be mapped twice | not yet followed |
+| a `lookupflag` that changes between two rules of one type in a feature block | stops: "Lookup flags different from previous rules in this block" | a new lookup with the new flags, as fea-rs and feaLib build it | a font builds where makeotf builds none; every case makeotf accepts (a flag change at a change of rule type, the same flags stated again) groups the same in both |
 | CID-keyed project compile | fractions kept | integers | the CID-keyed build rounds as every CID-keyed build does |
 | class pair subtables | classes numbered in the order the feature code names them, the first first class in class 0; `-skco` adds an empty class record at the end | sorted by size, the largest first class in class 0, as feaLib and fea-rs | every pair gets the same value; the pair positioning builder sorts its classes (`compile.kernClassOptimisation`) |
 
@@ -1125,8 +1164,9 @@ the binary only; compilation never changes the source.
 1. **Overlap flags in fontmake.** Answered (M9.38): neither fontc 1.0.0 nor fontmake 3.12.1 sets
    OVERLAP_SIMPLE or OVERLAP_COMPOUND in a variable font; `compile.overlapFlags` keeps
    OVERLAP_SIMPLE as our choice.
-2. **Mac names and Mac cmap.** makeotf writes them by default; modern pipelines do not. Decide
-   whether the AFDKO-compatible preset needs them at all, and which Mac encodings to support.
+2. **Mac names and Mac cmap.** Answered for the project compile (H.out.4): it writes what makeotf
+   writes, Mac name records unless `--no-mac-names` and a Mac Roman `cmap` subtable (§ 4a,
+   Project compile against makeotf). The ordinary export keeps neither unless asked.
 3. **Measured versus fixed x-height and cap height.** The source model normally stores both, so the
    defaults matter only for sparse imports. makeotf measures glyphs; fontc uses fractions of the em.
    Pick one after checking what Glyphs exports for a font with no metrics set.

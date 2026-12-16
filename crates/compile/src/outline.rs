@@ -301,11 +301,6 @@ impl SingleTransform {
         let [xx, xy, yx, yy, dx, dy] = self.m;
         Point::new(f64::from(xx * x + yx * y + dx), f64::from(xy * x + yy * y + dy))
     }
-
-    fn mirrors(&self) -> bool {
-        let [xx, xy, yx, yy, ..] = self.m.map(f64::from);
-        xx * yy - xy * yx < 0.0
-    }
 }
 
 /// `contour` with every point read in single precision and placed by `t`; `None` when a point
@@ -331,7 +326,9 @@ fn single_contour(contour: &BezPath, t: Option<SingleTransform>) -> Option<BezPa
             })
         })
         .collect::<Option<_>>()?;
-    Some(if t.is_some_and(|t| t.mirrors()) { path.reverse_subpaths() } else { path })
+    // The reference keeps the point order of a mirrored component, so its contours run the
+    // other way round; observed with makeotf 5.0.1 on flipped and mirrored components (H.out.4).
+    Some(path)
 }
 
 /// Where [`decomposed_single`] puts contours, and what it may still add.
