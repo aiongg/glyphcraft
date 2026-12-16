@@ -77,6 +77,23 @@ requests read and write. They are the same flags as `glyphcraft-cli mcp` takes, 
 [MCP › Confining file access](mcp.md#confining-file-access) has the details of what each command
 is checked for.
 
+## Without a window
+
+```sh
+glyphcraft-cli control --listen 7985 --automation-read-root /work/fonts --automation-write-root /work/fonts/build
+```
+
+`glyphcraft-cli control` serves the same protocol over an engine session in the CLI process, with no window.
+It answers `engine.execute`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`,
+`control.cancel` and `control.methods`, with the request keys, limits and replies described above: one JSON
+object per line with a string `method`, lines of at most 4 MiB, 16 connections, `cancelKey` and `progress`.
+A `ui.*` method answers that it needs the running app. The session starts with a new font; open files with
+`file.open`. `--listen` takes a port (loopback) or an address; the default is 7985, so `mcp --connect` finds
+it. `--read-only`, `--allow`, `--deny` and the two root flags are those of
+[`mcp`](mcp.md#permissions) and apply to `engine.execute` and `engine.commands`. Requests run one at a time;
+`control.cancel` on another connection stops a running command, as for the window. There is no
+authentication. Code: `crates/mcp/src/control.rs`.
+
 ## Methods today
 
 | Method | Params | Result |
