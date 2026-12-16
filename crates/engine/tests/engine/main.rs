@@ -42,6 +42,7 @@ mod batch_cancel;
 mod bitmap_edit;
 mod bitmap_open;
 mod bitmap_strikes;
+mod brush_stroke_edits;
 mod cancelled_commands;
 mod cell_marks;
 mod cid;
