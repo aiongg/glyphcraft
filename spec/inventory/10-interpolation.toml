@@ -1301,6 +1301,23 @@ guesses = [
 ]
 
 [[command]]
+id = "hoi.describe"
+label = "Describe Interpolation Curve"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, node: [shape, node], axis?: tag}"
+area = "interpolation"
+milestone = "M9"
+summary = "Describes the curve one node follows from its layer to the next layer up along an axis: the type, the knobs in glyph coordinates, the rotation direction, the span's two layers and the timing graph. The data behind the Info box's interpolation part (infoBox.higherOrderInterpolation) and its timing graph (hoi.timingGraph)."
+ref = "Interpolation › Higher-Order Interpolation › Editing Interpolation Curves; Interpolation Timing"
+status = "inferred"
+notes = "A query (H3.q.9); it changes nothing (`crates/engine/src/cmd/hoi_describe.rs`). `layer` is the lower layer of the span, the one whose node keeps the curve. Without `axis` the axis is the first of the node's curves that has a layer above it, else the first font axis that has one. The graph has 64 points (position along the span, share of the curve's length travelled), the diagonal for a linear node. Refused: a font without an axis or two masters, an unknown axis, a node that is not a path node, a node with no layer above it, paths that differ in node count."
+guesses = [
+  "The span of a node without `axis` follows the node's own curves first, then the font's axes in order; selecting a node of a font with two axes in the reference app and reading which axis its Info box shows would settle it.",
+]
+
+[[command]]
 id = "hoi.removeCurve"
 label = "Remove Interpolation Curve"
 menu = []

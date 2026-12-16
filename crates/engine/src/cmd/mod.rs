@@ -84,6 +84,7 @@ mod hint_tt;
 mod hint_tt_defs;
 mod hint_tt_more;
 mod hoi;
+mod hoi_describe;
 mod image;
 #[cfg(not(target_arch = "wasm32"))]
 mod import_naming;
@@ -492,6 +493,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     cell_marks::specs,
     match_masters::specs,
     hoi::specs,
+    hoi_describe::specs,
     glyph_sources::specs,
     instance_masters::specs,
     variation_tools::specs,
