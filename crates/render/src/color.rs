@@ -71,7 +71,7 @@ use std::sync::Arc;
 
 use glyphcraft_color::paint::{ColorLine, ColorRef, Paint as ColorPaint};
 use glyphcraft_color::svg_draw::{self, SvgGroup, SvgImage, SvgItem, SvgShape};
-use glyphcraft_color::svg_filter::SvgFilter;
+use glyphcraft_color::svg_filter::{FilterKind, SvgFilter};
 use glyphcraft_container::gzip::{GunzipError, MAGIC as GZIP_MAGIC, gunzip};
 use glyphcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
 use glyphcraft_model::Extend as ModelExtend;
@@ -1304,7 +1304,7 @@ impl<'a, 'f> Raster<'a, 'f> {
         let outer = limit.map(|_| std::mem::take(&mut self.clips));
         self.draw_items(&group.items);
         if let Some(limit) = limit {
-            self.apply_filters(&group.filters, limit);
+            self.apply_filters(&group.filters, &group.fe_images, limit);
         }
         for clip in &group.clips {
             if let Some(coverage) = self.coverage(clip, None, false) {
@@ -1329,7 +1329,7 @@ impl<'a, 'f> Raster<'a, 'f> {
     /// Runs `filters` one after another on the top layer within `limit`, or, with a warning,
     /// none of them when one cannot be placed, has too large a region, or takes more work than
     /// the glyph has left.
-    fn apply_filters(&mut self, filters: &[SvgFilter], limit: PixBox) {
+    fn apply_filters(&mut self, filters: &[SvgFilter], fe_images: &[Vec<Drawable>], limit: PixBox) {
         if self.refused.is_some() {
             return;
         }
@@ -1355,11 +1355,38 @@ impl<'a, 'f> Raster<'a, 'f> {
             return;
         }
         let width = self.width;
-        if let Some(layer) = self.layers.last_mut() {
-            for (f, plan) in filters.iter().zip(&plans) {
-                filter::run(f, plan, layer, width);
+        let mut next = 0;
+        for (f, plan) in filters.iter().zip(&plans) {
+            // Each `feImage` is drawn on a clear layer of its own, then cut to the region.
+            let mut images = Vec::with_capacity(f.primitives.len());
+            for p in &f.primitives {
+                let image = if matches!(p.kind, FilterKind::Image { .. }) {
+                    next += 1;
+                    fe_images.get(next - 1).and_then(|items| self.image_layer(items)).map(|layer| plan.crop(&layer, width))
+                } else {
+                    None
+                };
+                images.push(image);
+            }
+            if self.refused.is_some() {
+                return;
+            }
+            if let Some(layer) = self.layers.last_mut() {
+                filter::run(f, plan, layer, width, images);
             }
         }
+    }
+
+    /// `items` drawn on a clear layer of the sprite's size, which is returned; `None` when the
+    /// glyph runs out of work or is refused.
+    fn image_layer(&mut self, items: &[Drawable]) -> Option<Vec<u8>> {
+        if !self.open_layer() {
+            return None;
+        }
+        let saved = std::mem::take(&mut self.clips);
+        self.draw_items(items);
+        self.clips = saved;
+        self.layers.pop()
     }
 
     /// Multiplies the top layer by the coverage of the current clip.
@@ -1786,6 +1813,9 @@ struct DrawGroup {
     opacity: f32,
     clips: Vec<Vec<Drawable>>,
     masks: Vec<DrawMask>,
+    /// What each `feImage` primitive of `filters` draws, in the order of the filters and their
+    /// primitives.
+    fe_images: Vec<Vec<Drawable>>,
 }
 
 struct DrawMask {
@@ -1804,7 +1834,8 @@ fn drawable_bytes(items: &[Drawable]) -> usize {
             Drawable::Group(g) => {
                 let masks: usize = g.masks.iter().map(|m| 64 + 32 * m.region.elements().len() + drawable_bytes(&m.items)).sum();
                 let filters: usize = g.filters.iter().map(|f| 128 + 160 * f.primitives.len()).sum();
-                64 + drawable_bytes(&g.items) + g.clips.iter().map(|c| drawable_bytes(c)).sum::<usize>() + masks + filters
+                let fe: usize = g.fe_images.iter().map(|i| drawable_bytes(i)).sum();
+                fe + 64 + drawable_bytes(&g.items) + g.clips.iter().map(|c| drawable_bytes(c)).sum::<usize>() + masks + filters
             }
         })
         .sum()
@@ -2142,7 +2173,14 @@ fn prepare_svg(font: &FontRef, gid: u16) -> (Result<Source, String>, u64) {
         outline.line_to((em.x0, em.y1));
         outline.close_path();
         let clip = Drawable::Shape(SvgShape { outline, paint: ColorPaint::Solid(ColorRef::Rgba([0.0, 0.0, 0.0, 1.0])) });
-        items = vec![Drawable::Group(Box::new(DrawGroup { items, filters: Vec::new(), opacity: 1.0, clips: vec![vec![clip]], masks: Vec::new() }))];
+        items = vec![Drawable::Group(Box::new(DrawGroup {
+            items,
+            filters: Vec::new(),
+            opacity: 1.0,
+            clips: vec![vec![clip]],
+            masks: Vec::new(),
+            fe_images: Vec::new(),
+        }))];
     }
     (Ok(Source { items, warnings: drawing.warnings }), images.work)
 }
@@ -2179,13 +2217,19 @@ impl Images {
                         out.push(Drawable::Image { bitmap, place, opacity: opacity as f32 });
                     }
                 }
-                SvgItem::Group(SvgGroup { items, filters, opacity, clips, masks }) => {
+                SvgItem::Group(SvgGroup { items, mut filters, opacity, clips, masks }) => {
+                    let mut fe_images = Vec::new();
+                    for p in filters.iter_mut().flat_map(|f| f.primitives.iter_mut()) {
+                        if let FilterKind::Image { items } = &mut p.kind {
+                            fe_images.push(self.drawables(std::mem::take(items)));
+                        }
+                    }
                     let items = self.drawables(items);
                     let clips = clips.into_iter().map(|c| self.drawables(c)).collect();
                     let masks =
                         masks.into_iter().map(|m| DrawMask { luminance: m.luminance, region: m.region, items: self.drawables(m.items) }).collect();
                     let opacity = if opacity.is_finite() { opacity.clamp(0.0, 1.0) as f32 } else { 0.0 };
-                    out.push(Drawable::Group(Box::new(DrawGroup { items, filters, opacity, clips, masks })));
+                    out.push(Drawable::Group(Box::new(DrawGroup { items, filters, opacity, clips, masks, fe_images })));
                 }
             }
         }
@@ -3005,6 +3049,37 @@ mod tests {
         );
         assert_eq!(alpha_at(&r, 25, 25), 0);
         assert_eq!(colour_at(&r, 15, 35), [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn fe_image_draws_an_embedded_image_or_an_element_in_its_subregion() {
+        let square = r##"<rect x="500" y="-100" width="10" height="10" fill="#FF0000"/>"##;
+        // A green 2 × 2 image fills the 100-unit subregion: pixels 10 to 20 right, 30 to 40 above.
+        let data = base64(&png(2, 2, [0, 255, 0, 255]));
+        let image = format!(r#"<feImage x="100" y="-400" width="100" height="100" xlink:href="data:image/png;base64,{data}"/>"#);
+        let r = filtered_srgb(&image, square);
+        assert_eq!(colour_at(&r, 15, 35), [0, 255, 0, 255]);
+        assert_eq!((alpha_at(&r, 5, 35), alpha_at(&r, 25, 35), alpha_at(&r, 15, 45)), (0, 0, 0), "nothing outside the subregion");
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+
+        // An element reference starts at the subregion's top left; the next primitive reads it.
+        let r = filtered_srgb(
+            r##"<feImage href="#b" x="100" y="-400" width="100" height="100" result="i"/><feOffset in="i" dx="100" dy="0"/>"##,
+            r##"<defs><rect id="b" width="100" height="100" fill="#0000FF"/></defs>"##,
+        );
+        assert_eq!(colour_at(&r, 25, 35), [0, 0, 255, 255]);
+        assert_eq!(alpha_at(&r, 15, 35), 0, "moved 10 pixels right");
+        assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    }
+
+    #[test]
+    fn fe_image_leaves_out_an_image_past_the_decode_limit() {
+        let square = r##"<rect x="500" y="-100" width="10" height="10" fill="#FF0000"/>"##;
+        // 8,388,608 pixels, twice the budget: the image is left out, the glyph is still drawn.
+        let data = base64(&png(4096, 2048, [0, 255, 0, 255]));
+        let big = format!(r#"<feImage x="100" y="-400" width="100" height="100" xlink:href="data:image/png;base64,{data}"/>"#);
+        let r = filtered_srgb(&big, square);
+        assert_eq!(alpha_at(&r, 15, 35), 0);
     }
 
     #[test]

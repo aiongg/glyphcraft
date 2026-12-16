@@ -246,7 +246,15 @@ impl Walker {
             self.warn(format!("SVG filters nested more than {MAX_FILTER_DEPTH} deep are not drawn"));
             return Vec::new();
         }
-        match svg_filter::filters(g, flip() * ctm) {
+        // An `feImage`'s content is placed with its origin at the primitive's subregion, drawn at
+        // full opacity, and its own filters count toward the nesting limit.
+        let inner = Context { opacity: 1.0, clip: false, depth: cx.depth + 1, filters: cx.filters + 1 };
+        let mut image = |root: &usvg::Group, sub: Rect| {
+            let mut items = Vec::new();
+            self.children(root, ctm * Affine::translate((sub.x0, sub.y0)), inner, &mut items).map_err(|e| svg_filter::Unsupported(e.to_string()))?;
+            Ok(items)
+        };
+        match svg_filter::filters(g, flip() * ctm, &mut image) {
             Ok(filters) => filters,
             Err(svg_filter::Unsupported(why)) => {
                 self.warn(format!("{why}; the element is drawn unfiltered"));
@@ -570,6 +578,26 @@ mod tests {
         // The filter region maps to font units, y up, with the file's bottom left at the origin.
         let region = blurred.filters[0].to_font.transform_rect_bbox(blurred.filters[0].region);
         assert!(region.y0.abs() < 1e-6 && (region.y1 - 100.0).abs() < 1e-6, "{region:?}");
+    }
+
+    #[test]
+    fn an_fe_image_gives_its_items_and_never_reads_a_file() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100">
+            <filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+              <feImage x="10" y="20" width="30" height="30" xlink:href="#r"/></filter>
+            <rect id="r" width="30" height="30" fill="#00FF00"/>
+            <rect width="50" height="50" filter="url(#f)"/></svg>"##;
+        let d = drawing(svg.as_bytes(), |_, _| Affine::IDENTITY).unwrap();
+        let group = d.items.iter().find_map(|i| if let SvgItem::Group(g) = i { Some(g) } else { None }).unwrap();
+        let svg_filter::FilterKind::Image { items } = &group.filters[0].primitives[0].kind else { panic!("{:?}", group.filters) };
+        let [SvgItem::Shape(shape)] = items.as_slice() else { panic!("{items:?}") };
+        // The element's origin lies at the subregion's top left: x 10, y 20 down, so y 80 to 50 up.
+        let b = shape.outline.bounding_box();
+        assert!((b.x0 - 10.0).abs() < 1e-6 && (b.x1 - 40.0).abs() < 1e-6 && (b.y0 - 50.0).abs() < 1e-6 && (b.y1 - 80.0).abs() < 1e-6, "{b:?}");
+        assert!(d.warnings.is_empty(), "{:?}", d.warnings);
+
+        let outside = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><filter id="f"><feImage href="file:///etc/passwd"/></filter><rect width="5" height="5" filter="url(#f)"/></svg>"#;
+        assert!(drawing(outside.as_bytes(), |_, _| Affine::IDENTITY).is_err(), "a reference outside the file refuses the document");
     }
 
     #[test]

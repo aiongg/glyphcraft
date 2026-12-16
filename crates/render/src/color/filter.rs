@@ -73,6 +73,23 @@ pub(super) fn plan(filter: &SvgFilter, to_pixels: Affine, width: u32, height: u3
     Ok(Plan { region, to_pixels, cost })
 }
 
+impl Plan {
+    /// The part of `layer` (a sprite `width` pixels wide) that lies over the region.
+    pub(super) fn crop(&self, layer: &[u8], width: u32) -> Vec<u8> {
+        let r = self.region;
+        let (w, h) = (r.width() as usize, r.y1.saturating_sub(r.y0) as usize);
+        let stride = width as usize * 4;
+        let mut out = vec![0u8; w * h * 4];
+        for y in 0..h {
+            let from = (r.y0 as usize + y) * stride + r.x0 as usize * 4;
+            if let (Some(dst), Some(src)) = (out.get_mut(y * w * 4..(y + 1) * w * 4), layer.get(from..from + w * 4)) {
+                dst.copy_from_slice(src);
+            }
+        }
+        out
+    }
+}
+
 /// How far `filter` can move or spread what it reads, font units along x and along y, at
 /// `scale` sprite pixels per font unit: the sum over its primitives, as primitives can read each
 /// other's results, with two pixels for each to cover rounding. `None` when a primitive can paint
@@ -101,7 +118,11 @@ pub(super) fn reach(filter: &SvgFilter, scale: f64) -> Option<(f64, f64)> {
             FilterKind::ComponentTransfer { functions: [_, _, _, alpha], .. } if alpha.apply(0.0) > 0.0 => return None,
             FilterKind::ConvolveMatrix { edge: EdgeMode::Wrap, .. } => return None,
             FilterKind::ConvolveMatrix { bias, preserve_alpha: false, .. } if bias.is_nan() || *bias > 0.0 => return None,
-            FilterKind::Tile { .. } | FilterKind::Turbulence { .. } | FilterKind::DiffuseLighting { .. } | FilterKind::SpecularLighting { .. } => {
+            FilterKind::Tile { .. }
+            | FilterKind::Image { .. }
+            | FilterKind::Turbulence { .. }
+            | FilterKind::DiffuseLighting { .. }
+            | FilterKind::SpecularLighting { .. } => {
                 return None;
             }
             FilterKind::ConvolveMatrix { columns, rows, .. } => (f64::from(*columns) * pixel, f64::from(*rows) * pixel),
@@ -205,7 +226,10 @@ fn put(px: &mut [u8], i: usize, v: [f32; 4]) {
 }
 
 /// Runs `filter` as `plan` prepared it on `layer`, the sprite's top layer (`width` pixels a row).
-pub(super) fn run(filter: &SvgFilter, plan: &Plan, layer: &mut [u8], width: u32) {
+///
+/// `images` holds, for each primitive, the pixels of an `feImage` over the plan's region (see
+/// [`Plan::crop`]); `None` for the others, or when the image was not drawn.
+pub(super) fn run(filter: &SvgFilter, plan: &Plan, layer: &mut [u8], width: u32, images: Vec<Option<Vec<u8>>>) {
     let r = plan.region;
     let (w, h) = (r.width() as usize, r.y1.saturating_sub(r.y0) as usize);
     let stride = width as usize * 4;
@@ -223,6 +247,7 @@ pub(super) fn run(filter: &SvgFilter, plan: &Plan, layer: &mut [u8], width: u32)
         spaces: Spaces::new(),
         source: Img { px: source, linear: false },
         results: Vec::new(),
+        images,
         to_pixels: plan.to_pixels,
         region: r,
         subregions,
@@ -232,7 +257,10 @@ pub(super) fn run(filter: &SvgFilter, plan: &Plan, layer: &mut [u8], width: u32)
         // A result nothing reads is not made.
         let out = (last_use.get(i).copied().flatten() != Some(i)).then(|| {
             let sub = run.subregions.get(i).copied().unwrap_or(PixBox::EMPTY);
-            let mut out = run.primitive(&p.kind, p.linear_rgb, p.subregion);
+            let mut out = match &p.kind {
+                FilterKind::Image { .. } => run.image(i),
+                kind => run.primitive(kind, p.linear_rgb, p.subregion),
+            };
             clear_outside(&mut out.px, w, sub, r);
             out
         });
@@ -293,7 +321,7 @@ fn inputs(kind: &FilterKind) -> Vec<FilterInput> {
         | FilterKind::DiffuseLighting { input, .. }
         | FilterKind::SpecularLighting { input, .. } => vec![*input],
         FilterKind::DisplacementMap { input, input2, .. } => vec![*input, *input2],
-        FilterKind::Flood { .. } | FilterKind::Turbulence { .. } => Vec::new(),
+        FilterKind::Flood { .. } | FilterKind::Turbulence { .. } | FilterKind::Image { .. } => Vec::new(),
     }
 }
 
@@ -317,6 +345,8 @@ struct Run {
     source: Img,
     /// Each primitive's result so far; `None` once nothing later reads it.
     results: Vec<Option<Img>>,
+    /// The pixels of each `feImage` primitive over the region.
+    images: Vec<Option<Vec<u8>>>,
     to_pixels: Affine,
     /// The region's pixels on the sprite.
     region: PixBox,
@@ -382,8 +412,17 @@ impl Run {
         [b.x0.saturating_sub(x0), b.y0.saturating_sub(y0), b.x1.saturating_sub(x0), b.y1.saturating_sub(y0)].map(|v| v as usize)
     }
 
+    /// The `feImage` primitive `i`: its drawn pixels in sRGB, clear when there are none.
+    fn image(&self, i: usize) -> Img {
+        match self.images.get(i).cloned().flatten() {
+            Some(px) if px.len() == self.w * self.h * 4 => Img { px, linear: false },
+            _ => self.clear(),
+        }
+    }
+
     fn primitive(&self, kind: &FilterKind, linear: bool, subregion: Rect) -> Img {
         match kind {
+            FilterKind::Image { .. } => self.clear(),
             FilterKind::Blur { input, std_dev } => {
                 let mut img = self.input(*input, linear);
                 blur(&mut img.px, self.w, self.h, self.scale(*std_dev));

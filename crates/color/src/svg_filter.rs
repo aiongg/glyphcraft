@@ -13,9 +13,15 @@
 //!   these primitives. Inputs are `SourceGraphic`, `SourceAlpha` and earlier results; usvg
 //!   already sends a missing or unknown `in` to the previous result (or `SourceGraphic` for the
 //!   first primitive), and a region in `objectBoundingBox` units to user space.
-//! - A filter with an `feImage`, a transfer function of more than [`MAX_TRANSFER_VALUES`]
-//!   values, or a convolution kernel more than [`MAX_CONVOLVE_ORDER`] on a side is
-//!   [`Unsupported`], and the element is drawn unfiltered. `numOctaves` past
+//! - `feImage` holds the items usvg resolved for it: an embedded PNG or JPEG (a `data:` URL; any
+//!   other reference is not read, so a file outside the document is never opened) or a copy of an
+//!   element of the same document. They are placed with their origin at the primitive
+//!   subregion's top left, as resvg places them, and drawn in the font units of the whole
+//!   drawing. Image sizes fall under the decode limits of the drawing; filters inside them count
+//!   toward [`MAX_FILTER_DEPTH`].
+//! - A filter with a transfer function of more than [`MAX_TRANSFER_VALUES`] values, or a
+//!   convolution kernel more than [`MAX_CONVOLVE_ORDER`] on a side is [`Unsupported`], and the
+//!   element is drawn unfiltered. `numOctaves` past
 //!   [`MAX_TURBULENCE_OCTAVES`] counts as that many: further octaves change no 8-bit value.
 //! - At most [`MAX_FILTER_PRIMITIVES`] primitives for one element, its filters together, each
 //!   `feMerge` input counting as one more. Filtered elements nest at most [`MAX_FILTER_DEPTH`]
@@ -24,6 +30,8 @@
 //!   that is not a number, is refused before usvg reads it ([`check_orders`]).
 
 use glyphcraft_geom::{Affine, Rect};
+
+use crate::svg_draw::SvgItem;
 
 /// Most primitives the filters of one element hold together (each `feMerge` input counts as one
 /// more), so a filter's work stays within its region's pixels times this.
@@ -178,6 +186,10 @@ pub enum FilterKind {
     /// The input's subregion repeated over the primitive's subregion.
     Tile {
         input: FilterInput,
+    },
+    /// What `feImage` draws, font units: nothing but its own items, clear outside the subregion.
+    Image {
+        items: Vec<SvgItem>,
     },
     /// Perlin turbulence, as the SVG specification's reference code computes it, at the user
     /// space position of each pixel.
@@ -339,9 +351,15 @@ pub enum BlendMode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unsupported(pub String);
 
+/// Turns the content of an `feImage` (its root and primitive subregion) into items.
+pub type ImageItems<'a> = dyn FnMut(&usvg::Group, Rect) -> Result<Vec<SvgItem>, Unsupported> + 'a;
+
 /// The filters of a group as data: `to_font` maps the group's user space (its own transform
 /// applied) to font units. `Err` when one of them cannot be drawn.
-pub fn filters(group: &usvg::Group, to_font: Affine) -> Result<Vec<SvgFilter>, Unsupported> {
+///
+/// `image` turns the content of an `feImage` into items, given its root and its primitive
+/// subregion (user space).
+pub fn filters(group: &usvg::Group, to_font: Affine, image: &mut ImageItems<'_>) -> Result<Vec<SvgFilter>, Unsupported> {
     let mut out = Vec::new();
     let mut count = 0usize;
     for filter in group.filters() {
@@ -355,12 +373,12 @@ pub fn filters(group: &usvg::Group, to_font: Affine) -> Result<Vec<SvgFilter>, U
             if count > MAX_FILTER_PRIMITIVES {
                 return Err(Unsupported(format!("an SVG element has more than {MAX_FILTER_PRIMITIVES} filter primitives")));
             }
-            let kind = kind(p.kind(), &names)?;
-            primitives.push(FilterPrimitive {
-                subregion: rect(p.rect()),
-                linear_rgb: p.color_interpolation() == usvg::filter::ColorInterpolation::LinearRGB,
-                kind,
-            });
+            let subregion = rect(p.rect());
+            let kind = match p.kind() {
+                usvg::filter::Kind::Image(i) => FilterKind::Image { items: image(i.root(), subregion)? },
+                k => kind(k, &names)?,
+            };
+            primitives.push(FilterPrimitive { subregion, linear_rgb: p.color_interpolation() == usvg::filter::ColorInterpolation::LinearRGB, kind });
             names.push(p.result());
         }
         out.push(SvgFilter { to_font, region: rect(filter.rect()), primitives });
@@ -495,7 +513,7 @@ fn kind(k: &usvg::filter::Kind, names: &[&str]) -> Result<FilterKind, Unsupporte
             color: rgb(l.lighting_color()),
             light: light(l.light_source())?,
         },
-        K::Image(_) => return Err(Unsupported("the SVG filter primitive feImage is not drawn".into())),
+        K::Image(_) => return Err(Unsupported("an feImage is read without its items".into())),
     })
 }
 
@@ -657,7 +675,7 @@ mod tests {
             </filter>
             <rect width="50" height="50" fill="#ff0000" filter="url(#f)"/></svg>"##,
         );
-        let f = filters(first_group(&t), Affine::IDENTITY).unwrap();
+        let f = filters(first_group(&t), Affine::IDENTITY, &mut |_, _| Ok(Vec::new())).unwrap();
         let [filter] = f.as_slice() else { panic!("{f:?}") };
         assert_eq!(filter.region, Rect::new(0.0, 0.0, 100.0, 100.0));
         let kinds: Vec<&FilterKind> = filter.primitives.iter().map(|p| &p.kind).collect();
@@ -672,8 +690,16 @@ mod tests {
             <filter id="f"><feImage href="#r"/></filter>
             <rect width="50" height="50" filter="url(#f)"/></svg>"##,
         );
-        let e = filters(first_group(&t), Affine::IDENTITY).unwrap_err();
-        assert!(e.0.contains("feImage"), "{e:?}");
+        let mut seen = Vec::new();
+        let f = filters(first_group(&t), Affine::IDENTITY, &mut |root, sub| {
+            seen.push((root.children().len(), sub));
+            Ok(Vec::new())
+        })
+        .unwrap();
+        assert_eq!(seen.len(), 1, "the feImage's content is asked for once");
+        assert!(matches!(f[0].primitives[0].kind, FilterKind::Image { .. }));
+        let e = filters(first_group(&t), Affine::IDENTITY, &mut |_, _| Err(Unsupported("no".into()))).unwrap_err();
+        assert_eq!(e.0, "no");
     }
 
     fn one_kind(primitive: &str) -> Result<FilterKind, Unsupported> {
@@ -681,7 +707,7 @@ mod tests {
             r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
             <filter id="f">{primitive}</filter><rect width="50" height="50" filter="url(#f)"/></svg>"##
         ));
-        let f = filters(first_group(&t), Affine::IDENTITY)?;
+        let f = filters(first_group(&t), Affine::IDENTITY, &mut |_, _| Ok(Vec::new()))?;
         Ok(f.first().and_then(|f| f.primitives.first()).map(|p| p.kind.clone()).unwrap())
     }
 
