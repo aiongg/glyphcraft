@@ -181,7 +181,7 @@ fn set_source_active(s: &mut Session, value: &Value) -> Result<Value> {
     Ok(reply(true))
 }
 
-fn show_source_influence(s: &mut Session, value: &Value) -> Result<Value> {
+pub(super) fn show_source_influence(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("view.showSourceInfluence", value)?;
     let glyph = p.str("glyph")?;
     let font = s.font()?;

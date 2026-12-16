@@ -100,3 +100,30 @@ fn weights_sum_to_one_and_name_what_is_left_out() {
     assert_eq!((&brace["active"], &brace["weight"], &brace["kind"]), (&json!(false), &json!(0.0), &json!("intermediate")));
     assert!(s.query("view.showSourceInfluence", &json!({"glyph": "e", "location": {"opsz": 1}})).is_err());
 }
+
+#[test]
+fn glyph_sources_query_weighs_a_location_and_an_instance_and_lists_what_is_missing() {
+    let mut s = session();
+    let r = s.query("interpolation.glyphSources", &json!({"glyph": "e", "location": {"wght": 300.0}})).unwrap();
+    let share =
+        |r: &Value, layer: &str| r["sources"].as_array().unwrap().iter().find(|x| x["layer"] == json!(layer)).unwrap()["weight"].as_f64().unwrap();
+    assert_eq!((share(&r, "thin"), share(&r, "brace"), share(&r, "black")), (0.5, 0.5, 0.0), "{r}");
+    assert_eq!(r["missing"], json!([{"master": "wide", "name": "wide"}]));
+    assert_eq!(r["sourceThere"], json!(false));
+
+    // The instance stands where the intermediate layer is: it takes the whole weight.
+    let r = s.query("interpolation.glyphSources", &json!({"glyph": "e", "instance": "Medium"})).unwrap();
+    assert_eq!((share(&r, "brace"), share(&r, "thin"), share(&r, "black")), (1.0, 0.0, 0.0), "{r}");
+    assert_eq!((r["sourceThere"].clone(), r["instance"]["name"].clone()), (json!(true), json!("Medium")));
+    let kinds: Vec<(String, bool)> =
+        r["sources"].as_array().unwrap().iter().map(|x| (x["layer"].as_str().unwrap().into(), x["deletable"].as_bool().unwrap())).collect();
+    assert_eq!(kinds, [("thin".to_string(), false), ("black".into(), false), ("brace".into(), true)]);
+
+    run(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "brace", "active": false}));
+    let r = s.query("interpolation.glyphSources", &json!({"glyph": "e", "instance": 0})).unwrap();
+    let brace = r["sources"].as_array().unwrap().iter().find(|x| x["layer"] == json!("brace")).unwrap();
+    assert_eq!((&brace["active"], &brace["weight"]), (&json!(false), &json!(0.0)));
+
+    assert!(s.query("interpolation.glyphSources", &json!({"glyph": "e", "instance": 0, "location": {"wght": 1}})).is_err());
+    assert!(s.query("interpolation.glyphSources", &json!({"glyph": "e", "instance": "Nope"})).is_err());
+}

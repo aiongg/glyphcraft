@@ -74,6 +74,7 @@ mod glyph_properties;
 mod glyph_search;
 mod glyph_set;
 pub mod glyph_sources;
+mod glyph_sources_query;
 pub mod guide;
 mod hint_describe;
 mod hint_display;
@@ -499,6 +500,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     hoi::specs,
     hoi_describe::specs,
     glyph_sources::specs,
+    glyph_sources_query::specs,
     instance_masters::specs,
     variation_tools::specs,
     compare::specs,
