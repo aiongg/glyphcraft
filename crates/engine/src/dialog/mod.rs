@@ -7,9 +7,15 @@
 //! command run (`crate::cmd::dialog`). What a window supplies (the targets from its selection, the current master) is
 //! given to them as parameters.
 
+mod add_pixel_glyph;
+mod cid;
+pub mod color_palettes;
 pub mod common;
+mod component_name;
+pub mod export;
 pub mod fields;
 mod filters;
+pub mod font_data;
 pub mod form;
 mod glyph_set;
 mod guide_properties;
@@ -17,9 +23,15 @@ mod guide_scope;
 mod import;
 pub mod interp;
 mod layers;
+pub mod master_color;
 mod path;
 pub mod primitive_measurements;
+pub mod rename_by_namelist;
+mod shape_order;
+mod sidebar_filters;
 pub mod spec;
+pub mod status_definitions;
+pub mod strike_properties;
 
 use serde_json::{Map, Value};
 
@@ -29,12 +41,24 @@ use self::spec::{DialogSpec, Fields, Tab};
 pub const SPECS: &[&[DialogSpec]] = &[
     filters::SPECS,
     glyph_set::SPECS,
+    export::SPECS,
     import::SPECS,
+    font_data::SPECS,
+    shape_order::SPECS,
+    strike_properties::SPECS,
     path::SPECS,
     guide_properties::SPECS,
     guide_scope::SPECS,
+    color_palettes::SPECS,
+    master_color::SPECS,
+    sidebar_filters::SPECS,
+    component_name::SPECS,
     interp::SPECS,
+    cid::SPECS,
     primitive_measurements::SPECS,
+    add_pixel_glyph::SPECS,
+    rename_by_namelist::SPECS,
+    status_definitions::SPECS,
     layers::SPECS,
 ];
 
@@ -81,6 +105,12 @@ pub fn for_command(command: &str) -> Option<DialogSpec> {
         return Some(*d);
     }
     filters_with_params().into_iter().find(|(c, _)| *c == command).map(|(command, title)| generated(command, title))
+}
+
+/// Whether the person's run of `command` without parameters goes ahead without the dialog [`for_command`] gives:
+/// Export All when every open document has an export folder of its own.
+pub fn runs_without_dialog(session: &crate::Session, command: &str) -> bool {
+    export::runs_without_dialog(session, command)
 }
 
 /// Every command that has a dialog ([`for_command`]).
