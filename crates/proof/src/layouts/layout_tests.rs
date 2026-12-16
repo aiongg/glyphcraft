@@ -498,6 +498,41 @@ fn text_runs_take_their_own_sizes_on_one_baseline() {
     assert_eq!(scales[2], scales[3]);
 }
 
+#[test]
+fn a_text_run_with_its_own_font_draws_that_fonts_outlines() {
+    use crate::TextRun;
+    let main = spaced_font();
+    let narrow = ttf("Narrow", &[("A", 0x41, 20.0, 120.0)]);
+    let run = |text: &str, font| TextRun { text: text.into(), size: Some(40.0), font, ..TextRun::default() };
+    let options =
+        ProofOptions { runs: vec![run("A", None), run("A", Some(0))], run_fonts: vec![narrow], ..sheet(Sheet::Text { text: String::new() }) };
+    let doc = layout(&[main], &options);
+    let drawn: Vec<_> = doc.pages[0]
+        .items
+        .iter()
+        .filter_map(|it| match it {
+            Item::Glyph { glyph, .. } => doc.glyphs.get(*glyph),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(drawn.len(), 2, "one glyph per run");
+    assert_eq!(drawn[0].outline.bounds.map(|b| (b[0], b[2])), Some((60.0, 540.0)), "the first run uses the proof's font");
+    assert_eq!(drawn[1].outline.bounds.map(|b| (b[0], b[2])), Some((20.0, 120.0)), "the second run uses its own font");
+    assert_ne!(drawn[0].font, drawn[1].font, "the two fonts' glyphs are told apart");
+}
+
+#[test]
+fn a_text_run_naming_a_font_the_proof_lacks_is_refused() {
+    use crate::TextRun;
+    let loaded = font::load(&spaced_font(), 0).unwrap();
+    let location = font::location(&font::font_ref(&loaded.sfnt).unwrap(), &[]).unwrap();
+    let face = Face::new(font::font_ref(&loaded.sfnt).unwrap(), &location).unwrap();
+    let options =
+        ProofOptions { runs: vec![TextRun { text: "A".into(), font: Some(3), ..TextRun::default() }], ..sheet(Sheet::Text { text: String::new() }) };
+    let err = page::layout(&[face], &[0], &options, None).unwrap_err();
+    assert!(err.to_string().contains("font 3"), "{err}");
+}
+
 /// `ABC` with a chained substitution (`B` after `A` becomes `I`) and a mark attachment (`B` on `A`).
 fn lookups_font() -> Vec<u8> {
     let mut f = model("Lookups", ABC);

@@ -83,13 +83,27 @@ pub fn check_files(s: &Session, id: &str, files: &[FileParam], params: &Value, r
             s.active().and_then(|d| d.path.as_deref()).and_then(|p| std::path::absolute(p).ok()).and_then(|p| p.parent().map(Path::to_path_buf));
         let mut checker = Checker { roots, open: &open, left: MAX_PATHS, access: Access::Read, base: None, reads: Vec::new() };
         for f in files {
-            if let Some(value) = map.get_mut(f.name) {
-                checker.access = match f.access {
-                    FileAccess::Read => Access::Read,
-                    FileAccess::Write => Access::Write,
-                };
-                checker.base = folder.as_deref().filter(|_| f.from_document);
-                checker.value(f, value)?;
+            // `list[].field` names the field of each object in a list parameter.
+            let (key, field) = match f.name.split_once("[].") {
+                Some((list, field)) => (list, Some(field)),
+                None => (f.name, None),
+            };
+            let Some(value) = map.get_mut(key) else { continue };
+            checker.access = match f.access {
+                FileAccess::Read => Access::Read,
+                FileAccess::Write => Access::Write,
+            };
+            checker.base = folder.as_deref().filter(|_| f.from_document);
+            match (field, value) {
+                (None, value) => checker.value(f, value)?,
+                (Some(field), Value::Array(items)) => {
+                    for item in items {
+                        if let Some(value) = item.as_object_mut().and_then(|o| o.get_mut(field)) {
+                            checker.value(f, value)?;
+                        }
+                    }
+                }
+                (Some(_), _) => {}
             }
         }
         // One source named many times is opened once.
