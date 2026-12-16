@@ -42,7 +42,7 @@ mod vector;
 
 pub use layouts::{ELEMENTS, MAX_SET_FONTS, Metrics, SETTINGS, Setting, SettingValue};
 pub use page::grid_size_for;
-pub use select::{GlyphSort, Selection, select_glyphs};
+pub use select::{GlyphSort, Selection, known_glyphs, select_glyphs, select_glyphs_lenient};
 pub use vector::{
     MAX_VECTOR_GLYPHS, MAX_VECTOR_MARKS, MAX_VECTOR_SEGMENTS, Mark, Segment, VECTOR_PAGE_SIDE, VectorFormat, VectorGlyph, VectorInk, VectorPage,
     write_vector,
@@ -50,6 +50,9 @@ pub use vector::{
 
 /// Most pages one proof writes.
 pub const MAX_PAGES: usize = 10_000;
+/// Smallest and largest `scale` factor.
+pub const MIN_SCALE: f64 = 0.05;
+pub const MAX_SCALE: f64 = 20.0;
 /// Most glyphs one sheet set shows.
 pub const MAX_SHEET_GLYPHS: usize = 65_535;
 
@@ -132,6 +135,9 @@ pub struct ProofOptions {
     /// The y of the em box's bottom edge in font units, for the tile layouts; by default -120
     /// for a CID-keyed font and 0 otherwise.
     pub baseline: Option<f64>,
+    /// Takes the baseline from the font's `BASE` table (the ideographic em-box bottom) instead
+    /// of `baseline`; a font without one is refused.
+    pub baseline_from_base: bool,
     /// Draw in black and grey only, for printing.
     pub black: bool,
     /// Which side bearings the tile layouts print; `None` keeps each layout's choice.
@@ -147,6 +153,21 @@ pub struct ProofOptions {
     pub panels: Vec<Panel>,
     /// Print the title line with the font name, sheet and page number on each page.
     pub header: bool,
+    /// Page margins in points, `[top, right, bottom, left]`; 36 on every side by default.
+    pub margins: Option<[f64; 4]>,
+    /// Stretches every glyph's drawing and advance by `[x, y]`.
+    pub scale: Option<[f64; 2]>,
+    /// Prints metrics, coordinates and labels in this many units per em instead of the font's.
+    pub units: Option<f64>,
+    /// The font-unit rectangle `[left, bottom, right, top]` each page of the outline sheet shows.
+    pub fit_bbox: Option<[f64; 4]>,
+    /// Sets the text sheet top to bottom, in columns from the right.
+    pub vertical: bool,
+    /// The text sheet adds the `palt` advance changes of the left glyph to the pair kerning.
+    pub palt_in_kern: bool,
+    /// One group of glyph names per page group, in order; a group starts on a new page. Replaces
+    /// `glyphs` when not empty.
+    pub page_groups: Vec<Vec<String>>,
 }
 
 impl Default for ProofOptions {
@@ -160,6 +181,7 @@ impl Default for ProofOptions {
             location: Vec::new(),
             glyphs_per_page: None,
             baseline: None,
+            baseline_from_base: false,
             black: false,
             metrics: None,
             hint_groups: Vec::new(),
@@ -168,6 +190,13 @@ impl Default for ProofOptions {
             settings: Vec::new(),
             panels: Vec::new(),
             header: true,
+            margins: None,
+            scale: None,
+            units: None,
+            fit_bbox: None,
+            vertical: false,
+            palt_in_kern: true,
+            page_groups: Vec::new(),
         }
     }
 }
@@ -214,7 +243,14 @@ pub fn proof_set(fonts: &[&[u8]], face: u32, options: &ProofOptions) -> Result<P
     }
     let mut faces = Vec::with_capacity(loaded.len());
     for (l, location) in loaded.iter().zip(&locations) {
-        faces.push(font::Face::new(font::font_ref(&l.sfnt)?, location)?);
+        let mut face = font::Face::new(font::font_ref(&l.sfnt)?, location)?;
+        if let Some(scale) = options.scale {
+            if !scale.iter().all(|s| s.is_finite() && (MIN_SCALE..=MAX_SCALE).contains(s)) {
+                return Err(ProofError::BadOptions(format!("scale must be from {MIN_SCALE} to {MAX_SCALE}")));
+            }
+            face.scale = scale;
+        }
+        faces.push(face);
     }
     let (Some(first), Some(face)) = (loaded.first(), faces.first()) else {
         return Err(ProofError::BadOptions("a proof needs a font".into()));

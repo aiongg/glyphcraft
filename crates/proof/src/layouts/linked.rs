@@ -5,11 +5,11 @@ use crate::ProofError;
 use crate::font::Face;
 use crate::page::{self, Document, Item};
 
-pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, page_size: [f64; 2], size: f64) -> Result<(), ProofError> {
+pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, page_size: [f64; 2], fit: Option<[f64; 4]>, size: f64) -> Result<(), ProofError> {
     let grid_start = doc.pages.len();
     page::grid(face, doc, page_size, size)?;
     let outline_start = doc.pages.len();
-    page::outline_pages(face, doc, page_size)?;
+    page::outline_pages(face, doc, page_size, fit)?;
     for page in doc.pages.iter_mut().take(outline_start).skip(grid_start) {
         let mut links = Vec::new();
         let mut cell: Option<(f64, f64, f64, f64)> = None;

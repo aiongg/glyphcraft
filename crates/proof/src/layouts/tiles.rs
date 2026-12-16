@@ -81,6 +81,9 @@ pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, options: &ProofOptions,
         if copies.iter().any(|d| d.hhints || d.vhints || d.blue_zones || d.meta_hints) { super::hints::read(face) } else { FontHints::default() };
     let upem = face.upem;
     let base = match options.baseline {
+        _ if options.baseline_from_base => {
+            ideographic_bottom(face).ok_or_else(|| ProofError::BadOptions("the font has no `BASE` table with an ideographic baseline".into()))?
+        }
         Some(b) if b.is_finite() && b.abs() <= upem * 4.0 => b,
         Some(b) => return Err(ProofError::BadOptions(format!("baseline {b} must be within four ems of 0"))),
         None if copies.len() > 1 || hints.cid => -0.12 * upem,
@@ -178,6 +181,7 @@ impl Tile<'_> {
         let Some(glyph) = doc.glyphs.get(index) else { return };
         let (d, s) = (self.d, g.s);
         let upem = face.upem;
+        let units = d.unit_factor(upem);
         let f = s * SQUARE / upem;
         let sx = self.ox + self.frame.h_pad * s;
         let sy = self.oy + (self.frame.v_pad + self.frame.band) * s;
@@ -236,7 +240,8 @@ impl Tile<'_> {
                     d.hint_colour
                 };
                 let text_colour = colour.map(|c| (f64::from(c) * 0.6).round() as u8);
-                let text = format!("{}({}, {})  {}", if horizontal { 'h' } else { 'v' }, num(lo_e), num(hi_e), num(stem.width));
+                let text =
+                    format!("{}({}, {})  {}", if horizontal { 'h' } else { 'v' }, num(lo_e * units), num(hi_e * units), num(stem.width * units));
                 let groups_text = in_groups(i);
                 if horizontal {
                     let (x0, x1) = (-offset, upem + offset);
@@ -265,7 +270,7 @@ impl Tile<'_> {
             let text_colour = d.zone_colour.map(|c| (f64::from(c) * 0.5).round() as u8);
             for (i, &(z0, z1)) in hints.zones.iter().enumerate() {
                 rect(x0, z0, x1, z1, d.zone_colour, items);
-                let text = format!("<{}, {}> {}", num(z0), num(z1), num(z1 - z0));
+                let text = format!("<{}, {}> {}", num(z0 * units), num(z1 * units), num((z1 - z0) * units));
                 let y = at(0.0, z1)[1] - 0.2 * ls;
                 let (x, anchor) = if i % 2 == 0 { (at(x1, 0.0)[0], Anchor::End) } else { (at(x0, 0.0)[0], Anchor::Start) };
                 label(x, y, ls, text, anchor, text_colour, items);
@@ -309,14 +314,14 @@ impl Tile<'_> {
             }
         }
         if d.point_marks || d.bcp_marks || d.point_labels {
-            self.points(&glyph.outline.els, &at, ls, items);
+            self.points(&glyph.outline.els, &at, ls, units, items);
         }
         let meta_top = sy + (g.hi - g.lo) * f + self.frame.band * s;
         self.meta(face, index, glyph, gh, hints.cid, [sx, meta_top], (v_origin, v_adv), items);
     }
 
     /// Point marks, off-curve marks with their handles, and point labels.
-    fn points(&self, els: &[El], at: &impl Fn(f64, f64) -> [f64; 2], ls: f64, items: &mut Vec<Item>) {
+    fn points(&self, els: &[El], at: &impl Fn(f64, f64) -> [f64; 2], ls: f64, k: f64, items: &mut Vec<Item>) {
         let d = self.d;
         let ink = Ink::Rgb(d.point_label_colour);
         let labels = d.point_labels && els.len() <= MAX_TILE_LABELS;
@@ -337,7 +342,7 @@ impl Tile<'_> {
                     text.push_str(&format!(" {index}"));
                 }
                 if d.label_position {
-                    text.push_str(&format!(" ({}, {})", num(fx), num(fy)));
+                    text.push_str(&format!(" ({}, {})", num(fx * k), num(fy * k)));
                 }
                 let text = text.trim().to_string();
                 if !text.is_empty() {
@@ -392,8 +397,10 @@ impl Tile<'_> {
     ) {
         let d = self.d;
         let s = self.s;
-        let adv = glyph.outline.advance;
-        let [bx0, by0, bx1, by1] = glyph.outline.bounds.unwrap_or([0.0, 0.0, 0.0, 0.0]);
+        let k = d.unit_factor(face.upem);
+        let adv = glyph.outline.advance * k;
+        let [bx0, by0, bx1, by1] = glyph.outline.bounds.unwrap_or([0.0, 0.0, 0.0, 0.0]).map(|v| v * k);
+        let (v_origin, v_adv) = (v_origin * k, v_adv * k);
         let mut lines: Vec<(f64, String)> = Vec::new();
         if d.meta_name {
             let name = match glyph.name.strip_prefix("cid") {
@@ -445,6 +452,31 @@ impl Tile<'_> {
             items.push(Item::Glyph { glyph: index, x: gx, y: top + face.ascender * k, scale: k, style: GlyphStyle::Filled, primary: false });
         }
     }
+}
+
+/// The y of the ideographic em-box bottom (`ideo`) in the horizontal `BASE` axis: the script `hani`,
+/// else `kana`, else the first script that has a value for it.
+pub(crate) fn ideographic_bottom(face: &Face<'_>) -> Option<f64> {
+    use skrifa::raw::TableProvider;
+    use skrifa::raw::types::Tag;
+    let base = face.font.base().ok()?;
+    let axis = base.horiz_axis()?.ok()?;
+    let tags = axis.base_tag_list()?.ok()?;
+    let at = tags.baseline_tags().iter().position(|t| t.get() == Tag::new(b"ideo"))?;
+    let scripts = axis.base_script_list().ok()?;
+    let value = |record: &skrifa::raw::tables::base::BaseScriptRecord| -> Option<f64> {
+        let script = record.base_script(scripts.offset_data()).ok()?;
+        let values = script.base_values()?.ok()?;
+        let coord = values.base_coords().get(at).ok()?;
+        Some(f64::from(coord.coordinate())).filter(|v| v.is_finite())
+    };
+    let records = scripts.base_script_records();
+    for tag in [Tag::new(b"hani"), Tag::new(b"kana")] {
+        if let Some(v) = records.iter().find(|r| r.base_script_tag() == tag).and_then(value) {
+            return Some(v);
+        }
+    }
+    records.iter().find_map(value)
 }
 
 /// The vertical origin and advance of glyph `gid`: from `VORG` and `vmtx` when the font has them,

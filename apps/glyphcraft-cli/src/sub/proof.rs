@@ -42,8 +42,23 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::list("location", "AXIS=VALUE", "", "proof a variable font at this location"),
     OptSpec::value("page-size", "WxH", "612x792", "page size in points"),
     OptSpec::value("metrics", "h|v|both", "", "side bearings boxes, hints and digi print: horizontal, vertical or both"),
-    OptSpec::value("baseline", "N", "", "y of the em box's bottom edge in font units (boxes, hints, digi); default -120 for CID-keyed fonts, else 0"),
+    OptSpec::value(
+        "baseline",
+        "N|BASE",
+        "",
+        "y of the em box's bottom edge in font units (boxes, hints, digi); BASE reads the font's BASE table; default -120 for CID-keyed fonts, else 0",
+    ),
     OptSpec::list("hint-groups", "LIST", "", "with the hints layout, draw only the stems of these hint-replacement groups (zero-based)"),
+    OptSpec::switch("vertical", false, "set the text layout top to bottom, in columns from the right"),
+    OptSpec::switch("no-palt-in-kern", false, "text layout: leave the palt advance changes out of the pair kerning"),
+    OptSpec::value("units", "font|N", "font", "boxes, hints, digi, synopsis and vorg print numbers in N units per em (1000) instead of the font's"),
+    OptSpec::list("fit-bbox", "L,B,R,T", "", "outline pages show this font-unit rectangle instead of one fitted to each glyph"),
+    OptSpec::list("scale", "SX[,SY]", "", "stretch every glyph and its advance by SX horizontally and SY (default SX) vertically"),
+    OptSpec::list("margins", "T,R,B,L", "", "page margins in points, top, right, bottom, left (default 36 on every side)"),
+    OptSpec::value("cid-layout", "FILE", "", "a file with one page per line of glyph names, CIDs and CID ranges (100-120), for CID-keyed fonts"),
+    OptSpec::value("error-log", "FILE", "", "leave out glyphs the font lacks instead of failing, and list them in this file"),
+    OptSpec::list("point-labels", "LIST", "", "what point labels hold: index, type, position (default all three)"),
+    OptSpec::switch("open", false, "print the path of each file written, even with --quiet; never starts a viewer"),
     OptSpec::switch("black", false, "draw in black and grey only, for printing"),
     OptSpec::list(
         "show",
@@ -119,7 +134,7 @@ fn run(args: &[String]) -> Outcome {
     if parsed.switch("json") {
         return io::out_json(&result);
     }
-    if parsed.switch("quiet") {
+    if parsed.switch("quiet") && !parsed.switch("open") {
         return Ok(());
     }
     for proof in result.get("proofs").and_then(|p| p.as_array()).into_iter().flatten() {
@@ -162,8 +177,57 @@ fn params(parsed: &args::Parsed) -> Result<Map<String, Value>, Failure> {
     if let Some(n) = number("face")? {
         p.insert("face".into(), json!(n));
     }
-    if let Some(n) = number("baseline")? {
-        p.insert("baseline".into(), json!(n));
+    match parsed.value("baseline").filter(|v| !v.is_empty()) {
+        Some(v) if v.eq_ignore_ascii_case("base") => {
+            p.insert("baseline".into(), json!("BASE"));
+        }
+        Some(_) => {
+            if let Some(n) = number("baseline")? {
+                p.insert("baseline".into(), json!(n));
+            }
+        }
+        None => {}
+    }
+    if let Some(v) = parsed.value("units").filter(|v| !v.is_empty() && *v != "font") {
+        let n = v.parse::<f64>().ok().filter(|n| n.is_finite()).ok_or_else(|| usage(format!("--units takes font or a number, got `{v}`")))?;
+        p.insert("units".into(), json!(n));
+    }
+    for (option, key, count) in [("fit-bbox", "fitBbox", 4usize), ("margins", "margins", 4)] {
+        let list = parsed.list(option);
+        if list.is_empty() {
+            continue;
+        }
+        let numbers = list.iter().map(|v| v.trim().parse::<f64>().ok().filter(|n| n.is_finite())).collect::<Option<Vec<f64>>>();
+        match numbers {
+            Some(n) if n.len() == count => {
+                p.insert(key.into(), json!(n));
+            }
+            _ => return Err(usage(format!("--{option} takes {count} comma-separated numbers"))),
+        }
+    }
+    let scale = parsed.list("scale");
+    if !scale.is_empty() {
+        let numbers = scale.iter().map(|v| v.trim().parse::<f64>().ok().filter(|n| n.is_finite())).collect::<Option<Vec<f64>>>();
+        match numbers.as_deref() {
+            Some([x]) => p.insert("scale".into(), json!({ "x": x })),
+            Some([x, y]) => p.insert("scale".into(), json!({ "x": x, "y": y })),
+            _ => return Err(usage("--scale takes SX or SX,SY".to_string())),
+        };
+    }
+    for (option, key) in [("cid-layout", "cidLayout"), ("error-log", "errorLog")] {
+        if let Some(v) = parsed.value(option).filter(|v| !v.is_empty()) {
+            p.insert(key.into(), json!(v));
+        }
+    }
+    let labels: Vec<String> = parsed.list("point-labels").iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+    if !labels.is_empty() {
+        p.insert("pointLabels".into(), json!(labels));
+    }
+    if parsed.switch("vertical") {
+        p.insert("vertical".into(), json!(true));
+    }
+    if parsed.switch("no-palt-in-kern") {
+        p.insert("paltInKern".into(), json!(false));
     }
     if parsed.switch("black") {
         p.insert("black".into(), json!(true));
@@ -394,5 +458,45 @@ mod tests {
         assert_eq!(taken.panels[0].hide, ["handles"]);
         let parsed = args::parse(OPTIONS, &taken.rest).unwrap();
         assert_eq!(params(&parsed).unwrap()["header"], false);
+    }
+
+    #[test]
+    fn layout_options_become_font_proof_parameters() {
+        let args: Vec<String> = [
+            "A.otf",
+            "--baseline",
+            "BASE",
+            "--units",
+            "1000",
+            "--fit-bbox",
+            "0,-200,1000,800",
+            "--scale",
+            "1.5",
+            "--margins",
+            "10,20,30,40",
+            "--cid-layout",
+            "p.txt",
+            "--error-log",
+            "e.log",
+            "--point-labels",
+            "index,type",
+            "--vertical",
+            "--no-palt-in-kern",
+            "--open",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let p = params(&args::parse(OPTIONS, &args).unwrap()).unwrap();
+        assert_eq!(p["baseline"], "BASE");
+        assert_eq!(p["units"], 1000.0);
+        assert_eq!(p["fitBbox"], json!([0.0, -200.0, 1000.0, 800.0]));
+        assert_eq!(p["scale"], json!({ "x": 1.5 }));
+        assert_eq!(p["margins"], json!([10.0, 20.0, 30.0, 40.0]));
+        assert_eq!((p["cidLayout"].as_str(), p["errorLog"].as_str()), (Some("p.txt"), Some("e.log")));
+        assert_eq!(p["pointLabels"], json!(["index", "type"]));
+        assert_eq!((p["vertical"].as_bool(), p["paltInKern"].as_bool()), (Some(true), Some(false)));
+        let bad: Vec<String> = ["A.otf", "--margins", "1,2"].iter().map(|s| s.to_string()).collect();
+        assert!(params(&args::parse(OPTIONS, &bad).unwrap()).is_err());
     }
 }

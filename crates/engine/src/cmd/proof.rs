@@ -9,7 +9,7 @@
 //! `hintGroups`, `black`, `show`, `hide`, `header`, `settings` and `panels`; `features` and
 //! `sort: "lookup"` for the features layout; and the HTML specimen (any layout; it embeds the
 //! font as WOFF2). `compare` makes one proof of all the fonts, named after the first. The other
-//! options refuse with a message until their packages land. `listSettings` returns the drawing
+//! options refuse with a message when the layout cannot use them. `listSettings` returns the drawing
 //! settings instead of making a proof.
 //!
 //! With `document` the proof shows the active document (M13.67): the master or instance compiled
@@ -44,8 +44,12 @@ const MAX_HINT_GROUPS: usize = 96;
 const MAX_SETTINGS: usize = 256;
 /// Default waterfall sizes, as the reference's waterfall proof.
 const WATERFALL_SIZES: [f64; 12] = [36.0, 24.0, 20.0, 18.0, 16.0, 14.0, 12.0, 10.0, 9.0, 8.0, 7.0, 6.0];
-/// Parameters of the row that no built package handles yet.
-const NOT_BUILT_PARAMS: &[&str] = &["vertical", "pointLabels", "cidLayout", "errorLog", "fitBbox", "scale", "units", "paltInKern", "margins"];
+/// The layouts that print numbers in `units`.
+const UNIT_LAYOUTS: &[&str] = &["boxes", "hints", "digi", "synopsis", "vorg"];
+/// Largest file `cidLayout` reads, in bytes, and most glyph items it holds.
+const MAX_CID_LAYOUT: usize = 4 << 20;
+/// Largest `units` value.
+const MAX_UNITS: f64 = 100_000.0;
 /// The layouts drawn in tiles, which read `metrics` and `baseline`.
 const TILE_LAYOUTS: &[&str] = &["boxes", "hints", "digi"];
 /// The layouts whose drawing elements `show` and `hide` switch.
@@ -63,10 +67,153 @@ pub fn specs() -> Vec<CommandSpec> {
         "Make Proof Sheet",
         [],
         None,
-        "{fonts: [path] (or document: true), document?: bool, master?: id|name, instance?: name, face?: int|name, layout: \"palette\"|\"outline\"|\"palette+outline\"|\"digi\"|\"boxes\"|\"hints\"|\"waterfall\"|\"compare\"|\"synopsis\"|\"features\"|\"cmap\"|\"vorg\"|\"text\", format?: \"pdf\"|\"svg\"|\"html\", output?: path, outputDir?: path, noClobber?: bool, listSettings?: bool, glyphs?: selector, excludeGlyphs?: selector, glyphsPerPage?: int, size?: number, sizes?: [number], sort?: \"gid\"|\"name\"|\"unicode\"|\"lookup\", text?: string, features?: [tag]|\"*\", location?: {axis: number}, metrics?: \"h\"|\"v\"|\"both\", vertical?: bool, baseline?: number, show?: [string], hide?: [string], pointLabels?: [\"index\"|\"type\"|\"position\"], hintGroups?: [int], panels?: [{index: int, show?: [string], hide?: [string], settings?: object}], cidLayout?: path, errorLog?: path, fitBbox?: [l, b, r, t], scale?: {x: number, y?: number}, units?: \"font\"|1000, paltInKern?: bool, black?: bool, header?: bool, pageSize?: [w, h], margins?: [t, r, b, l], settings?: {name: value}} proof sheets of compiled fonts, written next to each input as NAME.proof.svg (NAME.proof-001.svg … for several pages), .html or .pdf; format defaults to pdf; a selector is a list of glyph names or ranges (a-b, a..b, by glyph index) or one comma-separated string; the HTML specimen embeds the font as WOFF2 and shows sample text, a waterfall, the character set, feature switches and axis stops; every layout is built as PDF and SVG, and HTML; compare makes one proof of every font, named after the first; metrics and baseline apply to boxes, hints and digi, hintGroups to hints, panels to digi, features (tags, or \"*\" for all; default all) and sort lookup to features; show and hide take drawing elements (em-box, bbox, advance, baseline, zones, hhints, vhints, points, handles, point-labels, contour-labels, center-marks, name, numeric-labels, sidebearings, hint-counts, path-counts, filled-thumbnail) for every layout but palette, outline, palette+outline and waterfall; header false leaves out the title line of each page; settings take the names listSettings returns, with a number, true/false or [r, g, b] (parts from 0 to 1); document true proofs the active document instead of files: its master, or its static instance (by name, #n for an unnamed one), compiled in memory (default the default master), glyphs named as in the document, and without output or outputDir the PDF or HTML file is returned → {proofs: [{font, format, layout, pages, files: [path], dataBase64?}]}, or with listSettings {settings: [{name, default, about}]}",
+        "{fonts: [path] (or document: true), document?: bool, master?: id|name, instance?: name, face?: int|name, layout: \"palette\"|\"outline\"|\"palette+outline\"|\"digi\"|\"boxes\"|\"hints\"|\"waterfall\"|\"compare\"|\"synopsis\"|\"features\"|\"cmap\"|\"vorg\"|\"text\", format?: \"pdf\"|\"svg\"|\"html\", output?: path, outputDir?: path, noClobber?: bool, listSettings?: bool, glyphs?: selector, excludeGlyphs?: selector, glyphsPerPage?: int, size?: number, sizes?: [number], sort?: \"gid\"|\"name\"|\"unicode\"|\"lookup\", text?: string, features?: [tag]|\"*\", location?: {axis: number}, metrics?: \"h\"|\"v\"|\"both\", vertical?: bool, baseline?: number|\"BASE\", show?: [string], hide?: [string], pointLabels?: [\"index\"|\"type\"|\"position\"], hintGroups?: [int], panels?: [{index: int, show?: [string], hide?: [string], settings?: object}], cidLayout?: path, errorLog?: path, fitBbox?: [l, b, r, t], scale?: {x: number, y?: number}, units?: \"font\"|1000, paltInKern?: bool, black?: bool, header?: bool, pageSize?: [w, h], margins?: [t, r, b, l], settings?: {name: value}} proof sheets of compiled fonts, written next to each input as NAME.proof.svg (NAME.proof-001.svg … for several pages), .html or .pdf; format defaults to pdf; a selector is a list of glyph names or ranges (a-b, a..b, by glyph index) or one comma-separated string; the HTML specimen embeds the font as WOFF2 and shows sample text, a waterfall, the character set, feature switches and axis stops; every layout is built as PDF and SVG, and HTML; compare makes one proof of every font, named after the first; metrics and baseline apply to boxes, hints and digi, hintGroups to hints, panels to digi, features (tags, or \"*\" for all; default all) and sort lookup to features; show and hide take drawing elements (em-box, bbox, advance, baseline, zones, hhints, vhints, points, handles, point-labels, contour-labels, center-marks, name, numeric-labels, sidebearings, hint-counts, path-counts, filled-thumbnail) for every layout but palette, outline, palette+outline and waterfall; header false leaves out the title line of each page; baseline \"BASE\" reads the em-box bottom from the font's BASE table; vertical and paltInKern (default true) apply to the text layout, units (\"font\" or units per em) to boxes, hints, digi, synopsis and vorg, fitBbox to outline and palette+outline, scale ({x, y?}) to every layout but waterfall and hints, margins ([top, right, bottom, left] points) and pointLabels (index, type, position) to PDF and SVG, cidLayout (a file with one page per line of glyph names, CIDs and CID ranges) to PDF and SVG of font files, errorLog (a file) leaves out glyphs the font lacks and lists them, adding errorLog and skipped to the result; settings take the names listSettings returns, with a number, true/false or [r, g, b] (parts from 0 to 1); document true proofs the active document instead of files: its master, or its static instance (by name, #n for an unnamed one), compiled in memory (default the default master), glyphs named as in the document, and without output or outputDir the PDF or HTML file is returned → {proofs: [{font, format, layout, pages, files: [path], dataBase64?}]}, or with listSettings {settings: [{name, default, about}]}",
         always,
         proof
     ).files(const { &[FileParam::read("fonts"), FileParam::read("cidLayout"), FileParam::write("errorLog"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files()]
+}
+
+/// The options that change how a layout draws or pages: each applies to the layouts that can use it.
+struct Extras {
+    margins: Option<[f64; 4]>,
+    scale: Option<[f64; 2]>,
+    units: Option<f64>,
+    fit_bbox: Option<[f64; 4]>,
+    vertical: bool,
+    palt_in_kern: bool,
+    /// `pointLabels` as the settings that switch the label parts.
+    point_labels: Vec<(String, SettingValue)>,
+    error_log: Option<PathBuf>,
+    /// The glyph names of each page of `cidLayout`, one group per line of the file.
+    cid_groups: Vec<Vec<String>>,
+}
+
+impl Extras {
+    fn read(p: &Params<'_>, layout: &str, html: bool, document: bool, set: bool) -> Result<Extras> {
+        let only = |key: &str, ok: bool, what: &str| -> Result<()> {
+            if p.get(key).is_some() && !ok { Err(p.bad(format!("`{key}` applies to {what}"))) } else { Ok(()) }
+        };
+        only("vertical", layout == "text" && !html, "the text layout")?;
+        only("paltInKern", layout == "text" && !html, "the text layout")?;
+        only("units", UNIT_LAYOUTS.contains(&layout) && !html, "the boxes, hints, digi, synopsis and vorg layouts")?;
+        only("fitBbox", matches!(layout, "outline" | "palette+outline") && !html, "the outline and palette+outline layouts")?;
+        only("scale", !html && !matches!(layout, "waterfall" | "hints"), "every layout but waterfall and hints, and not to HTML")?;
+        only("margins", !html, "PDF and SVG proofs")?;
+        only("pointLabels", !html, "PDF and SVG proofs")?;
+        only("cidLayout", !html && !document && !set, "the proofs of font files that are not HTML or a compare set")?;
+        let rect = |key: &str| -> Result<Option<[f64; 4]>> {
+            let Some(list) = p.opt_array(key)? else { return Ok(None) };
+            match list.iter().map(|v| v.as_f64().filter(|n| n.is_finite())).collect::<Option<Vec<f64>>>().as_deref() {
+                Some(&[a, b, c, d]) => Ok(Some([a, b, c, d])),
+                _ => Err(p.bad(format!("`{key}` must hold four finite numbers"))),
+            }
+        };
+        let margins = rect("margins")?;
+        if margins.is_some_and(|m| m.iter().any(|v| *v < 0.0)) {
+            return Err(p.bad("`margins` are from 0: [top, right, bottom, left] in points"));
+        }
+        let fit_bbox = rect("fitBbox")?;
+        if let Some([l, b, r, t]) = fit_bbox
+            && (r <= l || t <= b)
+        {
+            return Err(p.bad("`fitBbox` must be [left, bottom, right, top] with right above left and top above bottom"));
+        }
+        let scale = match p.opt_object("scale")? {
+            None => None,
+            Some(map) => {
+                let get = |k: &str| {
+                    map.get(k).map(|v| v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| p.bad("`scale` holds finite numbers"))).transpose()
+                };
+                if let Some(extra) = map.keys().find(|k| !matches!(k.as_str(), "x" | "y")) {
+                    return Err(p.bad(format!("`scale` has no `{extra}`: give x and y")));
+                }
+                let x = get("x")?.ok_or_else(|| p.bad("`scale` needs x"))?;
+                let y = get("y")?.unwrap_or(x);
+                let range = glyphcraft_proof::MIN_SCALE..=glyphcraft_proof::MAX_SCALE;
+                if !range.contains(&x) || !range.contains(&y) {
+                    return Err(p.bad(format!("`scale` factors are from {} to {}", range.start(), range.end())));
+                }
+                Some([x, y])
+            }
+        };
+        let units = match p.get("units") {
+            None => None,
+            Some(Value::String(t)) if t == "font" => None,
+            Some(v) => Some(
+                v.as_f64()
+                    .filter(|n| n.is_finite() && *n >= 1.0 && *n <= MAX_UNITS)
+                    .ok_or_else(|| p.bad(format!("`units` is \"font\" or a number of units per em from 1 to {MAX_UNITS}")))?,
+            ),
+        };
+        let mut point_labels = Vec::new();
+        if let Some(list) = p.opt_array("pointLabels")? {
+            let parts: Vec<&str> =
+                list.iter().map(|v| v.as_str()).collect::<Option<Vec<&str>>>().ok_or_else(|| p.bad("`pointLabels` holds names"))?;
+            if let Some(bad) = parts.iter().find(|n| !matches!(**n, "index" | "type" | "position")) {
+                return Err(p.bad(format!("`pointLabels` holds index, type or position, got \"{bad}\"")));
+            }
+            for (name, part) in [("pointLabel_doPointIndex", "index"), ("pointLabel_doPointType", "type"), ("pointLabel_doPosition", "position")] {
+                point_labels.push((name.to_string(), SettingValue::Number(if parts.contains(&part) { 1.0 } else { 0.0 })));
+            }
+        }
+        let error_log = p.opt_str("errorLog")?.map(PathBuf::from);
+        let cid_groups = match p.opt_str("cidLayout")? {
+            None => Vec::new(),
+            Some(path) => {
+                if p.get("glyphs").is_some() || p.get("excludeGlyphs").is_some() || p.get("sort").is_some() {
+                    return Err(p.bad("`cidLayout` names the glyphs of each page: leave out `glyphs`, `excludeGlyphs` and `sort`"));
+                }
+                cid_layout(&file_io::read_input_up_to(Path::new(path), MAX_CID_LAYOUT)?.bytes)?
+            }
+        };
+        Ok(Extras {
+            margins,
+            scale,
+            units,
+            fit_bbox,
+            vertical: p.bool_or("vertical", false)?,
+            palt_in_kern: p.bool_or("paltInKern", true)?,
+            point_labels,
+            error_log,
+            cid_groups,
+        })
+    }
+}
+
+/// The pages of a CID layout file: one page per line, holding glyph names, CIDs (`1234`) and CID
+/// ranges (`100-120` or `100..120`) separated by white space or commas; `#` starts a comment and
+/// blank lines are skipped. A CID is the glyph named `cid` and five digits, as a CID-keyed font's glyphs
+/// are named.
+fn cid_layout(bytes: &[u8]) -> Result<Vec<Vec<String>>> {
+    let text = String::from_utf8_lossy(bytes);
+    let bad = |what: String| EngineError::BadParams { command: "font.proof".into(), message: format!("cidLayout: {what}") };
+    let cid = |n: u32| format!("cid{n:05}");
+    let mut pages = Vec::new();
+    let mut total = 0usize;
+    for (number, line) in text.lines().enumerate() {
+        let mut page: Vec<String> = Vec::new();
+        for item in line.split('#').next().unwrap_or_default().split([' ', '\t', ',']).filter(|i| !i.is_empty()) {
+            let number_of = |t: &str| t.parse::<u32>().ok().filter(|n| *n <= 65_535);
+            let range = item.split_once("..").or_else(|| item.split_once('-')).and_then(|(a, b)| Some((number_of(a)?, number_of(b)?)));
+            match (number_of(item), range) {
+                (Some(n), _) => page.push(cid(n)),
+                (None, Some((a, b))) if a <= b => page.extend((a..=b).map(cid)),
+                (None, Some(_)) => return Err(bad(format!("line {}: the range `{item}` runs backwards", number + 1))),
+                (None, None) => page.push(item.to_string()),
+            }
+            total += 1;
+            if page.len() > glyphcraft_proof::MAX_SHEET_GLYPHS || total > glyphcraft_proof::MAX_SHEET_GLYPHS {
+                return Err(bad(format!("it names more than {} glyphs", glyphcraft_proof::MAX_SHEET_GLYPHS)));
+            }
+        }
+        if !page.is_empty() {
+            pages.push(page);
+        }
+    }
+    if pages.is_empty() {
+        return Err(bad("the file names no glyphs".into()));
+    }
+    Ok(pages)
 }
 
 /// One proof made in memory, waiting to be written.
@@ -103,11 +250,6 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
     let fonts = if document { Vec::new() } else { p.strings("fonts")? };
     if !document && (fonts.is_empty() || fonts.len() > MAX_FONTS) {
         return Err(p.bad(format!("`fonts` must name from 1 to {MAX_FONTS} files")));
-    }
-    for key in NOT_BUILT_PARAMS {
-        if p.get(key).is_some() {
-            return Err(EngineError::Unsupported(format!("`{key}` of font.proof")));
-        }
     }
     let face = match p.get("face") {
         None => 0,
@@ -191,7 +333,8 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
         Some("both") => Some(Metrics::Both),
         Some(other) => return Err(p.bad(format!("`metrics` must be \"h\", \"v\" or \"both\", got \"{other}\""))),
     };
-    let baseline = p.opt_f64("baseline")?;
+    let baseline_from_base = matches!(p.get("baseline"), Some(Value::String(t)) if t.eq_ignore_ascii_case("base"));
+    let baseline = if baseline_from_base { None } else { p.opt_f64("baseline")? };
     let hint_groups = match p.opt_array("hintGroups")? {
         None => Vec::new(),
         Some(list) if list.len() > MAX_HINT_GROUPS => return Err(p.bad(format!("`hintGroups` names at most {MAX_HINT_GROUPS} groups"))),
@@ -201,10 +344,13 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
             .collect::<Option<Vec<usize>>>()
             .ok_or_else(|| p.bad(format!("`hintGroups` holds group numbers from 0 to {}", MAX_HINT_GROUPS - 1)))?,
     };
-    let settings = match p.get("settings") {
-        None => Vec::new(),
-        Some(v) => settings(&p, v, "settings")?,
-    };
+    let extra = Extras::read(&p, layout, format == ProofFormat::Html, document, set)?;
+    // The point label parts come first, so a `settings` entry for the same name wins.
+    let mut settings_list = extra.point_labels.clone();
+    if let Some(v) = p.get("settings") {
+        settings_list.extend(settings(&p, v, "settings")?);
+    }
+    let settings = settings_list;
     let panels = panels(&p)?;
     let black = p.bool_or("black", false)?;
     let sizes = sizes(&p, &sheet, format, page_size)?;
@@ -222,6 +368,39 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
     };
     let selection = Selection { glyphs: selector(&p, "glyphs")?, exclude: selector(&p, "excludeGlyphs")?, sort };
     let select = !selection.glyphs.is_empty() || !selection.exclude.is_empty() || sort != GlyphSort::Gid;
+    // With `errorLog`, glyphs the font lacks are left out and listed in the log; without it they are refused.
+    let lenient = extra.error_log.is_some();
+    let mut log: Vec<String> = Vec::new();
+    let pick = |label: &str, bytes: &[u8], face: u32, selection: &Selection, log: &mut Vec<String>| -> Result<Vec<String>> {
+        let names = if lenient {
+            let (names, skipped) = glyphcraft_proof::select_glyphs_lenient(bytes, face, selection)?;
+            log.extend(skipped.into_iter().map(|g| format!("{label}: no glyph `{g}`")));
+            names
+        } else {
+            glyphcraft_proof::select_glyphs(bytes, face, selection)?
+        };
+        if names.is_empty() {
+            return Err(p.bad("the selection leaves no glyph to show"));
+        }
+        Ok(names)
+    };
+    let groups_of = |label: &str, bytes: &[u8], face: u32, log: &mut Vec<String>| -> Result<Vec<Vec<String>>> {
+        if !lenient {
+            return Ok(extra.cid_groups.clone());
+        }
+        let mut out = Vec::new();
+        for items in &extra.cid_groups {
+            let (known, unknown) = glyphcraft_proof::known_glyphs(bytes, face, items)?;
+            log.extend(unknown.into_iter().map(|g| format!("{label}: no glyph `{g}`")));
+            if !known.is_empty() {
+                out.push(known);
+            }
+        }
+        if out.is_empty() {
+            return Err(p.bad("the layout file names no glyph the font has"));
+        }
+        Ok(out)
+    };
 
     let options = |glyphs: Vec<String>| ProofOptions {
         format,
@@ -232,6 +411,7 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
         location: location.clone(),
         glyphs_per_page,
         baseline,
+        baseline_from_base,
         black,
         metrics,
         hint_groups: hint_groups.clone(),
@@ -240,6 +420,13 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
         settings: settings.clone(),
         panels: panels.clone(),
         header,
+        margins: extra.margins,
+        scale: extra.scale,
+        units: extra.units,
+        fit_bbox: extra.fit_bbox,
+        vertical: extra.vertical,
+        palt_in_kern: extra.palt_in_kern,
+        page_groups: Vec::new(),
     };
     if document {
         if format == ProofFormat::Svg && req.output.is_none() && req.output_dir.is_none() {
@@ -247,7 +434,7 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
         }
         let built = build(&p, SHAPED_LAYOUTS.contains(&layout) || format == ProofFormat::Html)?;
         let selection = built.selection(selection);
-        let glyphs = if select { glyphcraft_proof::select_glyphs(&built.bytes, 0, &selection)? } else { Vec::new() };
+        let glyphs = if select { pick(&built.label, &built.bytes, 0, &selection, &mut log)? } else { Vec::new() };
         let bytes = if format == ProofFormat::Html { woff2(&built.bytes, 0, &built.label)? } else { built.bytes.to_vec() };
         let proof = glyphcraft_proof::proof(&bytes, 0, &options(glyphs))?;
         let mut out = json!({ "font": built.label, "format": format_name, "layout": layout, "pages": proof.pages, "files": [] });
@@ -261,7 +448,7 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
         let base = file_io::output_path(Path::new(&format!("{}.ttf", file_stem(&built.label))), &req, ".proof", Some(extension))?;
         let files: Vec<(PathBuf, Vec<u8>)> = page_paths(&base, proof.files.len()).into_iter().zip(proof.files).collect();
         let made = vec![Made { font: built.label.clone(), format: format_name, layout: layout.to_string(), pages: proof.pages, files }];
-        return write_made(&p, made, &req);
+        return finish(write_made(&p, made, &req)?, &extra, &log, &req);
     }
     let mut made: Vec<Made> = Vec::with_capacity(fonts.len());
     let mut inputs = Vec::with_capacity(fonts.len());
@@ -275,7 +462,7 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
     if set {
         // One proof of the whole set, named after the first font; the selection is read on it.
         let (Some(first), Some(first_path)) = (inputs.first(), fonts.first()) else { return Err(p.bad("`fonts` is empty")) };
-        let glyphs = if select { glyphcraft_proof::select_glyphs(&first.bytes, face, &selection)? } else { Vec::new() };
+        let glyphs = if select { pick(first_path, &first.bytes, face, &selection, &mut log)? } else { Vec::new() };
         let all: Vec<&[u8]> = inputs.iter().map(|i| i.bytes.as_slice()).collect();
         let proof = glyphcraft_proof::proof_set(&all, face, &options(glyphs))?;
         let base = file_io::output_path(&first.path, &req, ".proof", Some(extension))?;
@@ -284,13 +471,29 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
     }
     for (path, input) in fonts.iter().zip(&inputs).filter(|_| !set) {
         let (bytes, font_face) = if format == ProofFormat::Html { (as_woff2(input, face)?, 0) } else { (input.bytes.clone(), face) };
-        let glyphs = if select { glyphcraft_proof::select_glyphs(&bytes, font_face, &selection)? } else { Vec::new() };
-        let proof = glyphcraft_proof::proof(&bytes, font_face, &options(glyphs))?;
+        let glyphs = if select { pick(path, &bytes, font_face, &selection, &mut log)? } else { Vec::new() };
+        let page_groups = if extra.cid_groups.is_empty() { Vec::new() } else { groups_of(path, &bytes, font_face, &mut log)? };
+        let proof = glyphcraft_proof::proof(&bytes, font_face, &ProofOptions { page_groups, ..options(glyphs) })?;
         let base = file_io::output_path(&input.path, &req, ".proof", Some(extension))?;
         let files = page_paths(&base, proof.files.len()).into_iter().zip(proof.files).collect();
         made.push(Made { font: path.to_string(), format: format_name, layout: layout.to_string(), pages: proof.pages, files });
     }
-    write_made(&p, made, &req)
+    finish(write_made(&p, made, &req)?, &extra, &log, &req)
+}
+
+/// Adds the glyphs left out to the result and writes the `errorLog` file, once the proofs are written.
+fn finish(mut result: Value, extra: &Extras, log: &[String], req: &OutputRequest) -> Result<Value> {
+    let Some(path) = &extra.error_log else { return Ok(result) };
+    let mut text = log.join("\n");
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    file_io::write_output(path, text.as_bytes(), req)?;
+    if let Value::Object(m) = &mut result {
+        m.insert("errorLog".into(), json!(path.display().to_string()));
+        m.insert("skipped".into(), json!(log));
+    }
+    Ok(result)
 }
 
 /// Writes every proof, once none of them would replace another or a file `noClobber` keeps.

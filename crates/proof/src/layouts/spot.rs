@@ -280,7 +280,7 @@ pub(crate) fn synopsis(face: &Face<'_>, doc: &mut Document, options: &ProofOptio
             if d.numeric_labels {
                 let gid = g.gid.to_string();
                 items.push(Item::Label { x: cx + label * 0.3, y: top, size: label, text: gid, anchor: Anchor::Start, ink: colour });
-                let adv = crate::text::num(g.outline.advance);
+                let adv = crate::text::num(g.outline.advance * d.unit_factor(face.upem));
                 items.push(Item::Label { x: cx + cell - label * 0.3, y: top, size: label, text: adv, anchor: Anchor::End, ink: colour });
             }
             if d.meta_name {
@@ -403,7 +403,11 @@ pub(crate) fn vorg(face: &Face<'_>, doc: &mut Document, options: &ProofOptions, 
                 items.push(Item::Label { x: cx, y: below + label * 1.2, size: label, text, anchor: Anchor::Start, ink });
             }
             if d.numeric_labels {
-                let text = format!("adv {}  y {}", crate::text::num(v_adv), crate::text::num(v_origin));
+                let text = format!(
+                    "adv {}  y {}",
+                    crate::text::num(v_adv * d.unit_factor(face.upem)),
+                    crate::text::num(v_origin * d.unit_factor(face.upem))
+                );
                 items.push(Item::Label { x: cx, y: below + label * 2.4, size: label, text, anchor: Anchor::Start, ink });
             }
         }
@@ -437,7 +441,10 @@ pub(crate) fn text(
         return Err(ProofError::BadOptions("there is no text to set".into()));
     }
     let mut glyphs = Glyphs::new(doc);
-    let mut kerning = crate::kern::Kerning::new(&face.font);
+    if options.vertical {
+        return vertical_text(face, doc, options, d, &lines, size);
+    }
+    let mut kerning = if options.palt_in_kern { crate::kern::Kerning::with_palt(&face.font) } else { crate::kern::Kerning::new(&face.font) };
     let mut flow = Flow::new(face, options.page_size, size, false);
     for (n, line) in lines.iter().enumerate() {
         if n > 0 {
@@ -456,4 +463,51 @@ pub(crate) fn text(
         }
     }
     flow.finish(doc)
+}
+
+/// The text sheet set top to bottom: columns from the right edge of the page, each glyph placed
+/// from its vertical origin down by its vertical advance (`VORG` and `vmtx`, else the em box),
+/// centred on the column; a line break or a full column starts the next column to the left.
+/// Pair kerning is a horizontal value and is not applied.
+fn vertical_text(face: &Face<'_>, doc: &mut Document, options: &ProofOptions, d: &Display, lines: &[Vec<u32>], size: f64) -> Result<(), ProofError> {
+    let [x0, y0, w, h] = page::content(options.page_size);
+    let scale = size / face.upem;
+    let column = size * 1.2;
+    if column > w || size > h {
+        return Err(ProofError::BadOptions(format!("a glyph of {size} points does not fit on the page")));
+    }
+    let (left, bottom) = (x0, y0 + h);
+    let mut glyphs = Glyphs::new(doc);
+    let mut items: Vec<Item> = Vec::new();
+    let mut centre = x0 + w - column / 2.0;
+    let mut top = y0;
+    for (n, line) in lines.iter().enumerate() {
+        if n > 0 && top > y0 {
+            centre -= column;
+            top = y0;
+        }
+        for &gid in line {
+            let index = glyphs.get(face, doc, gid)?;
+            let Some(g) = doc.glyphs.get(index) else { continue };
+            let y_max = g.outline.bounds.map_or(0.0, |b| b[3]);
+            let advance = g.outline.advance;
+            let (origin, v_adv) = super::tiles::vertical(face, g.gid, y_max, face.descender);
+            let height = v_adv.max(0.0) * scale;
+            if top > y0 && top + height > bottom {
+                centre -= column;
+                top = y0;
+            }
+            if centre - column / 2.0 < left {
+                page::new_page(doc, options.page_size)?.items = std::mem::take(&mut items);
+                centre = x0 + w - column / 2.0;
+                top = y0;
+            }
+            draw_glyph(face, doc, d, index, [centre - advance * scale / 2.0, top + origin * scale], scale, &mut items);
+            top += height;
+        }
+    }
+    if !items.is_empty() {
+        page::new_page(doc, options.page_size)?.items = items;
+    }
+    Ok(())
 }

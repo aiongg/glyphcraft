@@ -40,6 +40,48 @@ pub fn select_glyphs(bytes: &[u8], face: u32, selection: &Selection) -> Result<V
     Ok(gids.into_iter().map(|g| face.name(g).to_string()).collect())
 }
 
+/// As [`select_glyphs`], but an item that names no glyph is left out instead of refused: the
+/// names, and the items left out.
+pub fn select_glyphs_lenient(bytes: &[u8], face: u32, selection: &Selection) -> Result<(Vec<String>, Vec<String>), ProofError> {
+    let loaded = crate::font::load(bytes, face)?;
+    let font = crate::font::font_ref(&loaded.sfnt)?;
+    let location = skrifa::instance::Location::default();
+    let face = crate::font::Face::new(font, &location)?;
+    let index = name_index(&face.names);
+    let mut skipped = Vec::new();
+    let mut keep = |items: &[String]| -> Vec<String> {
+        items
+            .iter()
+            .filter(|i| {
+                let known = i.trim().is_empty() || resolve(&index, i.trim()).is_ok();
+                if !known {
+                    skipped.push(i.trim().to_string());
+                }
+                known
+            })
+            .cloned()
+            .collect()
+    };
+    let picked = Selection { glyphs: keep(&selection.glyphs), exclude: keep(&selection.exclude), sort: selection.sort };
+    // Every item named a missing glyph: nothing is left to show, which is not "show all".
+    if picked.glyphs.is_empty() && !selection.glyphs.is_empty() {
+        return Ok((Vec::new(), skipped));
+    }
+    let gids = select(&face.names, &face.unicodes, &picked)?;
+    Ok((gids.into_iter().map(|g| face.name(g).to_string()).collect(), skipped))
+}
+
+/// The names of `items` the font has, in the order given, and those it lacks.
+pub fn known_glyphs(bytes: &[u8], face: u32, items: &[String]) -> Result<(Vec<String>, Vec<String>), ProofError> {
+    let loaded = crate::font::load(bytes, face)?;
+    let font = crate::font::font_ref(&loaded.sfnt)?;
+    let location = skrifa::instance::Location::default();
+    let face = crate::font::Face::new(font, &location)?;
+    let index = name_index(&face.names);
+    let (known, unknown) = items.iter().cloned().partition(|n| index.contains_key(n.as_str()));
+    Ok((known, unknown))
+}
+
 /// The first glyph of each name.
 pub(crate) fn name_index(names: &[String]) -> HashMap<&str, u32> {
     let mut index = HashMap::with_capacity(names.len());

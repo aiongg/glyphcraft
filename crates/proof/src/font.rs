@@ -137,6 +137,22 @@ pub(crate) struct Face<'a> {
     pub mappings: Vec<(u32, u32)>,
     pub family: String,
     pub style: String,
+    /// Stretch of every drawn glyph and its advance, `[x, y]`.
+    pub scale: [f64; 2],
+}
+
+/// `els` stretched by `[sx, sy]`.
+fn stretch(els: &mut [El], [sx, sy]: [f64; 2]) {
+    let (sx, sy) = (sx as f32, sy as f32);
+    for el in els {
+        *el = match *el {
+            El::Move(x, y) => El::Move(x * sx, y * sy),
+            El::Line(x, y) => El::Line(x * sx, y * sy),
+            El::Quad(a, b, x, y) => El::Quad(a * sx, b * sy, x * sx, y * sy),
+            El::Cubic(a, b, c, d, x, y) => El::Cubic(a * sx, b * sy, c * sx, d * sy, x * sx, y * sy),
+            El::Close => El::Close,
+        };
+    }
 }
 
 impl<'a> Face<'a> {
@@ -184,6 +200,7 @@ impl<'a> Face<'a> {
             mappings,
             family,
             style,
+            scale: [1.0, 1.0],
         })
     }
 
@@ -242,8 +259,9 @@ impl<'a> Face<'a> {
             pen.els.clear();
         }
         *budget = budget.saturating_sub(pen.els.len());
+        stretch(&mut pen.els, self.scale);
         let bounds = bounds(&pen.els);
-        Ok(Outline { els: pen.els, advance, bounds })
+        Ok(Outline { els: pen.els, advance: advance * self.scale[0], bounds })
     }
 
     /// The variation axes, in user coordinates.
