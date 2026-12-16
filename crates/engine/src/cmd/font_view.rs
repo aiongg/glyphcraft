@@ -256,7 +256,7 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let wants_filters = with_sidebar || entries.iter().any(|e| e.first().is_some_and(|s| s == "filters"));
     let sources = Sources::read(s, wants_filters)?;
     // Rules, ours or a smart filter's, may ask for out-of-sync metrics keys.
-    let stale = if rules.is_some() || wants_filters { out_of_sync(s)? } else { HashSet::new() };
+    let (stale, invalid) = if rules.is_some() || wants_filters { key_problems(s)? } else { (HashSet::new(), HashSet::new()) };
     let known_only = p.bool_or("knownCompatibility", false)?;
     let (incompatible, pending) = match (rules.is_some() || wants_filters, known_only) {
         (false, _) => (HashSet::new(), 0),
@@ -266,8 +266,12 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let props = s.effective_props()?;
     let data = s.glyph_data()?;
     let font = s.font()?;
-    let env =
-        Env::new(font, &data, master).map_err(|e| bad(&p, "master", e))?.with_props(&props).with_out_of_sync(&stale).with_incompatible(&incompatible);
+    let env = Env::new(font, &data, master)
+        .map_err(|e| bad(&p, "master", e))?
+        .with_props(&props)
+        .with_out_of_sync(&stale)
+        .with_invalid_keys(&invalid)
+        .with_incompatible(&incompatible);
     let catalog = sources.catalog(env)?;
     let glyphs = catalog.select(&Selection { entries, rules, search }).map_err(|e| p.bad(e.to_string()))?;
     let mut out = Map::new();
@@ -285,11 +289,19 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// The glyphs with a metrics key whose value differs from the metric it sets, on any layer the
-/// scan covers. Font View's badge reads the same findings.
-fn out_of_sync(s: &mut Session) -> Result<HashSet<String>> {
+/// scan covers (Font View's badge reads the same findings), and the glyphs with a key that names a
+/// missing glyph or cannot be evaluated.
+fn key_problems(s: &mut Session) -> Result<(HashSet<String>, HashSet<String>)> {
     let font = s.doc()?.font.clone();
     let sync = s.metrics_sync()?;
-    Ok(sync.all(&font).filter(|f| matches!(f.problem, glyphcraft_spacing::Problem::OutOfSync { .. })).map(|f| f.glyph.clone()).collect())
+    let (mut stale, mut invalid) = (HashSet::new(), HashSet::new());
+    for f in sync.all(&font) {
+        match f.problem {
+            glyphcraft_spacing::Problem::OutOfSync { .. } => stale.insert(f.glyph.clone()),
+            glyphcraft_spacing::Problem::Unlinked { .. } | glyphcraft_spacing::Problem::Error(_) => invalid.insert(f.glyph.clone()),
+        };
+    }
+    Ok((stale, invalid))
 }
 
 /// The glyphs an entry expects that the font lacks, and how many it expects in all.

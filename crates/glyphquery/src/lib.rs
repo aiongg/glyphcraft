@@ -125,6 +125,7 @@ pub struct Env<'a> {
     font_classes: OnceLock<ClassMembers>,
     props: Option<&'a PropsCache>,
     out_of_sync: Option<&'a HashSet<String>>,
+    invalid_keys: Option<&'a HashSet<String>>,
     incompatible: Option<&'a HashSet<String>>,
 }
 
@@ -149,6 +150,7 @@ impl<'a> Env<'a> {
             font_classes: OnceLock::new(),
             props: None,
             out_of_sync: None,
+            invalid_keys: None,
             incompatible: None,
         })
     }
@@ -179,6 +181,18 @@ impl<'a> Env<'a> {
 
     pub(crate) fn is_out_of_sync(&self, glyph: &str) -> bool {
         self.out_of_sync.is_some_and(|set| set.contains(glyph))
+    }
+
+    /// Names the glyphs with a metrics key that names a missing glyph or cannot be evaluated,
+    /// which `metricsKeysInvalid` reads. The caller computes the set (with `glyphcraft_spacing`);
+    /// without it, no glyph has an invalid key.
+    pub fn with_invalid_keys(mut self, glyphs: &'a HashSet<String>) -> Self {
+        self.invalid_keys = Some(glyphs);
+        self
+    }
+
+    pub(crate) fn is_invalid_keys(&self, glyph: &str) -> bool {
+        self.invalid_keys.is_some_and(|set| set.contains(glyph))
     }
 
     /// Names the glyphs whose layers cannot interpolate, which `masterCompatible` reads. The

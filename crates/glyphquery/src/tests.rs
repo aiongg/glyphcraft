@@ -530,6 +530,27 @@ fn spacing_rules() {
     assert_eq!(custom, vec!["A".to_string(), "B".to_string()]);
 }
 
+/// Metrics Keys Invalid reads the caller's set; Has Background Image looks at every layer and at
+/// the layer backgrounds (`smartFilter.rule.metricsKeysInvalid`, `smartFilter.rule.hasBackgroundImage`).
+#[test]
+fn invalid_keys_and_background_image_rules() {
+    let (mut font, data) = (font(), data());
+    font.glyph_mut("A").unwrap().layers[0].info.image = Some(glyphcraft_model::Image::default());
+    font.glyph_mut("B").unwrap().layers[1].info.background =
+        Some(glyphcraft_model::Background { image: Some(glyphcraft_model::Image::default()), ..Default::default() });
+    let images = with_rules(&font, &data, None, one("hasBackgroundImage", "is", json!(true)));
+    assert_eq!(images, vec!["A".to_string(), "B".to_string()]);
+    let none = with_rules(&font, &data, None, one("hasBackgroundImage", "isNot", json!(true)));
+    assert_eq!(none.len(), font.glyphs.len() - 2);
+
+    let tree = RuleTree::from_json(&one("metricsKeysInvalid", "is", json!(true))).unwrap().compile().unwrap();
+    let selection = Selection { rules: Some(tree), ..Selection::default() };
+    assert!(Catalog::new(Env::new(&font, &data, None).unwrap()).select(&selection).unwrap().is_empty(), "no set given: no invalid keys");
+    let bad: HashSet<String> = ["C".to_string()].into_iter().collect();
+    let env = Env::new(&font, &data, None).unwrap().with_invalid_keys(&bad);
+    assert_eq!(Catalog::new(env).select(&selection).unwrap(), vec!["C".to_string()]);
+}
+
 /// Has Components, Contains Component, Has Anchors, Has Corners and Is Auto-Aligned read the
 /// layer of the shown master (`smartFilter.rule.hasComponents` and the four after it).
 #[test]

@@ -36,8 +36,8 @@ const GLYPHS: &[TargetKind] = &[TargetKind::Glyphs];
 const COLOR_NAMES: [&str; 12] =
     ["red", "orange", "brown", "yellow", "lightgreen", "darkgreen", "cyan", "blue", "purple", "pink", "lightgray", "darkgray"];
 
-/// The six formats of Copy Glyph Names.
-const COPY_FORMATS: [&str; 6] = ["spaceSeparated", "onePerLine", "commaSeparated", "slashed", "pythonList", "unicodes"];
+/// The formats of Copy Glyph Names.
+const COPY_FORMATS: [&str; 7] = ["spaceSeparated", "onePerLine", "commaSeparated", "slashed", "pythonList", "unicodes", "productionNames"];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Glyph",
             [],
             None,
-            "{glyph: name, newName: string, updateInfo?: bool (default true)} renames a glyph and every reference the font holds by name: components, metrics keys, kerning pairs, groups and the glyphOrder parameter. With updateInfo, a production, alternative or code-point name becomes the glyph data's nice name unless the font uses custom naming, and when the base name (before the first dot) changes, the Unicode values become the glyph data's for the new name; a name the glyph data does not know keeps them. The glyph then moves to the place the default sort order gives it. Refused when the name is taken, breaks the naming rules, or a locked glyph uses the glyph as a component → {glyph: the new name, unicodes: [hex], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{glyph: name, newName: string, updateInfo?: bool (default true), dryRun?: bool (default false)} renames a glyph and every reference the font holds by name: components, metrics keys, kerning pairs, groups and the glyphOrder parameter. With updateInfo, a production, alternative or code-point name becomes the glyph data's nice name unless the font uses custom naming, and when the base name (before the first dot) changes, the Unicode values become the glyph data's for the new name; a name the glyph data does not know keeps them. The glyph then moves to the place the default sort order gives it. Refused when the name is taken, breaks the naming rules, or a locked glyph uses the glyph as a component. With dryRun the font stays as it is, and the reply is the one the real rename gives, so a dialog can list the uses the rename would update and those it leaves (`updated`, `stillUsed`) first → {glyph: the new name, unicodes: [hex], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             rename
         ),
@@ -205,7 +205,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy Glyph Names",
             [],
             None,
-            "{glyphs?: [names] (default: every glyph), format: \"spaceSeparated\" | \"onePerLine\" | \"commaSeparated\" | \"slashed\" | \"pythonList\" | \"unicodes\"} the glyphs' names, in glyph order, as clipboard text: spaceSeparated `a b ` and commaSeparated `a, b, ` put the separator after every name; onePerLine one name a line; slashed `/a/b`; pythonList `\"a\",` a line each; unicodes one line per glyph with its code points as hex (at least four digits, several joined by `, `), or `- # name` for a glyph without one → {text}",
+            "{glyphs?: [names] (default: every glyph), format: \"spaceSeparated\" | \"onePerLine\" | \"commaSeparated\" | \"slashed\" | \"pythonList\" | \"unicodes\" | \"productionNames\"} the glyphs' names, in glyph order, as clipboard text: spaceSeparated `a b ` and commaSeparated `a, b, ` put the separator after every name; onePerLine one name a line; slashed `/a/b`; pythonList `\"a\",` a line each; unicodes one line per glyph with its code points as hex (at least four digits, several joined by `, `), or `- # name` for a glyph without one; productionNames the names the glyphs export under (as glyph.setProductionName and glyphData.productionName give them) separated like spaceSeparated → {text}",
             has_doc,
             copy_glyph_names
         )
@@ -386,6 +386,7 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
     let old = p.str("glyph")?;
     let typed = p.str("newName")?.trim();
     let update = p.bool_or("updateInfo", true)?;
+    let dry_run = p.bool_or("dryRun", false)?;
     let data = s.glyph_data()?;
     let font = s.font()?;
     let glyph = font.glyph(old).ok_or_else(|| p.bad(format!("there is no glyph `{old}`")))?;
@@ -400,6 +401,13 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
     let codes = if update { renamed_unicodes(&data, old, &new, &glyph.unicodes) } else { glyph.unicodes.clone() };
     let pairs = vec![(old.to_string(), new.clone())];
     let by_name = HashMap::from([(new.clone(), codes)]);
+    if dry_run {
+        let mut copy = font.clone();
+        let report = apply_renames(&mut copy, &data, &pairs, &by_name)?;
+        let (_, updated, still_used) = report_json(&report);
+        let unicodes: Vec<String> = copy.glyph(&new).map(|g| g.unicodes.iter().map(|c| hex(*c)).collect()).unwrap_or_default();
+        return Ok(json!({ "glyph": new, "unicodes": unicodes, "updated": updated, "stillUsed": still_used }));
+    }
     let report = s.edit("Rename Glyph", |font| apply_renames(font, &data, &pairs, &by_name))?;
     let (_, updated, still_used) = report_json(&report);
     let unicodes: Vec<String> = s.font()?.glyph(&new).map(|g| g.unicodes.iter().map(|c| hex(*c)).collect()).unwrap_or_default();
@@ -894,6 +902,7 @@ fn copy_glyph_names(s: &mut Session, v: &Value) -> Result<Value> {
     if !COPY_FORMATS.contains(&format) {
         return Err(p.bad(format!("`format` must be one of {}, got \"{format}\"", COPY_FORMATS.join(", "))));
     }
+    let data = if format == "productionNames" { Some(s.glyph_data()?) } else { None };
     let font = s.font()?;
     let names = targets_in_order(&p, font)?;
     let text = match format {
@@ -902,6 +911,16 @@ fn copy_glyph_names(s: &mut Session, v: &Value) -> Result<Value> {
         "onePerLine" => names.join("\n"),
         "slashed" => names.iter().map(|n| format!("/{n}")).collect::<String>(),
         "pythonList" => names.iter().map(|n| format!("\"{n}\",")).collect::<Vec<_>>().join("\n"),
+        "productionNames" => {
+            let keep = keeps_alternates(font);
+            names
+                .iter()
+                .map(|n| match (&data, font.glyph(n)) {
+                    (Some(data), Some(g)) => format!("{} ", glyph_props(g, data, keep).production_name.value.unwrap_or_else(|| n.clone())),
+                    _ => format!("{n} "),
+                })
+                .collect::<String>()
+        }
         _ => names
             .iter()
             .map(|n| match font.glyph(n).map(|g| g.unicodes.as_slice()) {

@@ -528,7 +528,7 @@ label = "Rename Glyph"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, newName: string, updateInfo?: bool}"
+params = "{glyph: name, newName: string, updateInfo?: bool, dryRun?: bool}"
 area = "font-view"
 milestone = "M4"
 summary = "Changes a glyph's name (click the name under a cell, in the Name column, or in the inspector). When the base name before the first dot changes, the database-derived properties (Unicode values, category and so on) are re-resolved; when only the dot suffix changes they are left alone. Fails if the new name is already taken."
@@ -540,6 +540,7 @@ guesses = [
   "Rename updates the font's references by name: components (also in backgrounds), kerning pairs, UFO groups, the glyphOrder parameter of the font and its instances, and metrics keys of the glyph and its layers. Feature code, kerning contexts, other custom parameters, hints and display strings are not rewritten; the result lists where the old name is still used. From version 4 the reference asks in a dialog which uses of a renamed glyph to update (4.0 release notes, build 3854); what that dialog offers is not documented. Settled by observation (05 question 9).",
   "A typed production, alternative or code-point name becomes the nice name (as for a new glyph), unless the font uses custom naming. Settled by observation.",
   "A name that breaks the naming rules is refused, as Find and Replace refuses one. Settled by observing whether the reference accepts an illegal name typed in Font View.",
+  "dryRun gives the reply of the real rename (the new name, the Unicode values, `updated` and `stillUsed`) and leaves the font and the undo history as they are, so a rename dialog can list the uses first; what the reference's dialog offers to choose from is not documented, so the command updates every use it can and does not take a subset.",
   "When a locked glyph uses the renamed glyph as a component, the rename is refused, because a locked glyph refuses changes to its layers. Settled by observation.",
 ]
 observe = [
@@ -802,16 +803,17 @@ label = "Copy Glyph Names"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyphs?: [names], format: \"spaceSeparated\" | \"onePerLine\" | \"commaSeparated\" | \"slashed\" | \"pythonList\" | \"unicodes\"}"
+params = "{glyphs?: [names], format: \"spaceSeparated\" | \"onePerLine\" | \"commaSeparated\" | \"slashed\" | \"pythonList\" | \"unicodes\" | \"productionNames\"}"
 area = "font-view"
 milestone = "M4"
-summary = "Writes the names (or code points) of the selected glyphs to the clipboard in one of six text formats. Reached from the Copy Glyph Names submenu of the glyph context menu; headless it returns the text."
+summary = "Writes the names (or code points) of the selected glyphs to the clipboard in one of seven text formats. Reached from the Copy Glyph Names submenu of the glyph context menu; headless it returns the text."
 ref = "Font View › Names & Unicode › Copy Glyph Names"
 status = "handbook"
-notes = "The submenu has a seventh entry for production names (release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html and updates.glyphsapp.com/Glyphs3.4-3434.html): version 3, build 3330; 4.0, build 3826)."
+notes = "The submenu has a seventh entry for production names, `productionNames` here (release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html and updates.glyphsapp.com/Glyphs3.4-3434.html): version 3, build 3330; 4.0, build 3826)."
 guesses = [
   "Names come in glyph order (the order Font View shows), not in the order they were selected. Settled by observation.",
   "One per Line and Python List put no line break after the last line; code points are written in uppercase hex. Settled by pasting the reference's output into a text editor.",
+  "Production Names is laid out like Space Separated (each name followed by one space) and gives each glyph the name it exports under, as glyphData.productionName reports it. The release notes do not give the layout; pasting the reference's output would settle it.",
 ]
 observe = [
   "Select B, then A with Cmd held, copy the names with Space Separated and paste: note the order.",
@@ -2974,6 +2976,15 @@ summary = "Unicodes: one line per glyph holding its code points as hexadecimal, 
 ref = "Font View › Names & Unicode › Copy Glyph Names"
 status = "handbook"
 
+[[behavior]]
+id = "copyGlyphNames.productionNames"
+area = "font-view"
+milestone = "M4"
+summary = "Production Names: the names the glyphs export under (the glyph's own production name, else the glyph data's, else one built from the suffix and ligature rules, else the glyph name), in the layout of Space Separated."
+ref = "Font View › Names & Unicode › Copy Glyph Names; release notes of builds 3330 and 3826"
+status = "inferred"
+notes = "Tested in crates/engine/tests/engine/glyph_info.rs (copy_glyph_names_in_every_format)."
+
 # ── Selection and batch processing ──
 
 [[behavior]]
@@ -3637,6 +3648,36 @@ guesses = [
 ]
 observe = [
   "Give one glyph a key to a missing glyph and another a stale key in the second master only, then filter Metrics Keys Out of Sync: note which are listed.",
+]
+
+[[behavior]]
+id = "smartFilter.rule.metricsKeysInvalid"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Rule Metrics Keys Invalid is true when a metrics key of the glyph names a glyph the font does not have or cannot be read or evaluated."
+ref = "Font View › Filtering Font View › Smart Filters; release notes (build 3315)"
+status = "inferred"
+notes = "Evaluated by crates/glyphquery (property `metricsKeysInvalid`, attribute of the same name) from the set its caller computes with crates/spacing, which glyphquery does not depend on: the glyphs with an unlinked or error finding of the metrics scan on any layer. fontView.queryGlyphs computes it from the same scan as Metrics Keys Out of Sync; the two rules never both hold for one key. The 3.4 release notes (updates.glyphsapp.com/Glyphs3.4-3434.html) name the filter and say nothing more."
+guesses = [
+  "A key counts as invalid when it names a missing glyph or fails to evaluate (a bad formula, a reference loop); the reference's exact list of invalid cases, and whether a key on one layer only counts, is not documented.",
+]
+observe = [
+  "Give one glyph a key to a missing glyph and another a key with a syntax error, then filter Metrics Keys Invalid: note which are listed.",
+]
+
+[[behavior]]
+id = "smartFilter.rule.hasBackgroundImage"
+area = "font-view"
+milestone = "M4"
+summary = "Rule Has Background Image is true when the glyph has a placed image."
+ref = "Font View › Filtering Font View › Smart Filters; release notes (build 3328)"
+status = "inferred"
+notes = "Evaluated by crates/glyphquery (property `hasBackgroundImage`, attribute of the same name). The rule reads the layer image and the image of a layer's background."
+guesses = [
+  "The image may be on any layer of the glyph, not only the shown master's, and a layer's background image counts. The release notes name the rule only; a glyph with an image on a non-master layer would settle it.",
+]
+observe = [
+  "Place an image on the second master's layer only and filter Has Background Image with the first master shown: note whether the glyph is listed.",
 ]
 
 [[behavior]]

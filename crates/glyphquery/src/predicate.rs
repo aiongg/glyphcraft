@@ -184,6 +184,11 @@ pub enum Attr {
     HasMetricsKeys,
     /// The glyph is in the environment's out-of-sync set (`Env::with_out_of_sync`).
     MetricsKeysOutOfSync,
+    /// The glyph is in the environment's invalid-keys set (`Env::with_invalid_keys`): a key names
+    /// a missing glyph or cannot be evaluated.
+    MetricsKeysInvalid,
+    /// Any layer of the glyph, or its background, has a placed image.
+    HasBackgroundImage,
     /// The glyph is not in the environment's incompatible set (`Env::with_incompatible`).
     MasterCompatible,
     /// Any of the glyph's kerning groups is set.
@@ -344,6 +349,8 @@ const PATHS: &[(&str, Attr)] = &[
     ("hasCustomGlyphInfo", Attr::HasCustomGlyphInfo),
     ("hasMetricsKeys", Attr::HasMetricsKeys),
     ("metricsKeysOutOfSync", Attr::MetricsKeysOutOfSync),
+    ("metricsKeysInvalid", Attr::MetricsKeysInvalid),
+    ("hasBackgroundImage", Attr::HasBackgroundImage),
     ("masterCompatible", Attr::MasterCompatible),
     ("hasKerningGroups", Attr::HasKerningGroups),
     ("isAligned", Attr::Flag(Flag::IsAligned)),
@@ -452,6 +459,8 @@ impl Attr {
             | Attr::HasCustomGlyphInfo
             | Attr::HasMetricsKeys
             | Attr::MetricsKeysOutOfSync
+            | Attr::MetricsKeysInvalid
+            | Attr::HasBackgroundImage
             | Attr::MasterCompatible
             | Attr::HasKerningGroups
             | Attr::Flag(_)
@@ -806,6 +815,10 @@ impl Test {
             Attr::HasCustomGlyphInfo => Val::Bool(s.props(env).has_custom_info),
             Attr::HasMetricsKeys => Val::Bool(!g.info.metrics_keys.is_empty() || g.layers.iter().any(|l| !l.info.metrics_keys.is_empty())),
             Attr::MetricsKeysOutOfSync => Val::Bool(env.is_out_of_sync(&g.name)),
+            Attr::MetricsKeysInvalid => Val::Bool(env.is_invalid_keys(&g.name)),
+            Attr::HasBackgroundImage => {
+                Val::Bool(g.layers.iter().any(|l| l.info.image.is_some() || l.info.background.as_ref().is_some_and(|b| b.image.is_some())))
+            }
             Attr::MasterCompatible => Val::Bool(!env.is_incompatible(&g.name)),
             Attr::HasKerningGroups => Val::Bool(!g.kern_groups.is_empty()),
             Attr::Flag(f) => Val::Bool(flag(*f, g, env.font)),

@@ -785,7 +785,10 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
     and, from build 3837, a system-wide one are read. The window reads `GlyphData*.xml` and
     `Groups*.plist` in the `Info` folder of its settings folder at launch
     (`Session::load_user_info`, `glyphData.customFile`). GlyphCraft has no system-wide folder.
-25. **Features of the release notes without a row.** The detail view between grid and list
+25. **Features of the release notes without a row.** *Built headless:* the rules Metrics Keys Invalid and
+    Has Background Image (`smartFilter.rule.metricsKeysInvalid`, `smartFilter.rule.hasBackgroundImage`),
+    the seventh Copy Glyph Names format (`productionNames`) and `glyph.rename {dryRun}` for the
+    dialog about uses of a renamed glyph; the rest below is still open. The detail view between grid and list
     (build 3831), the note as a tooltip (3835), the Unicode information popover (3841), the option
     that hides sidebar counts (3852), CJK blocks in the sidebar (3845), the smart filter rules
     Metrics Keys Invalid (3315) and Has Background Image (3328), single characters in a list filter
