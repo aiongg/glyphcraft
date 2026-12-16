@@ -426,6 +426,42 @@ pub fn instances_beyond_masters(font: &Font, instances: &[usize]) -> Vec<Vec<usi
         .collect()
 }
 
+/// The instances among `instances` that a static export leaves out under the font's Ignore out
+/// of bounds instances parameter: those beyond the masters ([`instances_beyond_masters`]), each
+/// with the reason, naming the axes. Empty while the parameter is off and for a font with fewer
+/// than two masters, whose single location spans nothing.
+pub fn out_of_bounds(font: &Font, instances: &[usize]) -> Vec<(usize, String)> {
+    if font.masters.len() < 2 || !crate::params::ignores_out_of_bounds(font) {
+        return Vec::new();
+    }
+    instances
+        .iter()
+        .zip(instances_beyond_masters(font, instances))
+        .filter(|(_, beyond)| !beyond.is_empty())
+        .map(|(&i, beyond)| {
+            let tags: Vec<&str> = beyond.iter().filter_map(|&k| font.axes.get(k)).map(|a| a.tag.as_str()).collect();
+            (i, format!("it lies beyond the masters on {}, and Ignore out of bounds instances is on", tags.join(", ")))
+        })
+        .collect()
+}
+
+/// `indices` without the instances [`out_of_bounds`] names, and one warning for each left out.
+pub fn without_out_of_bounds(font: &Font, indices: Vec<usize>) -> (Vec<usize>, Vec<String>) {
+    let dropped = out_of_bounds(font, &indices);
+    if dropped.is_empty() {
+        return (indices, Vec::new());
+    }
+    let kept = indices.into_iter().filter(|i| !dropped.iter().any(|(d, _)| d == i)).collect();
+    let warnings = dropped
+        .iter()
+        .map(|(i, why)| {
+            let name = font.instances.get(*i).map_or("", |inst| inst.name.as_str());
+            format!("instance `{name}` is not exported: {why}")
+        })
+        .collect();
+    (kept, warnings)
+}
+
 /// An internal location for horizontal values and, with InterpolationWeightY, another for
 /// vertical ones.
 #[derive(Clone, Debug)]
@@ -1591,6 +1627,17 @@ mod tests {
         assert!(notes.iter().any(|n| n.contains("`I1000`") && n.contains("extrapolated")), "{notes:?}");
         let refused = instance_font(&font, 1, &InterpOptions { extrapolate: false, ..InterpOptions::default() });
         assert!(matches!(refused, Err(InterpError::OutsideDesignspace { .. })), "{refused:?}");
+    }
+
+    #[test]
+    fn ignore_out_of_bounds_instances_leaves_out_only_those_beyond_the_masters() {
+        let mut font = two(&[400.0, 1000.0], Vec::new());
+        assert_eq!(without_out_of_bounds(&font, vec![0, 1]), (vec![0, 1], Vec::new()), "the parameter is off");
+        Arc::make_mut(&mut font.info).params.set(crate::params::IGNORE_OUT_OF_BOUNDS, Value::Bool(true));
+        let (kept, warnings) = without_out_of_bounds(&font, vec![0, 1]);
+        assert_eq!(kept, vec![0]);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("`I1000`") && warnings[0].contains("wght"), "{warnings:?}");
     }
 
     #[test]

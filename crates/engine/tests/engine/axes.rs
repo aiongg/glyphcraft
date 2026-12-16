@@ -369,6 +369,47 @@ fn font_instance_placement_names_the_axes_an_export_extrapolates_on() {
     refused(&mut s, "font.instance.setAxisLocation", json!({"instances": [0], "location": "wght"}), "object of tags or a list");
 }
 
+/// Ignore out of bounds instances: an instance beyond the masters (Ultra, 1000 on wght) is left
+/// out of the static export with a reason; one inside (Medium) is built, and a named one is built.
+#[test]
+fn ignore_out_of_bounds_instances_leaves_extrapolated_instances_out_of_the_export() {
+    let mut s = two_axes();
+    s.edit("ultra", |font| {
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Ultra".into(), location: vec![1000.0, 100.0], ..Default::default() });
+        Ok(())
+    })
+    .unwrap();
+    let plan = |s: &mut Session, request: Value| -> (Vec<String>, Vec<Value>) {
+        let out = run(s, "font.compilePlan", request);
+        let built = out["outputs"].as_array().unwrap().iter().map(|o| o["instance"].as_str().unwrap().to_string()).collect();
+        (built, out["skipped"].as_array().unwrap().clone())
+    };
+    let every = json!({"formats": ["ttf"], "sections": ["outputs"]});
+    let (built, skipped) = plan(&mut s, every.clone());
+    assert_eq!(built, ["Medium", "Ultra"], "off: Ultra is extrapolated and built");
+    assert!(skipped.is_empty(), "{skipped:?}");
+
+    s.edit("ignore", |font| {
+        Arc::make_mut(&mut font.info).params.set(glyphcraft_interp::params::IGNORE_OUT_OF_BOUNDS, glyphcraft_model::plist::Value::Bool(true));
+        Ok(())
+    })
+    .unwrap();
+    let (built, skipped) = plan(&mut s, every);
+    assert_eq!(built, ["Medium"]);
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert_eq!(skipped[0]["instance"], "Ultra");
+    let reason = skipped[0]["reason"].as_str().unwrap();
+    assert!(reason.contains("wght") && reason.contains("Ignore out of bounds instances"), "{reason}");
+    let (built, _) = plan(&mut s, json!({"formats": ["ttf"], "sections": ["outputs"], "instances": ["Ultra"]}));
+    assert_eq!(built, ["Ultra"], "a named instance is built");
+
+    let out = run(&mut s, "file.generateInstances", json!({}));
+    let made: Vec<&str> = out["documents"].as_array().unwrap().iter().map(|d| d["instance"].as_str().unwrap()).collect();
+    assert_eq!(made, ["Medium"]);
+    let w = warnings(&out);
+    assert!(w.len() == 1 && w[0].contains("`Ultra`"), "{out}");
+}
+
 /// Two axes with one tag, as a file can hold them: Weight and Weight Too, both `wght`; masters
 /// at 400/10 and 700/90, an instance at 550/50.
 fn shared_tag() -> Session {

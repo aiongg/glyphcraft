@@ -218,9 +218,10 @@ fn settings(font: &Font, out: &mut Vec<Problem>) {
     }
 }
 
-/// The exported instances beyond the masters.
+/// The exported instances beyond the masters. Under Ignore out of bounds instances the export
+/// leaves every such instance out ([`crate::instance::out_of_bounds`]), so none is extrapolated.
 fn extrapolated(font: &Font, out: &mut Vec<Problem>) {
-    if font.masters.len() < 2 {
+    if font.masters.len() < 2 || crate::params::ignores_out_of_bounds(font) {
         return;
     }
     let exported: Vec<usize> = font.instances.iter().enumerate().take(MAX_INSTANCES).filter(|(_, i)| i.exports).map(|(i, _)| i).collect();
@@ -283,6 +284,9 @@ mod tests {
         assert_eq!(codes(&f), [UNKNOWN_DISABLED_MASTER, MASTER_NOT_EXPORTED, INSTANCE_EXTRAPOLATED], "{found:?}");
         assert_eq!((found[1].masters.as_slice(), found[2].instances.as_slice()), ([2].as_slice(), [0].as_slice()));
         assert!(found.iter().all(|p| CODES.contains(&p.code) && p.message.ends_with('.')), "{found:?}");
+
+        Arc::make_mut(&mut f.info).params.set(params::IGNORE_OUT_OF_BOUNDS, glyphcraft_model::plist::Value::Bool(true));
+        assert_eq!(codes(&f), [UNKNOWN_DISABLED_MASTER, MASTER_NOT_EXPORTED], "the export leaves Ultra out, so nothing is extrapolated");
     }
 
     /// A designspace that cannot be built is one problem, beside what can still be told.
