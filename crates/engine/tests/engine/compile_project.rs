@@ -749,3 +749,60 @@ fn the_menu_name_db_is_read_by_the_expanded_postscript_name() {
     assert_eq!((win(&n, 1), win(&n, 6)), (Some("Found"), Some(name.as_str())), "{r}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// makeotf 5.0.1 works these out itself: the vendor id (`UKWN` unless the notice names Adobe),
+/// the unique ID from it, the Panose weight and proportion from the classes, `xAvgCharWidth` as
+/// the whole-number mean of the advances above 0, the strikeout position at 60 % of the measured
+/// x-height, and `fsType` 4.
+#[test]
+fn a_project_compile_works_out_vendor_unique_id_panose_width_strikeout_and_fs_type() {
+    let bytes = build_metrics("computed", "languagesystem DFLT dflt;\n");
+    let font = FontRef::new(&bytes).unwrap();
+    let os2 = font.os2().unwrap();
+    assert_eq!(os2.ach_vend_id().to_be_bytes(), *b"UKWN");
+    assert_eq!(win(&names(&bytes), 3), Some("1.000;UKWN;Synth-Light"));
+    // Weight class 300 gives 4; width class 5 on a proportional font gives 0.
+    assert_eq!(os2.panose_10(), [4, 0, 4, 0, 0, 0, 0, 0, 0, 0]);
+    // 4030 over the 8 glyphs with an advance, 503.75 cut to 503 (the ordinary compile rounds it).
+    assert_eq!(os2.x_avg_char_width(), 503);
+    assert_eq!(os2.y_strikeout_position(), 300);
+    assert_eq!(i32::from(os2.y_strikeout_size()), i32::from(font.post().unwrap().underline_thickness().to_i16()));
+    assert_eq!(os2.fs_type(), 4);
+}
+
+#[test]
+fn the_feature_code_sets_the_vendor_id_the_unique_id_carries() {
+    let bytes = build_metrics("vendor", "languagesystem DFLT dflt;\ntable OS/2 { Vendor \"ABCD\"; FSType 8; Panose 2 0 6 0 0 0 0 0 0 0; } OS/2;\n");
+    let font = FontRef::new(&bytes).unwrap();
+    let os2 = font.os2().unwrap();
+    assert_eq!(os2.ach_vend_id().to_be_bytes(), *b"ABCD");
+    assert_eq!(win(&names(&bytes), 3), Some("1.000;ABCD;Synth-Light"));
+    assert_eq!(os2.fs_type(), 8);
+    assert_eq!(os2.panose_10(), [2, 0, 6, 0, 0, 0, 0, 0, 0, 0]);
+}
+
+/// The glyph class of each glyph, by name, as the `GDEF` table gives it.
+fn glyph_classes(bytes: &[u8]) -> BTreeMap<String, u16> {
+    let font = FontRef::new(bytes).unwrap();
+    let classes = font.gdef().unwrap().glyph_class_def().unwrap().unwrap();
+    font.glyph_names().iter().map(|(gid, name)| (name.to_string(), classes.get(gid))).filter(|(_, c)| *c != 0).collect()
+}
+
+/// makeotf makes its own `GDEF` glyph classes when the code has a mark class or a lookup flag
+/// other than right-to-left: marks, bases of mark-to-base, ligatures and their components.
+#[test]
+fn a_project_compile_makes_the_glyph_classes_of_marks_ligatures_and_components() {
+    let attach = "languagesystem DFLT dflt;\nmarkClass acutecomb <anchor 0 600> @TOP;\n\
+                  feature mark { pos base O <anchor 350 700> mark @TOP; } mark;\n\
+                  feature liga { sub d o by bar; } liga;\n";
+    let classes = glyph_classes(&build_metrics("gdef-marks", attach));
+    assert_eq!(
+        classes,
+        BTreeMap::from([("acutecomb".to_string(), 3), ("O".to_string(), 1), ("bar".to_string(), 2), ("d".to_string(), 4), ("o".to_string(), 4),])
+    );
+    let flagged = "languagesystem DFLT dflt;\nfeature liga { lookupflag IgnoreMarks; sub d o by bar; } liga;\n";
+    let classes = glyph_classes(&build_metrics("gdef-flag", flagged));
+    assert_eq!(classes, BTreeMap::from([("bar".to_string(), 2), ("d".to_string(), 4), ("o".to_string(), 4)]));
+    let plain = build_metrics("gdef-none", "languagesystem DFLT dflt;\nfeature liga { sub d o by bar; } liga;\n");
+    assert!(FontRef::new(&plain).unwrap().gdef().is_err(), "no mark class and no flag: no GDEF");
+}
