@@ -163,11 +163,15 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
   times a side factor. Vertical edges move by `horizontal`, horizontal edges by `vertical`, and equal
   values give the usual parallel curve. Outward is away from the filled side, read from nesting.
 - Corners stay sharp: the offset lines meet in a mitre, bevelled beyond 4 times the offset.
-- Exact mode (the default): curves are offset as cubics within 0.25 units of the true offset, split
+- Exact mode (the default): curves are offset as cubics within 0.1 units of the true offset, split
   where needed. The outline is united with the stroke of its own paths (positive) or reduced by it
   (negative), so overlaps, loops and stems thinner than the offset resolve. A curve that turns
   tighter than the offset is also stroked stretch by stretch, so no part of its stroke cancels
-  another. Opposite signs run as two passes, horizontal first. Quadratic curves come out cubic.
+  another. Opposite signs run as two passes, horizontal first.
+- A layer drawn with quadratic curves (a quadratic segment among its paths, or no curve in a font
+  drawn with quadratic curves) gets quadratic curves back: every mode, Make Stroke and its caps
+  included, builds cubics, and the result's cubics are rewritten as quadratic splines within 0.25
+  units, new off-curve points on the grid.
 - An open path without Make Stroke moves to the right of its direction.
 - Make Stroke: each side reaches `2 · (1 − position)` (left) and `2 · position` (right) times the
   distances, so position 50 gives a stroke twice the distance wide. Overlaps are removed.

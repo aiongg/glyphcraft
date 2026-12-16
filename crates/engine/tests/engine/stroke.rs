@@ -189,6 +189,27 @@ fn expand_outline_replaces_a_stroke_by_its_outline() {
     assert_eq!(skipped, ["A", "B"]);
 }
 
+/// A quadratic layer keeps its curve type: the expanded outline, round caps included, is made
+/// of quadratic splines, within half a unit of the stroke the composite draws.
+#[test]
+fn expand_outline_keeps_a_quadratic_layer_quadratic() {
+    let mut s = Session::with_document();
+    let arc = json!([{"x": 0, "y": 0}, {"x": 100, "y": 150, "type": "offcurve"}, {"x": 200, "y": 0, "type": "qcurve"}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": arc}));
+    run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "width": 20, "capStart": "round", "capEnd": "round"}));
+    let drawn = outline(&s, "A");
+    let perimeter: f64 = drawn.iter().map(|p| p.perimeter(0.1)).sum();
+    run(&mut s, "path.expandOutline", json!({"glyph": "A"}));
+    let l = layer(&s, "A", "m01");
+    let paths: Vec<&Path> = l.shapes.iter().filter_map(|sh| if let Shape::Path(p) = sh { Some(p) } else { None }).collect();
+    assert!(!paths.is_empty());
+    let kinds: Vec<NodeKind> = paths.iter().flat_map(|p| p.nodes.iter().map(|n| n.kind)).collect();
+    assert!(!kinds.contains(&NodeKind::Curve), "{kinds:?}");
+    assert!(kinds.contains(&NodeKind::QCurve), "{kinds:?}");
+    let expanded: f64 = paths.iter().map(|p| p.to_bez().unwrap().area()).sum();
+    assert!((expanded - area(&drawn)).abs() <= 0.5 * perimeter, "{expanded} against {}", area(&drawn));
+}
+
 /// Glyph `I`: a stroked square (path 0), a component and a stem (path 1, shape 2). A stem hint
 /// and a corner component sit on the stem, another stem hint and a corner component on the stroked square.
 fn hinted() -> Session {

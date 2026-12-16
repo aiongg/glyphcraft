@@ -143,11 +143,13 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
     };
     let masters = master_data(font);
     let step = grid(font);
+    let font_quadratic = font.draws_quadratic();
     let out = s.edit(f.label(), |font| {
         each_layer(font, &scope, f.id(), |_, layer| {
             let data = masters.get(&layer.master);
             let cx = Context {
                 grid: step,
+                quadratic: glyphcraft_model::curve_type::quadratic_curves(&layer.shapes).unwrap_or(font_quadratic),
                 vertical_stems: data.map(|d| d.vertical.as_slice()).unwrap_or_default(),
                 horizontal_stems: data.map(|d| d.horizontal.as_slice()).unwrap_or_default(),
                 metrics: data.map(|d| d.metrics).unwrap_or_default(),

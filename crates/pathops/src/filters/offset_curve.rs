@@ -23,6 +23,10 @@
 //! The pen, the curve fitting, the mitre, the arcs of round caps and the axis-aligned cut come
 //! from [`crate::stroker`], which path strokes share. Beyond [`MITER_LIMIT`] a corner is
 //! bevelled, or with Keep Compatible the mitre is shortened.
+//!
+//! Everything is built as cubics. On a quadratic layer (a quadratic segment in the contours, or
+//! [`Context::quadratic`]) the filter rewrites the cubics of the result as quadratic splines
+//! within [`crate::QUADRATIC_TOLERANCE`].
 
 use glyphcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
 
@@ -35,7 +39,10 @@ use crate::stroker::{
     Bez, CapShape, Fit, JOIN_EPSILON, MITER_LIMIT, cap_edge, cut_normal, fit, intersect, miter_tip, offset_dir, offset_piece, reach, tangent, to_cut,
     unit,
 };
-use crate::{BoolOp, MAX_NODES, OpenPaths, OverlapOptions, PathOpError, SMOOTH_MAX_DEGREES, boolean, remove_overlap};
+use crate::{
+    BoolOp, MAX_NODES, OpenPaths, OverlapOptions, PathOpError, QUADRATIC_TOLERANCE, SMOOTH_MAX_DEGREES, boolean, contours_quadratic, make_quadratic,
+    remove_overlap,
+};
 
 /// Largest distance, in units, either way.
 pub const MAX_OFFSET: f64 = 10_000.0;
@@ -153,7 +160,13 @@ impl Filter for OffsetCurve {
             compatible: args.flag("keepCompatible"),
             cap: CapStyle::from_word(args.word("capStyle")),
         };
-        offset_curve(contours, &options, cx.grid)
+        let out = offset_curve(contours, &options, cx.grid)?;
+        // The offsets, joins and caps are built as cubics; a quadratic layer gets them back as
+        // quadratic splines.
+        if cx.quadratic || contours_quadratic(contours) == Some(true) {
+            return make_quadratic(out, QUADRATIC_TOLERANCE, cx.grid);
+        }
+        Ok(out)
     }
 
     /// `horizontal; vertical; makestroke; position`, the position as a fraction or `auto`.
@@ -1158,5 +1171,65 @@ mod tests {
             .filter(|n| n.on_curve())
             .any(|n| (n.point.x + 36.0).abs() < 0.5 && (n.point.y + 77.6).abs() < 1.0);
         assert!(tip, "no mitre tip near (-36, -77.6): {:?}", out.iter().map(on_curve).collect::<Vec<_>>());
+    }
+
+    /// A circle of radius `r` as four quadratic splines of two off-curve points each, the
+    /// off-curve points on the corners of the octagon around it, counter-clockwise.
+    fn quad_circle(r: f64) -> Contour {
+        let at = |degrees: f64, radius: f64| Point::new(radius * degrees.to_radians().cos(), radius * degrees.to_radians().sin());
+        let corner = r / 22.5_f64.to_radians().cos();
+        let mut nodes = Vec::new();
+        for k in 0..4 {
+            let base = 90.0 * f64::from(k);
+            nodes.push(Node { smooth: true, ..Node::new(at(base + 22.5, r), NodeKind::QCurve) });
+            nodes.push(Node::off(at(base + 45.0, corner)));
+            nodes.push(Node::off(at(base + 90.0, corner)));
+        }
+        Contour::new(true, nodes)
+    }
+
+    #[test]
+    fn a_quadratic_layer_gets_quadratic_offsets_strokes_and_caps() {
+        use glyphcraft_geom::Shape as _;
+        let f = OffsetCurve;
+        let cx = Context::default();
+        let ring = [quad_circle(100.0)];
+        let arc = [Contour::new(
+            false,
+            vec![
+                Node::new(Point::new(0.0, 0.0), NodeKind::Line),
+                Node::off(Point::new(50.0, 100.0)),
+                Node::new(Point::new(100.0, 0.0), NodeKind::QCurve),
+            ],
+        )];
+        let stroke = |cap: &'static str| vec![("horizontal", Input::Number(10.0)), ("makeStroke", Input::Bool(true)), ("capStyle", Input::Text(cap))];
+        let mut compatible = stroke("round");
+        compatible.push(("keepCompatible", Input::Bool(true)));
+        let cases: [(&[Contour], Vec<(&str, Input)>, OffsetOptions); 5] = [
+            (&ring, vec![("horizontal", Input::Number(20.0))], options(20.0, 20.0)),
+            (&ring, vec![("horizontal", Input::Number(-15.0))], options(-15.0, -15.0)),
+            (&ring, stroke("flat"), stroked(10.0, CapStyle::Flat)),
+            (&arc, stroke("round"), stroked(10.0, CapStyle::Round)),
+            (&arc, compatible, OffsetOptions { compatible: true, ..stroked(10.0, CapStyle::Round) }),
+        ];
+        for (i, (input, given, o)) in cases.into_iter().enumerate() {
+            let out = f.apply(input, &Args::new(PARAMS, given).unwrap(), &cx).unwrap();
+            let nodes = || out.iter().flat_map(|c| &c.nodes);
+            assert!(nodes().all(|n| n.kind != NodeKind::Curve), "case {i}: a cubic left in {out:?}");
+            assert!(nodes().any(|n| n.kind == NodeKind::QCurve), "case {i}: no quadratic in {out:?}");
+            // The splines stay within half a unit of the cubic result all round.
+            let cubic = offset_curve(input, &o, 0.0).unwrap();
+            let perimeter: f64 = cubic.iter().map(|c| c.to_bez().unwrap().perimeter(0.1)).sum();
+            let (a, b) = (area(&out), area(&cubic));
+            assert!((a - b).abs() <= 0.5 * perimeter, "case {i}: area {a} against {b}");
+        }
+        // A layer of lines only follows the context: round caps come back quadratic.
+        let line = [poly(false, &[(0.0, 0.0), (100.0, 0.0)])];
+        let args = Args::new(PARAMS, stroke("round")).unwrap();
+        let quadratic = Context { quadratic: true, ..Context::default() };
+        let kinds = |cx: &Context| f.apply(&line, &args, cx).unwrap().iter().flat_map(|c| c.nodes.iter().map(|n| n.kind)).collect::<Vec<_>>();
+        assert!(kinds(&cx).contains(&NodeKind::Curve));
+        let q = kinds(&quadratic);
+        assert!(q.contains(&NodeKind::QCurve) && !q.contains(&NodeKind::Curve), "{q:?}");
     }
 }
