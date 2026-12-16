@@ -156,7 +156,7 @@ fn tt_box(s: &mut Session, p: &Params) -> Result<Value> {
         (Some(st), Some(d)) => stem_names_for(font, st, &glyph, d),
         _ => Vec::new(),
     };
-    let stem_menu: Vec<Value> = stem_choices(font, &glyph, &layer_id, &chosen)
+    let stem_menu: Vec<Value> = stem_choices(font, &glyph, res.layer, &chosen)
         .into_iter()
         .map(|(c, checked)| {
             let mut m = choice_json(&Some(c.clone()));
