@@ -595,12 +595,13 @@ pub(crate) struct Extra {
 
 /// The outline stage of a variable compile: given the origin's final glyphs, the outlines to
 /// write and the variation tables. Static compiles have none.
-/// Its last input is the `MVAR` values the feature code's table blocks vary.
+/// Its fourth input is the compiled feature code: the `MVAR` values and the `vmtx` overrides its
+/// table blocks set.
 pub(crate) type VarStage<'a> = &'a mut dyn FnMut(
     &Resolved,
     &[ResolvedGlyph],
     &outline::Settings,
-    &[(Tag, glyphcraft_fea::Metric)],
+    &glyphcraft_fea::Compiled,
     &mut Vec<String>,
 ) -> Result<(Vec<outline::Prepared>, Extra), CompileError>;
 
@@ -685,7 +686,7 @@ pub(crate) fn compile_stages_with(
     };
     let (outlines, mut extra, kern_table) = match var {
         Some(stage) => {
-            let (outlines, extra) = stage(&resolved, &glyphs, &settings, &layout.compiled.metric_variations, &mut warnings)?;
+            let (outlines, extra) = stage(&resolved, &glyphs, &settings, &layout.compiled, &mut warnings)?;
             (outlines, extra, None)
         }
         None => {

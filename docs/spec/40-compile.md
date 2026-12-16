@@ -253,7 +253,12 @@ Only when at least one axis has a range (`compile.variableOnlyTables`).
   vertical phantom points of every source and VVAR. A layer without its own vertical width or
   origin takes its master's typographic ascender and descender, an intermediate layer those of
   the master it belongs to. CFF2 has VORG at the origin and the origin map in VVAR, always with
-  index maps.
+  index maps. The feature code's `table vmtx` block (`fea.table.vmtx`) replaces a glyph's
+  vertical advance or origin: its default goes into `vmtx` (and VORG), its value at each source
+  into the vertical phantom points, and its deltas into VVAR (the advance, and in CFF2 the
+  origin). VORG itself has no deltas. A TrueType glyph without layers of its own in the masters
+  has no phantom point deltas, so a varying origin there reaches no table: VVAR of a TrueType
+  font has no origin map, as in both reference compilers.
 - Higher-order interpolation curves: added sources for the glyphs whose nodes keep them
   (`hoi.appliesToAllExports`, § 9.1 of 10-interpolation.md). Their IUP tolerance is 0, as the
   regions lie close together and errors add up.
