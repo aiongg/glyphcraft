@@ -257,7 +257,8 @@ Each section gives the usage line, behaviour the options alone do not convey, an
   own spelling. `--no-x` is accepted when `--x` is a switch.
 - A cell checks against the section's subcommand. A clause (separated by `;`, `,`, a parenthesis, `or` or
   `and`) that names another subcommand before its first option checks against that one:
-  `compile --subset; subset --flavor`.
+  `compile --subset; subset --flavor`. A word right after a subcommand that is one of its actions stays
+  with that subcommand: `features compile --font` checks `features`, not `compile`.
 - A row is *present* when every option it names is accepted, *missing* when one is not, *unchecked* when it
   names none (a positional argument, a default or a behaviour), and *refused* when the cell starts with
   "refused". The rows of *Deliberately not carried over* count as refused for their reference tool.
@@ -2586,7 +2587,7 @@ of an open document for preview; both use the same compiler.
 Writes the layout tables of a binary font as OpenType feature code: language systems, glyph and mark classes, lookups and the features that reference them. The result is meant to be readable and to compile back to equivalent tables.
 
 ```
-glyphcraft-cli features decompile FONT [--table GSUB|GPOS|GDEF|BASE,...] [--features TAG,...] [--show-extensions] [-o OUT.fea]
+glyphcraft-cli features decompile FONT [--table GSUB|GPOS|GDEF|BASE,...] [--features TAG,...] [--show-extensions] [--names final|source] [--goadb FILE] [--classes auto|inline] [-o OUT.fea]
 ```
 
 Structure of the output: `languagesystem` statements for every script/language pair; glyph class

@@ -93,6 +93,8 @@ impl Accepted {
 #[derive(Debug, Default)]
 struct Listing {
     subcommands: BTreeMap<String, Vec<Accepted>>,
+    /// The actions of each multi-action subcommand (`features compile`).
+    actions: BTreeMap<String, Vec<String>>,
     /// Each subcommand's shared behaviours, in the listing's order.
     behaviours: Vec<(String, BTreeMap<String, bool>)>,
     common: Vec<Accepted>,
@@ -104,14 +106,22 @@ impl Listing {
         let options = |v: &Value| -> Vec<Accepted> { v.as_array().map(|a| a.iter().map(Accepted::from_json).collect()).unwrap_or_default() };
         let subs = v["subcommands"].as_array().ok_or("the subcommand listing has no `subcommands` array")?;
         let mut subcommands = BTreeMap::new();
+        let mut actions = BTreeMap::new();
         let mut behaviours = Vec::new();
         for sub in subs {
             let name = sub["name"].as_str().ok_or("a subcommand in the listing has no name")?;
             subcommands.insert(name.to_owned(), options(&sub["options"]));
+            let names = sub["actions"].as_array().into_iter().flatten().filter_map(|a| a["name"].as_str().map(str::to_owned));
+            actions.insert(name.to_owned(), names.collect());
             let row = sub["behaviours"].as_object().into_iter().flatten();
             behaviours.push((name.to_owned(), row.map(|(k, v)| (k.clone(), v.as_bool().unwrap_or(false))).collect()));
         }
-        Ok(Listing { subcommands, behaviours, common: options(&v["common_options"]), help: options(&v["help_options"]) })
+        Ok(Listing { subcommands, actions, behaviours, common: options(&v["common_options"]), help: options(&v["help_options"]) })
+    }
+
+    /// Whether `word` is an action of subcommand `sub`.
+    fn is_action(&self, sub: &str, word: &str) -> bool {
+        self.actions.get(sub).is_some_and(|a| a.iter().any(|w| w == word))
     }
 
     /// Whether `word` names a subcommand (or `help`).
@@ -316,6 +326,8 @@ fn classify(listing: &Listing, row: &SpecRow) -> Verdict {
     let mut target = section;
     let mut option_seen = false;
     let mut named = false;
+    // The subcommand the previous word named, whose action the next word may be.
+    let mut just_named: Option<&str> = None;
     let mut checked = 0;
     let mut missing: Vec<String> = Vec::new();
     for t in &tokens {
@@ -323,15 +335,24 @@ fn classify(listing: &Listing, row: &SpecRow) -> Verdict {
             Token::Break => {
                 target = section;
                 option_seen = false;
+                just_named = None;
             }
             Token::Word(w) => {
-                if !option_seen && listing.knows(w) {
+                // `features compile --font`: `compile` is an action of `features`, not the
+                // `compile` subcommand.
+                if just_named.is_some_and(|sub| listing.is_action(sub, w)) {
+                    just_named = None;
+                } else if !option_seen && listing.knows(w) {
                     target = w.as_str();
                     named = true;
+                    just_named = Some(w.as_str());
+                } else {
+                    just_named = None;
                 }
             }
             Token::Opt(o) => {
                 option_seen = true;
+                just_named = None;
                 checked += 1;
                 let what = format!("{target} {o}");
                 if !listing.accepts(target, o) && !missing.contains(&what) {
@@ -545,6 +566,7 @@ mod tests {
 |---|---|---|---|
 | other | `-a` | --all (or shrink --zap) |  |
 | other | `-h` | -h / --help / --version |  |
+| other | `-s` | grow shrink --script |  |
 
 ### `help`
 
@@ -569,7 +591,7 @@ mod tests {
                     {"long": "layout", "short": null, "negatable": false},
                     {"long": "features", "short": null, "negatable": false}
                 ]},
-                {"name": "grow", "options": [{"long": "script", "short": null, "negatable": false}, {"long": "all", "short": null, "negatable": true}]},
+                {"name": "grow", "actions": [{"name": "more"}, {"name": "shrink"}], "options": [{"long": "script", "short": null, "negatable": false}, {"long": "all", "short": null, "negatable": true}]},
                 {"name": "tables", "options": []}
             ],
             "common_options": [{"long": "verbose", "short": "v", "negatable": true}, {"long": "version", "short": "V", "negatable": true}],
@@ -597,6 +619,7 @@ mod tests {
             ("--layout features --features X", Verdict::Present),
             ("--all (or shrink --zap)", Verdict::Missing(vec!["shrink --zap".into()])),
             ("-h / --help / --version", Verdict::Present),
+            ("grow shrink --script", Verdict::Present),
             ("help --all", Verdict::Present),
         ];
         assert_eq!(verdicts, expected.into_iter().collect::<Vec<_>>());
