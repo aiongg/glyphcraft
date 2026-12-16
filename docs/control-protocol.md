@@ -225,9 +225,9 @@ against an engine session, so a gesture and the command it stands for give the s
 |---|---|---|
 | `edit.tool.select` | `{tool}` | the state below, and `previous` (the tool before); a gesture in progress is cancelled |
 | `edit.tool.list` | `{}` | `{active, tools: [{id, label, shortcut, group}]}` |
-| `edit.pointer` | `{events: [{kind, x, y, mods?}]}`, at most 10,000, positions in font units of the edited glyph | the state below |
-| `edit.key` | `{key, mods?, shift?, alt?, cmd?, ctrl?, action?, menuShortcuts?}` as `ui.key`; with `menuShortcuts: true` a pressed key no tool takes runs the command whose shortcut it is in the edit view (`shortcuts.resolve` with `place: editView` and the current tool), with the selection's targets | the state, `handled`, and `command`: the command a menu shortcut ran, else `null` |
-| `edit.selection` | `{glyph?, layer?, master?, side?, selection?, clear?, options?}` | the state |
+| `edit.pointer` | `{events: [{kind, x, y, mods?}], view?}`, at most 10,000, positions in font units of the edited glyph | the state below |
+| `edit.key` | `{key, mods?, shift?, alt?, cmd?, ctrl?, action?, menuShortcuts?, view?}` as `ui.key`; with `menuShortcuts: true` a pressed key no tool takes runs the command whose shortcut it is in the edit view (`shortcuts.resolve` with `place: editView` and the current tool), with the selection's targets | the state, `handled`, and `command`: the command a menu shortcut ran, else `null` |
+| `edit.selection` | `{glyph?, layer?, master?, side?, selection?, clear?, options?, view?}` | the state |
 
 `edit.selection` names what is edited: the glyph (the font's first when none was named), its layer (default the
 glyph's layer of the master), the master and `side` (`foreground`, `background`). `selection` replaces the
@@ -248,15 +248,24 @@ components are dropped and `errors` says so; commands run by name (`engine.execu
 a drag on a Tunni line or point act, `boundingBox` makes the selection's knobs take presses. The state reports them
 in `options`.
 
-The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, hoiPicks, errors}` as for
-`ui.pointer`, plus the `target`. A drag is one interaction: one undo step when it ends, and `Escape` or another
+`view` is the canvas camera, kept for later requests: `scale` (screen points per font unit, 1 at the start),
+`origin` (`[x, y]`, where the font origin sits on screen), `size` (`[width, height]` of the canvas in screen points;
+the Zoom tool's rectangle needs it, and without it that zoom does nothing) and `display` (the same switches as
+`options`). The tools measure their hit distance (6 points), snap distance (4 points) and drag threshold (3 points)
+on screen at that scale. A click with the Rotate or Scale tool places the reference point (`options.reference`), as
+the window's Palette does.
+
+The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, hoiPicks, view,
+status, dialog, errors}` as for `ui.pointer`, plus the `target`. `status` is what the window would show in its status
+bar after the request (Lock Outline refusing an edit), else null. `dialog` is a dialog a tool asked for, else null:
+a Primitives click gives `{id: "dialog.primitiveMeasurements", command, params, defaults}`, and the caller runs
+`command` (`path.addRectangle` or `path.addEllipse`) with `params` plus the `width` and `height` it asked for
+(`defaults` are the dialog's opening values). A drag is one interaction: one undo step when it ends, and `Escape` or another
 tool puts the font and the selection back as they were. A command a tool runs without parameters takes the
 selection's targets, as a shortcut does in the window (`Delete` removes the selected points).
 
-The scale is one screen point per font unit, so the hit distance of 6 points and the snap distance of 4 points
-are 6 and 4 font units. Smart-component handles and sizes, PostScript-hint marks (with `showHints`) and interpolation knobs (with the Higher-Order Interpolation tool current) are in the scene as the window has them. A hint mark stands 18 points to the left of the glyph's origin (horizontal hints) or 18 points below the master's descender (vertical hints), so a drag on it starts at that point. Not available
-headless: the parallel outlines Suggest Distance draws, and text mode. The Primitives tool's click asks for a size in a dialog there;
-headless it answers with an error that names `path.addRectangle` and `path.addEllipse`. Code:
+Smart-component handles and sizes, PostScript-hint marks (with `showHints`) and interpolation knobs (with the Higher-Order Interpolation tool current) are in the scene as the window has them. A hint mark stands 18 points to the left of the glyph's origin (horizontal hints) or 18 points below the master's descender (vertical hints), so a drag on it starts at that point. Not available
+headless: the parallel outlines Suggest Distance draws, and text mode. Code:
 `crates/editing/src/driver.rs` (`ToolSession::call`).
 
 ### Window input
