@@ -1,9 +1,10 @@
-//! `layer.display` (H.comp.2): component states, placeholders and the expanded outline of a stroked path.
+//! `layer.display` (H.comp.2, H11.disp.1): component states, placeholders, the expanded outline of a stroked path,
+//! node marks and component fills; `anchor.markCloud`; the selection frame of `selection.describe`.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Alignment, Component, Glyph, Layer, Path, Shape};
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Glyph, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 fn display(s: &mut Session, glyph: &str) -> Value {
@@ -88,4 +89,109 @@ fn layer_display_expands_a_stroked_open_path() {
     assert_ne!(r["outline"], r["source"]);
     assert_ne!(r["outline"], plain["outline"]);
     assert!(r["lines"].as_array().is_some_and(|l| !l.is_empty()));
+}
+
+fn line(x: f64, y: f64) -> Node {
+    Node::new(x, y, NodeKind::Line)
+}
+
+#[test]
+fn layer_display_marks_duplicate_nodes_metric_nodes_and_path_ends() {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        font.glyphs.push(rect_glyph("probe", 100.0));
+        Ok(())
+    })
+    .unwrap();
+    // A line the glyph shows above the baseline, to put a node on.
+    let plain = display(&mut s, "probe");
+    let y = plain["lines"].as_array().unwrap().iter().filter_map(|l| l["y"].as_f64()).find(|y| *y > 0.0).unwrap();
+    s.edit("paths", |font| {
+        let g = font.glyphs.iter_mut().find(|g| g.name == "probe").unwrap();
+        let l = &mut g.layers[0];
+        l.shapes.clear();
+        l.shapes.push(Shape::Path(Path::new(true, vec![line(0.0, 0.0), line(0.0, 0.0), line(100.0, 0.0), line(100.0, y)])));
+        l.shapes.push(Shape::Path(Path::new(false, vec![line(200.0, 10.0), line(300.0, 10.0)])));
+        Ok(())
+    })
+    .unwrap();
+    let r = s.execute("layer.display", &json!({"glyph": "probe", "nodeMarks": true})).unwrap();
+    let m = &r["nodeMarks"];
+    assert_eq!(m["duplicates"], json!([[0, 0]]));
+    let on = m["onMetric"].as_array().unwrap();
+    assert!(on.contains(&json!({"node": [0, 3], "kind": "line"})), "{on:?}");
+    assert_eq!(m["startNodes"][0]["node"], json!([0, 0]));
+    assert_eq!(m["startNodes"][0]["dir"], json!([1.0, 0.0]), "the start skips the duplicate node to find a direction");
+    let ends = m["openEnds"].as_array().unwrap();
+    assert_eq!(ends.len(), 2);
+    assert_eq!(ends[0], json!({"node": [1, 0], "dir": [1.0, 0.0], "start": true}));
+    assert_eq!(ends[1], json!({"node": [1, 1], "dir": [1.0, 0.0], "start": false}));
+    assert_eq!(display(&mut s, "probe")["nodeMarks"], Value::Null, "node marks only on request");
+}
+
+#[test]
+fn layer_display_fills_components_unless_text_mode_or_background() {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        font.glyphs.push(rect_glyph("base", 200.0));
+        let mut host = Glyph::new("host");
+        let mut l = Layer::new("m01", 600.0);
+        l.id = "m01".into();
+        l.shapes.push(Shape::Component(Component::new("base", 0.0, 0.0)));
+        host.layers.push(l);
+        font.glyphs.push(host);
+        Ok(())
+    })
+    .unwrap();
+    let r = display(&mut s, "host");
+    assert_eq!(r["fillComponents"], json!(true));
+    assert_eq!(r["components"][0]["filled"], json!(true));
+    let r = s.execute("layer.display", &json!({"glyph": "host", "textMode": true})).unwrap();
+    assert_eq!(r["fillComponents"], json!(false));
+    assert_eq!(r["components"][0]["filled"], json!(false));
+}
+
+#[test]
+fn mark_cloud_lists_the_marks_that_attach_at_top() {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        let mut mark = Glyph::new("acutecomb");
+        let mut l = Layer::new("m01", 0.0);
+        l.id = "m01".into();
+        l.shapes.push(Shape::Path(Path::rect(50.0, 500.0, 150.0, 600.0)));
+        l.anchors.push(Anchor::new("_top", 100.0, 500.0));
+        mark.layers.push(l);
+        font.glyphs.push(mark);
+        let a = font.glyphs.iter_mut().find(|g| g.name == "a").unwrap();
+        a.layers[0].anchors.push(Anchor::new("top", 250.0, 700.0));
+        Ok(())
+    })
+    .unwrap();
+    let r = s.execute("anchor.markCloud", &json!({"glyph": "a", "anchors": ["top"], "text": [{"glyph": "a"}, {"glyph": "b"}]})).unwrap();
+    let parts = r["parts"].as_array().unwrap();
+    let edited = parts.iter().find(|p| p["item"].is_null()).unwrap();
+    assert_eq!(edited["anchor"], json!("top"));
+    assert_eq!(edited["at"], json!([250.0, 700.0]));
+    assert!(edited["marks"].as_array().unwrap().contains(&json!({"glyph": "acutecomb", "dx": -100.0, "dy": -500.0})), "{edited}");
+    assert!(parts.iter().any(|p| p["item"] == json!(0)), "the other `a` of the text shows the cloud too");
+    assert!(!parts.iter().any(|p| p["item"] == json!(1)), "`b` has no `top` anchor");
+}
+
+#[test]
+fn selection_describe_frame_shows_the_box_for_two_items_with_the_select_tool() {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        font.glyphs.push(rect_glyph("probe", 100.0));
+        Ok(())
+    })
+    .unwrap();
+    let r = s.execute("selection.describe", &json!({"glyph": "probe", "points": [[0, 0], [0, 2]]})).unwrap();
+    assert_eq!(r["frame"]["show"], json!(true));
+    assert_eq!(r["frame"]["knobs"], json!(true));
+    assert_eq!(r["frame"]["box"], json!([0.0, 0.0, 100.0, 100.0]));
+    let one = s.execute("selection.describe", &json!({"glyph": "probe", "points": [[0, 0]]})).unwrap();
+    assert_eq!(one["frame"]["show"], json!(false), "one node shows no box");
+    let rotate = s.execute("selection.describe", &json!({"glyph": "probe", "points": [[0, 0], [0, 2]], "frame": {"tool": "rotate"}})).unwrap();
+    assert_eq!(rotate["frame"]["show"], json!(false));
+    assert_eq!(rotate["frame"]["origin"], json!({"at": [50.0, 50.0], "active": true}));
 }
