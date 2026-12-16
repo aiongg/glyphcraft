@@ -305,6 +305,23 @@ own = true
 # ───────────────────────────── Commands: path attributes on full-colour layers ─────────────────────────────
 
 [[command]]
+id = "attributes.describe"
+label = "Describe Attributes"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer: id, side?, shapes?: [index]} → {glyph, layer, shapes, shared, anyGradient, attributes}"
+area = "color"
+milestone = "M11"
+summary = "Query behind the Attributes panel: what the selected paths of a full-colour layer share (fill, stroke width, alignment and colour, gradient with its type and stops, shadows), with {mixed: true} where they differ."
+ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs"
+status = "inferred"
+notes = "Without `shapes` it describes every path of the layer. `attributes` lists each path as the attribute commands report it. A field is compared as reported: two paths with the same fill but different gradients share the fill and have a mixed gradient. Colours are reported as stored (`#RRGGBBAA` or a palette entry), not resolved to the palette."
+guesses = [
+  "Gradient stops are compared as a whole list: paths whose stops differ in any entry are mixed.",
+]
+
+[[command]]
 id = "attributes.addAttribute"
 label = "Add Attribute"
 menu = []
