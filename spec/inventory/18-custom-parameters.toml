@@ -1506,7 +1506,10 @@ effect = "table-value"
 summary = "Adds a meta table with `dlng` (languages or scripts the font was designed for) and `slng` (those it can support, a superset of dlng). Each entry is a comma-separated list of BCP 47 style tags `language-Script-REGION` in which only the script part is required, e.g. `Cyrl`, `sr-Cyrl`, `sr-Cyrl-BA`."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): each entry is `{tag, data}` with the tag dlng or slng and the data language tags separated by commas, each subtags of 1 to 8 letters or digits joined by hyphens."
+notes = "Checked when added or set (M7.21): each entry is `{tag, data}` with a tag of four printable ASCII characters; for dlng and slng the data is language tags separated by commas, each subtags of 1 to 8 letters or digits joined by hyphens, and for any other tag a text or plist data. Export writes every entry (H9.cmpl.1, row `meta` in 40-tables.toml): other tags such as `appl` and `bild` as their text's UTF-8 bytes."
+guesses = [
+  "Entries with a tag other than dlng and slng are written to the meta table as their text's bytes; the handbook names only dlng and slng, and the reference app's own export of an `appl` entry is not documented.",
+]
 
 [[parameter]]
 name = "Name Table Entry"
