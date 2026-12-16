@@ -1121,20 +1121,110 @@ id = "appearance.guideOpacity"
 label = "Guide and Metric Line Opacity"
 section = "Appearance"
 kind = "number"
-values = "0 to 100 per item type"
+values = "0 to 100"
 area = "guides-metrics"
 milestone = "M14"
 summary = "Separate opacity for metric lines, alignment zones, font guides, glyph guides and hints. Below half opacity the numeric labels of hints and zones are hidden."
 ref = "FontLab 8 What's new › Consistency & precision › Guides and hints in the Glyph window (Opacity settings)"
 status = "docs"
 origin = "fontlab"
-notes = "Built in M3.23 as one live number setting from 0 to 100, default 100: Edit View fades metric lines and their names, alignment zones, local and global guides and the PostScript hint bands by it (`crates/ui/src/canvas/tokens.rs`, `canvas/overlays/guides.rs`, `canvas/hinting/tokens.rs`). Not built: a value per item type, and hiding the hint and zone labels below half opacity."
+notes = "Built in M3.23 as one live number setting from 0 to 100, default 100: Edit View fades metric lines and their names, alignment zones, local and global guides and the PostScript hint bands by it (`crates/ui/src/canvas/tokens.rs`, `canvas/overlays/guides.rs`, `canvas/hinting/tokens.rs`). H.guides.2 adds one setting per item type (`appearance.guideOpacity.metricLines`, `.zones`, `.localGuides`, `.globalGuides`, `.hintBands`); each reads as this value until it is set, so a settings file with only this value gives five equal values, and `view.getDisplayOptions` reports all five under `guideOpacity`. The canvas still fades every item by this value alone; painting by the per-type values is left to the new UI. Not built: hiding the hint and zone labels below half opacity."
 guesses = [
-  "One value covers every item type until the Appearance section offers one per type; the source lists the types but not how the values are stored. Settled by opening the reference's opacity settings.",
+  "This value stays as the shared value of all item types; a per-type setting that was never set reads as it, and `null` returns a per-type setting to it.",
   "The default is 100, fully opaque; the source states none. Settled by reading the setting on a fresh install of the reference.",
   "The value multiplies each item's own colour, so a colour that is already translucent gets fainter still.",
 ]
 observe = ["Set the guide opacity to 40 in the reference, look at a glyph with metric lines, zones, a guide and a hint, and note which items fade and whether each has its own slider."]
+
+[[setting]]
+id = "appearance.guideOpacity.metricLines"
+label = "Metric Line Opacity"
+section = "Appearance"
+kind = "number"
+values = "0 to 100; default the value of appearance.guideOpacity"
+area = "guides-metrics"
+milestone = "M14"
+summary = "Opacity of the metric lines and their names in Edit View, from 0 to 100."
+ref = "FontLab 8 What's new › Consistency & precision › Guides and hints in the Glyph window (Opacity settings)"
+status = "docs"
+origin = "fontlab"
+notes = "Built in H.guides.2 as a live number setting (`crates/engine-core/src/settings.rs`). While it is not set it reads as `appearance.guideOpacity`; `view.getDisplayOptions` reports it as `guideOpacity.metricLines`. The canvas does not paint by it yet: painting is left to the new UI."
+guesses = [
+  "The source names metric lines, alignment zones, font guides, glyph guides and hints as the item types with their own opacity; GlyphCraft keeps one setting each, and the ids, labels and storage are ours.",
+]
+observe = ["Open the reference's opacity settings and note the label and range of the metric lines and their names slider, and whether it starts at the shared value."]
+
+[[setting]]
+id = "appearance.guideOpacity.zones"
+label = "Alignment Zone Opacity"
+section = "Appearance"
+kind = "number"
+values = "0 to 100; default the value of appearance.guideOpacity"
+area = "guides-metrics"
+milestone = "M14"
+summary = "Opacity of the alignment zones in Edit View, from 0 to 100."
+ref = "FontLab 8 What's new › Consistency & precision › Guides and hints in the Glyph window (Opacity settings)"
+status = "docs"
+origin = "fontlab"
+notes = "Built in H.guides.2 as a live number setting (`crates/engine-core/src/settings.rs`). While it is not set it reads as `appearance.guideOpacity`; `view.getDisplayOptions` reports it as `guideOpacity.zones`. The canvas does not paint by it yet: painting is left to the new UI."
+guesses = [
+  "The source names metric lines, alignment zones, font guides, glyph guides and hints as the item types with their own opacity; GlyphCraft keeps one setting each, and the ids, labels and storage are ours.",
+]
+observe = ["Open the reference's opacity settings and note the label and range of the alignment zones slider, and whether it starts at the shared value."]
+
+[[setting]]
+id = "appearance.guideOpacity.localGuides"
+label = "Glyph Guide Opacity"
+section = "Appearance"
+kind = "number"
+values = "0 to 100; default the value of appearance.guideOpacity"
+area = "guides-metrics"
+milestone = "M14"
+summary = "Opacity of the guides of one glyph layer (local guides) in Edit View, from 0 to 100."
+ref = "FontLab 8 What's new › Consistency & precision › Guides and hints in the Glyph window (Opacity settings)"
+status = "docs"
+origin = "fontlab"
+notes = "Built in H.guides.2 as a live number setting (`crates/engine-core/src/settings.rs`). While it is not set it reads as `appearance.guideOpacity`; `view.getDisplayOptions` reports it as `guideOpacity.localGuides`. The canvas does not paint by it yet: painting is left to the new UI."
+guesses = [
+  "The source names metric lines, alignment zones, font guides, glyph guides and hints as the item types with their own opacity; GlyphCraft keeps one setting each, and the ids, labels and storage are ours.",
+]
+observe = ["Open the reference's opacity settings and note the label and range of the guides of one glyph layer (local guides) slider, and whether it starts at the shared value."]
+
+[[setting]]
+id = "appearance.guideOpacity.globalGuides"
+label = "Font Guide Opacity"
+section = "Appearance"
+kind = "number"
+values = "0 to 100; default the value of appearance.guideOpacity"
+area = "guides-metrics"
+milestone = "M14"
+summary = "Opacity of the guides of the master (global guides) in Edit View, from 0 to 100."
+ref = "FontLab 8 What's new › Consistency & precision › Guides and hints in the Glyph window (Opacity settings)"
+status = "docs"
+origin = "fontlab"
+notes = "Built in H.guides.2 as a live number setting (`crates/engine-core/src/settings.rs`). While it is not set it reads as `appearance.guideOpacity`; `view.getDisplayOptions` reports it as `guideOpacity.globalGuides`. The canvas does not paint by it yet: painting is left to the new UI."
+guesses = [
+  "The source names metric lines, alignment zones, font guides, glyph guides and hints as the item types with their own opacity; GlyphCraft keeps one setting each, and the ids, labels and storage are ours.",
+]
+observe = ["Open the reference's opacity settings and note the label and range of the guides of the master (global guides) slider, and whether it starts at the shared value."]
+
+[[setting]]
+id = "appearance.guideOpacity.hintBands"
+label = "Hint Opacity"
+section = "Appearance"
+kind = "number"
+values = "0 to 100; default the value of appearance.guideOpacity"
+area = "guides-metrics"
+milestone = "M14"
+summary = "Opacity of the PostScript hint bands in Edit View, from 0 to 100."
+ref = "FontLab 8 What's new › Consistency & precision › Guides and hints in the Glyph window (Opacity settings)"
+status = "docs"
+origin = "fontlab"
+notes = "Built in H.guides.2 as a live number setting (`crates/engine-core/src/settings.rs`). While it is not set it reads as `appearance.guideOpacity`; `view.getDisplayOptions` reports it as `guideOpacity.hintBands`. The canvas does not paint by it yet: painting is left to the new UI."
+guesses = [
+  "The source names metric lines, alignment zones, font guides, glyph guides and hints as the item types with their own opacity; GlyphCraft keeps one setting each, and the ids, labels and storage are ours.",
+]
+observe = ["Open the reference's opacity settings and note the label and range of the PostScript hint bands slider, and whether it starts at the shared value."]
 
 # =====================================================================================================
 # FontLab — elements, references, live filters, composites

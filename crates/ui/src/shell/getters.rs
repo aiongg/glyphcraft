@@ -46,7 +46,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Get Display Options",
         menu: &[],
         shortcut: None,
-        params: "{} every display toggle of the View menu, the showing tab, the zoom, the canvas centre, whether the Palette shows, the writing direction and the active preview features",
+        params: "{} every display toggle of the View menu, the showing tab, the zoom, the canvas centre, whether the Palette shows, the writing direction, the active preview features and guideOpacity: {metricLines, zones, localGuides, globalGuides, hintBands} (0 to 100 each)",
     },
     UiCommand {
         id: "tool.list",
@@ -121,6 +121,7 @@ fn display_options(app: &GlyphCraftApp) -> Value {
     out.insert("palette".into(), json!(crate::shell::window::palette_shows(app)));
     out.insert("direction".into(), json!(app.view.text.direction.name()));
     out.insert("previewFeatures".into(), json!(app.models.features.active));
+    out.insert("guideOpacity".into(), Value::Object(app.session.settings().guide_opacities()));
     Value::Object(out)
 }
 
@@ -210,6 +211,9 @@ mod tests {
         let display = get(&mut t, "view.getDisplayOptions");
         assert_eq!((display["boundingBox"].clone(), display["nodes"].clone()), (json!(true), json!(true)), "{display}");
         assert_eq!(display["direction"], "ltr");
+        t.ok("engine.execute", json!({"command": "settings.set", "params": {"id": "appearance.guideOpacity.zones", "value": 30}}));
+        let opacity = get(&mut t, "view.getDisplayOptions")["guideOpacity"].clone();
+        assert_eq!((opacity["zones"].clone(), opacity["hintBands"].clone()), (json!(30), json!(100.0)), "{opacity}");
 
         let transform = get(&mut t, "transform.getSettings");
         assert_eq!(transform["origin"]["mode"], "box");
