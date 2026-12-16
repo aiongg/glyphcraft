@@ -898,6 +898,24 @@ guesses = [
 ]
 
 [[behavior]]
+id = "components.braceLayersReadBaseAtLocation"
+area = "components"
+milestone = "M6"
+summary = "A composite's intermediate layer reads each component's base glyph at the same designspace location, for its propagated anchors and its automatic alignment and metrics: the base's own intermediate layer there, else the base interpolated there from its masters and intermediate layers."
+ref = "Interpolation › Intermediate Layers; Reusing Shapes › Components › Automatic Alignment"
+status = "inferred"
+notes = "Implied by intermediate layers being drawn at their location: a composite there shows its components as the font draws them at that place. The location is the layer's coordinates with empty ones taken from its master; layers match on that location and on their alternate ranges, whatever master they sit under, as compile matches intermediate sources (M9.39b). A pinned component and a base layer with the same id still come first. Code: `crates/components/src/propagate.rs` (`base_read`)."
+guesses = [
+  "A base without a layer at the location is interpolated there (anchors weighed by name, width, and the outline for derived sidebearings) rather than read at the composite layer's master.",
+  "A base whose layers cannot be interpolated at the location, or whose layers do not all have the anchors of the origin master's layer, is read at its master layer of the composite layer's master.",
+  "A smart component on an intermediate layer follows its own property values at the composite layer's master, as on a master layer.",
+]
+observe = [
+  "In a two-master font, give `A` an intermediate layer at the midpoint with its `top` anchor moved, and `Aacute` an intermediate layer at the same location under the other master: note where the acute sits on `Aacute`'s intermediate layer.",
+  "Remove `A`'s intermediate layer and move `Aacute`'s to a quarter of the way: note whether the acute and the width follow `A` interpolated there or `A`'s master layer.",
+]
+
+[[behavior]]
 id = "components.autoAlignMetricsOffsetKeys"
 area = "components"
 milestone = "M6"

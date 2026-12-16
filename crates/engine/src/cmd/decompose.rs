@@ -208,7 +208,7 @@ impl<'f, 'b> Expander<'f, 'b> {
             // The editor draws such a component from its base layer; decomposing follows it.
             Err(reason) => self.warnings.push(format!("the smart component `{}` was decomposed from its base layer: {reason}", c.glyph)),
         }
-        let from = base_layer(base, layer, c).ok_or_else(|| format!("glyph `{}` has no layer for master `{}`", c.glyph, layer.master))?;
+        let from = base_layer(font, base, layer, c).ok_or_else(|| format!("glyph `{}` has no layer for master `{}`", c.glyph, layer.master))?;
         let attached = match glyphcraft_model::attach::insert_attachments(font, from) {
             Ok(shapes) => shapes,
             Err(e) => {

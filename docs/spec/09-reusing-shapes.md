@@ -183,6 +183,13 @@ A placeholder is still clickable, and the Info box shows the referenced glyph na
 - Components may nest to any depth (`components.nestingAllowed`).
 - Circular nesting is an error state (3.7).
 - Propagation rules are AP-9 to AP-11 below.
+- On an intermediate layer, a component reads its base glyph at the layer's design location (empty
+  coordinates taken from its master): the base's intermediate layer at that location with the same
+  alternate ranges, under whichever master, else the base interpolated there from its master and
+  intermediate layers. Propagation, alignment and derived metrics all read it this way; a pinned
+  component or a base layer with the same id comes first, and a base that cannot be interpolated
+  there is read at its master layer. Inferred, not stated by the handbook.
+  (`components.braceLayersReadBaseAtLocation`)
 
 ## 5. Automatic alignment: testable rules
 
