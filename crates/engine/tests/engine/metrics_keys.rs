@@ -354,3 +354,29 @@ fn update_metrics_on_inter() {
         println!("{pass} run: {glyphs} glyphs, {masters} masters, {updated} updated, {skipped} skipped, {took:?}");
     }
 }
+
+#[test]
+fn fields_parse_number_evaluates_expressions_and_reports_errors() {
+    let mut s = session();
+    let r = run(&mut s, "fields.parseNumber", json!({"text": "(500-20)/2"}));
+    assert_eq!((r["value"].as_f64(), r["text"].as_str()), (Some(240.0), Some("240")));
+    let r = run(&mut s, "fields.parseNumber", json!({"text": "1/0"}));
+    assert!(r["value"].is_null());
+    assert!(r["error"].is_string());
+    let deep = format!("{}1{}", "(".repeat(200), ")".repeat(200));
+    assert!(run(&mut s, "fields.parseNumber", json!({"text": deep}))["value"].is_null());
+}
+
+#[test]
+fn metrics_commit_value_follows_the_keys_and_derivation_of_the_field() {
+    let mut s = session();
+    let commit =
+        |s: &mut Session, text: &str, field: &str| run(s, "metrics.commitValue", json!({"text": text, "glyph": "o", "layer": "m01", "field": field}));
+    let r = commit(&mut s, "20+5", "left");
+    assert_eq!((r["value"].as_f64(), r["shown"].as_str()), (Some(25.0), Some("40")));
+    assert_eq!(commit(&mut s, "=n+5", "left")["value"], "=n+5");
+    assert!(commit(&mut s, "", "left")["value"].is_null());
+    set_key(&mut s, "o", None, "left", "=n");
+    let r = commit(&mut s, "", "left");
+    assert_eq!((r["value"].as_f64(), r["shown"].as_str()), (Some(40.0), Some("=n")));
+}
