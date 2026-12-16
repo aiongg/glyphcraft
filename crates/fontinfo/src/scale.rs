@@ -10,30 +10,47 @@
 //! | hint positions and widths (`place`) | hint node references |
 //! | annotation positions and widths | number values (`Font::numbers`) |
 //! | placed images (position and size) | image crops (in image pixels) |
-//! | advance widths, vertical widths and origins | raw shapes the model keeps as stored |
-//! | stroke widths and heights | percentages and ratios |
+//! | advance widths, vertical widths and origins | percentages and ratios |
+//! | stroke widths and heights | raw shapes of another family, or with data that does not read |
 //! | master metric positions and overshoots, zones, stem widths | |
+//! | raw shapes as stored (shape groups, quartic, Hobby and spiral paths) | |
 //! | kerning in every direction, contextual kerning | |
 //! | parameters whose catalogue entry has [`crate::ParamSpec::units`] (font, masters, exports) | |
 //!
 //! A scaling that would move any value past [`crate::MAX_SCALED_COORDINATE`] is refused, and the
 //! font is unchanged. The factor is `units_per_em / font.units_per_em`, always finite.
 //!
+//! A raw shape ([`RawShape`], `.glyphs` syntax) is scaled in its stored form: the first two
+//! numbers of each node in `nodes` (an array per node, or version 2's `"x y TYPE"` text), `pos`,
+//! the offset of `transform`, `strokeWidth` and `strokeHeight` in `attr`, and the same keys in
+//! nested `shapes`, `paths` and `components` to [`MAX_RAW_DEPTH`]. A raw shape with any of those
+//! in a form that does not read is kept as it was and reported in the warnings.
+//!
 //! Rows: `font.info.scaleToUnitsPerEm`, `fontInfo.unitsPerEm.resizeTrick` (M7.4); the `Scale to
 //! UPM` parameter at export (`engine/src/export_steps.rs`, M7.10).
 
+use std::cell::{Cell, OnceCell};
 use std::sync::Arc;
 
 use glyphcraft_geom::{grid_step, round_to_grid};
 use glyphcraft_model::{
-    Anchor, Annotation, Dimension, Font, Glyph, Guide, Hint, Image, KernTable, Layer, Params, Shape, ShapeAttrs, Transform, metric,
+    Anchor, Annotation, Dimension, Family, Font, Glyph, Guide, Hint, Image, KernTable, Layer, Params, RawShape, Shape, ShapeAttrs, Transform, metric,
 };
 use glyphcraft_plist::{Number, Str, Value};
 
 use crate::error::ScaleError;
 
+/// How deep shapes nested inside a raw shape are followed; a raw shape nested deeper is kept as
+/// it was and reported.
+pub const MAX_RAW_DEPTH: usize = 64;
+
 /// `font` with units per em `units_per_em` and every value in font units scaled to match.
 pub fn scale_font(font: &Font, units_per_em: u16) -> Result<Font, ScaleError> {
+    scale_font_reporting(font, units_per_em).map(|(font, _)| font)
+}
+
+/// [`scale_font`] with its warnings: the raw shapes kept at their old size.
+pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec<String>), ScaleError> {
     if !crate::UPM_RANGE.contains(&units_per_em) {
         return Err(ScaleError::UnitsPerEm(u32::from(units_per_em)));
     }
@@ -41,12 +58,14 @@ pub fn scale_font(font: &Font, units_per_em: u16) -> Result<Font, ScaleError> {
         return Err(ScaleError::UnitsPerEm(u32::from(font.units_per_em)));
     }
     if units_per_em == font.units_per_em {
-        return Ok(font.clone());
+        return Ok((font.clone(), Vec::new()));
     }
     let settings = &font.info.settings;
     let scaler = Scaler {
         factor: f64::from(units_per_em) / f64::from(font.units_per_em),
         grid: grid_step(settings.grid_length.unwrap_or(1.0), settings.grid_sub_division.unwrap_or(1.0)),
+        kept: Cell::new(0),
+        first_kept: OnceCell::new(),
     };
     let mut out = font.clone();
     out.units_per_em = units_per_em;
@@ -101,7 +120,17 @@ pub fn scale_font(font: &Font, units_per_em: u16) -> Result<Font, ScaleError> {
             }
         }
     }
-    Ok(out)
+    let mut warnings = Vec::new();
+    let kept = scaler.kept.get();
+    if kept > 0 {
+        let first = scaler.first_kept.get().map(String::as_str).unwrap_or("a glyph");
+        warnings.push(format!(
+            "{kept} shape{s} kept at the old size because {its} stored data could not be read (the first in {first})",
+            s = if kept == 1 { "" } else { "s" },
+            its = if kept == 1 { "its" } else { "their" },
+        ));
+    }
+    Ok((out, warnings))
 }
 
 /// The factor and the grid every value is scaled and rounded with.
@@ -109,6 +138,9 @@ struct Scaler {
     factor: f64,
     /// The grid step; 0 for no rounding.
     grid: f64,
+    /// How many raw shapes were kept unscaled, and where the first one is.
+    kept: Cell<usize>,
+    first_kept: OnceCell<String>,
 }
 
 impl Scaler {
@@ -190,11 +222,149 @@ impl Scaler {
                     }
                 }
                 Shape::Image(image) => self.image(image, what)?,
-                // Shape groups and paths with node kinds the model cannot read are kept as stored.
-                Shape::Raw(_) => {}
+                Shape::Raw(r) => self.raw(r, what)?,
             }
         }
         Ok(())
+    }
+
+    /// A raw shape scaled in its stored form, or kept whole and counted when part of it does not
+    /// read. A value past the limit is refused as anywhere else.
+    fn raw(&self, r: &mut RawShape, what: &str) -> Result<(), ScaleError> {
+        let mut scaled = r.value.clone();
+        if r.family == Family::Glyphs && self.raw_value(&mut scaled, what, 0)? {
+            r.value = scaled;
+        } else {
+            self.kept.set(self.kept.get().saturating_add(1));
+            let _ = self.first_kept.set(what.to_string());
+        }
+        Ok(())
+    }
+
+    /// `false` when a key that holds coordinates has a form that does not read.
+    fn raw_value(&self, v: &mut Value, what: &str, depth: usize) -> Result<bool, ScaleError> {
+        let Value::Dict(d) = v else { return Ok(false) };
+        for (key, value) in &mut d.entries {
+            let read = match key.as_str() {
+                "nodes" => self.raw_nodes(value, what)?,
+                "pos" => self.raw_numbers(value, 0, what)?,
+                // An affine matrix: only its offset is in font units.
+                "transform" => self.raw_numbers(value, 4, what)?,
+                "attr" => self.raw_attr(value, what)?,
+                "shapes" | "paths" | "components" => match value {
+                    Value::Array(a) if depth < MAX_RAW_DEPTH => {
+                        let mut read = true;
+                        for item in &mut a.items {
+                            if !self.raw_value(item, what, depth + 1)? {
+                                read = false;
+                                break;
+                            }
+                        }
+                        read
+                    }
+                    _ => false,
+                },
+                _ => true,
+            };
+            if !read {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Each node's first two numbers: `(x, y, type…)` or version 2's `"x y TYPE…"`.
+    fn raw_nodes(&self, v: &mut Value, what: &str) -> Result<bool, ScaleError> {
+        let Value::Array(a) = v else { return Ok(false) };
+        for node in &mut a.items {
+            let read = match node {
+                Value::Array(n) => match n.items.get_mut(..2) {
+                    Some([x, y]) => self.raw_number(x, what)? && self.raw_number(y, what)?,
+                    _ => false,
+                },
+                Value::String(s) => match self.node_text(s.as_str(), what)? {
+                    Some(text) => {
+                        *s = Str::new(text);
+                        true
+                    }
+                    None => false,
+                },
+                _ => false,
+            };
+            if !read {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// `"x y TYPE…"` with x and y scaled and the rest kept, or `None` when it does not start
+    /// with two numbers.
+    fn node_text(&self, text: &str, what: &str) -> Result<Option<String>, ScaleError> {
+        let mut words = text.split_whitespace();
+        let (Some(x), Some(y)) = (words.next(), words.next()) else { return Ok(None) };
+        let parse = |w: &str| w.parse::<f64>().ok().filter(|v| v.is_finite());
+        let (Some(x), Some(y)) = (parse(x), parse(y)) else { return Ok(None) };
+        let mut out = format!("{} {}", number_text(self.len(x, what)?), number_text(self.len(y, what)?));
+        for w in words {
+            out.push(' ');
+            out.push_str(w);
+        }
+        Ok(Some(out))
+    }
+
+    /// The numbers of a list from index `from` on, as an array or as brace text `{a, b, …}`.
+    fn raw_numbers(&self, v: &mut Value, from: usize, what: &str) -> Result<bool, ScaleError> {
+        match v {
+            Value::Array(a) => {
+                for item in a.items.iter_mut().skip(from) {
+                    if !self.raw_number(item, what)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            Value::String(s) => {
+                let Some(inner) = s.as_str().trim().strip_prefix('{').and_then(|t| t.strip_suffix('}')) else { return Ok(false) };
+                let mut parts = Vec::new();
+                for (i, part) in inner.split(',').enumerate() {
+                    let Some(n) = part.trim().parse::<f64>().ok().filter(|n| n.is_finite()) else { return Ok(false) };
+                    parts.push(if i < from { part.trim().to_string() } else { number_text(self.len(n, what)?) });
+                }
+                *s = Str::new(format!("{{{}}}", parts.join(", ")));
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// `strokeWidth` and `strokeHeight` when they are numbers; an expression is kept.
+    fn raw_attr(&self, v: &mut Value, what: &str) -> Result<bool, ScaleError> {
+        let Value::Dict(d) = v else { return Ok(true) };
+        for (key, value) in &mut d.entries {
+            if matches!(key.as_str(), "strokeWidth" | "strokeHeight") && matches!(value, Value::Number(_)) && !self.raw_number(value, what)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// A number, or a text that reads as one, scaled; `false` for anything else.
+    fn raw_number(&self, v: &mut Value, what: &str) -> Result<bool, ScaleError> {
+        match v {
+            Value::Number(n) => {
+                *v = number_value(self.len(n.value().as_f64(), what)?);
+                Ok(true)
+            }
+            Value::String(s) => match s.as_str().trim().parse::<f64>().ok().filter(|x| x.is_finite()) {
+                Some(x) => {
+                    *s = Str::new(number_text(self.len(x, what)?));
+                    Ok(true)
+                }
+                None => Ok(false),
+            },
+            _ => Ok(false),
+        }
     }
 
     fn attrs(&self, a: &mut ShapeAttrs, what: &str) -> Result<(), ScaleError> {
@@ -455,5 +625,67 @@ mod tests {
         assert_eq!(big.info.params.get("Scale to UPM"), Some(&Value::Number(Number::int(2048))));
         let h = &big.glyph("A").unwrap().layer("m01").unwrap().info.hints[0];
         assert_eq!(h.value.as_dict().unwrap().get("place").and_then(Value::as_str), Some("{20, 42}"));
+    }
+
+    fn raw(text: &str) -> Shape {
+        Shape::Raw(RawShape { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse_value(text).unwrap() })
+    }
+
+    #[test]
+    fn scale_font_scales_raw_shapes_and_keeps_unreadable_ones_with_a_warning() {
+        let mut font = font();
+        {
+            let mut g = font.glyph_mut("C").unwrap();
+            let l = g.layer_mut("m01").unwrap();
+            // A quartic path, a group holding a version 2 path and a transformed component, and
+            // a shape group marker without coordinates.
+            l.shapes.push(raw("{closed = 1; nodes = ((10,0,l),(20,5,u),(30.5,7,u),(40,0,l)); attr = {strokeWidth = 12; strokeHeight = \"w/2\";};}"));
+            l.shapes.push(raw(
+                "{shapes = ({nodes = (\"3 4 LINE SMOOTH\", \"5 -6 OFFCURVE\");}, {ref = A; transform = \"{1, 0, 0, 1, 7, -8}\";}, {ref = B; pos = (9,10);});}",
+            ));
+            l.shapes.push(raw("{groupId = g1; attr = {name = Top;};}"));
+            // Not readable: a node of one number.
+            l.shapes.push(raw("{nodes = ((1,1,l),(2));}"));
+        }
+        let (big, warnings) = scale_font_reporting(&font, 2000).unwrap();
+        let shapes = &big.glyph("C").unwrap().layer("m01").unwrap().shapes;
+        let value = |i: usize| match shapes.get(i) {
+            Some(Shape::Raw(r)) => r.value.clone(),
+            other => panic!("shape {i}: {other:?}"),
+        };
+        let parse = |t: &str| glyphcraft_plist::openstep::parse_value(t).unwrap();
+        assert_eq!(
+            value(0),
+            parse("{closed = 1; nodes = ((20,0,l),(40,10,u),(61,14,u),(80,0,l)); attr = {strokeWidth = 24; strokeHeight = \"w/2\";};}")
+        );
+        assert_eq!(
+            value(1),
+            parse(
+                "{shapes = ({nodes = (\"6 8 LINE SMOOTH\", \"10 -12 OFFCURVE\");}, {ref = A; transform = \"{1, 0, 0, 1, 14, -16}\";}, {ref = B; pos = (18,20);});}"
+            )
+        );
+        assert_eq!(value(2), parse("{groupId = g1; attr = {name = Top;};}"));
+        assert_eq!(value(3), parse("{nodes = ((1,1,l),(2));}"), "an unreadable raw shape is kept whole");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].starts_with("1 shape kept at the old size") && warnings[0].contains("glyph `C`"), "{warnings:?}");
+
+        // A raw coordinate past the limit refuses the scaling like any other.
+        let mut far = self::font();
+        far.glyph_mut("C").unwrap().layer_mut("m01").unwrap().shapes.push(raw("{nodes = ((5000,0,l));}"));
+        assert!(matches!(scale_font(&far, 16384), Err(ScaleError::OutOfRange { .. })));
+    }
+
+    #[test]
+    fn scale_font_keeps_raw_shapes_nested_past_the_depth_limit() {
+        let mut text = String::from("{nodes = ((1,2,l));}");
+        for _ in 0..=MAX_RAW_DEPTH {
+            text = format!("{{shapes = ({text});}}");
+        }
+        let mut font = font();
+        font.glyph_mut("C").unwrap().layer_mut("m01").unwrap().shapes.push(raw(&text));
+        let (big, warnings) = scale_font_reporting(&font, 2000).unwrap();
+        let Some(Shape::Raw(r)) = big.glyph("C").unwrap().layer("m01").unwrap().shapes.first().cloned() else { panic!("raw shape") };
+        assert_eq!(r.value, glyphcraft_plist::openstep::parse_value(&text).unwrap());
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
     }
 }

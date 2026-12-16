@@ -19,7 +19,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Scale Font to Units per Em",
         [],
         None,
-        "{unitsPerEm: 16–16384} set the units per em and scale every value in font units by new ÷ old (outlines, component offsets, anchors, guides, hints, backgrounds, widths, kerning, metrics, zones, stems and the parameters measured in units), rounded to the grid, as one undo step; refused when a value would pass ±32768 → {unitsPerEm, previous}",
+        "{unitsPerEm: 16–16384} set the units per em and scale every value in font units by new ÷ old (outlines, component offsets, anchors, guides, hints, backgrounds, widths, kerning, metrics, zones, stems and the parameters measured in units), and shapes kept as stored, rounded to the grid, as one undo step; refused when a value would pass ±32768; a stored shape whose data does not read keeps its size and is named in `warnings` → {unitsPerEm, previous, warnings}",
         has_doc,
         scale_to_upm
     )]
@@ -31,11 +31,12 @@ fn scale_to_upm(s: &mut Session, p: &Value) -> Result<Value> {
         p.opt_int("unitsPerEm", i64::from(*UPM_RANGE.start()), i64::from(*UPM_RANGE.end()))?.ok_or_else(|| p.bad("`unitsPerEm` is required"))?;
     let upm = u16::try_from(upm).map_err(|_| p.bad(format!("`unitsPerEm` must be from {} to {}", UPM_RANGE.start(), UPM_RANGE.end())))?;
     let previous = s.font()?.units_per_em;
-    s.edit("Scale Font to Units per Em", |font| {
-        *font = glyphcraft_fontinfo::scale::scale_font(font, upm).map_err(|e| p.bad(e.to_string()))?;
-        Ok(())
+    let warnings = s.edit("Scale Font to Units per Em", |font| {
+        let (scaled, warnings) = glyphcraft_fontinfo::scale::scale_font_reporting(font, upm).map_err(|e| p.bad(e.to_string()))?;
+        *font = scaled;
+        Ok(warnings)
     })?;
-    Ok(json!({ "unitsPerEm": upm, "previous": previous }))
+    Ok(json!({ "unitsPerEm": upm, "previous": previous, "warnings": warnings }))
 }
 
 #[cfg(test)]
@@ -131,7 +132,7 @@ mod tests {
         let mut s = session();
         let before = s.font().unwrap().clone();
         let r = run(&mut s, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 2048}));
-        assert_eq!(r, json!({"unitsPerEm": 2048, "previous": 1000}));
+        assert_eq!(r, json!({"unitsPerEm": 2048, "previous": 1000, "warnings": []}));
         {
             let font = s.font().unwrap();
             assert_eq!(font.units_per_em, 2048);
