@@ -8,11 +8,11 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
 }
 
-/// Glyphs `A` and `B` (a rectangle each) in a font with the Weight axis and two masters.
+/// Glyphs `A` and `B` (a rectangle each) in a font with the Weight axis and two masters, Regular at 0 and Bold at 100.
 fn session() -> Session {
     let mut s = Session::with_document();
     run(&mut s, "font.axes.add", json!({}));
-    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    run(&mut s, "font.master.add", json!({"name": "Bold", "axes": {"wght": 100}}));
     for g in ["A", "B"] {
         run(&mut s, "path.addRectangle", json!({"glyph": g, "x": 0, "y": 0, "width": 300, "height": 600}));
     }
@@ -48,7 +48,8 @@ fn hide_backups_and_current_master_filter_the_shown_rows_only() {
     let hidden = run(&mut s, "layers.rows", json!({"glyphs": ["A"], "hideBackups": true}));
     assert_eq!(ids(&hidden["shown"]).len(), 2, "no backup: {hidden}");
     assert_eq!(hidden["rows"].as_array().unwrap().len(), 3, "rows ignore the filters");
-    let bold = all["rows"][1]["id"].clone();
+    // A backup row sits under its master, so Bold's row is found by kind and name.
+    let bold = all["rows"].as_array().unwrap().iter().find(|r| r["kind"] == "master" && r["name"] == "Bold").unwrap()["id"].clone();
     let only = run(&mut s, "layers.rows", json!({"glyphs": ["A"], "master": bold, "onlyCurrentMaster": true}));
     assert_eq!(ids(&only["shown"]), vec![bold.as_str().unwrap()], "only the Bold master's rows: {only}");
     assert_eq!(only["activeLayer"], bold);

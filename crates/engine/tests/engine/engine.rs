@@ -199,7 +199,8 @@ fn list_glyphs_selects_columns_and_source_names() {
     std::fs::write(&goadb, "A a.source\n").unwrap();
     let mapped = run(&mut s, "font.listGlyphs", json!({ "glyphs": "A..A", "columns": ["name"], "goadb": goadb }));
     assert_eq!(mapped["glyphs"][0]["name"], "a.source", "a GOADB shows the source name");
-    assert!(matches!(s.execute("font.listGlyphs", &json!({ "columns": ["cid"] })), Err(EngineError::Unsupported(_))));
+    let cids = run(&mut s, "font.listGlyphs", json!({ "glyphs": "A", "columns": ["cid"] }));
+    assert!(cids["glyphs"][0]["cid"].is_null(), "a font that is not CID-keyed has no CIDs: {cids}");
     assert!(s.execute("font.listGlyphs", &json!({ "columns": ["width"] })).is_err());
     assert!(s.execute("font.listGlyphs", &json!({ "glyphs": "nope" })).is_err());
     assert!(s.execute("font.listGlyphs", &json!({ "names": "source" })).is_err(), "source names need a GOADB");

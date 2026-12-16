@@ -468,6 +468,7 @@ fn a_long_line_of_large_glyphs_is_measured_up_to_the_element_limit() {
 #[test]
 fn display_items_list_the_guides_in_scope_with_their_lines() {
     let mut s = session();
+    run(&mut s, "glyph.newGlyph", json!({"name": "alpha"}));
     run(&mut s, "path.addPath", json!({"glyph": "alpha", "nodes": rect(0.0, 0.0, 100.0, 100.0)}));
     let g = run(&mut s, "guide.addGlobal", json!({"glyph": "A", "x": 40, "y": 50}));
     run(&mut s, "guide.setProperties", json!({"glyph": "A", "guide": g["guide"], "filter": "script == \"latin\""}));

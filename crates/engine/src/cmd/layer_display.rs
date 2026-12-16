@@ -101,7 +101,8 @@ pub fn display(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: &Laye
         (plain, None)
     } else {
         match layer_outline(font, &layer) {
-            Ok(parts) if styled(&layer, format_version(font)) => (concat(parts), Some(plain)),
+            // The source is the paths as drawn: strokes not expanded, masks not applied.
+            Ok(parts) if styled(&layer, format_version(font)) => (concat(parts), Some(resolved(font, &layer.shapes, &layer.master))),
             Ok(parts) => (concat(parts), None),
             Err(_) => (plain, None),
         }

@@ -252,7 +252,12 @@ fn write_file(_: &mut Session, v: &Value) -> Result<Value> {
         other => return Err(p.bad(format!("`from` is \"empty\" or \"builtin\", not \"{other}\""))),
     };
     let mut index: HashMap<String, usize> = records.iter().enumerate().map(|(i, r)| (r.name.clone(), i)).collect();
+    // An entry replaces a built-in record of its name; two entries of one name are a problem, not a replacement.
+    let mut given = HashSet::new();
     for r in entries {
+        if !given.insert(r.name.clone()) {
+            return Err(p.bad(format!("`entries`: the name `{}` is given twice", r.name)));
+        }
         match index.get(&r.name).and_then(|i| records.get_mut(*i)) {
             Some(slot) => *slot = r,
             None => {

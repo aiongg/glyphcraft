@@ -22,11 +22,12 @@ fn glyphs_with_issue_lists_each_glyph_once_in_font_order() {
     add(&mut s, "A", &[(0.0, 0.0), (100.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]);
     add(&mut s, "B", &[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]);
     add(&mut s, "C", &[(0.0, 0.0), (100.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]);
+    let undo = s.doc().unwrap().history.undo.len();
     let r = run(&mut s, "audit.glyphsWithIssue", json!({"check": "check.outlines.coincidentPoints"}));
     assert_eq!(r["glyphs"], json!(["A", "C"]));
     assert_eq!(r["count"], 2);
     // Nothing is kept or changed.
-    assert!(s.doc().unwrap().history.undo.is_empty());
+    assert_eq!(s.doc().unwrap().history.undo.len(), undo);
     assert!(s.execute("audit.results", &json!({})).is_err());
 
     let r = run(&mut s, "audit.glyphsWithIssue", json!({"check": "check.outlines.coincidentPoints", "masters": []}));
@@ -58,7 +59,7 @@ fn quick_outline_errors_finds_overlapping_points_and_near_straight_lines() {
     assert_eq!(b["count"], 1);
 
     assert_eq!(run(&mut s, "audit.quickOutlineErrors", json!({"glyph": "C"}))["count"], 0);
-    assert!(s.execute("audit.quickOutlineErrors", &json!({"glyph": "Z"})).is_err());
+    assert!(s.execute("audit.quickOutlineErrors", &json!({"glyph": "noSuchGlyph"})).is_err());
     assert!(s.execute("audit.quickOutlineErrors", &json!({"glyph": "A", "maxAngle": 90})).is_err());
 }
 

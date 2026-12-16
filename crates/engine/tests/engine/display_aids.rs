@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 const K: f64 = 55.228_474_98;
 
 fn quarter_glyph() -> Glyph {
-    let mut g = Glyph::new("q");
+    let mut g = Glyph::new("quarter");
     let mut l = Layer::new("m01", 300.0);
     l.id = "m01".into();
     let nodes = vec![
@@ -24,7 +24,7 @@ fn quarter_glyph() -> Glyph {
 }
 
 fn aids(s: &mut Session, names: Value) -> Vec<Value> {
-    let r = s.execute("layer.displayAids", &json!({"glyph": "q", "aids": names})).unwrap();
+    let r = s.execute("layer.displayAids", &json!({"glyph": "quarter", "aids": names})).unwrap();
     r["aids"].as_array().unwrap().clone()
 }
 
@@ -55,6 +55,6 @@ fn display_aids_refuse_an_unknown_aid_and_answer_nothing_unasked() {
         Ok(())
     })
     .unwrap();
-    assert!(s.execute("layer.displayAids", &json!({"glyph": "q", "aids": ["sparkle"]})).is_err());
+    assert!(s.execute("layer.displayAids", &json!({"glyph": "quarter", "aids": ["sparkle"]})).is_err());
     assert!(aids(&mut s, json!([])).is_empty());
 }
