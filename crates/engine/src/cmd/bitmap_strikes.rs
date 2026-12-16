@@ -1,9 +1,9 @@
 //! Bitmap strikes of the open font (M13.55b, M13.55c, M13.55e, M13.55f): `bitmap.importStrikes`
 //! reads BDF, PCF (plain or gzip-compressed), Windows FNT and FON, TeX PK and GF and Mac bitmap
-//! font files into strikes, `bitmap.exportStrikes` writes strikes as BDF, PCF, FNT, FON or PK
-//! files, embeds them in a compiled font or writes a bitmap-only font, and `bitmap.setStrikes`
-//! adds strikes, empty or rasterised from the outlines (and from the placed PDF of a glyph without
-//! outlines), and removes strikes.
+//! font files into strikes, or one strike's bitmaps into background images, `bitmap.exportStrikes`
+//! writes strikes as BDF, PCF, FNT, FON or PK files, embeds them in a compiled font or writes a
+//! bitmap-only font, and `bitmap.setStrikes` adds strikes, empty or rasterised from the outlines
+//! (and from the placed PDF of a glyph without outlines), and removes strikes.
 //!
 //! The files are read and checked by `glyphcraft_io_bitmap`, whose limits bound every count and
 //! size; the model's own check ([`glyphcraft_model::strike`]) then runs on the edited font, so a
@@ -16,15 +16,17 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use super::common::in_range;
 use super::file_io::read_input_up_to;
-use super::{CommandSpec, FileParam, cmd, has_doc};
-use crate::params::Params;
-use crate::{EngineError, Result, Session};
+use super::{CommandSpec, FileParam, cmd, has_doc, image};
+use crate::params::{Params, Targets};
+use crate::{EngineError, Result, Session, check_unlocked};
 use glyphcraft_color::AssetStore;
 use glyphcraft_geom::{Affine, Point, Shape as _};
+use glyphcraft_imagery::Rgba8;
 use glyphcraft_io_bitmap::{Bitmap, BitmapFont, BitmapGlyph, PcfLayout, Property, PropertyValue};
 use glyphcraft_model::strike::{self, BitmapStrike, StrikeGlyph, StrikeProperty, StrikeValue};
-use glyphcraft_model::{Font, Layer, MAX_NAME_LEN, metric};
+use glyphcraft_model::{Extra, Font, Image, Layer, LayerSide, MAX_NAME_LEN, Transform, metric};
 use glyphcraft_tables::embedded_bitmaps::{self as embedded, GlyphIds};
 
 /// Most glyph names a result lists as left out, per file.
@@ -51,11 +53,12 @@ pub fn specs() -> Vec<CommandSpec> {
             "Import Bitmap Strikes…",
             ["File", "Import"],
             None,
-            "{paths: [path of a bitmap font file: .bdf, .pcf, .pcf.gz, .bdf.gz, Windows .fnt or .fon, TeX .pk or .gf, or a Mac bitmap font (a resource fork, .dfont, AppleSingle, AppleDouble or MacBinary file)], asBackground?: false} adds the strikes each file holds to the font, as one undo step: one per file, each font of a .fon file, or each plain-style size of a Mac font family; at most 64 strikes in all. A bitmap goes to the glyph whose code point is the file's code for it (when the file's codes are Unicode), else to the glyph of its name; bitmaps that match no glyph are left out and listed, and no glyph is created. A TeX PK or GF file's codes are not Unicode, so its bitmaps match by name. A strike none of whose bitmaps match is left out with a warning when another strike of its file matches, and so is a strike of a size and depth an earlier strike of the files has. A strike of the same size and depth as one the font has replaces that strike's name, metrics and properties and the bitmaps of the glyphs it holds; the strike's other bitmaps stay. Refused, changing nothing: a file in none of these formats, gzip data that does not inflate to a PCF or BDF file, a grey Mac font, a packed run that overflows its glyph's box, a file beyond the bitmap readers' limits, files that hold more than 64 strikes together, a file none of whose strikes has a bitmap that matches a glyph, asBackground (not built) → {strikes: [{path, ppem, depth, label, glyphs, replaced, leftOut: [name], leftOutCount}], warnings: [string]}",
+            "{paths: [path of a bitmap font file: .bdf, .pcf, .pcf.gz, .bdf.gz, Windows .fnt or .fon, TeX .pk or .gf, or a Mac bitmap font (a resource fork, .dfont, AppleSingle, AppleDouble or MacBinary file)], asBackground?: false, strike?: ppem (asBackground only), imagesFolder?: folder (asBackground only, then needed)} adds the strikes each file holds to the font, as one undo step: one per file, each font of a .fon file, or each plain-style size of a Mac font family; at most 64 strikes in all. A bitmap goes to the glyph whose code point is the file's code for it (when the file's codes are Unicode), else to the glyph of its name; bitmaps that match no glyph are left out and listed, and no glyph is created. A TeX PK or GF file's codes are not Unicode, so its bitmaps match by name. A strike none of whose bitmaps match is left out with a warning when another strike of its file matches, and so is a strike of a size and depth an earlier strike of the files has. A strike of the same size and depth as one the font has replaces that strike's name, metrics and properties and the bitmaps of the glyphs it holds; the strike's other bitmaps stay. Refused, changing nothing: a file in none of these formats, gzip data that does not inflate to a PCF or BDF file, a grey Mac font, a packed run that overflows its glyph's box, a file beyond the bitmap readers' limits, files that hold more than 64 strikes together, a file none of whose strikes has a bitmap that matches a glyph. asBackground: no strike is added; the bitmaps of one strike (of `strike` pixels per em, else the largest size whose bitmaps match a glyph, the first of the files when two have it) are written to `imagesFolder` as PNG files named like UFO glyph files (`A_.png`), black with grey levels as opacity, replacing files of those names, and each goes on the background of its glyph's first-master layer as one undo step, one pixel to units per em ÷ ppem units with the bitmap's origin on the glyph's, replacing the background image there; bitmaps without pixels are counted as `empty`, and undo keeps the files. Refused before anything is written: a `strike` size the files lack, a locked glyph or background image, bitmaps of more than 268,435,456 pixels together → {strikes: [{path, ppem, depth, label, glyphs, replaced, leftOut: [name], leftOutCount}], warnings: [string], images?: [{glyph, layer, file, path, pixelWidth, pixelHeight, replaced}], empty?, unit?}",
             has_doc,
             import_strikes
         )
-        .files(const { &[FileParam::read("paths")] }),
+        .files(const { &[FileParam::read("paths"), FileParam::write("imagesFolder")] })
+        .writes_files(),
         cmd!(
             "bitmap.exportStrikes",
             "Export Bitmap Strikes…",
@@ -152,8 +155,14 @@ struct Incoming {
 fn import_strikes(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("bitmap.importStrikes", v)?;
     s.font()?;
-    if p.bool_or("asBackground", false)? {
-        return Err(EngineError::Unsupported("importing a bitmap font as background images".into()));
+    let as_background = p.bool_or("asBackground", false)?;
+    let wanted = p.opt_int("strike", 1, i64::from(u16::MAX))?.and_then(|v| u16::try_from(v).ok());
+    let folder = p.opt_str("imagesFolder")?.map(str::trim).filter(|x| !x.is_empty());
+    if as_background && folder.is_none() {
+        return Err(p.bad("asBackground needs `imagesFolder`: the folder the bitmaps are written to as PNG files"));
+    }
+    if !as_background && (wanted.is_some() || folder.is_some()) {
+        return Err(p.bad("`strike` and `imagesFolder` go with asBackground"));
     }
     let paths = p.strings("paths")?;
     if paths.is_empty() {
@@ -176,6 +185,9 @@ fn import_strikes(s: &mut Session, v: &Value) -> Result<Value> {
         if files.len() > strike::MAX_STRIKES {
             return Err(p.bad(format!("the files hold more than {} strikes", strike::MAX_STRIKES)));
         }
+    }
+    if let Some(folder) = folder.filter(|_| as_background) {
+        return import_as_background(s, &p, &files, wanted, Path::new(folder), warnings);
     }
     let font = s.font()?;
     let mut incoming: Vec<Incoming> = Vec::with_capacity(files.len());
@@ -247,6 +259,158 @@ fn import_strikes(s: &mut Session, v: &Value) -> Result<Value> {
         })
         .collect();
     Ok(json!({ "strikes": strikes, "warnings": warnings }))
+}
+
+// ── bitmap.importStrikes with asBackground ────────────────────────────────────────────────────
+
+/// One bitmap going onto a glyph's background.
+struct BackgroundBitmap<'a> {
+    bitmap: &'a StrikeGlyph,
+    file: PathBuf,
+    image: Image,
+    replaced: bool,
+}
+
+/// `asBackground`: the bitmaps of one strike of the files (of `wanted` pixels per em, else the
+/// largest one that matches a glyph) written to `folder` as PNG files and placed on the
+/// backgrounds of the glyphs' first-master layers, one pixel to `units_per_em / ppem` units with
+/// the bitmap's origin on the glyph's. No strike is added. Every check runs before the first file
+/// is written, so a refusal writes nothing and changes nothing; the files stay when the step is
+/// undone.
+fn import_as_background(
+    s: &mut Session,
+    p: &Params<'_>,
+    files: &[(String, BitmapFont)],
+    wanted: Option<u16>,
+    folder: &Path,
+    mut warnings: Vec<String>,
+) -> Result<Value> {
+    let font = s.font()?;
+    if let Some(ppem) = wanted
+        && !files.iter().any(|(_, f)| f.pixel_size == ppem)
+    {
+        let mut sizes: Vec<u16> = files.iter().map(|(_, f)| f.pixel_size).collect();
+        sizes.sort_unstable();
+        sizes.dedup();
+        let sizes: Vec<String> = sizes.iter().map(u16::to_string).collect();
+        return Err(p.bad(format!("the files hold no strike of {ppem} pixels per em; they hold {}", sizes.join(", "))));
+    }
+    let candidates: Vec<&(String, BitmapFont)> = files.iter().filter(|(_, f)| wanted.is_none_or(|w| f.pixel_size == w)).collect();
+    let mut chosen: Option<(Incoming, Vec<String>)> = None;
+    for (path, file) in &candidates {
+        let mut own = Vec::new();
+        let one = to_strike(font, path, file, &mut own);
+        // The first strike of the largest size wins.
+        if !one.strike.glyphs.is_empty() && chosen.as_ref().is_none_or(|(c, _)| one.strike.ppem > c.strike.ppem) {
+            chosen = Some((one, own));
+        }
+    }
+    let Some((one, own)) = chosen else {
+        return Err(p.bad("none of the bitmaps of the files matches a glyph of the font by code or name"));
+    };
+    warnings.extend(own);
+    if files.len() > 1 {
+        warnings.push(format!("only the {} strike of {} was placed; the files hold {} other strikes", one.strike.label(), one.path, files.len() - 1));
+    }
+    let (ppem, depth) = (one.strike.ppem, one.strike.depth);
+    if ppem == 0 {
+        return Err(p.bad(format!("{}: the strike states no size in pixels per em", one.path)));
+    }
+    let unit = f64::from(font.units_per_em) / f64::from(ppem);
+    let layer = font.default_master()?.id.clone();
+    let total: u64 = one.strike.glyphs.iter().map(|g| u64::from(g.width) * u64::from(g.height)).sum();
+    if total > MAX_CALL_RASTER_PIXELS {
+        return Err(p.bad(format!("the {} strike's bitmaps hold more than {MAX_CALL_RASTER_PIXELS} pixels", one.strike.label())));
+    }
+
+    // Every check, file name and image before anything is written.
+    let mut taken: HashSet<String> = HashSet::new();
+    let mut placed: Vec<BackgroundBitmap<'_>> = Vec::with_capacity(one.strike.glyphs.len());
+    let mut empty = 0usize;
+    for g in &one.strike.glyphs {
+        if g.pixel_box().is_none() {
+            empty += 1;
+            continue;
+        }
+        let pos = (f64::from(g.left) * unit, f64::from(g.bottom) * unit);
+        if !(in_range(pos.0) && in_range(pos.1)) {
+            return Err(p.bad(format!("the bitmap of `{}` lies beyond the coordinate limit at {ppem} pixels per em", g.glyph)));
+        }
+        let mut t = Targets::new("bitmap.importStrikes", g.glyph.clone(), Some(layer.clone()));
+        t.side = LayerSide::Background;
+        let r = t.resolve(font)?;
+        check_unlocked(r.glyph)?;
+        let had = r.layer.info.background.as_ref().and_then(|b| b.image.as_ref());
+        if had.is_some_and(|i| i.locked) {
+            return Err(p.bad(format!("the background image on glyph `{}` is locked: unlock it first", g.glyph)));
+        }
+        let name = glyphcraft_io_ufo::names::user_name_to_file_name(&g.glyph, &taken, "", ".png")
+            .ok_or_else(|| p.bad(format!("no file name is free for glyph `{}`", g.glyph)))?;
+        taken.insert(name.to_lowercase());
+        let file = folder.join(&name);
+        let stored = s.stored_image_path(&file.to_string_lossy()).ok_or_else(|| p.bad(format!("`{}` is not a usable file path", file.display())))?;
+        let image = Image {
+            path: Some(stored),
+            transform: Transform::Decomposed { pos, scale: (unit, unit), angle: 0.0, slant: (0.0, 0.0) },
+            crop: None,
+            alpha: None,
+            locked: false,
+            extra: Extra::new(),
+        };
+        placed.push(BackgroundBitmap { bitmap: g, file, image, replaced: had.is_some() });
+    }
+    if placed.is_empty() {
+        return Err(p.bad(format!("none of the matching bitmaps of the {} strike has pixels", one.strike.label())));
+    }
+
+    // Black pixels, a grey level as their opacity.
+    let top = u32::from(strike::max_level(depth)).max(1);
+    for b in &placed {
+        let g = b.bitmap;
+        let mut pixels = Vec::with_capacity(usize::from(g.width) * usize::from(g.height) * 4);
+        for y in 0..g.height {
+            for x in 0..g.width {
+                let alpha = u32::from(g.pixel(depth, x, y)) * 255 / top;
+                pixels.extend_from_slice(&[0, 0, 0, u8::try_from(alpha).unwrap_or(u8::MAX)]);
+            }
+        }
+        let png = glyphcraft_imagery::to_png(&Rgba8 { width: u32::from(g.width), height: u32::from(g.height), pixels })
+            .map_err(|e| p.bad(format!("the bitmap of `{}`: {e}", g.glyph)))?;
+        write_file(&b.file, &png)?;
+    }
+
+    s.edit("Import Bitmap Font as Background", |font| {
+        for b in &placed {
+            let mut t = Targets::new("bitmap.importStrikes", b.bitmap.glyph.clone(), Some(layer.clone()));
+            t.side = LayerSide::Background;
+            t.edit_layer(font, |l| {
+                *image::image_slot(l, LayerSide::Background) = Some(b.image.clone());
+                Ok(())
+            })?;
+        }
+        Ok(())
+    })?;
+
+    let images: Vec<Value> = placed
+        .iter()
+        .map(|b| {
+            json!({
+                "glyph": b.bitmap.glyph, "layer": layer, "file": b.file.to_string_lossy(), "path": b.image.path,
+                "pixelWidth": b.bitmap.width, "pixelHeight": b.bitmap.height, "replaced": b.replaced,
+            })
+        })
+        .collect();
+    let strikes = json!([{
+        "path": one.path,
+        "ppem": ppem,
+        "depth": depth,
+        "label": one.strike.label(),
+        "glyphs": placed.len(),
+        "replaced": false,
+        "leftOut": one.left_out,
+        "leftOutCount": one.left_out_count,
+    }]);
+    Ok(json!({ "strikes": strikes, "images": images, "empty": empty, "unit": unit, "warnings": warnings }))
 }
 
 /// The strike of one file, with each bitmap given to the glyph of its code (when the codes are
