@@ -406,3 +406,98 @@ fn edit_key_runs_a_menu_shortcut_on_the_edited_glyph_only_when_asked() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(outline(&s), before, "one undo takes it back");
 }
+
+/// A click with the Select tool at `at`, with the canvas at `scale` screen points per font unit.
+fn click_at_scale(tools: &mut ToolSession, s: &mut Session, at: (f64, f64), scale: f64) -> Value {
+    let mut params = events(&[("down", at.0, at.1), ("up", at.0, at.1)]);
+    params["view"] = json!({"scale": scale});
+    call(tools, s, "edit.pointer", params)
+}
+
+#[test]
+fn the_hit_tolerance_is_six_screen_points_at_the_views_scale() {
+    let (mut s, mut tools) = lock_session();
+    let (x, y) = first_node(&s);
+    // About 10 font units from the corner, outside the rectangle: 40 points zoomed in, 2.5 zoomed out.
+    let near = (x - 7.0, y - 7.0);
+    let reply = click_at_scale(&mut tools, &mut s, near, 4.0);
+    assert_eq!(reply["view"]["scale"], 4.0, "{reply}");
+    assert_eq!(reply["selection"]["points"].as_array().map(Vec::len).unwrap_or(0), 0, "zoomed in, the click misses: {reply}");
+    let reply = click_at_scale(&mut tools, &mut s, near, 0.25);
+    assert_eq!(reply["selection"]["points"].as_array().map(Vec::len), Some(1), "zoomed out, the click takes the corner: {reply}");
+    // The view stays for the next request.
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({}));
+    assert_eq!(reply["view"]["scale"], 0.25);
+    for bad in [json!({"scale": 0}), json!({"scale": "big"}), json!({"origin": [1]}), json!({"size": [0, 10]}), json!({"zoom": 2})] {
+        let err = tools.call(&mut s, "edit.selection", &json!({"view": bad})).unwrap().unwrap_err();
+        assert!(err.contains("view"), "{err}");
+    }
+    assert_eq!(tools.view().scale, 0.25, "a bad view changes nothing");
+}
+
+#[test]
+fn a_locked_outline_drag_gives_the_status_message() {
+    let (mut s, mut tools) = lock_session();
+    let at = first_node(&s);
+    let mut params = events(&[("down", at.0, at.1), ("drag", at.0 - 20.0, at.1), ("drag", at.0 - 50.0, at.1), ("up", at.0 - 50.0, at.1)]);
+    params["view"] = json!({"display": {"lockOutline": true}});
+    let reply = call(&mut tools, &mut s, "edit.pointer", params);
+    assert_eq!(reply["options"]["lockOutline"], true, "display switches pass through the view: {reply}");
+    assert!(reply["status"].as_str().is_some_and(|m| m.contains("Lock Outline")), "{reply}");
+    assert_eq!(first_node(&s), at);
+    // The message belongs to that request only.
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({}));
+    assert_eq!(reply["status"], Value::Null, "{reply}");
+}
+
+#[test]
+fn a_scale_tool_click_places_the_reference_point_the_drag_scales_about() {
+    let (mut s, mut tools) = lock_session();
+    let min_x = |s: &Session| match s.font().unwrap().glyph("H").unwrap().layers[0].shapes.first() {
+        Some(Shape::Path(p)) => p.nodes.iter().map(|n| n.x).fold(f64::INFINITY, f64::min),
+        _ => f64::NAN,
+    };
+    assert_eq!(min_x(&s), 100.0);
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "scale"}));
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("down", 0.0, 0.0), ("up", 0.0, 0.0)]));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert_eq!(reply["options"]["reference"], json!([0.0, 0.0]), "{reply}");
+    // Twice as wide about x = 0: the left edge moves from 100 to 200 (about the box's centre it would go to -200).
+    let reply = drag(&mut tools, &mut s, (300.0, 300.0), (600.0, 300.0));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert!((min_x(&s) - 200.0).abs() < 1e-6, "{}", min_x(&s));
+}
+
+#[test]
+fn a_primitives_click_asks_for_the_size_instead_of_failing() {
+    let (mut s, mut tools) = session();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("down", 50.0, 60.0), ("up", 50.0, 60.0)]));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    let dialog = &reply["dialog"];
+    assert_eq!(dialog["id"], "dialog.primitiveMeasurements", "{reply}");
+    assert_eq!(dialog["command"], "path.addRectangle");
+    assert_eq!(dialog["params"]["x"], 50.0);
+    assert_eq!(dialog["params"]["y"], 60.0);
+    assert!(dialog["params"].get("shape").is_none(), "{dialog}");
+    let mut params = dialog["params"].clone();
+    params["width"] = dialog["defaults"]["width"].clone();
+    params["height"] = dialog["defaults"]["height"].clone();
+    run(&mut s, "path.addRectangle", params);
+    assert_eq!(shapes(&s, "H"), 1);
+}
+
+#[test]
+fn zoom_to_a_rectangle_fits_it_to_the_canvas_size() {
+    let mut tools = ToolSession::new();
+    let mut s = Session::with_document();
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"view": {"size": [800, 600], "origin": [0, 0]}}));
+    assert_eq!(reply["view"]["size"], json!([800.0, 600.0]), "{reply}");
+    tools.change_view(glyphcraft_tools::ViewChange::ZoomToRect { x: 0.0, y: 0.0, width: 400.0, height: 100.0 });
+    let view = tools.view();
+    assert_eq!(view.scale, 2.0, "the width fits");
+    // The rectangle's centre (200, 50) is the canvas's centre (400, 300).
+    let centre = view.to_screen(glyphcraft_geom::Point::new(200.0, 50.0));
+    assert!((centre.x - 400.0).abs() < 1e-9 && (centre.y - 300.0).abs() < 1e-9, "{centre:?}");
+}
