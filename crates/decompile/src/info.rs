@@ -1,5 +1,6 @@
-//! Font information read from the `name` table into the font's properties: the inverse of the
-//! property-to-name mapping in `glyphcraft_compile::info` (`NAME_PROPERTIES`).
+//! Font information read into the font's properties and parameters: the `name` table (the inverse
+//! of the property-to-name mapping in `glyphcraft_compile::info`, `NAME_PROPERTIES`) and the
+//! `OS/2`, `head`, `hhea` and `post` values (the parameters `glyphcraft_compile::info` reads).
 //!
 //! Rows: `open.compiledIsLossy`, `open.compiledFormats`.
 //!
@@ -16,6 +17,10 @@
 //! - Names 1, 2, 16 and 17 stay as the reader gives them (family and style). A record in a Windows
 //!   language with no OpenType tag is not read and the warning says how many languages; a
 //!   Macintosh record in another language and a record on any other platform are not read.
+//! - `OS/2`, `head`, `hhea` and `post` values become the parameters the export reads, the vendor
+//!   ID the `vendorID` property and the `head` created time the font's date. A value equal to what
+//!   the export computes from the opened ascender, descender, units per em and code points is left
+//!   unset; a table that does not read (a truncated `OS/2`) gives no values.
 //! - Limits: at most [`MAX_NAME_RECORDS`] records of the table are looked at and a value is cut at
 //!   [`MAX_NAME_TEXT`] characters (the compiler's own write limits, so a font this reader opens
 //!   writes back whole); both cuts are reported in the warnings.
@@ -23,7 +28,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, FontInfo, LANGUAGES, Localized, Property, PropertyValue};
+use glyphcraft_model::plist::{Array, Number, Value};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, FontInfo, LANGUAGES, Localized, Params, Property, PropertyValue, ranges};
+use skrifa::MetadataProvider;
 use skrifa::raw::tables::name::{Name, NameRecord};
 use skrifa::raw::{FontRef, TableProvider};
 use skrifa::string::LocalizedString;
@@ -123,10 +130,25 @@ pub(crate) fn vendor_text(font: &FontRef) -> String {
     if text.trim().is_empty() { DEFAULT_VENDOR.into() } else { text.into() }
 }
 
-/// The properties of `font`'s `name` table. `family` and `style` are the names the document got,
-/// and `major` and `minor` its version, for the values left unset when they equal the default.
-pub(crate) fn read(font: &FontRef, family: &str, style: &str, major: u16, minor: u16, warnings: &mut Vec<String>) -> Arc<FontInfo> {
+/// What the reader already took from the font, which the values left unset at their defaults are
+/// compared with: the names the document got, its version, the ascender and descender it uses
+/// (the typographic ones, else the line metrics) and its units per em.
+pub(crate) struct Basics<'a> {
+    pub family: &'a str,
+    pub style: &'a str,
+    pub major: u16,
+    pub minor: u16,
+    pub ascender: f64,
+    pub descender: f64,
+    pub units_per_em: u16,
+}
+
+/// The font information of `font`: the properties of its `name` table, and the parameters, date
+/// and vendor the `OS/2`, `head`, `hhea` and `post` tables give.
+pub(crate) fn read(font: &FontRef, basics: &Basics<'_>, warnings: &mut Vec<String>) -> Arc<FontInfo> {
+    let Basics { family, style, major, minor, .. } = *basics;
     let mut info = FontInfo::default();
+    read_tables(font, basics, &mut info);
     let Ok(name) = font.name() else { return Arc::new(info) };
     let records = name.name_record();
     if records.len() > MAX_NAME_RECORDS {
@@ -219,4 +241,123 @@ pub(crate) fn read(font: &FontRef, family: &str, style: &str, major: u16, minor:
         info.properties.0.push(Property { key: (*key).into(), value, extra: Extra::new() });
     }
     Arc::new(info)
+}
+
+fn int(v: i64) -> Value {
+    Value::Number(Number::int(v))
+}
+
+/// Sets the parameter `name` to `value` unless that is the export's own default.
+fn set_int(params: &mut Params, name: &str, value: i64, default: i64) {
+    if value != default {
+        params.set(name, int(value));
+    }
+}
+
+fn bit_list(bits: impl IntoIterator<Item = u32>) -> Value {
+    Value::Array(Array { items: bits.into_iter().map(|b| int(i64::from(b))).collect(), ..Default::default() })
+}
+
+/// The compiler's rounding of a default: half up.
+fn round(v: f64) -> i64 {
+    (v + 0.5).floor() as i64
+}
+
+/// The set bits of `words`, least significant word first.
+fn set_bits(words: &[u32]) -> BTreeSet<u32> {
+    (0u32..).zip(words).flat_map(|(w, word)| (0..32).filter(move |b| word & (1u32 << b) != 0).map(move |b| w * 32 + b)).collect()
+}
+
+/// Days since 1970-01-01 to a civil date (proleptic Gregorian), after Howard Hinnant's algorithm.
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(month <= 2), month, day)
+}
+
+/// A `head` date (seconds since 1904-01-01) as the `.glyphs` format writes it
+/// (`2026-10-08 12:00:00 +0000`); `None` for 0 (no date) or one before 1970 or past year 9999.
+fn head_date(seconds: i64) -> Option<String> {
+    const EPOCH_1904: i64 = 2_082_844_800;
+    let unix = seconds.checked_sub(EPOCH_1904).filter(|u| (1..253_402_300_800).contains(u))?;
+    let (y, m, d) = civil(unix.div_euclid(86_400));
+    let t = unix.rem_euclid(86_400);
+    Some(format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} +0000", t / 3_600, t % 3_600 / 60, t % 60))
+}
+
+/// The values of `OS/2`, `head`, `hhea` and `post` that the export would not give by itself, under
+/// the parameter names `glyphcraft_compile::info` reads. A value equal to the export's default is
+/// left unset, so a later edit of the metrics keeps moving it.
+fn read_tables(font: &FontRef, basics: &Basics<'_>, info: &mut FontInfo) {
+    let upm = f64::from(basics.units_per_em);
+    let (ascender, descender) = (basics.ascender, basics.descender);
+    let params = &mut info.params;
+
+    // The line gap the export derives from the em, and so the defaults that follow it.
+    let default_gap = (upm * 1.2 + descender - ascender).max(0.0);
+    let mut typo_gap = round(default_gap);
+    if let Ok(os2) = font.os2() {
+        typo_gap = i64::from(os2.s_typo_line_gap());
+        set_int(params, "typoLineGap", typo_gap, round(default_gap));
+        set_int(params, "winAscent", i64::from(os2.us_win_ascent()), round(ascender + typo_gap as f64));
+        set_int(params, "winDescent", i64::from(os2.us_win_descent()), round(descender.abs()));
+        set_int(params, "weightClass", i64::from(os2.us_weight_class()), 400);
+        set_int(params, "widthClass", i64::from(os2.us_width_class()), 5);
+        let fs_type = u32::from(os2.fs_type());
+        if fs_type != 1 << 3 {
+            params.set("fsType", bit_list(set_bits(&[fs_type])));
+        }
+        if os2.fs_selection().bits() & (1 << 7) != 0 {
+            params.set("Use Typo Metrics", int(1));
+        }
+        if os2.fs_selection().bits() & (1 << 8) != 0 {
+            params.set("Has WWS Names", int(1));
+        }
+        let panose = os2.panose_10();
+        if panose.iter().any(|b| *b != 0) {
+            params.set("panose", Value::Array(Array { items: panose.iter().map(|b| int(i64::from(*b))).collect(), ..Default::default() }));
+        }
+        let vendor = vendor_text(font);
+        if vendor != DEFAULT_VENDOR {
+            info.properties.0.push(Property { key: "vendorID".into(), value: PropertyValue::Single(vendor), extra: Extra::new() });
+        }
+        // The ranges the export computes from the code points are not stated.
+        let code_points: BTreeSet<u32> = font.charmap().mappings().map(|(cp, _)| cp).filter(|cp| char::from_u32(*cp).is_some()).collect();
+        let stated_ranges = set_bits(&[os2.ul_unicode_range_1(), os2.ul_unicode_range_2(), os2.ul_unicode_range_3(), os2.ul_unicode_range_4()]);
+        if stated_ranges != ranges::unicode_range_bits(&code_points) {
+            params.set("unicodeRanges", bit_list(stated_ranges));
+        }
+        if let (Some(one), Some(two)) = (os2.ul_code_page_range_1(), os2.ul_code_page_range_2()) {
+            let stated_pages = set_bits(&[one, two]);
+            if stated_pages != ranges::code_page_bits(&code_points) {
+                params.set("codePageRanges", bit_list(stated_pages));
+            }
+        }
+    }
+    if let Ok(hhea) = font.hhea() {
+        set_int(params, "hheaAscender", i64::from(hhea.ascender().to_i16()), round(ascender + typo_gap as f64));
+        set_int(params, "hheaDescender", i64::from(hhea.descender().to_i16()), round(descender));
+        set_int(params, "hheaLineGap", i64::from(hhea.line_gap().to_i16()), 0);
+    }
+    if let Ok(post) = font.post() {
+        set_int(params, "underlinePosition", i64::from(post.underline_position().to_i16()), -100);
+        set_int(params, "underlineThickness", i64::from(post.underline_thickness().to_i16()), 50);
+        if post.is_fixed_pitch() != 0 {
+            params.set("isFixedPitch", int(1));
+        }
+    }
+    if let Ok(head) = font.head() {
+        set_int(params, "openTypeHeadLowestRecPPEM", i64::from(head.lowest_rec_ppem()), 6);
+        let flags = u32::from(head.flags().bits());
+        if flags != 0b11 {
+            params.set("openTypeHeadFlags", bit_list(set_bits(&[flags])));
+        }
+        info.date = head_date(head.created().as_secs());
+    }
 }

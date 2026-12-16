@@ -126,3 +126,94 @@ fn records_without_a_language_tag_or_platform_are_skipped() {
     assert_eq!(value(&d.font, "copyrights", DEFAULT_LANGUAGE), Some("Mac copyright"));
     assert!(d.warnings.iter().any(|w| w.contains("1 Windows languages")), "{:?}", d.warnings);
 }
+
+fn set_param(f: &mut Font, name: &str, value: glyphcraft_model::plist::Value) {
+    Arc::make_mut(&mut f.info).params.set(name, value);
+}
+
+fn number(v: i64) -> glyphcraft_model::plist::Value {
+    glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::int(v))
+}
+
+/// The table values the opened-font parameters carry, read from compiled bytes.
+fn table_values(bytes: &[u8]) -> Vec<i64> {
+    let font = FontRef::new(bytes).unwrap();
+    let (os2, hhea, post, head) = (font.os2().unwrap(), font.hhea().unwrap(), font.post().unwrap(), font.head().unwrap());
+    let mut v: Vec<i64> = [
+        os2.us_weight_class(),
+        os2.us_width_class(),
+        os2.fs_type(),
+        os2.us_win_ascent(),
+        os2.us_win_descent(),
+        head.lowest_rec_ppem(),
+        head.flags().bits(),
+    ]
+    .iter()
+    .map(|x| i64::from(*x))
+    .collect();
+    v.extend([os2.s_typo_line_gap(), hhea.line_gap().to_i16(), hhea.ascender().to_i16(), hhea.descender().to_i16()].map(i64::from));
+    v.extend([post.underline_position().to_i16(), post.underline_thickness().to_i16(), os2.fs_selection().bits() as i16].map(i64::from));
+    v.extend(os2.panose_10().iter().map(|b| i64::from(*b)));
+    v.extend([i64::from(os2.ul_unicode_range_1()), os2.ul_code_page_range_1().map_or(-1, i64::from), head.created().as_secs()]);
+    v.extend(os2.ach_vend_id().to_be_bytes().iter().map(|b| i64::from(*b)));
+    v
+}
+
+#[test]
+fn table_values_come_back_as_parameters_and_write_back() {
+    use glyphcraft_model::plist::{Array, Value};
+    let mut f = source();
+    set_param(&mut f, "weightClass", number(300));
+    set_param(&mut f, "widthClass", number(3));
+    set_param(&mut f, "fsType", Value::Array(Array::default()));
+    set_param(&mut f, "winAscent", number(950));
+    set_param(&mut f, "winDescent", number(260));
+    set_param(&mut f, "typoLineGap", number(90));
+    set_param(&mut f, "hheaLineGap", number(30));
+    set_param(&mut f, "underlinePosition", number(-150));
+    set_param(&mut f, "underlineThickness", number(70));
+    set_param(&mut f, "openTypeHeadLowestRecPPEM", number(9));
+    set_param(&mut f, "Use Typo Metrics", number(1));
+    set_param(&mut f, "panose", Value::Array(Array { items: [2, 11, 5, 3, 3, 4, 3, 2, 2, 4].map(number).to_vec(), ..Default::default() }));
+    let info = Arc::make_mut(&mut f.info);
+    info.properties.set("vendorID", "ABCD", false);
+    info.date = Some("2020-02-03 04:05:06 +0000".into());
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+
+    let opened = decompile(&bytes, None).unwrap().font;
+    let param = |name: &str| opened.info.params.get(name).and_then(|v| v.as_num()).map(|n| n.as_f64() as i64);
+    assert_eq!((param("weightClass"), param("widthClass")), (Some(300), Some(3)));
+    assert_eq!((param("winAscent"), param("winDescent"), param("typoLineGap"), param("hheaLineGap")), (Some(950), Some(260), Some(90), Some(30)));
+    assert_eq!((param("underlinePosition"), param("underlineThickness"), param("openTypeHeadLowestRecPPEM")), (Some(-150), Some(70), Some(9)));
+    assert_eq!(opened.info.properties.value("vendorID"), Some("ABCD"));
+    assert_eq!(opened.info.date.as_deref(), Some("2020-02-03 04:05:06 +0000"));
+    assert!(opened.info.params.get("fsType").is_some_and(|v| v.as_array().is_some_and(|a| a.items.is_empty())));
+    // The values the export would compute anyway stay unset.
+    for name in ["typoAscender", "hheaAscender", "hheaDescender", "openTypeHeadFlags", "unicodeRanges", "codePageRanges", "isFixedPitch"] {
+        assert!(opened.info.params.get(name).is_none(), "{name} is a default");
+    }
+
+    let again = compile_ttf(&opened, &Options::default()).unwrap().bytes;
+    assert_eq!(table_values(&bytes), table_values(&again));
+}
+
+#[test]
+fn a_plain_font_opens_without_table_parameters() {
+    let bytes = compile_ttf(&source(), &Options::default()).unwrap().bytes;
+    let opened = decompile(&bytes, None).unwrap().font;
+    assert!(opened.info.params.is_empty(), "{:?}", opened.info.params);
+    assert!(opened.info.properties.get("vendorID").is_none());
+}
+
+#[test]
+fn a_truncated_os2_table_reads_without_error() {
+    let bytes = compile_ttf(&source(), &Options::default()).unwrap().bytes;
+    let font = FontRef::new(&bytes).unwrap();
+    let os2 = font.table_data(skrifa::raw::types::Tag::new(b"OS/2")).unwrap();
+    let mut builder = FontBuilder::new();
+    builder.add_raw(skrifa::raw::types::Tag::new(b"OS/2"), os2.as_bytes().get(..40).unwrap().to_vec());
+    builder.copy_missing_tables(font);
+    let d = decompile(&builder.build(), None).unwrap();
+    assert!(d.font.info.params.get("winAscent").is_none());
+    assert!(d.font.info.properties.get("vendorID").is_none());
+}
