@@ -170,17 +170,17 @@ fn scope(p: &Params, f: &Features) -> Result<Option<EntryRef>> {
 }
 
 /// Every entry of `f`, in sidebar order.
-fn every_entry(f: &Features) -> Vec<EntryRef> {
+pub(super) fn every_entry(f: &Features) -> Vec<EntryRef> {
     ORDER.iter().flat_map(|kind| (0..group(f, *kind).len()).map(|index| EntryRef { kind: *kind, index })).collect()
 }
 
-fn entry_json(f: &Features, r: EntryRef) -> Value {
+pub(super) fn entry_json(f: &Features, r: EntryRef) -> Value {
     let name = group(f, r.kind).get(r.index).map(|e| e.name.as_str()).unwrap_or_default();
     json!({ "kind": kind_name(r.kind), "name": name, "index": r.index })
 }
 
 /// The code `code` names, checked against the entry size cap.
-fn unsaved_code<'a>(p: &Params<'a>) -> Result<Option<&'a str>> {
+pub(super) fn unsaved_code<'a>(p: &Params<'a>) -> Result<Option<&'a str>> {
     let code = p.opt_str("code")?;
     if let Some(c) = code
         && c.len() > MAX_ENTRY_BYTES

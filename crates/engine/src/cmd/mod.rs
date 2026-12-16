@@ -50,6 +50,7 @@ mod decompose;
 mod designspace_layout;
 mod dimensions;
 mod edit;
+mod feature_code_edit;
 mod features;
 pub mod features_check;
 pub(crate) mod features_compile;
@@ -485,6 +486,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_entries::specs,
     features_find::specs,
     features_highlight::specs,
+    feature_code_edit::specs,
     numbers::specs,
     features_compile::specs,
     features_check::specs,
