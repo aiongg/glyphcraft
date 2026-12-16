@@ -449,5 +449,11 @@ bundled, the file says so in its header and the project is listed here with its 
   (https://www.w3.org/TR/filter-effects-1/). Copyright © 2018 W3C® (MIT, ERCIM, Keio, Beihang).
   Used under the W3C Software and Document License; its full notice is in LICENSE-W3C.txt.
 
+  fonttools-opentype-feature-freezer (https://github.com/twardoch/fonttools-opentype-feature-freezer),
+  Apache License 2.0, Adam Twardoch and contributors. crates/tables/src/freeze.rs (H10.cli.1) follows
+  its feature freezer (pyftfeatfreeze): the options (features, script, language, suffix, name
+  replacement, version info, removing glyph names) and remapping cmap through single and alternate
+  substitutions.
+
 Product names mentioned in the documentation are trademarks of their owners and are used only to
 identify the products GlyphCraft is compared with or interoperates with.

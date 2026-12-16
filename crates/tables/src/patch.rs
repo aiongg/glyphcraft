@@ -17,7 +17,7 @@ mod cff;
 mod cmap;
 mod fvar;
 mod layout;
-mod names;
+pub(crate) mod names;
 mod recompile_cff;
 #[cfg(test)]
 mod tests;

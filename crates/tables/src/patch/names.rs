@@ -44,18 +44,18 @@ pub struct NameCleanup {
 }
 
 #[derive(Clone)]
-struct Record {
-    platform: u16,
-    encoding: u16,
-    language: u16,
-    id: u16,
+pub(crate) struct Record {
+    pub(crate) platform: u16,
+    pub(crate) encoding: u16,
+    pub(crate) language: u16,
+    pub(crate) id: u16,
     /// The decoded text, when the encoding is one we can write again.
-    text: Option<String>,
-    raw: Vec<u8>,
+    pub(crate) text: Option<String>,
+    pub(crate) raw: Vec<u8>,
 }
 
 impl Record {
-    fn key(&self) -> (u16, u16, u16, u16) {
+    pub(crate) fn key(&self) -> (u16, u16, u16, u16) {
         (self.platform, self.encoding, self.language, self.id)
     }
 
@@ -83,7 +83,7 @@ impl Record {
     }
 
     /// `text` in this record's encoding; `None` when a character cannot be written in it.
-    fn encode(&self, text: &str) -> Option<Vec<u8>> {
+    pub(crate) fn encode(&self, text: &str) -> Option<Vec<u8>> {
         if self.utf16() {
             Some(text.encode_utf16().flat_map(u16::to_be_bytes).collect())
         } else if self.mac_roman() {
@@ -108,7 +108,7 @@ fn cff_name(font: &SfntFont) -> Option<String> {
     cff.name(0).map(|b| String::from_utf8_lossy(b).into_owned())
 }
 
-fn parse(data: &[u8]) -> Result<(u16, Vec<Record>, Vec<Vec<u8>>)> {
+pub(crate) fn parse(data: &[u8]) -> Result<(u16, Vec<Record>, Vec<Vec<u8>>)> {
     let bad = || TablesError::invalid("the name table is damaged");
     let format = be_u16(data, 0).ok_or_else(bad)?;
     let count = usize::from(be_u16(data, 2).ok_or_else(bad)?).min(MAX_RECORDS);
@@ -144,7 +144,7 @@ fn parse(data: &[u8]) -> Result<(u16, Vec<Record>, Vec<Vec<u8>>)> {
     Ok((format, records, tags))
 }
 
-fn write(format: u16, records: &[Record], tags: &[Vec<u8>]) -> Result<Vec<u8>> {
+pub(crate) fn write(format: u16, records: &[Record], tags: &[Vec<u8>]) -> Result<Vec<u8>> {
     let too_big = || TablesError::TooLarge { what: "the name table's string storage", limit: 65_535 };
     let header = 6 + records.len() * 12 + if format == 1 { 2 + tags.len() * 4 } else { 0 };
     let storage_offset = u16::try_from(header).map_err(|_| too_big())?;

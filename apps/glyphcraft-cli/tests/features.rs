@@ -61,3 +61,41 @@ fn features_compile_and_decompile_take_the_reference_tools_forms() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn features_freeze_takes_the_reference_freezers_options() {
+    // Its own folder: `font()`'s is shared by name with the other test of this process.
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cli-freeze-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ttf = dir.join("Font.ttf");
+    Session::with_document().execute("file.exportStatic", &json!({ "destination": ttf, "timestamp": 0 })).unwrap();
+    let p = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+    std::fs::write(dir.join("smcp.fea"), "feature smcp {\n  sub a by b;\n} smcp;\n").unwrap();
+    let (code, _, stderr) = cli(&["features", "compile", &p("smcp.fea"), "--font", ttf.to_str().unwrap(), "-o", &p("Smcp.ttf")]);
+    assert_eq!(code, 0, "{stderr}");
+
+    // -r prints what would change and writes nothing.
+    let (code, stdout, stderr) = cli(&["features", "freeze", &p("Smcp.ttf"), &p("Report.ttf"), "-f", "smcp", "-r"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("U+0061 a -> b"), "{stdout}");
+    assert!(!dir.join("Report.ttf").exists());
+
+    // FONT OUT -f TAGS -S -U SUFFIX -z, as the reference tool takes them.
+    let (code, _, stderr) = cli(&["features", "freeze", &p("Smcp.ttf"), &p("Frozen.ttf"), "-f", "smcp", "-S", "-U", "SC", "-z"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(dir.join("Frozen.ttf").exists());
+    // Frozen already: nothing maps to `a` any more.
+    let (code, stdout, stderr) = cli(&["features", "freeze", &p("Frozen.ttf"), "-f", "smcp", "-r"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(!stdout.contains("U+0061"), "{stdout}");
+
+    // A feature the font lacks is an input error; no feature at all is a usage error.
+    let (code, _, stderr) = cli(&["features", "freeze", &p("Smcp.ttf"), "-f", "onum", "-r"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("onum"), "{stderr}");
+    let (code, _, _) = cli(&["features", "freeze", &p("Smcp.ttf")]);
+    assert_eq!(code, 2);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

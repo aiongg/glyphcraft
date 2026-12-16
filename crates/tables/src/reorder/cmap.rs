@@ -1,6 +1,7 @@
 //! `cmap` in a new glyph order. Every subtable keeps its format and encoding record: formats
 //! 0, 6, 13 and 14 have their glyph ids rewritten in place, formats 4 and 12 are encoded again
-//! from their mappings. Formats 2, 8 and 10 are refused.
+//! from their mappings. Formats 2, 8 and 10 are refused. [`remap`] does the same with any glyph
+//! map; the feature freezer uses it.
 
 use std::collections::HashMap;
 
@@ -15,6 +16,12 @@ use crate::{Result, TablesError};
 const TAG: [u8; 4] = *b"cmap";
 
 pub(crate) fn cmap(table: &[u8], order: &Order) -> Result<Vec<u8>> {
+    remap(table, &|g| order.map(g), false)
+}
+
+/// `cmap` with every glyph id passed through `map`. With `keep_unfit`, a format 0 entry whose
+/// new glyph id does not fit in a byte keeps its old glyph; without it that is an error.
+pub(crate) fn remap(table: &[u8], map: &dyn Fn(u16) -> Result<u16>, keep_unfit: bool) -> Result<Vec<u8>> {
     let d = Data::new(TAG, table);
     let count = usize::from(d.u16(2)?);
     let mut records = Vec::with_capacity(count);
@@ -29,7 +36,7 @@ pub(crate) fn cmap(table: &[u8], order: &Order) -> Result<Vec<u8>> {
         let new_at = match placed.get(at) {
             Some(new_at) => *new_at,
             None => {
-                let sub = subtable(d, *at, order)?;
+                let sub = subtable(d, *at, map, keep_unfit)?;
                 let new_at = header_len + body.len();
                 body.extend(sub);
                 while !body.len().is_multiple_of(4) {
@@ -46,14 +53,18 @@ pub(crate) fn cmap(table: &[u8], order: &Order) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn subtable(d: Data<'_>, at: usize, order: &Order) -> Result<Vec<u8>> {
+fn subtable(d: Data<'_>, at: usize, map: &dyn Fn(u16) -> Result<u16>, keep_unfit: bool) -> Result<Vec<u8>> {
     let format = d.u16(at)?;
     match format {
         0 => {
             let mut sub = d.slice(at, 262)?.to_vec();
             for slot in sub.iter_mut().skip(6) {
-                let new = order.map(u16::from(*slot))?;
-                *slot = u8::try_from(new).map_err(|_| TablesError::Unsupported(format!("glyph id {new} in a format 0 cmap subtable")))?;
+                let new = map(u16::from(*slot))?;
+                match u8::try_from(new) {
+                    Ok(byte) => *slot = byte,
+                    Err(_) if keep_unfit => {}
+                    Err(_) => return Err(TablesError::Unsupported(format!("glyph id {new} in a format 0 cmap subtable"))),
+                }
             }
             Ok(sub)
         }
@@ -62,7 +73,7 @@ fn subtable(d: Data<'_>, at: usize, order: &Order) -> Result<Vec<u8>> {
             let mut sub = d.slice(at, 10 + 2 * count)?.to_vec();
             for i in 0..count {
                 let old = d.u16(at + 10 + 2 * i)?;
-                set_u16(&mut sub, 10 + 2 * i, order.map(old)?)?;
+                set_u16(&mut sub, 10 + 2 * i, map(old)?)?;
             }
             Ok(sub)
         }
@@ -71,31 +82,31 @@ fn subtable(d: Data<'_>, at: usize, order: &Order) -> Result<Vec<u8>> {
             let language = d.u16(at + 4)?;
             let table =
                 Cmap4::read(FontData::new(d.slice(at, len)?)).map_err(|e| d.bad(format!("has a format 4 subtable that cannot be read: {e}")))?;
-            let mut map = Vec::new();
+            let mut mappings = Vec::new();
             for (cp, gid) in table.iter() {
                 let old = u16::try_from(gid.to_u32()).map_err(|_| d.bad("maps to a glyph id past 65535"))?;
                 if old != 0 && cp < 0xFFFF {
-                    map.push((cp, order.map(old)?));
+                    mappings.push((cp, map(old)?));
                 }
             }
-            write_format4(language, &map)
+            write_format4(language, &mappings)
         }
         12 => {
             let len = d.u32_usize(at + 4)?;
             let language = d.u32(at + 8)?;
             let table =
                 Cmap12::read(FontData::new(d.slice(at, len)?)).map_err(|e| d.bad(format!("has a format 12 subtable that cannot be read: {e}")))?;
-            let mut map = Vec::new();
+            let mut mappings = Vec::new();
             for (cp, gid) in table.iter() {
-                if map.len() >= MAX_CODE_POINTS {
+                if mappings.len() >= MAX_CODE_POINTS {
                     return Err(TablesError::TooLarge { what: "the mappings of a cmap subtable", limit: MAX_CODE_POINTS });
                 }
                 let old = u16::try_from(gid.to_u32()).map_err(|_| d.bad("maps to a glyph id past 65535"))?;
                 if old != 0 {
-                    map.push((cp, order.map(old)?));
+                    mappings.push((cp, map(old)?));
                 }
             }
-            write_format12(language, &map)
+            write_format12(language, &mappings)
         }
         13 => {
             let len = d.u32_usize(at + 4)?;
@@ -108,7 +119,7 @@ fn subtable(d: Data<'_>, at: usize, order: &Order) -> Result<Vec<u8>> {
                 let slot = 16 + 12 * g + 8;
                 let old = d.u32(at + slot)?;
                 let old = u16::try_from(old).map_err(|_| d.bad("maps to a glyph id past 65535"))?;
-                let bytes = u32::from(order.map(old)?).to_be_bytes();
+                let bytes = u32::from(map(old)?).to_be_bytes();
                 if let Some(s) = sub.get_mut(slot..slot + 4) {
                     s.copy_from_slice(&bytes);
                 }
@@ -129,7 +140,7 @@ fn subtable(d: Data<'_>, at: usize, order: &Order) -> Result<Vec<u8>> {
                 for m in 0..count {
                     let slot = non_default + 4 + 5 * m + 3;
                     let old = d.u16(at + slot)?;
-                    set_u16(&mut sub, slot, order.map(old)?)?;
+                    set_u16(&mut sub, slot, map(old)?)?;
                 }
             }
             Ok(sub)

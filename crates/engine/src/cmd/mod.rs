@@ -170,6 +170,7 @@ mod diff;
 mod dump;
 pub mod file_io;
 mod file_params;
+mod freeze;
 mod glyph_data_file;
 mod glyph_order_file;
 mod instance;
@@ -546,6 +547,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     transform_file::specs,
     optimize::specs,
     dehint::specs,
+    freeze::specs,
     outlines_file::specs,
     diff::specs,
     variations_file::specs,
