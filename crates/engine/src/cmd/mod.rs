@@ -88,6 +88,7 @@ mod interpolation;
 mod kerning;
 mod kerning_groups;
 mod kerning_maintain;
+mod kerning_views;
 mod kerning_window;
 mod layer;
 mod layers;
@@ -408,6 +409,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     kerning_groups::specs,
     kerning_maintain::specs,
     kerning_window::specs,
+    kerning_views::specs,
     metrics_io::specs,
     font::specs,
     compile::specs,

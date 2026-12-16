@@ -145,6 +145,7 @@ mod kerning_audit;
 mod kerning_groups;
 mod kerning_maintain;
 mod kerning_pairs;
+mod kerning_views;
 mod kerning_window;
 mod languages;
 mod layer_display;
