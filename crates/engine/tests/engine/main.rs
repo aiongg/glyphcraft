@@ -3,6 +3,7 @@
 //! One test binary for the crate: each area is a module here, so the crate links
 //! once. Run one module with `cargo test -p glyphcraft-engine --test engine <module>::`.
 
+mod action_sets_filters;
 mod aligned_metrics;
 mod all_masters_edits;
 mod anchor_context;
