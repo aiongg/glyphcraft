@@ -1,0 +1,147 @@
+//! `document.compareWithFile` and `document.mergeFromFile`: the open document compared with its
+//! saved file, and chosen changes merged back as one undo step, all or nothing.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Font;
+use serde_json::{Value, json};
+
+fn run(s: &mut Session, id: &str, p: Value) -> Value {
+    s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+fn dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("glyphcraft-sources-document-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn steps(s: &Session) -> usize {
+    s.doc().unwrap().history.undo.len()
+}
+
+fn width(s: &Session, glyph: &str) -> f64 {
+    s.font().unwrap().glyphs.get(glyph).unwrap().layer("m01").unwrap().width
+}
+
+fn kern_av(s: &Session) -> Option<f64> {
+    s.font().unwrap().kerning.ltr.get("m01", "A", "V")
+}
+
+/// A document saved to `path`, then edited three times: A wider, the family renamed and a kerning
+/// pair A–V added. Returns the session and A's saved width.
+fn edited_document(path: &std::path::Path) -> (Session, f64) {
+    let mut s = Session::new();
+    s.add_document(Font::new("Sample"), None).unwrap();
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    let saved = width(&s, "A");
+    s.edit("wider", |f| {
+        f.glyph_mut("A").unwrap().layer_mut("m01").unwrap().width = saved + 40.0;
+        Ok(())
+    })
+    .unwrap();
+    s.edit("rename", |f| {
+        f.family_name = "Sample Two".into();
+        Ok(())
+    })
+    .unwrap();
+    s.edit("kern", |f| {
+        Arc::make_mut(&mut f.kerning).ltr.set("m01", "A", "V", -40.0);
+        Ok(())
+    })
+    .unwrap();
+    (s, saved)
+}
+
+/// The id of the one change in `part`.
+fn id_of(diff: &Value, part: &str) -> String {
+    let found: Vec<&Value> = diff["changes"].as_array().unwrap().iter().filter(|c| c["part"] == part).collect();
+    assert_eq!(found.len(), 1, "one {part} change in {diff}");
+    found[0]["id"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn an_edited_document_lists_its_changes_against_the_saved_file() {
+    let d = dir("diff");
+    let path = d.join("sample.glyphcraft");
+    let mut s = Session::new();
+    s.add_document(Font::new("Sample"), None).unwrap();
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    let same = run(&mut s, "document.compareWithFile", json!({ "path": path }));
+    assert_eq!(same["same"], true, "a document just saved equals its file: {same}");
+
+    let (mut s, saved) = edited_document(&path);
+    let before = s.font().unwrap() as *const Font;
+    let diff = run(&mut s, "document.compareWithFile", json!({ "path": path }));
+    assert_eq!(diff["same"], false);
+    assert_eq!(diff["summary"]["glyphs"], 1, "{diff}");
+    assert_eq!(diff["summary"]["info"], 1, "{diff}");
+    assert_eq!(diff["summary"]["kerning"], 1, "{diff}");
+    let glyph = diff["changes"].as_array().unwrap().iter().find(|c| c["part"] == "glyphs").unwrap();
+    assert_eq!(glyph["glyph"], "A");
+    assert_eq!(glyph["a"], json!(saved + 40.0), "the document is A: {glyph}");
+    assert_eq!(glyph["b"], json!(saved), "the file is B: {glyph}");
+    assert!(std::ptr::eq(before, s.font().unwrap()), "comparing changes nothing");
+
+    let only = run(&mut s, "document.compareWithFile", json!({ "path": path, "parts": ["kerning"] }));
+    assert_eq!(only["changes"].as_array().unwrap().len(), 1, "{only}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn merging_two_of_three_changes_is_one_undo_step() {
+    let d = dir("merge");
+    let path = d.join("sample.glyphcraft");
+    let (mut s, saved) = edited_document(&path);
+    let diff = run(&mut s, "document.compareWithFile", json!({ "path": path }));
+    let take = [id_of(&diff, "glyphs"), id_of(&diff, "kerning")];
+    let n = steps(&s);
+
+    let out = run(&mut s, "document.mergeFromFile", json!({ "path": path, "take": take }));
+    assert_eq!(out["applied"], json!(take));
+    assert_eq!(steps(&s), n + 1, "the merge is one undo step");
+    assert_eq!(width(&s, "A"), saved, "A has the file's width");
+    assert_eq!(kern_av(&s), None, "the pair the file lacks is gone");
+    assert_eq!(s.font().unwrap().family_name, "Sample Two", "the change not taken stays");
+    let rest = run(&mut s, "document.compareWithFile", json!({ "path": path }));
+    assert_eq!(rest["changes"].as_array().unwrap().len(), 1, "only the family name differs: {rest}");
+
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(width(&s, "A"), saved + 40.0);
+    assert_eq!(kern_av(&s), Some(-40.0));
+
+    run(&mut s, "document.mergeFromFile", json!({ "path": path, "take": "all" }));
+    let none = run(&mut s, "document.compareWithFile", json!({ "path": path }));
+    assert_eq!(none["same"], true, "taking all makes the document equal its file: {none}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_stale_change_id_refuses_the_merge_and_changes_nothing() {
+    let d = dir("stale");
+    let path = d.join("sample.glyphcraft");
+    let (mut s, _) = edited_document(&path);
+    let diff = run(&mut s, "document.compareWithFile", json!({ "path": path }));
+    let glyph = id_of(&diff, "glyphs");
+    let info = id_of(&diff, "info");
+    // The family name changes again after the comparison, so its change has another id now.
+    s.edit("rename again", |f| {
+        f.family_name = "Sample Three".into();
+        Ok(())
+    })
+    .unwrap();
+    let n = steps(&s);
+    let before = s.font().unwrap() as *const Font;
+
+    let err = s.execute("document.mergeFromFile", &json!({ "path": path, "take": [glyph, info] })).unwrap_err().to_string();
+    assert!(err.contains(&info), "{err}");
+    assert_eq!(steps(&s), n, "no undo step");
+    assert!(std::ptr::eq(before, s.font().unwrap()), "the document is unchanged");
+    assert!(s.execute("document.mergeFromFile", &json!({ "path": path })).is_err(), "take is required");
+    let _ = std::fs::remove_dir_all(&d);
+}

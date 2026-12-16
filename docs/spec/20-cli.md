@@ -1789,9 +1789,10 @@ glyphcraft-cli sources merge BASE OTHER (--take ID,... | --take-all) [--parts LI
   The merge is two-way: there is no common ancestor.
 - Exit status of `diff`: 1 when the sources differ.
 
-Engine commands: `source.diff` (the glyph part is `font.compareGlyphs`) and `source.merge`. The
-window that does the same for the open document (`window.sourceDiff`,
-`document.compareWithFile`, `document.mergeFromFile`) is M13.
+Engine commands: `source.diff` (the glyph part is `font.compareGlyphs`) and `source.merge`.
+`document.compareWithFile` and `document.mergeFromFile` do the same with the active document as
+A (BASE): the merge changes the document as one undo step and writes nothing. The window over
+them (`window.sourceDiff`) is M13.
 
 ### `outlines`
 

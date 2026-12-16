@@ -172,6 +172,7 @@ mod settings;
 mod shaping_fonts;
 mod smart;
 mod snippets;
+mod sources_document;
 mod spacing_set;
 mod spacing_shared;
 mod special_layers;
