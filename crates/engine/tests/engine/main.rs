@@ -140,6 +140,7 @@ mod kerning_pairs;
 mod kerning_window;
 mod languages;
 mod layer_display;
+mod layers_rows;
 mod layout_compile;
 mod layout_convert;
 mod layout_features;
