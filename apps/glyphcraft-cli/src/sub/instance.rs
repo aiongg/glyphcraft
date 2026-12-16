@@ -76,7 +76,10 @@ fn run(args: &[String]) -> Outcome {
     }
     let params = params(&parsed)?;
     let mut session = glyphcraft_engine::Session::new();
-    let result = io::execute(&mut session, "font.instantiate", &params)?;
+    let result = io::execute(&mut session, "font.instantiate", &params).map_err(|f| match f {
+        Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
+        other => other,
+    })?;
     if parsed.switch("json") {
         return io::out_json(&result);
     }
