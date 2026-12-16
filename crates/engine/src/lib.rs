@@ -468,7 +468,7 @@ impl Session {
         // A host opening a document outside a command: record it now, before whatever runs next. Inside a
         // command, the command's own event comes first.
         if self.depth == 0 {
-            self.events.observe(&self.docs, self.active);
+            self.observe_events();
         }
         Ok(())
     }
@@ -809,7 +809,7 @@ impl Session {
         // Each open document's font before the command, to say in its event what it changed.
         let before: Vec<(u64, Arc<Font>)> = if logged { self.docs.iter().map(|d| (d.id, d.font.clone())).collect() } else { Vec::new() };
         if logged {
-            self.events.observe(&self.docs, self.active);
+            self.observe_events();
         }
         let result = if self.depth == 0 && self.interaction.is_some() && spec.is_some_and(|c| c.journal) {
             Err(EngineError::Disabled(id.to_string(), "an interaction is running: commit or cancel it first".into()))
@@ -832,13 +832,25 @@ impl Session {
             fields.insert("label".into(), json!(spec.label));
         }
         self.events.command(id, result, revision, fields);
+        self.observe_events();
+    }
+
+    /// Records in the event log what changed since it last looked: documents opened, saved and closed, the active
+    /// document, the settings, the extensions and the glyph data.
+    fn observe_events(&mut self) {
+        let marks = events::SessionMarks {
+            settings: self.settings.clone(),
+            extensions: (self.extensions.revision(), self.extensions.safe_mode),
+            glyph_data: self.glyph_data_revision,
+        };
         self.events.observe(&self.docs, self.active);
+        self.events.observe_session(marks);
     }
 
     /// The event log's entries after sequence number `since` (0: all it holds), oldest first, after recording
     /// the documents opened, saved or closed since it last looked: `events.list` on the control channel and MCP.
     pub fn events(&mut self, since: u64) -> events::EventPage {
-        self.events.observe(&self.docs, self.active);
+        self.observe_events();
         self.events.after(since)
     }
 
