@@ -942,8 +942,12 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     **Answered for M3 (our decision, 2026-10-09):** outer contours counter-clockwise and counters
     clockwise, decided by nesting; shapes sorted from the bottom left to the top right, by the sum of the
     coordinates of the bounding box's bottom-left corner, then by its left edge; the start node is the
-    lowest, then leftmost, on-curve node (the `startPointPosition` rule). What saved sources say is in
-    docs/plans/M3.md › M3.32.
+    lowest, then leftmost, on-curve node (the `startPointPosition` rule). A path is inside another
+    when that one is larger, holds its bounding box and none of its nodes and segment midpoints lies
+    more than a unit outside it; a holder does not count for a path that crosses one of the holder's
+    counters. So a patch drawn over the foot of a stem, or a bar across the counter of an O, is outer:
+    the reference app saved them counter-clockwise in Oswald (Ge-, Ka-, Che-descender, Obarred,
+    M3.32). What saved sources say is in docs/plans/M3.md › M3.32.
 17. **Add Extremes**: the "very short segment" threshold and the "slightly off" tolerance; whether
     a selection limits the command; whether inflections can be added in bulk.
     **Answered for M3 (our decision, 2026-10-09):** an extreme is skipped when it would leave a

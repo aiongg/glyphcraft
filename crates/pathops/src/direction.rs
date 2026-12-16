@@ -1,7 +1,7 @@
 //! Correct Path Direction: directions from nesting, start nodes and shape order
 //! (`path.correctPathDirection`, `paths.directionConvention`, docs/spec/03a › question 16).
 
-use glyphcraft_geom::{BezPath, Point, Rect, Shape};
+use glyphcraft_geom::{BezPath, ParamCurveExtrema, ParamCurveNearest, Point, Rect, Shape};
 
 use crate::PathOpError;
 use crate::contour::{Contour, Ring};
@@ -10,6 +10,11 @@ use crate::contour::{Contour, Ring};
 pub const MAX_NESTING_CONTOURS: usize = 1_000;
 /// Points of a contour tested for lying inside another.
 const NESTING_SAMPLES: usize = 16;
+/// A point this many units or less from a contour's outline lies on it, neither inside nor outside.
+const TOUCH: f64 = 1.0;
+/// A contour with this many sample points on another's outline shares a stretch of outline with
+/// it and is not inside it: a counter never touches its outer contour along an edge.
+const SHARED_OUTLINE: usize = 2;
 /// A closed contour with less area than this, in square units, has no direction.
 const MIN_AREA: f64 = 1e-9;
 
@@ -24,9 +29,12 @@ pub struct Directed {
 /// Correct Path Direction on one layer's contours. A closed contour inside an even number of
 /// others (an outer contour) runs counter-clockwise, y up; one inside an odd number (a counter)
 /// runs clockwise. A contour is inside another when that one is larger, its box holds the
-/// contour's box, and most of the contour's sample points (nodes and segment midpoints) lie
-/// inside it, so two contours that only overlap are both outer. Each closed contour then starts
-/// at its lowest, then leftmost, on-curve node, and the contours are sorted by [`shape_order`].
+/// contour's box, none of the contour's sample points (nodes and segment midpoints) lies outside
+/// it by more than a unit and fewer than two lie on its outline, so two contours that only
+/// overlap or share an edge are both outer. A holder
+/// does not count for a contour that crosses a larger counter of that holder: a bar across the
+/// counter of an O is outer. Each closed contour then starts at its lowest, then leftmost,
+/// on-curve node, and the contours are sorted by [`shape_order`].
 /// Open contours keep their direction and start and are sorted with the rest. Contours with no
 /// area keep their direction.
 pub fn correct_direction(contours: &[Contour]) -> Result<Directed, PathOpError> {
@@ -40,12 +48,30 @@ pub fn correct_direction(contours: &[Contour]) -> Result<Directed, PathOpError> 
         return Err(PathOpError::TooManyContours(closed));
     }
     let info: Vec<Option<Nesting>> = rings.iter().map(Nesting::new).collect();
+    let live = |i: usize| info.get(i).and_then(Option::as_ref).filter(|n| n.area.abs() >= MIN_AREA);
+    // holders[b]: the contours that hold contour b.
+    let holders: Vec<Vec<usize>> = (0..info.len())
+        .map(|b| {
+            let Some(nb) = live(b) else { return Vec::new() };
+            (0..info.len()).filter(|&a| a != b && live(a).is_some_and(|na| na.holds(a, nb, b))).collect()
+        })
+        .collect();
+    let holds = |a: usize, c: usize| holders.get(c).is_some_and(|h| h.contains(&a));
     for (b, ring) in rings.iter_mut().enumerate() {
-        let Some(Some(nb)) = info.get(b) else { continue };
-        if nb.area.abs() < MIN_AREA {
-            continue;
-        }
-        let depth = info.iter().enumerate().filter(|(a, na)| *a != b && na.as_ref().is_some_and(|na| na.holds(*a, nb, b))).count();
+        let Some(nb) = live(b) else { continue };
+        // A contour that crosses a larger counter of one of its holders (the bar of a Θ across
+        // the counter) adds ink there, so that holder does not count. The counter, crossed by a
+        // smaller contour, keeps its holder.
+        let mine = holders.get(b).map_or(&[][..], Vec::as_slice);
+        let crossed: Vec<usize> = if mine.is_empty() {
+            Vec::new()
+        } else {
+            (0..info.len())
+                .filter(|&c| c != b && !holds(b, c) && !holds(c, b))
+                .filter(|&c| live(c).is_some_and(|nc| nc.larger_than(c, nb, b) && nb.crosses(nc)))
+                .collect()
+        };
+        let depth = mine.iter().filter(|&&a| !crossed.iter().any(|&c| holds(a, c))).count();
         let want_ccw = depth.is_multiple_of(2);
         if (nb.area > 0.0) != want_ccw {
             *ring = ring.reversed();
@@ -74,6 +100,13 @@ pub fn correct_direction(contours: &[Contour]) -> Result<Directed, PathOpError> 
 /// by the bottom-left corner's `x + y`, then by its `x`. Shapes without bounds come last.
 pub fn shape_order(bounds: Option<Rect>) -> (f64, f64) {
     bounds.map_or((f64::INFINITY, f64::INFINITY), |r| (r.x0 + r.y0, r.x0))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Inside,
+    On,
+    Outside,
 }
 
 /// What the nesting test needs of one closed contour.
@@ -110,8 +143,7 @@ impl Nesting {
 
     /// Does this contour (input `a`) hold contour `b`?
     fn holds(&self, a: usize, b: &Nesting, b_index: usize) -> bool {
-        let (sa, sb) = (self.area.abs(), b.area.abs());
-        if sa < MIN_AREA || sa < sb || (sa == sb && a > b_index) {
+        if self.area.abs() < MIN_AREA || !self.larger_than(a, b, b_index) {
             return false;
         }
         let eps = 1e-9;
@@ -120,8 +152,50 @@ impl Nesting {
         if q.x0 < r.x0 - eps || q.y0 < r.y0 - eps || q.x1 > r.x1 + eps || q.y1 > r.y1 + eps {
             return false;
         }
-        let inside = b.samples.iter().filter(|p| self.path.winding(**p) != 0).count();
-        2 * inside > b.samples.len()
+        let mut on = 0;
+        for p in &b.samples {
+            match self.place(*p) {
+                Place::Outside => return false,
+                Place::On => on += 1,
+                Place::Inside => {}
+            }
+        }
+        on < SHARED_OUTLINE
+    }
+
+    /// Is this contour (input `a`) larger than contour `b`? Of two the same size, the earlier one.
+    fn larger_than(&self, a: usize, b: &Nesting, b_index: usize) -> bool {
+        let (sa, sb) = (self.area.abs(), b.area.abs());
+        sa > sb || (sa == sb && a < b_index)
+    }
+
+    fn near(&self, p: Point) -> bool {
+        self.path
+            .segments()
+            .any(|seg| ParamCurveExtrema::bounding_box(&seg).inflate(TOUCH, TOUCH).contains(p) && seg.nearest(p, 1e-3).distance_sq <= TOUCH * TOUCH)
+    }
+
+    /// Where a point lies against this contour; within [`TOUCH`] of its outline is on it.
+    fn place(&self, p: Point) -> Place {
+        match (self.near(p), self.path.winding(p) != 0) {
+            (true, _) => Place::On,
+            (false, true) => Place::Inside,
+            (false, false) => Place::Outside,
+        }
+    }
+
+    /// Do the two contours cross: their boxes overlap and the sample points of one lie partly
+    /// inside the other and partly outside it?
+    fn crosses(&self, other: &Nesting) -> bool {
+        let (r, q) = (self.bounds, other.bounds);
+        if q.x0 >= r.x1 || r.x0 >= q.x1 || q.y0 >= r.y1 || r.y0 >= q.y1 {
+            return false;
+        }
+        let mixed = |of: &Nesting, by: &Nesting| {
+            let places: Vec<Place> = of.samples.iter().map(|p| by.place(*p)).collect();
+            places.contains(&Place::Inside) && places.contains(&Place::Outside)
+        };
+        mixed(self, other) || mixed(other, self)
     }
 }
 
@@ -176,5 +250,53 @@ mod tests {
         let out = correct_direction(&three).unwrap();
         let signs: Vec<bool> = out.contours.iter().map(|c| c.to_bez().unwrap().area() > 0.0).collect();
         assert_eq!(signs, vec![true, false, true]);
+    }
+
+    #[test]
+    fn a_bar_across_a_counter_is_outer_and_a_slash_leaves_the_counter_alone() {
+        // A Θ drawn with overlap: the bar lies inside the outer contour but crosses the counter.
+        let outer = rect(0.0, 0.0, 300.0, 300.0);
+        let counter = rect(50.0, 50.0, 250.0, 250.0).reversed().unwrap();
+        let bar = rect(20.0, 130.0, 280.0, 170.0);
+        let out = correct_direction(&[outer.clone(), counter.clone(), bar]).unwrap();
+        let sign = |i: usize| out.contours[out.order.iter().position(|&o| o == i).unwrap()].to_bez().unwrap().area() > 0.0;
+        assert_eq!([sign(0), sign(1), sign(2)], [true, false, true]);
+        // A slash through the whole letter crosses the counter too; the counter stays a counter.
+        let mut slash = BezPath::new();
+        for (i, p) in [(-40.0, -20.0), (-10.0, -40.0), (340.0, 320.0), (310.0, 340.0)].into_iter().enumerate() {
+            if i == 0 { slash.move_to(p) } else { slash.line_to(p) }
+        }
+        slash.close_path();
+        let slash = crate::contour::contours_from_bez(&slash).remove(0);
+        let out = correct_direction(&[outer, counter, slash]).unwrap();
+        let sign = |i: usize| out.contours[out.order.iter().position(|&o| o == i).unwrap()].to_bez().unwrap().area() > 0.0;
+        assert_eq!([sign(0), sign(1), sign(2)], [true, false, true]);
+    }
+
+    #[test]
+    fn a_patch_over_the_foot_of_a_stem_is_outer() {
+        // A Ge with descender: the Γ, the descender below it, and a patch drawn over the stem's
+        // foot that reaches past its right edge. The patch's box lies in the Γ's, and most of the
+        // patch inside the stem.
+        let body = BezPath::from_svg("M176,0 L176,726 L371,726 L371,810 L63,810 L63,0 Z").unwrap();
+        let stem = crate::contour::contours_from_bez(&body).remove(0);
+        let descender = rect(151.0, -147.0, 253.0, 81.0);
+        let patch = rect(120.0, 0.0, 181.0, 81.0);
+        let out = correct_direction(&[stem, descender, patch]).unwrap();
+        assert!(out.contours.iter().all(|c| c.to_bez().unwrap().area() > 0.0));
+        // A Pe with descender: the patch lies wholly in the right stem and shares its foot and
+        // its right edge.
+        let body = BezPath::from_svg("M176,0 L176,729 L396,729 L396,0 L509,0 L509,810 L63,810 L63,0 Z").unwrap();
+        let body = crate::contour::contours_from_bez(&body).remove(0);
+        let descender = rect(484.0, -147.0, 586.0, 81.0);
+        let patch = rect(448.0, 0.0, 509.0, 81.0);
+        let out = correct_direction(&[body, descender, patch]).unwrap();
+        assert!(out.contours.iter().all(|c| c.to_bez().unwrap().area() > 0.0));
+        // A counter touching its outer contour at one node is still a counter.
+        let notch = BezPath::from_svg("M100,0 L200,100 L100,200 L50,100 Z").unwrap();
+        let notch = crate::contour::contours_from_bez(&notch).remove(0);
+        let out = correct_direction(&[rect(0.0, 0.0, 300.0, 300.0), notch]).unwrap();
+        let areas: Vec<bool> = out.contours.iter().map(|c| c.to_bez().unwrap().area() > 0.0).collect();
+        assert_eq!(areas, vec![true, false]);
     }
 }

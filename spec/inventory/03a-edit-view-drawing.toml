@@ -2130,12 +2130,15 @@ ref = "Edit View › Controlling Path Direction"
 status = "handbook"
 notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 11:24–11:30 and 30:21–30:23: the Path menu lists Correct Path Direction with Cmd+Shift+R, and it is run. The reordering and the start-node change are not visible. GlyphCraft: sample points are nodes and segment midpoints. Open paths keep their direction and start node. Components are sorted among the paths by the same key (the bottom-left corner of their outline's bounds); images keep their places."
 guesses = [
-  "A path is inside another when that one is larger, holds its bounding box and holds most of its sample points; paths that only overlap are both outer.",
+  "A path is inside another when that one is larger, holds its bounding box and none of its sample points lies more than a unit outside it; paths that only overlap are both outer.",
+  "A holder does not count for a path that crosses one of the holder's counters, so a bar across the counter of an O is outer; Oswald's saved Obarred-cy agrees (M3.32).",
   "Shapes are sorted by the sum of the coordinates of the bottom-left corner of their bounds, then by its x (03a question 16).",
   "The start node is the lowest, then leftmost, on-curve node; 96% to 99.5% of the contours of the corpus sources that keep their starts tidy agree (03a question 16).",
 ]
 observe = [
   "Draw three separate closed paths, one at the bottom right, one at the top left and one in the middle, plus a small path inside the middle one; run Correct Path Direction and read the shape order in Filter › Shape Order.",
+  "Draw an O as two paths and a bar across its counter whose ends lie in the ring, all three clockwise; run Correct Path Direction and see whether the bar runs counter-clockwise.",
+  "Draw a rectangle wholly inside a stem that shares the stem's bottom edge; run Correct Path Direction and see whether it becomes a counter.",
 ]
 
 [[command]]
