@@ -95,6 +95,10 @@ pub struct TextSession {
     pub text: Text,
     pub direction: WritingDirection,
     pub kerning: KerningMode,
+    /// The cursor index where a pointer drag that selects text began (`editView.pointer`).
+    pub drag: Option<usize>,
+    /// The measurement line's height above the baseline, once set (`None`: half the x-height).
+    pub measurement_height: Option<f64>,
 }
 
 impl TextSession {

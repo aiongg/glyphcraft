@@ -88,6 +88,7 @@ mod detect;
 mod determinism;
 mod display_aids;
 mod drag_aids;
+mod edit_view_input;
 mod edit_view_layout;
 mod encodings;
 mod engine;

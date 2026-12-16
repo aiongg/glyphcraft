@@ -36,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit View Text Layout",
             [],
             None,
-            "{tab?: id (default \"1\"), master?: id (default: the first master), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items shown in another layer of their glyph for this call), origin?: \"text\" | \"edited\" (default \"text\": the first line's baseline at y = 0; \"edited\": the edited item's origin at 0, 0), selection?: {start, end} (default: the tab's), metrics?: bool (default false), measurement?: bool | {height?: units} (default: off; height default half the master's x-height), groupMembers?: bool (default false)} \
+            "{tab?: id (default \"1\"), master?: id (default: the first master), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items shown in another layer of their glyph for this call), origin?: \"text\" | \"edited\" (default \"text\": the first line's baseline at y = 0; \"edited\": the edited item's origin at 0, 0), selection?: {start, end} (default: the tab's), metrics?: bool (default false), measurement?: bool | {height?: units} (default: off; height default: the tab's, set by dragging the line with editView.pointer, else half the master's x-height), groupMembers?: bool (default false)} \
              the tab's text laid out as Edit View draws it, y up → {tab, master, origin, direction, lineHeight, ascender, descender, edited: {index, glyph, x, y} | null (the item that shows the current glyph, in text coordinates), \
              items: [{index, glyph, layer, x, y, advance, line, missing?: char, extra?: [{glyph, x, y}]}] (every item but line breaks; `layer` is the layer of its glyph it draws, `glyph` null for a missing character), \
              kerned: [{box: [x0, y0, x1, y1], negative}] (the stretch kerning adds or takes before an item, while the tab shows kerning), selection: [box] (the selected items' advance boxes), caret: [[x, y], [x, y]] | null (the cursor, while nothing is selected), \
@@ -355,11 +355,11 @@ fn metrics_labels(laid: &TabLayout) -> Vec<Value> {
     out
 }
 
-/// The measurement line (`measurementLine.semantics`): at `height` above the baseline (default half the master's
-/// x-height) on every line, each glyph's sidebearings measured on it.
+/// The measurement line (`measurementLine.semantics`): at `height` above the baseline (default: the tab's, as
+/// `editView.pointer` sets it, else half the master's x-height) on every line, each glyph's sidebearings measured on it.
 fn measurement_line(laid: &TabLayout, height: Option<f64>) -> Value {
     let (font, layout, text) = (&*laid.font, &laid.layout, &laid.text);
-    let height = height.unwrap_or_else(|| {
+    let height = height.or(laid.session.measurement_height.filter(|h| h.is_finite())).unwrap_or_else(|| {
         let upm = f64::from(font.units_per_em);
         let x_height = font.masters.iter().find(|m| m.id == laid.master).map_or(upm * 0.5, |m| font.metric_pos(m, metric::X_HEIGHT, upm * 0.5));
         if x_height.is_finite() { x_height / 2.0 } else { 0.0 }
