@@ -86,6 +86,7 @@ mod derived_glyphs;
 mod designspace_instances;
 mod detect;
 mod determinism;
+mod dialogs;
 mod display_aids;
 mod drag_aids;
 mod encodings;
