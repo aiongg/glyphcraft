@@ -166,6 +166,7 @@ mod proof;
 mod quadratic_edit;
 mod realign;
 mod registry;
+mod sample_strings;
 mod selections;
 mod session_events;
 mod settings;

@@ -104,6 +104,7 @@ pub mod preview;
 pub mod preview_compare;
 pub mod preview_line;
 mod project;
+mod sample_strings;
 mod scale_upm;
 mod session;
 mod settings;
@@ -414,6 +415,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     new_document::specs,
     glyph_search::specs,
     text::specs,
+    sample_strings::specs,
     custom_params::specs,
     font_fields::specs,
     scale_upm::specs,
