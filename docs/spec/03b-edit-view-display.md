@@ -257,7 +257,8 @@ direction) and draws characters the font lacks in the interface font (the owner'
 
 Mixed directions in Text Preview follow a simple set of rules (`crates/textlayout/src/bidi.rs`),
 short of the Unicode bidirectional algorithm, which M8 brings. Edit View keeps one direction for
-its whole text.
+its whole text by default; `Options::bidi` orders its lines the same way, with the caret and hit test
+across runs, once decision 6 settles it (`editView.getText` takes `bidi`).
 
 - Letters of right-to-left scripts (Hebrew, Arabic, Syriac, Thaana, NKo and the other
   right-to-left blocks) form right-to-left runs; other letters form left-to-right runs.

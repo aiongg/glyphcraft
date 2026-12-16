@@ -1,6 +1,6 @@
 //! Bidirectional ordering for horizontal text by the Unicode Bidirectional Algorithm (UAX #9),
-//! through `glyphcraft_shaping::bidi`. Used when [`crate::Options::bidi`] is set (Text Preview);
-//! Edit View lays its text out in one direction. Rows `textPreview.unicodeBidi`,
+//! through `glyphcraft_shaping::bidi`. Used when [`crate::Options::bidi`] is set (Text Preview, and
+//! Edit View when its switch is on); otherwise text is laid out in one direction. Rows `textPreview.unicodeBidi`,
 //! `textPreview.setWritingDirection`.
 //!
 //! - Each line break ends a paragraph, and every paragraph takes the base direction of the text

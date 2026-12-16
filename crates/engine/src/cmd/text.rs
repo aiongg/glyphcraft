@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Tab Text",
             [],
             None,
-            "{tab?: id (default \"1\"), layout?: bool (default false), master?: id (default: the first master)} the tab's text → {tab, items: [glyph name | {placeholder: true} | {lineBreak: true} | {missing: char}], layers?: [layer id | null] (items with their own layer), text (the display string, with /name escapes), cursor, selection: [start, end], current (the glyph after the cursor, which placeholders show), direction, kerning, layout?: {master, lineHeight, lines: [{start, end, baseline, length}], placed: [{glyph, x, y, advance, kern, line}]}}. The layout places every item in the master with the tab's direction and kerning mode, lines wrapped as Edit View wraps them, without the preview features; a tab with no text yet answers an empty text",
+            "{tab?: id (default \"1\"), layout?: bool (default false), master?: id (default: the first master), bidi?: bool (default false)} the tab's text → {tab, items: [glyph name | {placeholder: true} | {lineBreak: true} | {missing: char}], layers?: [layer id | null] (items with their own layer), text (the display string, with /name escapes), cursor, selection: [start, end], current (the glyph after the cursor, which placeholders show), direction, kerning, layout?: {master, lineHeight, lines: [{start, end, baseline, length}], placed: [{glyph, x, y, advance, kern, line}], levels: [UAX #9 level per item] | null (with `bidi`; null when every item runs in the tab's direction)}}. The layout places every item in the master with the tab's direction and kerning mode, lines wrapped as Edit View wraps them, without the preview features; with `bidi` each line is ordered by the Unicode Bidirectional Algorithm as Text Preview orders it, so a Latin word in right-to-left text keeps its letters in order; a tab with no text yet answers an empty text",
             has_doc,
             get_text
         ),
@@ -316,6 +316,7 @@ fn get_text(s: &mut Session, v: &Value) -> Result<Value> {
         line_width: DEFAULT_LINE_WIDTH,
         index: index.as_deref(),
         cursive: true,
+        bidi: p.bool_or("bidi", false)?,
         ..Default::default()
     };
     let layout = glyphcraft_textlayout::layout(font, &master.id, &session.text, &options).map_err(|e| p.bad(e.to_string()))?;
@@ -327,7 +328,10 @@ fn get_text(s: &mut Session, v: &Value) -> Result<Value> {
     let lines: Vec<Value> =
         layout.lines.iter().map(|l| json!({"start": l.items.start, "end": l.items.end, "baseline": l.baseline, "length": l.length})).collect();
     if let Some(m) = reply.as_object_mut() {
-        m.insert("layout".into(), json!({"master": master.id, "lineHeight": layout.line_height, "lines": lines, "placed": placed}));
+        m.insert(
+            "layout".into(),
+            json!({"master": master.id, "lineHeight": layout.line_height, "lines": lines, "placed": placed, "levels": layout.levels}),
+        );
     }
     Ok(reply)
 }

@@ -198,6 +198,9 @@ impl Layout {
         let last = self.lines.len().saturating_sub(1);
         let index = if band.is_finite() && band > 0.0 { (band.floor() as usize).min(last) } else { 0 };
         let Some(line) = self.lines.get(index) else { return 0 };
+        if self.levels.is_some() {
+            return self.hit_mixed(line, along);
+        }
         for i in line.items.clone() {
             let (Some(p), Some(is_break)) = (self.placed.get(i), self.breaks.get(i)) else { break };
             if *is_break || along < p.offset + p.advance / 2.0 {
@@ -207,12 +210,82 @@ impl Layout {
         line.items.end
     }
 
+    /// Whether item `i` reads along the layout's direction (always, without bidi levels).
+    fn follows_direction(&self, i: usize) -> bool {
+        let rtl_item = self.levels.as_ref().and_then(|l| l.get(i)).is_some_and(|l| l % 2 == 1);
+        rtl_item == (self.direction == Direction::Rtl)
+    }
+
+    /// The edge of item `i` along its line where a character typed before it stands: its start
+    /// edge when it reads along the layout's direction, else its far edge.
+    fn leading_edge(&self, i: usize) -> Option<f64> {
+        let p = self.placed.get(i)?;
+        Some(if self.follows_direction(i) { p.offset } else { p.offset + p.advance })
+    }
+
+    /// [`Layout::hit`] on a line with runs of both directions: the item nearest to `along` (the
+    /// distance from the line's start edge in the layout's direction), then its nearer edge,
+    /// which is the cursor before the item on its leading side and after it on its trailing side.
+    /// A line break is never the target; a line without other items gives the cursor before it.
+    fn hit_mixed(&self, line: &Line, along: f64) -> usize {
+        let mut best: Option<(f64, f64, usize)> = None;
+        for i in line.items.clone() {
+            let (Some(p), Some(is_break)) = (self.placed.get(i), self.breaks.get(i)) else { break };
+            if *is_break {
+                continue;
+            }
+            let (lo, hi) = (p.offset, p.offset + p.advance);
+            let distance = if along < lo {
+                lo - along
+            } else if along > hi {
+                along - hi
+            } else {
+                0.0
+            };
+            if best.is_none_or(|(d, l, _)| distance < d || (distance == d && lo > l)) {
+                best = Some((distance, lo, i));
+            }
+        }
+        let Some((_, _, i)) = best else { return line.items.start };
+        // Past either end of the line the cursor goes to the line's logical start or end (before
+        // its closing line break), whichever run stands at that side.
+        let content = line.items.clone().filter(|i| self.breaks.get(*i) == Some(&false)).filter_map(|i| self.placed.get(i));
+        let (low, high) = content.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.offset), hi.max(p.offset + p.advance)));
+        if along < low {
+            return line.items.start;
+        }
+        if along > high {
+            let closes = line.items.end.checked_sub(1).is_some_and(|l| self.breaks.get(l) == Some(&true));
+            return line.items.end - usize::from(closes);
+        }
+        let Some(p) = self.placed.get(i) else { return line.items.end };
+        let nearer_start = along < p.offset + p.advance / 2.0;
+        if nearer_start == self.follows_direction(i) { i } else { i + 1 }
+    }
+
+    /// The cursor index one arrow key away, in logical order: forward is toward the end of the
+    /// text, whatever the direction of the run the cursor stands in. The ends stay put.
+    pub fn step(&self, index: usize, forward: bool) -> usize {
+        let n = self.placed.len();
+        if forward { index.saturating_add(1).min(n) } else { index.saturating_sub(1).min(n) }
+    }
+
     /// Where the cursor at `index` stands: on the baseline (horizontal text) or on the column
     /// centre at the top of the next advance (vertical text). `index` is clamped to the text.
     pub fn caret(&self, index: usize) -> (f64, f64) {
         let (line, along) = match self.placed.get(index) {
-            Some(p) => (p.line, p.offset),
-            None => (self.lines.len().saturating_sub(1), self.lines.last().map_or(0.0, |l| l.length)),
+            Some(p) => (p.line, self.leading_edge(index).filter(|_| self.levels.is_some()).unwrap_or(p.offset)),
+            None => {
+                let line = self.lines.len().saturating_sub(1);
+                // With mixed runs the end of the text stands at the far end of its line in the
+                // layout's direction, whichever run is there.
+                let far = self.levels.is_some().then(|| {
+                    let last = self.lines.last().map_or(0..0, |l| l.items.clone());
+                    last.filter_map(|i| self.placed.get(i)).map(|p| p.offset + p.advance).fold(0.0, f64::max)
+                });
+                let along = far.unwrap_or_else(|| self.lines.last().map_or(0.0, |l| l.length));
+                (line, along)
+            }
         };
         let base = self.lines.get(line).map_or(0.0, |l| l.baseline);
         match self.direction {
