@@ -189,6 +189,7 @@ mod metrics_keys;
 mod metrics_report;
 mod native_corpus;
 mod nodes;
+mod outline_cleanup;
 mod overlay_fonts;
 mod pathops;
 mod pixel;
