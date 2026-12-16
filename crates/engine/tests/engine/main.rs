@@ -40,6 +40,7 @@ mod bitmap_edit;
 mod bitmap_open;
 mod bitmap_strikes;
 mod cancelled_commands;
+mod cell_marks;
 mod cid;
 mod clipboard;
 mod clipboard_pdf;
