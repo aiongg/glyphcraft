@@ -507,6 +507,9 @@ pub(crate) fn entries(c: &Glif<'_>) -> Written {
         if let Some(m) = color_mapping(c.font, g, l) {
             w.put(COLOR_LAYER_MAPPING, m);
         }
+        if let Some(v) = crate::ttkeys::glyph_to_ufo(c.font, l, c.kept().and_then(|d| d.get(crate::ttkeys::INSTRUCTIONS))) {
+            w.put(crate::ttkeys::INSTRUCTIONS, v);
+        }
     }
     if let Some(img) = &l.info.image {
         let crop = img.crop.unwrap_or_default();
@@ -679,7 +682,11 @@ pub(crate) fn read(font: &mut Font, default_id: &str) {
 /// A glyph with a key this module or [`crate::shapekeys`] might type.
 fn has_candidates(g: &Glyph) -> bool {
     let key = |k: &str| {
-        k.starts_with("com.schriftgestaltung.") || k == COLOR_LAYER_MAPPING || k == shapekeys::OBJECT_LIBS || k == crate::pathkeys::PATH_ATTRIBUTES
+        k.starts_with("com.schriftgestaltung.")
+            || k == COLOR_LAYER_MAPPING
+            || k == shapekeys::OBJECT_LIBS
+            || k == crate::pathkeys::PATH_ATTRIBUTES
+            || k == crate::ttkeys::INSTRUCTIONS
     };
     g.layers.iter().any(|l| {
         l.info.user_data.0.entries.iter().any(|(k, _)| key(k.as_str()))
@@ -832,6 +839,9 @@ fn apply(g: &mut Glyph, default_id: &str, excluded: &HashSet<At>) -> Vec<At> {
                         .map(|a| l.info.annotations = a)
                 }
                 CROP | LOCKED | ALPHA => l.info.image.as_mut().and_then(|img| image_key(img, k, v)),
+                crate::ttkeys::INSTRUCTIONS => {
+                    crate::ttkeys::glyph_to_model(v).ok().map(|a| glyphcraft_hinting::imported::set_imported_program(l, a))
+                }
                 ORIGINAL_WIDTH => coordinate(v).filter(|w| *w > 0.0 && l.width == 0.0 && may_be_nonspacing_mark(&g.info)).map(|w| l.width = w),
                 COLOR_LAYER_MAPPING if l.is_master_layer() => palette_entries(v).map(|list| {
                     for (name, p) in list {

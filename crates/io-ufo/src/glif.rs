@@ -467,13 +467,13 @@ fn patch_user_data(lib: &mut Dict, user: &UserData, keys: &BTreeMap<String, Valu
         .entries
         .iter()
         .map(|(k, _)| k.as_str())
-        .filter(|k| !TYPED_LIB.contains(k) && user.get(k).is_none() && !keys.contains_key(*k))
+        .filter(|k| !TYPED_LIB.contains(k) && (user.get(k).is_none() || crate::ttkeys::folded_glyph_key(k, keys)) && !keys.contains_key(*k))
         .map(str::to_string)
         .collect();
     for k in stale {
         crate::ufo::patch(lib, &k, None);
     }
-    for (k, v) in user.0.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str())) {
+    for (k, v) in user.0.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str()) && !crate::ttkeys::folded_glyph_key(k.as_str(), keys)) {
         crate::ufo::patch(lib, k.as_str(), Some(v.without_spellings()));
     }
     // glyphsLib's keys, where the user data does not say otherwise.

@@ -1113,6 +1113,7 @@ pub fn read_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
     glyphkeys::read(&mut font, &master_id);
     libkeys::read(&mut font, false, &master_id);
     warnings.extend(crate::colorkeys::read(&mut font));
+    warnings.extend(crate::ttkeys::read_warnings(&font));
     crate::gdef::strip_derived(&mut font, &master_id);
     font.check()?;
     Ok((font, warnings))
@@ -1480,7 +1481,11 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     }
     patch(&mut lib, STYLE_MAP_STYLE_LIB, off_list);
     for (k, v) in &master.user_data.0.entries {
-        if !TYPED_LIB.contains(&k.as_str()) && !in_layer(k.as_str()) && !(k.as_str() == crate::colorkeys::COLOR_LAYERS && writes_list) {
+        if !TYPED_LIB.contains(&k.as_str())
+            && !in_layer(k.as_str())
+            && !(k.as_str() == crate::colorkeys::COLOR_LAYERS && writes_list)
+            && !crate::ttkeys::folded_master_key(k.as_str(), &glyphs_keys)
+        {
             patch(&mut lib, k.as_str(), Some(v.without_spellings()));
         }
     }
