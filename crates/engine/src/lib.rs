@@ -311,6 +311,20 @@ impl DocState {
     }
 }
 
+/// The name `file.open` and `document.inspect` give a document's format.
+fn format_name(format: glyphcraft_model::SourceFormat) -> &'static str {
+    use glyphcraft_model::SourceFormat as F;
+    match format {
+        F::Native => "glyphcraft",
+        F::Glyphs => "glyphs",
+        F::GlyphsPackage => "glyphspackage",
+        F::Ufo => "ufo",
+        F::Ufoz => "ufoz",
+        F::Designspace => "designspace",
+        F::Binary => "binary",
+    }
+}
+
 /// The format a document was last saved in, and native for one opened from a native file
 /// ([`DocState::file_format`]).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -1113,7 +1127,9 @@ impl Session {
         }
     }
 
-    /// A summary of the session for agents: `document.inspect` on the control channel and MCP.
+    /// A summary of the session for agents and UIs: `document.inspect` on the control channel and MCP. A document's
+    /// `id` is the `document` its events carry; `interaction` is the running one (`Session::begin`), and `projects`
+    /// lists the open projects as `project.list` does.
     pub fn inspect(&self) -> Value {
         let docs: Vec<Value> = self
             .docs
@@ -1122,6 +1138,7 @@ impl Session {
             .map(|(i, d)| {
                 json!({
                     "index": i,
+                    "id": d.id,
                     "active": self.active == Some(i),
                     "title": d.title,
                     "path": d.path.as_ref().map(|p| p.to_string_lossy()),
@@ -1132,9 +1149,22 @@ impl Session {
                     "masters": d.font.masters.iter().map(|m| json!({"id": m.id, "name": m.name})).collect::<Vec<_>>(),
                     "undo": d.history.undo.iter().map(|h| h.label.as_ref()).collect::<Vec<_>>(),
                     "redo": d.history.redo.iter().map(|h| h.label.as_ref()).collect::<Vec<_>>(),
+                    "canUndo": !d.history.undo.is_empty(),
+                    "canRedo": !d.history.redo.is_empty(),
+                    "viewOnly": d.view_only(),
+                    "format": format_name(d.file_format()),
+                    "face": d.collection_face(),
                 })
             })
             .collect();
-        json!({ "documents": docs, "active": self.active })
+        let interaction = self.interaction.as_ref().map(|i| json!({"label": i.label.as_ref(), "document": i.doc}));
+        let projects: Vec<Value> = self.projects().iter().map(|p| p.summary()).collect();
+        json!({
+            "documents": docs,
+            "active": self.active,
+            "interaction": interaction,
+            "projects": projects,
+            "activeProject": self.active_project().map(|p| p.id),
+        })
     }
 }
