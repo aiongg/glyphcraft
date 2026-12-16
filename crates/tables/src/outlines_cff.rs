@@ -125,7 +125,14 @@ fn repaired(contours: &[Contour], options: &OutlineOptions) -> Repaired {
                 result = result.iter().map(|c| closed(c).reversed()).collect();
             }
             result.retain(|c| area_of_bounds(c) >= options.min_area);
-            Ok(Some((path_ops(&result).map_err(|e| e.to_string())?, 0)))
+            if options.keep_contour_order {
+                result = in_drawn_order(result, contours);
+            }
+            let after = path_ops(&result).map_err(|e| e.to_string())?;
+            if options.keep_contour_order && key(&after) == key(&before) {
+                return Ok(None);
+            }
+            Ok(Some((after, 0)))
         }
         OutlineAction::CorrectDirection => {
             let result: Vec<Contour> = match options.winding {
@@ -178,6 +185,67 @@ fn repaired(contours: &[Contour], options: &OutlineOptions) -> Repaired {
         }
         OutlineAction::Decompose => Ok(None),
     }
+}
+
+/// The contour's points once round, the closing point left out: what the contour matching sees.
+fn order_view(c: &Contour) -> po::OrderContour {
+    let c = closed(c);
+    let mut points: Vec<(f64, f64, bool)> = vec![(c.start.0, c.start.1, true)];
+    let last = c.segs.len().saturating_sub(1);
+    for (j, s) in c.segs.iter().enumerate() {
+        match s {
+            Seg::Line(p) => points.push((p.0, p.1, true)),
+            Seg::Cubic(a, b, p) => points.extend([(a.0, a.1, false), (b.0, b.1, false), (p.0, p.1, true)]),
+            Seg::Quad(offs, p) => {
+                points.extend(offs.iter().map(|o| (o.0, o.1, false)));
+                points.push((p.0, p.1, true));
+            }
+        }
+        if j == last {
+            points.pop();
+        }
+    }
+    po::OrderContour { closed: true, points }
+}
+
+/// The contour started at the on-curve point `k` places into [`order_view`]'s list; unchanged
+/// when that point is off the curve or out of range.
+fn started_at(c: Contour, k: usize) -> Contour {
+    if k == 0 {
+        return c;
+    }
+    let c = closed(&c);
+    let mut at = 0usize;
+    let mut cut = None;
+    for (j, s) in c.segs.iter().enumerate() {
+        at += match s {
+            Seg::Line(_) => 1,
+            Seg::Cubic(..) => 3,
+            Seg::Quad(offs, _) => offs.len().saturating_add(1),
+        };
+        if at == k {
+            cut = Some(j);
+            break;
+        }
+        if at > k {
+            break;
+        }
+    }
+    let Some(j) = cut else { return c };
+    let (head, tail) = c.segs.split_at(j.saturating_add(1));
+    let Some(start) = head.last().map(seg_end) else { return c };
+    let segs: Vec<Seg> = tail.iter().chain(head).cloned().collect();
+    Contour { start, segs }
+}
+
+/// The merged contours in the order of the drawn ones, each starting where its match started, as
+/// the TrueType repair and `path.removeOverlap` put them.
+fn in_drawn_order(merged: Vec<Contour>, drawn: &[Contour]) -> Vec<Contour> {
+    let new: Vec<po::OrderContour> = merged.iter().map(order_view).collect();
+    let old: Vec<po::OrderContour> = drawn.iter().map(order_view).collect();
+    let order = po::contour_order(&new, &old, po::OrderRule::Unchanged);
+    let mut slots: Vec<Option<Contour>> = merged.into_iter().map(Some).collect();
+    order.into_iter().filter_map(|(i, k)| slots.get_mut(i).and_then(Option::take).map(|c| started_at(c, k))).collect()
 }
 
 fn pt(p: P) -> Point {

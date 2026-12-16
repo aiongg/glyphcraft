@@ -102,7 +102,7 @@ pub struct OutlineOptions {
     pub ignore_errors: bool,
     /// Remove overlaps: drop result contours whose bounding box is smaller (square units).
     pub min_area: f64,
-    /// Remove overlaps on `glyf` outlines: put the merged contours back in the earlier order with
+    /// Remove overlaps (`glyf`, CFF and static CFF2): put the merged contours back in the earlier order with
     /// their earlier start points ([`po::OrderRule::Unchanged`]), as `path.removeOverlap` does.
     pub keep_contour_order: bool,
     /// Correct direction: the convention.
