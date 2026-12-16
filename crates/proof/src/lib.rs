@@ -61,6 +61,8 @@ pub const MIN_SCALE: f64 = 0.05;
 pub const MAX_SCALE: f64 = 20.0;
 /// Most glyphs one sheet set shows.
 pub const MAX_SHEET_GLYPHS: usize = 65_535;
+/// Most runs of the text sheet.
+pub const MAX_RUNS: usize = 256;
 
 /// The file format of a proof.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -123,6 +125,19 @@ pub struct Panel {
     pub settings: Vec<(String, SettingValue)>,
 }
 
+/// One run of the text sheet: text with its own size, features and language. Runs follow each
+/// other on a line and wrap together; a line feed in a run starts a new line.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TextRun {
+    pub text: String,
+    /// Point size; the proof's first size (48 by default) when `None`.
+    pub size: Option<f64>,
+    /// Features for this run, after the proof's `shape_features`.
+    pub features: Vec<([u8; 4], u32)>,
+    /// The BCP 47 language of this run; the proof's `language` when `None`.
+    pub language: Option<String>,
+}
+
 /// What [`proof`] makes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProofOptions {
@@ -176,6 +191,9 @@ pub struct ProofOptions {
     pub shape_features: Vec<([u8; 4], u32)>,
     /// The BCP 47 language of waterfall and text sheets, which picks the font's language system.
     pub language: Option<String>,
+    /// Runs the text sheet sets in place of its `text` when not empty, each with its own size,
+    /// features and language.
+    pub runs: Vec<TextRun>,
     /// One group of glyph names per page group, in order; a group starts on a new page. Replaces
     /// `glyphs` when not empty.
     pub page_groups: Vec<Vec<String>>,
@@ -209,6 +227,7 @@ impl Default for ProofOptions {
             palt_in_kern: true,
             shape_features: Vec::new(),
             language: None,
+            runs: Vec::new(),
             page_groups: Vec::new(),
         }
     }

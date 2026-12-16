@@ -3431,6 +3431,7 @@ dependencies = [
  "glyphcraft-render",
  "glyphcraft-shaping",
  "glyphcraft-tables",
+ "glyphcraft-textlayout",
  "lopdf",
  "pdf-writer",
  "skrifa 0.48.0",

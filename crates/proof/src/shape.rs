@@ -60,7 +60,16 @@ impl Shaper {
 
     /// The glyphs of `text` in visual order; `None` when the line cannot be shaped.
     pub(crate) fn line(&self, text: &str) -> Option<Vec<Placed>> {
+        self.line_with(text, &[], None)
+    }
+
+    /// [`Shaper::line`] with `extra` features after the proof's (a later setting of a tag wins)
+    /// and `language` in place of the proof's when given.
+    pub(crate) fn line_with(&self, text: &str, extra: &[([u8; 4], u32)], language: Option<&str>) -> Option<Vec<Placed>> {
         let font = self.font.as_ref()?;
+        let mut features = self.features.clone();
+        features.extend(extra.iter().map(|(tag, value)| FeatureSetting { tag: Tag::new(tag), value: *value, range: None }));
+        let language = language.or(self.language.as_deref());
         if text.chars().take(MAX_LINE_CHARS + 1).count() > MAX_LINE_CHARS {
             return None;
         }
@@ -73,13 +82,8 @@ impl Shaper {
             }
             for s in scripts {
                 let slice = part.get(s.range.clone())?;
-                let request = ShapeRequest {
-                    direction: run.direction,
-                    script: Some(s.script),
-                    language: self.language.as_deref(),
-                    features: &self.features,
-                    ..ShapeRequest::new(slice)
-                };
+                let request =
+                    ShapeRequest { direction: run.direction, script: Some(s.script), language, features: &features, ..ShapeRequest::new(slice) };
                 for g in shape(font, &request).ok()? {
                     out.push(Placed {
                         gid: u32::from(g.glyph),

@@ -15,6 +15,7 @@ glyphcraft-decompile.workspace = true
 glyphcraft-model.workspace = true
 glyphcraft-render.workspace = true
 glyphcraft-shaping.workspace = true
+glyphcraft-textlayout.workspace = true
 glyphcraft-tables.workspace = true
 skrifa.workspace = true
 pdf-writer.workspace = true

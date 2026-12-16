@@ -1976,7 +1976,7 @@ guesses = [
   "Contextual, chained, reverse, cursive and mark lookups are named in the feature sheet but not drawn, and a class pair subtable is drawn as every pair of its class members without the second glyph's class 0, at most 50,000 rules per sheet. Settled by running the reference's feature proof on a font with contextual and class kerning.",
   "With --glyphs, a feature sheet keeps the rules whose first glyph is selected. Settled by running the reference's feature proof with -g.",
   "--no-header removes the title line but keeps its room at the top of the page, so the layout of the rest does not move. Settled by comparing a spot -d page with one without -d.",
-  "The text sheet breaks lines at the right margin glyph by glyph, not at spaces, at 48 points unless --size is given, and draws a character the font does not map as .notdef. Settled by the owner.",
+  "The text sheet breaks lines at the opportunities of UAX #14 (spaces, hyphens, ideographs), cutting a word wider than the line at any position that is not inside a character cluster; the text is shaped, set at 48 points unless --size is given, and a character the font does not map is drawn as .notdef. A line is as tall as its tallest run and left aligned, also for right-to-left text.",
 ]
 
 [[cli]]
