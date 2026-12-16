@@ -7,7 +7,7 @@
 //! | Cut-Off, suffix field | `view.setSpacingCutOff {on}`, `view.setPreferredSuffix {suffix}` |
 //! | Display menu, line space, tracking | `view.setSpaceCenterDisplay` with the option changed |
 //! | matrix row press, arrows | selects the glyph (`window.spaceCenter {select}`) |
-//! | Left Margin, Advance Width and Right Margin fields | `spaceCenter.setValue` for the selected glyph: a number or `=` and an expression |
+//! | Left Margin, Advance Width and Right Margin fields | `spaceCenter.setColumnValue` for the selected glyph: a number or `=` and an expression |
 //! | press, drag or arrow keys in the preview | selects the glyph; drags and arrows change its margins (`shell::space_center::drag`) |
 //!
 //! The preview ([`preview`]) paints the projected lines (`app::models::space_center`) and wraps multi-line text at
@@ -286,7 +286,7 @@ fn cells(ui: &mut Ui, words: &SpaceCenterWords, model: &SpaceCenterModel, sent: 
                 && typed.trim() != shown
                 && !typed.trim().is_empty()
             {
-                sent.push(shell("spaceCenter.setValue", json!({ "column": column, "row": row.id(), "text": typed.trim() })));
+                sent.push(shell("spaceCenter.setColumnValue", json!({ "column": column, "row": row.id(), "text": typed.trim() })));
             }
         }
     });

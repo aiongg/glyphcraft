@@ -110,6 +110,7 @@ pub mod linebreak;
 mod live;
 pub mod measure;
 pub mod shape;
+pub mod space_center;
 pub mod text;
 
 #[cfg(test)]

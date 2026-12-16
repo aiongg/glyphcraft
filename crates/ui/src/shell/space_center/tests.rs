@@ -167,20 +167,20 @@ fn a_matrix_entry_runs_the_setter_with_the_evaluated_number() {
     let mut app = app();
     ok(&mut app, "window.spaceCenter", json!({"text": "ne"}));
     let e_left = value(&app, "e", Row::Left);
-    ok(&mut app, "spaceCenter.setValue", json!({"column": 0, "row": "left", "text": "=e+10"}));
+    ok(&mut app, "spaceCenter.setColumnValue", json!({"column": 0, "row": "left", "text": "=e+10"}));
     assert_eq!(value(&app, "n", Row::Left), e_left + 10.0);
     assert_eq!(app.models.space_center.columns[0].left, Some(e_left + 10.0), "the matrix shows the new value");
     let m = master(&app);
     app.run_now(Msg::run("spacing.setLeftSidebearing", json!({"glyphs": ["e"], "layer": m, "value": 0})), false).unwrap();
     assert_eq!(value(&app, "n", Row::Left), e_left + 10.0, "nothing stays linked");
 
-    ok(&mut app, "spaceCenter.setValue", json!({"column": 1, "row": "width", "text": "612.5"}));
+    ok(&mut app, "spaceCenter.setColumnValue", json!({"column": 1, "row": "width", "text": "612.5"}));
     assert_eq!(value(&app, "e", Row::Width), 613.0, "halves round up");
     let width = value(&app, "e", Row::Width);
     for typed in ["=zz+1", "n", "-5"] {
-        assert!(shell(&mut app, "spaceCenter.setValue", json!({"column": 1, "row": "width", "text": typed})).is_err(), "{typed}");
+        assert!(shell(&mut app, "spaceCenter.setColumnValue", json!({"column": 1, "row": "width", "text": typed})).is_err(), "{typed}");
     }
-    assert!(shell(&mut app, "spaceCenter.setValue", json!({"column": 9, "row": "width", "text": "1"})).is_err());
+    assert!(shell(&mut app, "spaceCenter.setColumnValue", json!({"column": 9, "row": "width", "text": "1"})).is_err());
     assert_eq!(value(&app, "e", Row::Width), width);
 }
 

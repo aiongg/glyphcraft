@@ -4681,21 +4681,54 @@ id = "spaceCenter.setValue"
 label = "Set Space Center Value"
 menu = []
 shortcut = ""
-kind = "ui"
-params = "{column: index, row: \"width\"|\"left\"|\"right\", text: string}"
+kind = "engine"
+params = "{glyph: name, row: \"width\"|\"left\"|\"right\", text: string, master?: id, layer?: id}"
 area = "spacing-kerning"
 milestone = "M13"
-summary = "Enters a value in the Space Center's matrix for one glyph of the text: a number, or `=` and an expression of glyph names and numbers, evaluated once and run as the row's spacing setter."
+summary = "Enters a value in the Space Center's matrix for one glyph: a number, or `=` and an expression of glyph names and numbers, evaluated once and run as the row's spacing setter."
 ref = "RoboFont reference › Space Center › Numerical fields"
 status = "docs"
 origin = "robofont"
-notes = "Documented in the RoboFont reference, not yet observed. The command behind a matrix cell (`spaceCenter.matrixEntry`): the window evaluates the text against the font as it is and runs `spacing.setWidth`, `spacing.setLeftSidebearing` or `spacing.setRightSidebearing` on the column's layer with the number, so agents and the window enter values the same way."
+notes = "Documented in the RoboFont reference, not yet observed. The command behind a matrix cell (`spaceCenter.matrixEntry`): it evaluates the text against the font as it is and runs `spacing.setWidth`, `spacing.setLeftSidebearing` or `spacing.setRightSidebearing` on the glyph's layer (the master's layer unless `layer` is given) with the number, so agents and the window enter values the same way. Names in an expression stand for that glyph's value in the same master. A refused entry changes nothing."
 guesses = [
   "A matrix entry is its own command that evaluates the text and then runs the spacing setter as a second step; the reference's undo history after one entry would settle whether it is one step.",
 ]
 observe = [
   "RoboFont: enter =a+10 in a matrix cell and undo once: note what is left.",
 ]
+
+[[command]]
+id = "spaceCenter.layout"
+label = "Space Center Layout"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text: string, before?: string, after?: string, suffix?: string, master?: id, current?: name, selection?: [names], direction?: \"ltr\"|\"rtl\", kerning?: bool}"
+area = "spacing-kerning"
+milestone = "M13"
+summary = "Query, our addition: reads a Space Center text (`spaceCenter.inputSyntax`) for a master and answers with one entry per glyph of the matrix: the glyph, its layer, advance, sidebearings and the kerning before it, with the problems met (unknown names, groups and layers)."
+ref = "RoboFont reference › Space Center › Text input syntax"
+status = "inferred"
+own = true
+notes = "The data source of the Space Center window, which reads the text through the same code. `/?` stands for `current` (the first glyph when not given) and `/!` for `selection`. Control glyphs (`before`, `after`) stand around every glyph of the text but have no entry. `left` and `right` are null for a layer without outline."
+guesses = [
+  "The query lays the text out on lines without wrapping (only `\\n` and line breaks end a line), because wrapping depends on the window's width; `kern` is the kerning the layout applies between a glyph and the one before it.",
+]
+
+[[command]]
+id = "spaceCenter.setColumnValue"
+label = "Set Space Center Column Value"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{column: index, row: \"width\"|\"left\"|\"right\", text: string}"
+area = "spacing-kerning"
+milestone = "M13"
+summary = "Enters a value in the Space Center's matrix for the glyph of one column of the window's text: refused at once when the text is not a valid entry, else it runs `spaceCenter.setValue` for that column's glyph and layer."
+ref = "RoboFont reference › Space Center › Numerical fields"
+status = "docs"
+origin = "robofont"
+notes = "Window state only: it turns a column index of the window's current text into the explicit glyph and layer `spaceCenter.setValue` takes."
 
 [[command]]
 id = "view.setPreferredSuffix"

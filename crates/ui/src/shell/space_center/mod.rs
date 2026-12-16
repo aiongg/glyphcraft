@@ -7,13 +7,13 @@
 //! | `view.setSpacingCutOff {on?, bottom?, top?}` | the band drawn inverted between two heights |
 //! | `view.setPreferredSuffix {suffix?}` | shows each glyph's variant with the suffix where the font has one |
 //! | `view.setSpaceCenterDisplay {…}` | direction, centring, turning and what is drawn with the glyphs |
-//! | `spaceCenter.setValue {column, row, text}` | a matrix entry: evaluates `text` and runs the row's spacing setter |
+//! | `spaceCenter.setColumnValue {column, row, text}` | a matrix entry: evaluates `text` and runs the row's spacing setter |
 //!
 //! The text is read by [`text`]; the projection (`app::models::space_center`) lays it out for the master shown. The
 //! font changes only through engine commands with a number, so nothing stays linked as a metrics key would.
 
 pub mod drag;
-pub mod text;
+pub use glyphcraft_textlayout::space_center as text;
 
 use std::ops::RangeInclusive;
 
@@ -79,7 +79,7 @@ const COMMANDS: &[UiCommand] = &[
         params: "{rightToLeft?: bool, centered?: bool, upsideDown?: bool, metrics?: bool, beam?: bool, beamY?: units|null, fill?: bool, stroke?: bool, inverse?: bool, guides?: bool, zones?: bool, images?: bool, color?: bool, layers?: [layer or master names] (at most 8), lineSpace?: 0.5 to 4, tracking?: units (-1000 to 1000)} set how the Space Center draws its text; options left out keep their value. rightToLeft lays the text out right to left from the right edge with the right-to-left kerning, centered centres every line, upsideDown turns the whole preview half a circle; metrics draws the glyphs' edges, beam a line at height beamY (null: half the x-height) with the margins measured where it meets each outline, fill and stroke the outlines filled and outlined, inverse light glyphs on a dark ground, guides the master's and the glyphs' guides, zones the master's alignment zones, images the placed image of each glyph's layer behind the glyphs, color colour glyphs in their colour layers (or a layered font in its Master Colors) in place of their outline, layers the outlines of those layers (by layer name or id, else the master of that name) over each glyph; lineSpace multiplies the line height and tracking adds space between glyphs. Giving beamY without beam also shows the beam",
     },
     UiCommand {
-        id: "spaceCenter.setValue",
+        id: "spaceCenter.setColumnValue",
         label: "Set Space Center Value",
         menu: &[],
         shortcut: None,
@@ -344,7 +344,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             Ok(())
         }
         "view.setSpaceCenterDisplay" => set_display(app, &p),
-        "spaceCenter.setValue" => set_value(app, &p),
+        "spaceCenter.setColumnValue" => set_value(app, &p),
         other => Err(format!("no Space Center command `{other}`")),
     }
 }
@@ -468,8 +468,10 @@ fn set_value(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     let (master, r) = resolved(font, &app.view, &app.view.space_center).ok_or("the font has no master")?;
     let col = r.columns.get(column).ok_or_else(|| format!("the text has {} glyphs, no glyph {column}", r.columns.len()))?;
-    let (id, params) = text::matrix_command(font, &master, col, row, typed)?;
-    app.sent.push(Msg::run(id, params));
+    // Evaluated here so a bad entry is refused at once; the engine command evaluates it again when it runs.
+    text::entered_value(font, &master, row, typed)?;
+    app.sent
+        .push(Msg::run("spaceCenter.setValue", json!({"glyph": col.glyph, "layer": col.layer, "master": master, "row": row.id(), "text": typed})));
     Ok(())
 }
 

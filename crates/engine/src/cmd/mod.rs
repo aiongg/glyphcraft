@@ -114,6 +114,7 @@ pub mod sharing;
 mod shortcuts;
 pub mod smart;
 mod snippets;
+mod space_center;
 mod spacing;
 mod spacing_shared;
 mod special_layers;
@@ -419,6 +420,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     glyph_search::specs,
     text::specs,
     sample_strings::specs,
+    space_center::specs,
     custom_params::specs,
     font_fields::specs,
     scale_upm::specs,

@@ -16,13 +16,19 @@
 
 use std::collections::BTreeMap;
 
+use crate::{Charmap, Item, MAX_ITEMS};
 use glyphcraft_geom::expr::Expr;
 use glyphcraft_model::{Font, MAX_NAME_LEN, metric};
 use glyphcraft_spacing::{Field, SIDEBEARING_RANGE, WIDTH_RANGE, round_half_up};
-use glyphcraft_textlayout::{Charmap, Item, MAX_ITEMS};
-use serde_json::{Value, json};
 
-use crate::shell::params::quoted;
+/// A name or text as shown in a message: at most 64 characters.
+fn quoted(s: &str) -> String {
+    let mut out: String = s.chars().take(64).collect();
+    if out.len() < s.len() {
+        out.push('…');
+    }
+    out
+}
 
 /// Longest text, and longest control-glyph field, in characters.
 pub const MAX_TEXT_CHARS: usize = 10_000;
@@ -48,7 +54,7 @@ impl Row {
         }
     }
 
-    /// Its id in `spaceCenter.setValue {row}`.
+    /// Its id in `spaceCenter.setValue {row}` and `spaceCenter.setColumnValue {row}`.
     pub fn id(self) -> &'static str {
         match self {
             Row::Width => "width",
@@ -285,6 +291,8 @@ pub struct Resolved {
     /// Glyphs shown as their preferred-suffix variant.
     pub replaced: usize,
     pub message: Option<String>,
+    /// Every problem met, in the order met; `message` is the first.
+    pub problems: Vec<String>,
 }
 
 /// Reads the window's text and control glyphs for `master`.
@@ -349,7 +357,8 @@ pub fn resolve(font: &Font, master: &str, input: &Input<'_>, cx: &Context<'_>) -
         }
     }
     out.replaced = replaced;
-    out.message = problems.into_iter().next();
+    out.message = problems.first().cloned();
+    out.problems = problems;
     out
 }
 
@@ -385,12 +394,6 @@ pub fn entered_value(font: &Font, master: &str, row: Row, typed: &str) -> Result
         return Err(format!("the {} must lie between {} and {}, not {v}", row.id(), range.start(), range.end()));
     }
     Ok(v)
-}
-
-/// The engine command a matrix entry runs: the row's setter with the evaluated number.
-pub fn matrix_command(font: &Font, master: &str, column: &Column, row: Row, typed: &str) -> Result<(&'static str, Value), String> {
-    let v = entered_value(font, master, row, typed)?;
-    Ok((row.setter(), json!({"glyphs": [column.glyph], "layer": column.layer, "value": v})))
 }
 
 /// The x-height of `master`; half the em when it has none.
