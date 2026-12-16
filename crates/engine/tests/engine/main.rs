@@ -221,6 +221,7 @@ mod text_session;
 mod text_shaped;
 mod thickness;
 mod transform;
+mod transform_align;
 mod transform_metrics;
 mod tt_assembly;
 mod tt_debug;
