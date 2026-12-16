@@ -10,8 +10,9 @@
 //! | `macroPanel.save {path}` | writes the editor as a macro file (`script.saveActionSet`) |
 //! | `macroPanel.record {on?}` | starts recording (`script.recordMacro`), or stops it and appends the steps |
 //!
-//! A line is a step as the console's input line takes it (`app::console::parse_line`): a command id then its JSON
-//! parameters, or a run-style line, which gives one step per `--cmd`. Blank lines are skipped. The file is the
+//! The editor holds a macro text (`glyphcraft_engine::macros::text`): one step per line, a command id then its JSON
+//! parameters, or a run-style line, which gives one step per `--cmd`. Blank lines are skipped. Running hands the
+//! text and the line range to `script.runText`, which reads, checks and runs it. The file is the
 //! engine's macro format (`glyphcraft_engine::macros`): the editor holds its steps, and the title, description,
 //! arguments and required modules of the file opened last ride along unchanged, so placeholders (`{"$arg": name}`)
 //! keep working. Running fills `glyphs` and `layers` from the selection as the Script menu does
@@ -22,12 +23,12 @@
 use std::path::Path;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::macros::{self, MAX_MACRO_BYTES, MAX_MACRO_STEPS, Macro, Step};
+use glyphcraft_engine::macros::text as macro_text;
+use glyphcraft_engine::macros::{self, MAX_MACRO_BYTES, Macro, Step};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use crate::app::GlyphCraftApp;
-use crate::app::console;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -35,6 +36,8 @@ pub const MODULE: Module = Module { commands: COMMANDS, run };
 pub const MAX_EDITOR_BYTES: usize = MAX_MACRO_BYTES;
 /// The macro file extension the pickers offer.
 pub const EXTENSION: &str = macros::MACRO_EXTENSION;
+/// The engine command that runs the editor's lines.
+pub const RUN_TEXT: &str = "script.runText";
 /// A macro's title when the editor's was never named.
 const UNTITLED: &str = "Macro Panel";
 
@@ -94,10 +97,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             app.view.commands.console.editor = text.to_string();
             Ok(())
         }
-        "macroPanel.runAll" => {
-            let count = line_count(&app.view.commands.console.editor);
-            run_lines(app, 1, count.max(1))
-        }
+        "macroPanel.runAll" => run_lines(app, None),
         "macroPanel.runSelection" => {
             let line = |key: &str| {
                 p.get(key)
@@ -105,12 +105,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                     .and_then(|n| usize::try_from(n).ok())
                     .ok_or_else(|| format!("`{key}` (a line, counted from 1) is required"))
             };
-            let (first, last) = (line("first")?, line("last")?);
-            let count = line_count(&app.view.commands.console.editor);
-            if first == 0 || first > last || last > count {
-                return Err(format!("the lines run from 1 to {count}, first before last; got {first} to {last}"));
-            }
-            run_lines(app, first, last)
+            run_lines(app, Some((line("first")?, line("last")?)))
         }
         "macroPanel.open" => open(app, path(p)?),
         "macroPanel.save" => save(app, path(p)?),
@@ -136,31 +131,18 @@ fn path(p: &Value) -> Result<&str, String> {
 
 /// The number of lines of `text`: a last line without a line break counts, an empty text has none.
 pub fn line_count(text: &str) -> usize {
-    text.lines().count()
+    macro_text::line_count(text)
 }
 
-/// The lines `first` to `last` (counted from 1) of `text` as macro steps; blank lines give none.
-pub fn steps(text: &str, first: usize, last: usize) -> Result<Vec<Step>, String> {
-    let mut out = Vec::new();
-    for (at, line) in text.lines().enumerate().skip(first.saturating_sub(1)).take(last.saturating_sub(first.saturating_sub(1))) {
-        let parsed = console::parse_line(line).map_err(|e| format!("line {}: {e}", at + 1))?;
-        for (command, params) in parsed {
-            if out.len() >= MAX_MACRO_STEPS {
-                return Err(format!("a macro has at most {MAX_MACRO_STEPS} steps"));
-            }
-            out.push(Step { command, params });
-        }
-    }
-    Ok(out)
+/// Every line of `text` as macro steps, checked against `header`'s arguments; the first bad line is the error.
+pub fn steps(text: &str, header: &Macro) -> Result<Vec<Step>, String> {
+    let parsed = macro_text::parse_text(text, Some(1), Some(line_count(text).max(1)), header)?;
+    Ok(parsed.into_macro(header)?.0.steps)
 }
 
 /// A step as one editor line: the command id, then its parameters as JSON unless it has none.
 pub fn line_of(step: &Step) -> String {
-    match &step.params {
-        Value::Null => step.command.clone(),
-        Value::Object(map) if map.is_empty() => step.command.clone(),
-        params => format!("{} {params}", step.command),
-    }
+    macro_text::line_of(step)
 }
 
 /// The editor's macro with `steps`: the title, description, arguments and required modules of the file opened last.
@@ -179,15 +161,17 @@ fn macro_of(header: &Macro, steps: Vec<Step>, fallback_title: &str) -> Map<Strin
     m
 }
 
-/// Runs lines `first` to `last` of the editor as one macro.
-fn run_lines(app: &mut GlyphCraftApp, first: usize, last: usize) -> Result<(), String> {
+/// Runs the editor's lines `first` to `last` (all of them without a range) as one macro.
+fn run_lines(app: &mut GlyphCraftApp, range: Option<(usize, usize)>) -> Result<(), String> {
     let state = &app.view.commands.console;
-    let steps = steps(&state.editor, first, last)?;
-    if steps.is_empty() {
-        return Err("those lines hold no steps: write a command id and its JSON parameters on a line".into());
+    let mut header = macro_of(&state.editor_macro, Vec::new(), UNTITLED);
+    header.remove("steps");
+    let mut params = json!({ "text": state.editor, "header": header });
+    if let (Some((first, last)), Value::Object(map)) = (range, &mut params) {
+        map.insert("first".into(), json!(first));
+        map.insert("last".into(), json!(last));
     }
-    let m = macro_of(&state.editor_macro, steps, UNTITLED);
-    let command = crate::app::menus_dynamic::fill_targets(app, CommandRef::with_params("script.run", json!({ "macro": m })))?;
+    let command = crate::app::menus_dynamic::fill_targets(app, CommandRef::with_params(RUN_TEXT, params))?;
     app.session.execute(&command.id, &command.params).map(|_| ()).map_err(|e| e.to_string())
 }
 
@@ -210,10 +194,10 @@ fn open(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
 /// Writes the editor to `path` as a macro file.
 fn save(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
     let state = &app.view.commands.console;
-    let steps = steps(&state.editor, 1, line_count(&state.editor).max(1))?;
-    if steps.is_empty() {
+    if line_count(&state.editor) == 0 {
         return Err("the editor holds no steps to save".into());
     }
+    let steps = steps(&state.editor, &state.editor_macro)?;
     let name = Path::new(path).file_stem().and_then(|s| s.to_str()).filter(|s| !s.trim().is_empty()).unwrap_or(UNTITLED).to_string();
     let mut p = macro_of(&state.editor_macro, steps, &name);
     p.insert("name".into(), json!(name));

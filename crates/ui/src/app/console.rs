@@ -10,25 +10,26 @@
 
 use craft::ui::menu::search::{HelpEntry, SearchIndex};
 use glyphcraft_engine::log::CommandLog;
+use glyphcraft_engine::macros::text as macro_text;
 use serde_json::{Value, json};
 
 use super::catalog::{self, Kind};
 use super::{GlyphCraftApp, Msg, ViewMsg};
 
 /// Longest line the console runs, in bytes.
-pub const MAX_LINE_BYTES: usize = 1 << 20;
+pub const MAX_LINE_BYTES: usize = macro_text::MAX_LINE_BYTES;
 /// Most lines the history keeps; the oldest are dropped.
 pub const MAX_HISTORY: usize = 1_000;
 /// Most bytes the history keeps in all; the oldest lines are dropped.
 pub const MAX_HISTORY_BYTES: usize = 16 << 20;
 /// Most commands one run-style line names.
-pub const MAX_LINE_COMMANDS: usize = 1_000;
+pub const MAX_LINE_COMMANDS: usize = macro_text::MAX_LINE_COMMANDS;
 /// Most completion suggestions listed.
 pub const MAX_SUGGESTIONS: usize = 50;
 /// Most text Copy puts on the clipboard, in bytes.
 pub const MAX_COPY_BYTES: usize = 16 << 20;
 /// Longest command id the console accepts, in bytes.
-const MAX_ID_BYTES: usize = 256;
+const MAX_ID_BYTES: usize = macro_text::MAX_COMMAND_ID_BYTES;
 /// Deepest JSON nesting the completion reads into.
 const MAX_COMPLETION_DEPTH: usize = 64;
 /// The console's own shell command.
@@ -303,127 +304,10 @@ pub fn complete(docs: &[(&'static str, &'static str)], glyphs: &[String], histor
     }
 }
 
-/// Splits a run-style line into words as a shell does: whitespace separates, single quotes keep their text as it
-/// is, double quotes and backslashes escape.
-fn shell_words(line: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::new();
-    let mut word: Option<String> = None;
-    let mut chars = line.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            c if c.is_whitespace() => {
-                if let Some(w) = word.take() {
-                    out.push(w);
-                }
-            }
-            '\'' => {
-                let w = word.get_or_insert_with(String::new);
-                loop {
-                    match chars.next() {
-                        Some('\'') => break,
-                        Some(c) => w.push(c),
-                        None => return Err("a single quote is not closed".into()),
-                    }
-                }
-            }
-            '"' => {
-                let w = word.get_or_insert_with(String::new);
-                loop {
-                    match chars.next() {
-                        Some('"') => break,
-                        Some('\\') => match chars.next() {
-                            Some(c @ ('"' | '\\' | '$' | '`')) => w.push(c),
-                            Some(c) => {
-                                w.push('\\');
-                                w.push(c);
-                            }
-                            None => return Err("a double quote is not closed".into()),
-                        },
-                        Some(c) => w.push(c),
-                        None => return Err("a double quote is not closed".into()),
-                    }
-                }
-            }
-            '\\' => {
-                let w = word.get_or_insert_with(String::new);
-                if let Some(c) = chars.next() {
-                    w.push(c);
-                }
-            }
-            c => word.get_or_insert_with(String::new).push(c),
-        }
-    }
-    if let Some(w) = word {
-        out.push(w);
-    }
-    Ok(out)
-}
-
-/// Reads a command's parameters: a JSON object.
-fn parse_params(text: &str) -> Result<Value, String> {
-    let v: Value = serde_json::from_str(text).map_err(|e| format!("the parameters are not JSON: {e}"))?;
-    if v.is_object() { Ok(v) } else { Err("the parameters must be a JSON object".into()) }
-}
-
-fn checked_id(id: &str) -> Result<String, String> {
-    if id.len() > MAX_ID_BYTES {
-        return Err(format!("a command id has at most {MAX_ID_BYTES} bytes"));
-    }
-    Ok(id.to_string())
-}
-
-/// Reads a console line into the commands it runs, in order. An empty line runs nothing.
+/// Reads a console line into the commands it runs, in order, as a macro text's line reads
+/// (`glyphcraft_engine::macros::text`). An empty line runs nothing.
 pub fn parse_line(line: &str) -> Result<Vec<(String, Value)>, String> {
-    if line.len() > MAX_LINE_BYTES {
-        return Err(format!("a console line has at most {MAX_LINE_BYTES} bytes"));
-    }
-    let line = line.trim();
-    if line.is_empty() {
-        return Ok(Vec::new());
-    }
-    if !is_run_line(&words(line)) {
-        let (id, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-        let rest = rest.trim();
-        let params = if rest.is_empty() { json!({}) } else { parse_params(rest)? };
-        return Ok(vec![(checked_id(id)?, params)]);
-    }
-    let mut steps: Vec<(String, Value, bool)> = Vec::new();
-    let mut it = shell_words(line)?.into_iter().peekable();
-    if it.peek().is_some_and(|w| w == "glyphcraft-cli") {
-        it.next();
-    }
-    it.next(); // `run`
-    while let Some(word) = it.next() {
-        match word.as_str() {
-            "--cmd" => {
-                let id = it.next().ok_or("--cmd needs a command id")?;
-                if steps.len() >= MAX_LINE_COMMANDS {
-                    return Err(format!("a run line names at most {MAX_LINE_COMMANDS} commands"));
-                }
-                steps.push((checked_id(&id)?, json!({}), false));
-            }
-            "--params" => {
-                let text = it.next().ok_or("--params needs JSON parameters")?;
-                let Some(step) = steps.last_mut() else { return Err("--params comes after the --cmd it belongs to".into()) };
-                if step.2 {
-                    return Err(format!("`{}` has --params twice", step.0));
-                }
-                step.1 = parse_params(&text)?;
-                step.2 = true;
-            }
-            "--in" | "--save" | "--export" => {
-                return Err(format!("the console does not take `{word}`: open, save and export with the file commands (file.open, file.save…)"));
-            }
-            other => {
-                let shown: String = other.chars().take(64).collect();
-                return Err(format!("unexpected `{shown}`: a run line holds --cmd ID and --params JSON pairs"));
-            }
-        }
-    }
-    if steps.is_empty() {
-        return Err("the run line names no command (--cmd ID)".into());
-    }
-    Ok(steps.into_iter().map(|(id, params, _)| (id, params)).collect())
+    macro_text::parse_line(line).map(|steps| steps.into_iter().map(|s| (s.command, s.params)).collect())
 }
 
 /// Runs a console line: adds it to the history, then runs its commands. A line naming several commands runs them

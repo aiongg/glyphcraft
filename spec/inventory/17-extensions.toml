@@ -324,6 +324,43 @@ guesses = [
 ]
 
 [[command]]
+id = "script.runText"
+label = "(macro text)"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text: string, first?: line, last?: line, header?: {title?, description?, args?, requires?}, args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool}"
+area = "extensions"
+milestone = "M13"
+summary = "Runs lines `first` to `last` of a macro text (one step per line, counted from 1; all lines by default) as one macro, as script.run runs one: one transaction and one undo step titled from `header`. Every line in the range is read and checked first; a line that does not read, names an unknown command or an undeclared argument stops the run before anything changes, and the error names the line. A step that fails while running is named by its line."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "GlyphCraft (H.ext.1): the logic behind the Macro Panel's Run All and Run Selection, so any host runs a macro text or a range of its lines; the window's buttons call it. A line is a command id then its JSON parameters, or a run-style line (`run --cmd ID --params JSON`, repeated; a leading `glyphcraft-cli` allowed) giving one step per `--cmd`; blank lines give no steps. The text holds at most 4 MiB, a line 1 MiB, a run-style line 1,000 commands. `header` carries the title, description, declared arguments and required modules; `args`, `glyphs` and `layers` fill them as in script.run."
+guesses = [
+  "When several lines fail to read, the error names the first and counts the rest, so one message stays short; script.parseText lists them all.",
+  "A range with only blank lines is refused rather than run as an empty macro, so an empty undo step never appears.",
+]
+
+[[command]]
+id = "script.parseText"
+label = "(read macro text)"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text: string, first?: line, last?: line, header?: {args?}}"
+area = "extensions"
+milestone = "M13"
+summary = "Reads lines `first` to `last` of a macro text into steps as script.runText reads them, without running anything: each step with the line it came from, and one error per line that does not read, names an unknown command or an undeclared argument, with the line's number."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "GlyphCraft (H.ext.1): a query for hosts that show a macro text, so an editor can mark bad lines before running. At most 100 errors are listed; reading stops at the next one."
+guesses = [
+  "Errors come back as data rather than as a failed command, so a host can mark every bad line at once.",
+]
+
+[[command]]
 id = "script.rerunLast"
 label = "Re-run Last Script"
 menu = ["Script"]
@@ -525,7 +562,7 @@ kind = "ui"
 params = "{}"
 area = "extensions"
 milestone = "M13"
-summary = "Runs every line of the Macro Panel's editor as one macro through `script.run`: one undo step, and if a step fails none takes effect and the error names the step."
+summary = "Runs every line of the Macro Panel's editor as one macro through `script.runText`: one undo step, and if a step fails none takes effect and the error names the step."
 ref = "Our design"
 status = "inferred"
 own = true
@@ -550,7 +587,7 @@ summary = "Runs the Macro Panel editor's lines from `first` to `last`, counted f
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "GlyphCraft (M13.74): lines outside the text, or `first` after `last`, are refused before anything runs."
+notes = "GlyphCraft (M13.74): the window hands the editor's text and the range to `script.runText`; lines outside the text, or `first` after `last`, are refused before anything runs."
 guesses = [
   "Run Selection runs whole lines: every line the selection touches, a selection that ends at the start of a line leaving that line out; the reference's handling of a selection that starts or ends inside a line is not described.",
   "With nothing selected, Run Selection runs the caret's line; the reference may refuse or run the whole script.",
