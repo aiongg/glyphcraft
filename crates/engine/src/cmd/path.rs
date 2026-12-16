@@ -1,6 +1,7 @@
 //! Path menu and the headless forms of the drawing tools.
 
 use glyphcraft_geom::round_point;
+use glyphcraft_model::curve_type::quadratic_curves;
 use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
@@ -16,7 +17,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Add Path",
         [],
         None,
-        "{glyph: name, layer?: layer id (default: the first master's layer; a master's layer is added when the glyph has none), side?: \"foreground\" | \"background\", closed?: bool = true, nodes: [{x, y, type?: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\" (default line), smooth?: bool}]} append a path, nodes in path direction: two offcurve nodes before each curve node, one or more before a qcurve node; coordinates within ±1,000,000, rounded to the grid, at most 100,000 nodes. A locked glyph refuses it → {glyph, layer, shape: index, nodes: count, selection: {glyph, layer, shapes: [index]}}",
+        "{glyph: name, layer?: layer id (default: the first master's layer; a master's layer is added when the glyph has none), side?: \"foreground\" | \"background\", closed?: bool = true, curve?: \"cubic\" | \"quadratic\" (default: as the layer's own curves, else the font's: a layer that draws quadratic gets its `curve` nodes fitted as quadratic splines within one unit; \"cubic\" keeps the nodes as given), nodes: [{x, y, type?: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\" (default line), smooth?: bool}]} append a path, nodes in path direction: two offcurve nodes before each curve node, one or more before a qcurve node; coordinates within ±1,000,000, rounded to the grid, at most 100,000 nodes. A locked glyph refuses it → {glyph, layer, shape: index, nodes: count of the path as stored, selection: {glyph, layer, shapes: [index]}}",
         has_doc,
         add_path
     )
@@ -42,6 +43,33 @@ fn node(p: &Params, v: &Value) -> Result<Node> {
     Ok(out)
 }
 
+/// How far a quadratic spline may lie from the cubic it replaces, in font units (as the node commands fit).
+const QUADRATIC_TOLERANCE: f64 = 1.0;
+
+/// The `curve` parameter: `Some(true)` quadratic, `Some(false)` cubic, `None` as the layer draws.
+pub(super) fn curve_param(p: &Params) -> Result<Option<bool>> {
+    match p.opt_str("curve")? {
+        None => Ok(None),
+        Some("quadratic") => Ok(Some(true)),
+        Some("cubic") => Ok(Some(false)),
+        Some(other) => Err(p.bad(format!("`curve` must be cubic or quadratic, got \"{other}\""))),
+    }
+}
+
+/// `path` as a new shape of a layer whose side holds `shapes`: its cubic curves become quadratic
+/// splines when the layer draws quadratic (as its own curves say, else `font_quadratic`) or
+/// `curve` asks for it. Other nodes stay as given.
+pub(super) fn follow_curve_type(shapes: &[Shape], font_quadratic: bool, curve: Option<bool>, path: Path, step: f64) -> Path {
+    let quadratic = curve.unwrap_or_else(|| quadratic_curves(shapes).unwrap_or(font_quadratic));
+    if !quadratic || !path.nodes.iter().any(|n| n.kind == NodeKind::Curve) {
+        return path;
+    }
+    let mut one = [Shape::Path(path)];
+    super::pathops::convert_shapes(&mut one, true, QUADRATIC_TOLERANCE, step);
+    let [Shape::Path(path)] = one else { return Path::new(true, Vec::new()) };
+    path
+}
+
 fn add_path(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("path.addPath", p)?;
     let glyph = p.str("glyph")?.to_string();
@@ -60,7 +88,8 @@ fn add_path(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let path = Path::new(p.bool_or("closed", true)?, nodes);
     path.to_bez().map_err(|why| p.bad(why))?;
-    let count = path.nodes.len();
+    let curve = curve_param(&p)?;
+    let font_quadratic = s.font()?.draws_quadratic();
     let mut t = Targets::parse(&p)?;
     if t.has_lists() {
         return Err(p.bad("takes no target lists: it adds a path to the layer"));
@@ -68,7 +97,7 @@ fn add_path(s: &mut Session, p: &Value) -> Result<Value> {
     let layer = t.layer_id(s.font()?)?;
     t.layer = Some(layer.clone());
     let data = s.glyph_data().ok();
-    let index = s.edit("Add Path", |font| {
+    let (index, count) = s.edit("Add Path", |font| {
         let is_master = font.master(&layer).is_ok();
         let width = super::widths::new_layer_width(font, data.as_deref(), &glyph, &layer);
         let mut g = font.glyph_mut(&glyph)?;
@@ -80,8 +109,10 @@ fn add_path(s: &mut Session, p: &Value) -> Result<Value> {
         t.edit_layer(font, |l| {
             let path = super::attributes::style_new_path(l, path);
             let shapes = l.parts_mut(t.side).shapes;
+            let path = follow_curve_type(shapes, font_quadratic, curve, path, step);
+            let count = path.nodes.len();
             shapes.push(Shape::Path(path));
-            Ok(shapes.len() - 1)
+            Ok((shapes.len() - 1, count))
         })
     })?;
     t.shapes = vec![index];

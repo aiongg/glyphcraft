@@ -534,6 +534,7 @@ notes = "Documented, not yet observed."
 guesses = [
   "The stroke is fitted with cubic curves within one screen point, so it stays node-heavy.",
   "A stroke that ends on its start, within the hit tolerance, gives a closed path.",
+  "A shape added to a layer that draws quadratic (its own curves, else the font's) gets its cubic curves fitted as quadratic splines within one unit; the reference's behaviour on TrueType-curve glyphs is not documented. `path.addPath`, `path.addRectangle` and `path.addEllipse` take `curve: cubic|quadratic` to override.",
 ]
 
 [[tool]]
@@ -578,6 +579,9 @@ summary = "Ellipse mode of the Primitives tool, which adds a closed elliptical p
 ref = "Edit View › Primitives"
 status = "handbook"
 notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 9:06–9:11: a drag creates a closed ellipse with four smooth nodes at its extremes (top, bottom, left, right), with a size badge during the drag. At 12:21 the toolbar button opens a menu listing Rectangle and Circle. Not shown: the click dialog, Shift, Alt, Shift+F (documented, not yet observed). M3.20: the drag shows the width and height beside the pointer (`120×45`, `Overlay::Badge`, drawn by `canvas/badges.rs`). A click asks for `dialog.primitiveMeasurements` with the click as its x and y."
+guesses = [
+  "A shape added to a layer that draws quadratic (its own curves, else the font's) gets its cubic curves fitted as quadratic splines within one unit; the reference's behaviour on TrueType-curve glyphs is not documented. `path.addPath`, `path.addRectangle` and `path.addEllipse` take `curve: cubic|quadratic` to override.",
+]
 
 [[command]]
 id = "tool.drawRectangle"
@@ -676,7 +680,7 @@ label = "Add Ellipse"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number, fromCenter?: bool} → {shape: index, selection}"
+params = "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number, fromCenter?: bool, curve?: cubic|quadratic} → {shape: index, selection}"
 area = "drawing"
 milestone = "M3"
 summary = "Headless equivalent of the ellipse primitive: appends a closed elliptical path with nodes at its four extremes to the layer. Our own command; the reference only has the tool."
@@ -690,10 +694,13 @@ label = "Add Path"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, closed?: bool, nodes: [{x, y, type?: line|curve|qcurve|offcurve, smooth?: bool}]} → {glyph, layer, shape: index, nodes: count, selection: {glyph, layer, shapes: [index]}}"
+params = "{glyph: name, layer?: id, side?: foreground|background, closed?: bool, curve?: cubic|quadratic, nodes: [{x, y, type?: line|curve|qcurve|offcurve, smooth?: bool}]} → {glyph, layer, shape: index, nodes: count, selection: {glyph, layer, shapes: [index]}}"
 area = "drawing"
 milestone = "M3"
-summary = "Headless equivalent of drawing with the Draw tool: appends a path given as an ordered point list in path direction. Its nodes are rounded to the font's grid, like every point a command creates (Addressing, decision 0004). Our own command."
+summary = "Headless equivalent of drawing with the Draw tool: appends a path given as an ordered point list in path direction. Its nodes are rounded to the font's grid, like every point a command creates (Addressing, decision 0004). On a layer that draws quadratic its `curve` nodes become quadratic splines. Our own command."
+guesses = [
+  "A shape added to a layer that draws quadratic (its own curves, else the font's) gets its cubic curves fitted as quadratic splines within one unit; the reference's behaviour on TrueType-curve glyphs is not documented. `path.addPath`, `path.addRectangle` and `path.addEllipse` take `curve: cubic|quadratic` to override."
+]
 ref = "Edit View › Draw Tool"
 status = "inferred"
 own = true

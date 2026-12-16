@@ -242,7 +242,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Ellipse",
             [],
             None,
-            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), fromCenter?: bool} appends a closed ellipse in the box from (x, y) (or centred there), four smooth nodes at its extremes, counter-clockwise from the bottom, points rounded to the grid → {shape: index, selection}",
+            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), fromCenter?: bool, curve?: \"cubic\" | \"quadratic\" (default: as the layer's own curves, else the font's)} appends a closed ellipse in the box from (x, y) (or centred there), four smooth nodes at its extremes, counter-clockwise from the bottom, points rounded to the grid; on a layer that draws quadratic each quarter is fitted as a quadratic spline within one unit → {shape: index, selection}",
             has_doc,
             add_ellipse
         )
@@ -1315,6 +1315,8 @@ fn add_primitive(s: &mut Session, v: &Value, command: &'static str, is_ellipse: 
         let font = s.font()?;
         (t.layer_id(font)?, grid(font))
     };
+    let curve = super::path::curve_param(&p)?;
+    let font_quadratic = s.font()?.draws_quadratic();
     let path = if is_ellipse {
         ellipse(x0, y0, x1, y1, step)
     } else {
@@ -1335,6 +1337,7 @@ fn add_primitive(s: &mut Session, v: &Value, command: &'static str, is_ellipse: 
         t.edit_layer(font, |l| {
             let path = super::attributes::style_new_path(l, path);
             let shapes = l.parts_mut(t.side).shapes;
+            let path = super::path::follow_curve_type(shapes, font_quadratic, curve, path, step);
             shapes.push(Shape::Path(path));
             Ok(shapes.len() - 1)
         })
