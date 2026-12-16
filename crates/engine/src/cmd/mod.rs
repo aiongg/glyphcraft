@@ -151,6 +151,7 @@ mod diff;
 mod dump;
 pub mod file_io;
 mod file_params;
+mod glyph_data_file;
 mod glyph_order_file;
 mod instance;
 mod layout_file;
@@ -435,6 +436,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     font_view::specs,
     new_document::specs,
     glyph_search::specs,
+    glyph_data_file::specs,
     text::specs,
     sample_strings::specs,
     space_center::specs,

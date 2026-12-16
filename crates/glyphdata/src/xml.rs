@@ -1,4 +1,5 @@
-//! Reader for the flat `GlyphData.xml` form: a `glyphData` root holding empty `glyph` elements.
+//! Reader and writer for the flat `GlyphData.xml` form: a `glyphData` root holding empty `glyph`
+//! elements.
 //!
 //! Custom glyph data files are untrusted. The reader accepts only that shape: an optional XML
 //! declaration, comments, a document type declaration whose internal subset is skipped (entity
@@ -29,6 +30,8 @@ pub const MAX_DEPTH: usize = 2;
 #[derive(Clone, Debug, Default)]
 pub struct Parsed {
     pub records: Vec<Record>,
+    /// The line each record starts on, parallel to `records`.
+    pub lines: Vec<usize>,
     /// Attributes the format does not define, and similar things that do not fail the file.
     pub warnings: Vec<String>,
 }
@@ -310,6 +313,7 @@ impl<'a> Reader<'a> {
                     return self.err(format!("more than {MAX_RECORDS} records"));
                 }
                 out.records.push(record(attrs, line, &mut out.warnings)?);
+                out.lines.push(line);
             } else if self.peek().is_none() {
                 return self.err("missing `</glyphData>`");
             } else {
@@ -436,9 +440,127 @@ fn record(attrs: Vec<(&str, String, usize)>, line: usize, warnings: &mut Vec<Str
     Ok(r)
 }
 
+/// The prolog of a written file up to the list of `glyph` attributes: the published files' own
+/// declaration and document type, so a file of published records is written byte for byte as
+/// published.
+const HEADER: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>
+<!DOCTYPE glyphData [
+<!ELEMENT glyphData (glyph)+>
+<!ATTLIST glyphData
+\tformat\t\t\tCDATA\t\t#IMPLIED>
+<!ELEMENT glyph EMPTY>
+<!ATTLIST glyph
+\tunicode\t\t\tCDATA\t\t#IMPLIED
+\tunicodeLegacy\tCDATA\t\t#IMPLIED
+\tname\t\t\tCDATA\t\t#REQUIRED
+\tcategory\t\tCDATA\t\t#REQUIRED
+\tsubCategory\t\tCDATA\t\t#IMPLIED
+\tcase\t\t\tCDATA\t\t#IMPLIED
+\tdirection\t\tCDATA\t\t#IMPLIED
+\tscript\t\t\tCDATA\t\t#IMPLIED
+\tdescription\t\tCDATA\t\t#IMPLIED
+\tproduction\t\tCDATA\t\t#IMPLIED
+\taltNames\t\tCDATA\t\t#IMPLIED";
+
+/// Declarations of the five fields only custom files carry, added when a record uses one.
+const EXTRA_ATTRIBUTES: &str = "
+\tsortName\t\tCDATA\t\t#IMPLIED
+\tsortNameKeep\tCDATA\t\t#IMPLIED
+\tdecompose\t\tCDATA\t\t#IMPLIED
+\tanchors\t\t\tCDATA\t\t#IMPLIED
+\tmarks\t\t\tCDATA\t\t#IMPLIED";
+
+/// Writes records as a `GlyphData.xml` file that [`parse`] reads back to the same records.
+///
+/// Refuses, writing nothing, a record that would not read back: no name or category, a value
+/// longer than [`MAX_ATTRIBUTE_BYTES`] once escaped, more than [`MAX_ALT_NAMES`] alternative
+/// names, an alternative name that is empty or holds a comma or surrounding space, a name with
+/// surrounding space; and more than [`MAX_RECORDS`] records or a file over [`MAX_FILE_BYTES`].
+pub fn write(records: &[Record]) -> Result<Vec<u8>, Error> {
+    if records.len() > MAX_RECORDS {
+        return Err(Error::TooLarge { what: "glyph data records", size: records.len(), limit: MAX_RECORDS });
+    }
+    let extras = records.iter().any(|r| crate::record::FIELDS.iter().skip(11).any(|k| r.field(k).is_some()));
+    let mut out = String::with_capacity(HEADER.len() + records.len() * 128);
+    out.push_str(HEADER);
+    if extras {
+        out.push_str(EXTRA_ATTRIBUTES);
+    }
+    out.push_str(">\n]>\n<glyphData>\n");
+    for r in records {
+        check_writable(r)?;
+        out.push_str("\t<glyph");
+        for key in crate::record::FIELDS {
+            let Some(value) = r.field(key) else { continue };
+            let escaped = escape(&value);
+            if escaped.len() > MAX_ATTRIBUTE_BYTES {
+                return Err(Error::Record {
+                    name: r.name.clone(),
+                    message: format!("`{key}` is longer than {MAX_ATTRIBUTE_BYTES} bytes as written"),
+                });
+            }
+            out.push(' ');
+            out.push_str(key);
+            out.push_str("=\"");
+            out.push_str(&escaped);
+            out.push('"');
+        }
+        out.push_str(" />\n");
+        if out.len() > MAX_FILE_BYTES {
+            return Err(Error::TooLarge { what: "glyph data file", size: out.len(), limit: MAX_FILE_BYTES });
+        }
+    }
+    out.push_str("</glyphData>\n");
+    if out.len() > MAX_FILE_BYTES {
+        return Err(Error::TooLarge { what: "glyph data file", size: out.len(), limit: MAX_FILE_BYTES });
+    }
+    Ok(out.into_bytes())
+}
+
+/// What [`write`] refuses in one record, apart from the length of its values.
+fn check_writable(r: &Record) -> Result<(), Error> {
+    let fail = |message: String| Err(Error::Record { name: r.name.clone(), message });
+    if r.name.trim().is_empty() {
+        return fail("a record without a name".into());
+    }
+    if r.name.trim() != r.name {
+        return fail("the name has space around it".into());
+    }
+    if r.category.is_none() {
+        return fail("no category".into());
+    }
+    if r.alt_names.len() > MAX_ALT_NAMES {
+        return fail(format!("more than {MAX_ALT_NAMES} alternative names"));
+    }
+    if let Some(alt) = r.alt_names.iter().find(|a| a.is_empty() || a.contains(',') || a.trim() != a.as_str()) {
+        return fail(format!("the alternative name `{alt}` is empty or holds a comma or surrounding space"));
+    }
+    Ok(())
+}
+
+/// Escapes an attribute value for double quotes. Tabs and line breaks become character
+/// references, as the reader turns literal ones into spaces.
+fn escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\t' => out.push_str("&#9;"),
+            '\n' => out.push_str("&#10;"),
+            '\r' => out.push_str("&#13;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::Category;
 
     const SMALL: &str = r#"<?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE glyphData [
@@ -503,5 +625,68 @@ mod tests {
         let p = parse(br#"<glyphData><glyph name="a" category="Letter" colour="red"/></glyphData>"#).unwrap();
         assert_eq!(p.records.len(), 1);
         assert_eq!(p.warnings.len(), 1);
+    }
+
+    #[test]
+    fn written_records_read_back_equal() {
+        let mut records = parse(SMALL.as_bytes()).unwrap().records;
+        records[1].description = Some("tab\there & \"quoted\" <x>\nline".into());
+        records[1].unicode_legacy = Some(0x10FFFF);
+        records[1].decompose = Some("a acutecomb".into());
+        let bytes = write(&records).unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        assert!(text.contains("\tsortName\t\tCDATA"), "{text}");
+        let back = parse(&bytes).unwrap();
+        assert_eq!(back.records, records);
+        assert_eq!(back.lines.len(), 2);
+        assert!(back.warnings.is_empty());
+        let plain = write(&records[..1]).unwrap();
+        assert!(!std::str::from_utf8(&plain).unwrap().contains("sortName"));
+        assert_eq!(parse(&write(&[]).unwrap()).unwrap().records, []);
+    }
+
+    #[test]
+    fn records_that_would_not_read_back_are_refused() {
+        let ok = Record { name: "a".into(), category: Some(Category::Letter), ..Record::default() };
+        let cases = [
+            Record { name: String::new(), ..ok.clone() },
+            Record { name: " a".into(), ..ok.clone() },
+            Record { category: None, ..ok.clone() },
+            Record { alt_names: vec!["b,c".into()], ..ok.clone() },
+            Record { alt_names: vec![String::new()], ..ok.clone() },
+            Record { alt_names: vec!["b".into(); MAX_ALT_NAMES + 1], ..ok.clone() },
+            Record { description: Some("&".repeat(MAX_ATTRIBUTE_BYTES / 4)), ..ok.clone() },
+        ];
+        for r in cases {
+            assert!(matches!(write(&[ok.clone(), r.clone()]), Err(Error::Record { .. })), "{r:?} was written");
+        }
+        assert!(matches!(write(&vec![ok; MAX_RECORDS + 1]), Err(Error::TooLarge { .. })));
+    }
+
+    /// GlyphsInfo's own files (`cargo xtask glyphdata --fetch`; skipped without them) are written
+    /// back byte for byte, and the built-in main file holds the published records.
+    #[test]
+    fn published_files_write_back_unchanged() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/glyphdata/glyphsinfo");
+        for file in ["GlyphData.xml", "GlyphData_Ideographs.xml"] {
+            let Ok(bytes) = std::fs::read(dir.join(file)) else {
+                eprintln!("skipped: {file} not fetched");
+                return;
+            };
+            let parsed = parse(&bytes).unwrap();
+            assert_eq!(crate::custom::problems(&parsed.records, &parsed.lines), [], "{file}");
+            let written = write(&parsed.records).unwrap();
+            assert!(written == bytes, "{file} is not written back byte for byte");
+            if file == "GlyphData.xml" {
+                let mut builtin: Vec<Record> = crate::GlyphData::new().unwrap().builtin_records().collect();
+                let mut published = parsed.records.clone();
+                builtin.sort_by(|a, b| a.name.cmp(&b.name));
+                published.sort_by(|a, b| a.name.cmp(&b.name));
+                assert_eq!(builtin.len(), published.len());
+                for (b, p) in builtin.iter().zip(&published) {
+                    assert_eq!(b, p);
+                }
+            }
+        }
     }
 }

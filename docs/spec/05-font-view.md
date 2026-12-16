@@ -485,6 +485,16 @@ complement the built-in ones: a custom file may hold only the glyphs it changes.
 not well-formed XML is ignored as a whole (tutorial "Roll your own glyph data"); GlyphCraft also
 reports it.
 
+Custom files are made and edited with four headless commands, which the Glyph Data Editor window
+(`glyphDataEditor.show`, M4.23) will call: `glyphData.readFile` (entries, problems and skipped
+attributes), `glyphData.writeFile` (from entries, or from built-in records), `glyphData.setEntries`
+(remove, change and add in one all-or-nothing step) and `glyphData.compareFiles` (by name). A
+problem is what makes lookup ambiguous: a name or a code point given twice, or a name that breaks
+the naming rules (§ 4.3). The writer uses the published files' declaration, document type and
+attribute order, so GlyphsInfo's own files are written back byte for byte. The commands change
+files only; the glyph data the session reads picks a written file up when the host loads its
+custom files again.
+
 ## 5. Selection and batch processing
 
 - `edit.selectAll` (Cmd+A) selects all *visible* glyphs; `edit.deselectAll` (Cmd+Alt+A) clears;

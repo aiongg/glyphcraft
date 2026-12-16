@@ -16,13 +16,15 @@
 //! glyph sets a new document can start from (`data/sets.bin`, from `cargo xtask glyphsets`).
 //!
 //! Custom glyph data files are untrusted input: [`xml::parse`] reads them within fixed limits
-//! and fails with an error, never a panic.
+//! and fails with an error, never a panic; [`xml::write`] writes records back in the same form,
+//! and [`custom`] checks and compares them.
 #![forbid(unsafe_code)]
 
 mod agl;
 pub mod blob;
 #[cfg(feature = "build")]
 pub mod build;
+pub mod custom;
 mod data;
 pub mod items;
 mod names;
@@ -39,7 +41,7 @@ use std::fmt;
 pub use data::{Found, GlyphData, Info, MAX_CODE_POINTS, MAX_CUSTOM_FILES, MAX_DECOMPOSITION_DEPTH, MAX_NAME_BYTES, Source, Sourced, Via};
 pub use names::{NameError, NameProblem, code_point_name, parse_code_point_name, validate};
 pub use order::SortKey;
-pub use record::Record;
+pub use record::{FIELDS, Record};
 pub use search::{MAX_QUERY_BYTES, MAX_RESULTS, SortBy};
 pub use types::{BidiClass, Case, Category, Direction, GeneralCategory, SubCategory};
 
@@ -52,6 +54,8 @@ pub enum Error {
     TooLarge { what: &'static str, size: usize, limit: usize },
     /// The custom file at this position (from 0) failed.
     File { index: usize, error: Box<Error> },
+    /// A record cannot be written so that it reads back the same.
+    Record { name: String, message: String },
     /// The built-in tables are damaged (a build problem, not user input).
     Blob(String),
 }
@@ -62,6 +66,8 @@ impl fmt::Display for Error {
             Error::Xml { line, message } => write!(f, "glyph data, line {line}: {message}"),
             Error::TooLarge { what, size, limit } => write!(f, "{what}: {size} is over the limit of {limit}"),
             Error::File { index, error } => write!(f, "custom glyph data file {}: {error}", index + 1),
+            Error::Record { name, message } if name.is_empty() => write!(f, "glyph data record: {message}"),
+            Error::Record { name, message } => write!(f, "glyph data record `{name}`: {message}"),
             Error::Blob(m) => write!(f, "built-in glyph data: {m}"),
         }
     }
