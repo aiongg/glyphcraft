@@ -642,3 +642,34 @@ guesses = [
   "Rules that read the drawing itself (Connect Nodes needs two open ends, Close Open Paths an open path) are not part of it; the answer depends on the targets named, not on the outlines.",
   "The query answers for the active document; naming a document to ask about is not supported.",
 ]
+
+[[command]]
+id = "document.setDisplayStrings"
+label = "Set Display Strings"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{strings: [string] (at most 256, each at most 64 KB)} → {changed, written}"
+area = "ui-chrome"
+milestone = "M0"
+summary = "Replaces the active document's display strings, the texts of its Edit View tabs, which the file stores (a glyph with no character is written `/name`). The window sets them from its open tabs through the same session method before it saves."
+ref = "GlyphsSDK file-format specification › DisplayStrings; GlyphCraft design"
+status = "inferred"
+own = true
+guesses = [
+  "Setting display strings is not an undo step and does not mark an unmodified document modified, as the stored tab texts are view state the reference app saves with the file; the window's edited mark after typing in a tab of the reference app settles it.",
+]
+
+[[command]]
+id = "document.displayStrings"
+label = "Display Strings"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{} → {strings: [string], written: bool}"
+area = "ui-chrome"
+milestone = "M0"
+summary = "The active document's display strings, and whether saving writes them (false when the Write DisplayStrings parameter is off)."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true

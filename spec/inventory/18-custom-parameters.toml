@@ -2873,6 +2873,7 @@ effect = "other"
 summary = "On by default. When off, the text contents of the Edit tabs are not written to the source file, which keeps version-control diffs clean."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
+notes = "Honoured by the writers: the .glyphs writers (version 2 to 4) and the package writer leave DisplayStrings, and UIState.plist, out when the font's parameter is off. The font keeps the strings in the document (document.displayStrings answers written: false)."
 
 [[parameter]]
 name = "Write lastChange"

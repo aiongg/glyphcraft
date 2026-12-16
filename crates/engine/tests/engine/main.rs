@@ -87,6 +87,7 @@ mod designspace_instances;
 mod detect;
 mod determinism;
 mod display_aids;
+mod display_strings;
 mod drag_aids;
 mod encodings;
 mod engine;
