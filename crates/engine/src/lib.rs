@@ -44,6 +44,7 @@ pub mod macros;
 pub mod preview_shapers;
 pub mod project;
 pub mod recovery;
+pub mod selection_targets;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod settings_file;
 pub mod settings_text;

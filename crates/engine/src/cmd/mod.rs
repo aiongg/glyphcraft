@@ -196,6 +196,8 @@ mod cid;
 mod component_describe;
 mod component_instance;
 mod construction;
+mod context_menu;
+mod context_menu_rules;
 mod corner;
 mod corner_helpers;
 pub mod cross_axis;
@@ -403,6 +405,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     edit::specs,
     clipboard::specs,
     attributes_clipboard::specs,
+    context_menu::specs,
     corner::specs,
     pixel::specs,
     glyph::specs,
