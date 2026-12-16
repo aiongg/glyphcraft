@@ -216,6 +216,11 @@ View › Show Master Compatibility, Cmd+Ctrl+Alt+N (`view.showMasterCompatibilit
 - Intermediate and alternate layers are shown too; alternate layers stand apart after a gap
   (`masterCompatibility.alternateLayersOffset`).
 
+GlyphCraft answers the view headless with `interpolation.compatibilityView {glyph, master?,
+layer?, points?}`: the placed layers with their groups and offsets, shapes, segment states with
+the difference in words, and the joining lines, including those of the given nodes. It places at
+most 64 layers; past that or another limit, `complete` is false.
+
 ## 6. Intermediate (brace) layers
 
 Purpose: an extra support point for one glyph at one location, instead of a new master

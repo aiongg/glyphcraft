@@ -49,6 +49,7 @@ mod color_layers;
 mod color_palettes;
 mod command_sweep;
 mod compare;
+mod compat_view;
 mod compatibility_indicators;
 mod compile_cid;
 mod compile_extras;

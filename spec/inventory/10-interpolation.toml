@@ -401,6 +401,24 @@ status = "handbook"
 notes = "M2.20: a variable export stopped by incompatible layers lists each glyph with the first difference and its layer. A static export skips the instances that cannot be interpolated, naming their glyphs, and writes the others; the reference app may refuse the whole export."
 
 [[command]]
+id = "interpolation.compatibilityView"
+label = "Describe Master Compatibility View"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, master?: id|name|index, layer?: id, points?: [[shape, node]]}"
+area = "interpolation"
+milestone = "M9"
+summary = "Query: the Master Compatibility view of one glyph as data: every source layer placed beside the edited one (group 0 the masters then the intermediate layers, each alternate set its own group), its paths and components, each segment's match state (compatible, turns, incompatible) with the difference spelled out, and the lines joining start nodes, component centres, anchors and the given nodes across each group."
+ref = "Interpolation › Outline Compatibility › Master Compatibility"
+status = "inferred"
+notes = "GlyphCraft: crates/interp/src/compat_view.rs (the layout, states and lines), crates/engine/src/cmd/compat_view.rs. The layout and colouring rules are those of the panel row editView.masterCompatibility and the masterCompatibility.* behaviours. At most 64 layers, 1,024 shapes per layer and 4,000 line pieces; `complete` says whether a limit cut something."
+guesses = [
+  "With more source layers than the view places, the first 64 in source order are placed and the rest left out; settle by opening the view on a glyph with many masters in the reference app.",
+  "A master layer that also serves an alternate set is drawn once, in group 0, so an alternate group holds only the alternate layers themselves.",
+]
+
+[[command]]
 id = "interpolation.checkCompatibility"
 label = "Check Master Compatibility"
 menu = []
@@ -521,7 +539,7 @@ milestone = "M9"
 summary = "The Edit View overlay switched on by Show Master Compatibility. It visualises shape order, start nodes, anchors and per-segment compatibility across masters and allows fixing mismatched correspondences by dragging line ends."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The same layout, segment states and lines come headless from interpolation.compatibilityView (crates/interp/src/compat_view.rs)."
 guesses = [
   "The edited layer stays in place and every other source layer is drawn beside it in source order (master layers, then intermediate layers), each starting a quarter em after the previous layer's advance and a twelfth of an em higher, so the connecting lines slant. Settle by opening the view on a glyph with three masters.",
   "Shape tints are drawn as wide translucent strokes along each shape's outline and components also get a checkered fill. Settle by comparing a screenshot of the reference app's view.",
