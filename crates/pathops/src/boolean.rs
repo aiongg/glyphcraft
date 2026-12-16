@@ -485,6 +485,47 @@ mod tests {
     }
 
     #[test]
+    fn a_sliver_thinner_than_the_grid_rounds_away() {
+        // A slanted bar and its copy moved 37 units right and up overlap in a sliver about a
+        // tenth of a unit wide. On the grid nothing is left of it, not a contour of zero area;
+        // without the grid the sliver is there.
+        let bar = |dx: f64, dy: f64| {
+            let path = BezPath::from_svg(&format!(
+                "M{},{} L{},{} L{},{} L{},{} Z",
+                259.0 + dx,
+                dy,
+                307.0 + dx,
+                dy,
+                69.0 + dx,
+                810.0 + dy,
+                21.0 + dx,
+                810.0 + dy
+            ))
+            .unwrap();
+            crate::contour::contours_from_bez(&path)
+        };
+        let on_grid = boolean(&bar(0.0, 0.0), &bar(37.0, 37.0), BoolOp::Intersection, 1.0).unwrap();
+        assert!(on_grid.is_empty(), "{on_grid:?}");
+        let exact = boolean(&bar(0.0, 0.0), &bar(37.0, 37.0), BoolOp::Intersection, 0.0).unwrap();
+        assert_eq!(exact.len(), 1);
+        assert!(exact[0].to_bez().unwrap().area() > 1.0);
+    }
+
+    #[test]
+    fn a_difference_that_misses_leaves_a_quadratic_spline_whole() {
+        // The reference engine splits such a spline at points no other contour touches; the
+        // operation keeps the spline's three on-curve points.
+        let path = BezPath::from_svg("M10,20 Q10,10 20,15 Q30,20 20,25 Q10,30 10,20 Z").unwrap();
+        let a = crate::contour::contours_from_bez(&path);
+        let b = crate::contour::contours_from_bez(&(glyphcraft_geom::Affine::translate((37.0, 37.0)) * path));
+        let out = boolean(&a, &b, BoolOp::Difference, 1.0).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].nodes.iter().filter(|n| n.on_curve()).count(), 3, "{out:?}");
+        let d = coverage_difference(&bez(&a), &bez(&out)).unwrap();
+        assert!(d.max_pixel < 1e-9, "{d:?}");
+    }
+
+    #[test]
     fn quadratic_splines_stay_splines() {
         let o = |x, y| Node::off(Point::new(x, y));
         let q = Node::new(Point::new(0.0, 0.0), NodeKind::QCurve);
