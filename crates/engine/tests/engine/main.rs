@@ -58,6 +58,7 @@ mod compile_features;
 mod compile_outlines;
 mod compile_project;
 mod component_describe;
+mod component_edits;
 mod component_instance;
 mod construction;
 mod context_menu;
