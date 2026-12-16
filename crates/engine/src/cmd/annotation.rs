@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Annotation",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", annotation: index, position?: [x, y], text?: string (text only; \"\" clears it), width?: number (text only), angle?: degrees (arrow only), diameter?: number (circle only)} change one annotation; give at least one value. An annotation of a type GlyphCraft does not know takes only `position` → {glyph, layer, annotation: index, selection: {glyph, layer, annotations: [index]}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", annotation: index, position?: [x, y], text?: string (text only; \"\" clears it), width?: number (text only), angle?: degrees (arrow only), diameter?: number (circle only), amend?: true | revision (fold the edit into the add: when the newest undo step is the Add Annotation that made this note, nothing was undone after it and, given a number, the document's revision is still that number, the edit joins that step; with an empty or blank `text` the note is deleted, and folded, the add is gone with it)} change one annotation; give at least one value. An annotation of a type GlyphCraft does not know takes only `position` → {glyph, layer, annotation: index | null (deleted), amended: bool, deleted: bool, selection: {glyph, layer, annotations: [index]}}",
             has_doc,
             update
         )
@@ -242,7 +242,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         Kind::Plus | Kind::Minus => {}
     }
     values.apply(&mut note);
-    let index = s.edit("Add Annotation", |font| {
+    let index = s.edit(ADD_ANNOTATION, |font| {
         t.edit_layer(font, |l| {
             let list = l.parts_mut(t.side).annotations;
             if list.len() >= MAX_ANNOTATIONS {
@@ -268,16 +268,58 @@ fn update(s: &mut Session, p: &Value) -> Result<Value> {
     let layer = t.layer_id(s.font()?)?;
     t.layer = Some(layer.clone());
     t.annotations = vec![index];
-    s.edit("Edit Annotation", |font| {
-        t.edit_layer(font, |l| {
-            let a = l.parts_mut(t.side).annotations.get_mut(index).ok_or_else(|| p.bad(format!("`annotation`: {index} does not resolve")))?;
-            values.check_for(&p, Kind::of(a))?;
-            values.apply(a);
-            Ok(())
-        })
-    })?;
-    Ok(json!({ "glyph": t.glyph, "layer": layer, "annotation": index, "selection": selection(&t, vec![index]) }))
+    let amend_asked = super::anchor::amend_param(&p)?;
+    let count = |font: &glyphcraft_model::Font| {
+        font.glyph(&t.glyph).and_then(|g| g.layers.iter().find(|l| l.id == layer)).map(|l| l.parts(t.side).annotations.len())
+    };
+    let last = count(s.font()?) == Some(index.saturating_add(1));
+    let amend = match amend_asked {
+        // The add put the note at the end of the list: before it, the list was one shorter.
+        Some(revision) => last && super::anchor::made_by_newest_add(s, ADD_ANNOTATION, revision, |before| count(before) == Some(index)),
+        None => false,
+    };
+    let steps = s.undo_len();
+    // Emptying a note while folding it into its add takes the note away.
+    let delete = amend_asked.is_some() && values.text.is_some_and(|text| text.trim().is_empty());
+    if delete {
+        s.edit("Delete Annotations", |font| {
+            t.edit_layer(font, |l| {
+                let list = l.parts_mut(t.side).annotations;
+                if index >= list.len() {
+                    return Err(p.bad(format!("`annotation`: {index} does not resolve")));
+                }
+                list.remove(index);
+                Ok(())
+            })
+        })?;
+    } else {
+        s.edit("Edit Annotation", |font| {
+            t.edit_layer(font, |l| {
+                let a = l.parts_mut(t.side).annotations.get_mut(index).ok_or_else(|| p.bad(format!("`annotation`: {index} does not resolve")))?;
+                values.check_for(&p, Kind::of(a))?;
+                values.apply(a);
+                Ok(())
+            })
+        })?;
+    }
+    let mut amended = false;
+    if amend && s.undo_len() == steps.saturating_add(1) {
+        // A deleted note takes its add with it; an edited one joins it.
+        s.fold_newest_undo_steps(if delete { 2 } else { 1 })?;
+        amended = true;
+    }
+    if delete {
+        return Ok(
+            json!({ "glyph": t.glyph, "layer": layer, "annotation": null, "amended": amended, "deleted": true, "selection": selection(&t, Vec::new()) }),
+        );
+    }
+    Ok(
+        json!({ "glyph": t.glyph, "layer": layer, "annotation": index, "amended": amended, "deleted": false, "selection": selection(&t, vec![index]) }),
+    )
 }
+
+/// The label of Add Annotation's undo step.
+const ADD_ANNOTATION: &str = "Add Annotation";
 
 fn move_annotations(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("annotation.move", p)?;
