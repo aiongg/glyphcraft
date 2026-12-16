@@ -672,3 +672,130 @@ fn save_logs_its_parameters_without_the_session_document_id() {
     assert_eq!((command.as_str(), params), ("file.save", &json!({"force": true})));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `V3` with a stem hint on `A` and a background on `B`.
+fn v3_with_hint_and_background() -> String {
+    let hint =
+        "hints = (\n{\nhorizontal = 1;\norigin = (0,1);\ntarget = (0,2);\ntype = Stem;\n}\n);\nlayerId = m01;\nwidth = 600;\n}\n);\nunicode = 65;";
+    let background = "background = {\nshapes = (\n{\nclosed = 1;\nnodes = (\n(0,0,l),\n(100,0,l),\n(100,100,l)\n);\n}\n);\n};\nlayerId = m01;\nwidth = 600;\n}\n);\nunicode = 66;";
+    V3.replacen("layerId = m01;\nwidth = 600;\n}\n);\nunicode = 65;", hint, 1).replacen(
+        "layerId = m01;\nwidth = 600;\n}\n);\nunicode = 66;",
+        background,
+        1,
+    )
+}
+
+/// A glyph's name, code points, layer widths and hints.
+type Print = (String, Vec<u32>, Vec<f64>, Vec<String>);
+
+/// What a round trip must keep: each glyph's code points, widths and hints, in a version-free form.
+fn fingerprint(s: &Session) -> Vec<Print> {
+    let font = &s.doc().unwrap().font;
+    let hint = |v: &glyphcraft_model::plist::Value| {
+        let d = v.as_dict().unwrap();
+        let text = |k: &str| match d.get(k) {
+            Some(glyphcraft_model::plist::Value::String(t)) => t.as_str().replace(['{', '}', ' '], ""),
+            Some(glyphcraft_model::plist::Value::Array(a)) => {
+                a.items.iter().filter_map(|i| i.as_num()).map(|n| n.as_f64().to_string()).collect::<Vec<_>>().join(",")
+            }
+            _ => String::new(),
+        };
+        format!("{} {} {}", d.get("type").and_then(|t| t.as_str()).unwrap_or(""), text("origin"), text("target"))
+    };
+    font.glyphs
+        .iter()
+        .map(|g| {
+            let widths = g.layers.iter().map(|l| l.width).collect();
+            let hints = g.layers.iter().flat_map(|l| l.info.hints.iter()).map(|h| hint(&h.value)).collect();
+            (g.name.clone(), g.unicodes.clone(), widths, hints)
+        })
+        .collect()
+}
+
+#[test]
+fn save_as_converts_a_glyphs_file_between_format_versions() {
+    let dir = temp("versions");
+    let path = dir.join("Test.glyphs");
+    std::fs::write(&path, v3_with_hint_and_background()).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let original = fingerprint(&s);
+    assert_eq!(original[0].3, ["Stem 0,1 0,2"], "{original:?}");
+
+    let v2 = dir.join("Two.glyphs");
+    let report = run(&mut s, "file.lossReport", json!({ "format": "glyphs", "version": 2 }));
+    let saved = run(&mut s, "file.saveAs", json!({ "path": v2, "version": 2 }));
+    assert_eq!((saved["version"].as_u64(), &saved["losses"]), (Some(2), &report["losses"]), "{saved}");
+    let text = std::fs::read_to_string(&v2).unwrap();
+    assert!(!text.contains(".formatVersion") && text.contains("origin = \"{0, 1}\";"), "{text}");
+    assert_eq!(s.doc().unwrap().font.source.glyphs_version, Some(2), "the document takes the version it was saved in");
+
+    let mut two = Session::new();
+    let opened = run(&mut two, "file.open", json!({ "path": v2 }));
+    assert_eq!(opened["version"], 2);
+    assert_eq!(fingerprint(&two), original, "version 2 keeps the glyphs, widths and hints");
+    let v3 = dir.join("Three.glyphs");
+    let saved = run(&mut two, "file.saveAs", json!({ "path": v3, "version": 3 }));
+    assert_eq!(saved["version"], 3);
+    let mut three = Session::new();
+    assert_eq!(run(&mut three, "file.open", json!({ "path": v3 }))["version"], 3);
+    assert_eq!(fingerprint(&three), original, "and back in version 3");
+    assert!(std::fs::read_to_string(&v3).unwrap().contains("origin = (0,1);"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn contextual_kerning_is_reported_going_from_version_4_to_3() {
+    let dir = temp("version4");
+    let mut font = glyphcraft_model::Font::new("Context");
+    font.source.glyphs_version = Some(4);
+    let master = font.masters[0].id.clone();
+    std::sync::Arc::make_mut(&mut font.kerning).context.push(glyphcraft_model::KernContext { context: "A' B".into(), values: vec![(master, -20.0)] });
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    let report = run(&mut s, "file.lossReport", json!({ "format": "glyphs", "version": 3 }));
+    let items = |r: &Value| -> Vec<String> {
+        r["losses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|e| e["items"].as_array().cloned().unwrap_or_default())
+            .filter_map(|i| i.as_str().map(str::to_string))
+            .collect()
+    };
+    assert!(items(&report).iter().any(|i| i == "contextual kerning (1 contexts)"), "{report}");
+    assert!(!items(&run(&mut s, "file.lossReport", json!({ "format": "glyphs", "version": 4 }))).iter().any(|i| i.starts_with("contextual")));
+    let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("Three.glyphs"), "version": 3 }));
+    assert_eq!(saved["losses"], report["losses"]);
+    assert!(s.execute("file.saveAs", &json!({ "path": dir.join("x.glyphs"), "version": 4, "strict": true })).is_ok(), "version 4 loses nothing");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn save_as_writes_a_ufo_3_as_a_ufo_2() {
+    let dir = temp("ufo2");
+    let single = dir.join("Test.glyphs");
+    std::fs::write(&single, v3_with_hint_and_background()).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": single }));
+    let ufo3 = dir.join("Test.ufo");
+    run(&mut s, "file.saveAs", json!({ "path": ufo3 }));
+    assert!(ufo3.join("glyphs.public.background").is_dir(), "a UFO 3 holds the background as a layer");
+
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ufo3 }));
+    let report = run(&mut s, "file.lossReport", json!({ "format": "ufo", "version": 2 }));
+    let ufo2 = dir.join("Two.ufo");
+    let saved = run(&mut s, "file.saveAs", json!({ "path": ufo2, "version": 2 }));
+    assert_eq!((saved["version"].as_u64(), &saved["losses"]), (Some(2), &report["losses"]), "{saved}");
+    let layers = saved["losses"].as_array().unwrap().iter().find(|e| e["what"].as_str().is_some_and(|w| w.contains("UFO 2"))).cloned();
+    assert_eq!(layers.map(|l| l["glyphs"].clone()), Some(json!(["B"])), "{saved}");
+    assert!(std::fs::read_to_string(ufo2.join("metainfo.plist")).unwrap().contains("<integer>2</integer>"));
+    assert!(!ufo2.join("layercontents.plist").exists() && !ufo2.join("glyphs.public.background").exists());
+    assert!(std::fs::read_to_string(ufo2.join("glyphs/A_.glif")).unwrap().contains("format=\"1\""));
+
+    let mut two = Session::new();
+    let opened = run(&mut two, "file.open", json!({ "path": ufo2 }));
+    assert_eq!((opened["format"].as_str(), opened["version"].as_u64(), opened["glyphs"].as_u64()), (Some("ufo"), Some(2), Some(2)));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

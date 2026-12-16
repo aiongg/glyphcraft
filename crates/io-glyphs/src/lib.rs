@@ -26,6 +26,7 @@ use glyphcraft_model::{
 use glyphcraft_plist::openstep::{self, Dialect};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
+mod convert;
 mod design;
 mod glyph;
 mod groups;
@@ -38,6 +39,7 @@ mod palettes;
 mod shape;
 mod v2;
 
+pub use convert::convert;
 pub use kept::without_stale_layouts;
 pub use package::{Files, glyph_file_stem, read_package, read_package_reporting, write_package};
 

@@ -884,8 +884,10 @@ ufo2ft for fontmake, fontc's readers), checked with the oracle harness (`docs/pl
     much of our `.glyphs` layer is our own code.
 11. **norad gaps.** Will upstream accept a tolerant GLIF mode, caller-managed `public.objectLibs`, and
     preserved deprecated designspace elements, or do we carry a patched reader for those three?
-12. **UFO 2 writing.** The reference keeps a UFO's version on save. Is that worth a writer of our own,
-    or is "UFO 2 opens, saves as UFO 3 after a prompt" acceptable?
+12. **UFO 2 writing.** The reference keeps a UFO's version on save. GlyphCraft keeps it too and
+    converts in Save As (`version`): a UFO 2 is written with GLIF format 1, the default layer only,
+    no UFO 3 font information keys and no `data` or `images` folder, each reported as a loss. Still
+    open: whether the reference keeps other layers or backgrounds of a UFO 2 in some form.
 13. **Glyph table sharing.** `Arc<Vec<Arc<Glyph>>>` copies one pointer per glyph on the first edit
     after a snapshot (about half a megabyte for 65 000 glyphs). Measure before choosing a chunked or
     persistent vector instead.

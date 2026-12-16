@@ -649,7 +649,7 @@ milestone = "M1"
 summary = "A file made by an older application version is kept in its original format version when saved, so the older version can still open it. Features that the older version cannot store are then unavailable or lost until the font's File format version (Font Info › Other › File Saving) is switched to Version 3."
 ref = "Import & Export › Source Formats › Glyphs File"
 status = "handbook"
-notes = "GlyphCraft: after File format version is lowered, the next Save asks before it leaves out what that version cannot hold (roundtrip.lossReport)."
+notes = "GlyphCraft: after File format version is changed (or file.saveAs is given another `version`), the next save converts the document from the version it was last read or saved in, and its losses list what the new version cannot hold (roundtrip.lossReport); a person's Save asks first."
 observe = [
   "Switch a version 4 file with contextual kerning to Version 3 in Font Info and save: note any message.",
 ]

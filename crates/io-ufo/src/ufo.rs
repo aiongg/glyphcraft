@@ -1360,6 +1360,11 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     if off_list.is_some() {
         patch(&mut info, STYLE_MAP_STYLE, None);
     }
+    if version == 2 {
+        for key in UFO3_INFO {
+            patch(&mut info, key, None);
+        }
+    }
     if had_info || !info.is_empty() {
         out.insert(FONTINFO.into(), plist(FONTINFO, &Value::Dict(info)));
     }
@@ -1430,6 +1435,10 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     if version >= 3 && (from_ufo && kept_lc.is_some() || !from_ufo || upgraded || layers.len() > 1 || ufo_get(&master.extra, LAYERCONTENTS).is_some())
     {
         out.insert(LAYERCONTENTS.into(), plist(LAYERCONTENTS, &kept_lc.unwrap_or(layer_value)));
+    }
+    // A UFO 2 has the default layer alone ([`layers_left_out_by_glyph`] names the rest).
+    if version == 2 {
+        layers.retain(|(_, d)| d == DEFAULT_DIR);
     }
     // lib.plist: the master's user data, glyphsLib's keys for what `fontinfo.plist` cannot hold
     // ([`crate::libkeys`]; a key the user data has is written as the user data says), and the
@@ -1652,8 +1661,14 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
                 own
             };
             let style = ufo_get(&layer.extra, "glifStyle").and_then(Style::from_value).unwrap_or_else(|| glif_style.clone());
-            let format =
-                ufo_get(&layer.extra, "format").and_then(Value::as_num).and_then(int_of).and_then(|f| u32::try_from(f).ok()).unwrap_or(glif_format);
+            // A file keeps the GLIF format it was read in, unless the UFO version written has no
+            // place for it (a GLIF 2 file in a UFO 2).
+            let format = ufo_get(&layer.extra, "format")
+                .and_then(Value::as_num)
+                .and_then(int_of)
+                .and_then(|f| u32::try_from(f).ok())
+                .filter(|f| *f <= glif_format)
+                .unwrap_or(glif_format);
             // A file that named another glyph keeps doing so while the glyph keeps its name.
             let glif_name = match ufo_get(&layer.extra, "glifName").and_then(Value::as_array).map(|a| a.items.as_slice()) {
                 Some([read_as, written]) if read_as.as_str() == Some(name.as_str()) => written.as_str().unwrap_or(name),
@@ -1767,7 +1782,9 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     // Other files, as read. Only a UFO's: another format's side files have no place here.
     if glyphcraft_model::is_ufo_family(font.source.format) {
         for (path, bytes) in &font.files.0 {
-            if let Some(rel) = path.strip_prefix(target.prefix.as_str()) {
+            if let Some(rel) = path.strip_prefix(target.prefix.as_str())
+                && (version >= 3 || !in_ufo3_folder(rel))
+            {
                 out.entry(rel.to_string()).or_insert_with(|| bytes.to_vec());
             }
         }
@@ -1861,6 +1878,63 @@ pub fn info_losses_for(font: &Font, files: FilesFrom) -> Vec<String> {
     out
 }
 
+/// The `fontinfo.plist` keys UFO 3 added, which a UFO 2 is written without.
+pub const UFO3_INFO: [&str; 14] = [
+    "guidelines",
+    "openTypeGaspRangeRecords",
+    "openTypeNameRecords",
+    "woffMajorVersion",
+    "woffMinorVersion",
+    "woffMetadataUniqueID",
+    "woffMetadataVendor",
+    "woffMetadataCredits",
+    "woffMetadataDescription",
+    "woffMetadataLicense",
+    "woffMetadataCopyright",
+    "woffMetadataTrademark",
+    "woffMetadataLicensee",
+    "woffMetadataExtensions",
+];
+
+/// Whether `path`, relative to a UFO, is in one of the folders UFO 3 added (`data`, `images`).
+fn in_ufo3_folder(path: &str) -> bool {
+    path.starts_with("data/") || path.starts_with("images/")
+}
+
+/// What a UFO 2 has no place for beyond what a UFO 3 leaves out: the font information keys UFO 3
+/// added, and the files of the `data` and `images` folders. Its single layer is reported by
+/// [`layers_left_out_by_glyph`].
+fn ufo2_losses(font: &Font, files: FilesFrom) -> Vec<String> {
+    let mut keys: Vec<&str> = Vec::new();
+    for m in font.masters.iter().filter(|m| m.extra.get(Family::Designspace, "layer").is_none()) {
+        let (read, _) = kept_dict(m, FONTINFO);
+        let now = info_entries(font, m, &read).0;
+        for key in UFO3_INFO {
+            if (now.contains_key(key) || read.get(key).is_some()) && !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if !keys.is_empty() {
+        out.push(format!("font information keys a UFO 2 does not have: {}", keys.join(", ")));
+    }
+    // Only a UFO's own files are written ([`write_master`]).
+    let n = if glyphcraft_model::is_ufo_family(font.source.format) {
+        let in_ufo = |p: &str| match files {
+            FilesFrom::Single => in_ufo3_folder(p),
+            FilesFrom::PerMaster | FilesFrom::Designspace => in_ufo3_folder(p) || p.split_once('/').is_some_and(|(_, rest)| in_ufo3_folder(rest)),
+        };
+        font.files.0.keys().filter(|p| in_ufo(p)).count()
+    } else {
+        0
+    };
+    if n > 0 {
+        out.push(format!("files in the data and images folders, which a UFO 2 does not have ({n})"));
+    }
+    out
+}
+
 /// What the UFOs of `font` (the sources of a designspace, or one UFO) leave out of the font's and
 /// the masters' information, one line each.
 pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
@@ -1881,6 +1955,9 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
                 out.push(line);
             }
         }
+    }
+    if font.source.ufo_version == Some(2) {
+        out.extend(ufo2_losses(font, files));
     }
     out.extend(glyph_losses(font));
     out.extend(layer_losses(font, files));
@@ -2389,6 +2466,11 @@ pub fn layers_left_out_by_glyph(font: &Font, designspace: bool) -> Vec<(String, 
     let font = expanded.as_ref().unwrap_or(font);
     // Colour layers in the list are measured once for the whole walk.
     let _boxes = crate::colorkeys::Scope::enter();
+    if font.source.ufo_version == Some(2) {
+        // A UFO 2 holds the masters' own outlines and nothing else.
+        let lost = |l: &Layer| usize::from(!l.is_master_layer()) + usize::from(l.info.background.is_some());
+        return font.glyphs.iter().map(|g| (g.name.clone(), g.layers.iter().map(lost).sum())).filter(|(_, n)| *n > 0).collect();
+    }
     let layer_master = |id: &str| font.masters.iter().any(|m| m.id == id && m.extra.get(Family::Designspace, "layer").is_some());
     let left_out = |l: &Layer| {
         !l.is_master_layer()
@@ -2710,6 +2792,37 @@ mod tests {
         assert_eq!(font.glyph("Alpha").unwrap().layers[0].width, 510.0);
         let out = write(&font).unwrap();
         assert_eq!((&out["glyphs/A_lpha.glif"], &out["glyphs/A_two.glif"]), (&files["glyphs/A_lpha.glif"], &files["glyphs/A_two.glif"]));
+    }
+
+    #[test]
+    fn a_format_3_ufo_written_as_format_2_keeps_what_format_2_holds_and_names_the_rest() {
+        let mut files = lenient_ufo();
+        let info = s(&files[FONTINFO]).replacen(
+            "<dict>",
+            "<dict>\n    <key>guidelines</key>\n    <array><dict><key>x</key><integer>10</integer></dict></array>",
+            1,
+        );
+        files.insert(FONTINFO.into(), info.into_bytes());
+        files.insert("data/com.example.notes.txt".into(), b"notes".to_vec());
+        let mut font = read(&files).unwrap();
+        assert_eq!(font.source.ufo_version, Some(3));
+        font.source.ufo_version = Some(2);
+        let out = write(&font).unwrap();
+        assert!(s(&out[METAINFO]).contains("<integer>2</integer>"));
+        assert!(!out.contains_key(LAYERCONTENTS), "a UFO 2 has no layer list");
+        assert!(out.keys().all(|k| !k.ends_with(".glif") || k.starts_with("glyphs/")), "the default layer alone: {:?}", out.keys());
+        assert!(s(&out["glyphs/A_lpha.glif"]).contains("format=\"1\""), "GLIF format 1 in a UFO 2");
+        assert!(!out.keys().any(|k| k.starts_with("data/")) && !s(&out[FONTINFO]).contains("guidelines"));
+        let lost = info_losses_for(&font, FilesFrom::Single);
+        for line in
+            ["font information keys a UFO 2 does not have: guidelines", "files in the data and images folders, which a UFO 2 does not have (1)"]
+        {
+            assert!(lost.iter().any(|l| l == line), "{line}: {lost:?}");
+        }
+        assert_eq!(layers_left_out_by_glyph(&font, false), [("Alpha".to_string(), 1)]);
+        // Read back, it is a UFO 2 with the default layer's glyphs.
+        let back = read(&out).unwrap();
+        assert_eq!((back.source.ufo_version, back.glyphs.len()), (Some(2), font.glyphs.len()));
     }
 
     #[test]
