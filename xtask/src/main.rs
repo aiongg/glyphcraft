@@ -38,7 +38,7 @@ commands:
                   observe --check, assets, brands, layers, wasm
                   (stops at the first failure; run it before every commit)
   spec            check spec/*.toml and spec/inventory/*.toml against the rules in spec/README.md
-  parity [--check]
+  parity [--check] [--params]
                   compare the inventory with the live command registry and write docs/parity.md
                   (--check: fail if the file is out of date)
   guesses [--check]
@@ -103,7 +103,7 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("ci") => cmd_ci(),
         Some("spec") => spec::run(&root()),
-        Some("parity") => parity::run(&root(), rest.contains(&"--check")),
+        Some("parity") => parity::run(&root(), rest.contains(&"--check"), rest.contains(&"--params")),
         Some("guesses") => guesses::run(&root(), rest.contains(&"--check")),
         Some("observe") => observe::run(&root(), rest.contains(&"--check")),
         Some("paramcatalog") => paramcatalog::run(&root(), rest.contains(&"--check")),
@@ -277,7 +277,7 @@ fn cmd_ci() -> Result<(), String> {
         ("clippy", cargo_step(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])),
         ("test", Box::new(cmd_test)),
         ("spec", Box::new(|| spec::run(&root()).and_then(|()| paramcatalog::run(&root(), true)))),
-        ("parity", Box::new(|| parity::run(&root(), true))),
+        ("parity", Box::new(|| parity::run(&root(), true, false))),
         ("guesses", Box::new(|| guesses::run(&root(), true))),
         ("observe", Box::new(|| observe::run(&root(), true))),
         ("assets", Box::new(|| assets::run(&root()))),

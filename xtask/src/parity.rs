@@ -119,7 +119,7 @@ pub fn render(inv: &Inventory, live: &BTreeSet<&'static str>) -> String {
     out
 }
 
-pub fn run(root: &Path, check: bool) -> Result<(), String> {
+pub fn run(root: &Path, check: bool, params: bool) -> Result<(), String> {
     let inv = spec::load(root).map_err(|e| format!("{} problem(s) in spec/ (run `cargo xtask spec`)", e.len()))?;
     let live = live_ids();
     let known: BTreeSet<&str> = inv.rows.iter().filter(|r| r.kind == "command").map(|r| r.key.as_str()).collect();
@@ -169,6 +169,20 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
         }
         return Err(format!("{} live command(s) differ from their inventory row: change the code or the row so they agree", drift.len()));
     }
+    // Report only until H5.spec.2 fixes the drift: the gate prints the count, `--params` the list.
+    let docs: Vec<(&str, &str)> =
+        glyphcraft_engine::command_specs().iter().map(|c| (c.id, c.params)).chain(ui_commands().map(|c| (c.id, c.params))).collect();
+    let params_drift = params_drift(&inv, &docs);
+    if params {
+        for d in &params_drift {
+            println!("{d}");
+        }
+    }
+    println!(
+        "parity: {} params difference(s) between rows and code{}",
+        params_drift.len(),
+        if params { "" } else { " (list them with `cargo xtask parity --params`)" }
+    );
     let text = render(&inv, &live);
     let path = root.join("docs/parity.md");
     if check {
@@ -184,4 +198,135 @@ pub fn run(root: &Path, check: bool) -> Result<(), String> {
     let commands = inv.rows.iter().filter(|r| r.kind == "command").count();
     println!("parity: {} of {commands} commands live", inv.rows.iter().filter(|r| r.kind == "command" && live.contains(r.key.as_str())).count());
     Ok(())
+}
+
+/// A top-level key of a params doc: its name and whether it is marked optional (`?`).
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct ParamKey {
+    pub name: String,
+    pub optional: bool,
+}
+
+/// The top-level keys of the first `{…}` object of a params doc. Braces, brackets and
+/// parentheses nest, quoted text is skipped, and `,`, `|` or ` or ` at the top level start a
+/// new piece, so `glyph?: name | glyphs?: [names]` and `target?: id or targets?: [id]` give two keys. A piece is a key when it starts
+/// with `name:` or `name?`; a bare `name` is a value (`name|"@group"`).
+pub fn param_keys(doc: &str) -> Vec<ParamKey> {
+    let Some(start) = doc.find('{') else { return Vec::new() };
+    if !doc.get(..start).is_some_and(|p| p.trim().is_empty()) {
+        return Vec::new();
+    }
+    let mut pieces: Vec<String> = vec![String::new()];
+    let (mut depth, mut quote, mut escaped) = (0usize, false, false);
+    for c in doc.get(start..).unwrap_or("").chars() {
+        if quote {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                quote = false;
+            }
+            if depth == 1
+                && let Some(p) = pieces.last_mut()
+            {
+                p.push(c);
+            }
+            continue;
+        }
+        match c {
+            '"' => quote = true,
+            '{' | '[' | '(' => depth += 1,
+            '}' | ']' | ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+            }
+            ',' | '|' if depth == 1 => {
+                pieces.push(String::new());
+                continue;
+            }
+            _ => {}
+        }
+        if depth >= 1
+            && !(depth == 1 && c == '{')
+            && let Some(p) = pieces.last_mut()
+        {
+            p.push(c);
+        }
+    }
+    pieces.iter().flat_map(|p| p.split(" or ")).filter_map(|p| piece_key(p.trim())).collect()
+}
+
+fn piece_key(piece: &str) -> Option<ParamKey> {
+    let name: String = piece.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    if !name.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let rest = piece.get(name.len()..)?;
+    let (optional, rest) = match rest.strip_prefix('?') {
+        Some(r) => (true, r),
+        None => (false, rest),
+    };
+    let ok = rest.starts_with(':') || (optional && (rest.is_empty() || rest.starts_with(' ') || rest.starts_with('(')));
+    ok.then_some(ParamKey { name, optional })
+}
+
+/// One line per difference between the keys a command's row lists and the keys its params doc
+/// lists, for every live command that has a row.
+pub fn params_drift(inv: &Inventory, docs: &[(&str, &str)]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (id, doc) in docs {
+        let Some(row) = inv.rows.iter().find(|r| r.kind == "command" && r.key == *id) else { continue };
+        let code = param_keys(doc);
+        let rowk = param_keys(row.str("params"));
+        for k in &code {
+            match rowk.iter().find(|r| r.name == k.name) {
+                None => out.push(format!("{id}: key {} in code, not in row", k.name)),
+                Some(r) if r.optional != k.optional => out.push(format!(
+                    "{id}: key {} is {} in code, {} in row",
+                    k.name,
+                    if k.optional { "optional" } else { "required" },
+                    if r.optional { "optional" } else { "required" }
+                )),
+                Some(_) => {}
+            }
+        }
+        for r in &rowk {
+            if !code.iter().any(|k| k.name == r.name) {
+                out.push(format!("{id}: key {} in row, not in code", r.name));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(doc: &str) -> Vec<String> {
+        param_keys(doc).iter().map(|k| format!("{}{}", k.name, if k.optional { "?" } else { "" })).collect()
+    }
+
+    #[test]
+    fn keys_of_a_doc_with_parenthesised_defaults_and_quoted_unions() {
+        let doc = "{left: glyph name or \"@group\", right: glyph name or \"@group\", value: number, master?: master id (default: the first master, or none), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default \"ltr\")} store the kerning of a pair, a: b → {left, right, value}";
+        assert_eq!(names(doc), ["left", "right", "value", "master?", "direction?"]);
+    }
+
+    #[test]
+    fn keys_of_a_doc_with_nested_objects_and_key_unions() {
+        let doc = "{glyph?: name | glyphs?: [names], layer?: id, points?, segments? (with glyph), translate?: {x: number, y: number}, scale?: {x: percent, y?: percent}, args?: [string] | {name: value}, origin?: \"capHeight\"|\"baseline\" | origin object (default baseline), string?: text} → {text: string}";
+        assert_eq!(names(doc), ["glyph?", "glyphs?", "layer?", "points?", "segments?", "translate?", "scale?", "args?", "origin?", "string?"]);
+    }
+
+    #[test]
+    fn keys_ignore_braces_and_commas_inside_quotes_and_prose_docs_have_none() {
+        assert_eq!(names("{a: \"x, y: {\", b?: [\"}\", c: d]} → {z: 1}"), ["a", "b?"]);
+        assert_eq!(names("{target?: id or targets?: [id], left: name or \"@group\"}"), ["target?", "targets?", "left"]);
+        assert!(names("no parameters").is_empty());
+        assert!(names("{}").is_empty());
+    }
 }
