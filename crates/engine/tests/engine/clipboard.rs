@@ -324,3 +324,149 @@ fn import_outlines_matches_files_to_glyphs_by_name() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ── Text from other font editors: GLIF and `.glyphs` (H9.clip.1) ────────────────────────────────
+
+const GLIF: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<glyph name="X" format="2">
+  <advance width="500"/>
+  <anchor x="250" y="700" name="top"/>
+  <outline>
+    <contour>
+      <point x="0" y="0" type="line"/>
+      <point x="100" y="0" type="line"/>
+      <point x="100" y="100" type="line"/>
+    </contour>
+    <component base="B" xOffset="30"/>
+  </outline>
+</glyph>
+"#;
+
+/// A `.glyphs` glyph dictionary with a triangle on the layer `layer`.
+fn glyphs_glyph(name: &str, layer: &str) -> String {
+    format!(
+        "{{\nglyphname = {name};\nlayers = (\n{{\nlayerId = {layer};\nshapes = (\n{{\nclosed = 1;\nnodes = (\n(500,0,l),\n(300,700,l),\n(100,0,l)\n);\n}}\n);\nwidth = 600;\n}}\n);\n}}"
+    )
+}
+
+const TRIANGLE: [(f64, f64); 3] = [(100.0, 0.0), (300.0, 700.0), (500.0, 0.0)];
+
+#[test]
+fn a_glif_pastes_its_contour_component_and_anchor() {
+    let mut s = session();
+    let v = run(&mut s, "edit.paste", json!({"glyph": "C", "text": GLIF}));
+    assert_eq!(v["flavour"], "glif", "{v}");
+    assert_eq!(v["pasted"], 3, "a contour, a component and an anchor: {v}");
+    let pasted = shapes(&s, "C");
+    assert_eq!(pasted.len(), 2);
+    assert!(closed(&pasted[0]));
+    assert_eq!(corners(&pasted[0]), [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)]);
+    let Shape::Component(c) = &pasted[1] else { panic!("not a component: {:?}", pasted[1]) };
+    assert_eq!(c.glyph, "B");
+    let [.., dx, dy] = c.affine().as_coeffs();
+    assert_eq!((dx, dy), (30.0, 0.0));
+    let layer = s.font().unwrap().glyph("C").unwrap().layer("m01").unwrap().clone();
+    assert_eq!(layer.anchors.iter().map(|a| (a.name.as_str(), a.x, a.y)).collect::<Vec<_>>(), [("top", 250.0, 700.0)]);
+}
+
+#[test]
+fn a_copied_glif_pastes_into_another_glyph_with_equal_nodes() {
+    let mut s = session();
+    let copied = run(&mut s, "edit.copy", json!({"glyph": "A"}));
+    let glif = copied["glif"].as_str().unwrap_or_else(|| panic!("no glif flavour: {copied}")).to_string();
+    assert!(glif.contains("<glyph") && glif.contains("format=\"2\""), "{glif}");
+
+    let v = run(&mut s, "edit.paste", json!({"glyph": "D", "glif": glif}));
+    assert_eq!(v["flavour"], "glif");
+    let (from, to) = (shapes(&s, "A"), shapes(&s, "D"));
+    assert_eq!(to.len(), 3, "a square, a component and an open path: {to:?}");
+    assert_eq!(nodes(&to[0]), nodes(&from[0]));
+    assert_eq!(nodes(&to[2]), nodes(&from[2]));
+    assert!(closed(&to[0]) && !closed(&to[2]));
+    assert!(matches!(&to[1], Shape::Component(c) if c.glyph == "B"));
+    let layer = s.font().unwrap().glyph("D").unwrap().layer("m01").unwrap().clone();
+    assert!(layer.anchors.iter().any(|a| a.name == "top" && a.x == 50.0 && a.y == 700.0));
+    assert_eq!(layer.info.guides.len(), 1, "the local guide comes along");
+}
+
+#[test]
+fn glyphs_text_of_a_glyph_or_a_layer_pastes_into_the_layer() {
+    let mut s = Session::with_document();
+    let v = run(&mut s, "edit.paste", json!({"glyph": "A", "glyphs": glyphs_glyph("B", "m01")}));
+    assert_eq!(v["flavour"], "glyphsText", "{v}");
+    assert_eq!(v["pasted"], 1);
+    let a = shapes(&s, "A");
+    assert_eq!(a.len(), 1);
+    assert!(closed(&a[0]));
+    assert_eq!(corners(&a[0]), TRIANGLE);
+    assert!(s.font().unwrap().glyph("B").unwrap().layer("m01").unwrap().shapes.is_empty(), "B is untouched");
+
+    // A glyph copied from a font whose master has another id: its master layer is pasted.
+    let v = run(&mut s, "edit.paste", json!({"glyph": "C", "text": glyphs_glyph("Q", "\"8E2A1C44-0B6D-4F7E-9A3B-2C1D5E6F7A8B\"")}));
+    assert_eq!(v["flavour"], "glyphsText", "{v}");
+    assert_eq!(corners(&shapes(&s, "C")[0]), TRIANGLE);
+
+    // A bare layer, told apart from the other flavours by its content.
+    let layer =
+        "{\nshapes = (\n{\nclosed = 1;\nnodes = (\n(500,0,l),\n(300,700,l),\n(100,0,l)\n);\n},\n{\npos = (10,0);\nref = B;\n}\n);\nwidth = 600;\n}";
+    let v = run(&mut s, "edit.paste", json!({"glyph": "D", "text": layer}));
+    assert_eq!(v["flavour"], "glyphsText", "{v}");
+    let d = shapes(&s, "D");
+    assert_eq!(d.len(), 2);
+    assert_eq!(corners(&d[0]), TRIANGLE);
+    assert!(matches!(&d[1], Shape::Component(c) if c.glyph == "B"));
+}
+
+#[test]
+fn a_list_of_glyphs_text_adds_new_glyphs() {
+    let mut s = Session::with_document();
+    let text = format!("(\n{},\n{}\n)", glyphs_glyph("A", "m01"), glyphs_glyph("B", "m01"));
+    let v = run(&mut s, "edit.paste", json!({"text": text}));
+    assert_eq!(v["flavour"], "glyphsText", "{v}");
+    assert_eq!(v["pasted"], 2);
+    let mut added: Vec<String> = v["glyphs"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_string()).collect();
+    added.sort();
+    assert_eq!(added, ["A.001", "B.001"], "taken names get a counter suffix: {v}");
+    assert_eq!(v["renamed"].as_array().unwrap().len(), 2);
+    for name in ["A.001", "B.001"] {
+        assert_eq!(corners(&shapes(&s, name)[0]), TRIANGLE, "{name}");
+    }
+    // One undo step removes both.
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.font().unwrap().glyph("A.001").is_none() && s.font().unwrap().glyph("B.001").is_none());
+}
+
+#[test]
+fn bad_glif_or_glyphs_text_fails_with_a_message_and_changes_nothing() {
+    let mut s = session();
+    let big_glif = format!("<glyph name=\"x\" format=\"2\">{}</glyph>", " ".repeat(5 << 20));
+    let big_glyphs = format!("{{glyphname = x;{}}}", " ".repeat(5 << 20));
+    let cases = [
+        json!({"glyph": "C", "glif": "<glyph"}),
+        json!({"glyph": "C", "glif": "<glyph name=\"x\" format=\"2\"><outline><contour>"}),
+        json!({"glyph": "C", "glif": "<glyph name=\"x\" format=\"9\"/>"}),
+        json!({"glyph": "C", "glif": "<notaglyph/>"}),
+        json!({"glyph": "C", "text": "<glyph name=\"x\"><outline></glyph>"}),
+        json!({"glyph": "C", "glyphs": "{glyphname = A; layers = ("}),
+        json!({"glyph": "C", "glyphs": "{foo = bar;}"}),
+        json!({"glyph": "C", "glyphs": "()"}),
+        json!({"glyph": "C", "glyphs": "(1, 2)"}),
+        json!({"glyph": "C", "glyphs": "{glyphname = C; layers = ({layerId = m01; shapes = ({ref = C;}); width = 600;});}"}),
+        json!({"glyph": "C", "glif": big_glif}),
+        json!({"glyph": "C", "glyphs": big_glyphs}),
+        json!({"glif": GLIF}),
+    ];
+    for params in cases {
+        let before = snapshot(&s);
+        let err = match s.execute("edit.paste", &params) {
+            Ok(v) => panic!("a bad paste succeeded: {v}"),
+            Err(e) => e,
+        };
+        assert!(!err.to_string().is_empty());
+        assert_eq!(snapshot(&s), before, "a failed paste changed the session: {err}");
+    }
+    let err = s
+        .execute("edit.paste", &json!({"glyph": "C", "glif": format!("<glyph name=\"x\" format=\"2\">{}</glyph>", " ".repeat(5 << 20))}))
+        .unwrap_err();
+    assert!(err.to_string().contains("MiB"), "{err}");
+}
