@@ -17,6 +17,7 @@
 //! `segments` name a segment by the `[shape, node]` address of the on-curve node that ends it.
 #![forbid(unsafe_code)]
 
+mod budget;
 mod checks;
 mod context;
 mod contour;

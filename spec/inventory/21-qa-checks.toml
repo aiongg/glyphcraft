@@ -2557,7 +2557,9 @@ milestone = "M12"
 summary = "A static instance cannot be made at the middle of every axis: a variation table (avar, gvar, HVAR, VVAR, MVAR, CFF2) cannot be read, or a glyph's outline or advance cannot be computed there."
 ref = "fontbakery googlefonts/varfont/generate_static"
 status = "docs"
+notes = "Drawing is charged to a work budget per font (one unit per draw and per pen command, 100 million units; a hinted draw the TrueType interpreter gives up on costs a million); when it runs out the check keeps its results and is skipped with a reason naming the glyph it stopped before."
 guesses = [
+  "The work budget and its size are ours (the reference check has no limit); a font that needs more is reported as stopped, not checked in full.",
   "Instancing is tested by computing every glyph's outline and advance at the middle of each axis and reading the variation tables, not by running an instancer; comparing verdicts with FontBakery on fonts whose instancing fails would settle whether this catches the same faults.",
 ]
 
@@ -2610,7 +2612,7 @@ milestone = "M12"
 summary = "Reports the file size with and without hinting and the difference in bytes and percent."
 ref = "fontbakery hinting_impact"
 status = "docs"
-notes = "The size without hinting is computed, not written: for TrueType, the file size less the fpgm, prep, cvt, hdmx, LTSH, VDMX and TTFA tables (padded, with their directory entries) and every glyph's instructions; for CFF and CFF2, less an estimate of each glyph's hint operators, operands and masks as its charstring runs, so hints shared through subroutines count once per glyph. The reference check saves a dehinted copy, so its numbers differ in the last bytes; the verdict is always information. For WOFF and WOFF2 input the sizes are those of the unwrapped font. Message code: `size-impact`, with data `hinted`, `dehinted`, `increase`, `percent`."
+notes = "The size without hinting is computed, not written: for TrueType, the file size less the fpgm, prep, cvt, hdmx, LTSH, VDMX and TTFA tables (padded, with their directory entries) and every glyph's instructions; for CFF and CFF2, less an estimate of each glyph's hint operators, operands and masks as its charstring runs, so hints shared through subroutines count once per glyph. The reference check saves a dehinted copy, so its numbers differ in the last bytes; the verdict is always information. For WOFF and WOFF2 input the sizes are those of the unwrapped font. Message code: `size-impact`, with data `hinted`, `dehinted`, `increase`, `percent`. When reading the CFF glyphs runs out of its budget (see `check.hinting.missingStemHints`), no size is reported and the check is skipped with that reason."
 
 [[check]]
 id = "check.hinting.gasp"
@@ -2646,7 +2648,10 @@ milestone = "M12"
 summary = "A marking glyph of a CFF font has no stem hints at all. Suppressed with `noHints`. The fix runs the autohinter on the listed glyphs."
 ref = "comparefamily single-face test 18 (missing hints, -nohints)"
 status = "docs"
-notes = "Reads `CFF ` only, as the reference test does; CFF2 fonts are skipped. A glyph is marking when its charstring has a moveto; hints called from subroutines count. One result per glyph, collapsed by the result cap when there are many (an unhinted font). A charstring that cannot be run is left out."
+notes = "Reads `CFF ` only, as the reference test does; CFF2 fonts are skipped. A glyph is marking when its charstring has a moveto; hints called from subroutines count. One result per glyph, collapsed by the result cap when there are many (an unhinted font). A charstring that cannot be run is left out. The CFF glyphs are read once per font for all hinting checks, up to 20 million drawing and hint operations; past that the glyphs read so far are checked and the check is skipped with a reason naming the glyph reading stopped before."
+guesses = [
+  "The work budget and its size are ours (the reference check has no limit); a font that needs more is reported as stopped, not checked in full.",
+]
 
 [[check]]
 id = "check.hinting.stemHintSanity"
@@ -2658,7 +2663,7 @@ milestone = "M12"
 summary = "A CFF stem hint is nonsensical: negative width, wider than the glyph's bounding box, or lying above or below (left or right of) the bounding box; edge hints are tested against the box as well. Suppressed with `noHints`. The fix re-hints the glyph."
 ref = "comparefamily single-face test 18 (hint width and position, -nohints)"
 status = "docs"
-notes = "Message codes: `negative-width`, `wider-than-glyph`, `above-glyph`, `below-glyph`, `edge-outside-glyph`. The glyph box is the outline's exact box (curve extremes included) rounded outwards to whole units; the reference reads the box from its own metrics dump. Horizontal stems of width -20 and -21 are edge hints (top edge at the stem's first value, bottom edge at its second) and are tested only against the box. The reference's separate message for a width of exactly 1978 (an old tool's bug) is reported as `wider-than-glyph`."
+notes = "Message codes: `negative-width`, `wider-than-glyph`, `above-glyph`, `below-glyph`, `edge-outside-glyph`. The glyph box is the outline's exact box (curve extremes included) rounded outwards to whole units; the reference reads the box from its own metrics dump. Horizontal stems of width -20 and -21 are edge hints (top edge at the stem's first value, bottom edge at its second) and are tested only against the box. The reference's separate message for a width of exactly 1978 (an old tool's bug) is reported as `wider-than-glyph`. The CFF glyphs are read once per font for all hinting checks, up to 20 million drawing and hint operations; past that the glyphs read so far are checked and the check is skipped with a reason naming the glyph reading stopped before."
 
 [[check]]
 id = "check.hinting.forceBold"
@@ -3307,8 +3312,9 @@ milestone = "M12"
 summary = "Rasterising every glyph at a test size raises an error or crashes the rasteriser."
 ref = "fontbakery freetype_rasterizer"
 status = "docs"
-notes = "Draws every glyph with skrifa at ppem pixels per em (default 48, FontBakery's size), unhinted and, when the font has 'fpgm', 'prep' or CFF hints, hinted with the font's own programs, not pedantically."
+notes = "Draws every glyph with skrifa at ppem pixels per em (default 48, FontBakery's size), unhinted and, when the font has 'fpgm', 'prep' or CFF hints, hinted with the font's own programs, not pedantically. Drawing is charged to a work budget per font (one unit per draw and per pen command, 100 million units; a hinted draw the TrueType interpreter gives up on costs a million); when it runs out the check keeps its results and is skipped with a reason naming the glyph it stopped before."
 guesses = [
+  "The work budget and its size are ours (the reference check has no limit); a font that needs more is reported as stopped, not checked in full.",
   "Every glyph is drawn, where FontBakery loads one character with FreeType, so this check can fail where FontBakery passes; the verdict measure on the corpus would show how often.",
 ]
 

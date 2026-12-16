@@ -20,9 +20,9 @@ use read_fonts::types::{GlyphId, GlyphId16, NameId, Tag, Version16Dot16};
 use read_fonts::{FontRef, TableProvider};
 use skrifa::MetadataProvider;
 use skrifa::instance::Size;
-use skrifa::outline::pen::NullPen;
 use skrifa::outline::{DrawSettings, OutlinePen};
 
+use crate::budget::{CountingPen, DrawBudget};
 use crate::name_records::{self, MAX_NAME_TEXT_BYTES};
 use crate::{BinaryCtx, Hit, Location, Params, Precondition, Sink, Threshold, num};
 
@@ -1298,7 +1298,8 @@ fn advance_varies(record: &ValueRecord<'_>, store: &ItemVariationStore<'_>, effe
 /// `check.variations.staticInstantiation` (FontBakery `googlefonts/varfont/generate_static`,
 /// which instances the font at the middle of every axis). Every glyph's outline and advance are
 /// computed at that location and every variation table must be readable; the instancer itself
-/// is not run.
+/// is not run. Drawing is charged to the font's draw budget; once it is spent the check stops
+/// with a skip naming the glyph it stopped at.
 pub(crate) fn static_instantiation(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let Some(fvar) = read_fvar(ctx, sink) else { return };
     let namer = GlyphNamer::new(ctx);
@@ -1319,11 +1320,25 @@ pub(crate) fn static_instantiation(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &m
     let location = font.axes().location(settings);
     let outlines = font.outline_glyphs();
     let metrics = font.glyph_metrics(Size::unscaled(), &location);
+    let mut pen = CountingPen::default();
+    let mut budget = DrawBudget::new(ctx.limits.draw_work);
+    let total = u32::from(glyph_count(font));
     for gid in 0..glyph_count(font) {
+        if budget.spent() {
+            sink.skip(budget.stopped(u32::from(gid), total));
+            break;
+        }
         let id = GlyphId::new(u32::from(gid));
         let drawn = match outlines.get(id) {
-            Some(glyph) => glyph.draw(DrawSettings::unhinted(Size::unscaled(), &location), &mut NullPen).map(|_| ()).map_err(|e| e.to_string()),
-            None => Ok(()),
+            Some(glyph) => {
+                let result = glyph.draw(DrawSettings::unhinted(Size::unscaled(), &location), &mut pen);
+                budget.charge(pen.take(), &result);
+                result.map(|_| ()).map_err(|e| e.to_string())
+            }
+            None => {
+                budget.charge::<()>(0, &Ok(()));
+                Ok(())
+            }
         };
         let advance = metrics.advance_width(id);
         let problem = match (drawn, advance) {

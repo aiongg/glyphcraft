@@ -506,3 +506,16 @@ fn canonical_file_name_decodes_a_hostile_name_table_within_the_budget() {
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
     assert_eq!(codes(&r), ["bad-filename"]);
 }
+
+#[test]
+fn rasteriser_stops_at_its_draw_budget() {
+    let services = NoServices;
+    let bytes = truetype(&[truncated_glyph(), truncated_glyph()], &[(1, "Test Sans")], &[]);
+    let mut ctx = BinaryCtx::new("f0", &bytes, 0, &services).unwrap();
+    // The empty .notdef costs one unit and the triangle spends the rest.
+    ctx.limits.draw_work = 2;
+    let r = run(&ctx, "check.files.rasterises");
+    assert!(r.findings.is_empty(), "glyphs past the budget are not drawn: {:?}", r.findings);
+    assert_eq!(r.skipped.len(), 1, "{r:?}");
+    assert!(r.skipped[0].reason.contains("stopped before glyph 2 of 4"), "{}", r.skipped[0].reason);
+}
