@@ -32,6 +32,10 @@
 //! marks `Mark`/`Nonspacing`, ligatures the subcategory `Ligature`. The font's Propagate Anchors
 //! parameter is turned off, so export uses exactly the anchors read.
 //!
+//! In a variable font an anchor whose coordinates carry a variation index gets, on each master
+//! and intermediate layer, its default position plus the delta of `GDEF`'s item variation store
+//! at the layer's location, rounded as OpenType rounds.
+//!
 //! Input is untrusted: at most [`MAX_ANCHOR_RULES`] anchor records are read; the lookups past
 //! the cap stay feature code, with a warning.
 
@@ -40,12 +44,13 @@ use std::sync::Arc;
 
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Anchor, glyph_props};
+use glyphcraft_model::{Anchor, Axis, Layer, Master, glyph_props};
 use skrifa::MetadataProvider;
 use skrifa::prelude::{LocationRef, Size};
 use skrifa::raw::tables::gpos::{AnchorTable, Gpos, MarkArray, PositionLookup, PositionSubtables};
-use skrifa::raw::tables::layout::CoverageTable;
-use skrifa::raw::types::{GlyphId16, Tag};
+use skrifa::raw::tables::layout::{CoverageTable, DeviceOrVariationIndex};
+use skrifa::raw::tables::variations::{DeltaSetIndex, ItemVariationStore};
+use skrifa::raw::types::{F2Dot14, GlyphId16, Tag};
 use skrifa::raw::{FontRef, ReadError, TableProvider};
 
 use crate::Decompiled;
@@ -68,6 +73,9 @@ const USE_MARK_FILTERING_SET: u16 = 0x0010;
 pub(crate) struct Pos {
     pub x: i16,
     pub y: i16,
+    /// The variation index (outer, inner) of each coordinate that varies.
+    pub dx: Option<(u16, u16)>,
+    pub dy: Option<(u16, u16)>,
 }
 
 /// What a glyph is to the mark writer.
@@ -98,16 +106,18 @@ pub(crate) struct Given {
 
 /// The mark attachment lookups of a font.
 #[derive(Default)]
-pub(crate) struct Found {
+pub(crate) struct Found<'a> {
     /// The lookups anchors can give back, in lookup order.
     pub lookups: Vec<Given>,
     /// The lookups that stay feature code, with the reason.
     pub kept: Vec<(u16, String)>,
     /// Anchors read from a contour point or with device tables: only their x and y are kept.
     pub approximate: usize,
+    /// `GDEF`'s item variation store, which the variation indices point into.
+    pub store: Option<ItemVariationStore<'a>>,
 }
 
-impl Found {
+impl Found<'_> {
     /// The lookups anchors can give back.
     pub fn candidates(&self) -> HashSet<u16> {
         self.lookups.iter().map(|l| l.index).collect()
@@ -123,6 +133,16 @@ enum Stop {
 
 fn unreadable(e: ReadError) -> Stop {
     Stop::Kept(format!("it cannot be read ({e})"))
+}
+
+/// The variation index of an anchor coordinate's device offset, and whether a device table (one
+/// that adjusts for pixel sizes, which anchors cannot hold) or an unreadable one was left out.
+fn variation(d: Option<Result<DeviceOrVariationIndex<'_>, ReadError>>) -> (Option<(u16, u16)>, bool) {
+    match d {
+        None => (None, false),
+        Some(Ok(DeviceOrVariationIndex::VariationIndex(v))) => (Some((v.delta_set_outer_index(), v.delta_set_inner_index())), false),
+        Some(_) => (None, true),
+    }
 }
 
 /// One mark class of one subtable.
@@ -173,16 +193,20 @@ impl Reader<'_> {
     fn anchor(&mut self, a: Result<AnchorTable<'_>, ReadError>) -> Result<Pos, Stop> {
         self.spend(1)?;
         let a = a.map_err(unreadable)?;
+        let mut pos = Pos { x: a.x_coordinate(), y: a.y_coordinate(), dx: None, dy: None };
         match &a {
             AnchorTable::Format1(_) => {}
             AnchorTable::Format2(_) => self.approximate += 1,
             AnchorTable::Format3(f) => {
-                if f.x_device().is_some() || f.y_device().is_some() {
+                let (dx, x_lost) = variation(f.x_device());
+                let (dy, y_lost) = variation(f.y_device());
+                (pos.dx, pos.dy) = (dx, dy);
+                if x_lost || y_lost {
                     self.approximate += 1;
                 }
             }
         }
-        Ok(Pos { x: a.x_coordinate(), y: a.y_coordinate() })
+        Ok(pos)
     }
 
     fn coverage(&mut self, cov: Result<CoverageTable<'_>, ReadError>) -> Result<Vec<u16>, Stop> {
@@ -424,7 +448,7 @@ impl Names {
                 for (g, count) in components {
                     let Some(most) = anchored.get(&g).copied() else { continue };
                     for k in most.saturating_add(1)..=count {
-                        anchors.push((g, format!("_{k}"), Pos { x: 0, y: 0 }));
+                        anchors.push((g, format!("_{k}"), Pos { x: 0, y: 0, dx: None, dy: None }));
                     }
                 }
             }
@@ -496,12 +520,12 @@ fn mark_lookups(gpos: &Gpos) -> Vec<u16> {
 }
 
 /// Reads the mark attachment lookups of `font`, whose glyphs number `glyph_count`.
-pub(crate) fn read(font: &FontRef, glyph_count: usize) -> Found {
+pub(crate) fn read<'a>(font: &FontRef<'a>, glyph_count: usize) -> Found<'a> {
     read_capped(font, glyph_count, MAX_ANCHOR_RULES)
 }
 
 /// [`read`], reading at most `limit` anchor records.
-fn read_capped(font: &FontRef, glyph_count: usize, limit: usize) -> Found {
+fn read_capped<'a>(font: &FontRef<'a>, glyph_count: usize, limit: usize) -> Found<'a> {
     let Ok(gpos) = font.gpos() else { return Found::default() };
     let indices = mark_lookups(&gpos);
     if indices.is_empty() {
@@ -530,6 +554,9 @@ fn read_capped(font: &FontRef, glyph_count: usize, limit: usize) -> Found {
     }
     found.kept.extend(rest.map(|&index| (index, format!("the font has more than {limit} anchor records"))));
     found.approximate = reader.approximate;
+    if found.lookups.iter().flat_map(|l| &l.anchors).any(|(_, _, p)| p.dx.is_some() || p.dy.is_some()) {
+        found.store = font.gdef().ok().and_then(|g| g.item_var_store()).and_then(Result::ok);
+    }
     found
 }
 
@@ -571,11 +598,29 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
         return;
     }
     let data = GlyphData::new().ok();
+    let (axes, masters) = (Arc::clone(&d.font.axes), Arc::clone(&d.font.masters));
+    let mut unvaried = 0usize;
     for (gid, list) in per_glyph {
         let Some(mut g) = d.font.glyphs.get_mut_at(usize::from(gid)) else { continue };
         for layer in g.layers.iter_mut().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty()) {
+            let coords = normalized(&axes, &masters, layer);
             for (name, p) in &list {
-                layer.anchors.push(Anchor::new(*name, f64::from(p.x), f64::from(p.y)));
+                let at = |base: i16, index: Option<(u16, u16)>, unvaried: &mut usize| -> f64 {
+                    let Some((outer, inner)) = index else { return f64::from(base) };
+                    let delta = match (&found.store, &coords) {
+                        (Some(store), Some(coords)) => store.compute_delta(DeltaSetIndex { outer, inner }, coords).map(|d| d.to_f64()),
+                        _ => None,
+                    };
+                    match delta {
+                        Some(delta) if delta.is_finite() => (f64::from(base) + delta + 0.5).floor(),
+                        _ => {
+                            *unvaried += 1;
+                            f64::from(base)
+                        }
+                    }
+                };
+                let (x, y) = (at(p.x, p.dx, &mut unvaried), at(p.y, p.dy, &mut unvaried));
+                layer.anchors.push(Anchor::new(*name, x, y));
             }
         }
         let (Some(data), Some(role)) = (&data, roles.get(&gid)) else { continue };
@@ -596,6 +641,33 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
         }
     }
     Arc::make_mut(&mut d.font.info).params.set(PROPAGATE_ANCHORS, Value::Bool(false));
+    if unvaried > 0 && !axes.is_empty() {
+        d.warnings.push(format!("{unvaried} anchor coordinates that vary could not be worked out at a master and keep the default position"));
+    }
+}
+
+/// A layer's location as normalized coordinates (after `avar`): its own coordinates for an
+/// intermediate layer, else its master's. Design coordinates lay the axis range over the
+/// normalized ones (minimum −1, default 0, maximum 1), as [`crate::variable`] opens them. `None`
+/// for a font without axes.
+fn normalized(axes: &[Axis], masters: &[Master], layer: &Layer) -> Option<Vec<F2Dot14>> {
+    if axes.is_empty() {
+        return None;
+    }
+    let master = masters.iter().find(|m| m.id == layer.master)?;
+    let own = &layer.info.attrs.coordinates;
+    let coords = axes
+        .iter()
+        .enumerate()
+        .map(|(i, axis)| {
+            let Some(r) = &axis.range else { return F2Dot14::ZERO };
+            let design = own.get(i).copied().flatten().or_else(|| master.location.get(i).copied()).unwrap_or(r.default);
+            let span = if design < r.default { r.default - r.minimum } else { r.maximum - r.default };
+            let n = if span > 0.0 && span.is_finite() { (design - r.default) / span } else { 0.0 };
+            F2Dot14::from_f64(if n.is_finite() { n.clamp(-1.0, 1.0) } else { 0.0 })
+        })
+        .collect();
+    Some(coords)
 }
 
 #[cfg(test)]
