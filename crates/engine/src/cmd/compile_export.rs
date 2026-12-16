@@ -238,17 +238,18 @@ fn export_all(s: &mut Session, v: &Value) -> Result<Value> {
     if let Value::Object(m) = &mut given {
         m.remove("documents");
     }
-    let mut plans: Vec<(usize, Request, Vec<compile::Job>)> = Vec::with_capacity(chosen.len());
+    let mut plans: Vec<(usize, Request, Vec<compile::Job>, Vec<Value>)> = Vec::with_capacity(chosen.len());
     let mut fonts = 0usize;
     for &i in &chosen {
         let doc = docs.get(i).ok_or(EngineError::NoDocument)?;
         let merged = document_params(&given, &export_settings::kept_otf(s, doc));
         let dp = Params::new("file.exportAll", &merged)?;
         let req = document_request(&dp, &doc.title, timestamp, autohinter.clone())?;
-        let jobs = compile::jobs(&doc.font, &Pick::Exportable, false, &p)?;
+        let mut dropped = Vec::new();
+        let jobs = compile::jobs_noting(&doc.font, &Pick::Exportable, false, &p, &mut dropped)?;
         compile::check_size(&req, jobs.len())?;
         fonts = fonts.saturating_add(jobs.len().saturating_mul(req.flavours.len()));
-        plans.push((i, req, jobs));
+        plans.push((i, req, jobs, dropped));
     }
     if fonts > compile::MAX_FONTS {
         return Err(EngineError::Unsupported(format!(
@@ -257,7 +258,7 @@ fn export_all(s: &mut Session, v: &Value) -> Result<Value> {
         )));
     }
     let mut subjects = Vec::with_capacity(plans.len());
-    for (i, req, jobs) in &plans {
+    for (i, req, jobs, _) in &plans {
         let doc = docs.get(*i).ok_or(EngineError::NoDocument)?;
         subjects.push(export_check::subject(s, doc, Build::Static { jobs, req })?);
     }
@@ -267,7 +268,7 @@ fn export_all(s: &mut Session, v: &Value) -> Result<Value> {
     let mut sinks: Vec<(std::path::PathBuf, Sink)> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
     let mut reports = Vec::with_capacity(plans.len());
-    for (i, req, jobs) in &plans {
+    for (i, req, jobs, dropped) in &plans {
         let doc = docs.get(*i).ok_or(EngineError::NoDocument)?;
         let Dest::Folder(folder) = &req.dest else { return Err(EngineError::Internal("Export All without a folder".into())) };
         let folder = compile::absolute(folder);
@@ -279,9 +280,11 @@ fn export_all(s: &mut Session, v: &Value) -> Result<Value> {
             }
         };
         let (_, sink) = sinks.get_mut(at).ok_or_else(|| EngineError::Internal("Export All lost a sink".into()))?;
-        let mut report = Report::default();
-        compile::build(&doc.font, &doc.title, doc.path.as_deref(), s.glyph_data_of(doc)?, jobs, req, sink, &mut report)
-            .map_err(|e| export_check::refusal(&subjects, Some(e)))?;
+        let mut report = Report { skipped: dropped.clone(), ..Report::default() };
+        if !jobs.is_empty() {
+            compile::build(&doc.font, &doc.title, doc.path.as_deref(), s.glyph_data_of(doc)?, jobs, req, sink, &mut report)
+                .map_err(|e| export_check::refusal(&subjects, Some(e)))?;
+        }
         warnings.append(&mut report.warnings);
         reports.push((doc, folder, report));
     }

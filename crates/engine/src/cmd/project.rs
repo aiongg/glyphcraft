@@ -642,7 +642,9 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
     warnings.extend(axis_warning(&font, &instances));
     font.instances = instances;
     // Only the project's own instances: a project without one exports nothing, not a master.
-    let jobs: Vec<compile::Job> = compile::jobs(&font, &Pick::Exportable, false, &p)?.into_iter().filter(|j| j.source == "instance").collect();
+    let mut dropped = Vec::new();
+    let jobs: Vec<compile::Job> =
+        compile::jobs_noting(&font, &Pick::Exportable, false, &p, &mut dropped)?.into_iter().filter(|j| j.source == "instance").collect();
     let mut settings: Vec<VariablePick> = Vec::new();
     for k in glyphcraft_interp::designspace::variable_settings(&font) {
         let Some(setting) = font.instances.get(k).filter(|setting| setting.exports) else { continue };
@@ -650,13 +652,16 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
         settings.push(VariablePick { setting: Some(k), label: setting.name.clone(), stem });
     }
     if jobs.is_empty() && settings.is_empty() {
+        if !dropped.is_empty() {
+            return Err(compile::nothing_built(&Report { skipped: dropped, ..Report::default() }));
+        }
         return Err(p.bad("the project has no active instance or variable font setting to export"));
     }
     compile::check_size(&req, jobs.len().saturating_add(settings.len()))?;
     req.naming.split_outlines = req.flavours.len() > 1;
     let data = s.glyph_data_beside(&font, &font_path, &mut warnings)?;
     let title = font_path.file_stem().map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut report = Report { warnings, ..Report::default() };
+    let mut report = Report { warnings, skipped: dropped, ..Report::default() };
     let mut sink = Sink::new(&req.dest, false, s.export_outside())?;
     let picked: Vec<Option<usize>> = settings.iter().map(|pick| pick.setting).collect();
     let subject = Subject {

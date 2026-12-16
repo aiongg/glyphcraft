@@ -410,6 +410,38 @@ fn ignore_out_of_bounds_instances_leaves_extrapolated_instances_out_of_the_expor
     assert!(w.len() == 1 && w[0].contains("`Ultra`"), "{out}");
 }
 
+/// Export All lists the instances Ignore out of bounds instances leaves out under the document's
+/// skipped, and when it leaves out every instance it builds nothing and says why.
+#[test]
+fn export_all_lists_the_instances_ignore_out_of_bounds_leaves_out() {
+    let mut s = two_axes();
+    s.edit("ultra and ignore", |font| {
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Ultra".into(), location: vec![1000.0, 100.0], ..Default::default() });
+        Arc::make_mut(&mut font.info).params.set(glyphcraft_interp::params::IGNORE_OUT_OF_BOUNDS, glyphcraft_model::plist::Value::Bool(true));
+        Ok(())
+    })
+    .unwrap();
+    let dir = std::env::temp_dir().join(format!("glyphcraft-axes-oob-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = run(&mut s, "file.exportAll", json!({"destination": dir.join("all"), "timestamp": 0}));
+    let doc = &out["documents"][0];
+    let built: Vec<&str> = doc["fonts"].as_array().unwrap().iter().map(|f| f["instance"].as_str().unwrap()).collect();
+    assert_eq!(built, ["Medium"], "{out}");
+    let skipped = doc["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 1, "{out}");
+    assert_eq!(skipped[0]["instance"], "Ultra");
+
+    s.edit("only ultra", |font| {
+        Arc::make_mut(&mut font.instances).retain(|i| i.name == "Ultra");
+        Ok(())
+    })
+    .unwrap();
+    let e = s.execute("file.exportAll", &json!({"destination": dir.join("none"), "timestamp": 0})).unwrap_err().to_string();
+    assert!(e.contains("nothing could be built") && e.contains("Ultra") && e.contains("Ignore out of bounds instances"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Two axes with one tag, as a file can hold them: Weight and Weight Too, both `wght`; masters
 /// at 400/10 and 700/90, an instance at 550/50.
 fn shared_tag() -> Session {
