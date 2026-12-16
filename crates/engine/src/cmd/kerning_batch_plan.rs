@@ -172,7 +172,7 @@ fn pair_rows(p: &Params) -> Result<Option<Vec<(String, String)>>> {
 
 /// The glyphs of the filter named `name` (a path such as `Folder/Name` without `filters/`).
 fn filter_glyphs(s: &mut Session, name: &str) -> Option<Vec<String>> {
-    let found = s.query("fontView.queryGlyphs", &json!({"entries": [["filters", name]]})).ok()?;
+    let found = s.query("fontView.queryGlyphs", &json!({"entries": [format!("filters/{name}")]})).ok()?;
     Some(found.get("glyphs")?.as_array()?.iter().filter_map(Value::as_str).map(str::to_string).collect())
 }
 
@@ -280,14 +280,13 @@ fn batch_plan(s: &mut Session, v: &Value) -> Result<Value> {
         params.insert("masters".into(), json!(masters));
     }
     let mut collected = Collected::default();
-    let mut names_pairs = false;
     if kind != Kind::Vertical {
         params.insert("direction".into(), json!(direction.name()));
     }
     let only_selected = settings_into(&p, kind, &mut params)?;
     match kind {
         Kind::AutoKern | Kind::Distance => {
-            names_pairs = true;
+            let mut names_pairs = true;
             match source {
                 "pairs" => {
                     let rows = pair_rows(&p)?.ok_or_else(|| p.bad("source pairs needs `pairs`"))?;
@@ -406,6 +405,9 @@ pub(super) fn preview_rows(command: &str, reply: &Value) -> Vec<Value> {
                 _ if row.get("changed").and_then(Value::as_bool) != Some(true) => return None,
                 _ => (previous, value),
             };
+            if now.is_some() && now == new {
+                return None;
+            }
             Some(json!({
                 "left": row.get("left").cloned().unwrap_or(Value::Null),
                 "right": row.get("right").cloned().unwrap_or(Value::Null),
