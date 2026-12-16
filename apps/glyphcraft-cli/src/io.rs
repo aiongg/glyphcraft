@@ -276,6 +276,11 @@ pub fn set_layer(name: Option<String>) {
 }
 
 /// The UFO layer `--layer` names.
+/// The UFO layer `--write-layer` names.
+pub fn write_layer() -> Option<String> {
+    get(&WRITE_LAYER)
+}
+
 pub fn layer() -> Option<String> {
     get(&LAYER)
 }

@@ -68,19 +68,19 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// One glyph layer hinted, ready to store.
-struct Hinted {
-    glyph: String,
-    master: String,
-    hints: Vec<PsHint>,
-    counts: (usize, usize),
+pub(super) struct Hinted {
+    pub(super) glyph: String,
+    pub(super) master: String,
+    pub(super) hints: Vec<PsHint>,
+    pub(super) counts: (usize, usize),
 }
 
 /// What a run found, before anything is stored.
 #[derive(Default)]
-struct Outcome {
-    hinted: Vec<Hinted>,
-    skipped: Vec<Value>,
-    warnings: Vec<String>,
+pub(super) struct Outcome {
+    pub(super) hinted: Vec<Hinted>,
+    pub(super) skipped: Vec<Value>,
+    pub(super) warnings: Vec<String>,
 }
 
 fn run(s: &mut Session, v: &Value) -> Result<Value> {
@@ -153,10 +153,10 @@ fn master_list(p: &Params, font: &Font) -> Result<Vec<String>> {
 }
 
 /// A master's zone-and-stem set and the override sets read against it.
-type MasterDicts = (FdDict, Option<FontInfo>);
+pub(super) type MasterDicts = (FdDict, Option<FontInfo>);
 
 /// The set `glyph` is hinted with in a master: its override set, else the master's.
-fn glyph_dict<'a>(dicts: &'a MasterDicts, glyph: &str) -> &'a FdDict {
+pub(super) fn glyph_dict<'a>(dicts: &'a MasterDicts, glyph: &str) -> &'a FdDict {
     dicts.1.as_ref().and_then(|info| info.dict_for(glyph)).unwrap_or(&dicts.0)
 }
 
@@ -260,7 +260,7 @@ fn hint_layers(
 
 /// `contours` with their overlaps removed, when that changes the outline
 /// ([`cff_hints::overlap_free`]); `None`, with a warning when removal fails, otherwise.
-fn overlap_free(glyph: &str, master: &str, contours: &[BezPath], warnings: &mut Vec<String>) -> Option<Vec<BezPath>> {
+pub(super) fn overlap_free(glyph: &str, master: &str, contours: &[BezPath], warnings: &mut Vec<String>) -> Option<Vec<BezPath>> {
     cff_hints::overlap_free(contours).unwrap_or_else(|why| {
         warnings.push(format!("glyph `{glyph}`, master `{master}`: hinted with its overlaps, which could not be removed: {why}"));
         None
@@ -268,7 +268,7 @@ fn overlap_free(glyph: &str, master: &str, contours: &[BezPath], warnings: &mut 
 }
 
 /// The autohinter's stems as PostScript hints on `layer`.
-fn layer_hints(layer: &Layer, hints: &GlyphHints) -> Vec<PsHint> {
+pub(super) fn layer_hints(layer: &Layer, hints: &GlyphHints) -> Vec<PsHint> {
     let mut out = Vec::with_capacity(hints.h.len() + hints.v.len());
     for (horizontal, stems) in [(true, &hints.h), (false, &hints.v)] {
         for s in stems {
@@ -304,7 +304,7 @@ fn edge_on(layer: &Layer, horizontal: bool, v: f64) -> Edge {
 }
 
 /// Stores what `outcome` hinted as one undo step and reports it.
-fn store(s: &mut Session, label: &str, outcome: Outcome) -> Result<Value> {
+pub(super) fn store(s: &mut Session, label: &str, outcome: Outcome) -> Result<Value> {
     let Outcome { hinted, skipped, warnings } = outcome;
     s.edit(label, |font| {
         for h in &hinted {

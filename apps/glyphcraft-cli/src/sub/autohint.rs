@@ -2,6 +2,7 @@
 //! opens in a session of its own, `autohint.ps.run` (or `autohint.tt.run` for TrueType work)
 //! stores the hints on the master layers, and the document is saved to the output. The options
 //! are the reference tool's; those the autohinter does not offer yet are refused, never ignored.
+//! With --reference the inputs are hinted compatibly with a reference source (`autohint.ps.referenceFont`).
 //! Override sets come from `--fontinfo-file`, else from a file named `fontinfo` beside each input,
 //! as the reference reads them for each font.
 //!
@@ -74,9 +75,20 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::list("exclude-glyphs", "SELECTOR", "", "hint every glyph but these").short('x'),
     OptSpec::value("exclude-glyphs-file", "FILE", "", "read the glyphs not to hint from FILE"),
     OptSpec::switch("all", false, "also hint layers that already have hints, replacing them").short('a'),
-    OptSpec::value("reference", "FONT", "", "hint compatibly with this reference master (not built yet: hint one source with several masters)")
-        .short('r'),
-    OptSpec::value("reference-out", "PATH", "", "where to write the hinted reference (not built yet)").short('b'),
+    OptSpec::value(
+        "reference",
+        "FONT",
+        "",
+        "hint the inputs compatibly with this reference source, which is hinted too and is not one of the inputs",
+    )
+    .short('r'),
+    OptSpec::value(
+        "reference-out",
+        "PATH",
+        "",
+        "where to write the hinted reference (default: REFERENCE.autohinted.EXT, or in place with --in-place)",
+    )
+    .short('b'),
     OptSpec::list("overlap-glyphs", "SELECTOR", "", "hint these glyphs as if their overlapping contours were merged").short('m'),
     OptSpec::value("overlaps-file", "FILE", "", "read the overlap glyphs from FILE"),
     OptSpec::switch("force-overlap", false, "account for overlaps in every glyph"),
@@ -166,11 +178,16 @@ fn run(raw: &[String]) -> Outcome {
     if parsed.switch("print-list-fddict") || parsed.switch("print-all-fddict") {
         return print_fd_dicts(&parsed, selection.as_ref(), &fontinfo);
     }
-    refuse_unbuilt(&parsed)?;
     refuse_conflicts(&parsed)?;
     let hinter = choose_hinter(&parsed)?;
     let params = hint_params(&parsed, hinter)?;
     let overlaps = Selection::overlaps(&parsed)?;
+    if parsed.value("reference").is_some() || parsed.value("reference-out").is_some() {
+        if hinter != Hinter::PostScript {
+            return Err(usage("--reference and --reference-out belong to the PostScript autohinter"));
+        }
+        return hint_with_reference(&parsed, &params, selection.as_ref(), overlaps.as_ref(), &fontinfo);
+    }
     let outputs = parsed.list("output");
     refuse_repeats(&parsed.positional)?;
     if !outputs.is_empty() && outputs.len() != parsed.positional.len() {
@@ -227,20 +244,91 @@ pub(super) fn jobs(parsed: &Parsed) -> Result<usize, Failure> {
     parsed.value("jobs").map_or(Ok(1), str::parse::<usize>).map_err(|_| usage("--jobs needs a number"))
 }
 
-/// The reference tool's options the autohinter does not offer yet.
-fn refuse_unbuilt(parsed: &Parsed) -> Outcome {
-    match ["reference", "reference-out"].into_iter().find(|name| parsed.value(name).is_some()) {
-        Some(name) => Err(not_built(name)),
-        None => Ok(()),
-    }
+pub(super) fn not_built(option: &str) -> Failure {
+    Failure::Failed(format!("--{option} is not built yet"))
 }
 
-pub(super) fn not_built(option: &str) -> Failure {
-    let hint = match option {
-        "reference" | "reference-out" => ": hint one source with several masters, whose masters are hinted together",
-        _ => "",
+/// `--reference`: the inputs hinted compatibly with the reference source (`autohint.ps.referenceFont`).
+/// The glyph selection and overlap list resolve against the reference, whose glyph list the run
+/// takes; the override sets come from `--fontinfo-file`, else from the file beside the first input.
+fn hint_with_reference(
+    parsed: &Parsed,
+    shared: &Map<String, Value>,
+    selection: Option<&Selection>,
+    overlaps: Option<&Selection>,
+    fontinfo: &Fontinfo,
+) -> Outcome {
+    let Some(reference) = parsed.value("reference") else {
+        return Err(usage("--reference-out writes the hinted reference: give the reference with --reference"));
     };
-    Failure::Failed(format!("--{option} is not built yet{hint}"))
+    refuse_repeats(&parsed.positional)?;
+    if parsed.positional.iter().any(|i| same_path(Path::new(i), Path::new(reference))) {
+        return Err(usage("the reference cannot also be a font input"));
+    }
+    let mut params = shared.clone();
+    // Glyph selectors resolve against the reference, whose glyph list the run takes.
+    if selection.is_some() || overlaps.is_some() {
+        let mut session = Session::new();
+        open(&mut session, reference, parsed.value("face"))?;
+        if let Some(sel) = selection {
+            let (key, names) = sel.resolve(&mut session, reference)?;
+            params.insert(key.into(), json!(names));
+        }
+        if let Some(sel) = overlaps {
+            let (_, names) = sel.resolve(&mut session, reference)?;
+            params.insert("overlapGlyphs".into(), json!(names));
+        }
+    }
+    let first = parsed.positional.first().map(String::as_str).unwrap_or(reference);
+    if let Some(text) = fontinfo.text_for(first)? {
+        params.insert("fontinfo".into(), json!(text));
+    }
+    params.insert("reference".into(), json!(reference));
+    params.insert("fonts".into(), json!(parsed.positional));
+    if let Some(out) = parsed.value("reference-out") {
+        params.insert("referenceOutput".into(), json!(out));
+    }
+    let outputs = parsed.list("output");
+    if !outputs.is_empty() {
+        if outputs.len() != parsed.positional.len() {
+            return Err(usage(format!("{} inputs and {} outputs: give one output per input", parsed.positional.len(), outputs.len())));
+        }
+        params.insert("outputs".into(), json!(outputs));
+    }
+    if let Some(dir) = parsed.value("output-dir") {
+        params.insert("outputDir".into(), json!(dir));
+    }
+    params.insert("inPlace".into(), json!(parsed.switch("in-place")));
+    params.insert("noClobber".into(), json!(parsed.switch("no-clobber")));
+    let report_only = parsed.switch("report-only");
+    params.insert("dryRun".into(), json!(report_only));
+    if let Some(layer) = io::write_layer() {
+        params.insert("writeLayer".into(), json!(layer));
+    }
+    if let Some(layer) = io::layer() {
+        params.insert("layer".into(), json!(layer));
+    }
+    let mut session = Session::new();
+    let result = execute(&mut session, "autohint.ps.referenceFont", &Value::Object(params))?;
+    if parsed.switch("json") {
+        return out_json_line(&result);
+    }
+    for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten() {
+        note(w.as_str().unwrap_or_default());
+    }
+    for file in result.get("files").and_then(Value::as_array).into_iter().flatten() {
+        let text = |k: &str| file.get(k).and_then(Value::as_str).map(str::to_string);
+        let done = Done {
+            input: text("input").unwrap_or_default(),
+            output: text("output"),
+            written: !report_only,
+            hinter: Hinter::PostScript,
+            compiled: false,
+            result: file.clone(),
+        };
+        print_done(&done, report_only)?;
+    }
+    Ok(())
 }
 
 /// Whether option `name` is on the command line: a switch turned on, a value or a list given.
@@ -878,11 +966,14 @@ mod tests {
     }
 
     #[test]
-    fn autohint_refuses_unbuilt_options_and_bad_combinations() {
+    fn autohint_refuses_bad_combinations() {
         let args = |list: &[&str]| strings(list);
-        let e = run(&args(&["in.ufo", "--reference", "r.ufo"])).unwrap_err();
-        assert_eq!(e.exit_code(), 4);
-        assert!(e.message().contains("not built"), "{}", e.message());
+        let e = run(&args(&["in.ufo", "--reference-out", "r.ufo"])).unwrap_err();
+        assert_eq!(e.exit_code(), 2, "--reference-out needs --reference");
+        let e = run(&args(&["in.ufo", "--reference", "in.ufo"])).unwrap_err();
+        assert_eq!(e.exit_code(), 2, "the reference is not also an input");
+        let e = run(&args(&["in.ufo", "x.ufo", "--reference", "r.ufo", "-o", "a.ufo"])).unwrap_err();
+        assert_eq!(e.exit_code(), 2, "one output per input");
         let e = run(&args(&["in.ufo", "--glyphs", "a", "--exclude-glyphs", "b"])).unwrap_err();
         assert_eq!(e.exit_code(), 2, "the selection forms exclude each other");
         let e = run(&args(&["in.ufo", "--tt-options", "--hinting-range-min=8", "--no-flex"])).unwrap_err();

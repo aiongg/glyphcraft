@@ -901,7 +901,9 @@ milestone = "M10"
 summary = "For a set of compatible masters, -r names a reference font whose hint structure is computed first and then imposed on the other inputs so that all end up with matching hint lists; -b gives an output path for the hinted reference. The reference font may not also appear among the inputs."
 ref = "AFDKO otfautohint --help"
 status = "docs"
-notes = "Not built: the CLI refuses -r and -b with exit status 4 (M10.36). Hinting separate files compatibly needs their glyphs matched up as masters of one design and the reference written back as well; the masters of one source are hinted together already, which gives the same matching hint lists."
+notes = "Built as `autohint.ps.referenceFont` (H.ps.1) and the CLI's -r and -b. As in otfautohint's `hintFiles`, the reference is the main master and each input another master of one design: the glyph list is the reference's, glyphs are matched by name, each glyph is hinted together in every font that has it (an input may lack glyphs), and every font is written with its own hints, the reference to -b (else beside itself). A glyph whose outlines do not match in every font that has it is hinted in none and reported under skipped; so is a glyph that already has hints unless -a. Sources only (UFO, designspace default master, native and Glyphs files); a compiled font is hinted by autohint.ps.runFont on its own. --write-layer and --layer apply to every font."
+guesses = ["Outputs follow the CLI's rule, INPUT.autohinted.EXT (the reference too) unless -o, -b, --output-dir or --in-place, where otfautohint writes over each input.", "A glyph with hints in any font is left as it is in every font unless -a, so the fonts stay compatible; otfautohint decides per font whether a glyph's outline changed since its stored hints.", "Fonts with several masters hint their default master only; otfautohint takes single-master inputs."]
+
 
 [[behavior]]
 id = "autohint.ps.hintAll"

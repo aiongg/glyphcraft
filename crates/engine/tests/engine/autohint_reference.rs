@@ -1,0 +1,110 @@
+//! `autohint.ps.referenceFont`: sources hinted compatibly with a reference source.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::path::{Path as FsPath, PathBuf};
+use std::sync::Arc;
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::plist::openstep::parse_value;
+use glyphcraft_engine::model::{AlignmentZone, Node, NodeKind, Param, Path, Shape};
+use serde_json::{Value, json};
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-autohint-ref-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn rect(x: f64, w: f64, h: f64) -> Shape {
+    let n = |x, y| Node::new(x, y, NodeKind::Line);
+    Shape::Path(Path::new(true, vec![n(x, 0.0), n(x + w, 0.0), n(x + w, h), n(x, h)]))
+}
+
+/// A UFO at `path` whose `l` is a stem at `x` of width `w`; `i_shapes` are the contours of `I`.
+fn write_source(path: &FsPath, x: f64, w: f64, i_shapes: Vec<Shape>, only_l: bool) {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        font.glyph_mut("l")?.layer_mut("m01").unwrap().shapes = vec![rect(x, w, 700.0)];
+        font.glyph_mut("I")?.layer_mut("m01").unwrap().shapes = i_shapes;
+        let master = &mut Arc::make_mut(&mut font.masters)[0];
+        master.zones = vec![AlignmentZone { pos: 0.0, size: -10.0 }, AlignmentZone { pos: 700.0, size: 10.0 }];
+        for key in ["postscriptStemSnapH", "postscriptStemSnapV"] {
+            master.params.0.push(Param::new(key, parse_value("(80)").unwrap()));
+        }
+        Ok(())
+    })
+    .unwrap();
+    if only_l {
+        s.execute("glyph.removeGlyph", &json!({"glyphs": ["I"], "confirm": false})).unwrap();
+    }
+    s.execute("file.saveAs", &json!({"path": path})).unwrap();
+}
+
+fn stems_of(path: &FsPath, glyph: &str) -> Value {
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": path, "keepGlyphNames": true})).unwrap();
+    let layer = s.font().unwrap().glyph(glyph).unwrap().layer("m01").unwrap().clone();
+    json!(layer.info.hints.len())
+}
+
+#[test]
+fn fonts_are_hinted_with_the_reference_and_a_mismatched_glyph_is_reported() {
+    let dir = scratch("together");
+    let (reference, other) = (dir.join("Ref.ufo"), dir.join("Other.ufo"));
+    write_source(&reference, 100.0, 80.0, vec![rect(100.0, 80.0, 700.0)], false);
+    // `I` has two contours here and one in the reference.
+    write_source(&other, 120.0, 90.0, vec![rect(100.0, 80.0, 700.0), rect(300.0, 80.0, 700.0)], false);
+    let mut s = Session::new();
+    let before = std::fs::read_dir(&other).unwrap().count();
+    assert!(
+        s.execute("autohint.ps.referenceFont", &json!({"reference": reference, "fonts": [reference]})).is_err(),
+        "the reference is not also an input"
+    );
+    assert!(s.execute("autohint.ps.referenceFont", &json!({"reference": reference, "fonts": []})).is_err());
+    assert!(s.execute("autohint.ps.referenceFont", &json!({"reference": reference, "fonts": [other], "outputs": []})).is_err());
+    assert!(!dir.join("Ref.autohinted.ufo").exists(), "a refusal writes nothing");
+
+    let r = s.execute("autohint.ps.referenceFont", &json!({"reference": reference, "fonts": [other], "glyphs": ["l", "I"]})).unwrap();
+    assert_eq!(r["written"], true, "{r}");
+    let files = r["files"].as_array().unwrap();
+    assert_eq!(files[0]["role"], "reference");
+    for f in files {
+        assert_eq!(f["hinted"].as_array().unwrap().len(), 1, "only `l` is hinted: {r}");
+        assert_eq!(f["hinted"][0]["glyph"], "l");
+        assert_eq!(f["skipped"][0]["glyph"], "I", "{r}");
+    }
+    assert_eq!(stems_of(&dir.join("Ref.autohinted.ufo"), "l"), json!(1));
+    assert_eq!(stems_of(&dir.join("Other.autohinted.ufo"), "l"), json!(1));
+    assert_eq!(stems_of(&dir.join("Other.autohinted.ufo"), "I"), json!(0));
+    assert_eq!(std::fs::read_dir(&other).unwrap().count(), before, "the input is untouched");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_font_with_fewer_glyphs_is_hinted_and_outputs_can_be_named() {
+    let dir = scratch("sparse");
+    let (reference, sparse) = (dir.join("Ref.ufo"), dir.join("Sparse.ufo"));
+    write_source(&reference, 100.0, 80.0, vec![rect(100.0, 80.0, 700.0)], false);
+    write_source(&sparse, 110.0, 80.0, Vec::new(), true);
+    let mut s = Session::new();
+    let (out, ref_out) = (dir.join("out").join("S.ufo"), dir.join("R.ufo"));
+    let r = s
+        .execute(
+            "autohint.ps.referenceFont",
+            &json!({"reference": reference, "fonts": [sparse], "outputs": [out], "referenceOutput": ref_out, "glyphs": ["l", "I"]}),
+        )
+        .unwrap();
+    assert_eq!(r["files"][1]["output"], out.to_string_lossy().as_ref());
+    assert_eq!(r["files"][1]["hinted"][0]["glyph"], "l", "{r}");
+    assert_eq!(r["files"][0]["hinted"].as_array().unwrap().len(), 2, "the reference's own glyph is hinted too: {r}");
+    assert_eq!(stems_of(&out, "l"), json!(1));
+    assert_eq!(stems_of(&ref_out, "l"), json!(1));
+    // Hinted glyphs are left alone without hintAll.
+    let again = s.execute("autohint.ps.referenceFont", &json!({"reference": ref_out, "fonts": [out], "dryRun": true, "glyphs": ["l"]})).unwrap();
+    assert_eq!(again["written"], false);
+    assert_eq!(again["files"][0]["hinted"].as_array().unwrap().len(), 0, "{again}");
+    assert_eq!(again["files"][0]["skipped"][0]["glyph"], "l");
+    let _ = std::fs::remove_dir_all(&dir);
+}
