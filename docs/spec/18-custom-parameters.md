@@ -558,6 +558,10 @@ One entry per line. An entry is a full glyph name, a name pattern with `*` anywh
 Automatic feature code is regenerated for the reduced glyph set; `Keep Glyphs` also prunes kerning.
 The two parameters are alternatives, not to be combined.
 
+A variable export checks outline compatibility on the glyph set these lists and `Export Glyphs`
+leave, so a removed glyph cannot block it and a glyph `Export Glyphs` adds is checked
+(`compatibility.exportBlocked`).
+
 ### `Reencode Glyphs`, `Rename Glyphs`
 
 - `Reencode Glyphs`: `glyph=HEX[,HEX...]`; `glyph=` clears the glyph's code points. A code point

@@ -211,6 +211,40 @@ fn incompatible_glyphs_block_the_export() {
     assert!(err.to_string().contains("not compatible") && err.to_string().contains('a'), "{err}");
 }
 
+/// The compatibility gate checks the glyphs the export holds after Export, Keep and Remove Glyphs.
+#[test]
+fn incompatible_glyph_gate_uses_the_exported_glyph_set() {
+    let names = |items: &[&str]| {
+        glyphcraft_model::plist::Value::Array(glyphcraft_model::plist::Array {
+            items: items.iter().map(|s| glyphcraft_model::plist::Value::String((*s).into())).collect(),
+            ..Default::default()
+        })
+    };
+    let set = |f: &mut Font, name: &str, items: &[&str]| Arc::make_mut(&mut f.info).params.0.push(Param::new(name, names(items)));
+    let refused = |f: &Font| compile_variable(f, None, &Options::default(), &VariableOptions::default()).err().map(|e| e.to_string());
+    let mut f = two_masters();
+    f.glyph_mut("o").unwrap().layers[1].shapes.push(rect(10.0));
+
+    let mut removed = f.clone();
+    set(&mut removed, "Remove Glyphs", &["o"]);
+    let v = build(&removed, None);
+    assert!(FontRef::new(&v.compiled.bytes).unwrap().charmap().map(u32::from('o')).is_none(), "o is left out");
+    assert!(incompatible_glyphs(&removed, None).unwrap().is_empty());
+
+    let mut kept = f.clone();
+    set(&mut kept, "Keep Glyphs", &["o", "a"]);
+    let err = refused(&kept).expect("a kept incompatible glyph is refused");
+    assert!(err.contains("not compatible") && err.contains('o'), "{err}");
+
+    let mut added = f;
+    added.glyph_mut("o").unwrap().export = false;
+    assert!(refused(&added).is_none(), "a glyph that does not export is not checked");
+    set(&mut added, "Export Glyphs", &["o"]);
+    let err = refused(&added).expect("a glyph Export Glyphs adds is checked");
+    assert!(err.contains("not compatible") && err.contains('o'), "{err}");
+    assert_eq!(incompatible_glyphs(&added, None).unwrap().first().map(|(g, _)| g.as_str()), Some("o"));
+}
+
 #[test]
 fn advance_deltas_past_16_bits_are_refused() {
     let mut f = two_masters();

@@ -313,6 +313,9 @@ Output names and format lists: `compile.outputNaming`, `compile.outputFormats`.
 - Colour: clip boxes and gradient geometry (`compile.colrClipBoxes`,
   `compile.colrGradientGeometry`).
 - Hinting: instructions travel as bytes (`compile.instructionBytes`).
+- Variable fonts and interpolatable masters refuse incompatible glyphs among those the export
+  holds after Export, Keep and Remove Glyphs, read at the origin master
+  (`compatibility.exportBlocked`).
 
 ### 1.11 AFDKO-compatible mode
 
