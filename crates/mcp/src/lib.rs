@@ -23,6 +23,7 @@
 
 mod backend;
 pub mod control;
+mod edit_tools;
 pub mod http;
 pub mod policy;
 mod prompts;
@@ -217,6 +218,9 @@ impl Server {
     fn tool_list(&self) -> Value {
         let mut list = tools();
         if let Some(all) = list.as_array_mut() {
+            if self.backend.has_edit() {
+                all.extend(edit_tools::list(self.policy.is_restricted()));
+            }
             if self.backend.has_app() {
                 all.extend(ui_tools::list(self.policy.is_restricted()));
             } else {
@@ -372,6 +376,9 @@ impl Server {
                         Err(e) => Err(self.refuse(format!("`list_events`: {e}"))),
                     },
                     other => {
+                        if let Some(content) = edit_tools::call(self, other, &args) {
+                            return Ok(tool_result(content));
+                        }
                         return match ui_tools::call(self, other, &args) {
                             Some(content) => Ok(tool_result(content)),
                             None => Err((INVALID_PARAMS, format!("unknown tool `{other}`"))),
@@ -604,11 +611,52 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_draws_with_the_pointer_tools_and_a_restricted_server_refuses_them() {
+        let mut s = server();
+        let (is_error, _) = tool(&mut s, "run_command", json!({"command": "glyph.newGlyph", "params": {"name": "agent", "unicodes": ["E001"]}}));
+        assert!(!is_error);
+        let (is_error, text) = tool(&mut s, "edit_tool_select", json!({"tool": "rectangle"}));
+        assert!(!is_error, "{text}");
+        let (is_error, _) = tool(&mut s, "edit_selection", json!({"glyph": "agent"}));
+        assert!(!is_error);
+        let events =
+            [("down", 100, 0), ("drag", 250, 300), ("drag", 400, 600), ("up", 400, 600)].map(|(kind, x, y)| json!({"kind": kind, "x": x, "y": y}));
+        let (is_error, text) = tool(&mut s, "edit_pointer", json!({"events": events}));
+        assert!(!is_error, "{text}");
+        let reply = serde_json::from_str::<Value>(&text).unwrap();
+        assert_eq!((&reply["busy"], &reply["errors"]), (&json!(false), &json!([])), "{reply}");
+        assert_eq!(reply["target"]["glyph"], "agent");
+        let (is_error, text) = tool(&mut s, "inspect_document", json!({}));
+        assert!(!is_error && text.contains("undo"), "{text}");
+
+        let mut restricted = Server::with_policy(Box::new(Headless::with_document()), Policy::unrestricted().read_only(true));
+        let list = ask(&mut restricted, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
+        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"edit_selection") && !names.contains(&"edit_pointer") && !names.contains(&"edit_key"), "{names:?}");
+        let (is_error, text) = tool(&mut restricted, "edit_pointer", json!({"events": []}));
+        assert!(is_error && text.contains("mouse and keyboard"), "{text}");
+    }
+
+    #[test]
     fn an_agent_can_find_and_run_commands() {
         let mut s = server();
         let list = ask(&mut s, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
         let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["list_commands", "run_command", "inspect_document", "list_events", "render"]);
+        assert_eq!(
+            names,
+            [
+                "list_commands",
+                "run_command",
+                "inspect_document",
+                "list_events",
+                "edit_tool_select",
+                "edit_tool_list",
+                "edit_pointer",
+                "edit_key",
+                "edit_selection",
+                "render"
+            ]
+        );
 
         let (is_error, text) = tool(&mut s, "list_commands", json!({"pattern": "glyph"}));
         assert!(!is_error && text.contains("glyph.newGlyph") && !text.contains("file.save"));

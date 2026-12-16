@@ -1,5 +1,6 @@
 //! Where the tools run: in this process, or in a running app.
 
+use glyphcraft_editing::ToolSession;
 use glyphcraft_engine::{Session, work};
 use serde_json::{Value, json};
 
@@ -33,6 +34,15 @@ pub trait Backend {
     fn clear_events(&mut self) -> Result<Value, String> {
         self.control("events.clear", &json!({}))
     }
+    /// Whether the pointer tools run in this process: `edit.*` methods answer [`Backend::edit`].
+    fn has_edit(&self) -> bool {
+        false
+    }
+    /// Calls one of the headless editing methods (`edit.tool.select`, `edit.tool.list`, `edit.pointer`, `edit.key`,
+    /// `edit.selection`; `docs/control-protocol.md`). A running app answers the window's `ui.*` methods instead.
+    fn edit(&mut self, method: &str, _params: &Value) -> Result<Value, String> {
+        Err(format!("`{method}` needs a headless session: use `mcp --headless`, or `pointer` and `key` with the running app"))
+    }
     /// Records a failure that was not a command run in the event log. A running app keeps its own
     /// log of what reaches it, so only the in-process session records here.
     fn record_error(&mut self, _message: &str) {}
@@ -43,14 +53,14 @@ pub const NEEDS_APP: &str =
     "needs the running app: start it with `glyphcraft --control 7985` and attach with `glyphcraft-cli mcp --connect 127.0.0.1:7985`";
 
 /// An engine session inside this process: everything except UI-only commands.
-pub struct Headless(pub Session);
+pub struct Headless(pub Session, pub ToolSession);
 
 impl Headless {
     pub fn new() -> Self {
-        Self(Session::new())
+        Self(Session::new(), ToolSession::new())
     }
     pub fn with_document() -> Self {
-        Self(Session::with_document())
+        Self(Session::with_document(), ToolSession::new())
     }
 }
 
@@ -86,6 +96,13 @@ impl Backend for Headless {
     }
     fn record_error(&mut self, message: &str) {
         self.0.record_error(message);
+    }
+    fn has_edit(&self) -> bool {
+        true
+    }
+    fn edit(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        let Headless(session, tools) = self;
+        tools.call(session, method, params).unwrap_or_else(|| Err(format!("unknown editing method `{method}`")))
     }
     fn describe(&self) -> String {
         "headless session".into()
