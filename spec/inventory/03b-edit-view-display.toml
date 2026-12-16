@@ -2459,9 +2459,9 @@ milestone = "M11"
 summary = "The reference accepts every image type its operating system can decode and names JPEG, PNG, PDF, TIFF and PSD. GlyphCraft must decide which of these it decodes itself on every platform."
 ref = "Edit View › Images › Adding Images"
 status = "handbook"
-notes = "GlyphCraft decodes PNG, JPEG and TIFF itself on every platform, the web build included, and draws the first page of a PDF (`glyphcraft-io-pdf`, row `image-pdf`). PSD and SVG references are kept and drawn as an unsupported-image marker (M11 § 7, question 3). A PDF has no pixel size: its page size in points stands in for one, so it is placed at one point to one unit and its width, height and crop work as for other images."
+notes = "GlyphCraft decodes PNG, JPEG, TIFF and PSD itself on every platform, the web build included, and draws the first page of a PDF (`glyphcraft-io-pdf`, row `image-pdf`). A PSD is drawn from its merged (flattened) image: gray, RGB and CMYK at 8 or 16 bits, stored raw or with PackBits, the first extra channel as alpha (`crates/imagery/src/psd.rs`); other PSD kinds (indexed, Lab, bitmap, 32-bit, large documents, ZIP-compressed data) show the unsupported-image marker with the reason. SVG references are kept and drawn as an unsupported-image marker (M11 § 7, question 3). A PDF has no pixel size: its page size in points stands in for one, so it is placed at one point to one unit and its width, height and crop work as for other images."
 guesses = [
-  "PSD images are kept as references and drawn as an unsupported-image marker with a message, not decoded. Settled by the owner's answer to M11 § 7 question 3.",
+  "A PSD is drawn from its merged image, not its layers, and its first channel beyond the colour channels is taken as alpha even when Photoshop meant a spot or selection channel. 16-bit samples are cut to their high byte; CMYK converts by the plain formula, without a colour profile.",
 ]
 observe = ["Image font: add a PDF and a PSD image to a glyph; note how each is drawn."]
 
