@@ -13,8 +13,12 @@
 //! - `GDEF`: the glyph and mark-attachment class definitions carry `Format="0"`; an attachment
 //!   list or ligature caret list with an empty coverage is left out.
 //! - `cmap`: mappings to `.notdef` are left out; `length` (and `nGroups` of format 12) read 0.
-//! - `CFF ` and `glyf`: the `@font` text in `FontTopDict`, then every glyph's long `@glyphs`
-//!   path (without hints with [`ViewOptions::no_hints`]) in `FontOutlines`, sorted by text.
+//! - `CFF `, `CFF2` and `glyf`: the `@font` text in `FontTopDict`, then every glyph's long
+//!   `@glyphs` path (without hints with [`ViewOptions::no_hints`]) in `FontOutlines`, sorted by
+//!   text. ttxn writes `CFF2` as ttx does, subroutines and all; here it is flattened as `CFF `
+//!   is, so a CFF2 font compares equal however it was subroutinized.
+//! - `post`: the names of `extraNames` sorted (ttxn keeps them in glyph order), so two fonts
+//!   that differ only in glyph order compare equal.
 //! - `GSUB` and `GPOS`: the layout as feature-file-like text ([`super::ttxn_otl`]).
 
 use super::{Out, ViewOptions};
@@ -29,6 +33,7 @@ const NAME: Tag = *b"name";
 const GDEF: Tag = *b"GDEF";
 const CMAP: Tag = *b"cmap";
 const DSIG: Tag = *b"DSIG";
+const POST: Tag = *b"post";
 
 /// The normalised dump of the tables `options.tables` names (every table when empty).
 pub fn dump(font: &SfntFont, options: &ViewOptions) -> Result<String> {
@@ -98,7 +103,7 @@ fn tables(font: &SfntFont, options: &ViewOptions) -> Result<Vec<(Tag, String)>> 
     for tag in tags {
         let mut out = Out::new();
         match &tag {
-            b"CFF " | b"glyf" => outlines(font, tag, options, &mut out)?,
+            b"CFF " | b"CFF2" | b"glyf" => outlines(font, tag, options, &mut out)?,
             b"GSUB" | b"GPOS" => {
                 let element = tag_to_xml(tag);
                 out.line(&format!("  <{element}>"))?;
@@ -113,6 +118,7 @@ fn tables(font: &SfntFont, options: &ViewOptions) -> Result<Vec<(Tag, String)>> 
                     NAME if options.no_version => name_lines(lines),
                     GDEF => gdef_lines(lines),
                     CMAP => cmap_lines(lines),
+                    POST => post_lines(lines),
                     _ => lines,
                 };
                 for l in lines {
@@ -173,7 +179,7 @@ fn ttx_lines(font: &SfntFont, tag: Tag) -> Result<Vec<String>> {
     Ok(lines)
 }
 
-/// The `CFF ` or `glyf` element: the `@font` text, then the sorted outline entries.
+/// The `CFF `, `CFF2` or `glyf` element: the `@font` text, then the sorted outline entries.
 fn outlines(font: &SfntFont, tag: Tag, options: &ViewOptions, out: &mut Out) -> Result<()> {
     let element = tag_to_xml(tag);
     out.line(&format!("  <{element}>"))?;
@@ -268,6 +274,30 @@ pub(super) fn gdef_lines(lines: Vec<String>) -> Vec<String> {
         out.push(line.clone());
         i += 1;
     }
+    out
+}
+
+/// The `post` element with the names of `extraNames` sorted.
+pub(super) fn post_lines(lines: Vec<String>) -> Vec<String> {
+    let mut out = Vec::with_capacity(lines.len());
+    let mut in_extra = false;
+    let mut names: Vec<String> = Vec::new();
+    for line in lines {
+        let t = line.trim_start();
+        if in_extra && t.starts_with("<psName ") {
+            names.push(line);
+            continue;
+        }
+        if in_extra && t == "</extraNames>" {
+            names.sort();
+            out.append(&mut names);
+            in_extra = false;
+        } else if t == "<extraNames>" {
+            in_extra = true;
+        }
+        out.push(line);
+    }
+    out.append(&mut names);
     out
 }
 
