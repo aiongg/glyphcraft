@@ -38,14 +38,10 @@ pub const DEFAULT_SIZE: f64 = 72.0;
 pub const DEFAULT_TEXT: &str = "hamburgefontsiv";
 /// Longest text typed into a matrix cell, in characters.
 pub const MAX_CELL_CHARS: usize = 64;
-/// Most overlay layers drawn over the text.
-pub const MAX_OVERLAY_LAYERS: usize = 8;
 /// Allowed line spacing, as a multiple of the master's line height.
 pub const LINE_SPACE_RANGE: RangeInclusive<f64> = 0.5..=4.0;
 /// Allowed tracking, in font units between neighbouring glyphs.
 pub const TRACKING_RANGE: RangeInclusive<f64> = -1_000.0..=1_000.0;
-/// The sizes of a waterfall below the window's size, in points; the window's size ends it.
-pub const WATERFALL_SIZES: [f64; 10] = [9.0, 10.0, 12.0, 14.0, 18.0, 24.0, 36.0, 48.0, 72.0, 96.0];
 /// Glyph names listed by `ui.inspect`.
 const MAX_LISTED: usize = 1_000;
 
@@ -112,10 +108,7 @@ impl LineMode {
     }
 }
 
-/// The sizes of a waterfall ending at `size`, in points, smallest first.
-pub fn waterfall_sizes(size: f64) -> Vec<f64> {
-    WATERFALL_SIZES.iter().copied().filter(|s| *s < size).chain(std::iter::once(size)).collect()
-}
+pub use glyphcraft_textlayout::space_center::{MAX_OVERLAY_LAYERS, waterfall_sizes};
 
 /// How the preview is drawn: `view.setSpaceCenterDisplay`.
 #[derive(PlainData, Clone, Debug, PartialEq)]

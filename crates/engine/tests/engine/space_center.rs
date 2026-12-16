@@ -101,3 +101,64 @@ fn matrix_entry_sets_the_right_value_and_refusals_change_nothing() {
     }
     assert_eq!(left(&mut s, "n"), before);
 }
+
+#[test]
+fn waterfall_gives_a_row_for_each_size_and_one_line() {
+    let mut s = session();
+    let r = layout(&mut s, json!({"text": "no\nn", "lineMode": "waterfall", "size": 30}));
+    assert_eq!((r["lineMode"].clone(), r["lines"].clone(), r["count"].clone()), (json!("waterfall"), json!(1), json!(3)));
+    let rows = r["rows"].as_array().unwrap();
+    let sizes: Vec<f64> = rows.iter().map(|row| row["size"].as_f64().unwrap()).collect();
+    assert_eq!(sizes, [9.0, 10.0, 12.0, 14.0, 18.0, 24.0, 30.0]);
+    assert!(rows.iter().all(|row| row["columns"] == json!([0, 3]) && row["line"] == 0));
+    // The row's length at its size: the line's length in font units scaled by size over the em.
+    let (units, points) = (rows[6]["length"].as_f64().unwrap(), rows[6]["points"].as_f64().unwrap());
+    assert!((points - units * 30.0 / 1000.0).abs() < 1e-9, "{units} {points}");
+
+    // Single is one line too, at one size; multi keeps its own line breaks.
+    let r = layout(&mut s, json!({"text": "no\nn", "lineMode": "single"}));
+    assert_eq!((r["lines"].clone(), r["rows"].as_array().unwrap().len(), r["size"].clone()), (json!(1), 1, json!(72.0)));
+    assert_eq!(layout(&mut s, json!({"text": "no\nn"}))["rows"].as_array().unwrap().len(), 2);
+    for bad in [json!({"lineMode": "grid"}), json!({"size": 3}), json!({"size": 1001}), json!({"width": 0})] {
+        let mut p = json!({"text": "n"});
+        p.as_object_mut().unwrap().extend(bad.as_object().unwrap().clone());
+        assert!(s.query("spaceCenter.layout", &p).is_err(), "{p}");
+    }
+}
+
+#[test]
+fn multi_line_text_wraps_at_the_width_after_a_space() {
+    let mut s = session();
+    let unwrapped = layout(&mut s, json!({"text": "no no"}));
+    assert_eq!(unwrapped["lines"], json!(1));
+    let advance = |i: usize| unwrapped["glyphs"][i]["advance"].as_f64().unwrap();
+    // Wide enough for "no", not for the second "no": the line breaks after the space between them.
+    let width = advance(0) + advance(1) + 1.0;
+    let r = layout(&mut s, json!({"text": "no no", "width": width}));
+    assert_eq!(r["lines"], json!(2));
+    let rows = r["rows"].as_array().unwrap();
+    assert_eq!((rows[0]["columns"].clone(), rows[1]["columns"].clone()), (json!([0, 3]), json!([3, 5])));
+    let lines: Vec<_> = r["glyphs"].as_array().unwrap().iter().map(|g| g["line"].clone()).collect();
+    assert_eq!(lines, [0, 0, 0, 1, 1].map(|l| json!(l)));
+}
+
+#[test]
+fn overlays_are_listed_for_each_glyph_that_has_the_layer() {
+    let mut s = session();
+    s.edit("alt layer", |font| {
+        let mut glyph = font.glyph_mut("n")?;
+        let mut alt = glyph.layers[0].clone();
+        alt.id = "n-alt".into();
+        alt.info.name = Some("Alt".into());
+        glyph.layers.push(alt);
+        Ok(())
+    })
+    .unwrap();
+    let r = layout(&mut s, json!({"text": "no", "overlays": ["Alt", "Alt", " Nowhere "]}));
+    assert_eq!(r["overlays"], json!(["Alt", "Nowhere"]));
+    assert_eq!(r["glyphs"][0]["overlays"], json!([{"name": "Alt", "layer": "n-alt"}]));
+    assert_eq!(r["glyphs"][1]["overlays"], json!([]), "o has no such layer");
+    assert!(layout(&mut s, json!({"text": "no"}))["glyphs"][0].get("overlays").is_none());
+    let nine: Vec<String> = (0..9).map(|i| format!("L{i}")).collect();
+    assert!(s.query("spaceCenter.layout", &json!({"text": "n", "overlays": nine})).is_err());
+}
