@@ -278,13 +278,14 @@ command's result, so an agent can read them.
 
 | Surface | Transport | Where | Today |
 |---|---|---|---|
-| CLI | process, JSON on stdout | `apps/glyphcraft-cli` | `commands`, `run`, `convert`, `info`, `mcp`. Planned set: `spec/inventory/20-cli.toml` (70 rows) |
-| Control channel | JSON lines, loopback TCP | `crates/ui/src/control/` | `engine.execute`, `engine.commands`, `document.inspect`, `ui.inspect`, `ui.menu.list`, `ui.menu.invoke`, `ui.screenshot`, `ui.render`, `control.methods`. Planned: pointer and key injection, dialogs ([`control-protocol.md`](control-protocol.md)) |
-| MCP | stdio JSON-RPC | `crates/mcp` | three tools (`list_commands`, `run_command`, `inspect_document`), headless or attached to the app. Planned: resources, prompts, completions, renders ([`mcp.md`](mcp.md)) |
+| CLI | process, JSON on stdout | `apps/glyphcraft-cli` | `commands`, `run`, `control`, `mcp`, and the font tools (`convert`, `info`, `compile`, `check`, `dump`, `tables`, `subset`, `woff`, `collection`, `autohint`, `features`, `variations` and more, one module each in `apps/glyphcraft-cli/src/sub/`). Rows: `spec/inventory/20-cli.toml`; options: [`cli-options.md`](cli-options.md) |
+| Control channel | JSON lines, loopback TCP | `crates/ui/src/control/` (window), `crates/mcp/src/control.rs` (`glyphcraft-cli control`, no window) | `engine.*`, `document.inspect`, `events.*`, `control.*`; with the window the `ui.*` methods (inspect, menus, pointer, keys, text, dialogs, elements, screenshots, renders), without one the `edit.*` tool methods ([`control-protocol.md`](control-protocol.md)) |
+| MCP | stdio or HTTP JSON-RPC | `crates/mcp` | headless or attached to the app: the tools `list_commands`, `run_command`, `inspect_document`, `list_events`, four task tools, the window tools when attached, and renders; resources with subscriptions, prompts, completion, logging, progress and cancellation, permissions and automation roots ([`mcp.md`](mcp.md)) |
 
 The request and reply shapes are the sibling apps'. The conventional control port is 7985 (theirs
 is 7979), so an agent can drive GlyphCraft and VectorCraft side by side; the app listens only when
-started with `--control PORT`.
+started with `--control PORT`. [`engine-api.md`](engine-api.md) describes the session calls a UI makes and how the
+wire surfaces map onto them.
 
 ## The UI (L6)
 
