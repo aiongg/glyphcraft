@@ -34,8 +34,6 @@ const MAX_DICT_OPERANDS: usize = 513;
 const MAX_REAL_NIBBLES: usize = 64;
 /// Stems recorded for one glyph (Type 2 allows 96).
 const MAX_GLYPH_STEMS: usize = 1_024;
-/// Drawing and hint callbacks over all glyphs of one font before the stem checks give up.
-const MAX_CHARSTRING_EVENTS: usize = 20_000_000;
 /// Alignment zones of one master that the source check compares pairwise.
 const MAX_MASTER_ZONES: usize = 256;
 /// Gasp ranges listed in the informational result.
@@ -135,7 +133,10 @@ pub(crate) fn size_impact(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) 
     let removed = if has(ctx, b"glyf") {
         truetype_hint_bytes(ctx)
     } else if has(ctx, b"CFF ") || has(ctx, b"CFF2") {
-        cff_glyphs(ctx).map(|glyphs| glyphs.iter().map(GlyphHints::encoded_size).fold(0usize, usize::saturating_add))
+        cff_glyphs(ctx).and_then(|read| match &read.stopped {
+            Some(reason) => Err(reason.clone()),
+            None => Ok(read.glyphs.iter().map(GlyphHints::encoded_size).fold(0usize, usize::saturating_add)),
+        })
     } else {
         sink.skip("the font has no TrueType or CFF outlines");
         return;
@@ -495,37 +496,48 @@ fn cff_table<'a>(ctx: &BinaryCtx<'a>) -> Option<&'a [u8]> {
     data(ctx, b"CFF ").or_else(|| data(ctx, b"CFF2"))
 }
 
-/// Every glyph's drawing and hints, at the default location of a variable font. Glyphs whose
-/// charstring cannot be run are left out.
-/// The hints of every CFF glyph, read once per font ([`BinaryCtx`] keeps them) and shared by the
-/// hinting checks.
-fn cff_glyphs<'c>(ctx: &'c BinaryCtx<'_>) -> Result<&'c [GlyphHints], String> {
-    ctx.cff_hints().as_deref().map_err(Clone::clone)
+/// The CFF glyphs the hinting checks read: every glyph whose charstring runs, at the default
+/// location of a variable font, up to the work budget.
+pub(crate) struct CffGlyphs {
+    pub glyphs: Vec<GlyphHints>,
+    /// Set when the budget ran out: the skip reason, naming where reading stopped.
+    pub stopped: Option<String>,
 }
 
-pub(crate) fn read_cff_glyphs(ctx: &BinaryCtx<'_>) -> Result<Vec<GlyphHints>, String> {
+/// The CFF glyphs, read once per font ([`BinaryCtx`] keeps them) and shared by the hinting
+/// checks.
+fn cff_glyphs<'c>(ctx: &'c BinaryCtx<'_>) -> Result<&'c CffGlyphs, String> {
+    ctx.cff_hints().as_ref().map_err(Clone::clone)
+}
+
+pub(crate) fn read_cff_glyphs(ctx: &BinaryCtx<'_>) -> Result<CffGlyphs, String> {
     let bytes = cff_table(ctx).ok_or("the font has no CFF table")?;
     let upem = ctx.font.head().ok().map(|h| i32::from(h.units_per_em()));
     let cff = CffFontRef::new(bytes, 0, upem).map_err(|e| format!("the CFF table cannot be read: {e}"))?;
     let count = cff.num_glyphs().min(u32::from(u16::MAX));
-    let mut out = Vec::with_capacity(count as usize);
+    let limit = ctx.limits.charstring_events;
+    let mut glyphs = Vec::with_capacity(count as usize);
     let mut events = 0usize;
     for gid in 0..count {
+        if events >= limit {
+            let stopped = format!(
+                "the check stopped before glyph {gid} of {count}: the charstrings before it used up the budget of {limit} drawing and hint operations"
+            );
+            return Ok(CffGlyphs { glyphs, stopped: Some(stopped) });
+        }
         let g = GlyphId::new(gid);
         let Some(fd) = cff.subfont_index(g) else { continue };
         let Ok(subfont) = cff.subfont(fd, &[]) else { continue };
         let mut sink = HintSink::default();
         let result = cff.evaluate_charstring(&subfont, g, &[], &mut sink);
-        events = events.saturating_add(sink.events);
-        if events > MAX_CHARSTRING_EVENTS {
-            return Err(format!("the charstrings issue more than {MAX_CHARSTRING_EVENTS} drawing and hint operations"));
-        }
+        // A run that fails is charged too: it did the work before failing.
+        events = events.saturating_add(sink.events).saturating_add(1);
         if result.is_err() {
             continue;
         }
-        out.push(GlyphHints { gid, marking: sink.marking, bbox: sink.bbox, h: sink.h, v: sink.v, mask_bytes: sink.mask_bytes });
+        glyphs.push(GlyphHints { gid, marking: sink.marking, bbox: sink.bbox, h: sink.h, v: sink.v, mask_bytes: sink.mask_bytes });
     }
-    Ok(out)
+    Ok(CffGlyphs { glyphs, stopped: None })
 }
 
 /// Names glyphs for findings: the source glyph, the `post` name, the CFF charset name, or the
@@ -578,7 +590,13 @@ pub(crate) fn missing_stem_hints(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut
         return;
     }
     let glyphs = match cff_glyphs(ctx) {
-        Ok(g) => g,
+        Ok(read) => {
+            // The glyphs read before the budget ran out are still checked.
+            if let Some(reason) = &read.stopped {
+                sink.skip(reason.clone());
+            }
+            &read.glyphs
+        }
         Err(reason) => {
             sink.skip(reason);
             return;
@@ -597,7 +615,13 @@ pub(crate) fn stem_hint_sanity(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
         return;
     }
     let glyphs = match cff_glyphs(ctx) {
-        Ok(g) => g,
+        Ok(read) => {
+            // The glyphs read before the budget ran out are still checked.
+            if let Some(reason) = &read.stopped {
+                sink.skip(reason.clone());
+            }
+            &read.glyphs
+        }
         Err(reason) => {
             sink.skip(reason);
             return;

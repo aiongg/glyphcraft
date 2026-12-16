@@ -10,8 +10,9 @@ use read_fonts::types::{GlyphId, Point, Tag};
 use read_fonts::{FontRef, ReadError, TableProvider};
 use skrifa::MetadataProvider;
 use skrifa::instance::{LocationRef, Size};
-use skrifa::outline::{DrawSettings, Engine, HintingInstance, HintingOptions, OutlinePen, Target};
+use skrifa::outline::{DrawSettings, Engine, HintingInstance, HintingOptions, Target};
 
+use crate::budget::{CountingPen, DrawBudget};
 use crate::export::{ValidatorFacts, known_validator_issue};
 use crate::name_records::{self, MAX_NAME_TEXT_BYTES};
 use crate::services::{ExternalTool, MAX_EXTERNAL_MESSAGES};
@@ -388,17 +389,6 @@ pub(crate) fn round_trip(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     }
 }
 
-/// A pen that discards what it is given: drawing is done for its errors only.
-struct NullPen;
-
-impl OutlinePen for NullPen {
-    fn move_to(&mut self, _: f32, _: f32) {}
-    fn line_to(&mut self, _: f32, _: f32) {}
-    fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) {}
-    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {}
-    fn close(&mut self) {}
-}
-
 /// Does the font carry hinting programs or hints that a hinted draw would run?
 fn has_hints(font: &FontRef<'_>) -> bool {
     has_table(font, b"fpgm") || has_table(font, b"prep") || is_cff(font)
@@ -406,7 +396,8 @@ fn has_hints(font: &FontRef<'_>) -> bool {
 
 /// `check.files.rasterises`: every glyph draws at the test size, unhinted and, when the font
 /// has hints, hinted with the font's own programs (not pedantic, so only errors a renderer
-/// stops on are reported).
+/// stops on are reported). Drawing is charged to the font's draw budget; once it is spent the
+/// check stops with a skip naming the glyph it stopped at.
 pub(crate) fn rasterises(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Sink) {
     let Ok(maxp) = ctx.font.maxp() else {
         sink.skip("the font's 'maxp' table cannot be read");
@@ -433,23 +424,34 @@ pub(crate) fn rasterises(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Si
     } else {
         None
     };
-    let mut pen = NullPen;
-    for gid in 0..u32::from(maxp.num_glyphs()) {
+    let mut pen = CountingPen::default();
+    let mut budget = DrawBudget::new(ctx.limits.draw_work);
+    let total = u32::from(maxp.num_glyphs());
+    for gid in 0..total {
+        if budget.spent() {
+            sink.skip(budget.stopped(gid, total));
+            break;
+        }
         let name = ctx.source.and_then(|m| m.glyph(gid)).unwrap_or_default().to_string();
         let place = Location { glyph: name, ..Location::default() };
         let Some(glyph) = outlines.get(GlyphId::new(gid)) else {
+            budget.charge::<()>(0, &Ok(()));
             let message = format!("Glyph {gid} has no outline that can be read.");
             sink.push(Hit::new("no-outline", message).data("glyphId", f64::from(gid)).place(place));
             continue;
         };
-        if let Err(e) = glyph.draw(DrawSettings::unhinted(size, location), &mut pen) {
+        let unhinted = glyph.draw(DrawSettings::unhinted(size, location), &mut pen);
+        budget.charge(pen.take(), &unhinted);
+        if let Err(e) = unhinted {
             let message = format!("Glyph {gid} cannot be drawn at {} pixels per em: {e}.", num(ppem));
             sink.push(Hit::new("draw-failed", message).data("glyphId", f64::from(gid)).data("ppem", ppem).place(place));
-        } else if let Some(instance) = &hinting
-            && let Err(e) = glyph.draw(DrawSettings::hinted(instance, false), &mut pen)
-        {
-            let message = format!("Glyph {gid} cannot be drawn hinted at {} pixels per em: {e}.", num(ppem));
-            sink.push(Hit::new("hinted-draw-failed", message).data("glyphId", f64::from(gid)).data("ppem", ppem).place(place));
+        } else if let Some(instance) = &hinting {
+            let hinted = glyph.draw(DrawSettings::hinted(instance, false), &mut pen);
+            budget.charge(pen.take(), &hinted);
+            if let Err(e) = hinted {
+                let message = format!("Glyph {gid} cannot be drawn hinted at {} pixels per em: {e}.", num(ppem));
+                sink.push(Hit::new("hinted-draw-failed", message).data("glyphId", f64::from(gid)).data("ppem", ppem).place(place));
+            }
         }
     }
 }

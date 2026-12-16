@@ -524,3 +524,22 @@ fn hinting_registry_matches_the_specification() {
         }
     }
 }
+
+#[test]
+fn cff_reading_stops_at_its_budget_and_keeps_what_it_read() {
+    let mut glyphs = vec![charstring(&[(&[], 14)])];
+    glyphs.extend(std::iter::repeat_with(|| rect_glyph(&[])).take(3));
+    let font = otf((0, 700), &glyphs, blues(&[6], &[-12, 0, 700, 712]));
+    let services = NoServices;
+    let mut ctx = BinaryCtx::new("f0", &font, 0, &services).unwrap();
+    ctx.limits.charstring_events = 2;
+    let checks = select(None, &["check.hinting.missingStemHints", "check.hinting.sizeImpact"], &[]);
+    let r = audit_binary(&ctx, &checks, &Config::default());
+    // The .notdef and the first rectangle are read; the budget runs out before glyph 2.
+    assert_eq!(codes(&r, "check.hinting.missingStemHints"), ["missing-hints"], "{:#?}", r.findings);
+    assert!(codes(&r, "check.hinting.sizeImpact").is_empty(), "a partial size is not reported");
+    for check in ["check.hinting.missingStemHints", "check.hinting.sizeImpact"] {
+        let skip = r.skipped.iter().find(|s| s.check == check).unwrap_or_else(|| panic!("{check} not stopped: {r:#?}"));
+        assert!(skip.reason.contains("stopped before glyph 2 of 4"), "{}", skip.reason);
+    }
+}

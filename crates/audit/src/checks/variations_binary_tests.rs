@@ -682,3 +682,16 @@ fn hostile_variation_tables_do_not_panic() {
         }
     }
 }
+
+#[test]
+fn static_instantiation_stops_at_its_draw_budget() {
+    let bytes = Spec::clean().build();
+    let services = NoServices;
+    let mut ctx = BinaryCtx::new("f0", &bytes, 0, &services).unwrap();
+    ctx.limits.draw_work = 1;
+    let check = find("check.variations.staticInstantiation").unwrap();
+    let r = audit_binary(&ctx, &[check], &Config::default());
+    assert!(r.findings.is_empty(), "{:?}", r.findings);
+    assert_eq!(r.skipped.len(), 1, "{r:?}");
+    assert!(r.skipped[0].reason.contains("stopped before glyph 1 of 2"), "{}", r.skipped[0].reason);
+}

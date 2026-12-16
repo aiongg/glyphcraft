@@ -8,9 +8,10 @@ use glyphcraft_model::Glyph;
 use read_fonts::FontRef;
 
 use crate::AuditContext;
+use crate::budget::WorkLimits;
 use crate::checks::compat::Compared;
 use crate::checks::family::Faces;
-use crate::checks::hinting::{GlyphHints, read_cff_glyphs};
+use crate::checks::hinting::{CffGlyphs, read_cff_glyphs};
 use crate::profile::ProjectValue;
 use crate::services::AuditServices;
 
@@ -129,7 +130,9 @@ pub struct BinaryCtx<'a> {
     pub values: Option<&'a BTreeMap<String, ProjectValue>>,
     pub services: &'a dyn AuditServices,
     /// The CFF glyphs' hints, read by the first hinting check that needs them.
-    cff_hints: OnceCell<Result<Vec<GlyphHints>, String>>,
+    cff_hints: OnceCell<Result<CffGlyphs, String>>,
+    /// The work budgets of the checks that go over every glyph.
+    pub(crate) limits: WorkLimits,
 }
 
 impl<'a> BinaryCtx<'a> {
@@ -137,10 +140,10 @@ impl<'a> BinaryCtx<'a> {
     /// directory.
     pub fn new(id: &'a str, bytes: &'a [u8], face: u32, services: &'a dyn AuditServices) -> Result<Self, String> {
         let font = FontRef::from_index(bytes, face).map_err(|e| format!("cannot read the font: {e}"))?;
-        Ok(Self { id, bytes, font, source: None, file: None, values: None, services, cff_hints: OnceCell::new() })
+        Ok(Self { id, bytes, font, source: None, file: None, values: None, services, cff_hints: OnceCell::new(), limits: WorkLimits::default() })
     }
 
-    pub(crate) fn cff_hints(&self) -> &Result<Vec<GlyphHints>, String> {
+    pub(crate) fn cff_hints(&self) -> &Result<CffGlyphs, String> {
         self.cff_hints.get_or_init(|| read_cff_glyphs(self))
     }
 
