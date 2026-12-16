@@ -295,3 +295,25 @@ fn designspace_instance_names_in_other_languages_are_exported() {
     assert!(names.iter().any(|r| r.0 == 3 && r.1 == 0x411 && r.2 == 1 && r.3 == "\u{30c7}\u{30e5}\u{30aa}"), "{names:?}");
     assert!(names.iter().any(|r| r.0 == 3 && r.1 == 0x407 && r.2 == 2 && r.3 == "Fett"), "{names:?}");
 }
+
+/// An entry exported with the TrueType autohinter's Detailed info gives the version string the compiled font has,
+/// with the autohinter's suffix; an entry without autohinting keeps it as it was.
+#[test]
+fn the_version_string_ends_with_the_autohinters_detailed_info() {
+    use glyphcraft_engine::model::plist::Value as PlistValue;
+    let mut font = family();
+    let mut instances = (*font.instances).clone();
+    instances[0].params.set("Autohint", PlistValue::Bool(true));
+    instances[0].params.set("TTFAutohint options", PlistValue::String("--detailed-info".into()));
+    font.instances = Arc::new(instances);
+    let out = names_of(&font, "Slice", &json!({})).unwrap();
+    let entries = out["instances"].as_array().unwrap();
+    let version =
+        |entry: &Value| -> String { entry["names"].as_array().unwrap().iter().find(|r| r["id"] == 5).unwrap()["text"].as_str().unwrap().to_string() };
+    let hinted = version(&entries[0]);
+    assert!(hinted.contains("; GlyphCraft TrueType autohinter (") && hinted.ends_with(')'), "{hinted}");
+    assert_same(&font, &entries[0], 0, "Regular, autohinted");
+    let plain = version(&entries[1]);
+    assert!(!plain.contains("autohinter"), "{plain}");
+    assert_same(&font, &entries[1], 1, "Medium");
+}
