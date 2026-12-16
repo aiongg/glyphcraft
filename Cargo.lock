@@ -3136,6 +3136,7 @@ dependencies = [
  "glyphcraft-testkit",
  "glyphcraft-textlayout",
  "log",
+ "miniz_oxide 0.8.9",
  "regex",
  "serde",
  "serde_json",
@@ -3414,6 +3415,7 @@ dependencies = [
 name = "glyphcraft-render"
 version = "0.0.1"
 dependencies = [
+ "base64 0.22.1",
  "glyphcraft-color",
  "glyphcraft-container",
  "glyphcraft-geom",

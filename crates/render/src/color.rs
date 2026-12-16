@@ -121,6 +121,7 @@ pub const MAX_BLUR_SIGMA: f64 = 256.0;
 pub const MAX_MORPHOLOGY_RADIUS: f64 = 256.0;
 
 pub mod artwork;
+pub mod artwork_svg;
 mod filter;
 
 /// The tables a colour glyph is drawn from.

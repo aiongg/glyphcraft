@@ -565,7 +565,7 @@ fn extend(t: f64, mode: Extend) -> f64 {
     }
 }
 
-fn sample(stops: &Stops, t: f64) -> [f32; 4] {
+pub(super) fn sample(stops: &Stops, t: f64) -> [f32; 4] {
     let t = if t.is_finite() { extend(t, stops.extend) } else { 0.0 };
     let (Some(first), Some(last)) = (stops.at.first(), stops.at.last()) else { return [0.0; 4] };
     if t <= first.0 {
