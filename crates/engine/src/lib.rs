@@ -842,6 +842,12 @@ impl Session {
         self.events.after(since)
     }
 
+    /// [`Session::events`] narrowed by `query`: the kinds and document it names, at most its `limit` entries.
+    pub fn events_filtered(&mut self, query: &events::ListQuery) -> events::EventPage {
+        self.events.observe(&self.docs);
+        self.events.after_filtered(query)
+    }
+
     /// Empties the event log and returns how many entries it held; sequence numbers keep counting.
     pub fn clear_events(&mut self) -> usize {
         self.events.clear()
