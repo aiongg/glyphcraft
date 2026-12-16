@@ -148,6 +148,11 @@ fn tools() -> Value {
             "name": "inspect_document",
             "description": "Summarise the open fonts: title, file path, unsaved changes, revision number (it grows with every change), family name, glyph count, masters, and the undo and redo steps.",
             "inputSchema": {"type": "object", "properties": {}}
+        },
+        {
+            "name": "list_events",
+            "description": "List what happened since a point: commands run (id, ok, the active document's revision after it, error), documents opened, saved and closed, and other failures, oldest first, from a ring of the last 1,000. Pass the reply's last as since next time; dropped: true says some events after since already left the ring.",
+            "inputSchema": {"type": "object", "properties": {"since": {"type": "integer", "minimum": 0, "description": "Only events with a larger sequence number (default 0: all the ring holds)."}}}
         }
     ])
 }
@@ -358,9 +363,13 @@ impl Server {
                     "list_commands" => self.list_commands(args.get("pattern").and_then(Value::as_str)),
                     "run_command" => match args.get("command").and_then(Value::as_str) {
                         Some(command) => self.run_command(command, args.get("params").unwrap_or(&Value::Null)),
-                        None => Err("`command` (a command id) is required".to_string()),
+                        None => Err(self.refuse("`run_command`: `command` (a command id) is required".to_string())),
                     },
                     "inspect_document" => resources::Reader::document(self),
+                    "list_events" => match glyphcraft_engine::events::since_param(&args) {
+                        Ok(since) => self.backend.events(since),
+                        Err(e) => Err(self.refuse(format!("`list_events`: {e}"))),
+                    },
                     other => {
                         return match ui_tools::call(self, other, &args) {
                             Some(content) => Ok(tool_result(content)),
@@ -491,9 +500,16 @@ impl Server {
         Ok(())
     }
 
+    /// Records `message`, a failure that was not a command run, in the event log, and returns it.
+    fn refuse(&mut self, message: String) -> String {
+        self.backend.record_error(&message);
+        message
+    }
+
     fn run_command(&mut self, id: &str, params: &Value) -> Result<Value, String> {
         if let Err(reason) = self.check_command(id, params, 0) {
             self.log(LogLevel::Warning, json!({"command": id, "refused": reason}));
+            self.backend.record_error(&format!("`{id}` refused: {reason}"));
             return Err(reason);
         }
         let result = self.backend.execute(id, params);
@@ -591,7 +607,7 @@ mod tests {
         let mut s = server();
         let list = ask(&mut s, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
         let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["list_commands", "run_command", "inspect_document", "render"]);
+        assert_eq!(names, ["list_commands", "run_command", "inspect_document", "list_events", "render"]);
 
         let (is_error, text) = tool(&mut s, "list_commands", json!({"pattern": "glyph"}));
         assert!(!is_error && text.contains("glyph.newGlyph") && !text.contains("file.save"));
@@ -656,6 +672,31 @@ mod tests {
         let lines = served(&mut s, input);
         assert_eq!(lines.len(), 3);
         assert_eq!((lines[0]["id"].as_i64(), lines[1]["error"]["code"].as_i64(), lines[2]["id"].as_i64()), (Some(1), Some(PARSE_ERROR), Some(2)));
+    }
+
+    #[test]
+    fn list_events_reports_commands_and_refusals_after_since() {
+        let mut s = restricted(Policy::unrestricted().deny("glyph.remove*").unwrap());
+        let (is_error, _) = tool(&mut s, "run_command", json!({"command": "glyph.newGlyph", "params": {"name": "ev"}}));
+        assert!(!is_error);
+        tool(&mut s, "list_commands", json!({}));
+        let (is_error, _) = tool(&mut s, "run_command", json!({"command": "glyph.removeGlyph", "params": {"name": "ev"}}));
+        assert!(is_error);
+        let (is_error, text) = tool(&mut s, "list_events", json!({}));
+        assert!(!is_error, "{text}");
+        let page: Value = serde_json::from_str(&text).unwrap();
+        let events = page["events"].as_array().unwrap();
+        assert_eq!(events.len(), 2, "the query is left out: {events:?}");
+        assert_eq!(
+            (events[0]["kind"].as_str(), events[0]["command"].as_str(), events[0]["ok"].as_bool()),
+            (Some("command"), Some("glyph.newGlyph"), Some(true))
+        );
+        assert_eq!(events[1]["kind"], "error");
+        assert!(events[1]["message"].as_str().unwrap().contains("glyph.removeGlyph"), "{}", events[1]);
+        let (_, text) = tool(&mut s, "list_events", json!({"since": page["last"]}));
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["events"], json!([]));
+        let (is_error, text) = tool(&mut s, "list_events", json!({"since": "x"}));
+        assert!(is_error && text.contains("since"), "{text}");
     }
 
     fn restricted(policy: Policy) -> Server {

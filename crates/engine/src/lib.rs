@@ -26,6 +26,7 @@
 pub mod assets;
 pub mod cmd;
 pub mod color_drawing;
+pub mod events;
 pub(crate) mod export_steps;
 pub mod extension_index;
 pub mod extensions;
@@ -355,6 +356,8 @@ pub struct Session {
     sharing: cmd::sharing::SharingState,
     /// The window's commands that can have a keyboard shortcut ([`shortcuts`]).
     window_commands: Vec<shortcuts::WindowCommand>,
+    /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
+    events: events::EventLog,
     /// Creating a session installs the command tables.
     _tables: TablesInstalled,
 }
@@ -775,11 +778,48 @@ impl Session {
 
     /// Runs the command `id`. See the crate docs for what every command guarantees. While an
     /// interaction runs, only queries run; editing commands wait for its commit or cancel.
+    /// A top-level command that is not a read-only query goes into the event log ([`Session::events`]), with
+    /// the documents it opened, saved or closed.
     pub fn execute(&mut self, id: &str, params: &Value) -> Result<Value> {
-        if self.depth == 0 && self.interaction.is_some() && cmd::registry::find(id).is_some_and(|c| c.journal) {
-            return Err(EngineError::Disabled(id.to_string(), "an interaction is running: commit or cancel it first".into()));
+        let spec = cmd::registry::find(id);
+        let logged = self.depth == 0 && !spec.is_some_and(|c| !c.journal);
+        if logged {
+            self.events.observe(&self.docs);
         }
-        self.run_command(id, params, true, |_| Ok(()))
+        let result = if self.depth == 0 && self.interaction.is_some() && spec.is_some_and(|c| c.journal) {
+            Err(EngineError::Disabled(id.to_string(), "an interaction is running: commit or cancel it first".into()))
+        } else {
+            self.run_command(id, params, true, |_| Ok(()))
+        };
+        if logged {
+            self.log_command(id, result.as_ref().map(drop).map_err(ToString::to_string));
+        }
+        result
+    }
+
+    /// Records a command run in the event log, then the documents it opened, saved or closed.
+    fn log_command(&mut self, id: &str, result: std::result::Result<(), String>) {
+        let revision = self.active().map(|d| d.revision);
+        self.events.command(id, result, revision);
+        self.events.observe(&self.docs);
+    }
+
+    /// The event log's entries after sequence number `since` (0: all it holds), oldest first, after recording
+    /// the documents opened, saved or closed since it last looked: `events.list` on the control channel and MCP.
+    pub fn events(&mut self, since: u64) -> events::EventPage {
+        self.events.observe(&self.docs);
+        self.events.after(since)
+    }
+
+    /// Empties the event log and returns how many entries it held; sequence numbers keep counting.
+    pub fn clear_events(&mut self) -> usize {
+        self.events.clear()
+    }
+
+    /// Records a failure that was not a command run (a tool's input, a request the host refused) in the event
+    /// log. The text is cut at [`events::MAX_EVENT_TEXT`] bytes.
+    pub fn record_error(&mut self, message: &str) {
+        self.events.error(message);
     }
 
     /// Runs the query `id` without writing it to the command log, for views that read engine
@@ -976,7 +1016,20 @@ impl Session {
     /// Ends the interaction, keeping the last preview as one undo step labelled with the
     /// interaction's label, and journals the last previewed command. Returns whether the font
     /// changed (an interaction that changed nothing leaves no undo step and no journal entry).
+    ///
+    /// A commit that changed the font, or failed, goes into the event log as its last previewed command.
     pub fn commit(&mut self) -> Result<bool> {
+        let last = self.interaction.as_ref().and_then(|it| it.last.as_ref()).map(|(id, _)| id.clone());
+        let result = self.commit_interaction();
+        if let Some(id) = last
+            && !matches!(result, Ok(false))
+        {
+            self.log_command(&id, result.as_ref().map(drop).map_err(ToString::to_string));
+        }
+        result
+    }
+
+    fn commit_interaction(&mut self) -> Result<bool> {
         let it = self.interaction.take().ok_or_else(|| EngineError::Interaction("no interaction is running".into()))?;
         let Some(i) = self.position_of(it.doc) else { return Ok(false) };
         let stamp = self.stamp();

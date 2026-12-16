@@ -24,6 +24,14 @@ pub trait Backend {
     fn control(&mut self, method: &str, _params: &Value) -> Result<Value, String> {
         Err(format!("`{method}` {NEEDS_APP}"))
     }
+    /// The event log's entries after sequence number `since` (`docs/control-protocol.md` § Events):
+    /// `{events, last, dropped}`. A running app answers its `events.list` method.
+    fn events(&mut self, since: u64) -> Result<Value, String> {
+        self.control("events.list", &json!({"since": since}))
+    }
+    /// Records a failure that was not a command run in the event log. A running app keeps its own
+    /// log of what reaches it, so only the in-process session records here.
+    fn record_error(&mut self, _message: &str) {}
 }
 
 /// Why a window tool fails without the app; it follows the tool's or method's name.
@@ -65,6 +73,12 @@ impl Backend for Headless {
     }
     fn inspect(&mut self) -> Result<Value, String> {
         Ok(self.0.inspect())
+    }
+    fn events(&mut self, since: u64) -> Result<Value, String> {
+        Ok(self.0.events(since).to_json())
+    }
+    fn record_error(&mut self, message: &str) {
+        self.0.record_error(message);
     }
     fn describe(&self) -> String {
         "headless session".into()

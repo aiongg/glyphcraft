@@ -88,6 +88,7 @@ pub(crate) fn call(server: &mut Server, name: &str, args: &Value) -> Option<Resu
         }
         Err(Failure::Refused(reason)) => {
             server.log(LogLevel::Warning, json!({"tool": name, "refused": reason}));
+            server.backend.record_error(&format!("`{name}` refused: {reason}"));
             Err(reason)
         }
         Err(Failure::Failed(error)) => {
@@ -424,11 +425,11 @@ mod tests {
     #[test]
     fn the_tool_list_depends_on_the_mode() {
         let mut headless = Server::new(Box::new(Headless::with_document()));
-        assert_eq!(names(&mut headless), ["list_commands", "run_command", "inspect_document", "render"]);
+        assert_eq!(names(&mut headless), ["list_commands", "run_command", "inspect_document", "list_events", "render"]);
 
         let (mut s, _) = attached(Policy::unrestricted(), None);
         let all = names(&mut s);
-        assert_eq!(all.len(), 3 + TOOLS.len());
+        assert_eq!(all.len(), 4 + TOOLS.len());
         assert!(
             ["screenshot", "render", "elements", "pointer", "click", "set", "key", "text", "menu", "dialog_confirm"]
                 .iter()

@@ -539,6 +539,11 @@ and a `kind`:
 | `dialog` | `action` (`opened`, `closed`), `dialog` | a form dialog opened or closed |
 | `error` | `message` | a failure that was not a command run: a tool's input, a view change, a file chooser's answer |
 
+The engine session keeps the same ring for headless hosts (`Session::events`, `Session::clear_events`,
+`Session::record_error` in `crates/engine/src/events.rs`), fed by every top-level command that is not a read-only
+query, an interaction's commit, and the documents found opened, saved or closed before and after each of them and
+when the ring is read; `dialog` events stay the window's. MCP's `list_events` tool reads it headless.
+
 Pass the reply's `last` as `since` next time to read only newer events. `dropped: true` says that events after
 `since` have already left the ring. Error texts are cut at 2,000 bytes.
 
