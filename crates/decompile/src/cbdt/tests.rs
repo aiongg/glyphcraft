@@ -7,8 +7,8 @@ use glyphcraft_color::{AssetStore, MemoryAssets};
 use glyphcraft_compile::{AssetsRef, Options, compile_ttf};
 use glyphcraft_imagery::{Rgba8, to_png};
 use glyphcraft_model::{Font, Image, Layer, Path, Shape, Transform};
+use skrifa::raw::FontRef;
 use skrifa::raw::types::Tag;
-use skrifa::raw::{FontRef, TableProvider};
 
 fn png(width: u32, height: u32, value: u8) -> Vec<u8> {
     to_png(&Rgba8 { width, height, pixels: vec![value; (width * height * 4) as usize] }).unwrap()
