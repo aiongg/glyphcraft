@@ -781,7 +781,7 @@ fn spot_listings_print_as_spot_does() {
     );
     let missing = super::view(&f, &ViewOptions { view: "features".into(), tables: vec![*b"GSUB"], ..o() });
     assert!(matches!(missing, Err(TablesError::MissingTable(_))), "{missing:?}");
-    let unknown = super::view(&f, &ViewOptions { view: "pairs".into(), tables: vec![*b"GPOS"], ..o() });
+    let unknown = super::view(&f, &ViewOptions { view: "pairs".into(), tables: vec![*b"GSUB"], ..o() });
     assert!(matches!(unknown, Err(TablesError::NotBuilt(_))), "{unknown:?}");
 }
 

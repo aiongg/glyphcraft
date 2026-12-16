@@ -21,7 +21,9 @@ bare CFF file, to run `tx -dcf` on it.
 
 Expected differences: fonts whose glyphs have no names in `post` or CFF (spot prints glyph
 indices, GlyphCraft the names fontTools makes up); `kern` format 0 subtables with a sentinel
-pair (spot prints it); spot warnings, which go to standard output in some listings.
+pair (spot prints it); spot warnings, which go to standard output in some listings; listings
+spot crashes on before it flushes its output (some `kern` and `BASE` tables), which print
+nothing from spot unless its standard output is unbuffered (`stdbuf -o0`).
 """
 
 import subprocess
@@ -45,7 +47,13 @@ SPOT = [
     ("GPOS", "features", "5", []),
     ("glyf", "points", "5", []),
     ("VORG", "names", "4", []),
+    ("kern", "headers", "2", []),
+    ("kern", "indices", "3", []),
+    ("kern", "names", "4", []),
     ("kern", "pairs", "5", []),
+    ("BASE", "list", "4", []),
+    ("BASE", "friendly", "5", []),
+    ("GPOS", "pairs", "6", []),
 ]
 
 # (tx options, glyphcraft-cli options)

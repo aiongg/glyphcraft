@@ -22,8 +22,9 @@ const USAGE: &str = "\
       -t GDEF=normalized (flat rules), -t @font (the font program's dictionaries), -t @glyphs (one
       record per glyph; --glyph-detail medium or long adds the path with its hints).
       Table listings: -t cmap=hex-gid|dec-gid|hex-name|dec-name|summary, -t hmtx=advances|advances-lsb,
-      -t name=raw|lines|described, -t GSUB=features, -t GPOS=features, -t glyf=points,
-      -t VORG=names, -t kern=pairs; -t CFF=literal lists the CFF structures as stored;
+      -t name=raw|lines|described, -t GSUB=features, -t GPOS=features|pairs, -t glyf=points,
+      -t VORG=names, -t kern=headers|indices|names|pairs, -t BASE=list|friendly;
+      -t CFF=literal lists the CFF structures as stored;
       -t avar=designspace writes the axes and their maps as a designspace snippet.
       @glyphs takes --fd and --exclude-fd (font dicts of a CID-keyed font), --flatten-seac (draw
       accented glyphs out) and --goadb FILE with --names source|final (the names shown).

@@ -11,7 +11,9 @@
 //! | GSUB, GPOS | `features` | 5 |
 //! | glyf | `points` | 5 |
 //! | VORG | `names` | 4 |
-//! | kern | `pairs` | 5 |
+//! | kern | `headers`, `indices`, `names`, `pairs` | 2, 3, 4, 5 ([`super::spot_kern`]) |
+//! | BASE | `list`, `friendly` | 4, 5 ([`super::spot_base`]) |
+//! | GPOS | `pairs` | 6 ([`super::spot_gpos`]) |
 //!
 //! Glyph names are those of [`crate::ttx::glyph_order`] without spot's `@index` suffix (spot
 //! `-ngid`); a CID-keyed font names its glyphs `\CID`, as spot does. Where spot reads past the
@@ -44,7 +46,13 @@ pub(crate) fn listing(font: &SfntFont, tag: Tag, view: &str, options: &ViewOptio
         (b"GSUB" | b"GPOS", "features") => 5,
         (b"glyf", "points") => 5,
         (b"VORG", "names") => 4,
+        (b"kern", "headers") => 2,
+        (b"kern", "indices") => 3,
+        (b"kern", "names") => 4,
         (b"kern", "pairs") => 5,
+        (b"BASE", "list") => 4,
+        (b"BASE", "friendly") => 5,
+        (b"GPOS", "pairs") => 6,
         _ => return Ok(None),
     };
     let data = font.get(tag).ok_or_else(|| TablesError::MissingTable(crate::sfnt::tag_str(tag)))?;
@@ -55,45 +63,47 @@ pub(crate) fn listing(font: &SfntFont, tag: Tag, view: &str, options: &ViewOptio
         b"cmap" => cmap_mappings(data, &Names::new(font), level, options.cmap_subtable, &mut out)?,
         b"hmtx" => hmtx(font, data, level + u8::from(options.units_1000), &Names::new(font), &mut out)?,
         b"name" => name(data, level, offset, &mut out)?,
+        b"GPOS" if level == 6 => super::spot_gpos::kern_pairs(data, &Names::new(font), &mut out)?,
         b"GSUB" | b"GPOS" => features(data, tag, &mut out)?,
         b"glyf" => points(font, &options.glyphs, &Names::new(font), &mut out)?,
         b"VORG" => vorg(data, offset, &Names::new(font), &mut out)?,
-        _ => kern_pairs(data, &Names::new(font), &mut out)?,
+        b"kern" => super::spot_kern::kern(data, level, offset, &Names::new(font), &mut out)?,
+        _ => super::spot_base::base(data, level, offset, &mut out)?,
     }
     Ok(Some(out.text))
 }
 
 // ── Reading ──────────────────────────────────────────────────────────────────────────────────────
 
-fn cut(what: &str) -> TablesError {
+pub(super) fn cut(what: &str) -> TablesError {
     TablesError::invalid(format!("the '{what}' table is cut short"))
 }
 
-fn u8_at(d: &[u8], at: usize, what: &str) -> Result<u8> {
+pub(super) fn u8_at(d: &[u8], at: usize, what: &str) -> Result<u8> {
     d.get(at).copied().ok_or_else(|| cut(what))
 }
 
-fn u16_at(d: &[u8], at: usize, what: &str) -> Result<u16> {
+pub(super) fn u16_at(d: &[u8], at: usize, what: &str) -> Result<u16> {
     let b = d.get(at..at.saturating_add(2)).ok_or_else(|| cut(what))?;
     Ok(u16::from_be_bytes([b.first().copied().unwrap_or(0), b.get(1).copied().unwrap_or(0)]))
 }
 
-fn u32_at(d: &[u8], at: usize, what: &str) -> Result<u32> {
+pub(super) fn u32_at(d: &[u8], at: usize, what: &str) -> Result<u32> {
     let hi = u16_at(d, at, what)?;
     let lo = u16_at(d, at.saturating_add(2), what)?;
     Ok((u32::from(hi) << 16) | u32::from(lo))
 }
 
-fn tag_at(d: &[u8], at: usize, what: &str) -> Result<String> {
+pub(super) fn tag_at(d: &[u8], at: usize, what: &str) -> Result<String> {
     let b = d.get(at..at.saturating_add(4)).ok_or_else(|| cut(what))?;
     Ok(b.iter().map(|c| char::from(*c)).collect())
 }
 
 /// Glyph names as spot prints them.
-struct Names(Vec<String>);
+pub(super) struct Names(pub(super) Vec<String>);
 
 impl Names {
-    fn new(font: &SfntFont) -> Self {
+    pub(super) fn new(font: &SfntFont) -> Self {
         let mut names = crate::ttx::glyph_order(font).unwrap_or_default();
         if font.get(*b"CFF ").is_some_and(super::cff_literal::is_cid) {
             for n in &mut names {
@@ -107,7 +117,7 @@ impl Names {
 
     /// spot's name of a glyph id: `undefined` for 0xFFFF, the name of glyph 0 for an id past
     /// the glyphs, the index when the font names no glyphs.
-    fn get(&self, gid: u32) -> String {
+    pub(super) fn get(&self, gid: u32) -> String {
         if gid == 0xFFFF {
             return "undefined".into();
         }
@@ -116,7 +126,7 @@ impl Names {
     }
 }
 
-fn header(tag: &str, offset: u32) -> String {
+pub(super) fn header(tag: &str, offset: u32) -> String {
     format!("### [{tag}] ({offset:08x})")
 }
 
@@ -580,39 +590,4 @@ fn vorg(d: &[u8], offset: u32, names: &Names, out: &mut Out) -> Result<()> {
         out.line(&format!("{} @{gid} = {y} ", names.get(u32::from(gid))))?;
     }
     out.line("")
-}
-
-// ── kern ─────────────────────────────────────────────────────────────────────────────────────────
-
-/// `kern=5`: the pairs of each format 0 subtable, Microsoft or Apple. Subtables of other
-/// formats print nothing.
-fn kern_pairs(d: &[u8], names: &Names, out: &mut Out) -> Result<()> {
-    let microsoft = u16_at(d, 0, "kern")? == 0;
-    let (count, mut at) = if microsoft { (u32::from(u16_at(d, 2, "kern")?), 4usize) } else { (u32_at(d, 4, "kern")?, 8usize) };
-    for _ in 0..count {
-        if at >= d.len() {
-            return Err(cut("kern"));
-        }
-        let (length, format, body) = if microsoft {
-            (usize::from(u16_at(d, at + 2, "kern")?), u16_at(d, at + 4, "kern")? >> 8, at + 6)
-        } else {
-            (u32_at(d, at, "kern")? as usize, u16_at(d, at + 4, "kern")? & 0xFF, at + 8)
-        };
-        if format == 0 {
-            out.line("--- format 0 [left right value]")?;
-            let pairs = usize::from(u16_at(d, body, "kern")?);
-            for k in 0..pairs {
-                let p = body + 8 + 6 * k;
-                let left = u32::from(u16_at(d, p, "kern")?);
-                let right = u32::from(u16_at(d, p + 2, "kern")?);
-                let value = u16_at(d, p + 4, "kern")? as i16;
-                out.line(&format!("{} {} {value}", names.get(left), names.get(right)))?;
-            }
-        }
-        if length == 0 {
-            break;
-        }
-        at = at.saturating_add(length);
-    }
-    Ok(())
 }

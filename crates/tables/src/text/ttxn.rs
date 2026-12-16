@@ -32,6 +32,57 @@ const DSIG: Tag = *b"DSIG";
 
 /// The normalised dump of the tables `options.tables` names (every table when empty).
 pub fn dump(font: &SfntFont, options: &ViewOptions) -> Result<String> {
+    let mut out = Out::new();
+    out.line(r#"<?xml version="1.0" encoding="UTF-8"?>"#)?;
+    out.line(&format!(r#"<ttFont sfntVersion="{}" ttLibVersion="{TTX_VERSION}">"#, sfnt_version(font)))?;
+    out.line("")?;
+    for (_, body) in tables(font, options)? {
+        out.push(&body)?;
+    }
+    out.line("</ttFont>")?;
+    Ok(out.text)
+}
+
+/// The normalised dump split as `ttxn -s` splits it: the main file `{stem}{ext}`, which names one
+/// file per table, then one file per table, `{stem}.{identifier}{ext}`
+/// ([`crate::ttx::tag_to_identifier`]). Each item is a file name and its text.
+pub fn dump_split(font: &SfntFont, options: &ViewOptions, stem: &str, ext: &str) -> Result<Vec<(String, String)>> {
+    let mut main = Out::new();
+    main.line(r#"<?xml version="1.0" encoding="UTF-8"?>"#)?;
+    main.line(&format!(r#"<ttFont sfntVersion="{}" ttLibVersion="{TTX_VERSION}">"#, sfnt_version(font)))?;
+    let mut files = Vec::new();
+    let mut total = 0usize;
+    for (tag, body) in tables(font, options)? {
+        let name = format!("{stem}.{}{ext}", crate::ttx::tag_to_identifier(tag));
+        main.line(&format!(r#"  <{} src="{}"/>"#, tag_to_xml(tag), crate::ttx::escape_attr(&name)))?;
+        let mut part = Out::new();
+        part.line(r#"<?xml version="1.0" encoding="UTF-8"?>"#)?;
+        part.line(&format!(r#"<ttFont ttLibVersion="{TTX_VERSION}">"#))?;
+        part.line("")?;
+        part.push(&body)?;
+        part.line("</ttFont>")?;
+        total = total.saturating_add(part.text.len());
+        if total > super::MAX_TEXT_OUTPUT {
+            return Err(crate::TablesError::TooLarge { what: "the normalised dump", limit: super::MAX_TEXT_OUTPUT });
+        }
+        files.push((name, part.text));
+    }
+    main.line("</ttFont>")?;
+    let mut out = vec![(format!("{stem}{ext}"), main.text)];
+    out.extend(files);
+    Ok(out)
+}
+
+fn sfnt_version(font: &SfntFont) -> &'static str {
+    match font.flavour {
+        Flavour::TrueType => r"\x00\x01\x00\x00",
+        Flavour::Cff => "OTTO",
+        Flavour::AppleTrue => "true",
+    }
+}
+
+/// Each table of the dump in order, with the lines of its element (and the blank line after it).
+fn tables(font: &SfntFont, options: &ViewOptions) -> Result<Vec<(Tag, String)>> {
     let mut tags: Vec<Tag> = if options.tables.is_empty() {
         font.tables.keys().copied().collect()
     } else {
@@ -42,16 +93,10 @@ pub fn dump(font: &SfntFont, options: &ViewOptions) -> Result<String> {
     tags.retain(|t| *t != DSIG);
 
     let zeroed = zeroed_font(font, options.no_version);
-    let mut out = Out::new();
-    out.line(r#"<?xml version="1.0" encoding="UTF-8"?>"#)?;
-    let version = match font.flavour {
-        Flavour::TrueType => r"\x00\x01\x00\x00",
-        Flavour::Cff => "OTTO",
-        Flavour::AppleTrue => "true",
-    };
-    out.line(&format!(r#"<ttFont sfntVersion="{version}" ttLibVersion="{TTX_VERSION}">"#))?;
-    out.line("")?;
+    let mut parts = Vec::new();
+    let mut total = 0usize;
     for tag in tags {
+        let mut out = Out::new();
         match &tag {
             b"CFF " | b"glyf" => outlines(font, tag, options, &mut out)?,
             b"GSUB" | b"GPOS" => {
@@ -75,9 +120,13 @@ pub fn dump(font: &SfntFont, options: &ViewOptions) -> Result<String> {
                 }
             }
         }
+        total = total.saturating_add(out.text.len());
+        if total > super::MAX_TEXT_OUTPUT {
+            return Err(crate::TablesError::TooLarge { what: "the normalised dump", limit: super::MAX_TEXT_OUTPUT });
+        }
+        parts.push((tag, out.text));
     }
-    out.line("</ttFont>")?;
-    Ok(out.text)
+    Ok(parts)
 }
 
 /// A copy of the font with the `head`, `hhea` and `vhea` fields that always differ set to zero.

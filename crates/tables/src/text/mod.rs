@@ -25,7 +25,10 @@ use crate::{Result, TablesError};
 
 pub mod cff_literal;
 mod spot;
+mod spot_base;
 mod spot_desc;
+mod spot_gpos;
+mod spot_kern;
 pub mod ttxn;
 pub mod ttxn_otl;
 pub mod txdump;
@@ -34,6 +37,8 @@ pub mod unicode_data;
 pub use cff_literal::CffLevel;
 pub use unicode_data::UnicodeNames;
 
+#[cfg(test)]
+mod spot_tests;
 #[cfg(test)]
 mod tests;
 
