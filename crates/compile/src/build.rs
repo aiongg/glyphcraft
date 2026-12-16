@@ -576,6 +576,9 @@ pub fn assemble(
         }
         _ => None,
     };
+    if let Some(suffix) = tt_hinting.as_ref().and_then(|h| h.family_suffix.as_deref()) {
+        crate::tt_hints::add_family_suffix(&mut info.names, suffix);
+    }
     if let Some(suffix) = tt_hinting.as_ref().and_then(|h| h.version_suffix.as_deref()) {
         for r in info.names.iter_mut().filter(|r| r.id == 5) {
             if r.text.chars().count() + suffix.chars().count() <= info::MAX_NAME_CHARS {

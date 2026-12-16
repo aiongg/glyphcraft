@@ -679,3 +679,35 @@ fn a_variable_export_warns_that_an_intermediate_layer_s_instructions_are_left_ou
     let plain = crate::var::compile_variable(&two_masters(), None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
     assert!(!plain.compiled.warnings.iter().any(|w| w.contains("intermediate layers")));
 }
+
+/// The TTFAutohint family suffix renames the autohinted font: the family names (IDs 1, 16, 21)
+/// end with it, the full name has it after the family, and the PostScript name has it without
+/// spaces after the family without spaces.
+#[test]
+fn the_family_suffix_renames_an_autohinted_export() {
+    let names = |options: &str, id: u16| -> Vec<String> {
+        let out = compile_ttf(&x_and_h(options, ""), &autohinted()).unwrap();
+        let font = FontRef::new(&out.bytes).unwrap();
+        font.localized_strings(skrifa::string::StringId::new(id)).map(|s| s.to_string()).collect()
+    };
+    let family = names("--family-suffix=\" Hinted\"", 1);
+    assert!(!family.is_empty() && family.iter().all(|n| n == "Scale Sans Hinted"), "{family:?}");
+    let full = names("-F \" Hinted\"", 4);
+    assert!(!full.is_empty() && full.iter().all(|n| n.starts_with("Scale Sans Hinted")), "{full:?}");
+    let postscript = names("-F \" Hinted\"", 6);
+    assert!(!postscript.is_empty() && postscript.iter().all(|n| n.starts_with("ScaleSansHinted")), "{postscript:?}");
+    assert!(names("", 1).iter().all(|n| !n.contains("Hinted")));
+
+    let record = |id: u16, text: &str| crate::info::NameRecord { platform: 3, encoding: 1, language: 0x409, id, text: text.into() };
+    let mut list = vec![
+        record(1, "Foo Light"),
+        record(4, "Foo Light Italic"),
+        record(6, "Foo-LightItalic"),
+        record(16, "Foo"),
+        record(21, "Foo"),
+        record(2, "Italic"),
+    ];
+    crate::tt_hints::add_family_suffix(&mut list, " 1");
+    let texts: Vec<&str> = list.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(texts, ["Foo Light 1", "Foo Light 1 Italic", "Foo1-LightItalic", "Foo 1", "Foo 1", "Italic"]);
+}

@@ -78,6 +78,8 @@ pub struct TtHinting {
     pub limits: ProgramLimits,
     /// Appended to the version string (name ID 5): the autohinter's Detailed info.
     pub version_suffix: Option<String>,
+    /// The autohinter's family suffix, which [`add_family_suffix`] adds to the names.
+    pub family_suffix: Option<String>,
     /// The TTFA table the autohinter's TTFA table option asks for: its options and control
     /// instructions as text.
     pub ttfa: Option<Vec<u8>>,
@@ -555,7 +557,18 @@ pub fn tt_hinting(
         ),
         None => (None, None),
     };
-    Ok(Some(TtHinting { cvt: programs.cvt, fpgm: programs.fpgm, prep: programs.prep, glyphs, composites, limits, version_suffix, ttfa }))
+    let family_suffix = auto.as_ref().map(|a| a.options.family_suffix.clone()).filter(|s| !s.is_empty());
+    Ok(Some(TtHinting {
+        cvt: programs.cvt,
+        fpgm: programs.fpgm,
+        prep: programs.prep,
+        glyphs,
+        composites,
+        limits,
+        version_suffix,
+        family_suffix,
+        ttfa,
+    }))
 }
 
 /// A copy of `layer` whose shapes are the closed contours of `outline` (the layer's outline with
@@ -663,8 +676,55 @@ fn imported_tables(
         composites: std::mem::take(&mut imported.composites),
         limits,
         version_suffix: None,
+        family_suffix: None,
         ttfa: None,
     })
+}
+
+/// Adds the autohinter's family `suffix` to `names` as the ttfautohint manual describes its
+/// `--family-suffix`: after the family name in name IDs 1, 4, 16 and 21, and without its spaces
+/// after the family name without spaces in ID 6 (family `Foo`, suffix ` 1`: `Foo 1`,
+/// `Foo 1 Bold`, `Foo1-Bold`). A record's family name is the ID 1 text of its platform, encoding
+/// and language, else the ID 16 text. A full name that does not start with it gets the suffix at
+/// its end; a PostScript name, before its first hyphen, else at its end. A name that would grow
+/// past [`crate::info::MAX_NAME_CHARS`] stays as it is.
+pub(crate) fn add_family_suffix(names: &mut [crate::info::NameRecord], suffix: &str) {
+    if suffix.is_empty() {
+        return;
+    }
+    let compact: String = suffix.chars().filter(|c| *c != ' ').collect();
+    let families: Vec<Option<String>> = names
+        .iter()
+        .map(|r| {
+            [1, 16]
+                .iter()
+                .find_map(|id| names.iter().find(|n| n.id == *id && n.platform == r.platform && n.encoding == r.encoding && n.language == r.language))
+        })
+        .map(|n| n.map(|n| n.text.clone()).filter(|t| !t.is_empty()))
+        .collect();
+    for (r, family) in names.iter_mut().zip(families) {
+        let text = match r.id {
+            1 | 16 | 21 => format!("{}{suffix}", r.text),
+            4 => match family.filter(|f| r.text.starts_with(f.as_str())) {
+                Some(f) => format!("{f}{suffix}{}", r.text.get(f.len()..).unwrap_or_default()),
+                None => format!("{}{suffix}", r.text),
+            },
+            6 => {
+                let family: Option<String> = family.map(|f| f.chars().filter(|c| *c != ' ').collect());
+                match family.filter(|f| !f.is_empty() && r.text.starts_with(f.as_str())) {
+                    Some(f) => format!("{f}{compact}{}", r.text.get(f.len()..).unwrap_or_default()),
+                    None => match r.text.split_once('-') {
+                        Some((head, tail)) => format!("{head}{compact}-{tail}"),
+                        None => format!("{}{compact}", r.text),
+                    },
+                }
+            }
+            _ => continue,
+        };
+        if text.chars().count() <= crate::info::MAX_NAME_CHARS {
+            r.text = text;
+        }
+    }
 }
 
 /// A master's user-data key with the `maxp` values its UFO states for its programs
