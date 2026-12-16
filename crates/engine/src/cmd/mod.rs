@@ -29,6 +29,7 @@ mod clipboard;
 mod clipboard_scale;
 mod color_export;
 mod color_layer;
+mod command_search;
 mod common;
 mod compare;
 mod compat_view;
@@ -433,6 +434,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     font::specs,
     compile::specs,
     meta::specs,
+    command_search::specs,
     session::specs,
     inspect::specs,
     layer::specs,
