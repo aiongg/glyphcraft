@@ -7,11 +7,13 @@
 //! exemplar characters grouped by script, [`crate::glyph_data::language_sets`]) and the entries of
 //! the user's `Groups*.plist` files ([`crate::Session::user_groups`]).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_components::describe::any_smart;
+
 use glyphcraft_glyphquery::{self as gq, Catalog, Env, Expected, Filter, Groups, LanguageIndex, Matcher, RuleTree, Search, Selection};
-use glyphcraft_model::{Font, Glyph, MAX_GLYPHS, data_props, insert_by_sort_key};
+use glyphcraft_model::{Font, Glyph, LayerSide, MAX_GLYPHS, data_props, insert_by_sort_key};
 use serde_json::{Map, Value, json};
 
 use super::font_view_rows::{self as rows, COLOR_LABEL_NAMES, Cell, Column, Lister, Props};
@@ -141,6 +143,24 @@ pub fn specs() -> Vec<CommandSpec> {
             "{column, glyph, direction: \"tab\"|\"backtab\"|\"return\", columns?: [column] (the columns shown, in order; default all), order?: [names] (the glyphs shown, in order; default glyph order), selected?: [names]} the cell that takes the keyboard after a List View edit: Tab and Shift+Tab move to the next or previous text cell of the row among `columns`; Return moves to the same column one row down in `order`, unless several glyphs are selected → {glyph, column}|null",
             has_doc,
             next_cell
+        ),
+        cmd!(
+            query "fontView.selectEntries",
+            "Plan Sidebar Selection",
+            [],
+            None,
+            "{current?: [path], clicked: path, mode?: \"replace\" (default) | \"toggle\" | \"range\", selected?: [names], search?: (as fontView.queryGlyphs), master?: id} the sidebar selection a click makes, without changing anything: replace selects the clicked entry alone; toggle (Cmd-click) adds it or removes it; range (Shift-click) selects every entry of its section from the last one selected there to it, in sidebar order, keeping the other sections' entries and putting that last-selected entry last (without one in the section, the clicked entry is added). Clicking All clears the selection; repeats are dropped; at most 1,024 entries. `selected` (the selected glyphs) comes back pruned to the glyphs the new selection and `search` show → {entries: [path], glyphs: [names], count: glyphs shown}",
+            has_doc,
+            select_entries
+        ),
+        cmd!(
+            query "selection.infoCommand",
+            "Describe Info for Selection",
+            [],
+            None,
+            "{front?: \"fontView\" (default) | \"editView\" | \"text\", glyph?, layer?: id (default the first master's), side?: \"foreground\"|\"background\", guides?: [{scope: \"global\"|\"local\", index}], shapes?: [index], nodes?: n} what Edit › Info for Selection does for this selection: in Edit View's edit mode (`editView`, which needs `glyph`), one global guide selected alone opens its scope rules (`guideScope`: guide.setProperties with the guide's address and stored filter), a selected smart component opens smartComponent.showSettings, nothing selected in a smart glyph (one with properties, or named `_smart.` or `_part.`) opens smartGlyph.showSettings; otherwise the Selection Info panel shows. `nodes` counts the selected nodes, anchors and other items besides guides and shapes → {action: \"guideScope\"|\"command\"|\"panel\", command?: id, params?: {glyph, layer, side?, guide, filter}, panel?: \"selectionInfo\"}",
+            has_doc,
+            info_command
         ),
         cmd!(
             "fontView.generateMissingGlyphs",
@@ -845,4 +865,189 @@ fn next_cell(s: &mut Session, v: &Value) -> Result<Value> {
     let at = stops.iter().position(|c| *c == column);
     let to = at.and_then(|at| if forward { at.checked_add(1) } else { at.checked_sub(1) }).and_then(|at| stops.get(at));
     Ok(to.map_or(Value::Null, |c| json!({"glyph": glyph, "column": c.id()})))
+}
+
+// ── Sidebar selection and Info for Selection (H11.fv.3) ─────────────────────────────────────────
+
+/// How deep the sidebar tree is read for a range's order.
+const MAX_SIDEBAR_DEPTH: usize = 32;
+/// Most guides and shapes an Info for Selection request names.
+const MAX_INFO_ITEMS: usize = 100_000;
+
+/// Whether `path` is the All entry, which stands for no selection.
+fn is_all(path: &[String]) -> bool {
+    matches!(path, [only] if only == "all")
+}
+
+/// A path as the query takes it: text, or a list when a part holds `/`.
+fn path_value(path: &[String]) -> Value {
+    if path.iter().any(|p| p.contains('/')) { json!(path) } else { json!(path.join("/")) }
+}
+
+/// The entries of the sidebar tree `items`, depth first, in the order the sidebar lists them; sections left out.
+fn sidebar_order(items: &[Value], depth: usize, out: &mut Vec<Vec<String>>) {
+    if depth > MAX_SIDEBAR_DEPTH {
+        return;
+    }
+    for item in items {
+        let path: Vec<String> =
+            item.get("path").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+        let section = item.get("kind").and_then(Value::as_str) == Some("section");
+        if !path.is_empty() && !section {
+            out.push(path);
+        }
+        if let Some(children) = item.get("children").and_then(Value::as_array) {
+            sidebar_order(children, depth + 1, out);
+        }
+    }
+}
+
+/// Shift-click on `clicked`: the entries of its section from the last one selected there to it, in sidebar order,
+/// with the other sections' entries kept. Without a selected entry in that section, the clicked one is added.
+fn range(s: &mut Session, current: &[Vec<String>], clicked: &[String], master: Option<&str>) -> Result<Vec<Vec<String>>> {
+    let section = clicked.first().cloned().unwrap_or_default();
+    let mut next = current.to_vec();
+    let Some(anchor) = current.iter().rev().find(|c| c.first() == Some(&section)).cloned() else {
+        next.push(clicked.to_vec());
+        return Ok(next);
+    };
+    let mut params = Map::new();
+    params.insert("sidebar".into(), json!(true));
+    params.insert("knownCompatibility".into(), json!(true));
+    if let Some(m) = master {
+        params.insert("master".into(), json!(m));
+    }
+    let tree = query_glyphs(s, &Value::Object(params))?;
+    let mut order = Vec::new();
+    sidebar_order(tree.get("sidebar").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(), 0, &mut order);
+    order.retain(|p| p.first() == Some(&section));
+    let (Some(a), Some(b)) = (order.iter().position(|p| *p == anchor), order.iter().position(|p| p == clicked)) else {
+        next.push(clicked.to_vec());
+        return Ok(next);
+    };
+    let span = order.get(a.min(b)..=a.max(b)).unwrap_or_default();
+    next.retain(|c| c.first() != Some(&section));
+    next.extend(span.iter().filter(|p| **p != anchor).cloned());
+    // The anchor goes last, so it stays the anchor for the next Shift-click.
+    next.push(anchor);
+    Ok(next)
+}
+
+fn select_entries(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("fontView.selectEntries", v)?;
+    let current = match p.opt_array("current")? {
+        None => Vec::new(),
+        Some(list) if list.len() > gq::MAX_ENTRIES => {
+            return Err(p.bad(format!("`current` holds {} paths; at most {} are allowed", list.len(), gq::MAX_ENTRIES)));
+        }
+        Some(list) => list.iter().map(|e| gq::parse_path(e).map_err(|e| bad(&p, "current", e))).collect::<Result<Vec<_>>>()?,
+    };
+    let clicked = path(&p, "clicked")?;
+    let master = p.opt_str("master")?;
+    if p.opt_array("selected")?.is_some_and(|a| a.len() > MAX_GLYPHS) {
+        return Err(p.bad(format!("`selected` holds more than {MAX_GLYPHS} names")));
+    }
+    let selected = p.opt_strings("selected")?.unwrap_or_default();
+    let next = match p.opt_str("mode")?.unwrap_or("replace") {
+        "replace" => vec![clicked.clone()],
+        "toggle" => {
+            let mut next = current.clone();
+            match next.iter().position(|c| *c == clicked) {
+                Some(i) => {
+                    next.remove(i);
+                }
+                None => next.push(clicked.clone()),
+            }
+            next
+        }
+        "range" => range(s, &current, &clicked, master)?,
+        other => return Err(p.bad(format!("`mode` must be \"replace\", \"toggle\" or \"range\", got \"{other}\""))),
+    };
+    // All is the absence of a selection: choosing it drops the rest.
+    let mut next = if is_all(&clicked) { Vec::new() } else { next };
+    next.retain(|p| !is_all(p));
+    let mut seen = HashSet::new();
+    next.retain(|p| seen.insert(p.clone()));
+    if next.len() > gq::MAX_ENTRIES {
+        return Err(p.bad(format!("at most {} sidebar entries can be selected at once", gq::MAX_ENTRIES)));
+    }
+    let entries: Vec<Value> = next.iter().map(|e| path_value(e)).collect();
+    let mut query = Map::new();
+    if !entries.is_empty() {
+        query.insert("entries".into(), json!(entries));
+    }
+    if let Some(search) = p.get("search") {
+        query.insert("search".into(), search.clone());
+    }
+    if let Some(m) = master {
+        query.insert("master".into(), json!(m));
+    }
+    query.insert("knownCompatibility".into(), json!(true));
+    // A selection the query refuses is refused here too.
+    let result = query_glyphs(s, &Value::Object(query))?;
+    let shown: HashSet<&str> =
+        result.get("glyphs").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let glyphs: Vec<&str> = selected.into_iter().filter(|n| shown.contains(n)).collect();
+    Ok(json!({ "entries": entries, "glyphs": glyphs, "count": shown.len() }))
+}
+
+fn info_command(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("selection.infoCommand", v)?;
+    let panel = json!({"action": "panel", "panel": "selectionInfo"});
+    match p.opt_str("front")?.unwrap_or("fontView") {
+        "fontView" | "text" => return Ok(panel),
+        "editView" => {}
+        other => return Err(p.bad(format!("`front` must be \"fontView\", \"editView\" or \"text\", got \"{other}\""))),
+    }
+    let font = s.font()?.clone();
+    let name = p.str("glyph")?;
+    let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("`glyph`: there is no glyph `{name}`")))?;
+    let layer = match p.opt_str("layer")? {
+        Some(id) => glyph.layers.iter().find(|l| l.id == id).ok_or_else(|| p.bad(format!("`layer`: `{name}` has no layer `{id}`")))?,
+        None => font.masters.first().and_then(|m| glyph.layer(&m.id)).ok_or_else(|| p.bad(format!("`{name}` has no layer for the first master")))?,
+    };
+    let side = match p.opt_str("side")? {
+        None => LayerSide::Foreground,
+        Some(t) => LayerSide::parse(t).ok_or_else(|| p.bad("`side` must be \"foreground\" or \"background\""))?,
+    };
+    let guides = p.opt_array("guides")?.map(Vec::as_slice).unwrap_or_default();
+    let shapes_given = p.opt_array("shapes")?.map(Vec::as_slice).unwrap_or_default();
+    if guides.len() > MAX_INFO_ITEMS || shapes_given.len() > MAX_INFO_ITEMS {
+        return Err(p.bad(format!("`guides` and `shapes` hold at most {MAX_INFO_ITEMS} entries each")));
+    }
+    let mut shapes = BTreeSet::new();
+    for v in shapes_given {
+        let i = v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad("`shapes` holds shape indices"))?;
+        shapes.insert(i);
+    }
+    let nodes = p.opt_int("nodes", 0, i64::MAX)?.unwrap_or(0);
+    // One global guide selected alone: its scope rules.
+    if let [guide] = guides
+        && nodes == 0
+        && shapes.is_empty()
+        && guide.get("scope").and_then(Value::as_str) == Some("global")
+    {
+        let index =
+            guide.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad("a guide's `index` is required"))?;
+        if let Some(g) = font.master(&layer.master).ok().and_then(|m| m.guides.get(index)) {
+            let mut params = Map::new();
+            params.insert("glyph".into(), json!(glyph.name));
+            params.insert("layer".into(), json!(layer.id));
+            if side == LayerSide::Background {
+                params.insert("side".into(), json!(side.as_str()));
+            }
+            params.insert("guide".into(), json!({"scope": "global", "index": index}));
+            params.insert("filter".into(), json!(g.filter.clone().unwrap_or_default()));
+            return Ok(json!({"action": "guideScope", "command": "guide.setProperties", "params": params}));
+        }
+    }
+    if guides.is_empty() && nodes == 0 && shapes.is_empty() {
+        let named = ["_smart.", "_part."].iter().any(|prefix| glyph.name.starts_with(prefix));
+        if named || !glyph.info.parts.is_empty() {
+            return Ok(json!({"action": "command", "command": "smartGlyph.showSettings"}));
+        }
+    } else if any_smart(&font, layer.parts(side).shapes, &shapes) {
+        return Ok(json!({"action": "command", "command": "smartComponent.showSettings"}));
+    }
+    Ok(panel)
 }
