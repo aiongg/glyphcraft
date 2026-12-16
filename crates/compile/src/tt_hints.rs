@@ -136,7 +136,7 @@ pub(crate) fn autohinted(settings: &HintSettings, options: &Options) -> bool {
 /// The TTFAutohint options and control instructions of an autohinted build.
 pub(crate) struct AutoSetup {
     pub(crate) options: TtAutohintOptions,
-    control: ControlInstructions,
+    pub(crate) control: ControlInstructions,
     /// The control instructions as given, for the TTFA table.
     control_text: String,
 }
@@ -285,7 +285,8 @@ pub fn tt_hinting(
             warnings.push(format!("Autohint is on, so the TrueType autohinter replaced the manual instructions of {}", names(&list)));
         }
         instructed = (0..order.len()).map(|gid| (gid, Vec::new())).collect();
-        measured = glyphcraft_hinting::prepare_settings(source, &mut settings, &auto.options);
+        measured = glyphcraft_hinting::prepare_settings_with(source, &mut settings, &auto.options, &auto.control);
+        warnings.extend(measured.warnings.iter().cloned());
         if auto.options.windows_compatibility {
             // Zones at the heights Windows clips to, so extremes there land on a pixel row.
             let (ascent, descent) = win_metrics;
@@ -416,7 +417,10 @@ pub fn tt_hinting(
             group = own;
             zones = measured.styles.zones_of(group, &zones);
         }
-        let stems = settings.tt_stems_for(source, &g.name);
+        let mut stems = settings.tt_stems_for(source, &g.name);
+        if auto.is_some() {
+            stems = measured.styles.stems_of(group, &settings, stems);
+        }
         let autohinted;
         let mut after_iup = Vec::new();
         let instructions: &[glyphcraft_hinting::TtInstruction] = match &auto {
