@@ -267,3 +267,42 @@ fn a_layer_of_many_marks_with_many_anchors_hits_the_work_limit() {
     let e = aligned_placement(&f, "Aheavy", M).unwrap_err();
     assert_eq!(e, crate::ComponentsError::LimitExceeded { what: "alignment steps on one layer", limit: crate::MAX_ALIGN_WORK });
 }
+
+/// A smart bar whose `Width` property runs 0–100, with pole layers 200 and 400 units wide and an
+/// outline 20 units in from each side.
+fn smart_bar() -> Glyph {
+    use glyphcraft_model::{LayerAttrs, LayerInfo, LayerInfoBox, PartProperty, SmartPole};
+    let mut g = Glyph::new("_smart.bar");
+    let property =
+        PartProperty { name: "Width".into(), bottom_value: 0.0, top_value: 100.0, bottom_name: None, top_name: None, extra: Default::default() };
+    g.info.parts = vec![property];
+    for (id, width, top) in [(M, 200.0, false), ("wide", 400.0, true)] {
+        let mut l = Layer::new(M, width);
+        l.id = id.into();
+        l.shapes.push(Shape::Path(Path::rect(20.0, 0.0, width - 20.0, 100.0)));
+        let smart_poles = vec![SmartPole { property: "Width".into(), top }];
+        l.info = LayerInfoBox::new(LayerInfo { attrs: LayerAttrs { smart_poles, ..Default::default() }, ..Default::default() });
+        g.layers.push(l);
+    }
+    g
+}
+
+fn bar_at(value: f64) -> Component {
+    use glyphcraft_model::SmartValue;
+    with_info(part("_smart.bar"), ComponentInfo { smart_values: vec![SmartValue { property: "Width".into(), value }], ..Default::default() })
+}
+
+#[test]
+fn a_smart_part_advances_by_its_width_at_its_values() {
+    use crate::metrics::{DerivedMetrics, derived_metrics};
+    let f = font(vec![smart_bar(), composite("bar", vec![bar_at(50.0)]), composite("bars", vec![bar_at(50.0), bar_at(150.0)])]);
+    assert_eq!(aligned(&f, "bar").width, 300.0, "halfway between the 200 and 400 pole widths");
+    assert_eq!(
+        derived_metrics(&f, "bar", M).unwrap(),
+        Some(DerivedMetrics { width: 300.0, lsb: Some(20.0), rsb: Some(20.0) }),
+        "the sidebearings come from the interpolated outline"
+    );
+    let l = aligned(&f, "bars");
+    assert_eq!(pos(&l, 1), (300.0, 0.0), "the second bar starts where the first one's width ends");
+    assert_eq!(l.width, 800.0, "150 lies past the range and extrapolates to 500");
+}

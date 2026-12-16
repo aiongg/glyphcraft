@@ -34,7 +34,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Shape as _};
-use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, Shape};
+use glyphcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Shape, Transform};
 
 use crate::ComponentsError;
 use crate::align::{align_layer_cached, alignment_off, find_layer, plan_layer};
@@ -86,15 +86,37 @@ pub fn derived_metrics(font: &Font, glyph: &str, layer: &str) -> Result<Option<D
     for part in plan.parts.iter().filter(|p| p.base) {
         let Some((base, base_layer)) = &part.source else { continue };
         let Some(base_glyph) = font.glyph(base) else { continue };
-        let mut outline = layer_outline(font, base_glyph, base_layer)?;
+        let smart = match l.shapes.get(part.shape) {
+            Some(Shape::Component(c)) if !base_glyph.info.parts.is_empty() => Some(c),
+            _ => None,
+        };
+        let outline = match smart {
+            Some(c) => placed_component_outline(font, g, l, c, part.transform)?,
+            None => {
+                let mut outline = layer_outline(font, base_glyph, base_layer)?;
+                outline.apply_affine(part.transform.affine());
+                outline
+            }
+        };
         if outline.elements().is_empty() {
             continue;
         }
-        outline.apply_affine(part.transform.affine());
         let b = outline.bounding_box();
         extent = Some(extent.map_or((b.x0, b.x1), |(lo, hi)| (lo.min(b.x0), hi.max(b.x1))));
     }
     Ok(Some(DerivedMetrics { width, lsb: extent.map(|(lo, _)| lo), rsb: extent.map(|(_, hi)| width - hi) }))
+}
+
+/// The outline the component `c` of `glyph`'s layer `layer` draws with `transform`, resolved as
+/// [`Font::outline`] resolves it: a smart component is interpolated at its values.
+fn placed_component_outline(font: &Font, glyph: &Glyph, layer: &Layer, c: &Component, transform: Transform) -> Result<BezPath, ComponentsError> {
+    let mut placed = c.clone();
+    placed.transform = transform;
+    let mut lent = Glyph::new(glyph.name.clone());
+    let mut copy = Layer::new(layer.master.clone(), layer.width);
+    copy.shapes = vec![Shape::Component(placed)];
+    lent.layers = vec![copy];
+    Ok(font.outline_of(&lent, &layer.master)?)
 }
 
 /// The resolved outline of `glyph`'s layer `layer_id`; nested components read their master

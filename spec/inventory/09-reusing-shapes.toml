@@ -889,7 +889,7 @@ milestone = "M6"
 summary = "The sidebearings of an auto-aligned composite are derived from its base components, so ordinary metrics keys cannot be set on it. Its metrics fields read auto followed by the derived value in parentheses."
 ref = "Reusing Shapes › Components › Automatic Alignment; Spacing › Metrics Keys & Automatic Alignment"
 status = "handbook"
-notes = "Documented, not yet observed. Alignment writes the derived width into the layer, as the reference's files store it, so exported widths need no alignment step at compile."
+notes = "Documented, not yet observed. Alignment writes the derived width into the layer, as the reference's files store it, so exported widths need no alignment step at compile. A smart base component counts with its width and outline at its own property values (`smart.axesAreLocalToGlyph`)."
 guesses = [
   "A layer with a path keeps its stored width even when it holds forced components, which are still placed; a forced component next to a path in the reference app, with the base's width changed, settles it.",
 ]
@@ -1064,7 +1064,13 @@ milestone = "M6"
 summary = "Smart properties act like variation axes that exist only inside one glyph; each component instance carries its own value per property and the component outline is interpolated from the glyph's smart layers."
 ref = "Reusing Shapes › Smart Components"
 status = "handbook"
-notes = "Documented, not yet observed. At export both oracles draw smart components as outlines when they load the source (glyphsLib `instantiate_smart_component`, fontc `glyphs-reader/src/smart_components.rs`), propagate the interpolated anchors, and keep a plain component when no layer maps to a pole. GlyphCraft's `model/smart.rs` (M2) draws them the glyphsLib way. Outline resolution (`Font::outline`, M6.4) draws every smart component through it, after the layer's other shapes as both oracles order them, so the editor, measurements and metrics see the interpolated outline; a smart component that cannot be interpolated is drawn as a plain component, as glyphsLib keeps it (fontc fails the build). Corpus: 10 smart glyphs and 15 smart components, all in fontc test data and the format samples. Compile (`glyphcraft_compile::prepare_source`, M6.int1) draws every smart component as outlines before it resolves the master, after corner components are fitted, so the exported glyph holds the interpolated contours."
+notes = "Documented, not yet observed. At export both oracles draw smart components as outlines when they load the source (glyphsLib `instantiate_smart_component`, fontc `glyphs-reader/src/smart_components.rs`), propagate the interpolated anchors, and keep a plain component when no layer maps to a pole. GlyphCraft's `model/smart.rs` (M2) draws them the glyphsLib way. Outline resolution (`Font::outline`, M6.4) draws every smart component through it, after the layer's other shapes as both oracles order them, so the editor, measurements and metrics see the interpolated outline; a smart component that cannot be interpolated is drawn as a plain component, as glyphsLib keeps it (fontc fails the build). Corpus: 10 smart glyphs and 15 smart components, all in fontc test data and the format samples. Compile (`glyphcraft_compile::prepare_source`, M6.int1) draws every smart component as outlines before it resolves the master, after corner components are fitted, so the exported glyph holds the interpolated contours. Automatic alignment (`components/align.rs`) advances past a smart part by its pole layers' widths interpolated the same way (`smart::component_width`), and the derived sidebearings read the interpolated outline; a smart part that cannot be interpolated advances by its layer's stored width."
+guesses = [
+  "An aligned smart component advances by the pole layers' widths interpolated at its values, not by the master layer's width; no source says which width the reference uses.",
+]
+observe = [
+  "Make a smart glyph with a Width property 0–100 and pole layers 200 and 400 units wide, build an auto-aligned composite of one component of it with Width 50, and read the composite's width: 300 confirms the interpolated width, 200 means the master layer's width.",
+]
 
 [[command]]
 id = "smartGlyph.showSettings"
@@ -1289,7 +1295,7 @@ milestone = "M6"
 summary = "Component values outside a property's range are legal and extrapolate the interpolation linearly past the pole layers (Width 150 or 700 on a 200 to 600 range). The slider is limited to the range; only the number field reaches beyond it."
 ref = "Reusing Shapes › Smart Components › Smart Glyph Properties Settings"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. The outline, the anchors and the advance width an aligned composite takes from a smart part all extrapolate (`model/smart.rs`, variation model with extrapolation on)."
 
 [[behavior]]
 id = "smart.zeroOneRangeIsToggle"

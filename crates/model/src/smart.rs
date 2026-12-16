@@ -293,6 +293,24 @@ fn interpolation<'a>(base: &'a Glyph, c: &Component, master: &str) -> Result<Opt
     Ok(Some(Interpolation { poles, model, at }))
 }
 
+/// The advance width of the smart component `c` in master `master` (or in the master it is
+/// pinned to): the pole layers' widths interpolated at the component's values, as its outline
+/// is, so a value outside a property's range extrapolates. The component's transform is not
+/// applied.
+///
+/// `Ok(None)` when the glyph is not a smart glyph or has one pole layer for the master (its
+/// layer's width applies). An error when the pole layers cannot be interpolated or the width
+/// lies beyond the coordinate limit.
+pub fn component_width(font: &Font, c: &Component, master: &str) -> Result<Option<f64>, String> {
+    let Some(base) = font.glyphs.get(&c.glyph).filter(|g| !g.info.parts.is_empty()) else { return Ok(None) };
+    let read = c.pinned_layer(base).map_or(master, |l| l.master.as_str());
+    let Some(Interpolation { poles, model, at }) = interpolation(base, c, read)? else { return Ok(None) };
+    let widths: Vec<Vec<f64>> = poles.iter().map(|l| vec![l.width]).collect();
+    let values = model.interpolate(&at, &widths).map_err(|e| format!("its pole layers' widths cannot be interpolated ({e})"))?;
+    let width = values.first().copied().filter(|w| crate::in_range(*w));
+    width.map(Some).ok_or_else(|| "the interpolated width lies beyond the coordinate limit".to_string())
+}
+
 /// The anchors of the smart component `c` in master `master`: the anchors of its glyph's first
 /// pole layer (the master layer when that is a pole layer), each placed by interpolating the
 /// pole layers' anchors of the same name at the component's values, as its outline is. The

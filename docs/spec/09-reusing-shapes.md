@@ -303,6 +303,9 @@ Shape order is the order components were added; it is the only ordering the rule
   derived from Broad and High. A layer at the combined extreme may be added to override it
   (`smart.cornerLayersInferred`).
 - Values outside [min, max] extrapolate (`smart.valuesExtrapolate`).
+- An auto-aligned composite advances past a smart base component by the pole layers' widths
+  interpolated at the component's values, and its sidebearings come from the interpolated outline
+  (guess; unobserved). A part that cannot be interpolated uses its layer's stored width.
 - A 0–1 range is an on/off property (`smart.zeroOneRangeIsToggle`).
 
 ### 6.3 Using a smart component
