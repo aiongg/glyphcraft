@@ -69,6 +69,7 @@ mod glyph_search;
 mod glyph_set;
 pub mod glyph_sources;
 pub mod guide;
+mod hint_display;
 mod hint_import;
 mod hint_points;
 mod hint_preview;
@@ -485,6 +486,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     hint_tt::specs,
     hint_tt_more::specs,
     hint_points::specs,
+    hint_display::specs,
     hint_import::specs,
     hint_preview::specs,
     autohint::specs,

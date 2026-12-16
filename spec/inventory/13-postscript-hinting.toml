@@ -601,6 +601,25 @@ ref = "PostScript Hinting › Manual hinting"
 status = "handbook"
 notes = "M10.4: hint.ps.listHints and the add commands warn when a numeric edge of a horizontal hint has no node of the layer's paths at exactly its y (on- or off-curve); a linked edge always has one. Components are not looked into. Documented, not yet observed in the reference app."
 
+[[command]]
+id = "hint.displayItems"
+label = "Display Hints"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, kind: ps|tt, ppem?: number, intent?: grayscale|cleartype|directwrite, instance?: name} → ps: {glyph, layer, kind, left, bottom, hintSource, sourceLayer, hints, warnings}; tt: {glyph, layer, kind, composite, pointCount, nodes, instructions, pixels?, warnings}"
+area = "hinting-ps"
+milestone = "H"
+summary = "Query returning what Edit View draws for a layer's hints, in font units. PostScript: each stem and ghost hint with its edges, span, linked nodes, markers, badge (place, label, ghost arrow) and the selection that picks it. TrueType: the on-curve nodes with their exported point numbers, each instruction with its target and reference points, badge anchor, side and stack slot, and with `ppem` the pixel cells of the grid-fitted glyph. Our own command: a front end draws the hint layers from it."
+ref = "PostScript Hinting › Stem Hints; Ghost Hints; TrueType Hinting › Instructions; Hinting Outlines"
+status = "inferred"
+own = true
+notes = "PS items extend hint.ps.listHints. Markers of horizontal hints stand at the glyph origin's x, those of vertical hints at the master's descender, and the badge beside them (left, below); a front end moves them out by its own lane width. TT badges: Stem and Shift halfway along origin to target, the others at their point; `side` is the direction a front end moves a badge away from its anchor (below for horizontal instructions, left for vertical ones) and `slot` its place in a stack of badges whose anchors round to one font unit. Point numbers are the main-master export's, overlaps removed, as hint.tt.getPointIndexes gives them. The pixel cells come from the instance built and rendered as hint.tt.renderPreview builds and renders it (default instance: the layer's master); coverage is listed per cell up to 262,144 cells, the PNG always."
+guesses = [
+  "A ghost hint's span reaches 20 units below a top ghost's edge and 21 above a bottom ghost's, the widths the CFF encoding gives ghost hints.",
+  "Badges that would sit on one spot are stacked when their anchors round to the same font unit and share a direction.",
+]
+
 [[behavior]]
 id = "hinting.ps.manual.display"
 area = "hinting-ps"
@@ -608,7 +627,7 @@ milestone = "M10"
 summary = "In Edit View a stem hint is drawn as a gray bar across the glyph with a number badge showing its origin and size; the reference's figures tint vertical hints green, horizontal hints yellow and ghost hints blue. A ghost hint's badge shows only the position plus an arrow: up for a top ghost hint, down for a bottom one."
 ref = "PostScript Hinting › Stem Hints; Ghost Hints"
 status = "handbook"
-notes = "crates/ui/src/canvas/hinting/ps.rs draws what hint.ps.listHints reports: translucent bars across the canvas tinted by kind, a ghost as a band on the inner side of its edge, gray number badges (origin / size; a ghost's position and an arrow) beside the glyph, orange when selected and ringed red when listHints warns, blue markers at the edges. The context menu offers Add Horizontal Hint and Add Vertical Hint (nodes, paths, empty canvas), Autohint and Remove PostScript Hints (the glyph), Make Ghost Hint and Delete Hints (a hint's badge or marker). Documented in the handbook, not yet observed."
+notes = "hint.displayItems kind ps lists the bars, markers and badges in font units. crates/ui/src/canvas/hinting/ps.rs draws what hint.ps.listHints reports: translucent bars across the canvas tinted by kind, a ghost as a band on the inner side of its edge, gray number badges (origin / size; a ghost's position and an arrow) beside the glyph, orange when selected and ringed red when listHints warns, blue markers at the edges. The context menu offers Add Horizontal Hint and Add Vertical Hint (nodes, paths, empty canvas), Autohint and Remove PostScript Hints (the glyph), Make Ghost Hint and Delete Hints (a hint's badge or marker). Documented in the handbook, not yet observed."
 guesses = [
   "PostScript hints are shown and edited with the Select tool while View › Show Hints is on; whether another tool is needed would be settled in the reference app.",
   "Badges and markers of horizontal hints stand in a column left of the glyph's origin, those of vertical hints in a row below the descender; a reference-app screenshot of n with hints would settle where they sit.",
