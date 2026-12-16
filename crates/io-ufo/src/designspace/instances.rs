@@ -41,6 +41,162 @@ const FILE_NAME: &str = "fileName";
 const FAMILY_PARAM: &str = "familyName";
 const PS_NAME: &str = "postscriptFontName";
 const FAMILY_NAMES: &str = "familyNames";
+const STYLE_NAMES: &str = "styleNames";
+const STYLE_MAP_FAMILY_NAMES: &str = "styleMapFamilyNames";
+const STYLE_MAP_STYLE_NAMES: &str = "styleMapStyleNames";
+/// The `<instance>` children that carry a name in another language (`xml:lang`), and the
+/// localised property each one fills.
+const LOCALIZED: [(&str, &str); 4] = [
+    ("stylename", STYLE_NAMES),
+    ("familyname", FAMILY_NAMES),
+    ("stylemapfamilyname", STYLE_MAP_FAMILY_NAMES),
+    ("stylemapstylename", STYLE_MAP_STYLE_NAMES),
+];
+/// `xml:lang` codes and the OpenType language-system tags the model's localised properties use,
+/// for the languages that have a Windows language id (`glyphcraft_model::LANGUAGES`). A code not
+/// in the list is kept as written.
+const LANG_CODES: &[(&str, &str)] = &[
+    ("af", "AFK"),
+    ("ar", "ARA"),
+    ("as", "ASM"),
+    ("az", "AZE"),
+    ("be", "BEL"),
+    ("bn", "BEN"),
+    ("bg", "BGR"),
+    ("br", "BRE"),
+    ("ca", "CAT"),
+    ("cs", "CSY"),
+    ("da", "DAN"),
+    ("de", "DEU"),
+    ("el", "ELL"),
+    ("en", "ENG"),
+    ("es", "ESP"),
+    ("et", "ETI"),
+    ("eu", "EUQ"),
+    ("fi", "FIN"),
+    ("nl-BE", "FLE"),
+    ("fo", "FOS"),
+    ("fr", "FRA"),
+    ("fy", "FRI"),
+    ("gn", "GRN"),
+    ("gu", "GUJ"),
+    ("ha", "HAU"),
+    ("hi", "HIN"),
+    ("hr", "HRV"),
+    ("hu", "HUN"),
+    ("hy", "HVE"),
+    ("ga", "IRI"),
+    ("is", "ISL"),
+    ("it", "ITA"),
+    ("he", "IWR"),
+    ("ja", "JPN"),
+    ("kn", "KAN"),
+    ("ka", "KAT"),
+    ("kk", "KAZ"),
+    ("km", "KHM"),
+    ("kok", "KOK"),
+    ("ko", "KOR"),
+    ("lo", "LAO"),
+    ("dsb", "LSB"),
+    ("lt", "LTH"),
+    ("lv", "LVI"),
+    ("mr", "MAR"),
+    ("mk", "MKD"),
+    ("ml", "MLR"),
+    ("ms", "MLY"),
+    ("ro-MD", "MOL"),
+    ("mn", "MNG"),
+    ("mt", "MTS"),
+    ("ne", "NEP"),
+    ("nl", "NLD"),
+    ("nb", "NOB"),
+    ("or", "ORI"),
+    ("pa", "PAN"),
+    ("ps", "PAS"),
+    ("pl", "PLK"),
+    ("pt", "PTG"),
+    ("pt-BR", "PTG-BR"),
+    ("rm", "RMS"),
+    ("ro", "ROM"),
+    ("ru", "RUS"),
+    ("sa", "SAN"),
+    ("sk", "SKY"),
+    ("sl", "SLV"),
+    ("sq", "SQI"),
+    ("sr-Latn", "SRB"),
+    ("sv", "SVE"),
+    ("ta", "TAM"),
+    ("tt", "TAT"),
+    ("te", "TEL"),
+    ("th", "THA"),
+    ("bo", "TIB"),
+    ("tr", "TRK"),
+    ("uk", "UKR"),
+    ("ur", "URD"),
+    ("hsb", "USB"),
+    ("ug", "UYG"),
+    ("uz", "UZB"),
+    ("vi", "VIT"),
+    ("cy", "WEL"),
+    ("zh-HK", "ZHH"),
+    ("zh-Hans", "ZHS"),
+    ("zh-Hant", "ZHT"),
+];
+
+/// The model's language tag for an `xml:lang` code.
+fn model_language(code: &str) -> String {
+    LANG_CODES.iter().find(|(c, _)| c.eq_ignore_ascii_case(code)).map_or_else(|| code.to_string(), |(_, t)| (*t).to_string())
+}
+
+/// The `xml:lang` code for a model language tag.
+fn language_code(tag: &str) -> String {
+    LANG_CODES.iter().find(|(_, t)| *t == tag).map_or_else(|| tag.to_string(), |(c, _)| (*c).to_string())
+}
+
+/// The names of an instance in languages other than the default, as `(element, code, text)`
+/// sorted by element order and code, which is how the document lists them.
+fn localized_names(inst: &Instance) -> Vec<(&'static str, String, String)> {
+    let mut out = Vec::new();
+    for (tag, key) in LOCALIZED {
+        let Some(Property { value: PropertyValue::Localized(list), .. }) = inst.properties.get(key) else { continue };
+        let mut names: Vec<(String, String)> =
+            list.iter().filter(|l| l.language != DEFAULT_LANGUAGE).map(|l| (language_code(&l.language), l.value.clone())).collect();
+        names.sort();
+        out.extend(names.into_iter().map(|(code, text)| (tag, code, text)));
+    }
+    out
+}
+
+fn localized_elements(inst: &Instance) -> Vec<Element> {
+    localized_names(inst).into_iter().map(|(tag, code, text)| Element::new(tag).with_attr("xml:lang", code).with_text(text)).collect()
+}
+
+/// Reads the instance's `xml:lang` name elements into its localised properties. The family names
+/// keep the default family name as their `dflt` entry, which comes first.
+fn read_localized(el: &Element, inst: &mut Instance, family: &str) {
+    for (tag, key) in LOCALIZED {
+        let found: Vec<(String, String)> =
+            el.elements().filter(|e| e.name() == tag).take(MAX_ITEMS).filter_map(|e| Some((model_language(e.attr("xml:lang")?), e.text()))).collect();
+        if found.is_empty() {
+            continue;
+        }
+        let mut list = match inst.properties.get(key).map(|p| p.value.clone()) {
+            Some(PropertyValue::Localized(l)) => l,
+            Some(PropertyValue::Single(v)) => vec![Localized { language: DEFAULT_LANGUAGE.into(), value: v, extra: Default::default() }],
+            None if key == FAMILY_NAMES => {
+                vec![Localized { language: DEFAULT_LANGUAGE.into(), value: family.into(), extra: Default::default() }]
+            }
+            None => Vec::new(),
+        };
+        for (language, value) in found {
+            match list.iter_mut().find(|l| l.language == language) {
+                Some(l) => l.value = value,
+                None => list.push(Localized { language, value, extra: Default::default() }),
+            }
+        }
+        set_property(&mut inst.properties, Property { key: key.into(), value: PropertyValue::Localized(list), extra: Default::default() });
+    }
+}
 /// The style-map family name an instance states when it is not the family name followed by a
 /// link style.
 const STYLE_MAP_FAMILY: &str = "styleMapFamilyName";
@@ -269,10 +425,14 @@ fn lib_params(inst: &Instance) -> Vec<&Param> {
     inst.params.0.iter().filter(|p| !p.disabled && (variable(inst) || !IN_ATTRIBUTES.contains(&p.name.as_str()))).collect()
 }
 
-/// The properties an instance's lib holds: all but those its attributes hold (the family name's
-/// other languages have no place).
+/// The properties an instance's lib holds: all but those its attributes hold, and the names
+/// that have no default language, which the instance's `xml:lang` elements hold.
 fn lib_properties(inst: &Instance) -> Vec<&Property> {
-    inst.properties.0.iter().filter(|p| variable(inst) || p.key != PS_NAME && p.key != FAMILY_NAMES).collect()
+    let by_elements = |p: &Property| {
+        LOCALIZED.iter().any(|(_, k)| *k == p.key)
+            && matches!(&p.value, PropertyValue::Localized(l) if p.key != FAMILY_NAMES && !l.iter().any(|l| l.language == DEFAULT_LANGUAGE))
+    };
+    inst.properties.0.iter().filter(|p| variable(inst) || p.key != PS_NAME && p.key != FAMILY_NAMES && !by_elements(p)).collect()
 }
 
 /// What a typed lib key holds for the instance, `None` when the key is not written.
@@ -387,6 +547,7 @@ pub(super) fn read_static(el: &Element, ctx: &Ctx<'_>) -> Result<Instance> {
         set_property(&mut inst.properties, Property { key: PS_NAME.into(), value: PropertyValue::Single(p.into()), extra: Default::default() });
     }
     let family = family_of(&inst, ctx.family);
+    read_localized(el, &mut inst, &family);
     if let Some(f) = el.attr("filename")
         && filename_of(&inst, &family) != f
     {
@@ -483,6 +644,9 @@ pub(super) fn static_element(font: &Font, inst: &Instance, names: &[String], axe
     let family = family_of(inst, &font.family_name);
     let mut el = Element::new("instance").with_attr("name", format!("{family} {}", inst.name)).with_attr("familyname", &family);
     el.set_attr("stylename", &inst.name);
+    for n in localized_elements(inst) {
+        el = el.with_child(n);
+    }
     let loc: Vec<f64> = (0..names.len()).map(|i| glyphcraft_model::axes::design_value(&inst.location, i)).collect();
     if let Some(l) = location_element(names, &loc) {
         el = el.with_child(l);
@@ -635,6 +799,16 @@ pub(super) fn patch_static(
     let family_set = |i: &Instance| i.properties.get(FAMILY_NAMES).is_some() || has_param(&i.params, &[FAMILY_PARAM]);
     if if had_family { kept_family != family } else { family_set(kept) != family_set(model) || family_set(model) && kept_family != family } {
         el.set_attr("familyname", &family);
+    }
+    if localized_names(kept) != localized_names(model) {
+        loop {
+            let at = el.elements().position(|e| LOCALIZED.iter().any(|(t, _)| *t == e.name()) && e.attr("xml:lang").is_some());
+            let Some(i) = at else { break };
+            remove_child(el, i);
+        }
+        for (i, n) in localized_elements(model).into_iter().enumerate() {
+            super::insert_child(el, i, n, unit, level);
+        }
     }
     patch_location(el, axes, names, &model.location, unit, level);
     let (kept_ps, ps) = (ps_name_of(kept), ps_name_of(model));

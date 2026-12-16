@@ -274,3 +274,24 @@ fn corpus_names_query_equals_compile() {
     eprintln!("{checked} instances compared");
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// Names in other languages from a designspace's `<instance>` elements reach the name records
+/// of the instance, in their own language, and `font.instance.names` lists the same ones.
+#[test]
+fn designspace_instance_names_in_other_languages_are_exported() {
+    let written = glyphcraft_io_ufo::designspace::write(&family()).unwrap();
+    let doc = written.document.replace(
+        "<location>",
+        "<familyname xml:lang=\"ja\">\u{30c7}\u{30e5}\u{30aa}</familyname><stylename xml:lang=\"de\">Fett</stylename><location>",
+    );
+    let font = glyphcraft_io_ufo::designspace::read(&doc, &written.ufos).unwrap();
+    let bold = font.instances.iter().position(|i| i.name == "Bold").unwrap();
+    let mut s = Session::new();
+    s.add_document(font.clone(), None).unwrap();
+    let out = run(&mut s, "font.instance.names", json!({}));
+    let entry = &out["instances"].as_array().unwrap()[bold];
+    assert_same(&font, entry, bold, "Bold");
+    let names = answered(entry);
+    assert!(names.iter().any(|r| r.0 == 3 && r.1 == 0x411 && r.2 == 1 && r.3 == "\u{30c7}\u{30e5}\u{30aa}"), "{names:?}");
+    assert!(names.iter().any(|r| r.0 == 3 && r.1 == 0x407 && r.2 == 2 && r.3 == "Fett"), "{names:?}");
+}

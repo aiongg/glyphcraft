@@ -2486,4 +2486,74 @@ mod tests {
         let axes = model_axes(&doc.root).unwrap();
         assert!(axes::read_cross_mappings(&doc.root, &axes).is_err());
     }
+
+    const LOCALIZED_DOC: &str = "<?xml version='1.0' encoding='UTF-8'?>
+<designspace format=\"5.0\">
+  <axes>
+    <axis tag=\"wght\" name=\"Weight\" minimum=\"100\" maximum=\"900\" default=\"400\"/>
+  </axes>
+  <sources>
+    <source filename=\"A.ufo\" name=\"a\" stylename=\"A\">
+      <location>
+        <dimension name=\"Weight\" xvalue=\"400\"/>
+      </location>
+    </source>
+  </sources>
+  <instances>
+    <instance name=\"Duo Bold\" familyname=\"Duo\" stylename=\"Bold\" filename=\"instance_ufos/Duo-Bold.ufo\" stylemapfamilyname=\"Duo\" stylemapstylename=\"bold\">
+      <stylename xml:lang=\"de\">Fett</stylename>
+      <familyname xml:lang=\"ja\">\u{30c7}\u{30e5}\u{30aa}</familyname>
+      <stylemapfamilyname xml:lang=\"ja\">\u{30c7}\u{30e5}\u{30aa}</stylemapfamilyname>
+      <location>
+        <dimension name=\"Weight\" xvalue=\"700\"/>
+      </location>
+    </instance>
+  </instances>
+</designspace>
+";
+
+    #[test]
+    fn instance_names_in_other_languages_are_read_and_written() {
+        let (font, file_of) = document_font(LOCALIZED_DOC);
+        let inst = &font.instances[0];
+        let names = |key: &str| match &inst.properties.get(key).unwrap().value {
+            glyphcraft_model::PropertyValue::Localized(l) => l.iter().map(|l| (l.language.clone(), l.value.clone())).collect::<Vec<_>>(),
+            glyphcraft_model::PropertyValue::Single(_) => panic!("not localised"),
+        };
+        assert_eq!(names("styleNames"), vec![("DEU".to_string(), "Fett".to_string())]);
+        assert_eq!(names("familyNames"), vec![("dflt".to_string(), "Duo".to_string()), ("JPN".to_string(), "\u{30c7}\u{30e5}\u{30aa}".to_string())]);
+        assert_eq!(names("styleMapFamilyNames").len(), 1);
+        assert_eq!(instances::family_of(inst, &font.family_name), "Duo", "the default family stays the attribute's");
+        assert_eq!(patched(&font, LOCALIZED_DOC, &file_of), LOCALIZED_DOC, "kept as written");
+
+        // The elements are not lib entries, and a new document writes them again.
+        let new = new_document(&font, &HashMap::new(), &DocLayers { rules: &rules::Rules::default(), braces: &[] });
+        assert!(new.contains("<stylename xml:lang=\"de\">Fett</stylename>"), "{new}");
+        assert!(new.contains("<familyname xml:lang=\"ja\">"), "{new}");
+        assert!(!new.contains("styleNames"), "{new}");
+        let (again, _) = document_font(&new);
+        assert_eq!(again.instances[0].properties, inst.properties);
+
+        // A changed name replaces the kept elements; removing them removes the elements.
+        let mut changed = font.clone();
+        {
+            let i = &mut Arc::make_mut(&mut changed.instances)[0];
+            i.properties.0.retain(|p| p.key != "styleNames");
+            i.properties.0.push(glyphcraft_model::Property {
+                key: "styleNames".into(),
+                value: glyphcraft_model::PropertyValue::Localized(vec![glyphcraft_model::Localized {
+                    language: "FRA".into(),
+                    value: "Gras".into(),
+                    extra: Default::default(),
+                }]),
+                extra: Default::default(),
+            });
+        }
+        let out = patched(&changed, LOCALIZED_DOC, &file_of);
+        assert!(out.contains("<stylename xml:lang=\"fr\">Gras</stylename>") && !out.contains("Fett"), "{out}");
+        let (back, _) = document_font(&out);
+        for key in ["familyNames", "styleNames", "styleMapFamilyNames"] {
+            assert_eq!(back.instances[0].properties.get(key), changed.instances[0].properties.get(key), "{key}");
+        }
+    }
 }
