@@ -103,7 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Feature Entry",
             [],
             None,
-            "{kind, name, index?, newName: string} change a prefix's or class's name or a feature's tag; the new name follows the rules of addPrefix, addClass or addFeature and may not be another entry's in the group → {kind, name: new name, index}",
+            "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, newName: string} change a prefix's or class's name or a feature's tag; the new name follows the rules of addPrefix, addClass or addFeature and may not be another entry's in the group → {kind, name: new name, index}",
             has_doc,
             rename
         ),
@@ -112,7 +112,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reorder Entries",
             [],
             None,
-            "{kind, order: [name|index]} put the entries of one group in this order: every entry of the group exactly once, by name, or by its present index where a name occurs more than once. The order of features is the order of their blocks in the compiled code → {kind, order: [names]}",
+            "{kind: \"prefix\"|\"class\"|\"feature\", order: [name|index]} put the entries of one group in this order: every entry of the group exactly once, by name, or by its present index where a name occurs more than once. The order of features is the order of their blocks in the compiled code → {kind, order: [names]}",
             has_doc,
             reorder
         ),
@@ -121,7 +121,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Feature Code",
             [],
             None,
-            "{kind, name, index?, code: string (at most 4 MB)} replace the code of one entry. An automatic entry is refused: turn off Generate Feature Automatically (font.features.setAutomatic) first → {kind, name, index}",
+            "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, code: string (at most 4 MB)} replace the code of one entry. An automatic entry is refused: turn off Generate Feature Automatically (font.features.setAutomatic) first → {kind, name, index}",
             has_doc,
             set_code
         ),
@@ -130,7 +130,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Generate Feature Automatically",
             [],
             None,
-            "{kind, name, index?, automatic: bool} turn automatic code on or off for one entry. Off keeps the code as manual text that Update leaves alone; on regenerates it at once and is refused for an entry no generator writes (such as calt) → {kind, name, index, automatic, code}",
+            "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, automatic: bool} turn automatic code on or off for one entry. Off keeps the code as manual text that Update leaves alone; on regenerates it at once and is refused for an entry no generator writes (such as calt) → {kind, name, index, automatic, code}",
             has_doc,
             set_automatic
         ),
@@ -139,7 +139,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Feature Notes",
             [],
             None,
-            "{kind, name, index?, notes: string (\"\" clears)} the free-text note kept with one entry → {kind, name, index, notes}",
+            "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, notes: string (\"\" clears)} the free-text note kept with one entry → {kind, name, index, notes}",
             has_doc,
             set_notes
         ),
@@ -157,7 +157,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Update Entry",
             [],
             None,
-            "{kind, name, index?} regenerate the code of one automatic entry, as its update button does; a manual entry is refused → {kind, name, index, code}",
+            "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?} regenerate the code of one automatic entry, as its update button does; a manual entry is refused → {kind, name, index, code}",
             has_doc,
             update_entry
         ),
