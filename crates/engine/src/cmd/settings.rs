@@ -18,6 +18,15 @@ pub fn specs() -> Vec<CommandSpec> {
             get
         ),
         cmd!(
+            query "settings.schema",
+            "Get Settings Schema",
+            [],
+            None,
+            "{} every preference with what a settings screen needs, and the ids other commands write → {settings: [{id, section (the id's first part: appearance, addons, …), kind: \"bool\"|\"choice\"|\"number\"|\"text\"|\"color\", choices?: [string] (a choice), min?, max? (a number), default, defaultFrom?: id (the default is the value of that other preference), value (the default while none is set), isSet}], reserved: [{id, writtenBy: [command id]}]}; settings.set refuses the reserved ids",
+            always,
+            schema
+        ),
+        cmd!(
             "settings.set",
             "Set Setting",
             [],
@@ -61,6 +70,61 @@ fn get(s: &mut Session, v: &Value) -> Result<Value> {
     match p.opt_str("id")? {
         Some(id) => Ok(json!({ "id": id, "value": s.settings().get(id).map_err(|e| p.bad(e.to_string()))? })),
         None => Ok(json!({ "settings": s.settings().all() })),
+    }
+}
+
+fn schema(s: &mut Session, v: &Value) -> Result<Value> {
+    use crate::settings::{DefaultValue, Reserved, SETTINGS, UserSettings};
+    Params::new("settings.schema", v)?;
+    let store = s.settings();
+    // An empty store reads every preference as its default, `DefaultValue::Setting` ones as the other's default.
+    let fresh = UserSettings::new();
+    let settings: Vec<Value> = SETTINGS
+        .iter()
+        .map(|def| {
+            let mut entry = def.kind.describe();
+            if let Value::Object(m) = &mut entry {
+                m.insert("id".into(), json!(def.id));
+                m.insert("section".into(), json!(def.id.split('.').next().unwrap_or_default()));
+                m.insert("default".into(), fresh.get(def.id).unwrap_or(Value::Null));
+                if let DefaultValue::Setting(other) = def.default {
+                    m.insert("defaultFrom".into(), json!(other));
+                }
+                m.insert("value".into(), store.get(def.id).unwrap_or(Value::Null));
+                m.insert("isSet".into(), json!(store.stored().contains_key(def.id)));
+            }
+            entry
+        })
+        .collect();
+    let reserved: Vec<Value> = Reserved::ALL.iter().map(|r| json!({"id": r.id(), "writtenBy": writers(*r)})).collect();
+    Ok(json!({ "settings": settings, "reserved": reserved }))
+}
+
+/// The commands that write a reserved id (`Reserved::owner` in words); the reporters' switch is a window command.
+fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
+    use crate::settings::Reserved;
+    match r {
+        Reserved::Filters => &[
+            "fontView.addSmartFilter",
+            "fontView.addListFilter",
+            "fontView.addFilterFolder",
+            "fontView.editFilter",
+            "fontView.renameFilter",
+            "fontView.removeFilter",
+            "fontView.moveFilter",
+        ],
+        Reserved::VisibleScripts => &["fontView.setVisibleScripts"],
+        Reserved::RecentDocuments => &["file.open", "file.save", "file.saveAs", "file.openRecent"],
+        Reserved::ChooserPicks => &["file.newFromGlyphSets"],
+        Reserved::SampleStrings => {
+            &["settings.addSampleStringGroup", "settings.removeSampleStringGroup", "settings.setSampleStrings", "settings.resetSampleStrings"]
+        }
+        Reserved::AuditProfiles => &["audit.profile.save", "audit.profile.delete", "audit.profile.setDefault"],
+        Reserved::ExportProfiles => &["file.saveExportProfile", "file.removeExportProfile"],
+        Reserved::TrustedDevices => &["sharing.answerDevice", "settings.resetTrustedDevices"],
+        Reserved::ShownReporters => &["view.showReporter"],
+        Reserved::ExportSettings => &["file.exportStatic", "file.exportVariable"],
+        Reserved::Shortcuts => &["settings.setShortcut", "settings.removeShortcut", "settings.resetShortcut", "settings.importShortcuts"],
     }
 }
 
