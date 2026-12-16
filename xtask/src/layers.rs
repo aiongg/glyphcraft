@@ -29,6 +29,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("glyphdata", Class::Standalone),
     ("ttasm", Class::Standalone),
     ("imagery", Class::Standalone),
+    ("net", Class::Standalone),
     ("model", Class::Layer(1)),
     ("autohint", Class::Layer(1)),
     ("pathops", Class::Layer(2)),

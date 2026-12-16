@@ -1,0 +1,14 @@
+[package]
+name = "glyphcraft-net"
+description = "GlyphCraft network access: size-capped HTTPS downloads for extension indexes, entry files and screenshots (standalone)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ureq.workspace = true

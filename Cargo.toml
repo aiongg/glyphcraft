@@ -53,6 +53,7 @@ glyphcraft-autohint = { path = "crates/autohint" }
 glyphcraft-hinting = { path = "crates/hinting" }
 glyphcraft-color = { path = "crates/color" }
 glyphcraft-imagery = { path = "crates/imagery" }
+glyphcraft-net = { path = "crates/net" }
 glyphcraft-tables = { path = "crates/tables" }
 glyphcraft-proof = { path = "crates/proof" }
 glyphcraft-plugins = { path = "crates/plugins" }
