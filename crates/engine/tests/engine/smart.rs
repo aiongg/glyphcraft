@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Component, Glyph, Layer, Path, Shape};
+use glyphcraft_engine::model::{Anchor, Component, Glyph, Layer, Path, Shape};
 use glyphcraft_geom::Shape as _;
 use serde_json::{Value, json};
 
@@ -113,21 +113,71 @@ fn smart_glyph_set_property_renames_everywhere_and_keeps_min_below_max() {
     assert_eq!(s.font().unwrap().glyph("_part.bar").unwrap().info.parts[0].name, "Width");
 }
 
-/// `smartGlyph.removeProperty`: the property and its poles go; values on components stay.
+/// `smartGlyph.removeProperty`: the property, its poles, its handle anchors and the values stored
+/// for it on components go in one undo step; re-adding the name does not revive the old value.
 #[test]
-fn smart_glyph_remove_property_drops_its_poles() {
+fn smart_glyph_remove_property_strips_poles_anchors_and_values() {
     let mut s = width_session();
     run(&mut s, "smartGlyph.addProperty", json!({"glyph": "_part.bar", "name": "Contrast"}));
+    add_handle_anchors(&mut s, "Width");
     run(&mut s, "smartComponent.setValue", json!({"glyph": "A", "component": 0, "property": "Width", "value": 300}));
+    run(&mut s, "smartComponent.setValue", json!({"glyph": "A", "component": 0, "property": "Contrast", "value": 20}));
     let r = run(&mut s, "smartGlyph.removeProperty", json!({"glyph": "_part.bar", "property": "Width"}));
-    assert_eq!((r["removed"].as_str(), r["polesRemoved"].as_u64()), (Some("Width"), Some(2)));
+    assert_eq!(r["removed"], "Width");
+    assert_eq!((r["polesRemoved"].as_u64(), r["anchorsRemoved"].as_u64(), r["valuesRemoved"].as_u64()), (Some(2), Some(2), Some(1)));
     let list = run(&mut s, "smartGlyph.listProperties", json!({"glyph": "_part.bar"}));
     assert_eq!(list["properties"].as_array().unwrap().len(), 1);
     assert!(list["layers"].as_array().unwrap().iter().all(|l| l["poles"] == json!([])));
     let font = s.font().unwrap();
+    assert!(font.glyph("_part.bar").unwrap().layers.iter().all(|l| l.anchors.iter().all(|a| a.name != "Width")));
     let Shape::Component(c) = &font.glyph("A").unwrap().layer("m01").unwrap().shapes[0] else { panic!() };
-    assert_eq!(c.info.smart_values.len(), 1);
+    assert_eq!(c.info.smart_values.iter().map(|v| v.property.as_str()).collect::<Vec<_>>(), ["Contrast"]);
     refused(&mut s, "smartGlyph.removeProperty", json!({"glyph": "_part.bar", "property": "Width"}));
+
+    run(&mut s, "smartGlyph.addProperty", json!({"glyph": "_part.bar", "name": "Width", "min": 200, "max": 600}));
+    let font = s.font().unwrap();
+    let Shape::Component(c) = &font.glyph("A").unwrap().layer("m01").unwrap().shapes[0] else { panic!() };
+    assert!(c.info.smart_values.iter().all(|v| v.property != "Width"));
+
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    let font = s.font().unwrap();
+    let part = font.glyph("_part.bar").unwrap();
+    assert!(part.info.parts.iter().any(|p| p.name == "Width"));
+    assert!(part.layers.iter().all(|l| l.anchors.iter().any(|a| a.name == "Width")));
+    let Shape::Component(c) = &font.glyph("A").unwrap().layer("m01").unwrap().shapes[0] else { panic!() };
+    assert!(c.info.smart_values.iter().any(|v| v.property == "Width" && v.value == 300.0));
+}
+
+/// Gives both layers of `_part.bar` a handle anchor for `property`, moving between them, and a
+/// `top` anchor.
+fn add_handle_anchors(s: &mut Session, property: &str) {
+    s.edit("anchors", |font| {
+        let mut part = font.glyph_mut("_part.bar")?;
+        for (l, x) in part.layers.iter_mut().zip([200.0, 600.0]) {
+            l.anchors.push(Anchor::new(property, x, 50.0));
+            l.anchors.push(Anchor::new("top", x / 2.0, 100.0));
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// `smart.handlesFromPropertyAnchors`: a rename moves the handle anchors to the new name and
+/// leaves other anchors alone; an anchor already holding the new name refuses the rename.
+#[test]
+fn smart_glyph_rename_moves_the_handle_anchors() {
+    let mut s = width_session();
+    add_handle_anchors(&mut s, "Width");
+    let msg = refused(&mut s, "smartGlyph.setProperty", json!({"glyph": "_part.bar", "property": "Width", "name": "top"}));
+    assert!(msg.contains("anchor"), "{msg}");
+    let r = run(&mut s, "smartGlyph.setProperty", json!({"glyph": "_part.bar", "property": "Width", "name": "Breite"}));
+    assert_eq!(r["renamedAnchors"], 2);
+    let font = s.font().unwrap();
+    for l in &font.glyph("_part.bar").unwrap().layers {
+        let names: Vec<&str> = l.anchors.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Breite", "top"]);
+    }
 }
 
 /// `smartGlyph.setLayerPole` and `smartGlyph.listProperties`: layers by id or name, `none`

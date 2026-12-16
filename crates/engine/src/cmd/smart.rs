@@ -34,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Smart Property",
             [],
             None,
-            "{glyph: name, property: name, name?: string (new name), min?: number, max?: number} rename a property or change its range; at least one of `name`, `min`, `max`. The range after the change must keep `min` below `max`. A rename carries the layers' poles and the values stored on every component of the glyph in the font to the new name → {glyph, property: {name, min, max, toggle}, renamedValues: count}",
+            "{glyph: name, property: name, name?: string (new name), min?: number, max?: number} rename a property or change its range; at least one of `name`, `min`, `max`. The range after the change must keep `min` below `max`. A rename carries the layers' poles, the property's handle anchors (anchors named after it; refused when such a layer already has an anchor of the new name) and the values stored on every component of the glyph in the font to the new name → {glyph, property: {name, min, max, toggle}, renamedValues: count, renamedAnchors: count}",
             has_doc,
             set_property
         )
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Smart Property",
             [],
             None,
-            "{glyph: name, property: name} delete a property and its pole on every layer of the glyph. Values stored on components stay and are ignored → {glyph, removed: name, polesRemoved: count}",
+            "{glyph: name, property: name} delete a property, its pole and its handle anchor (the anchor named after it) on every layer of the glyph, and the values stored for it on every component of the glyph in the font, in one undo step → {glyph, removed: name, polesRemoved: count, anchorsRemoved: count, valuesRemoved: count}",
             has_doc,
             remove_property
         )
@@ -177,51 +177,75 @@ fn add_property(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"glyph": glyph, "property": out, "index": index}))
 }
 
-/// Renames the values stored for `old` on the components of `base` in `shapes`; a value already
-/// stored under `new` (left from a removed property) gives way. The number renamed.
-fn rename_values(shapes: &mut [Shape], base: &str, old: &str, new: &str) -> usize {
-    let mut n = 0;
+/// Applies `f` to the values of every component of `base` in `shapes` that holds a value for
+/// `property`. The sum of what `f` returns.
+fn edit_values(shapes: &mut [Shape], base: &str, property: &str, f: &mut dyn FnMut(&mut Vec<SmartValue>) -> usize) -> usize {
+    let mut n = 0usize;
     for shape in shapes {
         let Shape::Component(c) = shape else { continue };
-        if c.glyph != base || !c.info.smart_values.iter().any(|v| v.property == old) {
+        if c.glyph != base || !c.info.smart_values.iter().any(|v| v.property == property) {
             continue;
         }
-        let values = &mut c.info.smart_values;
-        values.retain(|v| v.property != new);
-        for v in values.iter_mut().filter(|v| v.property == old) {
-            v.property = new.to_string();
-            n += 1;
-        }
+        n = n.saturating_add(f(&mut c.info.smart_values));
     }
     n
 }
 
-/// Whether a layer, foreground or background, holds a component of `base` with a value for `old`.
-fn layer_has_values(l: &Layer, base: &str, old: &str) -> bool {
+/// Whether a layer, foreground or background, holds a component of `base` with a value for `property`.
+fn layer_has_values(l: &Layer, base: &str, property: &str) -> bool {
     let has = |shapes: &[Shape]| {
-        shapes.iter().any(|s| matches!(s, Shape::Component(c) if c.glyph == base && c.info.smart_values.iter().any(|v| v.property == old)))
+        shapes.iter().any(|s| matches!(s, Shape::Component(c) if c.glyph == base && c.info.smart_values.iter().any(|v| v.property == property)))
     };
     has(&l.shapes) || l.info.background.as_ref().is_some_and(|b| has(&b.shapes))
 }
 
-/// Carries the values stored for `old` on every component of `base` in the font to `new`. Only
-/// glyphs that hold such a value are copied for editing. The number renamed.
-fn rename_values_in_font(font: &mut Font, base: &str, old: &str, new: &str) -> usize {
-    let users: Vec<usize> =
-        font.glyphs.as_arcs().iter().enumerate().filter(|(_, g)| g.layers.iter().any(|l| layer_has_values(l, base, old))).map(|(i, _)| i).collect();
+/// Applies `f` to the values of every component of `base` in the font, foreground and background,
+/// that holds a value for `property`. Only glyphs that hold such a value are copied for editing.
+/// The sum of what `f` returns.
+fn edit_values_in_font(font: &mut Font, base: &str, property: &str, f: &mut dyn FnMut(&mut Vec<SmartValue>) -> usize) -> usize {
+    let users: Vec<usize> = font
+        .glyphs
+        .as_arcs()
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| g.layers.iter().any(|l| layer_has_values(l, base, property)))
+        .map(|(i, _)| i)
+        .collect();
     let mut n = 0usize;
     for i in users {
         let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
         for l in g.layers.iter_mut() {
-            n = n.saturating_add(rename_values(&mut l.shapes, base, old, new));
-            if l.info.background.is_some()
-                && let Some(b) = l.info.background.as_mut()
-            {
-                n = n.saturating_add(rename_values(&mut b.shapes, base, old, new));
+            n = n.saturating_add(edit_values(&mut l.shapes, base, property, f));
+            if let Some(b) = l.info.background.as_mut() {
+                n = n.saturating_add(edit_values(&mut b.shapes, base, property, f));
             }
         }
     }
     n
+}
+
+/// Carries the values stored for `old` on every component of `base` in the font to `new`; a value
+/// already stored under `new` (left from a removed property) gives way. The number renamed.
+fn rename_values_in_font(font: &mut Font, base: &str, old: &str, new: &str) -> usize {
+    edit_values_in_font(font, base, old, &mut |values| {
+        values.retain(|v| v.property != new);
+        let mut n = 0usize;
+        for v in values.iter_mut().filter(|v| v.property == old) {
+            v.property = new.to_string();
+            n = n.saturating_add(1);
+        }
+        n
+    })
+}
+
+/// Deletes the values stored for `property` on every component of `base` in the font. The number
+/// deleted.
+fn remove_values_in_font(font: &mut Font, base: &str, property: &str) -> usize {
+    edit_values_in_font(font, base, property, &mut |values| {
+        let before = values.len();
+        values.retain(|v| v.property != property);
+        before.saturating_sub(values.len())
+    })
 }
 
 fn set_property(s: &mut Session, p: &Value) -> Result<Value> {
@@ -233,8 +257,8 @@ fn set_property(s: &mut Session, p: &Value) -> Result<Value> {
     if new_name.is_none() && min.is_none() && max.is_none() {
         return Err(p.bad("give at least one of `name`, `min` and `max`"));
     }
-    let (property, renamed) = s.edit("Edit Smart Property", |font| {
-        let property = {
+    let (property, anchors, renamed) = s.edit("Edit Smart Property", |font| {
+        let (property, anchors) = {
             let mut g = font.glyph_mut(&glyph).map_err(|_| no_glyph(&p, &glyph))?;
             crate::check_unlocked(&g)?;
             let i = g.info.parts.iter().position(|x| x.name == old).ok_or_else(|| no_property(&p, &g, &old))?;
@@ -254,48 +278,61 @@ fn set_property(s: &mut Session, p: &Value) -> Result<Value> {
                 part.name = new.clone();
             }
             let property = part.clone();
+            let mut anchors = 0usize;
             if let Some(new) = new_name.as_ref().filter(|n| **n != old) {
+                // The handle anchor follows the property (`smart.handlesFromPropertyAnchors`); an
+                // unrelated anchor already holding the new name would be lost, so that refuses.
+                if let Some(l) = g.layers.iter().find(|l| l.anchors.iter().any(|a| a.name == old) && l.anchors.iter().any(|a| a.name == *new)) {
+                    return Err(p.bad(format!("layer `{}` of glyph `{glyph}` already has an anchor `{new}`", l.id)));
+                }
                 for l in g.layers.iter_mut() {
-                    if !l.info.attrs.smart_poles.iter().any(|x| x.property == old) {
-                        continue;
-                    }
                     for pole in l.info.attrs.smart_poles.iter_mut().filter(|x| x.property == old) {
                         pole.property = new.clone();
                     }
+                    for a in l.anchors.iter_mut().filter(|a| a.name == old) {
+                        a.name = new.clone();
+                        anchors = anchors.saturating_add(1);
+                    }
                 }
             }
-            property
+            (property, anchors)
         };
         let renamed = match new_name.as_ref().filter(|n| **n != old) {
             Some(new) => rename_values_in_font(font, &glyph, &old, new),
             None => 0,
         };
-        Ok((property, renamed))
+        Ok((property, anchors, renamed))
     })?;
-    Ok(json!({"glyph": glyph, "property": property_json(&property), "renamedValues": renamed}))
+    Ok(json!({"glyph": glyph, "property": property_json(&property), "renamedValues": renamed, "renamedAnchors": anchors}))
 }
 
 fn remove_property(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("smartGlyph.removeProperty", p)?;
     let glyph = p.str("glyph")?.to_string();
     let name = p.str("property")?.to_string();
-    let poles = s.edit("Remove Smart Property", |font| {
-        let mut g = font.glyph_mut(&glyph).map_err(|_| no_glyph(&p, &glyph))?;
-        crate::check_unlocked(&g)?;
-        let i = g.info.parts.iter().position(|x| x.name == name).ok_or_else(|| no_property(&p, &g, &name))?;
-        g.info.parts.remove(i);
-        let mut poles = 0usize;
-        for l in g.layers.iter_mut() {
-            let before = l.info.attrs.smart_poles.len();
-            if !l.info.attrs.smart_poles.iter().any(|x| x.property == name) {
-                continue;
+    let (poles, anchors, values) = s.edit("Remove Smart Property", |font| {
+        let (poles, anchors) = {
+            let mut g = font.glyph_mut(&glyph).map_err(|_| no_glyph(&p, &glyph))?;
+            crate::check_unlocked(&g)?;
+            let i = g.info.parts.iter().position(|x| x.name == name).ok_or_else(|| no_property(&p, &g, &name))?;
+            g.info.parts.remove(i);
+            let (mut poles, mut anchors) = (0usize, 0usize);
+            for l in g.layers.iter_mut() {
+                let before = l.info.attrs.smart_poles.len();
+                if l.info.attrs.smart_poles.iter().any(|x| x.property == name) {
+                    l.info.attrs.smart_poles.retain(|x| x.property != name);
+                    poles = poles.saturating_add(before.saturating_sub(l.info.attrs.smart_poles.len()));
+                }
+                let before = l.anchors.len();
+                l.anchors.retain(|a| a.name != name);
+                anchors = anchors.saturating_add(before.saturating_sub(l.anchors.len()));
             }
-            l.info.attrs.smart_poles.retain(|x| x.property != name);
-            poles = poles.saturating_add(before.saturating_sub(l.info.attrs.smart_poles.len()));
-        }
-        Ok(poles)
+            (poles, anchors)
+        };
+        let values = remove_values_in_font(font, &glyph, &name);
+        Ok((poles, anchors, values))
     })?;
-    Ok(json!({"glyph": glyph, "removed": name, "polesRemoved": poles}))
+    Ok(json!({"glyph": glyph, "removed": name, "polesRemoved": poles, "anchorsRemoved": anchors, "valuesRemoved": values}))
 }
 
 // ── Layers ──────────────────────────────────────────────────────────────────────────────────────
