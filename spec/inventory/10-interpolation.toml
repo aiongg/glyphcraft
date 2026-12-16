@@ -281,13 +281,15 @@ milestone = "M9"
 summary = "A variable font setting acts on the whole variable font, so it accepts the parameters that static instances cannot pass on: filters, glyph removal, added features. If such a parameter leaves outlines incompatible, export stops with an error."
 ref = "Interpolation › Setting up Instances › Variable Font Settings"
 status = "handbook"
-notes = "The setting's parameters stand in for the font's and the masters' of the same name, so Keep, Remove, Rename and Reencode Glyphs apply to every source, and a setting's panose wins over the origin master's (fontc writes the same in WghtVarInstancePanose). The setting's name properties other than its family, style and PostScript names (preferred family and subfamily names, the name ID 25 prefix, designers, copyrights…) stand in for the font's and the masters' too, as fontc writes them for PreferableNames. M12.101 runs its PreFilter and Filter strings on every master, the composites drawn as contours first for Filter. Intermediate layers are not filtered: a filter that changes their point structure stops the export."
+notes = "The setting's parameters stand in for the font's and the masters' of the same name, so Keep, Remove, Rename and Reencode Glyphs apply to every source, and a setting's panose wins over the origin master's (fontc writes the same in WghtVarInstancePanose). The setting's name properties other than its family, style and PostScript names (preferred family and subfamily names, the name ID 25 prefix, designers, copyrights…) stand in for the font's and the masters' too, as fontc writes them for PreferableNames. M12.101 runs its PreFilter and Filter strings on every master, the composites drawn as contours first for Filter. They also run on every intermediate and alternate layer that draws an outline (crates/engine/src/export_steps.rs prepare_variable, filter_special_layers): each is copied into a temporary copy of its master, filtered there and written back, every PreFilter before any Filter; before Filter its components are drawn as contours, in an intermediate layer at the layer's location."
 guesses = [
   "A variable font runs the Filter and PreFilter parameters of its setting only, not those of the font or its masters; a font-wide Filter exported as a variable font would settle it.",
   "A setting's parameter also replaces a master's parameter of the same name, so a metric parameter on the setting is the same at every master; a variable export of a font whose masters and setting both set Typo Ascender would settle it.",
+  "A filter on an intermediate or alternate layer sees that layer's master's metrics, and a component in an alternate layer is drawn from its base glyph's master layer before Filter, not from a matching alternate layer of the base.",
 ]
 observe = [
   "Add Remove Glyphs and Rename Glyphs to a variable font setting, export it, and list the glyph order of the font.",
+  "Give a glyph with two masters an intermediate layer, add a Filter RoundCorner;20 to a variable font setting, export it, and check that the corners are round at the intermediate layer's location.",
   "Add a Filter parameter to the font (not the setting), export a variable font, and note whether its outlines are filtered.",
 ]
 
