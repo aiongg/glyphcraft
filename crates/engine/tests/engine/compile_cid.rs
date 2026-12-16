@@ -202,6 +202,12 @@ const JAPAN1_CMAP: &str = "/CIDSystemInfo 3 dict dup begin /Registry (Adobe) def
 /// Compiles `source` from a `.glyphs` file to an OTF; returns the font's bytes and the TTX dump of
 /// its CFF table.
 fn compile_glyphs_source(name: &str, source: &str, extra: Value) -> (Vec<u8>, String) {
+    let (bytes, ttx, _) = compile_glyphs_source_with_result(name, source, extra);
+    (bytes, ttx)
+}
+
+/// [`compile_glyphs_source`], with the compile's result too.
+fn compile_glyphs_source_with_result(name: &str, source: &str, extra: Value) -> (Vec<u8>, String, Value) {
     let dir = temp(name);
     let path = dir.join("RosTest.glyphs");
     std::fs::write(&path, source).unwrap();
@@ -212,12 +218,12 @@ fn compile_glyphs_source(name: &str, source: &str, extra: Value) -> (Vec<u8>, St
     if let (Some(p), Value::Object(extra)) = (p.as_object_mut(), extra) {
         p.extend(extra);
     }
-    run(&mut s, "font.compile", p);
+    let result = run(&mut s, "font.compile", p);
     let bytes = std::fs::read(&out).unwrap();
     let sfnt = glyphcraft_tables::sfnt::read(&bytes, 0).unwrap();
     let ttx = glyphcraft_tables::ttx::dump(&sfnt, &glyphcraft_tables::ttx::DumpOptions { tables: vec![*b"CFF "], ..Default::default() }).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
-    (bytes, ttx)
+    (bytes, ttx, result)
 }
 
 /// glyph id → CID of a CID-keyed font's charset.
@@ -271,4 +277,75 @@ fn without_the_ros_parameter_cid_names_export_name_keyed() {
     assert_eq!(font.post().unwrap().version(), skrifa::raw::types::Version16Dot16::VERSION_3_0);
     let names: Vec<String> = (0..5).filter_map(|g| font.glyph_names().get(skrifa::GlyphId::new(g)).map(|n| n.to_string())).collect();
     assert_eq!(names, [".notdef", "cid00005", "cid00100", "uni4E00", "A"]);
+}
+
+/// Each glyph's outline, in glyph order, as the pen calls that draw it.
+fn outlines(bytes: &[u8]) -> Vec<Vec<String>> {
+    struct Calls(Vec<String>);
+    impl skrifa::outline::OutlinePen for Calls {
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.0.push(format!("M {x} {y}"));
+        }
+        fn line_to(&mut self, x: f32, y: f32) {
+            self.0.push(format!("L {x} {y}"));
+        }
+        fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+            self.0.push(format!("Q {cx0} {cy0} {x} {y}"));
+        }
+        fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+            self.0.push(format!("C {cx0} {cy0} {cx1} {cy1} {x} {y}"));
+        }
+        fn close(&mut self) {
+            self.0.push("Z".into());
+        }
+    }
+    let font = FontRef::new(bytes).unwrap();
+    let glyphs = font.outline_glyphs();
+    let count = u32::from(font.maxp().unwrap().num_glyphs());
+    let settings = || skrifa::outline::DrawSettings::unhinted(skrifa::instance::Size::unscaled(), skrifa::instance::LocationRef::default());
+    (0..count)
+        .map(|g| {
+            let mut pen = Calls(Vec::new());
+            glyphs.get(skrifa::GlyphId::new(g)).unwrap().draw(settings(), &mut pen).unwrap();
+            pen.0
+        })
+        .collect()
+}
+
+/// `cff.cidKeyed` (makeotf's -cn) writes a source without a collection CID-keyed: glyph n is CID n
+/// whatever the glyph names say, one Font DICT, the same outlines and code points. A source with
+/// its own collection keeps it.
+#[test]
+fn cid_keyed_makes_a_name_keyed_source_cid_keyed_with_cid_n_for_glyph_n() {
+    let source = ROS_SOURCE.replace(ROS_PARAMETER, "");
+    let (plain, _) = compile_glyphs_source("keyed-plain", &source, json!({}));
+    let (bytes, ttx) = compile_glyphs_source("keyed", &source, json!({"cff": {"cidKeyed": true}}));
+    assert!(ttx.contains(r#"<ROS Registry="Adobe" Order="Identity" Supplement="0"/>"#), "{ttx}");
+    assert_eq!(cids(&bytes), [0, 1, 2, 3, 4]);
+    assert_eq!(ttx.matches("<FontDict ").count(), 1, "{ttx}");
+    assert_eq!(outlines(&bytes), outlines(&plain));
+    let font = FontRef::new(&bytes).unwrap();
+    assert_eq!(font.charmap().map('A').map(|g| g.to_u32()), Some(4), "the source's code points stay");
+
+    let (bytes, ttx) = compile_glyphs_source("keyed-named", &source, json!({"cff": {"cidKeyed": "Test-Order-2"}}));
+    assert!(ttx.contains(r#"<ROS Registry="Test" Order="Order" Supplement="2"/>"#), "{ttx}");
+    assert_eq!(cids(&bytes), [0, 1, 2, 3, 4]);
+
+    let (unkeyed, _) = compile_glyphs_source("keyed-off", &source, json!({"cff": {"cidKeyed": false}}));
+    let off = glyphcraft_tables::sfnt::read(&unkeyed, 0).unwrap();
+    let ttx = glyphcraft_tables::ttx::dump(&off, &glyphcraft_tables::ttx::DumpOptions { tables: vec![*b"CFF "], ..Default::default() }).unwrap();
+    assert!(!ttx.contains("<ROS "), "{ttx}");
+
+    let own = ROS_SOURCE.replace("{ROS}", "Adobe-Japan1-6");
+    let (bytes, ttx, r) = compile_glyphs_source_with_result("keyed-own", &own, json!({"cff": {"cidKeyed": "Test-Order-2"}}));
+    assert!(ttx.contains(r#"<ROS Registry="Adobe" Order="Japan1" Supplement="6"/>"#), "{ttx}");
+    assert_eq!(cids(&bytes), [0, 5, 100, 101, 102]);
+    assert!(r.to_string().contains("not made CID-keyed as Test-Order-2"), "{r}");
+    let (_, _, r) = compile_glyphs_source_with_result("keyed-own-identity", &own, json!({"cff": {"cidKeyed": true}}));
+    assert!(!r.to_string().contains("not made CID-keyed"), "{r}");
+
+    let mut s = Session::with_document();
+    for bad in [json!("Test-Order"), json!("Te st-Order-1"), json!(3)] {
+        assert!(s.execute("font.compile", &json!({"formats": ["otf"], "cff": {"cidKeyed": bad}})).is_err(), "{bad}");
+    }
 }

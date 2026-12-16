@@ -125,7 +125,7 @@ fn a_cidfontinfo_file_makes_the_result_cid_keyed() {
 }
 
 #[test]
-fn compile_cid_keyed_converts_the_written_font() {
+fn compile_cid_keyed_writes_a_cid_keyed_font() {
     let dir = folder("compile-cid");
     let src = source(&dir);
     let out = dir.join("Keyed.otf");

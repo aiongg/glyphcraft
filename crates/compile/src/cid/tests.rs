@@ -159,6 +159,7 @@ fn a_unicode_cmap_gives_the_code_points_and_a_mac_cmap_a_format_6_subtable() {
         mac_script: None,
         mac_language: None,
         uvs: None,
+        convert: None,
     };
     let out = compile(&f, &target, Flavour::Cff, &o).unwrap();
     let font = FontRef::new(&out.bytes).unwrap();

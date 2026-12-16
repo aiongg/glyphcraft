@@ -902,6 +902,17 @@ same synthetic CID-keyed UFO and CMaps the CID data, sub-fonts, Private values, 
 | no Unicode CMap given | stops | encodes the source's own code points |
 | two-byte Macintosh CMap | a Macintosh subtable (not yet observed) | no Macintosh subtable, with a warning |
 
+**A name-keyed source made CID-keyed.** `font.compile` with `cff.cidKeyed` (makeotf `-cn`,
+compile `--cid-keyed`) builds each static CFF font of a source without a character collection
+CID-keyed: Adobe-Identity-0 for `true`, or the collection a REGISTRY-ORDERING-SUPPLEMENT string
+names; glyph n is CID n whatever the glyph names say; one Font DICT, named after the PostScript
+name, holds the font's Private DICT; `post` stays format 3, so the glyph names are gone. The
+table is built CID-keyed by the writer above (`CidOptions::convert`), not converted afterwards
+as makeotf does with `convertfonttocid.py`. makeotf splits the glyphs into sub-fonts when the
+project's fontinfo file defines FDDict groups; GlyphCraft writes one sub-font (a guess on the
+compile row). A source with its own collection keeps it, with a warning when `cidKeyed` names a
+collection other than an Identity one. Variable and TrueType fonts are not touched.
+
 **Project compile against makeotf.** A project compile (`font.compile` with project
 parameters) builds what makeotf 5.0.1 builds from a UFO (`compile.makeotfMetrics`). It follows
 makeotf in these points:
