@@ -548,7 +548,7 @@ pub(crate) fn instance_source(font: &Font, index: usize, warnings: &mut Vec<Stri
     let (mut out, notes) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, &options)?;
     warnings.extend(notes);
     color::variable::interpolate_color_layers(font, index, &options, &mut out, warnings)?;
-    tt_hints::finish_instance(font, &mut out);
+    tt_hints::finish_instance(font, index, &mut out);
     Ok(out)
 }
 

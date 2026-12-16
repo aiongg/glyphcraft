@@ -27,7 +27,9 @@
 //! A variable font gets the default master's programs without Delta instructions (the handbook
 //! leaves them out of variable fonts) and without instructions on extra nodes, which have no
 //! point in an outline that keeps its overlaps (one warning per glyph); its `cvt ` follows the
-//! other masters through `cvar` ([`crate::var::cvar`]).
+//! other masters through `cvar` ([`crate::var::cvar`]); the instructions of an intermediate layer
+//! that differ from the default master's are left out, with one warning naming the glyphs. A
+//! static instance at an intermediate layer's location takes that layer's instructions.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -94,6 +96,28 @@ pub(crate) fn settings_for(source: &Font, resolved: &Resolved, warnings: &mut Ve
             warnings.push(format!("the hinting parameters cannot be read ({e}); the font was written without TrueType hints"));
             None
         }
+    }
+}
+
+/// Warns about glyphs whose intermediate layers carry instructions that differ from the default
+/// master's: a variable font has one program per glyph, the default master's.
+fn warn_intermediate_programs(source: &Font, order: &[ResolvedGlyph], main: &str, warnings: &mut Vec<String>) {
+    let differing: Vec<String> = order
+        .iter()
+        .filter(|g| {
+            let Some(glyph) = source.glyph(&g.name) else { return false };
+            let main_hints = glyph.layer(main).map(|l| &l.info.hints);
+            glyph.layers.iter().any(|l| {
+                !l.is_master_layer() && !l.info.attrs.coordinates.is_empty() && !l.info.hints.is_empty() && Some(&l.info.hints) != main_hints
+            })
+        })
+        .map(|g| g.name.clone())
+        .collect();
+    if !differing.is_empty() {
+        warnings.push(format!(
+            "a variable font has one TrueType program per glyph, the default master's, so the instructions of the intermediate layers of {} were left out",
+            names(&differing)
+        ));
     }
 }
 
@@ -242,6 +266,10 @@ pub fn tt_hinting(
     if !unreadable.is_empty() {
         warnings
             .push(format!("the TrueType instructions of these glyphs cannot be read, so they were exported without them: {}", unreadable.join(", ")));
+    }
+
+    if variable {
+        warn_intermediate_programs(source, order, &settings.main_master, warnings);
     }
 
     let mut raw = Imported::default();
@@ -818,13 +846,39 @@ pub(crate) fn with_tt_values(font: &Font) -> Option<Font> {
     Some(out)
 }
 
+/// The glyphs whose intermediate layer with instructions stands exactly at the location of
+/// instance `instance`: the interpolated layer is that layer, so its instructions are the
+/// glyph's.
+fn intermediate_at_instance(font: &Font, instance: usize) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let Ok(designspace) = glyphcraft_interp::Designspace::new(font) else { return out };
+    let Ok(location) = designspace.instance_location(font, instance) else { return out };
+    for g in font.glyphs.iter() {
+        if !g.layers.iter().any(|l| !l.is_master_layer() && !l.info.attrs.coordinates.is_empty() && !l.info.hints.is_empty()) {
+            continue;
+        }
+        let Ok(sources) = glyphcraft_interp::GlyphSources::of(font, &designspace, &g.name) else { continue };
+        let at_location = sources
+            .at(&location)
+            .into_iter()
+            .any(|s| !s.is_master && s.location == location && g.layers.iter().any(|l| l.id == s.layer_id && !l.info.hints.is_empty()));
+        if at_location {
+            out.insert(g.name.clone());
+        }
+    }
+    out
+}
+
 /// Finishes a static instance font `out` interpolated from `font` (after [`with_tt_values`]):
 /// each glyph takes the hints of its main-master layer, the only layer whose TrueType
-/// instructions count, when that layer has hints and the same paths; the instance master's
+/// instructions count, when that layer has hints and the same paths; a glyph with an
+/// intermediate layer at exactly the instance's location, and instructions on it, keeps that
+/// layer's own (`hinting.tt.export.instanceValues`); the instance master's
 /// TTFZones and TTFStems take the interpolated positions, sizes and widths
 /// (`hinting.tt.export.instanceValues`).
-pub(crate) fn finish_instance(font: &Font, out: &mut Font) {
+pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font) {
     let main = main_master(font);
+    let own = intermediate_at_instance(font, instance);
     let shape = |l: &Layer| -> Vec<usize> {
         l.shapes
             .iter()
@@ -837,6 +891,9 @@ pub(crate) fn finish_instance(font: &Font, out: &mut Font) {
     for i in 0..out.glyphs.len() {
         let Some(name) = out.glyphs.as_arcs().get(i).map(|g| g.name.clone()) else { continue };
         let Some(glyph) = font.glyph(&name) else { continue };
+        if own.contains(&name) {
+            continue;
+        }
         let Some(source) = glyph.layer(&main).filter(|l| !l.info.hints.is_empty()) else { continue };
         let needs = out
             .glyphs
