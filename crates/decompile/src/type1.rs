@@ -12,8 +12,14 @@
 //! widths, code points from the glyph names (Adobe Glyph List), `seac` accents as two components,
 //! each glyph's distinct stems as numeric layer hints, a CFF glyph's including those no hint mask
 //! selects (hint replacement and counter hints are not kept), the Private dict as alignment zones, standard stems and the blue parameters. Multiple
-//! master fonts are read at their default charstrings; the decrypted text form that `detype1`
-//! writes is not read.
+//! master fonts are read at their default charstrings.
+//!
+//! The decrypted text form that AFDKO `detype1` writes is read too: after the commented-out
+//! `%currentfile eexec` line the Private dictionary is plain text, and each subroutine and glyph
+//! is `## RD { mnemonics } ND`, with `##` where the encrypted form has the byte length. The
+//! mnemonics are assembled back into charstring bytes and run as in the other forms. The form is
+//! follows the output of AFDKO 5.0.1 `detype1` (Apache License 2.0, Copyright Adobe) on fonts of
+//! our own; see `NOTICE`.
 //!
 //! Input is untrusted: sizes, counts, subroutine nesting, the operand stack and the work spent
 //! on one glyph are capped by the limits below, and a glyph whose charstring cannot be run is
@@ -254,8 +260,14 @@ pub fn read_type1_with(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usize,
     if bytes.len() > MAX_PS_BYTES {
         return Err(bad(format!("the font is {} bytes; the limit is {MAX_PS_BYTES}", bytes.len())));
     }
-    let (clear, encrypted) = if bytes.starts_with(&[0x80, 0x01]) { pfb_parts(bytes)? } else { pfa_parts(bytes)? };
+    let (clear, encrypted, plain) = if bytes.starts_with(&[0x80, 0x01]) {
+        let (c, e) = pfb_parts(bytes)?;
+        (c, e, false)
+    } else {
+        pfa_parts(bytes)?
+    };
     let private = match encrypted {
+        Some(e) if plain => e,
         Some(e) => decrypt(&e, 55665, 4),
         None => Vec::new(),
     };
@@ -349,10 +361,14 @@ fn pfb_parts(bytes: &[u8]) -> Result<(Vec<u8>, Option<Vec<u8>>), DecompileError>
     Ok((clear, (!binary.is_empty()).then_some(binary)))
 }
 
-/// The clear text and the encrypted part of a PFA file: hex after `eexec`, or binary.
-fn pfa_parts(bytes: &[u8]) -> Result<(Vec<u8>, Option<Vec<u8>>), DecompileError> {
+/// The clear text, the private part and whether that is plain text.
+type PfaParts = (Vec<u8>, Option<Vec<u8>>, bool);
+
+/// The clear text and the private part of a PFA file: hex after `eexec`, or binary, or (the
+/// `true` of the third value) the plain text `detype1` writes, which needs no decryption.
+fn pfa_parts(bytes: &[u8]) -> Result<PfaParts, DecompileError> {
     let Some(at) = find(bytes, b"eexec") else {
-        return Ok((bytes.to_vec(), None));
+        return Ok((bytes.to_vec(), None, false));
     };
     let clear = bytes.get(..at + 5).unwrap_or_default().to_vec();
     let mut pos = at + 5;
@@ -360,9 +376,12 @@ fn pfa_parts(bytes: &[u8]) -> Result<(Vec<u8>, Option<Vec<u8>>), DecompileError>
         pos += 1;
     }
     let rest = bytes.get(pos..).unwrap_or_default();
+    if is_plain_private(rest) {
+        return Ok((clear, Some(rest.to_vec()), true));
+    }
     let is_hex = rest.get(..4).is_some_and(|h| h.iter().all(u8::is_ascii_hexdigit));
     if !is_hex {
-        return Ok((clear, Some(rest.to_vec())));
+        return Ok((clear, Some(rest.to_vec()), false));
     }
     let mut out = Vec::with_capacity(rest.len() / 2);
     let mut high: Option<u8> = None;
@@ -379,7 +398,15 @@ fn pfa_parts(bytes: &[u8]) -> Result<(Vec<u8>, Option<Vec<u8>>), DecompileError>
             None => high = Some(v),
         }
     }
-    Ok((clear, Some(out)))
+    Ok((clear, Some(out), false))
+}
+
+/// Whether the bytes after `eexec` are the Private dictionary as plain text: printable text from
+/// the start, with `/Private` in the first lines. Encrypted data never passes.
+fn is_plain_private(rest: &[u8]) -> bool {
+    let head = rest.get(..rest.len().min(512)).unwrap_or_default();
+    let text_end = head.iter().position(|&b| !(b.is_ascii_graphic() || is_space(b))).unwrap_or(head.len());
+    text_end >= head.len().min(64) && find(head, b"/Private").is_some()
 }
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
@@ -601,6 +628,29 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /// The mnemonics of a `detype1` charstring, assembled into charstring bytes. The opening
+    /// brace was not read yet. A token that is not a number or an operator makes the result a
+    /// single undefined operator, so the glyph is reported as unreadable.
+    fn text_charstring(&mut self) -> Option<Vec<u8>> {
+        if self.next()? != Tok::Open {
+            return None;
+        }
+        let mut out = Vec::new();
+        let mut ok = true;
+        loop {
+            match self.next()? {
+                Tok::Close => break,
+                Tok::Num(v) => ok &= push_number(&mut out, v),
+                Tok::Word(w) => match mnemonic(w) {
+                    Some(bytes) => out.extend_from_slice(bytes),
+                    None => ok = false,
+                },
+                _ => ok = false,
+            }
+        }
+        Some(if ok { out } else { vec![0] })
+    }
+
     /// `n` bytes after the single space that follows `RD`.
     fn binary(&mut self, n: usize) -> Option<&'a [u8]> {
         let start = self.pos + 1;
@@ -609,6 +659,63 @@ impl<'a> Lexer<'a> {
         self.pos = end;
         Some(out)
     }
+}
+
+/// The charstring bytes of a Type 1 operator mnemonic. `callother` is `detype1`'s name for
+/// `callothersubr`.
+fn mnemonic(w: &[u8]) -> Option<&'static [u8]> {
+    Some(match w {
+        b"hstem" => &[1],
+        b"vstem" => &[3],
+        b"vmoveto" => &[4],
+        b"rlineto" => &[5],
+        b"hlineto" => &[6],
+        b"vlineto" => &[7],
+        b"rrcurveto" => &[8],
+        b"closepath" => &[9],
+        b"callsubr" => &[10],
+        b"return" => &[11],
+        b"hsbw" => &[13],
+        b"endchar" => &[14],
+        b"rmoveto" => &[21],
+        b"hmoveto" => &[22],
+        b"vhcurveto" => &[30],
+        b"hvcurveto" => &[31],
+        b"dotsection" => &[12, 0],
+        b"vstem3" => &[12, 1],
+        b"hstem3" => &[12, 2],
+        b"seac" => &[12, 6],
+        b"sbw" => &[12, 7],
+        b"div" => &[12, 12],
+        b"callothersubr" | b"callother" => &[12, 16],
+        b"pop" => &[12, 17],
+        b"setcurrentpoint" => &[12, 33],
+        _ => return None,
+    })
+}
+
+/// Appends a charstring integer; `false` for a number that is not a 32-bit integer.
+fn push_number(out: &mut Vec<u8>, v: f64) -> bool {
+    if v.fract() != 0.0 || !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&v) {
+        return false;
+    }
+    let v = v as i32;
+    match v {
+        -107..=107 => out.push((v + 139) as u8),
+        108..=1131 => {
+            let w = v - 108;
+            out.extend_from_slice(&[((w >> 8) + 247) as u8, (w & 0xFF) as u8]);
+        }
+        -1131..=-108 => {
+            let w = -v - 108;
+            out.extend_from_slice(&[((w >> 8) + 251) as u8, (w & 0xFF) as u8]);
+        }
+        _ => {
+            out.push(255);
+            out.extend_from_slice(&v.to_be_bytes());
+        }
+    }
+    true
 }
 
 /// Text as Latin-1 (PostScript strings are bytes).
@@ -727,6 +834,31 @@ fn charstring(data: &[u8], len_iv: i64) -> Vec<u8> {
     if len_iv < 0 { data.to_vec() } else { decrypt(data, 4330, len_iv as usize) }
 }
 
+/// How a subroutine or glyph's charstring is stored after `RD`.
+#[derive(Clone, Copy)]
+enum CsLen {
+    /// The encrypted form: this many bytes follow.
+    Bytes(usize),
+    /// The `detype1` form: `{ mnemonics }` follows, `##` stands where the length was.
+    Text,
+}
+
+fn cs_len(t: Option<Tok>) -> Option<CsLen> {
+    match t? {
+        Tok::Num(n) if n >= 0.0 => Some(CsLen::Bytes(n as usize)),
+        Tok::Word(b"##") => Some(CsLen::Text),
+        _ => None,
+    }
+}
+
+/// The charstring bytes (decrypted) that follow `RD`.
+fn cs_body(lx: &mut Lexer, len: CsLen, len_iv: i64) -> Option<Vec<u8>> {
+    match len {
+        CsLen::Bytes(n) => lx.binary(n).map(|d| charstring(d, len_iv)),
+        CsLen::Text => lx.text_charstring(),
+    }
+}
+
 fn is_rd(t: &Tok) -> bool {
     matches!(t, Tok::Word(b"RD" | b"-|"))
 }
@@ -752,18 +884,18 @@ fn read_subrs(lx: &mut Lexer, len_iv: i64) -> Vec<Option<Vec<u8>>> {
         // `dup /CharStrings` can follow the last subroutine: that `dup` is left for the caller.
         let at = lx.pos;
         lx.next();
-        let (Some(Tok::Num(index)), Some(Tok::Num(len))) = (lx.next(), lx.next()) else {
+        let (Some(Tok::Num(index)), Some(len)) = (lx.next(), cs_len(lx.next())) else {
             lx.pos = at;
             break;
         };
-        if !lx.next().is_some_and(|t| is_rd(&t)) || len < 0.0 {
+        if !lx.next().is_some_and(|t| is_rd(&t)) {
             break;
         }
-        let Some(data) = lx.binary(len as usize) else { break };
+        let Some(data) = cs_body(lx, len, len_iv) else { break };
         if index >= 0.0
             && let Some(slot) = subrs.get_mut(index as usize)
         {
-            *slot = Some(charstring(data, len_iv));
+            *slot = Some(data);
         }
     }
     subrs
@@ -782,17 +914,17 @@ fn read_charstrings(lx: &mut Lexer, len_iv: i64) -> Charstrings {
             }
             Tok::Name(name) => {
                 lx.next();
-                let Some(Tok::Num(len)) = lx.next() else { break };
-                if !lx.next().is_some_and(|t| is_rd(&t)) || len < 0.0 {
+                let Some(len) = cs_len(lx.next()) else { break };
+                if !lx.next().is_some_and(|t| is_rd(&t)) {
                     break;
                 }
-                let Some(data) = lx.binary(len as usize) else { break };
+                let Some(data) = cs_body(lx, len, len_iv) else { break };
                 if out.len() >= MAX_GLYPHS {
                     break;
                 }
                 let name = latin1(name);
                 if seen.insert(name.clone()) {
-                    out.push((name, charstring(data, len_iv)));
+                    out.push((name, data));
                 }
             }
             _ => break,
