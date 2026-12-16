@@ -327,3 +327,30 @@ fn compress_removes_a_shadowed_pair_with_the_pair_that_shadows_it() {
         }
     }
 }
+
+#[test]
+fn a_cancelled_compress_changes_nothing_and_each_run_reports() {
+    use glyphcraft_engine::{EngineError, work};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let mut s = handbook_font();
+    let font = s.doc().unwrap().font.clone();
+    let steps = s.doc().unwrap().history.undo.len();
+    let token = work::Token::new();
+    let stop = token.clone();
+    let report: work::Report = Rc::new(move |_, _, _: &str| {
+        stop.cancel();
+    });
+    let result = work::with(token, Some(report), || s.execute("kerning.compress", &json!({"untilStable": true})));
+    assert!(matches!(result, Err(EngineError::Cancelled)), "{result:?}");
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &font));
+    assert_eq!(s.doc().unwrap().history.undo.len(), steps);
+
+    let seen: Rc<RefCell<Vec<(u64, u64)>>> = Rc::default();
+    let log = Rc::clone(&seen);
+    let report: work::Report = Rc::new(move |done, total, _: &str| log.borrow_mut().push((done, total)));
+    let out = work::with(work::Token::new(), Some(report), || s.execute("kerning.compress", &json!({"untilStable": true}))).unwrap();
+    assert_eq!(out["runs"], 2);
+    assert!(seen.borrow().len() >= 2);
+}

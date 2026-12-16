@@ -23,6 +23,9 @@ pub enum MaintainError {
     Linked { master: String, follows: String },
     #[error(transparent)]
     GroupName(#[from] GroupNameError),
+    /// The caller's `go_on` answered no between runs.
+    #[error("stopped")]
+    Stopped,
     #[error("the old and the new group name are the same")]
     SameName,
     #[error("no glyph and no pair uses the {side} group `{name}`")]
@@ -314,6 +317,18 @@ impl Work {
 /// second meets it. A later pair with the same sides as an earlier one never applies; it is
 /// removed with the earlier pair when that one is lifted or absorbed ([`Shadowed`]).
 pub fn compress(font: &mut Font, direction: Direction, master: &str, runs: usize) -> Result<CompressReport, MaintainError> {
+    compress_while(font, direction, master, runs, &mut |_| true)
+}
+
+/// [`compress`] that asks `go_on(run)` before each run and gives up with [`MaintainError::Stopped`]
+/// when it answers no. The font is changed only after the last run, so a stop changes nothing.
+pub fn compress_while(
+    font: &mut Font,
+    direction: Direction,
+    master: &str,
+    runs: usize,
+    go_on: &mut dyn FnMut(usize) -> bool,
+) -> Result<CompressReport, MaintainError> {
     check_editable(font, master)?;
     let fg = facing(direction, Position::First);
     let sg = facing(direction, Position::Second);
@@ -339,6 +354,9 @@ pub fn compress(font: &mut Font, direction: Direction, master: &str, runs: usize
     }
     let mut report = CompressReport { pairs_before: work.list.len(), ..CompressReport::default() };
     for run in 1..=runs.min(MAX_COMPRESS_RUNS) {
+        if !go_on(run) {
+            return Err(MaintainError::Stopped);
+        }
         let mut changed = false;
         let mut kept = Vec::new();
         for i in 0..work.list.len() {

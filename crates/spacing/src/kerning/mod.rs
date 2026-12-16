@@ -81,6 +81,7 @@
 //! obsolete_pairs(font: &Font, Direction, master: &str) -> Vec<Removed>
 //! clean_up(font: &mut Font, Direction, master: &str) -> Result<Vec<Removed>, MaintainError>
 //! compress(font: &mut Font, Direction, master: &str, runs: usize) -> Result<CompressReport, MaintainError>
+//! compress_while(font, Direction, master, runs, go_on: &mut dyn FnMut(usize) -> bool) -> Result<CompressReport, MaintainError>
 //! rename_group(font: &mut Font, Direction, Position, from: &str, to: &str, &RenameScope) -> Result<RenameReport, MaintainError>
 //! Pair { first: Side, second: Side, value: f64 };  Removed { pair, reason: Obsolete::{MissingGlyph, EmptyGroup}(String) }
 //! CompressReport { runs, lifted: Vec<Lift { run, from, to }>, absorbed: Vec<Absorbed { run, pair, into }>, shadowed: Vec<Shadowed { run, pair, by }>, kept: Vec<Kept { pair, why: KeptWhy::{DifferentValue(Pair), MemberPairs} }>, pairs_before, pairs_after }
@@ -109,7 +110,7 @@ pub use locks::{Close, Edit, Lock, Locks, Which, close_locks, locked_pair, locks
 pub use lookup::{Applied, KernError, KernIndex, Step, StoredPair, Table, stored_pair};
 pub use maintain::{
     Absorbed, CompressReport, Kept, KeptWhy, Lift, MAX_COMPRESS_RUNS, MaintainError, Obsolete, Pair, Removed, RenameReport, RenameScope, Shadowed,
-    check_editable, clean_up, compress, obsolete_pairs, rename_group,
+    check_editable, clean_up, compress, compress_while, obsolete_pairs, rename_group,
 };
 pub use sides::{GroupSide, Side, SideError, facing, prefix};
 

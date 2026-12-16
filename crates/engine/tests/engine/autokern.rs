@@ -268,3 +268,65 @@ fn kerning_vertical_from_horizontal_pairs_the_alternates() {
     assert_eq!(vertical.pair_count(), 2);
     refused(&mut s, "kerning.verticalFromHorizontal", json!({"masters": ["nosuch"]}));
 }
+
+/// Runs a command with progress reporting, cancelling at the `stop_at`th report (never when 0).
+/// Returns the result and the reports as (done, total).
+fn run_with_progress(s: &mut Session, id: &str, p: &Value, stop_at: usize) -> (Result<Value, EngineError>, Vec<(u64, u64)>) {
+    use glyphcraft_engine::work;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let token = work::Token::new();
+    let seen: Rc<RefCell<Vec<(u64, u64)>>> = Rc::default();
+    let (log, stop) = (Rc::clone(&seen), token.clone());
+    let report: work::Report = Rc::new(move |done, total, _: &str| {
+        log.borrow_mut().push((done, total));
+        if log.borrow().len() == stop_at {
+            stop.cancel();
+        }
+    });
+    let result = work::with(token, Some(report), || s.execute(id, p));
+    let seen = seen.borrow().clone();
+    (result, seen)
+}
+
+#[test]
+fn kern_to_distance_reports_each_pair_and_a_cancel_changes_nothing() {
+    let mut s = Session::with_document();
+    draw(&mut s, "l", &[rect(50.0, 0.0, 150.0, 700.0)], 200.0);
+    draw(&mut s, "i", &[rect(30.0, 0.0, 130.0, 500.0)], 160.0);
+    draw(&mut s, "v", &[v_shape(10.0)], 420.0);
+    let p = json!({"pairs": [["l", "i"], ["l", "v"]], "distance": 20});
+    let before = snapshot(&s);
+    let (result, seen) = run_with_progress(&mut s, "kerning.kernToDistance", &p, 1);
+    assert!(matches!(result, Err(EngineError::Cancelled)), "{result:?}");
+    assert_eq!(seen, [(1, 2)]);
+    assert_eq!(snapshot(&s), before);
+    assert_eq!(kern(&s, "l", "i"), None);
+
+    let (result, seen) = run_with_progress(&mut s, "kerning.kernToDistance", &p, 0);
+    result.unwrap();
+    assert_eq!(seen, [(1, 2), (2, 2)]);
+    assert_eq!(kern(&s, "l", "i"), Some(-60.0));
+}
+
+#[test]
+fn build_groups_reports_progress_and_a_cancel_changes_nothing() {
+    let mut s = Session::with_document();
+    let o = oval(250.0, 250.0, 200.0, 250.0);
+    draw(&mut s, "o", std::slice::from_ref(&o), 500.0);
+    draw(&mut s, "e", &[o, rect(60.0, 240.0, 440.0, 260.0)], 500.0);
+    let p = json!({"glyphs": ["o", "e"], "maxDifference": 10, "apply": true});
+    let before = snapshot(&s);
+    // The first report comes while the left side's profiles are read; the cancel stops the run there.
+    let (result, seen) = run_with_progress(&mut s, "kerning.buildGroups", &p, 1);
+    assert!(matches!(result, Err(EngineError::Cancelled)), "{result:?}");
+    assert_eq!(seen.len(), 1);
+    assert_eq!(snapshot(&s), before);
+
+    let (result, seen) = run_with_progress(&mut s, "kerning.buildGroups", &p, 0);
+    result.unwrap();
+    // Per side: each glyph's profile, then each glyph grouped; both sides.
+    assert_eq!(seen.last(), Some(&(8, 8)), "{seen:?}");
+    assert!(seen.windows(2).all(|w| w[0].0 < w[1].0));
+}

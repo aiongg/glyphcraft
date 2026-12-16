@@ -1949,6 +1949,7 @@ ref = "Spacing & Kerning › Kerning › Kerning Window › Maintaining Kerning 
 status = "handbook"
 notes = "Documented, not yet observed: Compress turns glyph–glyph and glyph–group pairs into group kerning wherever possible and may need several runs. It works on the whole list, not on the selected rows (developer's answer, thread \"Way to close all kerning locks?\", forum.glyphsapp.com/t/5706, 2018-11-30)."
 guesses = [
+  "Progress and cancel: Compress reports one unit per run and stops between runs; a cancel changes nothing. Our choice; the reference app has no progress reporting we know of.",
   "Compress acts on the given master and direction only; running it on a font with two masters and reading the other master's pairs settles it.",
 ]
 observe = [
