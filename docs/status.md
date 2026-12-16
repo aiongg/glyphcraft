@@ -2,7 +2,7 @@
 
 The short note the next session reads first. Keep it current; sessions end without warning.
 
-_Updated: 2026-12-16: plan36 integration cycle 2, master fcaab92 plus X.integ2. Gate on fcaab92 plus X.integ2: fmt, clippy, spec, parity, guesses, observe, assets, brands, layers, wasm and doctests pass; tests: engine 1,709 passed, 33 skipped; window, app and MCP 797 passed; other crates all pass but for two timing tests that fail under heavy box load (cff `repetitive_and_cyclic_charstrings_finish_in_time`, pathops `random_paths_through_every_operation_never_panic`; both pass on a rerun). Three tests are ignored with a fix-queue line (H3.q.2, H3.q.4, H.path.1)._
+_Updated: 2026-12-16 night: plan36 batch 1a landed (30 branches); see "Merge queue" below. Before it: integration cycle 2, master fcaab92 plus X.integ2. Gate on fcaab92 plus X.integ2: fmt, clippy, spec, parity, guesses, observe, assets, brands, layers, wasm and doctests pass; tests: engine 1,709 passed, 33 skipped; window, app and MCP 797 passed; other crates all pass but for two timing tests that fail under heavy box load (cff `repetitive_and_cyclic_charstrings_finish_in_time`, pathops `random_paths_through_every_operation_never_panic`; both pass on a rerun). Three tests are ignored with a fix-queue line (H3.q.2, H3.q.4, H.path.1)._
 
 ## State of the tree
 
@@ -11,6 +11,11 @@ _Updated: 2026-12-16: plan36 integration cycle 2, master fcaab92 plus X.integ2. 
   - From 16 Dec evening lanes build nothing: they commit on branches and list them in `.thoughts/plan36/ready.txt`; the
     integrator merges them in batches, builds and tests once and fixes what breaks (integration-brief.md, "Merge batches").
     Tests that need more than a small fix are ignored with a line in `.thoughts/plan36/fix-queue.txt`.
+  - Merge queue (paused 16 Dec night for quota): batch 1a merged the first 30 lines of `.thoughts/plan36/ready.txt`
+    (moved to `merged.txt`); 146 lines wait, none built. Next: batch 1b from the top of ready.txt, about 40 lines a
+    sub-batch (`integ/merge-range.sh FIRST LAST` on a `batch-1b` branch, then `integ/gate.sh`). Open fix-queue line: the
+    planAvar test (H5.test.7). After the last sub-batch: H5.spec.2c's `cargo xtask parity --params` drift turned into
+    an error, the doc packages (H7.doc.1, H9.doc.1, backlog-pass10.md § 3d) and a regrade of ROADMAP's parity table.
   - Batch 1a (30 branches: H4.io.1 … H7.open.3): one compile error, two clippy groups, a TOML row three lanes edited, and 20
     tests the lanes had not run (fixtures and expectations) fixed; H5.test.7's planAvar test ignored with a fix-queue line.
     Registration files (`cmd/mod.rs`, the engine test mod list, `command_ids.txt`, inventory TOMLs) merge as a union
