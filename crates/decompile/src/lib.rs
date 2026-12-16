@@ -361,7 +361,16 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         warnings.push(format!("tables not read: {}", left_out.join(", ")));
     }
 
-    let info = info::read(font, &family_name, &style, version_major, version_minor, &mut warnings);
+    let basics = info::Basics {
+        family: &family_name,
+        style: &style,
+        major: version_major,
+        minor: version_minor,
+        ascender: f64::from(ascent),
+        descender: f64::from(descent),
+        units_per_em,
+    };
+    let info = info::read(font, &basics, &mut warnings);
     let sfnt: &FontRef = font;
     let mut font = Font {
         source: Source { format: SourceFormat::Binary, ..Default::default() },

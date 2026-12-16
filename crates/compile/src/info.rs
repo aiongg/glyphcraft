@@ -625,7 +625,10 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     } else if ufo {
         param(params, &["weightClass"], int).and_then(|v| u16::try_from(v).ok())
     } else {
-        axis("wght").map(|w| ot_round(w.clamp(1.0, 1000.0)) as u16)
+        // Without a weight axis the font's own class, as an opened binary font states it.
+        axis("wght")
+            .map(|w| ot_round(w.clamp(1.0, 1000.0)) as u16)
+            .or_else(|| param(params, &["weightClass"], int).and_then(|v| u16::try_from(v).ok()))
     }
     .unwrap_or(400);
     let width_class = if let Some((_, width)) = instance_classes {
@@ -634,7 +637,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     } else if ufo {
         param(params, &["widthClass"], int).and_then(|v| u16::try_from(v).ok())
     } else {
-        axis("wdth").map(nearest_width_class)
+        axis("wdth").map(nearest_width_class).or_else(|| param(params, &["widthClass"], int).and_then(|v| u16::try_from(v).ok()))
     }
     .unwrap_or(5);
 

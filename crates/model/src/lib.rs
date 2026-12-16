@@ -37,6 +37,7 @@ mod order;
 pub mod paint;
 pub mod pinned;
 mod props_cache;
+pub mod ranges;
 mod rare;
 mod rename;
 mod resolve;

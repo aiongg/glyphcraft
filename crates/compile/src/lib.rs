@@ -68,7 +68,7 @@ pub mod plan;
 pub mod points;
 pub mod preflight;
 pub mod preview;
-pub mod ranges;
+pub use glyphcraft_model::ranges;
 pub mod thickness;
 pub mod tt_hints;
 pub mod var;
