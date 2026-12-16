@@ -2357,14 +2357,36 @@ label = "Set TrueType Hint Program"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph, master?: id, program: string}"
+params = "{glyph: name, master?: id (default the main master), program: string}"
 area = "hinting-tt"
 milestone = "M13"
 summary = "Replaces the glyph's manual TrueType hint commands with the parsed text program, rejecting it without change when it does not parse."
 ref = "FontLab 7 manual › TrueType Hinting tool (Code panel)"
-status = "docs"
+status = "inferred"
 origin = "fontlab"
-notes = "Moved from M10 to M13 by the M10 planning pass: it comes from a secondary reference and goes beyond the primary one, as the M3, M5 and M6 passes moved such rows (owner decision M3 § 7, question 3; M5 § 7, question 5)."
+notes = "Built in H.tt.2 (`crates/engine/src/cmd/tt_program_text.rs`, parser and writer in `crates/hinting/src/tt_text.rs`). The program is one instruction per line in a grammar of our own: `Snap P [zone Z]`, `Stem ref target [stem S] [triple]`, `Shift ref target`, `Interpolate ref ref target`, `Delta P column ppm up|down …`, each with optional `rounding M` and `horizontal`; points are `path.node`, `path.node&path.node`, `lsb`, `rsb`; zones, stems and Delta columns are quoted names (a zone or stem also `#index`, a column also a stored key in braces); `;` starts a comment. Every instruction is checked against the points the ones before it touch, as the Snap, Stem, Shift and Interpolate commands do, and a Delta is refused outside the main master. Text without an instruction removes the layer's instructions; hints that are not TrueType instructions stay. A refusal changes nothing and names the line. The command is one undo step, and text that gives the stored instructions again changes nothing (no undo step, `changed: false`). Instructions that stay as they were keep their stored value byte for byte. The manual describes the Code panel as a text listing of the glyph's hint commands, one per line, applied by a Compile button, and gives no syntax. Documented, not yet observed."
+guesses = [
+  "The grammar (keywords, `path.node` points, quoted names, `rounding M`, `ppm up|down` pairs) is ours: the manual names the Code panel and a line per hint command and shows no syntax; a screenshot of the panel's listing would show the real spelling.",
+  "The text holds only the instructions of the five types; a hint that is not one (a PostScript hint, a TTDiagonal) is neither listed nor removed by setting a program.",
+  "A Delta keys its cells by the stored column key, the form a round trip must keep; a name of a master or instance is accepted when reading.",
+]
+observe = ["T3: in the reference app's Code panel, list a glyph with a Snap, a Stem and a Delta and note how each line spells its points, zone and stem references and delta sizes."]
+
+[[command]]
+id = "hint.tt.getProgramText"
+label = "Get TrueType Hint Program"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, master?: id (default the main master)}"
+area = "hinting-tt"
+milestone = "M13"
+summary = "Read-only query returning the glyph's manual TrueType hint commands as the text program that hint.tt.setProgramText takes, so a program round trips and diffs as text. Our design, for agents and tests."
+ref = "FontLab 7 manual › TrueType Hinting tool (Code panel)"
+status = "inferred"
+origin = "fontlab"
+own = true
+notes = "Built in H.tt.2 (`crates/engine/src/cmd/tt_program_text.rs`). Writes what is not the default of its type: a zone, stem, rounding, triple flag or direction only when it differs; setting the text back gives the same instructions."
 
 [[behavior]]
 id = "hint.tt.referToNodeNames"
