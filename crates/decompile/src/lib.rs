@@ -11,8 +11,7 @@
 //! TrueType `cvt `, `fpgm`, `prep`, `gasp` and glyph programs ([`tt_hints`]). Colour palettes and
 //! `COLR` glyphs come back as the `Color Palettes` parameter and colour layers ([`color`]), and
 //! `EBLC`/`EBDT` (or `bloc`/`bdat`) bitmaps as the font's bitmap strikes ([`strikes`]). `MATH` comes back as
-//! math data in user data and anchors ([`math`]). Every other table is
-//! `EBLC`/`EBDT` (or `bloc`/`bdat`) bitmaps as the font's bitmap strikes ([`strikes`]). `meta` as the `meta Table` parameter ([`meta`]). Every other table is
+//! math data in user data and anchors ([`math`]), `meta` as the `meta Table` parameter ([`meta`]). Every other table is
 //! not read, and [`Decompiled::warnings`] lists them. The glyph order is recorded in a `glyphOrder` custom parameter, so a later export keeps
 //! the glyph ids (`open.recordsGlyphOrder`).
 //!
@@ -36,9 +35,9 @@ pub mod color;
 pub mod fea;
 mod gpos_kern;
 pub mod info;
-mod sbix;
 pub mod math;
 pub mod meta;
+mod sbix;
 pub mod strikes;
 mod svg;
 pub mod tt_hints;
