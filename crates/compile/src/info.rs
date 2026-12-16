@@ -1155,6 +1155,38 @@ pub(crate) fn expand_tokens(source: Option<&glyphcraft_model::Font>, font: &mut 
     }
 }
 
+/// Expands the text tokens in the feature names (`labels`) of `entries`, the stylistic set names
+/// the assembler writes as `featureNames` blocks, in the context of the master and instance being
+/// built, as [`expand_tokens`] does for the name table. A token that names nothing stays as
+/// written, with a warning.
+pub(crate) fn expand_feature_labels(
+    source: &glyphcraft_model::Font,
+    font: &Resolved,
+    entries: &mut glyphcraft_model::Features,
+    warnings: &mut Vec<String>,
+) {
+    use glyphcraft_fontinfo::tokens::{TokenContext, expand, has_tokens};
+    if !entries.features.iter().flat_map(|f| f.labels.iter()).any(|l| has_tokens(&l.value)) {
+        return;
+    }
+    let instance = font.instance.and_then(|i| source.instances.get(i));
+    let master = source.masters.iter().find(|m| m.id == font.master);
+    let width = |glyph: &str, master: &str| source.glyph(glyph).and_then(|g| g.layer(master)).map(|l| l.width);
+    let ctx = TokenContext { font: source, master, instance, glyph_width: &width };
+    let mut unresolved: BTreeSet<String> = BTreeSet::new();
+    for label in entries.features.iter_mut().flat_map(|f| f.labels.iter_mut()) {
+        if has_tokens(&label.value) {
+            let out = expand(&label.value, &ctx);
+            unresolved.extend(out.unresolved);
+            label.value = out.text;
+        }
+    }
+    if !unresolved.is_empty() {
+        let list: Vec<String> = unresolved.into_iter().take(MAX_LISTED_TOKENS).map(|t| format!("`{t}`")).collect();
+        warnings.push(format!("text tokens in feature names that name nothing were written as they are: {}", list.join(", ")));
+    }
+}
+
 /// Most unresolved tokens a warning names.
 const MAX_LISTED_TOKENS: usize = 10;
 

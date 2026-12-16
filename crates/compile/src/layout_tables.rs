@@ -545,6 +545,26 @@ mod tests {
     }
 
     #[test]
+    fn stylistic_set_names_expand_text_tokens() {
+        use glyphcraft_model::{DEFAULT_LANGUAGE, Localized};
+        use skrifa::string::StringId;
+        use skrifa::{FontRef, MetadataProvider};
+        let mut f = block_font(false);
+        let features = std::sync::Arc::make_mut(&mut f.features);
+        let ss01 = features.features.iter_mut().find(|s| s.name == "ss01").unwrap();
+        ss01.code = "sub a by a.ss01;".into();
+        let label = |language: &str, value: &str| Localized { language: language.into(), value: value.into(), extra: Default::default() };
+        ss01.labels = vec![label(DEFAULT_LANGUAGE, "Alternate a {{{versionString}}}"), label("DEU", "Alternativ {{{noSuchToken}}}")];
+        let out = crate::compile_ttf(&f, &crate::Options::default()).unwrap();
+        let font = FontRef::new(&out.bytes).unwrap();
+        let names: Vec<String> = font.localized_strings(StringId::new(301)).map(|s| s.to_string()).collect();
+        let version = glyphcraft_fontinfo::tokens::APP_VERSION;
+        assert!(names.contains(&format!("Alternate a {version}")), "{names:?}");
+        assert!(names.contains(&"Alternativ {{{noSuchToken}}}".to_string()), "{names:?}");
+        assert!(out.warnings.iter().any(|w| w.contains("feature names") && w.contains("`noSuchToken`")), "{:?}", out.warnings);
+    }
+
+    #[test]
     fn unreadable_lookups_are_an_error_and_none_give_zero() {
         assert_eq!(max_context(None, None, MAX_CONTEXT_WORK), Ok(0));
         assert!(matches!(max_context(Some(&[0, 1, 0]), None, MAX_CONTEXT_WORK), Err(ContextError::Unreadable { .. })));
