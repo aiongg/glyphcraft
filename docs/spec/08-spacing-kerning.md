@@ -488,8 +488,9 @@ step in `observe`.
    with a hand-written `kern` feature; the handbook's Layout chapter says a hand-written feature of
    the same name places the generated code where it holds the line `# Automatic Code`.
 20. **A master's name in a metrics key.** Version 4 allows it (release notes, build 3815); no page
-    gives the syntax. Observe it, then extend `parse_stored` in `crates/spacing/src/keys.rs`
-    (`metricsKey.calculationSyntax`).
+    gives the syntax. GlyphCraft reads `=H@Bold` (and `=H+8@Bold@200`): an `@` that is not followed
+    by a number names the master (`parse_stored` in `crates/spacing/src/keys.rs`, guess on
+    `metricsKey.calculationSyntax`). **Open:** the reference's own syntax; observe it.
 21. **Keys on brace layers.** **Answered (forum, release notes):** a key on a brace layer reads the
     referenced glyph's interpolated value at that place (forum.glyphsapp.com/t/16722, 2020; builds
     3191 and 3192). GlyphCraft reads the referenced glyph's brace layer at the same location
@@ -504,8 +505,10 @@ step in `observe`.
 23. **Out-of-sync threshold.** **Answered in part (release notes):** the reference allows a
     difference up to a threshold, a little larger when a layer has a width and a sidebearing key
     (build 3855), with a parameter for linked masters (build 3822). The numbers are not documented.
-    Code change once observed: `check` in `crates/spacing/src/sync.rs`
-    (`spacing.listOutOfSyncMetrics`).
+    GlyphCraft allows 0 units, 1 with a width key and a sidebearing key, plus the master parameter
+    `Extra Sync Metrics Threshold for Linked Masters` (`Ctx::sync_tolerance` in
+    `crates/spacing/src/eval.rs`; guesses on `spacing.listOutOfSyncMetrics`). **Open:** the
+    reference's numbers; change the constants once observed.
 24. **Writing direction of the Kerning window.** **Answered in part (release notes, build 3807):**
     the window has its own control. GlyphCraft's control follows the Edit View tab until a direction is
     chosen in it (`window.kerning`). **Open:** whether the reference's control follows the tab, and

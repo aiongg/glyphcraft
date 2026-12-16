@@ -668,12 +668,14 @@ status = "inferred"
 own = true
 notes = "In a master with an italic angle, sidebearings are measured along lines at that angle through half the x-height (the handbook says the italic angle feeds the sidebearing calculation, `fontInfo.metrics.italicAngleUses`). With that rule, of the corpus keys on master layers 17,217 values equal the stored metric; 1,994 differ on glyphs aligned automatically (M6); 15 differ in files that are out of sync (Andika Mini 4 `W`, the format document's sample, Oswald `ae`); 12 differ by at most 1.4 units in Inter Italic, cause not settled; 48 are unlinked and 4 read empty glyphs in fontc's test data. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html and updates.glyphsapp.com/Glyphs3.4-3434.html): Extra Sync Metrics Threshold for Linked Masters (4.0, build 3822), and a slightly larger threshold when a layer has a width and a sidebearing key (build 3855). Empty glyphs give no warning (version 3, build 3201)."
 guesses = [
-  "A key is out of sync when its value differs from the layer's metric rounded half up. The reference allows a difference up to a threshold, a little larger on a layer with both a width and a sidebearing key, and a parameter sets an extra one for linked masters (notes); the numbers are not documented, so GlyphCraft keeps its exact test (08 question 23).",
+  "A key is out of sync when its value differs from the layer's metric rounded half up. The reference allows a difference up to a threshold, a little larger on a layer with both a width and a sidebearing key, and a parameter sets an extra one for linked masters (notes); the numbers are not documented. GlyphCraft allows no difference between the key's value and the metric rounded half up, one unit on a layer with a width key and a sidebearing key (rounded parts add up), and adds the master's parameter `Extra Sync Metrics Threshold for Linked Masters` (units, at most 100, default 0) on top (08 question 23).",
   "Master layers and layers with attributes (intermediate, alternate, colour, smart) are scanned; backup layers and the layers of a master that takes its metrics from another master are not.",
 ]
 observe = [
   "Give n the LSB 50 and other glyphs =n with sidebearings 50.4, 51, 52 and 53: note which fields are red.",
   "Look at which of a glyph's layers, brace, alternate and backup, show a red key.",
+  "Give o a width key and a left key that differ from the metrics by 1, 2 and 3 units: note which are red; repeat with only the left key, then with the extra-threshold parameter set on the master.",
+  "Note which master (the linked one or its source) the extra-threshold parameter has to be set on to take effect, and whether it is a plain number.",
 ]
 
 [[behavior]]
@@ -686,14 +688,16 @@ status = "handbook"
 notes = "Files saved by the reference combine `|` with an operator (`=|quoteleft*0.5`, 3 keys in the corpus), so that form is valid. Corpus keys by form (4,413 keys in 18 sources): bare name 2,929; `=` and a signed number 616; `=|name` 405; `=` and a number 203; `=name` with an operation 153; `=name` 104; `=|name` with an operation 3; none with `@`. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html and updates.glyphsapp.com/Glyphs3.4-3434.html): a metrics key can name a master (4.0, build 3815; no page gives the syntax), and longer keys are allowed (version 3, build 3244)."
 guesses = [
   "Spaces around the parts of a key are ignored.",
-  "A key holds at most one operation; a second operator or a parenthesis makes it invalid, and it is reported, not evaluated. Every source shows one operation; none rules out more. From version 4 a key can also name a master (notes), a form GlyphCraft does not read yet (08 question 20).",
-  "`@` and its height come last, after the operation (`=H+8@200`).",
+  "A key holds at most one operation; a second operator or a parenthesis makes it invalid, and it is reported, not evaluated. Every source shows one operation; none rules out more.",
+  "`@` parts come last, after the operation (`=H+8@200`).",
+  "A master is named with `@` and the master's name (`=H@Bold`), the same sign as the height: an `@` followed by a digit, sign or point is a height, any other `@` text up to the next `@` is a master name. The master comes before the height (`=H@Bold@200`). The name is matched with spaces removed (keys ignore spaces), then as a master id; no master of that name is an error, not an unlinked key. No source gives the reference's syntax (08 question 20).",
 ]
 observe = [
   "Enter `= n + 10` as a sidebearing: note whether it is accepted and how the field shows it.",
   "Enter `=n+10-5` and `=(n+10)/2`: note which are accepted and their values.",
   "Enter `=n+10@200` and `=n@200+10`: note which are accepted and their values.",
-  "Enter `=n+10`, then a key that names another master of the font (for example n with the master's name added): note the form the field accepts.",
+  "Enter `=n+10`, then a key that names another master of the font (for example n with the master's name added): note the form the field accepts, whether the name may hold spaces, and whether the master comes before or after a height.",
+  "Name a master in a key on a glyph that has no layer for it: note what the field shows.",
 ]
 
 [[behavior]]

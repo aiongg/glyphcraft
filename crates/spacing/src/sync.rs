@@ -16,7 +16,7 @@ use glyphcraft_model::{Axis, Font, FontInfo, Glyph, Layer, MAX_COMPONENT_DEPTH, 
 use crate::aligned::{alignment_off, is_derived_field};
 use crate::eval::{Collect, Ctx, EvalError, LayerBounds, Read, effective_key};
 use crate::keys::{Body, Key, Scope, parse_stored};
-use crate::{Field, LayerAt, Referenced, reference, round_half_up};
+use crate::{Field, LayerAt, Referenced, key_master, reference, round_half_up};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Problem {
@@ -108,7 +108,8 @@ fn check<'a>(
     let key = ctx.parse(text, scope, field)?;
     let value = ctx.value(glyph, layer, field, &key)?;
     let Some(actual) = own.metric(ctx, glyph, layer, index, field)? else { return Ok(None) };
-    Ok((round_half_up(actual) != value).then_some(Problem::OutOfSync { value, actual }))
+    let tolerance = ctx.sync_tolerance(glyph, layer);
+    Ok(((round_half_up(actual) - value).abs() > tolerance).then_some(Problem::OutOfSync { value, actual }))
 }
 
 /// Every key of the font that is out of sync, unlinked or in error, in glyph order.
@@ -610,7 +611,11 @@ fn reads<'a>(font: &'a Font, s: &Slot, interpolating: bool) -> Option<(&'a Glyph
         Body::SelfMirror => Some((g, vec![l], s.field.opposite())),
         Body::Name { name, mirrored, .. } => {
             let r = font.glyph(name)?;
-            let layers = match reference(font, r, l, interpolating)? {
+            let target = match &key.master {
+                Some(m) => Referenced::Layer(r.layer(&key_master(font, m)?.id)?),
+                None => reference(font, r, l, interpolating)?,
+            };
+            let layers = match target {
                 Referenced::Layer(rl) => vec![rl],
                 Referenced::At(_) => r.layers.iter().collect(),
             };

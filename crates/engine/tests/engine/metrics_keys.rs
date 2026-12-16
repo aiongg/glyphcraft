@@ -101,6 +101,11 @@ fn spacing_evaluate_metrics_key_gives_the_value_and_names_the_byte_of_a_bad_key(
     assert_eq!((r["value"].as_f64(), r["key"].as_str()), (Some(500.0), Some("n")));
     let r = eval(&mut s, "64", "left").unwrap();
     assert_eq!((r["value"].as_f64(), r["key"].is_null()), (Some(64.0), true));
+    // A key can name the master it reads: n's LSB is 60 on Bold.
+    let r = eval(&mut s, "=n+10@Bold", "left").unwrap();
+    assert_eq!((r["value"].as_f64(), r["key"].as_str()), (Some(70.0), Some("=n+10@Bold")));
+    let e = eval(&mut s, "=n@Nowhere", "left").unwrap_err().to_string();
+    assert!(e.contains("Nowhere"), "{e}");
     let e = eval(&mut s, "=n**2", "left").unwrap_err().to_string();
     assert!(e.contains("`key`") && e.contains("byte"), "{e}");
     let e = eval(&mut s, "=n/0", "left").unwrap_err().to_string();
@@ -154,6 +159,17 @@ fn spacing_list_out_of_sync_metrics_follows_edits_to_the_referenced_glyph() {
     assert_eq!(after["count"], 1, "{after}");
     assert_eq!(after["findings"][0]["layer"], "m02");
     assert!(s.execute("spacing.listOutOfSyncMetrics", &json!({"masters": ["nope"]})).is_err());
+}
+
+/// A key one unit off is out of sync, unless the layer also has a width key (one unit of room).
+#[test]
+fn a_width_key_gives_a_sidebearing_key_one_unit_of_room() {
+    let mut s = session();
+    set_key(&mut s, "o", None, "left", "=41");
+    let list = |s: &mut Session| run(s, "spacing.listOutOfSyncMetrics", json!({"glyphs": ["o"], "masters": ["m01"]}))["count"].clone();
+    assert_eq!(list(&mut s), 1);
+    set_key(&mut s, "o", None, "width", "=500");
+    assert_eq!(list(&mut s), 0);
 }
 
 /// A weight axis with masters `light` (100) and `bold` (900). n: LSB 50 on light, 90 on bold, so

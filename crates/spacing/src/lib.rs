@@ -115,7 +115,10 @@ pub mod sync;
 mod tests;
 
 pub use aligned::{derived_field, derives_metrics, is_offset};
-pub use eval::{EvalError, effective_key, evaluate, evaluate_key, evaluate_key_with, evaluate_with};
+pub use eval::{
+    EXTRA_SYNC_THRESHOLD, EvalError, MAX_EXTRA_SYNC_THRESHOLD, SYNC_TOLERANCE, SYNC_TOLERANCE_WIDTH_AND_SIDE, effective_key, evaluate, evaluate_key,
+    evaluate_key_with, evaluate_with,
+};
 pub use keys::{Body, Entry, Key, KeyError, KeyErrorKind, Op, Operation, Scope, parse_field, parse_stored};
 pub use link::{LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
 pub use measure::{metric, sidebearings_at_height};
@@ -256,6 +259,13 @@ pub fn reference<'a>(font: &Font, glyph: &'a Glyph, from: &Layer, interpolating:
         return Some(same.map_or(Referenced::At(at), Referenced::Layer));
     }
     glyph.layer(&from.master).map(Referenced::Layer)
+}
+
+/// The master a key's `@master` part names: its name with spaces removed (keys ignore spaces), else
+/// its id.
+pub fn key_master<'a>(font: &'a Font, name: &str) -> Option<&'a glyphcraft_model::Master> {
+    let squeezed = |t: &str| t.split_whitespace().collect::<String>();
+    font.masters.iter().find(|m| squeezed(&m.name) == name).or_else(|| font.masters.iter().find(|m| m.id == name))
 }
 
 /// Rounds half up (toward positive infinity), as both reference compilers round kerning.

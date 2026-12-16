@@ -4,12 +4,16 @@
 //! ```text
 //! field   = number | glyph-name | key        ; a bare name is the whole text
 //! key     = ("=" | "==") body ["@" signed]   ; "==" is local to the layer
+//! tail    = [op unsigned] ["@" master] ["@" signed]
 //! body    = unsigned                          ; constant           =64
 //!         | ("+" | "-") unsigned              ; signed constant    =-12
 //!         | "|"                               ; own opposite side  =|
 //!         | ["|"] name [op unsigned]          ; reference          =|n*0.5
 //! ```
-//! One operation at most; `@` comes last, after the operation (`=H+8@200`). The width, vertical
+//! One operation at most; `@` parts come last, after the operation (`=H+8@200`). An `@` followed by
+//! a number is a height; an `@` followed by anything else names a master of the font whose layer
+//! the key reads (`=H@Bold`, `=H+8@Bold@200`); the master comes before the height. Spaces inside a
+//! master's name are ignored when it is looked up. The width, vertical
 //! width and vertical origin fields take no `|` and no `@`; the top and bottom fields take no
 //! `@`. In a `=` key a name ends at `+`, `*`,
 //! `/`, `@`, `|`, `=` or a parenthesis; a `-` may belong to the name or be the operator, and the
@@ -72,6 +76,9 @@ pub struct Key {
     pub body: Body,
     /// Measure the referenced sidebearing at this height instead of at the bounding box.
     pub at: Option<f64>,
+    /// Read the referenced glyph on this master (its name, spaces removed) instead of the master
+    /// of the layer the key is on.
+    pub master: Option<String>,
 }
 
 /// What a field's text means.
@@ -173,20 +180,20 @@ fn parse_at(c: &Compact, start: usize, scope: Scope, field: Field, exists: &dyn 
     let rest = s.get(start..).unwrap_or("");
     let key = if start == 0 {
         // No `=`: the whole text is one glyph name.
-        Key { scope, body: Body::Name { name: s.to_string(), mirrored: false, op: None, bare: true }, at: None }
+        Key { scope, body: Body::Name { name: s.to_string(), mirrored: false, op: None, bare: true }, at: None, master: None }
     } else if rest.is_empty() {
         return Err(c.err(start, KeyErrorKind::ExpectedName));
     } else if rest == "|" {
-        Key { scope, body: Body::SelfMirror, at: None }
+        Key { scope, body: Body::SelfMirror, at: None, master: None }
     } else if let Some(v) = whole_number(c, start, Sign::No)? {
-        Key { scope, body: Body::Constant(v), at: None }
+        Key { scope, body: Body::Constant(v), at: None, master: None }
     } else if let Some(v) = whole_number(c, start, Sign::Required)? {
-        Key { scope, body: Body::Signed(v), at: None }
+        Key { scope, body: Body::Signed(v), at: None, master: None }
     } else {
         let mirrored = rest.starts_with('|');
         let from = start + usize::from(mirrored);
-        let (name, op, at) = reference(c, from, exists)?;
-        Key { scope, body: Body::Name { name, mirrored, op, bare: false }, at }
+        let (name, (op, at, master)) = reference(c, from, exists)?;
+        Key { scope, body: Body::Name { name, mirrored, op, bare: false }, at, master }
     };
     check_field(c, &key, field)?;
     Ok(key)
@@ -216,8 +223,11 @@ fn ends_name(ch: char) -> bool {
     matches!(ch, '+' | '*' | '/' | '@' | '|' | '=' | '(' | ')')
 }
 
+/// What follows a name: the operation, the `@` height and the `@` master.
+type Tail = (Option<Operation>, Option<f64>, Option<String>);
+
 /// A glyph name from byte `from`, then an optional operation and `@` height.
-fn reference(c: &Compact, from: usize, exists: &dyn Fn(&str) -> bool) -> Result<(String, Option<Operation>, Option<f64>), KeyError> {
+fn reference(c: &Compact, from: usize, exists: &dyn Fn(&str) -> bool) -> Result<(String, Tail), KeyError> {
     let s = c.text.get(from..).unwrap_or("");
     let run = s.find(ends_name).unwrap_or(s.len());
     if run == 0 {
@@ -235,18 +245,18 @@ fn reference(c: &Compact, from: usize, exists: &dyn Fn(&str) -> bool) -> Result<
         }
         tail_of(cut).ok().map(|t| (cut, t))
     });
-    let (cut, (op, at)) = match known {
+    let (cut, (op, at, master)) = match known {
         Some(found) => found,
         None => match cuts.iter().find_map(|&cut| tail_of(cut).ok().map(|t| (cut, t))) {
             Some(found) => found,
             None => return Err(tail_of(run).err().unwrap_or(c.err(from + run, KeyErrorKind::ExpectedName))),
         },
     };
-    Ok((s.get(..cut).unwrap_or("").to_string(), op, at))
+    Ok((s.get(..cut).unwrap_or("").to_string(), (op, at, master)))
 }
 
-/// What may follow a name: `[op unsigned] ["@" signed]`, and nothing else.
-fn tail(c: &Compact, from: usize) -> Result<(Option<Operation>, Option<f64>), KeyError> {
+/// What may follow a name: `[op unsigned] ["@" master] ["@" signed]`, and nothing else.
+fn tail(c: &Compact, from: usize) -> Result<Tail, KeyError> {
     let s = c.text.as_bytes();
     let mut i = from;
     let op = match s.get(i) {
@@ -264,6 +274,16 @@ fn tail(c: &Compact, from: usize) -> Result<(Option<Operation>, Option<f64>), Ke
         }
         None => None,
     };
+    let mut master = None;
+    if s.get(i) == Some(&b'@') && !s.get(i + 1).is_some_and(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.')) {
+        let rest = c.text.get(i + 1..).unwrap_or("");
+        let len = rest.find('@').unwrap_or(rest.len());
+        if len == 0 {
+            return Err(c.err(i + 1, KeyErrorKind::ExpectedName));
+        }
+        master = Some(rest.get(..len).unwrap_or("").to_string());
+        i += 1 + len;
+    }
     let at = if s.get(i) == Some(&b'@') {
         let (v, next) = number(c, i + 1, true)?;
         i = next;
@@ -272,7 +292,7 @@ fn tail(c: &Compact, from: usize) -> Result<(Option<Operation>, Option<f64>), Ke
         None
     };
     match c.text.get(i..).and_then(|r| r.chars().next()) {
-        None => Ok((op, at)),
+        None => Ok((op, at, master)),
         Some('+' | '-' | '*' | '/') if op.is_some() && at.is_none() => Err(c.err(i, KeyErrorKind::TwoOperations)),
         Some(ch) => Err(c.err(i, KeyErrorKind::Unexpected(ch))),
     }
@@ -359,6 +379,10 @@ impl Key {
                 }
             }
         };
+        if let Some(m) = &self.master {
+            out.push('@');
+            out.push_str(m);
+        }
         if let Some(h) = self.at {
             out.push('@');
             out.push_str(&h.to_string());

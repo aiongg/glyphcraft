@@ -623,3 +623,44 @@ fn keys_on_brace_layers_read_the_interpolated_glyph_and_the_cache_follows_it() {
     assert_eq!(cache.all(&font).cloned().collect::<Vec<_>>(), scan(&font));
     assert_eq!(brace(&cache), vec![Problem::OutOfSync { value: 30.0, actual: 40.0 }]);
 }
+
+/// `=H@Bold` reads the glyph on the named master, whatever layer the key is on; with a height it
+/// reads that height on that master; the key keeps its text, and an unknown master is an error.
+#[test]
+fn a_key_can_name_the_master_it_reads() {
+    let f = font();
+    // n: LSB 50 on the first master, 60 on Bold.
+    assert_eq!(eval(&f, "=n", Field::Left), Ok(50.0));
+    assert_eq!(eval(&f, "=n@Bold", Field::Left), Ok(60.0));
+    assert_eq!(eval(&f, "= n + 5 @ Bold", Field::Left), Ok(65.0));
+    assert_eq!(eval(&f, "=|n@Bold", Field::Left), Ok(70.0));
+    assert_eq!(eval(&f, "=H@Bold@350", Field::Left), Ok(100.0));
+    assert_eq!(eval(&f, "=n@m02", Field::Left), Ok(60.0));
+    assert_eq!(eval(&f, "=n@Light", Field::Left), Err(EvalError::NoSuchMaster("Light".into())));
+    let k = key(&f, "==n+5@Bold@0", Field::Left);
+    assert_eq!(k.display(), "==n+5@Bold@0");
+    assert_eq!(k.stored(), "=n+5@Bold@0");
+    assert_eq!(key(&f, "=n@Bold", Field::Width).stored(), "=n@Bold");
+    assert!(parse_field("=n@", Field::Left, |_| true).is_err());
+    assert!(parse_field("=n@@200", Field::Left, |_| true).is_err());
+    assert!(parse_field("=n@200@Bold", Field::Left, |_| true).is_err());
+}
+
+/// A key is out of sync when it differs from the metric by more than the tolerance: none on its
+/// own, one unit with a width key and a sidebearing key on the layer, plus the master's
+/// extra-threshold parameter.
+#[test]
+fn the_sync_tolerance_grows_with_a_width_key_and_the_master_parameter() {
+    let left = |f: &Font| scan(f).into_iter().any(|x| x.glyph == "o" && x.layer == "m01" && x.field == Field::Left);
+    let mut f = font();
+    set_glyph_key(&mut f, "o", Field::Left, "=41");
+    assert!(left(&f), "one unit off, no width key");
+    set_glyph_key(&mut f, "o", Field::Width, "=500");
+    assert!(!left(&f), "one unit off with a width key");
+    set_glyph_key(&mut f, "o", Field::Left, "=42");
+    assert!(left(&f), "two units off");
+    Arc::make_mut(&mut f.masters)[0].params.0.push(Param::new(EXTRA_SYNC_THRESHOLD, Value::String(Str::from("1.5"))));
+    assert!(!left(&f), "two units off with the master's extra threshold");
+    set_glyph_key(&mut f, "o", Field::Left, "=45");
+    assert!(left(&f), "five units off");
+}
