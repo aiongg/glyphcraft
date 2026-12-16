@@ -2298,7 +2298,7 @@ notes = "Documented, not yet observed. With `glyphs`, one file goes on each name
 guesses = [
   "A stored image path that starts with two separators (`//host/share`, `\\\\host\\share`) is refused on every platform, not only on Windows: a document comes from anywhere, and on other systems such a path is either a network share or one whose meaning the system decides. Settled by opening, in the reference app on a Mac, a file whose image path starts with `//`.",
   "Two files that name the same glyph (A.png and A.jpg) refuse the call instead of one winning. Settled by Add Image with both files in the reference.",
-  "A layer holds one placed image, as the version 3 format stores one: Add Image on a layer that has an image replaces it. Image shapes of the version 4 format are read, drawn and written back but not created. Settled by adding a second image to a glyph in the reference and reading the saved file.",
+  "A layer holds one placed image, as the version 3 format stores one: Add Image on a layer that has an image replaces it. Image shapes of the version 4 format are read, drawn and written back but not created. Saved as `.glyphs` version 3 or 2, or as a UFO, the first image shape of a layer without a layer image becomes its layer image (`backgroundImage`, or the GLIF `<image>`) and further image shapes are left out; the save reports both, and reading the file back gives a layer image, not a shape. Settled by adding a second image to a glyph in the reference and reading the saved file.",
 ]
 observe = [
   "Image font: add a second image to H; note whether it replaces the first or both stay, and how the file stores them.",

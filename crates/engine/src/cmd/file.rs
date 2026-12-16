@@ -429,6 +429,9 @@ pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format
         Ok(want)
     };
     let mut converted = Vec::new();
+    // Image shapes (version 4) become the layer image where the format has no image shapes.
+    let mut image_lines = Vec::new();
+    let mut image_family = "glyphs";
     let version = match format {
         SaveFormat::Native => None,
         SaveFormat::Glyphs | SaveFormat::GlyphsPackage => {
@@ -442,10 +445,15 @@ pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format
                     converted.push(serde_json::json!({ "family": "glyphs", "entries": lost.len(), "what": what, "items": lost }));
                 }
             }
+            if v < 4 {
+                image_lines = glyphcraft_io_glyphs::images_to_layer_images(font);
+            }
             Some(v)
         }
         SaveFormat::Ufo | SaveFormat::Ufoz | SaveFormat::Designspace => {
             let v = pick(font.source.ufo_version, 2..=3)?;
+            image_lines = glyphcraft_io_glyphs::images_to_layer_images(font);
+            image_family = "ufo";
             let layer_sources = || font.masters.iter().any(|m| m.extra.get(glyphcraft_model::Family::Designspace, "layer").is_some());
             if v == 2 && format == SaveFormat::Designspace && layer_sources() {
                 return Err(p.bad("a UFO 2 has no layers for the masters stored as layers of another UFO: save the designspace with version 3"));
@@ -457,6 +465,10 @@ pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format
             Some(v)
         }
     };
+    if !image_lines.is_empty() {
+        let what = "images among the shapes, which the format holds as the layer image";
+        converted.push(serde_json::json!({ "family": image_family, "entries": image_lines.len(), "what": what, "items": image_lines }));
+    }
     let kept = doc.ext::<crate::io::ParkedFiles>();
     let (mut losses, parked) = crate::io::place_files(font, format, kept);
     losses.extend(converted);
