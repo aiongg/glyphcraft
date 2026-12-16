@@ -57,10 +57,14 @@ pub fn catch_panic<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 /// Runs `f` with panics caught on a worker thread and waits at most `limit` for it. A worker
 /// that does not finish in time is abandoned: it cannot be stopped, so it runs on detached and
 /// its result is dropped. Callers hand it owned data, so nothing they keep changes after a
-/// timeout.
+/// timeout. A limit of zero gives the operation no time: `f` is not run and the result is
+/// [`Unfinished::TimedOut`], which lets tests reach the timeout path whatever the input.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run_with_time_limit<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Unfinished> {
     use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+    if limit.is_zero() {
+        return Err(Unfinished::TimedOut(limit));
+    }
     let (tx, rx) = sync_channel(1);
     let _worker = std::thread::Builder::new()
         .name("glyphcraft-pathops".into())
@@ -95,5 +99,15 @@ mod tests {
         let blocked = run_with_time_limit(Duration::from_millis(20), move || rx.recv().is_ok());
         drop(tx);
         assert_eq!(blocked, Err(Unfinished::TimedOut(Duration::from_millis(20))));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_zero_limit_gives_up_without_running_the_operation() {
+        let ran = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = ran.clone();
+        let out = run_with_time_limit(Duration::ZERO, move || flag.store(true, std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(out, Err(Unfinished::TimedOut(Duration::ZERO)));
+        assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
     }
 }
