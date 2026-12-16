@@ -1,0 +1,38 @@
+# font
+font {"customParameters":[{"enabled":true,"name":"Remove Glyphs","value":["*.alt"]},{"enabled":true,"name":"Rename Glyphs","value":["g.single=g"]},{"enabled":true,"name":"Name Table Entry","value":"25; Prefix"},{"enabled":true,"name":"Scale to UPM","value":2048}],"date":null,"familyName":"Seven Sans","fields":[{"key":"familyNames","label":"Family Names","localizable":true,"value":[{"language":"dflt","value":"Seven Sans"},{"language":"DEU","value":"Sieben Sans"}]}],"glyphCount":6,"masters":[{"ascender":800.0,"capHeight":700.0,"descender":-200.0,"id":"m01","name":"Regular","xHeight":500.0},{"ascender":800.0,"capHeight":700.0,"descender":-200.0,"id":"m02","name":"Bold","xHeight":500.0}],"unitsPerEm":1000,"versionMajor":1,"versionMinor":0,"warnings":[]}
+master {"customParameters":[],"fields":[],"id":"m01","name":"Regular"}
+master {"customParameters":[],"fields":[],"id":"m02","name":"Bold"}
+instance {"customParameters":[{"enabled":true,"name":"Filter","value":"Transformations;OffsetX:10;include:a"}],"exports":true,"fields":[],"id":null,"name":"Regular","warnings":[],"weightClass":400.0,"widthClass":null}
+instance {"customParameters":[{"enabled":true,"name":"Filter","value":"Transformations;OffsetX:10;include:a"}],"exports":true,"fields":[],"id":null,"name":"Bold Italic","warnings":[{"field":"styleName","message":"`Seven Sans` and `Bold Italic` together have 21 characters; names over 20 can fail in older software: set an abbreviated postscriptFontName and postscriptFullName"}],"weightClass":700.0,"widthClass":null}
+glyph .notdef [] widths 500 500
+glyph space [32] widths 250 250
+glyph a [97] widths 500 560
+glyph b [98] widths 520 580
+glyph a.alt [] widths 500 560
+glyph g.single [] widths 480 540
+# static export
+skipped []
+## Regular (SevenSans-Regular.ttf)
+glyph order [".notdef", "space", "a", "b", "g"]
+hmtx 1024 512 1024 1065 983
+cmap U+0020→1 U+0061→2 U+0062→3
+head unitsPerEm 2048 macStyle (empty) fontRevision 1
+name 1 lang 0x0407 "Sieben Sans"
+name 1 lang 0x0409 "Seven Sans"
+name 2 lang 0x0409 "Regular"
+name 3 lang 0x0409 "1.000;NONE;SevenSans-Regular"
+name 4 lang 0x0409 "Seven Sans Regular"
+name 6 lang 0x0409 "SevenSans-Regular"
+name 25 lang 0x0409 "Prefix"
+## Bold Italic (SevenSans-BoldItalic.ttf)
+glyph order [".notdef", "space", "a", "b", "g"]
+hmtx 1024 512 1147 1188 1106
+cmap U+0020→1 U+0061→2 U+0062→3
+head unitsPerEm 2048 macStyle BOLD | ITALIC fontRevision 1
+name 1 lang 0x0407 "Sieben Sans"
+name 1 lang 0x0409 "Seven Sans"
+name 2 lang 0x0409 "Bold Italic"
+name 3 lang 0x0409 "1.000;NONE;SevenSans-BoldItalic"
+name 4 lang 0x0409 "Seven Sans Bold Italic"
+name 6 lang 0x0409 "SevenSans-BoldItalic"
+name 25 lang 0x0409 "Prefix"
