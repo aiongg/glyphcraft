@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Font, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::model::{Anchor, Component, Font, Glyph, Image, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 fn lines(closed: bool, points: &[(f64, f64)]) -> Shape {
@@ -138,4 +138,179 @@ fn bad_addresses_are_refused_with_a_message() {
         let e = s.query("contextMenu.items", &params).unwrap_err().to_string();
         assert!(e.contains(wanted), "{params}: {e}");
     }
+}
+
+fn guide_item_names(out: &Value) -> Vec<String> {
+    out["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["items"].as_array().unwrap())
+        .map(|i| i["command"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_global_guide_offers_make_local_and_a_local_one_make_global() {
+    let mut s = session();
+    s.execute("guide.addGlobal", &json!({"x": 100.0, "y": 200.0})).unwrap();
+    let click = json!({"object": {"kind": "guide", "guide": {"scope": "global", "index": 0}}});
+    let out = menu(&mut s, click);
+    assert_eq!(sections(&out)[0], "canvas.guide");
+    let names = guide_item_names(&out);
+    assert!(names.contains(&"guide.makeLocal".to_string()) && !names.contains(&"guide.makeGlobal".to_string()), "{names:?}");
+    // On a guide the menu offers the guide's commands, not Add Guide.
+    assert!(!names.contains(&"guide.add".to_string()), "{names:?}");
+    assert_eq!(item(&out, "guide.toggleMeasurement").unwrap()["params"]["guide"], json!({"scope": "global", "index": 0}));
+}
+
+#[test]
+fn an_aligned_component_offers_disable_automatic_alignment_only() {
+    let mut font = Font::new("Menu");
+    {
+        let mut a = font.glyph_mut("A").unwrap();
+        let l = &mut a.layers[0];
+        l.shapes = vec![Shape::Path(Path::rect(20.0, 0.0, 580.0, 700.0))];
+        l.width = 600.0;
+        l.anchors.push(Anchor::new("top", 300.0, 700.0));
+    }
+    let master = font.masters[0].id.clone();
+    let mut acute = Glyph::new("acutecomb");
+    let mut l = Layer::new(&master, 0.0);
+    l.shapes.push(Shape::Path(Path::rect(-400.0, 720.0, 400.0, 800.0)));
+    l.anchors.push(Anchor::new("_top", 0.0, 500.0));
+    acute.layers.push(l);
+    font.glyphs.push(acute);
+    let mut aacute = Glyph::new("Aacute");
+    let mut l = Layer::new(&master, 600.0);
+    l.shapes.push(Shape::Component(Component::new("A", 0.0, 0.0)));
+    l.shapes.push(Shape::Component(Component::new("acutecomb", 300.0, 200.0)));
+    aacute.layers.push(l);
+    font.glyphs.push(aacute);
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    let out = menu(&mut s, json!({"glyph": "Aacute", "selection": {"components": [1]}}));
+    assert_eq!(sections(&out)[0], "canvas.component", "{out}");
+    let names = guide_item_names(&out);
+    assert!(names.contains(&"component.disableAutomaticAlignment".to_string()), "{names:?}");
+    assert!(!names.contains(&"component.enableAutomaticAlignment".to_string()), "{names:?}");
+    // The item acts on the components whose state it changes.
+    assert_eq!(item(&out, "component.disableAutomaticAlignment").unwrap()["params"]["components"], json!([1]));
+}
+
+#[test]
+fn an_image_section_offers_unlock_on_a_locked_image_and_the_crop_items_on_an_unlocked_one() {
+    let mut s = session();
+    let set_locked = |s: &mut Session, locked: bool| {
+        s.edit("image", |f| {
+            let mut g = f.glyph_mut("T")?;
+            g.layer_mut("m01").unwrap().info.image = Some(Image { path: Some("a.png".into()), locked, ..Image::default() });
+            Ok(())
+        })
+        .unwrap();
+    };
+    set_locked(&mut s, true);
+    let out = menu(&mut s, json!({"object": {"kind": "image"}}));
+    assert_eq!(sections(&out), ["canvas.image", "canvas"]);
+    assert_eq!(guide_item_names(&out).iter().filter(|n| n.starts_with("image.")).collect::<Vec<_>>(), ["image.unlock"]);
+    set_locked(&mut s, false);
+    let out = menu(&mut s, json!({"object": {"kind": "image"}}));
+    let names = guide_item_names(&out);
+    assert!(names.contains(&"image.resetCrop".to_string()) && !names.contains(&"image.unlock".to_string()), "{names:?}");
+}
+
+fn tt_session() -> Session {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        let mut g = font.glyph_mut("I")?;
+        g.layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 200.0, 700.0))];
+        Ok(())
+    })
+    .unwrap();
+    for (name, orientation) in [("bar", "y"), ("stem", "x")] {
+        s.execute("hint.tt.addStemDefinition", &json!({"master": "m01", "name": name, "orientation": orientation, "size": 50})).unwrap();
+    }
+    s.execute("hint.tt.addStemHint", &json!({"glyph": "I", "nodes": [[0, 0], [0, 1]]})).unwrap();
+    s
+}
+
+fn tt_menu(s: &mut Session, extra: Value) -> Value {
+    let mut p = json!({"glyph": "I", "tool": "trueTypeInstructor", "instructor": {"selected": [0]}, "object": {"kind": "instruction", "index": 0}});
+    p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    s.query("contextMenu.items", &p).unwrap_or_else(|e| panic!("{p}: {e}"))
+}
+
+#[test]
+fn a_stem_instruction_lists_auto_no_stem_and_its_directions_stems_with_the_current_one_checked() {
+    let mut s = tt_session();
+    let out = tt_menu(&mut s, json!({}));
+    assert_eq!(sections(&out), ["canvas.ttInstruction", "canvas", "canvas.ttInstructor"], "{out}");
+    let it = item(&out, "hint.tt.setStemReference").unwrap();
+    let choices: Vec<(&str, bool)> =
+        it["choices"].as_array().unwrap().iter().map(|c| (c["value"].as_str().unwrap(), c["checked"].as_bool().unwrap())).collect();
+    // A vertical Stem instruction measures a horizontal stem: only "bar" suits it.
+    assert_eq!(choices, [("auto", true), ("none", false), ("bar", false)]);
+    // A choice's params run the command; the next menu checks that choice.
+    let pick = it["choices"][2]["params"].clone();
+    s.execute("hint.tt.setStemReference", &pick).unwrap();
+    let out = tt_menu(&mut s, json!({}));
+    let checked: Vec<&str> = item(&out, "hint.tt.setStemReference").unwrap()["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["checked"] == true)
+        .map(|c| c["value"].as_str().unwrap())
+        .collect();
+    assert_eq!(checked, ["bar"]);
+}
+
+#[test]
+fn instruction_items_are_refused_without_the_instructions_they_need_and_the_view_items_are_checked() {
+    let mut s = tt_session();
+    let out = tt_menu(&mut s, json!({"instructor": {"selected": [0], "pixelPreview": true, "previewScale": 2}}));
+    // One Stem instruction is no triple hint.
+    let triple = item(&out, "hint.tt.makeTripleHint").unwrap();
+    assert_eq!(triple["enabled"], false);
+    assert_eq!(triple["reason"], "select three vertical Stem instructions that belong to no triple hint");
+    let view = out["sections"].as_array().unwrap().last().unwrap();
+    let checked: Vec<&str> =
+        view["items"].as_array().unwrap().iter().filter(|i| i["checked"] == true).map(|i| i["command"].as_str().unwrap()).collect();
+    assert_eq!(checked, ["hint.tt.showPixelPreview", "contextMenu.hintingPreviewScale2x"]);
+    // Other tools' menus leave the Instructor's section out.
+    let plain = menu(&mut s, json!({"glyph": "I"}));
+    assert!(!sections(&plain).contains(&"canvas.ttInstructor"));
+}
+
+#[test]
+fn the_hint_items_join_the_menu_while_hints_show_and_a_clicked_hint_opens_its_section() {
+    let mut s = tt_session();
+    let off = menu(&mut s, json!({"glyph": "I", "selection": {"points": [[0, 0]]}}));
+    assert!(item(&off, "hint.ps.addHorizontalHint").is_none());
+    let on = menu(&mut s, json!({"glyph": "I", "hintsShown": true, "selection": {"points": [[0, 0]]}}));
+    let it = item(&on, "hint.ps.addHorizontalHint").unwrap();
+    assert_eq!(it["params"]["nodes"], json!([[0, 0]]));
+    s.execute("hint.ps.addHorizontalHint", &it["params"]).unwrap();
+    let clicked = menu(&mut s, json!({"glyph": "I", "hintsShown": true, "object": {"kind": "hint", "index": 0}}));
+    assert_eq!(sections(&clicked)[0], "canvas.hint");
+    assert_eq!(clicked["selection"]["hints"], json!([0]));
+    assert_eq!(item(&clicked, "hint.ps.deleteHints").unwrap()["enabled"], true);
+}
+
+#[test]
+fn the_knobs_section_checks_the_kind_the_picked_knobs_share() {
+    let mut s = session();
+    let picks = |kinds: [&str; 2]| {
+        json!({"object": {"kind": "knob"}, "hoi": {"axis": "wght", "picks": [
+            {"shape": 0, "node": 0, "toward": "up", "kind": kinds[0]},
+            {"shape": 0, "node": 1, "toward": "up", "kind": kinds[1]},
+        ]}})
+    };
+    let out = menu(&mut s, picks(["handles", "handles"]));
+    assert_eq!(sections(&out), ["canvas.hoi", "canvas"]);
+    let it = item(&out, "hoi.setInterpolationType").unwrap();
+    let on: Vec<&str> = it["choices"].as_array().unwrap().iter().filter(|c| c["checked"] == true).map(|c| c["value"].as_str().unwrap()).collect();
+    assert_eq!(on, ["handles"]);
+    assert_eq!(it["choices"][2]["params"][0]["points"], json!([[0, 0], [0, 1]]));
+    let mixed = menu(&mut s, picks(["handles", "linear"]));
+    assert!(item(&mixed, "hoi.setInterpolationType").unwrap()["choices"].as_array().unwrap().iter().all(|c| c["checked"] == false));
 }

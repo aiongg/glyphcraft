@@ -16,9 +16,12 @@
 //! - Rules that hide, relabel or check an item are in `context_menu_rules`.
 
 use glyphcraft_geom::Point;
-use glyphcraft_tools::{Hit, HitResult, Scene, Selection, guide_drag, segment};
+use glyphcraft_tools::{Hit, HitResult, Item, Scene, Selection, guide_drag, segment};
 use serde_json::{Map, Value, json};
 
+mod hint;
+
+use self::hint::{Extras, HINT, HOI, IMAGE, IMAGE_ITEMS, Instructor, PS_ITEMS, SET_STEM_REFERENCE, TT_INSTRUCTION, TT_INSTRUCTOR, TT_ITEMS};
 use super::context_menu_rules as rules;
 use super::*;
 use crate::model::LayerSide;
@@ -42,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Canvas Context Menu",
         [],
         None,
-        "{glyph: name, layer?: id (default the layer of the first master), side?: \"foreground\" | \"background\" (default foreground), selection?: {points?: [[shape, node]], segments?: [[shape, node]] (by the node that ends them), shapes?: [index], components?: [shape index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], hints?: [index], intersections?: [[shape, node, shape, node]]}, object?: {kind: \"node\" | \"handle\" | \"implied\" | \"segment\" | \"anchor\" | \"component\" | \"guide\" | \"extraNode\" | \"attachment\", shape?, node?, before?, after?, start?, name?, guide?: {scope, index}, key?: [shape, node, shape, node], hint?, at?: [x, y]} (what the click hit, as glyphcraft_tools::hit_test reports it), at?: [x, y] (the click in font units, default [0, 0]), focus?: [shape] (the paths that have the focus), tool?: id (the active tool; default none), includeHidden?: bool} → {glyph, layer, side, at, selection, sections: [{context, items: [{command, label, visible, enabled, reason?, checked?, alternate?, params, asks?}]}]}; `params` are what the item's command runs with (the selection's targets plus the click); an item that is not enabled carries the refusal in `reason`; `asks` says what the item opens first instead of running (`{dialog}` or `{glyphPicker: purpose}`); items that do not apply to the selection are left out unless `includeHidden`, which lists them with `visible: false`",
+        "{glyph: name, layer?: id (default the layer of the first master), side?: \"foreground\" | \"background\" (default foreground), selection?: {points?: [[shape, node]], segments?: [[shape, node]] (by the node that ends them), shapes?: [index], components?: [shape index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], hints?: [index], intersections?: [[shape, node, shape, node]]}, object?: {kind: \"node\" | \"handle\" | \"implied\" | \"segment\" | \"anchor\" | \"component\" | \"guide\" | \"extraNode\" | \"attachment\" | \"hint\" | \"image\" | \"instruction\" | \"knob\", index? (a hint or instruction), shape?, node?, before?, after?, start?, name?, guide?: {scope, index}, key?: [shape, node, shape, node], hint?, at?: [x, y]} (what the click hit, as glyphcraft_tools::hit_test reports it), at?: [x, y] (the click in font units, default [0, 0]), focus?: [shape] (the paths that have the focus), tool?: id (the active tool; default none; `trueTypeInstructor` adds the Instructor's items), hintsShown?: bool (Show Hints is on: the hint items join the menu), instructor?: {direction?: \"vertical\" | \"horizontal\", selected?: [instruction position], pixelPreview?: bool, pointIndexes?: bool, previewScale?: 1 | 2 | 4} (the Instructor's state, read while `tool` is the Instructor), hoi?: {axis: tag, picks: [{shape, node, toward: \"up\" | \"down\", kind: \"linear\" | \"intermediatePoint\" | \"handles\" | \"rotation\"}]} (the picked knobs, with the kind of each one's span), includeHidden?: bool} → {glyph, layer, side, at, selection, instructions? (the selected instructions, while the Instructor is the tool), sections: [{context, items: [{command, label, visible, enabled, reason?, checked?, alternate?, params, asks?}]}]}; `params` are what the item's command runs with (the selection's targets plus the click); an item that is not enabled carries the refusal in `reason`; a submenu item (Set Stem Reference, Interpolation) lists `choices: [{value, label, checked, params}]` and runs its command with a choice's `params`; the Instructor's view items run `runs` when it is given; `asks` says what the item opens first instead of running (`{dialog}` or `{glyphPicker: purpose}`); items that do not apply to the selection are left out unless `includeHidden`, which lists them with `visible: false`",
         has_doc,
         context_menu_items
     )]
@@ -176,6 +179,35 @@ struct Candidate {
     spec: Option<&'static CommandSpec>,
 }
 
+/// An item of the reply: `check` says whether it can run and why not, `checked` its check mark.
+fn entry(command: &str, label: &str, check: &std::result::Result<(), String>, checked: Option<bool>, params: Value) -> Map<String, Value> {
+    let mut m = Map::new();
+    m.insert("command".into(), json!(command));
+    m.insert("label".into(), json!(label));
+    m.insert("enabled".into(), json!(check.is_ok()));
+    if let Err(reason) = check {
+        m.insert("reason".into(), json!(reason));
+    }
+    if let Some(on) = checked {
+        m.insert("checked".into(), json!(on));
+    }
+    m.insert("params".into(), params);
+    m
+}
+
+/// What a click hit besides the objects `tools::hit_test` finds.
+enum Clicked {
+    Hit(HitResult),
+    /// A PostScript hint's badge or marker.
+    Hint(usize),
+    /// The edited side's image, where no other object lies.
+    Image,
+    /// A TrueType instruction's badge.
+    Instruction(usize),
+    /// A knob of the Higher-Order Interpolation tool.
+    Knob,
+}
+
 /// Everything the items are judged on.
 struct Menu<'a> {
     session: &'a Session,
@@ -183,10 +215,11 @@ struct Menu<'a> {
     selection: Selection,
     hit: Option<HitResult>,
     click: Point,
+    extras: Extras,
 }
 
 /// Every command a menu may show, in menu order. A command whose `when` names a tool shows only while `tool` is it.
-fn candidates(tool: &str) -> Vec<Candidate> {
+fn candidates(tool: &str, hints_shown: bool, instructor: bool) -> Vec<Candidate> {
     let mut all: Vec<Candidate> = crate::command_specs()
         .iter()
         .filter(|c| !c.context.is_empty())
@@ -204,13 +237,25 @@ fn candidates(tool: &str) -> Vec<Candidate> {
             all.push(Candidate { id: spec.id, label: spec.label, context, spec: Some(spec) });
         }
     }
+    let mut ours: Vec<(&str, &'static [&'static str])> = Vec::new();
+    if hints_shown {
+        ours.extend(PS_ITEMS.iter().copied());
+    }
+    if instructor {
+        ours.extend(TT_ITEMS.iter().copied());
+    }
+    for (id, context) in ours {
+        if let Some(spec) = crate::find_command(id) {
+            all.push(Candidate { id: spec.id, label: spec.label, context, spec: Some(spec) });
+        }
+    }
     let rank = |id: &str| ORDER.iter().position(|o| *o == id).unwrap_or(ORDER.len());
     all.sort_by_key(|c| rank(c.id));
     all
 }
 
 /// The context menus a click shows, object first, `canvas` last.
-fn kinds(scene: &Scene, selection: &Selection, hit: Option<&Hit>) -> Vec<&'static str> {
+fn kinds_of(scene: &Scene, selection: &Selection, hit: Option<&Hit>) -> Vec<&'static str> {
     let whole = selected_paths(scene, selection);
     let object = match hit {
         Some(Hit::Node { shape, .. } | Hit::Handle { shape, .. } | Hit::Implied { shape, .. } | Hit::Segment { shape, .. })
@@ -231,6 +276,7 @@ fn kinds(scene: &Scene, selection: &Selection, hit: Option<&Hit>) -> Vec<&'stati
         None if !selection.guides.is_empty() => Some(GUIDE),
         None if !selection.anchors.is_empty() => Some(ANCHOR),
         None if !selection.shapes.is_empty() => Some(COMPONENT),
+        None if !scene.ps_hints.selected(selection).is_empty() => Some(HINT),
         None if !glyphcraft_tools::attachment::items(scene, selection).is_empty() => Some(NODE),
         None => None,
     };
@@ -239,17 +285,34 @@ fn kinds(scene: &Scene, selection: &Selection, hit: Option<&Hit>) -> Vec<&'stati
 
 fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("contextMenu.items", v)?;
-    let font = s.font()?;
     let name = p.str("glyph")?;
-    if font.glyph(name).is_none() {
-        return Err(p.bad(format!("there is no glyph `{name}`")));
-    }
     let side = match p.opt_str("side")? {
         None | Some("foreground") => LayerSide::Foreground,
         Some("background") => LayerSide::Background,
         Some(other) => return Err(p.bad(format!("`side` is `foreground` or `background`, not `{other}`"))),
     };
     let layer_id = p.opt_str("layer")?;
+    let tool = p.opt_str("tool")?.unwrap_or_default();
+    let include_hidden = p.bool_or("includeHidden", false)?;
+    let instructor = Instructor::parse(&p, tool, side)?;
+    let hoi = hint::Hoi::parse(&p)?;
+    // The PostScript hints come from a query, which needs the session whole: ask before the scene borrows the font.
+    let hints = if p.bool_or("hintsShown", false)? && side == LayerSide::Foreground {
+        let font = s.font()?;
+        let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
+        let layer = match layer_id {
+            Some(id) => Some(id.to_string()),
+            None => font.masters.first().and_then(|m| glyph.layer(&m.id)).map(|l| l.id.clone()),
+        };
+        let listed = layer.and_then(|layer| s.query("hint.ps.listHints", &json!({"glyph": name, "layer": layer})).ok());
+        listed.map(|list| list.get("hints").and_then(Value::as_array).cloned().unwrap_or_default())
+    } else {
+        None
+    };
+    let font = s.font()?;
+    if font.glyph(name).is_none() {
+        return Err(p.bad(format!("there is no glyph `{name}`")));
+    }
     let data = s.glyph_data().ok();
     let mut scene = Scene::from_font_side(font, data.as_deref(), name, layer_id, side)
         .ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{}`", layer_id.unwrap_or("of the first master"))))?;
@@ -258,6 +321,17 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
         Some(list) => Some(indices(&p, "focus", list)?),
         None => None,
     };
+    if let Some(entries) = &hints {
+        scene.ps_hints = hint::marks(entries);
+    }
+    let image_locked = font
+        .glyph(&scene.glyph)
+        .and_then(|g| g.layers.iter().find(|l| l.id == scene.layer_id))
+        .and_then(|l| match side {
+            LayerSide::Foreground => l.info.image.as_ref(),
+            LayerSide::Background => l.info.background.as_ref()?.image.as_ref(),
+        })
+        .map(|image| image.locked);
     let click = match p.get("at") {
         Some(at) => point(&p, "at", at)?,
         None => Point::new(0.0, 0.0),
@@ -266,28 +340,64 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
         Some(sel) => selection_of(&p, &scene, sel)?,
         None => Selection::new(),
     };
-    let hit = match p.get("object") {
-        Some(object) => Some(hit_of(&p, &scene, object, click)?),
+    let clicked = match p.get("object") {
+        Some(object) => Some(clicked_of(&p, &scene, object, click)?),
         None => None,
     };
+    let mut extras = Extras { instructor, hoi, image_locked };
     // A click on an object that is not selected selects it.
-    if let Some(h) = &hit
-        && !h.selected_in(&selection)
-    {
-        selection = Selection::from_items(h.items());
+    let mut hit = None;
+    let mut kinds = match clicked {
+        Some(Clicked::Hit(h)) => {
+            if !h.selected_in(&selection) {
+                selection = Selection::from_items(h.items());
+            }
+            hit = Some(h);
+            None
+        }
+        Some(Clicked::Hint(index)) => {
+            if !selection.hints.contains(&index) {
+                selection = Selection::from_items([Item::Hint(index)]);
+            }
+            Some(vec![HINT, CANVAS])
+        }
+        Some(Clicked::Image) => {
+            if image_locked == Some(false) {
+                selection = Selection::new();
+            }
+            Some(vec![IMAGE, CANVAS])
+        }
+        Some(Clicked::Instruction(index)) => {
+            let instructor =
+                extras.instructor.as_mut().ok_or_else(|| p.bad("`object` is an instruction, but the Instructor is not the active `tool`"))?;
+            if !instructor.selected.contains(&index) {
+                instructor.selected = [index].into_iter().collect();
+            }
+            Some(vec![TT_INSTRUCTION, CANVAS])
+        }
+        Some(Clicked::Knob) => Some(vec![HOI, CANVAS]),
+        None => None,
+    };
+    let on_knob = kinds.as_ref().is_some_and(|k| k.contains(&HOI));
+    let mut kinds = kinds.take().unwrap_or_else(|| kinds_of(&scene, &selection, hit.as_ref().map(|h| &h.hit)));
+    if extras.instructor.is_some() && !on_knob {
+        kinds.push(TT_INSTRUCTOR);
     }
-    let tool = p.opt_str("tool")?.unwrap_or_default();
-    let include_hidden = p.bool_or("includeHidden", false)?;
-    let menu = Menu { session: s, scene, selection, hit, click };
-    let kinds = kinds(&menu.scene, &menu.selection, menu.hit.as_ref().map(|h| &h.hit));
-    let all = candidates(tool);
+    let menu = Menu { session: s, scene, selection, hit, click, extras };
+    let all = candidates(tool, menu.scene.ps_hints.shown, menu.extras.instructor.is_some());
+    let on_guide = kinds.contains(&GUIDE);
     let mut shown: Vec<&'static str> = Vec::new();
     let mut sections = Vec::new();
     for kind in kinds {
+        if kind == HOI || kind == TT_INSTRUCTOR {
+            let section = if kind == HOI { menu.hoi_section() } else { menu.instructor_section() };
+            sections.extend(section);
+            continue;
+        }
         let mut items = Vec::new();
         let here: Vec<&Candidate> = all.iter().filter(|c| c.context.contains(&kind) && !shown.contains(&c.id)).collect();
         for c in here {
-            let visible = menu.visible(c.id, kind);
+            let visible = menu.visible(c.id, on_guide);
             if visible || include_hidden {
                 items.push(menu.item(c, visible));
                 if visible {
@@ -300,22 +410,29 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     let selection = serde_json::to_value(&menu.selection).map_err(|e| p.bad(e.to_string()))?;
-    Ok(json!({
+    let mut reply = json!({
         "glyph": menu.scene.glyph,
         "layer": menu.scene.layer_id,
         "side": if side == LayerSide::Background { "background" } else { "foreground" },
         "at": [click.x, click.y],
         "selection": selection,
         "sections": sections,
-    }))
+    });
+    if let (Some(instructor), Some(m)) = (&menu.extras.instructor, reply.as_object_mut()) {
+        m.insert("instructions".into(), json!(instructor.selected));
+    }
+    Ok(reply)
 }
 
 impl Menu<'_> {
-    /// Whether item `id` of section `kind` shows for this selection.
-    fn visible(&self, id: &str, kind: &str) -> bool {
+    /// Whether item `id` shows for this selection; `on_guide` when the menu has the guide section.
+    fn visible(&self, id: &str, on_guide: bool) -> bool {
         // On a guide the menu offers the guide's commands; adding a guide is for clicks off guides.
-        if kind == GUIDE && matches!(id, "guide.add" | "guide.addGlobal") || HIDDEN.contains(&id) {
+        if on_guide && matches!(id, "guide.add" | "guide.addGlobal") || HIDDEN.contains(&id) {
             return false;
+        }
+        if IMAGE_ITEMS.contains(&id) {
+            return self.image_item_visible(id);
         }
         rules::component_targets(self.session.font().ok(), &self.scene, &self.selection, id).is_none_or(|list| !list.is_empty())
             && rules::visible(&self.scene, &self.selection, id)
@@ -324,7 +441,11 @@ impl Menu<'_> {
     /// The item as the reply lists it.
     fn item(&self, c: &Candidate, visible: bool) -> Value {
         let check = match c.spec {
-            Some(spec) => (spec.enabled)(self.session).and_then(|()| rules::supplies(&self.scene, &self.selection, spec)),
+            Some(spec) => (spec.enabled)(self.session)
+                .and_then(|()| rules::supplies(&self.scene, &self.selection, spec))
+                .and_then(|()| self.hint_ready(c.id))
+                .and_then(|()| self.instruction_ready(c.id))
+                .and_then(|()| self.point_ready(c.id)),
             None => self.shell_enabled(c.id),
         };
         let label = rules::label(&self.scene, &self.selection, c.id).unwrap_or(c.label);
@@ -332,21 +453,14 @@ impl Menu<'_> {
             "glyph.setExport" => self.session.font().ok().and_then(|f| f.glyph(&self.scene.glyph)).map(|g| g.export),
             _ => rules::checked(&self.scene, &self.selection, c.id),
         };
-        let mut m = Map::new();
-        m.insert("command".into(), json!(c.id));
-        m.insert("label".into(), json!(label));
+        let mut m = entry(c.id, label, &check, checked, self.params_for(c.id));
         m.insert("visible".into(), json!(visible));
-        m.insert("enabled".into(), json!(check.is_ok()));
-        if let Err(reason) = &check {
-            m.insert("reason".into(), json!(reason));
-        }
-        if let Some(on) = checked {
-            m.insert("checked".into(), json!(on));
-        }
         if ALTERNATES.contains(&c.id) {
             m.insert("alternate".into(), json!(true));
         }
-        m.insert("params".into(), self.params_for(c.id));
+        if c.id == SET_STEM_REFERENCE && check.is_ok() {
+            m.insert("choices".into(), Value::Array(self.stem_choices()));
+        }
         if let Some((_, purpose)) = PICKS.iter().find(|(item, _)| *item == c.id) {
             m.insert("asks".into(), json!({"glyphPicker": purpose}));
         } else if ASKS.contains(&c.id) {
@@ -375,6 +489,9 @@ impl Menu<'_> {
                 Some((r, g)) => json!({"dialog": rules::GUIDE_PROPERTIES, "params": guide_drag::properties(scene, r, g)}),
                 None => Value::Null,
             };
+        }
+        if let Some(params) = self.targets(id) {
+            return params;
         }
         let Some(spec) = crate::find_command(id) else { return json!({}) };
         let mut m = if spec.targets.is_empty() { Map::new() } else { selection_targets(scene, selection, spec) };
@@ -503,8 +620,8 @@ fn selection_of(p: &Params, scene: &Scene, v: &Value) -> Result<Selection> {
     Ok(selection)
 }
 
-/// The hit an `object` parameter describes.
-fn hit_of(p: &Params, scene: &Scene, v: &Value, click: Point) -> Result<HitResult> {
+/// What an `object` parameter says the click hit.
+fn clicked_of(p: &Params, scene: &Scene, v: &Value, click: Point) -> Result<Clicked> {
     let kind = v.get("kind").and_then(Value::as_str).ok_or_else(|| p.bad("`object.kind` is required"))?;
     let num = |key: &str| -> Result<usize> {
         v.get(key)
@@ -512,6 +629,13 @@ fn hit_of(p: &Params, scene: &Scene, v: &Value, click: Point) -> Result<HitResul
             .and_then(|n| usize::try_from(n).ok())
             .ok_or_else(|| p.bad(format!("`object.{key}` is an index (kind `{kind}`)")))
     };
+    match kind {
+        "hint" => return Ok(Clicked::Hint(num("index")?)),
+        "image" => return Ok(Clicked::Image),
+        "instruction" => return Ok(Clicked::Instruction(num("index")?)),
+        "knob" => return Ok(Clicked::Knob),
+        _ => {}
+    }
     let hit = match kind {
         "node" => Hit::Node { shape: num("shape")?, node: num("node")? },
         "handle" => Hit::Handle { shape: num("shape")?, node: num("node")? },
@@ -565,5 +689,5 @@ fn hit_of(p: &Params, scene: &Scene, v: &Value, click: Point) -> Result<HitResul
         Hit::Node { shape, .. } | Hit::Handle { shape, .. } | Hit::Segment { shape, .. } => scene.path(*shape).is_some_and(|path| path.info.locked),
         _ => false,
     };
-    Ok(HitResult { hit, at, locked: locked || scene.locked })
+    Ok(Clicked::Hit(HitResult { hit, at, locked: locked || scene.locked }))
 }
