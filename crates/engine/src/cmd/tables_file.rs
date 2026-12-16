@@ -487,6 +487,10 @@ fn tables_edit(_: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => Some(file_io::output_path(&loaded.path, &req, ".edited", None)?),
         None => None,
     };
+    // Refuse a clobbered output before extracting anything.
+    if let Some(out) = output.as_ref().filter(|o| req.no_clobber && !req.in_place && o.exists()) {
+        return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
+    }
     let files = write_extracted(&p, &loaded, &extract, &mut warnings)?;
     if let (Some(bytes), Some(out)) = (&bytes, &output) {
         file_io::write_output(out, bytes, &req)?;
