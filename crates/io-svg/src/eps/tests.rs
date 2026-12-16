@@ -288,3 +288,47 @@ fn eps_path_copies_kept_by_saved_states_count_against_the_allocation_limit() {
     body.push_str(&"gsave 1 1 lineto ".repeat(11));
     assert_eq!(err(&eps(&body)), EpsError::TooMuchData);
 }
+
+/// Loops, huge counts and stack operators with extreme operands end with a message, in time.
+#[test]
+fn eps_loops_and_extreme_operands_end_with_a_message_in_time() {
+    let start = std::time::Instant::now();
+    // The loop operators are outside the subset: none of them runs.
+    for body in [
+        "1000000000 { } repeat",
+        "{ } loop",
+        "0 1 1000000000 { pop } for",
+        "[ 1 2 3 ] { pop } forall",
+        "/a { 1000000 { a } repeat } def a",
+        "true { 1 } { 2 } ifelse",
+    ] {
+        assert!(matches!(err(&eps(body)), EpsError::Unsupported { .. }), "{body}");
+    }
+    // Counts beyond the work, allocation or stack limits.
+    assert_eq!(err(&eps("1000000000 array")), EpsError::TooMuchWork);
+    assert_eq!(err(&eps("1000000000 1 roll")), EpsError::StackUnderflow { op: "roll".into() });
+    assert_eq!(err(&eps("1 2 1000000000 copy")), EpsError::StackUnderflow { op: "copy".into() });
+    assert_eq!(err(&eps("1 2 1000000000 index")), EpsError::StackUnderflow { op: "index".into() });
+    assert_eq!(err(&eps("1 2 -1 copy")), EpsError::TypeCheck { op: "copy".into() });
+    assert_eq!(err(&eps("1 2 1.5 index")), EpsError::TypeCheck { op: "index".into() });
+    // A roll by a huge amount takes it modulo the count.
+    assert!(read_eps(eps("1 2 3 3 1000000000 roll 0 0 moveto 1 1 lineto").as_bytes(), TOP_200).is_ok());
+    // Doubling the stack with `dup` and `copy` stops at the stack limit.
+    let doubling = format!("1 {}", "0 index ".repeat(MAX_EPS_STACK + 1));
+    assert_eq!(err(&eps(&doubling)), EpsError::StackOverflow);
+    let copies = format!("1 2 3 {}", "3 copy ".repeat(MAX_EPS_STACK));
+    assert!(matches!(err(&eps(&copies)), EpsError::StackOverflow | EpsError::TooMuchWork));
+    // Singular and extreme transformations.
+    for body in [
+        "0 0 scale 5 5 moveto 6 6 lineto fill",
+        "1e-9 1e-9 scale 1e9 1e9 moveto",
+        "[0 0 0 0 0 0] concat 1 1 moveto",
+        "1e9 0 translate 1e9 0 translate 0 0 moveto",
+    ] {
+        let _ = read_eps(eps(body).as_bytes(), TOP_200);
+    }
+    // Deep nesting in procedures run through `exec`-less calls, and many definitions.
+    let defs: String = (0..MAX_EPS_DEFINITIONS + 5).map(|i| format!("/d{i} 1 def ")).collect();
+    assert_eq!(err(&eps(&defs)), EpsError::TooMuchData);
+    assert!(start.elapsed() < std::time::Duration::from_secs(10), "{:?}", start.elapsed());
+}
