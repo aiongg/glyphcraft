@@ -178,3 +178,39 @@ fn font_report_metrics_refuses_damaged_fonts_without_panicking() {
     garbage.insert(*b"glyf", vec![0xFF; n]);
     let _ = report(&garbage, &MetricsOptions { statistics: true, control_box: true, ..MetricsOptions::default() });
 }
+
+#[test]
+fn metrics_vertical_side_bearings_and_name_patterns() {
+    let mut f = sample();
+    f.glyph_mut("A").unwrap().layers[0].info.vert_width = Some(900.0);
+    let options = MetricsOptions { glyphs: vec!["re:[AV]".into()], ..MetricsOptions::default() };
+    let mut origins = Vec::new();
+    for flavour in [glyphcraft_compile::Flavour::TrueType, glyphcraft_compile::Flavour::Cff] {
+        let bytes = glyphcraft_compile::compile(&f, &f.default_target().unwrap(), flavour, &glyphcraft_compile::Options::default()).unwrap().bytes;
+        let r = report(&crate::sfnt::read(&bytes, 0).unwrap(), &options).unwrap();
+        let names: Vec<&str> = r.glyphs.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["A", "V"], "re: matches whole names");
+        let a = r.glyphs[0].vertical.unwrap();
+        assert_eq!(a.advance, 900.0);
+        assert_eq!(a.top_side_bearing, a.origin - 700.0, "{flavour:?}");
+        assert_eq!(a.top_side_bearing + 700.0 + a.bottom_side_bearing, 900.0, "{flavour:?}");
+        origins.push(a.origin);
+        let text = to_text(&r, &TextOptions { sidebearings: true, ..TextOptions::default() });
+        assert!(text.contains(",lsb,rsb,vwidth,tsb,bsb}"), "{text}");
+        let line = format!(",60,60,900,{},{}}}", a.top_side_bearing, a.bottom_side_bearing);
+        assert!(text.contains(&line), "{line} in {text}");
+    }
+    assert_eq!(origins[0], origins[1], "VORG (CFF) and vmtx (TrueType) give the same origin");
+
+    let plain = measured(glyphcraft_compile::Flavour::Cff, &MetricsOptions::default());
+    assert!(!plain.has_vertical());
+    let font = crate::sfnt::read(&glyphcraft_compile::compile_ttf(&sample(), &glyphcraft_compile::Options::default()).unwrap().bytes, 0).unwrap();
+    for bad in ["re:(", "re:a{100000}{100000}"] {
+        assert!(
+            matches!(report(&font, &MetricsOptions { glyphs: vec![bad.into()], ..MetricsOptions::default() }), Err(TablesError::BadOptions(_))),
+            "{bad}"
+        );
+    }
+    let many = vec!["re:A".to_string(); MAX_PATTERN_ITEMS + 1];
+    assert!(matches!(report(&font, &MetricsOptions { glyphs: many, ..MetricsOptions::default() }), Err(TablesError::TooLarge { .. })));
+}

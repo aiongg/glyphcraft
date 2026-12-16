@@ -58,12 +58,18 @@ pub const MAX_OUTLINE_WORK: usize = 200_000_000;
 pub const MAX_CMAP_ENTRIES: usize = 2 * crate::limits::MAX_CODE_POINTS;
 /// Most items one glyph selector holds.
 pub const MAX_SELECTOR_ITEMS: usize = MAX_GLYPHS;
+/// Most `re:` items one glyph selector holds: each one is matched against every glyph name.
+pub const MAX_PATTERN_ITEMS: usize = 64;
+/// Longest pattern of a `re:` item, in bytes.
+pub const MAX_PATTERN_BYTES: usize = 1024;
+/// Most memory one compiled `re:` pattern may take.
+const PATTERN_SIZE_LIMIT: usize = 1 << 20;
 
 /// What [`report`] measures.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MetricsOptions {
     /// Glyphs to measure, as glyph-list items (`cli.global.glyphSelector`: names, glyph ids,
-    /// `gidN`, `/CID`, `cidN`, `U+XXXX`, ranges `A..Z`, `N-M`, `U+XXXX-YYYY`, `*`); an item may
+    /// `gidN`, `/CID`, `cidN`, `U+XXXX`, ranges `A..Z`, `N-M`, `U+XXXX-YYYY`, `re:PATTERN`, `*`); an item may
     /// hold several, separated by commas. Empty measures every glyph.
     pub glyphs: Vec<String>,
     /// Glyphs left out, in the same grammar; `.notdef` is never left out.
@@ -90,11 +96,26 @@ pub struct GlyphMetrics {
     pub bounds: Option<[f64; 4]>,
     pub left_side_bearing: f64,
     pub right_side_bearing: f64,
+    /// The vertical advance and side bearings, for a font with `vhea` and `vmtx`.
+    pub vertical: Option<VerticalMetrics>,
     pub area: Option<f64>,
     /// Centre of mass, `[x, y]`.
     pub centroid: Option<[f64; 2]>,
     /// Every shape statistic, with `statistics`.
     pub statistics: Option<ShapeStatistics>,
+}
+
+/// One glyph's vertical metrics in font units. The top side bearing runs down from the vertical
+/// origin to the top of the exact bounding box; the bottom side bearing runs up from the origin
+/// less the advance to its bottom.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VerticalMetrics {
+    pub advance: f64,
+    /// The y of the vertical origin: `VORG`'s value when the font has one, else the `vmtx` top
+    /// side bearing above the top of the box.
+    pub origin: f64,
+    pub top_side_bearing: f64,
+    pub bottom_side_bearing: f64,
 }
 
 /// The shape statistics of one glyph.
@@ -203,6 +224,8 @@ pub fn report(font: &SfntFont, options: &MetricsOptions) -> Result<MetricsReport
     let (names, cids) = glyph_names(&p, cff.as_ref(), count, &lowest);
     let selected = select(options, &names, &cids, &codes, cff.as_ref(), count)?;
     let hmtx = p.hmtx().ok();
+    let vmtx = p.vhea().ok().and(p.vmtx().ok());
+    let vorg = p.vorg().ok();
 
     let mut work = Work { left: MAX_OUTLINE_WORK };
     let mut glyphs = Vec::with_capacity(selected.len());
@@ -224,6 +247,19 @@ pub fn report(font: &SfntFont, options: &MetricsOptions) -> Result<MetricsReport
             Some([x_min, _, x_max, _]) => (x_min, advance - x_max),
             None => (0.0, advance),
         };
+        let vertical = vmtx.as_ref().map(|v| {
+            let id = GlyphId::new(gid);
+            let advance = v.advance(id).map_or(0.0, f64::from);
+            let stored_tsb = v.side_bearing(id).map_or(0.0, f64::from);
+            let from_vorg = vorg.as_ref().map(|t| f64::from(t.vertical_origin_y(id)));
+            match bounds {
+                Some([_, y_min, _, y_max]) => {
+                    let origin = from_vorg.unwrap_or(y_max + stored_tsb);
+                    VerticalMetrics { advance, origin, top_side_bearing: origin - y_max, bottom_side_bearing: y_min - (origin - advance) }
+                }
+                None => VerticalMetrics { advance, origin: from_vorg.unwrap_or(0.0), top_side_bearing: 0.0, bottom_side_bearing: advance },
+            }
+        });
         let statistics = options.statistics.then(|| if options.control_box { control_statistics(&contours) } else { moment_statistics(&contours) });
         if let Some(s) = statistics {
             sums.add(&s, advance);
@@ -236,6 +272,7 @@ pub fn report(font: &SfntFont, options: &MetricsOptions) -> Result<MetricsReport
             bounds,
             left_side_bearing: lsb,
             right_side_bearing: rsb,
+            vertical,
             area: statistics.map(|s| s.area),
             centroid: statistics.map(|s| s.mean),
             statistics,
@@ -249,6 +286,11 @@ pub fn report(font: &SfntFont, options: &MetricsOptions) -> Result<MetricsReport
 }
 
 impl MetricsReport {
+    /// Whether the font has vertical metrics.
+    pub fn has_vertical(&self) -> bool {
+        self.glyphs.iter().any(|g| g.vertical.is_some())
+    }
+
     /// The report with every length rescaled to an em of `units` (1000 for `--units 1000`); areas
     /// and second moments scale with its square, ratios stay as they are.
     pub fn rescaled(&self, units: f64) -> MetricsReport {
@@ -261,6 +303,12 @@ impl MetricsReport {
             g.bounds = g.bounds.map(|b| b.map(|v| v * s));
             g.left_side_bearing *= s;
             g.right_side_bearing *= s;
+            if let Some(v) = &mut g.vertical {
+                v.advance *= s;
+                v.origin *= s;
+                v.top_side_bearing *= s;
+                v.bottom_side_bearing *= s;
+            }
             g.area = g.area.map(|a| a * s2);
             g.centroid = g.centroid.map(|c| c.map(|v| v * s));
             if let Some(st) = &mut g.statistics {
@@ -470,11 +518,17 @@ struct SelectContext<'a> {
 impl SelectContext<'_> {
     fn resolve(&self, items: &[String]) -> Result<BTreeSet<u32>> {
         let mut out = BTreeSet::new();
-        let mut seen = 0usize;
+        let (mut seen, mut patterns) = (0usize, 0usize);
         for item in items.iter().flat_map(|i| i.split(',')).map(str::trim).filter(|i| !i.is_empty()) {
             seen += 1;
             if seen > MAX_SELECTOR_ITEMS {
                 return Err(TablesError::TooLarge { what: "the glyph list", limit: MAX_SELECTOR_ITEMS });
+            }
+            if item.starts_with("re:") {
+                patterns += 1;
+                if patterns > MAX_PATTERN_ITEMS {
+                    return Err(TablesError::TooLarge { what: "the re: items of a glyph list", limit: MAX_PATTERN_ITEMS });
+                }
             }
             self.item(item, &mut out)?;
         }
@@ -487,8 +541,10 @@ impl SelectContext<'_> {
             out.extend(0..self.count as u32);
             return Ok(());
         }
-        if item.starts_with("re:") {
-            return Err(TablesError::Unsupported("regular expressions in glyph lists".into()));
+        if let Some(pattern) = item.strip_prefix("re:") {
+            let re = name_pattern(pattern)?;
+            out.extend(self.names.iter().enumerate().filter(|(_, n)| re.is_match(n)).map(|(g, _)| g as u32));
+            return Ok(());
         }
         if let Some(hex) = item.strip_prefix("U+").or_else(|| item.strip_prefix("u+")) {
             let (lo, hi) = match hex.split_once('-') {
@@ -532,6 +588,20 @@ impl SelectContext<'_> {
             None => bad(format!("the font has no glyph named `{item}`{}", if self.names.is_empty() { " (it has no glyphs)" } else { "" })),
         }
     }
+}
+
+/// The regular expression of a `re:PATTERN` glyph-list item, matched against whole glyph names
+/// (`cli.global.glyphSelector`), within [`MAX_PATTERN_BYTES`] and a compiled-size limit.
+pub fn name_pattern(pattern: &str) -> Result<regex::Regex> {
+    if pattern.len() > MAX_PATTERN_BYTES {
+        return Err(TablesError::TooLarge { what: "the pattern of a re: item", limit: MAX_PATTERN_BYTES });
+    }
+    regex::RegexBuilder::new(&format!("^(?:{pattern})$"))
+        .size_limit(PATTERN_SIZE_LIMIT)
+        .dfa_size_limit(PATTERN_SIZE_LIMIT)
+        .nest_limit(64)
+        .build()
+        .map_err(|e| TablesError::BadOptions(format!("`re:{pattern}` is not a usable regular expression: {e}")))
 }
 
 fn parse_hex(s: &str) -> Option<u32> {
@@ -1360,13 +1430,22 @@ pub fn to_text(report: &MetricsReport, o: &TextOptions) -> String {
     let mut s = String::new();
     let r = o.real;
     if !o.font_only {
-        let extra = if o.sidebearings { ",lsb,rsb" } else { "" };
+        let vertical = o.sidebearings && report.has_vertical();
+        let extra = match (o.sidebearings, vertical) {
+            (true, true) => ",lsb,rsb,vwidth,tsb,bsb",
+            (true, false) => ",lsb,rsb",
+            _ => "",
+        };
         let _ = writeln!(s, "### glyph[tag] {{gname,enc,width,{{left,bottom,right,top}}{extra}}}");
         for g in &report.glyphs {
             let [a, b, c, d] = g.bounds.unwrap_or_default().map(|v| num(v, r));
             let _ = write!(s, "glyph[{}] {{{},{},{},{{{a},{b},{c},{d}}}", g.gid, g.name, enc(g.unicode), num(g.advance, r));
             if o.sidebearings {
                 let _ = write!(s, ",{},{}", num(g.left_side_bearing, r), num(g.right_side_bearing, r));
+            }
+            if vertical {
+                let v = g.vertical.unwrap_or_default();
+                let _ = write!(s, ",{},{},{}", num(v.advance, r), num(v.top_side_bearing, r), num(v.bottom_side_bearing, r));
             }
             s.push_str("}\n");
         }
@@ -1432,9 +1511,13 @@ pub fn to_csv(report: &MetricsReport, o: &TextOptions) -> String {
     let stats = report.glyphs.iter().any(|g| g.statistics.is_some());
     let mut s = String::new();
     if !o.font_only {
+        let vertical = o.sidebearings && report.has_vertical();
         s.push_str("gid,name,unicode,advance,xMin,yMin,xMax,yMax");
         if o.sidebearings {
             s.push_str(",lsb,rsb");
+        }
+        if vertical {
+            s.push_str(",vadvance,tsb,bsb");
         }
         if stats {
             s.push_str(",area,meanX,meanY,varianceX,varianceY,covariance,correlation,slant");
@@ -1446,6 +1529,10 @@ pub fn to_csv(report: &MetricsReport, o: &TextOptions) -> String {
             let _ = write!(s, "{},{},{code},{},{bounds}", g.gid, csv_field(&g.name), num(g.advance, r));
             if o.sidebearings {
                 let _ = write!(s, ",{},{}", num(g.left_side_bearing, r), num(g.right_side_bearing, r));
+            }
+            if vertical {
+                let v = g.vertical.unwrap_or_default();
+                let _ = write!(s, ",{},{},{}", num(v.advance, r), num(v.top_side_bearing, r), num(v.bottom_side_bearing, r));
             }
             if stats {
                 match g.statistics {

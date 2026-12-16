@@ -232,6 +232,20 @@ pub fn glyph_cids(font: &SfntFont) -> Result<Option<Vec<u16>>> {
     Ok(cff.is_cid().then(|| cff.charset().to_vec()))
 }
 
+/// The Font DICT index of every glyph of a CID-keyed CFF font or a CFF2 font, in glyph order;
+/// `None` for any other font.
+pub fn glyph_font_dicts(font: &SfntFont) -> Result<Option<Vec<u16>>> {
+    let count = super::num_glyphs(font)?;
+    if let Some(bytes) = font.get(*b"CFF ") {
+        let cff = crate::reorder::cff::parse(bytes, count)?;
+        return Ok(cff.is_cid().then(|| cff.font_dict_of_glyphs().0));
+    }
+    match font.get(*b"CFF2") {
+        Some(bytes) => Ok(Some(crate::reorder::cff2::parse(bytes, count)?.font_dict_of_glyphs())),
+        None => Ok(None),
+    }
+}
+
 /// The Font DICT of every glyph, after checking that every index `filter` names exists, as
 /// `tx -fd` checks it.
 pub(crate) fn font_dict_of_glyphs(font: &SfntFont, filter: &FontDictFilter, count: usize) -> Result<Vec<u16>> {

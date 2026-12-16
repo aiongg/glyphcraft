@@ -4,7 +4,9 @@
 //! written atomically, a refusal on the web.
 //!
 //! The query reads a compiled font (TrueType, CFF, CFF2, WOFF, WOFF2 or one face of a
-//! collection) and returns the report as JSON. With `format` `text`, `csv` or `afm` the result
+//! collection) or a source, which it compiles in memory first: the default master as a CFF font,
+//! or a source with several masters as a CFF2 variable font, so cubic outlines are measured as
+//! drawn. It returns the report as JSON. With `format` `text`, `csv` or `afm` the result
 //! also holds that text; with `output` the text (or the JSON) is written to that file instead of
 //! being returned in full. With `location` a variable font is first instantiated there.
 
@@ -27,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Report Metrics",
         [],
         None,
-        "{font: path, face?: int|name, format?: \"text\"|\"json\"|\"csv\"|\"afm\", precision?: \"integer\"|\"real\", aggregateBbox?: bool, sidebearings?: bool, units?: \"font\"|1000, kerning?: bool, statistics?: bool, controlBox?: bool, fontOnly?: bool, glyphs?: selector, excludeGlyphs?: selector, fd?: [int], location?: {axis: number}, output?: path, noClobber?: bool} glyph metrics of a compiled font measured from its outlines: advance, exact bounding box, side bearings, the font bounding box with the glyphs that set its edges, flattened kerning pairs and shape statistics (area, centre of mass, variance, covariance, correlation, slant; area is negative for clockwise outer contours); a selector is a glyph-list string or a list of them → {unitsPerEm, units, glyphs: [{gid, name, unicode?, advance, bounds?, lsb?, rsb?, statistics?}], aggregate?, kerning?, fontStatistics?, warnings, text?, written?}",
+        "{font: path, face?: int|name, format?: \"text\"|\"json\"|\"csv\"|\"afm\", precision?: \"integer\"|\"real\", aggregateBbox?: bool, sidebearings?: bool, units?: \"font\"|1000, kerning?: bool, statistics?: bool, controlBox?: bool, fontOnly?: bool, glyphs?: selector, excludeGlyphs?: selector, fd?: [int], location?: {axis: number}, output?: path, noClobber?: bool} glyph metrics of a compiled font, or of a source compiled in memory (the default master as CFF; several masters as a CFF2 variable font), measured from its outlines: advance, exact bounding box, side bearings (with top and bottom ones, the vertical advance and origin for a font with vertical metrics), the font bounding box with the glyphs that set its edges, flattened kerning pairs and shape statistics (area, centre of mass, variance, covariance, correlation, slant; area is negative for clockwise outer contours); a selector is a glyph-list string or a list of them → {unitsPerEm, units, glyphs: [{gid, name, unicode?, advance, bounds?, lsb?, rsb?, verticalAdvance?, verticalOrigin?, tsb?, bsb?, statistics?}], aggregate?, kerning?, fontStatistics?, warnings, text?, written?}",
         always,
         report_metrics
     ).files(const { &[FileParam::read("font"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files()]
@@ -85,10 +87,16 @@ fn report_metrics(_: &mut Session, p: &Value) -> Result<Value> {
     }
 
     let input = file_io::read_input(Path::new(path))?;
-    if !input.kind.is_font() {
-        return Err(p.bad(format!("{path} is not a compiled font (a {} file); compile a source before measuring it", input.kind.name())));
-    }
-    let font = read_face(&p, &input.bytes)?;
+    let font = if input.kind.is_font() {
+        read_face(&p, &input.bytes)?
+    } else if input.kind == file_io::InputKind::Ttx {
+        return Err(p.bad(format!("{path} is TTX text; compile it with `ttx` before measuring it")));
+    } else {
+        if p.get("face").is_some_and(|v| !v.is_null()) {
+            return Err(p.bad("`face` chooses a face of a compiled collection; a source has none"));
+        }
+        compile_source(Path::new(path))?
+    };
     let font = if limits.is_empty() {
         font
     } else {
@@ -117,6 +125,26 @@ fn report_metrics(_: &mut Session, p: &Value) -> Result<Value> {
         obj.insert("text".into(), json!(t));
     }
     Ok(result)
+}
+
+/// The source at `path` compiled in memory: the default master as CFF, or the CFF2 variable font
+/// of a source with several masters (its default instance is the default master).
+#[cfg(not(target_arch = "wasm32"))]
+fn compile_source(path: &Path) -> Result<SfntFont> {
+    use glyphcraft_compile::var::{VarFlavour, VariableOptions, compile_variable};
+    let (font, _) = crate::io::open(path, None)?;
+    let options = glyphcraft_compile::Options::default();
+    let bytes = if font.masters.len() > 1 {
+        compile_variable(&font, None, &options, &VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() })?.compiled.bytes
+    } else {
+        glyphcraft_compile::compile(&font, &font.default_target()?, glyphcraft_compile::Flavour::Cff, &options)?.bytes
+    };
+    Ok(sfnt::read(&bytes, 0)?)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn compile_source(_: &Path) -> Result<SfntFont> {
+    Err(EngineError::Unsupported("reading a source by path in the browser".into()))
 }
 
 /// A glyph selector: one glyph-list string, or a list of them.
@@ -187,6 +215,12 @@ fn to_json(r: &MetricsReport, o: &TextOptions) -> Value {
                 if o.sidebearings {
                     row.insert("lsb".into(), json!(g.left_side_bearing));
                     row.insert("rsb".into(), json!(g.right_side_bearing));
+                    if let Some(v) = g.vertical {
+                        row.insert("verticalAdvance".into(), json!(v.advance));
+                        row.insert("verticalOrigin".into(), json!(v.origin));
+                        row.insert("tsb".into(), json!(v.top_side_bearing));
+                        row.insert("bsb".into(), json!(v.bottom_side_bearing));
+                    }
                 }
                 if let Some(s) = g.statistics {
                     row.insert(

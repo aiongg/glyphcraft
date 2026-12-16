@@ -60,7 +60,7 @@ pub use outline::QuadToCubic;
 use outline::{Contour, GlyfOutlines, PsOutlines};
 pub use postscript::{PsInput, PsReadOptions, PsSource, convert_postscript, read_postscript, read_postscript_with};
 pub(crate) use prepare::font_dict_of_glyphs;
-pub use prepare::{FontDictFilter, GoadbUse, PrepareOptions, convert_prepared, glyph_cids, prepare};
+pub use prepare::{FontDictFilter, GoadbUse, PrepareOptions, convert_prepared, glyph_cids, glyph_font_dicts, prepare};
 
 /// Largest error bound accepted, in font units.
 pub const MAX_ERROR_UNITS: f64 = 1_000.0;

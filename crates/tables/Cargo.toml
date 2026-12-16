@@ -21,6 +21,7 @@ glyphcraft-decompile.workspace = true
 read-fonts.workspace = true
 write-fonts.workspace = true
 thiserror.workspace = true
+regex.workspace = true
 
 [dev-dependencies]
 miniz_oxide = "0.8"
