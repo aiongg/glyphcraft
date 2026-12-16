@@ -202,6 +202,23 @@ guesses = [
 ]
 
 [[command]]
+id = "selection.describe"
+label = "Describe Selection"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: foreground|background, glyphs?: [names], points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index], referencePoint?: bottomLeft|bottom|bottomRight|left|center|right|topLeft|top|topRight} → {glyph, layer, glyphBox, selection, stroke}"
+area = "drawing"
+milestone = "M3"
+summary = "Query returning everything the Info box and the Stroke section show about one layer and a selection: the glyph box (width and sidebearings with their metrics keys and whether each key is in sync, kerning groups, colour labels, the values and offset keys of automatic alignment, and with several glyphs the shared values and the fields that differ), the selection box (a node's coordinates, a handle's offsets and length, the box's position and size at the reference point, the distance between two nodes) and the strokes of the selected paths (the values they share). Headless counterpart of reading the Info box; not a reference menu item."
+ref = "Edit View › Measuring › Measuring with the Info box"
+status = "inferred"
+own = true
+guesses = [
+  "The strokes of several paths show a value only when every selected path has a stroke with that value; no source says what the reference shows for paths that differ.",
+]
+
+[[command]]
 id = "selection.setPosition"
 label = "Set Selection Position"
 menu = []

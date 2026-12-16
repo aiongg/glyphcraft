@@ -500,7 +500,7 @@ fn set_position(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "dx": d.x, "dy": d.y, "selection": t.to_json() }))
 }
 
-fn get_info(s: &mut Session, v: &Value) -> Result<Value> {
+pub(super) fn get_info(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("selection.getInfo", v)?;
     let t = Targets::parse(&p)?;
     let reference = RefPoint::parse(&p)?;

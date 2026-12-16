@@ -4,9 +4,8 @@
 //! so [`project`] runs on every projection and skips the work while the stamp, the selection and the tool stay.
 
 use craft::ui::contract::{PlainData, Tracked};
-use glyphcraft_engine::cmd::stroke::stroke_style;
 use glyphcraft_engine::features::marks::contextual::anchor_context;
-use glyphcraft_engine::model::{Dimension, Font, Shape};
+use glyphcraft_engine::model::{ColorLabel, Font, Shape};
 use glyphcraft_tools::Selection;
 use serde_json::{Map, Value, json};
 
@@ -16,7 +15,7 @@ use super::{ProjectCx, Stamp};
 use crate::app::Msg;
 use crate::app::targets::{GlyphLayers, batch, chosen_glyphs};
 use crate::canvas::tools::{Tools, scene, targets};
-use crate::panels::widgets::{KeyState, KeyedNumber, format_number};
+use crate::panels::widgets::{KeyState, KeyedNumber};
 use crate::shell::palette::{OriginMode, fit_curve_range_of};
 
 /// The target parameters of a command (`glyph`, `layer`, `side`, the selection's lists) as JSON object text: view
@@ -257,67 +256,30 @@ pub struct StrokeModel {
     pub fill: Option<bool>,
 }
 
-/// One path's stroke.
-#[derive(Clone, PartialEq)]
-struct OneStroke {
-    width: f64,
-    height: Option<f64>,
-    position: f64,
-    join: &'static str,
-    cap_start: &'static str,
-    cap_end: &'static str,
-    cap_axis: &'static str,
-    fill: bool,
-}
-
-fn one_stroke(path: &glyphcraft_engine::model::Path) -> Option<OneStroke> {
-    let attrs = &path.info.attrs;
-    // A size stored as an expression cannot be shown or edited here.
-    let style = stroke_style(attrs).ok()??;
-    let height = match &attrs.stroke_height {
-        Some(Dimension::Number(n)) => Some(*n),
-        _ => None,
-    };
-    Some(OneStroke {
-        width: style.width,
-        height,
-        position: style.position * 100.0,
-        join: style.join.name(),
-        cap_start: style.cap_start.name(),
-        cap_end: style.cap_end.name(),
-        cap_axis: style.cap_axis.name(),
-        fill: style.fill,
-    })
-}
-
-/// The Stroke model of `paths` in `scene`.
-fn stroke_model(scene: &glyphcraft_tools::Scene<'_>, paths: &[usize], targets: Option<Map<String, Value>>) -> StrokeModel {
+/// The Stroke model of the selected paths, from the `stroke` part of `selection.describe`.
+fn stroke_model(described: &Value, targets: Option<Map<String, Value>>) -> StrokeModel {
+    let stroke = described.get("stroke").unwrap_or(&Value::Null);
+    let paths: Vec<Value> = stroke.get("paths").and_then(Value::as_array).cloned().unwrap_or_default();
     let Some(mut targets) = targets.filter(|_| !paths.is_empty()) else { return StrokeModel::default() };
     targets.remove("points");
-    targets.insert("shapes".into(), json!(paths));
-    let mut m = StrokeModel { targets: Some(Targets::of(targets)), ..Default::default() };
-    let mut strokes = Vec::new();
-    for &i in paths {
-        let Some(path) = scene.path(i) else { continue };
-        m.any_open |= !path.closed;
-        m.any_closed |= path.closed;
-        strokes.push(one_stroke(path));
+    targets.insert("shapes".into(), Value::Array(paths));
+    let flag = |key: &str| stroke.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let text = |key: &str| stroke.get(key).and_then(Value::as_str).map(str::to_string);
+    let number = |key: &str| stroke.get(key).and_then(Value::as_f64);
+    StrokeModel {
+        targets: Some(Targets::of(targets)),
+        stroked: flag("stroked"),
+        any_open: flag("anyOpen"),
+        any_closed: flag("anyClosed"),
+        width: number("width"),
+        height: number("height"),
+        position: number("position"),
+        join: text("join"),
+        cap_start: text("capStart"),
+        cap_end: text("capEnd"),
+        cap_axis: text("capAxis"),
+        fill: stroke.get("fill").and_then(Value::as_bool),
     }
-    m.stroked = strokes.iter().any(Option::is_some);
-    fn common<T: PartialEq + Clone>(strokes: &[Option<OneStroke>], get: impl Fn(&OneStroke) -> T) -> Option<T> {
-        let mut values = strokes.iter().map(|s| s.as_ref().map(&get));
-        let first = values.next()??;
-        values.all(|v| v.as_ref() == Some(&first)).then_some(first)
-    }
-    m.width = common(&strokes, |s| s.width);
-    m.height = common(&strokes, |s| s.height).flatten();
-    m.position = common(&strokes, |s| s.position);
-    m.join = common(&strokes, |s| s.join).map(str::to_string);
-    m.cap_start = common(&strokes, |s| s.cap_start).map(str::to_string);
-    m.cap_end = common(&strokes, |s| s.cap_end).map(str::to_string);
-    m.cap_axis = common(&strokes, |s| s.cap_axis).map(str::to_string);
-    m.fill = common(&strokes, |s| s.fill);
-    m
 }
 
 /// What the models are projected from.
@@ -344,7 +306,8 @@ pub fn project(models: &mut PaletteModels, cx: &mut ProjectCx<'_>, tools: &Tools
     }
     models.seen = Some(key);
     let edit = Edit::read(cx, tools);
-    let mut info = info_box(cx, edit.as_ref(), tools.toolbox.hoi_picks());
+    let described = describe(cx, edit.as_ref());
+    let mut info = info_box(cx, edit.as_ref(), described.as_ref(), tools.toolbox.hoi_picks());
     if !cx.view.tabs.font_view_shows() {
         info.ps_hint = super::hint_canvas::ps_hint_box(cx, &tools.selection);
         info.tt = super::hint_canvas::tt_box(cx);
@@ -366,7 +329,11 @@ pub fn project(models: &mut PaletteModels, cx: &mut ProjectCx<'_>, tools: &Tools
     let fit_curve = fit_curve(cx, edit.as_ref(), tools);
     super::set(&mut models.fit_curve, fit_curve);
     super::set(&mut models.anchor_context, anchor(edit.as_ref()));
-    super::set(&mut models.stroke, edit.as_ref().map(|e| e.stroke.clone()).unwrap_or_default());
+    let stroke = match (edit.as_ref(), described.as_ref()) {
+        (Some(e), Some(d)) => stroke_model(d, e.targets("path.setStroke")),
+        _ => StrokeModel::default(),
+    };
+    super::set(&mut models.stroke, stroke);
     super::set(&mut models.smart, smart(cx, tools).unwrap_or_default());
 }
 
@@ -379,16 +346,13 @@ struct Edit {
     targets: Vec<(&'static str, Map<String, Value>)>,
     /// The selected paths: those with a selected node, or selected whole.
     paths: Vec<usize>,
-    /// Points in the layer.
-    total: usize,
     /// The selected anchor whose name starts with `*`, alone, and its context.
     contextual: Option<(String, String)>,
-    stroke: StrokeModel,
 }
 
 /// The commands whose targets the models need.
 const TARGETED: &[&str] = &[
-    "selection.getInfo",
+    "selection.describe",
     "selection.setPosition",
     "transform.scale",
     "transform.mirrorHorizontal",
@@ -415,7 +379,6 @@ impl Edit {
         paths.sort_unstable();
         paths.dedup();
         paths.retain(|&s| scene.path(s).is_some());
-        let total = scene.layer.shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).sum();
         let mut anchors = selection.anchors.iter();
         let contextual = match (anchors.next(), anchors.next()) {
             (Some(name), None) if name.starts_with('*') => {
@@ -423,9 +386,7 @@ impl Edit {
             }
             _ => None,
         };
-        let stroke_targets = targets.iter().find(|(id, _)| *id == "path.setStroke").map(|(_, t): &(&str, Map<String, Value>)| t.clone());
-        let stroke = stroke_model(&scene, &paths, stroke_targets);
-        Some(Edit { glyph: scene.glyph.clone(), layer: scene.layer_id.clone(), selection, targets, paths, total, contextual, stroke })
+        Some(Edit { glyph: scene.glyph.clone(), layer: scene.layer_id.clone(), selection, targets, paths, contextual })
     }
 
     fn targets(&self, id: &str) -> Option<Map<String, Value>> {
@@ -433,18 +394,24 @@ impl Edit {
     }
 }
 
-/// Whether `targets` names part of a selection rather than the whole layer.
-fn has_lists(targets: &Map<String, Value>) -> bool {
-    ["points", "segments", "shapes", "anchors", "guides", "annotations"]
-        .iter()
-        .any(|k| targets.get(*k).and_then(Value::as_array).is_some_and(|l| !l.is_empty()))
+/// What `selection.describe` says about the edited glyph and the selection: the glyphs of a text selection in text mode
+/// make the glyph box show their shared values.
+fn describe(cx: &mut ProjectCx<'_>, edit: Option<&Edit>) -> Option<Value> {
+    let edit = edit?;
+    let mut query = edit.targets("selection.describe")?;
+    let selected = text_selection_glyphs(cx);
+    if selected.len() > 1 {
+        query.insert("glyphs".into(), json!(selected));
+    }
+    query.insert("referencePoint".into(), json!(cx.view.palette.reference_point));
+    cx.session.query("selection.describe", &Value::Object(query)).ok()
 }
 
-fn info_box(cx: &mut ProjectCx<'_>, edit: Option<&Edit>, knobs: &[glyphcraft_tools::hoi::Knob]) -> InfoBoxModel {
+fn info_box(cx: &mut ProjectCx<'_>, edit: Option<&Edit>, described: Option<&Value>, knobs: &[glyphcraft_tools::hoi::Knob]) -> InfoBoxModel {
     let Some(edit) = edit else { return InfoBoxModel::default() };
-    let selected = text_selection_glyphs(cx);
-    let glyph = if selected.len() > 1 { shared_glyph_box(cx, edit, selected) } else { glyph_box(cx, edit) };
-    let mut b = InfoBoxModel { glyph, selection: selection_box(cx, edit), ..Default::default() };
+    let glyph = described.and_then(|d| glyph_box(d.get("glyphBox")?));
+    let selection = described.and_then(|d| selection_box(cx, edit, d.get("selection")?));
+    let mut b = InfoBoxModel { glyph, selection, ..Default::default() };
     // Component setters act on the foreground only.
     if let Ok(font) = cx.session.font()
         && let Some(layer) = font.glyph(&edit.glyph).and_then(|g| g.layers.iter().find(|l| l.id == edit.layer))
@@ -482,66 +449,60 @@ fn smart(cx: &ProjectCx<'_>, tools: &Tools) -> Option<SmartModel> {
     components::smart_model(font, &scene.glyph, layer, scene.side, &shapes)
 }
 
-/// The fields of `spacing.getMetrics`'s reply for `field`.
-fn keyed(reply: &Value, field: &str) -> KeyedNumber {
-    let value = reply.get(field).and_then(Value::as_f64).filter(|v| v.is_finite());
-    let Some(entry) = reply.get("keys").and_then(|k| k.get(field)).filter(|e| e.is_object()) else {
-        return KeyedNumber { value, ..Default::default() };
+/// The metric field `name` of `selection.describe`'s glyph box.
+fn keyed(glyph_box: &Value, name: &str) -> KeyedNumber {
+    let Some(entry) = glyph_box.get("fields").and_then(|f| f.get(name)) else { return KeyedNumber::default() };
+    let state = match entry.get("state").and_then(Value::as_str) {
+        Some("inSync") => KeyState::InSync,
+        Some("outOfSync") => KeyState::OutOfSync,
+        Some("unlinked") => KeyState::Unlinked,
+        Some("error") => KeyState::Error,
+        Some("auto") => KeyState::Auto,
+        _ => KeyState::Number,
     };
-    let key = entry.get("key").and_then(Value::as_str).map(str::to_string);
-    let target = entry.get("value").and_then(Value::as_f64);
-    let (state, message) = match (entry.get("inSync").and_then(Value::as_bool), entry.get("error").and_then(Value::as_str)) {
-        (_, Some(e)) => (KeyState::Error, Some(e.to_string())),
-        (Some(false), None) => {
-            let target = target.map_or_else(String::new, format_number);
-            let actual = value.map_or_else(String::new, format_number);
-            (KeyState::OutOfSync, Some(format!("Out of sync: the key gives {target}, the metric is {actual}")))
-        }
-        _ => (KeyState::InSync, target.map(|t| format!("= {}", format_number(t)))),
-    };
-    KeyedNumber { value, key, state, message }
+    KeyedNumber {
+        value: entry.get("value").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        key: entry.get("key").and_then(Value::as_str).map(str::to_string),
+        state,
+        message: entry.get("message").and_then(Value::as_str).map(str::to_string),
+    }
 }
 
-fn glyph_box(cx: &mut ProjectCx<'_>, edit: &Edit) -> Option<GlyphBox> {
-    let font = cx.session.font().ok()?;
-    let glyph = font.glyph(&edit.glyph)?;
-    let groups =
-        [&glyph.kern_groups.left, &glyph.kern_groups.right, &glyph.kern_groups.top, &glyph.kern_groups.bottom].map(|g| g.clone().unwrap_or_default());
-    let unicode = glyph.unicodes.first().copied();
-    let layer_color = glyph.layers.iter().find(|l| l.id == edit.layer).and_then(|l| l.info.color);
-    let colors = [glyph.info.color, layer_color].map(|c| c.map(label_rgb));
-    let reply = cx.session.query("spacing.getMetrics", &json!({"glyph": edit.glyph, "layer": edit.layer})).ok()?;
-    let font = cx.session.font().ok()?;
-    // A master that takes its metrics from another shows that master's layer, read only.
-    let linked_master = reply.get("linkedTo").and_then(Value::as_str).and_then(|id| font.masters.iter().find(|m| m.id == id));
-    let (reply, linked) = match linked_master {
-        Some(master) => {
-            let name = master.name.clone();
-            let shown = font.glyph(&edit.glyph).and_then(|g| g.layer(&master.id)).map(|l| l.id.clone())?;
-            (cx.session.query("spacing.getMetrics", &json!({"glyph": edit.glyph, "layer": shown})).ok()?, Some(name))
-        }
-        None => (reply, None),
+/// The glyph part of the Info box from the `glyphBox` of `selection.describe`; `None` when the engine read none.
+fn glyph_box(b: &Value) -> Option<GlyphBox> {
+    if b.is_null() {
+        return None;
+    }
+    let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
+    let list = |key: &str| -> Vec<String> {
+        b.get(key).and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
     };
-    let mut b = GlyphBox {
-        glyph: edit.glyph.clone(),
-        unicode,
-        layer: edit.layer.clone(),
+    let group = |side: &str| text(b.get("groups").and_then(|g| g.get(side))).unwrap_or_default();
+    let color = |key: &str| {
+        let label = b.get("colors").and_then(|c| c.get(key)).filter(|c| !c.is_null())?;
+        serde_json::from_value::<ColorLabel>(label.clone()).ok().map(label_rgb)
+    };
+    let mixed_groups = list("mixedGroups");
+    Some(GlyphBox {
+        glyph: text(b.get("glyph"))?,
+        unicode: b.get("unicode").and_then(Value::as_u64).and_then(|u| u32::try_from(u).ok()),
+        layer: text(b.get("layer"))?,
         // The canvas lays out one glyph left to right; a vertical text layout sets this.
         vertical: false,
-        left: keyed(&reply, "left"),
-        right: keyed(&reply, "right"),
-        width: keyed(&reply, "width"),
-        top: keyed(&reply, "top"),
-        bottom: keyed(&reply, "bottom"),
-        vert_origin: keyed(&reply, "vertOrigin"),
-        vert_width: keyed(&reply, "vertWidth"),
-        linked,
-        groups,
-        colors,
-        ..Default::default()
-    };
-    mark_derived(cx, &mut b);
-    Some(b)
+        left: keyed(b, "left"),
+        right: keyed(b, "right"),
+        width: keyed(b, "width"),
+        top: keyed(b, "top"),
+        bottom: keyed(b, "bottom"),
+        vert_origin: keyed(b, "vertOrigin"),
+        vert_width: keyed(b, "vertWidth"),
+        linked: text(b.get("linked")),
+        groups: ["left", "right", "top", "bottom"].map(group),
+        glyphs: list("glyphs"),
+        mixed: list("mixed"),
+        mixed_groups: ["left", "right", "top", "bottom"].map(|side| mixed_groups.iter().any(|m| m == side)),
+        colors: [color("glyph"), color("layer")],
+    })
 }
 
 /// Most text items the Info box reads for the glyphs of a text selection.
@@ -564,105 +525,32 @@ fn text_selection_glyphs(cx: &ProjectCx<'_>) -> Vec<String> {
     names
 }
 
-/// The glyph part for several glyphs, from `spacing.getSharedMetrics` on the edited glyph's master: a field shows
-/// what every glyph shares, and the fields that differ are listed as mixed.
-fn shared_glyph_box(cx: &mut ProjectCx<'_>, edit: &Edit, glyphs: Vec<String>) -> Option<GlyphBox> {
-    let font = cx.session.font().ok()?;
-    let master = font.glyph(&edit.glyph)?.layers.iter().find(|l| l.id == edit.layer).map(|l| l.master.clone())?;
-    let reply = cx.session.query("spacing.getSharedMetrics", &json!({"glyphs": glyphs, "layer": master})).ok()?;
-    let read: Vec<String> =
-        reply.get("glyphs").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
-    let fields = reply.get("fields");
-    let mut mixed = Vec::new();
-    let mut shared = |name: &str| -> KeyedNumber {
-        let entry = fields.and_then(|f| f.get(name));
-        if entry.and_then(|e| e.get("mixed")).and_then(Value::as_bool) == Some(true) {
-            mixed.push(name.to_string());
-            return KeyedNumber::default();
-        }
-        let key = entry.and_then(|e| e.get("key")).and_then(Value::as_str).map(str::to_string);
-        let value = entry.and_then(|e| e.get("value")).and_then(Value::as_f64).filter(|v| v.is_finite());
-        let state = if key.is_some() { KeyState::InSync } else { KeyState::Number };
-        KeyedNumber { value, key, state, message: None }
-    };
-    let (left, right, width) = (shared("left"), shared("right"), shared("width"));
-    let (top, bottom) = (shared("top"), shared("bottom"));
-    let (vert_origin, vert_width) = (shared("vertOrigin"), shared("vertWidth"));
-    let groups_reply = reply.get("groups");
-    let group = |side: &str| -> (String, bool) {
-        let entry = groups_reply.and_then(|g| g.get(side));
-        let value = entry.and_then(|e| e.get("value")).and_then(Value::as_str).unwrap_or_default().to_string();
-        (value, entry.and_then(|e| e.get("mixed")).and_then(Value::as_bool) == Some(true))
-    };
-    let [(l, lm), (r, rm), (t, tm), (b, bm)] = ["left", "right", "top", "bottom"].map(group);
-    Some(GlyphBox {
-        glyph: edit.glyph.clone(),
-        unicode: None,
-        layer: master,
-        vertical: false,
-        left,
-        right,
-        width,
-        top,
-        bottom,
-        vert_origin,
-        vert_width,
-        linked: None,
-        groups: [l, r, t, b],
-        glyphs: if read.is_empty() { glyphs } else { read },
-        mixed,
-        mixed_groups: [lm, rm, tm, bm],
-        colors: [None, None],
-    })
-}
-
-/// The left, right and width fields of a layer aligned automatically show the derived values and the offset keys.
-fn mark_derived(cx: &mut ProjectCx<'_>, b: &mut GlyphBox) {
-    let Ok(reply) = cx.session.query("spacing.getDerivedMetrics", &json!({"glyph": b.glyph, "layer": b.layer})) else { return };
-    if reply.get("aligned").and_then(Value::as_bool) != Some(true) {
-        return;
-    }
-    for (name, field) in [("left", &mut b.left), ("right", &mut b.right), ("width", &mut b.width)] {
-        field.value = reply.get(name).and_then(Value::as_f64).filter(|v| v.is_finite());
-        field.key = reply.get("offsets").and_then(|o| o.get(name)).and_then(Value::as_str).map(str::to_string);
-        field.state = KeyState::Auto;
-        field.message = Some(if name == "width" {
-            "Automatic alignment: the width comes from the components".to_string()
-        } else {
-            "Automatic alignment: the value comes from the components; type =+N or =-N to add to it or take from it".to_string()
-        });
-    }
-}
-
-fn selection_box(cx: &mut ProjectCx<'_>, edit: &Edit) -> Option<SelectionBox> {
-    let reference = cx.view.palette.reference_point.clone();
-    let mut query = edit.targets("selection.getInfo").filter(has_lists)?;
-    query.insert("referencePoint".into(), json!(reference));
-    let info = cx.session.query("selection.getInfo", &Value::Object(query)).ok()?;
-    let num = |v: &Value, key: &str| v.get(key).and_then(Value::as_f64).filter(|n| n.is_finite());
-    let mut b = SelectionBox {
-        reference,
+/// The selection part of the Info box from the `selection` of `selection.describe`.
+fn selection_box(cx: &ProjectCx<'_>, edit: &Edit, info: &Value) -> Option<SelectionBox> {
+    let num = |key: &str| info.get(key).and_then(Value::as_f64).filter(|n| n.is_finite());
+    Some(SelectionBox {
+        kind: match info.get("kind").and_then(Value::as_str)? {
+            "node" => SelectionKind::Node,
+            "handle" => SelectionKind::Handle,
+            _ => SelectionKind::Box,
+        },
+        reference: cx.view.palette.reference_point.clone(),
         locked: cx.view.palette.size_locked,
-        selected: edit.selection.points.len(),
-        total: edit.total,
+        x: num("x"),
+        y: num("y"),
+        width: num("width"),
+        height: num("height"),
+        dx: num("dx"),
+        dy: num("dy"),
+        length: num("length"),
+        distance: num("distance"),
+        selected: info.get("selected").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0),
+        total: info.get("total").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0),
         place: Targets::of(edit.targets("selection.setPosition").unwrap_or_default()),
         scale: Targets::of(edit.targets("transform.scale").unwrap_or_default()),
         anchor: edit.selection.anchors.first().filter(|_| edit.selection.len() == 1).cloned(),
         rename: Targets::of(edit.targets("anchor.rename").unwrap_or_default()),
-        ..Default::default()
-    };
-    if let Some(node) = info.get("node") {
-        b.kind = SelectionKind::Node;
-        (b.x, b.y) = (num(node, "x"), num(node, "y"));
-    } else if let Some(handle) = info.get("handle") {
-        b.kind = SelectionKind::Handle;
-        (b.x, b.y) = (num(handle, "x"), num(handle, "y"));
-        (b.dx, b.dy, b.length) = (num(handle, "dx"), num(handle, "dy"), num(handle, "length"));
-    } else {
-        (b.x, b.y, b.width, b.height) = (num(&info, "x"), num(&info, "y"), num(&info, "width"), num(&info, "height"));
-        b.distance = info.get("distance").and_then(|d| num(d, "length"));
-    }
-    Some(b)
+    })
 }
 
 fn transform(cx: &ProjectCx<'_>, edit: Option<&Edit>) -> TransformModel {
