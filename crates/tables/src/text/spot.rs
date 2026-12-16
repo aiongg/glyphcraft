@@ -19,6 +19,7 @@
 //! | VORG, kern | `raw` | 3 ([`super::spot_raw_lists`]) |
 //! | BASE | `raw` | 4, the `list` listing: spot prints nothing for BASE below 4 |
 //! | head, hhea, vhea, maxp, post, OS/2, gasp, LTSH, hdmx, trak, fvar | `raw` | 4 ([`super::spot_fields`], [`super::spot_os2`]) |
+//! | CFF, CFF2 | `raw` | 4 ([`super::spot_raw_cff`]; spot does not read CFF2) |
 //!
 //! Glyph names are those of [`crate::ttx::glyph_order`] without spot's `@index` suffix (spot
 //! `-ngid`); a CID-keyed font names its glyphs `\CID`, as spot does. Where spot reads past the
@@ -42,6 +43,9 @@ pub(crate) fn listing(font: &SfntFont, tag: Tag, view: &str, options: &ViewOptio
             return Ok(Some(text));
         }
         if let Some(text) = super::spot_raw::raw(font, tag, options)? {
+            return Ok(Some(text));
+        }
+        if let Some(text) = super::spot_raw_cff::raw(font, tag, &options.table_offsets)? {
             return Ok(Some(text));
         }
         let offset = options.table_offsets.iter().find(|(t, _)| *t == tag).map_or(0, |(_, o)| *o);

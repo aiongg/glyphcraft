@@ -297,7 +297,7 @@ impl Flow<'_> {
 }
 
 /// A number as C's `%g` writes it.
-fn g(v: f64) -> String {
+pub(super) fn g(v: f64) -> String {
     if v == v.trunc() && v.abs() < 1e6 {
         return format!("{}", v as i64);
     }
