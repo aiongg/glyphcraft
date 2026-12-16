@@ -1,0 +1,155 @@
+# replies
+{
+  "alternate": {
+    "glyph": "dollar",
+    "label": "[600‹wg]",
+    "layer": "509417CF-1800-79E2-41DE-B6CE651A4569",
+    "layers": [
+      {
+        "added": false,
+        "glyph": "dollar",
+        "label": "[600‹wg]",
+        "layer": "509417CF-1800-79E2-41DE-B6CE651A4569"
+      },
+      {
+        "added": true,
+        "glyph": "dollar",
+        "label": "[600‹wg]",
+        "layer": "74AF4AD8-84A3-0156-C608-6864B23D4F2D"
+      }
+    ],
+    "ranges": {
+      "wght": {
+        "max": null,
+        "min": 600.0
+      }
+    }
+  },
+  "intermediate": {
+    "coordinates": {
+      "wght": 400.0
+    },
+    "glyph": "e",
+    "label": "{400}",
+    "layer": "DEBB3CB9-E3DB-6C14-17D5-5ADADCB816A3",
+    "master": "m01"
+  },
+  "mapping": {
+    "axis": "wght",
+    "index": 1,
+    "points": [
+      {
+        "external": 100.0,
+        "internal": 100.0
+      },
+      {
+        "external": 300.0,
+        "internal": 400.0
+      },
+      {
+        "external": 900.0,
+        "internal": 900.0
+      }
+    ]
+  },
+  "virtual": {
+    "coordinates": {
+      "CNTR": 100.0,
+      "wght": 100.0
+    },
+    "glyph": "o",
+    "label": "{100, 100}",
+    "layer": "23DEFBB9-D781-BD7A-945F-F178E0862693",
+    "master": "m01"
+  }
+}
+# font
+axis Weight wght hidden=false
+axis Contrast CNTR hidden=false
+master Thin [100.0, 0.0] {"parameters":[{"duplicate":false,"enabled":true,"index":0,"kind":"list","known":true,"name":"Axis Location","row":0,"value":[{"Axis":"Weight","Location":100},{"Axis":"Contrast","Location":0}]}],"scope":"master","target":{"id":"m01","index":0,"name":"Thin"}}
+master Black [900.0, 0.0] {"parameters":[{"duplicate":false,"enabled":true,"index":0,"kind":"list","known":true,"name":"Axis Location","row":0,"value":[{"Axis":"Weight","Location":900},{"Axis":"Contrast","Location":0}]}],"scope":"master","target":{"id":"m02","index":1,"name":"Black"}}
+instance Regular [400.0, 0.0] exports=true
+instance Ultra [1000.0, 0.0] exports=true
+font parameters {"parameters":[{"enabled":true,"index":0,"kind":"list","known":true,"name":"Virtual Master","row":0,"value":[{"Axis":"Weight","Location":100},{"Axis":"Contrast","Location":100}]},{"duplicate":false,"enabled":true,"index":0,"kind":"dict","known":true,"name":"Axis Mappings","row":1,"value":{"wght":{"100":100,"300":400,"900":900}}}],"scope":"font"}
+glyph a [97]
+  layer None of Thin width 300 coordinates [] rules []: [40,0 70,0 70,500 40,500]
+  layer None of Black width 460 coordinates [] rules []: [40,0 190,0 190,500 40,500]
+glyph b [98]
+  layer None of Thin width 320 coordinates [] rules []: [40,0 70,0 70,700 40,700]
+  layer None of Black width 420 coordinates [] rules []: [40,0 210,0 210,700 40,700]
+glyph o [111]
+  layer None of Thin width 380 coordinates [] rules []: [40,0 340,0 340,500 40,500]
+  layer None of Thin width 380 coordinates [Some(100.0), Some(100.0)] rules []: [-35,0 415,0 415,500 -35,500]
+  layer None of Black width 480 coordinates [] rules []: [40,0 440,0 440,500 40,500]
+glyph e [101]
+  layer None of Thin width 360 coordinates [] rules []: [40,0 320,0 320,500 40,500]
+  layer None of Thin width 397.5 coordinates [Some(400.0)] rules []: [70,0 388,0 388,500 70,500]
+  layer None of Black width 460 coordinates [] rules []: [40,0 420,0 420,500 40,500]
+glyph dollar [36]
+  layer None of Thin width 300 coordinates [] rules []: [60,-100 90,-100 90,700 60,700]
+  layer Some("Bar") of Thin width 300 coordinates [] rules [(Some(600.0), None)]: [60,-100 90,-100 90,700 60,700] [20,300 220,300 220,320 20,320]
+  layer None of Black width 400 coordinates [] rules []: [60,-100 210,-100 210,700 60,700]
+  layer None of Black width 400 coordinates [] rules [(Some(600.0), None)]: [60,-100 210,-100 210,700 60,700] [20,300 340,300 340,360 20,360]
+# static export
+skipped []
+## Regular (NineSans-Regular.ttf)
+.notdef 500: 50,0 50,700 450,700 450,0 100,650 100,50 400,50 400,650
+space 250:
+a 360: 40,0 40,500 115,500 115,0
+b 358: 40,0 40,700 123,700 123,0
+e 398: 70,0 70,500 388,500 388,0
+o 418: 40,0 40,500 378,500 378,0
+dollar 338: 60,-100 60,700 135,700 135,-100
+## Ultra (NineSans-Ultra.ttf)
+.notdef 500: 50,0 50,700 450,700 450,0 100,650 100,50 400,50 400,650
+space 250:
+a 480: 40,0 40,500 205,500 205,0
+b 433: 40,0 40,700 228,700 228,0
+e 473: 34,0 34,500 426,500 426,0
+o 493: 40,0 40,500 453,500 453,0
+dollar 413: 60,-100 60,300 20,300 20,365 60,365 60,700 225,700 225,365 355,365 355,300 225,300 225,-100
+# variable export
+warnings [] []
+fvar axes ["wght 100 100 900", "CNTR 0 0 100"]
+fvar instance Regular [300.0, 0.0]
+avar axis 0: -1→-1 0→0 0.25→0.375 1→1
+avar axis 1: -1→-1 0→0 1→1
+## at [("wght", 100.0)] (normalized [0.0, 0.0])
+.notdef 500: M50,0 50,700 450,700 450,0 Z M100,650 100,50 400,50 400,650 Z
+space 250: 
+a 300: M40,0 40,500 70,500 70,0 Z
+b 320: M40,0 40,700 70,700 70,0 Z
+e 360: M40,0 40,500 320,500 320,0 Z
+o 380: M40,0 40,500 340,500 340,0 Z
+dollar 300: M60,-100 60,700 90,700 90,-100 Z
+dollar.BRACKET.varAlt01 300: M60,-100 60,700 90,700 90,-100 Z M20,300 20,320 220,320 220,300 Z
+## at [("wght", 300.0)] (normalized [0.375, 0.0])
+.notdef 500: M50,0 50,700 450,700 450,0 Z M100,650 100,50 400,50 400,650 Z
+space 250: 
+a 360: M40,0 40,500 115,500 115,0 Z
+b 358: M40,0 40,700 123,700 123,0 Z
+e 398: M70,0 70,500 388,500 388,0 Z
+o 418: M40,0 40,500 378,500 378,0 Z
+dollar 338: M60,-100 60,700 135,700 135,-100 Z
+dollar.BRACKET.varAlt01 338: M60,-100 60,700 135,700 135,-100 Z M20,300 20,335 265,335 265,300 Z
+## at [("wght", 900.0)] (normalized [1.0, 0.0])
+.notdef 500: M50,0 50,700 450,700 450,0 Z M100,650 100,50 400,50 400,650 Z
+space 250: 
+a 460: M40,0 40,500 190,500 190,0 Z
+b 420: M40,0 40,700 210,700 210,0 Z
+e 460: M40,0 40,500 420,500 420,0 Z
+o 480: M40,0 40,500 440,500 440,0 Z
+dollar 400: M60,-100 60,700 210,700 210,-100 Z
+dollar.BRACKET.varAlt01 400: M60,-100 60,700 210,700 210,-100 Z M20,300 20,360 340,360 340,300 Z
+## at [("wght", 100.0), ("CNTR", 100.0)] (normalized [0.0, 1.0])
+.notdef 500: M50,0 50,700 450,700 450,0 Z M100,650 100,50 400,50 400,650 Z
+space 250: 
+a 300: M40,0 40,500 70,500 70,0 Z
+b 320: M40,0 40,700 70,700 70,0 Z
+e 360: M40,0 40,500 320,500 320,0 Z
+o 380: M-35,0 -35,500 415,500 415,0 Z
+dollar 300: M60,-100 60,700 90,700 90,-100 Z
+dollar.BRACKET.varAlt01 300: M60,-100 60,700 90,700 90,-100 Z M20,300 20,320 220,320 220,300 Z
+GSUB features ["rvrn"]
+condition set ["axis 0 0.625..1"]
+  feature 0 lookup 0: dollar → dollar.BRACKET.varAlt01

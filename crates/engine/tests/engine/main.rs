@@ -145,6 +145,7 @@ mod layout_normalize;
 mod linked_sources;
 mod loss_report;
 mod m6_end_to_end;
+mod m9_end_to_end;
 mod macros;
 mod masters;
 mod match_layers;
