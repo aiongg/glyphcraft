@@ -1003,7 +1003,7 @@ milestone = "M10"
 summary = "public.truetype.overlap in a GLIF lib (the glyph's contours overlap) and in a component's entry of public.objectLibs (the composite's components overlap) is kept as read and written back."
 ref = "UFO 3 GLIF lib public keys (public.truetype.overlap, public.objectLibs)"
 status = "docs"
-notes = "H3.ufo.1: round trip only. The compiler does not set OVERLAP_SIMPLE or OVERLAP_COMPOUND from it yet."
+notes = "H3.ufo.1: round trip. H10.ufo.1: a composite whose glyph lib, or one of whose component entries, has the key true is compiled with OVERLAP_COMPOUND on its first component (compile.componentFlags). The compiler does not set OVERLAP_SIMPLE on a glyph of contours yet."
 
 [[behavior]]
 id = "ufo.truetypeRoundOffsetToGrid"
@@ -1012,7 +1012,7 @@ milestone = "M10"
 summary = "public.truetype.roundOffsetToGrid in a component's entry of public.objectLibs is kept as read and written back."
 ref = "UFO 3 GLIF lib public keys (public.objectLibs)"
 status = "docs"
-notes = "H3.ufo.1: round trip only. The compiler sets ROUND_XY_TO_GRID on every component (compile.componentFlags) and does not read the key yet."
+notes = "H3.ufo.1: round trip. H10.ufo.1: the compiler reads the key from the drawn master's layer, by the component's identifier; false compiles the component without ROUND_XY_TO_GRID, as ufo2ft does (compile.componentFlags)."
 
 [[behavior]]
 id = "ufo.truetypeUseMyMetrics"
@@ -1021,7 +1021,7 @@ milestone = "M10"
 summary = "public.truetype.useMyMetrics in a component's entry of public.objectLibs is kept as read and written back."
 ref = "UFO 3 GLIF lib public keys (public.objectLibs)"
 status = "docs"
-notes = "H3.ufo.1: round trip only. The compiler chooses USE_MY_METRICS itself (autoUseMyMetrics) and does not read the key yet."
+notes = "H3.ufo.1: round trip. H10.ufo.1: the compiler reads the key from the drawn master's layer, by the component's identifier. True sets USE_MY_METRICS on that component, in static and variable fonts alike, with a warning when its advance differs from the glyph's; false keeps the automatic choice off it (compile.componentFlags)."
 
 [[behavior]]
 id = "roundtrip.unknownKeysPreserved"
