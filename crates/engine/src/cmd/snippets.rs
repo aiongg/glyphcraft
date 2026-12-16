@@ -39,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Insert Snippet",
             [],
             None,
-            "{kind: \"prefix\"|\"class\"|\"feature\", name, index?, snippet: title, group?: user group name (default: the built-in snippets, then the user groups in menu order), position?: character offset in the entry's code (default: its end), end?: character offset (default: position), folder?: path} put the snippet's code in place of the characters from position to end, as choosing it from the snippets menu does over a selection. An automatic entry is refused → {kind, name, index, caret: character offset after the inserted code}",
+            "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, snippet: title, group?: user group name (default: the built-in snippets, then the user groups in menu order), position?: character offset in the entry's code (default: its end), end?: character offset (default: position), folder?: path} put the snippet's code in place of the characters from position to end, as choosing it from the snippets menu does over a selection. An automatic entry is refused → {kind, name, index, caret: character offset after the inserted code}",
             has_doc,
             insert
         ).files(const { &[FileParam::read("folder")] }),
