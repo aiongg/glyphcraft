@@ -123,6 +123,7 @@ mod scale_upm;
 mod selection_describe;
 mod session;
 mod settings;
+mod shape_order_view;
 mod shared;
 pub mod sharing;
 mod shortcuts;
@@ -476,6 +477,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     anchor::specs,
     features_io::specs,
     axes::specs,
+    shape_order_view::specs,
     special_layers::specs,
     interpolation::specs,
     compat_view::specs,
