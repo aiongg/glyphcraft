@@ -76,7 +76,7 @@ pub use tt_auto::{
 pub use tt_font::{CvtLayout, FontPrograms, control_values, font_programs};
 pub use tt_glyph::{GlyphContext, GlyphOutline, GlyphProgram, OutlinePoint, glyph_program};
 pub use tt_styles::{GlyphStyle, Styles};
-pub use validate::{HintFinding, Severity, validate_font_hints};
+pub use validate::{HintFinding, Severity, grid_step, needs_grid_widening, validate_font_hints, widen_zone};
 
 #[cfg(test)]
 mod tests {
