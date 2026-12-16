@@ -544,6 +544,7 @@ ref = "Feature Code › Glyph Predicate Tokens"
 status = "handbook"
 notes = "Documented, not yet observed. Also accepted: hasPostScriptHints, hasTrueTypeHints, hasCorners, hasComponents, hasAnnotations, hasSpecialLayers, isAnyColorGlyph, isAppleColorGlyph, isSVGColorGlyph, isFullColorGlyph, isColorPaletteGlyph, isSmartGlyph, locked; yes and no stand for true and false; a yes-or-no attribute alone means `== true`."
 guesses = [
+  "`export` is accepted as a boolean attribute (glyphsLib does not know it), and a predicate lists only exported glyphs, so `export == false` lists none; `$[export == false]` in the reference app would settle it.",
   "isAligned holds when every master layer has a component placed automatically (a forced or horizontal component, or one left to the usual rule on a layer without paths), with the font setting off; a composite with one master unaligned in the reference app would settle it.",
   "hasHints counts stem and TrueType hints on any layer and not corner components, caps, brushes or segments; a glyph with only a corner component in the reference app would settle it.",
   "isColorGlyph holds for glyphs with colour palette layers only, and isAnyColorGlyph for every kind of colour layer; an SVG colour glyph in the reference app would settle it.",
@@ -602,6 +603,13 @@ summary = "Further operators accepted by fea-rs for this syntax: =, != and <> , 
 ref = "fea-rs test-data/parse-tests/good/glyphsapp_predicate.fea"
 status = "docs"
 notes = "GlyphCraft expands every predicate before fea-rs sees the code, so it also accepts `like` (`*` and `?` wildcards over the whole value), `matches` (a regular expression over the whole value), `=<` and `=>`, `in {…}` lists and `between {low, high}`, as Apple's predicate format has them. glyphsLib finds a `matches` expression anywhere in the value and refuses `=>`."
+guesses = [
+  "`matches` must match the whole value, as Apple's predicate format defines it, where glyphsLib finds the expression anywhere in the value; `name matches \"a.*\"` in the reference app, listing `alpha` or not, would settle it.",
+  "`=>` is accepted as `>=`, as Apple's predicate format accepts it, where glyphsLib refuses the spelling; the reference app refusing it would settle it.",
+]
+observe = [
+  "In F5 (tokens), Option-click `$[name matches \"a.*\"]` and `$[countOfLayers => 2]`: note whether `alpha` is listed and whether `=>` is an error.",
+]
 
 [[behavior]]
 id = "token.predicate.keyPaths"
