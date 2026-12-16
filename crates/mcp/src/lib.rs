@@ -30,6 +30,7 @@ mod prompts;
 mod resources;
 mod stdio;
 mod subscriptions;
+mod tasks;
 mod ui_tools;
 
 use std::cell::Cell;
@@ -218,6 +219,9 @@ impl Server {
     fn tool_list(&self) -> Value {
         let mut list = tools();
         if let Some(all) = list.as_array_mut() {
+            if let Some(tasks) = tasks::list().as_array() {
+                all.extend(tasks.iter().cloned());
+            }
             if self.backend.has_edit() {
                 all.extend(edit_tools::list(self.policy.is_restricted()));
             }
@@ -374,6 +378,10 @@ impl Server {
                     "list_events" => match glyphcraft_engine::events::since_param(&args) {
                         Ok(since) => self.backend.events(since),
                         Err(e) => Err(self.refuse(format!("`list_events`: {e}"))),
+                    },
+                    other if tasks::NAMES.contains(&other) => match tasks::call(self, other, &args) {
+                        Some(result) => result,
+                        None => Err(format!("unknown tool `{other}`")),
                     },
                     other => {
                         if let Some(content) = edit_tools::call(self, other, &args) {
@@ -649,6 +657,10 @@ mod tests {
                 "run_command",
                 "inspect_document",
                 "list_events",
+                "open_font",
+                "draw_path",
+                "set_metrics",
+                "export_font",
                 "edit_tool_select",
                 "edit_tool_list",
                 "edit_pointer",
@@ -809,6 +821,39 @@ mod tests {
         }
         let roots = AutomationRoots::new(Some(&dir.join("in")), Some(&dir.join("out"))).unwrap();
         (dir, roots)
+    }
+
+    #[test]
+    fn task_tools_draw_set_metrics_and_export_a_font() {
+        let (dir, roots) = roots("tasks");
+        let mut s = confined(Headless::with_document(), &roots);
+        let triangle = json!([{"x": 60, "y": 0}, {"x": 560, "y": 0}, {"x": 310, "y": 700}]);
+        let (is_error, text) = tool(&mut s, "draw_path", json!({"glyph": "A", "paths": [{"nodes": triangle}, {"nodes": triangle, "closed": true}]}));
+        assert!(!is_error, "{text}");
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["paths"].as_array().unwrap().len(), 2);
+        // A bad second path undoes the first.
+        let before = tool(&mut s, "inspect_document", json!({})).1;
+        let (is_error, _) = tool(&mut s, "draw_path", json!({"glyph": "A", "paths": [{"nodes": triangle}, {"nodes": [{"x": "no", "y": 0}]}]}));
+        assert!(is_error);
+        assert_eq!(tool(&mut s, "inspect_document", json!({})).1, before);
+        let (is_error, text) = tool(&mut s, "set_metrics", json!({"unitsPerEm": 1000, "metrics": {"x-height": 500, "ascender": {"position": 750}}}));
+        assert!(!is_error, "{text}");
+        let (is_error, text) = tool(&mut s, "set_metrics", json!({}));
+        assert!(is_error && text.contains("unitsPerEm"), "{text}");
+        let (is_error, text) = tool(&mut s, "draw_path", json!({"glyph": "A", "nodes": triangle, "bogus": 1}));
+        assert!(is_error && text.contains("unknown argument"), "{text}");
+        // A write outside the write root is refused; inside it the font is written.
+        let (is_error, text) = tool(&mut s, "export_font", json!({"destination": at(&dir, "outside/x.ttf"), "timestamp": 0}));
+        assert!(is_error && text.contains("outside the write root"), "{text}");
+        assert!(!dir.join("outside/x.ttf").exists());
+        let (is_error, text) = tool(&mut s, "export_font", json!({"destination": at(&dir, "out/x.ttf"), "timestamp": 0}));
+        assert!(!is_error, "{text}");
+        let bytes = std::fs::read(dir.join("out/x.ttf")).unwrap();
+        assert_eq!(bytes.get(..4), Some(&[0, 1, 0, 0][..]));
+        let (is_error, text) = tool(&mut s, "open_font", json!({"path": at(&dir, "outside/none.glyphcraft")}));
+        assert!(is_error && text.contains("outside the read root"), "{text}");
+        let (is_error, text) = tool(&mut s, "open_font", json!({}));
+        assert!(is_error && text.contains("`path`"), "{text}");
     }
 
     fn confined(h: Headless, roots: &Option<Arc<AutomationRoots>>) -> Server {
