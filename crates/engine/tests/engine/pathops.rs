@@ -378,6 +378,28 @@ fn round_coordinates_rounds_nodes_anchors_and_component_offsets() {
     assert_eq!((a.x, a.y), (2.0, 2.0));
 }
 
+// A handle 0.4 units from its node rounds onto it: the result names it, and a handle that already
+// lay on its node is not named.
+#[test]
+fn round_coordinates_reports_handles_it_collapses_onto_their_node() {
+    let mut s = Session::with_document();
+    add(
+        &mut s,
+        "A",
+        json!([
+            {"x": 0, "y": 0},
+            {"x": 0.4, "y": 0.3, "type": "offcurve"}, {"x": 100, "y": 100, "type": "offcurve"}, {"x": 200, "y": 0, "type": "curve"},
+        ]),
+    );
+    let r = run(&mut s, "path.roundCoordinates", json!({"glyphs": ["A"]}));
+    assert_eq!(r["incompatible"], json!([]));
+    let c = r["collapsed"].as_array().unwrap();
+    assert_eq!(c.len(), 1, "{r}");
+    assert_eq!((c[0]["glyph"].as_str(), c[0]["shape"].as_u64(), c[0]["node"].as_u64()), (Some("A"), Some(0), Some(1)));
+    let again = run(&mut s, "path.roundCoordinates", json!({"glyphs": ["A"]}));
+    assert_eq!(again["collapsed"], json!([]));
+}
+
 // The Edit View passes its selection: only the selected nodes, the handles of the selected
 // on-curve nodes and the nodes of the selected segments move; the anchor stays.
 #[test]

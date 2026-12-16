@@ -95,7 +95,9 @@ pub fn mask_mode(attrs: &ShapeAttrs, glyphs_version: u32) -> Option<MaskMode> {
 /// composite reports it.
 pub fn has_strokes_or_masks(shapes: &[Shape], glyphs_version: u32) -> bool {
     shapes.iter().any(|s| match s {
-        Shape::Path(p) => mask_mode(&p.info.attrs, glyphs_version).is_some() || !matches!(stroke_style(&p.info.attrs), Ok(None)),
+        Shape::Path(p) => {
+            p.info.attrs.reverse_paths || mask_mode(&p.info.attrs, glyphs_version).is_some() || !matches!(stroke_style(&p.info.attrs), Ok(None))
+        }
         Shape::Component(c) => mask_mode(&c.info.attrs, glyphs_version).is_some(),
         Shape::Image(_) | Shape::Raw(_) => false,
     })
@@ -186,7 +188,10 @@ impl Composer<'_> {
         for shape in shapes {
             let (outline, attrs, stroke) = match shape {
                 Shape::Path(p) => {
-                    let (outline, stroke) = crate::thickness::path_shape(p, stroke_style(&p.info.attrs)?)?;
+                    let (mut outline, stroke) = crate::thickness::path_shape(p, stroke_style(&p.info.attrs)?)?;
+                    if p.info.attrs.reverse_paths {
+                        outline = outline.iter().map(BezPath::reverse_subpaths).collect();
+                    }
                     (outline, &p.info.attrs, stroke)
                 }
                 Shape::Component(c) => (self.component(c, depth)?, &c.info.attrs, None),

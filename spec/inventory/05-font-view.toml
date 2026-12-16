@@ -3923,17 +3923,18 @@ label = "Round Coordinates"
 menu = ["Path"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} | {glyphs: [names], layer?: id | layers?: [ids]} | {glyphs | glyph, allMasters: true} → {glyphs, skipped, incompatible}"
+params = "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} | {glyphs: [names], layer?: id | layers?: [ids]} | {glyphs | glyph, allMasters: true} → {glyphs, skipped, incompatible, collapsed}"
 area = "path-ops"
 milestone = "M3"
 summary = "Moves every node, handle, anchor and component offset of the targeted layers to the nearest position on the font's grid (whole units unless the grid spacing says otherwise). In Edit View, with a selection, it rounds only the selected points."
 ref = "Font View › Batch-Processing; Font Info › Other Settings (grid)"
 status = "handbook"
-notes = "The handbook's grid section says the command rounds the selected points; documented, not yet observed. GlyphCraft: with `points` or `segments` (the window passes the Edit View selection) only those nodes move, with the handles next to each selected on-curve node and every node of each selected segment. `incompatible` is always empty, as path.tidyUpPaths returns it: rounding adds, removes or retypes no point."
+notes = "The handbook's grid section says the command rounds the selected points; documented, not yet observed. GlyphCraft: with `points` or `segments` (the window passes the Edit View selection) only those nodes move, with the handles next to each selected on-curve node and every node of each selected segment. `incompatible` lists the glyphs whose layers could interpolate before and no longer can, as path.tidyUpPaths returns it (rounding adds, removes or retypes no point, so it is normally empty). `collapsed` lists the handles ([{glyph, layer, shape, node}]) that rounding moved onto the neighbouring on-curve node."
 guesses = [
   "A font whose grid is off (spacing 0) rounds to whole units.",
   "With a selection, the handles next to a selected on-curve node are rounded with it.",
   "With a selection, anchors and components stay where they are, even when selected.",
+  "A handle rounded onto its node does not make a glyph incompatible (the check is structural); it is listed in `collapsed`.",
 ]
 observe = [
   "Select two nodes of a path with fractional coordinates and an anchor, run Round Coordinates, and note which nodes, handles and anchors move.",

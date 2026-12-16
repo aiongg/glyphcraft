@@ -77,6 +77,17 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(&[TargetKind::Layer, TargetKind::Shapes])
         .context(&["canvas.path"]),
         cmd!(
+            "path.setReversePaths",
+            "Reverse Paths",
+            [],
+            None,
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes: [index] (paths), reverse?: bool = true} set or clear the paths' Reverse Paths attribute. A flagged path is drawn and exported with its direction reversed; the path as stored does not change. A locked glyph refuses it → {glyph, layer, shapes: [index], reverse: bool}",
+            has_doc,
+            set_reverse_paths
+        )
+        .targets(&[TargetKind::Layer, TargetKind::Shapes])
+        .context(&["canvas.path"]),
+        cmd!(
             "filter.shapeOrder",
             "Shape Order",
             ["Filter"],
@@ -325,6 +336,27 @@ fn mask_mode_name(mode: MaskMode) -> &'static str {
         MaskMode::Subtract => "subtract",
         MaskMode::Intersect => "intersect",
     }
+}
+
+// ── Reverse Paths ───────────────────────────────────────────────────────────────────────────────
+
+fn set_reverse_paths(s: &mut Session, value: &Value) -> Result<Value> {
+    let p = Params::new("path.setReversePaths", value)?;
+    let reverse = p.bool_or("reverse", true)?;
+    let t = path_targets(&p, s)?;
+    s.edit(if reverse { "Reverse Paths" } else { "Stop Reversing Paths" }, |font| {
+        t.edit_layer(font, |layer| {
+            let mut parts = layer.parts_mut(t.side);
+            for &i in &t.shapes {
+                let path = parts.path_mut(i).ok_or_else(|| p.bad(format!("shape {i} is not a path")))?;
+                path.info.attrs.reverse_paths = reverse;
+                path.info.tidy();
+            }
+            Ok(())
+        })
+    })?;
+    let layer = t.layer_id(s.font()?)?;
+    Ok(json!({"glyph": t.glyph, "layer": layer, "shapes": t.shapes, "reverse": reverse}))
 }
 
 // ── Shape Order ─────────────────────────────────────────────────────────────────────────────────

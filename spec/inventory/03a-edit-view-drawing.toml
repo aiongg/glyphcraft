@@ -1327,7 +1327,7 @@ milestone = "M3"
 summary = "Points that look redundant in one master can be required for point-compatibility with other masters, so tidying a single layer can make a glyph stop interpolating."
 ref = "Edit View › Converting Nodes and Segments"
 status = "handbook"
-notes = "The handbook gives the warning; what the reference app shows after such a run is not documented. GlyphCraft: path.tidyUpPaths and path.tidyUpPathsForAllMasters return `incompatible`, the glyphs whose layers passed the compatibility check (interpolation.checkCompatibility, within its scope of masters) before the run and fail it after. The window is to show them in a status message; that part of the window is not built yet. path.roundCoordinates returns the same key, always empty."
+notes = "The handbook gives the warning; what the reference app shows after such a run is not documented. GlyphCraft: path.tidyUpPaths and path.tidyUpPathsForAllMasters return `incompatible`, the glyphs whose layers passed the compatibility check (interpolation.checkCompatibility, within its scope of masters) before the run and fail it after. The window is to show them in a status message; that part of the window is not built yet. path.roundCoordinates returns the same key from the same check, and `collapsed`, the handles rounded onto their node."
 guesses = [
   "A glyph counts as made incompatible when Tidy up Paths changes its node counts or segment types so that the compatibility check fails where it passed before; smooth flags do not count.",
   "The window reports such glyphs in a status message; the reference app may show nothing beyond its usual compatibility indicators.",
@@ -2557,6 +2557,29 @@ notes = "Built in M3.11: writes mask value 1 (subtract), which every format vers
 guesses = [
   "An intersecting mask in a document of .glyphs version 3 is kept with GlyphCraft's own path attribute `maskMode`, which a version 3 .glyphs file cannot hold, so saving such a document as .glyphs 3 turns it into a subtracting mask (a known loss).",
   "Only paths take the mask flag, though a mask cuts components below it too (03a question 23).",
+]
+
+[[command]]
+id = "path.setReversePaths"
+label = "Reverse Paths"
+menu = []
+context = ["canvas.path"]
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: foreground|background, shapes: [index], reverse?: bool = true}"
+area = "path-ops"
+milestone = "M3"
+summary = "Sets or clears the Reverse Paths attribute of the given paths. A flagged path is drawn and exported with its direction reversed; the stored path is unchanged."
+ref = "Edit View › Paths"
+status = "inferred"
+notes = "H2.path.4: the attribute `reversePaths` was read and written by every format but nothing used it. The compiler's drawing step ([`drawing.rs`]) reverses a flagged path's contours before strokes and masks apply, so a layer with a flagged path is compiled as contours only, like a layer with a stroke or a mask. Not yet observed in the reference app."
+guesses = [
+  "The attribute reverses the path's own contour only; a component of a glyph that has flagged paths gets the reversed paths, and a flag on a component's shape is not read.",
+  "A stroked path's stroke outline does not depend on the direction, so Reverse Paths changes nothing visible there.",
+  "The canvas draws the stored direction; only export applies the flag.",
+]
+observe = [
+  "Flag one of two overlapping paths of opposite direction as Reverse Paths and export: note whether the overlap fills or cuts out in the compiled font.",
 ]
 
 [[behavior]]
