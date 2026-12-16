@@ -328,7 +328,9 @@ impl Targets {
             path_at("points", s, n)?;
         }
         for &(s, n) in &self.segments {
-            if !path_at("segments", s, n)?.ends_segment(n) {
+            let path = path_at("segments", s, n)?;
+            // A contour without on-curve points has no segments; `segments` addresses the piece an off-curve point controls.
+            if !(path.ends_segment(n) || path.is_implied_spline()) {
                 return Err(self.bad(format!("`segments`: node {n} of path {s} does not end a segment")));
             }
         }

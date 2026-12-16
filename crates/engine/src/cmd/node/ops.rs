@@ -435,6 +435,9 @@ fn piece_nodes(pieces: &[Piece], step: f64) -> Vec<Node> {
 /// `path.insertNode` on one path: splits the segment ending at node `end` at `t` (strictly
 /// between 0 and 1). Returns the new path and the index of the new node.
 pub(super) fn insert_node(path: &Path, end: usize, t: f64, step: f64) -> Result<(Path, usize), String> {
+    if path.is_implied_spline() {
+        return insert_in_spline(path, end, t, step);
+    }
     let seg = path.segment_ending_at(end).ok_or_else(|| format!("node {end} does not end a segment"))?;
     let (before, after) = seg.split(t).ok_or_else(|| "the segment cannot be split there".to_string())?;
     let mut mid = piece_nodes(&before, step);
@@ -479,6 +482,51 @@ pub(super) fn insert_node(path: &Path, end: usize, t: f64, step: f64) -> Result<
     let mut out = path.clone();
     out.nodes = nodes;
     Ok((out, index))
+}
+
+/// The quadratic piece of an all-off contour that node `k` controls, from the implied point
+/// before it to the one after it, as a segment (its `start` and `end` are the neighbouring
+/// nodes, its `handles` are `[k]`). `None` when `path` is not all-off or has no node `k`.
+pub(super) fn spline_piece(path: &Path, k: usize) -> Option<Segment> {
+    if !path.is_implied_spline() {
+        return None;
+    }
+    let (a, b) = (prev(path, k)?, next(path, k)?);
+    let (pa, pk, pb) = (point(path, a)?, point(path, k)?, point(path, b)?);
+    let quad = glyphcraft_geom::QuadBez::new(pa.midpoint(pk), pk, pk.midpoint(pb));
+    Some(Segment { start: a, end: b, handles: vec![k], pieces: vec![Piece::Quad(quad)] })
+}
+
+/// `path.insertNode` on an all-off contour: the piece controlled by node `k` is split at `t`.
+/// The split point and the two implied points beside the piece become explicit on-curve nodes
+/// (smooth, since each lies on the line between its neighbours), so the outline does not move;
+/// the node at `k` is replaced by the two handles of the split. Returns the path and the index
+/// of the new node at the split.
+fn insert_in_spline(path: &Path, k: usize, t: f64, step: f64) -> Result<(Path, usize), String> {
+    let seg = spline_piece(path, k).ok_or_else(|| format!("node {k} is not a point of the contour"))?;
+    let [Piece::Quad(q)] = seg.pieces.as_slice() else { return Err(malformed()) };
+    let (m1, pk, m2) = (q.p0, q.p1, q.p2);
+    let (q0, q1) = (m1.lerp(pk, t), pk.lerp(m2, t));
+    let split = q0.lerp(q1, t);
+    let explicit = |p: Point| {
+        let mut n = on_node(p, NodeKind::QCurve, step);
+        n.smooth = true;
+        n
+    };
+    let replacement = [explicit(m1), off(q0, step), explicit(split), off(q1, step), explicit(m2)];
+    let mut nodes = Vec::with_capacity(path.nodes.len() + 4);
+    let mut index = None;
+    for (i, n) in path.nodes.iter().enumerate() {
+        if i == k {
+            index = Some(nodes.len() + 2);
+            nodes.extend(replacement.iter().cloned());
+        } else {
+            nodes.push(n.clone());
+        }
+    }
+    let mut out = path.clone();
+    out.nodes = nodes;
+    Ok((out, index.ok_or_else(malformed)?))
 }
 
 /// Whether two open ends are close enough to become one node when connected: within half a

@@ -211,6 +211,61 @@ fn shapes_added_to_a_cubic_or_empty_glyph_stay_cubic_unless_asked() {
     assert!(e.to_string().contains("cubic or quadratic"), "{e}");
 }
 
+// ── Contours without an on-curve node ───────────────────────────────────────────────────────────
+
+/// A TrueType blob: four off-curve points, on-curve points implied between them.
+fn blob() -> Session {
+    session(json!([off(-100, -100), off(100, -100), off(100, 100), off(-100, 100)]), true)
+}
+
+fn enclosed_area(p: &Path) -> f64 {
+    use glyphcraft_geom::Shape as _;
+    p.to_bez().unwrap().area().abs()
+}
+
+#[test]
+fn nodes_of_a_contour_without_on_curve_points_move_delete_and_start_by_address() {
+    // Moving one point moves only it; the contour stays closed and off-curve.
+    let mut s = blob();
+    run(&mut s, "selection.move", json!({"glyph": "A", "points": [[0, 1]], "dx": 20, "dy": -10}));
+    assert_eq!(xy(&s), [(-100.0, -100.0), (120.0, -110.0), (100.0, 100.0), (-100.0, 100.0)]);
+    assert!(path(&s).closed && path(&s).nodes.iter().all(|n| !n.on_curve()));
+
+    // Deleting one leaves three.
+    let mut s = blob();
+    run(&mut s, "edit.delete", json!({"glyph": "A", "points": [[0, 2]]}));
+    assert_eq!(xy(&s), [(-100.0, -100.0), (100.0, -100.0), (-100.0, 100.0)]);
+    assert!(path(&s).closed && path(&s).nodes.iter().all(|n| !n.on_curve()));
+
+    // Make Node First rotates the list to any point.
+    let mut s = blob();
+    run(&mut s, "path.makeNodeFirst", json!({"glyph": "A", "point": [0, 2]}));
+    assert_eq!(xy(&s), [(100.0, 100.0), (-100.0, 100.0), (-100.0, -100.0), (100.0, -100.0)]);
+    assert!(path(&s).nodes.iter().all(|n| !n.on_curve()));
+}
+
+#[test]
+fn inserting_into_a_contour_without_on_curve_points_keeps_the_outline() {
+    let before = path(&blob());
+    for (node, t) in [(1, 0.5), (3, 0.3)] {
+        let mut s = blob();
+        let r = run(&mut s, "path.insertNode", json!({"glyph": "A", "segment": [0, node], "t": t}));
+        let after = path(&s);
+        let at = r["node"][1].as_u64().unwrap() as usize;
+        assert!(after.closed && after.nodes.len() == 8, "{:?}", after.nodes);
+        assert_eq!(after.nodes[at].kind, NodeKind::QCurve, "the new node is on-curve");
+        let moved = (enclosed_area(&after) - enclosed_area(&before)).abs();
+        assert!(moved < 1.0, "the outline changed by {moved}");
+        assert_eq!(after.nodes.iter().filter(|n| n.kind == NodeKind::QCurve).count(), 3, "the split point and the two implied points beside it");
+        // Every other point of the outline is still reached.
+        let pos = |p: &Path| glyphcraft_geom::Shape::bounding_box(&p.to_bez().unwrap());
+        assert_eq!(pos(&after), pos(&before));
+    }
+    let mut s = blob();
+    let e = s.execute("path.insertNode", &json!({"glyph": "A", "segment": [0, 9]})).expect_err("no such node");
+    assert!(e.to_string().contains("does not resolve"), "{e}");
+}
+
 // ── Corpus measure ──────────────────────────────────────────────────────────────────────────────
 
 fn sources(dir: &FilePath, out: &mut Vec<PathBuf>) {

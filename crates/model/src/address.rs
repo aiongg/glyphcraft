@@ -202,6 +202,13 @@ impl Path {
         out
     }
 
+    /// Whether the path is a closed contour of off-curve points only (TrueType allows it). Its
+    /// on-curve points are implied halfway between neighbouring points and it has no segments;
+    /// the address of the piece around an off-curve point is that point's own.
+    pub fn is_implied_spline(&self) -> bool {
+        self.closed && self.nodes.len() >= 2 && self.nodes.iter().all(|n| !n.on_curve())
+    }
+
     /// Whether node `node` ends a segment, without building the segments.
     pub fn ends_segment(&self, node: usize) -> bool {
         let Some(n) = self.nodes.get(node) else { return false };
