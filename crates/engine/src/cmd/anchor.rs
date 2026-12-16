@@ -2,7 +2,7 @@
 //! layer or on every master; and the anchor and component cases of Path › Align Selection, which
 //! `transform.rs` hands to [`align_special`].
 //!
-//! Rows: `anchor.add`, `anchor.rename`, `anchor.setPosition`, `anchor.remove`,
+//! Rows: `anchor.add`, `anchor.rename`, `anchor.checkName`, `anchor.setPosition`, `anchor.remove`,
 //! `glyph.setAnchors`, `glyph.setAnchorsForAllMasters`, `glyph.resetAnchors`,
 //! `glyph.resetAnchorsForAllMasters`, `anchors.uniqueNamesPerLayer`, `align.anchorToPoints`,
 //! `align.componentOriginToNode`, `align.componentOriginPoint`, `anchors.originAnchor`,
@@ -54,9 +54,19 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchor: name, name: string} rename an anchor. A name another anchor of the layer has is refused. A locked glyph refuses it → {anchor: name, selection: {glyph, layer, anchors: [name]}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchor: name, name: string, amend?: true | revision (fold the name into the add: when the newest undo step is the Add Anchor that made this anchor, nothing was undone after it and, given a number, the document's revision is still that number, the rename joins that step instead of adding one)} rename an anchor. A name another anchor of the layer has is refused. A locked glyph refuses it → {anchor: name, amended: bool, selection: {glyph, layer, anchors: [name]}}",
             has_doc,
             rename
+        )
+        .targets(ONE_ANCHOR),
+        cmd!(
+            query "anchor.checkName",
+            "Check Anchor Name",
+            [],
+            None,
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchor?: name (the anchor being renamed; its own name is not taken), name: string, textMode?: bool (default false)} whether `name` can name an anchor of the layer, as the name field checks it before anchor.rename → {ok: bool, problem: null | \"empty\" | \"taken\" | \"locked\" | \"textMode\" | \"invalid\", message: null | text}",
+            has_doc,
+            check_name_query
         )
         .targets(ONE_ANCHOR),
         cmd!(
@@ -194,7 +204,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     let step = grid(font);
     let (x, y) = (round_to_grid(x, step), round_to_grid(y, step));
     t.layer = Some(t.layer_id(font)?);
-    let name = s.edit("Add Anchor", |font| {
+    let name = s.edit(ADD_ANCHOR, |font| {
         t.edit_layer(font, |l| {
             let parts = l.parts_mut(t.side);
             if parts.anchors.len() >= MAX_LAYER_ANCHORS {
@@ -224,6 +234,15 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("the layer already has an anchor `{new}`: anchor names are unique on a layer")));
     }
     t.layer = Some(r.layer.id.clone());
+    let amend = match amend_param(&p)? {
+        Some(revision) => made_by_newest_add(s, ADD_ANCHOR, revision, |before| {
+            let layer = before.glyph(&t.glyph).and_then(|g| g.layers.iter().find(|l| Some(&l.id) == t.layer.as_ref()));
+            layer.is_some_and(|l| l.parts(t.side).anchor(&old).is_none())
+        }),
+        None => false,
+    };
+    let steps = s.undo_len();
+    let mut amended = false;
     if new != old {
         s.edit("Rename Anchor", |font| {
             t.edit_layer(font, |l| {
@@ -237,9 +256,62 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
                 Ok(())
             })
         })?;
+        if amend && s.undo_len() == steps.saturating_add(1) {
+            s.fold_newest_undo_steps(1)?;
+            amended = true;
+        }
     }
     t.anchors = vec![new.clone()];
-    Ok(json!({"anchor": new, "selection": t.to_json()}))
+    Ok(json!({"anchor": new, "amended": amended, "selection": t.to_json()}))
+}
+
+/// The label of Add Anchor's undo step.
+const ADD_ANCHOR: &str = "Add Anchor";
+
+/// The `amend` parameter: `None` without it (or `false`); `Some(None)` for `true`; `Some(Some(revision))` for a
+/// revision the document must still have.
+pub(crate) fn amend_param(p: &Params) -> Result<Option<Option<u64>>> {
+    match p.get("amend") {
+        None | Some(Value::Bool(false)) => Ok(None),
+        Some(Value::Bool(true)) => Ok(Some(None)),
+        Some(Value::Number(n)) => n.as_u64().map(|r| Some(Some(r))).ok_or_else(|| p.bad("`amend` must be true, false or a revision number")),
+        Some(_) => Err(p.bad("`amend` must be true, false or a revision number")),
+    }
+}
+
+/// Whether a change can join the newest undo step: that step is labelled `label`, nothing was undone after it, the
+/// document still has `revision` when one is given, and `made` says the font before the step lacks the object.
+pub(crate) fn made_by_newest_add(s: &Session, label: &str, revision: Option<u64>, made: impl FnOnce(&Font) -> bool) -> bool {
+    let Some((newest, before, now)) = s.newest_undo_step() else { return false };
+    newest == label && revision.is_none_or(|r| r == now) && made(before)
+}
+
+fn check_name_query(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("anchor.checkName", v)?;
+    let t = layer_target(&p, "it checks a name on the layer")?;
+    let name = p.str("name")?;
+    let current = p.opt_str("anchor")?;
+    let text_mode = p.bool_or("textMode", false)?;
+    let font = s.font()?;
+    let r = t.resolve(font)?;
+    let trimmed = name.trim();
+    let problem = if text_mode {
+        Some(("textMode", "anchors cannot be named in text mode".to_string()))
+    } else if r.glyph.info.locked {
+        Some(("locked", format!("glyph `{}` is locked: unlock it to rename its anchors", r.glyph.name)))
+    } else if trimmed.is_empty() {
+        Some(("empty", "an anchor needs a name".to_string()))
+    } else if let Err(e) = check_name(&p, "name", trimmed) {
+        Some(("invalid", e.to_string()))
+    } else if current != Some(trimmed) && r.parts.anchor(trimmed).is_some() {
+        Some(("taken", format!("the layer already has an anchor `{trimmed}`")))
+    } else {
+        None
+    };
+    Ok(match problem {
+        Some((problem, message)) => json!({"ok": false, "problem": problem, "message": message}),
+        None => json!({"ok": true, "problem": null, "message": null}),
+    })
 }
 
 fn set_position(s: &mut Session, v: &Value) -> Result<Value> {

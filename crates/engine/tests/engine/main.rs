@@ -5,6 +5,7 @@
 
 mod aligned_metrics;
 mod all_masters_edits;
+mod anchor_amend;
 mod anchor_context;
 mod anchors;
 mod annotation;
