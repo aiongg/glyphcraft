@@ -642,3 +642,42 @@ guesses = [
   "Rules that read the drawing itself (Connect Nodes needs two open ends, Close Open Paths an open path) are not part of it; the answer depends on the targets named, not on the outlines.",
   "The query answers for the active document; naming a document to ask about is not supported.",
 ]
+
+[[command]]
+id = "console.parse"
+label = "Parse Console Line"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{line: string} → [{command, params}] | {error, at}"
+area = "ui-chrome"
+milestone = "M13"
+summary = "Reads a Command Console line into the commands it runs, in order, as the console's input line and the Macro Panel's editor read it: a command id followed by JSON parameters or key=value pairs, or a run-style line (`run --cmd ID --params JSON`, repeated) giving one command per --cmd. A blank line gives none. A line that cannot be read gives the reason and the byte position where the trouble starts, so a host can mark it."
+ref = "GlyphCraft design (Command Console, M13.9)"
+status = "inferred"
+own = true
+guesses = [
+  "After the command id, key=value pairs are accepted besides a JSON object; a value is split off as a shell splits words and read as JSON when it is a number, true, false, null, a list, an object or a JSON string, else as text, so `name=A.alt` is the text A.alt and `name='\"true\"'` the text true.",
+  "Parameters start with a letter, digit or underscore to be read as key=value pairs; anything else is read as JSON, so `[1]` is refused as not being an object.",
+  "A parse failure is the query's answer ({error, at}), not a failed command, since a console asks while the line is being typed.",
+]
+
+[[command]]
+id = "console.complete"
+label = "Complete Console Line"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{line: string, caret?: byte position, glyphs?: [name]} → {start, items: [{text, kind: command|param|glyph|value, insert}], doc?: {command, label, params}}"
+area = "ui-chrome"
+milestone = "M13"
+summary = "Completes the word that ends at the caret of a Command Console line: command ids for the first word (and after --cmd), the command's parameter names after the id, the choices a parameter's doc lists or glyph names after `key=`, and inside JSON parameters parameter names for object keys and glyph names for string values. Each item carries the text to insert in place of the word, which starts at `start`. `doc` is the parameters doc of the command the line names, or of the first command suggested. The console's history stays with the host."
+ref = "GlyphCraft design (Command Console, M13.9)"
+status = "inferred"
+own = true
+guesses = [
+  "Names starting with the typed word come first, then names containing it in any case, at most 50 items, as the console's completion list showed them.",
+  "A value after `key=` completes to glyph names unless the parameter's doc lists choices (quoted alternatives, or true and false for a bool) or gives it a number type; the doc does not say which parameters take glyph names.",
+  "Window commands are not offered: the engine lists only its own commands, and the window adds its own when it shows the list.",
+  "The caret is a byte position in the line; a caret inside a character is refused.",
+]

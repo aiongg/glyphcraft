@@ -199,6 +199,7 @@ mod autotrace;
 mod cid;
 mod component_describe;
 mod component_instance;
+mod console;
 mod construction;
 mod context_menu;
 mod context_menu_rules;
@@ -604,6 +605,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     metrics_files::specs,
     component::specs,
     overlay::specs,
+    console::specs,
 ];
 
 /// Installs every command table for this process; later calls do nothing. Sessions call it when
