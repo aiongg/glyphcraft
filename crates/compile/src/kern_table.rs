@@ -150,7 +150,7 @@ fn side_glyphs<'a>(index: &'a KernIndex, stored: &'a str, side: GroupSide) -> Ve
 }
 
 /// A version 0 `kern` table of format 0 subtables holding `pairs`, sorted by glyph pair.
-pub(crate) fn encode(pairs: &BTreeMap<(u16, u16), i16>) -> Vec<u8> {
+pub fn encode(pairs: &BTreeMap<(u16, u16), i16>) -> Vec<u8> {
     let entries: Vec<(&(u16, u16), &i16)> = pairs.iter().collect();
     let chunks: Vec<&[(&(u16, u16), &i16)]> = entries.chunks(MAX_KERN_SUBTABLE_PAIRS).collect();
     let mut out = Vec::with_capacity(4 + chunks.len().saturating_mul(SUBTABLE_HEADER_LEN) + entries.len().saturating_mul(PAIR_LEN));

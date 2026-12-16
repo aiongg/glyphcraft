@@ -43,7 +43,7 @@ mod tables;
 mod variations_binary;
 mod variations_source;
 
-use crate::{CheckGroup, CheckScope, CheckSpec, Profile, Runner, Severity};
+use crate::{CheckGroup, CheckScope, CheckSpec, FixSpec, Profile, Runner, Severity};
 
 /// The group files in registry order.
 const PARTS: &[&[CheckSpec]] = &[
@@ -66,6 +66,14 @@ const PARTS: &[&[CheckSpec]] = &[
     color::CHECKS,
     cid::CHECKS,
 ];
+
+/// Fixes a check offers after its first ([`CheckSpec::fix`]), by check id, in the order offered.
+const MORE_FIXES: &[&[(&str, FixSpec)]] = &[kerning::MORE_FIXES];
+
+/// The fixes `check` offers after its first, in the order offered.
+pub fn more_fixes(check: &str) -> impl Iterator<Item = &'static FixSpec> + '_ {
+    MORE_FIXES.iter().flat_map(|part| part.iter()).filter(move |(id, _)| *id == check).map(|(_, fix)| fix)
+}
 
 /// Every check, in registry order.
 pub static CHECKS: &[CheckSpec] = &ALL;

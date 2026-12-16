@@ -24,7 +24,7 @@
 //! (a pair whose value is 0 is not kept), so the default's groups serve every master.
 
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_model::{KernFirst, KernGroups, Kerning, MasterKerning};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, MAX_GROUP_NAME_LEN, Position, Side, check_group_name, facing};
@@ -64,8 +64,34 @@ pub(crate) fn read(font: &FontRef, names: &[String], master: &str, warnings: &mu
 /// [`read`] for the location `coords` (normalized, one per axis) of a variable font: pair values
 /// with a variation index get their delta there. Empty `coords` give the default values.
 pub(crate) fn read_at(font: &FontRef, names: &[String], master: &str, coords: &[F2Dot14], warnings: &mut Vec<String>) -> Recovered {
-    let Ok(gpos) = font.gpos() else { return Recovered::default() };
-    let mut reader = Reader::new(names.len());
+    let Some((records, cache, mut reader)) = collect(font, names.len(), coords, warnings) else { return Recovered::default() };
+    let mut groups = Groups::new(names);
+    let mut kerning = Kerning::default();
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mine: Vec<&KernRecord> = records.iter().filter(|r| if direction == Direction::Rtl { r.rtl } else { r.ltr }).collect();
+        if mine.is_empty() {
+            continue;
+        }
+        let table = direction_table(direction, &mine, &cache, &mut groups, &mut reader.budget, names);
+        if !table.is_empty() {
+            direction.table_mut(&mut kerning).0.push(MasterKerning { master: master.to_string(), firsts: table });
+        }
+    }
+    reader.warn(warnings);
+    Recovered { kerning, groups: groups.into_kern_groups() }
+}
+
+/// The `kern` feature records of the font and what each lookup they use gives, read with
+/// `glyph_count` glyphs at `coords`. `None` when there is nothing to read, with a warning when
+/// the reason is damage or size.
+fn collect<'a>(
+    font: &FontRef<'a>,
+    glyph_count: usize,
+    coords: &[F2Dot14],
+    warnings: &mut Vec<String>,
+) -> Option<(Vec<KernRecord>, HashMap<u16, LookupPairs>, Reader<'a>)> {
+    let gpos = font.gpos().ok()?;
+    let mut reader = Reader::new(glyph_count);
     if !coords.is_empty() {
         reader.varied = font.gdef().ok().and_then(|g| g.item_var_store()).and_then(Result::ok).map(|store| (store, coords.to_vec()));
     }
@@ -74,11 +100,11 @@ pub(crate) fn read_at(font: &FontRef, names: &[String], master: &str, coords: &[
         if reader.budget.exhausted {
             warnings.push("the kerning feature was not read: its script and feature lists are too large".into());
         }
-        return Recovered::default();
+        return None;
     }
     let Ok(lookup_list) = gpos.lookup_list() else {
         warnings.push("the kerning lookups could not be read".into());
-        return Recovered::default();
+        return None;
     };
     let lookups = lookup_list.lookups();
     let mut cache: HashMap<u16, LookupPairs> = HashMap::new();
@@ -99,33 +125,91 @@ pub(crate) fn read_at(font: &FontRef, names: &[String], master: &str, coords: &[
             }
         }
     }
+    Some((records, cache, reader))
+}
 
-    let mut groups = Groups::new(names);
-    let mut kerning = Kerning::default();
-    for direction in [Direction::Ltr, Direction::Rtl] {
-        let mine: Vec<&KernRecord> = records.iter().filter(|r| if direction == Direction::Rtl { r.rtl } else { r.ltr }).collect();
-        if mine.is_empty() {
+/// Glyph pairs for a legacy `kern` table, from a compiled font's GPOS pair kerning
+/// (`tables.regenerateKern`).
+#[derive(Debug, Default)]
+pub struct LegacyPairs {
+    /// (left glyph id, right glyph id) → value, in glyph-id order.
+    pub pairs: BTreeMap<(u16, u16), i16>,
+    /// Pairs left out because a glyph has no `cmap` entry.
+    pub unencoded: usize,
+    /// Pairs left out past the limit.
+    pub over_limit: usize,
+    /// Values outside the 16-bit range, written as the nearest 16-bit value.
+    pub clamped: usize,
+    pub warnings: Vec<String>,
+}
+
+/// The left-to-right `kern` feature value of every pair whose two glyphs some `cmap` subtable
+/// maps, as a shaper applies the feature at the default location, for a format 0 `kern` table:
+/// pairs whose value is 0 are left out, and past `limit` pairs the rest (in glyph-id order) too.
+/// Fails only when `font` is not a font.
+pub fn legacy_pairs(font: &[u8], limit: usize) -> Result<LegacyPairs, String> {
+    let font = FontRef::new(font).map_err(|e| format!("the font cannot be read: {e}"))?;
+    let glyph_count = font.maxp().map(|m| usize::from(m.num_glyphs())).map_err(|e| format!("the maxp table cannot be read: {e}"))?;
+    let mut out = LegacyPairs::default();
+    let Some((records, cache, mut reader)) = collect(&font, glyph_count, &[], &mut out.warnings) else { return Ok(out) };
+    let ltr: Vec<&KernRecord> = records.iter().filter(|r| r.ltr).collect();
+    let effective = effective_values(&ltr, &cache, &mut reader.budget);
+    reader.warn(&mut out.warnings);
+    let encoded = encoded_glyphs(&font);
+    let mut sorted: Vec<(u32, i32)> = effective.into_iter().map(|(k, (v, _))| (k, v)).filter(|&(_, v)| v != 0).collect();
+    sorted.sort_unstable_by_key(|&(k, _)| k);
+    for (k, v) in sorted {
+        let (g1, g2) = split(k);
+        if !encoded.contains(&g1) || !encoded.contains(&g2) {
+            out.unencoded += 1;
             continue;
         }
-        let table = direction_table(direction, &mine, &cache, &mut groups, &mut reader.budget, names);
-        if !table.is_empty() {
-            direction.table_mut(&mut kerning).0.push(MasterKerning { master: master.to_string(), firsts: table });
+        if out.pairs.len() >= limit {
+            out.over_limit += 1;
+            continue;
+        }
+        let value = i16::try_from(v).unwrap_or(if v < 0 { i16::MIN } else { i16::MAX });
+        if i32::from(value) != v {
+            out.clamped += 1;
+        }
+        out.pairs.insert((g1, g2), value);
+    }
+    Ok(out)
+}
+
+/// Most `cmap` mappings read to find the encoded glyphs.
+const MAX_CMAP_MAPPINGS: usize = 4_000_000;
+
+/// The glyphs some `cmap` subtable maps a character to (glyph 0 left out).
+fn encoded_glyphs(font: &FontRef) -> HashSet<u16> {
+    use skrifa::raw::tables::cmap::{CmapIterLimits, CmapSubtable};
+    let mut out = HashSet::new();
+    let Ok(cmap) = font.cmap() else { return out };
+    let limits = CmapIterLimits::default_for_font(font);
+    let mut seen = 0usize;
+    for record in cmap.encoding_records() {
+        let Ok(subtable) = record.subtable(cmap.offset_data()) else { continue };
+        if let CmapSubtable::Format0(t) = &subtable {
+            for c in 0u32..256 {
+                if let Some(g) = t.map_codepoint(c).and_then(|g| u16::try_from(g.to_u32()).ok()).filter(|&g| g != 0) {
+                    out.insert(g);
+                }
+            }
+            continue;
+        }
+        for (_, g) in subtable.iter_with_limits(limits) {
+            seen += 1;
+            if seen > MAX_CMAP_MAPPINGS {
+                return out;
+            }
+            if let Ok(g) = u16::try_from(g.to_u32())
+                && g != 0
+            {
+                out.insert(g);
+            }
         }
     }
-
-    if reader.contextual > 0 {
-        warnings.push(format!("{} kerning lookups that are not pair lookups (contextual kerning) were not read", reader.contextual));
-    }
-    if reader.skipped_classes > 0 {
-        warnings.push(format!("{} kerning class tables with more than {MAX_CLASS_RECORDS} class pairs were skipped", reader.skipped_classes));
-    }
-    if reader.unreadable > 0 {
-        warnings.push(format!("{} damaged kerning lookups or subtables were skipped", reader.unreadable));
-    }
-    if reader.budget.exhausted {
-        warnings.push(format!("kerning was read only in part: the font covers more than {MAX_KERN_PAIRS} pairs"));
-    }
-    Recovered { kerning, groups: groups.into_kern_groups() }
+    out
 }
 
 /// A `kern` feature record that some script uses: its lookups in the order they apply, and the
@@ -293,6 +377,22 @@ impl<'a> Reader<'a> {
             skipped_classes: 0,
             unreadable: 0,
             varied: None,
+        }
+    }
+
+    /// Warnings for what was skipped or cut while reading.
+    fn warn(&self, warnings: &mut Vec<String>) {
+        if self.contextual > 0 {
+            warnings.push(format!("{} kerning lookups that are not pair lookups (contextual kerning) were not read", self.contextual));
+        }
+        if self.skipped_classes > 0 {
+            warnings.push(format!("{} kerning class tables with more than {MAX_CLASS_RECORDS} class pairs were skipped", self.skipped_classes));
+        }
+        if self.unreadable > 0 {
+            warnings.push(format!("{} damaged kerning lookups or subtables were skipped", self.unreadable));
+        }
+        if self.budget.exhausted {
+            warnings.push(format!("kerning was read only in part: the font covers more than {MAX_KERN_PAIRS} pairs"));
         }
     }
 
@@ -589,17 +689,9 @@ fn unique(groups: &mut SideGroups, base: String) -> String {
 
 /// One direction's kerning: group pairs for the class pairs, then a glyph pair for every covered
 /// pair whose value the group pairs do not give.
-fn direction_table(
-    direction: Direction,
-    records: &[&KernRecord],
-    cache: &HashMap<u16, LookupPairs>,
-    groups: &mut Groups,
-    budget: &mut Budget,
-    names: &[String],
-) -> Vec<KernFirst> {
-    let (side1, side2) = (facing(direction, Position::First), facing(direction, Position::Second));
-
-    // The value of every covered pair: the first record that covers it, its lookups added up.
+/// The value of every covered pair, by [`key`]: the first record that covers it, its lookups
+/// added up, with that record's index.
+fn effective_values(records: &[&KernRecord], cache: &HashMap<u16, LookupPairs>, budget: &mut Budget) -> HashMap<u32, (i32, usize)> {
     let mut effective: HashMap<u32, (i32, usize)> = HashMap::new();
     for (ri, rec) in records.iter().enumerate() {
         for li in &rec.lookups {
@@ -618,6 +710,20 @@ fn direction_table(
             }
         }
     }
+    effective
+}
+
+fn direction_table(
+    direction: Direction,
+    records: &[&KernRecord],
+    cache: &HashMap<u16, LookupPairs>,
+    groups: &mut Groups,
+    budget: &mut Budget,
+    names: &[String],
+) -> Vec<KernFirst> {
+    let (side1, side2) = (facing(direction, Position::First), facing(direction, Position::Second));
+
+    let effective = effective_values(records, cache, budget);
 
     // Group pairs, the first for each pair of groups.
     let mut group_pairs: HashMap<(u32, u32), i32> = HashMap::new();
