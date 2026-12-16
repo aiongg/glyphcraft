@@ -160,6 +160,28 @@ fn stored_tables_pass_through_only_when_asked_and_while_the_glyph_order_holds() 
     assert!(out.warnings.iter().any(|w| w.contains("LTSH") && w.contains("glyph order")), "{:?}", out.warnings);
 }
 
+#[test]
+fn keep_outline_table_embeds_the_opened_fonts_cff_while_the_glyph_order_holds() {
+    let mut f = Font::new("Kept Sans");
+    f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 500.0, 500.0)));
+    let built = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &options()).unwrap();
+    store_tables(&mut f, &[(Tag::new(b"CFF "), b"kept cff bytes".as_slice())], &built.glyph_order);
+    let keep = Options { keep_outline_table: true, ..options() };
+
+    let out = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &keep).unwrap();
+    assert_eq!(table(&out, b"CFF ").unwrap(), b"kept cff bytes");
+    assert_eq!(table(&out, b"hmtx"), table(&built, b"hmtx"), "the other tables are the build's own");
+    let plain = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &options()).unwrap();
+    assert_eq!(table(&plain, b"CFF ").unwrap(), table(&built, b"CFF ").unwrap(), "without the option the build's table stays");
+
+    let ttf = compile_ttf(&f, &keep).unwrap();
+    assert!(ttf.warnings.iter().any(|w| w.contains("no CFF or CFF2 table")), "{:?}", ttf.warnings);
+    f.add_glyph("B.alt", vec![], 600.0).unwrap();
+    let out = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &keep).unwrap();
+    assert_ne!(table(&out, b"CFF ").unwrap(), b"kept cff bytes");
+    assert!(out.warnings.iter().any(|w| w.contains("glyph order")), "{:?}", out.warnings);
+}
+
 /// Two cubic arcs that are exact quadratics, (0,0) → (600,0) → (1200,0), closed by a line: the
 /// node at (600,0) lies exactly halfway between the two quadratic control points.
 fn arcs_font() -> Font {

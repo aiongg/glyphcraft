@@ -20,12 +20,12 @@ const USAGE: &str = "\
                         [--family-name NAME] [--keep-overlaps] [--keep-direction] [--conversion-error EM]
                         [--no-subroutinize] [--ttf-curves cu2qu|keep-quad]
                         [--drop-implied-oncurves | --keep-implied-oncurves]
-                        [--subset | --no-subset] [--dsig] [--pass-through-tables] [--collection]
+                        [--subset | --no-subset] [--dsig] [--pass-through-tables] [--keep-outline-table] [--collection]
                         [--timestamp SECS|now] [--ttfautohint PATH] [--cbdt] [--plan] [--json]
                         [--project-file FILE] [--project-defaults] [--menu-names FILE] [--goadb FILE]
                         [--fontinfo FILE] [--feature-file FILE] [--license-code CODE]
                         [--fs-selection-on N]... [--fs-selection-off N]... [--os2-version N] [project options]
-                        [--cid-cmap FILE] [--mac-cmap FILE] [--mac-script N] [--mac-language N] [--uvs FILE]
+                        [--cid-cmap FILE] [--cmap-v FILE] [--mac-cmap FILE] [--mac-script N] [--mac-language N] [--uvs FILE]
                         [--interpolate-binary-layout [DIR]]
                         [--skip-features] [--features FILE | --mti-source FILE] [--include-dir DIR]
                         [--feature-writer NAME,...|none|...]... [--no-generate-gdef]
@@ -45,7 +45,7 @@ const USAGE: &str = "\
       in every glyph, plus a sparse font per location of intermediate layers. --variable is
       --format variable. Without --format a SOURCE with several masters and an axis builds a
       variable TTF, unless --instances, --masters-as-instances, --collection,
-      --interpolate-binary-layout, --cbdt, --subset, --dsig, --pass-through-tables or a project
+      --interpolate-binary-layout, --cbdt, --subset, --dsig, --pass-through-tables, --keep-outline-table or a project
       option asks for static fonts; any other SOURCE a static TTF.
       Static fonts: every exportable instance (a font without instances builds its first master),
       or with --instances=NAME,... the named ones, or with --instances=REGEX the exportable ones
@@ -76,6 +76,8 @@ const USAGE: &str = "\
       --no-subset ignores the Keep Glyphs and Remove Glyphs parameters (--subset: the default).
       --dsig adds an empty DSIG table. --pass-through-tables copies the legacy, bitmap and Apple
       tables a compiled SOURCE kept when it was opened, while its glyph order is unchanged.
+      --keep-outline-table (-dr) embeds the CFF or CFF2 table of a compiled SOURCE unchanged, in
+      place of the one built from its outlines, while its glyph order is unchanged.
       --collection packs the fonts of each format into one collection that stores identical
       tables once (SOURCE.ttc, or .otc for CFF); -o FILE.ttc or FILE.otc does the same.
       With only variable formats the static options (--instances, --masters-as-instances, --cbdt)
@@ -126,7 +128,10 @@ const USAGE: &str = "\
       --subroutinize / --no-subroutinize, --apply-goadb / --no-apply-goadb, --subset-to-goadb /
       --no-subset-to-goadb, --stub-dsig / --no-stub-dsig, --bold / --no-bold, --italic /
       --no-italic, --mac-names / --no-mac-names, --stub-cmap4, --legacy-double-mapping,
-      --kern-class0-optimization / --no-kern-class0-optimization; --fontinfo FILE fills what is
+      --kern-class0-optimization / --no-kern-class0-optimization, --show-final-names (-showFinal:
+      name renamed glyphs by their final names in messages), --lookup-final-names (-lookupFinal:
+      take code points from the GlyphOrderAndAliasDB's final names even without renaming);
+      --fontinfo FILE fills what is
       still unset. --menu-names FILE is a FontMenuNameDB, --goadb FILE a GlyphOrderAndAliasDB
       (its code points always apply). --project-defaults finds fontinfo and a features or
       features.fea file beside the source and FontMenuNameDB and GlyphOrderAndAliasDB beside it
@@ -140,6 +145,8 @@ const USAGE: &str = "\
       higher one (default 3, or 4 with bits 7 to 9).
       A CID-keyed SOURCE builds a CID-keyed CFF. --cid-cmap FILE (-ch) is a Unicode (UTF-32)
       CMap of its character collection, which then gives every code point of the cmap table;
+      --cmap-v FILE (-cv) a Unicode CMap for vertical glyphs, whose code points are added where
+      --cid-cmap leaves them unmapped;
       --mac-cmap FILE (-cm) a one-byte Macintosh CMap, written as a Macintosh cmap subtable with
       the script --mac-script N (-cs; default: from the ordering) and the language
       --mac-language N (-cl; default 0). --uvs FILE (-ci) adds the Unicode Variation Sequences

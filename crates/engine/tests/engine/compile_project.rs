@@ -193,6 +193,32 @@ fn the_goadb_alone_gives_code_points_by_source_name() {
 }
 
 #[test]
+fn lookup_final_names_takes_code_points_from_the_goadb_names_without_renaming() {
+    let dir = temp("lookup-final");
+    let goadb = dir.join("GOADB");
+    std::fs::write(&goadb, GOADB).unwrap();
+    let (bytes, _) = build(&dir, json!({"goadb": goadb}));
+    assert!(!cmap(&bytes).contains_key(&0x61), "`a.dev` and `zdev` name no code point by themselves");
+    let (bytes, _) = build(&dir, json!({"goadb": goadb, "projectOptions": ["lookup-final-names"]}));
+    assert_eq!(order(&bytes)[2], "hyphen", "no renaming");
+    let map = cmap(&bytes);
+    assert_eq!((map.get(&0x61).map(String::as_str), map.get(&0x7A).map(String::as_str)), (Some("a.dev"), Some("zdev")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn show_final_names_names_renamed_glyphs_in_messages() {
+    let dir = temp("show-final");
+    let goadb = dir.join("GOADB");
+    std::fs::write(&goadb, GOADB.replace("B B\n", "bee B u0043\n")).unwrap();
+    let (_, plain) = build(&dir, json!({"goadb": goadb, "projectOptions": ["apply-goadb"]}));
+    assert!(!plain.to_string().contains("bee"), "{plain}");
+    let (_, shown) = build(&dir, json!({"goadb": goadb, "projectOptions": ["apply-goadb", "show-final-names"]}));
+    assert!(shown.to_string().contains("bee"), "{shown}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn menu_names_come_from_the_font_menu_name_db_with_the_style_link() {
     let dir = temp("menu");
     let db = dir.join("FontMenuNameDB");

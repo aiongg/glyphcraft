@@ -243,6 +243,10 @@ pub struct Options {
     /// Copy the tables a compiled font kept when it was opened ([`extras::stored_tables`]) into
     /// the build when the glyph order is still theirs (`roundtrip.binaryPassThroughTables`).
     pub pass_through_tables: bool,
+    /// Embed the `CFF ` or `CFF2` table a compiled font had when it was opened, unchanged, in
+    /// place of the one built from the model, while the glyph order is still the font's
+    /// (makeotf's `-dr`).
+    pub keep_outline_table: bool,
     /// The CMap files and Macintosh `cmap` ids of a CID-keyed CFF build ([`cid`]).
     pub cid: cid::CidOptions,
     /// Write an empty `GSUB` table when the layout stage gives none, for software that expects
@@ -380,6 +384,7 @@ impl Default for Options {
             subset: true,
             stub_dsig: false,
             pass_through_tables: false,
+            keep_outline_table: false,
             cid: cid::CidOptions::default(),
             stub_gsub: false,
             cff: CffOptions::default(),
