@@ -118,6 +118,7 @@ mod font_fields;
 mod font_info_rows;
 mod font_view;
 mod format_warnings;
+mod geometry_helpers;
 mod glyph_data;
 mod glyph_data_file;
 mod glyph_info;
