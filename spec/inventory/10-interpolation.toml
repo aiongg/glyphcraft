@@ -422,6 +422,21 @@ guesses = [
 ]
 
 [[command]]
+id = "interpolation.glyphSources"
+label = "Glyph Sources"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, location?: {axisTag: number}, instance?: id|name|index}"
+area = "interpolation"
+milestone = "M9"
+summary = "Lists a glyph's sources with each one's share of the interpolated glyph at a location or an instance, the inactive ones marked, and the masters the glyph has no layer for. The data behind the Glyph Sources panel's rows (palette.glyphSources)."
+ref = "Fontra reference › Editor › Panels › Designspace (bars icon)"
+status = "docs"
+origin = "fontra"
+notes = "A query (H3.q.10); it changes nothing (`crates/engine/src/cmd/glyph_sources_query.rs`). It answers as view.showSourceInfluence does (the scalar weights of the glyph's own variation model, summing to 1) and adds the instance form of the location (an instance of the font, by id, name or index; not together with `location`), the location in external coordinates, `deletable` for each source (it is no master layer), `mismatch` (how the layer differs from those it should interpolate with, left empty while the font turns the compatibility indicators off) and `sourceThere` (a master or intermediate source stands at the location, where Add Source would be refused)."
+
+[[command]]
 id = "interpolation.checkCompatibility"
 label = "Check Master Compatibility"
 menu = []
