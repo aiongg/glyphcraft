@@ -744,6 +744,14 @@ message positions) and applies them to what fea-rs builds, and `base.rs` adds th
 extents of `BASE`. Measured against makeotf (the caret slope, `OS/2` and `except` statements) and
 feaLib (`MinMax` extents); `LigatureCaretByDev` and per-feature extents exist in neither.
 
+The two `fea.var.*` rows are compiled the same way (H.fea.1): `lift.rs` reads the `locationDef`
+names and writes each `@name:` as its location, and takes the variable values of the table blocks
+out of the code; `var_values.rs` resolves them with the font's variation info. Fields of `hhea`,
+`vhea` and `OS/2` give their default to the table and their deltas to `MVAR`; ligature carets and
+`BASE` coordinates become format 3 values with variation indices into `GDEF`'s and `BASE`'s item
+variation stores. A static master or instance export reads each value at its own location. The
+`vmtx` overrides are not built, fixed or variable.
+
 Glyphs extensions fea-rs lacks, to be handled by GlyphCraft's lowering step or contributed
 upstream: `delete`, `standalone`, optional lookup end name, empty `lookupflag;`, `#ifdef`,
 `condition`, the `(axis:coord) value` positioning form, glyph property tokens, and predicates

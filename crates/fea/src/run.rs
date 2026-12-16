@@ -19,6 +19,7 @@ use crate::debug::Positions;
 use crate::lift::Lifted;
 use crate::provider::{self, Provider};
 use crate::resolve::{self, Loaded, MapResolver};
+use crate::var_values::Resolved;
 use crate::variations::Info;
 use crate::{
     CompileRequest, Compiled, Diagnostic, FeaVariations, FeatureSummary, FirstPass, GeneratedLookups, GlyphClass, HeadValues, LayoutTable, Limits,
@@ -33,6 +34,8 @@ struct Job<'a> {
     /// The files as written.
     sources: Loaded,
     lifted: Lifted,
+    /// The variable values of the code's table blocks.
+    resolved: Resolved,
     names: &'a [String],
     generated: Option<&'a GeneratedLookups>,
     variations: Option<&'a dyn FeaVariations>,
@@ -76,12 +79,23 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         provider::check(generated, req.glyph_order.len(), limits.rules, limits.ligature_components).map_err(|d| vec![d])?;
     }
     let (root, files) = resolve::load(req.files, &limits)?;
-    let lifted = crate::lift::lift(&files, &limits)?;
+    let mut lifted = crate::lift::lift(&files, &limits)?;
+    // The first pass compiles `GSUB` alone; validating code of a font without axes leaves the
+    // refusal of its variable values to the compile.
+    let unresolved = mode == Mode::FirstPass || (mode == Mode::Validate && req.variations.is_none() && req.instance.is_none());
+    let resolved = if unresolved {
+        Resolved::default()
+    } else {
+        let (resolved, warnings) = crate::var_values::resolve(&lifted, req.variations, req.instance.as_ref(), limits.diagnostics.max(1))?;
+        lifted.warnings.extend(warnings);
+        resolved
+    };
     let job = Job {
         root,
         files: lifted.files.clone(),
         sources: files,
         lifted,
+        resolved,
         names: req.glyph_order.names(),
         generated: req.generated,
         variations: req.variations,
@@ -281,13 +295,19 @@ impl Job<'_> {
         if let (Some(generated), Some(gsub)) = (self.generated.filter(|g| !g.feature_variations.is_empty()), c.gsub.as_mut()) {
             crate::provider::order_feature_variations(gsub, generated);
         }
+        let mut errors = Vec::new();
         if let Some(gdef) = c.gdef.as_mut() {
             self.lifted.apply_carets(gdef);
+            if let Err(why) = crate::var_values::apply_carets(gdef, &self.resolved) {
+                errors.push(Diagnostic::request(Severity::Error, format!("the variable ligature carets could not be written: {why}")));
+            }
         }
         if let Some(base) = c.base.as_mut() {
             warnings.extend(crate::base::min_max(tree.root(), base));
+            if let Err(why) = crate::var_values::apply_base(base, &self.resolved) {
+                errors.push(Diagnostic::request(Severity::Error, format!("the variable BASE values could not be written: {why}")));
+            }
         }
-        let mut errors = Vec::new();
         let mut dump = |name: &str, bytes: Option<Result<Vec<u8>, write_fonts_052::error::Error>>| match bytes {
             Some(Ok(b)) => Some(b),
             Some(Err(e)) => {
@@ -358,12 +378,13 @@ impl Job<'_> {
             vhea,
             os2,
             features,
+            metric_variations: Vec::new(),
             gdef_from_code,
             lookup_debug,
             anonymous: Vec::new(),
             warnings,
         };
-        self.lifted.finish(&mut compiled);
+        self.lifted.finish(&mut compiled, &self.resolved.values);
         Ok(compiled)
     }
 }

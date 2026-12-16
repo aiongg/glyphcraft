@@ -18,3 +18,7 @@ write-fonts-052.workspace = true
 # The coordinate and axis types of fea-rs's `VariationInfo`, for generated values with deltas.
 fontdrasil.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+# Reads the compiled tables back in tests.
+read-fonts.workspace = true

@@ -113,8 +113,9 @@ fn fea_whitespace() {
 #[test]
 fn fea_keywords() {
     fails("feature liga { sub feature by a; } liga;");
-    // `locationDef` is not a keyword fea-rs knows: written as a statement it is an error.
-    fails("locationDef wght=200 @light;");
+    // `locationDef` is read before fea-rs runs (`lift.rs`); `@light:` stands for its location.
+    ok("locationDef wght=200 @light;");
+    fails("locationDef wght=200 light;");
 }
 
 #[test]

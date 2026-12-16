@@ -74,6 +74,37 @@ impl VariableFeatures {
         Ok(Self { axes, locations, numbers, layout: layout.clone(), models: Mutex::new(Vec::new()) })
     }
 
+    /// The axes of `axes` with the origin as the one master: what a static font made at one
+    /// location of the design reads the variable values of its table blocks with (each value
+    /// through a model of its own locations; H.fea.1).
+    pub fn for_axes(axes: &FeatureAxes) -> Result<Self, FeatureError> {
+        let bad = |m: String| FeatureError::Unsupported(format!("the variable feature code cannot be compiled: {m}"));
+        let list = axes
+            .axes
+            .iter()
+            .map(|a| {
+                let mut bytes = [b' '; 4];
+                for (to, from) in bytes.iter_mut().zip(a.tag.bytes()) {
+                    *to = from;
+                }
+                let tag = glyphcraft_fea::Tag::new_checked(&bytes).map_err(|_| bad(format!("`{}` is not an axis tag", a.tag)))?;
+                Ok(Axis {
+                    tag,
+                    name: a.name.clone(),
+                    min: a.external.minimum,
+                    default: a.external.default,
+                    max: a.external.maximum,
+                    hidden: false,
+                    mapping: a.map.clone(),
+                })
+            })
+            .collect::<Result<Vec<_>, FeatureError>>()?;
+        let tags: Vec<glyphcraft_fea::Tag> = list.iter().map(|a| a.tag).collect();
+        let origin = VarMaster { id: "origin".into(), location: vec![0.0; tags.len()] };
+        let layout = VarLayout::new(tags, vec![origin])?;
+        Ok(Self { axes: list, locations: vec![Location::default()], numbers: vec![Vec::new()], layout, models: Mutex::new(Vec::new()) })
+    }
+
     /// `location` as one coordinate per axis, in `fvar` order.
     fn coordinates(&self, location: &Location) -> Vec<f64> {
         self.layout.axes().iter().map(|t| location.0.iter().find(|(x, _)| x == t).map_or(0.0, |(_, v)| *v)).collect()

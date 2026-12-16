@@ -281,6 +281,29 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         }
         _ => None,
     };
+    // A static font of a design with axes: the axes and its location, at which the variable
+    // values of the code's table blocks are read.
+    let static_location = match (input.variable, input.font) {
+        (None, Some(font)) if !font.axes.is_empty() || input.feature_axes.is_some() => {
+            let (axes, design) = match input.feature_axes {
+                Some((axes, design)) => (axes.clone(), design.clone()),
+                None => {
+                    let axes = glyphcraft_features::fea_variable::FeatureAxes::from_font(font);
+                    let master = font.master(&resolved.master).ok();
+                    let design = (0..axes.axes.len())
+                        .map(|i| glyphcraft_model::axes::design_value(master.map_or(&[][..], |m| m.location.as_slice()), i))
+                        .collect();
+                    (axes, design)
+                }
+            };
+            glyphcraft_features::var_info::VariableFeatures::for_axes(&axes).ok().map(|features| {
+                let design: Vec<(glyphcraft_fea::Tag, f64)> =
+                    glyphcraft_fea::FeaVariations::axes(&features).iter().map(|a| a.tag).zip(design).collect();
+                (features, design)
+            })
+        }
+        _ => None,
+    };
     if let Some(assembly) = &assembly {
         warnings.extend(assembly.warnings.iter().map(|d| describe(&entries, d)));
     }
@@ -291,6 +314,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     request.lookup_per_rule_type = opts.lookup_per_rule_type || crate::makeotf::compatibility_mode(resolved);
     request.first_name_id = input.first_name_id;
     request.variations = variable_features.as_ref().map(|v| v as &dyn glyphcraft_fea::FeaVariations);
+    request.instance = static_location.as_ref().map(|(features, design)| glyphcraft_fea::Instance { variations: features, design });
     let first = match &assembly {
         Some(_) => glyphcraft_fea::first_pass(&request).map_err(mapped)?,
         None => glyphcraft_fea::FirstPass::default(),

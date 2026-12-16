@@ -1,7 +1,7 @@
 //! Statements of the feature file language fea-rs does not read, taken out of the code before
 //! fea-rs parses it (M8.33; rows `fea.gsub8.null`, `fea.table.hhea`, `fea.table.vhea`,
 //! `fea.table.os2.scriptAndStrikeout`, `fea.table.gdef.ligatureCaretByDev`,
-//! `fea.legacy.except`, `fea.anonymous`).
+//! `fea.legacy.except`, `fea.anonymous`; H.fea.1: `fea.var.tableValues`, `fea.var.locationDef`).
 //!
 //! | Statement | What happens |
 //! |---|---|
@@ -10,6 +10,9 @@
 //! | `except a b, c d sub …;` | `ignore sub a' b, c' d; sub …;`, as AFDKO's feature compiler reads it: a pattern without a mark has its first glyph marked, and a rule without one (a `by` rule) has every glyph marked |
 //! | `anonymous tag { … } tag;` | written as spaces; the text comes back in [`Compiled::anonymous`] and in a warning |
 //! | `rsub … by NULL;`, `rsub …;` | refused, as fontTools' feaLib refuses it: a reverse substitution lookup has no way to delete a glyph |
+//! | a variable value `(…)` for a field of `hhea`, `vhea` or `OS/2` | written as spaces; the value is resolved by `var_values.rs` and set by [`Lifted::finish`], its deltas going to `MVAR` |
+//! | a variable value in `LigatureCaretByPos` or a `BASE` coordinate | compiled as a placeholder number, which `var_values.rs` replaces by the value with a variation index |
+//! | `locationDef <location> @name;` | written as spaces; `@name` in a later variable value is written as the location |
 //!
 //! Line breaks stay where they are and all but the `except` and device caret rewrites keep the
 //! text's length; [`Lifted::source`] takes a place in the rewritten text back to the file.
@@ -26,7 +29,7 @@ use write_fonts_052::tables::gdef::{CaretValue, Gdef};
 use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 
 use crate::resolve::{Loaded, skip_comment, skip_string};
-use crate::{AnonymousBlock, Compiled, Diagnostic, Limits, MetricsValues, Os2Values, Severity};
+use crate::{AnonymousBlock, Compiled, Diagnostic, Limits, Metric, MetricsValues, Os2Values, Severity, Tag};
 
 /// Most tokens of one statement this pass looks at; a longer statement is left to fea-rs.
 const MAX_STATEMENT_TOKENS: usize = 65_536;
@@ -36,9 +39,15 @@ const MAX_DEVICE_CARETS: usize = 1_024;
 const MAX_DEVICE_SIZES: usize = 4_096;
 /// Most bytes of an anonymous block's text a warning quotes.
 const MAX_QUOTED: usize = 2_000;
+/// Most variable values in table blocks.
+pub(crate) const MAX_TABLE_VARIABLES: usize = 4_096;
+/// Most locations one variable value lists.
+const MAX_SCALAR_LOCATIONS: usize = 1_024;
+/// Most `locationDef` names.
+const MAX_LOCATION_NAMES: usize = 1_024;
 
 /// Text one of these does not appear in holds none of the statements.
-const MARKERS: [&str; 8] = ["except", "anon", "rsub", "reversesub", "Caret", "scriptX", "scriptY", "Strikeout"];
+const MARKERS: [&str; 10] = ["except", "anon", "rsub", "reversesub", "Caret", "scriptX", "scriptY", "Strikeout", "(", "locationDef"];
 
 /// The code without the statements, and what they said.
 pub(crate) struct Lifted {
@@ -49,11 +58,89 @@ pub(crate) struct Lifted {
     vhea: MetricsValues,
     os2: Os2Values,
     carets: HashMap<i16, DeviceCaret>,
+    /// The variable values of table blocks, in code order.
+    pub(crate) variables: Vec<Variable>,
     anonymous: Vec<AnonymousBlock>,
     /// Warnings about the code, placed in the files as written.
     pub(crate) warnings: Vec<Diagnostic>,
     /// The anonymous blocks quoted, for a compile's warnings.
     pub(crate) anonymous_warnings: Vec<Diagnostic>,
+}
+
+/// A coordinate's unit in a variable value's location (`fea.var.locationUnits`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unit {
+    User,
+    Design,
+    Normalized,
+}
+
+/// A variable value as written: the value at each location; an empty location is the default.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Scalar {
+    pub(crate) values: Vec<(Coordinates, i16)>,
+}
+
+/// A location as written: a coordinate per axis, with its unit.
+pub(crate) type Coordinates = Vec<(Tag, f64, Unit)>;
+
+/// Where a variable value of a table block goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Slot {
+    /// A field of `hhea`, `vhea` or `OS/2`, by its keyword.
+    Field(Table, &'static str),
+    /// The ligature caret fea-rs builds with this placeholder position.
+    Caret(i16),
+    /// The `BASE` coordinate fea-rs builds with this placeholder number.
+    Base(i16),
+}
+
+/// One variable value of a table block, and where it is written.
+#[derive(Clone, Debug)]
+pub(crate) struct Variable {
+    pub(crate) slot: Slot,
+    pub(crate) scalar: Scalar,
+    pub(crate) file: String,
+    pub(crate) span: Range<usize>,
+}
+
+/// The table fields a variable value may be given for, each with the `MVAR` value tag that
+/// varies it; `None` for a field the format gives no variation.
+pub(crate) const VARIABLE_FIELDS: [(Table, &str, Option<&[u8; 4]>); 29] = [
+    (Table::Hhea, "CaretOffset", Some(b"hcof")),
+    (Table::Hhea, "CaretSlopeRise", Some(b"hcrs")),
+    (Table::Hhea, "CaretSlopeRun", Some(b"hcrn")),
+    (Table::Hhea, "Ascender", None),
+    (Table::Hhea, "Descender", None),
+    (Table::Hhea, "LineGap", None),
+    (Table::Vhea, "CaretOffset", Some(b"vcof")),
+    (Table::Vhea, "CaretSlopeRise", Some(b"vcrs")),
+    (Table::Vhea, "CaretSlopeRun", Some(b"vcrn")),
+    (Table::Vhea, "VertTypoAscender", Some(b"vasc")),
+    (Table::Vhea, "VertTypoDescender", Some(b"vdsc")),
+    (Table::Vhea, "VertTypoLineGap", Some(b"vlgp")),
+    (Table::Os2, "TypoAscender", Some(b"hasc")),
+    (Table::Os2, "TypoDescender", Some(b"hdsc")),
+    (Table::Os2, "TypoLineGap", Some(b"hlgp")),
+    (Table::Os2, "winAscent", Some(b"hcla")),
+    (Table::Os2, "winDescent", Some(b"hcld")),
+    (Table::Os2, "XHeight", Some(b"xhgt")),
+    (Table::Os2, "CapHeight", Some(b"cpht")),
+    (Table::Os2, "SubscriptXSize", Some(b"sbxs")),
+    (Table::Os2, "SubscriptXOffset", Some(b"sbxo")),
+    (Table::Os2, "SubscriptYSize", Some(b"sbys")),
+    (Table::Os2, "SubscriptYOffset", Some(b"sbyo")),
+    (Table::Os2, "SuperscriptXSize", Some(b"spxs")),
+    (Table::Os2, "SuperscriptXOffset", Some(b"spxo")),
+    (Table::Os2, "SuperscriptYSize", Some(b"spys")),
+    (Table::Os2, "SuperscriptYOffset", Some(b"spyo")),
+    (Table::Os2, "StrikeoutSize", Some(b"strs")),
+    (Table::Os2, "StrikeoutPosition", Some(b"stro")),
+];
+
+/// The `MVAR` tag of a field slot.
+pub(crate) fn mvar_tag(table: Table, keyword: &str) -> Option<Tag> {
+    VARIABLE_FIELDS.iter().find(|(t, k, _)| *t == table && *k == keyword).and_then(|(_, _, tag)| tag.map(Tag::new))
 }
 
 /// A caret with a device table.
@@ -136,11 +223,60 @@ impl Lifted {
         }
     }
 
-    pub(crate) fn finish(&self, compiled: &mut Compiled) {
+    /// Adds the lifted values to `compiled`: the fixed ones, then the variable ones of
+    /// `resolved` (their default, and their deltas by `MVAR` tag).
+    pub(crate) fn finish(&self, compiled: &mut Compiled, resolved: &[(Slot, Metric)]) {
         self.apply_hhea(&mut compiled.hhea);
         self.apply_vhea(&mut compiled.vhea);
         self.apply_os2(&mut compiled.os2);
+        for (slot, metric) in resolved {
+            let Slot::Field(table, keyword) = *slot else { continue };
+            set_field(compiled, table, keyword, metric.default);
+            if let Some(tag) = mvar_tag(table, keyword).filter(|_| metric.is_variable()) {
+                compiled.metric_variations.retain(|(t, _)| *t != tag);
+                compiled.metric_variations.push((tag, metric.clone()));
+            }
+        }
+        compiled.metric_variations.sort_by_key(|(tag, _)| *tag);
         compiled.anonymous = self.anonymous.clone();
+    }
+}
+
+/// Sets the field `keyword` of `table` in `compiled` to `value`; `winAscent` and `winDescent`
+/// take the value as unsigned, which the resolution has checked.
+fn set_field(compiled: &mut Compiled, table: Table, keyword: &str, value: i16) {
+    let metrics = match table {
+        Table::Hhea => Some(&mut compiled.hhea),
+        Table::Vhea => Some(&mut compiled.vhea),
+        _ => None,
+    };
+    if let Some(m) = metrics {
+        let field = match keyword {
+            "CaretOffset" => &mut m.caret_offset,
+            "CaretSlopeRise" => &mut m.caret_slope_rise,
+            "CaretSlopeRun" => &mut m.caret_slope_run,
+            "Ascender" | "VertTypoAscender" => &mut m.ascender,
+            "Descender" | "VertTypoDescender" => &mut m.descender,
+            "LineGap" | "VertTypoLineGap" => &mut m.line_gap,
+            _ => return,
+        };
+        *field = Some(value);
+        return;
+    }
+    let os2 = &mut compiled.os2;
+    match keyword {
+        "TypoAscender" => os2.typo_ascender = Some(value),
+        "TypoDescender" => os2.typo_descender = Some(value),
+        "TypoLineGap" => os2.typo_line_gap = Some(value),
+        "winAscent" => os2.win_ascent = u16::try_from(value).ok(),
+        "winDescent" => os2.win_descent = u16::try_from(value).ok(),
+        "XHeight" => os2.x_height = Some(value),
+        "CapHeight" => os2.cap_height = Some(value),
+        _ => {
+            if let Some(field) = os2_field(os2, keyword) {
+                *field = Some(value);
+            }
+        }
     }
 }
 
@@ -176,6 +312,7 @@ pub(crate) fn lift(files: &Loaded, limits: &Limits) -> Result<Lifted, Vec<Diagno
         files,
         texts: BTreeMap::new(),
         placeholders: None,
+        locations: HashMap::new(),
         max_messages: limits.diagnostics.max(1),
         errors: Vec::new(),
         out: Lifted {
@@ -185,12 +322,16 @@ pub(crate) fn lift(files: &Loaded, limits: &Limits) -> Result<Lifted, Vec<Diagno
             vhea: MetricsValues::default(),
             os2: Os2Values::default(),
             carets: HashMap::new(),
+            variables: Vec::new(),
             anonymous: Vec::new(),
             warnings: Vec::new(),
             anonymous_warnings: Vec::new(),
         },
     };
     if files.values().any(|text| MARKERS.iter().any(|m| text.contains(m))) {
+        for (path, text) in files.iter().filter(|(_, text)| text.contains("locationDef")) {
+            lifter.location_defs(path, text);
+        }
         for (path, text) in files.iter() {
             lifter.file(path, text);
         }
@@ -324,12 +465,13 @@ fn blank(text: &str) -> String {
 // ---------------------------------------------------------------------------------------------
 // The pass
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Table {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Table {
     Hhea,
     Vhea,
     Os2,
     Gdef,
+    Base,
     Other,
 }
 
@@ -345,6 +487,8 @@ struct Lifter<'a> {
     /// Numbers low enough to be placeholders that the code itself uses, once looked for, and
     /// the next one to try.
     placeholders: Option<(HashSet<i16>, i16)>,
+    /// The `locationDef` names met so far, each with its location as written.
+    locations: HashMap<String, String>,
     max_messages: usize,
     errors: Vec<Diagnostic>,
     out: Lifted,
@@ -425,6 +569,7 @@ impl Lifter<'_> {
                             "vhea" => Table::Vhea,
                             "OS/2" => Table::Os2,
                             "GDEF" => Table::Gdef,
+                            "BASE" => Table::Base,
                             _ => Table::Other,
                         }),
                         _ => table,
@@ -479,6 +624,19 @@ impl Lifter<'_> {
         let Some((first, rest)) = tokens.split_first() else { return };
         let keyword = word(file.text, *first);
         let span = first.start..end;
+        if keyword == "locationDef" && table.is_none() {
+            // Read by `location_defs`.
+            return self.remove(file, span);
+        }
+        if let Some(t) = table.filter(|t| matches!(t, Table::Hhea | Table::Vhea | Table::Os2))
+            && rest.first().is_some_and(|t| t.is(b'('))
+            && let Some(&(_, name, _)) = VARIABLE_FIELDS.iter().find(|(f, k, _)| *f == t && *k == keyword)
+        {
+            return self.variable_field(file, t, name, rest, span);
+        }
+        if matches!((keyword, table), ("LigatureCaretByPos", Some(Table::Gdef)) | (_, Some(Table::Base))) && rest.iter().any(|t| t.is(b'(')) {
+            return self.variable_placeholders(file, table, rest, span);
+        }
         match (keyword, table) {
             ("CaretSlopeRise" | "CaretSlopeRun", Some(Table::Hhea | Table::Vhea)) | ("CaretOffset", Some(Table::Vhea)) => {
                 let Some(value) = self.metric(file, rest, keyword, span.clone()) else { return };
@@ -513,7 +671,147 @@ impl Lifter<'_> {
                 }
             }
             ("except", None) => self.except(file, *first, rest, span),
+            _ if !self.locations.is_empty() => self.expand_locations(file, tokens),
             _ => {}
+        }
+    }
+
+    /// A field of `hhea`, `vhea` or `OS/2` given as a variable value: `keyword (…)`.
+    fn variable_field(&mut self, file: &mut File<'_>, table: Table, keyword: &'static str, rest: &[Tok], span: Range<usize>) {
+        let [open, inner @ .., close] = rest else { return };
+        if !open.is(b'(') || !close.is(b')') {
+            return self.error(file.path, span, format!("{keyword} takes one number, or one variable value in parentheses"));
+        }
+        let Some(scalar) = self.scalar(file, inner, span.clone()) else { return };
+        if self.room_for_variable(file.path, span.clone()) {
+            self.out.variables.push(Variable { slot: Slot::Field(table, keyword), scalar, file: file.path.to_string(), span: span.clone() });
+            self.remove(file, span);
+        }
+    }
+
+    /// The variable values of a `LigatureCaretByPos` or `BASE` statement, each written as a
+    /// placeholder number.
+    fn variable_placeholders(&mut self, file: &mut File<'_>, table: Option<Table>, rest: &[Tok], span: Range<usize>) {
+        let mut edits = Vec::new();
+        let mut i = 0usize;
+        while let Some(tok) = rest.get(i) {
+            if !tok.is(b'(') {
+                i += 1;
+                continue;
+            }
+            let Some(close) = rest.get(i..).and_then(|r| r.iter().position(|t| t.is(b')'))).map(|n| i.saturating_add(n)) else {
+                return self.error(file.path, span, "a variable value is not closed by `)`");
+            };
+            let (Some(inner), Some(end)) = (rest.get(i + 1..close), rest.get(close)) else { return };
+            let range = tok.start..end.end;
+            let Some(scalar) = self.scalar(file, inner, range.clone()) else { return };
+            if !self.room_for_variable(file.path, range.clone()) {
+                return;
+            }
+            let Some(placeholder) = self.placeholder() else {
+                return self.error(file.path, range, "the code uses every number a variable value could stand in for");
+            };
+            let slot = if table == Some(Table::Base) { Slot::Base(placeholder) } else { Slot::Caret(placeholder) };
+            self.out.variables.push(Variable { slot, scalar, file: file.path.to_string(), span: range.clone() });
+            edits.push(Edit { range, with: placeholder.to_string() });
+            i = close.saturating_add(1);
+        }
+        file.edits.append(&mut edits);
+    }
+
+    fn room_for_variable(&mut self, path: &str, span: Range<usize>) -> bool {
+        let room = self.out.variables.len() < MAX_TABLE_VARIABLES;
+        if !room {
+            self.error(path, span, format!("the code has more than {MAX_TABLE_VARIABLES} variable values in table blocks"));
+        }
+        room
+    }
+
+    fn scalar(&mut self, file: &File<'_>, inner: &[Tok], span: Range<usize>) -> Option<Scalar> {
+        match parse_scalar(file.text, inner, &self.locations) {
+            Ok(scalar) => Some(scalar),
+            Err(why) => {
+                self.error(file.path, span, why);
+                None
+            }
+        }
+    }
+
+    /// Writes each `@name:` of a named location in the statement's variable values as the
+    /// location, for fea-rs to read.
+    fn expand_locations(&mut self, file: &mut File<'_>, tokens: &[Tok]) {
+        for tok in tokens.iter().filter(|t| t.kind == Kind::Word) {
+            let text = word(file.text, *tok);
+            let Some((name, _)) = text.strip_prefix('@').and_then(|t| t.split_once(':')) else { continue };
+            if let Some(location) = self.locations.get(name) {
+                let end = tok.start.saturating_add(1).saturating_add(name.len());
+                file.edits.push(Edit { range: tok.start..end, with: location.clone() });
+            }
+        }
+    }
+
+    /// The `locationDef` statements outside every block of one file.
+    fn location_defs(&mut self, path: &str, text: &str) {
+        let bytes = text.as_bytes();
+        let mut statement: Vec<Tok> = Vec::new();
+        let mut depth = 0usize;
+        let mut pos = 0usize;
+        while let Some(tok) = next_token(bytes, pos) {
+            pos = tok.end.max(pos + 1);
+            match tok.kind {
+                Kind::Punct(b'{') => {
+                    depth = depth.saturating_add(1);
+                    statement.clear();
+                }
+                Kind::Punct(b'}') => {
+                    depth = depth.saturating_sub(1);
+                    statement.clear();
+                }
+                Kind::Punct(b';') => {
+                    if depth == 0 {
+                        self.location_def(path, text, &statement, tok.end);
+                    }
+                    statement.clear();
+                }
+                Kind::Word if word(text, tok) == "include" && next_token(bytes, tok.end).is_some_and(|t| t.is(b'(')) => {
+                    let Some(len) = bytes.get(tok.end..).and_then(|rest| rest.iter().position(|b| *b == b')')) else { break };
+                    pos = tok.end.saturating_add(len).saturating_add(1);
+                }
+                _ if statement.len() < MAX_STATEMENT_TOKENS => statement.push(tok),
+                _ => {}
+            }
+        }
+    }
+
+    /// `locationDef <location> @name;`
+    fn location_def(&mut self, path: &str, text: &str, tokens: &[Tok], end: usize) {
+        let Some((first, rest)) = tokens.split_first() else { return };
+        if word(text, *first) != "locationDef" {
+            return;
+        }
+        let span = first.start..end;
+        let Some((name, location)) = rest.split_last() else {
+            return self.error(path, span, "locationDef takes a location and a name, as in `locationDef wght=200,wdth=80 @light;`");
+        };
+        let Some(name) = word(text, *name).strip_prefix('@').filter(|n| location_name(n)) else {
+            return self.error(path, span, "a location's name is `@`, then a letter or underscore, then letters, digits, underscores or periods");
+        };
+        let mut joined = String::new();
+        for tok in location {
+            match tok.kind {
+                Kind::Word => joined.push_str(word(text, *tok)),
+                Kind::Punct(b @ (b'=' | b',')) => joined.push(char::from(b)),
+                _ => return self.error(path, span, "locationDef takes a location and a name, as in `locationDef wght=200,wdth=80 @light;`"),
+            }
+        }
+        if let Err(why) = parse_location(&joined, &HashMap::new()) {
+            return self.error(path, span, why);
+        }
+        if self.locations.len() >= MAX_LOCATION_NAMES {
+            return self.error(path, span, format!("the code names more than {MAX_LOCATION_NAMES} locations"));
+        }
+        if self.locations.insert(name.to_string(), joined).is_some() {
+            self.error(path, span, format!("the location `@{name}` is named twice"));
         }
     }
 
@@ -563,7 +861,8 @@ impl Lifter<'_> {
             let number = match device_table(file.text, device) {
                 Ok(None) => value,
                 Ok(Some(device)) => {
-                    let Some(placeholder) = self.placeholder() else {
+                    let placeholder = if self.out.carets.len() < MAX_DEVICE_CARETS { self.placeholder() } else { None };
+                    let Some(placeholder) = placeholder else {
                         return self.error(file.path, span, format!("the code has more than {MAX_DEVICE_CARETS} ligature carets with device tables"));
                     };
                     self.out.carets.insert(placeholder, DeviceCaret { position: value, device });
@@ -581,11 +880,9 @@ impl Lifter<'_> {
         file.edits.append(&mut edits);
     }
 
-    /// A position the code does not use, to stand for a caret with a device table.
+    /// A position the code does not use, to stand for a caret with a device table or a
+    /// variable value.
     fn placeholder(&mut self) -> Option<i16> {
-        if self.out.carets.len() >= MAX_DEVICE_CARETS {
-            return None;
-        }
         let files = self.files;
         let (used, next) = self.placeholders.get_or_insert_with(|| (files.values().flat_map(|t| negative_numbers(t)).collect(), i16::MIN));
         while used.contains(&*next) {
@@ -627,6 +924,100 @@ impl Lifter<'_> {
             "`except` is the form feature files had before version 1.2: write its sequences as `ignore sub …;` before the rule, and mark the rule's glyphs with `'`",
         );
     }
+}
+
+const SCALAR_FORM: &str = "a variable value is written `(default axis=coordinate:value …)`, as in `(40 wght=900:60)`";
+
+/// The variable value of the tokens inside its parentheses. `names` are the `locationDef`
+/// locations.
+fn parse_scalar(text: &str, tokens: &[Tok], names: &HashMap<String, String>) -> Result<Scalar, String> {
+    let mut joined = String::new();
+    let mut after_word = false;
+    for tok in tokens {
+        match tok.kind {
+            Kind::Word => {
+                if after_word {
+                    joined.push(' ');
+                }
+                joined.push_str(word(text, *tok));
+                after_word = true;
+            }
+            Kind::Punct(b @ (b'=' | b',')) => {
+                joined.push(char::from(b));
+                after_word = false;
+            }
+            _ => return Err(SCALAR_FORM.into()),
+        }
+    }
+    let joined = joined.replace(" :", ":").replace(": ", ":");
+    let mut scalar = Scalar::default();
+    for item in joined.split(' ').filter(|s| !s.is_empty()) {
+        if scalar.values.len() >= MAX_SCALAR_LOCATIONS {
+            return Err(format!("a variable value may list at most {MAX_SCALAR_LOCATIONS} locations"));
+        }
+        let (location, value) = match item.rsplit_once(':') {
+            Some((location, value)) => (Some(location), value),
+            None => (None, item),
+        };
+        let value = value.parse::<i64>().map_err(|_| SCALAR_FORM.to_string())?;
+        let value = i16::try_from(value).map_err(|_| format!("the value {value} is outside -32768 to 32767"))?;
+        let coordinates = match location {
+            Some(location) => parse_location(location, names)?,
+            None if scalar.values.iter().any(|(l, _)| l.is_empty()) => return Err("a variable value gives its default value twice".into()),
+            None => Vec::new(),
+        };
+        scalar.values.push((coordinates, value));
+    }
+    if scalar.values.is_empty() {
+        return Err(SCALAR_FORM.into());
+    }
+    Ok(scalar)
+}
+
+/// `wght=200,wdth=80d` or `@name`, as coordinates.
+fn parse_location(text: &str, names: &HashMap<String, String>) -> Result<Coordinates, String> {
+    const FORM: &str = "a location is written `axis=coordinate`, separated by commas, as in `wght=200,wdth=80`; a coordinate may end in `u` (user), `d` (design) or `n` (normalised)";
+    let text = match text.strip_prefix('@') {
+        Some(name) => {
+            names.get(name).map(String::as_str).ok_or_else(|| format!("no location is named `@{name}`; name it with `locationDef` first"))?
+        }
+        None => text,
+    };
+    let mut out: Coordinates = Vec::new();
+    for item in text.split(',') {
+        let (tag, coordinate) = item.split_once('=').ok_or(FORM)?;
+        let (number, unit) = match coordinate.as_bytes().last() {
+            Some(b'n') => (coordinate.strip_suffix('n'), Unit::Normalized),
+            Some(b'd') => (coordinate.strip_suffix('d'), Unit::Design),
+            Some(b'u') => (coordinate.strip_suffix('u'), Unit::User),
+            _ => (Some(coordinate), Unit::User),
+        };
+        let value = number.and_then(|n| n.parse::<f64>().ok()).filter(|v| v.is_finite()).ok_or(FORM)?;
+        let tag = axis_tag(tag).ok_or_else(|| format!("`{tag}` is not an axis tag"))?;
+        if out.iter().any(|(t, _, _)| *t == tag) {
+            return Err(format!("the location gives the axis `{tag}` twice"));
+        }
+        out.push((tag, value, unit));
+    }
+    Ok(out)
+}
+
+/// An axis tag of one to four characters, padded with spaces.
+fn axis_tag(text: &str) -> Option<Tag> {
+    if text.is_empty() || text.len() > 4 || !text.is_ascii() {
+        return None;
+    }
+    let mut bytes = [b' '; 4];
+    for (to, from) in bytes.iter_mut().zip(text.bytes()) {
+        *to = from;
+    }
+    Tag::new_checked(&bytes).ok()
+}
+
+/// `@` taken off: a letter or underscore, then letters, digits, underscores or periods.
+fn location_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.'))
 }
 
 /// The tokens outside brackets.
