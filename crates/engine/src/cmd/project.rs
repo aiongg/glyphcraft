@@ -108,6 +108,15 @@ pub fn specs() -> Vec<CommandSpec> {
             edit_instance
         ),
         cmd!(
+            "project.editRow",
+            "Edit Project Row",
+            [],
+            None,
+            "{project?: id|path|title, instances: [id|name|index], row: {kind: 'field'|'param', key: string, occurrence?: integer}, edit: {kind: 'value'|'enabled'|'remove'|'addLanguage'|'removeLanguage'|'changeLanguage', value?, language?, to?, entry?}, dryRun?: bool} one edit of a General field or custom parameter row of the selected project instances, as font.info.editRow makes it on a font's exports (the same edit kinds and value rules) → {project, changed: bool, steps: [{command, params}], warnings: [text]}",
+            has_project,
+            edit_row
+        ),
+        cmd!(
             "project.setExportDestination",
             "Export Destination",
             [],
@@ -532,6 +541,39 @@ fn edit_instance(s: &mut Session, v: &Value) -> Result<Value> {
     s.update_project(i, data, None)?;
     let mut out = Map::new();
     out.insert("changed".into(), json!(changed));
+    out.insert("warnings".into(), json!(warnings));
+    with_project(s, i, out)
+}
+
+fn edit_row(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("project.editRow", v)?;
+    let i = project_index(s, &p)?;
+    let doc = s.project_at(i)?;
+    let ks = picked(&p, doc, "instances")?;
+    if ks.is_empty() {
+        return Err(p.bad("`instances` names no instance"));
+    }
+    let steps = super::info_edit_row::steps(&p, &carrier(doc), glyphcraft_fontinfo::Scope::Instance, &ks)?;
+    let listed = super::info_edit_row::listed(&steps);
+    let mut out = Map::new();
+    out.insert("steps".into(), json!(listed));
+    if p.bool_or("dryRun", false)? {
+        out.insert("changed".into(), json!(false));
+        out.insert("warnings".into(), json!([]));
+        return with_project(s, i, out);
+    }
+    let (instances, outputs) = on_carrier("project.editRow", doc, |t| {
+        let mut outputs = Vec::with_capacity(steps.len());
+        for (id, params) in &steps {
+            outputs.push(t.execute(id, params)?);
+        }
+        Ok(Value::Array(outputs))
+    })?;
+    let warnings = super::info_edit_row::warnings_of(outputs.as_array().map_or(&[][..], Vec::as_slice));
+    let mut data = ProjectData::clone(&doc.data);
+    data.instances = instances;
+    s.update_project(i, data, None)?;
+    out.insert("changed".into(), json!(!steps.is_empty()));
     out.insert("warnings".into(), json!(warnings));
     with_project(s, i, out)
 }
