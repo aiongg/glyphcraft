@@ -2268,7 +2268,7 @@ fn svg_leaf(paint: &ColorPaint) -> Option<Leaf> {
             };
             linear(*p0, end, stops(line)?)
         }
-        ColorPaint::Radial { c0, r0, c1, r1, line } => {
+        ColorPaint::Radial { c0, r0, c1, r1, line, .. } => {
             let ok = finite_point(*c0) && finite_point(*c1) && r0.is_finite() && r1.is_finite();
             ok.then(|| stops(line)).flatten().map(|stops| Leaf::Radial { c0: *c0, r0: r0.abs(), c1: *c1, r1: r1.abs(), stops })
         }

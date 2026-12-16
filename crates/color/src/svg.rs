@@ -505,8 +505,8 @@ impl<'a> Writer<'a> {
                 let id = self.linear(*p0, *p1, *p2, line)?;
                 let _ = write!(out, r#" {attr}="url(#{id})""#);
             }
-            Paint::Radial { c0, r0, c1, r1, line } => {
-                let id = self.radial(*c0, *r0, *c1, *r1, line)?;
+            Paint::Radial { c0, r0, c1, r1, transform, line } => {
+                let id = self.radial(*c0, *r0, *c1, *r1, *transform, line)?;
                 let _ = write!(out, r#" {attr}="url(#{id})""#);
             }
             Paint::Sweep { line, .. } => {
@@ -586,7 +586,7 @@ impl<'a> Writer<'a> {
         Ok(id)
     }
 
-    fn radial(&mut self, c0: Point, r0: f64, c1: Point, r1: f64, line: &ColorLine) -> Result<String, ColorError> {
+    fn radial(&mut self, c0: Point, r0: f64, c1: Point, r1: f64, transform: Option<Affine>, line: &ColorLine) -> Result<String, ColorError> {
         let (fx, fy) = self.point(c0)?;
         let (cx, cy) = self.point(c1)?;
         let r = coordinate(r1.max(0.0)).map_err(|m| self.bad(m))?;
@@ -594,9 +594,13 @@ impl<'a> Writer<'a> {
         let stops = self.stops(line)?;
         let id = self.new_id("radial");
         let focal_radius = if r0 > 0.0 { format!(r#" fr="{fr}""#) } else { String::new() };
+        let ellipse = match transform {
+            Some(t) => format!(r#" gradientTransform="{}""#, matrix(t)?),
+            None => String::new(),
+        };
         let _ = write!(
             self.defs,
-            r#"<radialGradient id="{id}" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{r}" fx="{fx}" fy="{fy}"{focal_radius}{}>{stops}</radialGradient>"#,
+            r#"<radialGradient id="{id}" gradientUnits="userSpaceOnUse" cx="{cx}" cy="{cy}" r="{r}" fx="{fx}" fy="{fy}"{focal_radius}{ellipse}{}>{stops}</radialGradient>"#,
             spread(line.extend)
         );
         Ok(id)
@@ -745,7 +749,7 @@ mod tests {
             glyph(shape(2, Some(stroke(0.0))), Paint::Solid(ColorRef::Foreground { alpha: 1.0 })),
             // A stroke on one side arrives expanded and is filled.
             glyph(shape(3, Some(stroke(1.0))), Paint::Solid(ColorRef::Rgba([1.0, 0.0, 0.0, 1.0]))),
-            glyph(shape(4, None), Paint::Radial { c0: Point::new(50.0, 50.0), r0: 0.0, c1: Point::new(50.0, 50.0), r1: 70.5, line }),
+            glyph(shape(4, None), Paint::Radial { c0: Point::new(50.0, 50.0), r0: 0.0, c1: Point::new(50.0, 50.0), r1: 70.5, transform: None, line }),
         ]);
         let doc = document(&paint, &outlines, 7, &PALETTE).unwrap();
         assert!(doc.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg""#), "{doc}");

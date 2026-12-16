@@ -263,9 +263,10 @@ impl PaintWriter<'_, '_> {
             Paint::Linear { p0, p1, p2, line } => {
                 WPaint::linear_gradient(self.line(line)?, fword(p0.x), fword(p0.y), fword(p1.x), fword(p1.y), fword(p2.x), fword(p2.y))
             }
-            Paint::Radial { c0, r0, c1, r1, line } => {
-                WPaint::radial_gradient(self.line(line)?, fword(c0.x), fword(c0.y), ufword(*r0), fword(c1.x), fword(c1.y), ufword(*r1))
-            }
+            Paint::Radial { c0, r0, c1, r1, transform, line } => through(
+                WPaint::radial_gradient(self.line(line)?, fword(c0.x), fword(c0.y), ufword(*r0), fword(c1.x), fword(c1.y), ufword(*r1)),
+                *transform,
+            ),
             Paint::Sweep { center, start, end, line } => {
                 let (start, end) = sweep_angles(*start, *end);
                 WPaint::sweep_gradient(self.line(line)?, fword(center.x), fword(center.y), start, end)
@@ -318,7 +319,8 @@ impl PaintWriter<'_, '_> {
                     WPaint::var_linear_gradient(var_line(line, stops)?, x0, y0, x1, y1, x2, y2, base)
                 }
             }
-            Paint::Radial { c0, r0, c1, r1, line } => {
+            // A transform that differs between the masters is written as the default master's.
+            Paint::Radial { c0, r0, c1, r1, transform, line } => {
                 let lines = Self::lines(others);
                 let (stops, stops_vary) = self.var_stops(line, &lines)?;
                 let own = |p: &Paint| match p {
@@ -334,11 +336,12 @@ impl PaintWriter<'_, '_> {
                 };
                 let base = self.var_base(&fields(own, paint, others))?;
                 let (x0, y0, x1, y1) = (fword(c0.x), fword(c0.y), fword(c1.x), fword(c1.y));
-                if base == NO_VARIATION && !stops_vary {
+                let radial = if base == NO_VARIATION && !stops_vary {
                     WPaint::radial_gradient(static_line(line, &stops)?, x0, y0, ufword(*r0), x1, y1, ufword(*r1))
                 } else {
                     WPaint::var_radial_gradient(var_line(line, stops)?, x0, y0, ufword(*r0), x1, y1, ufword(*r1), base)
-                }
+                };
+                through(radial, *transform)
             }
             Paint::Sweep { center, start, end, line } => {
                 let lines = Self::lines(others);
@@ -491,6 +494,18 @@ fn fword(v: f64) -> FWord {
 /// A 16.16 value; 0 when it is not a number.
 fn fixed(v: f64) -> Fixed {
     Fixed::from_f64(if v.is_finite() { v.clamp(-32_768.0, 32_767.999_984_741_2) } else { 0.0 })
+}
+
+/// `paint` drawn through `transform` as a `PaintTransform`: the squash and turn of a radial
+/// gradient's ellipse (`compile.colrGradientGeometry`).
+fn through(paint: WPaint, transform: Option<Affine>) -> WPaint {
+    match transform {
+        Some(t) => {
+            let [xx, yx, xy, yy, dx, dy] = t.as_coeffs();
+            WPaint::transform(paint, Affine2x3::new(fixed(xx), fixed(yx), fixed(xy), fixed(yy), fixed(dx), fixed(dy)))
+        }
+        None => paint,
+    }
 }
 
 /// A radius in font units, rounded and kept within 16 bits.
