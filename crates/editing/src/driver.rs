@@ -34,7 +34,7 @@ use glyphcraft_tools::{
 use serde_json::{Value, json};
 
 use crate::lock::{LOCKED, without_outline_edits};
-use crate::marks::{ImageSizes, hoi_marks, ps_marks, scene_image};
+use crate::marks::{ImageSizes, compat_ends, hoi_marks, ps_marks, scene_image, tt_badges};
 use crate::options::Options;
 use crate::selection::{KeptSelection, retain_valid, selection_targets};
 use crate::smart::SmartCache;
@@ -81,6 +81,8 @@ pub struct Report {
     pub hoi_picks: Vec<glyphcraft_tools::hoi::Knob>,
     /// The edited side's placed image is selected, and nothing else is.
     pub image_selected: bool,
+    /// The TrueType instructions the Instructor has selected, by index in the edited layer's list.
+    pub instructions: Vec<usize>,
     /// The camera the tools measured with, and the canvas size in screen points when the caller gave one.
     pub view: View,
     pub size: Option<(f64, f64)>,
@@ -104,6 +106,7 @@ impl Report {
             "options": self.options.to_json(),
             "hoiPicks": serde_json::to_value(&self.hoi_picks).unwrap_or(Value::Null),
             "imageSelected": self.image_selected,
+            "instructions": self.instructions,
             "view": {
                 "scale": self.view.scale(),
                 "origin": [self.view.origin.x, self.view.origin.y],
@@ -240,6 +243,7 @@ impl ToolSession {
             options: self.options.clone(),
             hoi_picks: self.toolbox.hoi_picks().to_vec(),
             image_selected: self.handles.image_selected() && self.kept.selection.is_empty(),
+            instructions: self.handles.instructions().to_vec(),
             view: self.view,
             size: self.size,
             status: self.status.take(),
@@ -280,9 +284,11 @@ impl ToolSession {
         let before = self.seen();
         let mut errors = Vec::new();
         for ev in events {
+            let open = session.interaction().is_some();
             let out = self.run_tool(session, |toolbox, handles, cx| {
                 handles.sync(cx);
-                match handles.pointer(cx, toolbox.active_id(), ev) {
+                let busy = toolbox.busy() || open;
+                match handles.pointer(cx, toolbox.active_id(), ev, busy) {
                     Some(out) if out.handled => out,
                     // A stale handle drag was cancelled; the press goes on to the tool.
                     Some(mut out) => {
@@ -314,7 +320,7 @@ impl ToolSession {
             if handles.busy() && ev.pressed && ev.key == Key::Escape {
                 return handles.cancel();
             }
-            handles.key(cx, &ev, toolbox.busy()).unwrap_or_else(|| toolbox.key(cx, &ev))
+            handles.key(cx, toolbox.active_id(), &ev, toolbox.busy()).unwrap_or_else(|| toolbox.key(cx, &ev))
         })?;
         let handled = out.handled;
         let errors = self.apply(session, out);
@@ -415,6 +421,7 @@ impl ToolSession {
     /// Runs `f` with the toolbox and the context of the edited glyph.
     fn run_tool(&mut self, session: &mut Session, f: impl FnOnce(&mut Toolbox, &mut Handles, &Context<'_>) -> Output) -> Result<Output, String> {
         let marks = ps_marks(session, &self.edit, self.options.show_hints, HintLayout::default());
+        let badges = if self.toolbox.base_id() == "trueTypeInstructor" { tt_badges(session, &self.edit) } else { Vec::new() };
         let font = session.font().map_err(|e| e.to_string())?;
         let data = session.glyph_data().ok();
         let mut scene = scene(font, data.as_deref(), &self.edit, self.scene_options).ok_or("no glyph is being edited")?;
@@ -426,6 +433,10 @@ impl ToolSession {
             scene.hoi = hoi_marks(font, &self.edit, self.options.hoi_axis.as_deref());
         }
         scene.image = scene_image(session, &self.edit, !self.options.hide_image, &mut self.image_sizes);
+        if self.options.master_compatibility {
+            scene.compat_ends = compat_ends(font, &self.edit);
+        }
+        scene.tt_badges = badges;
         let settings = self.settings(session, font);
         let cx = Context { scene: &scene, view: self.view, selection: &self.kept.selection, settings };
         Ok(f(&mut self.toolbox, &mut self.handles, &cx))

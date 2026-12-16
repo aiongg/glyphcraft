@@ -5,7 +5,7 @@ use glyphcraft_model::{Gradient, GradientKind, Image, Layer, Path, Shape, Transf
 use serde_json::json;
 
 use crate::event::PointerKind::{Down, Drag, Up};
-use crate::handles::{Handles, SceneImage};
+use crate::handles::{CompatEnd, Handles, SceneImage, TtBadge};
 use crate::image::ImageGeom;
 use crate::*;
 
@@ -29,6 +29,8 @@ fn layer() -> Layer {
 struct Shell {
     layer: Layer,
     image: Option<SceneImage>,
+    compat_ends: Vec<CompatEnd>,
+    tt_badges: Vec<TtBadge>,
     selection: Selection,
     settings: ToolSettings,
     handles: Handles,
@@ -42,6 +44,8 @@ impl Shell {
         Self {
             layer: layer(),
             image: Some(SceneImage { geom, shown: true }),
+            compat_ends: Vec::new(),
+            tt_badges: Vec::new(),
             selection: Selection::new(),
             settings: ToolSettings::default(),
             handles: Handles::default(),
@@ -52,12 +56,14 @@ impl Shell {
     fn with<R>(&mut self, f: impl FnOnce(&mut Handles, &Context<'_>) -> R) -> R {
         let mut scene = Scene::new("A", "m01", &self.layer);
         scene.image = self.image.clone();
+        scene.compat_ends = self.compat_ends.clone();
+        scene.tt_badges = self.tt_badges.clone();
         let cx = Context { scene: &scene, view: View::default(), selection: &self.selection, settings: self.settings };
         f(&mut self.handles, &cx)
     }
 
     fn pointer(&mut self, tool: &str, kind: PointerKind, x: f64, y: f64, mods: Modifiers) -> Option<Output> {
-        let out = self.with(|h, cx| h.pointer(cx, tool, &PointerEvent::new(kind, x, y, mods)));
+        let out = self.with(|h, cx| h.pointer(cx, tool, &PointerEvent::new(kind, x, y, mods), false));
         for a in out.iter().flat_map(|o| o.actions.iter()) {
             if let Action::Select { selection } = a {
                 self.selection = selection.clone();
@@ -149,7 +155,7 @@ fn a_gradient_knob_drags_before_the_node_under_it() {
 #[test]
 fn arrows_and_delete_act_on_the_selected_image() {
     let mut shell = Shell::new((300.0, 0.0));
-    let key = |shell: &mut Shell, key: Key, mods: Modifiers| shell.with(|h, cx| h.key(cx, &KeyEvent::press(key, mods), false));
+    let key = |shell: &mut Shell, key: Key, mods: Modifiers| shell.with(|h, cx| h.key(cx, "select", &KeyEvent::press(key, mods), false));
     assert!(key(&mut shell, Key::Left, NONE).is_none(), "nothing selected");
     shell.pointer("select", Down, 350.0, 50.0, NONE);
     shell.pointer("select", Up, 350.0, 50.0, NONE);
@@ -162,4 +168,87 @@ fn arrows_and_delete_act_on_the_selected_image() {
     assert_eq!(invocation.id, "edit.delete");
     assert_eq!(invocation.params["image"], true);
     assert!(key(&mut shell, Key::Char('x'), NONE).is_none());
+}
+
+fn runs_of(shell: &Shell) -> Vec<&Invocation> {
+    shell
+        .actions
+        .iter()
+        .filter_map(|a| match a {
+            Action::Run { invocation } => Some(invocation),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Line ends of the shapes 0, 1 and 2 of layer `m02`, placed second in the view.
+fn compat_ends() -> Vec<CompatEnd> {
+    [(500.0, 0), (520.0, 1), (800.0, 2)]
+        .into_iter()
+        .map(|(x, shape)| CompatEnd { at: Point::new(x, 0.0), placed: 1, layer: "m02".into(), shape })
+        .collect()
+}
+
+#[test]
+fn a_line_end_dropped_on_another_swaps_the_two_shapes_and_beyond_reach_does_nothing() {
+    let mut shell = Shell::new((1000.0, 0.0));
+    shell.compat_ends = compat_ends();
+    shell.drag("select", (500.0, 0.0), (521.0, 0.0), NONE);
+    let runs = runs_of(&shell);
+    assert_eq!(runs.len(), 1, "{:?}", shell.actions);
+    assert_eq!(runs[0].id, "glyph.swapShapes");
+    assert_eq!(runs[0].params, json!({"glyph": "A", "layer": "m02", "a": 0, "b": 1}));
+
+    let mut shell = Shell::new((1000.0, 0.0));
+    shell.compat_ends = compat_ends();
+    shell.drag("select", (500.0, 0.0), (600.0, 0.0), NONE);
+    assert!(runs_of(&shell).is_empty(), "no end within three radii: {:?}", shell.actions);
+    // Escape ends a drag without a swap.
+    shell.pointer("select", Down, 500.0, 0.0, NONE);
+    shell.pointer("select", Drag, 521.0, 0.0, NONE);
+    let out = shell.with(|h, cx| h.key(cx, "select", &KeyEvent::press(Key::Escape, NONE), false));
+    assert!(out.is_some_and(|o| o.handled));
+    assert!(shell.pointer("select", Up, 521.0, 0.0, NONE).is_none(), "the drag is over");
+    assert!(runs_of(&shell).is_empty());
+    // A busy tool or another tool gets the press.
+    let busy = shell.with(|h, cx| h.pointer(cx, "select", &PointerEvent::new(Down, 500.0, 0.0, NONE), true));
+    assert!(busy.is_none());
+    assert!(shell.pointer("draw", Down, 500.0, 0.0, NONE).is_none());
+}
+
+#[test]
+fn an_instructor_badge_selects_on_a_click_moves_on_a_drop_and_delete_removes_it() {
+    let mut shell = Shell::new((300.0, 0.0));
+    // A vertical instruction's badge stands 16 points left of its point (100, 0).
+    shell.tt_badges =
+        vec![TtBadge { index: 0, anchor: Point::new(100.0, 0.0), horizontal: false, offset: true, slot: 0, target_node: Some((0, 99)) }];
+    let tool = "trueTypeInstructor";
+    shell.pointer(tool, Down, 84.0, 0.0, NONE);
+    shell.pointer(tool, Up, 84.0, 0.0, NONE);
+    assert_eq!(shell.handles.instructions(), &[0]);
+    shell.pointer(tool, Down, 84.0, 0.0, Modifiers::SHIFT);
+    shell.pointer(tool, Up, 84.0, 0.0, Modifiers::SHIFT);
+    assert!(shell.handles.instructions().is_empty(), "Shift toggles");
+
+    shell.drag(tool, (84.0, 0.0), (0.0, 0.0), NONE);
+    let runs = runs_of(&shell);
+    assert_eq!(runs.len(), 1, "{:?}", shell.actions);
+    assert_eq!(runs[0].id, "hint.tt.moveInstruction");
+    assert_eq!(runs[0].params["instruction"], 0);
+    assert_eq!(runs[0].params["point"][0], 0, "the square is path 0");
+    assert!(runs[0].params["point"][1].is_u64());
+    // Dropped on no node: nothing.
+    shell.drag(tool, (84.0, 0.0), (50.0, 50.0), NONE);
+    assert_eq!(runs_of(&shell).len(), 1);
+
+    shell.pointer(tool, Down, 84.0, 0.0, NONE);
+    shell.pointer(tool, Up, 84.0, 0.0, NONE);
+    let out = shell.with(|h, cx| h.key(cx, tool, &KeyEvent::press(Key::Delete, NONE), false)).unwrap();
+    let Some(Action::Run { invocation }) = out.actions.first() else { panic!("{out:?}") };
+    assert_eq!(invocation.id, "hint.tt.deleteInstructions");
+    assert_eq!(invocation.params["instructions"], json!([0]));
+    assert!(shell.handles.instructions().is_empty());
+    // The other direction's badges are not hit.
+    shell.settings.tt_direction = crate::tt_instructor::TtDirection::Horizontal;
+    assert!(shell.pointer(tool, Down, 84.0, 0.0, NONE).is_none());
 }

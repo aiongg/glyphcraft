@@ -8,7 +8,7 @@ use glyphcraft_engine::interp::hoi::{Span, auto_center, handles, neighbour_layer
 use glyphcraft_engine::interp::{Designspace, GlyphSources};
 use glyphcraft_engine::model::{Font, Glyph, HoiCurve, HoiDirection, Layer, LayerSide, Path, Shape};
 use glyphcraft_geom::Point;
-use glyphcraft_tools::handles::SceneImage;
+use glyphcraft_tools::handles::{CompatEnd, SceneImage, TtBadge};
 use glyphcraft_tools::hint_drag::{HintLayout, HintMark, HintMarks};
 use glyphcraft_tools::hoi::{HoiMarks, Kind, MAX_NODES, Span as Mark, Toward};
 use glyphcraft_tools::image::ImageGeom;
@@ -51,6 +51,65 @@ pub fn scene_image(session: &Session, edit: &EditTarget, show_image: bool, sizes
     let empty = !shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Component(_)));
     let size = sizes.get(session, image.path.as_deref());
     Some(SceneImage { geom: ImageGeom::new(image, size), shown: show_image || empty })
+}
+
+/// Most badges stacked on one spot that are placed apart; deeper ones share the last place.
+const MAX_BADGE_SLOT: usize = 64;
+
+/// The draggable line ends of the Master Compatibility view of the edited glyph: the start nodes and component centres
+/// on the layers beside the edited one, as `interpolation.compatibilityView` places them. None on the background.
+pub fn compat_ends(font: &Font, edit: &EditTarget) -> Vec<CompatEnd> {
+    use glyphcraft_engine::interp::compat_view::{LinkKind, view};
+    let Some(target) = resolve(font, edit).filter(|t| t.side == LayerSide::Foreground) else { return Vec::new() };
+    let Some(glyph) = font.glyph(&target.glyph) else { return Vec::new() };
+    let Some(layer) = glyph.layers.iter().find(|l| l.id == target.layer) else { return Vec::new() };
+    let placed = view(font, glyph, layer, &std::collections::BTreeSet::new());
+    let lines = placed.links.iter().filter(|l| matches!(l.kind, LinkKind::Start | LinkKind::Centre));
+    lines
+        .flat_map(|l| l.ends.iter())
+        .filter_map(|end| {
+            let shape = end.shape?;
+            let beside = placed.layers.get(end.placed).filter(|l| !l.current && !l.layer.is_empty())?;
+            Some(CompatEnd { at: end.at, placed: end.placed, layer: beside.layer.clone(), shape })
+        })
+        .collect()
+}
+
+/// The badges of the edited layer's TrueType instructions as `hint.displayItems` places them. None on the background
+/// or when the list cannot be read.
+pub fn tt_badges(session: &mut Session, edit: &EditTarget) -> Vec<TtBadge> {
+    let Ok(font) = session.font() else { return Vec::new() };
+    let Some(target) = resolve(font, edit).filter(|t| t.side == LayerSide::Foreground) else { return Vec::new() };
+    let Ok(items) = session.query("hint.displayItems", &json!({"glyph": target.glyph, "layer": target.layer, "kind": "tt"})) else {
+        return Vec::new();
+    };
+    let point = |v: Option<&Value>| match v.and_then(Value::as_array).map(Vec::as_slice) {
+        Some([x, y]) => Some(Point::new(x.as_f64()?, y.as_f64()?)).filter(|p| p.x.is_finite() && p.y.is_finite()),
+        _ => None,
+    };
+    let index_pair = |v: Option<&Value>| match v.and_then(Value::as_array).map(Vec::as_slice) {
+        Some([a, b]) => Some((usize::try_from(a.as_u64()?).ok()?, usize::try_from(b.as_u64()?).ok()?)),
+        _ => None,
+    };
+    let list = items.get("instructions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    list.iter()
+        .filter_map(|ins| {
+            let index = usize::try_from(ins.get("index")?.as_u64()?).ok()?;
+            let badge = ins.get("badge")?;
+            let anchor = point(badge.get("at"))?;
+            let slot = badge.get("slot").and_then(Value::as_u64).and_then(|s| usize::try_from(s).ok()).unwrap_or(0).min(MAX_BADGE_SLOT);
+            let kind = ins.get("type").and_then(Value::as_str).unwrap_or_default();
+            let referenced = ins.get("references").and_then(Value::as_array).is_some_and(|r| !r.is_empty());
+            Some(TtBadge {
+                index,
+                anchor,
+                horizontal: ins.get("direction").and_then(Value::as_str) == Some("horizontal"),
+                offset: !(matches!(kind, "stem" | "tripleStem" | "shift") && referenced),
+                slot,
+                target_node: index_pair(ins.get("targetNode")),
+            })
+        })
+        .collect()
 }
 
 /// Most image files whose pixel size [`ImageSizes`] keeps.

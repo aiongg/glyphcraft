@@ -1,7 +1,8 @@
-//! Handles the pointer reaches before the active tool: the edited side's placed image and the gradient knobs of
-//! selected full-colour paths. The window's canvas and the headless driver both hand events here first and give the
-//! toolbox only what [`Handles`] does not take. Rows `image.directManipulation`, `image.lockedNotSelectable` and
-//! `color.fullColor.gradientCanvasKnobs`.
+//! Handles the pointer reaches before the active tool: the line ends of the Master Compatibility view, the edited
+//! side's placed image, the gradient knobs of selected full-colour paths and the TrueType Instructor's badges. The
+//! window's canvas and the headless driver both hand events here first and give the toolbox only what [`Handles`] does
+//! not take. Rows `image.directManipulation`, `image.lockedNotSelectable`, `color.fullColor.gradientCanvasKnobs`,
+//! `masterCompatibility.*` and `hinting.tt.instructions.*`.
 //!
 //! | Gesture | Result |
 //! |---|---|
@@ -11,6 +12,10 @@
 //! | Rotate or Scale tool drag with the image selected and nothing else | turns or scales the image |
 //! | arrow keys with the image selected | `selection.move` with `image: true` by the font's increments (plain, `Shift`, `Cmd`) |
 //! | `Delete` or `Backspace` with the image selected | `edit.delete` with `image: true` |
+//! | Select tool drag of a compatibility line end (a layer beside the edited one) onto another shape's end of that layer, within 3 end radii | `glyph.swapShapes` of the two shapes there; `Escape` ends the drag |
+//! | Instructor click on a badge of the current direction | selects its instruction (`Shift`: toggles) |
+//! | Instructor badge dropped on a node or handle | `hint.tt.moveInstruction` to that point; on its own point nothing |
+//! | `Delete` or `Backspace` with instructions selected (Instructor) | `hint.tt.deleteInstructions`; then none is selected |
 //!
 //! A locked image, or one that is not shown, takes nothing. Every drag starts after the drag threshold and ends as one
 //! undo step; the geometry is [`crate::image`]'s.
@@ -25,6 +30,8 @@ use crate::image::{DragKind, ImageDrag, ImageGeom};
 use crate::output::{Action, Invocation, Output};
 use crate::selection::Selection;
 use crate::tool::Context;
+use crate::tt_instructor::TtDirection;
+use crate::view::View;
 
 /// The undo label of a gradient knob drag.
 pub const GRADIENT_LABEL: &str = "Set Gradient Position";
@@ -32,6 +39,57 @@ pub const GRADIENT_LABEL: &str = "Set Gradient Position";
 pub const GRADIENT_COMMAND: &str = "attributes.setGradientPosition";
 /// A gradient knob's radius in screen points: a press this near takes it even when the hit tolerance is smaller.
 pub const KNOB_RADIUS: f64 = 5.0;
+/// A compatibility line end's radius in screen points.
+pub const COMPAT_END_RADIUS: f64 = 3.5;
+/// A dragged line end swaps with an end this many end radii away.
+const COMPAT_DROP_RADII: f64 = 3.0;
+/// The Instructor's badges, in screen points: radius, distance from the point for a badge beside it, and the gap
+/// between stacked badges.
+pub const TT_BADGE_RADIUS: f64 = 6.0;
+pub const TT_BADGE_OFFSET: f64 = 16.0;
+pub const TT_BADGE_GAP: f64 = 2.5;
+/// The TrueType Instructor's tool id.
+const INSTRUCTOR: &str = "trueTypeInstructor";
+
+/// The draggable end of a compatibility line: a path's start node or a component's centre on a layer beside the edited
+/// one, in the edited layer's font units.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompatEnd {
+    pub at: Point,
+    /// The layer, as an index into the view's layers: ends swap only with ends of the same layer.
+    pub placed: usize,
+    /// That layer's id, for `glyph.swapShapes`.
+    pub layer: String,
+    /// The shape's index in that layer's shapes.
+    pub shape: usize,
+}
+
+/// One TrueType instruction's badge, as `hint.displayItems` places it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TtBadge {
+    /// The instruction's index in the layer's list.
+    pub index: usize,
+    /// The point the badge is placed from, in font units.
+    pub anchor: Point,
+    /// A horizontal instruction's badge sits below its anchor, a vertical one's to the left.
+    pub horizontal: bool,
+    /// The badge stands [`TT_BADGE_OFFSET`] away from its anchor (every kind but a stem or shift with a reference).
+    pub offset: bool,
+    /// Its place in a stack of badges on one spot, from 0.
+    pub slot: usize,
+    /// The node the instruction moves, as `[path, node]`.
+    pub target_node: Option<(usize, usize)>,
+}
+
+impl TtBadge {
+    /// Where the badge is drawn, in screen points.
+    pub fn screen_at(&self, view: &View) -> Point {
+        let (sx, sy) = if self.horizontal { (0.0, 1.0) } else { (-1.0, 0.0) };
+        let away = if self.offset { TT_BADGE_OFFSET } else { 0.0 } + (TT_BADGE_RADIUS * 2.0 + TT_BADGE_GAP) * self.slot as f64;
+        let at = view.to_screen(self.anchor);
+        Point::new(at.x + sx * away, at.y + sy * away)
+    }
+}
 
 /// The edited side's placed image as the tools see it.
 #[derive(Clone, Debug, PartialEq)]
@@ -145,11 +203,35 @@ struct Pressed {
     began: bool,
 }
 
-/// Whether the image is selected and the handle drag in progress.
+/// A compatibility line end being dragged.
+#[derive(Clone, Debug, PartialEq)]
+struct EndPress {
+    end: CompatEnd,
+    /// The press on screen.
+    from: Point,
+    moved: bool,
+    /// The shape of the same layer whose end lies under the pointer.
+    onto: Option<usize>,
+}
+
+/// A press on an Instructor badge.
+#[derive(Clone, Debug, PartialEq)]
+struct BadgePress {
+    index: usize,
+    from: Point,
+    shift: bool,
+    moved: bool,
+}
+
+/// Whether the image is selected, which instructions are, and the handle drag in progress.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Handles {
     image_selected: bool,
     pressed: Option<Pressed>,
+    compat: Option<EndPress>,
+    badge: Option<BadgePress>,
+    /// The selected instructions of the edited layer.
+    instructions: Vec<usize>,
 }
 
 impl Handles {
@@ -158,16 +240,24 @@ impl Handles {
         self.image_selected
     }
 
-    /// A handle drag is in progress.
+    /// The selected instructions of the edited layer (the Instructor's selection), in the order they were picked.
+    pub fn instructions(&self) -> &[usize] {
+        &self.instructions
+    }
+
+    /// An image or gradient knob drag is in progress.
     pub fn busy(&self) -> bool {
         self.pressed.is_some()
     }
 
-    /// Forgets the image selection and the drag, without actions: another glyph, layer or side is edited, or the
-    /// interaction ended elsewhere.
+    /// Forgets the image and instruction selections and every drag, without actions: another glyph, layer or side is
+    /// edited.
     pub fn reset(&mut self) {
         self.image_selected = false;
         self.pressed = None;
+        self.compat = None;
+        self.badge = None;
+        self.instructions.clear();
     }
 
     /// Forgets the drag only: its interaction could not begin or ended elsewhere.
@@ -195,12 +285,22 @@ impl Handles {
     /// A pointer event with tool `tool` current. `None` when no handle takes it; the toolbox gets it then. A press
     /// while a drag is still open (its release was lost) cancels that drag first; when no handle takes the press, the
     /// output carries only that `Cancel`, is not `handled`, and the toolbox gets the press after it.
-    pub fn pointer(&mut self, cx: &Context<'_>, tool: &str, ev: &PointerEvent) -> Option<Output> {
+    ///
+    /// `busy` says the toolbox has a gesture running or an interaction is open: the compatibility line ends and the
+    /// badges take no press then.
+    pub fn pointer(&mut self, cx: &Context<'_>, tool: &str, ev: &PointerEvent, busy: bool) -> Option<Output> {
+        if let Some(out) = self.compat_pointer(cx, tool, ev, busy) {
+            return Some(out);
+        }
+        if let Some(out) = self.badge_pointer(cx, ev) {
+            return Some(out);
+        }
         match ev.kind {
             PointerKind::Down => {
                 let mut out = self.cancel();
                 out.handled = false;
-                if let Some(taken) = self.press_knob(cx, tool, ev).or_else(|| self.press_image(cx, tool, ev)) {
+                let taken = self.press_knob(cx, tool, ev).or_else(|| self.press_image(cx, tool, ev)).or_else(|| self.press_badge(cx, tool, ev, busy));
+                if let Some(taken) = taken {
                     out.extend(taken);
                 }
                 (out.handled || !out.actions.is_empty()).then_some(out)
@@ -213,7 +313,16 @@ impl Handles {
 
     /// A key for the selected image: arrows move it by the font's increments, `Delete` or `Backspace` removes it.
     /// `None` when no image is selected, a drag runs (here or in the toolbox, `tool_busy`), or the key is another.
-    pub fn key(&mut self, cx: &Context<'_>, ev: &KeyEvent, tool_busy: bool) -> Option<Output> {
+    ///
+    /// Before that, `Escape` ends a compatibility line end's drag, and with the Instructor (`tool`) `Delete` or
+    /// `Backspace` deletes the selected instructions.
+    pub fn key(&mut self, cx: &Context<'_>, tool: &str, ev: &KeyEvent, tool_busy: bool) -> Option<Output> {
+        if ev.pressed && ev.key == Key::Escape && self.compat.take().is_some() {
+            return Some(Output::handled());
+        }
+        if let Some(out) = self.delete_instructions(cx, tool, ev, tool_busy) {
+            return Some(out);
+        }
         if !ev.pressed || self.pressed.is_some() || tool_busy || !self.image_selected || !selectable(cx) {
             return None;
         }
@@ -342,6 +451,148 @@ impl Handles {
         }
         out
     }
+}
+
+impl Handles {
+    fn compat_pointer(&mut self, cx: &Context<'_>, tool: &str, ev: &PointerEvent, busy: bool) -> Option<Output> {
+        if self.compat.is_some() {
+            match ev.kind {
+                PointerKind::Up => {
+                    self.drag_end(cx, ev);
+                    let press = self.compat.take()?;
+                    let mut out = Output::handled();
+                    if let Some(onto) = press.onto.filter(|_| press.moved) {
+                        let swap = json!({"glyph": cx.scene.glyph, "layer": press.end.layer, "a": press.end.shape, "b": onto});
+                        out.push(Action::Run { invocation: Invocation::new("glyph.swapShapes", swap) });
+                    }
+                    return Some(out);
+                }
+                PointerKind::Down => self.compat = None,
+                PointerKind::Drag | PointerKind::Move | PointerKind::DoubleClick => {
+                    self.drag_end(cx, ev);
+                    return Some(Output::handled());
+                }
+            }
+        }
+        if ev.kind != PointerKind::Down || tool != "select" || busy {
+            return None;
+        }
+        let at = cx.view.to_screen(ev.pos);
+        let reach = COMPAT_END_RADIUS.max(cx.settings.hit_tolerance);
+        let end = nearest_end(&cx.scene.compat_ends, &cx.view, at, reach, None)?.clone();
+        self.compat = Some(EndPress { end, from: at, moved: false, onto: None });
+        Some(Output::handled())
+    }
+
+    /// Moves a dragged line end to the pointer and finds the end it would swap with.
+    fn drag_end(&mut self, cx: &Context<'_>, ev: &PointerEvent) {
+        let Some(press) = self.compat.as_mut() else { return };
+        if !(ev.pos.x.is_finite() && ev.pos.y.is_finite()) {
+            return;
+        }
+        let at = cx.view.to_screen(ev.pos);
+        press.moved |= (at - press.from).hypot() > cx.settings.drag_threshold;
+        let found = nearest_end(&cx.scene.compat_ends, &cx.view, at, COMPAT_END_RADIUS * COMPAT_DROP_RADII, Some(press.end.placed));
+        press.onto = found.map(|end| end.shape).filter(|shape| *shape != press.end.shape);
+    }
+
+    fn press_badge(&mut self, cx: &Context<'_>, tool: &str, ev: &PointerEvent, busy: bool) -> Option<Output> {
+        if tool != INSTRUCTOR || busy || cx.scene.side != LayerSide::Foreground {
+            return None;
+        }
+        let at = cx.view.to_screen(ev.pos);
+        let horizontal = cx.settings.tt_direction == TtDirection::Horizontal;
+        let reach = TT_BADGE_RADIUS + cx.settings.hit_tolerance * 0.5;
+        // The topmost badge of the current direction: the last drawn.
+        let badge = cx.scene.tt_badges.iter().rev().find(|b| b.horizontal == horizontal && (b.screen_at(&cx.view) - at).hypot() <= reach)?;
+        self.badge = Some(BadgePress { index: badge.index, from: at, shift: ev.mods.shift, moved: false });
+        Some(Output::handled())
+    }
+
+    /// The events after a press on a badge, until the release: a click selects the instruction, a drop on a node or
+    /// handle moves it there.
+    fn badge_pointer(&mut self, cx: &Context<'_>, ev: &PointerEvent) -> Option<Output> {
+        let press = self.badge.as_mut()?;
+        let at = cx.view.to_screen(ev.pos);
+        match ev.kind {
+            PointerKind::Drag | PointerKind::Move => {
+                press.moved |= (at - press.from).hypot() > cx.settings.drag_threshold;
+                Some(Output::handled())
+            }
+            PointerKind::DoubleClick => Some(Output::handled()),
+            PointerKind::Down => {
+                self.badge = None;
+                None
+            }
+            PointerKind::Up => {
+                let press = self.badge.take()?;
+                let mut out = Output::handled();
+                if !press.moved {
+                    if press.shift {
+                        if let Some(i) = self.instructions.iter().position(|&i| i == press.index) {
+                            self.instructions.remove(i);
+                        } else {
+                            self.instructions.push(press.index);
+                        }
+                    } else {
+                        self.instructions = vec![press.index];
+                    }
+                    return Some(out);
+                }
+                let Some(node) = drop_point(cx, at) else { return Some(out) };
+                let own = cx.scene.tt_badges.iter().find(|b| b.index == press.index).and_then(|b| b.target_node);
+                if own != Some(node) {
+                    let params = json!({"glyph": cx.scene.glyph, "layer": cx.scene.layer_id, "instruction": press.index, "point": [node.0, node.1]});
+                    out.push(Action::Run { invocation: Invocation::new("hint.tt.moveInstruction", params) });
+                }
+                Some(out)
+            }
+        }
+    }
+
+    fn delete_instructions(&mut self, cx: &Context<'_>, tool: &str, ev: &KeyEvent, tool_busy: bool) -> Option<Output> {
+        let m = ev.mods;
+        if !ev.pressed || !matches!(ev.key, Key::Delete | Key::Backspace) || m.shift || m.alt || m.cmd || m.ctrl || tool_busy {
+            return None;
+        }
+        if tool != INSTRUCTOR || cx.scene.side != LayerSide::Foreground {
+            return None;
+        }
+        let selected: Vec<usize> = self.instructions.iter().copied().filter(|&i| cx.scene.tt_badges.iter().any(|b| b.index == i)).collect();
+        if selected.is_empty() {
+            return None;
+        }
+        // The positions after a deleted instruction change, so none stays selected.
+        self.instructions.clear();
+        let params = json!({"glyph": cx.scene.glyph, "layer": cx.scene.layer_id, "instructions": selected});
+        Some(Output::with(Action::Run { invocation: Invocation::new("hint.tt.deleteInstructions", params) }))
+    }
+}
+
+/// The end nearest to `at` (screen points) within `reach`, on layer `only` when given.
+fn nearest_end<'e>(ends: &'e [CompatEnd], view: &View, at: Point, reach: f64, only: Option<usize>) -> Option<&'e CompatEnd> {
+    ends.iter()
+        .filter(|end| only.is_none_or(|placed| end.placed == placed))
+        .map(|end| ((view.to_screen(end.at) - at).hypot(), end))
+        .filter(|(d, _)| d.is_finite() && *d <= reach)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, end)| end)
+}
+
+/// The node or handle of the edited layer nearest to `at` (screen points) within the hit tolerance, as `[path, node]`
+/// with paths counted without the components.
+fn drop_point(cx: &Context<'_>, at: Point) -> Option<(usize, usize)> {
+    let paths = cx.scene.layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None });
+    let mut best: Option<(f64, (usize, usize))> = None;
+    for (p, path) in paths.enumerate() {
+        for (n, node) in path.nodes.iter().enumerate() {
+            let d = (cx.view.to_screen(Point::new(node.x, node.y)) - at).hypot();
+            if d.is_finite() && d <= cx.settings.hit_tolerance && best.is_none_or(|(b, _)| d < b) {
+                best = Some((d, (p, n)));
+            }
+        }
+    }
+    best.map(|(_, node)| node)
 }
 
 /// Whether the scene's image can be selected: there is one, it is shown and it is not locked.
