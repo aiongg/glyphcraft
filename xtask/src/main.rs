@@ -17,6 +17,7 @@ mod layers;
 mod observe;
 mod offset;
 mod overlap;
+mod panels;
 mod paramcatalog;
 mod parity;
 mod pathops_noop;
@@ -54,6 +55,10 @@ commands:
                   count the reference options mapped in docs/spec/20-cli.md that the command line accepts
                   (from `glyphcraft-cli commands --cli --json`, or FILE holding its output) and write
                   docs/cli-options.md; reports only, fails nothing
+  panels [--check]
+                  check spec/panels.toml against the command registry, warn about engine ids in a panel's
+                  window modules that it does not list, and write docs/panels.md
+                  (--check: fail if the file is out of date)
   assets          check that every asset has a row in ASSETS.md and that no font binary is in the repository
   brands          check that user-visible text names no other vendor's products
   layers          enforce the crate dependency layering (docs/architecture.md)
@@ -108,6 +113,7 @@ fn main() -> ExitCode {
         Some("observe") => observe::run(&root(), rest.contains(&"--check")),
         Some("paramcatalog") => paramcatalog::run(&root(), rest.contains(&"--check")),
         Some("cli-options") => cli_options::run(&root(), &rest),
+        Some("panels") => panels::run(&root(), rest.contains(&"--check")),
         Some("assets") => assets::run(&root()),
         Some("brands") => brands::run(&root()),
         Some("layers") => cmd_layers(),
