@@ -1,0 +1,290 @@
+//! The folder of copies of unsaved work, and the lock that keeps two runs apart.
+//!
+//! A copy is `<key>.<extension>` and a sidecar `<key>.json` that says what it is, both written atomically, the copy
+//! first. A new document's key is `doc-<run>-<id>`, `<run>` unique to the process; a recovered document takes the key
+//! it was loaded from, so its next copies replace that one. Each run holds an exclusive lock on an `instance-*.lock`
+//! file in the folder and records its name in every sidecar it writes, so a run lists only the copies of runs that are
+//! gone. The folder is private to its owner (mode 0700 on Unix). The layout is the one the suite's other apps use.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::PoisonError;
+use std::time::{Duration, SystemTime};
+
+use serde::{Deserialize, Serialize};
+
+/// The folder's name.
+pub const FOLDER: &str = "Recovery";
+/// Largest sidecar read.
+const MAX_SIDECAR: u64 = 1 << 20;
+/// A temporary file of an interrupted write is removed once it has been left this long.
+const ORPHAN_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+/// Most entries of the folder looked at.
+const MAX_ENTRIES: usize = 100_000;
+
+/// What the sidecar says about a copy.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Meta {
+    /// The document's title.
+    pub name: String,
+    /// The file it was opened from or last saved to.
+    pub original: Option<PathBuf>,
+    /// The copy's extension, without the dot.
+    pub extension: String,
+    /// The revision the copy holds.
+    pub revision: u64,
+    /// The copy needs a password to open.
+    #[serde(default)]
+    pub protected: bool,
+}
+
+/// A copy an earlier run left.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    /// The file stem the copy and its sidecar share.
+    pub key: String,
+    pub meta: Meta,
+    /// When the copy was written: its sidecar's modification time.
+    pub saved: SystemTime,
+    /// The copy.
+    pub path: PathBuf,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Sidecar {
+    #[serde(flatten)]
+    meta: Meta,
+    #[serde(default)]
+    instance: Option<String>,
+}
+
+/// The copies of one run.
+pub struct Store {
+    dir: PathBuf,
+    run: String,
+    adopted: Mutex<HashMap<u64, String>>,
+    /// The name of this run's lock file.
+    instance: String,
+    lock: std::fs::File,
+}
+
+impl Store {
+    /// Opens the folder `dir` (made if missing) and takes this run's lock in it.
+    pub fn open(dir: impl Into<PathBuf>) -> std::io::Result<Store> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static OPENED: AtomicU64 = AtomicU64::new(0);
+        let dir = dir.into();
+        create_private_dir(&dir)?;
+        let n = OPENED.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        // The time is in the name: a new process can get the process id of a crashed one.
+        let run = format!("{nanos:x}_{pid:x}_{n:x}");
+        let instance = format!("instance-{nanos:x}-{pid:x}-{n:x}.lock");
+        let path = dir.join(&instance);
+        let lock = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)?;
+        if let Err(e) = lock.try_lock() {
+            let _ = std::fs::remove_file(&path);
+            return Err(match e {
+                std::fs::TryLockError::Error(e) => e,
+                std::fs::TryLockError::WouldBlock => std::io::Error::new(std::io::ErrorKind::WouldBlock, "the lock of this run is held"),
+            });
+        }
+        sweep_temporary(&dir);
+        Ok(Store { dir, run, adopted: Mutex::new(HashMap::new()), instance, lock })
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The key document `id` is copied under.
+    pub fn key(&self, id: u64) -> String {
+        let adopted = self.adopted.lock().unwrap_or_else(PoisonError::into_inner);
+        adopted.get(&id).cloned().unwrap_or_else(|| format!("doc-{}-{id}", self.run))
+    }
+
+    /// Writes document `id`'s copy in place of its last one.
+    pub fn write(&self, id: u64, meta: &Meta, bytes: &[u8]) -> std::io::Result<()> {
+        create_private_dir(&self.dir)?;
+        let key = self.key(id);
+        let mut meta = meta.clone();
+        meta.extension = clean_extension(&meta.extension);
+        craft_atomic::atomic_write(&self.dir.join(format!("{key}.{}", meta.extension)), bytes)?;
+        let json = serde_json::to_vec(&Sidecar { meta, instance: Some(self.instance.clone()) }).map_err(std::io::Error::other)?;
+        craft_atomic::atomic_write(&self.dir.join(format!("{key}.json")), &json)
+    }
+
+    /// Removes document `id`'s copy: it was saved or closed.
+    pub fn discard(&self, id: u64) -> std::io::Result<()> {
+        let adopted = self.adopted.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+        let key = adopted.unwrap_or_else(|| format!("doc-{}-{id}", self.run));
+        remove_key(&self.dir, &key)
+    }
+
+    /// The copies of runs that are gone, newest first. A copy whose sidecar cannot be read is listed under its key,
+    /// unless it may be a first write in progress.
+    pub fn leftovers(&self) -> Vec<Entry> {
+        let Ok(read) = std::fs::read_dir(&self.dir) else { return Vec::new() };
+        let mut keys: HashMap<String, Vec<(String, PathBuf)>> = HashMap::new();
+        for e in read.flatten().take(MAX_ENTRIES) {
+            let Ok(name) = e.file_name().into_string() else { continue };
+            let Some((stem, ext)) = name.split_once('.') else { continue };
+            if stem.is_empty() || ext == "lock" || clean_key(stem) != stem {
+                continue;
+            }
+            keys.entry(stem.to_owned()).or_default().push((ext.to_owned(), e.path()));
+        }
+        let mut out = Vec::new();
+        for (key, files) in keys {
+            let sidecar = files.iter().find(|(ext, _)| ext == "json").map(|(_, p)| p);
+            let copies: Vec<&(String, PathBuf)> = files.iter().filter(|(ext, _)| ext != "json").collect();
+            let parsed = sidecar.and_then(|p| read_sidecar(p));
+            if let Some((side, _)) = &parsed
+                && side.instance.as_deref().is_some_and(|i| i == self.instance || self.held_by_another(i))
+            {
+                continue;
+            }
+            let entry = match parsed {
+                Some((side, saved)) => {
+                    let wanted = format!("{key}.{}", side.meta.extension);
+                    let path = copies
+                        .iter()
+                        .map(|(_, p)| p)
+                        .find(|p| p.file_name().is_some_and(|n| *n == *wanted))
+                        .or_else(|| copies.first().map(|(_, p)| p));
+                    path.map(|path| Entry { key, meta: side.meta, saved, path: path.clone() })
+                }
+                None if self.owns_key(&key) || self.other_run_alive() => None,
+                None => copies.first().map(|(ext, path)| {
+                    let saved = std::fs::metadata(path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+                    let meta = Meta { name: key.clone(), original: None, extension: ext.clone(), revision: 0, protected: false };
+                    Entry { key: key.clone(), meta, saved, path: path.clone() }
+                }),
+            };
+            out.extend(entry);
+        }
+        out.sort_by(|a, b| b.saved.cmp(&a.saved).then_with(|| a.key.cmp(&b.key)));
+        out
+    }
+
+    /// Whether this run writes `key`: a new document's or an adopted one.
+    fn owns_key(&self, key: &str) -> bool {
+        let adopted = self.adopted.lock().unwrap_or_else(PoisonError::into_inner);
+        key.starts_with(&format!("doc-{}-", self.run)) || adopted.values().any(|k| k == key)
+    }
+
+    /// Whether another run holds its lock in this folder.
+    fn other_run_alive(&self) -> bool {
+        let Ok(read) = std::fs::read_dir(&self.dir) else { return false };
+        let names: Vec<String> = read.flatten().take(MAX_ENTRIES).filter_map(|e| e.file_name().into_string().ok()).collect();
+        names.iter().any(|n| n.starts_with("instance-") && n.ends_with(".lock") && *n != self.instance && self.held_by_another(n))
+    }
+
+    /// Whether `instance`, a name read from an untrusted sidecar, is the lock of another run that is still alive. A lock
+    /// nobody holds is a crash's leftover and is removed.
+    fn held_by_another(&self, instance: &str) -> bool {
+        let plain = instance.starts_with("instance-")
+            && instance.ends_with(".lock")
+            && instance.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+            && !instance.contains("..");
+        if !plain {
+            return false;
+        }
+        let path = self.dir.join(instance);
+        let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).open(&path) else { return false };
+        match file.try_lock() {
+            Err(std::fs::TryLockError::WouldBlock) => true,
+            Ok(()) => {
+                let _ = file.unlock();
+                drop(file);
+                let _ = std::fs::remove_file(&path);
+                false
+            }
+            // A file system without locks: offered, as if that run were gone.
+            Err(std::fs::TryLockError::Error(_)) => false,
+        }
+    }
+
+    /// Document `id` was recovered from `entry`: its copies go under that key from now on.
+    pub fn adopt(&self, id: u64, entry: &Entry) {
+        self.adopted.lock().unwrap_or_else(PoisonError::into_inner).insert(id, clean_key(&entry.key));
+    }
+
+    /// Removes a leftover.
+    pub fn remove(&self, entry: &Entry) -> std::io::Result<()> {
+        if clean_key(&entry.key) != entry.key {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "the name of a copy has path parts"));
+        }
+        remove_key(&self.dir, &entry.key)
+    }
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        let _ = self.lock.unlock();
+        let _ = std::fs::remove_file(self.dir.join(&self.instance));
+    }
+}
+
+fn read_sidecar(path: &Path) -> Option<(Sidecar, SystemTime)> {
+    let meta = std::fs::symlink_metadata(path).ok().filter(|m| m.is_file() && m.len() <= MAX_SIDECAR)?;
+    let side: Sidecar = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    Some((side, meta.modified().ok()?))
+}
+
+/// ASCII letters and digits of `extension`; `bin` when none.
+fn clean_extension(extension: &str) -> String {
+    let s: String = extension.chars().filter(char::is_ascii_alphanumeric).collect();
+    if s.is_empty() { "bin".into() } else { s }
+}
+
+/// `key` with everything but ASCII letters, digits, `-` and `_` replaced by `_`; `untitled` when empty.
+pub fn clean_key(key: &str) -> String {
+    let s: String = key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    if s.is_empty() { "untitled".into() } else { s }
+}
+
+/// Removes every file of `key`: the copy, whatever its extension, and the sidecar.
+fn remove_key(dir: &Path, key: &str) -> std::io::Result<()> {
+    let mut result = Ok(());
+    for e in std::fs::read_dir(dir)?.flatten().take(MAX_ENTRIES) {
+        let name = e.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name.split_once('.').is_some_and(|(stem, ext)| stem == key && ext != "lock")
+            && let Err(err) = std::fs::remove_file(e.path())
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            result = Err(err);
+        }
+    }
+    result
+}
+
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(dir)
+}
+
+/// Removes the temporary files of interrupted writes that were last touched [`ORPHAN_AGE`] ago, far longer than any
+/// write, so a write of another run in progress is never touched.
+fn sweep_temporary(dir: &Path) {
+    let Ok(read) = std::fs::read_dir(dir) else { return };
+    for e in read.flatten().take(MAX_ENTRIES) {
+        let temporary = e.file_name().to_str().is_some_and(|n| n.starts_with('.') && n.ends_with(".craft_tmp"));
+        let old = e
+            .metadata()
+            .ok()
+            .filter(|m| m.is_file())
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= ORPHAN_AGE);
+        if temporary && old {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}

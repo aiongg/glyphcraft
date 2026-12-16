@@ -104,6 +104,7 @@ pub mod preview;
 pub mod preview_compare;
 pub mod preview_line;
 mod project;
+mod recovery;
 mod sample_strings;
 mod scale_upm;
 mod selection_describe;
@@ -411,6 +412,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     stroke::specs,
     pathops::specs,
     audit::specs,
+    recovery::specs,
     settings::specs,
     shortcuts::specs,
     sharing::specs,

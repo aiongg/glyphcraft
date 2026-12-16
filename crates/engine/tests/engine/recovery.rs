@@ -1,0 +1,280 @@
+//! Copies of unsaved work (H.chrome.2): which documents are copied and when, the folder, leftovers of an unclean end,
+//! and `app.recoverDocuments`.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::recovery::{self, Copies, INTERVAL, Leftover, MAX_AGE, Problem, RecoveryHost, Snapshot};
+use serde_json::{Value, json};
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-engine-recovery-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+fn edited(glyph: &str) -> Session {
+    let mut s = Session::with_document();
+    s.execute("glyph.newGlyph", &json!({"name": glyph})).unwrap();
+    s
+}
+
+fn pending(s: &mut Session) -> Vec<Value> {
+    s.execute("app.recoverDocuments", &json!({})).unwrap()["pending"].as_array().unwrap().clone()
+}
+
+/// Writes the copy of the session's document through `host` as the first tick after the interval does.
+fn copy_now(s: &mut Session) {
+    s.recovery_tick(0.0, false);
+    s.recovery_tick(INTERVAL.as_secs_f64() + 1.0, false);
+}
+
+/// A run that ends without closing its documents leaves the copy; the next run is offered it and opens it equal; two
+/// runs at once see nothing of each other; saving or closing takes the copy away.
+#[test]
+fn a_copy_outlives_its_run_and_comes_back_equal() {
+    let dir = folder("kill");
+    let mut first = edited("recoveredGlyph");
+    first.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
+    copy_now(&mut first);
+    let original = Arc::clone(&first.active().unwrap().font);
+
+    // The first run is still open: its copies are its own.
+    let mut beside = Session::new();
+    beside.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
+    assert!(pending(&mut beside).is_empty());
+    drop(beside);
+    // The end without closing: nothing removes the copy.
+    drop(first);
+
+    let mut next = Session::new();
+    next.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
+    let found = pending(&mut next);
+    assert_eq!((found.len(), found[0]["title"].as_str()), (1, Some("Untitled")));
+    let reply = next.execute("app.recoverDocuments", &json!({"answer": "recover"})).unwrap();
+    assert_eq!(reply["pending"].as_array().unwrap().len(), 0);
+    let doc = next.active().unwrap();
+    assert!(doc.modified() && doc.path.is_none());
+    assert_eq!(*doc.font, *original);
+    assert_eq!(reply["recovered"]["document"].as_u64(), Some(doc.id));
+
+    // Written again under the copy's key, then closed: no copy stays.
+    next.recovery_tick(0.0, false);
+    next.execute("file.close", &json!({"discard": true})).unwrap();
+    next.recovery_tick(1.0, false);
+    next.recovery_finish();
+    drop(next);
+    let mut last = Session::new();
+    last.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
+    assert!(pending(&mut last).is_empty());
+    drop(last);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A folder something else wrote into lists nothing that opens as a font; answering discard removes it, and a key that
+/// names no listed copy is refused.
+#[test]
+fn a_hostile_copy_is_listed_refused_and_removed() {
+    let dir = folder("hostile");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("doc-x-1.glyphcraft"), b"\x1f\x8bnot a font").unwrap();
+    std::fs::write(dir.join("doc-x-1.json"), b"{\"name\": \"../../etc\", \"original\": null, \"extension\": \"glyphcraft\", \"revision\": 1}")
+        .unwrap();
+    std::fs::write(dir.join("doc-x-2.glyphcraft"), b"{\"format\": \"nothing of ours\"}").unwrap();
+    std::fs::write(dir.join("doc-x-2.json"), b"{\"name\": \"B\", \"original\": null, \"extension\": \"glyphcraft\", \"revision\": 1}").unwrap();
+    let mut s = Session::new();
+    s.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
+    assert_eq!(pending(&mut s).len(), 2);
+    let documents = s.documents().len();
+    assert!(s.execute("app.recoverDocuments", &json!({"key": "doc-x-1", "answer": "recover"})).is_err());
+    assert!(s.execute("app.recoverDocuments", &json!({"key": "../../etc", "answer": "discard"})).is_err());
+    assert!(s.execute("app.recoverDocuments", &json!({"answer": "burn"})).is_err());
+    assert_eq!(s.documents().len(), documents, "nothing opens");
+    assert_eq!(pending(&mut s).len(), 1, "the copy that failed is not asked about again in this run");
+    s.execute("app.recoverDocuments", &json!({"answer": "discard"})).unwrap();
+    s.recovery_finish();
+    assert!(dir.join("doc-x-1.glyphcraft").exists(), "a copy that could not be opened stays on disk");
+    assert!(!dir.join("doc-x-2.glyphcraft").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Nothing the app did not write is listed or removed, and a copy is removed for its age only once it was asked about.
+#[test]
+fn only_copies_of_ours_that_were_asked_about_grow_old() {
+    let dir = folder("age");
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = std::time::SystemTime::now() - 3 * MAX_AGE;
+    let touch = |path: &Path, at: std::time::SystemTime| std::fs::File::options().write(true).open(path).unwrap().set_modified(at).unwrap();
+    let bytes = recovery::encode(&edited("a").active().unwrap().font).unwrap();
+    for name in ["MyFont.glyphcraft", "MyFont.glyphs", "doc-x-2.glyphs", "doc-x-1.glyphcraft"] {
+        std::fs::write(dir.join(name), &bytes).unwrap();
+        touch(&dir.join(name), old);
+    }
+    std::fs::write(dir.join("doc-x-1.json"), b"{\"name\": \"Work\", \"original\": null, \"extension\": \"glyphcraft\", \"revision\": 1}").unwrap();
+    touch(&dir.join("doc-x-1.json"), old);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.join("MyFont.glyphcraft"), dir.join("doc-x-3.glyphcraft")).unwrap();
+
+    let keys = |copies: &mut Copies| copies.leftovers().into_iter().map(|l| l.key).collect::<Vec<_>>();
+    let mut copies = Copies::at(&dir).unwrap();
+    assert_eq!(keys(&mut copies), ["doc-x-1"], "never asked about: kept, whatever its age");
+    copies.offered("doc-x-1");
+    copies.finish();
+    drop(copies);
+    let mut copies = Copies::at(&dir).unwrap();
+    assert_eq!(keys(&mut copies), ["doc-x-1"], "asked about just now");
+    drop(copies);
+    touch(&dir.join("doc-x-1.offered"), old + MAX_AGE);
+    let mut copies = Copies::at(&dir).unwrap();
+    assert!(keys(&mut copies).is_empty());
+    copies.finish();
+    assert!(!dir.join("doc-x-1.glyphcraft").exists());
+    for name in ["MyFont.glyphcraft", "MyFont.glyphs", "doc-x-2.glyphs"] {
+        assert_eq!(std::fs::read(dir.join(name)).unwrap(), bytes, "{name}");
+    }
+    drop(copies);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[derive(Default)]
+struct Log {
+    calls: Vec<String>,
+    problem: Option<Problem>,
+}
+
+struct Fake(Arc<Mutex<Log>>);
+
+impl Fake {
+    fn call(&self, text: String) {
+        self.0.lock().unwrap().calls.push(text);
+    }
+}
+
+impl RecoveryHost for Fake {
+    fn leftovers(&mut self) -> Vec<Leftover> {
+        Vec::new()
+    }
+    fn offered(&mut self, key: &str) {
+        self.call(format!("offered {key}"));
+    }
+    fn write(&mut self, snapshot: Snapshot) {
+        self.call(format!("write {}", snapshot.document));
+    }
+    fn discard(&mut self, document: u64) {
+        self.call(format!("discard {document}"));
+    }
+    fn adopt(&mut self, document: u64, key: &str) {
+        self.call(format!("adopt {document} {key}"));
+    }
+    fn remove(&mut self, key: &str) {
+        self.call(format!("remove {key}"));
+    }
+    fn problem(&mut self) -> Option<Problem> {
+        self.0.lock().unwrap().problem.take()
+    }
+    fn finish(&mut self) {
+        self.call("finish".into());
+    }
+}
+
+fn calls(log: &Arc<Mutex<Log>>) -> Vec<String> {
+    std::mem::take(&mut log.lock().unwrap().calls)
+}
+
+/// A changed document is copied after the interval, at once when the window loses the focus, and not again until it
+/// changes; undoing to the saved state or the end of the run takes the copy away.
+#[test]
+fn changed_documents_are_copied_on_the_interval_and_saved_ones_are_not() {
+    let mut s = Session::with_document();
+    let log = Arc::new(Mutex::new(Log::default()));
+    s.recovery_start(Some(Box::new(Fake(Arc::clone(&log)))));
+    let id = s.active().unwrap().id;
+    assert_eq!(s.recovery_tick(0.0, false).next, None, "nothing changed");
+    s.execute("glyph.newGlyph", &json!({"name": "recoverA"})).unwrap();
+    assert_eq!(s.recovery_tick(100.0, false).next, Some(INTERVAL));
+    assert!(calls(&log).is_empty());
+    assert_eq!(s.recovery_tick(120.0, false).next, Some(Duration::from_secs(10)));
+    s.recovery_tick(131.0, false);
+    assert_eq!(calls(&log), [format!("write {id}")]);
+    s.recovery_tick(200.0, false);
+    assert!(calls(&log).is_empty(), "no change, no copy");
+
+    s.execute("glyph.newGlyph", &json!({"name": "recoverB"})).unwrap();
+    s.recovery_tick(205.0, false);
+    assert!(calls(&log).is_empty(), "within the interval");
+    s.recovery_tick(206.0, true);
+    assert_eq!(calls(&log), [format!("write {id}")], "the window lost the focus");
+
+    s.execute("edit.undo", &json!({})).unwrap();
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert!(!s.active().unwrap().modified());
+    s.recovery_tick(300.0, false);
+    assert_eq!(calls(&log), [format!("discard {id}")], "an unchanged document has no copy");
+
+    s.execute("glyph.newGlyph", &json!({"name": "recoverC"})).unwrap();
+    s.recovery_tick(1000.0, false);
+    s.recovery_tick(1001.0, true);
+    calls(&log);
+    s.recovery_finish();
+    assert_eq!(calls(&log), [format!("discard {id}"), "finish".into()]);
+    assert_eq!(s.recovery_tick(2000.0, true).next, None);
+    assert!(calls(&log).is_empty(), "nothing is copied once the run ends");
+}
+
+/// A failed copy is reported once in a run of failures and written again after the interval.
+#[test]
+fn a_failed_copy_is_reported_once_and_written_again() {
+    let mut s = edited("recoverA");
+    let log = Arc::new(Mutex::new(Log::default()));
+    s.recovery_start(Some(Box::new(Fake(Arc::clone(&log)))));
+    let id = s.active().unwrap().id;
+    s.recovery_tick(1000.0, false);
+    s.recovery_tick(1031.0, false);
+    calls(&log);
+    for (now, reported) in [(1032.0, true), (1063.0, false), (2000.0, true)] {
+        log.lock().unwrap().problem = Some(Problem { text: "the disk is full".into(), documents: vec![id] });
+        let tick = s.recovery_tick(now, false);
+        assert_eq!((tick.failure.is_some(), tick.next), (reported, Some(INTERVAL)), "{now}");
+    }
+    calls(&log);
+    s.recovery_tick(2031.0, false);
+    assert_eq!(calls(&log), [format!("write {id}")], "the unsaved work has no copy yet");
+}
+
+/// A recovered document is copied at once under the key it came from, and its Save asks before it replaces the file it
+/// came from.
+#[test]
+fn a_recovered_document_adopts_its_copy_and_keeps_its_file_safe() {
+    let dir = folder("original");
+    std::fs::create_dir_all(&dir).unwrap();
+    let original = dir.join("Original.glyphcraft");
+    std::fs::write(&original, recovery::encode(&Session::with_document().active().unwrap().font).unwrap()).unwrap();
+    let before = std::fs::read(&original).unwrap();
+    let copy = dir.join("doc-x-1.glyphcraft");
+    let work = edited("recoveredGlyph");
+    std::fs::write(&copy, recovery::encode(&work.active().unwrap().font).unwrap()).unwrap();
+    std::fs::write(
+        dir.join("doc-x-1.json"),
+        serde_json::to_vec(&json!({"name": "Work", "original": original, "extension": "glyphcraft", "revision": 1})).unwrap(),
+    )
+    .unwrap();
+
+    let mut s = Session::new();
+    s.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
+    let found = pending(&mut s);
+    assert_eq!((found[0]["key"].as_str(), found[0]["title"].as_str()), (Some("doc-x-1"), Some("Work")));
+    let reply = s.execute("app.recoverDocuments", &json!({"key": "doc-x-1", "answer": "recover"})).unwrap();
+    let doc = s.active().unwrap();
+    assert_eq!((doc.title.as_str(), doc.path.as_deref()), ("Work", Some(original.as_path())));
+    assert!(doc.modified() && *doc.font == *work.active().unwrap().font, "{reply}");
+    let error = s.execute("file.save", &json!({})).unwrap_err().to_string();
+    assert!(error.contains("changed on disk"), "{error}");
+    assert_eq!(std::fs::read(&original).unwrap(), before, "the user's file is untouched");
+    // Written again at once under the key it came from, so no other run offers the old copy.
+    s.recovery_tick(0.0, false);
+    s.recovery_finish();
+    let _ = std::fs::remove_dir_all(&dir);
+}

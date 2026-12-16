@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use glyphcraft_engine::Session;
-pub use glyphcraft_engine::settings_file::{DIR_VARIABLE, settings_dir};
+pub use glyphcraft_engine::settings_file::settings_dir;
 use glyphcraft_engine::settings_file::{Place, SettingsFolder};
 use serde_json::Value;
 
