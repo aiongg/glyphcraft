@@ -602,18 +602,12 @@ fn to_bitmap_font(font: &Font, strike: &BitmapStrike) -> BitmapFont {
     file
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
     }
     glyphcraft_format::write_atomic(path, bytes)?;
     Ok(())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn write_file(_: &Path, _: &[u8]) -> Result<()> {
-    Err(EngineError::Unsupported("writing a file by path in the browser".into()))
 }
 
 // ── bitmap.setStrikes ─────────────────────────────────────────────────────────────────────────

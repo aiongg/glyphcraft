@@ -388,14 +388,8 @@ pub fn assign_masters(s: &Session, params: &Value) -> Result<(Vec<MasterPair>, S
     Ok((master_pairs(s.font()?, &source), masters))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn open_file(path: &str) -> Result<Font> {
     crate::io::open(std::path::Path::new(path), None).map(|(font, _)| font)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn open_file(_: &str) -> Result<Font> {
-    Err(crate::EngineError::Unsupported("reading a file by path in the browser".into()))
 }
 
 // ── Interpolate with Background ─────────────────────────────────────────────────────────────────
