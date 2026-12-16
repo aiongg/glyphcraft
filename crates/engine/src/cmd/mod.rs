@@ -22,6 +22,7 @@ mod axes;
 pub mod background;
 pub mod bitmap_edit;
 mod bitmap_strikes;
+mod bitmap_view;
 mod cell_marks;
 mod clipboard;
 mod clipboard_scale;
@@ -435,6 +436,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     measure::specs,
     measure_line::specs,
     text_preview::specs,
+    bitmap_view::specs,
     dimensions::specs,
     node::specs,
     segment_reshape::specs,

@@ -4196,6 +4196,25 @@ guesses = [
 ]
 
 [[command]]
+id = "bitmap.glyphView"
+label = "Bitmap Glyph View"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, strike?: {ppem: number, depth?: number}} → {glyph, strike: {ppem, depth, label, ascent, descent, baseline, maxLevel} | null, hasStrikes, hasOutlines, advance, bitmap: {width, height, left, bottom, advance, rows} | null, references: [{glyph, x, y, hasBitmap}], guide}"
+area = "color"
+milestone = "M13"
+summary = "Query returning what the Bitmap Glyph Editor shows for a glyph in a strike without a window: the glyph's own pixels as rows, the strike's line band, the glyph's outline scaled to the strike as a guide, and the bitmaps it places by reference."
+ref = "FontForge main views › Bitmap View"
+status = "inferred"
+own = true
+notes = "Built in H3.q.15 (`crates/engine/src/cmd/bitmap_view.rs`). Rows are in the form `bitmap.setPixels` takes, so a view can be fed back as an edit. Referenced bitmaps are listed with their offsets, not drawn into the rows, as the editing tools change the glyph's own pixels only. The guide is the first master's outline flattened and scaled by ppem / units per em; a glyph with more than 65,536 points has none. Without `strike` the font's first strike is shown."
+origin = "fontforge"
+guesses = [
+  "`strike` defaults to the font's first strike, as the window's first opening does.",
+]
+
+[[command]]
 id = "bitmap.transform"
 label = "Transform Bitmap"
 menu = []
