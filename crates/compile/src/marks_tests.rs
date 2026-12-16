@@ -285,3 +285,65 @@ fn a_smart_component_passes_its_anchors_to_mark_attachment() {
     }
     assert!(bases.iter().any(|b| b == "A"), "{bases:?} {:?}", out.warnings);
 }
+
+/// The anchors of `glyph` in the mark-to-base lookups, each as (x, y, x varies, y varies).
+fn base_anchors(out: &Compiled, glyph: &str) -> Vec<(i16, i16, bool, bool)> {
+    use skrifa::raw::tables::gpos::AnchorTable;
+    let font = FontRef::new(&out.bytes).unwrap();
+    let list = font.gpos().unwrap().lookup_list().unwrap();
+    let gid = gid(out, glyph);
+    let mut found = Vec::new();
+    for lookup in list.lookups().iter() {
+        let PositionSubtables::MarkToBase(subtables) = lookup.unwrap().subtables().unwrap() else { continue };
+        for sub in subtables.iter() {
+            let sub = sub.unwrap();
+            let Some(index) = sub.base_coverage().unwrap().get(gid) else { continue };
+            let array = sub.base_array().unwrap();
+            let record = array.base_records().get(usize::from(index)).unwrap();
+            for anchor in record.base_anchors(array.offset_data()).iter().flatten() {
+                found.push(match anchor.unwrap() {
+                    AnchorTable::Format3(a) => (a.x_coordinate(), a.y_coordinate(), a.x_device().is_some(), a.y_device().is_some()),
+                    AnchorTable::Format1(a) => (a.x_coordinate(), a.y_coordinate(), false, false),
+                    AnchorTable::Format2(a) => (a.x_coordinate(), a.y_coordinate(), false, false),
+                });
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_variable_font_attaches_contextual_anchors_with_their_deltas() {
+    use glyphcraft_model::plist::{Str, Value as PlistValue};
+    let mut f = font();
+    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    let masters = Arc::make_mut(&mut f.masters);
+    masters[0].location = vec![100.0];
+    let mut bold = masters[0].clone();
+    bold.id = "m02".into();
+    bold.name = "Bold".into();
+    bold.location = vec![200.0];
+    masters.push(bold);
+    for i in 0..f.glyphs.len() {
+        let mut g = f.glyphs.get_mut_at(i).unwrap();
+        let mut layer = g.layers[0].clone();
+        layer.id = "m02".into();
+        layer.master = "m02".into();
+        g.layers.push(layer);
+    }
+    // `*top` of A, after V: x 320 in the first master, 360 in the second.
+    {
+        let mut a = f.glyph_mut("A").unwrap();
+        for (layer, x) in [(0, 320.0), (1, 360.0)] {
+            let mut anchor = Anchor::new("*top", x, 700.0);
+            anchor.info.user_data.0.insert(glyphcraft_features::marks::contextual::CONTEXT_KEY, PlistValue::String(Str::new("V *".to_string())));
+            a.layers[layer].anchors.push(anchor);
+        }
+    }
+    let var = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+    let out = &var.compiled;
+    assert!(!out.warnings.iter().any(|w| w.contains("contextual")), "{:?}", out.warnings);
+    let anchors = base_anchors(out, "A");
+    assert!(anchors.contains(&(320, 700, true, false)), "the contextual anchor varies in x only: {anchors:?}");
+    assert!(anchors.contains(&(300, 700, false, false)), "the plain anchor stays: {anchors:?}");
+}

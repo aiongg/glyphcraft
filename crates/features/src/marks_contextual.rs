@@ -24,7 +24,13 @@
 //!   plain one and overrides it. The compiler appends that code to the feature file
 //!   ([`with_code`]) and turns those features off in the generated lookups
 //!   ([`ContextualMarks::tags_left`]); `curs`, the kerning and `GDEF` stay generated.
-//! - Static targets only: a variable font keeps the plain anchors, with a warning.
+//! - A variable font ([`variable_contextual_marks`]): the writer runs for every master, and each
+//!   anchor of the code becomes a variable anchor with one value per master location
+//!   (`<anchor (300 wght=1n:340) 520>`), as ufo2ft's variable mark writer writes them. fea-rs
+//!   resolves those values with the variable layout's model, so they get the deltas and rounding
+//!   of the generated marks. Masters whose contextual code differs in anything but the anchor
+//!   positions (another anchor set, a context that a token expands differently) leave the
+//!   variable font with the plain anchors and a warning.
 //!
 //! What the writer does, as ufo2ft does:
 //! 1. An anchor is contextual when its name starts with `*` and it has a context. Its key is the
@@ -56,6 +62,7 @@ use super::{
 use crate::properties::{DFLT_LANG, DFLT_SCRIPT};
 use crate::source_map::EntryKind;
 use crate::target::MasterValues;
+use crate::var_layout::VarLayout;
 use crate::{FeatureError, MAX_ENTRY_BYTES, TargetValues};
 
 /// The user-data key of an anchor's context, where the reference's files and ufo2ft keep it.
@@ -70,6 +77,9 @@ pub const MAX_CODE_BYTES: usize = MAX_ENTRY_BYTES;
 pub const CONTEXTUAL_FILE: &str = "contextual_marks.fea";
 /// Characters a context may not hold: they would end the generated lookup or rule.
 const REFUSED: [char; 4] = ['{', '}', '#', '"'];
+/// How an anchor placeholder starts; its number and `>` follow. Contexts cannot hold `#`, so no
+/// context text reads as one.
+const PLACEHOLDER: &str = "<anchor #";
 
 /// The context code of `anchor`, when it has one.
 pub fn anchor_context(anchor: &ModelAnchor) -> Option<&str> {
@@ -143,32 +153,45 @@ impl ContextualMarks {
     }
 }
 
+/// The masters of a variable font compile, for [`for_master`]: the layout, and the mark writer's
+/// request for every master after the origin, in the layout's order.
+#[derive(Clone, Copy)]
+pub struct VariableMarks<'a> {
+    pub layout: &'a VarLayout,
+    pub others: &'a [MarkRequest<'a>],
+}
+
 /// The compiler's entry: the contextual code of `marks.master` for a compile of `glyphs`
 /// (compiled name, source name), or `None` when no contextual rule comes of the font's anchors.
-/// A variable font, or a writer that fails, gives `None` with a warning.
+/// With `variable`, the code of the variable font with `marks` as its origin. A writer that fails
+/// gives `None` with a warning.
 pub fn for_master(
     font: &Font,
     data: Option<&GlyphData>,
     marks: &MarkRequest,
     glyphs: &[(&str, &str)],
     classes: Option<&HashSet<String>>,
-    variable: bool,
+    variable: Option<VariableMarks>,
     warnings: &mut Vec<String>,
 ) -> Option<ContextualMarks> {
     let contexts = contexts_of(font, marks.master, glyphs);
     if contexts.is_empty() {
         return None;
     }
-    if variable {
-        warnings.push(format!(
-            "{} contextual anchors were left out: contextual mark attachment is written to static fonts only, so the variable font uses the plain anchors",
-            contexts.0.len()
-        ));
-        return None;
-    }
-    let values = data.and_then(|data| MasterValues::new(font, data, marks.master).ok());
-    let req = ContextualRequest { marks, contexts: &contexts, values: values.as_ref().map(|v| v as &dyn TargetValues), classes };
-    match contextual_marks(&req) {
+    let mut requests = vec![*marks];
+    requests.extend(variable.iter().flat_map(|v| v.others.iter().copied()));
+    let values: Vec<Option<MasterValues>> = requests.iter().map(|r| data.and_then(|data| MasterValues::new(font, data, r.master).ok())).collect();
+    let reqs: Vec<ContextualRequest> = requests
+        .iter()
+        .zip(&values)
+        .map(|(marks, values)| ContextualRequest { marks, contexts: &contexts, values: values.as_ref().map(|v| v as &dyn TargetValues), classes })
+        .collect();
+    let result = match (variable, reqs.first()) {
+        (Some(v), _) => variable_contextual_marks(&reqs, v.layout),
+        (None, Some(req)) => contextual_marks(req),
+        (None, None) => Ok(None),
+    };
+    match result {
         Ok(found) => {
             if let Some(found) = &found {
                 warnings.extend(found.warnings.iter().cloned());
@@ -180,6 +203,94 @@ pub fn for_master(
             None
         }
     }
+}
+
+/// The contextual code of a variable font: `reqs` holds one request per master of `layout`, in
+/// its order (the origin first), all with the same contexts. Each anchor of the code is written
+/// with its value at every master that differs from the origin's. `Err` when a master's code
+/// differs from the origin's in anything but its anchor positions, or a master writes no
+/// contextual rule where the origin does.
+pub fn variable_contextual_marks(reqs: &[ContextualRequest], layout: &VarLayout) -> Result<Option<ContextualMarks>, FeatureError> {
+    if reqs.len() != layout.masters().len() {
+        return Err(FeatureError::Unsupported(format!(
+            "the variable font has {} masters, and {} were given for its contextual anchors",
+            layout.masters().len(),
+            reqs.len()
+        )));
+    }
+    let Some(origin) = reqs.first() else { return Ok(None) };
+    let Some((mut found, origin_anchors)) = write(origin, true)? else { return Ok(None) };
+    let mut columns: Vec<Vec<Point16>> = Vec::with_capacity(reqs.len());
+    for req in reqs.iter().skip(1) {
+        let differs = || FeatureError::Unsupported(format!("master `{}` has other contextual anchors or contexts than the origin", req.marks.master));
+        let Some((theirs, anchors)) = write(req, true)? else { return Err(differs()) };
+        if theirs.code != found.code || anchors.len() != origin_anchors.len() {
+            return Err(differs());
+        }
+        columns.push(anchors);
+    }
+    let locations: Vec<String> = layout.masters().iter().skip(1).map(|m| location_text(layout, &m.location)).collect();
+    let mut code = String::with_capacity(found.code.len());
+    let mut rest = found.code.as_str();
+    while let Some(at) = rest.find(PLACEHOLDER) {
+        let (before, after) = rest.split_at(at);
+        code.push_str(before);
+        let after = after.get(PLACEHOLDER.len()..).unwrap_or_default();
+        let Some((number, tail)) = after.split_once('>') else { return Err(FeatureError::Unsupported("an anchor placeholder is not closed".into())) };
+        let index: usize = number.parse().map_err(|_| FeatureError::Unsupported(format!("`{number}` is not an anchor placeholder")))?;
+        let (x, y) = origin_anchors.get(index).copied().ok_or_else(|| FeatureError::Unsupported(format!("no anchor {index} was written")))?;
+        let at_masters = |pick: fn(Point16) -> i16| -> Vec<i16> { columns.iter().map(|c| c.get(index).map_or(0, |p| pick(*p))).collect() };
+        let xs = variable_value(pick_x((x, y)), &at_masters(pick_x), &locations);
+        let ys = variable_value(pick_y((x, y)), &at_masters(pick_y), &locations);
+        code.push_str(&format!("<anchor {xs} {ys}>"));
+        if code.len() > MAX_CODE_BYTES {
+            return Err(too_long());
+        }
+        rest = tail;
+    }
+    code.push_str(rest);
+    if code.len() > MAX_CODE_BYTES {
+        return Err(too_long());
+    }
+    found.code = code;
+    Ok(Some(found))
+}
+
+fn pick_x(p: Point16) -> i16 {
+    p.0
+}
+
+fn pick_y(p: Point16) -> i16 {
+    p.1
+}
+
+/// A master's normalized location as a feature-code location (`wght=1n,wdth=-0.5n`), its axes at
+/// the default left out.
+fn location_text(layout: &VarLayout, location: &[f64]) -> String {
+    let parts: Vec<String> = layout
+        .axes()
+        .iter()
+        .zip(location)
+        .filter(|(_, v)| **v != 0.0 && v.is_finite())
+        .map(|(tag, v)| format!("{}={v}n", tag.to_string().trim_end()))
+        .collect();
+    parts.join(",")
+}
+
+/// One coordinate of an anchor: the origin's value alone when every master has it, else a
+/// variable value with every other master's value at its location.
+fn variable_value(origin: i16, others: &[i16], locations: &[String]) -> String {
+    if others.iter().all(|v| *v == origin) {
+        return origin.to_string();
+    }
+    let mut out = format!("({origin}");
+    for (value, location) in others.iter().zip(locations) {
+        if !location.is_empty() {
+            out.push_str(&format!(" {location}:{value}"));
+        }
+    }
+    out.push(')');
+    out
 }
 
 /// Every glyph class name (`@name`) the text of `files` holds, defined or used; `None` when the
@@ -448,6 +559,8 @@ struct Writer<'a> {
     body: String,
     mark_classes: HashMap<(String, Vec<(GlyphId16, Point16)>), String>,
     taken: HashSet<String>,
+    /// The anchors written so far, in order, when anchors are written as placeholders.
+    anchors: Option<Vec<Point16>>,
 }
 
 fn too_long() -> FeatureError {
@@ -465,8 +578,15 @@ fn fea_name(text: &str) -> String {
 }
 
 impl<'a> Writer<'a> {
-    fn new(names: Vec<&'a str>) -> Self {
-        Writer { names, defs: String::new(), body: String::new(), mark_classes: HashMap::new(), taken: HashSet::new() }
+    fn new(names: Vec<&'a str>, placeholders: bool) -> Self {
+        Writer {
+            names,
+            defs: String::new(),
+            body: String::new(),
+            mark_classes: HashMap::new(),
+            taken: HashSet::new(),
+            anchors: placeholders.then(Vec::new),
+        }
     }
 
     fn room(&self, more: usize) -> Result<(), FeatureError> {
@@ -520,7 +640,8 @@ impl<'a> Writer<'a> {
         }
         let name = format!("@{}", self.unique(&format!("gen_mark_{key}")));
         for (gid, (x, y)) in marks {
-            let line = format!("markClass {} <anchor {x} {y}> {name};", self.glyph(*gid)?);
+            let anchor = self.anchor((*x, *y));
+            let line = format!("markClass {} {anchor} {name};", self.glyph(*gid)?);
             self.def(&line)?;
         }
         self.mark_classes.insert(id, name.clone());
@@ -536,19 +657,39 @@ impl<'a> Writer<'a> {
         self.line("")
     }
 
-    fn anchor((x, y): Point16) -> String {
-        format!("<anchor {x} {y}>")
+    /// The anchor at `(x, y)`; when the writer collects anchors, a numbered placeholder
+    /// ([`PLACEHOLDER`]) for [`variable_contextual_marks`] to replace.
+    fn anchor(&mut self, (x, y): Point16) -> String {
+        match &mut self.anchors {
+            Some(list) => {
+                list.push((x, y));
+                format!("{PLACEHOLDER}{}>", list.len() - 1)
+            }
+            None => format!("<anchor {x} {y}>"),
+        }
     }
 
     /// The statements of one attachment, its marks in `class`.
-    fn attach(&self, a: &Attach, class: &str) -> Result<String, FeatureError> {
+    fn attach(&mut self, a: &Attach, class: &str) -> Result<String, FeatureError> {
         Ok(match a {
-            Attach::Base(g, p) => format!("pos base {} {} mark {class};", self.glyph(*g)?, Self::anchor(*p)),
-            Attach::Mark(g, p) => format!("pos mark {} {} mark {class};", self.glyph(*g)?, Self::anchor(*p)),
+            Attach::Base(g, p) => {
+                let glyph = self.glyph(*g)?;
+                format!("pos base {glyph} {} mark {class};", self.anchor(*p))
+            }
+            Attach::Mark(g, p) => {
+                let glyph = self.glyph(*g)?;
+                format!("pos mark {glyph} {} mark {class};", self.anchor(*p))
+            }
             Attach::Ligature(g, slots) => {
-                let parts: Vec<String> =
-                    slots.iter().map(|s| s.map_or_else(|| "<anchor NULL>".to_string(), |p| format!("{} mark {class}", Self::anchor(p)))).collect();
-                format!("pos ligature {} {};", self.glyph(*g)?, parts.join(" ligComponent "))
+                let glyph = self.glyph(*g)?;
+                let mut parts = Vec::with_capacity(slots.len());
+                for slot in slots {
+                    parts.push(match slot {
+                        Some(p) => format!("{} mark {class}", self.anchor(*p)),
+                        None => "<anchor NULL>".to_string(),
+                    });
+                }
+                format!("pos ligature {glyph} {};", parts.join(" ligComponent "))
             }
         })
     }
@@ -627,7 +768,10 @@ impl<'a> Writer<'a> {
             let Some(d) = out.dispatch.get_mut(k) else { continue };
             d.statements.push(format!("# {after}"));
             d.statements.push(format!("pos {rule};"));
-            let statements = list.iter().map(|a| self.attach(a, &class)).collect::<Result<Vec<_>, _>>()?;
+            let mut statements = Vec::with_capacity(list.len());
+            for a in list {
+                statements.push(self.attach(a, &class)?);
+            }
             out.called.push((called, statements));
             rules = rules.saturating_add(1);
         }
@@ -681,6 +825,12 @@ fn grouped(anchors: &[Contextual], list: &[usize], mark: bool) -> Vec<(String, V
 
 /// The contextual code of the request's master, or `None` when no contextual rule comes of it.
 pub fn contextual_marks(req: &ContextualRequest) -> Result<Option<ContextualMarks>, FeatureError> {
+    Ok(write(req, false)?.map(|(found, _)| found))
+}
+
+/// [`contextual_marks`]; with `placeholders`, every anchor is written as a numbered placeholder
+/// and returned in placeholder order.
+fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<(ContextualMarks, Vec<Point16>)>, FeatureError> {
     let m = req.marks;
     let tags = m.tags;
     if req.contexts.is_empty() || !(tags.mark || tags.mkmk || tags.abvm || tags.blwm) {
@@ -852,7 +1002,7 @@ pub fn contextual_marks(req: &ContextualRequest) -> Result<Option<ContextualMark
     // blocks, so they come after every other lookup in the font.
     let generated = generate_marks(m, &mut quiet)?;
     let names: Vec<&str> = m.input.glyphs.iter().take(glyph_count).map(|g| g.name.as_str()).collect();
-    let mut w = Writer::new(names);
+    let mut w = Writer::new(names, placeholders);
     let mut blocks: Vec<(Tag, Vec<String>)> = Vec::new();
     let mut rules = 0usize;
     let below = |anchor: &usize| anchors.get(*anchor).is_some_and(|a| is_below_mark(&a.key));
@@ -923,7 +1073,8 @@ pub fn contextual_marks(req: &ContextualRequest) -> Result<Option<ContextualMark
     if code.len() > MAX_CODE_BYTES {
         return Err(too_long());
     }
-    Ok(Some(ContextualMarks { code, features, rules, warnings }))
+    let anchors = w.anchors.unwrap_or_default();
+    Ok(Some((ContextualMarks { code, features, rules, warnings }, anchors)))
 }
 
 #[cfg(test)]

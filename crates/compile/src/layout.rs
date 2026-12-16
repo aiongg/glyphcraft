@@ -374,11 +374,17 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         };
         let mut mark_request =
             MarkRequest { input: &mark_input, master: &resolved.master, tags: mark_tags, limits: MarkLimits::default(), gsub: first.gsub.as_deref() };
-        // Contextual anchors (M8.21): the mark writer's features become code appended to the file.
+        // Contextual anchors (M8.21): the mark writer's features become code appended to the file;
+        // in a variable font with an anchor value per master (H2.ot.5).
         if let Some(font) = input.font.filter(|_| opts.gpos) {
             let pairs: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), sources.get(n.as_str()).copied().unwrap_or(n.as_str()))).collect();
             let classes = contextual_marks::classes_in(&files);
-            contextual = contextual_marks::for_master(font, input.data, &mark_request, &pairs, classes.as_ref(), input.variable.is_some(), warnings);
+            let others: Vec<MarkRequest> = input
+                .variable
+                .map(|v| v.layout.masters().iter().skip(1).map(|m| MarkRequest { master: &m.id, ..mark_request }).collect())
+                .unwrap_or_default();
+            let variable = input.variable.map(|v| contextual_marks::VariableMarks { layout: v.layout, others: &others });
+            contextual = contextual_marks::for_master(font, input.data, &mark_request, &pairs, classes.as_ref(), variable, warnings);
         }
         if let Some(found) = &contextual {
             mark_request.tags = found.tags_left(mark_request.tags);

@@ -215,3 +215,128 @@ fn a_context_naming_an_unknown_glyph_or_class_is_left_out_with_a_warning() {
     let warning = found.warnings.iter().find(|w| w.contains("left out")).unwrap();
     assert!(warning.contains("`zzz`") && warning.contains("`@Nope`"), "{warning}");
 }
+
+/// Two `wght` masters for [`probe`]: the second (`m02`, at the axis end) has every anchor of the
+/// first, with `*top` of `n` moved to x 340.
+fn two_masters() -> (MarkInput, AnchorContexts, VarLayout) {
+    let (mut input, contexts) = probe();
+    for g in &mut input.glyphs {
+        let mut bold = g.anchors[0].clone();
+        bold.master = "m02".into();
+        if g.name == "n" {
+            bold.anchors.iter_mut().filter(|a| a.name == "*top").for_each(|a| a.x = 340.0);
+        }
+        g.anchors.push(bold);
+    }
+    let masters = vec![
+        crate::var_layout::VarMaster { id: "m01".into(), location: vec![0.0] },
+        crate::var_layout::VarMaster { id: "m02".into(), location: vec![1.0] },
+    ];
+    let layout = VarLayout::new(vec![Tag::new(b"wght")], masters).unwrap();
+    (input, contexts, layout)
+}
+
+fn variable_written(input: &MarkInput, contexts: &AnchorContexts, layout: &VarLayout) -> Result<Option<ContextualMarks>, FeatureError> {
+    let origin = request(input);
+    let bold = MarkRequest { master: "m02", ..origin };
+    let marks = [origin, bold];
+    let reqs: Vec<ContextualRequest> = marks.iter().map(|marks| ContextualRequest { marks, contexts, values: None, classes: None }).collect();
+    variable_contextual_marks(&reqs, layout)
+}
+
+/// The anchors of glyph `gid` in the `GPOS` mark-to-base lookups, each as (x, y, x varies,
+/// y varies).
+fn base_anchors_of(gpos: &[u8], gid: u16) -> Vec<(i16, i16, bool, bool)> {
+    use read_fonts::tables::gpos::AnchorTable;
+    let gpos = Gpos::read(FontData::new(gpos)).unwrap();
+    let mut out = Vec::new();
+    for lookup in gpos.lookup_list().unwrap().lookups().iter() {
+        let PositionLookup::MarkToBase(lookup) = lookup.unwrap() else { continue };
+        for sub in lookup.subtables().iter() {
+            let sub = sub.unwrap();
+            let Some(index) = sub.base_coverage().unwrap().get(read_fonts::types::GlyphId16::new(gid)) else { continue };
+            let array = sub.base_array().unwrap();
+            let record = array.base_records().get(usize::from(index)).unwrap();
+            for anchor in record.base_anchors(array.offset_data()).iter().flatten() {
+                out.push(match anchor.unwrap() {
+                    AnchorTable::Format3(a) => (a.x_coordinate(), a.y_coordinate(), a.x_device().is_some(), a.y_device().is_some()),
+                    AnchorTable::Format1(a) => (a.x_coordinate(), a.y_coordinate(), false, false),
+                    AnchorTable::Format2(a) => (a.x_coordinate(), a.y_coordinate(), false, false),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// fea-rs's view of [`two_masters`]: `wght` 400 to 700, the masters at both ends.
+struct Wght {
+    axes: Vec<glyphcraft_fea::Axis>,
+    masters: Vec<glyphcraft_fea::Location>,
+}
+
+impl glyphcraft_fea::FeaVariations for Wght {
+    fn axes(&self) -> &[glyphcraft_fea::Axis] {
+        &self.axes
+    }
+    fn master_locations(&self) -> &[glyphcraft_fea::Location] {
+        &self.masters
+    }
+    fn number_value(&self, _: &str, _: &glyphcraft_fea::Location) -> Option<f64> {
+        None
+    }
+    fn resolve(&self, values: &[(glyphcraft_fea::Location, f64)]) -> Result<glyphcraft_fea::Metric, String> {
+        let at = |n: f64| values.iter().find(|(l, _)| l.0.first().map_or(0.0, |(_, v)| *v) == n).map(|(_, v)| *v as i16);
+        let (Some(default), Some(bold)) = (at(0.0), at(1.0)) else { return Err(format!("only the two masters: {values:?}")) };
+        let region = glyphcraft_fea::Region(vec![glyphcraft_fea::RegionAxis { axis: Tag::new(b"wght"), start: 0.0, peak: 1.0, end: 1.0 }]);
+        let deltas = if bold == default { Vec::new() } else { vec![(region, bold - default)] };
+        Ok(glyphcraft_fea::Metric { default, deltas })
+    }
+}
+
+#[test]
+fn a_variable_font_gets_contextual_anchors_with_a_value_per_master() {
+    let (input, contexts, layout) = two_masters();
+    let found = variable_written(&input, &contexts, &layout).unwrap().expect("contextual rules");
+    let code = &found.code;
+    assert_eq!(found.rules, 4, "{code}");
+    let top = find(code, "lookup gen_ContextualMark_1 {");
+    assert_eq!(code.lines().nth(top + 1).unwrap().trim(), "pos base \\n <anchor (300 wght=1n:340) 520> mark @gen_mark_top;");
+    assert!(!code.contains(PLACEHOLDER), "{code}");
+    find(code, "pos base \\n <anchor 250 500> mark @gen_mark_top;");
+
+    // fea-rs builds the varying coordinate with a delta, in the lookup the context calls.
+    let wght = glyphcraft_fea::Axis {
+        tag: Tag::new(b"wght"),
+        name: "Weight".into(),
+        min: 400.0,
+        default: 400.0,
+        max: 700.0,
+        hidden: false,
+        mapping: Vec::new(),
+    };
+    let variations =
+        Wght { axes: vec![wght], masters: vec![glyphcraft_fea::Location::default(), glyphcraft_fea::Location(vec![(Tag::new(b"wght"), 1.0)])] };
+    let empty = VirtualFiles::new("features.fea", "languagesystem DFLT dflt;\n").unwrap();
+    let files = with_code(&empty, code).unwrap();
+    let order = GlyphOrder::new(input.glyphs.iter().map(|g| g.name.clone()).collect()).unwrap();
+    let mut req = CompileRequest::new(&files, &order);
+    req.variations = Some(&variations);
+    let compiled = glyphcraft_fea::compile(&req).unwrap_or_else(|d| panic!("{code}\n{d:?}"));
+    let anchors = base_anchors_of(&compiled.gpos.expect("GPOS"), 1);
+    assert!(anchors.contains(&(300, 520, true, false)), "{anchors:?}");
+    assert!(anchors.contains(&(250, 500, false, false)), "{anchors:?}");
+}
+
+#[test]
+fn masters_with_other_contextual_anchors_leave_the_variable_font_with_the_plain_ones() {
+    let (mut input, contexts, layout) = two_masters();
+    let n = input.glyphs.iter_mut().find(|g| g.name == "n").unwrap();
+    n.anchors[1].anchors.retain(|a| a.name != "*top");
+    let err = variable_written(&input, &contexts, &layout).unwrap_err();
+    assert!(err.to_string().contains("`m02`"), "{err}");
+    // One request per master is required.
+    let origin = request(&input);
+    let one = [ContextualRequest { marks: &origin, contexts: &contexts, values: None, classes: None }];
+    assert!(variable_contextual_marks(&one, &layout).is_err());
+}
