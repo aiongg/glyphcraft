@@ -125,3 +125,26 @@ fn layer_outlines_draw_smart_components_at_their_values() {
     layer.shapes.push(Shape::Component(c));
     assert_eq!(layer_outline(&font, &layer).unwrap().bounding_box(), Rect::new(10.0, 0.0, 410.0, 100.0));
 }
+
+#[test]
+fn marks_fill_and_stroke_over_a_picture_with_pixel_stroke_widths() {
+    let paper = Style { ink: [0, 0, 0, 255], background: [255, 255, 255, 255], anti_alias: false };
+    let mut image = render_path(&BezPath::new(), Affine::IDENTITY, 40, 40, &paper).unwrap();
+    let mut square = BezPath::new();
+    square.move_to((2.0, 2.0));
+    square.line_to((8.0, 2.0));
+    square.line_to((8.0, 8.0));
+    square.line_to((2.0, 8.0));
+    square.close_path();
+    let mut line = BezPath::new();
+    line.move_to((0.0, 15.0));
+    line.line_to((20.0, 15.0));
+    // A font unit is 2 pixels; the stroke stays 4 pixels wide whatever the scale.
+    let marks =
+        [Mark { path: square, fill: Some([255, 0, 0, 255]), stroke: None }, Mark { path: line, fill: None, stroke: Some(([0, 0, 255, 255], 4.0)) }];
+    draw_marks(&mut image, &marks, Affine::scale(2.0)).unwrap();
+    assert_eq!(image.pixel(10, 10), Some([255, 0, 0, 255]), "inside the filled square");
+    assert_eq!(image.pixel(1, 1), Some([255, 255, 255, 255]), "outside it");
+    assert_eq!(image.pixel(10, 30), Some([0, 0, 255, 255]), "on the stroke");
+    assert_eq!(image.pixel(10, 25), Some([255, 255, 255, 255]), "beside the 4-pixel stroke");
+}

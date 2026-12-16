@@ -2984,7 +2984,7 @@ label = "Render Preview"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{text?: string, glyphs?: [names], instance?: name|'master', location?: {tag: value}, master?: id, layer?: id|name, layers?: {glyph: layer}, features?: [tags], script?: tag, language?: tag, direction?: 'ltr'|'rtl', color?: bool, palette?: index, showNodes?: bool, size?: number, perEm?: number, scale?: number, invert?: bool, flip?: bool, blur?: number, format?: 'png'|'svg'}"
+params = "{text?: string, glyphs?: [names], instance?: name|'master', location?: {tag: value}, master?: id, layer?: id|name, layers?: {glyph: layer}, features?: [tags], script?: tag, language?: tag, direction?: 'ltr'|'rtl', color?: bool, palette?: index, showNodes?: bool, size?: number, perEm?: number, scale?: number, invert?: bool, flip?: bool, blur?: number, format?: 'png'|'svg', reporters?: [module ids]}"
 area = "automation"
 milestone = "M9"
 summary = "Renders the preview line to an image so an agent can inspect what the Preview Area would show. Not a reference feature."
@@ -2998,6 +2998,7 @@ guesses = [
   "`location` takes internal axis values; a location is shaped as the first master is.",
   "With `perEm` or `scale` the image reaches from the master's descender to its ascender with 8 pixels around.",
   "`showNodes` marks the nodes of each drawn layer's own paths, not of its components.",
+  "`reporters` draws each named reporter module's background behind the line and its foreground over it, for every glyph of the line at the picture's scale (stroke widths and text sizes stay in pixels); text is drawn from the font's own glyphs without kerning, and a character without a glyph is left out with a warning.",
   "`color` draws what a Font View cell draws: a layered font's masters in their Master Colors, else each glyph's colour layers in the master or at the instance, in palette 0; with `invert` the text colour is white and Master Color Dark stands in for Master Color.",
 ]
 

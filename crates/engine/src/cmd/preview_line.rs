@@ -10,7 +10,7 @@ use base64::Engine as _;
 use glyphcraft_color::layers::kind;
 use glyphcraft_fontinfo::target;
 use glyphcraft_geom::{Affine, BezPath, Point};
-use glyphcraft_model::{Font, Layer, NodeKind, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, NodeKind, Shape};
 use glyphcraft_render::color::artwork::{self, Item as Art, Leaf};
 use glyphcraft_render::color::composite_image;
 use glyphcraft_render::{DEFAULT_EM_PIXELS, Image, MAX_PIXELS, RenderError, Style, render_path, span};
@@ -161,6 +161,20 @@ pub(super) struct Line {
     /// The master drawn (an instance's is its view's), and the reply's `instance`.
     pub master: String,
     pub label: Value,
+    /// The font the glyphs are drawn from: the document's, or the instance's view.
+    pub view: Arc<Font>,
+    /// Each glyph drawn with the layer it was drawn from, where it stands, and the layer's identity for reporter
+    /// drawings; filled only when `reporters` is given.
+    pub placed: Vec<Placed>,
+}
+
+/// A glyph drawn at a place in the line.
+pub(super) struct Placed {
+    pub glyph: Arc<Glyph>,
+    pub layer: Layer,
+    pub at: (f64, f64),
+    /// Tells this layer from the same layer id at another place (master, instance, location).
+    pub label: String,
 }
 
 /// How the line is shaped.
@@ -489,7 +503,11 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
         direction,
         master: master.clone(),
         label,
+        view: Arc::clone(&view),
+        placed: Vec::new(),
     };
+    let want_placed = p.opt_strings("reporters")?.is_some_and(|r| !r.is_empty());
+    let place_key = format!("{place:?}");
     let mut left_out = false;
     for (name, x, y, _) in drawn(&layout) {
         let Some(glyph) = view.glyph(name) else { continue };
@@ -515,6 +533,14 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
             let outline = if art.is_some() { BezPath::new() } else { filled(&view, &corners, &master, name, layer) };
             (art, outline)
         });
+        if want_placed {
+            out.placed.push(Placed {
+                glyph: Arc::clone(glyph),
+                layer: layer.clone(),
+                at: (x + shift, y),
+                label: format!("{}|{place_key}", layer.id),
+            });
+        }
         if shown_nodes && !left_out {
             left_out = !out.nodes.add(layer, (x + shift, y));
         }
@@ -535,6 +561,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
 
 /// The arguments the render tools take and hand on as they are.
 const REQUEST_KEYS: &[&str] = &[
+    "reporters",
     "glyphs",
     "text",
     "master",

@@ -869,6 +869,25 @@ guesses = [
 ]
 
 [[command]]
+id = "plugin.reporterDrawing"
+label = "Reporter Drawing"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{id: string, glyph: name, layer?: id, scale?: number, params?: object}"
+area = "extensions"
+milestone = "M13"
+summary = "The reference runs a reporter plug-in as Edit View draws a layer. GlyphCraft: runs an installed, turned-on reporter module on one layer and answers its drawing primitives (background and foreground), from the session's reporter cache when the module, parameters, layer revision and scale bucket are the same, so a host without a window (MCP, the CLI, a new UI) gets what the canvas draws."
+ref = "Extensions › Plug-ins"
+status = "inferred"
+own = true
+notes = "H.ext.2 (`engine/src/cmd/reporter_draw.rs`). `preview.render` draws the same drawings over its picture through its `reporters` list."
+guesses = [
+  "Without `layer` the glyph's first master layer is drawn; without `scale` the module sees a view scale of 1 pixel per font unit.",
+  "A reporter that fails is an error of this command; `preview.render` leaves it out with a warning instead.",
+]
+
+[[command]]
 id = "plugin.info"
 label = "Extension Info"
 menu = []

@@ -16,9 +16,11 @@ use std::sync::Arc;
 use base64::Engine as _;
 use glyphcraft_fontinfo::target;
 use glyphcraft_geom::Affine;
+use glyphcraft_geom::BezPath;
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, Master, Params as ModelParams, metric};
-use glyphcraft_render::{Image, MAX_PIXELS, MAX_SCALE, MAX_SIDE, Style};
+use glyphcraft_render::color::composite_image;
+use glyphcraft_render::{Image, MAX_PIXELS, MAX_SCALE, MAX_SIDE, Style, draw_marks, render_path};
 use glyphcraft_textlayout::Direction;
 use serde_json::{Value, json};
 
@@ -52,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Render Preview",
             [],
             None,
-            "{text?: string (its characters, after `glyphs`), glyphs?: [names] (one of the two is required; at most 1000 glyphs together), instance?: name|index|'master' (a static instance, interpolated as the static instance would be; default 'master'), location?: {axis tag: internal value} (interpolated there; axes not named stand at the origin master), master?: id or name (with neither: the master drawn; default the first), layer?: id or name (that layer of the one glyph), layers?: {glyph: layer id or name} (at a master: the layers those glyphs are drawn in), features?: [tags] (the substitution features the line is shaped with, as Edit View's active features; default none), script?: tag, language?: tag (either one applies localized forms for the pair), direction?: 'ltr'|'rtl' (default: that of the line's first letter), color?: bool (draw colour layers, or a layered font's masters in their Master Colors, as Font View cells do; default false), palette?: index (with `color`; default 0), showNodes?: bool (mark the nodes and handles of each drawn layer's own paths), size?: pixels (the image height, 8 to 2048; default 100), perEm?: pixels per em, or scale?: pixels per font unit (at most 64; instead of `size`: the image then reaches from the master's descender to its ascender with 8 pixels around), invert?: bool (light on dark), flip?: bool (upside down), blur?: pixels (0 to 10), format?: 'png'|'svg' (default 'png')} draws the preview line as the Preview Area would: the glyphs on one line, shaped, with their advances and the kerning of the master or instance, scaled so the strip from `Preview Descender` to `Preview Ascender` fills the height. Feature code that does not compile leaves the line unshaped with a warning. A glyph that cannot be interpolated at the instance is left out with a warning → {format, width, height, instance (null at a location), master, glyphs: [drawn names, as shaped], direction, png? (base64), svg?, warnings}",
+            "{text?: string (its characters, after `glyphs`), glyphs?: [names] (one of the two is required; at most 1000 glyphs together), instance?: name|index|'master' (a static instance, interpolated as the static instance would be; default 'master'), location?: {axis tag: internal value} (interpolated there; axes not named stand at the origin master), master?: id or name (with neither: the master drawn; default the first), layer?: id or name (that layer of the one glyph), layers?: {glyph: layer id or name} (at a master: the layers those glyphs are drawn in), features?: [tags] (the substitution features the line is shaped with, as Edit View's active features; default none), script?: tag, language?: tag (either one applies localized forms for the pair), direction?: 'ltr'|'rtl' (default: that of the line's first letter), color?: bool (draw colour layers, or a layered font's masters in their Master Colors, as Font View cells do; default false), palette?: index (with `color`; default 0), showNodes?: bool (mark the nodes and handles of each drawn layer's own paths), size?: pixels (the image height, 8 to 2048; default 100), perEm?: pixels per em, or scale?: pixels per font unit (at most 64; instead of `size`: the image then reaches from the master's descender to its ascender with 8 pixels around), invert?: bool (light on dark), flip?: bool (upside down), blur?: pixels (0 to 10), format?: 'png'|'svg' (default 'png'), reporters?: [module ids] (installed, turned-on reporter modules; at most 8: each draws its background behind and its foreground over every glyph of the line, at the picture's scale; text from the font's own glyphs; a reporter that fails is left out with a warning)} draws the preview line as the Preview Area would: the glyphs on one line, shaped, with their advances and the kerning of the master or instance, scaled so the strip from `Preview Descender` to `Preview Ascender` fills the height. Feature code that does not compile leaves the line unshaped with a warning. A glyph that cannot be interpolated at the instance is left out with a warning → {format, width, height, instance (null at a location), master, glyphs: [drawn names, as shaped], direction, png? (base64), svg?, warnings}",
             has_doc,
             render
         ),
@@ -254,6 +256,7 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let (w, h) = ((line.length * scale + 2.0 * RENDER_PADDING).ceil(), tall.ceil());
     let (width, height_px) = picture_size(&p, w, h)?;
+    let (back, front) = reporter_draw::line_marks(s, &p, &line, scale, &mut warnings)?;
     let mut to_pixels = Affine::translate((RENDER_PADDING, room + high * scale)) * Affine::scale_non_uniform(scale, -scale);
     if flip {
         to_pixels = Affine::translate((f64::from(width), f64::from(height_px))) * Affine::scale(-1.0) * to_pixels;
@@ -271,9 +274,20 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
     match format {
         Format::Png => {
             let style = Style { ink, background: paper, anti_alias: true };
-            let mut image =
-                preview_line::line_picture(&line.ink, &line.colors, to_pixels, width, height_px, &style).map_err(|e| p.bad(e.to_string()))?;
+            let mut image = if back.is_empty() {
+                preview_line::line_picture(&line.ink, &line.colors, to_pixels, width, height_px, &style).map_err(|e| p.bad(e.to_string()))?
+            } else {
+                // The reporters' background goes on the paper, the line over it.
+                let mut ground = render_path(&BezPath::new(), Affine::IDENTITY, width, height_px, &style).map_err(|e| p.bad(e.to_string()))?;
+                draw_marks(&mut ground, &back, to_pixels).map_err(|e| p.bad(e.to_string()))?;
+                let clear = Style { background: [0; 4], ..style };
+                let over =
+                    preview_line::line_picture(&line.ink, &line.colors, to_pixels, width, height_px, &clear).map_err(|e| p.bad(e.to_string()))?;
+                composite_image(&mut ground, &over, 0, 0);
+                ground
+            };
             line.nodes.draw_over(&mut image, to_pixels).map_err(|e| p.bad(e.to_string()))?;
+            draw_marks(&mut image, &front, to_pixels).map_err(|e| p.bad(e.to_string()))?;
             let mut pixels = image.pixels;
             blur_pixels(&mut pixels, width as usize, height_px as usize, blur_radius(blur));
             let image = Image::from_rgba_premultiplied(width, height_px, pixels).map_err(|e| p.bad(e.to_string()))?;
@@ -283,6 +297,7 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
         Format::Svg => {
             let colors = preview_line::svg_colors(&line.colors, to_pixels, width, height_px, ink.map(|c| f32::from(c) / 255.0), &mut warnings);
             let nodes = line.nodes.svg(to_pixels);
+            let (behind, in_front) = (reporter_draw::marks_svg(&back, to_pixels), reporter_draw::marks_svg(&front, to_pixels));
             let mut path = line.ink;
             path.apply_affine(to_pixels);
             let hex = |c: [u8; 4]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
@@ -298,7 +313,7 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
                 &mut out,
                 "svg",
                 json!(format!(
-                    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height_px}\" viewBox=\"0 0 {width} {height_px}\">{filter}<rect width=\"{width}\" height=\"{height_px}\" fill=\"{}\"/><g{use_filter}><path d=\"{}\" fill=\"{}\"/>{colors}{nodes}</g></svg>",
+                    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height_px}\" viewBox=\"0 0 {width} {height_px}\">{filter}<rect width=\"{width}\" height=\"{height_px}\" fill=\"{}\"/><g{use_filter}>{behind}<path d=\"{}\" fill=\"{}\"/>{colors}{nodes}{in_front}</g></svg>",
                     hex(paper),
                     path.to_svg(),
                     hex(ink)

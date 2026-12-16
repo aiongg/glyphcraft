@@ -211,6 +211,7 @@ mod plugin_manager;
 mod power_guides;
 pub mod registry;
 pub mod related;
+mod reporter_draw;
 mod script;
 mod segment_reshape;
 mod selections;
@@ -519,6 +520,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     audit_fix_info::specs,
     plugin::specs,
     plugin_manager::specs,
+    reporter_draw::specs,
     script::specs,
     url::specs,
     detect::specs,

@@ -178,6 +178,7 @@ mod quadratic_edit;
 mod realign;
 mod recovery;
 mod registry;
+mod reporter_draw;
 mod sample_strings;
 mod selection_describe;
 mod selections;
