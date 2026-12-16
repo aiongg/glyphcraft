@@ -404,6 +404,7 @@ fn variable_options(req: &Request) -> Options {
         subset: o.subset,
         stub_dsig: o.stub_dsig,
         pass_through_tables: o.pass_through_tables,
+        debug_lookups: o.debug_lookups,
         ..Options::default()
     }
 }

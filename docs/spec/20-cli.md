@@ -487,7 +487,7 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 | fontc | `-b / --build-dir` | refused: the build keeps nothing in a working folder |  |
 | fontc | `-g / --glyph-name-filter` | --glyphs re:PATTERN |  |
 | fontc | `--skip-features` | --skip-features |  |
-| fontc | `--emit-lookup-debug-info` | refused: the compiled features carry no lookup names |  |
+| fontc | `--emit-lookup-debug-info` | --debug-lookups |  |
 | fontc | `--keep-direction` | --keep-direction |  |
 | fontc | `--no-production-names` | --no-production-names |  |
 | fontc | `--vv` | --version -v |  |

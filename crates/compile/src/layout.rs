@@ -74,11 +74,16 @@ pub struct LayoutOptions {
     /// target's MakeOTF Compatibility Mode parameter turns it on as well
     /// ([`crate::makeotf::compatibility_mode`]).
     pub lookup_per_rule_type: bool,
+    /// Also build the `Debg` table: for each lookup of `GSUB` and `GPOS`, the place in the
+    /// assembled code, its name and a feature that uses it
+    /// ([`glyphcraft_fea::CompileRequest::debug_lookups`]). The generated kerning and mark
+    /// lookups are part of the compile, so their indexes are the table's; they have no place.
+    pub debug_lookups: bool,
 }
 
 impl Default for LayoutOptions {
     fn default() -> Self {
-        Self { regenerate_automatic: true, gpos: true, implicit: true, lookup_per_rule_type: false }
+        Self { regenerate_automatic: true, gpos: true, implicit: true, lookup_per_rule_type: false, debug_lookups: false }
     }
 }
 
@@ -92,6 +97,9 @@ pub struct LayoutTables {
     /// The features the code declares in top-level blocks, each once in code order; the other
     /// features of `compiled` were generated.
     pub declared: Vec<glyphcraft_fea::Tag>,
+    /// The `Debg` table, when [`LayoutOptions::debug_lookups`] asked for it. A file is named as
+    /// the assembled code names it (`features.fea` for the entries).
+    pub debg: Option<Vec<u8>>,
     /// The assembled feature code ([`LayoutTables::assembled_code`]).
     pub(crate) code: Option<String>,
 }
@@ -105,11 +113,11 @@ impl LayoutTables {
         self.code.as_deref()
     }
 
-    /// The tables to add to the font as compiled, by tag: the layout tables and the code's whole
-    /// `BASE` and `STAT` blocks.
+    /// The tables to add to the font as compiled, by tag: the layout tables, the code's whole
+    /// `BASE` and `STAT` blocks, and `Debg` when it was asked for.
     pub fn tables(&self) -> Vec<(glyphcraft_fea::Tag, &[u8])> {
         let c = &self.compiled;
-        [(b"BASE", &c.base), (b"GDEF", &c.gdef), (b"GPOS", &c.gpos), (b"GSUB", &c.gsub), (b"STAT", &c.stat)]
+        [(b"BASE", &c.base), (b"Debg", &self.debg), (b"GDEF", &c.gdef), (b"GPOS", &c.gpos), (b"GSUB", &c.gsub), (b"STAT", &c.stat)]
             .into_iter()
             .filter_map(|(tag, bytes)| Some((glyphcraft_fea::Tag::new(tag), bytes.as_deref()?)))
             .collect()
@@ -324,6 +332,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     // Step 3: what the writers read from the code.
     let mut request = CompileRequest::new(&files, &glyph_order);
     request.gpos = opts.gpos;
+    request.debug_lookups = opts.debug_lookups;
     request.lookup_per_rule_type = opts.lookup_per_rule_type || crate::makeotf::compatibility_mode(resolved);
     request.first_name_id = input.first_name_id;
     request.variations = variable_features.as_ref().map(|v| v as &dyn glyphcraft_fea::FeaVariations);
@@ -470,5 +479,6 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     let diagnostics: Vec<EntryDiagnostic> = compiled.warnings.iter().map(|d| map.map(d.clone())).collect();
     warnings.extend(diagnostics.iter().map(|d| describe(&entries, d)));
     let declared = first.features.iter().map(|(tag, _)| *tag).collect();
-    Ok(LayoutTables { compiled, diagnostics, declared, code })
+    let debg = compiled.lookup_debug.as_ref().map(|debug| debug.to_debg(&|file: &str| file.to_string()));
+    Ok(LayoutTables { compiled, diagnostics, declared, debg, code })
 }

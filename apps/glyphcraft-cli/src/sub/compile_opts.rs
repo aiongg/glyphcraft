@@ -171,6 +171,7 @@ pub const OPTIONS: &[CompileOpt] = &[
     // Variable fonts.
     row(&["--optimize-gvar"], "optimizeDeltas", Kind::Flag(true), ""),
     row(&["--no-optimize-gvar"], "optimizeDeltas", Kind::Flag(false), ""),
+    row(&["--debug-lookups"], "debugLookups", Kind::Flag(true), ""),
     row(&["--colr-layer-reuse"], "colrLayerReuse", Kind::Flag(true), ""),
     row(&["--no-colr-layer-reuse"], "colrLayerReuse", Kind::Flag(false), ""),
     row(&["--check-compatibility"], "checkCompatibility", Kind::OptionalFolder, "fix"),
@@ -178,7 +179,6 @@ pub const OPTIONS: &[CompileOpt] = &[
     // Options with no counterpart: font.compile refuses their parameters with the reason.
     row(&["--master-finder"], "masterFinder", Kind::Text, "TEMPLATE"),
     row(&["--round-instances"], "roundInstances", Kind::Flag(true), ""),
-    row(&["--debug-lookups"], "debugLookups", Kind::Flag(true), ""),
     row(&["--sparse-glyphs"], "sparseGlyphs", Kind::Text, "FILE"),
     row(&["--emit-designspace"], "emitDesignspace", Kind::Text, "PATH"),
     row(&["--ufo-structure"], "ufoStructure", Kind::Text, "package|zip|json"),
@@ -252,7 +252,6 @@ const REFUSED: &[&str] = &[
     "buildDir",
     "emitDebug",
     "roundInstances",
-    "debugLookups",
     "keepMvar",
     "designspace",
     "features.expandToInstances",

@@ -1690,6 +1690,25 @@ fn kern_font() -> Font {
 }
 
 #[test]
+fn debug_lookups_write_the_debg_table_only_when_asked() {
+    use skrifa::raw::TableProvider as _;
+    let f = kern_font();
+    let plain = compile_ttf(&f, &Options::default()).unwrap();
+    assert!(FontRef::new(&plain.bytes).unwrap().data_for_tag(skrifa::raw::types::Tag::new(b"Debg")).is_none());
+
+    let out = compile_ttf(&f, &Options { debug_lookups: true, ..Options::default() }).unwrap();
+    let font = FontRef::new(&out.bytes).unwrap();
+    let debg = font.data_for_tag(skrifa::raw::types::Tag::new(b"Debg")).expect("a Debg table");
+    let json = std::str::from_utf8(debg.as_bytes()).unwrap();
+    assert!(json.contains("com.github.fonttools.feaLib"), "{json}");
+    // The liga lookup is placed in the assembled code and used by the liga feature.
+    assert!(json.contains("\"GSUB\": {\"0\": [\"features.fea:"), "{json}");
+    assert!(json.contains("liga"), "{json}");
+    // The generated kerning lookup is in GPOS, with no place.
+    assert!(json.contains("\"GPOS\": {\"0\": [\"None\""), "{json}");
+}
+
+#[test]
 fn feature_code_is_compiled_with_the_generated_kerning() {
     use glyphcraft_model::Snippet;
     let f = kern_font();
