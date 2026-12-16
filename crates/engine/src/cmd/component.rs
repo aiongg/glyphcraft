@@ -802,7 +802,7 @@ fn move_components(s: &mut Session, v: &Value) -> Result<Value> {
 fn anchor_refusal(p: &Params, font: &Font, data: &GlyphData, layer: &Layer, c: &Component, name: &str) -> Result<Option<String>> {
     // The base layer the component draws and attaches by, as propagation picks it.
     let Some(base) = font.glyph(&c.glyph) else { return Ok(Some(format!("the component's glyph `{}` does not exist", c.glyph))) };
-    let Some(from) = base_layer(base, layer, c) else {
+    let Some(from) = base_layer(font, base, layer, c) else {
         return Ok(Some(format!("glyph `{}` has no layer for master `{}`", c.glyph, layer.master)));
     };
     let own = effective_anchors_with(font, Some(data), &c.glyph, &from.id).map_err(|e| components_error(p, e))?;

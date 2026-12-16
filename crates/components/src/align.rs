@@ -39,14 +39,14 @@
 //!   metrics keys (the left offset also shifts every component). It is written only on layers
 //!   without paths; forced components on a layer with paths are placed, and the width stays.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use glyphcraft_geom::Point;
 use glyphcraft_model::smart::{anchor_interpolation_cost, component_width};
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE, Shape, Transform};
 
-use crate::propagate::{AnchorCache, EffectiveAnchor, base_layer as base_layer_of};
+use crate::propagate::{AnchorCache, BaseRead, EffectiveAnchor, base_read, located_base};
 use crate::{ComponentsError, MAX_ALIGN_WORK, MAX_LAYER_COMPONENTS};
 
 /// Most anchor targets kept while one layer is aligned, over all its clusters together.
@@ -274,6 +274,9 @@ pub(crate) struct Planned {
     attached: Option<Point>,
     /// The base glyph and the id of its layer that was read; `None` when the glyph is missing.
     pub(crate) source: Option<(String, String)>,
+    /// For a base read at an intermediate layer's location ([`BaseRead::Located`]), that location
+    /// by axis tag; its outline is the base interpolated there.
+    pub(crate) located: Option<BTreeMap<String, f64>>,
 }
 
 /// The layout of one layer.
@@ -328,8 +331,19 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
         }
         let [a, b, cc, d, stored_x, stored_y] = c.affine().as_coeffs();
         let base_glyph = font.glyph(&c.glyph);
-        let base_layer = base_glyph.and_then(|g| base_layer_of(g, layer, c));
+        let read = base_glyph.and_then(|g| base_read(font, g, layer, c));
+        let base_layer = read.as_ref().and_then(BaseRead::layer);
+        // A base read at an intermediate layer's location, interpolated there; a smart part
+        // follows its own values instead.
+        let located = match (base_glyph, &read) {
+            (Some(g), Some(BaseRead::Located { location, master, .. })) if g.info.parts.is_empty() => {
+                work = work.saturating_add(g.layers.len().saturating_mul(2));
+                located_base(cache, font, g, location, master)?.map(|(anchors, width)| (anchors, width, location.clone()))
+            }
+            _ => None,
+        };
         let width = match base_glyph.zip(base_layer) {
+            _ if located.is_some() => located.as_ref().map_or(0.0, |(_, w, _)| *w),
             Some((g, bl)) if !g.info.parts.is_empty() => {
                 // A smart part advances by its width at its own values. One that cannot be
                 // interpolated is drawn as a plain component, so it takes the layer's width.
@@ -339,8 +353,9 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
             Some((_, bl)) => bl.width,
             None => 0.0,
         };
-        let anchors: Arc<[EffectiveAnchor]> = match base_layer {
-            Some(bl) => match anchors_of.get(&(c.glyph.as_str(), bl.id.as_str())) {
+        let anchors: Arc<[EffectiveAnchor]> = match (&located, base_layer) {
+            (Some((found, ..)), _) => found.clone(),
+            (None, Some(bl)) => match anchors_of.get(&(c.glyph.as_str(), bl.id.as_str())) {
                 Some(found) => found.clone(),
                 None => {
                     let found = cache.get(font, &c.glyph, &bl.id)?;
@@ -348,7 +363,7 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
                     found
                 }
             },
-            None => Arc::from(Vec::new()),
+            (None, None) => Arc::from(Vec::new()),
         };
         work = work.saturating_add(anchors.len()).saturating_add(1);
         if work > MAX_ALIGN_WORK {
@@ -407,7 +422,7 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
         }
         let transform = if mode.is_some() { with_translation(&c.transform, tx, ty) } else { c.transform };
         let source = base_glyph.zip(base_layer).map(|(g, l)| (g.name.clone(), l.id.clone()));
-        parts.push(Planned { shape, mode, transform, base: is_base, unattached, attached, source });
+        parts.push(Planned { shape, mode, transform, base: is_base, unattached, attached, source, located: located.map(|(.., at)| at) });
     }
     let width = if derives_width {
         let w = keep_if_same(pen + right, layer.width);
@@ -498,6 +513,6 @@ fn keep_if_same(computed: f64, stored: f64) -> f64 {
     if (computed - stored).abs() <= SAME { stored } else { computed }
 }
 
-fn in_range(v: f64) -> bool {
+pub(crate) fn in_range(v: f64) -> bool {
     v.is_finite() && v.abs() <= MAX_COORDINATE
 }

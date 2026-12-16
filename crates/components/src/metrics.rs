@@ -90,9 +90,14 @@ pub fn derived_metrics(font: &Font, glyph: &str, layer: &str) -> Result<Option<D
             Some(Shape::Component(c)) if !base_glyph.info.parts.is_empty() => Some(c),
             _ => None,
         };
-        let outline = match smart {
-            Some(c) => placed_component_outline(font, g, l, c, part.transform)?,
-            None => {
+        let outline = match (smart, &part.located, l.shapes.get(part.shape)) {
+            (Some(c), ..) => placed_component_outline(font, g, l, c, part.transform)?,
+            (None, Some(location), Some(Shape::Component(c))) => {
+                let mut at = c.clone();
+                at.set_location(location);
+                placed_component_outline(font, g, l, &at, part.transform)?
+            }
+            _ => {
                 let mut outline = layer_outline(font, base_glyph, base_layer)?;
                 outline.apply_affine(part.transform.affine());
                 outline

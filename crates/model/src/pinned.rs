@@ -225,7 +225,7 @@ impl Drawing<'_> {
     /// The paths of `base` at `location`, interpolated from what its sources draw.
     fn located(&mut self, base: &Glyph, location: &BTreeMap<String, f64>, master: &str, depth: usize) -> Result<Vec<Path>, String> {
         self.visits_left = self.visits_left.checked_sub(1).ok_or_else(|| format!("drawing it visits more than {MAX_PINNED_VISITS} components"))?;
-        let sources = Sources::of(self.font, base, location, master)?;
+        let sources = LocationSources::of(self.font, base, location, master)?;
         let mut drawn: Vec<Vec<Path>> = Vec::with_capacity(sources.layers.len());
         for layer in &sources.layers {
             let mut paths = Vec::new();
@@ -290,14 +290,31 @@ impl Drawing<'_> {
 
 /// The layers a glyph is interpolated from, with the variation model over their locations and
 /// the wanted location in it.
-struct Sources<'a> {
-    layers: Vec<&'a Layer>,
-    model: VariationModel,
-    at: Vec<f64>,
+pub struct LocationSources<'a> {
+    /// The origin master's layer first, then the other master layers and the intermediate layers.
+    pub layers: Vec<&'a Layer>,
+    pub model: VariationModel,
+    /// The wanted location, normalized for `model`.
+    pub at: Vec<f64>,
 }
 
-impl<'a> Sources<'a> {
-    fn of(font: &Font, base: &'a Glyph, location: &BTreeMap<String, f64>, master: &str) -> Result<Self, String> {
+/// The design location of the intermediate layer `layer`, one value per font axis: its
+/// coordinates, an empty or unusable one taking its master's value. `None` for a layer without
+/// coordinates or whose master is missing.
+pub fn intermediate_location(font: &Font, layer: &Layer) -> Option<Vec<f64>> {
+    let coords = &layer.info.attrs.coordinates;
+    if coords.is_empty() || font.axes.len() > MAX_AXES {
+        return None;
+    }
+    let master = font.master(&layer.master).ok()?;
+    let own = |i: usize| coords.get(i).copied().flatten().filter(|v| v.is_finite());
+    Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| axes::design_value(&master.location, i))).collect())
+}
+
+impl<'a> LocationSources<'a> {
+    /// The sources of `base` and the location `location` (axis tag to design value) in them; an
+    /// axis `location` does not name takes the value of the master `master`.
+    pub fn of(font: &Font, base: &'a Glyph, location: &BTreeMap<String, f64>, master: &str) -> Result<Self, String> {
         let count = font.axes.len();
         if count > MAX_AXES {
             return Err(format!("the font has more than {MAX_AXES} axes"));
@@ -320,12 +337,9 @@ impl<'a> Sources<'a> {
                 add(layer, at.clone());
             }
         }
-        for layer in base.layers.iter().filter(|l| !l.is_master_layer() && !l.info.attrs.coordinates.is_empty()) {
-            let a = &layer.info.attrs;
-            let outline = a.color_palette.is_none() && !a.full_color && !a.svg && a.sbix_size.is_none() && a.smart_poles.is_empty();
-            let Some((_, at)) = masters.iter().find(|(id, _)| *id == layer.master).filter(|_| outline && a.axis_rules.is_empty()) else { continue };
-            let own = |i: usize, v: f64| a.coordinates.get(i).copied().flatten().filter(|v| v.is_finite()).unwrap_or(v);
-            add(layer, at.iter().enumerate().map(|(i, v)| own(i, *v)).collect());
+        for layer in base.layers.iter().filter(|l| !l.is_master_layer() && is_outline_layer(l) && l.info.attrs.axis_rules.is_empty()) {
+            let Some(at) = intermediate_location(font, layer) else { continue };
+            add(layer, at);
         }
         let default = place(origin);
         let wanted: Vec<f64> = place(home)
@@ -351,6 +365,12 @@ impl<'a> Sources<'a> {
         let model = VariationModel::new(&locations, true).map_err(|e| format!("`{}` cannot be interpolated: {e}", base.name))?;
         Ok(Self { at: normalized(&wanted)?, layers: found.into_iter().map(|(l, _)| l).collect(), model })
     }
+}
+
+/// Whether `layer` holds an outline drawing: not a colour, SVG, bitmap or smart-glyph pole layer.
+pub fn is_outline_layer(layer: &Layer) -> bool {
+    let a = &layer.info.attrs;
+    a.color_palette.is_none() && !a.full_color && !a.svg && a.sbix_size.is_none() && a.smart_poles.is_empty()
 }
 
 #[cfg(test)]

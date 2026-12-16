@@ -273,7 +273,7 @@ pub fn values(t: &Transform) -> Option<ComponentValues> {
 pub fn anchor_choices(font: &Font, data: Option<&GlyphData>, layer: &Layer, index: usize) -> Vec<String> {
     let Some(Shape::Component(c)) = layer.shapes.get(index) else { return Vec::new() };
     let Some(base) = font.glyph(&c.glyph) else { return Vec::new() };
-    let Some(from) = base_layer(base, layer, c) else { return Vec::new() };
+    let Some(from) = base_layer(font, base, layer, c) else { return Vec::new() };
     let Ok(own) = effective_anchors_with(font, data, &c.glyph, &from.id) else { return Vec::new() };
     let plain: Vec<&str> = own.iter().filter_map(|a| a.name.strip_prefix('_')).filter(|n| !n.is_empty()).collect();
     if plain.is_empty() {
@@ -284,7 +284,7 @@ pub fn anchor_choices(font: &Font, data: Option<&GlyphData>, layer: &Layer, inde
     let before = layer.shapes.iter().take(index).filter_map(|s| if let Shape::Component(p) = s { Some(p) } else { None });
     for prev in before.take(MAX_ANCHOR_SOURCES) {
         let Some(g) = font.glyph(&prev.glyph) else { continue };
-        let Some(l) = base_layer(g, layer, prev) else { continue };
+        let Some(l) = base_layer(font, g, layer, prev) else { continue };
         let Ok(anchors) = effective_anchors_with(font, data, &prev.glyph, &l.id) else { continue };
         for a in anchors {
             if !a.name.starts_with('_') && fits(&a.name) && !offered.contains(&a.name) {
@@ -318,7 +318,7 @@ fn shared_anchors(font: &Font, data: Option<&GlyphData>, layer: &Layer, picked: 
         chosen.push(c.info.anchor.clone().or_else(|| {
             let plain: Vec<String> = font
                 .glyph(&c.glyph)
-                .and_then(|g| base_layer(g, layer, c))
+                .and_then(|g| base_layer(font, g, layer, c))
                 .map(|l| l.anchors.iter().filter_map(|a| a.name.strip_prefix('_').map(str::to_string)).collect())
                 .unwrap_or_default();
             offered.iter().find(|a| plain.contains(a)).cloned()

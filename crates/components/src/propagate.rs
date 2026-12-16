@@ -20,10 +20,16 @@
 //! - Order: the order of first insertion into one list, keyed by name. Components are read in
 //!   order, then the layer's own anchors; a later anchor of a name replaces the earlier one in
 //!   its place, and an anchor removed and added again goes to the end.
-//! - Layer choice for a component's base ([`base_layer`], shared with alignment): the base's
+//! - Layer choice for a component's base ([`base_read`], shared with alignment): the base's
 //!   master layer of the master the component names (`ComponentInfo::master_id`), else the
-//!   base's layer with the same id, else its master layer of the layer's own master. A base
-//!   without any of these passes nothing on.
+//!   base's layer with the same id. On an intermediate layer, next the base's intermediate layer
+//!   at the same design location (empty coordinates taking their master's value) and with the
+//!   same alternate ranges, the rule compile matches intermediate sources by; without one, the
+//!   base interpolated at that location from its master and intermediate layers
+//!   ([`glyphcraft_model::pinned::LocationSources`]), each layer's effective anchors weighed by
+//!   name. A base whose layers cannot be interpolated there, or do not all have the anchors of
+//!   the origin's layer, is read at its master layer of the layer's own master, which is also
+//!   the choice on a master layer. A base without any of these passes nothing on.
 //! - A component of a smart glyph passes on the anchors that the glyph's pole layers propagate
 //!   for the master the component names, else the composite layer's master, interpolated at the
 //!   component's values ([`glyphcraft_model::smart::interpolate_anchors`]): a pole layer drawn
@@ -72,12 +78,14 @@
 //! [`MAX_LAYER_ANCHORS`]: crate::MAX_LAYER_ANCHORS
 //! [`MAX_LAYER_COMPONENTS`]: crate::MAX_LAYER_COMPONENTS
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_glyphdata::{Category, GlyphData, SubCategory};
-use glyphcraft_model::{Anchor, Component, Font, FontInfo, Glyph, Layer, Shape, param_flag, smart};
+use glyphcraft_model::pinned::{LocationSources, intermediate_location, is_outline_layer};
+use glyphcraft_model::{Anchor, Axis, Component, Font, FontInfo, Glyph, Layer, Master, Shape, param_flag, smart};
 
+use crate::align::in_range;
 use crate::{ComponentsError, MAX_ANCHOR_NAME_LEN, MAX_COMPONENT_DEPTH, MAX_LAYER_ANCHORS, MAX_LAYER_COMPONENTS};
 
 /// The font custom parameter that turns propagation off when its checkbox is off.
@@ -193,12 +201,17 @@ struct CacheEntry {
     /// Every glyph name the result read, with the glyph it found (`None`: missing then).
     glyphs: Vec<(String, Option<Arc<Glyph>>)>,
     info: Arc<FontInfo>,
+    /// Intermediate layers read their bases by location, which the axes and masters decide.
+    axes: Arc<Vec<Axis>>,
+    masters: Arc<Vec<Master>>,
     anchors: Arc<[EffectiveAnchor]>,
 }
 
 impl CacheEntry {
     fn is_current(&self, font: &Font) -> bool {
         Arc::ptr_eq(&self.info, &font.info)
+            && Arc::ptr_eq(&self.axes, &font.axes)
+            && Arc::ptr_eq(&self.masters, &font.masters)
             && self.glyphs.iter().all(|(name, seen)| match (seen, font.glyphs.get(name)) {
                 (Some(a), Some(b)) => Arc::ptr_eq(a, b),
                 (None, None) => true,
@@ -232,7 +245,10 @@ impl AnchorCache {
         run.reached = Some(HashMap::new());
         let anchors = run.layer_anchors(glyph, layer)?;
         let glyphs = run.reached.take().map(|m| m.into_iter().collect()).unwrap_or_default();
-        self.entries.insert(key, CacheEntry { glyphs, info: font.info.clone(), anchors: anchors.clone() });
+        self.entries.insert(
+            key,
+            CacheEntry { glyphs, info: font.info.clone(), axes: font.axes.clone(), masters: font.masters.clone(), anchors: anchors.clone() },
+        );
         Ok(anchors)
     }
 
@@ -442,13 +458,22 @@ impl<'a> Run<'a> {
         let mut height: usize = 0;
         for (i, &(shape, comp)) in comps.iter().enumerate() {
             let Some(base) = self.glyph(&comp.glyph) else { continue };
-            let Some(base_layer) = base_layer(base, layer, comp) else { continue };
+            let Some(read) = base_read(self.font, base, layer, comp) else { continue };
+            let Some(base_layer) = read.layer() else { continue };
             let master = comp.pinned_layer(base).map_or(layer.master.as_str(), |l| l.master.as_str());
             let (smart, poles_height) = self.smart_anchors(&g.name, base, comp, master, depth)?;
             height = height.max(poles_height);
-            let inherited = match smart {
-                Some(anchors) => anchors,
-                None => {
+            let located = match (&smart, &read) {
+                (None, BaseRead::Located { location, master, .. }) => self.located_anchors(base, location, master, depth)?,
+                _ => None,
+            };
+            let inherited = match (smart, located) {
+                (Some(anchors), _) => anchors,
+                (None, Some((anchors, below))) => {
+                    height = height.max(below);
+                    anchors
+                }
+                (None, None) => {
                     let (anchors, below) = self.anchors_of(base, base_layer, depth + 1)?;
                     height = height.max(below.saturating_add(1));
                     anchors
@@ -545,6 +570,29 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// The anchors `base` passes on at an intermediate layer's `location` (see [`BaseRead`]): the
+    /// effective anchors of its sources weighed there, and the height of those layers. `None`
+    /// when the sources cannot be interpolated or lack an anchor of the first one.
+    fn located_anchors(
+        &mut self,
+        base: &'a Glyph,
+        location: &BTreeMap<String, f64>,
+        master: &str,
+        depth: usize,
+    ) -> Result<Option<Worked>, ComponentsError> {
+        let Ok(sources) = LocationSources::of(self.font, base, location, master) else { return Ok(None) };
+        let mut lists = Vec::with_capacity(sources.layers.len());
+        let mut height = 0;
+        for &l in &sources.layers {
+            let (anchors, below) = self.anchors_of(base, l, depth + 1)?;
+            height = height.max(below.saturating_add(1));
+            lists.push(anchors);
+        }
+        let most = lists.iter().map(|l| l.len()).max().unwrap_or(0);
+        self.charge(most.saturating_mul(lists.len()).saturating_mul(2))?;
+        Ok(weigh_anchors(&sources, &lists).map(|list| (list.into(), height)))
+    }
+
     /// How many ligature parts `g`'s layer counts as when it is a component of a ligature, and
     /// the height this count reads. See the module doc's table and [`anchor_base_count`].
     fn base_count(&mut self, g: &'a Glyph, layer: &'a Layer, depth: usize) -> Result<(i64, usize), ComponentsError> {
@@ -575,7 +623,7 @@ impl<'a> Run<'a> {
             for s in &layer.shapes {
                 let Shape::Component(c) = s else { continue };
                 let Some(base) = self.glyph(&c.glyph) else { continue };
-                let Some(bl) = base_layer(base, layer, c) else { continue };
+                let Some(bl) = base_layer(self.font, base, layer, c) else { continue };
                 let (n, below) = self.base_count(base, bl, depth + 1)?;
                 sum = sum.saturating_add(n);
                 height = height.max(below.saturating_add(1));
@@ -627,11 +675,118 @@ fn move_through(glyph: &str, comp: &Component, index: usize, inherited: &[Effect
     Ok(out)
 }
 
-/// The layer of `base` that the component `c` on `layer` reads, for propagation and alignment
-/// alike: the layer the component is pinned to ([`Component::pinned_layer`]), else the layer with
-/// the same id, else the master layer of `layer`'s master.
-pub fn base_layer<'g>(base: &'g Glyph, layer: &Layer, c: &Component) -> Option<&'g Layer> {
-    c.pinned_layer(base).or_else(|| base.layers.iter().find(|l| l.id == layer.id)).or_else(|| base.layer(&layer.master))
+/// What a component on a layer reads of its base glyph ([`base_read`]).
+#[derive(Clone, Debug)]
+pub enum BaseRead<'g> {
+    /// One of the base's layers.
+    Layer(&'g Layer),
+    /// The base interpolated at an intermediate layer's location, which no layer of the base
+    /// sits at: `location` holds the layer's coordinates by axis tag, the other axes take the
+    /// value of `master` (the layer's master). `fallback` is the base's layer of that master,
+    /// read when the interpolation fails and wherever only one layer will do.
+    Located { location: BTreeMap<String, f64>, master: String, fallback: Option<&'g Layer> },
+}
+
+impl<'g> BaseRead<'g> {
+    /// The layer read, or for a location the fallback layer.
+    pub fn layer(&self) -> Option<&'g Layer> {
+        match self {
+            BaseRead::Layer(l) => Some(l),
+            BaseRead::Located { fallback, .. } => *fallback,
+        }
+    }
+}
+
+/// What the component `c` on `layer` reads of `base`, for propagation and alignment alike: the
+/// layer the component is pinned to ([`Component::pinned_layer`]), else the layer with the same
+/// id; for an intermediate `layer`, next the base's intermediate layer at the same location and
+/// with the same alternate ranges, else the base at that location; else the master layer of
+/// `layer`'s master. `None` when the base has none of these.
+pub fn base_read<'g>(font: &Font, base: &'g Glyph, layer: &Layer, c: &Component) -> Option<BaseRead<'g>> {
+    if let Some(l) = c.pinned_layer(base).or_else(|| base.layers.iter().find(|l| l.id == layer.id)) {
+        return Some(BaseRead::Layer(l));
+    }
+    let fallback = base.layer(&layer.master);
+    let Some(at) = intermediate_location(font, layer) else { return fallback.map(BaseRead::Layer) };
+    let rules = &layer.info.attrs.axis_rules;
+    let same_place = base.layers.iter().find(|l| {
+        !l.is_master_layer()
+            && is_outline_layer(l)
+            && l.info.attrs.axis_rules == *rules
+            && intermediate_location(font, l).is_some_and(|own| own == at)
+    });
+    if let Some(l) = same_place {
+        return Some(BaseRead::Layer(l));
+    }
+    let location = layer
+        .info
+        .attrs
+        .coordinates
+        .iter()
+        .zip(font.axes.iter())
+        .filter_map(|(v, axis)| v.filter(|v| v.is_finite()).map(|v| (axis.tag.clone(), v)))
+        .collect();
+    Some(BaseRead::Located { location, master: layer.master.clone(), fallback })
+}
+
+/// The one layer of `base` that the component `c` on `layer` reads ([`base_read`]); for a base
+/// read at a location, its master layer of `layer`'s master.
+pub fn base_layer<'g>(font: &Font, base: &'g Glyph, layer: &Layer, c: &Component) -> Option<&'g Layer> {
+    base_read(font, base, layer, c)?.layer()
+}
+
+/// A base glyph's effective anchors and advance width at a location.
+pub(crate) type LocatedBase = (Arc<[EffectiveAnchor]>, f64);
+
+/// The effective anchors and the advance width of `base` at an intermediate layer's `location`
+/// (see [`BaseRead::Located`]), each source layer's anchors read through `cache`. `None` when the
+/// sources cannot be interpolated there or lack an anchor of the first one.
+pub(crate) fn located_base(
+    cache: &mut AnchorCache,
+    font: &Font,
+    base: &Glyph,
+    location: &BTreeMap<String, f64>,
+    master: &str,
+) -> Result<Option<LocatedBase>, ComponentsError> {
+    let Ok(sources) = LocationSources::of(font, base, location, master) else { return Ok(None) };
+    let mut lists = Vec::with_capacity(sources.layers.len());
+    for l in &sources.layers {
+        lists.push(cache.get(font, &base.name, &l.id)?);
+    }
+    let widths: Vec<Vec<f64>> = sources.layers.iter().map(|l| vec![l.width]).collect();
+    let width = sources.model.interpolate(&sources.at, &widths).ok().and_then(|v| v.first().copied()).filter(|w| in_range(*w));
+    Ok(width.zip(weigh_anchors(&sources, &lists)).map(|(w, list)| (list.into(), w)))
+}
+
+/// The anchors of the first of `lists` (one effective-anchor list per layer of `sources`), each
+/// placed by weighing the anchors of the same name in every list at `sources.at`. `None` when a
+/// list lacks one of those names, the sources cannot be interpolated or a position lies beyond
+/// the coordinate limit.
+pub(crate) fn weigh_anchors(sources: &LocationSources<'_>, lists: &[Arc<[EffectiveAnchor]>]) -> Option<Vec<EffectiveAnchor>> {
+    let first = lists.first()?;
+    if lists.len() != sources.layers.len() {
+        return None;
+    }
+    let mut rows = Vec::with_capacity(lists.len());
+    for list in lists {
+        let mut by_name: HashMap<&str, (f64, f64)> = HashMap::with_capacity(list.len());
+        for a in list.iter() {
+            by_name.entry(a.name.as_str()).or_insert((a.x, a.y));
+        }
+        let mut row = Vec::with_capacity(first.len().saturating_mul(2));
+        for a in first.iter() {
+            let &(x, y) = by_name.get(a.name.as_str())?;
+            row.extend([x, y]);
+        }
+        rows.push(row);
+    }
+    let values = sources.model.interpolate(&sources.at, &rows).ok()?;
+    let placed: Vec<EffectiveAnchor> = first
+        .iter()
+        .zip(values.as_chunks::<2>().0)
+        .map(|(a, &[x, y])| EffectiveAnchor { name: a.name.clone(), x: round6(x), y: round6(y), source: a.source.clone() })
+        .collect();
+    (placed.len() == first.len() && placed.iter().all(|a| in_range(a.x) && in_range(a.y))).then_some(placed)
 }
 
 /// A layer's anchors as stored.

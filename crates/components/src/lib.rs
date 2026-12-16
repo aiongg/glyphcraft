@@ -52,6 +52,8 @@ mod align_tests;
 #[cfg(test)]
 mod auto_layer_tests;
 #[cfg(test)]
+mod brace_tests;
+#[cfg(test)]
 mod compose_tests;
 #[cfg(test)]
 mod construction_tests;

@@ -236,14 +236,14 @@ fn innermost(font: &Font, layer: &Layer, c: &Component, outer: Affine, depth: us
         return None;
     }
     let base = font.glyph(&c.glyph)?;
-    let bl = base_layer(base, layer, c)?;
+    let bl = base_layer(font, base, layer, c)?;
     for inner in bl.shapes.iter().filter_map(|s| match s {
         Shape::Component(d) => Some(d),
         _ => None,
     }) {
         *budget = budget.checked_sub(1)?;
         let m = outer * inner.affine();
-        let deeper = font.glyph(&inner.glyph).and_then(|g| base_layer(g, layer, inner)).is_some_and(only_components);
+        let deeper = font.glyph(&inner.glyph).and_then(|g| base_layer(font, g, layer, inner)).is_some_and(only_components);
         if deeper {
             innermost(font, layer, inner, m, depth + 1, budget, out)?;
         } else {
@@ -303,7 +303,7 @@ fn flatten_components(s: &mut Session, v: &Value) -> Result<Value> {
                     continue;
                 };
                 let named = chosen.as_ref().is_none_or(|set| set.contains(&i));
-                let nested = font.glyph(&c.glyph).and_then(|g| base_layer(g, layer, c)).is_some_and(only_components);
+                let nested = font.glyph(&c.glyph).and_then(|g| base_layer(font, g, layer, c)).is_some_and(only_components);
                 if !named || !nested {
                     if named && chosen.is_some() {
                         skipped.push(i);
