@@ -3737,6 +3737,60 @@ guesses = [
 ]
 
 [[command]]
+id = "audit.listResults"
+label = "List Audit Results"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{report?: resultDocument, runId?: id, target?: 'document'|path, filter?: {severity?: 'info'|'warn'|'fail', ignored?: bool, fixable?: bool, glyph?: name, text?: string, groups?: [group]}, groupBy?: 'check'|'glyph'|'severity'}"
+area = "qa"
+milestone = "M12"
+summary = "Lists the results of a result document, or of the kept run, as the Font Audit panel's list shows them: filtered by severity, ignore list, fix, glyph, check group and search text, and grouped by check, glyph or severity, each group with the ids of its results. Read-only."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Headless half of audit.filterResults and the panel's list (H11.audit.1). Groups come in the order of their first result, grouped by severity failures first; results keep report order within a group. A check group is named by the check's description. Without `report` the kept run is read as audit.results reads it, with every result, the ignore list as it is now and stale results marked. `fixable` is tri-state as in audit.results."
+guesses = [
+  "`filter.fixable: false` lists only the results without a fix, as audit.results' `fixable` does, where the panel's Fixable Only check box has no such state.",
+]
+
+[[command]]
+id = "audit.revealPlan"
+label = "Plan Reveal of Audit Result"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{result: resultId, runId?: id}"
+area = "qa"
+milestone = "M12"
+summary = "Says what revealing a result of the document's kept run would open without opening anything: the glyph and layer, the nodes and shapes to select and the area to zoom to, or the Font Info tab of a result's source field. A window runs the view commands itself."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Headless half of audit.revealIssue (H11.audit.1). The layer is the result's layer, else its master's layer. The selection holds the nodes the result names, the end node of each segment it names, every node of a path it names when it names no node, and components or other shapes as shape indices. The rect [x, y, width, height] is the result's bounds, else its point, grown by half their size and at least 200 units each way. A stale result gets no selection and no rect. A compiled-table result without a source field is refused."
+guesses = [
+  "The area around a result is its bounds grown by half their size, at least 200 units each way: enough context to see the spot inside its glyph.",
+]
+
+[[command]]
+id = "audit.profileDraft"
+label = "Audit Profile Draft"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{profile?: id, duplicate?: bool}"
+area = "qa"
+milestone = "M12"
+summary = "Gives the profile editor's draft of an audit profile as the audit.profile.save parameters that store it: a built-in profile as a read-only draft that includes it, a saved profile as itself, or an editable copy under a free id. Stores nothing."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Headless half of audit.editProfile (H11.audit.1). Without `profile` it reads the profile audit.run uses by default. A duplicate goes to the user's profiles under the first free id of <id>-copy, <id>-copy-2… among every listed profile, and its label gets \" Copy\" after it."
+guesses = [
+  "A copy of a project profile goes to the user's profiles, as a copy of a built-in does; the editor's store choice can move it back before Save.",
+]
+
+[[command]]
 id = "audit.fix"
 label = "Fix Issues"
 menu = []

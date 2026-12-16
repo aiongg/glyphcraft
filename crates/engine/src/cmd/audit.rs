@@ -127,6 +127,8 @@ const NO_RUN: &str = "no audit has run on this document since it was opened: run
 mod cache;
 mod file_runs;
 mod font_steps;
+#[path = "audit_listing.rs"]
+mod listing;
 #[path = "audit_queries.rs"]
 mod queries;
 mod staged;
@@ -174,6 +176,7 @@ pub fn specs() -> Vec<CommandSpec> {
     let mut v = run_specs();
     v.extend(staged::specs());
     v.extend(queries::specs());
+    v.extend(listing::specs());
     v
 }
 
