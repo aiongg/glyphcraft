@@ -339,7 +339,7 @@ impl Server {
                 let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
                 let version = PROTOCOL_VERSIONS.iter().find(|v| **v == asked).or(PROTOCOL_VERSIONS.first()).copied().unwrap_or("2025-06-18");
                 let mut instructions = format!(
-                    "GlyphCraft font editor ({}). Every action is a command: call list_commands, then run_command. Prompts walk through common workflows; resources read one glyph, command, custom parameter or feature.",
+                    "GlyphCraft font editor ({}). Every action is a command: call list_commands, then run_command. Prompts walk through common workflows; resources read the font info, masters, exports, glyph list, feature list, one master's kerning, or one glyph, command, custom parameter or feature.",
                     self.backend.describe()
                 );
                 if let Some(restricted) = self.policy.describe() {
@@ -1072,12 +1072,77 @@ mod tests {
         let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "glyphcraft://document"}}));
         assert!(r["result"]["contents"][0]["text"].as_str().unwrap().contains("documents"));
         let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 5, "method": "resources/templates/list"}));
-        assert_eq!(r["result"]["resourceTemplates"].as_array().map(Vec::len), Some(4));
+        assert_eq!(r["result"]["resourceTemplates"].as_array().map(Vec::len), Some(5));
 
         // A refused query refuses the resource too.
         let mut s = restricted(Policy::unrestricted().deny("glyph.*").unwrap());
         let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 6, "method": "resources/read", "params": {"uri": "glyphcraft://glyph/A"}}));
         assert_eq!(r["error"]["code"].as_i64(), Some(RESOURCE_NOT_FOUND));
+    }
+
+    #[test]
+    fn font_resources_read_and_announce_only_their_own_changes() {
+        let mut s = server();
+        let read = |s: &mut Server, uri: &str| -> Value {
+            let r = ask(s, json!({"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": uri}}));
+            serde_json::from_str(r["result"]["contents"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 1, "method": "resources/list"}));
+        let uris: Vec<&str> = r["result"]["resources"].as_array().unwrap().iter().map(|x| x["uri"].as_str().unwrap()).collect();
+        for uri in [
+            "glyphcraft://document",
+            "glyphcraft://font/info",
+            "glyphcraft://masters",
+            "glyphcraft://instances",
+            "glyphcraft://glyphs",
+            "glyphcraft://features",
+        ] {
+            assert!(uris.contains(&uri), "{uri} in {uris:?}");
+        }
+        assert!(read(&mut s, "glyphcraft://font/info")["unitsPerEm"].is_number());
+        let masters = read(&mut s, "glyphcraft://masters");
+        let master = masters["masters"][0].clone();
+        assert!(read(&mut s, "glyphcraft://instances")["instances"].is_array());
+        assert!(read(&mut s, "glyphcraft://glyphs")["glyphs"].as_array().unwrap().iter().any(|g| g["name"] == "A"));
+        assert!(read(&mut s, "glyphcraft://features")["entries"].is_array());
+
+        // Kerning by master name or id; an unknown master is not found.
+        tool(&mut s, "run_command", json!({"command": "kerning.setPair", "params": {"left": "A", "right": "V", "value": -40}}));
+        let by_id = format!("glyphcraft://kerning/{}", master["id"].as_str().unwrap());
+        let kerning = read(&mut s, by_id.as_str());
+        assert_eq!(kerning["pairs"][0]["value"], -40);
+        assert_eq!(kerning["truncated"], false);
+        let name = master["name"].as_str().unwrap().replace(' ', "%20");
+        assert_eq!(read(&mut s, format!("glyphcraft://kerning/{name}").as_str())["pairs"], kerning["pairs"]);
+        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": {"uri": "glyphcraft://kerning/nope"}}));
+        assert_eq!(r["error"]["code"].as_i64(), Some(RESOURCE_NOT_FOUND));
+
+        // Completion of the master offers master names.
+        let r = ask(
+            &mut s,
+            json!({"jsonrpc": "2.0", "id": 3, "method": "completion/complete", "params": {
+                "ref": {"type": "ref/resource", "uri": "glyphcraft://kerning/{master}"}, "argument": {"name": "master", "value": ""}}}),
+        );
+        assert_eq!(r["result"]["completion"]["values"][0], master["name"]);
+
+        // A subscription to the font info hears of a Font Info change; one to the masters does not.
+        for (id, uri) in [(4, "glyphcraft://font/info"), (5, "glyphcraft://masters"), (6, by_id.as_str())] {
+            let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": id, "method": "resources/subscribe", "params": {"uri": uri}}));
+            assert_eq!(r["result"], json!({}), "{uri}: {r}");
+        }
+        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 7, "method": "resources/subscribe", "params": {"uri": "glyphcraft://parameter/Axes"}}));
+        assert_eq!(r["error"]["code"].as_i64(), Some(INVALID_PARAMS));
+        s.take_notifications();
+        let (failed, text) = tool(&mut s, "run_command", json!({"command": "font.info.set", "params": {"values": {"familyName": "Subscribed"}}}));
+        assert!(!failed, "{text}");
+        let updated: Vec<String> = s
+            .take_notifications()
+            .iter()
+            .map(|n| serde_json::from_str::<Value>(n).unwrap())
+            .filter(|n| n["method"] == "notifications/resources/updated")
+            .map(|n| n["params"]["uri"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(updated, ["glyphcraft://font/info"]);
     }
 
     #[test]

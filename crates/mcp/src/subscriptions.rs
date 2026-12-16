@@ -1,7 +1,8 @@
 //! What a server keeps for a client between requests, and the resource subscriptions among it
 //! (`resources/subscribe`, `resources/unsubscribe`, `notifications/resources/updated`).
 //!
-//! The document and the glyphs can be subscribed to. After each request, and while a running app is attached once a
+//! Every resource can be subscribed to except commands and custom parameters, which do not change while the server
+//! runs. After each request, and while a running app is attached once a
 //! second, the subscribed resources are read again when the open documents changed at all; one whose content differs
 //! from what was read last is announced once, however many changes lie between. A subscription keeps a hash of the
 //! content, not the content.
@@ -50,8 +51,8 @@ fn uri_of(params: &Value) -> Result<(String, Resource), (i64, String)> {
 impl Server {
     pub(crate) fn subscribe(&mut self, params: &Value) -> Result<Value, (i64, String)> {
         let (uri, resource) = uri_of(params)?;
-        if !matches!(resource, Resource::Document | Resource::Glyph(_)) {
-            return Err((INVALID_PARAMS, format!("{uri} cannot be subscribed to: only the document and the glyphs can")));
+        if matches!(resource, Resource::Command(_) | Resource::Parameter(_)) {
+            return Err((INVALID_PARAMS, format!("{uri} cannot be subscribed to: commands and custom parameters do not change")));
         }
         if self.client.subscriptions.len() >= MAX_SUBSCRIPTIONS && !self.client.subscriptions.contains_key(&uri) {
             return Err((INVALID_PARAMS, format!("at most {MAX_SUBSCRIPTIONS} resources can be subscribed to at once")));
