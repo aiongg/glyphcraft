@@ -666,6 +666,7 @@ pub(crate) fn compile_stages_with(
     } else {
         color::plan(font, &resolved, options)
     };
+    color::remove_palette_entries(&mut color_plan, &edits.removed_colors);
     let (glyphs, made) = color::append_layer_glyphs(font, &mut color_plan, &resolved, glyphs, &mut warnings)?;
     check_stop()?;
     let layout = layout_tables(font, glyph_data.as_deref(), &resolved, &glyphs, &edits, options, var_layout, &mut warnings)?;
