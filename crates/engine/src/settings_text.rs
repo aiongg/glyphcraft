@@ -77,6 +77,7 @@ fn describe(kind: Kind, default: DefaultValue) -> String {
         DefaultValue::Bool(b) => b.to_string(),
         DefaultValue::Number(n) => n.to_string(),
         DefaultValue::Text(s) => format!("{:?}", s),
+        DefaultValue::Setting(other) => format!("the value of {other:?}"),
     };
     format!("{takes}; default {default}")
 }

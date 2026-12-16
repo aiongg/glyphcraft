@@ -68,7 +68,12 @@ before the settings existed, the same for light and dark, except the dark canvas
 the dark foreground stroke (`#e6e6e6`). The canvas tokens (`crates/ui/src/canvas/tokens.rs`) read
 the set for the appearance content is drawn in, and scale node, handle, anchor and Extra Node
 sizes by the `appearance.handleSize` step (0.75, 1 and 1.5). `appearance.guideOpacity` (a number
-from 0 to 100) fades metric lines, zones, guides and hint bands.
+from 0 to 100) fades metric lines, zones, guides and hint bands. Each of those item types also has
+a setting of its own: `appearance.guideOpacity.metricLines`, `.zones`, `.localGuides`,
+`.globalGuides` and `.hintBands`. One that was never set reads as `appearance.guideOpacity`, so a
+settings file holding only the shared value gives five equal values; `null` returns it to the
+shared value. `view.getDisplayOptions` reports the five under `guideOpacity`. The canvas still
+paints by the shared value alone.
 
 Which appearance is in use (`crates/ui/src/app/appearance.rs`):
 

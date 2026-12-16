@@ -84,17 +84,36 @@ pub enum DefaultValue {
     Bool(bool),
     Text(&'static str),
     Number(f64),
+    /// Whatever this other live setting holds, so one setting can stand for several finer ones
+    /// until they are set one by one. The other setting has a fixed default of the same kind.
+    Setting(&'static str),
 }
 
 impl DefaultValue {
+    /// The fixed default; `null` for [`DefaultValue::Setting`], which needs the store
+    /// ([`UserSettings::get`] resolves it).
     fn value(self) -> Value {
         match self {
             DefaultValue::Bool(b) => json!(b),
             DefaultValue::Text(s) => json!(s),
             DefaultValue::Number(n) => json!(n),
+            DefaultValue::Setting(_) => Value::Null,
         }
     }
 }
+
+/// The setting every guide opacity defaults to: one value for all item types.
+pub const GUIDE_OPACITY: &str = "appearance.guideOpacity";
+
+/// The item types with an opacity of their own: the key `view.getDisplayOptions` reports each
+/// under, and its setting id. Each defaults to [`GUIDE_OPACITY`].
+pub const GUIDE_OPACITY_KINDS: [(&str, &str); 5] = [
+    ("metricLines", "appearance.guideOpacity.metricLines"),
+    ("zones", "appearance.guideOpacity.zones"),
+    ("localGuides", "appearance.guideOpacity.localGuides"),
+    ("globalGuides", "appearance.guideOpacity.globalGuides"),
+    ("hintBands", "appearance.guideOpacity.hintBands"),
+];
 
 /// A live setting: an id from a `[[setting]]` row of `spec/inventory`, its kind and default.
 #[derive(Clone, Copy, Debug)]
@@ -136,6 +155,27 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "appearance.displayMarkCloud", kind: Kind::Bool, default: DefaultValue::Bool(true) },
     SettingDef { id: "appearance.displayUnicodeValue", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.guideOpacity", kind: Kind::Number { min: 0.0, max: 100.0 }, default: DefaultValue::Number(100.0) },
+    SettingDef {
+        id: "appearance.guideOpacity.globalGuides",
+        kind: Kind::Number { min: 0.0, max: 100.0 },
+        default: DefaultValue::Setting(GUIDE_OPACITY),
+    },
+    SettingDef {
+        id: "appearance.guideOpacity.hintBands",
+        kind: Kind::Number { min: 0.0, max: 100.0 },
+        default: DefaultValue::Setting(GUIDE_OPACITY),
+    },
+    SettingDef {
+        id: "appearance.guideOpacity.localGuides",
+        kind: Kind::Number { min: 0.0, max: 100.0 },
+        default: DefaultValue::Setting(GUIDE_OPACITY),
+    },
+    SettingDef {
+        id: "appearance.guideOpacity.metricLines",
+        kind: Kind::Number { min: 0.0, max: 100.0 },
+        default: DefaultValue::Setting(GUIDE_OPACITY),
+    },
+    SettingDef { id: "appearance.guideOpacity.zones", kind: Kind::Number { min: 0.0, max: 100.0 }, default: DefaultValue::Setting(GUIDE_OPACITY) },
     SettingDef { id: "appearance.handleSize", kind: Kind::Choice(&["small", "regular", "large"]), default: DefaultValue::Text("regular") },
     SettingDef { id: "appearance.textViewWidth", kind: Kind::Number { min: 1.0, max: 100_000.0 }, default: DefaultValue::Number(10_000.0) },
     SettingDef { id: "editing.leverRatio", kind: Kind::Number { min: 1.0, max: 100.0 }, default: DefaultValue::Number(6.0) },
@@ -344,12 +384,32 @@ impl UserSettings {
     /// value (`null` while none is stored).
     pub fn get(&self, id: &str) -> Result<Value, SettingsError> {
         if let Some(def) = setting(id) {
-            return Ok(self.values.get(id).cloned().unwrap_or_else(|| def.default.value()));
+            return Ok(self.values.get(id).cloned().unwrap_or_else(|| self.default_of(def)));
         }
         if Reserved::of_id(id).is_some() {
             return Ok(self.values.get(id).cloned().unwrap_or(Value::Null));
         }
         Err(SettingsError::UnknownId(id.chars().take(MAX_ID_BYTES).collect()))
+    }
+
+    /// What a live setting reads as while nothing is stored for it. A [`DefaultValue::Setting`]
+    /// reads the other setting one level deep, never further, so a chain cannot loop.
+    fn default_of(&self, def: &SettingDef) -> Value {
+        match def.default {
+            DefaultValue::Setting(other) => match setting(other) {
+                Some(o) => self.values.get(other).cloned().unwrap_or_else(|| o.default.value()),
+                None => Value::Null,
+            },
+            fixed => fixed.value(),
+        }
+    }
+
+    /// Each item type's guide opacity, from 0 to 100, by its key in [`GUIDE_OPACITY_KINDS`].
+    pub fn guide_opacities(&self) -> Map<String, Value> {
+        GUIDE_OPACITY_KINDS
+            .iter()
+            .map(|(key, id)| ((*key).to_string(), self.get(id).ok().filter(Value::is_number).unwrap_or_else(|| json!(100.0))))
+            .collect()
     }
 
     /// A live setting's value as a boolean (its default when the stored value is not one).
@@ -361,7 +421,7 @@ impl UserSettings {
     pub fn all(&self) -> Map<String, Value> {
         let mut out = Map::new();
         for def in SETTINGS {
-            out.insert(def.id.to_string(), self.values.get(def.id).cloned().unwrap_or_else(|| def.default.value()));
+            out.insert(def.id.to_string(), self.values.get(def.id).cloned().unwrap_or_else(|| self.default_of(def)));
         }
         for r in Reserved::ALL {
             if let Some(v) = self.values.get(r.id()) {
@@ -588,6 +648,49 @@ mod tests {
         assert_eq!(s, before, "refused values change nothing");
         s.set("appearance.guideOpacity", json!(40)).unwrap();
         assert_eq!(s.get("appearance.guideOpacity").unwrap(), json!(40));
+    }
+
+    #[test]
+    fn an_old_file_with_one_guide_opacity_reads_as_five_equal_values() {
+        let old = br#"{"version": 1, "settings": {"appearance.guideOpacity": 40}}"#;
+        let (s, problems) = UserSettings::load(old);
+        assert!(problems.is_empty(), "{problems:?}");
+        let all = s.guide_opacities();
+        assert_eq!(all.len(), 5);
+        assert!(all.values().all(|v| *v == json!(40)), "{all:?}");
+        assert_eq!(UserSettings::new().guide_opacities().values().next(), Some(&json!(100.0)));
+    }
+
+    #[test]
+    fn each_guide_opacity_kind_sets_alone() {
+        for (key, id) in GUIDE_OPACITY_KINDS {
+            let mut s = UserSettings::new();
+            s.set(GUIDE_OPACITY, json!(60)).unwrap();
+            s.set(id, json!(25)).unwrap();
+            for (other, v) in s.guide_opacities() {
+                assert_eq!(v, if other == key { json!(25) } else { json!(60) }, "{key} set, {other} read");
+            }
+            // The shared value moves the kinds not set alone, and the stored kind survives a reload.
+            s.set(GUIDE_OPACITY, json!(10)).unwrap();
+            let (back, _) = UserSettings::load(&s.to_json());
+            assert_eq!(back.get(id).unwrap(), json!(25));
+            assert_eq!(back.guide_opacities().values().filter(|v| **v == json!(10)).count(), 4);
+            // null returns the kind to the shared value; out-of-range values are refused.
+            s.set(id, Value::Null).unwrap();
+            assert_eq!(s.get(id).unwrap(), json!(10));
+            assert!(s.set(id, json!(101)).is_err() && s.set(id, json!("5")).is_err());
+        }
+    }
+
+    #[test]
+    fn settings_defaults_point_at_fixed_defaults_of_the_same_kind() {
+        for def in SETTINGS {
+            if let DefaultValue::Setting(other) = def.default {
+                let o = setting(other).unwrap_or_else(|| panic!("{} defaults to missing `{other}`", def.id));
+                assert_eq!(o.kind, def.kind, "{}", def.id);
+                assert!(!matches!(o.default, DefaultValue::Setting(_)), "{} defaults to a chain", def.id);
+            }
+        }
     }
 
     #[test]
