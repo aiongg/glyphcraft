@@ -608,9 +608,9 @@ glyphcraft-cli dump FONT... [-t TAG[=VIEW]]... [-x TAG]... [--format ttx|json|te
 
 | Table | View | Shows | AFDKO spot |
 |---|---|---|---|
-| any | `raw` | every field as stored | default |
+| any spot reads | `raw` | every field as stored, as spot lists the table; built for cmap, head, hhea, vhea, hmtx, vmtx, maxp, post, OS/2, gasp, loca, LTSH, hdmx, trak, fvar, VORG, kern, BASE, GSUB and name | default (`=4`); `=3` for GSUB, VORG and kern, `=2` for name; BASE shows `list` |
 | BASE | `list`, `friendly` | baseline tags and coordinates; the second with script names and axis headings | `=4`, `=5` |
-| CFF, CFF2 | `literal` | the table's own structures, selected by `--cff-parts` | `tx -dcf` |
+| CFF, CFF2 | `literal` | the table's own structures, selected by `--cff-parts`; with `--glyphs`, those glyphs' charstrings with subroutine calls followed | `tx -dcf`, `tx -dcf -g` |
 | GDEF | `fea` | glyph classes, attachment points and carets as a feature-file `table GDEF` block | `=7` |
 | GPOS | `features` | script, language and feature list with lookup indices | `=5` |
 | GPOS | `pairs` | kerning as AFM-style `KPX left right value` lines | `=6` |

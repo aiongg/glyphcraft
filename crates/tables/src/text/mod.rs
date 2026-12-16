@@ -8,14 +8,13 @@
 //! | `GPOS=normalized`, `GDEF=normalized` | [`crate::normalize`] | otl-normalizer |
 //! | `GSUB=fea`, `GPOS=fea`, `GDEF=fea` | [`crate::fea_write`] | feaLib round trip |
 //! | the spot listings (`cmap=summary`, `name=lines`, `GPOS=features`…) | [`spot`] | AFDKO spot |
-//! | `CFF=literal` | [`cff_literal`] | `tx -dcf` |
+//! | `CFF=literal`, `CFF2=literal` | [`cff_literal`] | `tx -dcf` |
 //! | `avar=designspace` | [`crate::variations::avar_designspace`] | `varLib.avar.unbuild` |
 //!
 //! [`unicode_data`] reads the character names the TTX dump writes after `cmap` mappings.
 //!
-//! Not built, and refused with [`TablesError::NotBuilt`]: `raw` for tables other than `name`,
-//! and the listings `BASE=list`, `BASE=friendly`, `GSUB=names`, `GPOS=pairs`, `kern=headers`,
-//! `kern=indices` and `kern=names`.
+//! Not built, and refused with [`TablesError::NotBuilt`]: `raw` for GPOS, GDEF, CFF, glyf and the
+//! other tables spot reads that are not listed in [`spot`] (EBLC, feat, META…).
 //!
 //! Every function here reads untrusted bytes: counts are capped by the limits of
 //! [`crate::limits`], the text by [`MAX_TEXT_OUTPUT`], and nothing panics.
@@ -27,8 +26,13 @@ pub mod cff_literal;
 mod spot;
 mod spot_base;
 mod spot_desc;
+mod spot_fields;
 mod spot_gpos;
+mod spot_gsub;
 mod spot_kern;
+mod spot_os2;
+mod spot_raw_lists;
+mod spot_tto;
 pub mod ttxn;
 pub mod ttxn_otl;
 pub mod txdump;
@@ -37,6 +41,12 @@ pub mod unicode_data;
 pub use cff_literal::CffLevel;
 pub use unicode_data::UnicodeNames;
 
+#[cfg(test)]
+mod spot_fields_tests;
+#[cfg(test)]
+mod spot_gsub_tests;
+#[cfg(test)]
+mod spot_raw_lists_tests;
 #[cfg(test)]
 mod spot_tests;
 #[cfg(test)]
@@ -138,13 +148,17 @@ pub fn view(font: &SfntFont, options: &ViewOptions) -> Result<String> {
             crate::fea_write::decompile(font, &opts)
         }
         "literal" => {
-            check_tables(options, &[*b"CFF "], "literal")?;
-            let data = font.get(*b"CFF ").ok_or_else(|| TablesError::MissingTable("CFF ".into()))?;
-            if !options.glyphs.is_empty() {
-                return Err(TablesError::NotBuilt("the flattened charstrings of selected glyphs in the CFF literal view"));
-            }
-            let base = options.table_offsets.iter().find(|(t, _)| t == b"CFF ").map_or(0, |(_, o)| *o);
-            cff_literal::dump(data, base, &options.cff_parts, options.cff_level, !options.no_wrap)
+            check_tables(options, &[*b"CFF ", *b"CFF2"], "literal")?;
+            let tag = match options.tables.as_slice() {
+                [] => [*b"CFF ", *b"CFF2"].into_iter().find(|t| font.get(*t).is_some()).unwrap_or(*b"CFF "),
+                [tag] => *tag,
+                _ => return Err(TablesError::BadOptions("the `literal` view writes one table".into())),
+            };
+            let data = font.get(tag).ok_or_else(|| TablesError::MissingTable(crate::sfnt::tag_str(tag)))?;
+            let base = options.table_offsets.iter().find(|(t, _)| *t == tag).map_or(0, |(_, o)| *o);
+            let names = if options.glyphs.is_empty() { Vec::new() } else { crate::ttx::glyph_order(font)? };
+            let selection = cff_literal::Selection { selectors: &options.glyphs, names: &names };
+            cff_literal::dump(data, base, &options.cff_parts, options.cff_level, !options.no_wrap, Some(&selection))
         }
         "designspace" => {
             check_tables(options, &[*b"avar"], "designspace")?;
