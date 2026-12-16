@@ -1,0 +1,218 @@
+//! The text sheet's paragraphs: runs of text, each with its own size, features and language,
+//! shaped ([`crate::shape`]) and broken into lines at the line-break opportunities of UAX #14
+//! (`glyphcraft_textlayout::linebreak`), then set as outlines.
+//!
+//! Breaking works on words (the text between two opportunities, trailing spaces included),
+//! measured by shaping each alone. A word wider than the line breaks at every position that is
+//! not inside a character cluster. Each line is then shaped whole, one piece per run, so
+//! ligatures, kerning, marks and bidirectional order are those of the line, not of the words.
+//! A piece the shaper refuses is set by `cmap` with the font's pair kerning. Lines are left
+//! aligned and a line is as tall as its largest run.
+
+use glyphcraft_textlayout::linebreak::{self, Break};
+
+use super::Display;
+use super::spot::{Glyphs, MAX_TEXT_GLYPHS, draw_glyph};
+use crate::font::Face;
+use crate::kern::Kerning;
+use crate::page::{self, Document, Item};
+use crate::shape::Shaper;
+use crate::{MAX_RUNS, ProofError, ProofOptions, TextRun};
+
+/// Line height in ems of the line's tallest run's ascender-to-descender height.
+const LINE_SPACING: f64 = 1.15;
+
+/// A glyph of a shaped piece: id, advance and offsets in font units.
+struct Glyph {
+    gid: u32,
+    advance: f64,
+    dx: f64,
+    dy: f64,
+}
+
+struct Word {
+    run: usize,
+    text: String,
+    /// Points across without the trailing spaces, and with them.
+    fit: f64,
+    full: f64,
+}
+
+struct Ctx<'a, 'f> {
+    face: &'a Face<'f>,
+    shaper: Shaper,
+    kerning: Kerning<'f>,
+    glyphs: Glyphs,
+    runs: Vec<TextRun>,
+    sizes: Vec<f64>,
+}
+
+impl Ctx<'_, '_> {
+    fn scale(&self, run: usize) -> f64 {
+        self.sizes.get(run).copied().unwrap_or(1.0) / self.face.upem
+    }
+
+    /// The glyphs of `text` of run `run`, shaped, or by `cmap` when the shaper refuses.
+    fn shape(&mut self, doc: &mut Document, run: usize, text: &str) -> Result<Vec<Glyph>, ProofError> {
+        let style = self.runs.get(run);
+        let shaped = self.shaper.line_with(text, style.map_or(&[], |r| r.features.as_slice()), style.and_then(|r| r.language.as_deref()));
+        if let Some(list) = shaped {
+            return Ok(list.into_iter().map(|p| Glyph { gid: p.gid, advance: p.advance, dx: p.dx, dy: p.dy }).collect());
+        }
+        let mut out: Vec<Glyph> = Vec::new();
+        for ch in text.chars() {
+            let gid = self.face.glyph_for(ch).unwrap_or(0);
+            let index = self.glyphs.get(self.face, doc, gid)?;
+            if let Some(last) = out.last_mut() {
+                last.advance += self.kerning.pair(last.gid, gid);
+            }
+            out.push(Glyph { gid, advance: doc.glyphs.get(index).map_or(0.0, |g| g.outline.advance), dx: 0.0, dy: 0.0 });
+        }
+        Ok(out)
+    }
+
+    fn width(&mut self, doc: &mut Document, run: usize, text: &str) -> Result<f64, ProofError> {
+        let units: f64 = self.shape(doc, run, text)?.iter().map(|g| g.advance.max(0.0)).sum();
+        Ok(units * self.scale(run))
+    }
+
+    fn word(&mut self, doc: &mut Document, run: usize, text: String) -> Result<Word, ProofError> {
+        let full = self.width(doc, run, &text)?;
+        let trimmed = text.trim_end();
+        let fit = if trimmed.len() == text.len() { full } else { self.width(doc, run, trimmed)? };
+        Ok(Word { run, text, fit, full })
+    }
+
+    /// Splits `text` of `run` after each position where `allowed` accepts the break.
+    fn words(&mut self, doc: &mut Document, run: usize, text: &str, fine: bool, out: &mut Vec<Word>) -> Result<(), ProofError> {
+        let chars: Vec<char> = text.chars().collect();
+        let breaks = linebreak::opportunities(chars.iter().copied());
+        let mut current = String::new();
+        for (ch, brk) in chars.iter().zip(&breaks) {
+            current.push(*ch);
+            let end = match brk {
+                Break::Allowed | Break::Mandatory => true,
+                Break::Prohibited => fine,
+                Break::Never => false,
+            };
+            if end {
+                out.push(self.word(doc, run, std::mem::take(&mut current))?);
+            }
+        }
+        if !current.is_empty() {
+            out.push(self.word(doc, run, current)?);
+        }
+        Ok(())
+    }
+}
+
+/// The text sheet for `text`, or for the options' runs when there are any.
+pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, options: &ProofOptions, d: &Display, text: &str, size: f64) -> Result<(), ProofError> {
+    let runs: Vec<TextRun> =
+        if options.runs.is_empty() { vec![TextRun { text: text.to_string(), ..TextRun::default() }] } else { options.runs.clone() };
+    if runs.len() > MAX_RUNS {
+        return Err(ProofError::BadOptions(format!("the text sheet takes at most {MAX_RUNS} runs")));
+    }
+    let total = runs.iter().fold(0usize, |n, r| n.saturating_add(r.text.chars().count()));
+    if total > MAX_TEXT_GLYPHS {
+        return Err(ProofError::BadOptions(format!("the text sets more than {MAX_TEXT_GLYPHS} glyphs")));
+    }
+    let sizes = runs.iter().map(|r| r.size.unwrap_or(size)).collect::<Vec<f64>>();
+    let [x0, y0, w, h] = page::content(options.page_size);
+    let largest = w.min(h);
+    if let Some(bad) = sizes.iter().find(|s| !s.is_finite() || **s < page::MIN_SIZE || **s > largest) {
+        return Err(ProofError::BadOptions(format!("size {bad} must be from {} to {largest} points on this page", page::MIN_SIZE)));
+    }
+    let mut ctx = Ctx {
+        face,
+        shaper: Shaper::new(face, options, options.palt_in_kern),
+        kerning: if options.palt_in_kern { Kerning::with_palt(&face.font) } else { Kerning::new(&face.font) },
+        glyphs: Glyphs::new(doc),
+        runs,
+        sizes,
+    };
+
+    // Paragraphs: the words of every run, cut at each line feed.
+    let mut paragraphs: Vec<Vec<Word>> = vec![Vec::new()];
+    for run in 0..ctx.runs.len() {
+        let source = ctx.runs.get(run).map(|r| r.text.clone()).unwrap_or_default();
+        for (n, part) in source.split('\n').enumerate() {
+            if n > 0 {
+                paragraphs.push(Vec::new());
+            }
+            let clean: String = part.chars().filter(|c| !c.is_control()).collect();
+            let mut words = Vec::new();
+            ctx.words(doc, run, &clean, false, &mut words)?;
+            if let Some(last) = paragraphs.last_mut() {
+                last.extend(words);
+            }
+        }
+    }
+    if paragraphs.iter().all(Vec::is_empty) {
+        return Err(ProofError::BadOptions("there is no text to set".into()));
+    }
+
+    // Lines: words in a row while they fit; an over-wide word is cut at every position allowed.
+    let mut lines: Vec<Vec<Word>> = Vec::new();
+    for para in paragraphs {
+        let mut line: Vec<Word> = Vec::new();
+        let mut used = 0.0;
+        let mut queue: std::collections::VecDeque<Word> = para.into();
+        while let Some(word) = queue.pop_front() {
+            if used + word.fit > w && !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
+                used = 0.0;
+            }
+            if word.fit > w {
+                let mut pieces = Vec::new();
+                ctx.words(doc, word.run, &word.text, true, &mut pieces)?;
+                if pieces.len() > 1 {
+                    for p in pieces.into_iter().rev() {
+                        queue.push_front(p);
+                    }
+                    continue;
+                }
+            }
+            used += word.full;
+            line.push(word);
+        }
+        lines.push(line);
+    }
+
+    let bottom = y0 + h;
+    let mut items: Vec<Item> = Vec::new();
+    let mut top = y0;
+    for line in &lines {
+        // The line's runs in order: consecutive words of one run are shaped together.
+        let mut pieces: Vec<(usize, String)> = Vec::new();
+        for word in line {
+            match pieces.last_mut() {
+                Some((run, text)) if *run == word.run => text.push_str(&word.text),
+                _ => pieces.push((word.run, word.text.clone())),
+            }
+        }
+        let used_runs: Vec<usize> = if pieces.is_empty() { vec![0] } else { pieces.iter().map(|p| p.0).collect() };
+        let ascent = used_runs.iter().map(|r| face.ascender * ctx.scale(*r)).fold(0.0, f64::max);
+        let descent = used_runs.iter().map(|r| -face.descender * ctx.scale(*r)).fold(0.0, f64::max);
+        let height = (ascent + descent) * LINE_SPACING;
+        if top + height > bottom && top > y0 {
+            page::new_page(doc, options.page_size)?.items = std::mem::take(&mut items);
+            top = y0;
+        }
+        let baseline = top + ascent;
+        let mut pen = x0;
+        for (run, piece) in pieces {
+            let scale = ctx.scale(run);
+            for g in ctx.shape(doc, run, &piece)? {
+                let index = ctx.glyphs.get(face, doc, g.gid)?;
+                draw_glyph(face, doc, d, index, [pen + g.dx * scale, baseline - g.dy * scale], scale, &mut items);
+                pen += g.advance * scale;
+            }
+        }
+        top += height;
+    }
+    if !items.is_empty() {
+        page::new_page(doc, options.page_size)?.items = items;
+    }
+    Ok(())
+}

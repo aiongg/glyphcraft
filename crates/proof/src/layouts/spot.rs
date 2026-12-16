@@ -25,7 +25,7 @@ pub(crate) const DEFAULT_SIZE: f64 = 24.0;
 /// Glyph size of the text sheet when none is given, in points.
 pub(crate) const TEXT_SIZE: f64 = 48.0;
 /// Most glyphs one text sheet sets.
-const MAX_TEXT_GLYPHS: usize = 100_000;
+pub(crate) const MAX_TEXT_GLYPHS: usize = 100_000;
 /// Smallest synopsis cell, in points.
 const MIN_CELL: f64 = 6.0;
 /// The share of a synopsis cell the glyph's em takes.
@@ -416,10 +416,10 @@ pub(crate) fn vorg(face: &Face<'_>, doc: &mut Document, options: &ProofOptions, 
     Ok(())
 }
 
-/// The text sheet: `text` set as outlines, shaped with the font's features, marks and
-/// bidirectional runs; a line the shaper refuses is set by `cmap` (`.notdef` when a character has
-/// none) with the font's advances and pair kerning. A new line at each line break and
-/// wherever the next glyph would pass the right margin. An empty text sets the glyphs to show.
+/// The text sheet: `text` (or the proof's runs) set as outlines by [`super::paragraph`]: shaped
+/// with the font's features, marks and bidirectional runs, broken into lines at the opportunities
+/// of UAX #14. An empty text sets the glyphs to show, one after the other, with the font's
+/// advances and pair kerning.
 pub(crate) fn text(
     face: &Face<'_>,
     doc: &mut Document,
@@ -429,13 +429,41 @@ pub(crate) fn text(
     text: &str,
     size: f64,
 ) -> Result<(), ProofError> {
-    let source: Vec<String> =
-        if text.trim().is_empty() { Vec::new() } else { text.lines().map(|l| l.chars().filter(|c| !c.is_control()).collect()).collect() };
-    let lines: Vec<Vec<u32>> = if source.is_empty() {
-        vec![gids.to_vec()]
-    } else {
-        source.iter().map(|l| l.chars().map(|c| face.glyph_for(c).unwrap_or(0)).collect()).collect()
-    };
+    let set_text = !text.trim().is_empty() || !options.runs.is_empty();
+    if options.vertical {
+        if !options.runs.is_empty() {
+            return Err(ProofError::BadOptions("runs are set across the page: leave out `vertical`".into()));
+        }
+        let lines: Vec<Vec<u32>> = if set_text {
+            text.lines().map(|l| l.chars().filter(|c| !c.is_control()).map(|c| face.glyph_for(c).unwrap_or(0)).collect()).collect()
+        } else {
+            vec![gids.to_vec()]
+        };
+        check_total(&lines)?;
+        return vertical_text(face, doc, options, d, &lines, size);
+    }
+    if set_text {
+        return super::paragraph::sheet(face, doc, options, d, text, size);
+    }
+    check_total(&[gids.to_vec()])?;
+    let mut glyphs = Glyphs::new(doc);
+    let mut kerning = if options.palt_in_kern { crate::kern::Kerning::with_palt(&face.font) } else { crate::kern::Kerning::new(&face.font) };
+    let mut flow = Flow::new(face, options.page_size, size, false);
+    let mut previous: Option<u32> = None;
+    for &gid in gids {
+        let index = glyphs.get(face, doc, gid)?;
+        let advance = doc.glyphs.get(index).map_or(0.0, |g| g.outline.advance);
+        if let Some(left) = previous {
+            flow.shift(kerning.pair(left, gid) * flow.scale);
+        }
+        let origin = flow.place(doc, advance.max(0.0) * flow.scale)?;
+        draw_glyph(face, doc, d, index, origin, flow.scale, &mut flow.items);
+        previous = Some(gid);
+    }
+    flow.finish(doc)
+}
+
+fn check_total(lines: &[Vec<u32>]) -> Result<(), ProofError> {
     let total = lines.iter().fold(0usize, |n, l| n.saturating_add(l.len()));
     if total > MAX_TEXT_GLYPHS {
         return Err(ProofError::BadOptions(format!("the text sets more than {MAX_TEXT_GLYPHS} glyphs")));
@@ -443,40 +471,7 @@ pub(crate) fn text(
     if total == 0 {
         return Err(ProofError::BadOptions("there is no text to set".into()));
     }
-    let mut glyphs = Glyphs::new(doc);
-    if options.vertical {
-        return vertical_text(face, doc, options, d, &lines, size);
-    }
-    let shaper = crate::shape::Shaper::new(face, options, options.palt_in_kern);
-    let mut kerning = if options.palt_in_kern { crate::kern::Kerning::with_palt(&face.font) } else { crate::kern::Kerning::new(&face.font) };
-    let mut flow = Flow::new(face, options.page_size, size, false);
-    for (n, line) in lines.iter().enumerate() {
-        if n > 0 {
-            flow.skip_line();
-        }
-        // The shaped line (features, marks, bidi); the glyphs to show, or a line the shaper
-        // refused, are set by `cmap` with pair kerning.
-        let shaped = source.get(n).and_then(|t| shaper.line(t));
-        let placed: Vec<(u32, Option<f64>, [f64; 2])> = match shaped {
-            Some(list) => list.into_iter().map(|p| (p.gid, Some(p.advance), [p.dx, p.dy])).collect(),
-            None => line.iter().map(|&gid| (gid, None, [0.0, 0.0])).collect(),
-        };
-        let mut previous: Option<u32> = None;
-        for (gid, shaped_advance, [dx, dy]) in placed {
-            let index = glyphs.get(face, doc, gid)?;
-            let advance = shaped_advance.unwrap_or_else(|| doc.glyphs.get(index).map_or(0.0, |g| g.outline.advance));
-            if shaped_advance.is_none()
-                && let Some(left) = previous
-            {
-                flow.shift(kerning.pair(left, gid) * flow.scale);
-            }
-            let origin = flow.place(doc, advance.max(0.0) * flow.scale)?;
-            let at = [origin[0] + dx * flow.scale, origin[1] - dy * flow.scale];
-            draw_glyph(face, doc, d, index, at, flow.scale, &mut flow.items);
-            previous = Some(gid);
-        }
-    }
-    flow.finish(doc)
+    Ok(())
 }
 
 /// The text sheet set top to bottom: columns from the right edge of the page, each glyph placed

@@ -20,6 +20,7 @@ pub(crate) mod compare;
 pub(crate) mod features;
 pub(crate) mod hints;
 pub(crate) mod linked;
+pub(crate) mod paragraph;
 pub(crate) mod spot;
 pub(crate) mod tiles;
 

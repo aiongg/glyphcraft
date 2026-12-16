@@ -238,8 +238,8 @@ fn proof_layout_options_change_the_pages_and_wrong_layouts_refuse() {
         p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         run(s, "font.proof", p)["proofs"][0]["pages"].as_u64().unwrap() as usize
     };
-    assert_eq!(pages(&mut s, json!({}), "plain"), 1);
-    assert!(pages(&mut s, json!({ "margins": [36, 200, 36, 200] }), "margins") > 1, "wide margins leave room for fewer glyphs");
+    let plain = pages(&mut s, json!({}), "plain");
+    assert!(pages(&mut s, json!({ "margins": [36, 200, 36, 200] }), "margins") > plain, "wide margins leave room for fewer glyphs");
 
     // A page per line of a layout file: names, and a CID range written as numbers.
     let layout = dir.join("pages.txt");
@@ -303,5 +303,25 @@ fn proof_text_features_and_language_apply_to_the_text_layouts_only() {
             p[k] = v.clone();
         }
         assert!(s.execute("font.proof", &p).is_err(), "{p}");
+    }
+}
+
+#[test]
+fn proof_text_runs_set_each_run_at_its_own_size_and_refuse_text_with_runs() {
+    let (dir, ttf) = font("runs");
+    let mut s = Session::new();
+    let base = |extra: Value| {
+        let mut p = json!({ "fonts": [ttf], "layout": "text", "format": "svg", "outputDir": dir.join("runs") });
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        p
+    };
+    let runs = json!({ "runs": [{"text": "AB", "size": 24}, {"text": "OA", "size": 72, "features": ["-liga"], "language": "tr"}] });
+    let result = run(&mut s, "font.proof", base(runs.clone()));
+    let svg = std::fs::read_to_string(&files(&result)[0]).unwrap();
+    assert_eq!(shown(&svg), ["A", "B", "O", "A"]);
+    let mut both = runs;
+    both["text"] = json!("AB");
+    for bad in [both, json!({"runs": [{"size": 12}]}), json!({"runs": [{"text": "A", "size": 0}]}), json!({"runs": [{"text": "A", "extra": 1}]})] {
+        assert!(s.execute("font.proof", &base(bad.clone())).is_err(), "{bad}");
     }
 }

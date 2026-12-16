@@ -440,3 +440,60 @@ fn right_to_left_text_is_set_from_the_right() {
     // A left-to-right letter between right-to-left ones: the paragraph runs from the right.
     assert_eq!(text_names(&font, "\u{5D0}A\u{5D1}", none), ["uni05D1", "A", "uni05D0"]);
 }
+
+/// `A` and `B` rectangles and an empty `space`, each 600 wide.
+fn spaced_font() -> Vec<u8> {
+    let mut f = model("Spaced", ABC);
+    f.add_glyph("space", vec![0x20], 600.0).unwrap();
+    compile_ttf(&f, &Options::default()).unwrap().bytes
+}
+
+/// The glyph names of each line of a page with the size they are drawn at, by baseline.
+fn lines_of(doc: &Document, page: usize) -> Vec<Vec<(String, f64)>> {
+    let mut lines: Vec<(f64, Vec<(String, f64)>)> = Vec::new();
+    for it in &doc.pages[page].items {
+        if let Item::Glyph { glyph, y, scale, .. } = it {
+            let entry = (doc.glyphs[*glyph].name.clone(), *scale);
+            match lines.iter_mut().find(|(by, _)| (by - y).abs() < 1e-6) {
+                Some((_, l)) => l.push(entry),
+                None => lines.push((*y, vec![entry])),
+            }
+        }
+    }
+    lines.into_iter().map(|(_, l)| l).collect()
+}
+
+#[test]
+fn text_sheet_breaks_lines_at_spaces_and_cuts_a_word_wider_than_the_line() {
+    let font = vec![spaced_font()];
+    let none = ProofOptions { sizes: Vec::new(), ..ProofOptions::default() };
+    // 48 points: a letter is 28.8 wide, a line holds 18; a word of 4 letters and its space is 5 cells.
+    let sentence = "AAAA ".repeat(12);
+    let doc = layout(&font, &ProofOptions { sheets: vec![Sheet::Text { text: sentence }], ..none.clone() });
+    let lines = lines_of(&doc, 0);
+    assert!(lines.len() > 1, "the sentence wraps");
+    for line in &lines {
+        assert_ne!(line.first().map(|g| g.0.as_str()), Some("space"), "a line does not start with a space: {line:?}");
+        let letters = line.iter().filter(|g| g.0 == "A").count();
+        assert_eq!(letters % 4, 0, "words stay whole: {line:?}");
+    }
+    let long = "A".repeat(60);
+    let doc = layout(&font, &ProofOptions { sheets: vec![Sheet::Text { text: long }], ..none });
+    let lines = lines_of(&doc, 0);
+    assert!(lines.len() >= 3 && lines.iter().map(Vec::len).sum::<usize>() == 60, "a word wider than the line is cut: {}", lines.len());
+}
+
+#[test]
+fn text_runs_take_their_own_sizes_on_one_baseline() {
+    use crate::TextRun;
+    let font = vec![spaced_font()];
+    let run = |text: &str, size| TextRun { text: text.into(), size: Some(size), ..TextRun::default() };
+    let options = ProofOptions { runs: vec![run("AB", 24.0), run("AB", 72.0)], sizes: Vec::new(), ..sheet(Sheet::Text { text: String::new() }) };
+    let doc = layout(&font, &options);
+    let lines = lines_of(&doc, 0);
+    assert_eq!(lines.len(), 1, "both runs share a line");
+    let scales: Vec<f64> = lines[0].iter().map(|g| g.1).collect();
+    assert_eq!(scales[0], scales[1]);
+    assert!((scales[2] / scales[0] - 3.0).abs() < 1e-9, "the second run is three times the first: {scales:?}");
+    assert_eq!(scales[2], scales[3]);
+}
