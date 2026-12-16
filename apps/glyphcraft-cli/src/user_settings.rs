@@ -49,6 +49,10 @@ impl KeptSettings {
     pub fn new(mut session: Headless, given: Option<&str>, recovery: bool) -> KeptSettings {
         let folder = open(&mut session.0, given);
         let own = recovery::settings_dir_is_own(given.map(OsStr::new));
+        if !output::dry_run() {
+            let kept = recovery::folder(folder.place().dir(), own, |name| std::env::var_os(name));
+            session.0.set_versions_dir(kept.as_deref().and_then(glyphcraft_engine::versions::folder_beside));
+        }
         let host = if recovery && !output::dry_run() { Copies::open(folder.place().dir(), own) } else { None };
         let copies = host.map(|host| {
             session.0.recovery_start(Some(Box::new(host)));

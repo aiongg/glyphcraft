@@ -51,6 +51,8 @@ mod features_find;
 mod features_io;
 pub mod features_targets;
 mod file;
+#[cfg(not(target_arch = "wasm32"))]
+mod file_versions;
 pub mod filter;
 pub mod fit_curve;
 mod font;
@@ -420,6 +422,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     pathops::specs,
     audit::specs,
     recovery::specs,
+    #[cfg(not(target_arch = "wasm32"))]
+    file_versions::specs,
     settings::specs,
     shortcuts::specs,
     sharing::specs,

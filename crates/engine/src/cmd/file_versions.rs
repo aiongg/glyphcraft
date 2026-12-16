@@ -1,0 +1,82 @@
+//! Versions of a document's file: `file.listVersions`, `file.revertTo`, `file.revertToSaved` (`crate::versions`).
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::params::Params;
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(
+            "file.listVersions",
+            "Browse Versions…",
+            ["File"],
+            None,
+            "{document?: number (default: the active document)} the earlier versions of the document's file that saves kept while the user setting user.useVersions was on, newest first. Each save of a document that has a file keeps what the file held; at most 20 versions, 256 MiB and 90 days are kept per document. A document that was never saved, or a session without a versions folder, has none → {versions: [{version, savedAt, bytes}]} (savedAt in seconds since 1970)",
+            has_doc,
+            list
+        ),
+        cmd!(
+            "file.revertTo",
+            "Revert To Version",
+            ["File"],
+            None,
+            "{version: string} put the version file.listVersions named in place of the active document's font, as one undo step. The document then has unsaved changes; its file is not touched until it is saved. A version that cannot be read or fails the model's checks is refused and the document stays as it was → {version, glyphs}",
+            has_doc,
+            revert_to
+        ),
+        cmd!(
+            "file.revertToSaved",
+            "Revert to Saved",
+            ["File"],
+            None,
+            "{} put the document as it was last saved or opened in place of its font, as one undo step, so the document has no unsaved changes. Refused when there are none → {glyphs}",
+            |s: &Session| s.active().filter(|d| d.modified()).map(|_| ()).ok_or_else(|| "the document has no unsaved changes".into()),
+            revert_to_saved
+        ),
+    ]
+}
+
+fn list(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("file.listVersions", v)?;
+    let doc = match p.opt_int("document", 0, i64::MAX)? {
+        Some(id) => s.documents().iter().find(|d| i64::try_from(d.id).ok() == Some(id)).ok_or_else(|| p.bad(format!("no document {id} is open")))?,
+        None => s.doc()?,
+    };
+    let (Some(dir), Some(path)) = (s.versions_dir_any(), doc.path.as_deref()) else { return Ok(json!({"versions": []})) };
+    let versions: Vec<Value> =
+        crate::versions::list(dir, path).into_iter().map(|v| json!({"version": v.id, "savedAt": v.saved, "bytes": v.bytes})).collect();
+    Ok(json!({"versions": versions}))
+}
+
+fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("file.revertTo", v)?;
+    let id = p.str("version")?;
+    let dir = s.versions_dir_any().ok_or_else(|| p.bad("this session keeps no versions"))?;
+    let bytes = crate::versions::read(dir, id).map_err(|e| p.bad(e))?;
+    let font = glyphcraft_format::load(&bytes).map_err(|e| p.bad(format!("the version cannot be read: {e}")))?;
+    let glyphs = font.glyphs.len();
+    s.edit("Revert To Version", |f| {
+        // The document keeps the format its file has.
+        let format = f.source.clone();
+        *f = font;
+        f.source = format;
+        Ok(())
+    })?;
+    Ok(json!({"version": id, "glyphs": glyphs}))
+}
+
+fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
+    let _ = Params::new("file.revertToSaved", v)?;
+    let saved = Arc::clone(&s.doc()?.saved);
+    let glyphs = saved.glyphs.len();
+    s.edit("Revert to Saved", |f| {
+        *f = glyphcraft_model::Font::clone(&saved);
+        Ok(())
+    })?;
+    // The same font as the saved one, so the document counts as unchanged.
+    s.doc_mut()?.font = saved;
+    Ok(json!({"glyphs": glyphs}))
+}

@@ -50,6 +50,8 @@ pub mod shortcuts;
 pub mod slots;
 pub mod spacing_state;
 pub mod text_session;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod versions;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -334,6 +336,8 @@ pub struct Session {
     settings: settings::UserSettings,
     /// The copies of unsaved work ([`recovery`]).
     recovery: recovery::State,
+    /// Where earlier versions of saved files are kept ([`versions`]); `None` keeps none.
+    versions_dir: Option<std::path::PathBuf>,
     /// The user's custom glyph data files.
     user_glyph_data: glyph_data::CustomData,
     /// The entries of the user's `Groups*.plist` files.
