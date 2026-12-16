@@ -12,6 +12,9 @@
 //!
 //! The page spans every glyph's advance from the master's descender to its ascender, widened to
 //! the outlines, with a tenth of the em around it. Guides are drawn across the page.
+//!
+//! Without a `size`, the master's or the font's `Point To Unit Ratio` sets the scale (that many
+//! font units make one point, `clipboard_scale::ratio`), else one point per unit.
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -46,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Window Contents…",
             ["File", "Export"],
             None,
-            "{text: string (the tab's text as a display string: characters, /name for a glyph by name, line breaks), format: \"pdf\"|\"svg\", master?: id or name (default: the first master), layers?: {glyph: layer id} (glyphs shown in another layer than their master's), direction?: \"ltr\"|\"rtl\"|\"ttb\" (default ltr), kerning?: \"none\"|\"kerning\"|\"locked\" (default kerning), lineWidth?: font units (where lines wrap, 1 to 1000000, default 10000), edited?: [item index] (SVG: the glyphs that show nodes, handles and guides; default every glyph), size?: points per em (1 to 10000, default the units per em: one point per unit; scaled down so no side passes 14400 points), path?: file} write what a tab shows as one vector page. The text is laid out as Edit View lays it out, without feature substitutions. PDF fills the glyphs black, like the preview; SVG draws the editing view: each glyph in a light fill with a thin contour, and on the edited glyphs their nodes (filled squares on the curve, open circles off it), handles, and guides (the layer's own and its master's) across the page. Open paths are not filled. The page spans every glyph's advance from the master's descender to its ascender, widened to the outlines, with a tenth of the em around it. Glyphs the font lacks take room and draw nothing. Without a path the file comes back as dataBase64 → {format, width, height (points), scale (points per unit), glyphs: [names drawn, in text order], warnings, bytes, path? | dataBase64?}",
+            "{text: string (the tab's text as a display string: characters, /name for a glyph by name, line breaks), format: \"pdf\"|\"svg\", master?: id or name (default: the first master), layers?: {glyph: layer id} (glyphs shown in another layer than their master's), direction?: \"ltr\"|\"rtl\"|\"ttb\" (default ltr), kerning?: \"none\"|\"kerning\"|\"locked\" (default kerning), lineWidth?: font units (where lines wrap, 1 to 1000000, default 10000), edited?: [item index] (SVG: the glyphs that show nodes, handles and guides; default every glyph), size?: points per em (1 to 10000, default the units per em divided by the master's or font's Point To Unit Ratio, else the units per em: one point per unit; scaled down so no side passes 14400 points), path?: file} write what a tab shows as one vector page. The text is laid out as Edit View lays it out, without feature substitutions. PDF fills the glyphs black, like the preview; SVG draws the editing view: each glyph in a light fill with a thin contour, and on the edited glyphs their nodes (filled squares on the curve, open circles off it), handles, and guides (the layer's own and its master's) across the page. Open paths are not filled. The page spans every glyph's advance from the master's descender to its ascender, widened to the outlines, with a tenth of the em around it. Glyphs the font lacks take room and draw nothing. Without a path the file comes back as dataBase64 → {format, width, height (points), scale (points per unit), glyphs: [names drawn, in text order], warnings, bytes, path? | dataBase64?}",
             has_doc,
             export_window
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -113,10 +116,14 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
         None => font.masters.first().ok_or_else(|| p.bad("the font has no master"))?,
     };
     let upm = f64::from(font.units_per_em.max(1));
-    let size = p.opt_f64("size")?.unwrap_or(upm);
-    if !SIZE_RANGE.contains(&size) {
-        return Err(p.bad(format!("`size` must be from {} to {} points per em", SIZE_RANGE.start(), SIZE_RANGE.end())));
-    }
+    let size = match p.opt_f64("size")? {
+        Some(size) if !SIZE_RANGE.contains(&size) => {
+            return Err(p.bad(format!("`size` must be from {} to {} points per em", SIZE_RANGE.start(), SIZE_RANGE.end())));
+        }
+        Some(size) => size,
+        // Point To Unit Ratio gives the font units in one point.
+        None => super::clipboard_scale::ratio(font, &master.id).map_or(upm, |ratio| upm / ratio).clamp(*SIZE_RANGE.start(), *SIZE_RANGE.end()),
+    };
 
     let tab_text = Text::from_display_string(font, text).map_err(|e| p.bad(e.to_string()))?;
     let edited = edited_items(&p, tab_text.len())?;

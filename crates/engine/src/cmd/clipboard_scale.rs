@@ -1,4 +1,4 @@
-//! The `Point To Unit Ratio` parameter: the scale of the SVG `edit.copy` returns. `clipboard.rs` calls this module.
+//! The `Point To Unit Ratio` parameter: the scale of the SVG `edit.copy` returns (`clipboard.rs` calls this module) and of `file.exportWindowContents` without a size.
 //!
 //! The parameter says how many font units make one point. With it, the copied drawing is
 //! written in points (font units divided by the ratio) and declares its width and height in `pt`,
@@ -6,7 +6,8 @@
 //! number within [`MIN_RATIO`]..=[`MAX_RATIO`], the SVG keeps one font unit per user unit and no
 //! unit on its size. The master's parameter wins over the font's.
 //!
-//! The parameter adds no command: it changes what `edit.copy` and `edit.cut` return.
+//! The parameter adds no command: it changes what `edit.copy`, `edit.cut` and
+//! `file.exportWindowContents` return.
 //!
 //! Row: `Point To Unit Ratio` (M7.11).
 
