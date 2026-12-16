@@ -36,7 +36,7 @@
 //! Bidirectional Algorithm (UAX #9): a Latin word in right-to-left text keeps its letters in
 //! order, and "12 34" there reads "34 12". [`Embedding`]s give ranges their own base direction.
 //! Kerning applies between neighbours in the same run, from the table of that run's direction.
-//! [`Layout::levels`] keeps the levels. Hit testing assumes one direction per line.
+//! [`Layout::levels`] keeps the levels. [`Layout::caret`] stands on the leading edge of the item after the cursor, [`Layout::hit`] picks the nearer edge of the item under the point, and [`Layout::step`] moves one item in logical order, so a run boundary can be two cursor positions. Edit View uses it only when the switch is on.
 //!
 //! # Text Preview shaping ([`line_shape`])
 //! [`shape_line`] shapes one line of such a layout through the full preview font: each run of
@@ -98,7 +98,7 @@
 //! Placed { glyph: Option<Arc<str>>, x: f64, y: f64, advance: f64, offset: f64, kern: f64, line: usize,
 //!          extra: Vec<(Arc<str>, f64, f64)>, cursive: bool }
 //! Line { items: Range<usize>, baseline: f64, length: f64 }
-//! Layout::hit(&self, x: f64, y: f64) -> usize;  Layout::caret(&self, index: usize) -> (f64, f64)
+//! Layout::hit(&self, x: f64, y: f64) -> usize;  Layout::caret(&self, index: usize) -> (f64, f64);  Layout::step(&self, index: usize, forward: bool) -> usize
 //! ```
 #![forbid(unsafe_code)]
 

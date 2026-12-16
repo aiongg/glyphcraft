@@ -533,3 +533,95 @@ fn words_end_at_spaces_and_line_breaks_and_the_edited_item_follows_the_cursor() 
     assert_eq!((t.current_glyph(), t.edited_index()), (Some("o"), Some(2)));
     assert_eq!(t.item_glyph(9), None);
 }
+
+/// "ab אבג 12" in left-to-right text: a b ␣ alef bet gimel ␣ 1 2.
+const MIXED: &str = "ab \u{5d0}\u{5d1}\u{5d2} 12";
+
+#[test]
+fn bidi_carets_visit_the_runs_in_logical_order_and_stand_on_each_items_leading_edge() {
+    let f = bidi_font();
+    let t = text(&f, MIXED);
+    let l = layout(&f, "m01", &t, &Options { bidi: true, ..Options::default() }).unwrap();
+    let p = &l.placed;
+    // Left-to-right items: the left edge. Right-to-left items: the right edge.
+    assert_eq!(l.caret(0).0, p[0].x);
+    assert_eq!(l.caret(3).0, p[3].x + 500.0);
+    assert_eq!(l.caret(4).0, p[4].x + 450.0);
+    assert_eq!(l.caret(5).0, p[5].x + 400.0);
+    assert_eq!(l.caret(7).0, p[7].x);
+    // The end of the text stands at the line's far end, where the Hebrew run begins.
+    assert_eq!(l.caret(9).0, p[3].x + 500.0);
+    // The Hebrew run moves leftwards as the cursor moves forward through it.
+    assert!(l.caret(3).0 > l.caret(4).0 && l.caret(4).0 > l.caret(5).0);
+    // Arrow keys move one item in logical order whatever the run's direction.
+    let mut i = 0;
+    let mut visited = vec![i];
+    while l.step(i, true) != i {
+        i = l.step(i, true);
+        visited.push(i);
+    }
+    assert_eq!(visited, (0..=9).collect::<Vec<_>>());
+    assert_eq!(l.step(0, false), 0);
+    assert_eq!(l.step(5, false), 4);
+}
+
+#[test]
+fn bidi_hit_testing_takes_the_cursor_on_either_side_of_a_run_boundary() {
+    let f = bidi_font();
+    let t = text(&f, MIXED);
+    let l = layout(&f, "m01", &t, &Options { bidi: true, ..Options::default() }).unwrap();
+    let p = &l.placed;
+    // The space (item 2) ends where the right-to-left run begins, which reads 12 ␣ gimel bet
+    // alef from the left: the same point, two cursors.
+    let boundary = p[2].x + 250.0;
+    assert_eq!(boundary, p[7].x);
+    assert_eq!(l.hit(boundary - 10.0, 0.0), 3, "after the space, before alef");
+    assert_eq!(l.hit(boundary + 10.0, 0.0), 7, "before the digit 1");
+    assert_eq!(l.hit(p[5].x + 10.0, 0.0), 6, "gimel's left half is its end side");
+    assert_eq!(l.hit(p[3].x + 450.0, 0.0), 3);
+    assert_eq!(l.hit(p[3].x + 50.0, 0.0), 4);
+    assert_eq!(l.hit(-500.0, 0.0), 0);
+    assert_eq!(l.hit(1.0e6, 0.0), 9);
+    for i in 0..=9 {
+        let (x, y) = l.caret(i);
+        let back = l.hit(x, y);
+        assert_eq!(l.caret(back).0, x, "index {i} came back as {back}");
+    }
+}
+
+#[test]
+fn bidi_hit_testing_in_right_to_left_text_and_across_lines() {
+    let f = bidi_font();
+    let t = text(&f, "\u{5d0}\u{5d1} ab\n\u{5d2} 12");
+    let l = layout(&f, "m01", &t, &Options { direction: Direction::Rtl, bidi: true, line_height: Some(1000.0), ..Options::default() }).unwrap();
+    let p = &l.placed;
+    assert_eq!(l.caret(0).0, 0.0);
+    assert_eq!(l.caret(1).0, p[1].x + 450.0);
+    assert_eq!(l.caret(3).0, p[3].x);
+    assert_eq!(l.hit(p[3].x + 10.0, 0.0), 3);
+    assert_eq!(l.hit(-10.0, -1000.0), 6, "gimel's right half is before it");
+    assert_eq!(l.caret(6), (p[6].x + 400.0, -1000.0));
+}
+
+#[test]
+fn bidi_layout_of_edit_view_options_equals_text_preview_layout_on_twenty_mixed_strings() {
+    let f = bidi_font();
+    let words = ["ab", "\u{5d0}\u{5d1}", "12", "cd", "\u{5d2}", "x", "\u{5d0}\u{5d1}\u{5d2}", "21", "fo"];
+    let strings: Vec<String> = (0..20usize)
+        .map(|k| {
+            let n = 2 + k % 4;
+            (0..n).map(|j| words[(k * 7 + j * 3 + k / 3) % words.len()]).collect::<Vec<_>>().join(" ")
+        })
+        .collect();
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        for s in &strings {
+            let t = text(&f, s);
+            let edit = Options { direction, bidi: true, ..Options::default() };
+            let preview = Options { break_opportunities: true, ..edit };
+            let (a, b) = (layout(&f, "m01", &t, &edit).unwrap(), layout(&f, "m01", &t, &preview).unwrap());
+            assert_eq!(a.placed, b.placed, "{s:?} {direction:?}");
+            assert_eq!(a.levels, b.levels, "{s:?} {direction:?}");
+            assert_eq!(a.lines, b.lines, "{s:?} {direction:?}");
+        }
+    }
+}
