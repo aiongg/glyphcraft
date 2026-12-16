@@ -586,6 +586,17 @@ pub(super) struct LayoutStores {
 impl LayoutStores {
     /// The stores of each font's `GDEF` (`None` for a font whose `GDEF` is not merged).
     pub fn read(gdefs: &[Option<&[u8]>]) -> Result<Self> {
+        Self::read_tables(*b"GDEF", gdefs, |d| if d.u16(0)? == 1 && d.u16(2)? >= 3 { d.u32_usize(14) } else { Ok(0) })
+    }
+
+    /// The stores of each font's `BASE` (`None` for a font without the table).
+    pub fn read_base(bases: &[Option<&[u8]>]) -> Result<Self> {
+        Self::read_tables(*b"BASE", bases, |d| if d.u16(0)? == 1 && d.u16(2)? >= 1 { d.u32_usize(8) } else { Ok(0) })
+    }
+
+    /// The stores of `tables`, each found by `locate` (the offset of its store, 0 for none).
+    fn read_tables(tag: Tag, tables: &[Option<&[u8]>], locate: impl Fn(&Data) -> Result<usize>) -> Result<Self> {
+        let gdefs = tables;
         let mut parts = Vec::new();
         let mut counts: Vec<Option<u16>> = Vec::with_capacity(gdefs.len());
         for gdef in gdefs {
@@ -593,13 +604,13 @@ impl LayoutStores {
                 counts.push(None);
                 continue;
             };
-            let d = Data::new(*b"GDEF", bytes);
-            let at = if d.u16(0)? == 1 && d.u16(2)? >= 3 { d.u32_usize(14)? } else { 0 };
+            let d = Data::new(tag, bytes);
+            let at = locate(&d)?;
             if at == 0 {
                 counts.push(None);
                 continue;
             }
-            let store = Store::read(*b"GDEF", bytes.get(at..).ok_or_else(|| d.bad("has its variation store past its end"))?)?;
+            let store = Store::read(tag, bytes.get(at..).ok_or_else(|| d.bad("has its variation store past its end"))?)?;
             let whole = store.whole()?;
             counts.push(Some(d.u16(at + 6)?));
             parts.push(whole);
@@ -612,7 +623,7 @@ impl LayoutStores {
         let moves = counts.into_iter().map(|c| c.and_then(|count| bases.next().map(|b| (b, count)))).collect();
         let bytes = merged.write()?;
         let read = read_fonts::tables::variations::ItemVariationStore::read(FontData::new(&bytes))
-            .map_err(|e| TablesError::invalid(format!("the merged 'GDEF' variation store cannot be read: {e}")))?;
+            .map_err(|e| TablesError::invalid(format!("the merged '{}' variation store cannot be read: {e}", tag_str(tag))))?;
         Ok(LayoutStores { store: Some(read.to_owned_table()), moves })
     }
 
