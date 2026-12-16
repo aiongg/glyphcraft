@@ -988,7 +988,9 @@ impl Session {
             return Err(EngineError::Interaction("an interaction cannot begin inside a command".into()));
         }
         let doc = self.doc()?;
-        self.interaction = Some(Interaction { label: label.into(), doc: doc.id, before: doc.font.clone(), revision: doc.revision, last: None });
+        let id = doc.id;
+        self.interaction = Some(Interaction { label: label.into(), doc: id, before: doc.font.clone(), revision: doc.revision, last: None });
+        self.events.interaction("begun", label, id, serde_json::Map::new());
         Ok(())
     }
 
@@ -1006,8 +1008,8 @@ impl Session {
     /// without history or journal. A preview that fails changes nothing: the previous one stays
     /// shown. Undo, redo and commands that open, close or switch documents cannot be previewed.
     pub fn preview(&mut self, id: &str, params: &Value) -> Result<Value> {
-        let (doc_id, before) = match &self.interaction {
-            Some(i) => (i.doc, i.before.clone()),
+        let (doc_id, before, label) = match &self.interaction {
+            Some(i) => (i.doc, i.before.clone(), i.label.clone()),
             None => return Err(EngineError::Interaction("no interaction is running: begin one first".into())),
         };
         let spec = cmd::registry::lookup(id)?;
@@ -1016,7 +1018,7 @@ impl Session {
         }
         let i = self.interaction_doc(doc_id)?;
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
-        let (shown, shown_revision) = (std::mem::replace(&mut doc.font, before), doc.revision);
+        let (shown, shown_revision) = (std::mem::replace(&mut doc.font, before.clone()), doc.revision);
         let count = self.docs.len();
         // The batch state keeps `edit` from recording undo steps; it is discarded afterwards.
         self.batch = Some(Batch { label: "".into(), before: Vec::new() });
@@ -1032,9 +1034,14 @@ impl Session {
         match result {
             Ok(value) => {
                 doc.revision = if Arc::ptr_eq(&doc.font, &shown) { shown_revision } else { next_revision() };
+                let changed = changes::between(&before, &doc.font);
                 if let Some(it) = &mut self.interaction {
                     it.last = Some((id.to_string(), params.clone()));
                 }
+                let mut fields = serde_json::Map::new();
+                fields.insert("command".into(), json!(id));
+                fields.insert("changes".into(), changed.to_json());
+                self.events.interaction("previewed", &label, doc_id, fields);
                 Ok(value)
             }
             Err(e) => {
@@ -1052,11 +1059,26 @@ impl Session {
     pub fn commit(&mut self) -> Result<bool> {
         let last = self.interaction.as_ref().and_then(|it| it.last.as_ref()).map(|(id, _)| id.clone());
         let before: Vec<(u64, Arc<Font>)> = self.interaction.as_ref().map(|it| vec![(it.doc, it.before.clone())]).unwrap_or_default();
+        let ending = self.interaction.as_ref().map(|it| (it.label.clone(), it.doc));
         let result = self.commit_interaction();
-        if let Some(id) = last
+        if let Some(id) = &last
             && !matches!(result, Ok(false))
         {
-            self.log_command(&id, result.as_ref().map(drop).map_err(ToString::to_string), &before);
+            self.log_command(id, result.as_ref().map(drop).map_err(ToString::to_string), &before);
+        }
+        if let Some((label, doc)) = ending {
+            let mut fields = serde_json::Map::new();
+            match &result {
+                Ok(changed) => {
+                    fields.insert("command".into(), json!(last));
+                    fields.insert("changed".into(), json!(changed));
+                    self.events.interaction("committed", &label, doc, fields);
+                }
+                Err(e) => {
+                    fields.insert("error".into(), json!(e.to_string()));
+                    self.events.interaction("cancelled", &label, doc, fields);
+                }
+            }
         }
         result
     }
@@ -1102,6 +1124,7 @@ impl Session {
     /// was when the interaction began.
     pub fn cancel(&mut self) -> Result<()> {
         let it = self.interaction.take().ok_or_else(|| EngineError::Interaction("no interaction is running".into()))?;
+        self.events.interaction("cancelled", &it.label, it.doc, serde_json::Map::new());
         if let Some(doc) = self.position_of(it.doc).and_then(|i| self.docs.get_mut(i))
             && !Arc::ptr_eq(&doc.font, &it.before)
         {
