@@ -1150,6 +1150,24 @@ notes = "An engine command on the text session of the tab `tab` names (`text_ses
 own = true
 
 [[command]]
+id = "editView.kerningContext"
+label = "Get Info Box Kerning"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, index?: number, textMode?: bool, master?: id}"
+area = "edit-text"
+milestone = "M5"
+summary = "Query returning the kerning part of the Info box for the edited glyph of a tab's text: the pair with each neighbour, its value, the kind of stored pair that applies, the locks and groups of both sides, and in text mode the glyph before the edited one."
+ref = "Edit View › Info Box"
+status = "inferred"
+own = true
+notes = "Moves the window's Info box model (`app/models/info_box_kerning.rs`) into the engine, on the text session of the tab. Edges are as drawn: left to right, the left edge is the pair with the glyph before; right to left, it is the pair with the glyph after; top to bottom, the first edge is the pair with the glyph above. A pair is read in the master both glyphs are shown in, and is absent next to a placeholder, a missing glyph, a line end or a glyph shown in another master. `kind` is `exception` when a lock is open, else `group` when a group takes part in the stored pair, else `glyph`. `editSides` is where a typed value is stored: the group behind a closed lock, else the glyph. The window's text mode is view state, so the caller passes `textMode`."
+guesses = [
+  "`kind` names the stored pair that applies: an open lock makes it an exception, a pair with a group on either side is a group pair.",
+]
+
+[[command]]
 id = "editView.setCursor"
 label = "Set Text Cursor"
 menu = []

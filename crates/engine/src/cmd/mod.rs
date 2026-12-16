@@ -88,6 +88,7 @@ pub mod instance_names;
 mod instances;
 mod interpolation;
 mod kerning;
+mod kerning_context;
 mod kerning_groups;
 mod kerning_maintain;
 mod kerning_views;
@@ -408,6 +409,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     selection_describe::specs,
     transform_metrics::specs,
     kerning::specs,
+    kerning_context::specs,
     kerning_groups::specs,
     kerning_maintain::specs,
     kerning_window::specs,

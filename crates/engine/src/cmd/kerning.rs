@@ -233,8 +233,19 @@ fn get_pair(s: &mut Session, p: &Value) -> Result<Value> {
     let master = master(&p, font)?;
     let left = glyph(&p, font, "left")?;
     let right = glyph(&p, font, "right")?;
-    let applied = index.lookup(direction, &master, left, right).map_err(|e| kern_error(&p, e))?;
-    let l = locks(&index, direction, &master, left, right).map_err(|e| kern_error(&p, e))?;
+    pair_report(&index, direction, &master, left, right).map_err(|e| kern_error(&p, e))
+}
+
+/// What `kerning.getPair` answers for the glyphs `left` and `right`, which exist, in `master`.
+pub(super) fn pair_report(
+    index: &glyphcraft_spacing::kerning::KernIndex,
+    direction: Direction,
+    master: &str,
+    left: &str,
+    right: &str,
+) -> std::result::Result<Value, KernError> {
+    let applied = index.lookup(direction, master, left, right)?;
+    let l = locks(index, direction, master, left, right)?;
     let (value, step, pair, from) = applied_json(applied.as_ref());
     Ok(json!({
         "value": value, "step": step, "pair": pair, "from": from,

@@ -144,6 +144,7 @@ mod instances;
 mod interaction;
 mod interpolation;
 mod kerning_audit;
+mod kerning_context;
 mod kerning_groups;
 mod kerning_maintain;
 mod kerning_pairs;
