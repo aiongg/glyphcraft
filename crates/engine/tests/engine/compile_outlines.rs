@@ -143,7 +143,6 @@ fn tables_writes_raw_table_files_and_bump_version_raises_the_revision() {
 fn options_without_a_counterpart_are_refused_with_a_reason() {
     let mut s = composites();
     for (params, word) in [
-        (json!({ "debugLookups": true }), "lookup names"),
         (json!({ "masterFinder": "{stem}.ttf" }), "compiled master"),
         (json!({ "emitDebug": true }), "intermediate"),
         (json!({ "cff": { "optimize": 1 }, "subroutinize": true }), "subroutines"),
@@ -156,6 +155,24 @@ fn options_without_a_counterpart_are_refused_with_a_reason() {
     for erase in [json!(true), json!(false), json!(null)] {
         run(&mut s, "font.compile", json!({ "formats": ["ttf"], "outlines": { "eraseOpenCorners": erase } }));
     }
+}
+
+#[test]
+fn debug_lookups_are_accepted_and_write_a_debg_table() {
+    let dir = temp("debug-lookups");
+    let mut s = composites();
+    run(&mut s, "font.features.addFeature", json!({ "tag": "salt", "code": "sub A by B;\n" }));
+    for (flag, want) in [(true, true), (false, false)] {
+        let bytes = build(&mut s, &dir.join("Debug.ttf"), json!({ "debugLookups": flag }));
+        let font = skrifa::FontRef::new(&bytes).unwrap();
+        let debg = skrifa::raw::TableProvider::data_for_tag(&font, Tag::new(b"Debg"));
+        assert_eq!(debg.is_some(), want, "debugLookups {flag}");
+        if let Some(debg) = debg {
+            let text = std::str::from_utf8(debg.as_bytes()).unwrap();
+            assert!(text.contains("salt"), "{text}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A trial variable font: its setting removes a glyph and moves the outlines, the request writes

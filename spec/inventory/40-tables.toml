@@ -650,7 +650,8 @@ milestone = "M12"
 summary = "Private debugging table mapping compiled lookups back to feature source locations. fontc adds it as raw bytes from fea-rs when --emit-lookup-debug-info is given. Useful for our feature editor's 'where did this lookup come from' view; never in release builds."
 ref = "fontc fontc/src/args.rs, fontbe/src/font.rs"
 status = "docs"
-notes = "Not written and not passed through by font.compile: it describes the lookups of the build that made it, which a recompile replaces. layout.compileFeatures writes it with debugLookups, as fontTools feaLib writes it (UTF-8 JSON; see the features compile row)."
+notes = "Written by font.compile only with debugLookups (compile --debug-lookups), and by layout.compileFeatures with the same parameter, as fontTools feaLib writes it (UTF-8 JSON; see the features compile row). It is not passed through: it describes the lookups of the build that made it, which a recompile replaces. font.compile writes the lookups of the assembled feature code and the generated kerning and mark lookups, indexed as in the compiled GSUB and GPOS (the generated lookups are part of the compile, so no index shifts); the file name is features.fea for the source's entries and an included file's name as written, and a generated lookup has the place None. Not written with skipFeatures."
+guesses = ["The Debg file name for the source's feature entries is features.fea, the name of the assembled code (fontc names the source's .fea file; the assembled code has no file of its own); a request to name the entries would settle it.", "A generated kerning or mark lookup has the place None, as feaLib writes lookups it makes without a rule; fontc's generated lookups may carry another record."]
 
 # ---------------------------------------------------------------------------------------------------
 # Behaviours: pipeline and preflight
