@@ -74,8 +74,11 @@ fn two_iconlor_sizes_open_as_layers_and_export_the_same_table() {
     assert_eq!(sbix_bytes(&again), sbix_bytes(&bytes));
 }
 
-/// An `sbix` table: one strike per entry, each with its glyph records `(glyph, x, y, type, data)`.
-fn table(strikes: &[(u16, Vec<(usize, i16, i16, &[u8; 4], Vec<u8>)>)], num_glyphs: usize) -> Vec<u8> {
+/// A glyph record of a strike: `(glyph, x, y, type, data)`.
+type Record<'a> = (usize, i16, i16, &'a [u8; 4], Vec<u8>);
+
+/// An `sbix` table: one strike per entry, each with its glyph records.
+fn table(strikes: &[(u16, Vec<Record>)], num_glyphs: usize) -> Vec<u8> {
     let mut out = vec![0, 1, 0, 1];
     out.extend((strikes.len() as u32).to_be_bytes());
     let header = 8 + 4 * strikes.len();
@@ -137,7 +140,7 @@ fn dupe_records_share_an_image_and_other_graphic_types_are_reported() {
     let (bytes, _) = font_with(table(&[(32, strike)], n));
     let d = crate::decompile(&bytes, None).unwrap();
     let layer_of = |g: usize| {
-        let name = &d.font.glyphs.iter().nth(g).unwrap().name;
+        let name = &d.font.glyphs.as_arcs().get(g).unwrap().name;
         d.font.glyph(name).unwrap().layers.iter().find(|l| l.info.attrs.sbix_size == Some(32)).cloned()
     };
     let first = layer_of(a).unwrap();

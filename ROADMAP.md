@@ -2391,6 +2391,58 @@ on, so the engine track, where oracles prove correctness, goes first.
     sweep hang is an ignored test and an open note.
   - H.int.1: static instances interpolate a vertical advance a master leaves at its default and keep the default
     source's vertical origin, as fontmake does, so vmtx and vhea follow; two glyphsLib differences are allow-listed.
+  - H4.io.1: metrics.importKerning reads a fea-kern file (groups and ltr/rtl pairs) into a master.
+  - H4.q.2: the fontView.glyphMenu query lists colour swatches, exports, tags, copy-name formats, statuses and hinting
+    items with the command each runs.
+  - H5.test.7: behaviour tests for buildAvar, planAvar and plot, font.instantiate against interpolation, and
+    decomposeGlyphForAllMasters.
+  - H5.drive.3: edit.selection option suggest {handles, lines, distance, stems} fills scene.suggest headless; the
+    stems and suggestDistance reading moves to glyphcraft_editing::suggest.
+  - H5.test.8: behaviour tests for brush.setGlyph and decompose, segmentComponent.setGlyph, setStrokeColor and
+    removeStroke, and font.stems.remove.
+  - H4.q.8: the menus.dynamicRows query lists the Script macro tree, Filter and reporter module rows, and strike rows
+    with the command each runs.
+  - H4.cli.1: a glyph-list grammar selects glyphs in source.diff, source.merge, document.compareWithFile and
+    document.mergeFromFile.
+  - H6.open.2: opening a compiled font reads sbix strikes into iColor layers.
+  - H6.open.4: opening a compiled font reads CBDT/CBLC strikes (formats 17, 18 and 19) into iColor layers.
+  - H6.test.4: behaviour tests for listComposites, listDependencies, expandTextTokens, convertCoordinate,
+    evaluateMetricsKey, compareFiles, the stems and numbers lists, and listPredefined.
+  - H6.open.1: opening a compiled font reads MATH: constants, extended shapes, variants and assemblies, and the
+    math.ic/ta/tr..bl anchors.
+  - H5.spec.2a: params keys of the rows in inventory files 00-06 match the commands' params docs; the features.rs and
+    snippets.rs docs name the types of kind and name; three unknown milestones and a missing comma in 20-cli are fixed
+    so the spec loads.
+  - H5.spec.2b: params of the rows in inventory files 07-12 match the code.
+  - H5.spec.2c: params of the rows in files 03b, 08 and 13-90 and the view, spacing, glyph picker and macro panel rows
+    match the code; the drift list is empty.
+  - H6.test.5: behaviour tests for settings.set, remove, reset, list, import and exportShortcuts, importText,
+    exportText and resetColors.
+  - H6.open.5: opening a compiled font reads meta and CFF FamilyBlues and FamilyOtherBlues into Family Alignment
+    Zones.
+  - H6.test.1: behaviour tests for Find/Replace Outline across masters, tolerance, locked paths and refused patterns,
+    and for selectTunniLines.
+  - H6.test.2: behaviour tests for rebuildCmap, recompileLayout, cleanInstances, dropAxis, recompileCff and output
+    params, and tables.edit, reorder and extract; tables.edit refuses a clobbered output before extracting.
+  - H6.test.3: behaviour tests for outline cleanup and boolean operations on two masters.
+  - H6.test.6: behaviour tests for file.openRecovered, project.openRecovered, app.recoverDocuments, file.listVersions,
+    file.revertToSaved, document.showNext and showPrevious, editView next and previous (Visible)Glyph, and
+    edit.addPlaceholder.
+  - H6.test.7: behaviour tests for info fixes, filter folders, layer.display and removeStemDefinition.
+  - H6.open.3: opening a compiled font reads the SVG table into svg layers.
+  - H6.cli.1: CLI tests for transform, optimize, collection and woff, including the WOFF2 glyf, loca and head byte
+    comparison.
+  - H6.test.8: behaviour tests for action sets, repeatLastAction, nonLinearTransform undo and targets, glyphAsImage,
+    and copyPreFilterParameter against export.
+  - H6.rel.1: glyph.listDependencies with kind substitutions or both walks GSUB rules.
+  - H6.exp.1: Remove Glyphs colorIndex=N removes palette-entry-N layers from COLR and SVG paints; Keep Glyphs
+    colorIndex matches the same way.
+  - H6.cli.2: CLI tests for metrics, instance, diff and glyphs; instance and metrics exit 3, not 4, for an unreadable
+    input.
+  - H6.fmt.1: file.save as .glyphs v3, v2 or UFO turns image shapes into the layer image.
+  - H6.dump.1: dump prints the raw listing for GDEF (spot level 4) and glyf (spot level 3, without instruction
+    disassembly); the GPOS and CFF raw listings are not written.
+  - H7.open.3: opening a variable font reads kerning at every master (GDEF variation deltas per master location).
 
 ## Milestones
 
