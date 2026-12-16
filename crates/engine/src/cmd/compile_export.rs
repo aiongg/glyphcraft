@@ -65,6 +65,8 @@ pub(super) struct StaticPlan {
     pub flavour: Flavour,
     pub jobs: Vec<compile::Job>,
     pub req: Request,
+    /// The instances Ignore out of bounds instances leaves out (`{instance, source, reason}`).
+    pub skipped: Vec<Value>,
 }
 
 pub(super) fn static_plan(s: &Session, p: &Params, font: &glyphcraft_model::Font) -> Result<StaticPlan> {
@@ -78,8 +80,12 @@ pub(super) fn static_plan(s: &Session, p: &Params, font: &glyphcraft_model::Font
     compile::check_file_destination(p, &dest, &[flavour], &containers)?;
     let options = export_options(p)?;
     let pick = Pick::read(p, "instances")?;
-    let jobs = compile::jobs(font, &pick, false, p)?;
+    let mut skipped = Vec::new();
+    let jobs = compile::jobs_noting(font, &pick, false, p, &mut skipped)?;
     if jobs.is_empty() {
+        if let Some(why) = skipped.first().and_then(|v| v.get("reason")).and_then(Value::as_str) {
+            return Err(p.bad(format!("every chosen instance is left out: {why}")));
+        }
         return Err(p.bad("`instances` names no instance"));
     }
     let named_several = matches!(pick, Pick::Named(_)) && jobs.len() > 1;
@@ -98,17 +104,17 @@ pub(super) fn static_plan(s: &Session, p: &Params, font: &glyphcraft_model::Font
         instance_outputs: true,
     };
     compile::check_size(&req, jobs.len())?;
-    Ok(StaticPlan { flavour, jobs, req })
+    Ok(StaticPlan { flavour, jobs, req, skipped })
 }
 
 fn export_static(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.exportStatic", p)?;
     let doc = s.doc()?;
-    let StaticPlan { flavour, jobs, req } = static_plan(s, &p, &doc.font)?;
+    let StaticPlan { flavour, jobs, req, skipped } = static_plan(s, &p, &doc.font)?;
     let options = &req.options;
     let switches = [("removeOverlap", options.remove_overlap), ("autohint", options.hinting.autohint), ("cbdt", options.cbdt)];
     let kept = export_settings::ran_with(&p, Tab::Otf, compile::outlines_name(flavour), &req.containers, &switches, &req.dest)?;
-    let mut report = Report::default();
+    let mut report = Report { skipped, ..Report::default() };
     let subjects = [export_check::subject(s, doc, Build::Static { jobs: &jobs, req: &req })?];
     export_check::refuse_names(&subjects)?;
     let mut sink = Sink::new(&req.dest, true, s.export_outside())?;
