@@ -153,22 +153,40 @@ id = "file.openRecent"
 label = "Open Recent"
 menu = ["File"]
 shortcut = ""
-kind = "ui"
-params = "{index?: number, path?: string, clear?: bool} → {title, path} | {cleared}"
+kind = "engine"
+params = "{index?: number, path?: string, clear?: bool} → file.open's reply | {cleared}"
 area = "ui-chrome"
 milestone = "M4"
-summary = "Reopens one of the recently used documents; the list is kept with the preferences and can be cleared. In the window File › Open Recent is a submenu: the files newest first, each with its folder where two names are the same and its path as tooltip, a file that is gone greyed out, then Clear Menu. With no recent files it holds No Recent Files, greyed out."
+summary = "Reopens one of the recently used documents, by its place among those that still exist or by its path; the list is kept with the preferences and can be cleared. A file that is gone is refused. In the window File › Open Recent is a submenu (file.recentDocuments gives its rows): the files newest first, each with its folder where two names are the same and its path as tooltip, a file that is gone greyed out, then Clear Menu. With no recent files it holds No Recent Files, greyed out."
 ref = "Create (the Start Window's recent documents); platform convention"
 status = "inferred"
 observe = [
   "Open the File menu: note whether it has Open Recent, how many files it lists, what it shows for two files of one name, and its last item.",
 ]
-notes = "Checked in the M4 planning pass (it was a `memory` row): the handbook documents the Start Window's list of recent documents, not an Open Recent menu item; the menu item is a platform convention we add. Moved from M14 by the M4 plan, which the owner accepted (docs/plans/M4.md § 7 question 6): the Start Window (M4) needs the list. The list lives in the user settings, the owner's decision (docs/plans/M4.md § 7 question 4): file.open, file.save and file.saveAs write it in the engine, so documents opened or saved over the control channel, MCP or the command line are listed too."
+notes = "Checked in the M4 planning pass (it was a `memory` row): the handbook documents the Start Window's list of recent documents, not an Open Recent menu item; the menu item is a platform convention we add. Moved from M14 by the M4 plan, which the owner accepted (docs/plans/M4.md § 7 question 6): the Start Window (M4) needs the list. The list lives in the user settings, the owner's decision (docs/plans/M4.md § 7 question 4): file.open, file.save and file.saveAs write it in the engine, so documents opened or saved over the control channel, MCP or the command line are listed too. An engine command since H.chrome.5, so every front end opens and clears the list the same way."
 guesses = [
   "The list holds the last ten documents opened or saved, newest first; a file that no longer exists is left out of the Start Window's list and greyed out in the submenu. Settled by observing the Start Window and the menu.",
-  "The command without an index or a path shows the Start Window's list of recent documents.",
+  "The command needs an index, a path or clear; the window's submenu stands for it, and window.startWindow shows the Start Window's list.",
+  "index counts only the recent documents whose files still exist, as the Start Window lists them.",
   "The submenu sits after File › Open…, looks for the files again when the window gets the focus, and ends with Clear Menu, which is macOS's name for it.",
   "A path is kept once, as an absolute path; opening or saving it again moves it to the top. Settled by observing the Start Window.",
+]
+
+[[command]]
+id = "file.recentDocuments"
+label = "Recent Documents"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{} → {documents: [{path, name, label, folder?, exists, index?}]}"
+area = "ui-chrome"
+milestone = "M4"
+summary = "Lists the recent documents newest first, as the Open Recent submenu and the Start Window show them: each file's name, with its folder after it where two names are the same (the folder's whole path where that repeats too), whether the file still exists, and its index for file.openRecent."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+guesses = [
+  "Where two recent files have the same name, the label adds the folder's name after a dash, or the folder's whole path when both folders have the same name.",
 ]
 
 [[command]]

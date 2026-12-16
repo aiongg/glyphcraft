@@ -1,6 +1,6 @@
 //! The Start Window's commands and state (`window.startWindow`): recent documents, and the script and glyph-set
-//! chooser that creates a document (`file.newFromGlyphSets`). Also the recent-documents list (`file.openRecent`, kept
-//! in the user settings under `file.recentDocuments`; `app::document_menu` lists it in File › Open Recent) and Show in Finder (`file.showInFinder`). The window itself is
+//! chooser that creates a document (`file.newFromGlyphSets`). Also Show in Finder (`file.showInFinder`). The recent
+//! documents and `file.openRecent` are engine commands; `app::document_menu` lists them in File › Open Recent. The window itself is
 //! `dialogs/start_window.rs`.
 //!
 //! The chooser shows when there are no recent documents. Opening the window restores the last picks, which
@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::params;
-use crate::app::{GlyphCraftApp, Msg};
+use crate::app::GlyphCraftApp;
 
 /// Longest path accepted by the commands, in bytes.
 pub const MAX_PATH_BYTES: usize = glyphcraft_engine::settings::MAX_RECENT_PATH_BYTES;
@@ -39,13 +39,6 @@ pub const COMMANDS: &[UiCommand] = &[
         menu: &["Window"],
         shortcut: None,
         params: "{open?: bool (default true), chooser?: bool, script?: id, include?: bool, glyphSet?: id, on?: bool, search?: string, selected?: path} show or hide the Start Window: the recent documents, or with chooser the script and glyph-set chooser that creates a document (it also shows when there are no recent documents). Opening the window restores the last picks of file.newFromGlyphSets. script shows that script's glyph sets; include takes it into the new document or leaves it out; glyphSet with on checks or clears one of its glyph sets; search filters the script list; selected marks a recent document. ui.inspect reports the window as startWindow: {open, chooser, recent, picks, script, error}",
-    },
-    UiCommand {
-        id: "file.openRecent",
-        label: "Open Recent",
-        menu: &["File"],
-        shortcut: None,
-        params: "{index?: number, path?: string, clear?: bool} open a recent document by its place in the list (0: the newest) or by its path in the list; clear: empty the list. With none of them, the Start Window shows the list. The list holds the last 10 documents opened or saved, newest first; files that no longer exist are left out of `index` and of the Start Window, and greyed out in the menu",
     },
     UiCommand {
         id: "file.showInFinder",
@@ -257,7 +250,6 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "window.startWindow" => start_window(app, p),
-        "file.openRecent" => open_recent(app, p),
         "file.showInFinder" => show_in_finder(app, p),
         other => Err(format!("unknown command `{other}`")),
     }
@@ -306,40 +298,6 @@ fn start_window(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         st.selected_recent = Some(path.chars().take(MAX_PATH_BYTES).collect());
     }
     Ok(())
-}
-
-fn open_recent(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
-    let index = p.get("index").filter(|v| !v.is_null()).map(|v| v.as_u64().ok_or("`index` must be a whole number from 0")).transpose()?;
-    let path = params::string(p, "path")?;
-    if params::flag(p, "clear")? == Some(true) {
-        if index.is_some() || path.is_some() {
-            return Err("give `clear` alone".into());
-        }
-        app.session.settings_mut().clear_reserved(Reserved::RecentDocuments);
-        return Ok(());
-    }
-    let list = recent_documents(&app.session);
-    let path = match (index, path) {
-        (Some(_), Some(_)) => return Err("give `index` or `path`, not both".into()),
-        (Some(_), None) if list.is_empty() => return Err("there are no recent documents".into()),
-        (Some(i), None) => usize::try_from(i)
-            .ok()
-            .and_then(|i| list.get(i))
-            .cloned()
-            .ok_or_else(|| format!("`index` must be below {}, the number of recent documents", list.len()))?,
-        (None, Some(p)) => match list.iter().find(|l| *l == p) {
-            Some(path) => path.clone(),
-            None if app.session.settings().stored_recent_documents().iter().any(|l| l == p) => {
-                return Err(format!("`{}` no longer exists", params::quoted(p)));
-            }
-            None => return Err(format!("`{}` is not a recent document", params::quoted(p))),
-        },
-        (None, None) => {
-            open_window(app, true, Some(false));
-            return Ok(());
-        }
-    };
-    app.apply_msg(Msg::run("file.open", json!({ "path": path })))
 }
 
 fn show_in_finder(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {

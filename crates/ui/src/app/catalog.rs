@@ -376,7 +376,12 @@ impl MenuStates<'_> {
 fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, recent: &[Row], extra: &[Row]) -> MenuBar {
     let mut rows = Vec::new();
     for (at, spec) in glyphcraft_engine::cmd::command_specs().iter().enumerate() {
-        if spec.menu.is_empty() || super::menu_alternates::alternate_of(spec.id).is_some() || super::menu_alternates::row_taken_by_dialog(spec.id) {
+        // The recent files' submenu stands for `file.openRecent`.
+        if spec.menu.is_empty()
+            || spec.id == super::document_menu::OPEN_RECENT
+            || super::menu_alternates::alternate_of(spec.id).is_some()
+            || super::menu_alternates::row_taken_by_dialog(spec.id)
+        {
             continue;
         }
         let mut row = states.checked(Row::new(spec.menu, CommandRef::new(spec.id), spec.label), spec.id);
@@ -394,9 +399,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, recent: &[Row]
         }
     }
     for module in shell_commands::MODULES {
-        // The recent files' submenu stands for `file.openRecent`.
-        let shown =
-            |c: &&UiCommand| !c.menu.is_empty() && c.id != super::document_menu::OPEN_RECENT && super::menu_alternates::alternate_of(c.id).is_none();
+        let shown = |c: &&UiCommand| !c.menu.is_empty() && super::menu_alternates::alternate_of(c.id).is_none();
         for command in module.commands.iter().filter(shown) {
             let mut row = states.checked(Row::new(command.menu, CommandRef::new(command.id), command.label), command.id);
             row.alternate = super::menu_alternates::menu_alternate(command.id);

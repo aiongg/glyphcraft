@@ -171,7 +171,7 @@ fn recent_body(ui: &mut Ui, model: &StartModel, sent: &mut Vec<Msg>, words: &Sta
         });
     for event in &out.events {
         match event {
-            CollectionEvent::Activate(path) => sent.push(shell("file.openRecent", json!({ "path": path }))),
+            CollectionEvent::Activate(path) => sent.push(Msg::run("file.openRecent", json!({ "path": path }))),
             CollectionEvent::Selection { change, .. } => {
                 if let Some(path) = last_key(change) {
                     sent.push(shell("window.startWindow", json!({ "selected": path })));
@@ -298,7 +298,7 @@ impl StackDialog for StartDialog {
         if shown.accepted.is_some() || shown.picked == Some(0) {
             match (&model.create, &model.selected) {
                 (Some(scripts), _) if model.chooser => outbox.push(Msg::run(NEW_FROM_GLYPH_SETS, json!({ "scripts": scripts }))),
-                (_, Some(path)) if !model.chooser => outbox.push(shell("file.openRecent", json!({ "path": path }))),
+                (_, Some(path)) if !model.chooser => outbox.push(Msg::run("file.openRecent", json!({ "path": path }))),
                 _ => {}
             }
         }
@@ -391,6 +391,6 @@ mod tests {
         fixture.settle();
         let row = fixture.by_label("A.glyphs").expect("the recent document's row");
         fixture.click(&row).key(egui::Key::Enter, egui::Modifiers::NONE).settle();
-        assert!(posted.borrow().contains(&shell("file.openRecent", json!({ "path": "/fonts/A.glyphs" }))), "{:?}", posted.borrow());
+        assert!(posted.borrow().contains(&Msg::run("file.openRecent", json!({ "path": "/fonts/A.glyphs" }))), "{:?}", posted.borrow());
     }
 }
