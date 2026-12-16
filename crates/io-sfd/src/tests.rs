@@ -364,6 +364,25 @@ fn sfd_hostile_input_fails_with_a_message() {
     assert!(matches!(read_sfd(&[0xFF, 0xFE]), Err(SfdError::NotSfd(_))));
 }
 
+/// Every number that becomes a coordinate, advance, anchor or reference offset is bounded: a file
+/// with one beyond the limit is refused with a message, and the limit itself reads.
+#[test]
+fn sfd_values_beyond_the_coordinate_limit_are_refused() {
+    let cases = [
+        BASIC.replace("Width: 600\nFlags: W", "Width: 1e300\nFlags: W"),
+        BASIC.replace("AnchorPoint: \"top\" 300 700 basechar 0", "AnchorPoint: \"top\" 1e300 700 basechar 0"),
+        BASIC.replace("Refer: 1 180 S 1 0 0 1 300 100 2", "Refer: 1 180 S 1 0 0 1 1e300 100 2"),
+        BASIC.replace("100 700 l 1", "100 -1000001 l 1"),
+    ];
+    for text in cases {
+        let err = read_sfd(text.as_bytes()).err().unwrap_or_else(|| panic!("accepted a value beyond the limit")).to_string();
+        assert!(err.contains("not a number within") || err.contains("reference"), "{err}");
+    }
+    let at_limit = BASIC.replace("100 700 l 1", "100 -1000000 l 1").replace("Width: 600\nFlags: W", "Width: 1000000\nFlags: W");
+    let import = read(&at_limit);
+    assert_eq!(import.font.glyph("A").unwrap().layer(MASTER).unwrap().width, 1_000_000.0);
+}
+
 #[test]
 fn sfdir_reads_glyph_files_in_glyph_index_order() {
     let mut files = Files::new();

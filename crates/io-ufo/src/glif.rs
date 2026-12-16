@@ -311,8 +311,19 @@ fn number(el: &Element, attr: &str, at: &str) -> Result<Option<f64>> {
     }
 }
 
+/// [`number`] within ±[`MAX_COORDINATE`], the limit the model keeps coordinates, advances and
+/// component transformations to. A value beyond it refuses the file.
+fn bounded(el: &Element, attr: &str, at: &str) -> Result<Option<f64>> {
+    match number(el, attr, at)? {
+        Some(f) if f.abs() > MAX_COORDINATE => {
+            Err(bad(at, format!("`{attr}=\"{}\"` is beyond ±{MAX_COORDINATE}", el.attr(attr).unwrap_or_default())))
+        }
+        n => Ok(n),
+    }
+}
+
 fn required(el: &Element, attr: &str, at: &str) -> Result<f64> {
-    number(el, attr, at)?.ok_or_else(|| bad(at, format!("`<{}>` has no `{attr}`", el.name())))
+    bounded(el, attr, at)?.ok_or_else(|| bad(at, format!("`<{}>` has no `{attr}`", el.name())))
 }
 
 /// A number as glifLib writes it: Python's `repr` of an int or a float. Whole numbers are ints
@@ -599,7 +610,7 @@ pub fn read(text: &str, at: &str, layer_id: &str, master: &str) -> Result<Glif> 
         let at = format!("{at}: <{}>", el.name());
         match el.name() {
             "advance" => {
-                layer.width = number(el, "width", &at)?.unwrap_or(0.0);
+                layer.width = bounded(el, "width", &at)?.unwrap_or(0.0);
                 let height = number(el, "height", &at)?;
                 match height {
                     // Beyond the model's limit: kept as written.
@@ -784,7 +795,7 @@ fn read_outline_child(el: &Element, format: u32, at: &str, style: &Style) -> Res
             let base = el.attr("base").ok_or_else(|| bad(at, "a component without `base`"))?;
             let mut m = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
             for (slot, (name, default)) in m.iter_mut().zip(TRANSFORM) {
-                *slot = number(el, name, at)?.unwrap_or(default);
+                *slot = bounded(el, name, at)?.unwrap_or(default);
             }
             let mut c = Component { glyph: base.to_string(), transform: Transform::Matrix(m), info: Default::default(), extra: Extra::new() };
             let ids = format >= 2;
@@ -1152,6 +1163,27 @@ mod tests {
     fn round_trip(text: &str) -> String {
         let g = read(text, "test.glif", "m", "m").unwrap();
         write(Head::of(&g), &g.layer, g.format, &g.style).unwrap()
+    }
+
+    /// A coordinate, advance or component offset beyond the model's limit refuses the file with a
+    /// message; the limit itself still reads.
+    #[test]
+    fn values_beyond_the_coordinate_limit_are_refused() {
+        for (from, to) in [
+            ("x=\"447\" y=\"434\"", "x=\"1e308\" y=\"434\""),
+            ("x=\"300\" y=\"500\" name=\"top\"", "x=\"300\" y=\"-1000001\" name=\"top\""),
+            ("<advance width=\"600\"/>", "<advance width=\"1e308\"/>"),
+            ("xOffset=\"100\"", "xOffset=\"1e308\""),
+            ("xOffset=\"100\"", "xScale=\"1e308\""),
+        ] {
+            let text = A.replace(from, to);
+            let err = read(&text, "test.glif", "m", "m").err().map(|e| e.to_string()).unwrap_or_default();
+            assert!(err.contains("beyond"), "{to}: {err}");
+        }
+        let at_limit =
+            A.replace("x=\"447\" y=\"434\"", "x=\"1000000\" y=\"-1000000\"").replace("<advance width=\"600\"/>", "<advance width=\"1000000\"/>");
+        let g = read(&at_limit, "test.glif", "m", "m").unwrap();
+        assert_eq!(g.layer.width, 1_000_000.0);
     }
 
     fn hints(g: &Glif) -> usize {
