@@ -1340,3 +1340,41 @@ fn converting_between_versions_rewrites_hints_and_leaves_out_raw_shapes_of_anoth
     assert_eq!(convert(&mut v4, 4), ["shapes kept as the version 4 file wrote them, which version 3 cannot read (1)"]);
     assert!(!v4.glyphs.iter().flat_map(|g| g.layers.iter()).flat_map(|l| l.shapes.iter()).any(|s| matches!(s, Shape::Raw(_))));
 }
+
+#[test]
+fn image_shapes_are_written_as_the_layer_image_before_version_4() {
+    let image = |name: &str| Shape::Image(Box::new(glyphcraft_model::Image { path: Some(name.into()), alpha: Some(40.0), ..Default::default() }));
+    for version in [3, 2] {
+        let mut font = read(if version == 3 { V3 } else { V2 }).unwrap();
+        {
+            let mut g = font.glyphs.get_mut_at(0).unwrap();
+            let layer = g.layers.first_mut().unwrap();
+            layer.shapes.push(image("a.png"));
+            layer.shapes.push(image("b.png"));
+        }
+        font.source.glyphs_version = Some(version);
+        let lines = crate::images_to_layer_images(&mut font);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].ends_with("not as a shape (1)"), "{lines:?}");
+        assert!(lines[1].ends_with("left out (1)"), "{lines:?}");
+        let out = write(&font).unwrap();
+        assert!(out.contains("backgroundImage") && out.contains("a.png") && !out.contains("b.png"), "version {version}: {out}");
+        let back = read(&out).unwrap();
+        let layer = back.glyphs.iter().next().unwrap().layers.first().unwrap();
+        assert_eq!(layer.info.image.as_ref().and_then(|i| i.path.as_deref()), Some("a.png"));
+        assert!(layer.shapes.iter().all(|s| !matches!(s, Shape::Image(_))));
+    }
+    // A layer that has an image keeps it; its image shapes are left out.
+    let mut font = read(V3).unwrap();
+    {
+        let mut g = font.glyphs.get_mut_at(0).unwrap();
+        let layer = g.layers.first_mut().unwrap();
+        layer.info.image = Some(glyphcraft_model::Image { path: Some("own.png".into()), ..Default::default() });
+        layer.shapes.push(image("a.png"));
+    }
+    let lines = crate::images_to_layer_images(&mut font);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].ends_with("left out (1)"), "{lines:?}");
+    assert_eq!(font.glyphs.iter().next().unwrap().layers.first().unwrap().info.image.as_ref().and_then(|i| i.path.as_deref()), Some("own.png"));
+    assert!(crate::images_to_layer_images(&mut font).is_empty());
+}
