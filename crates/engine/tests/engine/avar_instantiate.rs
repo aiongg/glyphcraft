@@ -313,7 +313,6 @@ fn build_avar_without_a_map_writes_no_table_and_cross_axis_maps_make_version_two
 }
 
 #[test]
-#[ignore = "batch 1: uneven targets [400, 450, 700] on a two-master font give avar false"]
 fn plan_avar_places_the_targets_evenly_and_plot_draws_the_font() {
     let dir = Dir::new("plan");
     let font = weight_font();
@@ -321,8 +320,9 @@ fn plan_avar_places_the_targets_evenly_and_plot_draws_the_font() {
     std::fs::write(&input, build_variable(&font)).unwrap();
     let mut s = Session::new();
 
-    // `I` widens linearly with weight, so targets that are evenly spaced give the identity map and
-    // no avar table.
+    // Measured over every glyph, `.notdef` and `space` stay as they are and dilute `I`'s growth:
+    // the mean weight rises about 1.36 times, slightly faster than linearly, which the planner's
+    // logarithmic interpolation of weight places within 0.01 of the identity, so no avar table.
     let r = run(&mut s, "variations.planAvar", json!({"font": input, "targets": {"wght": [400, 500, 600, 700]}, "output": dir.join("even.ttf")}));
     let wght = &r["axes"]["wght"];
     assert_eq!(wght["limits"], json!([400.0, 400.0, 700.0]));
@@ -331,13 +331,21 @@ fn plan_avar_places_the_targets_evenly_and_plot_draws_the_font() {
     assert_eq!(wght["mapping"], json!([]), "an identity plan lists no mapping: {r}");
     assert_eq!(wght["normalized"], json!([]), "{r}");
 
-    // Uneven targets bend the map: the last target is 700, the first 400, and the middle ones
-    // land where the measurements put them (a quarter of the way to 700 is 475).
-    let r = run(&mut s, "variations.planAvar", json!({"font": input, "targets": {"wght": [400, 450, 700]}, "output": dir.join("bent.ttf")}));
+    // Measured on `I` alone, the ink doubles linearly from 400 to 700 while the planner expects
+    // the weight to grow logarithmically, so the map bends: 450 lands where the ink is 2^(1/6)
+    // times Regular's, at 400 + 300 × (2^(1/6) − 1) ≈ 436.7.
+    let r = run(
+        &mut s,
+        "variations.planAvar",
+        json!({"font": input, "targets": {"wght": [400, 450, 700]}, "glyphs": ["I"], "output": dir.join("bent.ttf")}),
+    );
     assert_eq!(r["avar"], json!(true), "{r}");
     let mapping = r["axes"]["wght"]["mapping"].as_array().unwrap();
     assert_eq!(mapping.first().unwrap()[0], json!(400.0));
     assert_eq!(mapping.last().unwrap()[0], json!(700.0));
+    let middle = mapping.iter().find(|m| m[0] == json!(450.0)).unwrap_or_else(|| panic!("{r}"));
+    let expected = 400.0 + 300.0 * (2f64.powf(1.0 / 6.0) - 1.0);
+    assert!((middle[1].as_f64().unwrap() - expected).abs() < 0.5, "{r}");
     assert!(tables(&dir.join("bent.ttf")).get(*b"avar").is_some());
     assert!(r["designspace"].as_str().unwrap().contains("<axis tag=\"wght\""), "{r}");
 
