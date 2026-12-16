@@ -119,7 +119,11 @@ fn the_names_are_those_of_the_exported_fonts() {
     let text = entries[1]["names"].as_array().unwrap().iter().find(|r| r["id"] == 10).unwrap()["text"].as_str().unwrap().to_string();
     let widths: Vec<f64> = font.glyph("A").unwrap().layers.iter().map(|l| l.width).collect();
     assert_eq!(text, format!("{} {{{{{{nothing}}}}}}", (widths[0] + widths[1]) / 2.0));
-    assert_eq!(entries[1]["tokens"], json!([{"scope": "instance", "param": false, "key": "descriptions", "index": 0, "tokens": ["nothing"]}]));
+    assert_eq!(
+        entries[1]["tokens"],
+        json!([{"scope": "instance", "param": false, "key": "descriptions", "index": 0, "tokens": ["nothing"],
+            "place": "Medium", "message": "nothing is named {{{nothing}}}; it is written as it stands"}])
+    );
 
     // The variable font's, with its named instances and axis values.
     let built = compile_variable(&font, Some(3), &options(), &VariableOptions::default()).unwrap();
@@ -160,6 +164,29 @@ fn two_exports_of_one_name_are_marked() {
         assert_eq!(entry["conflicts"][1]["entries"], json!([other]));
         assert_eq!(entry["conflicts"][1]["value"], "SliceSans-Regular");
     }
+}
+
+#[test]
+fn two_bolds_clash_and_an_unknown_token_in_a_style_name_is_listed_under_its_row() {
+    let mut s = Session::new();
+    let mut font = family();
+    let instances = Arc::make_mut(&mut font.instances);
+    let twin = instances[2].clone();
+    instances.push(twin);
+    instances[1].name = "Medium {{{bogus}}}".into();
+    s.add_document(font, None).unwrap();
+    let out = run(&mut s, "font.instance.names", json!({}));
+    let clashes: Vec<(&str, Value)> =
+        out["clashes"].as_array().unwrap().iter().map(|c| (c["field"].as_str().unwrap(), c["entries"].clone())).collect();
+    assert_eq!(clashes, [("fileName", json!([2, 4])), ("postscriptName", json!([2, 4])), ("styleLinking", json!([2, 4]))], "{out}");
+    assert_eq!(out["instances"][4]["conflicts"][0]["entries"], json!([2]));
+
+    let tokens = &out["instances"][1]["tokens"];
+    let row = tokens.as_array().unwrap().iter().find(|t| t["key"] == "styleName").unwrap_or_else(|| panic!("{tokens}"));
+    assert_eq!((row["scope"].as_str(), row["index"].as_u64()), (Some("instance"), Some(0)), "{row}");
+    assert_eq!(row["tokens"], json!(["bogus"]));
+    assert_eq!(row["place"], "Medium {{{bogus}}}");
+    assert_eq!(row["message"], "nothing is named {{{bogus}}}; it is written as it stands");
 }
 
 /// Every static instance of these corpus sources, at most four of each: the query against the compiled tables. Skipped
