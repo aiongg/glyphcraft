@@ -624,3 +624,21 @@ status = "inferred"
 guesses = [
   "Dialog number fields follow the Info box's editing and arrow-key rules (infoBox.fieldEditing, infoBox.arrowKeyStepping); the handbook documents them for the Info box only.",
 ]
+
+[[command]]
+id = "commands.availability"
+label = "Get Command Availability"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{ids?: [id], view?: edit|fontView, targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?}, textMode?: bool, dialogs?: [id]} → {commands: [{id, enabled, reason?}]}"
+area = "ui-chrome"
+milestone = "M3"
+summary = "Which commands the menu bar greys out, as a query. A command is disabled when its own enabled rule refuses, else when it takes targets and the chosen ones do not supply them: no glyph chosen gives `<label>: select a glyph first`; with glyphs selected in Font View a command on nodes, paths or anchors gives `edit a glyph and select nodes first` and one on a single layer `edit a glyph first`; in the edit view a command whose objects are not selected gives `select nodes first`. The reasons are the ones a menu row shows as its tooltip and `ui.menu.list` gives as `disabled_reason`. Without `ids` it lists every command with a menu row."
+ref = "GlyphCraft design (decision 0004, item 6)"
+status = "inferred"
+own = true
+guesses = [
+  "Rules that read the drawing itself (Connect Nodes needs two open ends, Close Open Paths an open path) are not part of it; the answer depends on the targets named, not on the outlines.",
+  "The query answers for the active document; naming a document to ask about is not supported.",
+]
