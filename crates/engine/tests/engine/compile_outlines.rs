@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Glyph, Layer, Path, Shape};
+use glyphcraft_engine::model::{self, Glyph, Layer, Shape};
 use serde_json::{Value, json};
 use skrifa::raw::TableProvider;
 use skrifa::raw::types::Tag;
@@ -233,8 +233,8 @@ fn all_warnings(r: &Value) -> Vec<String> {
 fn warn_unhinted_lists_the_cff_glyphs_without_stem_hints() {
     let mut s = Session::with_document();
     s.edit("fixture", |f| {
-        f.glyph_mut("I")?.layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 180.0, 700.0))];
-        f.glyph_mut("H")?.layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 500.0, 700.0))];
+        f.glyph_mut("I")?.layer_mut("m01").unwrap().shapes = vec![Shape::Path(model::Path::rect(100.0, 0.0, 180.0, 700.0))];
+        f.glyph_mut("H")?.layer_mut("m01").unwrap().shapes = vec![Shape::Path(model::Path::rect(100.0, 0.0, 500.0, 700.0))];
         Ok(())
     })
     .unwrap();
