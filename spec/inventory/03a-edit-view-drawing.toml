@@ -2089,6 +2089,7 @@ ref = "Edit View › Controlling Path Direction"
 status = "handbook"
 notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 15:30: Make Node First is listed in the context menu of a selected corner node, followed by a Reverse Contour item. Its effect is not shown."
 guesses = [
+  "A closed contour with no on-curve node (TrueType allows it) takes any of its points as the start; the reference's handling of such a contour is not documented.",
   "The context menu offers it only when every selected on-curve node lies on a closed path.",
 ]
 
@@ -2239,6 +2240,9 @@ area = "path-ops"
 milestone = "M3"
 summary = "Headless equivalent of the Draw tool's Shift-click on a segment: splits a segment at a parameter, or at the extremum or inflection closest to a given position, without changing the shape. Our own command."
 ref = "Edit View › Extremes & Inflections"
+guesses = [
+  "On a closed contour with no on-curve node, `segment: [shape, node]` names the piece that off-curve node controls. Splitting it makes the split point and the two implied points beside the piece explicit on-curve nodes, so the outline does not move; the contour keeps its other points off-curve. The reference's handling of such a contour is not documented.",
+]
 status = "inferred"
 own = true
 

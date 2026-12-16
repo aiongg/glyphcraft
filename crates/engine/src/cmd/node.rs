@@ -707,7 +707,11 @@ fn split_segment(s: &mut Session, v: &Value, command: &'static str) -> Result<Va
     let (at, step) = {
         let font = s.font()?;
         let r = t.resolve(font)?;
-        let seg = r.parts.path(shape).and_then(|path| path.segment_ending_at(end)).ok_or_else(|| p.bad("`segment` does not resolve"))?;
+        let seg = r
+            .parts
+            .path(shape)
+            .and_then(|path| path.segment_ending_at(end).or_else(|| ops::spline_piece(path, end)))
+            .ok_or_else(|| p.bad("`segment` does not resolve"))?;
         let mut at = match near {
             Some(pt) => seg.nearest(pt).map(|n| n.t).ok_or_else(|| p.bad("`near` has no nearest point on the segment"))?,
             None => given.unwrap_or(0.5),
@@ -1074,7 +1078,7 @@ fn start_at(s: &mut Session, v: &Value, command: &'static str) -> Result<Value> 
             if !path.closed {
                 return Err(p.bad("the path is open: its start is its first end"));
             }
-            if !ops::on(path, node) || node >= path.nodes.len() {
+            if node >= path.nodes.len() || !(ops::on(path, node) || path.is_implied_spline()) {
                 return Err(p.bad("a handle cannot be a start node"));
             }
             path.nodes.rotate_left(node);
