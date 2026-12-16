@@ -127,7 +127,7 @@ fn run(raw: &[String]) -> Outcome {
                     out(&format!("{}: {list}", m.input))?;
                 }
             },
-            Err(e) => eprintln!("glyphcraft-cli: {}", e.message()),
+            Err(e) => crate::io::error(e.message()),
         }
     }
     batch_outcome(&results)

@@ -149,7 +149,8 @@ fn dispatch(args: &[String]) -> io::Outcome {
     }
     let tail = rest.get(1..).unwrap_or_default();
     match rest.first().map(String::as_str) {
-        Some("-h" | "--help") | None => print_usage(),
+        Some("-h") => out(&format!("{}\nMore: glyphcraft-cli --help; one subcommand: glyphcraft-cli SUBCOMMAND --help", USAGE.trim_end())),
+        Some("--help") | None => print_usage(),
         Some("help") => help(tail),
         Some(name) => {
             let full = sub::full_name(name, &["help"])?;

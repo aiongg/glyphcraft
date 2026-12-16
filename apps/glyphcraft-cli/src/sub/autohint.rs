@@ -213,7 +213,7 @@ fn run(raw: &[String]) -> Outcome {
                 "result": done.result,
             }))?,
             Ok(done) => print_done(done, parsed.switch("report-only"))?,
-            Err(e) => eprintln!("glyphcraft-cli: {}", e.message()),
+            Err(e) => crate::io::error(e.message()),
         }
     }
     batch_outcome(&results)
@@ -715,7 +715,7 @@ fn print_fd_dicts(parsed: &Parsed, selection: Option<&Selection>, fontinfo: &Fon
         match r {
             Ok((input, result)) if parsed.switch("json") => out_json_line(&json!({"input": input, "result": result}))?,
             Ok((_, result)) => out(&fd_dict_text(result))?,
-            Err(e) => eprintln!("glyphcraft-cli: {}", e.message()),
+            Err(e) => crate::io::error(e.message()),
         }
     }
     batch_outcome(&results)

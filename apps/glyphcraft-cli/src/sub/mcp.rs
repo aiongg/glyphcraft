@@ -126,7 +126,7 @@ fn mcp(args: &[String]) -> Outcome {
         KeptSettings::new(h, settings_dir.as_deref(), recovery)
     };
     let backend: Box<dyn Backend> = if let Some(roots) = &roots {
-        eprintln!("glyphcraft-cli: {}", roots.describe());
+        crate::io::note(&roots.describe());
         Box::new(headless_session())
     } else if headless {
         Box::new(headless_session())
@@ -137,7 +137,7 @@ fn mcp(args: &[String]) -> Outcome {
         match Remote::connect(DEFAULT_ADDR) {
             Ok(remote) => Box::new(remote),
             Err(_) => {
-                eprintln!("glyphcraft-cli: no app at {DEFAULT_ADDR}; running a headless session");
+                crate::io::note(&format!("no app at {DEFAULT_ADDR}; running a headless session"));
                 Box::new(headless_session())
             }
         }
@@ -148,9 +148,9 @@ fn mcp(args: &[String]) -> Outcome {
         let listener = std::net::TcpListener::bind(addr).map_err(|e| Failure::Failed(format!("cannot listen on {addr}: {e}")))?;
         let local = listener.local_addr().map_err(|e| Failure::Failed(format!("cannot listen on {addr}: {e}")))?;
         if !local.ip().is_loopback() {
-            eprintln!("glyphcraft-cli: warning: {local} is reachable from other computers, and the MCP server has no authentication");
+            crate::io::warn(&format!("{local} is reachable from other computers, and the MCP server has no authentication"));
         }
-        eprintln!("glyphcraft-cli: MCP over HTTP at http://{local}{}", http::ENDPOINT);
+        crate::io::note(&format!("MCP over HTTP at http://{local}{}", http::ENDPOINT));
         return http::serve(server, listener, http::Limits::default()).map_err(|e| Failure::Failed(format!("MCP transport: {e}")));
     }
     // stdout carries only protocol messages; everything else goes to stderr.

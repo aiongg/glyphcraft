@@ -65,17 +65,17 @@ fn control_cmd(args: &[String]) -> Outcome {
     };
     let roots = AutomationRoots::new(read_root.as_deref().map(Path::new), write_root.as_deref().map(Path::new)).map_err(Failure::Failed)?;
     if let Some(roots) = &roots {
-        eprintln!("glyphcraft-cli: {}", roots.describe());
+        crate::io::note(&roots.describe());
     }
     let listener = std::net::TcpListener::bind(&addr).map_err(|e| Failure::Failed(format!("cannot listen on {addr}: {e}")))?;
     let local = listener.local_addr().map_err(|e| Failure::Failed(format!("cannot listen on {addr}: {e}")))?;
     if !local.ip().is_loopback() {
-        eprintln!("glyphcraft-cli: warning: {local} is reachable from other computers, and the control channel has no authentication");
+        crate::io::warn(&format!("{local} is reachable from other computers, and the control channel has no authentication"));
     }
     // An editing session like the app's: changed glyphs get Last Changed stamps.
     let mut session = Headless::with_document();
     session.0.set_clock(Some(glyphcraft_engine::clock::system_clock()));
     let server = Server::with_policy(Box::new(session), policy).with_roots(roots);
-    eprintln!("glyphcraft-cli: control channel at {local}");
+    crate::io::note(&format!("control channel at {local}"));
     control::serve(Control::new(server), listener).map_err(|e| Failure::Failed(format!("control channel: {e}")))
 }

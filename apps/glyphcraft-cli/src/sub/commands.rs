@@ -11,14 +11,20 @@ pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "commands", summary: "Print the command catalogue as JSON", usage: USAGE, options: OPTIONS, actions: &[], run: commands };
 
 const USAGE: &str = "\
-  glyphcraft-cli commands [PATTERN] [--cli [--json]]
+  glyphcraft-cli commands [PATTERN] [--kind engine|ui] [--area AREA] [--describe ID] [--cli [--json]]
       Print the command catalogue as JSON (only commands whose id or label contains PATTERN).
+      --kind keeps the engine commands or the window's shell commands (ui); --area keeps one parity
+      area (`features`, `compile`, …). --describe ID prints one command in full: its parameter
+      documentation, its inventory row's summary and an example call.
       --cli lists the subcommands instead (only those whose name or summary contains PATTERN):
       each one's engine command and actions as text, or with --json also their options, the
       common options and the options of `help`, as one JSON document.
 ";
 
 const OPTIONS: &[OptSpec] = &[
+    OptSpec::value("kind", "KIND", "", "only engine commands or only ui (window shell) commands"),
+    OptSpec::value("area", "AREA", "", "only the commands of one parity area"),
+    OptSpec::value("describe", "ID", "", "print one command in full: parameters, summary and an example call"),
     OptSpec::switch("cli", false, "list the subcommands and the engine command each one runs"),
     OptSpec::switch("json", false, "with --cli, print JSON instead of text (the catalogue is always JSON)"),
 ];
@@ -106,8 +112,136 @@ fn commands(args: &[String]) -> Outcome {
     if parsed.switch("cli") {
         return if parsed.switch("json") { print_json(&cli_list(pattern)) } else { print_cli(pattern) };
     }
+    let kind = parsed.value("kind").filter(|k| !k.is_empty());
+    if let Some(kind) = kind
+        && kind != "engine"
+        && kind != "ui"
+    {
+        return Err(usage(format!("--kind takes engine or ui, not `{kind}`")));
+    }
+    let area = parsed.value("area").filter(|a| !a.is_empty());
+    if let Some(id) = parsed.value("describe").filter(|d| !d.is_empty()) {
+        return print_json(&describe(id)?);
+    }
     let list = execute(&mut Session::new(), "commands.list", &json!({"pattern": pattern}))?;
-    print_json(&list)
+    if kind.is_none() && area.is_none() {
+        return print_json(&list);
+    }
+    print_json(&json!({"commands": narrowed(&list, pattern, kind, area)}))
+}
+
+/// The inventory's command rows, as `build.rs` read them.
+fn index() -> Vec<Value> {
+    serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/commands_index.json"))).unwrap_or_default()
+}
+
+fn row_str<'a>(row: &'a Value, key: &str) -> &'a str {
+    row.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+/// The commands of `list` (the engine's registry) and the window's shell commands, narrowed by
+/// `pattern`, `kind` and `area`. Each entry gets its `kind` and `area` from the inventory; a
+/// registered command without a row is an engine command with no area.
+fn narrowed(list: &Value, pattern: Option<&str>, kind: Option<&str>, area: Option<&str>) -> Vec<Value> {
+    let rows = index();
+    let row = |id: &str| rows.iter().find(|r| row_str(r, "id") == id);
+    let mut commands: Vec<Value> = list.get("commands").and_then(Value::as_array).cloned().unwrap_or_default();
+    for entry in &mut commands {
+        let found = row(row_str(entry, "id"));
+        if let Some(map) = entry.as_object_mut() {
+            map.insert("kind".into(), json!("engine"));
+            map.insert("area".into(), found.map_or(Value::Null, |r| json!(row_str(r, "area"))));
+        }
+    }
+    let pattern = pattern.map(str::to_lowercase);
+    let known: Vec<String> = commands.iter().map(|c| row_str(c, "id").to_string()).collect();
+    for r in rows.iter().filter(|r| row_str(r, "kind") == "ui" && !known.iter().any(|k| k == row_str(r, "id"))) {
+        let hit = pattern.as_deref().is_none_or(|p| row_str(r, "id").to_lowercase().contains(p) || row_str(r, "label").to_lowercase().contains(p));
+        if hit {
+            commands.push(json!({
+                "id": row_str(r, "id"), "label": row_str(r, "label"), "menu": r.get("menu"),
+                "shortcut": (!row_str(r, "shortcut").is_empty()).then(|| row_str(r, "shortcut")),
+                "params": row_str(r, "params"), "kind": "ui", "area": row_str(r, "area"),
+            }));
+        }
+    }
+    commands.retain(|c| kind.is_none_or(|k| row_str(c, "kind") == k) && area.is_none_or(|a| row_str(c, "area") == a));
+    commands
+}
+
+/// One command in full: its registry entry (or, for a window command, its inventory row), the
+/// row's summary, and an example call.
+fn describe(id: &str) -> Result<Value, Failure> {
+    let list = execute(&mut Session::new(), "commands.list", &json!({}))?;
+    let mut all = narrowed(&list, None, None, None);
+    let Some(pos) = all.iter().position(|c| row_str(c, "id") == id) else {
+        let near: Vec<&str> = all.iter().map(|c| row_str(c, "id")).filter(|c| c.to_lowercase().contains(&id.to_lowercase())).take(8).collect();
+        let hint = if near.is_empty() { String::new() } else { format!("; similar: {}", near.join(", ")) };
+        return Err(usage(format!("no command `{id}`{hint}")));
+    };
+    let mut entry = all.swap_remove(pos);
+    let rows = index();
+    let summary = rows.iter().find(|r| row_str(r, "id") == id).map(|r| row_str(r, "summary").to_string()).filter(|s| !s.is_empty());
+    let params = example_params(row_str(&entry, "params"));
+    let engine = row_str(&entry, "kind") == "engine";
+    if let Some(map) = entry.as_object_mut() {
+        map.insert("summary".into(), json!(summary));
+        map.insert("example".into(), if engine {
+            json!({
+                "cli": format!("glyphcraft-cli run --cmd {id} --params '{params}'"),
+                "control": {"id": 1, "method": "engine.execute", "params": {"command": id, "params": params}},
+            })
+        } else {
+            json!({"control": {"id": 1, "method": "engine.execute", "params": {"command": id, "params": params}}, "note": "a window command: it runs in the app"})
+        });
+    }
+    Ok(entry)
+}
+
+/// An example parameter object from a command's parameter documentation (`{a: path, b?: number} → …`):
+/// each required key with a placeholder naming its type. Optional keys and alternatives (`a?: … | b?: …`)
+/// are left out; the text of a documentation that does not start with `{` gives `{}`.
+fn example_params(doc: &str) -> Value {
+    let Some(body) = doc.trim_start().strip_prefix('{') else { return json!({}) };
+    let mut depth = 0i32;
+    let mut end = body.len();
+    for (i, c) in body.char_indices() {
+        match c {
+            '{' | '[' | '(' => depth += 1,
+            '}' | ']' | ')' if depth == 0 => {
+                end = i;
+                break;
+            }
+            '}' | ']' | ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    let inner = body.get(..end).unwrap_or_default();
+    let mut items = Vec::new();
+    let (mut depth, mut start) = (0i32, 0usize);
+    for (i, c) in inner.char_indices() {
+        match c {
+            '{' | '[' | '(' => depth += 1,
+            '}' | ']' | ')' => depth -= 1,
+            ',' if depth == 0 => {
+                items.push(inner.get(start..i).unwrap_or_default());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    items.push(inner.get(start..).unwrap_or_default());
+    let mut map = serde_json::Map::new();
+    for item in items {
+        let Some((key, ty)) = item.split_once(':') else { continue };
+        let key = key.trim();
+        if key.is_empty() || key.ends_with('?') || key.contains(char::is_whitespace) {
+            continue;
+        }
+        let ty = ty.split(" | ").next().unwrap_or_default().trim();
+        map.insert(key.to_string(), json!(format!("<{ty}>")));
+    }
+    Value::Object(map)
 }
 
 /// A listing, without the keys a result has.
@@ -162,6 +296,26 @@ fn print_cli(pattern: Option<&str>) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn example_parameters_name_the_required_keys() {
+        assert_eq!(example_params("{file: path, glyphs?: [names], n: number} → {x}"), json!({"file": "<path>", "n": "<number>"}));
+        assert_eq!(example_params("{} → {}"), json!({}));
+        assert_eq!(example_params("no params"), json!({}));
+    }
+
+    /// The shell commands come from the inventory rows; the registry's commands are engine ones.
+    #[test]
+    fn kind_and_area_narrow_the_catalogue() {
+        let list = execute(&mut Session::new(), "commands.list", &json!({})).unwrap();
+        let ui = narrowed(&list, None, Some("ui"), None);
+        assert!(ui.iter().all(|c| c["kind"] == "ui"), "{ui:?}");
+        let engine = narrowed(&list, None, Some("engine"), None);
+        assert!(engine.iter().all(|c| c["kind"] == "engine") && !engine.is_empty());
+        if let Some(area) = engine.iter().find_map(|c| c["area"].as_str().map(str::to_string)) {
+            assert!(narrowed(&list, None, None, Some(&area)).iter().all(|c| c["area"] == area.as_str()));
+        }
+    }
 
     /// The table follows the inventory, so `help` and `commands --cli` name the right commands.
     #[test]
