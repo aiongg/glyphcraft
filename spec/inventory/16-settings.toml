@@ -799,9 +799,9 @@ milestone = "M14"
 summary = "Turns on the system's versioned-document saving: documents are saved automatically on close and earlier versions can be browsed. Off means a file is only written on an explicit save, so opening and closing never modifies it."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox. GlyphCraft has no version history, so files are written only on an explicit save whatever the setting says."
+notes = "GlyphCraft (M14.1): a live setting (settings.set, default off) with its checkbox. Built (H.chrome.3): with it on, each save keeps what the file held as a version (`file.listVersions`, `file.revertTo`) and closing a document that has a file saves it (`user.versionsAutosaveOnClose`). Off, files are written only on an explicit save and nothing is kept; versions already kept stay listed."
 guesses = [
-  "Use Versions is stored and does nothing, because the system's version browser is a macOS service GlyphCraft does not use.",
+  "Use Versions keeps GlyphCraft's own versions in a folder beside the recovery folder, because the system's version browser is a macOS service GlyphCraft does not use; the system's own browser is out of scope.",
 ]
 
 [[setting]]
@@ -862,6 +862,7 @@ milestone = "M14"
 summary = "With Use Versions on, closing a document saves it without asking and keeps a browsable history; this matches other document apps on the platform but changes files that were only opened and closed."
 ref = "Settings › User Settings"
 status = "handbook"
+notes = "Built (H.chrome.3) in `file.close`: with user.useVersions on and a file for the document, closing saves it (`file.save`, which keeps the file's earlier content as a version) and a failed save keeps the document open."
 
 # --- Sample Strings ---
 

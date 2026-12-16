@@ -140,7 +140,7 @@ kind = "engine"
 params = "{discard?: bool} → {closed: title}"
 area = "ui-chrome"
 milestone = "M0"
-summary = "Closes the active document. With unsaved changes the app asks Save, Don't Save or Cancel; headless, the command fails unless discard is true."
+summary = "Closes the active document. With unsaved changes the app asks Save, Don't Save or Cancel; headless, the command fails unless discard is true. With the user setting Use Versions on and a file for the document, closing saves it first without asking (`user.versionsAutosaveOnClose`)."
 ref = "platform convention"
 status = "memory"
 notes = "Window (M14.3): File › Close, Cmd+W and `ui.menu.invoke` on a modified document open window.closePrompt for it instead of failing. Save writes it (with the save chooser when it has no file) and closes it; Don't Save closes it with discard; Cancel, a cancelled chooser or a failed save keep it open. Run as a command (`engine.execute`, MCP, the CLI) it keeps refusing unsaved changes unless discard is true."
@@ -388,6 +388,58 @@ area = "import-export"
 milestone = "M14"
 summary = "Opens a copy of unsaved work as a document with unsaved changes. Save goes to the file the work came from, and is refused until it is forced, since that file may hold something else by now. The file as it is when the work is recovered is what later changes on disk are told from; one that cannot be read then is compared with nothing. Glyph data beside it is read, as when it is opened. When that file is open already, the copy opens without a file."
 ref = "GlyphCraft design"
+status = "inferred"
+own = true
+
+[[command]]
+id = "file.listVersions"
+label = "Browse Versions…"
+menu = ["File"]
+shortcut = ""
+kind = "engine"
+params = "{document?: number} → {versions: [{version, savedAt, bytes}]}"
+area = "import-export"
+milestone = "M14"
+summary = "Lists the earlier versions of a document's file, newest first. With Use Versions on, each save of a document that has a file first keeps what the file held; the oldest versions go past 20 per document, 256 MiB or 90 days."
+ref = "Settings › User Settings"
+status = "inferred"
+own = true
+guesses = [
+  "Versions are kept by GlyphCraft in a Versions folder beside the recovery folder, not by the system, because the system's version browser is a macOS service GlyphCraft does not use; the limits (20 versions, 256 MiB, 90 days per document) are ours.",
+  "A save that writes the same font as the file holds keeps no version.",
+]
+observe = [
+  "With Use Versions on in the reference app, save a document three times and open File › Revert To › Browse All Versions: note how many versions it lists and whether it lists the open state.",
+]
+
+[[command]]
+id = "file.revertTo"
+label = "Revert To Version"
+menu = ["File"]
+shortcut = ""
+kind = "engine"
+params = "{version: string} → {version, glyphs}"
+area = "import-export"
+milestone = "M14"
+summary = "Puts a kept version in place of the document's font as one undo step. The document then has unsaved changes and its file is untouched until saved. A version that cannot be read is refused."
+ref = "Settings › User Settings"
+status = "inferred"
+own = true
+guesses = [
+  "Reverting opens the version as unsaved changes in the same document, so Undo returns to the state before; the reference app's version browser replaces the document's contents in a similar way but its undo behaviour is not recorded here.",
+]
+
+[[command]]
+id = "file.revertToSaved"
+label = "Revert to Saved"
+menu = ["File"]
+shortcut = ""
+kind = "engine"
+params = "{} → {glyphs}"
+area = "import-export"
+milestone = "M14"
+summary = "Puts the document as it was last saved or opened in place of its font as one undo step; the document then has no unsaved changes. Refused when it has none."
+ref = "platform convention"
 status = "inferred"
 own = true
 

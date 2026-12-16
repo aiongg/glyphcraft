@@ -92,9 +92,15 @@ default and leaves the other Appearance settings as they are.
 | Send Crash Reports | `user.sendCrashReports` | send diagnostics after a crash |
 | name, email | `user.crashReportName`, `user.crashReportEmail` | contact details attached to crash reports |
 
-GlyphCraft stores Disable Localization, Use Versions, Send Crash Reports and the two contact fields
-without effect: there are no translations, no version history and no crash-report service. The
-line under each checkbox says so.
+GlyphCraft stores Disable Localization, Send Crash Reports and the two contact fields without
+effect: there are no translations and no crash-report service. The line under each checkbox says so.
+
+Use Versions works as follows. Each save of a document that has a file first keeps what the file
+held, as a native-format copy in a `Versions` folder beside the recovery folder (`file.listVersions`
+lists them, `file.revertTo` puts one in the document as unsaved changes and one undo step). Per
+document at most 20 versions, 256 MiB and 90 days are kept; the newest always stays. Closing a
+document that has a file saves it first (`file.close`). Off, nothing is kept and closing never
+saves. The system's own version browser is a macOS service and is not used.
 
 ## Sample Strings
 

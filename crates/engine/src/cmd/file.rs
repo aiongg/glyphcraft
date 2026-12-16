@@ -75,7 +75,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Close",
             ["File"],
             Some("Cmd+W"),
-            "{discard?: bool} close the active document; a document with unsaved changes needs discard: true → {closed: title}",
+            "{discard?: bool} close the active document; a document with unsaved changes needs discard: true, unless the user setting user.useVersions is on and the document has a file: closing then saves it first (file.save, which keeps the file's earlier content as a version) and a failed save keeps the document open → {closed: title}",
             has_doc,
             close
         ),
@@ -293,6 +293,7 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
         losses.extend(left_out.iter().cloned());
         refuse_losses(p, format.name(), &losses)?;
     }
+    let version_note = keep_version(s, &path, smart.as_ref().unwrap_or(&font));
     let mut saved = io::save(smart.as_ref().unwrap_or(&font), &path, format)?;
     saved.losses.extend(left_out);
     saved.losses.extend(smart_losses);
@@ -325,7 +326,25 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     if let (Some(report), Some(map)) = (layer_report, reply.as_object_mut()) {
         map.insert("layer".into(), report);
     }
+    if let (Some(note), Some(map)) = (version_note, reply.as_object_mut()) {
+        map.insert("versionNotKept".into(), note.into());
+    }
     Ok(reply)
+}
+
+/// With `user.useVersions` on, keeps what the file at `path` holds before a save replaces it, unless the save writes
+/// the same font. A failure does not stop the save: it comes back as the reason the version was not kept.
+#[cfg(not(target_arch = "wasm32"))]
+fn keep_version(s: &Session, path: &std::path::Path, next: &Font) -> Option<String> {
+    let dir = s.versions_folder()?;
+    if std::fs::symlink_metadata(path).is_err() {
+        return None;
+    }
+    let (previous, _) = super::external_changes::read_original(s, path, None).ok()?;
+    if previous.same_as(next) {
+        return None;
+    }
+    crate::versions::keep(dir, path, &previous, &crate::versions::Limits::default()).err()
 }
 
 /// The font a save with `layer` writes: the document's file as it is on disk, its default layer
@@ -668,13 +687,26 @@ fn open_recovered(_: &mut Session, _: &Value) -> Result<Value> {
     Err(EngineError::Unsupported("opening a file by path in the browser".into()))
 }
 
+/// Whether closing the active document saves it: the user setting `user.useVersions` is on and the document has a file.
+fn saves_on_close(s: &Session) -> bool {
+    cfg!(not(target_arch = "wasm32")) && s.settings().get_bool("user.useVersions").unwrap_or(false) && s.active().is_some_and(|d| d.path.is_some())
+}
+
 fn close(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.close", p)?;
-    let doc = s.doc()?;
-    if doc.modified() && !p.bool_or("discard", false)? {
-        return Err(p.bad(format!("`{}` has unsaved changes: save it first, or pass discard: true", doc.title)));
+    let (modified, name) = {
+        let doc = s.doc()?;
+        (doc.modified(), doc.title.clone())
+    };
+    if modified && !p.bool_or("discard", false)? {
+        // With Use Versions on, closing a document that has a file saves it.
+        if !saves_on_close(s) {
+            return Err(p.bad(format!("`{name}` has unsaved changes: save it first, or pass discard: true")));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        save(s, &json!({}))?;
     }
-    let title = doc.title.clone();
+    let title = s.doc()?.title.clone();
     s.close_active()?;
     Ok(json!({ "closed": title }))
 }

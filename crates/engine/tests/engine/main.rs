@@ -206,6 +206,7 @@ mod ufo_images;
 mod undo_steps;
 mod url_scheme;
 mod variation_tools;
+mod versions;
 mod vertical_metrics;
 mod view_export;
 mod woff2;
