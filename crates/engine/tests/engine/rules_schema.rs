@@ -40,7 +40,7 @@ fn an_edit_gives_a_new_tree_and_a_bad_one_is_refused() {
     assert!(r.get("problem").is_none());
     let r = run(&mut s, "rules.apply", json!({"tree": tree, "edit": {"op": "setOp", "path": [0], "comparison": "matches"}}));
     assert_eq!(r["tree"]["all"][0]["op"], "matches");
-    let r = run(&mut s, "rules.apply", json!({"tree": tree, "edit": {"op": "setValue", "path": [0], "value": "("}}));
+    let r = run(&mut s, "rules.apply", json!({"tree": r["tree"], "edit": {"op": "setValue", "path": [0], "value": "("}}));
     assert!(r["problem"].is_string(), "a half-typed expression is kept, with the problem named: {r}");
     let err = s.execute("rules.apply", &json!({"tree": tree, "edit": {"op": "remove", "path": [4]}})).unwrap_err().to_string();
     assert!(err.contains("no node"), "{err}");
