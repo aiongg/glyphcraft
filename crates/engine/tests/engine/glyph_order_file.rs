@@ -1,0 +1,187 @@
+//! `font.renameGlyphs` and `font.reorderGlyphs` on source files and compiled fonts (H5.test.5): renames follow
+//! into components and kerning, names a list mentions that the font lacks are reported, a refused call writes
+//! nothing and the input is never changed.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::path::{Path as FsPath, PathBuf};
+use std::sync::Arc;
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::io::{SaveFormat, open, save};
+use glyphcraft_engine::model::{Component, Font, Path, Shape};
+use serde_json::{Value, json};
+
+/// A scratch folder of its own for a test.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(name: &str) -> Self {
+        let d = std::env::temp_dir().join(format!("glyphcraft-order-it-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        Dir(d)
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// `.notdef`, `A`, `B` and `C`; `C` is a component of `A`; kerning between `A` and `B`.
+fn source() -> Font {
+    let mut f = Font::new("Order Sans");
+    f.glyphs.retain(|g| g.name == ".notdef");
+    for (name, cp) in [("A", 0x41), ("B", 0x42), ("C", 0x43)] {
+        f.add_glyph(name, vec![cp], 600.0).unwrap();
+        f.glyph_mut(name).unwrap().layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 500.0, 700.0)));
+    }
+    let mut c = f.glyph_mut("C").unwrap();
+    c.layers[0].shapes.clear();
+    c.layers[0].shapes.push(Shape::Component(Component::new("A", 0.0, 0.0)));
+    drop(c);
+    Arc::make_mut(&mut f.kerning).ltr.set("m01", "A", "B", -40.0);
+    f
+}
+
+fn write_source(d: &Dir) -> PathBuf {
+    let path = d.at("Order.glyphcraft");
+    save(&source(), &path, SaveFormat::Native).unwrap();
+    path
+}
+
+fn ttf(d: &Dir) -> PathBuf {
+    let out = glyphcraft_engine::compile::compile_ttf(&source(), &glyphcraft_engine::compile::Options::default()).unwrap();
+    let path = d.at("Order.ttf");
+    std::fs::write(&path, out.bytes).unwrap();
+    path
+}
+
+fn run(s: &mut Session, id: &str, p: Value) -> Value {
+    s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+fn names_of_source(path: &FsPath) -> Vec<String> {
+    open(path, None).unwrap().0.glyphs.iter().map(|g| g.name.clone()).collect()
+}
+
+fn names_of_ttf(path: &FsPath) -> Vec<String> {
+    let bytes = std::fs::read(path).unwrap();
+    glyphcraft_tables::reorder::glyph_names(&glyphcraft_tables::read(&bytes, 0).unwrap()).unwrap()
+}
+
+#[test]
+fn renaming_in_a_source_follows_into_components_and_kerning_and_reports_missing_names() {
+    let d = Dir::new("rename");
+    let input = write_source(&d);
+    let before = std::fs::read(&input).unwrap();
+    let mut s = Session::new();
+    let r = run(&mut s, "font.renameGlyphs", json!({"font": input, "renames": {"A": "Alpha", "Nope": "Other"}, "output": d.at("out.glyphcraft")}));
+    assert_eq!(r["renamed"], json!([{"from": "A", "to": "Alpha"}]), "{r}");
+    assert_eq!(r["missing"], json!(["Nope"]), "{r}");
+    let (font, _) = open(&d.at("out.glyphcraft"), None).unwrap();
+    assert!(font.glyph("Alpha").is_some() && font.glyph("A").is_none());
+    assert_eq!(font.glyph("Alpha").unwrap().unicodes, vec![0x41], "the code point stays");
+    let c = font.glyph("C").unwrap();
+    assert!(matches!(&c.layers[0].shapes[0], Shape::Component(comp) if comp.glyph == "Alpha"), "the component follows");
+    assert_eq!(font.kerning.ltr.get("m01", "Alpha", "B"), Some(-40.0), "the kerning follows");
+    assert_eq!(font.kerning.ltr.get("m01", "A", "B"), None);
+    assert_eq!(std::fs::read(&input).unwrap(), before, "the input is never changed");
+}
+
+#[test]
+fn a_goadb_renames_a_source_and_unknown_names_in_it_are_reported() {
+    let d = Dir::new("goadb");
+    let input = write_source(&d);
+    // The GOADB renames from its second column to its first; Z is not in the font.
+    std::fs::write(d.at("GOADB"), "# final source\n.notdef .notdef\nBeta B\nAlpha A\nZeta Z\n").unwrap();
+    let mut s = Session::new();
+    let r = run(&mut s, "font.renameGlyphs", json!({"font": input, "goadb": d.at("GOADB"), "order": true, "output": d.at("out.glyphcraft")}));
+    assert_eq!(r["missing"], json!(["Z"]), "{r}");
+    let names = names_of_source(&d.at("out.glyphcraft"));
+    assert_eq!(names[..3], [".notdef", "Beta", "Alpha"], "`order` puts the glyphs in the GOADB's order: {names:?}");
+    assert!(names.contains(&"C".to_string()), "a glyph the GOADB lacks stays: {names:?}");
+    // `updateUnicodes` and `order` need a GOADB.
+    let e = s.execute("font.renameGlyphs", &json!({"font": input, "order": true, "output": d.at("x.glyphcraft")})).unwrap_err().to_string();
+    assert!(e.contains("goadb"), "{e}");
+    assert!(!d.at("x.glyphcraft").exists());
+}
+
+#[test]
+fn a_rename_that_clashes_or_names_a_bad_glyph_writes_nothing() {
+    let d = Dir::new("clash");
+    let input = write_source(&d);
+    let mut s = Session::new();
+    for renames in [json!({"A": "B"}), json!({"A": "X", "B": "X"}), json!({"A": ""})] {
+        let r = s.execute("font.renameGlyphs", &json!({"font": input, "renames": renames, "output": d.at("bad.glyphcraft")}));
+        assert!(r.is_err(), "{renames}: {r:?}");
+        assert!(!d.at("bad.glyphcraft").exists(), "{renames}: a failed rename writes nothing");
+    }
+    // An output that exists is not replaced with noClobber.
+    std::fs::write(d.at("there.glyphcraft"), b"keep").unwrap();
+    let r = s.execute("font.renameGlyphs", &json!({"font": input, "renames": {"A": "Alpha"}, "output": d.at("there.glyphcraft"), "noClobber": true}));
+    assert!(r.is_err());
+    assert_eq!(std::fs::read(d.at("there.glyphcraft")).unwrap(), b"keep");
+    assert!(s.execute("font.renameGlyphs", &json!({"font": d.at("missing.glyphcraft"), "renames": {"A": "B"}})).is_err(), "no such file");
+}
+
+#[test]
+fn reordering_a_source_by_an_order_file_keeps_notdef_first_and_refuses_unknown_names() {
+    let d = Dir::new("order-source");
+    let input = write_source(&d);
+    std::fs::write(d.at("order.txt"), "# my order\n\nC\n  B  # trailing comment\n").unwrap();
+    let mut s = Session::new();
+    let r = run(&mut s, "font.reorderGlyphs", json!({"font": input, "orderFile": d.at("order.txt"), "output": d.at("out.glyphcraft")}));
+    assert!(r["order"].is_array(), "{r}");
+    assert_eq!(names_of_source(&d.at("out.glyphcraft")), [".notdef", "C", "B", "A"], "glyphs the file leaves out follow in their old order");
+
+    std::fs::write(d.at("bad.txt"), "C\nnope\n").unwrap();
+    let e = s
+        .execute("font.reorderGlyphs", &json!({"font": input, "orderFile": d.at("bad.txt"), "output": d.at("bad.glyphcraft")}))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("nope"), "the unknown name is reported: {e}");
+    assert!(!d.at("bad.glyphcraft").exists());
+    // One way to give the order, and a sort a source cannot do.
+    for p in [json!({"order": ["C"], "orderFile": d.at("order.txt")}), json!({}), json!({"sort": "size"})] {
+        let mut p = p;
+        p["font"] = json!(input);
+        p["output"] = json!(d.at("bad.glyphcraft"));
+        assert!(s.execute("font.reorderGlyphs", &p).is_err(), "{p}");
+    }
+    run(&mut s, "font.reorderGlyphs", json!({"font": input, "sort": "name", "output": d.at("sorted.glyphcraft")}));
+    let sorted = names_of_source(&d.at("sorted.glyphcraft"));
+    assert_eq!(sorted[1..], ["A", "B", "C"], "{sorted:?}");
+}
+
+#[test]
+fn reordering_a_compiled_font_by_an_order_file_and_renaming_it_by_a_map_file() {
+    let d = Dir::new("compiled");
+    let input = ttf(&d);
+    let before = std::fs::read(&input).unwrap();
+    std::fs::write(d.at("order.txt"), "C\nB\n").unwrap();
+    let mut s = Session::new();
+    let r = run(&mut s, "font.reorderGlyphs", json!({"font": input, "orderFile": d.at("order.txt"), "output": d.at("out.ttf")}));
+    let names = names_of_ttf(&d.at("out.ttf"));
+    assert_eq!(names[..4], [".notdef", "C", "B", "A"], "{names:?}");
+    assert_eq!(r["order"].as_array().unwrap().len(), names.len(), "one [old, new] pair per glyph: {r}");
+    // An unknown name in the file refuses the call and writes nothing.
+    std::fs::write(d.at("bad.txt"), "C\nnope\n").unwrap();
+    assert!(s.execute("font.reorderGlyphs", &json!({"font": input, "orderFile": d.at("bad.txt"), "output": d.at("bad.ttf")})).is_err());
+    assert!(!d.at("bad.ttf").exists());
+
+    // A map file: the new name, then the old one; names it lists that the font lacks are reported.
+    std::fs::write(d.at("map.txt"), "Alpha A\nZed Z\n").unwrap();
+    let r = run(&mut s, "font.renameGlyphs", json!({"font": input, "map": d.at("map.txt"), "output": d.at("renamed.ttf")}));
+    assert_eq!(r["missing"], json!(["Z"]), "{r}");
+    assert_eq!(r["renamed"], json!([{"from": "A", "to": "Alpha"}]), "{r}");
+    assert!(names_of_ttf(&d.at("renamed.ttf")).contains(&"Alpha".to_string()));
+    // A source file cannot be given to a command as a compiled font by mistake, and the input stays as it was.
+    assert_eq!(std::fs::read(&input).unwrap(), before);
+}
