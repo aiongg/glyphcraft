@@ -3429,6 +3429,40 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "tables.tree"
+label = "Table Tree"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{font?: path, face?: int|name, document?: bool, master?: id|name, instance?: name, table: tag, expanded?: [string], search?: string, from?: int, count?: int, glyphNames?: bool} → {table, length, decoded: bool, error?: string, rows: [{path, depth, name, type, value: string|null, hasChildren: bool, open: bool, hit: bool, offset?: int}], total: int, capped: bool}"
+area = "cli-tools"
+milestone = "M12"
+summary = "Returns the rows a table viewer's tree shows for one table: the table's fields, the children of each expanded record, and with a search only the matching records and the records above them, opened. It reads the font file, or the active document compiled in memory, again on every call, so the caller keeps only the expanded paths, the search and its scroll window (from, count). Nothing is written."
+notes = "Each read builds the levels the expanded records need plus two, so every row knows whether it has children. At most 200,000 records are held per call; past that `capped` is true. A row's path is the tables.show path; a record whose name a path cannot hold (a glyph name with a period) is written as its position, [n], which the expanded list and tables.byteRange accept. hit marks the records that match themselves."
+ref = "Our design (window.tableViewer)"
+status = "inferred"
+own = true
+guesses = [
+  "A search reads the whole table, so matches below records that were never expanded are found; the window version searched only the records it had read.",
+  "An expanded path that names no record is skipped rather than refused, so paths kept from a font that changed do not stop the tree.",
+]
+
+[[command]]
+id = "tables.byteRange"
+label = "Table Record Bytes"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{font?: path, face?: int|name, document?: bool, master?: id|name, instance?: name, table?: tag, path: string} → {table, length, start, end, line, hex: [string], cut: bool}"
+area = "cli-tools"
+milestone = "M12"
+summary = "Returns the bytes of one record of a table: from its offset, or its nearest ancestor's, to the next sibling's offset or the end of its parent, as offsets from the table's start, with the hex dump lines that hold them and the line of the first in the font.dumpTables hex text. Nothing is written."
+notes = "At most 4,096 hex lines are returned; cut says more were left out. The lines are written as font.dumpTables hex writes them: the offset, 16 bytes in two groups of eight, and their printable characters."
+ref = "Our design (window.tableViewer)"
+status = "inferred"
+own = true
+
+[[command]]
 id = "source.diff"
 label = "Compare Sources"
 menu = []

@@ -543,10 +543,10 @@ fn write_made(p: &Params<'_>, made: Vec<Made>, req: &OutputRequest) -> Result<Va
 
 /// The active document compiled for a proof.
 #[derive(Clone, Debug)]
-struct Built {
+pub(super) struct Built {
     /// The family and the master or instance.
     label: String,
-    bytes: Arc<Vec<u8>>,
+    pub(super) bytes: Arc<Vec<u8>>,
     /// The compiled name of each glyph, by its name in the document.
     names: Arc<HashMap<String, String>>,
 }
@@ -590,7 +590,7 @@ fn document_target(font: &Font, p: &Params<'_>) -> Result<(String, Target)> {
 }
 
 /// The active document's master or instance compiled in memory, `shaped` with its layout tables.
-fn build_document(s: &mut Session, p: &Params<'_>, shaped: bool) -> Result<Built> {
+pub(super) fn build_document(s: &mut Session, p: &Params<'_>, shaped: bool) -> Result<Built> {
     let source = Source::of(s)?;
     source.build(s.slot_mut::<KeptBuild>(), p, shaped)
 }

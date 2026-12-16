@@ -183,6 +183,7 @@ mod sources;
 mod subset;
 #[cfg(not(target_arch = "wasm32"))]
 mod subset_source;
+mod table_tree;
 mod tables_file;
 mod tables_import;
 mod transform_file;
@@ -531,6 +532,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     image::specs,
     color_export::specs,
     tables_file::specs,
+    table_tree::specs,
     tables_import::specs,
     dump::specs,
     collection::specs,
