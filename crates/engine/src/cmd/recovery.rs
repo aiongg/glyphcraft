@@ -87,5 +87,5 @@ fn open_recovered_project(s: &mut Session, v: &Value) -> Result<Value> {
 
 #[cfg(target_arch = "wasm32")]
 fn open_recovered_project(_: &mut Session, _: &Value) -> Result<Value> {
-    Err(EngineError::Unsupported("opening a recovered project in the browser".into()))
+    Err(crate::EngineError::Unsupported("opening a recovered project in the browser".into()))
 }

@@ -2,9 +2,23 @@
 
 The short note the next session reads first. Keep it current; sessions end without warning.
 
-_Updated: 2026-11-25: round C (the packages of the third planning pass and the fixes of their reviews) built, with integration fixes X.integ199 to X.integ205. Gate: the 11 steps of `cargo xtask ci` passed one at a time on 02a8a52 (5,455 tests passed, 54 skipped)_
+_Updated: 2026-12-16: plan36 integration cycle 1, master 4aabe77 plus X.integ1. Gate on 4aabe77 plus X.integ1: fmt, clippy, spec, parity, guesses, observe, assets, brands, layers, wasm and doctests pass; tests: engine 1,496 passed, 20 failed, 30 skipped; window, app and MCP 798 passed; other crates 3,336 passed, 3 failed. The 23 failures are tests the packages landed without running, queued as FIX.1 and FIX.2_
 
 ## State of the tree
+
+- **plan36 (headless depth, 14 lanes landing on master): where it stands.** What each package does is in `ROADMAP.md`,
+  Shipped so far, plan36. Plan and lanes: `.thoughts/plan36/plan.md`; what landed: `.thoughts/plan36/landed.log`.
+  - Landed through master 4aabe77: 51 packages, one line each in ROADMAP. Most move window-only logic into engine
+    queries and commands (Edit View text, Space Center, Layers rows, display aids, Info box, guides, settings, recovery,
+    the headless tool driver and control channel) or add CLI options; the rest are compiler and hinting depth.
+  - X.integ1 fixed H.auto.2's four failing tests: the session's starting document is the event log's baseline,
+    and a document a host opens outside a command is recorded at once, before the next command.
+  - Lanes land after a compile check only, so their new tests first run here. Open after X.integ1: fixtures that add
+    glyphs a new font already has (H.comp.1, H.draw.3, H.comp.2, H.chrome.2/6, H.guides.1, H.sk.6, H.layers.1: FIX.1)
+    and values that differ (H.tt.1, H.ps.1, H.sk.5, H.auto.3, H.ie.1, H.fea.1, a `layout_tables` test: FIX.2).
+  - X.integ1 also fixed: wasm (`designspace_layout`, `recovery.rs`), `file.saveAs` folder parameters, H.ie.4's
+    collection test, two rows with milestone `H`, H.ps.1's command row, a Space Center label that two commands shared.
+  - Nothing of plan36 has been looked at in the running app.
 
 - **X.craft: craft-libs at main `a5f2a11`, egui fork at `b977090`.** Brings craft-libs#3639, the `place_footer` clamp
   that crashed the Fit Curve panel. Adapted to the new craft API: the dock's specs are a `Tracked<DockSpecs>`
@@ -118,8 +132,8 @@ _Updated: 2026-11-25: round C (the packages of the third planning pass and the f
   corner plus cap, two masters, hostile values), engine `attach_cap` (6: commands, refusals, undo, the `.glyphs` round
   trip), compile `cap_components_are_fitted_into_both_outline_flavours` (the measure: TTF and OTF read back with the
   cap). Left for M13.42: the cap Info box, picker, canvas highlight, selection and copy and paste
-  (`cap.highlightAndSelection`, `cap.copyPasteOntoSegments`); hint upkeep (M10.3) does not yet move cap hints when
-  nodes are edited, as the M10 row notes.
+  (`cap.highlightAndSelection`, `cap.copyPasteOntoSegments`). Hint upkeep (M10.3) moves cap hints with their first node
+  (`crates/hinting/src/remap.rs`).
 
 - **Seen in the X.fix101 smoke** (Xvfb, no window manager, light and dark, whole-screen captures). Font Info
   floats as its own OS window; `ui.inspect` lists it under `windows`, and `ui.click` on its Exports tab switches the
@@ -1506,9 +1520,9 @@ atomic failure; WebAssembly plug-ins and no Python; no compiled fonts in the rep
 - **M3 gaps** (ROADMAP.md › What is not): `path.sharpenCorner` waits in `fidelity`; Font View draws
   the first master only (M4); the Import Outlines
   missing-glyph question is asked once for all unmatched files, not once per file; hint upkeep
-  (M10.3) and Shape Order renumber hints that refer to a path by index, but upkeep does not cover
-  background layers or corner and cap hints; a UFO keeps no stroke
-  attribute or gradient (a save reports them), and cap code 4 and the forced cap axis are unconfirmed against the reference's
+  (M10.3) and Shape Order renumber hints that refer to a path by index, upkeep covers background
+  layers and corner, cap, segment and brush hints (`crates/hinting/src/remap.rs`); a UFO keeps stroke
+  attributes (`crates/io-ufo/src/pathkeys.rs`) but no gradient or shadow (a save reports them), and cap code 4 and the forced cap axis are unconfirmed against the reference's
   files.
 - **linesweeper can hang** on rare inputs (plan § M3.6 "Spike result"). The path-operation
   commands and export run each glyph on a worker thread under a time limit; a glyph that runs

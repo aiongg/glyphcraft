@@ -43,6 +43,7 @@ mod component;
 mod crash_reports;
 mod custom_params;
 mod decompose;
+#[cfg(not(target_arch = "wasm32"))]
 mod designspace_layout;
 mod dimensions;
 mod edit;

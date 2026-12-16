@@ -427,6 +427,8 @@ impl Session {
     pub fn with_document() -> Self {
         let mut s = Self::new();
         s.push_document(Font::new("Untitled"), None);
+        // The starting document is the event log's baseline, not an event.
+        s.events.seen(&s.docs);
         s
     }
 
@@ -461,6 +463,11 @@ impl Session {
     pub fn add_document(&mut self, font: Font, path: Option<PathBuf>) -> Result<()> {
         font.check()?;
         self.push_document(font, path);
+        // A host opening a document outside a command: record it now, before whatever runs next. Inside a
+        // command, the command's own event comes first.
+        if self.depth == 0 {
+            self.events.observe(&self.docs);
+        }
         Ok(())
     }
 
