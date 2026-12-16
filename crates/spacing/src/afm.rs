@@ -24,9 +24,12 @@
 //! EndFontMetrics
 //! ```
 //!
-//! [`read`] takes `C` and `CH` lines (`WX`, `W0X`, `W`, `W0`, `N`, `B`), `KPX` and `KP` lines,
-//! and the global keywords above; other keywords (composites, track kerning, `KPY`, `KPH`,
-//! comments) are skipped, as the note asks of readers. Lines may end in `\n`, `\r\n` or `\r`.
+//! [`read`] takes `C` and `CH` lines (`WX`, `W0X`, `W`, `W0`, `N`, `B`), `KPX`, `KP` and `KPH`
+//! lines, and the global keywords above; other keywords (composites, track kerning, `KPY`,
+//! comments) are skipped, as the note asks of readers. A `KPH` pair names its glyphs by their
+//! codes in hex (`KPH <0041> <0056> -80 0`); the codes are looked up among the `C` and `CH` lines
+//! read before it, the first glyph with the code wins, and a pair whose code no glyph has is
+//! skipped. Lines may end in `\n`, `\r\n` or `\r`.
 //!
 //! Untrusted input: the text, each line, the number of glyphs and of pairs are capped
 //! ([`MAX_TEXT_BYTES`], [`MAX_LINE_BYTES`], [`MAX_CHARS`], [`MAX_PAIRS`]); numbers must be
@@ -37,7 +40,7 @@
 //! fontTools' `afmLib` (MIT) served as a reference for what common readers expect: whole
 //! numbers, a `B` field on every `C` line, and `KPX` pairs.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
 
 use glyphcraft_geom::Shape as _;
@@ -422,6 +425,9 @@ pub fn read(text: &str) -> Result<Afm, ReadError> {
     }
     let mut doc = Afm::default();
     let mut started = false;
+    // The glyph index of each code, built at the first `KPH` line and again when glyph lines
+    // came after it: (glyphs it covers, code → index).
+    let mut codes: Option<(usize, HashMap<i64, usize>)> = None;
     for (line_no, raw) in lines(text.strip_prefix('\u{feff}').unwrap_or(text)) {
         if raw.len() > MAX_LINE_BYTES {
             return Err(ReadError::LineTooLong { line: line_no, len: raw.len() });
@@ -462,6 +468,29 @@ pub fn read(text: &str) -> Result<Afm, ReadError> {
                 read_name(right).map_err(|m| bad(format!("right glyph: {m}")))?;
                 let value = read_number(value, &VALUE_RANGE).map_err(bad)?;
                 doc.pairs.push(KernPair { left: left.to_string(), right: right.to_string(), value });
+            }
+            "KPH" => {
+                if doc.pairs.len() >= MAX_PAIRS {
+                    return Err(bad(format!("more than {MAX_PAIRS} pairs")));
+                }
+                let words: Vec<&str> = rest.split_whitespace().collect();
+                let (Some(left), Some(right), Some(value), 3..=4) = (words.first(), words.get(1), words.get(2), words.len()) else {
+                    return Err(bad("a KPH line is `KPH <left hex> <right hex> x y`".to_string()));
+                };
+                let left = read_hex_code(left).map_err(|m| bad(format!("left glyph: {m}")))?;
+                let right = read_hex_code(right).map_err(|m| bad(format!("right glyph: {m}")))?;
+                let value = read_number(value, &VALUE_RANGE).map_err(bad)?;
+                if codes.as_ref().is_none_or(|(covered, _)| *covered != doc.chars.len()) {
+                    let mut map = HashMap::with_capacity(doc.chars.len());
+                    for (i, c) in doc.chars.iter().enumerate() {
+                        map.entry(c.code).or_insert(i);
+                    }
+                    codes = Some((doc.chars.len(), map));
+                }
+                let name = |code: i64| codes.as_ref().and_then(|(_, map)| map.get(&code)).and_then(|i| doc.chars.get(*i)).map(|c| c.name.clone());
+                if let (Some(left), Some(right)) = (name(left), name(right)) {
+                    doc.pairs.push(KernPair { left, right, value });
+                }
             }
             "FontName" | "FullName" | "FamilyName" | "Weight" => {
                 if rest.chars().any(char::is_control) {
@@ -519,14 +548,7 @@ fn read_char(line: &str) -> Result<CharMetric, String> {
                 let n: i64 = v.parse().map_err(|_| format!("the code `{}` is not a whole number", clip(v)))?;
                 code = Some(n);
             }
-            "CH" => {
-                let v = one()?;
-                let hex = v.strip_prefix('<').and_then(|h| h.strip_suffix('>')).ok_or_else(|| format!("the code `{}` is not <hex>", clip(v)))?;
-                if hex.is_empty() || hex.len() > 8 {
-                    return Err(format!("the code `{}` is not <hex>", clip(v)));
-                }
-                code = Some(i64::from_str_radix(hex, 16).map_err(|_| format!("the code `{}` is not <hex>", clip(v)))?);
-            }
+            "CH" => code = Some(read_hex_code(one()?)?),
             "WX" | "W0X" => width = Some(read_number(one()?, &WIDTH_RANGE)?),
             "W" | "W0" => match values.as_slice() {
                 [x, _] => width = Some(read_number(x, &WIDTH_RANGE)?),
@@ -548,6 +570,16 @@ fn read_char(line: &str) -> Result<CharMetric, String> {
     let name = name.ok_or("a glyph line needs a name (N)")?;
     let width = width.ok_or_else(|| format!("the line of `{}` gives no width (WX)", clip(&name)))?;
     Ok(CharMetric { code, name, width, bbox })
+}
+
+/// A character code in hex between angle brackets, `<0041>`, of one to eight digits.
+fn read_hex_code(v: &str) -> Result<i64, String> {
+    let not_hex = || format!("the code `{}` is not <hex>", clip(v));
+    let hex = v.strip_prefix('<').and_then(|h| h.strip_suffix('>')).ok_or_else(not_hex)?;
+    if hex.is_empty() || hex.len() > 8 {
+        return Err(not_hex());
+    }
+    i64::from_str_radix(hex, 16).map_err(|_| not_hex())
 }
 
 fn one_value<'a>(key: &str, values: &[&'a str]) -> Result<&'a str, String> {
@@ -683,6 +715,28 @@ mod tests {
             ]
         );
         assert_eq!(doc.pairs, vec![KernPair { left: "A".into(), right: "b".into(), value: -20.0 }]);
+    }
+
+    #[test]
+    fn kph_pairs_name_their_glyphs_by_code() {
+        let text = "StartFontMetrics 4.1\nStartCharMetrics 3\nCH <0041> ; WX 600 ; N A ;\nC 86 ; WX 600 ; N V ;\n\
+            C 65 ; WX 600 ; N A.alt ;\nC -1 ; WX 500 ; N x ;\nEndCharMetrics\nStartKernPairs 4\n\
+            KPH <0041> <0056> -80 0\nKPH <56> <41> -60\nKPH <0041> <0042> -3 0\nKPX V A -61\nEndKernPairs\nEndFontMetrics\n";
+        let doc = read(text).unwrap();
+        let pair = |l: &str, r: &str, value: f64| KernPair { left: l.into(), right: r.into(), value };
+        // The first glyph with a code wins; a code no glyph has (0x42) skips the pair.
+        assert_eq!(doc.pairs, vec![pair("A", "V", -80.0), pair("V", "A", -60.0), pair("V", "A", -61.0)]);
+        for (line, message) in [
+            ("KPH <0041> <0056>", "KPH"),
+            ("KPH <0041> <0056> 1 2 3", "KPH"),
+            ("KPH 0041 <0056> 1", "<hex>"),
+            ("KPH <0041> <> 1", "<hex>"),
+            ("KPH <0041> <123456789> 1", "<hex>"),
+            ("KPH <0041> <0056> x", "not a number"),
+        ] {
+            let err = read(&format!("StartFontMetrics\nC 65 ; WX 1 ; N A ;\n{line}\n")).unwrap_err().to_string();
+            assert!(err.contains(message), "{line}: {err}");
+        }
     }
 
     #[test]
