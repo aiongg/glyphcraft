@@ -400,14 +400,21 @@ fn gasp(value: Value) -> Result<Value, String> {
     Ok(Value::Dict(d))
 }
 
-/// Entries `{tag, data}`: the tag from the row's value list, the data language tags separated by
-/// commas, each subtags of 1 to 8 letters or digits joined by hyphens.
+/// Entries `{tag, data}`, the tag four printable ASCII characters. For a tag from the row's value
+/// list (`dlng`, `slng`) the data is language tags separated by commas, each subtags of 1 to 8
+/// letters or digits joined by hyphens; for any other tag it is a text or plist data.
 fn meta(spec: &ParamSpec, value: &Value) -> Result<(), String> {
     for item in items(value) {
         let d = item.as_dict().ok_or("each entry is a dictionary with `tag` and `data`")?;
         let entry_tag = d.get("tag").and_then(Value::as_str).ok_or("each entry has a `tag`")?;
+        if entry_tag.len() != 4 || !entry_tag.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+            return Err(format!("`{entry_tag}` is not a meta tag: four printable ASCII characters, such as {}", spec.choices.join(" or ")));
+        }
         if !spec.choices.contains(&entry_tag) {
-            return Err(format!("`{entry_tag}` is not a meta tag: {}", spec.choices.join(" or ")));
+            if !matches!(d.get("data"), Some(Value::String(_) | Value::Data(_))) {
+                return Err("each entry has `data`, a text".into());
+            }
+            continue;
         }
         let data = d.get("data").and_then(Value::as_str).ok_or("each entry has `data`, a text")?;
         for piece in data.split(',').map(str::trim) {
@@ -576,7 +583,7 @@ mod tests {
             ("codePageRanges", json!([1252, "932", "bit 3"]), json!([1234])),
             ("fsType", json!([3, 8]), json!([1, 2])),
             ("gasp Table", json!({"8": 10, "65535": "15"}), json!({"8": 16})),
-            ("meta Table", json!([{"tag": "dlng", "data": "Latn, sr-Cyrl-BA"}]), json!([{"tag": "xyzw", "data": "Latn"}])),
+            ("meta Table", json!([{"tag": "dlng", "data": "Latn, sr-Cyrl-BA"}]), json!([{"tag": "xyzwv", "data": "Latn"}])),
             ("ROS", json!("Adobe-Japan1-6"), json!("Adobe Japan1")),
             ("unitsPerEm", json!(2048), json!(20_000)),
             ("Scale to UPM", json!(1000), json!(8)),
@@ -660,6 +667,8 @@ mod tests {
         assert_eq!(checked_json("codePageRanges", &json!(["1252", "bit 3"])), Ok(json!([1252, "bit 3"])));
         let meta = catalog::lookup("meta Table").map(|p| p.choices);
         assert_eq!(meta, Some(&["dlng", "slng"][..]));
+        assert!(checked_json("meta Table", &json!([{"tag": "appl", "data": "any text"}, {"tag": "x y ", "data": ""}])).is_ok());
+        assert!(checked_json("meta Table", &json!([{"tag": "appl"}])).is_err(), "an entry needs its data");
     }
 
     #[test]

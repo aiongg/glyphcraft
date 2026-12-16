@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::plist::{Array, Dict, Value};
+use glyphcraft_model::plist::{Array, Data, Dict, Value};
 use glyphcraft_model::{Font, Node, NodeKind, Param, Path, Shape};
 use read_fonts::tables::glyf::Glyph as RawGlyph;
 use read_fonts::types::GlyphId;
@@ -73,13 +73,56 @@ fn meta_records_join_each_tags_entries_as_both_reference_compilers_write_them() 
     // write-fonts joins the pieces with commas: the same text, spaces kept.
     assert_eq!(
         meta_records(table(&out, b"meta").unwrap()),
-        [("dlng".to_string(), "en-Latn,sr-Cyrl".to_string()), ("slng".to_string(), "Latn, Cyrl,not a tag".to_string())]
+        [
+            ("appl".to_string(), "x".to_string()),
+            ("dlng".to_string(), "en-Latn,sr-Cyrl".to_string()),
+            ("slng".to_string(), "Latn, Cyrl,not a tag".to_string())
+        ]
     );
-    assert!(out.warnings.iter().any(|w| w.contains("`appl`")), "{:?}", out.warnings);
     assert!(out.warnings.iter().any(|w| w.contains("`not a tag`")), "{:?}", out.warnings);
 
     let plain = compile_ttf(&Font::new("Meta Sans"), &options()).unwrap();
     assert!(table(&plain, b"meta").is_none(), "no parameter, no table");
+}
+
+#[test]
+fn meta_records_of_other_tags_hold_their_text_or_data_bytes() {
+    let mut f = Font::new("Meta Sans");
+    let mut data_entry = Dict::new();
+    data_entry.insert("data", Value::Data(Data::new(vec![0, 1, 0xfe])));
+    data_entry.insert("tag", Value::String("xyzw".into()));
+    let entries = vec![
+        meta_entry("bild", "first"),
+        meta_entry("appl", "Ünïcode"),
+        Value::Dict(data_entry),
+        meta_entry("bild", "second"),
+        meta_entry("toolong", "x"),
+        meta_entry("ab", "x"),
+        meta_entry("dlng", "en"),
+    ];
+    set_font_param(&mut f, META_PARAM, Value::Array(Array { items: entries, ..Default::default() }));
+    let out = compile_ttf(&f, &options()).unwrap();
+    let bytes = table(&out, b"meta").unwrap();
+    let u32_at = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    let records: Vec<(Vec<u8>, Vec<u8>)> = (0..u32_at(12))
+        .map(|i| {
+            let at = 16 + 12 * i;
+            let (offset, len) = (u32_at(at + 4), u32_at(at + 8));
+            (bytes[at..at + 4].to_vec(), bytes[offset..offset + len].to_vec())
+        })
+        .collect();
+    assert_eq!(
+        records,
+        [
+            (b"appl".to_vec(), "Ünïcode".as_bytes().to_vec()),
+            (b"bild".to_vec(), b"second".to_vec()),
+            (b"dlng".to_vec(), b"en".to_vec()),
+            (b"xyzw".to_vec(), vec![0, 1, 0xfe]),
+        ],
+        "records in tag order; the later bild replaces the earlier"
+    );
+    assert!(out.warnings.iter().any(|w| w.contains("`toolong`") && w.contains("four printable")), "{:?}", out.warnings);
+    assert!(out.warnings.iter().any(|w| w.contains("`ab`")), "{:?}", out.warnings);
 }
 
 #[test]
