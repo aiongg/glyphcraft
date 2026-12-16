@@ -609,6 +609,67 @@ sources = ["/KerningLinkedMaster.glyphs"]
 reason = "Decided difference: a master with Link Metrics With Master takes the kerning of the master it names, as the handbook says, and a master left with no kerning takes the others' interpolated value; fontmake gives the same values. fontc reads the links its own way (docs/spec/40-compile.md § 4)."
 
 [[allow]]
+table = "GPOS kerning"
+key = "x x.BRACKET.* kerning at *"
+keys = ["x.BRACKET.* x kerning at *", "x.BRACKET.* x.BRACKET.* kerning at *"]
+oracle = "fontc"
+sources = ["/BracketTestFontKerning.glyphs"]
+reason = "A pair of a glyph with itself (`x x`, −50) when the glyph has alternate (bracket) layers: fontc 1.0.0 copies it to every combination of the glyph and its alternate glyphs; glyphsLib, and so fontmake, copy it to the alternate glyph's own pair only (`x.BRACKET.varAlt01 x.BRACKET.varAlt01`), and GlyphCraft's values equal fontmake's. A fontc checkout newer than 1.0.0 (the corpus copy) has a case for equal sides that gives the glyphsLib pairs (docs/spec/40-compile.md § 4a, `compile.bracketLayerGlyphs`)."
+
+# A decreasing axis (`decreasing_axis/`, `opsz` masters at 144, 72 and 9): fontc writes `fvar` as 144 to 9
+# and `avar` with from-coordinates of −2 (`.glyphs`) or a map that falls as the input rises
+# (`.designspace`), which the format does not allow, so none of its alternate glyphs applies and
+# every value between masters differs. fontmake builds neither source. GlyphCraft's axis ascends.
+[[allow]]
+table = "fvar"
+key = "fvar axis * opsz"
+oracle = "fontc"
+sources = ["decreasing_axis/axis.glyphs"]
+reason = "A decreasing axis: fontc writes the axis as 144 to 9, outside what `fvar` allows; GlyphCraft's axis ascends from 9 to 144 (docs/spec/40-compile.md § 4a)."
+
+[[allow]]
+table = "avar"
+key = "avar opsz"
+oracle = "fontc"
+sources = ["decreasing_axis/axis.glyphs", "decreasing_axis/axis.designspace"]
+reason = "A decreasing axis: fontc's map has from-coordinates of −2 or falls as the input rises, which `avar` does not allow; GlyphCraft's map is increasing (docs/spec/40-compile.md § 4a)."
+
+[[allow]]
+table = "outlines"
+key = "* outline at *"
+oracle = "fontc"
+sources = ["decreasing_axis/axis.glyphs", "decreasing_axis/axis.designspace"]
+reason = "Follows from fontc's invalid `avar` and `fvar` of a decreasing axis (see avar): its normalized coordinates, and so every value away from the default, differ."
+
+[[allow]]
+table = "advances"
+key = "* advance at *"
+oracle = "fontc"
+sources = ["decreasing_axis/axis.glyphs", "decreasing_axis/axis.designspace"]
+reason = "Follows from fontc's invalid `avar` of a decreasing axis (see avar)."
+
+[[allow]]
+table = "phantom"
+key = "* phantom advance at *"
+oracle = "fontc"
+sources = ["decreasing_axis/axis.glyphs", "decreasing_axis/axis.designspace"]
+reason = "Follows from fontc's invalid `avar` of a decreasing axis (see avar)."
+
+[[allow]]
+table = "MVAR"
+key = "* delta at *"
+oracle = "fontc"
+sources = ["decreasing_axis/axis.designspace"]
+reason = "Follows from fontc's invalid `avar` of a decreasing axis (see avar): the master at 72 normalizes to another coordinate."
+
+[[allow]]
+table = "GSUB variations"
+key = "rvrn: * at *"
+oracle = "fontc"
+sources = ["decreasing_axis/axis.glyphs", "decreasing_axis/axis.designspace"]
+reason = "Follows from fontc's invalid `avar` of a decreasing axis (see avar): its feature variation ranges lie outside the axis, so no substitution applies at any location; GlyphCraft's apply inside their ranges."
+
+[[allow]]
 table = "GPOS marks"
 key = "base *.color0 * at *"
 oracle = "fontc"
