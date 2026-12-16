@@ -346,6 +346,17 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .files(const { &[FileParam::read("target").keywords(&["document"])] }),
         cmd!(
+            query "audit.interpolationReport",
+            "Interpolation Report",
+            [],
+            None,
+            "{target?: \"document\" | path (default the open document), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95, kinkiness?: number = 0.5, ignoreMissing?: bool, pdf?: path, html?: path, format?: \"pdf\" | \"html\" = \"pdf\", noClobber?: bool} runs audit.checkInterpolation with the same parameters and draws its findings: one page per glyph with problems, in font order, showing the two layers its first problem compares and their halfway interpolation side by side (points, handles, contour numbers at their start points, a ring around each point a problem names), then every problem of the glyph. The report goes to `pdf` and `html` when given, written once both are made; without either, the file of `format` comes back as dataBase64. A font without problems gives a report that says so → {report: the audit.checkInterpolation result, glyphs: [{glyph, masters: [layer ids], problems}], pages, files: [{format, path}], dataBase64?}",
+            always,
+            interpolation_report
+        )
+        .files(const { &[FileParam::read("target").keywords(&["document"]), FileParam::write("pdf"), FileParam::write("html")] })
+        .writes_files(),
+        cmd!(
             query "audit.compareFamily",
             "Check Family",
             [],
@@ -571,6 +582,220 @@ fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     Ok(report)
+}
+
+// ── audit.interpolationReport ───────────────────────────────────────────────────────────────────
+
+/// The parameters audit.interpolationReport hands on to audit.checkInterpolation.
+const CHECK_KEYS: [&str; 6] = ["target", "glyphs", "masters", "tolerance", "kinkiness", "ignoreMissing"];
+
+fn interpolation_report(s: &mut Session, v: &Value) -> Result<Value> {
+    use base64::Engine as _;
+    let p = Params::new("audit.interpolationReport", v)?;
+    let pdf = p.opt_str("pdf")?.filter(|x| !x.is_empty()).map(std::path::PathBuf::from);
+    let html = p.opt_str("html")?.filter(|x| !x.is_empty()).map(std::path::PathBuf::from);
+    let format = match p.opt_str("format")?.unwrap_or("pdf") {
+        "pdf" => glyphcraft_proof::ProofFormat::Pdf,
+        "html" => glyphcraft_proof::ProofFormat::Html,
+        other => return Err(p.bad(format!("`format` must be pdf or html, not {other}"))),
+    };
+    let req = super::file_io::OutputRequest { no_clobber: p.bool_or("noClobber", false)?, ..Default::default() };
+    let mut q = Map::new();
+    pass(&p, &mut q, &CHECK_KEYS);
+    let report = check_interpolation(s, &Value::Object(q))?;
+    let font = report_font(s, &p)?;
+    let (pages, listed) = report_pages(&font, &report);
+    let family = if font.family_name.is_empty() { "Untitled".to_string() } else { font.family_name.clone() };
+    let doc = glyphcraft_proof::InterpolationReport { title: format!("Interpolation report: {family}"), glyphs: pages };
+    let make = |f| glyphcraft_proof::write_interpolation_report(&doc, f);
+    let mut out = Map::new();
+    out.insert("glyphs".into(), Value::Array(listed));
+    let mut files = Vec::new();
+    if pdf.is_none() && html.is_none() {
+        let made = make(format)?;
+        out.insert("pages".into(), json!(made.pages));
+        let bytes = made.files.into_iter().next().unwrap_or_default();
+        out.insert("dataBase64".into(), json!(base64::engine::general_purpose::STANDARD.encode(bytes)));
+    } else {
+        let mut made = Vec::new();
+        for (path, f, name) in [(&pdf, glyphcraft_proof::ProofFormat::Pdf, "pdf"), (&html, glyphcraft_proof::ProofFormat::Html, "html")] {
+            if let Some(path) = path {
+                let proof = make(f)?;
+                out.insert("pages".into(), json!(proof.pages));
+                made.push((path.clone(), name, proof.files.into_iter().next().unwrap_or_default()));
+            }
+        }
+        // Both files are made before either is written, so a refusal leaves nothing behind.
+        for (path, _, _) in &made {
+            if req.no_clobber && path.exists() {
+                return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
+            }
+        }
+        for (path, name, bytes) in &made {
+            super::file_io::write_output(path, bytes, &req)?;
+            files.push(json!({"format": name, "path": path}));
+        }
+    }
+    out.insert("files".into(), Value::Array(files));
+    out.insert("report".into(), report);
+    Ok(Value::Object(out))
+}
+
+/// The font the check ran on: the open document, or the file `target` names.
+fn report_font(s: &Session, p: &Params) -> Result<Font> {
+    match p.get("target").and_then(Value::as_str) {
+        None | Some("document") => Ok(s.font()?.clone()),
+        Some(path) => target_font(path),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn target_font(path: &str) -> Result<Font> {
+    Ok(crate::io::open(std::path::Path::new(path), None)?.0)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn target_font(_: &str) -> Result<Font> {
+    Err(EngineError::Unsupported("reading files by path in the browser".into()))
+}
+
+/// The layer a finding names: by layer id, else the master layer of a master id.
+fn report_layer<'g>(glyph: &'g Glyph, id: &str) -> Option<&'g Layer> {
+    glyph.layers.iter().find(|l| l.id == id).or_else(|| glyph.layer(id))
+}
+
+fn layer_caption(font: &Font, glyph: &Glyph, id: &str) -> String {
+    match report_layer(glyph, id) {
+        Some(l) if l.is_master_layer() => font.master(&l.master).map(|m| m.name.clone()).unwrap_or_else(|_| l.id.clone()),
+        Some(l) => l.info.name.clone().unwrap_or_else(|| l.id.clone()),
+        None => font.master(id).map(|m| m.name.clone()).unwrap_or_else(|_| id.to_string()),
+    }
+}
+
+/// A layer's outline with its components resolved, as report segments.
+fn report_outline(font: &Font, layer: &Layer) -> Option<Vec<glyphcraft_proof::Segment>> {
+    let bez = glyphcraft_render::layer_outline(font, layer).ok()?;
+    Some(segments_of(bez.elements()))
+}
+
+fn segments_of(els: &[glyphcraft_geom::PathEl]) -> Vec<glyphcraft_proof::Segment> {
+    use glyphcraft_geom::PathEl;
+    use glyphcraft_proof::Segment;
+    let pt = |p: glyphcraft_geom::Point| [p.x, p.y];
+    els.iter()
+        .map(|e| match *e {
+            PathEl::MoveTo(p) => Segment::Move(pt(p)),
+            PathEl::LineTo(p) => Segment::Line(pt(p)),
+            PathEl::QuadTo(c, p) => Segment::Quad(pt(c), pt(p)),
+            PathEl::CurveTo(a, b, p) => Segment::Cubic(pt(a), pt(b), pt(p)),
+            PathEl::ClosePath => Segment::Close,
+        })
+        .collect()
+}
+
+/// The outline `t` of the way from `a` to `b`, point by point; `None` when the two do not have
+/// the same elements in the same order.
+fn lerp_outline(a: &[glyphcraft_proof::Segment], b: &[glyphcraft_proof::Segment], t: f64) -> Option<Vec<glyphcraft_proof::Segment>> {
+    use glyphcraft_proof::Segment;
+    if a.len() != b.len() {
+        return None;
+    }
+    let l = |p: [f64; 2], q: [f64; 2]| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    a.iter()
+        .zip(b)
+        .map(|pair| match pair {
+            (Segment::Move(p), Segment::Move(q)) => Some(Segment::Move(l(*p, *q))),
+            (Segment::Line(p), Segment::Line(q)) => Some(Segment::Line(l(*p, *q))),
+            (Segment::Quad(c, p), Segment::Quad(d, q)) => Some(Segment::Quad(l(*c, *d), l(*p, *q))),
+            (Segment::Cubic(c1, c2, p), Segment::Cubic(d1, d2, q)) => Some(Segment::Cubic(l(*c1, *d1), l(*c2, *d2), l(*p, *q))),
+            (Segment::Close, Segment::Close) => Some(Segment::Close),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The positions, in font units, of the path nodes and spots a finding names on `layer`.
+fn finding_points(layer: &Layer, location: &Value) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    for pair in location.get("points").and_then(Value::as_array).into_iter().flatten() {
+        let index = |k: usize| pair.get(k).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
+        let (Some(shape), Some(node)) = (index(0), index(1)) else { continue };
+        if let Some(glyphcraft_model::Shape::Path(path)) = layer.shapes.get(shape)
+            && let Some(n) = path.nodes.get(node)
+        {
+            out.push([n.x, n.y]);
+        }
+    }
+    if let Some([x, y]) = location.get("point").and_then(Value::as_array).and_then(|a| Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?])) {
+        out.push([x, y]);
+    }
+    out
+}
+
+/// A finding's `location`, or null.
+fn location(r: &Value) -> &Value {
+    static NULL: Value = Value::Null;
+    r.get("location").unwrap_or(&NULL)
+}
+
+/// One report page per glyph with findings, in font order, and the list the command returns.
+fn report_pages(font: &Font, report: &Value) -> (Vec<glyphcraft_proof::ReportGlyph>, Vec<Value>) {
+    use glyphcraft_proof::{ReportDrawing, ReportGlyph};
+    let results: &[Value] = report.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    let mut by_glyph: std::collections::HashMap<&str, Vec<&Value>> = std::collections::HashMap::new();
+    for r in results {
+        if let Some(g) = location(r).get("glyph").and_then(Value::as_str) {
+            by_glyph.entry(g).or_default().push(r);
+        }
+    }
+    let mut pages = Vec::new();
+    let mut listed = Vec::new();
+    for glyph in font.glyphs.as_arcs().iter() {
+        let Some(found) = by_glyph.get(glyph.name.as_str()) else { continue };
+        let Some(first) = found.first() else { continue };
+        let masters: Vec<String> =
+            location(first).get("masters").and_then(Value::as_array).into_iter().flatten().filter_map(|m| m.as_str().map(str::to_string)).collect();
+        let problems: Vec<String> = found.iter().filter_map(|r| r.get("message").and_then(Value::as_str).map(str::to_string)).collect();
+        let mut drawings = Vec::new();
+        let mut outlines = Vec::new();
+        for id in masters.iter().take(2) {
+            let layer = report_layer(glyph, id);
+            let segments = layer.and_then(|l| report_outline(font, l));
+            let mut highlights = Vec::new();
+            if let Some(l) = layer {
+                for r in found {
+                    let loc = location(r);
+                    if loc.get("layer").and_then(Value::as_str) == Some(l.id.as_str()) {
+                        highlights.extend(finding_points(l, loc));
+                    }
+                }
+            }
+            let note = match (layer, &segments) {
+                (None, _) => Some("The glyph has no layer for this master.".to_string()),
+                (Some(_), None) => Some("The outline could not be drawn.".to_string()),
+                (Some(_), Some(s)) if s.is_empty() => Some("The layer is empty.".to_string()),
+                _ => None,
+            };
+            outlines.push(segments.clone());
+            drawings.push(ReportDrawing { caption: layer_caption(font, glyph, id), segments: segments.unwrap_or_default(), note, highlights });
+        }
+        if drawings.is_empty() {
+            drawings.push(ReportDrawing {
+                caption: glyph.name.clone(),
+                note: Some("The finding names no layers.".into()),
+                ..ReportDrawing::default()
+            });
+        }
+        if let [Some(a), Some(b)] = outlines.as_slice() {
+            let halfway = lerp_outline(a, b, 0.5);
+            let note = halfway.is_none().then(|| "These layers do not interpolate: their outlines are not compatible.".to_string());
+            drawings.push(ReportDrawing { caption: "Halfway".into(), segments: halfway.unwrap_or_default(), note, highlights: Vec::new() });
+        }
+        let checks: Vec<&str> = found.iter().filter_map(|r| r.get("check").and_then(Value::as_str)).collect();
+        listed.push(json!({"glyph": glyph.name, "masters": masters, "problems": checks}));
+        pages.push(ReportGlyph { name: glyph.name.clone(), drawings, problems });
+    }
+    (pages, listed)
 }
 
 /// The glyph names of the target, in font order.

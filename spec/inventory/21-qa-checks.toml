@@ -4017,6 +4017,30 @@ notes = "Built in M12.44 as one audit.run of the nine compatibility checks of th
 guesses = ["`showAll` lists the glyphs without problems in `glyphsWithoutProblems` instead of one line per glyph as the reference prints; its JSON output would settle the shape."]
 
 [[command]]
+id = "audit.interpolationReport"
+label = "Interpolation Report"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{target?: 'document'|path, glyphs?: [names], masters?: [ids], tolerance?: number, kinkiness?: number, ignoreMissing?: bool, pdf?: path, html?: path, format?: 'pdf'|'html', noClobber?: bool}"
+area = "qa"
+milestone = "M12"
+summary = "Runs Check Interpolation and draws what it found: one page per glyph with problems, showing the two compared layers and their halfway interpolation side by side, with points, handles, numbered contours and the points a problem names ringed, followed by the glyph's problems. Written as PDF or as one HTML page; a font without problems gives a report that says so."
+ref = "fontTools varLib.interpolatable --pdf / --html (MIT; options only, the layout is ours); docs/spec/21-qa.md › varLib.interpolatable"
+status = "inferred"
+notes = "Built in H.qa.5 on crates/proof (write_interpolation_report). The check runs once; the result carries its document under `report`, so `check interpolation --pdf/--html` prints the same findings. Both files are made in memory before either is written. The halfway drawing is a point-by-point average of the two decomposed outlines, so it shows what an interpolating compiler would produce (a wrong start point or contour order shows as a twisted shape); outlines with different elements get a note instead. The result's `pages` counts glyph pages: 0 for a clean font, whose PDF still holds one page with the sentence."
+guesses = [
+  "One page per glyph with the master pair of the glyph's first problem in the reference's problem order; problems between other pairs are listed on the same page but not drawn.",
+  "Pages follow the font's glyph order, not the problem order.",
+  "Three drawings across a US Letter page at one common scale, with no title or summary page, so the page count equals the number of glyphs with problems.",
+  "The halfway drawing is the plain point-by-point average of the two layers, with no proposed fix drawn beside it.",
+  "Each contour's start point is drawn in green with the contour's number; points a problem names get a red square ring on the layer the problem is reported on.",
+  "A font without problems gives a one-page PDF (or an HTML page) saying no problems were found, instead of no file.",
+  "HTML shows each page as inline SVG with the problems as a text list under it, and a row of links to the glyphs at the top.",
+]
+observe = ["Run fontTools varLib.interpolatable --pdf on a two-master font with a wrong start point and compare its page layout and drawings with ours."]
+
+[[command]]
 id = "audit.compareFamily"
 label = "Check Family"
 menu = []

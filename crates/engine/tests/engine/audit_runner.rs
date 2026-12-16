@@ -412,3 +412,65 @@ fn variable_font_findings_on_a_source_name_the_axes_and_instances() {
     assert_eq!(duplicate["location"]["sourceField"], "instance.name");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A second master `m02` whose layers copy the default master's.
+fn two_masters(s: &mut Session) {
+    s.edit("setup", |font| {
+        let default = font.default_master()?.id.clone();
+        let mut m = font.default_master()?.clone();
+        m.id = "m02".into();
+        m.name = "Bold".into();
+        std::sync::Arc::make_mut(&mut font.masters).push(m);
+        for i in 0..font.glyphs.len() {
+            if let Some(mut g) = font.glyphs.get_mut_at(i) {
+                let mut copy = g.layer(&default).cloned().unwrap_or_else(|| glyphcraft_model::Layer::new("m02", 600.0));
+                copy.id = "m02".into();
+                copy.master = "m02".into();
+                g.layers.push(copy);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn interpolation_report_has_a_page_per_glyph_with_problems() {
+    use base64::Engine as _;
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
+    two_masters(&mut s);
+    let clean = run(&mut s, "audit.interpolationReport", json!({}));
+    assert_eq!(clean["pages"], 0, "{clean}");
+    assert!(clean["glyphs"].as_array().unwrap().is_empty());
+    let pdf = base64::engine::general_purpose::STANDARD.decode(clean["dataBase64"].as_str().unwrap()).unwrap();
+    assert!(pdf.starts_with(b"%PDF"), "a clean font still gives a report");
+
+    // Two glyphs whose Bold layer has one path more than the Regular one.
+    s.edit("break", |font| {
+        for name in ["B", "A"] {
+            let mut g = font.glyph_mut(name)?;
+            if let Some(l) = g.layers.iter_mut().find(|l| l.id == "m02") {
+                l.shapes.push(glyphcraft_model::Shape::Path(glyphcraft_model::Path::rect(0.0, 0.0, 10.0, 10.0)));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let dir = scratch("interp-report");
+    let (pdf, html) = (dir.join("report.pdf"), dir.join("report.html"));
+    let r = run(&mut s, "audit.interpolationReport", json!({"pdf": pdf, "html": html}));
+    let glyphs: Vec<&str> = r["glyphs"].as_array().unwrap().iter().filter_map(|g| g["glyph"].as_str()).collect();
+    assert_eq!(glyphs, ["A", "B"], "font order: {r}");
+    assert_eq!(r["pages"], 2);
+    assert_eq!(r["files"].as_array().unwrap().len(), 2);
+    assert!(r["report"]["results"].as_array().unwrap().iter().any(|x| x["check"] == "check.variations.pathCount"), "the check's findings come back");
+    let text = std::fs::read_to_string(&html).unwrap();
+    assert_eq!(text.matches("<section").count(), 2);
+    assert!(text.contains("Bold") && text.contains("do not interpolate"), "the halfway drawing explains why it is missing");
+    assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF"));
+    let refused = s.execute("audit.interpolationReport", &json!({"pdf": pdf, "noClobber": true}));
+    assert!(refused.is_err(), "noClobber keeps the earlier report");
+    assert!(s.execute("audit.interpolationReport", &json!({"format": "svg"})).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
