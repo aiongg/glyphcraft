@@ -28,6 +28,7 @@ use std::sync::Arc;
 
 pub mod bare_cff;
 mod bitmap;
+mod cbdt;
 pub mod cff_hints;
 pub mod color;
 pub mod fea;
