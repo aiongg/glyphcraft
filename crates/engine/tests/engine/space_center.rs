@@ -70,9 +70,10 @@ fn layout_answers_advances_sidebearings_and_suffix() {
     assert_eq!(r["count"], json!(2));
     assert_eq!(r["replaced"], json!(1), "a is shown as a.sc");
     assert_eq!(names(&r), ["n", "a.sc"]);
+    // `n` keeps the 600-unit advance the new font gives it; its rectangle spans 50 to 450.
     let n = &r["glyphs"][0];
-    assert_eq!((n["left"].as_f64(), n["right"].as_f64()), (Some(50.0), Some(0.0)));
-    assert_eq!(n["advance"].as_f64(), Some(400.0));
+    assert_eq!((n["left"].as_f64(), n["right"].as_f64()), (Some(50.0), Some(150.0)));
+    assert_eq!(n["advance"].as_f64(), Some(600.0));
 }
 
 #[test]

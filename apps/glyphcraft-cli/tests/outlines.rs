@@ -55,6 +55,7 @@ fn decompose_list_names_the_glyphs_it_decomposed_and_outlines_fix_runs_the_audit
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();
     let rect = |x0: f64, y0: f64, x1: f64, y1: f64| json!([{"x": x0, "y": y0}, {"x": x1, "y": y0}, {"x": x1, "y": y1}, {"x": x0, "y": y1}]);
+    s.execute("glyph.newGlyph", &json!({"name": "dot"})).unwrap();
     s.execute("path.addPath", &json!({"glyph": "dot", "nodes": rect(0.0, 0.0, 100.0, 100.0)})).unwrap();
     s.execute("glyph.newGlyph", &json!({"name": "colon"})).unwrap();
     s.execute("glyph.addComponent", &json!({"glyph": "colon", "component": "dot"})).unwrap();

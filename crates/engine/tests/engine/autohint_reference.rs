@@ -29,6 +29,8 @@ fn write_source(path: &FsPath, x: f64, w: f64, i_shapes: Vec<Shape>, only_l: boo
         font.glyph_mut("l")?.layer_mut("m01").unwrap().shapes = vec![rect(x, w, 700.0)];
         font.glyph_mut("I")?.layer_mut("m01").unwrap().shapes = i_shapes;
         let master = &mut Arc::make_mut(&mut font.masters)[0];
+        // The only zones: the new font's metrics give overshoot zones too, which would overlap these.
+        master.metric_values.iter_mut().for_each(|v| v.over = 0.0);
         master.zones = vec![AlignmentZone { pos: 0.0, size: -10.0 }, AlignmentZone { pos: 700.0, size: 10.0 }];
         for key in ["postscriptStemSnapH", "postscriptStemSnapV"] {
             master.params.0.push(Param::new(key, parse_value("(80)").unwrap()));
@@ -42,6 +44,8 @@ fn write_source(path: &FsPath, x: f64, w: f64, i_shapes: Vec<Shape>, only_l: boo
     s.execute("file.saveAs", &json!({"path": path})).unwrap();
 }
 
+/// How many PostScript hints `glyph` has: an `l` gets its vertical stem and a ghost hint at each
+/// zone its ends lie in.
 fn stems_of(path: &FsPath, glyph: &str) -> Value {
     let mut s = Session::new();
     s.execute("file.open", &json!({"path": path, "keepGlyphNames": true})).unwrap();
@@ -75,8 +79,8 @@ fn fonts_are_hinted_with_the_reference_and_a_mismatched_glyph_is_reported() {
         assert_eq!(f["hinted"][0]["glyph"], "l");
         assert_eq!(f["skipped"][0]["glyph"], "I", "{r}");
     }
-    assert_eq!(stems_of(&dir.join("Ref.autohinted.ufo"), "l"), json!(1));
-    assert_eq!(stems_of(&dir.join("Other.autohinted.ufo"), "l"), json!(1));
+    assert_eq!(stems_of(&dir.join("Ref.autohinted.ufo"), "l"), json!(3));
+    assert_eq!(stems_of(&dir.join("Other.autohinted.ufo"), "l"), json!(3));
     assert_eq!(stems_of(&dir.join("Other.autohinted.ufo"), "I"), json!(0));
     assert_eq!(std::fs::read_dir(&other).unwrap().count(), before, "the input is untouched");
     let _ = std::fs::remove_dir_all(&dir);
@@ -99,8 +103,8 @@ fn a_font_with_fewer_glyphs_is_hinted_and_outputs_can_be_named() {
     assert_eq!(r["files"][1]["output"], out.to_string_lossy().as_ref());
     assert_eq!(r["files"][1]["hinted"][0]["glyph"], "l", "{r}");
     assert_eq!(r["files"][0]["hinted"].as_array().unwrap().len(), 2, "the reference's own glyph is hinted too: {r}");
-    assert_eq!(stems_of(&out, "l"), json!(1));
-    assert_eq!(stems_of(&ref_out, "l"), json!(1));
+    assert_eq!(stems_of(&out, "l"), json!(3));
+    assert_eq!(stems_of(&ref_out, "l"), json!(3));
     // Hinted glyphs are left alone without hintAll.
     let again = s.execute("autohint.ps.referenceFont", &json!({"reference": ref_out, "fonts": [out], "dryRun": true, "glyphs": ["l"]})).unwrap();
     assert_eq!(again["written"], false);

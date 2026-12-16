@@ -159,17 +159,17 @@ pub(crate) fn with_extra_args(config: &str, extra: &[&str]) -> Option<String> {
         let body = line.trim_end_matches(['\n', '\r']);
         if let Some(rest) = body.strip_prefix(EXTRA_ARGS).and_then(|r| r.trim_start().strip_prefix(':')) {
             let value = rest.trim();
-            let plain = if let Some(v) = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
-                if v.contains('\\') || v.contains('"') {
+            let plain = if let Some(q) = value.chars().next().filter(|c| matches!(c, '"' | '\'')) {
+                // A quoted value, then at most a comment. Escapes are not read: such a value is refused.
+                let inner = value.get(1..)?;
+                let end = inner.find(q)?;
+                let (v, after) = (inner.get(..end)?, inner.get(end + 1..)?);
+                let after_ok = after.is_empty() || (after.starts_with(char::is_whitespace) && after.trim_start().starts_with('#'));
+                if v.contains('\\') || !after_ok {
                     return None;
                 }
                 v
-            } else if let Some(v) = value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')) {
-                if v.contains('\'') {
-                    return None;
-                }
-                v
-            } else if value.starts_with(['|', '>', '[', '{', '&', '*', '!', '"', '\'']) {
+            } else if value.starts_with(['|', '>', '[', '{', '&', '*', '!']) {
                 return None;
             } else {
                 // A comment after a plain value is not part of it.

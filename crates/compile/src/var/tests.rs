@@ -1263,7 +1263,15 @@ fn variable_values_in_table_blocks_vary_and_static_fonts_read_them() {
                 table GDEF { LigatureCaretByPos a (100 wght=900:140); } GDEF;\n\
                 table BASE { HorizAxis.BaseTagList ideo romn; HorizAxis.BaseScriptList latn romn -120 (0 wght=900:10); } BASE;";
     Arc::make_mut(&mut f.features).prefixes.push(glyphcraft_model::Snippet { name: "Blocks".into(), code: code.into(), ..Default::default() });
-    Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
+    // Its weight class matches its location, so the axis keeps the masters' range (an instance
+    // at another user value would make the axis map from the instances).
+    let medium = Instance {
+        name: "Medium".into(),
+        location: vec![500.0],
+        weight_class: Some(glyphcraft_model::StyleClass::Number(500.0)),
+        ..Instance::default()
+    };
+    Arc::make_mut(&mut f.instances).push(medium);
 
     let v = build(&f, None);
     let font = FontRef::new(&v.compiled.bytes).unwrap();
