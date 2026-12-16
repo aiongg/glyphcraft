@@ -3523,6 +3523,23 @@ status = "inferred"
 notes = "GlyphCraft: crates/ui/src/dialogs/interp/masters.rs, a dialog of font.stems.set on `{stem: index}` that runs on OK; an emptied scope removes it."
 
 [[command]]
+id = "font.features.highlight"
+label = "Colour Feature Code"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{kind?: 'prefix'|'class'|'feature', name?: string, index?: integer, code?: string}"
+area = "features"
+milestone = "M8"
+summary = "Lists the stretches of feature code the editor colours (keywords, tags, glyph and class names, lookup names, numbers, strings, comments, tokens, punctuation), with the last compile's diagnostics in that entry. The data behind the code editor's colours and error markers."
+ref = "Font Info › Features › Manual Feature Code"
+status = "inferred"
+notes = "Not in the handbook. A query (H3.q.8); it changes nothing. Spans come from glyphcraft_features::edit::highlight, in UTF-8 byte offsets and UTF-16 code units; text no span covers is plain. Code over 4 MB is refused. Diagnostics are those font.features.listErrors gives for the entry, left out while the last compile no longer describes the font (`current` false) and when `code` differs from the stored text (`stale`). GlyphCraft: crates/engine/src/cmd/features_highlight.rs."
+guesses = [
+  "The colour classes are those of the editor's highlighter (keyword, tag, glyph name, class name, lookup name, number, string, comment, token, punctuation); comparing the reference app's editor colours on one line of each would settle its classes.",
+]
+
+[[command]]
 id = "font.features.find"
 label = "Find in Feature Code"
 menu = []
