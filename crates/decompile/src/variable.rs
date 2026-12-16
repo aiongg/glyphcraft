@@ -37,8 +37,8 @@ use std::sync::Arc;
 use glyphcraft_model::axes::{AXIS_MAPPINGS, MAX_MAPPING_POINTS, ORIGIN, number_value, piecewise_linear_map, whole};
 use glyphcraft_model::plist::{Dict, Str, Value};
 use glyphcraft_model::{
-    Axis, AxisLabel, AxisRange, Component, Font, Instance, Layer, LayerAttrs, LayerInfo, LayerInfoBox, MAX_AXIS_VALUES, Master, Node, NodeKind, Path,
-    Shape, Transform, metric,
+    Axis, AxisLabel, AxisRange, Component, Font, Instance, Layer, LayerAttrs, LayerInfo, LayerInfoBox, MAX_AXIS_VALUES, Master, MasterKerning, Node,
+    NodeKind, Path, Shape, Transform, metric,
 };
 use skrifa::MetadataProvider;
 use skrifa::metrics::GlyphMetrics;
@@ -53,7 +53,7 @@ use skrifa::raw::types::{F2Dot14, Fixed, GlyphId, Point, Tag};
 use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::{LocalizedString, StringId};
 
-use crate::{CubicPen, DecompileError, Decompiled, MASTER, clean_name};
+use crate::{CubicPen, DecompileError, Decompiled, MASTER, clean_name, gpos_kern};
 
 /// Most named instances read from `fvar` (its 16-bit count).
 pub const MAX_NAMED_INSTANCES: usize = 65_535;
@@ -804,7 +804,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     info.params.set(AXIS_MAPPINGS, mappings_value(&axes));
     info.params.set(ORIGIN, Value::String(Str::new(MASTER)));
     vary_metrics(sfnt, font, &sources);
-    copy_kerning(font, &sources);
+    vary_kerning(sfnt, font, &sources, &names);
     for (gid, layers) in glyph_layers.into_iter().enumerate() {
         if let Some(mut g) = font.glyphs.get_mut_at(gid) {
             g.layers.extend(layers);
@@ -818,9 +818,6 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
         *w = if rest.is_empty() { String::new() } else { format!("{NOT_READ}{}", rest.join(", ")) };
     }
     d.warnings.retain(|w| !w.is_empty());
-    if sources.len() > 1 && !d.font.kerning.is_empty() {
-        d.warnings.push("kerning variations were not read: every master has the default master's kerning".into());
-    }
     if intermediate > 0 {
         d.warnings.push(format!("{intermediate} intermediate layers were made for locations only some glyphs vary at"));
     }
@@ -849,18 +846,25 @@ fn vary_metrics(sfnt: &FontRef, font: &mut Font, sources: &[Source]) {
     }
 }
 
-/// Gives every master the default master's kerning: the pairs stay constant across the axes.
-fn copy_kerning(font: &mut Font, sources: &[Source]) {
+/// Each master's kerning: the `kern` pair values with the `GDEF` variation deltas at the
+/// master's location. The groups and the pairs are the default master's; a pair whose value is
+/// 0 at a master is left out there. Tables the pair reader does not give (vertical) are
+/// constant across the axes.
+fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[String]) {
     if font.kerning.is_empty() || sources.len() < 2 {
         return;
     }
     let kerning = Arc::make_mut(&mut font.kerning);
-    for table in [&mut kerning.ltr, &mut kerning.rtl, &mut kerning.vertical] {
-        let Some(base) = table.0.iter().find(|m| m.master == MASTER).cloned() else { continue };
-        for source in sources.iter().skip(1) {
-            let mut copy = base.clone();
-            copy.master = source.master.clone();
-            table.0.push(copy);
+    for source in sources.iter().skip(1) {
+        // The default read already warned about what is not read; the same text is not repeated.
+        let at = gpos_kern::read_at(sfnt, names, &source.master, &source.coords, &mut Vec::new()).kerning;
+        for (table, varied) in [(&mut kerning.ltr, at.ltr), (&mut kerning.rtl, at.rtl)] {
+            if let Some(found) = varied.0.into_iter().find(|m| m.master == source.master) {
+                table.0.push(found);
+            }
+        }
+        if let Some(base) = kerning.vertical.0.iter().find(|m| m.master == MASTER).cloned() {
+            kerning.vertical.0.push(MasterKerning { master: source.master.clone(), ..base });
         }
     }
 }

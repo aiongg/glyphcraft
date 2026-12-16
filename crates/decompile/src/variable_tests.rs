@@ -1,7 +1,7 @@
 use crate::decompile;
 use glyphcraft_compile::{Options, compile_ttf};
 use glyphcraft_geom::Shape as _;
-use glyphcraft_model::{Component, Font, Path, Shape, Transform};
+use glyphcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, Shape, Transform};
 use skrifa::MetadataProvider;
 use skrifa::outline::DrawSettings;
 use skrifa::prelude::{LocationRef, Size};
@@ -488,4 +488,53 @@ fn many_instances_naming_one_id_with_many_records_choose_the_record_once() {
     assert!(many_time < few_time * 2 + std::time::Duration::from_millis(60), "{many_time:?} for {count} instances, {few_time:?} for 50");
     assert_eq!(opened.font.instances.len(), usize::from(count));
     assert!(opened.font.instances.iter().all(|i| i.name == "Book"));
+}
+
+/// A and V in a Thin (wght 100) and a Black (900) master; `A V` kerns −50 and −100, `V A` −30
+/// at both.
+fn kerned_two_masters() -> Vec<u8> {
+    let mut f = Font::new("Kern Test");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.masters = Arc::new(vec![
+        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+    ]);
+    let glyph = |name: &str, unicode: u32| {
+        let mut g = Glyph::new(name);
+        g.unicodes = vec![unicode];
+        g.layers = [("thin", 100.0), ("black", 300.0)]
+            .map(|(master, w)| {
+                let mut l = Layer::new(master, w + 200.0);
+                l.id = master.into();
+                l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, w, 700.0))];
+                l
+            })
+            .to_vec();
+        Arc::new(g)
+    };
+    f.glyphs = GlyphTable::from_glyphs(vec![glyph("A", 0x41), glyph("V", 0x56)]);
+    let kerning = Arc::make_mut(&mut f.kerning);
+    for (master, first, second, value) in
+        [("thin", "A", "V", -50.0), ("black", "A", "V", -100.0), ("thin", "V", "A", -30.0), ("black", "V", "A", -30.0)]
+    {
+        kerning.ltr.set(master, first, second, value);
+    }
+    glyphcraft_compile::var::compile_variable(&f, None, &Options::default(), &Default::default()).unwrap().compiled.bytes
+}
+
+#[test]
+fn a_variable_font_opens_with_the_kerning_of_every_master() {
+    let d = decompile(&kerned_two_masters(), None).unwrap();
+    assert!(!d.warnings.iter().any(|w| w.contains("kerning")), "{:?}", d.warnings);
+    let f = d.font;
+    assert_eq!(f.masters.len(), 2);
+    let pair = |at: f64, first: &str, second: &str| {
+        let master = f.masters.iter().find(|m| m.location.first().is_some_and(|l| (l - at).abs() < 0.5)).unwrap();
+        f.kerning.ltr.get(&master.id, first, second)
+    };
+    assert_eq!(pair(100.0, "A", "V"), Some(-50.0));
+    assert_eq!(pair(900.0, "A", "V"), Some(-100.0));
+    // A value with no device is the same at both.
+    assert_eq!(pair(100.0, "V", "A"), Some(-30.0));
+    assert_eq!(pair(900.0, "V", "A"), Some(-30.0));
 }
