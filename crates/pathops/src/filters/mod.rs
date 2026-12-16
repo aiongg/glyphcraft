@@ -340,6 +340,10 @@ pub struct Context<'a> {
     /// The master's horizontal stem widths, in Font Info order.
     pub horizontal_stems: &'a [f64],
     pub metrics: MasterMetrics,
+    /// The layer is drawn with quadratic curves (the font's curve type when the layer has no
+    /// curve). Filters that build new curves then give quadratic ones; contours with a quadratic
+    /// segment count as quadratic whatever this says.
+    pub quadratic: bool,
 }
 
 /// The master's vertical metrics, in font units.
