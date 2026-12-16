@@ -4570,7 +4570,7 @@ milestone = "M3"
 summary = "After overlap removal the auditor puts contours back in their earlier order: untouched contours keep their index, merged contours are matched by their topmost point, and a contour's start point is moved back to its old node when that node survives. Can be switched off."
 ref = "AFDKO checkoutlinesufo restore_contour_order, --ignore-contour-order"
 status = "docs"
-notes = "audit.checkOutlines with `fix` restores the order and start points; `keepContourOrder: false` switches it off. path.removeOverlap on its own keeps node names and data, but not the earlier contour order or start points."
+notes = "audit.checkOutlines with `fix` restores the order and start points; `keepContourOrder: false` switches it off. The matching lives in crates/pathops/src/contour_order.rs (rule Reference). path.removeOverlap and outlines.removeOverlaps on TrueType fonts keep the order and start points too (keepContourOrder, default true) with rule Unchanged: paths that come back unchanged are matched exactly first, the rest by the reference's top-point rule."
 
 [[behavior]]
 id = "audit.fixKeepsOriginal"
