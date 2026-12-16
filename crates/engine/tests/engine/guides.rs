@@ -498,3 +498,44 @@ fn display_items_list_the_guides_in_scope_with_their_lines() {
     assert_eq!(a["grid"]["x"].as_array().unwrap().len(), 21);
     assert_eq!(a["grid"]["y"].as_array().unwrap().len(), 11);
 }
+
+/// `guide.displayItems` says which guides may change: a locked guide may not, and on a locked glyph only the master's
+/// guides may; the background lists its own guides with the master's; the grid is listed only over a box; target
+/// lists and a bad box are refused.
+#[test]
+fn display_items_say_what_may_change_on_each_side() {
+    let mut s = session();
+    run(&mut s, "guide.add", json!({"glyph": "A", "y": 10}));
+    let held = run(&mut s, "guide.add", json!({"glyph": "A", "y": 20}));
+    run(&mut s, "guide.lock", json!({"glyph": "A", "guides": [held["guide"]]}));
+    run(&mut s, "guide.addGlobal", json!({"glyph": "A", "y": 300}));
+    let editable = |v: &Value| -> Vec<(String, bool)> {
+        v["guides"].as_array().unwrap().iter().map(|g| (g["scope"].as_str().unwrap().to_string(), g["editable"].as_bool().unwrap())).collect()
+    };
+    let pairs = |list: &[(&str, bool)]| -> Vec<(String, bool)> { list.iter().map(|(s, b)| (s.to_string(), *b)).collect() };
+
+    let a = run(&mut s, "guide.displayItems", json!({"glyph": "A"}));
+    assert_eq!(a["locked"], false);
+    assert_eq!(editable(&a), pairs(&[("local", true), ("local", false), ("global", true)]), "local guides first: {a}");
+    assert!(a.get("grid").is_none(), "no box, no grid lines: {a}");
+
+    run(&mut s, "path.addPath", json!({"glyph": "A", "side": "background", "nodes": rect(0.0, 0.0, 10.0, 10.0)}));
+    run(&mut s, "guide.add", json!({"glyph": "A", "side": "background", "y": 5}));
+    let bg = run(&mut s, "guide.displayItems", json!({"glyph": "A", "side": "background"}));
+    assert_eq!(editable(&bg), pairs(&[("local", true), ("global", true)]), "{bg}");
+    assert!(close(&bg["guides"][0]["y"], 5.0), "{bg}");
+
+    s.edit("lock", |font| {
+        font.glyph_mut("A")?.info.locked = true;
+        Ok(())
+    })
+    .unwrap();
+    let a = run(&mut s, "guide.displayItems", json!({"glyph": "A"}));
+    assert_eq!(a["locked"], true);
+    assert_eq!(editable(&a), pairs(&[("local", false), ("local", false), ("global", true)]), "{a}");
+
+    refused(&mut s, "guide.displayItems", json!({"glyph": "A", "shapes": [0]}));
+    refused(&mut s, "guide.displayItems", json!({"glyph": "A", "box": [0, 0, 10]}));
+    refused(&mut s, "guide.displayItems", json!({"glyph": "A", "box": [0, 0, 1e300, 10]}));
+    refused(&mut s, "guide.displayItems", json!({"glyph": "nosuchglyph"}));
+}

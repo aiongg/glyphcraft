@@ -75,3 +75,46 @@ fn stroked_paths_report_their_width_and_caps_and_mark_what_differs() {
     assert_eq!(both["stroke"]["stroked"], json!(true), "{both}");
     assert!(both["stroke"]["width"].is_null(), "{both}");
 }
+
+/// A selection of two kinds of object (a node and an anchor, a path and an anchor) is measured as one box over both;
+/// two nodes give their distance; one handle gives its offset from its node.
+#[test]
+fn mixed_selections_are_one_box_and_a_handle_is_measured_from_its_node() {
+    let mut s = session();
+    run(&mut s, "anchor.add", json!({"glyph": "H", "name": "top", "x": 300, "y": 800}));
+
+    let mixed = describe(&mut s, json!({"glyph": "H", "points": [[0, 0]], "anchors": ["top"]}));
+    let sel = &mixed["selection"];
+    assert_eq!(sel["kind"], json!("box"), "a node and an anchor: {mixed}");
+    assert_eq!((sel["width"].as_f64(), sel["height"].as_f64()), (Some(250.0), Some(800.0)), "from (50, 0) to (300, 800): {mixed}");
+    assert_eq!((sel["selected"].as_u64(), sel["total"].as_u64()), (Some(1), Some(4)), "{mixed}");
+    assert!(sel["distance"].is_null(), "only two nodes have a distance: {mixed}");
+    assert_eq!(mixed["stroke"]["paths"], json!([0]), "the node's path: {mixed}");
+
+    let whole = describe(&mut s, json!({"glyph": "H", "shapes": [0], "anchors": ["top"]}));
+    let sel = &whole["selection"];
+    assert_eq!(sel["kind"], json!("box"), "{whole}");
+    assert_eq!((sel["width"].as_f64(), sel["height"].as_f64()), (Some(500.0), Some(800.0)), "the rectangle and the anchor above it: {whole}");
+    assert_eq!(sel["selected"].as_u64(), Some(0), "no points named: {whole}");
+
+    let two = describe(&mut s, json!({"glyph": "H", "points": [[0, 0], [0, 2]]}));
+    let sel = &two["selection"];
+    assert_eq!(sel["kind"], json!("box"), "{two}");
+    let length = sel["distance"].as_f64().unwrap();
+    assert!((length - 500f64.hypot(700.0)).abs() < 1e-9, "{two}");
+
+    let line = |x: f64, y: f64| json!({"x": x, "y": y});
+    let off = |x: f64, y: f64| json!({"x": x, "y": y, "type": "offcurve"});
+    let curve = |x: f64, y: f64| json!({"x": x, "y": y, "type": "curve"});
+    run(
+        &mut s,
+        "path.addPath",
+        json!({"glyph": "O", "nodes": [line(0.0, 0.0), off(0.0, 100.0), off(100.0, 200.0), curve(200.0, 200.0), line(200.0, 0.0)]}),
+    );
+    let handle = describe(&mut s, json!({"glyph": "O", "points": [[1, 1]]}));
+    let sel = &handle["selection"];
+    assert_eq!(sel["kind"], json!("handle"), "{handle}");
+    assert_eq!((sel["x"].as_f64(), sel["y"].as_f64()), (Some(0.0), Some(100.0)), "{handle}");
+    assert_eq!((sel["dx"].as_f64(), sel["dy"].as_f64(), sel["length"].as_f64()), (Some(0.0), Some(100.0), Some(100.0)), "{handle}");
+    assert_eq!((sel["selected"].as_u64(), sel["total"].as_u64()), (Some(1), Some(9)), "4 nodes of the rectangle and 5 of the curve: {handle}");
+}

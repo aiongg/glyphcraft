@@ -37,3 +37,67 @@ fn a_woff2_file_opens_view_only() {
     assert!(row("cmap").get("transformLength").is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The outline of `A` in the open document, as the layer inspector reports it.
+fn outline(s: &mut Session) -> Value {
+    run(s, "layer.inspect", json!({ "glyph": "A" }))["shapes"].clone()
+}
+
+/// `woff.compress` wraps an exported font as WOFF2 and as WOFF; each wrapped file opens with the glyphs and the outline
+/// the font itself opens with, and lists as one member of its own format.
+#[test]
+fn a_compressed_font_opens_as_the_font_it_wraps() {
+    let dir = glyphcraft_testkit::temp_dir("woff-compress-open");
+    let mut s = Session::with_document();
+    let nodes = json!([{"x": 60, "y": 0}, {"x": 560, "y": 0}, {"x": 560, "y": 700}, {"x": 60, "y": 700}]);
+    run(&mut s, "path.addPath", json!({ "glyph": "A", "nodes": nodes }));
+    let ttf = dir.join("Wrapped.ttf");
+    run(&mut s, "file.exportStatic", json!({ "destination": ttf, "timestamp": 0 }));
+    let ttf_size = std::fs::metadata(&ttf).unwrap().len();
+
+    let listed = run(&mut s, "collection.list", json!({ "file": ttf }));
+    assert_eq!(listed["format"], "ttf", "{listed}");
+    let members = listed["members"].as_array().unwrap();
+    assert_eq!(members.len(), 1, "a single font is one member: {listed}");
+    assert_eq!((members[0]["index"].as_u64(), members[0]["flavour"].as_str()), (Some(0), Some("truetype")), "{listed}");
+    assert_eq!(members[0]["shared"], json!([]), "{listed}");
+    assert!(members[0]["tables"].as_array().unwrap().contains(&json!("glyf")), "{listed}");
+
+    let from_ttf = run(&mut s, "file.open", json!({ "path": ttf }));
+    let shape = outline(&mut s);
+    assert!(!shape.as_array().unwrap().is_empty(), "the exported A has its rectangle");
+
+    for format in ["woff2", "woff"] {
+        let out = dir.join(format!("out-{format}"));
+        std::fs::create_dir_all(&out).unwrap();
+        let r = run(&mut s, "woff.compress", json!({ "font": ttf, "format": format, "outputDir": out }));
+        let packed = out.join(format!("Wrapped.{format}"));
+        assert_eq!(r["output"], packed.to_string_lossy().as_ref(), "{r}");
+        assert_eq!(r["format"], format);
+        assert_eq!(r["originalSize"].as_u64(), Some(ttf_size), "{r}");
+        assert_eq!(r["size"].as_u64(), Some(std::fs::metadata(&packed).unwrap().len()), "{r}");
+        assert!(r["tables"].as_array().unwrap().iter().any(|t| t["tag"] == "glyf"), "{r}");
+
+        let listed = run(&mut s, "collection.list", json!({ "file": packed }));
+        assert_eq!(listed["format"], format, "{listed}");
+        assert_eq!(listed["members"].as_array().unwrap().len(), 1, "{listed}");
+        assert_eq!(listed["members"][0]["postscriptName"], members[0]["postscriptName"], "{listed}");
+
+        let opened = run(&mut s, "file.open", json!({ "path": packed }));
+        assert_eq!((opened["format"].as_str(), opened["viewOnly"].as_bool()), (Some("binary"), Some(true)), "{format}: {opened}");
+        assert_eq!(opened["glyphs"], from_ttf["glyphs"], "{format}");
+        assert_eq!(outline(&mut s), shape, "{format}: the same outline");
+
+        // A second call that may not overwrite is refused and leaves the file as it was.
+        let before = std::fs::read(&packed).unwrap();
+        assert!(s.execute("woff.compress", &json!({ "font": ttf, "format": format, "outputDir": out, "noClobber": true })).is_err());
+        assert_eq!(std::fs::read(&packed).unwrap(), before, "{format}");
+    }
+
+    let text = dir.join("notes.txt");
+    std::fs::write(&text, "not a font").unwrap();
+    assert!(s.execute("collection.list", &json!({ "file": text })).is_err());
+    assert!(s.execute("collection.list", &json!({ "file": dir.join("missing.ttf") })).is_err());
+    assert!(s.execute("woff.compress", &json!({ "font": text })).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

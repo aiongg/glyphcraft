@@ -277,3 +277,33 @@ fn file_access_audit_folder_link_out_of_the_read_root_is_skipped_with_a_note() {
     });
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// External Preview under automation roots: a confined caller may refuse a waiting device but not trust it, and the
+/// device it could not trust keeps waiting for the person at the computer. Resetting forgets the trusted devices only.
+#[test]
+fn a_waiting_device_is_not_trusted_under_roots_but_may_be_refused() {
+    let (base, roots) = folders("sharing");
+    let mut s = Session::new();
+    for d in ["10.0.0.7", "10.0.0.8"] {
+        assert!(s.sharing_mut().ask(d, &[]), "{d} waits");
+    }
+    confine(Some(&roots), || {
+        let e = refused(&mut s, "sharing.answerDevice", json!({"device": "10.0.0.7", "trust": true}));
+        assert!(e.contains("automation roots"), "{e}");
+        assert_eq!(s.sharing().pending, ["10.0.0.7", "10.0.0.8"], "a refused answer changes nothing");
+        let r = run(&mut s, "sharing.answerDevice", json!({"device": "10.0.0.8", "trust": false}));
+        assert_eq!(r, json!({"device": "10.0.0.8", "trusted": false, "trustedDevices": []}));
+    });
+    assert_eq!(s.sharing().pending, ["10.0.0.7"]);
+    let r = run(&mut s, "sharing.answerDevice", json!({"device": "10.0.0.7", "trust": true}));
+    assert_eq!(r["trustedDevices"], json!(["10.0.0.7"]), "the person may trust it");
+    let e = refused(&mut s, "sharing.answerDevice", json!({"device": "10.0.0.7", "trust": true}));
+    assert!(e.contains("not waiting"), "an answered device is not asked about again: {e}");
+
+    assert_eq!(run(&mut s, "settings.resetTrustedDevices", json!({})), json!({"removed": 1}));
+    assert_eq!(run(&mut s, "settings.resetTrustedDevices", json!({})), json!({"removed": 0}), "nothing left to forget");
+    let st = run(&mut s, "sharing.status", json!({}));
+    assert_eq!((&st["trusted"], &st["refused"]), (&json!([]), &json!(["10.0.0.8"])), "a refused device stays refused while the preview runs: {st}");
+    assert!(s.sharing_mut().ask("10.0.0.7", &[]), "a forgotten device asks again");
+    let _ = std::fs::remove_dir_all(base);
+}
