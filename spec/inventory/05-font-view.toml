@@ -523,6 +523,25 @@ guesses = [
 ]
 
 [[command]]
+id = "glyph.properties"
+label = "Glyph Properties"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs: [names], master?: id} → {glyphs, master, missing, fields: {name|unicode|productionName|script|category|subCategory|case|direction|sortName|note|leftGroup|rightGroup|topGroup|bottomGroup|leftKey|rightKey|widthKey|color|layerColor: {text, mixed, source, dataSource?, command, param, single?, perLayer?}}, metrics: {left|right|width|top|bottom|vertOrigin|vertWidth: {text, mixed, value, key, source, derived, command, param, perLayer}}, export, tags, sortNameStored}"
+area = "font-view"
+milestone = "M4"
+summary = "Our query for the inspector and Selection Info: what each field shows for several glyphs together (the shared text, or mixed when the glyphs differ), where the value comes from (stored on the glyph, the glyph data, a metrics key, the measured outline), and the command and parameter an edit of the field runs on every glyph. Metric fields read one master's layers through spacing.getSharedMetrics."
+ref = "Font View › Glyph Properties"
+status = "inferred"
+own = true
+guesses = [
+  "Our own query; the reference shows these fields but has no such query.",
+  "Without `master` the fields read the first master, where the inspector reads Font View's current master.",
+  "A glyph without the master's layer counts as an empty metric field, so a value the other glyphs share shows as mixed.",
+]
+
+[[command]]
 id = "glyph.rename"
 label = "Rename Glyph"
 menu = []

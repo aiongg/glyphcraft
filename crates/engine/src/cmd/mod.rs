@@ -64,6 +64,7 @@ mod font_view;
 pub(crate) mod format_warnings;
 mod glyph;
 mod glyph_info;
+mod glyph_properties;
 mod glyph_search;
 mod glyph_set;
 pub mod glyph_sources;
@@ -400,6 +401,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     vertical_metrics::specs,
     metrics_keys::specs,
     spacing_shared::specs,
+    glyph_properties::specs,
     selection_describe::specs,
     transform_metrics::specs,
     kerning::specs,

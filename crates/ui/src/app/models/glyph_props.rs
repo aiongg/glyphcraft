@@ -2,8 +2,8 @@
 //! show for a set of glyphs, and the commands their edits run.
 //!
 //! A field whose value differs between the glyphs is mixed: it shows *Multiple Values*, and a typed value goes to
-//! every glyph in one command. The metric fields read the glyphs' layers in Font View's master (the current master):
-//! the metrics key that governs a metric (the layer's own key written with `==`), else the measured value.
+//! every glyph in one command. The values come from the engine query `glyph.properties`, read in Font View's master
+//! (the current master).
 //!
 //! | Field | Edit runs |
 //! |---|---|
@@ -19,12 +19,8 @@
 //! | Exports | `glyph.setExport` |
 //! | Tags | `glyph.addTag`, `glyph.removeTag` |
 
-use std::sync::Arc;
-
 use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
-use glyphcraft_engine::model::{ColorLabel, Font, Glyph, GlyphProps, Layer, PropSource, glyph_props, keeps_alternates, metric};
-use glyphcraft_spacing::{self as spacing, Field, Scope};
 use serde_json::{Value, json};
 
 use super::ProjectCx;
@@ -33,11 +29,9 @@ use crate::app::models::font_view::COLOR_LABEL_NAMES;
 use crate::shell::dock::PanelId;
 
 /// Most glyphs a summary describes; a larger selection is described by its first ones.
-pub const MAX_SUMMARY_GLYPHS: usize = 100_000;
+pub const MAX_SUMMARY_GLYPHS: usize = glyphcraft_engine::model::MAX_GLYPHS;
 /// Longest tag, in characters.
 pub const MAX_TAG_CHARS: usize = 255;
-/// Decimals a measured metric shows.
-const DECIMALS: i32 = 2;
 
 /// A text property of the summary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -88,42 +82,26 @@ impl PropField {
         PropField::ALL.iter().position(|f| *f == self).unwrap_or(0)
     }
 
-    /// The field's text for one glyph.
-    fn text(self, cx: &GlyphCx<'_>) -> String {
-        let glyph = cx.glyph;
-        let prop =
-            |pick: fn(&GlyphProps) -> &glyphcraft_engine::model::Prop| cx.props.as_deref().and_then(|p| pick(p).value.clone()).unwrap_or_default();
-        let key = |k: &Option<String>| k.as_deref().map(str::trim).unwrap_or_default().to_string();
+    /// The field's key in `glyph.properties`'s `fields`.
+    fn key(self) -> &'static str {
         match self {
-            PropField::Name => glyph.name.clone(),
-            PropField::Unicode => glyph.unicodes.iter().map(|u| format!("{u:04X}")).collect::<Vec<_>>().join(" "),
-            PropField::ProductionName => prop(|p| &p.production_name),
-            PropField::Script => prop(|p| &p.script),
-            PropField::Category => prop(|p| &p.category),
-            PropField::SubCategory => prop(|p| &p.sub_category),
-            PropField::Case => prop(|p| &p.case),
-            PropField::Direction => prop(|p| &p.direction),
-            PropField::SortName => prop(|p| &p.sort_name),
-            PropField::Note => glyph.info.note.clone(),
-            PropField::LeftGroup => glyph.kern_groups.left.clone().unwrap_or_default(),
-            PropField::RightGroup => glyph.kern_groups.right.clone().unwrap_or_default(),
-            PropField::LeftKey => key(&glyph.info.metrics_keys.left),
-            PropField::RightKey => key(&glyph.info.metrics_keys.right),
-            PropField::WidthKey => key(&glyph.info.metrics_keys.width),
-            PropField::Color => color_value(glyph.info.color),
-            PropField::LayerColor => color_value(glyph.layer(cx.master).and_then(|l| l.info.color)),
-        }
-    }
-}
-
-/// A colour label as the colour fields hold it: the index, `#RRGGBBAA`, or empty for none.
-pub fn color_value(color: Option<ColorLabel>) -> String {
-    match color {
-        None => String::new(),
-        Some(ColorLabel::Index(i)) => i.to_string(),
-        Some(ColorLabel::Rgba([r, g, b, a])) => {
-            let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            format!("#{:02X}{:02X}{:02X}{:02X}", byte(r), byte(g), byte(b), byte(a))
+            PropField::Name => "name",
+            PropField::Unicode => "unicode",
+            PropField::ProductionName => "productionName",
+            PropField::Script => "script",
+            PropField::Category => "category",
+            PropField::SubCategory => "subCategory",
+            PropField::Case => "case",
+            PropField::Direction => "direction",
+            PropField::SortName => "sortName",
+            PropField::Note => "note",
+            PropField::LeftGroup => "leftGroup",
+            PropField::RightGroup => "rightGroup",
+            PropField::LeftKey => "leftKey",
+            PropField::RightKey => "rightKey",
+            PropField::WidthKey => "widthKey",
+            PropField::Color => "color",
+            PropField::LayerColor => "layerColor",
         }
     }
 }
@@ -155,16 +133,16 @@ pub fn metric_fields(vertical: bool) -> &'static [MetricField] {
 }
 
 impl MetricField {
-    /// The metric the field reads and its command sets.
-    pub fn field(self) -> Field {
+    /// The field's key in `glyph.properties`'s `metrics`.
+    fn key(self) -> &'static str {
         match self {
-            MetricField::Lsb => Field::Left,
-            MetricField::Rsb => Field::Right,
-            MetricField::Width => Field::Width,
-            MetricField::Tsb => Field::Top,
-            MetricField::Bsb => Field::Bottom,
-            MetricField::VertOrigin => Field::VertOrigin,
-            MetricField::VertWidth => Field::VertWidth,
+            MetricField::Lsb => "left",
+            MetricField::Rsb => "right",
+            MetricField::Width => "width",
+            MetricField::Tsb => "top",
+            MetricField::Bsb => "bottom",
+            MetricField::VertOrigin => "vertOrigin",
+            MetricField::VertWidth => "vertWidth",
         }
     }
 
@@ -180,54 +158,6 @@ impl MetricField {
             MetricField::VertWidth => "spacing.setVerticalWidth",
         }
     }
-
-    /// What the field shows for `glyph` in `master`: its key, else its value (empty for a sidebearing of an empty
-    /// layer and for a glyph without that master's layer).
-    pub fn text(self, font: &Font, glyph: &Glyph, master: &str) -> String {
-        let Some(layer) = glyph.layer(master) else { return String::new() };
-        let field = self.field();
-        match spacing::effective_key(glyph, layer, field) {
-            Some((scope, stored)) => key_text(font, field, scope, stored),
-            None => measured(font, layer, self).map(format_number).unwrap_or_default(),
-        }
-    }
-}
-
-/// The measured value of `field` in `layer`; a vertical width the layer does not store is the master's ascender
-/// to its descender.
-fn measured(font: &Font, layer: &Layer, field: MetricField) -> Option<f64> {
-    let value = spacing::metric(font, layer, field.field()).ok().flatten();
-    let value = match (field, value) {
-        (MetricField::VertWidth, None) => default_vertical_width(font, &layer.master),
-        (_, v) => v,
-    };
-    value.filter(|n| n.is_finite())
-}
-
-fn default_vertical_width(font: &Font, master: &str) -> Option<f64> {
-    let upm = f64::from(font.units_per_em);
-    let m = font.masters.iter().find(|m| m.id == master)?;
-    Some(font.metric_pos(m, metric::ASCENDER, upm * 0.8) - font.metric_pos(m, metric::DESCENDER, -upm * 0.2))
-}
-
-/// A stored key as the field shows it: `==` for a key of the layer only.
-fn key_text(font: &Font, field: Field, scope: Scope, stored: &str) -> String {
-    match spacing::parse_stored(stored, scope, field, |n| font.glyph(n).is_some()) {
-        Ok(key) => key.display(),
-        Err(_) => match scope {
-            Scope::Local => format!("=={}", stored.trim().trim_start_matches('=')),
-            Scope::Glyph => stored.trim().to_string(),
-        },
-    }
-}
-
-/// A number with at most two decimals and no trailing zeros.
-pub fn format_number(n: f64) -> String {
-    let scale = 10f64.powi(DECIMALS);
-    let rounded = (n * scale).round() / scale;
-    let rounded = if rounded == 0.0 { 0.0 } else { rounded };
-    let text = format!("{rounded:.2}");
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// What a field shows for the glyphs it describes.
@@ -240,18 +170,11 @@ pub struct Shown {
 }
 
 impl Shown {
-    /// The common value of `values`; stops at the first that differs.
-    pub fn of(values: impl IntoIterator<Item = String>) -> Shown {
-        let mut values = values.into_iter();
-        let Some(first) = values.next() else { return Shown::default() };
-        if values.any(|v| v != first) { Shown { text: String::new(), mixed: true } } else { Shown { text: first, mixed: false } }
+    /// A field entry of `glyph.properties`.
+    fn of(entry: Option<&Value>) -> Shown {
+        let text = entry.and_then(|e| e.get("text")).and_then(Value::as_str).unwrap_or_default().to_string();
+        Shown { text, mixed: entry.and_then(|e| e.get("mixed")).and_then(Value::as_bool).unwrap_or(false) }
     }
-}
-
-/// `Some(v)` when every value is `v` (`Some(false)` with none), `None` when they differ.
-fn common(mut values: impl Iterator<Item = bool>) -> Option<bool> {
-    let Some(first) = values.next() else { return Some(false) };
-    if values.any(|v| v != first) { None } else { Some(first) }
 }
 
 /// The properties of a set of glyphs.
@@ -284,13 +207,6 @@ impl GlyphPropsModel {
     pub fn field(&self, field: PropField) -> Shown {
         self.fields.get(field.index()).cloned().unwrap_or_default()
     }
-}
-
-/// One glyph as a summary reads it.
-struct GlyphCx<'a> {
-    glyph: &'a Glyph,
-    props: Option<Arc<GlyphProps>>,
-    master: &'a str,
 }
 
 /// The inspector's model, while the sidebar shows: the Font View selection while Font View shows, else the glyph
@@ -334,28 +250,28 @@ fn project(model: &mut Tracked<GlyphPropsModel>, cx: &mut ProjectCx<'_>, shows: 
         return;
     }
     let master = crate::shell::masters::current_master(&font, &cx.view.layers).map(|m| m.id.clone()).unwrap_or_default();
-    let keep = keeps_alternates(&font);
-    let data = cx.session.glyph_data().ok();
-    let cache = cx.session.effective_props().ok().filter(|c| data.as_deref().is_some_and(|d| c.is_for(d, keep)));
-    let glyphs: Vec<&Glyph> = names.iter().take(MAX_SUMMARY_GLYPHS).filter_map(|n| font.glyph(n)).map(Arc::as_ref).collect();
-    let rows: Vec<GlyphCx<'_>> = glyphs
-        .iter()
-        .map(|g| {
-            let props = cache.as_ref().and_then(|c| c.get(g).cloned()).or_else(|| data.as_deref().map(|d| Arc::new(glyph_props(g, d, keep))));
-            GlyphCx { glyph: g, props, master: &master }
-        })
-        .collect();
-    let fields = PropField::ALL.iter().map(|f| Shown::of(rows.iter().map(|r| f.text(r)))).collect();
-    let metrics = metric_fields(base.vertical).iter().map(|f| Shown::of(rows.iter().map(|r| f.text(&font, r.glyph, &master)))).collect();
-    // Tags hold no comma, so the joined lists compare like the lists.
-    let tags = match Shown::of(rows.iter().map(|r| r.glyph.info.tags.join(","))) {
-        Shown { mixed: true, .. } => None,
-        _ => Some(rows.first().map(|r| r.glyph.info.tags.clone()).unwrap_or_default()),
+    let glyphs: Vec<&String> = names.iter().filter(|n| font.glyph(n).is_some()).take(MAX_SUMMARY_GLYPHS).collect();
+    let params = if master.is_empty() { json!({"glyphs": glyphs}) } else { json!({"glyphs": glyphs, "master": master}) };
+    let reply = if glyphs.is_empty() { None } else { cx.session.query("glyph.properties", &params).ok() };
+    let get = |path: [&str; 2]| reply.as_ref().and_then(|r| r.get(path[0])).and_then(|e| e.get(path[1]));
+    let fields = PropField::ALL.iter().map(|f| Shown::of(get(["fields", f.key()]))).collect();
+    let metrics = metric_fields(base.vertical).iter().map(|f| Shown::of(get(["metrics", f.key()]))).collect();
+    // With no glyph the flags are off and the tag list empty, as for glyphs that all agree on them.
+    let flag = |v: Option<&Value>| if reply.is_none() { Some(false) } else { v.and_then(Value::as_bool) };
+    let tags = match (&reply, get(["tags", "value"])) {
+        (None, _) => Some(Vec::new()),
+        (Some(_), Some(Value::Array(list))) => Some(list.iter().filter_map(Value::as_str).map(str::to_string).collect()),
+        (Some(_), _) => None,
     };
     let value = GlyphPropsModel {
-        glyphs: rows.iter().map(|r| r.glyph.name.clone()).collect(),
-        export: common(rows.iter().map(|r| r.glyph.export)),
-        sort_name_stored: common(rows.iter().map(|r| r.props.as_deref().is_some_and(|p| matches!(p.sort_name.source, PropSource::Stored)))),
+        glyphs: reply
+            .as_ref()
+            .and_then(|r| r.get("glyphs"))
+            .and_then(Value::as_array)
+            .map(|l| l.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default(),
+        export: flag(get(["export", "value"])),
+        sort_name_stored: flag(reply.as_ref().and_then(|r| r.get("sortNameStored"))),
         fields,
         metrics,
         tags,

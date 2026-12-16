@@ -115,6 +115,7 @@ mod format_warnings;
 mod glyph_data;
 mod glyph_data_file;
 mod glyph_info;
+mod glyph_properties;
 mod glyph_search;
 mod glyph_selectors;
 mod glyph_set;
