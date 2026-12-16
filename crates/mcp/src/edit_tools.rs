@@ -75,11 +75,12 @@ fn definition(name: &str) -> Value {
             &["events"],
         ),
         "edit_key" => (
-            "Press a key for the active pointer tool and the Edit View keys: tool letters, arrows, Delete, Escape. Returns the tools' state and handled (false for a key no tool takes).",
+            "Press a key for the active pointer tool and the Edit View keys: tool letters, arrows, Delete, Escape. Returns the tools' state, handled (false for a key no tool takes) and command (the command a menu shortcut ran, else null).",
             json!({
                 "key": {"type": "string", "description": "A key name such as v, ArrowLeft, Delete or Escape."},
                 "mods": mods,
-                "action": {"type": "string", "enum": ["tap", "press", "release"], "description": "Default tap."}
+                "action": {"type": "string", "enum": ["tap", "press", "release"], "description": "Default tap."},
+                "menuShortcuts": {"type": "boolean", "description": "A pressed key no tool takes runs the command whose shortcut it is in the edit view (the user's own, else the built-in one), on the selection. Default false."}
             }),
             &["key"],
         ),

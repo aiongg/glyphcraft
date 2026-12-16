@@ -20,6 +20,7 @@
 
 use glyphcraft_engine::events::HostEvent;
 use glyphcraft_engine::model::LayerSide;
+use glyphcraft_engine::shortcuts::{self, Chord, Custom, Place};
 use glyphcraft_engine::{Session, find_command};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::hint_drag::HintLayout;
@@ -544,7 +545,9 @@ impl ToolSession {
         self.pointer(session, &parsed).map(|r| r.to_json()).map_err(|e| format!("{M}: {e}"))
     }
 
-    /// `{key, shift?, alt?, cmd?, ctrl?, mods?, action?: tap | press | release}` → the report and `handled`.
+    /// `{key, shift?, alt?, cmd?, ctrl?, mods?, action?: tap | press | release, menuShortcuts?: bool}` → the report,
+    /// `handled` and `command` (the command a menu shortcut ran, else null). With `menuShortcuts`, a pressed key the
+    /// tool does not take runs the command whose shortcut it is in the edit view, with the selection's targets.
     fn call_key(&mut self, session: &mut Session, params: &Value) -> Result<Value, String> {
         const M: &str = "edit.key";
         let name = params
@@ -566,20 +569,52 @@ impl ToolSession {
             Some("release") => (false, true),
             Some(_) => return Err(format!("{M}: `action` must be tap, press or release")),
         };
+        let menu_shortcuts = match params.get("menuShortcuts") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(format!("{M}: `menuShortcuts` must be true or false")),
+        };
         let mut handled = false;
         let mut errors = Vec::new();
-        for (on, event) in [(press, KeyEvent::press(key, mods)), (release, KeyEvent::release(key, mods))] {
+        let mut ran = None;
+        for (on, pressed, event) in [(press, true, KeyEvent::press(key, mods)), (release, false, KeyEvent::release(key, mods))] {
             if on {
                 let (report, taken) = self.key(session, event).map_err(|e| format!("{M}: {e}"))?;
                 handled |= taken;
                 errors.extend(report.errors);
+                if pressed && !taken && menu_shortcuts {
+                    match self.menu_shortcut(session, name, mods) {
+                        Ok(id) => ran = id,
+                        Err(e) => errors.push(e),
+                    }
+                }
             }
         }
         let mut reply = self.report(session, errors).to_json();
         if let Some(object) = reply.as_object_mut() {
             object.insert("handled".into(), json!(handled));
+            object.insert("command".into(), json!(ran));
         }
         Ok(reply)
+    }
+
+    /// Runs the engine command whose shortcut (the user's own, else the built-in one) is `key` with `mods` in the edit
+    /// view with the current tool, with the selection's targets when it takes some. Returns its id; `None` when no
+    /// command has that shortcut.
+    fn menu_shortcut(&mut self, session: &mut Session, key: &str, mods: Modifiers) -> Result<Option<String>, String> {
+        let mut text = String::new();
+        for (held, name) in [(mods.cmd, "Cmd+"), (mods.ctrl, "Ctrl+"), (mods.alt, "Alt+"), (mods.shift, "Shift+")] {
+            if held {
+                text.push_str(name);
+            }
+        }
+        text.push_str(key);
+        // A key the shortcuts cannot name runs nothing.
+        let Ok(chord) = Chord::parse(&text) else { return Ok(None) };
+        let custom = Custom::of(session.settings());
+        let Some(found) = shortcuts::resolve(&chord, &custom, Place::EditView, self.toolbox.base_id()) else { return Ok(None) };
+        self.run(session, Invocation::new(found.command, Value::Null))?;
+        Ok(Some(found.command.to_string()))
     }
 
     /// `{glyph?, layer?, master?, side?, selection?, clear?, options?}`: names what is edited and what is selected, and
