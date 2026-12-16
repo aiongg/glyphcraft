@@ -5,6 +5,7 @@
 
 mod aligned_metrics;
 mod anchor_context;
+mod all_masters_edits;
 mod anchors;
 mod annotation;
 mod attach_cap;
@@ -123,6 +124,7 @@ mod geometry_helpers;
 mod glyph_data;
 mod glyph_data_file;
 mod glyph_info;
+mod glyph_order_file;
 mod glyph_properties;
 mod glyph_search;
 mod glyph_selectors;
