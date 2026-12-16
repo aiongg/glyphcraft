@@ -85,6 +85,10 @@ Managed in Font Info › Masters (`font.master.add`, `font.master.setAxisLocatio
 What interpolates: outlines, and by implication everything else an instance needs (widths,
 anchors, component placement, vertical metrics, kerning, named stems and number values). Only
 "outlines and metrics" is stated in this chapter (`masters.metricsInterpolate`, inferred).
+GlyphCraft's static instances also interpolate each layer's guides (a named guide matches by
+name, unnamed ones by index), the `place` numbers of its hints and its annotations' positions,
+each only where every weighted master has a counterpart; otherwise the heaviest master's are kept
+unchanged. fontmake carries none of these into an instance, so no oracle checks the rule.
 
 The Font Info chapter adds a per-font choice between two interpolation models for static
 instances: Default (the Adobe Multiple Master style model, used for new documents) and Variable

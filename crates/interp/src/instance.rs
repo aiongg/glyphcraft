@@ -15,8 +15,9 @@
 //! a pair a master lacks and the cleanup of pairs that come out zero.
 //!
 //! Contract:
-//! - [`interpolate_layer`] interpolates paths, component transforms, anchors, the width and
-//!   smart-component values at an internal location, through the glyph's own sub-model (its
+//! - [`interpolate_layer`] interpolates paths, component transforms, anchors, the width,
+//!   smart-component values, and guides, numeric hints and annotations where they match
+//!   ([`combine_extras`]) at an internal location, through the glyph's own sub-model (its
 //!   sources, without missing masters), switching alternate layers by inclusive ranges. The
 //!   sources must be compatible ([`crate::compat`]); otherwise [`InterpError::Incompatible`].
 //! - [`instance_font`] returns a copy of the font with a single master at the instance's location:
@@ -825,7 +826,170 @@ fn combine(layers: &[&Layer], weights: &Weights, round: bool) -> Result<Option<L
         }
         seen.insert(name.clone());
     }
+    combine_extras(layers, weights, round, &mut out);
     Ok(Some(out))
+}
+
+/// The guides, numeric hints and annotations of `out` (a copy of the template layer) moved to
+/// `layers` combined with `weights`. A named guide matches the guide of that name in each layer;
+/// unnamed guides, hints and annotations match by index, and only when every weighted layer has
+/// as many. A hint interpolates its `place` numbers when every layer's hint has the same kind,
+/// direction and number of them; an annotation its position and width when the kinds agree.
+/// Whatever does not match keeps the template's values, so the layers stay compatible however
+/// these differ.
+fn combine_extras(layers: &[&Layer], weights: &Weights, round: bool, out: &mut Layer) {
+    let active: Vec<(&Layer, f64, f64)> = layers
+        .iter()
+        .enumerate()
+        .filter_map(|(k, l)| {
+            let (wx, wy) = (weights.x.get(k).copied().unwrap_or(0.0), weights.y.get(k).copied().unwrap_or(0.0));
+            (wx != 0.0 || wy != 0.0).then_some((*l, wx, wy))
+        })
+        .collect();
+    if active.is_empty() {
+        return;
+    }
+    let r = |v: f64| if round { ot_round(v) } else { v };
+
+    let guide_count = out.info.guides.len();
+    if guide_count > 0 && guide_count <= MAX_LAYER_NUMBERS {
+        let same_count = active.iter().all(|(l, ..)| l.info.guides.len() == guide_count);
+        let named: Vec<HashMap<&str, &glyphcraft_model::Guide>> = active
+            .iter()
+            .map(|(l, ..)| {
+                let mut by_name = HashMap::new();
+                for g in l.info.guides.iter().take(MAX_LAYER_NUMBERS) {
+                    if let Some(n) = &g.name {
+                        by_name.entry(n.as_str()).or_insert(g);
+                    }
+                }
+                by_name
+            })
+            .collect();
+        let moved: Vec<Option<(f64, f64)>> = out
+            .info
+            .guides
+            .iter()
+            .enumerate()
+            .map(|(i, g)| {
+                let pick = |k: usize, l: &Layer| -> Option<(f64, f64)> {
+                    let other = match &g.name {
+                        Some(n) => named.get(k).and_then(|m| m.get(n.as_str()).copied()),
+                        None if same_count => l.info.guides.get(i),
+                        None => None,
+                    };
+                    other.map(|o| (o.x, o.y))
+                };
+                let x = sum_over(&active, false, |k, l| pick(k, l).map(|p| p.0))?;
+                let y = sum_over(&active, true, |k, l| pick(k, l).map(|p| p.1))?;
+                Some((r(x), r(y)))
+            })
+            .collect();
+        if moved.iter().any(Option::is_some) {
+            for (g, m) in out.info.guides.iter_mut().zip(moved) {
+                if let Some((x, y)) = m {
+                    g.x = x;
+                    g.y = y;
+                }
+            }
+        }
+    }
+
+    let hint_count = out.info.hints.len();
+    if hint_count > 0 && hint_count <= MAX_LAYER_NUMBERS && active.iter().all(|(l, ..)| l.info.hints.len() == hint_count) {
+        let placed: Vec<Option<Vec<Value>>> = out
+            .info
+            .hints
+            .iter()
+            .enumerate()
+            .map(|(i, h)| {
+                let (place, vertical) = hint_place(h)?;
+                let len = place.len();
+                let mut items = Vec::with_capacity(len);
+                for j in 0..len {
+                    let mut whole = true;
+                    let sum = sum_over(&active, vertical, |_, l| {
+                        let other = l.info.hints.get(i)?;
+                        if other.kind() != h.kind() {
+                            return None;
+                        }
+                        let (p, v) = hint_place(other)?;
+                        if v != vertical || p.len() != len {
+                            return None;
+                        }
+                        let n = p.get(j)?.as_num()?;
+                        whole &= matches!(n, glyphcraft_model::plist::Num::Int(_));
+                        Some(n.as_f64())
+                    })?;
+                    #[allow(clippy::cast_possible_truncation)]
+                    let number = if whole { Number::int(ot_round(sum) as i64) } else { Number::float(r(sum))? };
+                    items.push(Value::Number(number));
+                }
+                Some(items)
+            })
+            .collect();
+        if placed.iter().any(Option::is_some) {
+            for (h, p) in out.info.hints.iter_mut().zip(placed) {
+                if let (Some(items), Value::Dict(d)) = (p, &mut h.value)
+                    && let Some(Value::Array(a)) = d.get_mut("place")
+                {
+                    a.items = items;
+                }
+            }
+        }
+    }
+
+    let note_count = out.info.annotations.len();
+    if note_count > 0 && note_count <= MAX_LAYER_NUMBERS && active.iter().all(|(l, ..)| l.info.annotations.len() == note_count) {
+        let moved: Vec<Option<(f64, f64, f64)>> = out
+            .info
+            .annotations
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let pick = |l: &Layer| l.info.annotations.get(i).filter(|o| o.kind == a.kind).map(|o| (o.x, o.y, o.width));
+                let x = sum_over(&active, false, |_, l| pick(l).map(|p| p.0))?;
+                let y = sum_over(&active, true, |_, l| pick(l).map(|p| p.1))?;
+                let width = sum_over(&active, false, |_, l| pick(l).map(|p| p.2))?;
+                Some((r(x), r(y), r(width)))
+            })
+            .collect();
+        if moved.iter().any(Option::is_some) {
+            for (a, m) in out.info.annotations.iter_mut().zip(moved) {
+                if let Some((x, y, width)) = m {
+                    a.x = x;
+                    a.y = y;
+                    a.width = width;
+                }
+            }
+        }
+    }
+}
+
+/// `Σ weight · value` over `active` (each layer with its x and y weight), the y weights for a
+/// vertical value; `None` when a layer has no value or the sum is no usable coordinate. `value`
+/// gets each layer's position in `active`.
+fn sum_over<'l>(active: &[(&'l Layer, f64, f64)], vertical: bool, mut value: impl FnMut(usize, &'l Layer) -> Option<f64>) -> Option<f64> {
+    let mut sum = 0.0;
+    for (k, &(l, wx, wy)) in active.iter().enumerate() {
+        sum += if vertical { wy } else { wx } * value(k, l)?;
+    }
+    (sum.is_finite() && sum.abs() <= MAX_COORDINATE).then_some(sum)
+}
+
+/// A hint's `place` numbers (at most four), and whether they are measured vertically: a
+/// horizontal stem or a ghost hint. `None` for a hint without numbers in `place`.
+fn hint_place(hint: &glyphcraft_model::Hint) -> Option<(&[Value], bool)> {
+    let d = hint.value.as_dict()?;
+    let items = d.get("place")?.as_array()?.items.as_slice();
+    if items.is_empty() || items.len() > 4 || items.iter().any(|v| v.as_num().is_none()) {
+        return None;
+    }
+    let flag = |v: &Value| v.as_bool().unwrap_or_else(|| v.as_num().is_some_and(|n| n.as_f64() != 0.0));
+    let ghost = d.get("type").is_some_and(|t| {
+        matches!(t.as_str(), Some("TopGhost" | "BottomGhost")) || t.as_num().is_some_and(|n| n.as_f64() == 1.0 || n.as_f64() == -1.0)
+    });
+    Some((items, ghost || d.get("horizontal").is_some_and(flag)))
 }
 
 /// `Σ weight · value` over the masters with a weight; `None` when a weighted master has no value.
@@ -1492,5 +1656,61 @@ mod tests {
         assert!(close(node(0), (200.0, 100.0)), "on the curve's span: {:?}", node(0));
         assert!(close(node(1), (200.0, 50.0)), "halfway to the straight span: {:?}", node(1));
         assert!(close(node(2), (200.0, 0.0)), "on the span without a curve: {:?}", node(2));
+    }
+
+    /// A horizontal stem hint with `place` = [pos, width].
+    fn stem_hint(pos: i64, width: i64) -> glyphcraft_model::Hint {
+        let mut d = glyphcraft_model::plist::Dict::new();
+        d.insert("horizontal", Value::Bool(true));
+        d.insert(
+            "place",
+            Value::Array(Array { items: vec![Value::Number(Number::int(pos)), Value::Number(Number::int(width))], ..Default::default() }),
+        );
+        glyphcraft_model::Hint { family: Family::Glyphs, value: Value::Dict(d) }
+    }
+
+    fn guide(name: Option<&str>, y: f64) -> glyphcraft_model::Guide {
+        glyphcraft_model::Guide { y, name: name.map(str::to_string), ..glyphcraft_model::Guide::default() }
+    }
+
+    fn circle(at: f64, width: f64) -> glyphcraft_model::Annotation {
+        glyphcraft_model::Annotation { kind: "Circle".into(), x: at, y: at, angle: 0.0, text: None, width, extra: glyphcraft_model::Extra::new() }
+    }
+
+    fn place(layer: &Layer, i: usize) -> Vec<f64> {
+        let items = &layer.info.hints[i].value.as_dict().unwrap().get("place").unwrap().as_array().unwrap().items;
+        items.iter().map(|v| v.as_num().unwrap().as_f64()).collect()
+    }
+
+    #[test]
+    fn guides_hints_and_annotations_interpolate_and_keep_the_template_where_counts_differ() {
+        // At 400 Thin weighs 0.625 and Black 0.375, so Thin's layer is the template.
+        let mut thin = layer("thin", "thin", vec![rect(100.0)]);
+        thin.info.guides = vec![guide(None, 100.0), guide(Some("xh"), 400.0)];
+        thin.info.hints = vec![stem_hint(80, 20)];
+        thin.info.annotations = vec![circle(100.0, 10.0)];
+        let mut black = layer("black", "black", vec![rect(300.0)]);
+        black.info.guides = vec![guide(None, 300.0), guide(Some("xh"), 600.0)];
+        black.info.hints = vec![stem_hint(120, 40)];
+        black.info.annotations = vec![circle(300.0, 30.0)];
+        let g = glyph("g", vec![thin.clone(), black.clone()]);
+
+        // `h`: Black has only the named guide and no hint.
+        black.info.guides = vec![guide(Some("xh"), 600.0)];
+        black.info.hints.clear();
+        let h = glyph("h", vec![thin, black]);
+
+        let out = instance_font(&two(&[400.0], vec![g, h]), 0, &InterpOptions::default()).unwrap();
+        let g = &out.glyph("g").unwrap().layers[0];
+        let ys: Vec<f64> = g.info.guides.iter().map(|x| x.y).collect();
+        assert_eq!(ys, [175.0, 475.0]);
+        assert_eq!(place(g, 0), [95.0, 28.0], "whole numbers stay whole, rounded half up");
+        let a = &g.info.annotations[0];
+        assert_eq!((a.x, a.y, a.width), (175.0, 175.0, 17.5));
+
+        let h = &out.glyph("h").unwrap().layers[0];
+        let ys: Vec<f64> = h.info.guides.iter().map(|x| x.y).collect();
+        assert_eq!(ys, [100.0, 475.0], "the unnamed guide keeps the template's place; the named one matches by name");
+        assert_eq!(place(h, 0), [80.0, 20.0], "hint counts differ: the template's hint");
     }
 }
