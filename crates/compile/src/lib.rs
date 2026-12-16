@@ -747,9 +747,10 @@ pub(crate) fn layout_tables(
     if options.skip_features {
         return Ok(layout::LayoutTables::default());
     }
-    // The code's own name IDs start above the source's (`compile.nameFeaOverrides`).
+    // The code's own name IDs start above the source's and a variable font's axis, instance and
+    // `STAT` names (`compile.nameFeaOverrides`).
     let first_name_id = match font {
-        Some(f) if !f.features.is_empty() => info::first_free_name_id(resolved, &options.style_name),
+        Some(f) if !f.features.is_empty() => info::first_free_name_id(resolved, &options.style_name).max(variable.map_or(256, |v| v.first_name_id)),
         _ => 256,
     };
     let input = layout::LayoutInput {
