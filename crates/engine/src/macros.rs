@@ -17,6 +17,9 @@
 //! values, nested macros included, and reads each macro file once. Steps are counted from 1 in
 //! messages.
 //!
+//! Macro text (`script.parseText`, `script.runText`, [`text`]): a macro written one step per line,
+//! as the Command Console takes a command; a host runs a whole text or a range of its lines.
+//!
 //! Recording (`script.recordMacro`): while a [`Recording`] is set in the session's
 //! `ExtensionState`, the hook in `Session::execute` hands it every successful font-changing
 //! command (queries, shell commands, undo and redo are excluded).
@@ -35,6 +38,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::EngineError;
+
+pub mod text;
 use crate::extensions::{ExtensionState, FileStamp, FolderStamps, MAX_FOLDER_FILES, MAX_MACRO_FOLDER_DEPTH};
 
 /// The `format` value of a macro file.

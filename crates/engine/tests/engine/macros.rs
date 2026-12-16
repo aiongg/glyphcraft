@@ -225,3 +225,50 @@ fn the_macros_folder_is_listed_saved_to_and_run_from() {
     assert_eq!(m.steps.len(), 1);
     assert_eq!(m.title, "Recorded");
 }
+
+const FOUR_LINES: &str = "glyph.newGlyph {\"name\": \"one\"}\nglyph.newGlyph {\"name\": \"two\"}\n\nrun --cmd glyph.newGlyph --params '{\"name\": \"three\"}' --cmd glyph.newGlyph --params '{\"name\": \"four\"}'";
+
+#[test]
+fn script_run_text_runs_a_range_of_lines_as_one_undo_step() {
+    let mut s = Session::with_document();
+    let start = s.font().unwrap().clone();
+    let out = run(&mut s, "script.runText", json!({"text": FOUR_LINES, "first": 2, "last": 4, "header": {"title": "Panel"}}));
+    assert_eq!(out["steps"], 3, "line 3 is blank and line 4 names two commands");
+    let font = s.font().unwrap();
+    assert!(font.glyph("one").is_none(), "line 1 is outside the range");
+    assert!(["two", "three", "four"].iter().all(|g| font.glyph(g).is_some()));
+    assert_eq!(undo_labels(&s), ["Panel"]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.font().unwrap(), &start, "one undo takes back every line");
+
+    let err = s.execute("script.runText", &json!({"text": FOUR_LINES, "first": 3, "last": 5})).unwrap_err().to_string();
+    assert!(err.contains("1 to 4"), "{err}");
+    let err = s.execute("script.runText", &json!({"text": FOUR_LINES, "first": 3, "last": 3})).unwrap_err().to_string();
+    assert!(err.contains("no steps"), "{err}");
+}
+
+#[test]
+fn script_run_text_names_a_bad_line_and_runs_nothing() {
+    let mut s = Session::with_document();
+    let start = s.font().unwrap().clone();
+    let text = "glyph.newGlyph {\"name\": \"x\"}\nglyph.newGlyph {\"name\": \n glyph.noSuchThing\nglyph.newGlyph {\"name\": {\"$arg\": \"who\"}}";
+    let err = s.execute("script.runText", &json!({"text": text})).unwrap_err().to_string();
+    assert!(err.contains("line 2") && err.contains("2 more lines"), "{err}");
+    assert_eq!(s.font().unwrap(), &start, "nothing runs when a line does not read");
+
+    let parsed = run(&mut s, "script.parseText", json!({"text": text}));
+    assert_eq!(parsed["lines"], 4);
+    assert_eq!(parsed["steps"], json!([{"line": 1, "command": "glyph.newGlyph", "params": {"name": "x"}}]));
+    let bad: Vec<u64> = parsed["errors"].as_array().unwrap().iter().map(|e| e["line"].as_u64().unwrap()).collect();
+    assert_eq!(bad, [2, 3, 4]);
+    assert!(parsed["errors"][1]["message"].as_str().unwrap().contains("glyph.noSuchThing"));
+    let declared = run(&mut s, "script.parseText", json!({"text": text, "first": 4, "header": {"args": {"who": {"type": "string"}}}}));
+    assert_eq!(declared["errors"], json!([]), "a declared argument reads");
+
+    // A step that fails while running is named by its line, and its earlier lines are taken back.
+    let failing = "glyph.newGlyph {\"name\": \"fresh\"}\n\nspacing.setWidth {\"glyphs\": [\"nope\"], \"value\": 1}";
+    let err = s.execute("script.runText", &json!({"text": failing})).unwrap_err().to_string();
+    assert!(err.contains("line 3") && err.contains("spacing.setWidth"), "{err}");
+    assert_eq!(s.font().unwrap(), &start);
+    assert!(undo_labels(&s).is_empty());
+}

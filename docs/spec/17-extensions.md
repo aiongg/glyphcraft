@@ -81,6 +81,12 @@ that its console receives script and plug-in log output unless
 GlyphCraft: a Command Console. Input is a command id with JSON params (or CLI syntax), with
 completion and parameter docs from the registry; output is the command log and module log.
 
+Its macro editor holds a macro text: one step per line, written as the console's input line takes
+a command. The engine reads and runs it, so any host can: `script.parseText` turns lines into steps
+and lists each bad line with its number; `script.runText` runs a whole text or a range of lines as
+one macro and one undo step, refusing the run before anything changes when a line does not read.
+The window's Run All and Run Selection call `script.runText`.
+
 ## Plug-in kinds
 
 | Kind | Suffix | Reference behaviour | GlyphCraft |
