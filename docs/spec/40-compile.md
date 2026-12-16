@@ -417,12 +417,12 @@ reference compilers.
 | sbix | s v | read-fonts | write-fonts | builder from placed images |
 | SVG  | s o | read-fonts | none-yet | document index writer, SVG generation |
 | CBDT (+CBLC) | s | read-fonts | none-yet | both writers |
-| EBDT (+EBLC, EBSC) | s | read-fonts | none-yet | both writers |
+| EBDT (+EBLC, EBSC) | s | read-fonts | own | written from bitmap strikes by bitmap.exportStrikes; font.compile passes them through |
 | kern | s | read-fonts | none-yet | format 0 writer |
 | meta | s o v c | read-fonts | write-fonts | none |
 | DSIG | s o v c | read-fonts | write-fonts | stub only; no signing |
-| hdmx | s | read-fonts | none-yet | generated code not compiled in; needs interpreter runs |
-| LTSH, VDMX | s | own | none-yet | both directions |
+| hdmx | s | read-fonts | own | computed from interpreter runs (`deviceTables`) |
+| LTSH, VDMX | s | own | own | computed from interpreter runs (`deviceTables`) |
 | MATH | s o | read-fonts | write-fonts | source model |
 | JSTF | s o | own | none-yet | both directions; pass-through only |
 | morx (+feat, ltag), kerx (+ankr), trak | s | read-fonts | none-yet | pass-through only |
@@ -555,7 +555,13 @@ builder from images.
 ### 3.6 Legacy and rare tables (M12)
 
 - kern format 0 from flattened pair kerning.
-- VORG (small; wire up or re-implement), hdmx, LTSH, VDMX.
+- VORG (small; wire up or re-implement).
+- hdmx, LTSH, VDMX: opt-in (`font.compile` `deviceTables`), computed by running the font's
+  programs in skrifa's interpreter with the monochrome target at every size up to 255
+  (`crates/compile/src/device_tables.rs`). Neither reference compiler writes them, so there is
+  no oracle; the tests check the widths and extremes against skrifa's own hinted glyphs. The
+  linear test of LTSH (exact, or within 2% from 50 pixels per em), the default hdmx sizes and
+  the single 0:0:0 VDMX ratio are guesses in the table rows.
 - EBDT/EBLC/EBSC, JSTF, AAT tables: pass-through of existing bytes with glyph-id remapping where
   feasible; generation is not planned.
 

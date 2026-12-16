@@ -155,6 +155,7 @@ pub const OPTIONS: &[CompileOpt] = &[
     row(&["--dsig"], "stubDsig", Kind::Flag(true), ""),
     row(&["--keep-outline-table", "-dr"], "keepOutlineTable", Kind::Flag(true), ""),
     row(&["--pass-through-tables"], "passThroughTables", Kind::Flag(true), ""),
+    row(&["--device-tables"], "deviceTables", Kind::Flag(true), ""),
     row(&["--collection"], "collection", Kind::Flag(true), ""),
     row(&["--cbdt"], "cbdt", Kind::Flag(true), ""),
     row(&["--ttfautohint"], "cli.ttfautohint", Kind::Text, "PATH"),
