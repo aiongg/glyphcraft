@@ -246,30 +246,90 @@ fn chosen_glyphs(p: &Params, font: &glyphcraft_model::Font, cid_data: Option<&Ci
     if include.is_none() && exclude.is_none() {
         return Ok(None);
     }
-    let by_name: std::collections::HashMap<&str, usize> = font.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
-    let mut by_code: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
-    for (i, g) in font.glyphs.iter().enumerate() {
-        for &u in &g.unicodes {
-            by_code.entry(u).or_insert(i);
+    let selector = Selector::new(p, font, cid_data, false);
+    let mut chosen = match &include {
+        Some(items) => selector.resolve("glyphs", items)?,
+        None => (0..font.glyphs.len()).collect(),
+    };
+    if let Some(items) = &exclude {
+        for gid in selector.resolve("excludeGlyphs", items)? {
+            if gid != 0 {
+                chosen.remove(&gid);
+            }
         }
     }
-    let count = font.glyphs.len();
-    let one = |key: &str, item: &str| -> Result<usize> {
-        if let Some(&gid) = by_name.get(item) {
-            return Ok(gid);
+    Ok(Some(chosen))
+}
+
+/// The names `items` (the shared glyph-list grammar: names, glyph ids, `U+XXXX`, ranges, `re:`,
+/// `*`) pick out of any of `fonts`. An item that names nothing in a font is not an error there:
+/// it may name a glyph of another font (`source.diff` compares two). Malformed items and
+/// patterns still fail. `None` when `items` is `None`.
+pub(super) fn selected_names(
+    p: &Params,
+    key: &str,
+    items: Option<&[String]>,
+    fonts: &[&glyphcraft_model::Font],
+) -> Result<Option<std::collections::BTreeSet<String>>> {
+    let Some(items) = items else { return Ok(None) };
+    let mut names = std::collections::BTreeSet::new();
+    for font in fonts {
+        let selector = Selector::new(p, font, None, true);
+        names.extend(selector.resolve(key, items)?.into_iter().filter_map(|gid| font.glyphs.as_arcs().get(gid).map(|g| g.name.clone())));
+    }
+    Ok(Some(names))
+}
+
+/// Resolves glyph-list items against one font. In `lenient` mode an item that names no glyph of
+/// the font (a name, id, code point or CID the font lacks) selects nothing instead of failing.
+struct Selector<'a, 'p> {
+    p: &'a Params<'p>,
+    font: &'a glyphcraft_model::Font,
+    cid_data: Option<&'a CidData>,
+    lenient: bool,
+    by_name: std::collections::HashMap<&'a str, usize>,
+    by_code: std::collections::HashMap<u32, usize>,
+    count: usize,
+}
+
+impl<'a, 'p> Selector<'a, 'p> {
+    fn new(p: &'a Params<'p>, font: &'a glyphcraft_model::Font, cid_data: Option<&'a CidData>, lenient: bool) -> Self {
+        let by_name = font.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
+        let mut by_code: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+        for (i, g) in font.glyphs.iter().enumerate() {
+            for &u in &g.unicodes {
+                by_code.entry(u).or_insert(i);
+            }
+        }
+        Selector { p, font, cid_data, lenient, by_name, by_code, count: font.glyphs.len() }
+    }
+
+    /// The glyph one name, id or `U+XXXX` item stands for; `None` in lenient mode when the font
+    /// has no such glyph.
+    fn one(&self, key: &str, item: &str) -> Result<Option<usize>> {
+        let p = self.p;
+        let missing = |message: String| -> Result<Option<usize>> { if self.lenient { Ok(None) } else { Err(p.bad(message)) } };
+        if let Some(&gid) = self.by_name.get(item) {
+            return Ok(Some(gid));
         }
         if let Ok(gid) = item.parse::<usize>() {
-            return if gid < count { Ok(gid) } else { Err(p.bad(format!("`{key}`: there is no glyph {gid} (the font has {count})"))) };
+            return if gid < self.count { Ok(Some(gid)) } else { missing(format!("`{key}`: there is no glyph {gid} (the font has {})", self.count)) };
         }
         if let Some(hex) = item.strip_prefix("U+").or_else(|| item.strip_prefix("u+")) {
             let code = u32::from_str_radix(hex, 16).map_err(|_| p.bad(format!("`{key}`: `{item}` is not a code point")))?;
-            return by_code.get(&code).copied().ok_or_else(|| p.bad(format!("`{key}`: no glyph has the code point {item}")));
+            return match self.by_code.get(&code) {
+                Some(&gid) => Ok(Some(gid)),
+                None => missing(format!("`{key}`: no glyph has the code point {item}")),
+            };
         }
-        Err(p.bad(format!("`{key}`: there is no glyph `{item}`")))
-    };
-    // Items become id ranges that are merged before the set is filled, so repeated or
-    // overlapping ranges cost no more than the glyph count.
-    let resolve = |key: &str, items: &[String]| -> Result<std::collections::BTreeSet<usize>> {
+        missing(format!("`{key}`: there is no glyph `{item}`"))
+    }
+
+    /// The glyph ids of `items`. Items become id ranges that are merged before the set is
+    /// filled, so repeated or overlapping ranges cost no more than the glyph count.
+    fn resolve(&self, key: &str, items: &[String]) -> Result<std::collections::BTreeSet<usize>> {
+        let p = self.p;
+        let (font, count) = (self.font, self.count);
         let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(items.len());
         let mut patterns = 0usize;
         for item in items {
@@ -288,10 +348,15 @@ fn chosen_glyphs(p: &Params, font: &glyphcraft_model::Font, cid_data: Option<&Ci
                 ranges.extend(font.glyphs.iter().enumerate().filter(|(_, g)| re.is_match(&g.name)).map(|(i, _)| (i, i)));
                 continue;
             }
-            if !by_name.contains_key(item.as_str())
+            if !self.by_name.contains_key(item.as_str())
                 && let Some(spec) = cid_spec(item)
             {
-                let data = cid_data.ok_or_else(|| p.bad(format!("`{key}`: `{item}`: no CID map was read")))?;
+                let Some(data) = self.cid_data else {
+                    if self.lenient {
+                        continue;
+                    }
+                    return Err(p.bad(format!("`{key}`: `{item}`: no CID map was read")));
+                };
                 let (low, high) = spec.ok_or_else(|| p.bad(format!("`{key}`: `{item}` is not a CID or a CID range")))?;
                 if !data.keyed {
                     return Err(p.bad(format!("`{key}`: `{item}`: CID items need a CID-keyed font")));
@@ -308,16 +373,17 @@ fn chosen_glyphs(p: &Params, font: &glyphcraft_model::Font, cid_data: Option<&Ci
                     .filter(|(a, b)| a.bytes().all(|c| c.is_ascii_digit()) && b.bytes().all(|c| c.is_ascii_digit()) && !a.is_empty() && !b.is_empty())
             });
             match range {
-                Some((a, b)) if !by_name.contains_key(item.as_str()) => {
-                    let (first, last) = (one(key, a)?, one(key, b)?);
+                Some((a, b)) if !self.by_name.contains_key(item.as_str()) => {
+                    let (Some(first), Some(last)) = (self.one(key, a)?, self.one(key, b)?) else { continue };
                     if first > last {
                         return Err(p.bad(format!("`{key}`: the range `{item}` runs backwards")));
                     }
                     ranges.push((first, last));
                 }
                 _ => {
-                    let gid = one(key, item)?;
-                    ranges.push((gid, gid));
+                    if let Some(gid) = self.one(key, item)? {
+                        ranges.push((gid, gid));
+                    }
                 }
             }
         }
@@ -332,19 +398,7 @@ fn chosen_glyphs(p: &Params, font: &glyphcraft_model::Font, cid_data: Option<&Ci
             }
         }
         Ok(set)
-    };
-    let mut chosen = match &include {
-        Some(items) => resolve("glyphs", items)?,
-        None => (0..count).collect(),
-    };
-    if let Some(items) = &exclude {
-        for gid in resolve("excludeGlyphs", items)? {
-            if gid != 0 {
-                chosen.remove(&gid);
-            }
-        }
     }
-    Ok(Some(chosen))
 }
 
 /// The CID and Font DICT of each glyph, in glyph order, for the `cid` and `fd` columns and the
@@ -421,7 +475,7 @@ fn compiled_font(_: &str, _: Option<u32>) -> Result<Option<glyphcraft_tables::sf
 }
 
 /// The items of the selector `key`: one string or a list of strings, each split at commas.
-fn selector_items(p: &Params, key: &str) -> Result<Option<Vec<String>>> {
+pub(super) fn selector_items(p: &Params, key: &str) -> Result<Option<Vec<String>>> {
     let Some(strings) = p.opt_strings(key)? else { return Ok(None) };
     let mut items = Vec::new();
     for s in strings {

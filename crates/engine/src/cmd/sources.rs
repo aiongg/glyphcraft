@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Compare Sources",
             [],
             None,
-            "{a: path, b: path, parts?: [\"glyphs\"|\"info\"|\"masters\"|\"instances\"|\"axes\"|\"kerning\"|\"features\"], glyphs?: [name], tolerance?: number} compare two source files (.glyphs, .glyphspackage, .glyphcraft, UFO, designspace; the two may differ in format) and list every change from A to B. Glyphs match by name, and a glyph only one side has is matched as renamed when its outlines and code points are unchanged; masters and instances match by axis location, then by name; axes by tag. Per glyph: name, code points, export, glyph info, other layers, and per master the width, outlines, components, anchors and layer info; kerning pairs per master and direction, kerning groups (per glyph) and contexts; Font Info fields, custom parameters and properties; each field of masters, instances and axes; feature, class and prefix code and glyph groups; the order of each list. glyphs: only these glyphs (named in A or B; kerning pairs are not filtered); tolerance: widths, outlines, components and anchors closer than this many units count as equal (default 0). Each change has an id that source.merge takes; it changes when either value changes. Nothing is written → {same: bool, changes: [{id, part, kind: \"added\"|\"removed\"|\"renamed\"|\"changed\", glyph?, master?, field?, a?, b?}], summary: {part: count}}",
+            "{a: path, b: path, parts?: [\"glyphs\"|\"info\"|\"masters\"|\"instances\"|\"axes\"|\"kerning\"|\"features\"], glyphs?: [item], tolerance?: number} compare two source files (.glyphs, .glyphspackage, .glyphcraft, UFO, designspace; the two may differ in format) and list every change from A to B. Glyphs match by name, and a glyph only one side has is matched as renamed when its outlines and code points are unchanged; masters and instances match by axis location, then by name; axes by tag. Per glyph: name, code points, export, glyph info, other layers, and per master the width, outlines, components, anchors and layer info; kerning pairs per master and direction, kerning groups (per glyph) and contexts; Font Info fields, custom parameters and properties; each field of masters, instances and axes; feature, class and prefix code and glyph groups; the order of each list. glyphs: only these glyphs, as glyph-list items (names, glyph ids, `U+XXXX`, ranges `A..Z` or `U+0041..U+0043`, `re:PATTERN`, `*`) picked in A and in B (kerning pairs are not filtered); tolerance: widths, outlines, components and anchors closer than this many units count as equal (default 0). Each change has an id that source.merge takes; it changes when either value changes. Nothing is written → {same: bool, changes: [{id, part, kind: \"added\"|\"removed\"|\"renamed\"|\"changed\", glyph?, master?, field?, a?, b?}], summary: {part: count}}",
             always,
             diff
         ).files(const { &[FileParam::read("a"), FileParam::read("b")] }),
@@ -55,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Sources",
             [],
             None,
-            "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [name], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} compare BASE with OTHER as source.diff does (parts, glyphs and tolerance as there) and apply the chosen changes from OTHER to a copy of BASE: the ids source.diff returned, or \"all\". The result is checked and written in BASE's format to output (or BASE.merged in outputDir or beside BASE); BASE itself is replaced only with inPlace. All or nothing: an id that is not among the changes as the sources are now (one of them changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then nothing is written. A designspace is not written beside BASE's own UFOs unless inPlace → {applied: [id], output: path, format, losses}",
+            "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} compare BASE with OTHER as source.diff does (parts, glyphs and tolerance as there) and apply the chosen changes from OTHER to a copy of BASE: the ids source.diff returned, or \"all\". The result is checked and written in BASE's format to output (or BASE.merged in outputDir or beside BASE); BASE itself is replaced only with inPlace. All or nothing: an id that is not among the changes as the sources are now (one of them changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then nothing is written. A designspace is not written beside BASE's own UFOs unless inPlace → {applied: [id], output: path, format, losses}",
             always,
             merge
         ).files(const { &[FileParam::read("base"), FileParam::read("other"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -64,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Compare Document with File",
             [],
             None,
-            "{path: path, parts?: [\"glyphs\"|\"info\"|\"masters\"|\"instances\"|\"axes\"|\"kerning\"|\"features\"], glyphs?: [name], tolerance?: number} compare the active document with a source file as source.diff compares two files, with the document as A and the file as B (parts, glyphs and tolerance as there). The document is compared as it is now, saved or not. Changes nothing → {same: bool, changes: [{id, part, kind, glyph?, master?, field?, a?, b?}], summary: {part: count}}",
+            "{path: path, parts?: [\"glyphs\"|\"info\"|\"masters\"|\"instances\"|\"axes\"|\"kerning\"|\"features\"], glyphs?: [item], tolerance?: number} compare the active document with a source file as source.diff compares two files, with the document as A and the file as B (parts, glyphs and tolerance as there). The document is compared as it is now, saved or not. Changes nothing → {same: bool, changes: [{id, part, kind, glyph?, master?, field?, a?, b?}], summary: {part: count}}",
             has_doc,
             compare_with_file
         ).files(const { &[FileParam::read("path")] }),
@@ -73,7 +73,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Changes from File",
             [],
             None,
-            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [name], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font or that changes a locked glyph; then the document is unchanged. Nothing is written to disk → {applied: [id]}",
+            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font or that changes a locked glyph; then the document is unchanged. Nothing is written to disk → {applied: [id]}",
             has_doc,
             merge_from_file
         ).files(const { &[FileParam::read("path")] }),
@@ -89,8 +89,9 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-/// The comparison options of `source.diff` and `source.merge`.
-fn options(p: &Params<'_>) -> Result<Options> {
+/// The comparison options of `source.diff` and `source.merge`. `glyphs` takes the shared glyph-list
+/// grammar and is resolved against both fonts; a name that only one has still selects.
+fn options(p: &Params<'_>, fonts: &[&Font]) -> Result<Options> {
     let parts = match p.opt_strings("parts")? {
         None => Part::ALL.into_iter().collect(),
         Some(names) => names
@@ -101,13 +102,8 @@ fn options(p: &Params<'_>) -> Result<Options> {
             })
             .collect::<Result<BTreeSet<_>>>()?,
     };
-    let glyphs = match p.opt_strings("glyphs")? {
-        None => None,
-        Some(names) if names.len() > glyphcraft_model::MAX_GLYPHS => {
-            return Err(p.bad(format!("`glyphs` names more than {} glyphs", glyphcraft_model::MAX_GLYPHS)));
-        }
-        Some(names) => Some(names.into_iter().map(str::to_string).collect()),
-    };
+    let items = super::font::selector_items(p, "glyphs")?;
+    let glyphs = super::font::selected_names(p, "glyphs", items.as_deref(), fonts)?;
     let tolerance = tolerance(p)?.unwrap_or(0.0);
     Ok(Options { parts, glyphs, tolerance })
 }
@@ -148,7 +144,7 @@ fn diff(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("source.diff", p)?;
     let (a, _) = load_source(std::path::Path::new(p.str("a")?))?;
     let (b, _) = load_source(std::path::Path::new(p.str("b")?))?;
-    let opts = options(&p)?;
+    let opts = options(&p, &[&a, &b])?;
     let d = compare::diff(&a, &b, &opts)?;
     let changes: Vec<Value> = d.changes.iter().map(Change::to_json).collect();
     Ok(json!({ "same": d.changes.is_empty(), "changes": changes, "summary": summary(&d.changes, &opts.parts) }))
@@ -183,9 +179,10 @@ fn chosen<'d>(d: &'d compare::Diff, take: &Option<Vec<&str>>, refusal: &str) -> 
 fn compare_with_file(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("document.compareWithFile", p)?;
     let path = std::path::PathBuf::from(p.str("path")?);
-    let opts = options(&p)?;
     let (b, _) = load_source(&path)?;
-    let d = compare::diff(s.font()?, &b, &opts)?;
+    let font = s.font()?;
+    let opts = options(&p, &[font, &b])?;
+    let d = compare::diff(font, &b, &opts)?;
     let changes: Vec<Value> = d.changes.iter().map(Change::to_json).collect();
     Ok(json!({ "same": d.changes.is_empty(), "changes": changes, "summary": summary(&d.changes, &opts.parts) }))
 }
@@ -195,9 +192,9 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("document.mergeFromFile", p)?;
     let path = std::path::PathBuf::from(p.str("path")?);
     let take = take(&p)?;
-    let opts = options(&p)?;
     let (other, _) = load_source(&path)?;
     let base = s.font()?;
+    let opts = options(&p, &[base, &other])?;
     let d = compare::diff(base, &other, &opts)?;
     let chosen = chosen(
         &d,
@@ -224,7 +221,6 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
     let base_path = std::path::PathBuf::from(p.str("base")?);
     let other_path = std::path::PathBuf::from(p.str("other")?);
     let take = take(&p)?;
-    let opts = options(&p)?;
     let req = OutputRequest::from_params(&p)?;
     if req.output.is_none() && req.output_dir.is_none() && !req.in_place {
         return Err(p.bad("give `output`, `outputDir`, or `inPlace` to replace BASE"));
@@ -248,6 +244,7 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
     if format == SaveFormat::Designspace && !req.in_place && out_path.parent() == base_path.parent() {
         return Err(p.bad("a merged designspace beside BASE would overwrite BASE's UFOs: write it to another folder, or pass inPlace"));
     }
+    let opts = options(&p, &[&base, &other])?;
     let d = compare::diff(&base, &other, &opts)?;
     let chosen = chosen(
         &d,
