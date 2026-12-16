@@ -3,7 +3,11 @@
 //! The session decides what is copied and when; a host ([`RecoveryHost`]) keeps the copies. [`encode`] says what a copy
 //! holds (the document in the native format, whatever it was opened from) and `file.openRecovered` opens one. A
 //! recovered document carries the file it came from; saving over that file asks first, as it does for a file something
-//! else changed. No copy is ever written into the user's own file, and projects have none.
+//! else changed. No copy is ever written into the user's own file.
+//!
+//! Open projects with unsaved changes are copied the same way, in the project format with the extension
+//! [`PROJECT_EXTENSION`]; `project.openRecovered` opens one. A project's id is offset by [`PROJECT_BASE`] in the host's
+//! calls, so a project and a font document never share one.
 //!
 //! [`Session::recovery_tick`] hands the host a snapshot of every document with unsaved changes that changed since its
 //! last copy, at most every [`INTERVAL`] and when the host says the window lost the focus, and takes away the copies of
@@ -20,6 +24,8 @@ use std::time::Duration;
 
 use glyphcraft_model::Font;
 
+use crate::project::ProjectData;
+
 use crate::Session;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -30,8 +36,12 @@ mod store;
 #[cfg(not(target_arch = "wasm32"))]
 pub use copies::{Copies, MAX_AGE, MAX_BYTES, folder, settings_dir_is_own};
 
-/// The extension of a copy, without the dot.
+/// The extension of a copy of a font, without the dot.
 pub const EXTENSION: &str = "glyphcraft";
+/// The extension of a copy of a project, without the dot.
+pub const PROJECT_EXTENSION: &str = glyphcraft_format::project::PROJECT_EXTENSION;
+/// Added to a project's id to make the id the host sees; no font document has one this large.
+pub const PROJECT_BASE: u64 = 1 << 62;
 /// The shortest time between two copies of one document.
 pub const INTERVAL: Duration = Duration::from_secs(30);
 /// Most documents copied, and most copies offered.
@@ -46,16 +56,47 @@ pub fn encode(font: &Font) -> Result<Vec<u8>, String> {
     glyphcraft_format::save(font).map_err(|e| e.to_string())
 }
 
-/// A snapshot of a document for the host to write.
+/// What a copy holds.
+#[derive(Clone, Debug)]
+pub enum Content {
+    Font(Arc<Font>),
+    /// A project's contents, with absolute paths.
+    Project(Arc<ProjectData>),
+}
+
+impl Content {
+    /// The extension of the file a copy of this is written to.
+    pub fn extension(&self) -> &'static str {
+        match self {
+            Content::Font(_) => EXTENSION,
+            Content::Project(_) => PROJECT_EXTENSION,
+        }
+    }
+
+    /// The bytes of the copy.
+    pub fn encode(&self) -> Result<Vec<u8>, String> {
+        match self {
+            Content::Font(font) => encode(font),
+            Content::Project(data) => encode_project(data),
+        }
+    }
+}
+
+/// The bytes of a copy of a project. Its paths are absolute in memory and stay so.
+pub fn encode_project(data: &ProjectData) -> Result<Vec<u8>, String> {
+    glyphcraft_format::project::save_project(&crate::project::to_stored(data, None)).map_err(|e| e.to_string())
+}
+
+/// A snapshot of a document or project for the host to write.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
-    /// The document's id in this session.
+    /// The document's id in this session; a project's is offset by [`PROJECT_BASE`].
     pub document: u64,
     pub title: String,
     /// The file it was opened from or last saved to.
     pub original: Option<PathBuf>,
     pub revision: u64,
-    pub font: Arc<Font>,
+    pub content: Content,
 }
 
 /// A copy an earlier run left.
@@ -163,7 +204,11 @@ impl Session {
         let state = &mut self.recovery;
         let Some(host) = state.host.as_mut() else { return Tick::default() };
         let documents = &self.docs;
-        let unsaved = |id: u64| documents.iter().any(|d| d.id == id && d.modified());
+        let projects = &self.projects.docs;
+        let unsaved = |id: u64| match id.checked_sub(PROJECT_BASE) {
+            Some(project) => projects.iter().any(|d| d.id == project && d.modified()),
+            None => documents.iter().any(|d| d.id == id && d.modified()),
+        };
         let done: Vec<u64> = state.copied.keys().copied().filter(|id| !unsaved(*id)).collect();
         for id in done {
             state.copied.remove(&id);
@@ -172,11 +217,18 @@ impl Session {
         state.changed.retain(|id, _| unsaved(*id));
 
         let mut next: Option<Duration> = None;
-        for doc in documents.iter().filter(|d| d.modified()).take(MAX_DOCUMENTS) {
-            let since = match state.copied.get(&doc.id) {
-                Some(copied) if copied.revision == doc.revision => continue,
+        let changed =
+            documents.iter().filter(|d| d.modified()).map(|d| (d.id, &d.title, &d.path, d.revision, Content::Font(Arc::clone(&d.font)))).chain(
+                projects
+                    .iter()
+                    .filter(|d| d.modified())
+                    .map(|d| (PROJECT_BASE + d.id, &d.title, &d.path, d.revision, Content::Project(Arc::clone(&d.data)))),
+            );
+        for (id, title, path, revision, content) in changed.take(MAX_DOCUMENTS) {
+            let since = match state.copied.get(&id) {
+                Some(copied) if copied.revision == revision => continue,
                 Some(copied) => copied.at,
-                None => *state.changed.entry(doc.id).or_insert(now),
+                None => *state.changed.entry(id).or_insert(now),
             };
             let left = INTERVAL.as_secs_f64() - (now - since);
             // A clock that went back counts as due.
@@ -185,15 +237,9 @@ impl Session {
                 next = Some(next.map_or(left, |n| n.min(left)));
                 continue;
             }
-            host.write(Snapshot {
-                document: doc.id,
-                title: doc.title.clone(),
-                original: doc.path.clone(),
-                revision: doc.revision,
-                font: Arc::clone(&doc.font),
-            });
-            state.copied.insert(doc.id, Copied { revision: doc.revision, at: now });
-            state.changed.remove(&doc.id);
+            host.write(Snapshot { document: id, title: title.clone(), original: path.clone(), revision, content });
+            state.copied.insert(id, Copied { revision, at: now });
+            state.changed.remove(&id);
         }
         let mut failure = None;
         if let Some(problem) = host.problem() {
@@ -244,8 +290,14 @@ impl Session {
                         map.insert("original".into(), original.into());
                     }
                 }
-                let reply = self.execute("file.openRecovered", &given)?;
-                if let (Some(id), Some(host)) = (reply.get("document").and_then(serde_json::Value::as_u64), self.recovery.host.as_mut()) {
+                let project = leftover.path.extension().is_some_and(|e| e == PROJECT_EXTENSION);
+                let reply = self.execute(if project { "project.openRecovered" } else { "file.openRecovered" }, &given)?;
+                let id = if project {
+                    reply.get("project").and_then(|p| p.get("id")).and_then(serde_json::Value::as_u64).map(|id| PROJECT_BASE + id)
+                } else {
+                    reply.get("document").and_then(serde_json::Value::as_u64)
+                };
+                if let (Some(id), Some(host)) = (id, self.recovery.host.as_mut()) {
                     host.adopt(id, &leftover.key);
                     // Written at once, so the copy names this run and no other run offers it.
                     self.recovery.copied.insert(id, Copied { revision: NONE, at: f64::NEG_INFINITY });

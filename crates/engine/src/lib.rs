@@ -26,6 +26,7 @@
 pub mod assets;
 pub mod cmd;
 pub mod color_drawing;
+pub mod crash_reports;
 pub mod events;
 pub(crate) mod export_steps;
 pub mod extension_index;
@@ -63,7 +64,7 @@ pub use glyphcraft_color as color;
 pub use glyphcraft_compile as compile;
 pub use glyphcraft_components as components;
 pub use glyphcraft_container as container;
-pub use glyphcraft_engine_core::{Clock, EngineError, Result, check_unlocked, clock, guard, params, sample_strings, settings, work};
+pub use glyphcraft_engine_core::{Clock, EngineError, Result, check_unlocked, clock, crash, guard, params, sample_strings, settings, work};
 pub use glyphcraft_fea as fea;
 pub use glyphcraft_features as features;
 pub use glyphcraft_fontinfo as fontinfo;
@@ -336,6 +337,8 @@ pub struct Session {
     settings: settings::UserSettings,
     /// The copies of unsaved work ([`recovery`]).
     recovery: recovery::State,
+    /// The local crash reports ([`crash_reports`]).
+    crash: crash_reports::State,
     /// Where earlier versions of saved files are kept ([`versions`]); `None` keeps none.
     versions_dir: Option<std::path::PathBuf>,
     /// The user's custom glyph data files.
@@ -876,7 +879,7 @@ impl Session {
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
         self.renumbered = glyphcraft_hinting::Renumbered::default();
-        let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic(|| (spec.run)(self, params)));
+        let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic_in(id, || (spec.run)(self, params)));
         self.depth = 0;
         let result = match outcome {
             Ok(r) => r

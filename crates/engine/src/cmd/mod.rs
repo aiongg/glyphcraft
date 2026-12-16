@@ -38,6 +38,7 @@ mod compile_outlines;
 mod compile_project;
 mod compile_select;
 mod component;
+mod crash_reports;
 mod custom_params;
 mod decompose;
 mod dimensions;
@@ -423,6 +424,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     pathops::specs,
     audit::specs,
     recovery::specs,
+    crash_reports::specs,
     #[cfg(not(target_arch = "wasm32"))]
     file_versions::specs,
     settings::specs,

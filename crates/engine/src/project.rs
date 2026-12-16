@@ -104,7 +104,7 @@ impl ProjectDoc {
 /// The open projects of a session.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Projects {
-    docs: Vec<ProjectDoc>,
+    pub(crate) docs: Vec<ProjectDoc>,
     active: Option<usize>,
     untitled: u32,
     next_id: u64,
@@ -143,6 +143,28 @@ impl Session {
         self.projects.docs.push(ProjectDoc { id: self.projects.next_id, title, path, saved: data.clone(), data, revision: 0, font });
         let i = self.projects.docs.len() - 1;
         self.projects.active = Some(i);
+        Ok(i)
+    }
+
+    /// Opens recovered work as a project with unsaved changes: `saved` is what its file holds, so it differs from `data`.
+    /// `title` names a project that has no file.
+    pub(crate) fn push_recovered_project(
+        &mut self,
+        data: ProjectData,
+        saved: ProjectData,
+        path: Option<PathBuf>,
+        title: Option<String>,
+        font: Option<Arc<Font>>,
+    ) -> Result<usize> {
+        let unnamed = path.is_none();
+        let i = self.push_project(data, path, font)?;
+        if let Some(doc) = self.projects.docs.get_mut(i) {
+            doc.saved = Arc::new(saved);
+            doc.revision = crate::next_revision();
+            if let (true, Some(title)) = (unnamed, title) {
+                doc.title = title;
+            }
+        }
         Ok(i)
     }
 

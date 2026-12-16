@@ -69,6 +69,7 @@ mod corpus_feature_check;
 mod corpus_instance_names;
 mod corpus_propagation;
 mod corpus_tangents;
+mod crash_reports;
 mod cross_axis;
 mod cross_format;
 mod custom_params;

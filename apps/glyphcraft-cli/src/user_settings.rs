@@ -55,6 +55,9 @@ impl KeptSettings {
         }
         let host = if recovery && !output::dry_run() { Copies::open(folder.place().dir(), own) } else { None };
         let copies = host.map(|host| {
+            // The reports of panics go beside the copies, and an earlier run's are offered by app.crashReportOnNextLaunch.
+            let reports = glyphcraft_engine::crash_reports::folder(folder.place().dir(), own, |name| std::env::var_os(name));
+            session.0.crash_start(reports);
             session.0.recovery_start(Some(Box::new(host)));
             Instant::now()
         });

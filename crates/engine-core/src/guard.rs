@@ -8,14 +8,62 @@
 //! the web app.
 
 use std::any::Any;
+use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Once;
+
+use crate::crash;
+
+/// Where and how the last panic of this thread happened, as the hook of [`install_hook`] saw it.
+struct Seen {
+    location: Option<String>,
+    backtrace: String,
+}
+
+thread_local! {
+    static LAST: RefCell<Option<Seen>> = const { RefCell::new(None) };
+}
+
+/// Makes the process remember, per thread, where a panic happened and its backtrace, so a crash report can say. The
+/// earlier hook still runs. Calling it again does nothing.
+pub fn install_hook() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let seen = Seen {
+                location: info.location().map(|l| format!("{}:{}", l.file(), l.line())),
+                backtrace: std::backtrace::Backtrace::force_capture().to_string(),
+            };
+            LAST.with(|last| {
+                if let Ok(mut last) = last.try_borrow_mut() {
+                    *last = Some(seen);
+                }
+            });
+            previous(info);
+        }));
+    });
+}
 
 /// Runs `f`; a panic becomes `Err(message)`. The caller must leave its state consistent after an
-/// `Err` (restore a snapshot, or rebuild what `f` was working on).
+/// `Err` (restore a snapshot, or rebuild what `f` was working on). The panic is also written as a
+/// local crash report when a folder is set ([`crash::set_folder`]).
 pub fn catch_panic<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    catch_panic_in("", f)
+}
+
+/// [`catch_panic`] that names what was running (a command id) in the crash report.
+pub fn catch_panic_in<T>(context: &str, f: impl FnOnce() -> T) -> Result<T, String> {
     catch_unwind(AssertUnwindSafe(f)).map_err(|payload| {
         let message = panic_message(payload.as_ref());
         log::error!("recovered from a panic: {message}");
+        let seen = LAST.with(|last| last.try_borrow_mut().ok().and_then(|mut last| last.take()));
+        if let Some(dir) = crash::folder() {
+            let (location, backtrace) = seen.map_or((None, None), |s| (s.location, Some(s.backtrace)));
+            if let Err(e) = crash::write(&dir, &crash::Report::new(context, &message, location, backtrace)) {
+                log::warn!("the crash report could not be written to {}: {e}", dir.display());
+            }
+        }
         message
     })
 }
