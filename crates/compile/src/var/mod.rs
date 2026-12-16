@@ -169,18 +169,55 @@ const SETTING_ONLY: &[&str] = &[
     names::FILE_NAME,
 ];
 
-/// `font` with the parameters of the variable font setting at `setting` in place of the font's
-/// own of the same name (`variableFontSetting.wholeFontParameters`).
+/// Properties of a variable font setting that stand in for the font's of the same key: the
+/// names that are not the setting's own (family, style and PostScript names are read from the
+/// setting by [`names::variable_names`]).
+const SETTING_PROPERTIES: &[&str] = &[
+    "copyrights",
+    "trademarks",
+    "manufacturers",
+    "manufacturerURL",
+    "designers",
+    "designerURL",
+    "descriptions",
+    "licenses",
+    "licenseURL",
+    "preferredFamilyNames",
+    "preferredSubfamilyNames",
+    "compatibleFullNames",
+    "sampleTexts",
+    "WWSFamilyName",
+    "WWSSubfamilyName",
+    names::VARIATIONS_POSTSCRIPT_PREFIX,
+];
+
+/// `font` with the parameters and name properties of the variable font setting at `setting` in
+/// place of the font's and the masters' own of the same name
+/// (`variableFontSetting.wholeFontParameters`).
 pub(crate) fn setting_font(font: &Font, setting: Option<usize>) -> std::borrow::Cow<'_, Font> {
     let Some(inst) = setting.and_then(|s| font.instances.get(s)) else { return std::borrow::Cow::Borrowed(font) };
     let passed: Vec<&glyphcraft_model::Param> = inst.params.0.iter().filter(|p| !p.disabled && !SETTING_ONLY.contains(&p.name.as_str())).collect();
-    if passed.is_empty() {
+    let properties: Vec<&glyphcraft_model::Property> = inst.properties.0.iter().filter(|p| SETTING_PROPERTIES.contains(&p.key.as_str())).collect();
+    if passed.is_empty() && properties.is_empty() {
         return std::borrow::Cow::Borrowed(font);
     }
+    let param_named = |p: &glyphcraft_model::Param| passed.iter().any(|q| q.name == p.name);
+    let property_named = |p: &glyphcraft_model::Property| properties.iter().any(|q| q.key == p.key);
     let mut out = font.clone();
     let info = std::sync::Arc::make_mut(&mut out.info);
-    info.params.0.retain(|p| !passed.iter().any(|q| q.name == p.name));
-    info.params.0.extend(passed.into_iter().cloned());
+    info.params.0.retain(|p| !param_named(p));
+    info.params.0.extend(passed.iter().map(|p| (*p).clone()));
+    info.properties.0.retain(|p| !property_named(p));
+    info.properties.0.extend(properties.iter().map(|p| (*p).clone()));
+    // A master's parameter or name stands in for the font's in the master's own build; in the
+    // variable font the setting's wins over it, or the origin master's `panose` would replace the
+    // setting's.
+    if font.masters.iter().any(|m| m.params.0.iter().any(param_named) || m.properties.0.iter().any(property_named)) {
+        for master in std::sync::Arc::make_mut(&mut out.masters).iter_mut() {
+            master.params.0.retain(|p| !param_named(p));
+            master.properties.0.retain(|p| !property_named(p));
+        }
+    }
     std::borrow::Cow::Owned(out)
 }
 

@@ -133,21 +133,6 @@ key = "OS/2.xAvgCharWidth"
 sources = ["designspace_from_glyphs/IntermediateLayer", "designspace_from_glyphs/WghtVar_Anchors"]
 reason = "Follows from the mark widths of a UFO glyphsLib wrote (see hmtx)."
 
-# --- Open corners (M6) -------------------------------------------------------------------------
-
-[[allow]]
-table = "glyf"
-key = "glyf * outline"
-keys = ["glyf * bounds", "glyf * structure"]
-sources = ["/OpenCorners.ufo"]
-reason = "Source reading: the reference compilers erase open corners before compiling (the eraseOpenCorners filter); GlyphCraft does not build that step yet."
-
-[[allow]]
-table = "CFF"
-key = "CFF * outline"
-sources = ["/OpenCorners.ufo"]
-reason = "Source reading: open corners, as for glyf."
-
 # --- Corner components and smart components (M6) -----------------------------------------------
 
 [[allow]]
@@ -252,6 +237,37 @@ keys = ["name 3/1/0x0409/3", "name 3/1/0x0409/13"]
 oracle = "fontc"
 sources = ["/master_custom_params_override.glyphs"]
 reason = "The master's `trademark`, `vendorID` (in the unique id) and `license` parameters in place of the font's, as for the other parameters of this source (see OS/2)."
+
+[[allow]]
+table = "GSUB"
+key = "lookup *"
+keys = ["features"]
+sources = ["/FeaLegacyName.glyphs"]
+reason = "An automatic feature entry is regenerated at export for the glyphs the font has (docs/spec/40-compile.md § 2, Update Features on by default). The automatic `ss02` entry stores `sub a by a.ss01;`, but the font has no `.ss02` glyph, so the generator writes no `ss02` and the entry leaves the export (the `font.features.update` guess on removed entries). glyphsLib compiles the stored code as it is."
+
+[[allow]]
+table = "OS/2"
+key = "OS/2.sxHeight"
+keys = ["OS/2.sCapHeight", "OS/2.yStrikeoutPosition"]
+oracle = "fontc"
+sources = ["glyphs2/DontUseProductionNames.glyphs", "glyphs2/InstancePostscript.glyphs"]
+theirs = "32767"
+reason = "The masters state 9223372036854775808 for capHeight and xHeight, the number the reference app writes for no value. GlyphCraft reads no value and uses the defaults (x-height 500, cap height 700, strikeout position from the x-height) with a warning; fontc reads the number and clamps it to 32767. fontmake refuses both sources."
+
+[[allow]]
+table = "gasp"
+key = "table"
+oracle = "fontc"
+sources = ["/WghtVarGaspUppercase.glyphs"]
+reason = "The GASP Table parameter has a range up to 65536 PPM, past the 16-bit field. GlyphCraft leaves that range out with a warning and writes the others; fontc writes no gasp table. fontmake refuses the source."
+
+[[allow]]
+table = "name"
+key = "name 3/1/0x0409/25"
+oracle = "fontc"
+sources = ["/PreferableNames.glyphs"]
+ours = "Name25"
+reason = "The variations PostScript name prefix keeps only ASCII letters and digits, the characters the OpenType name table allows for name ID 25 (`crates/compile/src/var/names.rs`); fontc writes the source's `Name 25?!` as it is. fontmake refuses the source."
 
 # --- fontmake and fontc disagree; GlyphCraft follows fontc (M2.2) ------------------------------
 # Where the two reference compilers write different values, M2.2 matched fontc. Each entry below
@@ -475,13 +491,6 @@ oracle = "fontmake"
 reason = "A master without a name: glyphsLib names its style `Regular` in the full and PostScript names; fontc leaves the style out (GlyphCraft follows fontc)."
 
 [[allow]]
-table = "name"
-key = "name 3/1/0x0409/18"
-sources = ["/TheBestNames.glyphs", "/TheBestV2NamesInAV3File.glyphs"]
-oracle = "fontmake"
-reason = "The compatible full name: glyphsLib writes it for `.glyphs` sources, fontc only for UFOs (GlyphCraft follows fontc)."
-
-[[allow]]
 table = "vhea"
 key = "vhea.lineGap"
 sources = ["/VheaParams.glyphs"]
@@ -539,7 +548,7 @@ reason = "Follows from the propagated anchors (see GPOS): a composite with an at
 table = "name"
 key = "name 3/1/0x0409/18"
 oracle = "fontc"
-sources = ["/TheBestNames.glyphs", "/TheBestV2NamesInAV3File.glyphs"]
+sources = ["/TheBestNames.glyphs", "/TheBestV2NamesInAV3File.glyphs", "/PreferableNames.glyphs"]
 theirs = "absent"
 reason = "The compatible full name of a `.glyphs` source: fontc writes no name ID 18; GlyphCraft writes it from the compatibleFullNames property or the compatibleFullName parameter, as the handbook says and fontmake does (`docs/plans/M7.md` › M7.8)."
 
@@ -553,22 +562,6 @@ reason = "The compatible full name of a `.glyphs` source: fontc writes no name I
 # Static instances outside the axes: GlyphCraft extrapolates them as the handbook says and fontmake
 # clamps them to the axis range (docs/spec/40-compile.md § 4a). Their entries come with the
 # instances, which M9.4 builds.
-
-[[allow]]
-table = "GDEF"
-key = "outside lookups"
-oracle = "fontmake"
-sources = ["/AlumniSans-wononly.glyphs › ", "/LibreFranklin-bracketlayer.glyphs › ", "/glyph-with-bracket-component.glyphs › ", "/BlankAlternateLayers.glyphs › ", "/bracket-glyph-order.glyphs › ", "/bracket-rules-processed-in-glyph-order.glyphs › ", "/WorkSans-minimal-bracketlayer.glyphs › "]
-theirs = "*BRACKET*"
-reason = "Source reading in a static instance: fontmake's instance keeps a glyph for each alternate (bracket) layer (`*.BRACKET.*`), swapped in where its range covers the instance, so its glyph classes list them. GlyphCraft's instance holds only the glyphs it exports, with the layer in effect at the instance's location (M9.4)."
-
-[[allow]]
-table = "GPOS"
-key = "lookup *"
-oracle = "fontmake"
-sources = ["/AlumniSans-wononly.glyphs › ", "/BracketTestFontKerning.glyphs › ", "/LibreFranklin-bracketlayer.glyphs › ", "/glyph-with-bracket-component.glyphs › ", "/bracket-glyph-order.glyphs › ", "/bracket-rules-processed-in-glyph-order.glyphs › "]
-theirs = "*BRACKET*"
-reason = "Follows from the alternate glyphs fontmake keeps in a static instance (see GDEF): its kerning and mark attachment rules name them as well."
 
 # --- The origin of a variable font (M9, question 3) -----------------------------------------------
 # Without a Variable Font Origin parameter both reference compilers take the master named by the
@@ -626,7 +619,7 @@ reason = "fontc attaches marks to the colour layer glyphs (`A.color0`); fontmake
 table = "GDEF"
 key = "outside lookups"
 oracle = "fontc"
-sources = ["/COLRv0-2layers.glyphs", "/COLRv0-component-anchors.glyphs"]
+sources = ["/COLRv0-2layers.glyphs", "/COLRv0-component-anchors.glyphs", "/COLRv1-manyshapes-per-glyph.glyphs"]
 theirs = "*.color0*"
 reason = "fontc gives the colour layer glyphs (`A.color0`) the glyph class of the glyph they colour; fontmake leaves them unclassed, as GlyphCraft does."
 

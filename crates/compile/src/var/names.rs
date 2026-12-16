@@ -207,6 +207,7 @@ pub fn variable_names(font: &Font, setting: Option<usize>) -> Result<VariableNam
         .filter(|s| !s.is_empty());
 
     let postscript_prefix = param(VARIATIONS_POSTSCRIPT_PREFIX)
+        .or_else(|| property(VARIATIONS_POSTSCRIPT_PREFIX))
         .or_else(|| property_text(&font.info.properties, VARIATIONS_POSTSCRIPT_PREFIX))
         .map(|s| s.chars().filter(char::is_ascii_alphanumeric).take(MAX_POSTSCRIPT_LEN).collect::<String>())
         .filter(|s| !s.is_empty());

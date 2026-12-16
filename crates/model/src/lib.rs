@@ -45,6 +45,7 @@ pub mod shown_metrics;
 pub mod smart;
 pub mod strike;
 pub mod ufo_classes;
+pub mod ufo_instance;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
 pub use extra::{Extra, ExtraEntry, Family};

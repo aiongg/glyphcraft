@@ -259,6 +259,39 @@ fn each_setting_is_a_font_and_disable_masters_narrows_it() {
 }
 
 #[test]
+fn a_setting_parameter_wins_over_the_origin_masters_own() {
+    // WghtVarInstancePanose in the corpus: the font, each master and the setting state a panose,
+    // and the variable font takes the setting's, as fontc writes it.
+    use glyphcraft_model::plist::{Array, Number, Value};
+    let panose = |first: i64| {
+        Param::new(
+            "panose",
+            Value::Array(Array { items: (first..first + 10).map(|n| Value::Number(Number::int(n))).collect(), ..Default::default() }),
+        )
+    };
+    let mut f = with_settings();
+    Arc::make_mut(&mut f.info).params.0.push(panose(1));
+    for (i, m) in Arc::make_mut(&mut f.masters).iter_mut().enumerate() {
+        m.params.0.push(panose(2 + i as i64));
+    }
+    Arc::make_mut(&mut f.instances)[0].params.0.push(panose(4));
+    // PreferableNames: the setting's preferred names stand in for the font's.
+    Arc::make_mut(&mut f.info).properties.set("preferredFamilyNames", "Wrong Pref Family", true);
+    Arc::make_mut(&mut f.instances)[0].properties.set("preferredFamilyNames", "Pref Family", true);
+    let full = build(&f, Some(0));
+    let font = FontRef::new(&full.compiled.bytes).unwrap();
+    assert_eq!(font.os2().unwrap().panose_10(), &[4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    let typographic: Vec<String> = font.localized_strings(skrifa::string::StringId::TYPOGRAPHIC_FAMILY_NAME).map(|s| s.to_string()).collect();
+    assert!(typographic.iter().all(|s| s == "Pref Family") && !typographic.is_empty(), "{typographic:?}");
+    let reduced = build(&f, Some(1));
+    assert_eq!(
+        FontRef::new(&reduced.compiled.bytes).unwrap().os2().unwrap().panose_10(),
+        &[2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+        "without the setting's parameter the origin master's stays"
+    );
+}
+
+#[test]
 fn a_virtual_master_extends_an_axis_for_intermediate_layers() {
     let mut f = two_masters();
     Arc::make_mut(&mut f.axes).push(Axis { name: "Cap".into(), tag: "CPHT".into(), ..Axis::default() });

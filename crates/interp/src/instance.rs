@@ -921,6 +921,13 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
         return;
     }
     let info = Arc::make_mut(&mut out.info);
+    use glyphcraft_model::ufo_instance::PANOSE;
+    let panose = glyphcraft_model::ufo_instance::shared_panose(font, font.info.params.get(PANOSE).is_some());
+    info.params.remove(PANOSE);
+    master.params.remove(PANOSE);
+    if let Some(digits) = panose {
+        master.params.set(PANOSE, digits);
+    }
     glyphcraft_model::strip_instance_info(&mut info.properties, &mut info.params, false);
     glyphcraft_model::strip_instance_info(&mut master.properties, &mut master.params, false);
 }
