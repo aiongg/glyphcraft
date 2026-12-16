@@ -110,8 +110,9 @@ mod tests {
     #[test]
     fn cubics_become_splines_within_the_tolerance_and_lines_stay() {
         let mut nodes = cubic_circle().nodes;
-        // A straight edge between two curves stays a line.
-        nodes.insert(3, on(50.0, 100.0, NodeKind::Line));
+        // A straight edge between two curves stays a line: (0, 100) to (-30, 100), before the
+        // second quarter.
+        nodes.insert(4, on(-30.0, 100.0, NodeKind::Line));
         let input = Contour::new(true, nodes);
         let out = make_quadratic(vec![input.clone()], QUADRATIC_TOLERANCE, 0.0).unwrap();
         let [c] = out.as_slice() else { panic!("one contour expected, got {out:?}") };
