@@ -38,7 +38,14 @@ pub fn format_number(n: f64) -> String {
     }
     let scale = 10f64.powi(DECIMALS);
     let rounded = (n * scale).round() / scale;
-    let rounded = if rounded == 0.0 { 0.0 } else { rounded };
+    // Past about 1e306 the scaled value overflows; such a number has no decimals to round anyway.
+    let rounded = if !rounded.is_finite() {
+        n
+    } else if rounded == 0.0 {
+        0.0
+    } else {
+        rounded
+    };
     let text = format!("{rounded:.2}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
@@ -187,8 +194,10 @@ mod tests {
         assert!(parse_number("2+").is_err());
         assert!(parse_number("(1+2").is_err());
         assert!(parse_number("H").is_err());
-        let deep = format!("{}1{}", "(".repeat(200), ")".repeat(200));
+        let deep = format!("{}1{}", "(".repeat(40), ")".repeat(40));
         assert_eq!(parse_number(&deep), Err(NumberError::TooDeep));
+        let long_deep = format!("{}1{}", "(".repeat(200), ")".repeat(200));
+        assert_eq!(parse_number(&long_deep), Err(NumberError::TooLong));
         let signs = format!("{}1", "-".repeat(200));
         assert_eq!(parse_number(&signs), Err(NumberError::TooDeep));
         assert_eq!(parse_number(&"1+".repeat(200)), Err(NumberError::TooLong));
@@ -202,6 +211,7 @@ mod tests {
         assert_eq!(format_number(-0.001), "0");
         assert_eq!(format_number(1.005 * 1000.0), "1005");
         assert_eq!(format_number(f64::NAN), "");
+        assert!(!format_number(f64::MAX).contains("inf"));
     }
 
     #[test]
