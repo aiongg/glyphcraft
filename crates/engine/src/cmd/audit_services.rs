@@ -82,6 +82,7 @@ impl AuditServices for EngineServices {
                 .collect(),
             aligned: found.aligned,
             width: found.width,
+            unattached: found.unattached,
         })
     }
 

@@ -763,7 +763,10 @@ ref = "Reusing Shapes › Components › Anchors"
 status = "handbook"
 notes = "Documented, not yet observed."
 guesses = [
-  "A component whose underscore anchors find no plain anchor among the components before it is set after them as another base, as if typed; a mark added to a base without the matching anchor in the reference app settles it.",
+  "An aligned mark (a component whose glyph has an underscore anchor) that finds no plain anchor among the components before it stays where it is, adds nothing to the width and is reported by the alignment audit; a mark that comes first on the layer is its base; a mark added to a base without the matching anchor in the reference app settles it.",
+]
+observe = [
+  "Make a composite of a base glyph with no top anchor and acutecomb (with _top) with automatic alignment on: note where the acute goes and whether the composite's width grows by the acute's width.",
 ]
 
 [[behavior]]

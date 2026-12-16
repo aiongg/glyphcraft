@@ -140,6 +140,9 @@ pub struct LayerAlignment {
     /// The width the aligned components give the layer; `None` when it is not derived (none is
     /// aligned, the layer has paths, or a component's glyph is missing).
     pub width: Option<f64>,
+    /// Aligned marks that found no anchor to attach to among the components before them, in shape
+    /// order. They stay where they are and add nothing to the width.
+    pub unattached: Vec<usize>,
 }
 
 /// Where automatic alignment puts what is on `layer`, without changing it. Components whose
@@ -165,6 +168,7 @@ pub fn layer_alignment(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut An
     if !out.aligned.is_empty() && plan.parts.iter().all(|p| p.source.is_some()) {
         out.width = plan.width;
     }
+    out.unattached = plan.parts.iter().filter(|p| p.unattached && p.mode.is_some()).map(|p| p.shape).collect();
     Ok(out)
 }
 
@@ -264,6 +268,8 @@ pub(crate) struct Planned {
     pub(crate) transform: Transform,
     /// Placed as a base (not attached through an anchor).
     pub(crate) base: bool,
+    /// A mark that found no anchor to attach to: left where it is, not a base.
+    pub(crate) unattached: bool,
     /// Where the anchor pair of an attached component puts it, aligned or not.
     attached: Option<Point>,
     /// The base glyph and the id of its layer that was read; `None` when the glyph is missing.
@@ -354,6 +360,10 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
 
         let attach = find_target(&local, c.info.anchor.as_deref(), &clusters);
         let attached = attach.map(|(_, own, target)| Point::new(target.x - own.x, target.y - own.y));
+        let joined = clusters.last().and_then(|prev| prev.get("#exit")).copied().zip(local.iter().find(|(n, _)| n == "#entry").map(|(_, p)| *p));
+        // A mark after a base that offers none of its anchors is left where it is rather than set
+        // after the base as another letter (`components.underscoreAnchorSnapsToPlainAnchor`).
+        let unattached = attach.is_none() && joined.is_none() && !clusters.is_empty() && is_mark(&local);
         let (tx, ty, cluster_at, is_base) = match attach {
             Some((cluster, own, target)) => {
                 let (x, y) = match mode {
@@ -361,11 +371,10 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
                     Some(AlignMode::Horizontal) => (target.x - own.x, stored_y),
                     None => (stored_x, stored_y),
                 };
-                (x, y, cluster, false)
+                (x, y, Some(cluster), false)
             }
+            None if unattached => (stored_x, stored_y, None, false),
             None => {
-                let joined =
-                    clusters.last().and_then(|prev| prev.get("#exit")).copied().zip(local.iter().find(|(n, _)| n == "#entry").map(|(_, p)| *p));
                 let x = match (mode, joined) {
                     (None, _) => stored_x,
                     (Some(_), Some((exit, entry))) => exit.x - entry.x,
@@ -379,14 +388,14 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
                 let box_start = x + (a * width).min(0.0);
                 pen = box_start + width * a.hypot(b);
                 clusters.push(Cluster::new());
-                (x, y, clusters.len().saturating_sub(1), true)
+                (x, y, Some(clusters.len().saturating_sub(1)), true)
             }
         };
         let (tx, ty) = (keep_if_same(tx, stored_x), keep_if_same(ty, stored_y));
         if !(in_range(tx) && in_range(ty) && in_range(pen)) {
             return Err(bad());
         }
-        if let Some(cluster) = clusters.get_mut(cluster_at) {
+        if let Some(cluster) = cluster_at.and_then(|i| clusters.get_mut(i)) {
             for (name, p) in local.into_iter().filter(|(n, _)| !n.starts_with('_')) {
                 if cluster.insert(name, Point::new(p.x + tx, p.y + ty)).is_none() {
                     targets += 1;
@@ -398,7 +407,7 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
         }
         let transform = if mode.is_some() { with_translation(&c.transform, tx, ty) } else { c.transform };
         let source = base_glyph.zip(base_layer).map(|(g, l)| (g.name.clone(), l.id.clone()));
-        parts.push(Planned { shape, mode, transform, base: is_base, attached, source });
+        parts.push(Planned { shape, mode, transform, base: is_base, unattached, attached, source });
     }
     let width = if derives_width {
         let w = keep_if_same(pen + right, layer.width);
@@ -436,6 +445,11 @@ fn find_target(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluste
         let wanted = name.strip_prefix('_').filter(|w| !w.is_empty())?;
         current.get(wanted).map(|t| (current_at, *p, *t))
     })
+}
+
+/// Whether a component's anchors make it a mark: it has an underscore anchor to attach with.
+fn is_mark(local: &[(String, Point)]) -> bool {
+    local.iter().any(|(n, _)| n.len() > 1 && n.starts_with('_'))
 }
 
 /// The cluster index a numbered ligature anchor names: `top_2` with plain name `top` → 1.

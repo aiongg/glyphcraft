@@ -232,7 +232,9 @@ Shape order is the order components were added; it is the only ordering the rule
 - **AP-1** A component whose glyph has an anchor named `_X` is placed so that this anchor coincides
   with the anchor named `X` of the base component: `_top` → `top`, `_bottom` → `bottom`, and so on
   for any name X. The result equals what mark-to-base positioning would give.
-  (`components.underscoreAnchorSnapsToPlainAnchor`)
+  (`components.underscoreAnchorSnapsToPlainAnchor`) GlyphCraft leaves a mark that finds no such
+  anchor where it is, adds nothing for it to the width and reports it in the alignment audit
+  (`unattached-mark`); this is a guess.
 - **AP-2** The base component comes first; mark components follow it.
   (`components.autoAlignBaseThenMarks`)
 - **AP-3** Marks stack in the order added: a later mark attaches to the mark placed before it. For

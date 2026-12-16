@@ -73,8 +73,8 @@ fn at_component(code: &'static str, message: String, shape: usize) -> Hit {
     Hit::new(code, message).shapes(vec![shape]).place(Location { components: vec![shape], ..Location::default() })
 }
 
-/// A component attached through its anchors that is not where they put it, or a layer whose
-/// width differs from the one its aligned components give it, by more than `tolerance`. Where
+/// A component attached through its anchors that is not where they put it, an aligned mark with
+/// no anchor to attach to, or a layer whose width differs from the one its aligned components give it, by more than `tolerance`. Where
 /// automatic alignment is off for the font, or by a path on the layer, nothing is reported.
 pub(crate) fn misaligned(ctx: &GlyphCtx<'_>, params: &Params<'_>, sink: &mut Sink) {
     let tolerance = params.get(&ALIGNMENT_TOLERANCE);
@@ -112,6 +112,15 @@ pub(crate) fn misaligned(ctx: &GlyphCtx<'_>, params: &Params<'_>, sink: &mut Sin
             let hit = Hit::new("misplaced", message).data("dx", dx).data("dy", dy).at(a.stored).place(place(vec![a.shape]));
             // Aligning the component in full would also give up its vertical position.
             sink.push(if a.horizontal { hit.without_fix() } else { hit });
+        }
+        for &i in &found.unattached {
+            let Some(Shape::Component(c)) = layer.shapes.get(i) else { continue };
+            let message = format!(
+                "Shape {} ({}) is a mark, but no component before it has an anchor it attaches to, so it is left where it is.",
+                Nth(i),
+                c.glyph
+            );
+            sink.push(Hit::new("unattached-mark", message).place(place(vec![i])).without_fix());
         }
         if let Some(width) = found.width
             && (layer.width - width).abs() > tolerance
