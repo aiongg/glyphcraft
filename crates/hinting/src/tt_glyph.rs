@@ -40,8 +40,8 @@ use glyphcraft_ttasm::{FunctionTable, MAX_GLYPH_PROGRAM_BYTES, MAX_PROGRAM_TEXT,
 
 use crate::replay::describe;
 use crate::tt_font::{
-    FN_AUTO_STEM, FN_AUTO_STEM_GROUP, FN_POINT_DELTA, FN_POINT_ROUND, FN_STEM, FN_TRIPLE, FN_ZONE_DISTANCE, FN_ZONE_SNAP, S_GDI, STEM_NO_ROUNDING,
-    STEM_ROUND, stem_mode,
+    FN_AUTO_STEM, FN_AUTO_STEM_GROUP, FN_POINT_DELTA, FN_POINT_ROUND, FN_ROUND, FN_STEM, FN_TRIPLE, FN_ZONE_DISTANCE, FN_ZONE_SNAP, S_GDI,
+    STEM_NO_ROUNDING, STEM_ROUND, stem_mode,
 };
 use crate::{
     CvtLayout, DeltaDir, Direction, HintSettings, HintingError, MAX_DELTA_PPM, MAX_LAYER_HINTS, PointMap, Rounding, StemRef, TouchedState,
@@ -106,6 +106,10 @@ pub struct GlyphContext<'a> {
     /// With `auto_stems`: the glyph's zone group ([`crate::Styles`]), whose x-height scales its
     /// stems.
     pub auto_group: usize,
+    /// With `auto_stems`: the hint set range of the TTFAutohint options (smallest and largest
+    /// size, in pixels per em). The origin of a stem that lies in no zone is placed by the
+    /// size the range ends at when the font is shown outside the range ([`crate::TtAutohintOptions`]).
+    pub hinting_range: Option<(u16, u16)>,
 }
 
 /// A compiled glyph program.
@@ -328,7 +332,10 @@ impl Compiler<'_, '_> {
                 if t.origin.is_some_and(|o| !self.touched.is_touched(&o, d)) {
                     match self.zone_at(origin, d) {
                         Some(z) => self.moved(origin, d, |c| c.zone_call(origin, z, FN_ZONE_SNAP)),
-                        None => self.moved(origin, d, |c| c.point_round(origin, STEM_ROUND)),
+                        None => self.moved(origin, d, |c| match c.cx.hinting_range.filter(|_| auto) {
+                            Some((lo, hi)) => c.range_round(origin, lo, hi),
+                            None => c.point_round(origin, STEM_ROUND),
+                        }),
                     }
                 }
                 let (w, f) = stem.and_then(|k| self.cx.layout.stem(k)).map_or((-1, -1), |(w, f)| (i32::from(w), i32::from(f)));
@@ -466,6 +473,18 @@ impl Compiler<'_, '_> {
 
     fn point_round(&mut self, p: Pt, mode: u8) {
         self.line(format_args!("PUSH {} {mode} {FN_POINT_ROUND}\nCALL[ ]", p.index));
+    }
+
+    /// Rounds `p` as `point_round` does at sizes from `lo` to `hi` PPM. At other sizes the rounding
+    /// is done at the nearest of the two, on the point's position scaled to it, and the result
+    /// scaled back: a hint set of the range's end, stretched to the size.
+    fn range_round(&mut self, p: Pt, lo: u16, hi: u16) {
+        let clamp = format!("MPPEM[ ]\nPUSH {lo}\nMAX[ ]\nPUSH {hi}\nMIN[ ]\nPUSH 4096\nMUL[ ]");
+        let size = "MPPEM[ ]\nPUSH 4096\nMUL[ ]";
+        let index = p.index;
+        self.line(format_args!(
+            "MPPEM[ ]\nPUSH {lo}\nGTEQ[ ]\nMPPEM[ ]\nPUSH {hi}\nLTEQ[ ]\nAND[ ]\nIF[ ]\nPUSH {index} {STEM_ROUND} {FN_POINT_ROUND}\nCALL[ ]\nELSE[ ]\nPUSH {index} {index}\nGC[1]\n{clamp}\nMUL[ ]\n{size}\nDIV[ ]\nPUSH {FN_ROUND}\nCALL[ ]\n{size}\nMUL[ ]\n{clamp}\nDIV[ ]\nSCFS[ ]\nEIF[ ]"
+        ));
     }
 
     fn round_after(&mut self, p: Pt, rounding: Rounding) {

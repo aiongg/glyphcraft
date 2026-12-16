@@ -87,6 +87,8 @@ impl StemWidthMode {
 /// The TTFAutohint options, with ttfautohint 1.8's defaults where the handbook gives none.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TtAutohintOptions {
+    /// The hint set range, in pixels per em: at sizes outside it the origin of a stem that lies in
+    /// no zone is placed as at the nearest end of the range, stretched to the size.
     pub hinting_range_min: u16,
     pub hinting_range_max: u16,
     /// 0: no limit.
