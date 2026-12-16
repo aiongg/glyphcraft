@@ -47,6 +47,7 @@ pub mod ps;
 pub mod remap;
 pub mod replay;
 pub mod settings;
+pub mod stem_choice;
 pub mod tt;
 pub mod tt_auto;
 pub mod tt_font;
