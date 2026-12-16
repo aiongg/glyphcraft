@@ -40,7 +40,7 @@ const MAX_REUSE_LEN: usize = 32;
 
 /// What a paint's offset field points at.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Kind {
+pub(crate) enum Kind {
     Paint,
     ColorLine,
     VarColorLine,
@@ -81,22 +81,22 @@ fn u24(d: Data<'_>, at: usize) -> Result<usize> {
 }
 
 /// The parts of a COLR table this module reads.
-struct Colr<'a> {
-    d: Data<'a>,
-    version: u16,
+pub(crate) struct Colr<'a> {
+    pub d: Data<'a>,
+    pub version: u16,
     /// Version 0 records: base glyph → (layer glyph, palette index) list.
-    v0: BTreeMap<u16, Vec<(u16, u16)>>,
+    pub v0: BTreeMap<u16, Vec<(u16, u16)>>,
     /// Version 1 base glyphs and the positions of their paints, in record order.
-    v1: Vec<(u16, usize)>,
+    pub v1: Vec<(u16, usize)>,
     /// Positions of the layer list's paints.
     layers: Vec<usize>,
     clip_list: Option<usize>,
-    var_index_map: Option<usize>,
-    store: Option<usize>,
+    pub var_index_map: Option<usize>,
+    pub store: Option<usize>,
 }
 
 impl<'a> Colr<'a> {
-    fn read(bytes: &'a [u8]) -> Result<Self> {
+    pub fn read(bytes: &'a [u8]) -> Result<Self> {
         let d = Data::new(*b"COLR", bytes);
         let version = d.u16(0)?;
         let base_count = usize::from(d.u16(2)?);
@@ -145,7 +145,7 @@ impl<'a> Colr<'a> {
     }
 
     /// The paints a paint at `at` points at.
-    fn children(&self, at: usize, out: &mut Vec<usize>) -> Result<()> {
+    pub fn children(&self, at: usize, out: &mut Vec<usize>) -> Result<()> {
         let format = self.d.u8(at)?;
         if format == 1 {
             let (n, first) = (usize::from(self.d.u8(at + 1)?), self.d.u32_usize(at + 2)?);
@@ -164,7 +164,7 @@ impl<'a> Colr<'a> {
     }
 
     /// The glyph a `PaintGlyph` or `PaintColrGlyph` at `at` draws.
-    fn paint_glyph(&self, at: usize) -> Result<Option<u16>> {
+    pub fn paint_glyph(&self, at: usize) -> Result<Option<u16>> {
         match self.d.u8(at)? {
             10 => Ok(Some(self.d.u16(at + 4)?)),
             11 => Ok(Some(self.d.u16(at + 1)?)),
@@ -205,21 +205,23 @@ pub(crate) fn close_glyphs(font: &SfntFont, glyphs: &mut BTreeSet<u32>, n: usize
 
 /// A paint in expanded form.
 #[derive(Clone, Debug)]
-enum Node {
+pub(crate) enum Node {
     /// A `PaintColrLayers`, its layers inlined.
     Layers(Vec<Node>),
     /// Any other paint: its bytes with the offset fields zeroed, and what they point at.
     Paint { bytes: Vec<u8>, paints: Vec<(usize, Node)>, blobs: Vec<(usize, Kind, Vec<u8>)> },
 }
 
-struct Expand<'a, 'p> {
-    colr: &'a Colr<'a>,
-    plan: &'p Plan,
-    left: usize,
+/// Expands paint graphs into trees, renumbering their glyph references with `glyph`.
+pub(crate) struct Expand<'a, 'g> {
+    pub colr: &'a Colr<'a>,
+    pub glyph: &'g dyn Fn(u16) -> Result<u16>,
+    /// Paints left to expand under [`MAX_COLR_PAINTS`].
+    pub left: usize,
 }
 
 impl Expand<'_, '_> {
-    fn node(&mut self, at: usize, depth: usize) -> Result<Node> {
+    pub fn node(&mut self, at: usize, depth: usize) -> Result<Node> {
         if depth > MAX_PAINT_DEPTH {
             return Err(TablesError::invalid(format!("the 'COLR' table nests paints deeper than {MAX_PAINT_DEPTH}")));
         }
@@ -275,7 +277,7 @@ impl Expand<'_, '_> {
         };
         if let Some(g_at) = glyph_at {
             let old = Data::new(*b"COLR", &bytes).u16(g_at)?;
-            let new = new_glyph(self.plan, old)?;
+            let new = (self.glyph)(old)?;
             bytes.get_mut(g_at..g_at + 2).ok_or_else(|| d.bad("has a short paint"))?.copy_from_slice(&new.to_be_bytes());
         }
         Ok(Node::Paint { bytes, paints, blobs })
@@ -289,7 +291,7 @@ fn new_glyph(plan: &Plan, old: u16) -> Result<u16> {
 }
 
 /// Calls `f` on every palette index field of `node`.
-fn palette_fields(node: &mut Node, f: &mut dyn FnMut(&mut [u8])) {
+pub(crate) fn palette_fields(node: &mut Node, f: &mut dyn FnMut(&mut [u8])) {
     match node {
         Node::Layers(list) => list.iter_mut().for_each(|n| palette_fields(n, f)),
         Node::Paint { bytes, paints, blobs } => {
@@ -313,6 +315,42 @@ fn palette_fields(node: &mut Node, f: &mut dyn FnMut(&mut [u8])) {
                 }
             }
             paints.iter_mut().for_each(|(_, n)| palette_fields(n, f));
+        }
+    }
+}
+
+/// Calls `f` on every `varIndexBase` field of `node`: the last four bytes of each variable
+/// paint, of each variable color stop and of a variable affine transform.
+pub(crate) fn var_index_fields(node: &mut Node, f: &mut dyn FnMut(&mut [u8])) {
+    match node {
+        Node::Layers(list) => list.iter_mut().for_each(|n| var_index_fields(n, f)),
+        Node::Paint { bytes, paints, blobs } => {
+            if bytes.first().is_some_and(|format| matches!(format, 3 | 5 | 7 | 9 | 15..=31) && format % 2 == 1) {
+                let len = bytes.len();
+                if let Some(field) = bytes.get_mut(len.saturating_sub(4)..) {
+                    f(field);
+                }
+            }
+            for (_, kind, blob) in blobs.iter_mut() {
+                match kind {
+                    Kind::VarColorLine => {
+                        let count = Data::new(*b"COLR", blob).u16(1).map(usize::from).unwrap_or(0);
+                        for i in 0..count {
+                            let at = 3 + 10 * i + 6;
+                            if let Some(field) = blob.get_mut(at..at + 4) {
+                                f(field);
+                            }
+                        }
+                    }
+                    Kind::VarAffine => {
+                        if let Some(field) = blob.get_mut(24..28) {
+                            f(field);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            paints.iter_mut().for_each(|(_, n)| var_index_fields(n, f));
         }
     }
 }
@@ -521,7 +559,8 @@ pub(crate) fn subset_colr(plan: &Plan, bytes: &[u8], prune_palettes: bool) -> Re
             v0.insert(new_glyph(plan, *g)?, list);
         }
     }
-    let mut expand = Expand { colr: &colr, plan, left: MAX_COLR_PAINTS };
+    let glyph = |g: u16| new_glyph(plan, g);
+    let mut expand = Expand { colr: &colr, glyph: &glyph, left: MAX_COLR_PAINTS };
     let mut v1: Vec<(u16, Node)> = Vec::new();
     for (g, at) in &colr.v1 {
         if keep(*g) {
@@ -563,6 +602,50 @@ pub(crate) fn subset_colr(plan: &Plan, bytes: &[u8], prune_palettes: bool) -> Re
         palette = Some(PaletteUse(used.into_iter().collect()));
     }
 
+    let clips = if version == 0 {
+        None
+    } else {
+        let mut clips = BTreeMap::new();
+        let mut budget = MAX_COLR_PAINTS;
+        clip_records(&colr, &mut |start, end, bytes| {
+            for g in plan.colr_glyphs.range(u32::from(start)..=u32::from(end)) {
+                budget = budget.checked_sub(1).ok_or(TablesError::TooLarge { what: "the COLR clip records", limit: MAX_COLR_PAINTS })?;
+                clips.insert(new_glyph(plan, *g as u16)?, bytes.to_vec());
+            }
+            Ok(())
+        })?
+        .then_some(clips)
+    };
+    let var_index_map = match colr.var_index_map {
+        Some(at) if version == 1 => Some(index_map_bytes(colr.d, at)?),
+        _ => None,
+    };
+    let store = match colr.store {
+        Some(at) if version == 1 => {
+            let tail = bytes.get(at..).ok_or_else(|| colr.d.bad("has its variation store past its end"))?;
+            Some(crate::subset::var::store::Store::read(*b"COLR", tail)?.whole()?.write()?)
+        }
+        _ => None,
+    };
+    let table = write_colr(ColrParts { v0, v1, clips, var_index_map, store }, version == 1)?;
+    Ok(Some((table, palette)))
+}
+
+/// The contents of a `COLR` table to write: version 0 records and version 1 paint trees by
+/// output glyph, clip boxes by output glyph, and the bytes of the variation index map and store.
+pub(crate) struct ColrParts {
+    pub v0: BTreeMap<u16, Vec<(u16, u16)>>,
+    pub v1: Vec<(u16, Node)>,
+    pub clips: Option<BTreeMap<u16, Vec<u8>>>,
+    pub var_index_map: Option<Vec<u8>>,
+    pub store: Option<Vec<u8>>,
+}
+
+/// Writes `parts` as a version 1 table when `version1`, else as version 0 (the version 1
+/// parts ignored). Paint trees are rebuilt into one layer list, with layer runs reused.
+pub(crate) fn write_colr(parts: ColrParts, version1: bool) -> Result<Vec<u8>> {
+    let ColrParts { v0, v1, clips, var_index_map, store } = parts;
+    let version: u16 = if version1 { 1 } else { 0 };
     let mut out = Vec::new();
     let header = if version == 0 { 14 } else { 34 };
     let base_at = header;
@@ -589,7 +672,7 @@ pub(crate) fn subset_colr(plan: &Plan, bytes: &[u8], prune_palettes: bool) -> Re
     put_u16(&mut out, to_u16(layer_count, "the COLR layer records")?);
     if version == 0 {
         out.extend(v0_bytes);
-        return Ok(Some((out, palette)));
+        return Ok(out);
     }
 
     let mut b = Builder { paints: Vec::new(), ids: HashMap::new(), layers: Vec::new(), pool: HashMap::new(), work_left: MAX_REUSE_WORK };
@@ -598,18 +681,6 @@ pub(crate) fn subset_colr(plan: &Plan, bytes: &[u8], prune_palettes: bool) -> Re
         roots.push((g, b.build(node)?));
     }
     roots.sort_by_key(|(g, _)| *g);
-    let clips = clip_boxes(&colr, plan)?;
-    let var_index_map = match colr.var_index_map {
-        Some(at) => Some(index_map_bytes(colr.d, at)?),
-        None => None,
-    };
-    let store = match colr.store {
-        Some(at) => {
-            let tail = bytes.get(at..).ok_or_else(|| colr.d.bad("has its variation store past its end"))?;
-            Some(crate::subset::var::store::Store::read(*b"COLR", tail)?.whole()?.write()?)
-        }
-        None => None,
-    };
 
     // Body: v0 records, base glyph list, layer list, clip list, index map, store, then paints.
     let mut body = v0_bytes;
@@ -647,7 +718,7 @@ pub(crate) fn subset_colr(plan: &Plan, bytes: &[u8], prune_palettes: bool) -> Re
     put_u32(&mut out, if var_index_map.is_some() { to_u32(map_at, "the COLR table")? } else { 0 });
     put_u32(&mut out, if store.is_some() { to_u32(store_at, "the COLR table")? } else { 0 });
     out.extend(body);
-    Ok(Some((out, palette)))
+    Ok(out)
 }
 
 /// The paints, in an order where every paint comes before the paints it points at, starting
@@ -701,30 +772,28 @@ fn write_paints(paints: &[Built], base: usize) -> Result<(Vec<u8>, Vec<usize>)> 
     Ok((out, positions))
 }
 
-/// Output glyph → clip box bytes, for the kept glyphs of the clip list.
-fn clip_boxes(colr: &Colr<'_>, plan: &Plan) -> Result<Option<BTreeMap<u16, Vec<u8>>>> {
-    let Some(at) = colr.clip_list else { return Ok(None) };
+/// What [`clip_records`] calls for each record: first glyph, last glyph, clip box bytes.
+pub(crate) type ClipVisitor<'f> = dyn FnMut(u16, u16, &[u8]) -> Result<()> + 'f;
+
+/// Calls `f` with the first glyph, the last glyph and the clip box bytes of each record of the
+/// clip list; `false` when the table has none. A record whose first glyph comes after its last
+/// covers no glyph and is skipped, as in fontTools.
+pub(crate) fn clip_records(colr: &Colr<'_>, f: &mut ClipVisitor<'_>) -> Result<bool> {
+    let Some(at) = colr.clip_list else { return Ok(false) };
     let d = colr.d;
     let count = d.u32_usize(at + 1)?;
     d.slice(at + 5, count.saturating_mul(7))?;
-    let mut out = BTreeMap::new();
-    let mut budget = MAX_COLR_PAINTS;
     for i in 0..count {
         let r = at + 5 + 7 * i;
         let (start, end) = (d.u16(r)?, d.u16(r + 2)?);
-        // A clip whose first glyph comes after its last covers no glyph, as in fontTools.
         if start > end {
             continue;
         }
         let boxed = at + u24(d, r + 4)?;
         let len = if d.u8(boxed)? == 2 { 13 } else { 9 };
-        let bytes = d.slice(boxed, len)?;
-        for g in plan.colr_glyphs.range(u32::from(start)..=u32::from(end)) {
-            budget = budget.checked_sub(1).ok_or(TablesError::TooLarge { what: "the COLR clip records", limit: MAX_COLR_PAINTS })?;
-            out.insert(new_glyph(plan, *g as u16)?, bytes.to_vec());
-        }
+        f(start, end, d.slice(boxed, len)?)?;
     }
-    Ok(Some(out))
+    Ok(true)
 }
 
 /// A clip list for `clips`: one record per run of consecutive glyphs sharing a box.
@@ -769,7 +838,7 @@ fn write_clips(clips: &BTreeMap<u16, Vec<u8>>) -> Result<Vec<u8>> {
 }
 
 /// The bytes of the delta-set index map at `at`.
-fn index_map_bytes(d: Data<'_>, at: usize) -> Result<Vec<u8>> {
+pub(crate) fn index_map_bytes(d: Data<'_>, at: usize) -> Result<Vec<u8>> {
     let format = d.u8(at)?;
     let size = usize::from((d.u8(at + 1)? & 0x30) >> 4) + 1;
     let (count, header) = if format == 0 { (usize::from(d.u16(at + 2)?), 4) } else { (d.u32_usize(at + 2)?, 6) };

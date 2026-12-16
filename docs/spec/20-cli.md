@@ -1490,6 +1490,15 @@ DICTs are kept, and each later glyph's width operand is rewritten for the first 
 and `nominalWidthX`; `merge` then subroutinises the result again. `MATH` and `BASE` are merged too: the
 first font's constants and baselines, every font's glyph data and scripts.
 
+`COLR` and `CPAL` are merged by GlyphCraft's own rule (fontTools leaves them out). Each font's
+palette entries follow the entries of the fonts before it, and its color glyphs' palette indices
+move with them; the result has as many palettes as the font with the most, and a font with fewer
+fills the others with its first palette. Palette types come from the first font that gives them;
+palette labels and entry labels from the first font only, as they name records of its `name`
+table. The color glyphs of every glyph the result takes keep their paints, with glyph indices
+renumbered; version 1 paint graphs are rebuilt into one layer list. A color glyph that draws a
+glyph the result does not take is left out, with a warning.
+
 Refused, because fontTools cannot merge them either: `JSTF` tables (leave them out with
 `--drop-tables JSTF`).
 
@@ -1541,13 +1550,17 @@ are GlyphCraft's own:
 | `GDEF`, `GPOS` | The `GDEF` variation stores are joined. Each font's variation indices in `GPOS` value records and anchors and in `GDEF` carets move to its part of the joined store. |
 | `BASE` | The variation stores are joined as the `GDEF` stores are and each font's variation indices in its coordinates move to its part. |
 | `GSUB`, `GPOS` feature variations | One record for each combination of one record per font (or none); the conditions of the chosen records are joined (equal ones once) and their substitutions moved to the merged feature list. The combinations run in the order of the first font's records, then the second's, and so on, "none" last, so the first one that holds picks each font's first matching record, as each font alone does. Combinations whose axis ranges exclude each other are left out. A feature the merge built from several fonts' features is replaced as a whole: the substituting font's lookups are replaced, the others kept. Conditions that read a variation store are refused. |
+| `COLR` | The variation stores are joined as the `GDEF` stores are and each font's `varIndexBase` values move to its part. When a font has a variation index map, the result has one: the fonts' maps one after another, with one entry for each delta set of a font that has no map, and each font's `varIndexBase` values move past the entries before its part. |
+| `VARC` | Each glyph the result takes keeps its glyph record, its components' glyphs renumbered. The condition lists and axis indices lists are joined, one font's after another, and the multi-item variation stores are joined (equal regions shared); each font's condition, axis indices and variation indices move to its part. A glyph whose components name a glyph the result does not take loses its record, with a warning. |
 | `MVAR`, `STAT`, `cvar` | The first font's, as `OS/2`, `name` and `cvt ` are. A warning names a font whose `MVAR` differs. |
 
 The test of these rules: instancing the merged font at a location gives the same glyphs, advances and
 kerning as merging the inputs instanced at that location. With `--drop-tables fvar` the fonts merge as
 their default outlines, as fontTools merges them. A static result has no `GDEF` variation store and no
 variation-index devices: `GPOS` values, anchors and ligature carets keep their default values (fontTools
-refuses fonts with `GDEF` stores), and so does `BASE`; `GSUB` and `GPOS` feature variations are left out with a warning. Not yet merged: variable `COLR` and `VARC` (left out with a warning).
+refuses fonts with `GDEF` stores), and so does `BASE`. `COLR` keeps its default values: it has no store
+and every `varIndexBase` is 0xFFFFFFFF. `GSUB` and `GPOS` feature variations and `VARC` are left out with a
+warning.
 
 Engine command: `font.merge`.
 

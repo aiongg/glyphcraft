@@ -24,6 +24,8 @@
 mod base;
 pub(crate) mod cff2;
 mod colr;
+#[cfg(test)]
+pub(crate) use colr::varied_values;
 pub mod full;
 mod glyf;
 pub mod iup;

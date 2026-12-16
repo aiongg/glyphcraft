@@ -32,6 +32,13 @@ impl Plan {
         self.maps.get(font).and_then(|m| m.get(usize::from(gid))).copied().flatten()
     }
 
+    /// The new id of glyph `gid` of font `font` when the result's glyph there is this one, not
+    /// another font's glyph it was shared with (`--duplicates first`, `last` or `error`).
+    pub fn own_id(&self, font: usize, gid: u16) -> Option<u16> {
+        let new = self.new_id(font, gid)?;
+        self.slots.get(usize::from(new)).filter(|s| s.font == font && s.gid == gid).map(|_| new)
+    }
+
     /// Every glyph of `font` is in the result, each in its own place.
     pub fn takes_all_of(&self, font: usize) -> bool {
         let Some(map) = self.maps.get(font) else { return false };

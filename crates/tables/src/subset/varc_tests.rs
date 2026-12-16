@@ -15,22 +15,22 @@ use super::super::{SubsetOptions, SubsetResult, subset};
 use crate::reorder::glyph_names;
 use crate::sfnt::{SfntFont, read};
 
-const NO: u32 = 0xFFFF_FFFF;
+pub(crate) const NO: u32 = 0xFFFF_FFFF;
 
-fn var32(v: u32) -> Vec<u8> {
+pub(crate) fn var32(v: u32) -> Vec<u8> {
     let mut out = Vec::new();
     super::put_u32var(&mut out, v);
     out
 }
 
 /// One run of 16-bit values.
-fn packed(values: &[i16]) -> Vec<u8> {
+pub(crate) fn packed(values: &[i16]) -> Vec<u8> {
     let mut out = vec![0x40 | (values.len() as u8 - 1)];
     values.iter().for_each(|v| out.extend(v.to_be_bytes()));
     out
 }
 
-fn index2(items: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn index2(items: &[Vec<u8>]) -> Vec<u8> {
     let mut out = (items.len() as u32).to_be_bytes().to_vec();
     if items.is_empty() {
         return out;
@@ -52,7 +52,7 @@ fn u24(v: usize) -> [u8; 3] {
 }
 
 /// A component with translate x and y when `transform` is given.
-fn component(
+pub(crate) fn component(
     gid: u16,
     cond: Option<u32>,
     axes: Option<(u32, &[i16])>,
@@ -89,7 +89,7 @@ fn component(
     out
 }
 
-fn axis_condition(axis: u16, min: i16, max: i16) -> Vec<u8> {
+pub(crate) fn axis_condition(axis: u16, min: i16, max: i16) -> Vec<u8> {
     [1u16, axis, min as u16, max as u16].iter().flat_map(|v| v.to_be_bytes()).collect()
 }
 
@@ -109,7 +109,7 @@ fn conditions() -> Vec<u8> {
     condition_list(&[c0, and])
 }
 
-fn condition_list(conditions: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn condition_list(conditions: &[Vec<u8>]) -> Vec<u8> {
     let mut out = (conditions.len() as u32).to_be_bytes().to_vec();
     let mut at = 4 + 4 * conditions.len();
     for c in conditions {
@@ -165,7 +165,13 @@ fn store() -> Vec<u8> {
 }
 
 /// A VARC table from its parts; `None` parts get a null offset.
-fn table(coverage: &[u16], store: Option<Vec<u8>>, conditions: Option<Vec<u8>>, axis_indices: Option<Vec<u8>>, glyphs: Vec<u8>) -> Vec<u8> {
+pub(crate) fn table(
+    coverage: &[u16],
+    store: Option<Vec<u8>>,
+    conditions: Option<Vec<u8>>,
+    axis_indices: Option<Vec<u8>>,
+    glyphs: Vec<u8>,
+) -> Vec<u8> {
     let mut cov = vec![0, 1];
     cov.extend((coverage.len() as u16).to_be_bytes());
     coverage.iter().for_each(|g| cov.extend(g.to_be_bytes()));
@@ -216,7 +222,7 @@ fn font() -> SfntFont {
     font
 }
 
-fn gid(font: &SfntFont, name: &str) -> u16 {
+pub(crate) fn gid(font: &SfntFont, name: &str) -> u16 {
     glyph_names(font).unwrap().iter().position(|n| n == name).unwrap() as u16
 }
 
@@ -229,31 +235,39 @@ fn text(t: &str) -> SubsetOptions {
 }
 
 #[derive(Debug, PartialEq)]
-struct Comp {
+pub(crate) struct Comp {
+    pub gid: u32,
+    pub condition: Option<u32>,
+    pub axes: Option<u32>,
+    pub values: Vec<i32>,
+    pub axis_var: u32,
+    pub transform_var: u32,
+    pub translate: (f32, f32),
+}
+
+pub(crate) fn comp(
     gid: u32,
     condition: Option<u32>,
     axes: Option<u32>,
-    values: Vec<i32>,
+    values: &[i32],
     axis_var: u32,
     transform_var: u32,
     translate: (f32, f32),
-}
-
-fn comp(gid: u32, condition: Option<u32>, axes: Option<u32>, values: &[i32], axis_var: u32, transform_var: u32, translate: (f32, f32)) -> Comp {
+) -> Comp {
     Comp { gid, condition, axes, values: values.to_vec(), axis_var, transform_var, translate }
 }
 
 /// The VARC table of `font` as read-fonts reads it.
 #[derive(Debug, PartialEq)]
-struct Described {
-    coverage: Vec<u16>,
-    records: Vec<Vec<Comp>>,
-    axis_indices: Vec<Vec<i32>>,
-    conditions: Vec<String>,
+pub(crate) struct Described {
+    pub coverage: Vec<u16>,
+    pub records: Vec<Vec<Comp>>,
+    pub axis_indices: Vec<Vec<i32>>,
+    pub conditions: Vec<String>,
     /// Region indices and delta sets of each delta set list.
-    store: Vec<(Vec<u16>, Vec<Vec<i32>>)>,
+    pub store: Vec<(Vec<u16>, Vec<Vec<i32>>)>,
     /// The axes of each region.
-    regions: Vec<Vec<u16>>,
+    pub regions: Vec<Vec<u16>>,
 }
 
 fn describe_condition(c: &Condition<'_>) -> String {
@@ -269,7 +283,7 @@ fn describe_condition(c: &Condition<'_>) -> String {
     }
 }
 
-fn describe(font: &SfntFont) -> Option<Described> {
+pub(crate) fn describe(font: &SfntFont) -> Option<Described> {
     let varc = Varc::read(FontData::new(font.get(*b"VARC")?)).unwrap();
     let coverage: Vec<u16> = varc.coverage().unwrap().iter().map(|g| g.to_u16()).collect();
     let records = (0..coverage.len())
