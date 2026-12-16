@@ -282,7 +282,7 @@ fn describe(s: &mut Session, v: &Value) -> Result<Value> {
     let selection_set = Selection::from_value(v).map_err(|e| p.bad(e))?;
     let data = s.glyph_data().ok();
     let font = s.font()?;
-    let frame_marks = Scene::from_font_side(font, data.as_deref(), &t.glyph, Some(&layer_id), t.side)
+    let frame_marks = Scene::from_font_side(font, data.as_deref(), &t.glyph, Some(layer_id.as_str()), t.side)
         .map(|scene| frame(&scene, &selection_set, &frame_options))
         .unwrap_or_default();
     let r = t.resolve(font)?;
