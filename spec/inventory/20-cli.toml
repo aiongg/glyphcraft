@@ -1981,9 +1981,9 @@ guesses = [
 
 [[cli]]
 id = "features"
-usage = "glyphcraft-cli features list|compile|decompile|lint|convert|normalize INPUT [args]"
+usage = "glyphcraft-cli features list|compile|decompile|lint|convert|normalize|freeze INPUT [args]"
 options = [
-  "ACTION: list (default) | compile | decompile | lint | convert | normalize",
+  "ACTION: list (default) | compile | decompile | lint | convert | normalize | freeze",
   "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
 ]
 command = ""
@@ -1992,7 +1992,7 @@ equivalents = [
 ]
 area = "features"
 milestone = "M12"
-summary = "Group of actions on OpenType layout: list scripts, languages and features; compile feature code into a font; turn a font's layout tables back into feature code; check feature code without building; convert other layout source syntaxes; and print layout rules in a normalised form for comparison. Without an action it lists."
+summary = "Group of actions on OpenType layout: list scripts, languages and features; compile feature code into a font; turn a font's layout tables back into feature code; check feature code without building; convert other layout source syntaxes; print layout rules in a normalised form for comparison; and freeze features into the character map. Without an action it lists."
 ref = "fontTools feaLib __main__, mtiLib, voltLib; AFDKO addfeatures, spot (GSUB/GPOS views), ttxn; fontc otl-normalizer"
 status = "docs"
 
