@@ -5273,7 +5273,7 @@ summary = "Replaces the font's list of cross-axis mappings; the compiler writes 
 ref = "Fontra reference › Font menu › Cross-axis mapping; Editor › Panels › Designspace (View options)"
 status = "docs"
 origin = "fontra"
-notes = "Documented in the secondary reference's manual, not yet observed. Built (M13.48): the mappings are kept in the font's user data under `com.glyphcraft.crossAxisMappings`, so `.glyphs`, UFO and designspace keep them (a designspace keeps them in its `<lib>`; reading and writing the designspace's own `<mappings>` element is not built yet). Locations are design coordinates by axis tag, each side naming at least one of the font's axes; the optional `description` describes the whole list. Not built yet: compiling them into the avar table (waits for the variable-font compiler, M9) and the view option that applies them to the axis sliders."
+notes = "Documented in the secondary reference's manual, not yet observed. Built (M13.48): the mappings are kept in the font's user data under `com.glyphcraft.crossAxisMappings`, so `.glyphs`, UFO and designspace keep them (a designspace 5.1 file also keeps them in its `<mappings>` element). Locations are design coordinates by axis tag, each side naming at least one of the font's axes; the optional `description` describes the whole list. A variable export writes them into a version 2 avar table (H9.var.1: `glyphcraft_compile::var::avar`). Not built yet: the view option that applies them to the axis sliders, and reading them back from a compiled font's avar table."
 guesses = [
   "Locations are design coordinates, as the designspace format stores them, not user coordinates; the secondary reference's fields on a font whose axes have a user-to-design map would settle it.",
 ]

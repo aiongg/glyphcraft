@@ -495,6 +495,7 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
     let font: &Font = &font;
     let designspace = variable_designspace(font, setting)?;
     notes.extend(designspace.warnings().iter().cloned());
+    let cross_axis = avar::cross_axis_mappings(font, &designspace, &mut notes);
     // Layers left out of interpolation are no sources of their glyph; where another glyph draws
     // it at that master, its interpolated drawing stands in.
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
@@ -666,7 +667,16 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             r.map_err(|e| CompileError::Table { table: tag, message: e.to_string() })
         };
         extra.tables.push((Tag::new(b"fvar"), dump("fvar", write_fonts::dump_table(&fvar))?));
-        if let Some(avar) = avar::build_avar(&axes)? {
+        // Cross-axis mappings make the table version 2; when they cannot be written, version 1
+        // still is and the reason joins the warnings.
+        let avar = match avar::build_avar_with(&axes, &cross_axis) {
+            Ok(avar) => avar,
+            Err(e) => {
+                warnings.push(format!("the cross-axis mappings are left out of avar: {e}"));
+                avar::build_avar(&axes)?
+            }
+        };
+        if let Some(avar) = avar {
             extra.tables.push((Tag::new(b"avar"), dump("avar", write_fonts::dump_table(&avar))?));
         }
         if advances.iter().any(|a| !a.deltas.is_empty()) {

@@ -258,7 +258,10 @@ milestone = "M9"
 summary = "Per-axis segment maps from default normalisation to the designer's mapping; every axis always gets the three required maps (-1, 0, 1). The table is left out when every map is an identity and there are no cross-axis mappings. With cross-axis mappings it becomes version 2 with an axis index map and an item variation store; write-fonts selects version 2 automatically when either is present."
 ref = "fontc fontbe/src/avar.rs; write-fonts src/tables/avar.rs"
 status = "docs"
-notes = "Built by `var::avar::build_avar` from the maps `var::avar::segment_map` derives (M9.6); its unit test compares the bytes with fontc 1.0.0's on WghtVar_Avar. Identity is decided on the written F2Dot14 values. Version 2 (cross-axis mappings) is not written: no source format GlyphCraft reads stores it."
+notes = "Built by `var::avar::build_avar` from the maps `var::avar::segment_map` derives (M9.6); its unit test compares the bytes with fontc 1.0.0's on WghtVar_Avar. Identity is decided on the written F2Dot14 values. Version 2: the font's cross-axis mappings (`font.setCrossAxisMappings`, a designspace 5.1 `<mappings>` element) are normalised through the designspace (design coordinates, values beyond an axis range clamped) and `var::avar::build_avar_with` adds the axis index map and item variation store, computed as fontTools' `varLib._add_avar` does; axes without their own map get the identity segment map. Mappings that cannot be built leave version 1 with a warning, and a mapping naming an axis a variable font setting drops is left out with a note. Not yet compared with fontc/fontmake output on a designspace with `<mappings>`."
+guesses = [
+  "Cross-axis mappings that cannot be built (two at one input location) leave the export with a version 1 table and a warning rather than refusing it.",
+]
 
 [[table]]
 tag = "gvar"
