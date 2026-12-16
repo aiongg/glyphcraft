@@ -1140,13 +1140,18 @@ label = "Get Tab Text"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{tab?: id, layout?: bool, master?: id, bidi?: bool}"
+params = "{tab?: id, layout?: bool, master?: id, bidi?: bool, shaped?: bool, features?: [tags], localized?: {script?: tag, language?: tag}}"
 area = "edit-text"
 milestone = "M5"
 summary = "Query returning the tab's string as a glyph name list with placeholders and line breaks marked, the cursor index, the current glyph, the writing direction and the active master."
 ref = "Edit View › Entering Text › Text Tool"
 status = "inferred"
-notes = "An engine command on the text session of the tab `tab` names (`text_session.rs`; plan36 H.et.1): the window runs it on its live tab's text, headless callers name their own tabs (default `1`), and it answers with the text as editView.getText reports it. Items are glyph names, `{placeholder: true}`, `{lineBreak: true}` and `{missing: char}`; the reply also gives the display string, the selection, the items' own layers, the writing direction and the kerning mode, and with `layout` each item's place in a master (Edit View's line width, no preview features). `bidi` (default off) orders each laid-out line by UAX #9 as Text Preview does (`levels` in the reply); `Layout::caret`, `hit` and `step` then work across runs of both directions (M5.32). The window's text mode, group members and features stay in the control channel's ui.inspect key `editText`."
+notes = "An engine command on the text session of the tab `tab` names (`text_session.rs`; plan36 H.et.1): the window runs it on its live tab's text, headless callers name their own tabs (default `1`), and it answers with the text as editView.getText reports it. Items are glyph names, `{placeholder: true}`, `{lineBreak: true}` and `{missing: char}`; the reply also gives the display string, the selection, the items' own layers, the writing direction and the kerning mode, and with `layout` each item's place in a master (Edit View's line width; the preview features only with `shaped`). `bidi` (default off) orders each laid-out line by UAX #9 as Text Preview does (`levels` in the reply); `Layout::caret`, `hit` and `step` then work across runs of both directions (M5.32). With `shaped` (it needs `layout`) the text is laid out as Edit View draws it with the tab's active features: `features` names them and `localized` turns Localized Forms on for a script and language, the master's `GSUB`-only preview font substitutes, a ligature gives its glyph to the first item and leaves the others without a glyph or advance, and an item whose substitution gives several glyphs has the advance of all of them. `layout.shaped.glyphs` lists every drawn glyph with the item it came from and its own origin, and `shaped.error` says why the text was laid out by character. The window's text mode, group members and features stay in the control channel's ui.inspect key `editText`."
+guesses = [
+  "The active features are parameters of the query: the window keeps a tab's features as view state (`editView.toggleFeature`), and a headless tab has none, so the caller names them with `features`.",
+  "Localized Forms without a script or language evaluates `locl` for DFLT and dflt; the window picks the first pair the compiled feature has.",
+]
+
 own = true
 
 [[command]]

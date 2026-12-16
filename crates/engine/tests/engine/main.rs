@@ -215,6 +215,7 @@ mod tables_file;
 mod tables_import;
 mod text_preview;
 mod text_session;
+mod text_shaped;
 mod thickness;
 mod transform;
 mod transform_metrics;
