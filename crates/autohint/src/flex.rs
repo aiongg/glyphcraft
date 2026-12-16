@@ -40,18 +40,23 @@ impl DimHinter<'_> {
         }
         // Marking flex changes no element's end points, so the tables stay valid in the loop.
         let skips: Vec<TinySkip> = (0..self.glyphs.len()).map(|i| self.glyphs.get(i).map(|g| g.tiny_skip(false)).unwrap_or_default()).collect();
+        let mut info = Vec::new();
         for cl in self.masters_elements(None) {
-            if cl.iter().all(|x| skips.get(x.glyph).is_some_and(|skip| self.try_flex(x.glyph, x.pe, skip))) {
+            if cl.iter().all(|x| skips.get(x.glyph).is_some_and(|skip| self.try_flex(x.glyph, x.pe, skip, &mut info))) {
                 self.mark_flex(&cl);
             }
+        }
+        for msg in info {
+            self.st.note(msg);
         }
     }
 
     /// Tests the curve pair starting at element `c` of master `glyph` (`tryFlex`): two curves
     /// whose outer ends line up, at most [`MAX_FLEX`] deep, at least three times as long as deep,
     /// of similar length, bending the same way as the outline around them. `skip` is
-    /// `tiny_skip(false)` of that master's glyph.
-    pub fn try_flex(&self, glyph: usize, c: PeRef, skip: &TinySkip) -> bool {
+    /// `tiny_skip(false)` of that master's glyph. A pair that fails only one of the last four
+    /// tests is reported in `info`, in otfautohint's words.
+    pub fn try_flex(&self, glyph: usize, c: PeRef, skip: &TinySkip, info: &mut Vec<String>) -> bool {
         let dim = self.dim();
         let Some(gl) = self.glyphs.get(glyph) else { return false };
         let Some(ce) = gl.element(c) else { return false };
@@ -108,15 +113,19 @@ impl DimHinter<'_> {
         // flex out.
         let real_n = gl.next_in_subpath(c, false, true, false);
         if real_n != Some(nr) {
+            info.push(format!("Remove short spline at {} {} to add flex.", ce.e.x, ce.e.y));
             return false;
         }
         if n.is_close || n.is_start() {
+            info.push(format!("Move closepath from {} {} to add flex.", ce.e.x, ce.e.y));
             return false;
         }
         if fne(ce.s.a(dim), n.e.a(dim)) {
+            info.push(format!("Curves from {} {} to {} {} near miss for adding flex", ce.s.x, ce.s.y, n.e.x, n.e.y));
             return false;
         }
         if feq(n.s.a(dim), n.cs.a(dim)) && feq(n.cs.a(dim), n.ce.a(dim)) && feq(n.ce.a(dim), n.e.a(dim)) && !self.linear_flex_ok() {
+            info.push(format!("Make curves from {} {} to {} {} non-linear to add flex", ce.s.x, ce.s.y, n.e.x, n.e.y));
             return false;
         }
         true

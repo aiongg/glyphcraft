@@ -296,7 +296,8 @@ bundled, the file says so in its header and the project is listed here with its 
 
   The PostScript autohinter (crates/autohint, M10) is ported from otfautohint in AFDKO 5.0.1
   (https://github.com/adobe-type-tools/afdko), Apache License 2.0, Copyright 2021 Adobe: its
-  glyph representation (glyphData.py), hinter (hinter.py), hint state (hintstate.py), overlap
+  glyph representation (glyphData.py), hinter (hinter.py, with the wording of its near-miss
+  messages), hint state (hintstate.py), overlap
   handling (overlap.py), font dictionaries and override sets (fdTools.py, splitpsdicts.py),
   reports (report.py) and options (autohint.py). otfautohint uses fontTools' bezierTools (MIT
   License) for its curve maths, which crates/autohint/src/bezier.rs ports with it;

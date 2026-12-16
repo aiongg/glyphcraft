@@ -8,8 +8,8 @@
 //! Python compares stem values with `==` and `<` on their ghost-normalised locations
 //! ([`StemValue::ghosted`]), and `max` over `(score, value)` tuples breaks score ties by that
 //! order. [`DimHinter::sv_lt`], [`DimHinter::sv_eq`] and [`DimHinter::py_max`] keep those
-//! semantics, because the chosen stems depend on them. Messages the original logs at info level
-//! (stem near misses, trimming) are not kept: [`crate::GlyphHints::warnings`] holds warnings only.
+//! semantics, because the chosen stems depend on them. The stem and counter near misses the
+//! original logs at info level go to [`crate::GlyphHints::info`], in its words.
 //!
 //! Work is bounded by the segment cap ([`crate::Options::segment_limit`]): at most
 //! `cap × cap` pairs plus one ghost per segment, and pruning compares every pair of them, as the
@@ -20,9 +20,9 @@ use std::collections::HashSet;
 
 use crate::glyph::{Pt, Stem, feq, fne};
 use crate::hinter::{
-    BAND_MARGIN, CLOSE_MERGE, CP_FRAC, DELTA_DIFF_MIN, DimHinter, GAP_DIST_DENOM, GHOST_FACTOR, GHOST_LENGTH, GHOST_SPECIAL, GHOST_VAL, GHOST_WIDTH,
-    MAX_BEND_MERGE, MAX_MERGE, MAX_VALUE, MIN_DIST, MIN_HIGH_SEG_VAL, MIN_VALUE, MUCH_PF, NO_OVERLAP_PENALTY, PRUNE_A, PRUNE_B, PRUNE_C, PRUNE_D,
-    PRUNE_DISTANCE, PRUNE_FACTOR, PRUNE_FACTOR_LT, PRUNE_VALUE, S_FACTOR, SPC_BONUS, STEM_LIMIT, VERY_MUCH_PF,
+    BAND_MARGIN, CLOSE_MERGE, CP_FRAC, DELTA_DIFF_MIN, DELTA_DIFF_REPORT, DimHinter, GAP_DIST_DENOM, GHOST_FACTOR, GHOST_LENGTH, GHOST_SPECIAL,
+    GHOST_VAL, GHOST_WIDTH, MAX_BEND_MERGE, MAX_MERGE, MAX_VALUE, MIN_DIST, MIN_HIGH_SEG_VAL, MIN_VALUE, MUCH_PF, NO_OVERLAP_PENALTY, PRUNE_A,
+    PRUNE_B, PRUNE_C, PRUNE_D, PRUNE_DISTANCE, PRUNE_FACTOR, PRUNE_FACTOR_LT, PRUNE_VALUE, S_FACTOR, SPC_BONUS, STEM_LIMIT, VERY_MUCH_PF,
 };
 use crate::state::{HintSegment, SegId, SegType, StemId, StemValue};
 
@@ -32,6 +32,12 @@ type Scored = ((f64, f64), StemId);
 /// A location pair as an exact dictionary key: `-0.0` and `0.0` are one key, as in Python.
 fn loc_key(l: f64, u: f64) -> (u64, u64) {
     ((l + 0.0).to_bits(), (u + 0.0).to_bits())
+}
+
+/// The dominant width nearest to `w` and its distance from `w`; the smaller width wins a tie,
+/// as Python's `min` over `(distance, width)` tuples does. `None` without dominant widths.
+fn nearest_width(w: f64, dominant: &[f64]) -> Option<(f64, f64)> {
+    dominant.iter().filter(|s| s.is_finite()).map(|&s| ((s - w).abs(), s)).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)))
 }
 
 impl DimHinter<'_> {
@@ -268,11 +274,31 @@ impl DimHinter<'_> {
         (v.clamp(MIN_VALUE, MAX_VALUE), spc)
     }
 
-    /// `stemMiss`: `Some(0)` for a pair too close to be a stem. The original only logs the near
-    /// misses it finds otherwise, at info level.
-    pub fn stem_miss(&self, ls: SegId, us: SegId) -> Option<i32> {
-        let loc_d = (self.seg_loc(us) - self.seg_loc(ls)).abs();
-        if loc_d < MIN_DIST { Some(0) } else { None }
+    /// `stemMiss`: `Some(0)` for a pair too close to be a stem. Otherwise reports a pair whose
+    /// width is within two units of a dominant stem width, but not equal to it.
+    pub fn stem_miss(&mut self, ls: SegId, us: SegId) -> Option<i32> {
+        let (Some(l), Some(u)) = (self.sg(ls), self.sg(us)) else { return None };
+        let loc_d = (u.loc - l.loc).abs();
+        if loc_d < MIN_DIST {
+            return Some(0);
+        }
+        if u.min > l.max || u.max < l.min {
+            return None;
+        }
+        let overlen = u.max.min(l.max) - u.min.max(l.min);
+        let minlen = (u.max - u.min).min(l.max - l.min);
+        let dist = if feq(overlen, minlen) || minlen <= 0.0 { loc_d } else { loc_d * (1.0 + CP_FRAC * (1.0 - overlen / minlen)) };
+        if dist < MIN_DIST / 2.0 {
+            return None;
+        }
+        let (d, near) = nearest_width(loc_d, &self.dominant_stems())?;
+        if d == 0.0 || d > 2.0 {
+            return None;
+        }
+        let kind = if l.is_curve() || u.is_curve() { "curve" } else { "linear" };
+        let msg = format!("{} {kind} stem near miss: {loc_d} instead of {near} at {} to {}.", self.a_desc(), l.loc, u.loc);
+        self.st.note(msg);
+        None
     }
 
     /// `addStemValue`.
@@ -712,9 +738,27 @@ impl DimHinter<'_> {
         self.st.hs.stem_values = kept_stems;
     }
 
-    /// `checkVals`: the original logs stems within 2 units of a dominant width, at info level
-    /// only, so nothing is kept. *Shared* (M10.9).
-    pub fn check_vals(&mut self) {}
+    /// `checkVals`: reports the chosen stems whose width is within two units of a dominant
+    /// width, but not equal to it. *Shared* (M10.9).
+    pub fn check_vals(&mut self) {
+        let dominant = self.dominant_stems();
+        let (mut l_prev, mut u_prev) = (-1e20_f64, -1e20_f64);
+        let values: Vec<(f64, f64, bool)> =
+            self.st.hs.stem_values.iter().filter_map(|&id| self.sv(id)).map(|v| (v.lloc, v.uloc, v.is_ghost)).collect();
+        for (l, u, ghost) in values {
+            let w = (u - l).abs();
+            let Some((min_diff, width)) = nearest_width(w, &dominant) else { continue };
+            if feq(min_diff, 0.0) || min_diff > 2.0 {
+                continue;
+            }
+            if (fne(l, l_prev) || fne(u, u_prev)) && !ghost {
+                let kind = if self.find_line_seg(l, true) && self.find_line_seg(u, false) { "linear" } else { "curve" };
+                let msg = format!("{} {kind} stem near miss: {w} instead of {width} at {l} to {u}", self.a_desc());
+                self.st.note(msg);
+            }
+            (l_prev, u_prev) = (l, u);
+        }
+    }
 
     /// `findLineSeg`: a line segment lies at `loc` in the lower (`is_bottom`) or upper list.
     pub fn find_line_seg(&self, loc: f64, is_bottom: bool) -> bool {
@@ -865,7 +909,10 @@ impl DimHinter<'_> {
             self.st.hs.main_values = hvl.into_iter().take(3).collect();
             return true;
         }
-        // Within DELTA_DIFF_REPORT the original logs a near miss, at info level.
+        if (mindelta - maxdelta).abs() < DELTA_DIFF_REPORT && spacing < DELTA_DIFF_REPORT {
+            let msg = format!("Near miss for {} counter hints.", self.a_desc());
+            self.st.note(msg);
+        }
         false
     }
 

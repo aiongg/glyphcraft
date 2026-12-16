@@ -20,6 +20,9 @@ pub const MAX_FONTINFO_BYTES: usize = 1 << 20;
 pub const MAX_OVERRIDE_SETS: usize = 256;
 /// Most glyph names in one counter-glyph list (otfautohint's extension limit).
 pub const MAX_COUNTER_GLYPHS: usize = 64;
+/// Most near-miss reports kept for one glyph ([`crate::GlyphHints::info`]); every stem pair
+/// can report one, so the count is capped.
+pub const MAX_INFO: usize = 256;
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum AutohintError {
