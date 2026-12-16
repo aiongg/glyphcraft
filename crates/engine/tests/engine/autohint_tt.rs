@@ -8,7 +8,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::Value as Plist;
-use glyphcraft_engine::model::{Instance, Node, NodeKind, Param, Path, Shape};
+use glyphcraft_engine::model::{Axis, Instance, Layer, Node, NodeKind, Param, Path, Shape};
 use serde_json::{Value, json};
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::glyf::Glyph as RawGlyph;
@@ -233,4 +233,46 @@ fn hint_tt_autohint_glyph_uses_the_zones_of_the_glyphs_script() {
     // Every node of an extreme in a zone is snapped: two at each edge.
     assert_eq!(snaps("uni0B05"), 4, "baseline and its script's top zone");
     assert_eq!(snaps("l"), 4, "baseline and cap height");
+}
+
+#[test]
+fn hint_tt_autohint_glyph_hints_a_special_layer_and_leaves_the_master_layers() {
+    let mut s = session();
+    s.edit("special layers", |font| {
+        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = vec![100.0];
+        let mut bold = masters[0].clone();
+        bold.id = "m02".into();
+        bold.name = "Bold".into();
+        bold.location = vec![900.0];
+        masters.push(bold);
+        let mut g = font.glyph_mut("l")?;
+        let layer = |id: &str| {
+            let mut l = Layer::new("m01", 300.0);
+            l.id = id.into();
+            l.shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 220.0, 700.0))];
+            l
+        };
+        let mut brace = layer("brace");
+        brace.info.attrs.coordinates = vec![Some(500.0)];
+        g.layers.push(brace);
+        g.layers.push(layer("backup"));
+        Ok(())
+    })
+    .unwrap();
+    let count = |s: &Session, id: &str| s.font().unwrap().glyph("l").unwrap().layers.iter().find(|l| l.id == id).unwrap().info.hints.len();
+    let before = s.font().unwrap().clone();
+    assert!(s.execute("hint.tt.autohintGlyph", &json!({"glyphs": ["l"], "layer": "nope"})).is_err());
+    assert_eq!(*s.font().unwrap(), before, "a refusal changes nothing");
+
+    for id in ["brace", "backup"] {
+        let r = run(&mut s, "hint.tt.autohintGlyph", json!({"glyphs": ["l"], "layer": id}));
+        assert_eq!(r["hinted"][0]["layer"], json!(id), "{r}");
+        assert!(count(&s, id) > 0, "{id}");
+    }
+    assert_eq!(count(&s, "m01"), 0, "the master layer is unchanged");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(count(&s, "backup"), 0, "one undo step");
+    assert!(count(&s, "brace") > 0);
 }

@@ -330,6 +330,18 @@ impl Designspace {
         Ok(Location(values))
     }
 
+    /// The internal location of the design coordinates `design` (parallel to `Font::axes`, as an
+    /// instance's), matched to this designspace's axes; an axis `design` does not reach takes
+    /// the origin's value.
+    pub fn location_from_design(&self, design: &[f64]) -> Result<Location, InterpError> {
+        let values = self
+            .axes
+            .iter()
+            .map(|a| coordinate(design, a.font_axis, || format!("the {} coordinate of the location", a.name)))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Location(values))
+    }
+
     /// The static instances a variable font names (`instances.extrapolatedExcludedFromVariable`):
     /// the exported ones inside the axis ranges, as indices into `Font::instances`.
     pub fn named_instances(&self, font: &Font) -> Vec<usize> {

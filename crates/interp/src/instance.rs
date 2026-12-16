@@ -341,6 +341,27 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
     Ok((out, notes))
 }
 
+/// The master-bound values of `font` at the design coordinates `location` (one per font axis): the
+/// origin master with its metrics, stems, alignment zones, Family Alignment Zones and numeric
+/// parameters interpolated as an instance there would have them ([`instance_font_with_notes`]).
+/// The second value lists what was kept from the origin because the masters differ (zone counts).
+pub fn master_at(font: &Font, location: &[f64], options: &InterpOptions) -> Result<(Master, Vec<String>), InterpError> {
+    let designspace = Designspace::new(font)?;
+    let origin_info = designspace.origin().ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
+    let origin = font.master(&origin_info.id).map_err(|_| InterpError::UnknownMaster(origin_info.id.clone()))?;
+    let x_at = designspace.location_from_design(location)?;
+    let at = At { y: y_location(&designspace, &x_at, options), x: x_at };
+    let mut cache = ModelCache::new();
+    let x = master_weights_cached(&designspace, &at.x, options, &mut cache)?;
+    let y = match &at.y {
+        Some(y) => master_weights_cached(&designspace, y, options, &mut cache)?,
+        None => x.clone(),
+    };
+    let mut notes = Vec::new();
+    let master = interpolate_master(font, origin, &MasterWeights { x, y }, location, &mut notes)?;
+    Ok((master, notes))
+}
+
 /// Whether `location` lies beyond the masters on some axis: outside the axis ranges, or inside a
 /// range an axis mapping widened past the masters. Either way the model extrapolates there.
 fn beyond_masters(designspace: &Designspace, location: &Location) -> bool {
