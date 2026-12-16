@@ -24,19 +24,25 @@
 //! or when it is a combining mark or a mark by the glyph database (a stacked mark), or a letter
 //! and marks the glyph database does not decompose (`i`); of bases with the same outline
 //! matching the same paths, [`preference`] picks one, from the glyph database's recipe for the
-//! glyph, name relations and position. Whether a base is a composite is worked out once per run,
-//! when a glyph needs it. All the work of one run is capped by [`MAX_DETECT_WORK`].
+//! glyph, anchors, name relations and position. Paths that no whole base matches are searched
+//! for a base and an attachment merged into one outline by overlap removal ([`fused`]). Whether
+//! a base is a composite is worked out once per run, when a glyph needs it. All the work of one
+//! run is capped by [`MAX_DETECT_WORK`].
 
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use glyphcraft_components::AnchorCache;
 use glyphcraft_components::compose;
-use glyphcraft_geom::{Affine, Point};
+use glyphcraft_geom::{Affine, Point, Vec2};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::glyphdata::{Case, Category, GlyphData, Info, SubCategory};
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, LayerSide, Node, NodeKind, Path, Shape, Transform};
-use glyphcraft_pathops::matcher::{MAX_PATTERN_NODES, Match, MatchOptions, Signature, match_outline_within, signature};
+use glyphcraft_pathops::matcher::{
+    JOIN_SLACK, MAX_PATTERN_NODES, Match, MatchOptions, Signature, coinciding, fused_fits, match_outline_within, partial_offset, signature,
+};
 use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::{Value, json};
 
@@ -62,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Detect Composites",
             ["Font"],
             None,
-            "{glyphs?: [names] (default: every glyph), layer?: id or layers?: [ids] (default: every master layer), tolerance?: number (font units, 0 to 10, default 0.5), flips?: bool (default false: translation only)} in each layer, replace every group of closed, unlocked paths that repeats the whole outline of another glyph's layer with the same id (closed paths, no components) by a component of that glyph. Bases are tried from the largest down; a base must have fewer nodes than the glyph, or as many and be a combining mark (`…comb` or `…cmb`) where the glyph is not, or have fewer suffixes, or come earlier in the font. An enclosing mark (`enclosingcirclecomb`) does not count as a combining mark. A glyph that holds two or more other glyphs' outlines itself is a base only for a glyph whose whole outline it is, unless it is a mark, or a letter with marks that the glyph database does not decompose (`i`). Of bases with the same outline, in order: one that is not a copy of a basic Latin letter among them, nor the original of such a copy (`A` rather than `Alpha`, in either font order); one whose code point is in the glyph's canonical decomposition, or that the glyph database's recipe names; the one whose name spells more of the glyph's name (`sub` read as `below`); one whose suffix gives it the glyph's case (`.uc`, `.case` and `.tonos` upper, `.lc` lower, `.sc`, `.c2sc` and `.smcp` small capitals), and not one of another case; one with fewer suffixes the glyph lacks; a combining mark; the one drawn closest to where the glyph has it. With `flips`, mirrored and half-turned copies are found too. A component's offset is rounded to the font's grid when the match still holds. New components keep automatic alignment where aligning leaves them and the width in place (within the tolerance); it is turned off on the others. Locked glyphs are skipped and listed; master layers that end up with different components are named in `warnings`. Past the work limit the run stops, keeps what it found and says so in `stopped` → {glyphs: [names], components: number, skipped: [{glyph, layer?, reason}], warnings: [string], stopped: string | null}",
+            "{glyphs?: [names] (default: every glyph), layer?: id or layers?: [ids] (default: every master layer), tolerance?: number (font units, 0 to 10, default 0.5), flips?: bool (default false: translation only)} in each layer, replace every group of closed, unlocked paths that repeats the whole outline of another glyph's layer with the same id (closed paths, no components) by a component of that glyph. Bases are tried from the largest down; a base must have fewer nodes than the glyph, or as many and be a combining mark (`…comb` or `…cmb`) where the glyph is not, or have fewer suffixes, or come earlier in the font. An enclosing mark (`enclosingcirclecomb`) does not count as a combining mark. A glyph that holds two or more other glyphs' outlines itself is a base only for a glyph whose whole outline it is, unless it is a mark, or a letter with marks that the glyph database does not decompose (`i`). Of bases with the same outline, in order: one that is not a copy of a basic Latin letter among them, nor the original of such a copy (`A` rather than `Alpha`, in either font order); one whose attaching anchor (`_bottom`) meets the anchor of that name of a component already placed, then one with attaching anchors; one whose code point is in the glyph's canonical decomposition, or that the glyph database's recipe names; the one whose name spells more of the glyph's name (`sub` read as `below`); one whose suffix gives it the glyph's case (`.uc`, `.case` and `.tonos` upper, `.lc` lower, `.sc`, `.c2sc` and `.smcp` small capitals), and not one of another case; one with fewer suffixes the glyph lacks; a combining mark; the one drawn closest to where the glyph has it. With `flips`, mirrored and half-turned copies are found too. Paths no whole base matches are searched for a base and an attachment that overlap removal merged into one outline (an ogonek, a cedilla, a bar across a stem): the base is one the glyph database's recipe names or a letter whose name starts the glyph's name (`L` in `Lslash`), placed where most of its nodes kept their places; the attachment is any earlier-ranked glyph that, filled with the base, draws those paths within the tolerance (one more unit at the joins); translations only. A component's offset is rounded to the font's grid when the match still holds. New components keep automatic alignment where aligning leaves them and the width in place (within the tolerance); it is turned off on the others. Locked glyphs are skipped and listed; master layers that end up with different components are named in `warnings`. Past the work limit the run stops, keeps what it found and says so in `stopped` → {glyphs: [names], components: number, skipped: [{glyph, layer?, reason}], warnings: [string], stopped: string | null}",
             has_doc,
             detect_composites
         )
@@ -195,6 +201,9 @@ struct Bases<'f> {
     list: Vec<Base<'f>>,
     by_key: HashMap<Signature, Vec<usize>>,
     by_name: HashMap<&'f str, usize>,
+    by_unicode: HashMap<u32, Vec<usize>>,
+    /// The bases' contour edges, built when a fused attachment is first looked for.
+    edges: OnceCell<EdgeIndex>,
     /// How many components detection finds in each base's own layer, once worked out.
     parts: Vec<Option<usize>>,
     /// What detection made of each base's own layer, once worked out.
@@ -206,12 +215,16 @@ impl<'f> Bases<'f> {
         let mut list = Vec::new();
         let mut by_key: HashMap<Signature, Vec<usize>> = HashMap::new();
         let mut by_name: HashMap<&'f str, usize> = HashMap::new();
+        let mut by_unicode: HashMap<u32, Vec<usize>> = HashMap::new();
         for (order, g) in font.glyphs.iter().enumerate() {
             let Some(layer) = g.layers.iter().find(|l| l.id == id) else { continue };
             let Some((contours, nodes)) = base_outline(layer) else { continue };
             let Some(key) = key_sig(&contours) else { continue };
             by_key.entry(key).or_default().push(list.len());
             by_name.entry(g.name.as_str()).or_insert(list.len());
+            for &u in &g.unicodes {
+                by_unicode.entry(u).or_default().push(list.len());
+            }
             let name = g.name.as_str();
             let unicodes = g.unicodes.as_slice();
             let info = data.lookup(name, unicodes);
@@ -231,7 +244,7 @@ impl<'f> Bases<'f> {
             });
         }
         let (parts, found) = (vec![None; list.len()], (0..list.len()).map(|_| None).collect());
-        Self { font, data, list, by_key, by_name, parts, found }
+        Self { font, data, list, by_key, by_name, by_unicode, edges: OnceCell::new(), parts, found }
     }
 
     /// Whether base `b` holds at least [`COMPOSITE_PARTS`] components itself, so it does not
@@ -434,16 +447,16 @@ fn settle_alignment(font: &Font, glyph: &Glyph, layer: &mut Layer, created: &[us
 }
 
 /// `layer` (of glyph `glyph`) with the paths of each entry replaced by its component, which takes
-/// the place of the first of them, and its hints kept on their nodes ([`renumber_hints`]): a
+/// the place of the first of them (entries sharing a first path keep their order there), and its hints kept on their nodes ([`renumber_hints`]): a
 /// PostScript end on a replaced path becomes a number, a TrueType instruction or corner component
 /// on one is removed and reported. Also returns the new index of each component, in entry order,
 /// and the renumbered layer side for the session's hint upkeep to leave alone.
 fn replace_paths(layer: &Layer, glyph: &str, entries: &[(Vec<usize>, Component)]) -> (Layer, Vec<usize>, Renumbered) {
-    let mut at_first: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut at_first: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let mut gone: HashSet<usize> = HashSet::new();
     for (e, (shapes, _)) in entries.iter().enumerate() {
         if let Some(first) = shapes.iter().min() {
-            at_first.insert(*first, e);
+            at_first.entry(*first).or_default().push(e);
         }
         gone.extend(shapes.iter().copied());
     }
@@ -451,9 +464,8 @@ fn replace_paths(layer: &Layer, glyph: &str, entries: &[(Vec<usize>, Component)]
     let mut map: Vec<Option<usize>> = Vec::with_capacity(layer.shapes.len());
     let mut placed = vec![0usize; entries.len()];
     for (i, shape) in layer.shapes.iter().enumerate() {
-        if let Some(&e) = at_first.get(&i)
-            && let Some((_, c)) = entries.get(e)
-        {
+        for &e in at_first.get(&i).map_or(&[][..], Vec::as_slice) {
+            let Some((_, c)) = entries.get(e) else { continue };
             if let Some(slot) = placed.get_mut(e) {
                 *slot = shapes.len();
             }
@@ -564,6 +576,8 @@ struct Target {
     slots: Vec<usize>,
     contours: Vec<Contour>,
     nodes: usize,
+    /// The glyph's own [`Rank`].
+    rank: Rank,
     /// Indices into [`Bases::list`].
     candidates: Vec<usize>,
 }
@@ -608,7 +622,7 @@ fn target(layer: &Layer, name: &str, order: usize, bases: &Bases, work: &mut usi
             }
         }
     }
-    Some(Target { slots, contours, nodes, candidates })
+    Some(Target { slots, contours, nodes, rank: own, candidates })
 }
 
 /// The candidates of `t` whose composite status is not known yet but needed.
@@ -702,19 +716,41 @@ impl Recipe {
 }
 
 /// See [`preference`].
-type Pref = (bool, bool, Reverse<usize>, u8, usize, bool, f64, Rank);
+type Pref = (bool, u8, bool, Reverse<usize>, u8, usize, bool, f64, Rank);
 
-/// How well a base that matched fits the glyph, among bases with the same outline; smaller is
-/// better. In order: not `latin_copy` ([`Bases::latin_copies`]: fonts build `Alphatonos` from
-/// `A`, not from `Alpha`, though the recipe and the name point at `Alpha`); part of the glyph
-/// database's recipe for the glyph ([`Recipe`]); the longer part of the glyph's name it spells
+/// How the anchors of `base`, placed at `at`, fit the components already `placed` in the glyph:
+/// 0 when one of its attaching anchors (`_top`) meets the anchor of that name (`top`) of a placed
+/// component within the tolerance (at least one unit), 1 when it has attaching anchors that meet
+/// none, 2 when it has none. Fonts build composites from the marks that attach.
+fn anchor_fit(bases: &Bases, base: &Base, at: Vec2, placed: &[(Vec<usize>, Component)], tol: f64) -> u8 {
+    let limit = tol.max(1.0) + EPSILON;
+    let mut attaches = false;
+    for a in &base.layer.anchors {
+        let Some(want) = a.name.strip_prefix('_') else { continue };
+        attaches = true;
+        let mark = Point::new(at.x + a.x, at.y + a.y);
+        for (_, c) in placed {
+            let Some(other) = bases.by_name.get(c.glyph.as_str()).and_then(|&i| bases.list.get(i)) else { continue };
+            let [.., e, f] = c.affine().as_coeffs();
+            if other.layer.anchors.iter().any(|b| b.name == want && (Point::new(e + b.x, f + b.y) - mark).hypot() <= limit) {
+                return 0;
+            }
+        }
+    }
+    if attaches { 1 } else { 2 }
+}
+
+/// How well a base that matched at offset `at` fits the glyph, among bases with the same
+/// outline; smaller is better. In order: not `latin_copy` ([`Bases::latin_copies`]: fonts build
+/// `Alphatonos` from `A`, not from `Alpha`, though the recipe and the name point at `Alpha`); the
+/// [`anchor_fit`] (`anchors`), so a mark whose anchor attaches where the glyph has it wins over a
+/// copy without anchors; part of the glyph database's recipe for the glyph ([`Recipe`]); the longer part of the glyph's name it spells
 /// ([`named_len`]); of the glyph's case by a suffix, then of no other case, then of another (a
 /// `.lc` mark in a lowercase glyph rather than a `.uc` one, `uni1FFE.tonos` in a capital rather
 /// than `dasia`); fewer suffixes the glyph lacks (`one` rather than `one.tf` in `one.circled`;
 /// `suffixes` are the glyph's); a combining mark; the shorter shift (the copy drawn where the
 /// glyph uses it, such as `two.numr` in a fraction); [`Rank`].
-fn preference(base: &Base, latin_copy: bool, target: &str, suffixes: &HashSet<&str>, recipe: &Recipe, m: &Match) -> Pref {
-    let [.., e, f] = m.transform.as_coeffs();
+fn preference(base: &Base, latin_copy: bool, anchors: u8, target: &str, suffixes: &HashSet<&str>, recipe: &Recipe, at: Vec2) -> Pref {
     // Only a suffix makes a base preferred for its case: by the glyph database alone, `macroncomb`
     // is lowercase and would beat `macronsubcomb` in `blinebelow`.
     let case_fit = match (base.case, recipe.case) {
@@ -723,19 +759,29 @@ fn preference(base: &Base, latin_copy: bool, target: &str, suffixes: &HashSet<&s
         _ => 1,
     };
     let extra = base.name.split('.').skip(1).filter(|s| !suffixes.contains(s)).count();
-    (latin_copy, !recipe.holds(base), Reverse(named_len(base.name, target)), case_fit, extra, !base.comb, e.hypot(f).round(), base.rank)
+    (latin_copy, anchors, !recipe.holds(base), Reverse(named_len(base.name, target)), case_fit, extra, !base.comb, at.hypot().round(), base.rank)
 }
 
-fn better(a: &Pref, b: &Pref) -> bool {
+fn pref_cmp(a: &Pref, b: &Pref) -> std::cmp::Ordering {
     a.0.cmp(&b.0)
         .then(a.1.cmp(&b.1))
         .then(a.2.cmp(&b.2))
         .then(a.3.cmp(&b.3))
         .then(a.4.cmp(&b.4))
         .then(a.5.cmp(&b.5))
-        .then(a.6.total_cmp(&b.6))
-        .then(a.7.cmp(&b.7))
-        .is_lt()
+        .then(a.6.cmp(&b.6))
+        .then(a.7.total_cmp(&b.7))
+        .then(a.8.cmp(&b.8))
+}
+
+fn better(a: &Pref, b: &Pref) -> bool {
+    pref_cmp(a, b).is_lt()
+}
+
+/// The offset of a match's transform.
+fn shift(m: &Match) -> Vec2 {
+    let [.., e, f] = m.transform.as_coeffs();
+    Vec2::new(e, f)
 }
 
 /// The target contours a match covers.
@@ -745,12 +791,267 @@ fn covered(m: &Match) -> Vec<usize> {
     out
 }
 
+// ── Fused attachments ───────────────────────────────────────────────────────────────────────────
+
+/// Fused groups (a base and an attachment drawn as one outline) one layer is searched for.
+const MAX_FUSED_GROUPS: usize = 4;
+/// Bases tried for one fused group.
+const MAX_FUSED_BASES: usize = 4;
+/// Attachments checked against one placed base.
+const MAX_FUSED_TRIES: usize = 8;
+/// Most bases one edge may name and still propose attachments: an edge that many glyphs share
+/// costs more to follow than it tells.
+const MAX_EDGE_BUCKET: usize = 4_096;
+/// Most nodes after the first that one edge covers (an on-curve node to the next).
+const MAX_EDGE_NODES: usize = 8;
+
+/// Every base contour's edges, by [`edges`] key: the base and where its edge starts.
+type EdgeIndex = HashMap<u64, Vec<(usize, Point)>>;
+
+/// The edges of a closed contour, from each on-curve node to the next: a key made of the
+/// following nodes' kinds and their offsets from the first, rounded to whole units, with the
+/// first node's index. The same edge has the same key wherever it is drawn; the first node's own
+/// kind is left out, since the segment that ends there can change where another outline joins.
+fn edges(c: &Contour) -> Vec<(u64, usize)> {
+    let n = c.nodes.len();
+    let mut out = Vec::new();
+    if !c.closed {
+        return out;
+    }
+    for (i, a) in c.nodes.iter().enumerate() {
+        if !a.on_curve() {
+            continue;
+        }
+        let mut h = DefaultHasher::new();
+        for k in 1..=MAX_EDGE_NODES {
+            let Some(b) = i.checked_add(k).and_then(|j| j.checked_rem(n)).and_then(|j| c.nodes.get(j)) else { break };
+            let d = b.point - a.point;
+            // Coordinates are within the model's limits, so the casts are exact.
+            (b.kind, d.x.round() as i64, d.y.round() as i64).hash(&mut h);
+            if b.on_curve() {
+                out.push((h.finish(), i));
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn edge_index(list: &[Base]) -> (EdgeIndex, usize) {
+    let mut index: EdgeIndex = HashMap::new();
+    let mut cost = 0usize;
+    for (b, base) in list.iter().enumerate() {
+        cost = cost.saturating_add(base.nodes);
+        for c in &base.contours {
+            for (key, i) in edges(c) {
+                if let Some(node) = c.nodes.get(i) {
+                    index.entry(key).or_default().push((b, node.point));
+                }
+            }
+        }
+    }
+    (index, cost)
+}
+
+/// The box around the nodes of `contours` moved by `at`.
+fn node_box(contours: &[Contour], at: Vec2) -> Option<(Point, Point)> {
+    let mut points = contours.iter().flat_map(|c| &c.nodes).map(|n| n.point + at);
+    let first = points.next()?;
+    Some(points.fold((first, first), |(lo, hi), p| (Point::new(lo.x.min(p.x), lo.y.min(p.y)), Point::new(hi.x.max(p.x), hi.y.max(p.y)))))
+}
+
+fn inside_box(inner: (Point, Point), outer: (Point, Point), slack: f64) -> bool {
+    inner.0.x >= outer.0.x - slack && inner.0.y >= outer.0.y - slack && inner.1.x <= outer.1.x + slack && inner.1.y <= outer.1.y + slack
+}
+
+fn boxes_meet(a: (Point, Point), b: (Point, Point), slack: f64) -> bool {
+    a.0.x <= b.1.x + slack && b.0.x <= a.1.x + slack && a.0.y <= b.1.y + slack && b.0.y <= a.1.y + slack
+}
+
+/// `v` rounded to `grid` (unchanged when the grid is off).
+fn snap(v: Vec2, grid: f64) -> Vec2 {
+    if grid > 0.0 && grid.is_finite() { Vec2::new((v.x / grid).round() * grid, (v.y / grid).round() * grid) } else { v }
+}
+
+/// The bases a fused glyph named `name` may be built on: those the glyph database's recipe
+/// names, and letters whose name starts the glyph's name (`L` in `Lslash`, `Ge-cy` in
+/// `Gestroke-cy`); ranked before the glyph, not combining marks, not composites of several
+/// glyphs. The recipe's first, then the longer name, then more nodes.
+fn fused_bases(bases: &Bases, name: &str, own: Rank, recipe: &Recipe) -> Vec<usize> {
+    let mut found: Vec<usize> = Vec::new();
+    let mut add = |b: usize| {
+        if !found.contains(&b) {
+            found.push(b);
+        }
+    };
+    for n in &recipe.names {
+        if let Some(&b) = bases.by_name.get(n.as_str()) {
+            add(b);
+        }
+    }
+    for u in &recipe.code_points {
+        for &b in bases.by_unicode.get(u).map_or(&[][..], Vec::as_slice) {
+            add(b);
+        }
+    }
+    let st = stem(name);
+    let (letters, script) = st.split_once('-').map_or((st, None), |(l, s)| (l, Some(s)));
+    for len in (1..letters.len()).rev() {
+        let Some(prefix) = letters.get(..len) else { continue };
+        if let Some(&b) = bases.by_name.get(prefix) {
+            add(b);
+        }
+        if let Some(script) = script
+            && let Some(&b) = bases.by_name.get(format!("{prefix}-{script}").as_str())
+        {
+            add(b);
+        }
+    }
+    let mut out: Vec<(bool, Reverse<usize>, Reverse<usize>, usize)> = found
+        .into_iter()
+        .filter_map(|b| {
+            let base = bases.list.get(b)?;
+            let fits = base.rank < own && base.name != name && !base.comb && !bases.composite_for(b, own.0);
+            fits.then(|| (!recipe.holds(base), Reverse(stem(base.name).len()), Reverse(base.nodes), b))
+        })
+        .collect();
+    out.sort();
+    out.into_iter().take(MAX_FUSED_BASES).map(|(.., b)| b).collect()
+}
+
+/// A base and an attachment found fused, and the contours of the search they draw.
+struct Fused {
+    covered: Vec<usize>,
+    base: Component,
+    attachment: Component,
+}
+
+/// Looks in `alive` (the contours of glyph `name` no whole base matched) for a base and an
+/// attachment that overlap removal fused into one outline: the base ([`fused_bases`]) is placed
+/// where most of its on-curve nodes kept their places (at least half); target edges with an end
+/// the base does not explain propose attachments, any base ranked before the glyph, by the
+/// [`edges`] they share; the ones that most edges agree on are checked first, then by
+/// [`preference`] (an attachment whose anchor meets the base's comes first). The first that,
+/// filled with the base, draws the target contours they reach within the tolerance
+/// ([`fused_fits`]) is used. Translations only; offsets are rounded to the grid when the check
+/// still holds.
+#[allow(clippy::too_many_arguments)]
+fn fused(
+    name: &str,
+    own: Rank,
+    alive: &[Contour],
+    bases: &Bases,
+    recipe: &Recipe,
+    placed: &[(Vec<usize>, Component)],
+    opts: &MatchOptions,
+    grid: f64,
+    work: &mut usize,
+) -> Option<Fused> {
+    let tol = opts.tolerance;
+    let slack = tol + JOIN_SLACK;
+    let whole = node_box(alive, Vec2::ZERO)?;
+    let boxes: Vec<Option<(Point, Point)>> = alive.iter().map(|c| node_box(std::slice::from_ref(c), Vec2::ZERO)).collect();
+    let suffixes: HashSet<&str> = name.split('.').skip(1).collect();
+    for b in fused_bases(bases, name, own, recipe) {
+        let Some(base) = bases.list.get(b) else { continue };
+        let total = base.contours.iter().flat_map(|c| &c.nodes).filter(|n| n.on_curve()).count();
+        let Some((at, count)) = partial_offset(&base.contours, alive, tol, work) else { continue };
+        if count.saturating_mul(2) < total {
+            continue;
+        }
+        let rounded = snap(at, grid);
+        let at = if rounded != at && coinciding(&base.contours, rounded, alive, tol, work) >= count { rounded } else { at };
+        if !node_box(&base.contours, at).is_some_and(|bx| inside_box(bx, whole, slack)) {
+            continue;
+        }
+        // Target edges with an end that no node of the placed base explains.
+        let base_points: Vec<Point> = base.contours.iter().flat_map(|c| &c.nodes).filter(|n| n.on_curve()).map(|n| n.point + at).collect();
+        let cost: usize = alive.iter().map(|c| c.nodes.len()).sum::<usize>().saturating_mul(base_points.len()).saturating_mul(2);
+        if !spend(work, cost) {
+            return None;
+        }
+        let explained = |p: Point| base_points.iter().any(|q| (*q - p).hypot() <= tol + EPSILON);
+        let index = bases.edges.get_or_init(|| {
+            let (index, cost) = edge_index(&bases.list);
+            spend(work, cost);
+            index
+        });
+        let cell = (2.0 * tol).max(1.0);
+        let mut votes: HashMap<(usize, i64, i64), (usize, Vec2)> = HashMap::new();
+        // Each contour both ways round: a part drawn the other way has its edges reversed.
+        let both_ways = alive.iter().flat_map(|c| [Some(c.clone()), c.reversed().ok()]).flatten();
+        for contour in both_ways {
+            let ons: Vec<usize> = contour.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()).map(|(i, _)| i).collect();
+            for (key, i) in edges(&contour) {
+                let Some(a) = contour.nodes.get(i) else { continue };
+                let next = ons.iter().find(|&&j| j > i).or(ons.first()).and_then(|&j| contour.nodes.get(j));
+                if explained(a.point) && next.is_none_or(|n| explained(n.point)) {
+                    continue;
+                }
+                let Some(list) = index.get(&key) else { continue };
+                if list.len() > MAX_EDGE_BUCKET || !spend(work, list.len()) {
+                    continue;
+                }
+                for &(m, start) in list {
+                    let d = a.point - start;
+                    // Coordinates are within the model's limits, so the casts are exact.
+                    let slot = votes.entry((m, (d.x / cell).round() as i64, (d.y / cell).round() as i64)).or_insert((0, Vec2::ZERO));
+                    slot.0 += 1;
+                    slot.1 += d;
+                }
+            }
+        }
+        let with_base: Vec<(Vec<usize>, Component)> =
+            placed.iter().cloned().chain([(Vec::new(), component(base.name, Affine::translate(at)))]).collect();
+        let mut tries: Vec<(Reverse<usize>, Pref, usize, Vec2)> = votes
+            .into_iter()
+            .filter_map(|((m, ..), (n, sum))| {
+                let mark = bases.list.get(m)?;
+                let s = sum / n as f64;
+                let usable = mark.rank < own && mark.name != name && !bases.composite_for(m, own.0);
+                let placed_ok = usable && node_box(&mark.contours, s).is_some_and(|bx| inside_box(bx, whole, slack));
+                placed_ok
+                    .then(|| (Reverse(n), preference(mark, false, anchor_fit(bases, mark, s, &with_base, tol), name, &suffixes, recipe, s), m, s))
+            })
+            .collect();
+        tries.sort_by(|x, y| x.0.cmp(&y.0).then(pref_cmp(&x.1, &y.1)));
+        for (_, _, m, s) in tries.into_iter().take(MAX_FUSED_TRIES) {
+            let Some(mark) = bases.list.get(m) else { continue };
+            if *work == 0 {
+                return None;
+            }
+            let reach = node_box(&base.contours, at)
+                .zip(node_box(&mark.contours, s))
+                .map(|(x, y)| (Point::new(x.0.x.min(y.0.x), x.0.y.min(y.0.y)), Point::new(x.1.x.max(y.1.x), x.1.y.max(y.1.y))));
+            let Some(reach) = reach else { continue };
+            let covered: Vec<usize> =
+                (0..alive.len()).filter(|&c| boxes.get(c).copied().flatten().is_some_and(|bx| boxes_meet(bx, reach, slack))).collect();
+            let target: Vec<Contour> = covered.iter().filter_map(|&c| alive.get(c).cloned()).collect();
+            let rounded = snap(s, grid);
+            let fits = |s: Vec2, work: &mut usize| fused_fits(&base.contours, at, &mark.contours, s, &target, tol, work);
+            let s = if rounded != s && fits(rounded, work) {
+                rounded
+            } else if fits(s, work) {
+                s
+            } else {
+                continue;
+            };
+            return Some(Fused {
+                covered,
+                base: component(base.name, Affine::translate(at)),
+                attachment: component(mark.name, Affine::translate(s)),
+            });
+        }
+    }
+    None
+}
+
 /// Finds base outlines in the paths of `t` (from `layer` of glyph `name`): bases from the
 /// largest down; a base that is itself a composite of several glyphs is left out where it
 /// would cover only part of the glyph ([`Bases::composite_for`]); of the bases with the same
 /// outline that match the same paths, the one [`preference`] puts first is used.
 fn finish(layer: &Layer, name: &str, t: Target, bases: &Bases, opts: &MatchOptions, grid: f64, work: &mut usize) -> Option<Detected> {
-    let Target { slots, contours, nodes, candidates } = t;
+    let Target { slots, contours, nodes, rank, candidates } = t;
     let mut list: Vec<&Base> = candidates.iter().filter(|&&b| !bases.composite_for(b, nodes)).filter_map(|&b| bases.list.get(b)).collect();
     let mut recipe_of: Option<Recipe> = None;
     list.sort_by_key(|b| (Reverse(b.nodes), Reverse(named_len(b.name, name)), !b.comb, b.rank));
@@ -798,8 +1099,13 @@ fn finish(layer: &Layer, name: &str, t: Target, bases: &Bases, opts: &MatchOptio
             let suffixes: HashSet<&str> = name.split('.').skip(1).collect();
             let group: Vec<&Base> = twins.iter().map(|(b, _)| *b).collect();
             let latin = bases.latin_copies(&group);
-            let prefs: Vec<Option<Pref>> =
-                twins.iter().zip(latin).map(|((b, f), l)| f.first().map(|m| preference(b, l, name, &suffixes, r, m))).collect();
+            let prefs: Vec<Option<Pref>> = twins
+                .iter()
+                .zip(latin)
+                .map(|((b, f), l)| {
+                    f.first().map(|m| preference(b, l, anchor_fit(bases, b, shift(m), &entries, opts.tolerance), name, &suffixes, r, shift(m)))
+                })
+                .collect();
             for (i, p) in prefs.iter().enumerate() {
                 if let (Some(p), Some(Some(q))) = (p, prefs.get(best))
                     && better(p, q)
@@ -826,6 +1132,25 @@ fn finish(layer: &Layer, name: &str, t: Target, bases: &Bases, opts: &MatchOptio
         }
         (alive, alive_at) = (keep, keep_at);
         sigs = sorted_sigs(&alive);
+    }
+    // Attachments that overlap removal fused into a base's outline.
+    for _ in 0..MAX_FUSED_GROUPS {
+        if *work == 0 || alive.is_empty() {
+            break;
+        }
+        let r = recipe_of.get_or_insert_with(|| recipe(bases.font, bases.data, name));
+        let Some(group) = fused(name, rank, &alive, bases, r, &entries, opts, grid, work) else { break };
+        let shapes: Vec<usize> = group.covered.iter().filter_map(|&c| alive_at.get(c).and_then(|&at| slots.get(at)).copied()).collect();
+        entries.push((shapes.clone(), group.base));
+        entries.push((shapes, group.attachment));
+        let (mut keep, mut keep_at) = (Vec::new(), Vec::new());
+        for (i, (c, at)) in alive.into_iter().zip(alive_at).enumerate() {
+            if !group.covered.contains(&i) {
+                keep.push(c);
+                keep_at.push(at);
+            }
+        }
+        (alive, alive_at) = (keep, keep_at);
     }
     if entries.is_empty() {
         return None;

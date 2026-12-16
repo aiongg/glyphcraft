@@ -492,6 +492,79 @@ fn detect_composites_keeps_undecomposed_letters_and_stacked_marks_as_parts() {
     assert_eq!(parts(&s, "iotapsilivaria"), vec![part("idotless", 0.0, 0.0), part("psilivaria", 40.0, 200.0)]);
 }
 
+/// An ogonek in `ogonekcomb`'s own coordinates: it hangs below the baseline and its top reaches
+/// into the foot of an `A` placed at (500, 0).
+const OGONEK: [(f64, f64); 6] = [(-20.0, -180.0), (60.0, -180.0), (60.0, -150.0), (20.0, -150.0), (40.0, 40.0), (0.0, 40.0)];
+
+/// `Aogonek` drawn as the `A` and the ogonek and then merged by Remove Overlap, as an export
+/// draws it: the ogonek and the `A`'s outer contour become one contour. Detection finds both
+/// parts in it.
+#[test]
+fn detect_composites_finds_an_attachment_merged_into_the_base() {
+    let mut s = only(vec![
+        ("A", vec![poly(&A_OUTER, 0.0, 0.0), poly(&A_COUNTER, 0.0, 0.0)]),
+        ("ogonekcomb", vec![poly(&OGONEK, 0.0, 0.0)]),
+        ("Aogonek", vec![poly(&A_OUTER, 0.0, 0.0), poly(&A_COUNTER, 0.0, 0.0), poly(&OGONEK, 500.0, 0.0)]),
+    ]);
+    run(&mut s, "path.removeOverlap", json!({"glyph": "Aogonek"}));
+    assert_eq!(layer(s.font().unwrap(), "Aogonek").shapes.len(), 2, "the ogonek is merged into the outer contour");
+    let r = run(&mut s, "font.detectComposites", json!({}));
+    assert_eq!(r["glyphs"], json!(["Aogonek"]), "{r}");
+    assert_eq!(parts(&s, "Aogonek"), vec![part("A", 0.0, 0.0), part("ogonekcomb", 500.0, 0.0)]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(layer(s.font().unwrap(), "Aogonek").shapes.len(), 2, "one undo step gives the merged paths back");
+}
+
+/// A bar across a stem cuts the stem's sides, so only its two ends survive in the merged
+/// outline; `Lslash` still becomes `L` and the bar. A drawn glyph whose name starts with
+/// another's and that shares most of its nodes (`Lcaron`, an `L` with a longer foot) but is no
+/// such pair keeps its paths.
+#[test]
+fn detect_composites_finds_a_bar_merged_across_a_stem() {
+    const L: [(f64, f64); 6] = [(0.0, 0.0), (300.0, 0.0), (300.0, 60.0), (70.0, 60.0), (70.0, 700.0), (0.0, 700.0)];
+    const BAR: [(f64, f64); 4] = [(0.0, 0.0), (40.0, 0.0), (180.0, 120.0), (140.0, 120.0)];
+    const LONG: [(f64, f64); 6] = [(0.0, 0.0), (350.0, 0.0), (350.0, 60.0), (70.0, 60.0), (70.0, 700.0), (0.0, 700.0)];
+    let mut s = only(vec![
+        ("L", vec![poly(&L, 0.0, 0.0)]),
+        ("slashshort.lc", vec![poly(&BAR, 0.0, 0.0)]),
+        ("Lslash", vec![poly(&L, 0.0, 0.0), poly(&BAR, -50.0, 300.0)]),
+        ("Lcaron", vec![poly(&LONG, 0.0, 0.0)]),
+    ]);
+    run(&mut s, "path.removeOverlap", json!({"glyph": "Lslash"}));
+    assert_eq!(layer(s.font().unwrap(), "Lslash").shapes.len(), 1);
+    let r = run(&mut s, "font.detectComposites", json!({}));
+    assert_eq!(r["glyphs"], json!(["Lslash"]), "{r}");
+    assert_eq!(parts(&s, "Lslash"), vec![part("L", 0.0, 0.0), part("slashshort.lc", -50.0, 300.0)]);
+}
+
+/// Of two marks with the same outline drawn in the same place, the one whose `_bottom` anchor
+/// meets the base's `bottom` anchor where the glyph has the mark is the base, though the other
+/// comes first in the font; without the anchors the font order decides.
+#[test]
+fn detect_composites_takes_the_mark_whose_anchor_attaches_where_the_glyph_has_it() {
+    let font = || {
+        only(vec![
+            ("alpha", vec![poly(&A_OUTER, 0.0, 0.0), poly(&A_COUNTER, 0.0, 0.0)]),
+            ("markone", vec![poly(&DOT, 0.0, 0.0)]),
+            ("marktwo", vec![poly(&DOT, 0.0, 0.0)]),
+            ("alphawithdot", vec![poly(&A_OUTER, 0.0, 0.0), poly(&A_COUNTER, 0.0, 0.0), poly(&DOT, 300.0, 0.0)]),
+        ])
+    };
+    let mut s = font();
+    run(&mut s, "font.detectComposites", json!({"glyphs": ["alphawithdot"]}));
+    assert_eq!(parts(&s, "alphawithdot"), vec![part("alpha", 0.0, 0.0), part("markone", 300.0, 0.0)]);
+
+    let mut s = font();
+    s.edit("anchors", |f| {
+        f.glyph_mut("alpha").unwrap().layers[0].anchors.push(Anchor::new("bottom", 300.0, 0.0));
+        f.glyph_mut("marktwo").unwrap().layers[0].anchors.push(Anchor::new("_bottom", 0.0, 0.0));
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.detectComposites", json!({"glyphs": ["alphawithdot"]}));
+    assert_eq!(parts(&s, "alphawithdot"), vec![part("alpha", 0.0, 0.0), part("marktwo", 300.0, 0.0)]);
+}
+
 fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut glyphcraft_io_glyphs::Files) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
@@ -505,7 +578,9 @@ fn read_tree(dir: &std::path::Path, root: &std::path::Path, out: &mut glyphcraft
 
 /// `docs/plans/M13.md` § 5: Inter Roman's Regular exported as OTF (which flattens every
 /// composite) and opened again; Detect Composites at tolerance 0.5 and 1 rebuilds the source's
-/// composites made only of unscaled, unrotated components, with the same base glyphs.
+/// composites made only of unscaled, unrotated components, with the same base glyphs. A third
+/// run gives the flattened glyphs the source's anchors first, as a source file whose composites
+/// were decomposed keeps them; the OTF itself carries none.
 /// `cargo test --release -p glyphcraft-engine --test engine detect:: -- --ignored --nocapture`.
 #[test]
 #[ignore = "corpus measure"]
@@ -537,6 +612,8 @@ fn composite_recovery_on_inter() {
             wanted.push((g.name.clone(), bases));
         }
     }
+    let anchors: std::collections::HashMap<String, Vec<Anchor>> =
+        source.glyphs.iter().filter_map(|g| Some((g.name.clone(), g.layers.iter().find(|l| l.id == master)?.anchors.clone()))).collect();
     let out = std::env::temp_dir().join(format!("glyphcraft-recovery-{}", std::process::id()));
     std::fs::create_dir_all(&out).unwrap();
     let otf = out.join("Inter-Regular.otf");
@@ -544,9 +621,23 @@ fn composite_recovery_on_inter() {
     s.add_document(source, Some(dir.clone())).unwrap();
     run(&mut s, "font.customParameters.add", json!({"scope": "font", "name": "Don't use Production Names", "value": true}));
     run(&mut s, "file.exportStatic", json!({"instances": ["Regular"], "outlines": "cff", "destination": otf, "timestamp": 0}));
-    for tolerance in [0.5, 1.0] {
+    for (tolerance, with_anchors) in [(0.5, false), (1.0, false), (0.5, true)] {
         let mut flat = Session::new();
         run(&mut flat, "file.open", json!({"path": otf, "keepGlyphNames": true}));
+        if with_anchors {
+            flat.edit("anchors", |f| {
+                let names: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
+                for name in names {
+                    let Some(list) = anchors.get(&name) else { continue };
+                    let mut g = f.glyph_mut(&name)?;
+                    if let Some(l) = g.layers.first_mut() {
+                        l.anchors = list.clone();
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+        }
         let t = std::time::Instant::now();
         let r = run(&mut flat, "font.detectComposites", json!({"tolerance": tolerance}));
         let took = t.elapsed();
@@ -586,7 +677,8 @@ fn composite_recovery_on_inter() {
         }
         let share = 100.0 * f64::from(found) / wanted.len() as f64;
         println!(
-            "tolerance {tolerance}: {found} of {} composites rebuilt with their bases ({share:.1}%), {other_bases} with other bases, {} missed; {} glyphs changed in {took:?}",
+            "tolerance {tolerance}{}: {found} of {} composites rebuilt with their bases ({share:.1}%), {other_bases} with other bases, {} missed; {} glyphs changed in {took:?}",
+            if with_anchors { ", source anchors" } else { "" },
             wanted.len(),
             missed.len(),
             r["glyphs"].as_array().map_or(0, Vec::len)

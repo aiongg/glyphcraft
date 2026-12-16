@@ -18,7 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use glyphcraft_geom::{Affine, Point, Vec2};
+use glyphcraft_geom::{Affine, BezPath, ParamCurve, ParamCurveNearest, PathSeg, Point, Rect, Shape, Vec2};
 
 use crate::{Contour, NodeKind};
 
@@ -429,6 +429,232 @@ fn best_translation(pattern: &[Prepared], target: &[Contour], runs: &[MatchedRun
     error.is_finite().then_some((t, error))
 }
 
+// ── Fused outlines ──────────────────────────────────────────────────────────────────────────────
+//
+// Overlap removal fuses an attachment into the outline it touches (an ogonek into the foot of
+// an `A`, a bar across the stem of an `h`), so neither part's contours survive whole. The nodes
+// away from the join keep their places, though, and the join adds only intersection nodes,
+// which lie on both parts' outlines. [`partial_offset`] finds a part from the nodes that kept
+// their places; [`fused_fits`] decides whether two placed parts, filled together, draw the
+// target.
+
+/// How far an intersection node may lie from the outlines it joins, beyond the tolerance: an
+/// exported outline rounds the computed crossing to the grid.
+pub const JOIN_SLACK: f64 = 1.0;
+
+/// Whether every node of `contours` has finite coordinates.
+fn finite(contours: &[Contour]) -> bool {
+    contours.iter().flat_map(|c| &c.nodes).all(|n| n.point.x.is_finite() && n.point.y.is_finite())
+}
+
+/// The on-curve nodes of `contours` moved by `offset`.
+fn on_curve(contours: &[Contour], offset: Vec2) -> Vec<Point> {
+    contours.iter().flat_map(|c| &c.nodes).filter(|n| n.on_curve()).map(|n| n.point + offset).collect()
+}
+
+/// A grid of points for "is there one within `cell / 2`" lookups.
+struct PointGrid {
+    cell: f64,
+    cells: HashMap<(i64, i64), Vec<usize>>,
+    points: Vec<Point>,
+}
+
+impl PointGrid {
+    fn new(points: Vec<Point>, tolerance: f64) -> Self {
+        let cell = (2.0 * tolerance).max(1.0);
+        let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        for (i, p) in points.iter().enumerate() {
+            cells.entry(Self::key(*p, cell)).or_default().push(i);
+        }
+        Self { cell, cells, points }
+    }
+
+    /// Coordinates are finite and within the model's limits, so the casts saturate at worst.
+    fn key(p: Point, cell: f64) -> (i64, i64) {
+        ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64)
+    }
+
+    /// The point nearest to `p` within `tolerance`.
+    fn near(&self, p: Point, tolerance: f64) -> Option<Point> {
+        let (cx, cy) = Self::key(p, self.cell);
+        let mut best: Option<(f64, Point)> = None;
+        for dx in -1..=1i64 {
+            for dy in -1..=1i64 {
+                let Some(list) = self.cells.get(&(cx.saturating_add(dx), cy.saturating_add(dy))) else { continue };
+                for &i in list {
+                    let Some(&q) = self.points.get(i) else { continue };
+                    let d = (q - p).hypot();
+                    if d <= tolerance + EPSILON && best.is_none_or(|(bd, _)| d < bd) {
+                        best = Some((d, q));
+                    }
+                }
+            }
+        }
+        best.map(|(_, q)| q)
+    }
+}
+
+/// Where `part` lies in `target` when another outline may have been fused into it: the
+/// translation that puts the most on-curve nodes of `part` within `tolerance` of an on-curve
+/// node of `target`, refined to the middle of those nodes' offsets, and how
+/// many nodes it puts there. `None` when no translation puts two nodes there or the work runs
+/// out. Node kinds are not compared: they change where a contour is drawn the other way round.
+/// Costs one unit per pair of on-curve nodes compared.
+pub fn partial_offset(part: &[Contour], target: &[Contour], tolerance: f64, work: &mut usize) -> Option<(Vec2, usize)> {
+    if !tolerance.is_finite() || tolerance < 0.0 || !finite(part) || !finite(target) {
+        return None;
+    }
+    let pts = on_curve(part, Vec2::ZERO);
+    let grid = PointGrid::new(on_curve(target, Vec2::ZERO), tolerance);
+    let pairs = pts.len().saturating_mul(grid.points.len()).saturating_add(MATCH_CALL_WORK);
+    *work = work.checked_sub(pairs)?;
+    let cell = grid.cell;
+    // Votes per offset cell: count and sum of the offsets in it.
+    let mut votes: HashMap<(i64, i64), (usize, Vec2)> = HashMap::new();
+    for &p in &pts {
+        for &q in &grid.points {
+            let d = q - p;
+            let slot = votes.entry(PointGrid::key(d.to_point(), cell)).or_insert((0, Vec2::ZERO));
+            slot.0 += 1;
+            slot.1 += d;
+        }
+    }
+    let mut top: Vec<(usize, Vec2)> = votes.into_values().filter(|(n, _)| *n >= 2).collect();
+    // Most votes first; the offset breaks ties so the order does not depend on the hash.
+    top.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.x.total_cmp(&b.1.x)).then(a.1.y.total_cmp(&b.1.y)));
+    let mut best: Option<(Vec2, usize)> = None;
+    for &(n, sum) in top.iter().take(4) {
+        let mut offset = sum / n as f64;
+        let mut count = 0;
+        // Twice: count at the cell's mean, then at the mean of the nodes that agreed.
+        for _ in 0..2 {
+            *work = work.checked_sub(pts.len())?;
+            let (mut agreed, mut total) = (0usize, Vec2::ZERO);
+            for &p in &pts {
+                if let Some(q) = grid.near(p + offset, 2.0 * tolerance) {
+                    agreed += 1;
+                    total += q - p;
+                }
+            }
+            if agreed == 0 {
+                break;
+            }
+            offset = total / agreed as f64;
+            count = pts.iter().filter(|&&p| grid.near(p + offset, tolerance).is_some()).count();
+        }
+        if count >= 2 && best.is_none_or(|(_, c)| count > c) {
+            best = Some((offset, count));
+        }
+    }
+    best
+}
+
+/// How many on-curve nodes of `part`, moved by `offset`, lie within `tolerance` of an on-curve
+/// node of `target`. Costs one unit per node of either.
+pub fn coinciding(part: &[Contour], offset: Vec2, target: &[Contour], tolerance: f64, work: &mut usize) -> usize {
+    let pts = on_curve(part, offset);
+    let grid = PointGrid::new(on_curve(target, Vec2::ZERO), tolerance);
+    let Some(left) = work.checked_sub(pts.len().saturating_add(grid.points.len())) else {
+        *work = 0;
+        return 0;
+    };
+    *work = left;
+    pts.iter().filter(|&&p| grid.near(p, tolerance).is_some()).count()
+}
+
+/// An outline's segments with their boxes, for distance and inside tests.
+struct Outline {
+    path: BezPath,
+    segs: Vec<(PathSeg, Rect)>,
+}
+
+impl Outline {
+    fn new(contours: &[Contour], offset: Vec2) -> Option<Self> {
+        let mut path = BezPath::new();
+        for c in contours {
+            let mut c = c.clone();
+            for n in &mut c.nodes {
+                n.point += offset;
+            }
+            path.extend(c.to_bez().ok()?.elements().iter().copied());
+        }
+        let segs = path.segments().map(|s| (s, s.bounding_box())).collect();
+        Some(Self { path, segs })
+    }
+
+    /// Whether some segment passes within `limit` of `p`.
+    fn near(&self, p: Point, limit: f64) -> bool {
+        self.segs.iter().any(|(s, b)| b.inflate(limit, limit).contains(p) && s.nearest(p, 1e-3).distance_sq <= (limit + EPSILON) * (limit + EPSILON))
+    }
+
+    /// Whether `p` is filled (nonzero rule) and more than `limit` from the outline.
+    fn inside(&self, p: Point, limit: f64) -> bool {
+        self.path.winding(p) != 0 && !self.near(p, limit)
+    }
+
+    fn area(&self) -> f64 {
+        self.path.area().abs()
+    }
+}
+
+/// Whether `a` moved by `offset_a` and `b` moved by `offset_b`, filled together with the nonzero
+/// rule, draw the closed contours `target` within `tolerance`:
+/// - every on-curve node of `target`, and the middle of every segment, lies on the outline of
+///   one part, outside the other or on its outline too (a join), within the tolerance plus
+///   [`JOIN_SLACK`];
+/// - every on-curve node of either part that the other does not cover lies within the tolerance
+///   of an on-curve node of `target`, or on the other part's outline (a join), and the middle of
+///   every uncovered segment lies on the target's outline; each part shows at least one node;
+/// - the target's area is at least the larger part's and at most both parts' together.
+///
+/// Costs one unit per point tested times the segments of the outline it is tested against.
+pub fn fused_fits(a: &[Contour], offset_a: Vec2, b: &[Contour], offset_b: Vec2, target: &[Contour], tolerance: f64, work: &mut usize) -> bool {
+    let offsets_ok = [offset_a, offset_b].iter().all(|o| o.x.is_finite() && o.y.is_finite());
+    if !tolerance.is_finite() || tolerance < 0.0 || !offsets_ok || target.iter().any(|c| !c.closed) || !finite(a) || !finite(b) || !finite(target) {
+        return false;
+    }
+    let (Some(oa), Some(ob), Some(ot)) = (Outline::new(a, offset_a), Outline::new(b, offset_b), Outline::new(target, Vec2::ZERO)) else {
+        return false;
+    };
+    let nodes = |cs: &[Contour]| cs.iter().map(|c| c.nodes.len()).sum::<usize>();
+    let tests = nodes(a).saturating_add(nodes(b)).saturating_add(nodes(target)).saturating_mul(2);
+    let segs = oa.segs.len().saturating_add(ob.segs.len()).saturating_add(ot.segs.len());
+    let Some(left) = work.checked_sub(tests.saturating_mul(segs)) else {
+        *work = 0;
+        return false;
+    };
+    *work = left;
+    let join = tolerance + JOIN_SLACK;
+    // A point of the filled union's outline: on one part's outline and not inside the other.
+    let on_union = |p: Point| (oa.near(p, join) && !ob.inside(p, join)) || (ob.near(p, join) && !oa.inside(p, join));
+    let mids = |o: &Outline| o.segs.iter().map(|(s, _)| s.eval(0.5)).collect::<Vec<_>>();
+    if !on_curve(target, Vec2::ZERO).iter().all(|&p| on_union(p)) || !mids(&ot).iter().all(|&p| on_union(p)) {
+        return false;
+    }
+    let targets = PointGrid::new(on_curve(target, Vec2::ZERO), tolerance);
+    // Every uncovered node and segment middle of `part` is on the target; returns how many nodes show.
+    let shows = |part: &[Contour], offset: Vec2, this: &Outline, other: &Outline| -> Option<usize> {
+        let mut shown = 0usize;
+        for p in on_curve(part, offset) {
+            if other.inside(p, join) {
+                continue;
+            }
+            if targets.near(p, tolerance).is_none() && !(other.near(p, join) && ot.near(p, join)) {
+                return None;
+            }
+            shown += 1;
+        }
+        mids(this).into_iter().filter(|&p| !other.inside(p, join)).all(|p| ot.near(p, join)).then_some(shown)
+    };
+    let (Some(sa), Some(sb)) = (shows(a, offset_a, &oa, &ob), shows(b, offset_b, &ob, &oa)) else { return false };
+    if sa == 0 || sb == 0 {
+        return false;
+    }
+    let slack = join * ot.path.perimeter(1e-3);
+    let (area_a, area_b, area_t) = (oa.area(), ob.area(), ot.area());
+    area_t + slack >= area_a.max(area_b) && area_t <= area_a + area_b + slack
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
@@ -532,5 +758,74 @@ mod tests {
         assert!(match_outline(&[nan], &target, &MatchOptions::default()).is_empty());
         let huge = poly(&[(0.0, 0.0); MAX_PATTERN_NODES + 1]);
         assert!(match_outline(&[huge], &target, &MatchOptions::default()).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod fused_tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use super::*;
+    use crate::Node;
+
+    fn poly(points: &[(f64, f64)]) -> Contour {
+        Contour::new(true, points.iter().map(|&(x, y)| Node::new(Point::new(x, y), NodeKind::Line)).collect())
+    }
+
+    fn moved(cs: &[Contour], d: Vec2) -> Vec<Contour> {
+        cs.iter()
+            .map(|c| {
+                let mut c = c.clone();
+                for n in &mut c.nodes {
+                    n.point += d;
+                }
+                c
+            })
+            .collect()
+    }
+
+    /// The overlap-removed outline of `parts`, as an export draws it.
+    fn fused(parts: &[Vec<Contour>]) -> Vec<Contour> {
+        let paths: Vec<BezPath> = parts.iter().flatten().map(|c| c.to_bez().unwrap()).collect();
+        crate::union(&paths).unwrap().iter().flat_map(contours_from_bez).collect()
+    }
+
+    use crate::contours_from_bez;
+
+    /// An `L` with a slash across its stem.
+    fn ell() -> Vec<Contour> {
+        vec![poly(&[(0.0, 0.0), (300.0, 0.0), (300.0, 60.0), (70.0, 60.0), (70.0, 700.0), (0.0, 700.0)])]
+    }
+
+    fn slash() -> Vec<Contour> {
+        vec![poly(&[(0.0, 0.0), (40.0, 0.0), (180.0, 120.0), (140.0, 120.0)])]
+    }
+
+    #[test]
+    fn a_slash_fused_into_a_stem_is_found_from_the_nodes_that_kept_their_places() {
+        let shift = Vec2::new(-50.0, 300.0);
+        let target = fused(&[ell(), moved(&slash(), shift)]);
+        assert_eq!(target.len(), 1, "one fused contour");
+        let mut work = MAX_MATCH_WORK;
+        let (offset, count) = partial_offset(&ell(), &target, 0.5, &mut work).unwrap();
+        assert!(offset.hypot() < 1e-6, "{offset:?}");
+        assert_eq!(count, 6);
+        assert!(fused_fits(&ell(), Vec2::ZERO, &slash(), shift, &target, 0.5, &mut work));
+        // The slash placed a little off, or a different slash, does not draw the target.
+        assert!(!fused_fits(&ell(), Vec2::ZERO, &slash(), shift + Vec2::new(3.0, 0.0), &target, 0.5, &mut work));
+        let longer = vec![poly(&[(0.0, 0.0), (40.0, 0.0), (200.0, 120.0), (160.0, 120.0)])];
+        assert!(!fused_fits(&ell(), Vec2::ZERO, &longer, shift, &target, 0.5, &mut work));
+        // Nor does the `L` alone with a part the target does not show.
+        assert!(!fused_fits(&ell(), Vec2::ZERO, &slash(), Vec2::new(500.0, 0.0), &target, 0.5, &mut work));
+    }
+
+    #[test]
+    fn fused_checks_spend_work_and_stop_at_zero() {
+        let target = fused(&[ell(), moved(&slash(), Vec2::new(-50.0, 300.0))]);
+        let mut work = 3;
+        assert!(partial_offset(&ell(), &target, 0.5, &mut work).is_none());
+        let mut work = 3;
+        assert!(!fused_fits(&ell(), Vec2::ZERO, &slash(), Vec2::new(-50.0, 300.0), &target, 0.5, &mut work));
+        assert_eq!(work, 0);
     }
 }
