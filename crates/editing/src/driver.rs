@@ -7,10 +7,10 @@
 //! `tool.select` switches the tool. Overlays and badges come back as data in the [`Report`].
 //!
 //! Not part of a headless session: the window's view (the scale stays 1 screen point per font unit unless a tool
-//! zooms), suggestions (they need a scene part only the window works out), and text mode. Smart handles and sizes,
+//! zooms), the parallel outlines Suggest Distance draws, and text mode. Smart handles and sizes,
 //! the PostScript hint marks and the interpolation knobs are in the scene as the window has them; Lock Outline, Tunni
-//! lines, the bounding box, the reference point, the Instructor direction, Show Hints and the interpolation axis are
-//! [`Options`](crate::Options). Hint marks stand at the window's default lane and badge sizes, in screen points.
+//! lines, the bounding box, the reference point, the Instructor direction, Show Hints, the interpolation axis and the
+//! snapping suggestions are [`Options`](crate::Options). Hint marks stand at the window's default lane and badge sizes, in screen points.
 //!
 //! [`ToolSession::call`] is the JSON face the headless MCP backend and the control channel route: `edit.tool.select`,
 //! `edit.tool.list`, `edit.pointer`, `edit.key` and `edit.selection` (`docs/control-protocol.md`).
@@ -31,6 +31,7 @@ use crate::marks::{hoi_marks, ps_marks};
 use crate::options::Options;
 use crate::selection::{KeptSelection, retain_valid, selection_targets};
 use crate::smart::SmartCache;
+use crate::suggest::suggest;
 use crate::target::{EditTarget, SceneOptions, Target, resolve, scene};
 
 /// Most pointer events one request may carry.
@@ -261,6 +262,7 @@ impl ToolSession {
         self.smart.update(session, &self.edit, &self.kept.selection);
         self.smart.fill(&mut scene);
         scene.ps_hints = marks;
+        scene.suggest = suggest(session, font, &self.edit, self.options.suggest);
         if self.toolbox.base_id() == glyphcraft_tools::hoi::ID {
             scene.hoi = hoi_marks(font, &self.edit, self.options.hoi_axis.as_deref());
         }
