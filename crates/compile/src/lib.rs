@@ -826,6 +826,8 @@ pub(crate) fn u16_of(v: f64) -> u16 {
 }
 
 #[cfg(test)]
+mod feature_writers_tests;
+#[cfg(test)]
 mod instance_names_tests;
 #[cfg(test)]
 mod subr_export_tests;

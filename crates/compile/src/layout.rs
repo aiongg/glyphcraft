@@ -38,7 +38,9 @@ use glyphcraft_features::implicit::{ImplicitRequest, generated};
 use glyphcraft_features::marks::contextual as contextual_marks;
 use glyphcraft_features::marks::{MarkLimits, MarkRequest};
 use glyphcraft_features::optical::BoundsTarget;
-use glyphcraft_features::{EntryDiagnostic, EntryKind, FEATURE_WRITERS_KEY, KernRequest, MasterValues, SourceMap, Target, append_tags};
+use glyphcraft_features::{
+    EntryDiagnostic, EntryKind, FEATURE_WRITERS_KEY, KernRequest, MasterValues, SourceMap, Target, append_tags, unknown_writers,
+};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Resolved, ResolvedGlyph, is_ufo_family, param_flag};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
@@ -335,6 +337,9 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         font.info.user_data.get(FEATURE_WRITERS_KEY).or_else(|| font.master(&resolved.master).ok()?.user_data.get(FEATURE_WRITERS_KEY))
     });
     let append = append_tags(setting);
+    if opts.implicit {
+        warnings.extend(unknown_writers(setting));
+    }
     let declared_without_marker: Vec<String> = first.features.iter().filter(|(_, marker)| !marker).map(|(t, _)| t.to_string()).collect();
     let declared: Vec<&str> = declared_without_marker.iter().map(|t| t.trim_end()).filter(|t| !append.contains(t)).collect();
 

@@ -400,6 +400,10 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
     }
 
     let values_of = |pair: &IrPair| -> Vec<f64> { per_master.iter().map(|k| lookup_kerning_value(pair, k, &side1_of, &side2_of)).collect() };
+    // ufo2ft's `quantize`: a multiple of the option's number, nearest, halves up. A value is
+    // quantized after the test for the zero group pairs, as ufo2ft orders it.
+    let step = f64::from(req.tags.quantization);
+    let quantize = |v: f64| if req.tags.quantization > 1 { step * (v / step + 0.5).floor() } else { v };
     let masters_len = per_master.len();
     let mut adjustments: BTreeMap<IrPair, Vec<f64>> = BTreeMap::new();
     for key in kerns {
@@ -407,7 +411,7 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
             for member in groups.get(second_group).into_iter().flatten() {
                 budget.spend(masters_len)?;
                 let pair = (IrSide::Glyph(first.clone()), IrSide::Glyph(member.clone()));
-                let values = values_of(&pair);
+                let values = values_of(&pair).into_iter().map(quantize).collect();
                 adjustments.insert(pair, values);
             }
         } else {
@@ -416,7 +420,7 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
             if matches!(key, (IrSide::Group(_), IrSide::Group(_))) && values.iter().all(|v| *v == 0.0) {
                 continue;
             }
-            adjustments.insert(key.clone(), values);
+            adjustments.insert(key.clone(), values.into_iter().map(quantize).collect());
         }
         if adjustments.len() > req.limits.rules {
             return Err(FeatureError::TooMany { what: "kerning rules", limit: req.limits.rules });

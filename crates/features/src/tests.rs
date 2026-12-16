@@ -286,7 +286,23 @@ fn the_feature_writer_setting_decides_which_kern_features_are_written() {
     let only_dist = "({class = KernFeatureWriter; module = ufo2ft.featureWriters.kernFeatureWriter; options = {features = (dist); mode = append;};})";
     assert_eq!(tags(Some(only_dist)), (KernTags { kern: false, dist: true, vkrn: false, ..KernTags::NONE }, 0));
     assert_eq!(tags(Some("({class = KernFeatureWriter; options = {other = 1;};})")), (KernTags::NONE, 0), "an unknown option drops the entry");
-    assert_eq!(tags(Some("({class = KernFeatureWriter; options = {ignoreMarks = 0;};})")), (KernTags::ALL, 1), "written, with a warning");
+    assert_eq!(
+        tags(Some("({class = KernFeatureWriter; options = {ignoreMarks = 0; quantization = 10;};})")),
+        (KernTags { ignore_marks: false, quantization: 10, ..KernTags::ALL }, 0)
+    );
+    assert_eq!(
+        tags(Some("({class = KernFeatureWriter; options = {features = (dist); quantization = 5;};})")),
+        (KernTags { kern: false, dist: true, vkrn: false, quantization: 5, ..KernTags::NONE }, 0)
+    );
+    for bad in ["0", "-10", "99999", "2.5", "x"] {
+        let entry = format!("({{class = KernFeatureWriter; options = {{quantization = {bad};}};}})");
+        assert_eq!(tags(Some(&entry)), (KernTags::NONE, 0), "quantization {bad} drops the entry");
+    }
+    assert_eq!(
+        tags(Some("({class = KernFeatureWriter; module = ufo2ft.featureWriters.kernFeatureWriter2;})")),
+        (KernTags::ALL, 1),
+        "legacy writer: warned"
+    );
     assert_eq!(tags(Some("{class = KernFeatureWriter;}")), (KernTags::NONE, 1), "not a list");
 
     let mut f = font(&[]);
@@ -516,4 +532,64 @@ fn vertical_kerning_is_a_vkrn_lookup_of_y_advances() {
         variable: None,
     };
     assert!(kern_feature(&off).unwrap().gpos.is_none());
+}
+
+#[test]
+fn kern_writer_quantization_rounds_values_to_a_multiple_halves_up() {
+    let mut f = font(&[]);
+    set(&mut f, Direction::Ltr, "A", "V", -84.0);
+    set(&mut f, Direction::Ltr, "A", "T", -85.0);
+    set(&mut f, Direction::Ltr, "A", "W", -86.0);
+    set(&mut f, Direction::Ltr, "A", "Y", 4.0);
+    let index = KernIndex::new(&f);
+    let glyphs: Vec<KernGlyph> = f.glyphs.iter().map(|g| KernGlyph { name: &g.name, codepoints: &g.unicodes, mark: None }).collect();
+    let names: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
+    let tags = KernTags { quantization: 10, ..KernTags::ALL };
+    let out = kern_feature(&KernRequest {
+        font: &f,
+        index: &index,
+        master: "m01",
+        glyphs: &glyphs,
+        tags,
+        limits: KernLimits::default(),
+        language_systems: &[],
+        gsub: None,
+        variable: None,
+    })
+    .unwrap();
+    let bytes = FontBuilder::new().add_table(&out.gpos.expect("a GPOS")).unwrap().build();
+    let eval = PairEvaluator::new(&bytes).unwrap();
+    let value = |second: &str| eval.value(LATN, gid(&names, "A"), gid(&names, second));
+    assert_eq!((value("V"), value("T"), value("W"), value("Y")), (-80, -80, -90, 0));
+}
+
+#[test]
+fn kern_writer_ignore_marks_off_writes_one_set_of_lookups_that_skip_nothing() {
+    let mut f = font(&[("gravecomb", Some(0x300))]);
+    set(&mut f, Direction::Ltr, "A", "V", -80.0);
+    set(&mut f, Direction::Ltr, "A", "gravecomb", -20.0);
+    let index = KernIndex::new(&f);
+    let glyphs: Vec<KernGlyph> = f
+        .glyphs
+        .iter()
+        .map(|g| KernGlyph { name: &g.name, codepoints: &g.unicodes, mark: (g.name == "gravecomb").then_some(MarkSpacing::NonSpacing) })
+        .collect();
+    let flags = |tags| {
+        let request = KernRequest {
+            font: &f,
+            index: &index,
+            master: "m01",
+            glyphs: &glyphs,
+            tags,
+            limits: KernLimits::default(),
+            language_systems: &[],
+            gsub: None,
+            variable: None,
+        };
+        let (lookups, _) = crate::kern_lookups(&request).unwrap();
+        lookups.lookups.iter().map(|l| l.flags.0).collect::<Vec<_>>()
+    };
+    let ignore = glyphcraft_fea::LookupFlags::IGNORE_MARKS;
+    assert_eq!(flags(KernTags::ALL), vec![ignore, 0], "bases skip marks; the pair with a mark has a lookup of its own");
+    assert_eq!(flags(KernTags { ignore_marks: false, ..KernTags::ALL }), vec![0], "one lookup, nothing skipped");
 }
