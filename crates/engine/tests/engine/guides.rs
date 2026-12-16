@@ -237,14 +237,39 @@ fn display_lines_follow_font_info_and_parameters() {
     assert_eq!((asc["y"].as_f64(), asc["source"].as_str()), (Some(705.0), Some("parameter")));
     let ascenders = a["metrics"].as_array().unwrap().iter().filter(|m| m["kind"] == metric::ASCENDER).count();
     assert_eq!(ascenders, 1, "the Greek ascender replaces the master's line: {a}");
-    assert_eq!(a["cjk"], json!({"box": [0.0, -200.0, 600.0, 705.0], "rows": 4.0, "columns": 4.0}));
+    assert!(a.get("cjk").is_none(), "the plain CJK grid is for CJK glyphs only: {a}");
     let b = run(&mut s, "guide.displayLines", json!({"glyph": "B"}));
+    assert_eq!((&b["cjk"]["rows"], &b["cjk"]["columns"]), (&json!(4.0), &json!(4.0)), "{b}");
     assert_eq!(b["cjk"]["guide"], json!([60.0, -100.0, 540.0, 700.0]));
     assert!(b["metrics"].as_array().unwrap().iter().all(|m| m["source"] == "master"));
     // The new guide snaps to the 5-unit grid.
     run(&mut s, "guide.add", json!({"glyph": "A", "x": 12, "y": 13}));
     let g = guides(&mut s, "A")[0].clone();
     assert_eq!((g["x"].as_f64(), g["y"].as_f64()), (Some(10.0), Some(15.0)));
+}
+
+/// CJK grid, CJK guide and design grid parameters without a script prefix apply to glyphs of a CJK script
+/// (here by the glyph data: `uni4E00` is han), not to Latin ones; a prefixed one applies to its script.
+#[test]
+fn plain_cjk_grid_parameters_apply_to_cjk_glyphs_only() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "uni4E00"}));
+    s.edit("setup", |font| {
+        let m = Arc::make_mut(&mut font.masters).first_mut().unwrap();
+        m.params.set("CJK Grid", PValue::Number(glyphcraft_engine::model::plist::Number::int(6)));
+        m.params.set("CJK Guide", PValue::String("han:10".into()));
+        m.params.set("Design Grid", PValue::String("50, 100".into()));
+        Ok(())
+    })
+    .unwrap();
+    let han = run(&mut s, "guide.displayLines", json!({"glyph": "uni4E00"}));
+    assert_eq!((&han["cjk"]["rows"], &han["cjk"]["columns"]), (&json!(6.0), &json!(6.0)), "{han}");
+    assert!(han["cjk"]["guide"].is_array(), "the han-prefixed CJK guide applies: {han}");
+    assert_eq!(han["designGrid"], json!([50.0, 100.0]));
+    let latin = run(&mut s, "guide.displayLines", json!({"glyph": "A"}));
+    assert!(latin.get("cjk").is_none() && latin.get("designGrid").is_none(), "{latin}");
+    let items = run(&mut s, "guide.displayItems", json!({"glyph": "A"}));
+    assert!(items.get("cjk").is_none() && items.get("designGrid").is_none(), "{items}");
 }
 
 /// Local guides follow a width change by their sidebearing reference (`guides.sidebearingReference`), in the same
