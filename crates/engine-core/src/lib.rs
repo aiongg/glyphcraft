@@ -8,6 +8,7 @@
 pub mod clock;
 pub mod guard;
 pub mod params;
+pub mod sample_strings;
 pub mod settings;
 pub mod work;
 

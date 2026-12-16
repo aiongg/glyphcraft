@@ -910,18 +910,34 @@ guesses = [
 ]
 
 [[command]]
+id = "settings.listSampleStrings"
+label = "List Sample Strings"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "edit-text"
+milestone = "M5"
+summary = "Lists the groups of sample strings, the built-in ones while none are stored. Proposed for headless use."
+ref = "Settings › Sample Strings"
+status = "inferred"
+guesses = [
+  "Our own query for scripts: `settings.get` answers null while the groups are the built-in ones, so this query answers the groups in force and whether they are the built-in ones.",
+]
+
+[[command]]
 id = "settings.addSampleStringGroup"
 label = "Add Group"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{name?: string, strings?: [string]}"
 area = "edit-text"
 milestone = "M5"
 summary = "Appends a new, empty sample-string group (plus button)."
 ref = "Settings › Sample Strings"
 status = "handbook"
-notes = "Built in M5.29; refuses a 257th group, a blank name or one longer than 128 characters, and strings past the 10,000 shared by all groups. The new group becomes the one the section shows."
+notes = "Built in M5.29, an engine command since H.et.2 (`crates/engine/src/cmd/sample_strings.rs`, the window sends it); answers with the groups and the index to show. Refuses a 257th group, a blank name or one longer than 128 characters, and strings past the 10,000 shared by all groups. The new group becomes the one the section shows."
 guesses = [
   "A group added without a name is called New Group.",
   "The new group is the one the section shows next.",
@@ -935,14 +951,14 @@ id = "settings.removeSampleStringGroup"
 label = "Remove Group"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{group: name | index}"
 area = "edit-text"
 milestone = "M5"
 summary = "Deletes the selected sample-string group with all its strings (minus button)."
 ref = "Settings › Sample Strings"
 status = "handbook"
-notes = "Built in M5.29; the minus button is greyed while there is no group, and the section then shows the group that took the removed one's place, or the last group."
+notes = "Built in M5.29, an engine command since H.et.2; the minus button is greyed while there is no group, and the section then shows the group that took the removed one's place, or the last group."
 guesses = [
   "The minus button removes the group without asking.",
 ]
@@ -955,13 +971,14 @@ id = "settings.setSampleStrings"
 label = "Set Sample Strings"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{group: name | index, strings: [string]}"
 area = "edit-text"
 milestone = "M5"
 summary = "Replaces the strings of one group; the UI equivalent is editing the text field. Proposed for headless use."
 ref = "Settings › Sample Strings"
 status = "inferred"
+notes = "An engine command since H.et.2; it holds the same limits as Add Group and a refusal changes nothing."
 guesses = [
   "Our own command for scripts: it replaces a whole group, one string per line of the section's text field, as editing that field does; the reference has no headless access to settings, so there is nothing to settle.",
 ]
@@ -971,14 +988,14 @@ id = "settings.resetSampleStrings"
 label = "Default"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{}"
 area = "edit-text"
 milestone = "M5"
 summary = "Restores the built-in sample strings and removes all groups the user added."
 ref = "Settings › Sample Strings"
 status = "handbook"
-notes = "Built in M5.29: it clears the stored groups, so the built-in groups of `sampleStrings.groups` stand in again."
+notes = "Built in M5.29, an engine command since H.et.2: it clears the stored groups, so the built-in groups of `sampleStrings.groups` stand in again."
 guesses = [
   "Default restores the groups without asking first.",
 ]

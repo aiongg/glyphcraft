@@ -1,0 +1,154 @@
+//! The Sample Strings settings headless: list, add, remove, set and reset the groups of sample strings stored as
+//! `sampleStrings.groups` (`crate::sample_strings`). Each command reads the groups the settings hold (the built-in
+//! ones while none are stored), checks the limits, and stores the whole list or nothing. They answer with the groups
+//! after the change and `group`, the index the Settings window shows next.
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::params::Params;
+use crate::sample_strings::{Group, MAX_GROUPS, MAX_NAME_CHARS, MAX_STRING_BYTES, MAX_STRINGS, NEW_GROUP, groups};
+use crate::settings::Reserved;
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(
+            query "settings.listSampleStrings",
+            "List Sample Strings",
+            [],
+            None,
+            "{} the groups of sample strings, the built-in ones while none are stored → {groups: [{name, strings}], builtIn: bool}",
+            always,
+            list
+        ),
+        cmd!(
+            "settings.addSampleStringGroup",
+            "Add Group",
+            [],
+            None,
+            "{name?: string, strings?: [string]} append a sample-string group (the Sample Strings section's plus button); without a name it is called New Group. At most 256 groups and 10,000 strings over all groups; a string holds at most 4,096 bytes and a name 128 characters → {groups, group: index of the new group}",
+            always,
+            add
+        ),
+        cmd!(
+            "settings.removeSampleStringGroup",
+            "Remove Group",
+            [],
+            None,
+            "{group: name | index} delete a sample-string group with all its strings (the minus button) → {groups, group: the index that takes its place, or the last}",
+            always,
+            remove
+        ),
+        cmd!(
+            "settings.setSampleStrings",
+            "Set Sample Strings",
+            [],
+            None,
+            "{group: name | index, strings: [string]} replace the strings of one group (the section's text field, one string per line); the limits are those of Add Group → {groups, group}",
+            always,
+            set
+        ),
+        cmd!(
+            "settings.resetSampleStrings",
+            "Default",
+            [],
+            None,
+            "{} restore the built-in sample strings, removing the groups added → {groups, group: 0}",
+            always,
+            reset
+        ),
+    ]
+}
+
+fn groups_json(groups: &[Group]) -> Value {
+    Value::Array(groups.iter().map(|g| json!({"name": g.name, "strings": g.strings})).collect())
+}
+
+fn answer(groups: &[Group], group: usize) -> Value {
+    json!({ "groups": groups_json(groups), "group": group })
+}
+
+fn store(s: &mut Session, p: &Params, groups: &[Group]) -> Result<()> {
+    let list: Vec<Value> = groups.iter().map(|g| json!({"name": g.name, "strings": g.strings})).collect();
+    s.settings_mut().set_reserved(Reserved::SampleStrings, &list).map_err(|e| p.bad(e.to_string()))
+}
+
+/// The strings at `key`, within the limits; `left` is how many strings the other groups leave room for.
+fn checked_strings(p: &Params, key: &str, left: usize) -> Result<Option<Vec<String>>> {
+    let Some(list) = p.opt_array(key)? else { return Ok(None) };
+    if list.len() > left {
+        return Err(p.bad(format!("the sample strings hold at most {MAX_STRINGS} strings; {left} more fit")));
+    }
+    let strings = p.opt_strings(key)?.unwrap_or_default();
+    if let Some(long) = strings.iter().find(|s| s.len() > MAX_STRING_BYTES) {
+        let shown: String = long.chars().take(40).collect();
+        return Err(p.bad(format!("a sample string holds at most {MAX_STRING_BYTES} bytes: `{shown}…`")));
+    }
+    Ok(Some(strings.into_iter().map(str::to_string).collect()))
+}
+
+/// The group `group` names, by name or index.
+fn group_index(p: &Params, groups: &[Group]) -> Result<usize> {
+    match p.get("group") {
+        Some(Value::String(name)) => {
+            groups.iter().position(|g| g.name == *name).ok_or_else(|| p.bad(format!("there is no sample-string group `{name}`")))
+        }
+        Some(Value::Number(n)) => n
+            .as_u64()
+            .and_then(|i| usize::try_from(i).ok())
+            .filter(|i| *i < groups.len())
+            .ok_or_else(|| p.bad(format!("`group` must be below {}, the number of groups", groups.len()))),
+        _ => Err(p.bad("give `group`, a group's name or index")),
+    }
+}
+
+fn list(s: &mut Session, v: &Value) -> Result<Value> {
+    Params::new("settings.listSampleStrings", v)?;
+    let built_in = !matches!(s.settings().reserved::<Value>(Reserved::SampleStrings), Ok(Some(Value::Array(_))));
+    Ok(json!({ "groups": groups_json(&groups(s.settings())), "builtIn": built_in }))
+}
+
+fn add(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("settings.addSampleStringGroup", v)?;
+    let mut all = groups(s.settings());
+    if all.len() >= MAX_GROUPS {
+        return Err(p.bad(format!("there are at most {MAX_GROUPS} sample-string groups")));
+    }
+    let used: usize = all.iter().map(|g| g.strings.len()).sum();
+    let name = p.opt_str("name")?.unwrap_or(NEW_GROUP);
+    if name.trim().is_empty() || name.chars().count() > MAX_NAME_CHARS {
+        return Err(p.bad(format!("`name` must be from 1 to {MAX_NAME_CHARS} characters")));
+    }
+    let strings = checked_strings(&p, "strings", MAX_STRINGS.saturating_sub(used))?.unwrap_or_default();
+    all.push(Group { name: name.to_string(), strings });
+    store(s, &p, &all)?;
+    Ok(answer(&all, all.len().saturating_sub(1)))
+}
+
+fn remove(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("settings.removeSampleStringGroup", v)?;
+    let mut all = groups(s.settings());
+    let at = group_index(&p, &all)?;
+    all.remove(at);
+    store(s, &p, &all)?;
+    Ok(answer(&all, at.min(all.len().saturating_sub(1))))
+}
+
+fn set(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("settings.setSampleStrings", v)?;
+    let mut all = groups(s.settings());
+    let at = group_index(&p, &all)?;
+    let others: usize = all.iter().enumerate().filter(|(i, _)| *i != at).map(|(_, g)| g.strings.len()).sum();
+    let strings = checked_strings(&p, "strings", MAX_STRINGS.saturating_sub(others))?.ok_or_else(|| p.bad("give `strings`, a list of strings"))?;
+    if let Some(g) = all.get_mut(at) {
+        g.strings = strings;
+    }
+    store(s, &p, &all)?;
+    Ok(answer(&all, at))
+}
+
+fn reset(s: &mut Session, v: &Value) -> Result<Value> {
+    Params::new("settings.resetSampleStrings", v)?;
+    s.settings_mut().clear_reserved(Reserved::SampleStrings);
+    Ok(answer(&groups(s.settings()), 0))
+}

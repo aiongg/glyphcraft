@@ -30,7 +30,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::table::Table;
 use egui::Ui;
 use glyphcraft_engine::Session;
-use glyphcraft_engine::settings::Reserved;
+pub use glyphcraft_engine::sample_strings::{Group, MAX_GROUPS, MAX_NAME_CHARS, MAX_STRING_BYTES, MAX_STRINGS, as_text, default_groups};
 use serde_json::{Map, Value, json};
 
 use crate::app::{GlyphCraftApp, Msg};
@@ -51,14 +51,6 @@ craft::ui::words! {
     }
 }
 
-/// Most groups read from or written to the settings.
-pub const MAX_GROUPS: usize = 256;
-/// Most strings read or written, over all groups.
-pub const MAX_STRINGS: usize = 10_000;
-/// Longest sample string, in bytes; longer ones are left out on reading and refused on writing.
-pub const MAX_STRING_BYTES: usize = 4096;
-/// Longest group name, in characters.
-pub const MAX_NAME_CHARS: usize = 128;
 /// Rows the list shows before it scrolls: the dialog body scrolls too, so the list must be capped.
 const LIST_ROWS: u16 = 16;
 
@@ -74,71 +66,14 @@ pub struct SampleStrings {
     pub current: Option<usize>,
 }
 
-/// One group of sample strings.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Group {
-    pub name: String,
-    pub strings: Vec<String>,
-}
-
-/// The built-in groups, used while the settings hold none.
-pub fn default_groups() -> Vec<Group> {
-    let group = |name: &str, strings: &[&str]| Group { name: name.into(), strings: strings.iter().map(|s| (*s).to_string()).collect() };
-    vec![
-        group(
-            "Spacing",
-            &[
-                "nnnnnnnn",
-                "oooooooo",
-                "nnonnoonno",
-                "nn/Placeholder nn oo/Placeholder oo",
-                "HHOHHOOHHO",
-                "HH/Placeholder HH OO/Placeholder OO",
-                "HnHoHnHo\\nnHnoHonHo",
-            ],
-        ),
-        group("Figures", &["0123456789", "H0H1H2H3H4H5H6H7H8H9H", "n0n1n2n3n4n5n6n7n8n9n"]),
-        group(
-            "Latin",
-            &[
-                "Hamburgefonstiv\\nHAMBURGEFONSTIV",
-                "Five quacking zephyrs jolt my wax bed.",
-                "Jackdaws love my big sphinx of quartz.",
-                "Pack my box with five dozen liquor jugs.",
-            ],
-        ),
-        group("Greek", &["Ξεσκεπάζω την ψυχοφθόρα βδελυγμία.", "ΞΕΣΚΕΠΑΖΩ ΤΗΝ ΨΥΧΟΦΘΟΡΑ ΒΔΕΛΥΓΜΙΑ"]),
-        group("Cyrillic", &["Съешь же ещё этих мягких французских булок, да выпей чаю.", "СЪЕШЬ ЖЕ ЕЩЁ ЭТИХ МЯГКИХ ФРАНЦУЗСКИХ БУЛОК"]),
-    ]
-}
-
-/// The groups the settings hold, within the limits; the built-in ones while the settings hold none or something
-/// unreadable.
+/// The groups the settings hold; the built-in ones while none are stored.
 pub fn groups(session: &Session) -> Vec<Group> {
-    let Ok(Some(Value::Array(stored))) = session.settings().reserved::<Value>(Reserved::SampleStrings) else { return default_groups() };
-    let mut left = MAX_STRINGS;
-    stored
-        .iter()
-        .take(MAX_GROUPS)
-        .filter_map(|g| {
-            let name = g.get("name").and_then(Value::as_str)?;
-            let list = g.get("strings").and_then(Value::as_array)?;
-            let strings: Vec<String> =
-                list.iter().filter_map(Value::as_str).filter(|s| s.len() <= MAX_STRING_BYTES).take(left).map(str::to_string).collect();
-            left = left.saturating_sub(strings.len());
-            Some(Group { name: name.chars().take(MAX_NAME_CHARS).collect(), strings })
-        })
-        .collect()
+    glyphcraft_engine::sample_strings::groups(session.settings())
 }
 
 /// Every string of every group, in order, with its group's name.
 fn all_strings(groups: &[Group]) -> Vec<(&str, &str)> {
     groups.iter().flat_map(|g| g.strings.iter().map(move |s| (g.name.as_str(), s.as_str()))).collect()
-}
-
-/// A sample string as text: the two characters `\n` become a line break.
-pub fn as_text(sample: &str) -> String {
-    sample.replace("\\n", "\n")
 }
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };

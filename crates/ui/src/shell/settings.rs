@@ -5,63 +5,36 @@
 //! reason, and `app.settings` refuses to open it. Every control writes its setting with `settings.set` (or its own
 //! command), so the sections do not depend on where the settings are stored.
 //!
-//! The sample strings live in the user settings as `sampleStrings.groups`, a list of `{name, strings}`; while nothing
-//! is stored, the built-in groups stand in ([`default_groups`]). The groups are read in one place,
-//! `dialogs/sample_strings.rs`, so the section and the Select Sample Text window always list the same groups. A string
-//! is written as the settings write it: `/name ` names a glyph, `/Placeholder` is a placeholder, and the two
-//! characters `\n` are a line break.
+//! The sample strings live in the user settings (`glyphcraft_engine::sample_strings`), and the engine's
+//! `settings.*SampleString*` commands edit them; the window sends them and shows the group each answers with.
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::Session;
-use glyphcraft_engine::settings::Reserved;
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::params;
 use crate::app::GlyphCraftApp;
 
-pub use crate::dialogs::sample_strings::{Group, MAX_GROUPS, MAX_NAME_CHARS, MAX_STRING_BYTES, MAX_STRINGS, default_groups, groups};
+pub use crate::dialogs::sample_strings::{Group, default_groups, groups};
 
-/// The name of a group added without one.
-const NEW_GROUP: &str = "New Group";
+pub const COMMANDS: &[UiCommand] = &[UiCommand {
+    id: "app.settings",
+    label: "Settings…",
+    menu: &["Edit"],
+    shortcut: Some("Cmd+Comma"),
+    params: "{section?: \"updates\" | \"appearance\" | \"userSettings\" | \"sampleStrings\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, group?: number} open the Settings window (open: false closes it), on a section or else on the section last shown; a section that is not available yet is refused. group marks a group of the Sample Strings section. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, shortcutsOpen}",
+}];
 
-pub const COMMANDS: &[UiCommand] = &[
-    UiCommand {
-        id: "app.settings",
-        label: "Settings…",
-        menu: &["Edit"],
-        shortcut: Some("Cmd+Comma"),
-        params: "{section?: \"updates\" | \"appearance\" | \"userSettings\" | \"sampleStrings\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, group?: number} open the Settings window (open: false closes it), on a section or else on the section last shown; a section that is not available yet is refused. group marks a group of the Sample Strings section. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, shortcutsOpen}",
-    },
-    UiCommand {
-        id: "settings.addSampleStringGroup",
-        label: "Add Group",
-        menu: &[],
-        shortcut: None,
-        params: "{name?: string, strings?: [string]} append a sample-string group (the Sample Strings section's plus button); without a name it is called New Group",
-    },
-    UiCommand {
-        id: "settings.removeSampleStringGroup",
-        label: "Remove Group",
-        menu: &[],
-        shortcut: None,
-        params: "{group: name | index} delete a sample-string group with all its strings (the minus button)",
-    },
-    UiCommand {
-        id: "settings.setSampleStrings",
-        label: "Set Sample Strings",
-        menu: &[],
-        shortcut: None,
-        params: "{group: name | index, strings: [string]} replace the strings of one group (the section's text field, one string per line)",
-    },
-    UiCommand {
-        id: "settings.resetSampleStrings",
-        label: "Default",
-        menu: &[],
-        shortcut: None,
-        params: "{} restore the built-in sample strings, removing the groups added",
-    },
-];
+/// The sample-string commands are the engine's; the window sends them as shell commands.
+pub const ENGINE_SAMPLE_STRINGS: &[&str] =
+    &["settings.addSampleStringGroup", "settings.removeSampleStringGroup", "settings.setSampleStrings", "settings.resetSampleStrings"];
+
+/// The Sample Strings section shows the group the engine's answer names.
+pub fn after_sample_strings(app: &mut GlyphCraftApp, reply: &Value) {
+    if let Some(group) = reply.get("group").and_then(Value::as_u64).and_then(|g| usize::try_from(g).ok()) {
+        app.view.settings.group = group;
+    }
+}
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -129,23 +102,6 @@ pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     );
 }
 
-fn store(session: &mut Session, groups: &[Group]) -> Result<(), String> {
-    let list: Vec<Value> = groups.iter().map(|g| json!({"name": g.name, "strings": g.strings})).collect();
-    session.settings_mut().set_reserved(Reserved::SampleStrings, &list).map_err(|e| e.to_string())
-}
-
-/// The strings at `key`, checked against the limits; `left` is how many strings the other groups leave room for.
-fn checked_strings(p: &Value, key: &str, left: usize) -> Result<Option<Vec<String>>, String> {
-    let Some(strings) = params::strings(p, key, MAX_STRINGS)? else { return Ok(None) };
-    if strings.len() > left {
-        return Err(format!("the sample strings hold at most {MAX_STRINGS} strings; {left} more fit"));
-    }
-    if let Some(long) = strings.iter().find(|s| s.len() > MAX_STRING_BYTES) {
-        return Err(format!("a sample string holds at most {MAX_STRING_BYTES} bytes: `{}`", params::quoted(long)));
-    }
-    Ok(Some(strings))
-}
-
 /// The group `group` names, by name or index.
 fn group_index(groups: &[Group], p: &Value) -> Result<usize, String> {
     match p.get("group") {
@@ -165,46 +121,6 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "app.settings" => settings(app, p),
-        "settings.addSampleStringGroup" => {
-            let mut groups = groups(&app.session);
-            if groups.len() >= MAX_GROUPS {
-                return Err(format!("there are at most {MAX_GROUPS} sample-string groups"));
-            }
-            let used: usize = groups.iter().map(|g| g.strings.len()).sum();
-            let name = params::string(p, "name")?.unwrap_or(NEW_GROUP);
-            if name.trim().is_empty() || name.chars().count() > MAX_NAME_CHARS {
-                return Err(format!("`name` must be from 1 to {MAX_NAME_CHARS} characters"));
-            }
-            let strings = checked_strings(p, "strings", MAX_STRINGS.saturating_sub(used))?.unwrap_or_default();
-            groups.push(Group { name: name.to_string(), strings });
-            store(&mut app.session, &groups)?;
-            app.view.settings.group = groups.len().saturating_sub(1);
-            Ok(())
-        }
-        "settings.removeSampleStringGroup" => {
-            let mut groups = groups(&app.session);
-            let at = group_index(&groups, p)?;
-            groups.remove(at);
-            store(&mut app.session, &groups)?;
-            let st = &mut app.view.settings;
-            st.group = st.group.min(groups.len().saturating_sub(1));
-            Ok(())
-        }
-        "settings.setSampleStrings" => {
-            let mut groups = groups(&app.session);
-            let at = group_index(&groups, p)?;
-            let others: usize = groups.iter().enumerate().filter(|(i, _)| *i != at).map(|(_, g)| g.strings.len()).sum();
-            let strings = checked_strings(p, "strings", MAX_STRINGS.saturating_sub(others))?.ok_or("give `strings`, a list of strings")?;
-            if let Some(g) = groups.get_mut(at) {
-                g.strings = strings;
-            }
-            store(&mut app.session, &groups)
-        }
-        "settings.resetSampleStrings" => {
-            app.session.settings_mut().clear_reserved(Reserved::SampleStrings);
-            app.view.settings.group = 0;
-            Ok(())
-        }
         other => Err(format!("unknown command `{other}`")),
     }
 }
@@ -248,60 +164,10 @@ mod tests {
     use glyphcraft_engine::Session;
     use serde_json::json;
 
-    use super::{MAX_GROUPS, MAX_NAME_CHARS, MAX_STRING_BYTES, MAX_STRINGS, default_groups, groups};
     use crate::app::{APP, GlyphCraftApp, Msg};
 
     fn shell(app: &mut GlyphCraftApp, id: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
         app.run_now(Msg::Shell(CommandRef::with_params(id, params)), false)
-    }
-
-    /// The sample-string commands write the settings within their limits, and Default brings the built-in groups back.
-    #[test]
-    fn sample_string_commands_edit_and_reset_the_groups() {
-        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
-        assert_eq!(groups(&app.session), default_groups());
-        let before = default_groups().len();
-        shell(&mut app, "settings.addSampleStringGroup", json!({"name": "Mine", "strings": ["abc"]})).unwrap();
-        assert_eq!(app.view.settings.group, before, "the new group is shown");
-        shell(&mut app, "settings.setSampleStrings", json!({"group": "Mine", "strings": ["x", "y"]})).unwrap();
-        assert_eq!(groups(&app.session).last().map(|g| g.strings.clone()), Some(vec!["x".to_string(), "y".to_string()]));
-
-        let long = "a".repeat(MAX_STRING_BYTES + 1);
-        assert!(shell(&mut app, "settings.setSampleStrings", json!({"group": "Mine", "strings": [long]})).is_err());
-        assert!(shell(&mut app, "settings.removeSampleStringGroup", json!({"group": 99})).is_err());
-        assert_eq!(groups(&app.session).len(), before + 1, "a refused command changes nothing");
-
-        shell(&mut app, "settings.removeSampleStringGroup", json!({"group": 0})).unwrap();
-        assert_eq!(groups(&app.session).len(), before);
-        shell(&mut app, "settings.resetSampleStrings", json!({})).unwrap();
-        assert_eq!(groups(&app.session), default_groups());
-    }
-
-    /// The group and string limits hold for adding and setting, and a refused command leaves the groups as they were.
-    #[test]
-    fn sample_string_commands_keep_to_the_limits() {
-        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
-        assert!(shell(&mut app, "settings.addSampleStringGroup", json!({"name": "  "})).is_err(), "a blank name");
-        let long_name = "n".repeat(MAX_NAME_CHARS + 1);
-        assert!(shell(&mut app, "settings.addSampleStringGroup", json!({"name": long_name})).is_err(), "a long name");
-        shell(&mut app, "settings.addSampleStringGroup", json!({})).unwrap();
-        assert_eq!(groups(&app.session).last().map(|g| g.name.clone()), Some("New Group".to_string()));
-
-        let used: usize = groups(&app.session).iter().map(|g| g.strings.len()).sum();
-        let too_many: Vec<String> = (0..=MAX_STRINGS - used).map(|i| format!("s{i}")).collect();
-        let err = shell(&mut app, "settings.setSampleStrings", json!({"group": "New Group", "strings": too_many})).unwrap_err();
-        assert!(err.contains("more fit"), "{err}");
-        let fits: Vec<String> = (0..MAX_STRINGS - used).map(|i| format!("s{i}")).collect();
-        shell(&mut app, "settings.setSampleStrings", json!({"group": "New Group", "strings": fits})).unwrap();
-        assert!(shell(&mut app, "settings.addSampleStringGroup", json!({"strings": ["one more"]})).is_err(), "no string left");
-
-        shell(&mut app, "settings.resetSampleStrings", json!({})).unwrap();
-        while groups(&app.session).len() < MAX_GROUPS {
-            shell(&mut app, "settings.addSampleStringGroup", json!({})).unwrap();
-        }
-        assert!(shell(&mut app, "settings.addSampleStringGroup", json!({})).is_err(), "no group left");
-        assert_eq!(groups(&app.session).len(), MAX_GROUPS);
-        assert!(shell(&mut app, "settings.setSampleStrings", json!({"group": 0})).is_err(), "strings are required");
     }
 
     /// `app.settings` opens on an available section and refuses one that is not built.

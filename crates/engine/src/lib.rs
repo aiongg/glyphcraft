@@ -61,7 +61,7 @@ pub use glyphcraft_color as color;
 pub use glyphcraft_compile as compile;
 pub use glyphcraft_components as components;
 pub use glyphcraft_container as container;
-pub use glyphcraft_engine_core::{Clock, EngineError, Result, check_unlocked, clock, guard, params, settings, work};
+pub use glyphcraft_engine_core::{Clock, EngineError, Result, check_unlocked, clock, guard, params, sample_strings, settings, work};
 pub use glyphcraft_fea as fea;
 pub use glyphcraft_features as features;
 pub use glyphcraft_fontinfo as fontinfo;

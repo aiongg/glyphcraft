@@ -613,6 +613,11 @@ impl GlyphCraftApp {
                 if crate::canvas::text::commands::ENGINE_TEXT.contains(&command.id.as_str()) {
                     return self.apply_now(Msg::Run(command), ask_files, origin);
                 }
+                if crate::shell::settings::ENGINE_SAMPLE_STRINGS.contains(&command.id.as_str()) {
+                    let reply = self.apply_now(Msg::Run(command), ask_files, origin)?;
+                    crate::shell::settings::after_sample_strings(self, &reply);
+                    return Ok(reply);
+                }
                 if ask_files && self.picks.ask(&self.host, &self.session, &command) {
                     return Ok(json!({ "picker": true }));
                 }
