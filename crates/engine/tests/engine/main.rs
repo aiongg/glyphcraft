@@ -197,6 +197,7 @@ mod power_guides;
 mod preview_instances;
 mod projects;
 mod proof;
+mod proof_print;
 mod quadratic_edit;
 mod realign;
 mod recovery;
