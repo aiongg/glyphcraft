@@ -23,7 +23,7 @@ const PICKER_ROWS: &[&str] =
 const WHOLE_LAYER_WITHOUT_TARGETS: &[&str] = &["edit.copy", "edit.cut", "path.expandOutline", "path.expandOutlineForAllMasters"];
 
 /// Commands that run once for each glyph they are given although their `targets` do not list `glyphs`.
-const PER_GLYPH: &[&str] = &["glyph.addComponent", "glyph.addComponentAllMasters"];
+pub(super) const PER_GLYPH: &[&str] = &["glyph.addComponent", "glyph.addComponentAllMasters"];
 
 /// The target lists a selection can fill: kind, key, and what to select for it.
 const OBJECT_TARGETS: &[(TargetKind, &str, &str)] = &[

@@ -19,6 +19,7 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_tools::{Scene, Selection};
 use serde_json::{Map, Value, json};
 
+use super::availability::PER_GLYPH;
 use super::*;
 use crate::model::{Font, LayerSide};
 use crate::params::{Params, TargetKind};
@@ -29,9 +30,6 @@ const BATCH: &str = "command.batch";
 
 /// Most glyph entries one call may pass, and most steps one batch gets.
 const MAX_GLYPHS: usize = 100_000;
-
-/// Commands that address one glyph and run once per selected glyph, as one undo step.
-const PER_GLYPH: &[&str] = &["glyph.addComponent", "glyph.addComponentAllMasters"];
 
 /// The hint commands on whole glyphs: with several glyphs they take the main master's layer ([`hint_command`]).
 const HINT_GLYPH_COMMANDS: &[&str] = &["hint.ps.autohintGlyph", "hint.ps.clearGlyphHints", "hint.tt.autohintGlyph", "hint.tt.removeHints"];
@@ -306,7 +304,7 @@ fn hint_command(spec: &CommandSpec, font: &Font, groups: &[GlyphLayers]) -> Reso
     let mut m = Map::new();
     m.insert("glyphs".into(), json!(glyphs));
     if spec.id != "hint.ps.clearGlyphHints" {
-        m.insert("layer".into(), json!(crate::hinting::settings::main_master(font)));
+        m.insert("layer".into(), json!(glyphcraft_hinting::settings::main_master(font)));
     }
     Resolved::Run(spec.id.to_string(), m)
 }
