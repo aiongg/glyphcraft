@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+base64.workspace = true
 glyphcraft-color.workspace = true
 glyphcraft-container.workspace = true
 glyphcraft-geom.workspace = true

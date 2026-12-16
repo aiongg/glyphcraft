@@ -21,11 +21,13 @@
 //! `glyph.exportArtwork` (and its Filter-menu name `filter.glyphAsImage`) writes one picture per
 //! glyph: SVG, PDF or PNG. Every picture spans the glyph's advance width (or what it draws, where
 //! that reaches further) and the master's descender to ascender, so pictures of one font line up.
-//! A palette or full-colour layer is drawn in colour in PNG and PDF through
-//! `glyphcraft_render::color::artwork`, with the shadows, inner shadows and pattern images of
-//! full-colour paths, which no font table holds; SVG pictures are the outline. A PDF keeps
-//! outlines and one-colour fills as vector paths and draws gradients (clipped by their outlines)
-//! and the image-only effects as images at `pixelsPerEm`.
+//! A palette or full-colour layer is drawn in colour through `glyphcraft_render::color::artwork`,
+//! with the shadows, inner shadows and pattern images of full-colour paths, which no font table
+//! holds. An SVG keeps fills and linear and radial gradients as vector paint and the effects as
+//! SVG filters and patterns (`glyphcraft_render::color::artwork_svg`); sweep gradients are images
+//! there. A PDF keeps outlines and one-colour fills as vector paths and draws gradients (clipped
+//! by their outlines) and the image-only effects as images at `pixelsPerEm`; its streams are
+//! Flate-compressed.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -37,6 +39,7 @@ use glyphcraft_compile::{Flavour, Options};
 use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Rect, Shape as _};
 use glyphcraft_model::{Family, Font, Glyph, Layer, Shape, ShapeAttrs};
 use glyphcraft_render::color::artwork::{self, Drawable, Item, Leaf, Pattern, Sources};
+use glyphcraft_render::color::artwork_svg;
 use serde_json::{Map, Value, json};
 
 use super::compile::{self, Container, Dest, Pick, Report, Request, Sink};
@@ -68,6 +71,8 @@ const PDF_MAX_PAGE: f64 = 14_400.0;
 const MAX_PATTERN_PIXELS: u64 = 1 << 22;
 /// Most bytes of images in one PDF picture.
 const MAX_PDF_IMAGE_BYTES: usize = 256 << 20;
+/// The zlib level of PDF streams (0 to 10).
+const PDF_FLATE_LEVEL: u8 = 6;
 
 /// Most entries of a profile's `containers`.
 const MAX_CONTAINERS: usize = 3;
@@ -140,7 +145,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Artwork…",
             ["File", "Export"],
             None,
-            "{glyphs?: [name] (default: every glyph), layer?: id (default: the first master's layer), format: \"svg\"|\"pdf\"|\"png\", directory?: folder, pixelsPerEm?: number (1 to 16384, default 256; PNG pictures and the image parts of PDF pictures)} write one picture per glyph of the chosen layer, named after the glyph (characters a file name cannot hold become `_`; a dot-separated part that is a reserved device name such as CON or NUL gets a leading `_`; names that differ only in case get a number). A picture replaces an existing file of the same name. A picture spans the advance width and the master's descender to ascender, widened to what it draws; components are drawn, open paths are not. When the layer is a palette or full-colour layer, PNG and PDF pictures draw the glyph's colour layers of that master in colour (text colour black), with the shadows, inner shadows and pattern images of full-colour paths; SVG pictures, and pictures of any other layer, are the outline in black. SVG and PDF are in font units (one point per unit, a PDF scaled down to at most 14400 points a side); a PDF holds outlines and one-colour fills as vector paths, gradients and the image-only effects as images. PNG has a transparent background. Glyphs without the layer are skipped and listed; a pattern image that cannot be read is left out and named in warnings. Without a directory the pictures are returned as dataBase64. A failing export writes nothing and leaves replaced files as they were → {format, files: [{glyph, name, bytes, path? | dataBase64?}], skipped: [{glyph, reason}], warnings: [text]}",
+            "{glyphs?: [name] (default: every glyph), layer?: id (default: the first master's layer), format: \"svg\"|\"pdf\"|\"png\", directory?: folder, pixelsPerEm?: number (1 to 16384, default 256; PNG pictures and the image parts of PDF and SVG pictures)} write one picture per glyph of the chosen layer, named after the glyph (characters a file name cannot hold become `_`; a dot-separated part that is a reserved device name such as CON or NUL gets a leading `_`; names that differ only in case get a number). A picture replaces an existing file of the same name. A picture spans the advance width and the master's descender to ascender, widened to what it draws; components are drawn, open paths are not. When the layer is a palette or full-colour layer, pictures draw the glyph's colour layers of that master in colour (text colour black), with the shadows, inner shadows and pattern images of full-colour paths; pictures of any other layer are the outline in black. SVG and PDF are in font units (one point per unit, a PDF scaled down to at most 14400 points a side); an SVG holds fills and linear and radial gradients as paths and gradients, shadows and inner shadows as filters, pattern images as patterns and sweep gradients as images; a PDF holds outlines and one-colour fills as vector paths, gradients and the image-only effects as images, in compressed streams. PNG has a transparent background. Glyphs without the layer are skipped and listed; a pattern image that cannot be read is left out and named in warnings. Without a directory the pictures are returned as dataBase64. A failing export writes nothing and leaves replaced files as they were → {format, files: [{glyph, name, bytes, path? | dataBase64?}], skipped: [{glyph, reason}], warnings: [text]}",
             has_doc,
             export_artwork
         ).files(const { &[FileParam::write("directory")] }).writes_files()
@@ -150,7 +155,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Glyph as Image…",
             ["Filter"],
             None,
-            "{glyphs?: [name] (default: every glyph), layer?: id, format: \"svg\"|\"pdf\"|\"png\", directory?: folder, pixelsPerEm?: number} the pictures of glyph.exportArtwork under the Filter menu, with the same parameters, files and result: one picture per glyph, a palette or full-colour layer in colour with the shadows, inner shadows and pattern images of its paths in PNG and PDF; SVG pictures have none of them → {format, files, skipped, warnings}",
+            "{glyphs?: [name] (default: every glyph), layer?: id, format: \"svg\"|\"pdf\"|\"png\", directory?: folder, pixelsPerEm?: number} the pictures of glyph.exportArtwork under the Filter menu, with the same parameters, files and result: one picture per glyph, a palette or full-colour layer in colour with the shadows, inner shadows and pattern images of its paths → {format, files, skipped, warnings}",
             has_doc,
             glyph_as_image
         ).files(const { &[FileParam::write("directory")] }).writes_files()
@@ -994,15 +999,12 @@ fn colour_items(font: &Font, glyph: &Glyph, layer: &Layer, art: &mut ArtSources)
     artwork::collect(font, glyph, &layer.master, &mut src)
 }
 
-/// One picture of `layer` of `glyph`. A palette or full-colour layer is drawn in colour in PNG
-/// and PDF ([`colour_items`]); everything else, and every SVG, is the layer's outline in black.
+/// One picture of `layer` of `glyph`. A palette or full-colour layer is drawn in colour
+/// ([`colour_items`]); every other layer is its outline in black.
 fn artwork(font: &Font, glyph: &Glyph, layer: &Layer, format: Artwork, ppem: f64, art: &mut ArtSources) -> std::result::Result<Vec<u8>, String> {
     let outline = glyphcraft_render::layer_outline(font, layer).map_err(|e| e.to_string())?;
     let outline = glyphcraft_render::closed_contours(&outline);
-    let items = match format {
-        Artwork::Svg => None,
-        Artwork::Pdf | Artwork::Png => colour_items(font, glyph, layer, art),
-    };
+    let items = colour_items(font, glyph, layer, art);
     let content = match &items {
         Some(items) => artwork::bounds(items),
         None => (!outline.elements().is_empty()).then(|| outline.bounding_box()),
@@ -1014,7 +1016,10 @@ fn artwork(font: &Font, glyph: &Glyph, layer: &Layer, format: Artwork, ppem: f64
         None => vec![Mark::Outline(&outline)],
     };
     match format {
-        Artwork::Svg => Ok(glyphcraft_io_svg::bez_to_svg(&outline, Some(frame)).into_bytes()),
+        Artwork::Svg => match &items {
+            Some(items) => artwork_svg::svg(items, frame, scale).map(String::into_bytes).map_err(|e| e.to_string()),
+            None => Ok(glyphcraft_io_svg::bez_to_svg(&outline, Some(frame)).into_bytes()),
+        },
         Artwork::Pdf => pdf(frame, &marks, scale),
         Artwork::Png => png(&marks, frame, scale),
     }
@@ -1139,9 +1144,12 @@ struct PdfParts {
 /// Objects 1 to 4 are the catalog, the page tree, the page and its content.
 const PDF_FIXED_OBJECTS: usize = 4;
 
+/// A stream object of `data`, compressed with Flate.
 fn pdf_stream(dict: &str, data: &[u8]) -> Vec<u8> {
-    let mut out = format!("<< {dict} /Length {} >>\nstream\n", data.len()).into_bytes();
-    out.extend_from_slice(data);
+    let data = miniz_oxide::deflate::compress_to_vec_zlib(data, PDF_FLATE_LEVEL);
+    let space = if dict.is_empty() { "" } else { " " };
+    let mut out = format!("<< {dict}{space}/Filter /FlateDecode /Length {} >>\nstream\n", data.len()).into_bytes();
+    out.extend_from_slice(&data);
     out.extend_from_slice(b"\nendstream");
     out
 }
@@ -1304,7 +1312,7 @@ fn pdf(frame: Rect, marks: &[Mark], scale: f64) -> std::result::Result<Vec<u8>, 
             num(frame.height() * s)
         )
         .into_bytes(),
-        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()).into_bytes(),
+        pdf_stream("", content.as_bytes()),
     ];
     objects.extend(parts.objects);
     let mut out: Vec<u8> = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
@@ -1418,7 +1426,12 @@ mod tests {
         let text: String = bytes.iter().map(|&b| if b.is_ascii() { b as char } else { '?' }).collect();
         assert!(text.starts_with("%PDF-1.4"));
         assert!(text.contains("/MediaBox [0 0 500 1000]"));
-        assert!(text.contains(" c\nh\nf\n"));
+        let at = text.find("4 0 obj\n<< /Filter /FlateDecode /Length ").unwrap();
+        let length: usize = text[at..].split("/Length ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+        let start = at + text[at..].find("stream\n").unwrap() + 7;
+        let content = miniz_oxide::inflate::decompress_to_vec_zlib(&bytes[start..start + length]).unwrap();
+        assert!(String::from_utf8(content).unwrap().contains(" c\nh\nf\n"));
+        assert!(text[start + length..].starts_with("\nendstream"));
         let start: usize = text.rsplit("startxref\n").next().unwrap().lines().next().unwrap().parse().unwrap();
         assert!(text[start..].starts_with("xref\n0 5\n"));
         for (i, line) in text[start..].lines().skip(3).take(4).enumerate() {

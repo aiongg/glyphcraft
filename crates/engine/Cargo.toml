@@ -50,6 +50,8 @@ regex.workspace = true
 thiserror.workspace = true
 log.workspace = true
 base64.workspace = true
+# Flate for PDF streams (MIT OR Zlib OR Apache-2.0); pure Rust, builds for wasm32.
+miniz_oxide = "0.8"
 
 [dev-dependencies]
 base64.workspace = true

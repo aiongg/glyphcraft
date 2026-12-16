@@ -274,8 +274,7 @@ fn export_artwork_writes_svg_png_and_pdf_per_glyph() {
     }
     let svg = std::fs::read_to_string(dir.join("svg/A.svg")).unwrap();
     assert!(svg.starts_with("<svg") && svg.contains("<path d=\"M"), "{svg}");
-    let pdf = std::fs::read(dir.join("pdf/A.pdf")).unwrap();
-    let pdf = String::from_utf8_lossy(&pdf);
+    let pdf = pdf_text(&std::fs::read(dir.join("pdf/A.pdf")).unwrap());
     assert!(pdf.starts_with("%PDF-1.4") && pdf.contains(" m\n") && pdf.contains("f\n") && pdf.ends_with("%%EOF\n"), "{pdf}");
     let png = std::fs::read(dir.join("png/A.png")).unwrap();
     assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
@@ -350,7 +349,7 @@ const RED: [u8; 4] = [255, 0, 0, 255];
 const BLUE: [u8; 4] = [0, 0, 255, 255];
 
 #[test]
-fn artwork_draws_a_shadow_below_and_offset_in_png_and_pdf_but_not_in_svg() {
+fn artwork_draws_a_shadow_below_and_offset_in_png_pdf_and_svg() {
     let mut s = Session::with_document();
     colour_glyph(&mut s, "A", (100.0, 100.0, 300.0, 300.0));
     let shadow = json!({"glyph": "A", "layer": "color", "attribute": "shadow", "blur": 0, "offset": [200, -200], "color": "#0000FFFF"});
@@ -370,16 +369,64 @@ fn artwork_draws_a_shadow_below_and_offset_in_png_and_pdf_but_not_in_svg() {
     assert_eq!(alias, img);
 
     let out = run(&mut s, "glyph.exportArtwork", json!({"glyphs": ["A"], "layer": "color", "format": "pdf"}));
-    let pdf = base64::engine::general_purpose::STANDARD.decode(out["files"][0]["dataBase64"].as_str().unwrap()).unwrap();
-    let pdf = String::from_utf8_lossy(&pdf);
+    let pdf = pdf_text(&base64::engine::general_purpose::STANDARD.decode(out["files"][0]["dataBase64"].as_str().unwrap()).unwrap());
     assert!(pdf.contains("1 0 0 rg\n") && pdf.contains(" m\n"), "the fill is a red vector path");
     assert!(pdf.contains("/SMask") && pdf.contains("/Im0 Do"), "the shadow is an image");
 
     let out = run(&mut s, "glyph.exportArtwork", json!({"glyphs": ["A"], "layer": "color", "format": "svg"}));
     let svg = base64::engine::general_purpose::STANDARD.decode(out["files"][0]["dataBase64"].as_str().unwrap()).unwrap();
     let svg = String::from_utf8(svg).unwrap();
-    assert_eq!(svg.matches("<path").count(), 1, "{svg}");
-    assert!(!svg.contains("filter") && !svg.contains("image"), "SVG has no shadow: {svg}");
+    assert!(svg.contains(r##"fill="#ff0000""##), "{svg}");
+    // The shadow is a filter on the path: its alpha moved by the offset and filled blue.
+    assert!(svg.contains(r#"<feOffset in="SourceAlpha" dx="200" dy="-200""#), "{svg}");
+    assert!(svg.contains(r##"<feFlood flood-color="#0000ff"/>"##), "{svg}");
+    assert!(svg.find("filter=").unwrap() < svg.find(r##"fill="#ff0000""##).unwrap(), "the shadow lies below the path");
+}
+
+/// `pdf` with every Flate stream replaced by its inflated data (one character per byte; bytes
+/// above 127 become `?`).
+fn pdf_text(pdf: &[u8]) -> String {
+    let text = |b: &[u8]| b.iter().map(|&b| if b.is_ascii() { b as char } else { '?' }).collect::<String>();
+    let (mut out, mut rest) = (String::new(), pdf);
+    let marker = b"/Filter /FlateDecode /Length ";
+    while let Some(at) = rest.windows(marker.len()).position(|w| w == marker) {
+        let after = &rest[at + marker.len()..];
+        let digits = after.iter().take_while(|b| b.is_ascii_digit()).count();
+        let length: usize = text(&after[..digits]).parse().unwrap();
+        let head = &after[digits..];
+        assert!(head.starts_with(b" >>\nstream\n"), "{}", text(&head[..20]));
+        let data = &head[11..11 + length];
+        out.push_str(&text(&rest[..at + marker.len() + digits + 11]));
+        out.push_str(&text(&miniz_oxide::inflate::decompress_to_vec_zlib(data).unwrap()));
+        rest = &head[11 + length..];
+    }
+    out.push_str(&text(rest));
+    out
+}
+
+#[test]
+fn artwork_svg_holds_every_colour_fill_and_pdf_streams_are_compressed() {
+    let mut s = Session::with_document();
+    colour_glyph(&mut s, "D", (100.0, 100.0, 300.0, 300.0));
+    run(&mut s, "path.addPath", json!({"glyph": "D", "layer": "color", "nodes": rect(300.0, 300.0, 500.0, 500.0)}));
+    run(&mut s, "attributes.setFillColor", json!({"glyph": "D", "layer": "color", "shapes": [1], "color": "#0000FF"}));
+    run(&mut s, "path.addPath", json!({"glyph": "D", "layer": "color", "nodes": rect(100.0, 300.0, 300.0, 500.0)}));
+    let gradient = json!({"glyph": "D", "layer": "color", "shapes": [2], "type": "radial", "stops": [{"offset": 0, "color": "#00FF00FF"}, {"offset": 1, "color": "#000000FF"}]});
+    run(&mut s, "attributes.addGradient", gradient);
+
+    let out = run(&mut s, "glyph.exportArtwork", json!({"glyphs": ["D"], "layer": "color", "format": "svg"}));
+    let svg = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(out["files"][0]["dataBase64"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(svg.contains(r##"fill="#ff0000""##) && svg.contains(r##"fill="#0000ff""##), "both fills: {svg}");
+    assert!(svg.contains("<radialGradient ") && svg.contains(r##"stop-color="#00ff00""##), "the gradient: {svg}");
+    assert!(!svg.contains("data:image"), "nothing is an image: {svg}");
+
+    let out = run(&mut s, "glyph.exportArtwork", json!({"glyphs": ["D"], "layer": "color", "format": "pdf"}));
+    let bytes = base64::engine::general_purpose::STANDARD.decode(out["files"][0]["dataBase64"].as_str().unwrap()).unwrap();
+    let pdf = pdf_text(&bytes);
+    assert!(pdf.contains("/Type /Pages /Kids [3 0 R] /Count 1"), "one page");
+    assert!(pdf.contains("1 0 0 rg\n") && pdf.contains("0 0 1 rg\n"), "both fills: {pdf}");
+    assert!(!String::from_utf8_lossy(&bytes).contains(" rg\n"), "the content stream is compressed");
+    assert!(bytes.len() < pdf.len(), "{} bytes compressed, {} inflated", bytes.len(), pdf.len());
 }
 
 #[test]
