@@ -5,6 +5,7 @@
 //! |---|---|
 //! | click a hint's badge or one of its markers | select that hint alone |
 //! | `Shift`+click | toggle the hint in the selection |
+//! | `Shift`+press on a marker, then drag | the hint joins the selection at the press (one already selected stays until the release, which drops it when nothing was dragged) and the drag moves every selected hint of the same direction by the same distance: one `hint.ps.moveHints`, one undo step, the selection kept |
 //! | drag the circle (the origin edge) | `hint.ps.setHintValues` with the new origin, in one interaction; a stem's other edge stays where it is |
 //! | drag the triangle (the other edge) | `hint.ps.setHintValues` with the new size |
 //! | drop a marker on a node | `hint.ps.attachHintToNode`: that end follows the node |
@@ -335,10 +336,23 @@ pub fn press(cx: &Context<'_>, ev: &PointerEvent) -> Option<(Output, Option<Hint
     let hit = marks.hit(&cx.view, ev.pos, cx.settings.hit_tolerance)?;
     let mut out = Output::handled();
     if ev.mods.shift {
-        let mut selection = cx.selection.clone();
-        selection.toggle(Item::Hint(hit.index));
-        out.push(Action::Select { selection });
-        return Some((out, None));
+        let item = Item::Hint(hit.index);
+        let was_selected = cx.selection.contains(&item);
+        let mut toggled = cx.selection.clone();
+        toggled.toggle(item.clone());
+        let mut joined = cx.selection.clone();
+        joined.insert(item);
+        let drag = match hit.part {
+            Part::Marker(end) => {
+                HintDrag::press(cx, hit.index, end, ev.pos).map(|d| d.moving_selection(cx, joined, was_selected.then(|| toggled.clone())))
+            }
+            Part::Badge => None,
+        };
+        // A selected hint leaves at the release, so a drag from it can move the selection.
+        if drag.is_none() || !was_selected {
+            out.push(Action::Select { selection: toggled });
+        }
+        return Some((out, drag));
     }
     let only = Selection::from_items([Item::Hint(hit.index)]);
     if *cx.selection != only {
@@ -437,6 +451,13 @@ pub struct HintDrag {
     last_sent: Option<Sent>,
     /// The node under the pointer, as `[path, node]`, and where it is.
     over: Option<((usize, usize), Point)>,
+    /// A `Shift` drag: the selected hints of this hint's direction, moved together; empty for a
+    /// drag of one marker.
+    group: Vec<usize>,
+    /// The selection a `Shift` drag keeps when it ends.
+    keep: Selection,
+    /// The selection to take when a `Shift` press on a selected hint ends without a drag.
+    click: Option<Selection>,
 }
 
 impl HintDrag {
@@ -461,7 +482,26 @@ impl HintDrag {
             last_pos: pos,
             last_sent: None,
             over: None,
+            group: Vec::new(),
+            keep: Selection::new(),
+            click: None,
         })
+    }
+
+    /// Turns the drag into one that moves every hint of `selection` that runs the same way, by
+    /// the distance the pointer travels. `click` is the selection to take when the press ends
+    /// without a drag.
+    fn moving_selection(mut self, cx: &Context<'_>, selection: Selection, click: Option<Selection>) -> Self {
+        self.group = cx
+            .scene
+            .ps_hints
+            .selected(&selection)
+            .into_iter()
+            .filter(|&i| cx.scene.ps_hints.get(i).is_some_and(|h| h.horizontal == self.horizontal))
+            .collect();
+        self.keep = selection;
+        self.click = click;
+        self
     }
 
     /// The hint being dragged.
@@ -491,13 +531,22 @@ impl HintDrag {
     pub fn release(mut self, cx: &Context<'_>, ev: &PointerEvent) -> Output {
         let mut out = Output::handled();
         if !self.begun {
+            if let Some(selection) = self.click.take() {
+                out.push(Action::Select { selection });
+            }
             return out;
         }
         if let Some(invocation) = self.update(cx, ev.pos) {
             out.push(Action::Preview { invocation });
         }
-        out.push(Action::Commit);
-        out.push(Action::Select { selection: Selection::from_items([Item::Hint(self.index)]) });
+        if self.group.is_empty() {
+            out.push(Action::Commit);
+            out.push(Action::Select { selection: Selection::from_items([Item::Hint(self.index)]) });
+        } else {
+            // Back where it began, or never moved along the hints' axis: nothing moved, and the undo step is not worth recording.
+            out.push(if matches!(self.last_sent, None | Some(Sent::Value(0.0))) { Action::Cancel } else { Action::Commit });
+            out.push(Action::Select { selection: self.keep });
+        }
         out
     }
 
@@ -517,6 +566,31 @@ impl HintDrag {
         }
     }
 
+    /// The `Shift` drag's command for the pointer at `pos`: every hint of the group moved by the
+    /// distance from the press, rounded to whole units. Back at distance 0 the hint's own values
+    /// are set again, since a move by 0 is refused and the previous preview would stay.
+    fn update_group(&mut self, cx: &Context<'_>, pos: Point) -> Option<Invocation> {
+        self.over = None;
+        let by = (if self.horizontal { pos.y - self.down.y } else { pos.x - self.down.x }).round();
+        if !by.is_finite() || self.last_sent == Some(Sent::Value(by)) || (by == 0.0 && self.last_sent.is_none()) {
+            return None;
+        }
+        self.last_sent = Some(Sent::Value(by));
+        if by == 0.0 {
+            let h = cx.scene.ps_hints.get(*self.group.first()?)?;
+            let mut params = hint_target(cx.scene, h.index);
+            params.insert("origin".into(), json!(h.origin?));
+            if let Some(size) = h.size.filter(|_| !h.kind.is_ghost()) {
+                params.insert("size".into(), json!(size));
+            }
+            return Some(Invocation::new("hint.ps.setHintValues", Value::Object(params)));
+        }
+        let mut params = cx.scene.target();
+        params.insert("hints".into(), json!(self.group));
+        params.insert(if self.horizontal { "dy" } else { "dx" }.into(), json!(by));
+        Some(Invocation::new("hint.ps.moveHints", Value::Object(params)))
+    }
+
     /// The command for the pointer at `pos`, when it differs from the last one: a link to the
     /// node under the pointer, else the edge at the pointer, rounded to whole units.
     fn update(&mut self, cx: &Context<'_>, pos: Point) -> Option<Invocation> {
@@ -524,6 +598,9 @@ impl HintDrag {
             return None;
         }
         self.last_pos = pos;
+        if !self.group.is_empty() {
+            return self.update_group(cx, pos);
+        }
         self.over = match hit_test(cx.scene, &cx.view, pos, cx.settings.hit_tolerance).map(|h| (h.hit, h.at)) {
             Some((Hit::Node { shape, node }, at)) => path_index(cx.scene, shape).map(|path| ((path, node), at)),
             _ => None,
@@ -673,6 +750,78 @@ mod tests {
         shell.pointer(&mut tool, Down, at, SHIFT);
         assert_eq!(shell.selection, Selection::from_items([Item::Hint(0)]));
         assert!(shell.runs().is_empty(), "selecting changes nothing in the font");
+    }
+
+    /// Hint 2 is a second horizontal stem, from y 300 to 350, beside hints 0 (horizontal) and 1 (vertical).
+    fn three_hints() -> Shell {
+        let mut shell = Shell::new();
+        let mut third = shell.marks.hints[0].clone();
+        (third.index, third.origin, third.size) = (2, Some(300.0), Some(50.0));
+        shell.marks.hints.push(third);
+        shell
+    }
+
+    #[test]
+    fn a_shift_press_on_an_unselected_marker_adds_it_and_drags_the_selected_hints_of_its_direction() {
+        let mut shell = three_hints();
+        shell.selection = Selection::from_items([Item::Hint(0), Item::Hint(1)]);
+        let mut tool = SelectTool::default();
+        let at = shell.marker(2, End::Origin);
+        shell.pointer(&mut tool, Down, at, SHIFT);
+        assert_eq!(shell.selection, Selection::from_items([Item::Hint(0), Item::Hint(1), Item::Hint(2)]));
+        let to = Point::new(at.x, at.y - 20.0);
+        shell.pointer(&mut tool, Drag, to, SHIFT);
+        shell.pointer(&mut tool, Up, to, SHIFT);
+        let runs = shell.runs();
+        let (id, params) = runs.last().unwrap();
+        assert_eq!((id.as_str(), params["hints"].clone(), params["dy"].as_f64()), ("hint.ps.moveHints", json!([0, 2]), Some(20.0)), "{runs:?}");
+        assert!(params.get("dx").is_none(), "the vertical hint stays");
+        assert_eq!(runs.len(), 1, "one command, whatever the pointer passed");
+        assert!(shell.actions.iter().any(|a| matches!(a, Action::Begin { .. })));
+        assert!(matches!(shell.actions.iter().rev().nth(1), Some(Action::Commit)));
+        assert_eq!(shell.selection, Selection::from_items([Item::Hint(0), Item::Hint(1), Item::Hint(2)]), "the selection stays");
+    }
+
+    #[test]
+    fn a_shift_press_on_a_selected_marker_drops_it_at_the_release_unless_it_drags() {
+        let mut shell = three_hints();
+        let both = Selection::from_items([Item::Hint(0), Item::Hint(2)]);
+        shell.selection = both.clone();
+        let mut tool = SelectTool::default();
+        let at = shell.marker(2, End::Target);
+        shell.pointer(&mut tool, Down, at, SHIFT);
+        assert_eq!(shell.selection, both, "still selected while the button is down");
+        shell.pointer(&mut tool, Up, at, SHIFT);
+        assert_eq!(shell.selection, Selection::from_items([Item::Hint(0)]));
+        assert!(shell.runs().is_empty());
+
+        shell.selection = both.clone();
+        let to = Point::new(at.x, at.y + 10.0);
+        shell.pointer(&mut tool, Down, at, SHIFT);
+        shell.pointer(&mut tool, Drag, to, SHIFT);
+        shell.pointer(&mut tool, Up, to, SHIFT);
+        let runs = shell.runs();
+        let (id, params) = runs.last().unwrap();
+        assert_eq!((id.as_str(), params["hints"].clone(), params["dy"].as_f64()), ("hint.ps.moveHints", json!([0, 2]), Some(-10.0)));
+        assert_eq!(shell.selection, both);
+    }
+
+    #[test]
+    fn a_shift_drag_back_to_where_it_began_changes_nothing() {
+        let mut shell = three_hints();
+        shell.selection = Selection::from_items([Item::Hint(0)]);
+        let mut tool = SelectTool::default();
+        let at = shell.marker(2, End::Origin);
+        shell.pointer(&mut tool, Down, at, SHIFT);
+        shell.pointer(&mut tool, Drag, Point::new(at.x, at.y - 20.0), SHIFT);
+        shell.pointer(&mut tool, Drag, at, SHIFT);
+        let runs = shell.runs();
+        // The preview at 0 sets the first hint's own values again; a move by 0 would be refused.
+        assert_eq!(runs.last().map(|r| r.0.as_str()), Some("hint.ps.setHintValues"), "{runs:?}");
+        shell.pointer(&mut tool, Up, at, SHIFT);
+        assert!(shell.actions.iter().any(|a| matches!(a, Action::Cancel)), "no undo step");
+        assert!(!shell.actions.iter().any(|a| matches!(a, Action::Commit)));
+        assert_eq!(shell.selection, Selection::from_items([Item::Hint(0), Item::Hint(2)]));
     }
 
     #[test]
