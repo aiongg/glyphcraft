@@ -27,6 +27,17 @@ impl Metric {
     pub fn is_variable(&self) -> bool {
         !self.deltas.is_empty()
     }
+
+    /// The value at a normalised location, rounded; axes the location does not list are at 0.
+    pub fn at(&self, location: &[(Tag, f64)]) -> i16 {
+        let mut total = f64::from(self.default);
+        for (region, delta) in &self.deltas {
+            let scalar: f64 = region.0.iter().map(|a| a.support(location.iter().find(|(t, _)| *t == a.axis).map_or(0.0, |(_, v)| *v))).product();
+            total += scalar * f64::from(*delta);
+        }
+        let rounded = (total + 0.5).floor();
+        if rounded.is_finite() { rounded.clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16 } else { self.default }
+    }
 }
 
 impl From<i16> for Metric {
@@ -48,6 +59,21 @@ pub struct RegionAxis {
     pub start: f64,
     pub peak: f64,
     pub end: f64,
+}
+
+impl RegionAxis {
+    /// How much of a delta over this tent applies at `v` on its axis.
+    pub fn support(&self, v: f64) -> f64 {
+        if self.peak == 0.0 || v == self.peak {
+            1.0
+        } else if v <= self.start || v >= self.end {
+            0.0
+        } else if v < self.peak {
+            (v - self.start) / (self.peak - self.start)
+        } else {
+            (self.end - v) / (self.end - self.peak)
+        }
+    }
 }
 
 /// An anchor point.

@@ -75,6 +75,21 @@ pub struct Os2Values {
     pub strikeout_position: Option<i16>,
 }
 
+/// The per-glyph vertical metrics a `table vmtx` block sets, by glyph id: the y of the vertical
+/// origin (`VertOriginY`) and the vertical advance (`VertAdvanceY`). A variable value carries
+/// its deltas; the default is the value at the default location.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VmtxValues {
+    pub origins: BTreeMap<GlyphId16, Metric>,
+    pub advances: BTreeMap<GlyphId16, Metric>,
+}
+
+impl VmtxValues {
+    pub fn is_empty(&self) -> bool {
+        self.origins.is_empty() && self.advances.is_empty()
+    }
+}
+
 /// An anonymous block: data the code carries for another program.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AnonymousBlock {
@@ -101,6 +116,8 @@ pub struct Compiled {
     /// The values of `hhea`, `vhea` and `OS/2` the code's table blocks vary, by `MVAR` value
     /// tag in tag order; their defaults are in [`Self::hhea`], [`Self::vhea`] and [`Self::os2`].
     pub metric_variations: Vec<(Tag, Metric)>,
+    /// The `table vmtx` block's overrides.
+    pub vmtx: VmtxValues,
     /// The features of `GSUB` and `GPOS`, in feature-list order.
     pub features: Vec<FeatureSummary>,
     /// `GDEF` came from the code's `table GDEF` block rather than the generated classes.

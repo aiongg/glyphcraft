@@ -1092,6 +1092,68 @@ fn vertical_metrics_vary_through_vvar_and_the_phantom_points() {
     assert_eq!((phantoms[2].y.to_f64(), phantoms[3].y.to_f64()), (0.0, 0.0));
 }
 
+// H4.fea.1 (`fea.table.vmtx`): the feature code's vmtx block replaces glyphs' vertical advances
+// and origins: a fixed value in `vmtx` and `VORG` at every master, a variable one also through
+// `VVAR` and the phantom points.
+#[test]
+fn the_vmtx_block_overrides_vertical_advances_and_origins() {
+    use skrifa::raw::types::F2Dot14;
+    let gid = |order: &[String], name: &str| GlyphId::new(order.iter().position(|g| g == name).unwrap() as u32);
+    let end = [F2Dot14::from_f32(1.0)];
+    let mut f = vertical_font();
+    let code = "table vmtx {\n  VertOriginY B 900;\n  VertAdvanceY B 1200;\n  VertAdvanceY A (1000 wght=900:1300);\n  VertOriginY A (780 wght=900:820);\n} vmtx;";
+    Arc::make_mut(&mut f.features).prefixes.push(glyphcraft_model::Snippet { name: "Vertical".into(), code: code.into(), ..Default::default() });
+
+    let tt = build(&f, None);
+    let font = FontRef::new(&tt.compiled.bytes).unwrap();
+    let (vmtx, vvar, gvar) = (font.vmtx().unwrap(), font.vvar().unwrap(), font.gvar().unwrap());
+    let (glyf, loca) = (font.glyf().unwrap(), font.loca(None).unwrap());
+    let (a, b) = (gid(&tt.compiled.glyph_order, "A"), gid(&tt.compiled.glyph_order, "B"));
+    assert_eq!((vmtx.advance(a), vmtx.advance(b)), (Some(1000), Some(1200)));
+    // B's own metrics would vary with the masters' ascender and descender; the code fixes them.
+    assert_eq!((vvar.advance_delta(a, &end).unwrap().to_f64(), vvar.advance_delta(b, &end).unwrap().to_f64()), (300.0, 0.0));
+    let phantoms = gvar.phantom_point_deltas(&glyf, &loca, &end, a).unwrap();
+    assert_eq!((phantoms[2].y.to_f64(), phantoms[3].y.to_f64()), (40.0, -260.0));
+    let phantoms = gvar.phantom_point_deltas(&glyf, &loca, &end, b).unwrap();
+    assert_eq!((phantoms[2].y.to_f64(), phantoms[3].y.to_f64()), (0.0, 0.0));
+
+    let cff2 = build_cff2(&f, None);
+    let font = FontRef::new(&cff2.compiled.bytes).unwrap();
+    let (vvar, vorg) = (font.vvar().unwrap(), font.vorg().unwrap());
+    let (a, b) = (gid(&cff2.compiled.glyph_order, "A"), gid(&cff2.compiled.glyph_order, "B"));
+    assert_eq!((vorg.vertical_origin_y(a), vorg.vertical_origin_y(b)), (780, 900));
+    assert_eq!((vvar.v_origin_y_delta(a, &end).unwrap().to_f64(), vvar.v_origin_y_delta(b, &end).unwrap().to_f64()), (40.0, 0.0));
+    assert_eq!(vvar.advance_delta(a, &end).unwrap().to_f64(), 300.0);
+
+    // A static master export reads each value at the master; the top side bearing follows the
+    // origin.
+    let plain = vertical_font();
+    for (master, a_advance, a_origin) in [("thin", 1000, 780), ("black", 1300, 820)] {
+        let target = Target::Master(master.into());
+        let with = crate::compile(&f, &target, crate::Flavour::Cff, &Options::default()).unwrap();
+        let without = crate::compile(&plain, &target, crate::Flavour::Cff, &Options::default()).unwrap();
+        let (font, before) = (FontRef::new(&with.bytes).unwrap(), FontRef::new(&without.bytes).unwrap());
+        let (vmtx, vorg) = (font.vmtx().unwrap(), font.vorg().unwrap());
+        let (a, b) = (gid(&with.glyph_order, "A"), gid(&with.glyph_order, "B"));
+        assert_eq!((vmtx.advance(a), vmtx.advance(b)), (Some(a_advance), Some(1200)), "{master}");
+        assert_eq!((vorg.vertical_origin_y(a), vorg.vertical_origin_y(b)), (a_origin, 900), "{master}");
+        let old_origin = before.vorg().unwrap().vertical_origin_y(b);
+        let moved = vmtx.side_bearing(b).unwrap() - before.vmtx().unwrap().side_bearing(b).unwrap();
+        assert_eq!(moved, 900 - old_origin, "{master}");
+    }
+
+    // Without vertical metrics the block is left out with a warning.
+    let mut flat = two_masters();
+    Arc::make_mut(&mut flat.features).prefixes.push(glyphcraft_model::Snippet {
+        name: "Vertical".into(),
+        code: "table vmtx { VertAdvanceY a 1200; } vmtx;".into(),
+        ..Default::default()
+    });
+    let compiled = crate::compile(&flat, &Target::Master("thin".into()), crate::Flavour::TrueType, &Options::default()).unwrap();
+    assert!(FontRef::new(&compiled.bytes).unwrap().vmtx().is_err());
+    assert!(compiled.warnings.iter().any(|w| w.contains("the vmtx table block was left out")), "{:?}", compiled.warnings);
+}
+
 #[test]
 fn a_vertical_width_of_one_layer_is_enough_for_the_vertical_tables() {
     let mut f = two_masters();

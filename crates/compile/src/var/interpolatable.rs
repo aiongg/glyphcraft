@@ -206,7 +206,7 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
         let mut stage = |_: &Resolved,
                          glyphs: &[ResolvedGlyph],
                          settings: &Settings,
-                         _: &[(write_fonts::types::Tag, glyphcraft_fea::Metric)],
+                         _: &glyphcraft_fea::Compiled,
                          warnings: &mut Vec<String>|
          -> Result<(Vec<Prepared>, crate::Extra), CompileError> {
             if shared.is_none() {
@@ -275,7 +275,7 @@ struct Shared {
 
 impl Shared {
     fn build(ctx: &Outlines<'_>, glyphs: &[ResolvedGlyph], settings: &Settings, warnings: &mut Vec<String>) -> Result<Self, CompileError> {
-        let (outlines, points, cubic) = ctx.build(glyphs, settings, false, None, warnings)?;
+        let (outlines, points, cubic) = ctx.build(glyphs, settings, false, None, None, warnings)?;
         let index: HashMap<&str, usize> = glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
         let mut slots = Vec::with_capacity(glyphs.len());
         for (g, made) in glyphs.iter().zip(&points) {

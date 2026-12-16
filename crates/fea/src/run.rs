@@ -379,6 +379,7 @@ impl Job<'_> {
             os2,
             features,
             metric_variations: Vec::new(),
+            vmtx: crate::VmtxValues::default(),
             gdef_from_code,
             lookup_debug,
             anonymous: Vec::new(),

@@ -756,8 +756,9 @@ names and writes each `@name:` as its location, and takes the variable values of
 out of the code; `var_values.rs` resolves them with the font's variation info. Fields of `hhea`,
 `vhea` and `OS/2` give their default to the table and their deltas to `MVAR`; ligature carets and
 `BASE` coordinates become format 3 values with variation indices into `GDEF`'s and `BASE`'s item
-variation stores. A static master or instance export reads each value at its own location. The
-`vmtx` overrides are not built, fixed or variable.
+variation stores. The `vmtx` overrides (H4.fea.1) replace the glyph's vertical advance or origin
+in `vmtx`, `VORG`, the vertical phantom points and `VVAR` (`docs/spec/40-compile.md` § variable
+fonts). A static master or instance export reads each value at its own location.
 
 Glyphs extensions fea-rs lacks, to be handled by GlyphCraft's lowering step or contributed
 upstream: `delete`, `standalone`, optional lookup end name, empty `lookupflag;`, `#ifdef`,

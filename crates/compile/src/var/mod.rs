@@ -408,6 +408,38 @@ impl Vertical {
     }
 }
 
+/// The feature code's `table vmtx` overrides (`fea.table.vmtx`), with the axis tags of the
+/// normalised locations they are read at, in `fvar` order.
+struct CodeVmtx<'a> {
+    values: &'a glyphcraft_fea::VmtxValues,
+    axes: &'a [Tag],
+}
+
+impl CodeVmtx<'_> {
+    /// `base`, the vertical phantoms of glyph `i` at `location`, with the code's origin and
+    /// advance for the glyph put in.
+    fn vertical(&self, i: usize, base: Vertical, location: &[f64]) -> Vertical {
+        let Some(id) = u16::try_from(i).ok().map(write_fonts::types::GlyphId16::new) else { return base };
+        let (origin, advance) = (self.values.origins.get(&id), self.values.advances.get(&id));
+        if origin.is_none() && advance.is_none() {
+            return base;
+        }
+        let at: Vec<(Tag, f64)> = self.axes.iter().copied().zip(location.iter().copied()).collect();
+        let top = origin.map_or(base.top, |m| f64::from(m.at(&at)));
+        let height = advance.map_or(base.top - base.bottom, |m| f64::from(m.at(&at).max(0)));
+        Vertical { top, bottom: top - height }
+    }
+
+    /// Puts the code's value of each glyph it sets into `values` (one per glyph, in glyph order).
+    fn replace(&self, values: &mut [VarValue], code: &std::collections::BTreeMap<write_fonts::types::GlyphId16, glyphcraft_fea::Metric>) {
+        for (id, metric) in code {
+            if let Some(v) = values.get_mut(usize::from(id.to_u16())) {
+                *v = mvar::code_value(metric, self.axes);
+            }
+        }
+    }
+}
+
 /// The phantom points of a glyph of horizontal advance `advance`: left and right, top and bottom.
 fn phantoms(advance: f64, vertical: Vertical) -> [(f64, f64); gvar::PHANTOM_POINTS] {
     [(0.0, 0.0), (ot_round(advance), 0.0), (0.0, vertical.top), (0.0, vertical.bottom)]
@@ -601,13 +633,16 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
     let mut stage = |origin_resolved: &glyphcraft_model::Resolved,
                      glyphs: &[ResolvedGlyph],
                      settings: &crate::outline::Settings,
-                     code_metrics: &[(Tag, glyphcraft_fea::Metric)],
+                     code: &glyphcraft_fea::Compiled,
                      warnings: &mut Vec<String>|
      -> Result<(Vec<Prepared>, crate::Extra), CompileError> {
         let programs = flavour == Flavour::TrueType && crate::tt_hints::compiles_glyph_programs(prepared, origin_resolved, &options);
         let info = crate::info::derive(origin_resolved, &options.style_name, &mut Vec::new());
         let vertical = info.vertical.then_some(&info.metrics);
-        let (outlines, per_glyph, cubic) = ctx.build(glyphs, settings, programs, vertical, warnings)?;
+        let axes = VarAxes::from_designspace(&designspace)?;
+        let axis_tags: Vec<Tag> = axes.axes.iter().map(|a| a.tag).collect();
+        let code_vmtx = CodeVmtx { values: &code.vmtx, axes: &axis_tags };
+        let (outlines, per_glyph, cubic) = ctx.build(glyphs, settings, programs, vertical, Some(&code_vmtx), warnings)?;
         let mut extra = crate::Extra::default();
         if flavour == Flavour::Cff {
             let masters = cff2::master_privates(prepared, origin_resolved, &sources, warnings)?;
@@ -626,7 +661,6 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             ));
         }
         let advances = metric_values(&per_glyph, "HVAR", horizontal_advance)?;
-        let axes = VarAxes::from_designspace(&designspace)?;
         let NameTables { fvar, stat, names, .. } = name_tables(font, &designspace, &axes, &vnames, static_names.clone())?;
         let dump = |tag: &'static str, r: Result<Vec<u8>, write_fonts::error::Error>| {
             r.map_err(|e| CompileError::Table { table: tag, message: e.to_string() })
@@ -639,13 +673,16 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             extra.tables.push((Tag::new(b"HVAR"), dump("HVAR", write_fonts::dump_table(&hvar::build_hvar(axis_count, &advances)?))?));
         }
         if vertical.is_some() {
-            let heights = metric_values(&per_glyph, "VVAR", vertical_advance)?;
-            let origins = (flavour == Flavour::Cff).then(|| metric_values(&per_glyph, "VVAR", vertical_origin)).transpose()?;
+            let mut heights = metric_values(&per_glyph, "VVAR", vertical_advance)?;
+            code_vmtx.replace(&mut heights, &code.vmtx.advances);
+            let mut origins = (flavour == Flavour::Cff).then(|| metric_values(&per_glyph, "VVAR", vertical_origin)).transpose()?;
+            if let Some(origins) = origins.as_mut() {
+                code_vmtx.replace(origins, &code.vmtx.origins);
+            }
             let vvar = hvar::build_vvar(axis_count, &heights, origins.as_deref())?;
             extra.tables.push((Tag::new(b"VVAR"), dump("VVAR", write_fonts::dump_table(&vvar))?));
         }
-        let axis_tags: Vec<Tag> = axes.axes.iter().map(|a| a.tag).collect();
-        let metrics = mvar::with_code_values(mvar_values(&info.metrics, &sources)?, code_metrics, &axis_tags);
+        let metrics = mvar::with_code_values(mvar_values(&info.metrics, &sources)?, &code.metric_variations, &axis_tags);
         if let Some(mvar) = mvar::build_mvar(axis_count, &metrics)? {
             extra.tables.push((Tag::new(b"MVAR"), dump("MVAR", write_fonts::dump_table(&mvar))?));
         }
@@ -996,13 +1033,15 @@ impl Outlines<'_> {
     /// The outline of each glyph of `glyphs` (the origin's final order) and its points at each of
     /// its sources; for CFF2 the points are the advances' phantoms only and the cubic outlines of
     /// each source come third. `programs`: glyph programs are compiled for the font. `vertical`:
-    /// the origin's metrics, when the font has vertical metrics.
+    /// the origin's metrics, when the font has vertical metrics; `code` the feature code's
+    /// vertical metrics, which then replace the glyphs' own.
     fn build(
         &self,
         glyphs: &[ResolvedGlyph],
         settings: &crate::outline::Settings,
         programs: bool,
         vertical: Option<&crate::info::GlobalMetrics>,
+        code: Option<&CodeVmtx<'_>>,
         warnings: &mut Vec<String>,
     ) -> Result<BuiltOutlines, CompileError> {
         let index: HashMap<&str, usize> = glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
@@ -1087,8 +1126,16 @@ impl Outlines<'_> {
             }
             // Per entry of `drawn`, which source it is: 0 the origin, k + 1 source k.
             let slots: Vec<usize> = std::iter::once(0).chain(ks.iter().map(|k| k + 1)).collect();
-            let ends: Vec<[(f64, f64); gvar::PHANTOM_POINTS]> =
-                slots.iter().zip(&drawn).map(|(&slot, (_, r))| phantoms(r.width, self.vertical(r, slot, vertical))).collect();
+            let code = code.filter(|_| vertical.is_some());
+            let ends: Vec<[(f64, f64); gvar::PHANTOM_POINTS]> = slots
+                .iter()
+                .zip(&drawn)
+                .zip(&locations)
+                .map(|((&slot, (_, r)), location)| {
+                    let v = self.vertical(r, slot, vertical);
+                    phantoms(r.width, code.map_or(v, |c| c.vertical(i, v, location)))
+                })
+                .collect();
             if !decomposed && !g.components.is_empty() {
                 outlines.push(crate::outline::composite(g)?);
                 let points = drawn

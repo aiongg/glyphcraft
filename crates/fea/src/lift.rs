@@ -1,7 +1,8 @@
 //! Statements of the feature file language fea-rs does not read, taken out of the code before
 //! fea-rs parses it (M8.33; rows `fea.gsub8.null`, `fea.table.hhea`, `fea.table.vhea`,
 //! `fea.table.os2.scriptAndStrikeout`, `fea.table.gdef.ligatureCaretByDev`,
-//! `fea.legacy.except`, `fea.anonymous`; H.fea.1: `fea.var.tableValues`, `fea.var.locationDef`).
+//! `fea.legacy.except`, `fea.anonymous`; H.fea.1: `fea.var.tableValues`, `fea.var.locationDef`;
+//! H4.fea.1: `fea.table.vmtx`).
 //!
 //! | Statement | What happens |
 //! |---|---|
@@ -11,6 +12,7 @@
 //! | `anonymous tag { … } tag;` | written as spaces; the text comes back in [`Compiled::anonymous`] and in a warning |
 //! | `rsub … by NULL;`, `rsub …;` | refused, as fontTools' feaLib refuses it: a reverse substitution lookup has no way to delete a glyph |
 //! | a variable value `(…)` for a field of `hhea`, `vhea` or `OS/2` | written as spaces; the value is resolved by `var_values.rs` and set by [`Lifted::finish`], its deltas going to `MVAR` |
+//! | `VertOriginY g n;`, `VertAdvanceY g n;` in `table vmtx`, fixed or variable | written as spaces; [`Lifted::finish`] puts the value into [`Compiled::vmtx`] (a variable one resolved by `var_values.rs`) |
 //! | a variable value in `LigatureCaretByPos` or a `BASE` coordinate | compiled as a placeholder number, which `var_values.rs` replaces by the value with a variation index |
 //! | `locationDef <location> @name;` | written as spaces; `@name` in a later variable value is written as the location |
 //! | a glyph range with members the font lacks (`[a.sc-c.sc]`) | the members the font has, with a warning (`fea.glyphRange.missingMembers`) |
@@ -34,7 +36,7 @@ use write_fonts_052::tables::gdef::{CaretValue, Gdef};
 use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 
 use crate::resolve::{Loaded, skip_comment, skip_string};
-use crate::{AnonymousBlock, Compiled, Diagnostic, GlyphOrder, Limits, Metric, MetricsValues, Os2Values, Severity, Tag};
+use crate::{AnonymousBlock, Compiled, Diagnostic, GlyphId16, GlyphOrder, Limits, Metric, MetricsValues, Os2Values, Severity, Tag};
 
 /// Most tokens of one statement this pass looks at; a longer statement is left to fea-rs.
 const MAX_STATEMENT_TOKENS: usize = 65_536;
@@ -50,10 +52,12 @@ pub(crate) const MAX_TABLE_VARIABLES: usize = 4_096;
 const MAX_SCALAR_LOCATIONS: usize = 1_024;
 /// Most `locationDef` names.
 const MAX_LOCATION_NAMES: usize = 1_024;
+/// Most `VertOriginY` and `VertAdvanceY` statements: one of each per glyph of the largest font.
+const MAX_VMTX_VALUES: usize = 2 * crate::MAX_GLYPHS;
 
 /// Text one of these does not appear in holds none of the statements.
-const MARKERS: [&str; 14] =
-    ["except", "anon", "rsub", "reversesub", "Caret", "scriptX", "scriptY", "Strikeout", "(", "locationDef", "-", "\"", "pos", "nameid"];
+const MARKERS: [&str; 15] =
+    ["except", "anon", "rsub", "reversesub", "Caret", "scriptX", "scriptY", "Strikeout", "(", "locationDef", "-", "\"", "pos", "nameid", "Vert"];
 /// Most members one glyph range is expanded to.
 const MAX_RANGE_MEMBERS: usize = 65_536;
 /// Most lookups in-line contextual attachment rules make, one each.
@@ -67,6 +71,10 @@ pub(crate) struct Lifted {
     hhea: MetricsValues,
     vhea: MetricsValues,
     os2: Os2Values,
+    /// The fixed `vmtx` values, each with its place among the block's statements.
+    vmtx: Vec<(VmtxField, GlyphId16, u32, i16)>,
+    /// How many `vmtx` statements were read: the next one's place.
+    vmtx_count: u32,
     carets: HashMap<i16, DeviceCaret>,
     /// The variable values of table blocks, in code order.
     pub(crate) variables: Vec<Variable>,
@@ -103,6 +111,17 @@ pub(crate) enum Slot {
     Caret(i16),
     /// The `BASE` coordinate fea-rs builds with this placeholder number.
     Base(i16),
+    /// A glyph's `vmtx` value, with the statement's place among the block's statements.
+    Vmtx(VmtxField, GlyphId16, u32),
+}
+
+/// Which value of a glyph a `vmtx` statement sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VmtxField {
+    /// `VertOriginY`: the y of the vertical origin.
+    Origin,
+    /// `VertAdvanceY`: the vertical advance.
+    Advance,
 }
 
 /// One variable value of a table block, and where it is written.
@@ -248,6 +267,23 @@ impl Lifted {
             }
         }
         compiled.metric_variations.sort_by_key(|(tag, _)| *tag);
+        // A later statement for the same glyph and value wins.
+        let mut vmtx: BTreeMap<(GlyphId16, bool), (u32, Metric)> = BTreeMap::new();
+        let fixed = self.vmtx.iter().map(|&(field, glyph, place, value)| (field, glyph, place, Metric::fixed(value)));
+        let variable = resolved.iter().filter_map(|(slot, metric)| match *slot {
+            Slot::Vmtx(field, glyph, place) => Some((field, glyph, place, metric.clone())),
+            _ => None,
+        });
+        for (field, glyph, place, metric) in fixed.chain(variable) {
+            let key = (glyph, field == VmtxField::Origin);
+            if vmtx.get(&key).is_none_or(|(p, _)| *p < place) {
+                vmtx.insert(key, (place, metric));
+            }
+        }
+        for ((glyph, origin), (_, metric)) in vmtx {
+            let map = if origin { &mut compiled.vmtx.origins } else { &mut compiled.vmtx.advances };
+            map.insert(glyph, metric);
+        }
         compiled.anonymous = self.anonymous.clone();
     }
 }
@@ -333,6 +369,8 @@ pub(crate) fn lift(files: &Loaded, order: &GlyphOrder, limits: &Limits) -> Resul
             hhea: MetricsValues::default(),
             vhea: MetricsValues::default(),
             os2: Os2Values::default(),
+            vmtx: Vec::new(),
+            vmtx_count: 0,
             carets: HashMap::new(),
             variables: Vec::new(),
             anonymous: Vec::new(),
@@ -519,6 +557,7 @@ pub(crate) enum Table {
     Gdef,
     Base,
     Name,
+    Vmtx,
     Other,
 }
 
@@ -628,6 +667,7 @@ impl Lifter<'_> {
                             "GDEF" => Table::Gdef,
                             "BASE" => Table::Base,
                             "name" => Table::Name,
+                            "vmtx" => Table::Vmtx,
                             _ => Table::Other,
                         }),
                         _ => table,
@@ -758,6 +798,8 @@ impl Lifter<'_> {
                 self.remove(file, span);
             }
             ("LigatureCaretByDev", Some(Table::Gdef)) => self.device_carets(file, *first, rest, span),
+            ("VertOriginY", Some(Table::Vmtx)) => self.vmtx(file, VmtxField::Origin, keyword, rest, span),
+            ("VertAdvanceY", Some(Table::Vmtx)) => self.vmtx(file, VmtxField::Advance, keyword, rest, span),
             ("rsub" | "reversesub", None) => {
                 let by = top_level(rest).position(|t| word(file.text, *t) == "by");
                 let deletes = match by {
@@ -930,6 +972,45 @@ impl Lifter<'_> {
             i = close.saturating_add(1);
         }
         file.edits.append(&mut edits);
+    }
+
+    /// `VertOriginY <glyph> <value>;` or `VertAdvanceY <glyph> <value>;`, the value a number or a
+    /// variable value in parentheses.
+    fn vmtx(&mut self, file: &mut File<'_>, field: VmtxField, keyword: &str, rest: &[Tok], span: Range<usize>) {
+        let Some((glyph, value)) = rest.split_first() else {
+            return self.error(file.path, span, format!("{keyword} takes a glyph name and a number"));
+        };
+        if glyph.kind != Kind::Word || value.is_empty() {
+            return self.error(file.path, span, format!("{keyword} takes a glyph name and a number"));
+        }
+        let name = word(file.text, *glyph);
+        let Some(id) = self.order.id(name.strip_prefix('\\').unwrap_or(name)) else {
+            return self.error(file.path, glyph.start..glyph.end, format!("{keyword} names the glyph `{name}`, which the font does not have"));
+        };
+        if usize::try_from(self.out.vmtx_count).map_or(true, |n| n >= MAX_VMTX_VALUES) {
+            return self.error(file.path, span, format!("the vmtx block has more than {MAX_VMTX_VALUES} statements"));
+        }
+        let place = self.out.vmtx_count;
+        self.out.vmtx_count = place.saturating_add(1);
+        if let [open, inner @ .., close] = value
+            && open.is(b'(')
+        {
+            if !close.is(b')') {
+                return self.error(file.path, span, format!("{keyword} takes one number, or one variable value in parentheses"));
+            }
+            let Some(scalar) = self.scalar(file, inner, span.clone()) else { return };
+            if !self.room_for_variable(file.path, span.clone()) {
+                return;
+            }
+            self.out.variables.push(Variable { slot: Slot::Vmtx(field, id, place), scalar, file: file.path.to_string(), span: span.clone() });
+        } else {
+            let Some(number) = self.metric(file, value, keyword, span.clone()) else { return };
+            if field == VmtxField::Advance && number < 0 {
+                return self.error(file.path, span, format!("{keyword} cannot be negative"));
+            }
+            self.out.vmtx.push((field, id, place, number));
+        }
+        self.remove(file, span);
     }
 
     fn room_for_variable(&mut self, path: &str, span: Range<usize>) -> bool {

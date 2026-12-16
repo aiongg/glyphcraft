@@ -780,17 +780,24 @@ pub fn assemble(
         builder.add_table(&gasp).map_err(table("gasp"))?;
     }
     if info.vertical {
-        let (mut vhea, vmtx) = vertical(order, &boxes, &info);
+        let (mut vhea, vmtx) = vertical(order, &boxes, &info, &blocks.vmtx);
         crate::layout_tables::apply_vhea(&blocks.vhea, &mut vhea);
         builder.add_table(&vhea).map_err(table("vhea"))?;
         builder.add_table(&vmtx).map_err(table("vmtx"))?;
-        if flavour == Flavour::Cff
-            && let Some(vorg) = crate::extras::vorg_table(&order.iter().map(|g| vertical_origin(g, &info)).collect::<Vec<_>>())
-        {
-            builder.add_raw(Tag::new(b"VORG"), vorg);
+        if flavour == Flavour::Cff {
+            let origins: Vec<i16> =
+                order.iter().enumerate().map(|(i, g)| code_vmtx(&blocks.vmtx.origins, i).unwrap_or_else(|| vertical_origin(g, &info))).collect();
+            if let Some(vorg) = crate::extras::vorg_table(&origins) {
+                builder.add_raw(Tag::new(b"VORG"), vorg);
+            }
         }
-    } else if crate::layout_tables::sets_vhea(&blocks.vhea) {
-        warnings.push("feature code: the vhea table block was left out: the font has no vertical metrics".into());
+    } else {
+        if crate::layout_tables::sets_vhea(&blocks.vhea) {
+            warnings.push("feature code: the vhea table block was left out: the font has no vertical metrics".into());
+        }
+        if !blocks.vmtx.is_empty() {
+            warnings.push("feature code: the vmtx table block was left out: the font has no vertical metrics".into());
+        }
     }
     if let Some(meta) = crate::extras::meta_table(&font.params, warnings)? {
         builder.add_raw(Tag::new(b"meta"), meta);
@@ -895,13 +902,16 @@ fn os2(info: &Info, metrics: &[LongMetric], code_points: &BTreeSet<u32>, max_con
 /// typographic ascender to descender, and its top side bearing from its vertical origin, its
 /// own or the typographic ascender. The model measures a vertical origin down from the
 /// typographic ascender, for every source format (glyphsLib's rule, which the UFO reader
-/// follows).
-fn vertical(order: &[ResolvedGlyph], boxes: &Boxes, info: &Info) -> (Vhea, Vmtx) {
+/// follows). The feature code's `table vmtx` block (`fea.table.vmtx`) overrides both, by glyph.
+fn vertical(order: &[ResolvedGlyph], boxes: &Boxes, info: &Info, code: &glyphcraft_fea::VmtxValues) -> (Vhea, Vmtx) {
     let m = &info.metrics;
     let mut v = MetricsBuilder::default();
     for (i, g) in order.iter().enumerate() {
-        let advance = u16_of(g.vert_width.unwrap_or(m.typo_ascender - m.typo_descender));
-        let origin = vertical_origin(g, info);
+        let advance = match code_vmtx(&code.advances, i) {
+            Some(a) => u16::try_from(a).unwrap_or(0),
+            None => u16_of(g.vert_width.unwrap_or(m.typo_ascender - m.typo_descender)),
+        };
+        let origin = code_vmtx(&code.origins, i).unwrap_or_else(|| vertical_origin(g, info));
         let bbox = boxes.glyphs.get(i).copied().flatten();
         let top = clamp16(i32::from(origin) - i32::from(bbox.map_or(0, |b| b.y_max)));
         v.update(advance, top, boxes.extents.get(i).copied().flatten().map(|e| e.1));
@@ -929,6 +939,12 @@ fn vertical(order: &[ResolvedGlyph], boxes: &Boxes, info: &Info) -> (Vhea, Vmtx)
 fn vertical_origin(g: &ResolvedGlyph, info: &Info) -> i16 {
     let m = &info.metrics;
     i16_of(g.vert_origin.map_or(m.typo_ascender, |o| m.typo_ascender - o))
+}
+
+/// The value the feature code's `table vmtx` block gives glyph `i` at the default location.
+fn code_vmtx(values: &BTreeMap<GlyphId16, glyphcraft_fea::Metric>, i: usize) -> Option<i16> {
+    let id = u16::try_from(i).ok()?;
+    values.get(&GlyphId16::new(id)).map(|m| m.default)
 }
 
 fn clamp16(v: i32) -> i16 {

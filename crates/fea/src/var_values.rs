@@ -21,9 +21,9 @@ use write_fonts_052::tables::layout::builders::DeviceOrDeltas;
 use write_fonts_052::tables::variations::ItemVariationStore;
 use write_fonts_052::tables::variations::ivs_builder::VariationStoreBuilder;
 
-use crate::lift::{Lifted, Slot, Table, mvar_tag};
+use crate::lift::{Lifted, Slot, Table, VmtxField, mvar_tag};
 use crate::variations::Info;
-use crate::{Diagnostic, FeaVariations, Instance, Location, Metric, RegionAxis, Severity, Tag};
+use crate::{Diagnostic, FeaVariations, Instance, Location, Metric, Severity, Tag};
 
 /// The resolved variable values of a compile, and the axis tags their deltas use.
 #[derive(Default)]
@@ -97,6 +97,12 @@ pub(crate) fn resolve(
                 ));
             }
         }
+        if matches!(variable.slot, Slot::Vmtx(VmtxField::Advance, ..)) && metric.default < 0 {
+            if errors.len() < max {
+                errors.push(error(format!("VertAdvanceY cannot be negative; it is {} here", metric.default)));
+            }
+            continue;
+        }
         values.push((variable.slot, metric));
     }
     if !errors.is_empty() {
@@ -108,26 +114,7 @@ pub(crate) fn resolve(
 
 /// `metric` at `location`, rounded.
 fn value_at(metric: &Metric, location: &Location) -> i16 {
-    let mut total = f64::from(metric.default);
-    for (region, delta) in &metric.deltas {
-        let scalar: f64 = region.0.iter().map(|a| support(a, location.0.iter().find(|(t, _)| *t == a.axis).map_or(0.0, |(_, v)| *v))).product();
-        total += scalar * f64::from(*delta);
-    }
-    let rounded = (total + 0.5).floor();
-    if rounded.is_finite() { rounded.clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16 } else { metric.default }
-}
-
-/// How much of a delta whose region spans `a` on one axis applies at `v` on that axis.
-fn support(a: &RegionAxis, v: f64) -> f64 {
-    if a.peak == 0.0 || v == a.peak {
-        1.0
-    } else if v <= a.start || v >= a.end {
-        0.0
-    } else if v < a.peak {
-        (v - a.start) / (a.peak - a.start)
-    } else {
-        (a.end - v) / (a.end - a.peak)
-    }
+    metric.at(&location.0)
 }
 
 /// The new value of each placeholder of one kind: its default, and where its deltas went in the

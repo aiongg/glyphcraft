@@ -1392,8 +1392,17 @@ fn fea_table_vhea() {
 
 #[test]
 fn fea_table_vmtx() {
-    // Parsed; fea-rs's result has no vmtx or VORG values to hand on.
-    assert!(run("table vmtx { VertOriginY a 880; VertAdvanceY a 1000; } vmtx;").is_ok());
+    let id = |name: &str| order().id(name).unwrap();
+    let c = ok("table vmtx {\n  VertOriginY a 880;\n  VertAdvanceY a 1000;\n  VertAdvanceY \\b 900;\n  VertAdvanceY a 1100;\n} vmtx;");
+    assert_eq!(c.vmtx.origins, BTreeMap::from([(id("a"), Metric::fixed(880))]));
+    // The later statement for a glyph wins.
+    assert_eq!(c.vmtx.advances, BTreeMap::from([(id("a"), Metric::fixed(1100)), (id("b"), Metric::fixed(900))]));
+    fails_with("table vmtx { VertAdvanceY a -1; } vmtx;", "cannot be negative");
+    fails_with("table vmtx { VertOriginY nothere 880; } vmtx;", "which the font does not have");
+    fails_with("table vmtx { VertOriginY [a b] 880; } vmtx;", "takes a glyph name and a number");
+    fails_with("table vmtx { VertOriginY a 40000; } vmtx;", "outside -32768 to 32767");
+    // A variable value needs axes.
+    fails_with("table vmtx { VertOriginY a (880 wght=900:900); } vmtx;", "this font has no axes");
 }
 
 #[test]
