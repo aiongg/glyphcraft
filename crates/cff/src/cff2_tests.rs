@@ -436,3 +436,64 @@ fn a_private_dict_blends_what_the_masters_change_as_the_reference_merges_it() {
     };
     assert_eq!(hex(&private_dict(&private, 1).unwrap()), "7c9af8889a8b8b9f8b8f1706bd9f8c170a");
 }
+
+#[test]
+fn several_font_dicts_read_back_with_their_fdselect_and_private_dicts() {
+    use read_fonts::ps::hinting::HintingParams;
+    let glyphs = sample_glyphs();
+    let count = glyphs.len() + 1;
+    // Font DICT 1 has its own zones; the font's are blended, Font DICT 1's fixed.
+    let latin = Cff2Private { blue_values: vec![p(-15.0), p(0.0), b(500.0, &[20.0]), b(515.0, &[20.0])], ..Cff2Private::default() };
+    let kana = Cff2Private { blue_values: vec![p(-120.0), p(-100.0), p(880.0), p(900.0)], language_group: Some(1), ..Cff2Private::default() };
+    let map: Vec<u16> = (0..count).map(|g| u16::from(g % 3 == 2)).collect();
+    let single = font(glyphs.clone());
+    let split = Cff2Font { private: latin.clone(), fd_privates: vec![kana], fd_select: map.clone(), ..font(glyphs) };
+    let table = write_cff2(&split).unwrap().table;
+    let cff = CffFontRef::new_cff2(&table, None).unwrap();
+    assert_eq!(cff.num_subfonts(), 2);
+    let zones = |params: &HintingParams| -> Vec<(f64, f64)> { params.blues.values().iter().map(|(a, b)| (a.to_f64(), b.to_f64())).collect() };
+    for at in [0.0f32, 1.0] {
+        let coords = [F2Dot14::from_f32(at)];
+        let (_, p0) = cff.subfont_hinted(0, &coords).unwrap();
+        let top = 500.0 + 20.0 * f64::from(at);
+        assert_eq!(zones(&p0), [(-15.0, 0.0), (top, top + 15.0)], "Font DICT 0 at {at}");
+        let (_, p1) = cff.subfont_hinted(1, &coords).unwrap();
+        assert_eq!(zones(&p1), [(-120.0, -100.0), (880.0, 900.0)], "Font DICT 1 at {at}");
+        assert_eq!(p1.language_group, 1);
+    }
+    // Every glyph names its Font DICT and draws as it does in a one-Font-DICT table.
+    for (gid, fd) in map.iter().enumerate() {
+        assert_eq!(cff.subfont_index(GlyphId::new(gid as u32)), Some(*fd), "glyph {gid}");
+    }
+    let draw_each = |table: &[u8], at: f32| -> Vec<Segments> {
+        let cff = CffFontRef::new_cff2(table, None).unwrap();
+        let coords = [F2Dot14::from_f32(at)];
+        (0..cff.num_glyphs())
+            .map(|g| {
+                let id = GlyphId::new(g);
+                let sub = cff.subfont(cff.subfont_index(id).unwrap(), &coords).unwrap();
+                let mut sink = Segments::default();
+                cff.evaluate_charstring(&sub, id, &coords, &mut sink).unwrap();
+                sink
+            })
+            .collect()
+    };
+    let plain = write_cff2(&single).unwrap().table;
+    for at in [0.0, 0.5, 1.0] {
+        assert_eq!(draw_each(&table, at), draw(&plain, at), "at {at}");
+    }
+    // The subroutiniser keeps the Font DICTs and the FDSelect.
+    let subr = subroutinize_table(&table, true, &SubrOptions::default()).unwrap();
+    let set = charstrings_of_table(&subr, true).unwrap();
+    assert_eq!(set.fd_select, map);
+    assert_eq!(draw_each(&subr, 1.0), draw_each(&table, 1.0));
+    // One Font DICT: no FDSelect, as before.
+    assert!(charstrings_of_table(&plain, true).unwrap().fd_select.is_empty());
+    // A map of the wrong length, or one naming a Font DICT that does not exist, is refused.
+    let short = Cff2Font { fd_select: vec![0, 1], ..split.clone() };
+    assert!(matches!(write_cff2(&short), Err(Cff2Error::FontDicts(_))));
+    let missing = Cff2Font { fd_select: vec![2; count], ..split.clone() };
+    assert!(matches!(write_cff2(&missing), Err(Cff2Error::FontDicts(_))));
+    let too_many = Cff2Font { fd_privates: vec![Cff2Private::default(); MAX_FONT_DICTS], ..split };
+    assert!(matches!(write_cff2(&too_many), Err(Cff2Error::FontDicts(_))));
+}

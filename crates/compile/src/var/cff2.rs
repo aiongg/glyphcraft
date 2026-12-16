@@ -8,7 +8,13 @@
 //! fontTools' tolerance of 0.01 unit, so intermediate sources can give fractional deltas. Glyphs
 //! with the same sources share a region list; list 0 is the masters' model, which the Private
 //! DICT's blended blue zones and stems use. Each master's Private DICT values are those its
-//! static CFF export writes, family blues from Family Alignment Zones included. Sources must
+//! static CFF export writes, family blues from Family Alignment Zones included.
+//!
+//! Font DICTs ([`FontDicts`]): a CID-keyed source with sub-fonts gets one Font DICT per sub-font
+//! and an FDSelect, each glyph in its sub-font's Font DICT as the static CID-keyed export puts it
+//! (a glyph in no sub-font goes to Font DICT 0, with a warning). A sub-font that stores its own
+//! hinting values has them in its Private DICT, the same at every location, and autohints its
+//! glyphs with them; the others take the font's blended Private DICT. Sources must
 //! draw the same segments; the closing line of a contour is left out only where every source
 //! can leave it out.
 //!
@@ -36,6 +42,7 @@ use glyphcraft_cff::{CharstringHints, Number, PathOp, PrivateDict, StemHint};
 use glyphcraft_geom::BezPath;
 use glyphcraft_geom::variation::{Region, VariationModel};
 use glyphcraft_hinting::HintSettings;
+use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::{Font, Resolved, Target};
 
 use super::Source;
@@ -71,6 +78,52 @@ pub struct SourceLayer {
     pub intermediate: Option<String>,
 }
 
+/// The Font DICTs of a CID-keyed source with sub-fonts.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FontDicts {
+    /// Per sub-font, in index order: its name and its own Private DICT values; `None` takes the
+    /// font's, blended over the masters.
+    pub subfonts: Vec<(String, Option<PrivateDict>)>,
+    /// Glyph name → Font DICT (the first sub-font that lists it).
+    pub of_glyph: HashMap<String, u16>,
+}
+
+impl FontDicts {
+    /// The sub-fonts of `prepared`; `None` for a source that is not CID-keyed or has none. CID
+    /// data that cannot be read, or more sub-fonts than a table holds, give one Font DICT, with a
+    /// warning.
+    pub fn read(prepared: &Font, warnings: &mut Vec<String>) -> Option<FontDicts> {
+        let cid = match CidFont::read(prepared) {
+            Ok(Some(cid)) if !cid.subfonts.is_empty() => cid,
+            Ok(_) => return None,
+            Err(e) => {
+                warnings.push(format!("the CID-keyed data of the font cannot be read ({e}), so the CFF2 table has one Font DICT"));
+                return None;
+            }
+        };
+        if cid.subfonts.len() > glyphcraft_cff::cff2::MAX_FONT_DICTS {
+            warnings.push(format!(
+                "the font has {} sub-fonts, more than a CFF2 table holds ({}), so the table has one Font DICT",
+                cid.subfonts.len(),
+                glyphcraft_cff::cff2::MAX_FONT_DICTS
+            ));
+            return None;
+        }
+        let mut of_glyph = HashMap::new();
+        for (fd, sub) in (0u16..).zip(&cid.subfonts) {
+            for g in &sub.glyphs {
+                of_glyph.entry(g.clone()).or_insert(fd);
+            }
+        }
+        let subfonts = cid.subfonts.iter().map(|s| (s.name.clone(), s.private().map(|d| crate::cid::private_from(d, warnings, &s.name).0))).collect();
+        Some(FontDicts { subfonts, of_glyph })
+    }
+
+    fn of(&self, glyph: &str) -> u16 {
+        self.of_glyph.get(glyph).copied().unwrap_or(0)
+    }
+}
+
 /// What a static export of one master hints with.
 struct MasterHinting {
     settings: HintSettings,
@@ -83,12 +136,21 @@ struct MasterHinting {
 pub struct HintContext<'a> {
     font: &'a Font,
     masters: HashMap<String, MasterHinting>,
+    /// Per Font DICT, the autohinter's zones and stems of a sub-font with its own hinting values;
+    /// they replace the master's for that sub-font's glyphs.
+    fd_dicts: Vec<Option<FdDict>>,
 }
 
 impl<'a> HintContext<'a> {
     /// The hint settings of `masters` in `prepared`, read as each master's static export reads
     /// them; `None` when the export writes no hints.
-    pub fn new(prepared: &'a Font, masters: &[String], hinting: &HintingOptions, warnings: &mut Vec<String>) -> Result<Option<Self>, CompileError> {
+    pub fn new(
+        prepared: &'a Font,
+        masters: &[String],
+        hinting: &HintingOptions,
+        font_dicts: Option<&FontDicts>,
+        warnings: &mut Vec<String>,
+    ) -> Result<Option<Self>, CompileError> {
         if hinting.strip {
             return Ok(None);
         }
@@ -106,8 +168,20 @@ impl<'a> HintContext<'a> {
             }
             out.insert(id.clone(), MasterHinting { settings, dict, autohint });
         }
+        let mut fd_notes = Vec::new();
+        let fd_dicts = font_dicts
+            .map(|f| {
+                f.subfonts
+                    .iter()
+                    .map(|(name, private)| private.as_ref().and_then(|p| crate::cff_hints::autohint_dict(p, name, &mut fd_notes)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if out.values().any(|m| m.autohint && m.settings.export_ps_hints) {
+            notes.append(&mut fd_notes);
+        }
         push_unique(warnings, notes);
-        Ok(Some(HintContext { font: prepared, masters: out }))
+        Ok(Some(HintContext { font: prepared, masters: out, fd_dicts }))
     }
 }
 
@@ -130,9 +204,10 @@ enum Plan<'c> {
 }
 
 /// How the source drawn from `layer` as `path` is hinted: as the static export of its master
-/// hints that master (manual hints, else the autohinter when Autohint is on); an intermediate
-/// layer takes its own manual hints, else its master's through node links.
-fn plan<'c>(ctx: &'c HintContext<'_>, layer: Option<&SourceLayer>, name: &str, path: &[PathOp], warnings: &mut Vec<String>) -> Plan<'c> {
+/// hints that master (manual hints, else the autohinter when Autohint is on, with the zones of
+/// Font DICT `fd` when its sub-font has its own); an intermediate layer takes its own manual
+/// hints, else its master's through node links.
+fn plan<'c>(ctx: &'c HintContext<'_>, layer: Option<&SourceLayer>, fd: u16, name: &str, path: &[PathOp], warnings: &mut Vec<String>) -> Plan<'c> {
     let Some((layer, master)) = layer.and_then(|l| ctx.masters.get(&l.master).map(|m| (l, m))) else { return Plan::Unhinted };
     if !master.settings.export_ps_hints {
         return Plan::Unhinted;
@@ -144,7 +219,7 @@ fn plan<'c>(ctx: &'c HintContext<'_>, layer: Option<&SourceLayer>, name: &str, p
     if let Some(manual) = manual {
         return if manual.is_empty() { Plan::Unhinted } else { Plan::Manual(CharstringHints { flex: Vec::new(), ..manual }) };
     }
-    match master.dict.as_ref() {
+    match ctx.fd_dicts.get(usize::from(fd)).and_then(Option::as_ref).or(master.dict.as_ref()) {
         Some(dict) if master.autohint && !master.settings.disable_autohint_glyphs.iter().any(|n| n == name) => Plan::Auto(dict),
         _ => Plan::Unhinted,
     }
@@ -256,6 +331,7 @@ fn sample_weights(g: &CubicSources) -> Result<Vec<Vec<f64>>, String> {
 fn glyph_hints(
     ctx: &HintContext<'_>,
     g: &CubicSources,
+    fd: u16,
     ops: &[Vec<PathOp>],
     model: Option<&VariationModel>,
     warnings: &mut Vec<String>,
@@ -265,7 +341,7 @@ fn glyph_hints(
     let ops = ops.get(..ops.len().saturating_sub(g.samples)).unwrap_or(ops);
     let sampled = sample_weights(g).map_err(|message| CompileError::Glyph { glyph: name.to_string(), message })?;
     let plans: Vec<Plan> =
-        ops.iter().enumerate().map(|(slot, path)| plan(ctx, g.layers.get(slot).and_then(Option::as_ref), name, path, &mut notes)).collect();
+        ops.iter().enumerate().map(|(slot, path)| plan(ctx, g.layers.get(slot).and_then(Option::as_ref), fd, name, path, &mut notes)).collect();
     let dicts: Vec<&FdDict> = plans
         .iter()
         .filter_map(|p| match p {
@@ -550,14 +626,37 @@ fn private(model: &VariationModel, masters: &[MasterPrivate], warnings: &mut Vec
     })
 }
 
+/// A sub-font's own Private DICT values, the same at every location.
+fn fixed_private(p: &PrivateDict) -> Cff2Private {
+    let list = |v: &[Number]| -> Vec<Blend> { v.iter().map(|n| Blend::fixed(number(n))).collect() };
+    let has_blues = [&p.blue_values, &p.other_blues, &p.family_blues, &p.family_other_blues].iter().any(|l| !l.is_empty());
+    let zone = |n: Number| has_blues.then(|| Blend::fixed(number(&n)));
+    Cff2Private {
+        blue_values: list(&p.blue_values),
+        other_blues: list(&p.other_blues),
+        family_blues: list(&p.family_blues),
+        family_other_blues: list(&p.family_other_blues),
+        std_hw: p.std_hw.map(|n| Blend::fixed(number(&n))),
+        std_vw: p.std_vw.map(|n| Blend::fixed(number(&n))),
+        stem_snap_h: list(&p.stem_snap_h),
+        stem_snap_v: list(&p.stem_snap_v),
+        blue_scale: zone(p.blue_scale),
+        blue_shift: zone(p.blue_shift),
+        blue_fuzz: zone(p.blue_fuzz),
+        language_group: Some(number(&p.language_group) as i64),
+    }
+}
+
 /// The `CFF2` contents of `glyphs` (in glyph order) for a font with `axis_count` axes, whose
-/// masters (origin first) give the Private DICT; with hints when `hints` is given.
+/// masters (origin first) give the Private DICT; with hints when `hints` is given, and one Font
+/// DICT per sub-font when `font_dicts` is given.
 pub fn cff2_font(
     axis_count: u16,
     glyphs: &[CubicSources],
     masters: &[MasterPrivate],
     units_per_em: u16,
     hints: Option<&HintContext<'_>>,
+    font_dicts: Option<&FontDicts>,
     warnings: &mut Vec<String>,
 ) -> Result<Cff2Font, CompileError> {
     let bad = |glyph: &str, e: String| CompileError::Glyph { glyph: glyph.to_string(), message: e };
@@ -566,17 +665,34 @@ pub fn cff2_font(
     let master_model = VariationModel::new(&master_locations, false).map_err(|e| bad("", e.to_string()))?;
     store.list(&master_model)?;
     let private = private(&master_model, masters, warnings)?;
+    let privates: Vec<Cff2Private> = match font_dicts {
+        Some(f) => f.subfonts.iter().map(|(_, own)| own.as_ref().map_or_else(|| private.clone(), fixed_private)).collect(),
+        None => Vec::new(),
+    };
+    let several = privates.len() > 1;
+    let mut fd_select = Vec::with_capacity(if several { glyphs.len() } else { 0 });
+    let mut homeless = Vec::new();
 
     let mut models = Models::default();
     let mut out = Vec::with_capacity(glyphs.len());
     for g in glyphs {
         crate::check_stop()?;
+        let fd = font_dicts.map_or(0, |f| f.of(&g.glyph));
+        if let Some(f) = font_dicts
+            && !f.of_glyph.contains_key(&g.glyph)
+            && g.glyph != crate::order::NOTDEF
+        {
+            homeless.push(g.glyph.clone());
+        }
+        if several {
+            fd_select.push(fd);
+        }
         let ops = source_ops(g)?;
         let shape = ops.first().map_or(&[][..], Vec::as_slice);
         if g.locations.len() < 2 {
             let values = flat(shape);
             let hints = match hints {
-                Some(ctx) => glyph_hints(ctx, g, ops.get(..1).unwrap_or(&[]), None, warnings)?,
+                Some(ctx) => glyph_hints(ctx, g, fd, ops.get(..1).unwrap_or(&[]), None, warnings)?,
                 None => None,
             };
             out.push(Cff2Glyph { name: g.glyph.clone(), vsindex: 0, path: blend_ops(shape, &values, &[]), hints });
@@ -592,11 +708,17 @@ pub fn cff2_font(
         let default = deltas.first().cloned().unwrap_or_default();
         let rest = deltas.get(1..).unwrap_or(&[]);
         let hints = match hints {
-            Some(ctx) => glyph_hints(ctx, g, &ops, Some(model), warnings)?,
+            Some(ctx) => glyph_hints(ctx, g, fd, &ops, Some(model), warnings)?,
             None => None,
         };
         out.push(Cff2Glyph { name: g.glyph.clone(), vsindex, path: blend_ops(shape, &default, rest), hints });
     }
+    if !homeless.is_empty() {
+        warnings.push(format!("{} belong to no sub-font, so they are written with sub-font 0", crate::cid::list(&homeless)));
+    }
+    // Font DICT 0 is the first sub-font's, which may have its own values.
+    let mut privates = privates.into_iter();
+    let private = privates.next().unwrap_or(private);
     let upm = f64::from(units_per_em);
     let font_matrix = (units_per_em != 1000 && units_per_em > 0).then(|| [1.0 / upm, 0.0, 0.0, 1.0 / upm, 0.0, 0.0]);
     Ok(Cff2Font {
@@ -605,6 +727,8 @@ pub fn cff2_font(
         region_lists: store.lists,
         glyphs: out,
         private,
+        fd_privates: privates.collect(),
+        fd_select,
         font_matrix,
         round_tolerance: CFF2_ROUND_TOLERANCE,
         generic: false,

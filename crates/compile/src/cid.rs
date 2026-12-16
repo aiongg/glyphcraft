@@ -103,7 +103,7 @@ struct MacPlan {
     lead_bytes: BTreeSet<u8>,
 }
 
-fn list<S: AsRef<str>>(names: &[S]) -> String {
+pub(crate) fn list<S: AsRef<str>>(names: &[S]) -> String {
     let shown: Vec<String> = names.iter().take(LISTED).map(|n| format!("`{}`", n.as_ref())).collect();
     let more = names.len().saturating_sub(LISTED);
     if more > 0 { format!("{} and {more} more", shown.join(", ")) } else { shown.join(", ") }
@@ -355,7 +355,7 @@ fn final_cids<'a>(plan: &CidPlan, names: impl Iterator<Item = &'a str>) -> Vec<u
 
 /// A sub-font's Private DICT from its stored values under UFO font-info names; each value as
 /// given, the CFF defaults for the rest.
-fn private_from(dict: &Dict, warnings: &mut Vec<String>, sub: &str) -> (PrivateDict, Widths) {
+pub(crate) fn private_from(dict: &Dict, warnings: &mut Vec<String>, sub: &str) -> (PrivateDict, Widths) {
     let get = |k: &str| dict.get(k);
     let round = |v: Vec<f64>| -> Vec<Number> { v.into_iter().map(|x| Number::Int(ot_round(x) as i64)).collect() };
     let mut p = PrivateDict::default();

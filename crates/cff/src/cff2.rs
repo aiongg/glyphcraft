@@ -17,10 +17,14 @@
 //!   operators, counter masks, the outline specialised in runs between hint masks), with each
 //!   varying stem number blended. One hint structure serves every master, as in fontTools'
 //!   merge of hinted masters; [`shared_hints`] merges the masters' static hints into it.
-//! - **Top DICT**: FontMatrix when given, CharStrings, FDArray and `vstore`, then `maxstack`
-//!   ([`MAX_STACK`]) only when a charstring needs more than the specification's default of
-//!   [`SPEC_DEFAULT_STACK`] operands. One Font DICT, so no FDSelect.
-//! - **Private DICT**: blue zones and stems, each varying value written with `blend`.
+//! - **Top DICT**: FontMatrix when given, CharStrings, FDSelect when there is more than one
+//!   Font DICT, FDArray and `vstore`, then `maxstack` ([`MAX_STACK`]) only when a charstring
+//!   needs more than the specification's default of [`SPEC_DEFAULT_STACK`] operands.
+//! - **Font DICTs** ([`Cff2Font::fd_privates`], [`Cff2Font::fd_select`]): one per Private DICT,
+//!   each holding only its Private DICT's size and offset. The FDSelect is format 0 or 3,
+//!   whichever is smaller, format 3 on a tie, as fontTools writes a table it rebuilds.
+//! - **Private DICTs**: blue zones and stems, each varying value written with `blend` over region
+//!   list 0 (no Private DICT `vsindex`).
 //! - **Variation store**: the item variation store with no items, one variation data per region
 //!   list.
 //!
@@ -40,6 +44,7 @@ use crate::bounds::Bounds;
 use crate::charstring::{bounds, opcode, pen_commands};
 use crate::hints::{BOTTOM_GHOST, STEMS_PER_OPERATOR, TOP_GHOST};
 use crate::number::{encode_dict_int, encode_dict_number, encode_t2_number, round_with_tolerance};
+use crate::raw::{FdSelectFormat, write_fd_select};
 use crate::specialize::{Cmd, RLINETO, RMOVETO, RRCURVETO, SpecArg, specialize};
 use crate::{
     CharstringHints, Error, MAX_COORDINATE, MAX_COUNTER_MASKS, MAX_GLYPHS, MAX_SEGMENTS, MAX_STEM_HINTS, MAX_TABLE_SIZE, Mask, Number, PathOp,
@@ -62,6 +67,8 @@ pub const SPEC_DEFAULT_STACK: usize = 193;
 pub const MAX_BLEND_REGIONS: usize = MAX_STACK - 2;
 /// Most values one Private DICT list (BlueValues and the like) may have.
 pub const MAX_PRIVATE_LIST: usize = 14;
+/// Most Font DICTs a table may have: FDSelect formats 0 and 3 store the index in one byte.
+pub const MAX_FONT_DICTS: usize = crate::cid::MAX_FONT_DICTS;
 
 /// Charstring operators.
 const OP_VSINDEX: u8 = 15;
@@ -246,7 +253,12 @@ pub struct Cff2Font {
     pub region_lists: Vec<Vec<u16>>,
     /// In glyph order; glyph 0 is `.notdef`.
     pub glyphs: Vec<Cff2Glyph>,
+    /// The Private DICT of Font DICT 0.
     pub private: Cff2Private,
+    /// The Private DICTs of Font DICTs 1 and on; at most [`MAX_FONT_DICTS`] Font DICTs in all.
+    pub fd_privates: Vec<Cff2Private>,
+    /// The Font DICT of each glyph, in glyph order; empty when every glyph uses Font DICT 0.
+    pub fd_select: Vec<u16>,
     /// The FontMatrix, when the units per em are not 1000.
     pub font_matrix: Option<[f64; 6]>,
     /// As [`crate::Font::round_tolerance`], for relative coordinates and deltas.
@@ -281,6 +293,8 @@ pub enum Cff2Error {
     StackOverflow { glyph: String },
     /// A region list with more regions than one blend can hold ([`MAX_BLEND_REGIONS`]).
     TooManyBlendRegions(usize),
+    /// The Font DICTs or the FDSelect cannot be written (why).
+    FontDicts(String),
 }
 
 impl fmt::Display for Cff2Error {
@@ -293,6 +307,7 @@ impl fmt::Display for Cff2Error {
             Cff2Error::TooManyBlendRegions(n) => {
                 write!(f, "a region list has {n} variation regions; a CFF2 value blends over at most {MAX_BLEND_REGIONS}")
             }
+            Cff2Error::FontDicts(why) => write!(f, "the Font DICTs: {why}"),
         }
     }
 }
@@ -933,6 +948,17 @@ fn validate(font: &Cff2Font) -> Result<(), Cff2Error> {
     if let Some(r) = font.regions.iter().find(|r| r.len() != usize::from(font.axis_count)) {
         return Err(Cff2Error::BadBlend { glyph: String::new(), reason: format!("a region has {} axes; the font has {}", r.len(), font.axis_count) });
     }
+    let font_dicts = font.fd_privates.len().saturating_add(1);
+    if font_dicts > MAX_FONT_DICTS {
+        return Err(Cff2Error::FontDicts(format!("{font_dicts} Font DICTs is more than a CFF2 table can hold here ({MAX_FONT_DICTS})")));
+    }
+    if !font.fd_select.is_empty() && font.fd_select.len() != font.glyphs.len() {
+        return Err(Cff2Error::FontDicts(format!("the FDSelect has {} entries for {} glyphs", font.fd_select.len(), font.glyphs.len())));
+    }
+    if let Some((gid, fd)) = font.fd_select.iter().enumerate().find(|(_, fd)| usize::from(**fd) >= font_dicts) {
+        let name = font.glyphs.get(gid).map_or("", |g| g.name.as_str());
+        return Err(Cff2Error::FontDicts(format!("glyph `{name}` uses Font DICT {fd}; there are {font_dicts}")));
+    }
     for list in &font.region_lists {
         if list.len() > MAX_BLEND_REGIONS {
             return Err(Cff2Error::TooManyBlendRegions(list.len()));
@@ -997,11 +1023,21 @@ pub fn write_cff2(font: &Cff2Font) -> Result<Cff2Built, Cff2Error> {
         }
     }
     let base_regions = font.region_lists.first().map_or(0, Vec::len);
-    let private = private_dict(&font.private, base_regions)?;
+    let privates = std::iter::once(&font.private)
+        .chain(&font.fd_privates)
+        .map(|p| private_dict(p, base_regions))
+        .collect::<Result<Vec<Vec<u8>>, Cff2Error>>()?;
     let vstore = variation_store(font)?;
+    let fd_select = if privates.len() > 1 {
+        let map: Vec<u16> = if font.fd_select.is_empty() { vec![0; font.glyphs.len()] } else { font.fd_select.clone() };
+        Some(write_fd_select(&map, FdSelectFormat::Smaller { zero_on_tie: false }, true).map_err(|e| Cff2Error::FontDicts(e.to_string()))?)
+    } else {
+        None
+    };
 
-    // Layout: header, Top DICT, Global Subr INDEX (empty), vstore, CharStrings, FDArray, Private.
-    // Offsets are five-byte operands, so the Top DICT's length is known before they are.
+    // Layout: header, Top DICT, Global Subr INDEX (empty), vstore, CharStrings, FDSelect,
+    // FDArray, Private DICTs. Offsets are five-byte operands, so every DICT's length is known
+    // before the offsets are.
     let mut matrix = Vec::new();
     if let Some(m) = font.font_matrix {
         let args: Vec<Arg> = m.iter().map(|v| Arg::Plain(*v)).collect();
@@ -1016,32 +1052,52 @@ pub fn write_cff2(font: &Cff2Font) -> Result<Cff2Built, Cff2Error> {
         encode_dict_int(MAX_STACK as i64, "maxstack", &mut maxstack)?;
         maxstack.push(DICT_MAXSTACK);
     }
-    let top_len = matrix.len() + 3 * 5 + 1 + 2 + 1 + maxstack.len();
+    let fd_select_entry = if fd_select.is_some() { 5 + 2 } else { 0 };
+    let top_len = matrix.len() + 3 * 5 + 1 + 2 + 1 + fd_select_entry + maxstack.len();
     let header_len = 5usize;
     let global_subrs_len = 4usize;
     let vstore_at = header_len + top_len + global_subrs_len;
     let mut charstrings_index = Vec::new();
     write_index2(&charstrings, &mut charstrings_index)?;
     let charstrings_at = vstore_at + 2 + vstore.len();
-    let fdarray_at = charstrings_at + charstrings_index.len();
-    let mut font_dict = Vec::new();
-    let private_at = fdarray_at + 4 + 1 + 2 + 10 + 1;
-    offset_operand(private.len(), &mut font_dict)?;
-    offset_operand(private_at, &mut font_dict)?;
-    font_dict.push(18);
+    let fd_select_at = charstrings_at + charstrings_index.len();
+    let fdarray_at = fd_select_at + fd_select.as_ref().map_or(0, Vec::len);
+    // Each Font DICT is the same eleven bytes long, so the FDArray's length does not depend on
+    // the offsets written into it.
+    let font_dict = |size: usize, at: usize| -> Result<Vec<u8>, Cff2Error> {
+        let mut d = Vec::with_capacity(11);
+        offset_operand(size, &mut d)?;
+        offset_operand(at, &mut d)?;
+        d.push(18);
+        Ok(d)
+    };
+    let placeholders = privates.iter().map(|_| font_dict(0, 0)).collect::<Result<Vec<_>, _>>()?;
+    let mut sized = Vec::new();
+    write_index2(&placeholders, &mut sized)?;
+    let mut private_at = fdarray_at + sized.len();
+    let first_private_at = private_at;
+    let mut font_dicts = Vec::with_capacity(privates.len());
+    for p in &privates {
+        font_dicts.push(font_dict(p.len(), private_at)?);
+        private_at += p.len();
+    }
     let mut fdarray = Vec::new();
-    write_index2(&[font_dict], &mut fdarray)?;
+    write_index2(&font_dicts, &mut fdarray)?;
 
     let mut top = matrix;
     offset_operand(charstrings_at, &mut top)?;
     top.push(17);
+    if fd_select.is_some() {
+        offset_operand(fd_select_at, &mut top)?;
+        top.extend_from_slice(&[12, 37]);
+    }
     offset_operand(fdarray_at, &mut top)?;
     top.extend_from_slice(&[12, 36]);
     offset_operand(vstore_at, &mut top)?;
     top.push(24);
     top.extend_from_slice(&maxstack);
 
-    let mut out = Vec::with_capacity(private_at + private.len());
+    let mut out = Vec::with_capacity(private_at);
     out.extend_from_slice(&[2, 0, header_len as u8]);
     let top_len16 = u16::try_from(top.len()).map_err(|_| Error::TableTooLarge(top.len()))?;
     out.extend_from_slice(&top_len16.to_be_bytes());
@@ -1051,11 +1107,16 @@ pub fn write_cff2(font: &Cff2Font) -> Result<Cff2Built, Cff2Error> {
     out.extend_from_slice(&vstore_len.to_be_bytes());
     out.extend_from_slice(&vstore);
     out.extend_from_slice(&charstrings_index);
+    if let Some(f) = &fd_select {
+        out.extend_from_slice(f);
+    }
     out.extend_from_slice(&fdarray);
-    if out.len() != private_at {
+    if out.len() != first_private_at {
         return Err(Error::LayoutDidNotSettle.into());
     }
-    out.extend_from_slice(&private);
+    for p in &privates {
+        out.extend_from_slice(p);
+    }
     if out.len() > MAX_TABLE_SIZE {
         return Err(Error::TableTooLarge(out.len()).into());
     }

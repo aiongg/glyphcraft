@@ -678,7 +678,7 @@ fn cff2_sources_without_an_outline_each_are_refused() {
         layers: Vec::new(),
         samples: 0,
     };
-    let err = cff2::cff2_font(1, &[glyph], &[master(0.0), master(1.0)], 1000, None, &mut Vec::new()).unwrap_err();
+    let err = cff2::cff2_font(1, &[glyph], &[master(0.0), master(1.0)], 1000, None, None, &mut Vec::new()).unwrap_err();
     assert!(matches!(&err, CompileError::Glyph { glyph, .. } if glyph == "a"), "{err}");
 }
 
@@ -1314,4 +1314,40 @@ fn ligature_carets_vary_with_the_masters() {
     assert_eq!(caret_positions(&v, -1.0), vec![300.0]);
     assert_eq!(caret_positions(&v, 1.0), vec![400.0]);
     assert_eq!(caret_positions(&v, 0.0), vec![350.0]);
+}
+
+#[test]
+fn a_cid_keyed_source_gets_a_font_dict_per_sub_font() {
+    use glyphcraft_model::cid::{CidFont, Ros, SubFont};
+    use glyphcraft_model::plist::{Array, Number, Value};
+    use read_fonts::ps::cff::CffFontRef;
+    let mut f = two_masters();
+    let mut latin = SubFont::new("Latin");
+    latin.glyphs = vec!["a".into(), "o".into(), "c".into()];
+    let mut kana = SubFont::new("Kana");
+    kana.glyphs = vec!["b".into(), "d".into()];
+    let zones = [-120, -100, 880, 900].map(|v| Value::Number(Number::int(v))).to_vec();
+    kana.set_private("postscriptBlueValues", Some(Value::Array(Array { items: zones, ..Default::default() })));
+    let ros = Ros { registry: "Adobe".into(), ordering: "Identity".into(), supplement: 0 };
+    let cids = vec![("a".into(), 1), ("o".into(), 2), ("b".into(), 3), ("c".into(), 4), ("d".into(), 5), ("e".into(), 6)];
+    CidFont { ros, font_name: None, cids, subfonts: vec![latin, kana] }.store(&mut f);
+    let plain = build_cff2(&two_masters(), None);
+    let built = build_cff2(&f, None);
+    assert!(built.compiled.warnings.iter().any(|w| w.contains("`e`") && w.contains("no sub-font")), "{:?}", built.compiled.warnings);
+    let font = FontRef::new(&built.compiled.bytes).unwrap();
+    let table = font.table_data(skrifa::raw::types::Tag::new(b"CFF2")).unwrap();
+    let cff = CffFontRef::new_cff2(table.as_bytes(), None).unwrap();
+    assert_eq!(cff.num_subfonts(), 2);
+    for (gid, name) in built.compiled.glyph_order.iter().enumerate() {
+        let want = u16::from(name == "b" || name == "d");
+        assert_eq!(cff.subfont_index(GlyphId::new(gid as u32)), Some(want), "`{name}`");
+    }
+    // The Kana sub-font's zones are its own at every location.
+    for at in [0.0f32, 1.0] {
+        let coords = [skrifa::raw::types::F2Dot14::from_f32(at)];
+        let (_, params) = cff.subfont_hinted(1, &coords).unwrap();
+        let blues: Vec<(f64, f64)> = params.blues.values().iter().map(|(a, b)| (a.to_f64(), b.to_f64())).collect();
+        assert_eq!(blues, [(-120.0, -100.0), (880.0, 900.0)], "at {at}");
+    }
+    assert_like_truetype(&plain, &built, &[100.0, 500.0, 900.0]);
 }
