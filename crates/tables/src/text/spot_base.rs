@@ -35,6 +35,10 @@ impl State {
 
 /// spot `-t BASE=4` or `=5`.
 pub(super) fn base(d: &[u8], level: u8, offset: u32, out: &mut Out) -> Result<()> {
+    // Every part of spot's BASE dump prints at level 4 or 5; below that it prints nothing.
+    if level < 4 {
+        return Ok(());
+    }
     let mut st = State { steps: MAX_BASE_STEPS, tags: 0, previous: Vec::new(), column: 0, default: 0, differs: false };
     let horiz = u16_at(d, 4, W)?;
     let vert = u16_at(d, 6, W)?;

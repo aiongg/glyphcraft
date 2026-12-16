@@ -10,13 +10,13 @@ use write_fonts::dump_table;
 use write_fonts::tables::maxp::Maxp;
 use write_fonts::tables::post::Post;
 
-const NAMES: [&str; 7] = [".notdef", "A", "V", "T", "o", "acute", "grave"];
+pub(super) const NAMES: [&str; 7] = [".notdef", "A", "V", "T", "o", "acute", "grave"];
 
-fn words(v: &[u16]) -> Vec<u8> {
+pub(super) fn words(v: &[u16]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_be_bytes()).collect()
 }
 
-fn font(tag: Tag, data: Vec<u8>) -> SfntFont {
+pub(super) fn font(tag: Tag, data: Vec<u8>) -> SfntFont {
     let mut f = SfntFont::new(Flavour::TrueType);
     f.insert(*b"maxp", dump_table(&Maxp::new(NAMES.len() as u16)).unwrap());
     f.insert(*b"post", dump_table(&Post::new_v2(NAMES.iter().copied())).unwrap());
@@ -24,35 +24,35 @@ fn font(tag: Tag, data: Vec<u8>) -> SfntFont {
     f
 }
 
-fn show(f: &SfntFont, tag: Tag, view: &str, offset: u32) -> String {
+pub(super) fn show(f: &SfntFont, tag: Tag, view: &str, offset: u32) -> String {
     super::view(f, &ViewOptions { view: view.into(), tables: vec![tag], table_offsets: vec![(tag, offset)], ..Default::default() }).unwrap()
 }
 
-fn n(v: i16) -> u16 {
+pub(super) fn n(v: i16) -> u16 {
     v as u16
 }
 
 /// A Microsoft `kern` table: a format 0 subtable (A V -50, T o -80) and a format 2 subtable
 /// (left classes A V T as rows 1 0 2, right classes V T o as columns 1 0 2; A V -40, T o -70).
-fn ms_format0() -> Vec<u16> {
+pub(super) fn ms_format0() -> Vec<u16> {
     vec![0, 26, 0x0001, 2, 12, 1, 0, 1, 2, n(-50), 3, 4, n(-80)]
 }
 
-fn ms_format2() -> Vec<u16> {
+pub(super) fn ms_format2() -> Vec<u16> {
     vec![0, 52, 0x0201, 6, 14, 24, 34, 1, 3, 40, 34, 46, 2, 3, 2, 0, 4, 0, 0, 0, 0, n(-40), 0, 0, 0, n(-70)]
 }
 
 /// An Apple `kern` table: format 0 (A V -50) and format 3 (five glyphs; values 0, -60, 25; left
 /// classes A T = 1, right classes V o = 1; index [0, 0, 2, 1]).
-fn apple_format0() -> Vec<u16> {
+pub(super) fn apple_format0() -> Vec<u16> {
     vec![0, 22, 0x0000, 0, 1, 6, 0, 0, 1, 2, n(-50)]
 }
 
-fn apple_format3() -> Vec<u16> {
+pub(super) fn apple_format3() -> Vec<u16> {
     vec![0, 34, 0x0003, 0, 5, 0x0302, 0x0200, 0, n(-60), 25, 0x0001, 0x0001, 0x0000, 0x0001, 0x0001, 0x0000, 0x0201]
 }
 
-fn kern_table(microsoft: bool, subtables: &[Vec<u16>]) -> Vec<u8> {
+pub(super) fn kern_table(microsoft: bool, subtables: &[Vec<u16>]) -> Vec<u8> {
     let n = subtables.len() as u16;
     let mut v = if microsoft { vec![0, n] } else { vec![1, 0, 0, n] };
     for s in subtables {
@@ -101,7 +101,7 @@ fn kern_listings_print_as_spot_does() {
 /// Horizontal axis: tags ideo romn; DFLT with values -120 <0>, a default MinMax (format 1 and a
 /// format 3 coordinate with a device table) and a TRK MinMax (formats 2 and 4, a kern feature
 /// MinMax); latn with values -110 <0>. Vertical axis: tag ideo; DFLT with two values.
-fn base_table() -> Vec<u8> {
+pub(super) fn base_table() -> Vec<u8> {
     words(&[
         1, 0, 8, 144, 4, 14, 2, 26980, 25967, 29295, 28014, 2, 17478, 19540, 14, 27745, 29806, 100, 12, 28, 1, 21586, 19232, 52, 1, 2, 8, 12, 1,
         65416, 1, 0, 6, 10, 0, 1, 65336, 3, 800, 6, 12, 13, 1, 16384, 14, 22, 1, 27493, 29294, 26, 30, 2, 65386, 3, 7, 4, 9, 1, 65531, 1, 40, 6, 0,

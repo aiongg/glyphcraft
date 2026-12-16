@@ -1,17 +1,33 @@
-//! The CFF literal view (`-t CFF=literal`): the structures of a `CFF ` table as AFDKO `tx -dcf`
-//! writes them, at its levels 0 (byte ranges), 1 (every byte, INDEX headers included) and 5
-//! (values, the default), with its table selection (`-T`) and flowed-data switch (`-b`).
-//! Ported from AFDKO `c/shared/tx_shared.cpp`, the `dcf` mode (Apache-2.0, Copyright 2014 Adobe
-//! Systems Incorporated).
+//! The CFF literal view (`-t CFF=literal`, `-t CFF2=literal`): the structures of a `CFF ` or
+//! `CFF2` table as AFDKO `tx -dcf` writes them, at its levels 0 (byte ranges), 1 (every byte,
+//! INDEX headers included) and 5 (values, the default), with its table selection (`-T`), its
+//! flowed-data switch (`-b`) and its flattened listing of selected glyphs (`-g`). Ported from
+//! AFDKO `c/shared/tx_shared.cpp`, the `dcf` mode (Apache-2.0, Copyright 2014 Adobe Systems
+//! Incorporated).
 //!
 //! Byte ranges are absolute: the table's offset in the font file plus the offset in the table.
 //! Charstrings are written as stored (subroutine calls not followed); the length of each hint
 //! mask comes from a first pass that follows the calls and counts the stems, as `tx` does, and a
-//! subroutine's mask length is the stem count after the last call to it. The flattened listing
-//! of selected glyphs (`tx -dcf -g`) and CFF2 tables are not built.
+//! subroutine's mask length is the stem count after the last call to it. Like `tx`, the saved
+//! counts keep their low eight bits, and a stem hint given through `blend` counts the operands
+//! left once the deltas are taken off, with the region count of the item variation data the
+//! glyph's `vsindex` selects.
+//!
+//! With selected glyphs only their charstrings are written, subroutine calls followed and
+//! `return` left out, under `### CharStrings (flattened)`, plus the structures `parts` names. A
+//! selector is a glyph index or range (`5`, `5-9`), a glyph name (name-keyed fonts), or a CID or
+//! CID range (`/5`, `/5-/9`; CID-keyed fonts), as `tx -g` reads them; selectors that match
+//! nothing are skipped, and a glyph selected twice is written twice.
+//!
+//! Where `tx` reads past the table (a VarStore or FDSelect cut short), the view fails with a
+//! message instead; so it does where `tx` stops with a fatal error part way (a stack underflow
+//! or a call to a missing subroutine while it follows calls). Before the first structure that sets its separator, `tx` prints a null
+//! pointer as `(null)`: the CFF2 Top DICT shows it when no stem-counting pass ran before it,
+//! and so does this view.
 
 use super::Out;
 use crate::{Result, TablesError};
+use std::collections::{BTreeMap, HashMap};
 
 /// How much the literal view writes (`tx -dcf -0`, `-1`, `-5`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,8 +41,13 @@ pub enum CffLevel {
     Values,
 }
 
-/// Most operands a charstring stack holds while it is listed.
+/// Most operands a charstring stack holds while it is listed (the CFF2 stack depth, which
+/// `tx` also uses for CFF).
 const MAX_STACK: usize = 513;
+/// Most items an INDEX may hold: more than a font's glyph count can reach.
+const MAX_INDEX_COUNT: usize = 65_536;
+/// Most glyphs the selectors of the flattened listing may name, repeats included.
+const MAX_SELECTED: usize = 1 << 20;
 /// Deepest subroutine nesting followed while stems are counted (`tx`'s limit).
 const MAX_SUBR_DEPTH: usize = 10;
 /// Most operators the stem-counting pass runs per glyph.
@@ -53,25 +74,31 @@ fn readn(d: &[u8], at: usize, n: usize) -> Result<usize> {
     Ok(v)
 }
 
-/// A CFF INDEX: where it starts and ends, its offset size and its items as ranges.
+/// A CFF INDEX: where it starts and ends, the size of its count (2, or 4 in CFF2), its offset
+/// size and its items as ranges.
 struct Index {
     begin: usize,
     end: usize,
+    count_size: usize,
     off_size: usize,
     items: Vec<(usize, usize)>,
 }
 
 impl Index {
-    fn read(d: &[u8], begin: usize) -> Result<Self> {
-        let count = readn(d, begin, 2)?;
+    fn read(d: &[u8], begin: usize, cff2: bool) -> Result<Self> {
+        let count_size = if cff2 { 4 } else { 2 };
+        let count = readn(d, begin, count_size)?;
         if count == 0 {
-            return Ok(Self { begin, end: begin + 2, off_size: 0, items: Vec::new() });
+            return Ok(Self { begin, end: begin + count_size, count_size, off_size: 0, items: Vec::new() });
         }
-        let off_size = usize::from(byte(d, begin + 2)?);
+        if count > MAX_INDEX_COUNT {
+            return Err(TablesError::TooLarge { what: "the items of a CFF INDEX", limit: MAX_INDEX_COUNT });
+        }
+        let off_size = usize::from(byte(d, begin + count_size)?);
         if !(1..=4).contains(&off_size) {
             return Err(TablesError::invalid("a CFF INDEX has an invalid offset size"));
         }
-        let offsets = begin + 3;
+        let offsets = begin + count_size + 1;
         let data_ref = offsets + (count + 1) * off_size - 1;
         let mut items = Vec::with_capacity(count);
         let mut prev = readn(d, offsets, off_size)?;
@@ -85,7 +112,7 @@ impl Index {
             prev = next;
         }
         let end = data_ref.saturating_add(prev);
-        Ok(Self { begin, end, off_size, items })
+        Ok(Self { begin, end, count_size, off_size, items })
     }
 }
 
@@ -98,7 +125,7 @@ fn dict_ops(d: &[u8]) -> Vec<(u16, Vec<f64>)> {
     while let Some(&b0) = d.get(i) {
         i += 1;
         match b0 {
-            0..=21 => {
+            0..=27 | 31 => {
                 let op = if b0 == 12 {
                     i += 1;
                     1200 + u16::from(b(i - 1))
@@ -149,8 +176,8 @@ fn op_arg(ops: &[(u16, Vec<f64>)], op: u16, k: usize) -> Option<f64> {
 
 /// The Top DICT of a CFF table, from its first entry.
 fn top_dict(d: &[u8]) -> Option<Vec<(u16, Vec<f64>)>> {
-    let names = Index::read(d, usize::from(*d.get(2)?)).ok()?;
-    let tops = Index::read(d, names.end).ok()?;
+    let names = Index::read(d, usize::from(*d.get(2)?), false).ok()?;
+    let tops = Index::read(d, names.end, false).ok()?;
     let (a, b) = *tops.items.first()?;
     Some(dict_ops(d.get(a..b)?))
 }
@@ -160,12 +187,13 @@ pub(crate) fn is_cid(d: &[u8]) -> bool {
     top_dict(d).is_some_and(|ops| ops.iter().any(|(o, _)| *o == 1230))
 }
 
-/// A run of subroutines: their ranges, bias, and the stem count after the last call to each.
+/// A run of subroutines: their ranges, bias, and the stem count after the last call to each
+/// (its low eight bits, as `tx` keeps it).
 #[derive(Default)]
 struct Subrs {
     items: Vec<(usize, usize)>,
     bias: i64,
-    stems: Vec<usize>,
+    stems: Vec<u8>,
 }
 
 impl Subrs {
@@ -181,41 +209,50 @@ impl Subrs {
     }
 }
 
-/// One font dict: its Private DICT range and local subroutines.
+/// One font dict: its Private DICT range, local subroutines and default `vsindex`.
 struct Fd {
     private: Option<(usize, usize)>,
     local: Option<Index>,
     subrs: Subrs,
+    vsindex: usize,
 }
 
-fn fd_of(d: &[u8], ops: &[(u16, Vec<f64>)]) -> Result<Fd> {
+fn fd_of(d: &[u8], ops: &[(u16, Vec<f64>)], cff2: bool) -> Result<Fd> {
     let size = op_arg(ops, 18, 0).unwrap_or(0.0).max(0.0) as usize;
     let Some(offset) = op_arg(ops, 18, 1).map(|o| o.max(0.0) as usize) else {
-        return Ok(Fd { private: None, local: None, subrs: Subrs::default() });
+        return Ok(Fd { private: None, local: None, subrs: Subrs::default(), vsindex: 0 });
     };
     let end = offset.saturating_add(size);
-    let private = d.get(offset..end).ok_or_else(cut)?;
-    let local = match op_arg(&dict_ops(private), 19, 0) {
-        Some(s) => Some(Index::read(d, offset.saturating_add(s.max(0.0) as usize))?),
+    let private = dict_ops(d.get(offset..end).ok_or_else(cut)?);
+    let local = match op_arg(&private, 19, 0) {
+        Some(s) => Some(Index::read(d, offset.saturating_add(s.max(0.0) as usize), cff2)?),
         None => None,
     };
     let subrs = Subrs::new(local.as_ref());
-    Ok(Fd { private: Some((offset, end)), local, subrs })
+    let vsindex = op_arg(&private, 22, 0).map_or(0, |v| v.max(0.0) as usize);
+    Ok(Fd { private: Some((offset, end)), local, subrs, vsindex })
 }
 
 /// Writes one item of an INDEX: its index as printed and its byte range.
 type IndexItem<'a> = dyn FnMut(&mut Flow<'_>, usize, (usize, usize)) -> Result<()> + 'a;
 
 /// The flowed text of `tx`: separators that depend on whether flowed data is broken into lines.
+/// While `quiet` (the stem-counting pass) the arguments, operators and mask bytes of
+/// charstrings are not written and leave the separator as it is.
 struct Flow<'a> {
     out: &'a mut Out,
     sep: &'static str,
     wrap: bool,
+    quiet: bool,
 }
 
 impl Flow<'_> {
     fn raw(&mut self, s: &str) -> Result<()> {
         self.out.push(s)
+    }
+    /// Text added to the flowed data (`tx`'s `flowAdd`).
+    fn add(&mut self, s: &str) -> Result<()> {
+        if self.quiet { Ok(()) } else { self.out.push(s) }
     }
     fn title(&mut self, t: &str) -> Result<()> {
         self.sep = "";
@@ -228,12 +265,18 @@ impl Flow<'_> {
         Ok(())
     }
     fn arg(&mut self, s: &str) -> Result<()> {
+        if self.quiet {
+            return Ok(());
+        }
         self.out.push(self.sep)?;
         self.out.push(s)?;
         self.sep = " ";
         Ok(())
     }
     fn op(&mut self, s: &str) -> Result<()> {
+        if self.quiet {
+            return Ok(());
+        }
         self.out.push(self.sep)?;
         self.out.push(s)?;
         self.sep = if self.wrap { "\n  " } else { " " };
@@ -505,19 +548,49 @@ fn cs_number(d: &[u8], i: usize, b0: u8) -> Option<(f64, usize)> {
     }
 }
 
-/// The stem-counting pass over one charstring, following subroutine calls (`tx`'s
-/// `DCF_Flatten | DCF_SaveStemCnt`).
-struct Counter<'a> {
+/// One walk over a charstring, as `tx`'s `dumpCstr`: it writes the charstring (unless the flow
+/// is quiet) and, when `flatten`, follows subroutine calls and counts the stem coordinates for
+/// the hint masks; otherwise the masks are `stems` coordinates long.
+struct Walk<'a> {
     d: &'a [u8],
-    stems: usize,
-    hints_done: bool,
+    flatten: bool,
+    stems: i64,
+    end_hints: bool,
     stack: Vec<f64>,
     ops: usize,
+    /// The region count of the current `vsindex`, for stems given through `blend`.
+    regions: usize,
+    /// The region count of each item variation data of the VarStore.
+    region_counts: &'a [usize],
 }
 
-impl Counter<'_> {
-    fn run(&mut self, range: (usize, usize), global: &mut Subrs, local: &mut Subrs, depth: usize) -> Result<()> {
+impl<'a> Walk<'a> {
+    fn new(d: &'a [u8], region_counts: &'a [usize], flatten: bool, stems: i64, vsindex: usize) -> Self {
+        let regions = region_counts.get(vsindex).copied().unwrap_or(0);
+        Walk { d, flatten, stems, end_hints: false, stack: Vec::new(), ops: 0, regions, region_counts }
+    }
+
+    fn flush(&mut self, f: &mut Flow) -> Result<()> {
+        for v in self.stack.drain(..) {
+            f.arg(&g(v))?;
+        }
+        Ok(())
+    }
+
+    fn command(&mut self, f: &mut Flow, name: &str) -> Result<()> {
+        self.flush(f)?;
+        f.op(name)
+    }
+
+    fn underflow() -> TablesError {
+        TablesError::invalid("a charstring operator has too few operands")
+    }
+
+    fn run(&mut self, f: &mut Flow, range: (usize, usize), global: &mut Subrs, local: &mut Subrs, in_subr: bool, depth: usize) -> Result<()> {
         let cs = self.d.get(range.0..range.1).ok_or_else(cut)?;
+        if !in_subr {
+            f.sep = if f.wrap { "  " } else { "" };
+        }
         let mut i = 0usize;
         while let Some(&b0) = cs.get(i) {
             i += 1;
@@ -533,128 +606,274 @@ impl Counter<'_> {
             if self.ops > MAX_OPS_PER_GLYPH {
                 return Err(TablesError::invalid("a charstring runs too many operators"));
             }
+            let name = CS_OPS.get(usize::from(b0)).copied().unwrap_or("reserved");
             match b0 {
                 1 | 3 | 18 | 23 => {
-                    self.stems += self.stack.len();
-                    self.stack.clear();
-                }
-                19 | 20 => {
-                    if !self.hints_done {
-                        self.stems += self.stack.len();
+                    if self.flatten {
+                        self.stems = self.stems.saturating_add(self.stack.len() as i64);
                     }
-                    self.hints_done = true;
-                    self.stack.clear();
-                    i += (self.stems / 2).div_ceil(8);
+                    self.command(f, name)?;
                 }
                 4 | 21 | 22 => {
-                    self.hints_done = true;
-                    self.stack.clear();
+                    self.end_hints = true;
+                    self.command(f, name)?;
                 }
-                10 | 29 => {
+                16 => {
+                    let n = *self.stack.last().ok_or_else(Self::underflow)?;
+                    if self.flatten && !self.end_hints {
+                        // The operands left once the count and the deltas are taken off.
+                        let deltas = (n as i64).saturating_mul(self.regions as i64);
+                        self.stems = self.stems.saturating_add((self.stack.len() as i64 - 1).saturating_sub(deltas));
+                    }
+                    self.command(f, name)?;
+                }
+                15 => {
+                    self.regions = 0;
+                    if !self.region_counts.is_empty() {
+                        let v = *self.stack.last().ok_or_else(Self::underflow)?;
+                        // An index past the VarStore leaves no regions (`tx` warns).
+                        if v >= 0.0 {
+                            self.regions = self.region_counts.get(v as usize).copied().unwrap_or(0);
+                        }
+                    }
+                    self.command(f, name)?;
+                }
+                10 | 29 if self.flatten => {
                     if depth >= MAX_SUBR_DEPTH {
                         return Err(TablesError::invalid("charstring subroutines nest too deep"));
                     }
                     let subrs: &mut Subrs = if b0 == 10 { &mut *local } else { &mut *global };
-                    let arg = (self.stack.pop().unwrap_or(0.0) as i64).saturating_add(subrs.bias);
+                    let arg = (self.stack.pop().ok_or_else(Self::underflow)? as i64).saturating_add(subrs.bias);
                     let Some(callee) = usize::try_from(arg).ok().and_then(|a| subrs.items.get(a).copied()) else {
                         return Err(TablesError::invalid("a charstring calls a subroutine that does not exist"));
                     };
-                    self.run(callee, global, local, depth + 1)?;
-                    let subrs: &mut Subrs = if b0 == 10 { &mut *local } else { &mut *global };
-                    if let Some(slot) = usize::try_from(arg).ok().and_then(|a| subrs.stems.get_mut(a)) {
-                        *slot = self.stems;
+                    self.run(f, callee, global, local, true, depth + 1)?;
+                    if f.quiet {
+                        let subrs: &mut Subrs = if b0 == 10 { &mut *local } else { &mut *global };
+                        if let Some(slot) = usize::try_from(arg).ok().and_then(|a| subrs.stems.get_mut(a)) {
+                            *slot = self.stems as u8;
+                        }
                     }
                 }
-                11 => {}
-                12 => {
-                    i += 1;
-                    self.stack.clear();
+                11 if self.flatten => {}
+                19 | 20 => {
+                    if self.flatten && !self.end_hints {
+                        self.stems = self.stems.saturating_add(self.stack.len() as i64);
+                    }
+                    self.end_hints = true;
+                    self.flush(f)?;
+                    f.op(&format!("{name}["))?;
+                    // Coordinates to stems, stems to bytes; a negative count takes no bytes.
+                    let len = usize::try_from(((self.stems / 2) + 7) / 8).unwrap_or(0);
+                    for k in 0..len {
+                        let Some(m) = cs.get(i + k) else { break };
+                        f.add(&format!("{m:02X}"))?;
+                    }
+                    i += len;
+                    f.add("]")?;
                 }
-                _ => self.stack.clear(),
+                12 => {
+                    let esc = cs.get(i).copied().unwrap_or(0);
+                    i += 1;
+                    match CS_ESC_OPS.get(usize::from(esc)) {
+                        Some(name) => self.command(f, name)?,
+                        None => self.command(f, &format!("reservedESC{esc}"))?,
+                    }
+                }
+                _ => self.command(f, name)?,
             }
+        }
+        if !in_subr && f.wrap && !f.quiet {
+            self.flush(f)?;
+            f.raw("\n")?;
         }
         Ok(())
     }
 }
+/// The glyphs of the flattened listing (`tx -dcf -g`): the selectors, and the glyph names
+/// (in glyph order) that named glyphs are found by.
+pub struct Selection<'a> {
+    pub selectors: &'a [String],
+    pub names: &'a [String],
+}
 
-/// A charstring as stored, with hint masks `stems` stems long.
-fn dump_charstring(f: &mut Flow, d: &[u8], range: (usize, usize), stems: usize) -> Result<()> {
-    let cs = d.get(range.0..range.1).ok_or_else(cut)?;
-    f.sep = if f.wrap { "  " } else { "" };
-    let mut stack: Vec<f64> = Vec::new();
-    let flush = |f: &mut Flow, stack: &mut Vec<f64>| -> Result<()> {
-        for v in stack.drain(..) {
-            f.arg(&g(v))?;
+/// The glyphs the selectors pick, in their order: glyph indices or ranges (`5`, `5-9`), the
+/// names of a name-keyed font, and the CIDs or CID ranges (`/5`, `/5-/9`) of a CID-keyed font.
+/// `cids` holds the CID of each glyph of a CID-keyed font.
+fn select(selection: &Selection<'_>, cids: Option<&[usize]>, glyphs: usize) -> Result<Vec<usize>> {
+    let mut by_name: HashMap<&str, usize> = HashMap::new();
+    // `tx` finds no glyph of a CID-keyed font by name.
+    let names = if cids.is_some() { &[][..] } else { selection.names };
+    for (gid, n) in names.iter().enumerate().take(glyphs) {
+        by_name.entry(n.as_str()).or_insert(gid);
+    }
+    let mut by_cid: BTreeMap<usize, usize> = BTreeMap::new();
+    for (gid, cid) in cids.unwrap_or_default().iter().enumerate() {
+        by_cid.entry(*cid).or_insert(gid);
+    }
+    let mut out = Vec::new();
+    let mut push = |gid: usize| -> Result<()> {
+        if out.len() >= MAX_SELECTED {
+            return Err(TablesError::TooLarge { what: "the glyphs selected for the CFF literal view", limit: MAX_SELECTED });
         }
+        out.push(gid);
         Ok(())
     };
-    let mut i = 0usize;
-    while let Some(&b0) = cs.get(i) {
-        i += 1;
-        if let Some((v, n)) = cs_number(cs, i, b0) {
-            i += n;
-            if stack.len() >= MAX_STACK {
-                return Err(TablesError::invalid("a charstring overflows its stack"));
-            }
-            stack.push(v);
-            continue;
-        }
-        flush(f, &mut stack)?;
-        match b0 {
-            19 | 20 => {
-                f.op(&format!("{}[", CS_OPS.get(usize::from(b0)).copied().unwrap_or("")))?;
-                let len = (stems / 2).div_ceil(8);
-                for k in 0..len {
-                    let Some(m) = cs.get(i + k) else { break };
-                    f.raw(&format!("{m:02X}"))?;
-                }
-                i += len;
-                f.raw("]")?;
-            }
-            12 => {
-                let esc = cs.get(i).copied().unwrap_or(0);
-                i += 1;
-                match CS_ESC_OPS.get(usize::from(esc)) {
-                    Some(name) => f.op(name)?,
-                    None => f.op(&format!("reservedESC{esc}"))?,
+    for s in selection.selectors {
+        if let Some(rest) = s.strip_prefix('/') {
+            let Some((lo, after)) = leading_u16(rest) else { continue };
+            let hi = after.strip_prefix("-/").and_then(leading_u16).map_or(lo, |(h, _)| h);
+            if lo <= hi && cids.is_some() {
+                for &gid in by_cid.range(usize::from(lo)..=usize::from(hi)).map(|(_, g)| g) {
+                    push(gid)?;
                 }
             }
-            _ => f.op(CS_OPS.get(usize::from(b0)).copied().unwrap_or("reserved"))?,
+        } else if s.starts_with(|c: char| c.is_ascii_digit()) {
+            let Some((lo, after)) = leading_u16(s) else { continue };
+            let hi = after.strip_prefix('-').and_then(leading_u16).map_or(lo, |(h, _)| h);
+            for gid in usize::from(lo)..=usize::from(hi).min(glyphs.saturating_sub(1)) {
+                if gid < glyphs {
+                    push(gid)?;
+                }
+            }
+        } else if let Some(&gid) = by_name.get(s.as_str()) {
+            push(gid)?;
         }
     }
-    if f.wrap {
-        flush(f, &mut stack)?;
-        f.raw("\n")?;
-    }
-    Ok(())
+    Ok(out)
 }
 
-/// The literal view of a `CFF ` table found at `base` in the font file. `parts` holds the
-/// `tx -dcf -T` letters of the structures to write; empty writes all of them.
-pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool) -> Result<String> {
+/// The number at the start of `s` as C's `%hu` reads it (wrapped to 16 bits), and the rest.
+fn leading_u16(s: &str) -> Option<(u16, &str)> {
+    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    let digits = s.get(..end).filter(|d| !d.is_empty())?;
+    let value = digits.parse::<u64>().map_or(u16::MAX, |v| (v & 0xFFFF) as u16);
+    Some((value, s.get(end..).unwrap_or_default()))
+}
+
+/// The region count of each item variation data of the VarStore at `at` (`tx`'s
+/// `dcf_getvsIndices`), as far as the table holds them.
+fn region_counts(d: &[u8], at: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    let Ok(count) = readn(d, at + 8, 2) else { return out };
+    for k in 0..count {
+        let Ok(off) = readn(d, at + 10 + 4 * k, 4) else { break };
+        let Ok(n) = readn(d, (at + 2).saturating_add(off).saturating_add(4), 2) else { break };
+        out.push(n);
+    }
+    out
+}
+
+/// The VarStore of a CFF2 table, which starts at `at` with its length.
+fn dump_var_store(f: &mut Flow, d: &[u8], at: usize) -> Result<()> {
+    let ivs = at + 2;
+    f.raw(&format!("length ={}\n", readn(d, at, 2)?))?;
+    f.raw(&format!("format = {}\n", readn(d, ivs, 2)?))?;
+    let region_list = readn(d, ivs + 2, 4)?;
+    f.raw(&format!("regionListOffset = {region_list:08x}\n"))?;
+    let count = readn(d, ivs + 6, 2)?;
+    f.raw(&format!("subtableCount = {count}\n--- subtableOffsets[index]={{offset}}\n"))?;
+    let mut offsets = Vec::with_capacity(count);
+    for i in 0..count {
+        let o = readn(d, ivs + 8 + 4 * i, 4)?;
+        f.raw(&format!("[{i}]={{{o:08x}}}\n"))?;
+        offsets.push(o);
+    }
+    let mut p = ivs.saturating_add(region_list);
+    let axes = readn(d, p, 2)?;
+    let regions = readn(d, p + 2, 2)?;
+    f.raw(&format!("--- RegionList\naxisCount = {axes}\nregionCount = {regions}\n--- RegionCoords[region,axis]={{start,peak,end}}\n"))?;
+    p += 4;
+    // `tx` reads the F2Dot14 coordinates unsigned, so -1.0 prints as 3.
+    let coord = |at: usize| -> Result<String> { Ok(g(readn(d, at, 2)? as f64 / 16384.0)) };
+    for i in 0..regions {
+        for axis in 0..axes {
+            f.raw(&format!("[{i},{axis}]={{{},{},{}}}\n", coord(p)?, coord(p + 2)?, coord(p + 4)?))?;
+            p += 6;
+        }
+    }
+    for (i, o) in offsets.iter().enumerate() {
+        let mut p = ivs.saturating_add(*o);
+        let (items, shorts, indexes) = (readn(d, p, 2)?, readn(d, p + 2, 2)?, readn(d, p + 4, 2)?);
+        f.raw(&format!(
+            "--- VarStoreSubtable[{i}]\nitemCount        = {items}\nshortDeltaCount  = {shorts}\nregionIndexCount = {indexes}\n--- RegionIndex[region]={{index}}\n"
+        ))?;
+        p += 6;
+        for r in 0..indexes {
+            f.raw(&format!("[{r}]={{{}}}\n", readn(d, p, 2)?))?;
+            p += 2;
+        }
+        f.raw("--- DeltaValue[item,region]={delta}\n")?;
+        // `tx` reads as many deltas per item as the region list has regions.
+        for t in 0..items {
+            for r in 0..regions {
+                let delta = if r < shorts {
+                    p += 2;
+                    i32::from(readn(d, p - 2, 2)? as u16 as i16)
+                } else {
+                    p += 1;
+                    i32::from(byte(d, p - 1)? as i8)
+                };
+                f.raw(&format!("[{t},{r}]={{{delta}}}\n"))?;
+            }
+        }
+    }
+    f.raw("\n")
+}
+
+/// The ranges of FDSelect formats 3 and 4: where they start, the size of the count, of the
+/// first glyph and of the font dict index.
+fn fd_ranges(format: u8, at: usize) -> Option<(usize, usize, usize, usize)> {
+    match format {
+        3 => Some((at + 3, 2, 2, 1)),
+        4 => Some((at + 5, 4, 4, 2)),
+        _ => None,
+    }
+}
+
+/// The literal view of a `CFF ` or `CFF2` table found at `base` in the font file. `parts` holds
+/// the `tx -dcf -T` letters of the structures to write; empty writes all of them, or with a
+/// selection only the flattened charstrings of the selected glyphs.
+pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool, selection: Option<&Selection<'_>>) -> Result<String> {
     if let Some(c) = parts.chars().find(|c| !PARTS.contains(*c)) {
         return Err(TablesError::BadOptions(format!("`{c}` is not a CFF part: give letters of {PARTS}")));
     }
-    let on = |c: char| parts.is_empty() || parts.contains(c);
+    let selection = selection.filter(|s| !s.selectors.is_empty());
+    let flattened = selection.is_some();
+    // Selected glyphs add their charstrings to the parts given, or are all that is written.
+    let on = |c: char| (parts.is_empty() && !flattened) || parts.contains(c) || (flattened && c == 'c');
+    let level = if flattened && level == CffLevel::Offsets { CffLevel::Values } else { level };
     let major = byte(d, 0)?;
-    if major != 1 {
-        return Err(TablesError::NotBuilt("the literal view of a CFF2 table"));
-    }
+    let cff2 = match major {
+        1 => false,
+        2 => true,
+        _ => return Err(TablesError::invalid("the CFF table has an unknown major version")),
+    };
     let header_size = usize::from(byte(d, 2)?);
-    let names = Index::read(d, header_size)?;
-    let tops = Index::read(d, names.end)?;
-    let strings = Index::read(d, tops.end)?;
-    let globals = Index::read(d, strings.end)?;
-    let &(ta, tb) = tops.items.first().ok_or_else(|| TablesError::invalid("the CFF table has no Top DICT"))?;
-    let top = dict_ops(d.get(ta..tb).ok_or_else(cut)?);
-    let cid = top.iter().any(|(o, _)| *o == 1230);
+    let (names, tops, strings, top_range, globals) = if cff2 {
+        let end = header_size + readn(d, 3, 2)?;
+        if end > d.len() {
+            return Err(cut());
+        }
+        (None, None, None, (header_size, end), Index::read(d, end, true)?)
+    } else {
+        let names = Index::read(d, header_size, false)?;
+        let tops = Index::read(d, names.end, false)?;
+        let strings = Index::read(d, tops.end, false)?;
+        let globals = Index::read(d, strings.end, false)?;
+        let range = *tops.items.first().ok_or_else(|| TablesError::invalid("the CFF table has no Top DICT"))?;
+        (Some(names), Some(tops), Some(strings), range, globals)
+    };
+    let top = dict_ops(d.get(top_range.0..top_range.1).ok_or_else(cut)?);
+    let cid = !cff2 && top.iter().any(|(o, _)| *o == 1230);
+    let keyed = cid || cff2;
     let offset = |op: u16, default: usize| op_arg(&top, op, 0).map_or(default, |v| v.max(0.0) as usize);
     let charstrings_at = op_arg(&top, 17, 0).ok_or_else(|| TablesError::invalid("the CFF Top DICT has no CharStrings"))?;
-    let charstrings = Index::read(d, charstrings_at.max(0.0) as usize)?;
+    let charstrings = Index::read(d, charstrings_at.max(0.0) as usize, cff2)?;
     let glyphs = charstrings.items.len();
 
     // The structures that are not INDEXes, with their ranges.
-    let encoding = offset(16, 0);
+    let encoding = if cff2 { 0 } else { offset(16, 0) };
     let encoding_end = if encoding > 1 && !cid {
         let format = byte(d, encoding)?;
         let n = usize::from(byte(d, encoding + 1)?);
@@ -666,94 +885,140 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool) -> Re
     } else {
         0
     };
-    let charset = offset(15, 0);
+    // The charset, and the SID or CID of each glyph.
+    let charset = if cff2 { 0 } else { offset(15, 0) };
+    let mut ids: Vec<usize> = vec![0];
     let charset_end = if charset > 2 {
         let format = byte(d, charset)?;
         let mut at = charset + 1;
-        let mut gid = 1usize;
         match format {
-            0 => at += 2 * glyphs.saturating_sub(1),
+            0 => {
+                for _ in 1..glyphs {
+                    ids.push(readn(d, at, 2)?);
+                    at += 2;
+                }
+            }
             1 | 2 => {
+                let mut gid = 1usize;
                 while gid < glyphs {
+                    let first = readn(d, at, 2)?;
                     let n = if format == 1 { usize::from(byte(d, at + 2)?) } else { readn(d, at + 2, 2)? };
                     at += if format == 1 { 3 } else { 4 };
                     gid += n + 1;
+                    for k in 0..=n {
+                        if ids.len() >= glyphs {
+                            break;
+                        }
+                        ids.push(first + k);
+                    }
                 }
             }
             _ => return Err(TablesError::invalid("the CFF charset has an unknown format")),
         }
         at
     } else {
+        ids = (0..glyphs).collect();
         0
     };
-    let fd_select = if cid { op_arg(&top, 1237, 0).map(|v| v.max(0.0) as usize) } else { None };
+    let fd_select = if keyed { op_arg(&top, 1237, 0).map(|v| v.max(0.0) as usize) } else { None };
     let fd_select_end = match fd_select {
         Some(at) => match byte(d, at)? {
             0 => Some(at + 1 + glyphs),
-            3 => Some(at + 3 + 3 * readn(d, at + 1, 2)? + 2),
-            _ => return Err(TablesError::invalid("the CFF FDSelect has an unknown format")),
+            format => {
+                let Some((start, count_size, first_size, fd_size)) = fd_ranges(format, at) else {
+                    return Err(TablesError::invalid("the CFF FDSelect has an unknown format"));
+                };
+                let n = readn(d, at + 1, count_size)?;
+                if n.saturating_mul(first_size + fd_size) > d.len() {
+                    return Err(cut());
+                }
+                Some(start + n * (first_size + fd_size) + first_size)
+            }
         },
         None => None,
     };
-    let fd_array = if cid { op_arg(&top, 1236, 0).map(|v| Index::read(d, v.max(0.0) as usize)).transpose()? } else { None };
+    let fd_array = if keyed { op_arg(&top, 1236, 0).map(|v| Index::read(d, v.max(0.0) as usize, cff2)).transpose()? } else { None };
     let mut fds = Vec::new();
     match &fd_array {
         Some(index) => {
             for &(a, b) in &index.items {
-                fds.push(fd_of(d, &dict_ops(d.get(a..b).ok_or_else(cut)?))?);
+                fds.push(fd_of(d, &dict_ops(d.get(a..b).ok_or_else(cut)?), cff2)?);
             }
         }
-        None => fds.push(fd_of(d, &top)?),
+        None => fds.push(fd_of(d, &top, cff2)?),
     }
-    // The font dict of each glyph, from FDSelect formats 0 and 3.
+    // The font dict of each glyph, from FDSelect formats 0, 3 and 4.
     let mut glyph_fd = vec![0usize; glyphs];
     if let Some(at) = fd_select {
-        if byte(d, at)? == 0 {
+        let format = byte(d, at)?;
+        if format == 0 {
             for (gid, slot) in glyph_fd.iter_mut().enumerate() {
                 *slot = usize::from(byte(d, at + 1 + gid)?);
             }
-        } else {
-            let n = readn(d, at + 1, 2)?;
+        } else if let Some((start, count_size, first_size, fd_size)) = fd_ranges(format, at) {
+            let n = readn(d, at + 1, count_size)?;
             let mut covered = 0usize;
-            for k in 0..n {
-                let first = readn(d, at + 3 + 3 * k, 2)?;
-                let next = readn(d, at + 6 + 3 * k, 2)?;
+            let mut p = start;
+            for _ in 0..n {
+                let first = readn(d, p, first_size)?;
+                let fd = readn(d, p + first_size, fd_size)?;
+                p += first_size + fd_size;
+                let next = readn(d, p, first_size)?;
                 if first < covered || next < first {
                     return Err(TablesError::invalid("the CFF FDSelect ranges are out of order"));
                 }
                 covered = next;
-                let fd = usize::from(byte(d, at + 5 + 3 * k)?);
                 for slot in glyph_fd.iter_mut().take(next).skip(first) {
                     *slot = fd;
                 }
             }
         }
     }
+    let var_store = if cff2 { op_arg(&top, 24, 0).map(|v| v.max(0.0) as usize) } else { None };
+    let var_store_end = match var_store {
+        Some(at) => Some(at + 2 + readn(d, at, 2)?),
+        None => None,
+    };
+    let region_counts = var_store.map(|at| region_counts(d, at)).unwrap_or_default();
+    let selected = match selection {
+        Some(s) => select(s, cid.then_some(ids.as_slice()), glyphs)?,
+        None => Vec::new(),
+    };
 
-    // Stem counts for the hint masks.
+    let mut out = Out::new();
+    // `tx` starts with a null separator, which C's printf writes as `(null)`.
+    let mut f = Flow { out: &mut out, sep: "(null)", wrap, quiet: false };
+
+    // Stem counts for the hint masks, from a quiet pass that follows the subroutine calls.
     let mut global = Subrs::new(Some(&globals));
-    let mut glyph_stems = vec![0usize; glyphs];
-    if level != CffLevel::Offsets && (on('c') || on('g') || on('l')) {
+    let mut glyph_stems = vec![0u8; glyphs];
+    // The hint state (stems ended, region count) the last glyph walk left, which `tx` keeps.
+    let mut carry = (false, 0usize);
+    if level != CffLevel::Offsets && (on('g') || on('l') || (on('c') && !flattened)) {
+        f.quiet = true;
         let mut empty = Subrs::default();
         let mut total = 0usize;
         for (gid, range) in charstrings.items.iter().enumerate() {
             let fd = glyph_fd.get(gid).copied().unwrap_or(0);
-            let local = fds.get_mut(fd).map_or(&mut empty, |f| &mut f.subrs);
-            let mut counter = Counter { d, stems: 0, hints_done: false, stack: Vec::new(), ops: 0 };
+            let (local, vsindex) = match fds.get_mut(fd) {
+                Some(fd) => (&mut fd.subrs, fd.vsindex),
+                None => (&mut empty, 0),
+            };
+            let mut walk = Walk::new(d, &region_counts, true, 0, vsindex);
             // A charstring that cannot be followed keeps the stems counted before the failure.
-            let _ = counter.run(*range, &mut global, local, 0);
-            total = total.saturating_add(counter.ops);
+            let _ = walk.run(&mut f, *range, &mut global, local, false, 0);
+            carry = (walk.end_hints, walk.regions);
+            total = total.saturating_add(walk.ops);
             if total > MAX_OPS {
                 return Err(TablesError::TooLarge { what: "the charstring operators counted for the hint masks", limit: MAX_OPS });
             }
             if let Some(slot) = glyph_stems.get_mut(gid) {
-                *slot = counter.stems;
+                *slot = walk.stems as u8;
             }
         }
+        f.quiet = false;
     }
 
-    let mut out = Out::new();
-    let mut f = Flow { out: &mut out, sep: "", wrap };
     let abs = |at: usize| u64::from(base).saturating_add(at as u64);
     let tag_line = |f: &mut Flow, title: &str, begin: usize, end: usize| -> Result<()> {
         let range = format!("({:08x}-{:08x})", abs(begin), abs(end).saturating_sub(1));
@@ -778,7 +1043,7 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool) -> Re
             }
             f.raw(&format!("offSize={}\n", index.off_size))?;
             f.title("offset[index]=value")?;
-            let offsets = index.begin + 3;
+            let offsets = index.begin + index.count_size + 1;
             for k in 0..=index.items.len() {
                 f.brk(&format!("[{k}]={}", readn(d, offsets + k * index.off_size, index.off_size)?))?;
             }
@@ -803,6 +1068,13 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool) -> Re
         dump_dict(f, d.get(a..b).ok_or_else(cut)?)?;
         f.elem_end()
     };
+    // A charstring as stored, its hint masks `stems` coordinates long.
+    let charstring = |f: &mut Flow, k: i64, range: (usize, usize), stems: u8| -> Result<()> {
+        f.elem_beg(k, true)?;
+        let mut walk = Walk::new(d, &region_counts, false, i64::from(stems), 0);
+        walk.run(f, range, &mut Subrs::default(), &mut Subrs::default(), false, 0)?;
+        f.elem_end()
+    };
     let biased = |k: usize, bias: i64| if level == CffLevel::Values { k as i64 - bias } else { k as i64 };
 
     if on('h') {
@@ -811,24 +1083,34 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool) -> Re
             f.raw(&format!("major  ={major}\nminor  ={}\nhdrSize={header_size}\noffSize={}\n", byte(d, 1)?, byte(d, 3)?))?;
         }
     }
-    if on('n') {
-        index(&mut f, "Name INDEX", &names, &mut |f, k, r| string(f, k as i64, r))?;
+    if let Some(names) = &names
+        && on('n')
+    {
+        index(&mut f, "Name INDEX", names, &mut |f, k, r| string(f, k as i64, r))?;
     }
     if on('t') {
-        index(&mut f, "Top DICT INDEX", &tops, &mut |f, k, r| dict(f, k, r))?;
+        match &tops {
+            Some(tops) => index(&mut f, "Top DICT INDEX", tops, &mut |f, k, r| dict(f, k, r))?,
+            // The CFF2 Top DICT is written at every level.
+            None => {
+                tag_line(&mut f, "Top DICT Data", top_range.0, top_range.1)?;
+                dict(&mut f, 0, top_range)?;
+                f.end()?;
+            }
+        }
     }
-    if on('s') {
+    if let Some(strings) = &strings
+        && on('s')
+    {
         let shift = if level == CffLevel::Values { 391 } else { 0 };
-        index(&mut f, "String INDEX", &strings, &mut |f, k, r| string(f, k as i64 + shift, r))?;
+        index(&mut f, "String INDEX", strings, &mut |f, k, r| string(f, k as i64 + shift, r))?;
     }
     if on('g') {
         index(&mut f, "GlobalSubrINDEX", &globals, &mut |f, k, r| {
-            f.elem_beg(biased(k, global.bias), true)?;
-            dump_charstring(f, d, r, global.stems.get(k).copied().unwrap_or(0))?;
-            f.elem_end()
+            charstring(f, biased(k, global.bias), r, global.stems.get(k).copied().unwrap_or(0))
         })?;
     }
-    if on('e') && !cid {
+    if on('e') && !cid && !cff2 {
         match encoding {
             0 => f.raw("### Encoding ........ (Standard)\n")?,
             1 => f.raw("### Encoding ........ (Expert)\n")?,
@@ -870,7 +1152,7 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool) -> Re
             }
         }
     }
-    if on('C') {
+    if on('C') && !cff2 {
         match charset {
             0 => f.raw("### Charset ......... (ISOAdobe)\n")?,
             1 => f.raw("### Charset ......... (Expert)\n")?,
@@ -922,16 +1204,26 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool) -> Re
                     f.brk(&format!("[{gid}]={}", byte(d, at + 1 + gid)?))?;
                 }
                 f.end()?;
-            } else {
-                let n = readn(d, at + 1, 2)?;
+            } else if let Some((start, count_size, first_size, fd_size)) = fd_ranges(format, at) {
+                let n = readn(d, at + 1, count_size)?;
                 f.raw(&format!("nRanges={n}\n"))?;
-                f.title("Range3[index]={first,fd}")?;
+                f.title(if format == 3 { "Range3[index]={first,fd}" } else { "Range4[index]={first,fd}" })?;
+                let mut p = start;
                 for k in 0..n {
-                    f.brk(&format!("[{k}]={{{},{}}}", readn(d, at + 3 + 3 * k, 2)?, byte(d, at + 5 + 3 * k)?))?;
+                    f.brk(&format!("[{k}]={{{},{}}}", readn(d, p, first_size)?, readn(d, p + first_size, fd_size)?))?;
+                    p += first_size + fd_size;
                 }
                 f.end()?;
-                f.raw(&format!("sentinel={}\n", readn(d, at + 3 + 3 * n, 2)?))?;
+                f.raw(&format!("sentinel={}\n", readn(d, p, first_size)?))?;
             }
+        }
+    }
+    if on('f')
+        && let (Some(at), Some(end)) = (var_store, var_store_end)
+    {
+        tag_line(&mut f, "VarStore", at, end)?;
+        if level != CffLevel::Offsets {
+            dump_var_store(&mut f, d, at)?;
         }
     }
     if on('F')
@@ -939,12 +1231,32 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool) -> Re
     {
         index(&mut f, "FDArray INDEX", fd_array, &mut |f, k, r| dict(f, k, r))?;
     }
-    if on('c') {
-        index(&mut f, "CharStrings INDEX", &charstrings, &mut |f, k, r| {
-            f.elem_beg(k as i64, true)?;
-            dump_charstring(f, d, r, glyph_stems.get(k).copied().unwrap_or(0))?;
-            f.elem_end()
-        })?;
+    if flattened {
+        f.raw("### CharStrings (flattened)\n")?;
+        f.sep = "";
+        f.raw(if cid { "--- glyph[tag]={cid,path}\n" } else { "--- glyph[tag]={name,path}\n" })?;
+        let mut empty = Subrs::default();
+        for &gid in &selected {
+            let label = match (cid, selection) {
+                (true, _) => format!("\\{}", ids.get(gid).copied().unwrap_or(gid)),
+                (false, Some(s)) => s.names.get(gid).cloned().unwrap_or_else(|| format!("glyph{gid:05}")),
+                (false, None) => format!("glyph{gid:05}"),
+            };
+            f.raw(&format!("{}[{gid}]={{{label},{}", f.sep, if wrap { "\n" } else { " " }))?;
+            let fd = glyph_fd.get(gid).copied().unwrap_or(0);
+            let (local, vsindex) = match fds.get_mut(fd) {
+                Some(fd) => (&mut fd.subrs, fd.vsindex),
+                None => (&mut empty, 0),
+            };
+            let range = charstrings.items.get(gid).copied().ok_or_else(cut)?;
+            let mut walk = Walk::new(d, &region_counts, true, 0, vsindex);
+            walk.run(&mut f, range, &mut global, local, false, 0)?;
+            carry = (walk.end_hints, walk.regions);
+            f.elem_end()?;
+        }
+        f.end()?;
+    } else if on('c') {
+        index(&mut f, "CharStrings INDEX", &charstrings, &mut |f, k, r| charstring(f, k as i64, r, glyph_stems.get(k).copied().unwrap_or(0)))?;
     }
     let many = fds.len() > 1;
     for (i, fd) in fds.iter().enumerate() {
@@ -962,11 +1274,24 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool) -> Re
         if on('l')
             && let Some(local) = &fd.local
         {
-            index(&mut f, "Local Subr INDEX", local, &mut |f, k, r| {
-                f.elem_beg(biased(k, fd.subrs.bias), true)?;
-                dump_charstring(f, d, r, fd.subrs.stems.get(k).copied().unwrap_or(0))?;
-                f.elem_end()
-            })?;
+            if flattened {
+                // `tx` leaves its flatten switch on after the flattened charstrings, so the local
+                // subroutines are then listed with their calls followed, `return` left out, and
+                // the hint state the last walk left.
+                let mut subrs = Subrs { items: fd.subrs.items.clone(), bias: fd.subrs.bias, stems: Vec::new() };
+                index(&mut f, "Local Subr INDEX", local, &mut |f, k, r| {
+                    f.elem_beg(biased(k, fd.subrs.bias), true)?;
+                    let stems = fd.subrs.stems.get(k).copied().unwrap_or(0);
+                    let mut walk = Walk { end_hints: carry.0, regions: carry.1, ..Walk::new(d, &region_counts, true, i64::from(stems), 0) };
+                    walk.run(f, r, &mut global, &mut subrs, false, 0)?;
+                    carry = (walk.end_hints, walk.regions);
+                    f.elem_end()
+                })?;
+            } else {
+                index(&mut f, "Local Subr INDEX", local, &mut |f, k, r| {
+                    charstring(f, biased(k, fd.subrs.bias), r, fd.subrs.stems.get(k).copied().unwrap_or(0))
+                })?;
+            }
         }
     }
     Ok(out.text)

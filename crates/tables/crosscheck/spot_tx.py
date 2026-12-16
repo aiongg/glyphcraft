@@ -2,10 +2,11 @@
 
     python -I spot_tx.py GLYPHCRAFT_CLI SPOT TX FONT... [--show N]
     python -I spot_tx.py --build-test-cff OUT.cff
+    python -I spot_tx.py --build-test-cff2 OUT.otf
     python -I spot_tx.py --listings GLYPHCRAFT_CLI SPOT TX TTX FONT... [--show N]
 
 For each font and each listing the font has the table for, the script runs
-`spot -ngid -t TAG=LEVEL FONT` (or `tx -dcf [-0|-1] [-b] FONT`) and
+`spot -ngid -t TAG=LEVEL FONT` (or `tx -dcf [-0|-1] [-b] [-g 0-3] FONT` for CFF and CFF2) and
 `glyphcraft-cli dump FONT -t TAG=VIEW --format text [options]`, and prints one line per
 case: `equal` or `different` with the first differing line. The last line gives the counts.
 
@@ -17,7 +18,8 @@ the standard output of `tx -dump -4` (lines), and the (tag, checksum, offset, le
 file order). Collections are left out of the table listings.
 
 `--build-test-cff` writes the CFF table of the `cff_literal_view_writes_as_tx_does` test as a
-bare CFF file, to run `tx -dcf` on it.
+bare CFF file, to run `tx -dcf` on it; `--build-test-cff2` writes the CFF2 table of
+`cff2_literal_view_writes_as_tx_does` in an OpenType font.
 
 Expected differences: fonts whose glyphs have no names in `post` or CFF (spot prints glyph
 indices, GlyphCraft the names fontTools makes up); `kern` format 0 subtables with a sentinel
@@ -62,6 +64,7 @@ TX = [
     (["-0"], ["--cff-level", "offsets"]),
     (["-1"], ["--cff-level", "bytes"]),
     (["-b", "-T", "tCc"], ["--no-wrap", "--cff-parts", "tCc"]),
+    (["-g", "0-3"], ["--glyphs", "0-3"]),
 ]
 
 
@@ -114,6 +117,71 @@ def build_test_cff(out):
     data = bytes([1, 0, 4, 1]) + index([b"T"]) + index([top]) + index([]) + index([])
     data += bytes([0, 0, 34]) + index([g0, g1]) + private + index([subr])
     open(out, "wb").write(data)
+
+
+def build_test_cff2(out):
+    """The CFF2 table of `cff2_literal_view_writes_as_tx_does` in an OpenType font, with the
+    glyph names .notdef, A and B in `post`. Prints where the table starts in the file."""
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.ttLib.tables.DefaultTable import DefaultTable
+
+    def index(items):
+        offs = [1]
+        for it in items:
+            offs.append(offs[-1] + len(it))
+        return len(items).to_bytes(4, "big") + bytes([1]) + bytes(offs) + b"".join(items)
+
+    def i32(v):
+        return bytes([29]) + v.to_bytes(4, "big")
+
+    def u16(v):
+        return (v & 0xFFFF).to_bytes(2, "big")
+
+    gsubr = bytes([139, 109, 5])
+    g0 = bytes([139, 139, 21])
+    g1 = bytes([239, 189, 159, 134, 149, 136, 141, 16, 18, 19, 0x80, 149, 159, 21, 32, 10, 32, 29])
+    g2 = bytes([139, 15, 169, 179, 21, 189, 144, 137, 140, 16, 139, 5])
+    lsubr = bytes([159, 142, 140, 140, 16, 139, 5])
+    private0 = bytes([189, 149, 135, 140, 23, 10, 147, 19])
+    private1 = bytes([139, 22, 119, 139, 6])
+    fd_select = bytes([3]) + u16(2) + u16(0) + bytes([0]) + u16(2) + bytes([1]) + u16(3)
+    regions = u16(1) + u16(2) + u16(0) + u16(0x4000) + u16(0x4000) + u16(0xC000) + u16(0xC000) + u16(0)
+    ivd = u16(1) + u16(1) + u16(2) + u16(0) + u16(1) + u16(-300) + bytes([0xFB])
+    ivs = u16(1) + (12).to_bytes(4, "big") + u16(1) + (12 + len(regions)).to_bytes(4, "big") + regions + ivd
+    var_store = u16(len(ivs)) + ivs
+    top_len = 26
+    gsubrs_at = 5 + top_len
+    fd_select_at = gsubrs_at + len(index([gsubr]))
+    var_store_at = fd_select_at + len(fd_select)
+    fd_array_at = var_store_at + len(var_store)
+    charstrings_at = fd_array_at + len(index([bytes(11), bytes(11)]))
+    private0_at = charstrings_at + len(index([g0, g1, g2]))
+    private1_at = private0_at + len(private0) + len(index([lsubr]))
+    top = i32(charstrings_at) + bytes([17]) + i32(fd_array_at) + bytes([12, 36]) + i32(fd_select_at) + bytes([12, 37])
+    top += i32(var_store_at) + bytes([24])
+    assert len(top) == top_len
+    fds = [i32(len(private0)) + i32(private0_at) + bytes([18]), i32(len(private1)) + i32(private1_at) + bytes([18])]
+    data = bytes([2, 0, 5]) + u16(top_len) + top + index([gsubr]) + fd_select + var_store + index(fds)
+    data += index([g0, g1, g2]) + private0 + index([lsubr]) + private1
+    names = [".notdef", "A", "B"]
+    fb = FontBuilder(1000, isTTF=False)
+    fb.font.recalcBBoxes = False
+    fb.setupGlyphOrder(names)
+    fb.setupHorizontalMetrics({n: (500, 0) for n in names})
+    fb.setupHorizontalHeader()
+    table = DefaultTable("CFF2")
+    table.data = data
+    fb.font["CFF2"] = table
+    fb.font.sfntVersion = "OTTO"
+    fb.setupPost()
+    fb.setupMaxp()
+    fb.save(out)
+    raw = open(out, "rb").read()
+    count = int.from_bytes(raw[4:6], "big")
+    for i in range(count):
+        rec = raw[12 + 16 * i:28 + 16 * i]
+        if rec[:4] == b"CFF2":
+            print(f"CFF2 at {int.from_bytes(rec[8:12], 'big'):#x}, {len(data)} bytes")
 
 
 def records_spot(text):
@@ -186,14 +254,18 @@ def main(argv):
     if argv[:1] == ["--build-test-cff"]:
         build_test_cff(argv[1])
         return 0
+    if argv[:1] == ["--build-test-cff2"]:
+        build_test_cff2(argv[1])
+        return 0
     cli, spot, tx, fonts = argv[0], argv[1], argv[2], argv[3:]
     counts = {"equal": 0, "different": 0, "failed": 0}
     for font in fonts:
         present = tables(font)
         cases = [(f"{t}={v}{' ' + ' '.join(o) if o else ''}", [spot, "-ngid", f"-t{t}={lvl}", font], ["-t", f"{t}={v}"] + o)
                  for t, v, lvl, o in SPOT if t in present]
-        if "CFF " in present:
-            cases += [(f"CFF=literal {' '.join(o)}", [tx, "-dcf"] + t + [font], ["-t", "CFF=literal"] + o) for t, o in TX]
+        for tag in ("CFF", "CFF2"):
+            if tag.ljust(4) in present:
+                cases += [(f"{tag}=literal {' '.join(o)}", [tx, "-dcf"] + t + [font], ["-t", f"{tag}=literal"] + o) for t, o in TX]
         for name, reference, ours in cases:
             code_a, theirs = run(reference)
             code_b, mine = run([cli, "dump", font, "--format", "text"] + ours)

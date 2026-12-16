@@ -638,8 +638,10 @@ fn views_route_to_their_writers_and_refuse_what_is_not_built() {
     assert!(fea.contains("lookup") && fea.contains("sub"), "{fea}");
     let wrong = view(&gsub, &ViewOptions { view: "normalized".into(), tables: vec![*b"GSUB"], ..Default::default() });
     assert!(matches!(wrong, Err(TablesError::BadOptions(_))), "{wrong:?}");
-    let spot = view(&gsub, &ViewOptions { view: "raw".into(), tables: vec![*b"GSUB"], ..Default::default() });
-    assert!(matches!(spot, Err(TablesError::NotBuilt(_))), "{spot:?}");
+    let spot = view(&gsub, &ViewOptions { view: "raw".into(), tables: vec![*b"GSUB"], ..Default::default() }).unwrap();
+    assert!(spot.starts_with("### [GSUB]"), "{spot}");
+    let gpos_raw = view(&gpos_font(), &ViewOptions { view: "raw".into(), tables: vec![*b"GPOS"], ..Default::default() });
+    assert!(matches!(gpos_raw, Err(TablesError::NotBuilt(_))), "{gpos_raw:?}");
     let both = view(&gsub, &ViewOptions { view: "fea".into(), normalize: true, ..Default::default() });
     assert!(matches!(both, Err(TablesError::BadOptions(_))), "{both:?}");
     let kern = view(&gpos_font(), &ViewOptions { view: "normalized".into(), tables: vec![*b"GPOS"], ..Default::default() }).unwrap();
@@ -896,6 +898,169 @@ fn cff_literal_view_writes_as_tx_does() {
         let mut g = f.clone();
         g.insert(*b"CFF ", data[..len].to_vec());
         let _ = super::view(&g, &ViewOptions { view: "literal".into(), tables: vec![*b"CFF "], ..o() });
+    }
+}
+
+/// `tx -dcf -g` of AFDKO 5.0.1 on the bare CFF file `spot_tx.py --build-test-cff` writes.
+#[test]
+fn cff_literal_view_flattens_selected_glyphs_as_tx_does() {
+    let f = literal_font();
+    let o = |glyphs: &[&str]| ViewOptions { glyphs: glyphs.iter().map(|g| g.to_string()).collect(), ..ViewOptions::default() };
+    let a = "[1]={A,\n  600 0 50 hstemhm\n  100 50 hintmask[C0]\n  10 20 rmoveto\n  1.5 0 rlineto\n  endchar\n}\n";
+    let head = "### CharStrings (flattened)\n--- glyph[tag]={name,path}\n";
+    // tx -dcf -g A,A,.notdef
+    assert_eq!(listing(&f, b"CFF ", "literal", o(&["A", "A", ".notdef"])), format!("{head}{a}{a}[0]={{.notdef,\n  500 endchar\n}}\n"));
+    // tx -dcf -g Z,1 and tx -dcf -0 -g A: unknown names are skipped, level 0 becomes 5.
+    assert_eq!(listing(&f, b"CFF ", "literal", o(&["Z", "1"])), format!("{head}{a}"));
+    assert_eq!(listing(&f, b"CFF ", "literal", ViewOptions { cff_level: CffLevel::Offsets, ..o(&["A"]) }), format!("{head}{a}"));
+    // tx -dcf -g /1 and -g 5: no CIDs in a name-keyed font, no glyph 5.
+    assert_eq!(listing(&f, b"CFF ", "literal", o(&["/1", "5"])), format!("{head}\n"));
+    // tx -dcf -g 0-1 -b
+    assert_eq!(
+        listing(&f, b"CFF ", "literal", ViewOptions { no_wrap: true, ..o(&["0-1"]) }),
+        format!("{head}[0]={{.notdef, 500 endchar}} [1]={{A, 600 0 50 hstemhm 100 50 hintmask[C0] 10 20 rmoveto 1.5 0 rlineto endchar}}\n")
+    );
+    // tx -dcf -1 -g A -T gc
+    let parts = ViewOptions { cff_level: CffLevel::Bytes, cff_parts: "gc".into(), ..o(&["A"]) };
+    assert_eq!(listing(&f, b"CFF ", "literal", parts), format!("### GlobalSubrINDEX (0000002b-0000002c)\ncount  =0\n{head}{a}"));
+    // tx -dcf -g A -T l: tx lists the local subroutines after the flattened charstrings with
+    // its flatten switch still on, so `return` is left out.
+    let local = "### Local Subr INDEX (00000052-0000005e)\n--- object[index]={value}\n[-107]={\n  1.5 0 rlineto\n}\n";
+    assert_eq!(listing(&f, b"CFF ", "literal", ViewOptions { cff_parts: "l".into(), ..o(&["A"]) }), format!("{head}{a}{local}"));
+}
+
+/// A CFF2 table in a font whose `post` names the glyphs .notdef, A and B: two font dicts
+/// (FDSelect format 3), a VarStore with two regions (one with negative coordinates), A in FD 0
+/// with stems given through `blend`, a hint mask and calls to a local and a global subroutine,
+/// B in FD 1 with `vsindex`, and `blend` and `vsindex` in the Private DICTs.
+/// `crosscheck/spot_tx.py --build-test-cff2` writes the same table at 0x100 in a font.
+fn cff2_literal_font() -> SfntFont {
+    fn index(items: &[&[u8]]) -> Vec<u8> {
+        let mut out = (items.len() as u32).to_be_bytes().to_vec();
+        out.push(1);
+        let mut at = 1u8;
+        out.push(at);
+        for it in items {
+            at += it.len() as u8;
+            out.push(at);
+        }
+        for it in items {
+            out.extend_from_slice(it);
+        }
+        out
+    }
+    let int = |v: usize| -> Vec<u8> { [vec![29], (v as u32).to_be_bytes().to_vec()].concat() };
+    let u16s = |vs: &[i32]| -> Vec<u8> { vs.iter().flat_map(|v| (*v as u16).to_be_bytes()).collect() };
+    let gsubr: &[u8] = &[139, 109, 5];
+    let g0: &[u8] = &[139, 139, 21];
+    let g1: &[u8] = &[239, 189, 159, 134, 149, 136, 141, 16, 18, 19, 0x80, 149, 159, 21, 32, 10, 32, 29];
+    let g2: &[u8] = &[139, 15, 169, 179, 21, 189, 144, 137, 140, 16, 139, 5];
+    let lsubr: &[u8] = &[159, 142, 140, 140, 16, 139, 5];
+    let private0: &[u8] = &[189, 149, 135, 140, 23, 10, 147, 19];
+    let private1: &[u8] = &[139, 22, 119, 139, 6];
+    let fd_select = [vec![3], u16s(&[2, 0]), vec![0], u16s(&[2]), vec![1], u16s(&[3])].concat();
+    let regions = u16s(&[1, 2, 0, 0x4000, 0x4000, 0xC000, 0xC000, 0]);
+    let ivd = [u16s(&[1, 1, 2, 0, 1, -300]), vec![0xFB]].concat();
+    let ivs = [u16s(&[1, 0, 12, 1, 0, 12 + regions.len() as i32]), regions, ivd].concat();
+    let var_store = [u16s(&[ivs.len() as i32]), ivs].concat();
+    let top_len = 26;
+    let gsubrs_at = 5 + top_len;
+    let fd_select_at = gsubrs_at + index(&[gsubr]).len();
+    let var_store_at = fd_select_at + fd_select.len();
+    let fd_array_at = var_store_at + var_store.len();
+    let charstrings_at = fd_array_at + index(&[&[0; 11], &[0; 11]]).len();
+    let private0_at = charstrings_at + index(&[g0, g1, g2]).len();
+    let private1_at = private0_at + private0.len() + index(&[lsubr]).len();
+    let top = [int(charstrings_at), vec![17], int(fd_array_at), vec![12, 36], int(fd_select_at), vec![12, 37], int(var_store_at), vec![24]].concat();
+    assert_eq!(top.len(), top_len);
+    let fd0 = [int(private0.len()), int(private0_at), vec![18]].concat();
+    let fd1 = [int(private1.len()), int(private1_at), vec![18]].concat();
+    let mut cff2 = vec![2, 0, 5, 0, top_len as u8];
+    cff2.extend(top);
+    cff2.extend(index(&[gsubr]));
+    cff2.extend(fd_select);
+    cff2.extend(var_store);
+    cff2.extend(index(&[&fd0, &fd1]));
+    cff2.extend(index(&[g0, g1, g2]));
+    cff2.extend_from_slice(private0);
+    cff2.extend(index(&[lsubr]));
+    cff2.extend_from_slice(private1);
+    let mut f = SfntFont::new(Flavour::Cff);
+    f.insert(*b"maxp", dump_table(&Maxp::new(3)).unwrap());
+    f.insert(*b"post", dump_table(&Post::new_v2([".notdef", "A", "B"])).unwrap());
+    f.insert(*b"CFF2", cff2);
+    f
+}
+
+/// The expected text is what `tx -dcf` of AFDKO 5.0.1 writes for the font
+/// `spot_tx.py --build-test-cff2` builds, which holds the same table at 0x100.
+#[test]
+fn cff2_literal_view_writes_as_tx_does() {
+    let f = cff2_literal_font();
+    let o = || ViewOptions { table_offsets: vec![(*b"CFF2", 0x100)], ..ViewOptions::default() };
+    let var_store = "### VarStore (00000134-0000015e)\nlength =41\nformat = 1\nregionListOffset = 0000000c\nsubtableCount = 1\n\
+        --- subtableOffsets[index]={offset}\n[0]={0000001c}\n--- RegionList\naxisCount = 1\nregionCount = 2\n\
+        --- RegionCoords[region,axis]={start,peak,end}\n[0,0]={0,1,1}\n[1,0]={3,3,0}\n--- VarStoreSubtable[0]\n\
+        itemCount        = 1\nshortDeltaCount  = 1\nregionIndexCount = 2\n--- RegionIndex[region]={index}\n[0]={0}\n[1]={1}\n\
+        --- DeltaValue[item,region]={delta}\n[0,0]={-300}\n[0,1]={-5}\n\n";
+    let fd_select = "### FDSelect (00000129-00000133)\nformat =3\nnRanges=2\n--- Range3[index]={first,fd}\n[0]={0,0}\n[1]={2,1}\nsentinel=3\n";
+    let top = "### Top DICT Data (00000105-0000011e)\n  [0]={\n  125 CharStrings\n  95 FDArray\n  41 FDIndex\n  52 VarStore\n}\n";
+    let charstrings = "[0]={\n  0 0 rmoveto\n}\n\
+        [1]={\n  100 50 20 -5 10 -3 2 blend\n  hstemhm\n  hintmask[80]\n  10 20 rmoveto\n  -107 callsubr\n  -107 callgsubr\n}\n\
+        [2]={\n  0 vsindex\n  30 40 rmoveto\n  50 5 -2 1 blend\n  0 rlineto\n}\n";
+    // tx -dcf
+    let values = format!(
+        "### Header (00000100-00000104)\nmajor  =2\nminor  =0\nhdrSize=5\noffSize=0\n{top}\
+        ### GlobalSubrINDEX (0000011f-00000128)\n--- object[index]={{value}}\n[-107]={{\n  0 -30 rlineto\n}}\n{fd_select}{var_store}\
+        ### FDArray INDEX (0000015f-0000017c)\n--- object[index]={{value}}\n[0]={{\n  8 167 Private\n}}\n[1]={{\n  5 189 Private\n}}\n\
+        ### CharStrings INDEX (0000017d-000001a6)\n--- object[index]={{value}}\n{charstrings}\
+        --- FD[0]\n### Private DICT (000001a7-000001ae)\n  50 10 -4 1 blend\n  StdHW\n  8 Subrs\n\
+        ### Local Subr INDEX (000001af-000001bc)\n--- object[index]={{value}}\n[-107]={{\n  20 3 1 1 blend\n  0 rlineto\n}}\n\
+        --- FD[1]\n### Private DICT (000001bd-000001c1)\n  0 vsindex\n  -20 0 BlueValues\n"
+    );
+    assert_eq!(listing(&f, b"CFF2", "literal", o()), values);
+    // tx -dcf -0: no stem-counting pass ran, so the Top DICT starts with tx's null separator.
+    let offsets = "### Header .......... (00000100-00000104)\n### Top DICT Data ... (00000105-0000011e)\n\
+        (null)[0]={\n  125 CharStrings\n  95 FDArray\n  41 FDIndex\n  52 VarStore\n}\n\
+        ### GlobalSubrINDEX . (0000011f-00000128)\n### FDSelect ........ (00000129-00000133)\n### VarStore ........ (00000134-0000015e)\n\
+        ### FDArray INDEX ... (0000015f-0000017c)\n### CharStrings INDEX (0000017d-000001a6)\n--- FD[0]\n### Private DICT .... (000001a7-000001ae)\n\
+        ### Local Subr INDEX  (000001af-000001bc)\n--- FD[1]\n### Private DICT .... (000001bd-000001c1)\n";
+    assert_eq!(listing(&f, b"CFF2", "literal", ViewOptions { cff_level: CffLevel::Offsets, ..o() }), offsets);
+    // tx -dcf -1 -T gfc
+    let bytes = format!(
+        "### GlobalSubrINDEX (0000011f-00000128)\ncount  =1\noffSize=1\n--- offset[index]=value\n[0]=1\n[1]=4\n\
+        --- object[index]={{value}}\n[0]={{\n  0 -30 rlineto\n}}\n{fd_select}{var_store}\
+        ### CharStrings INDEX (0000017d-000001a6)\ncount  =3\noffSize=1\n--- offset[index]=value\n[0]=1\n[1]=4\n[2]=22\n[3]=34\n\
+        --- object[index]={{value}}\n{charstrings}"
+    );
+    assert_eq!(listing(&f, b"CFF2", "literal", ViewOptions { cff_level: CffLevel::Bytes, cff_parts: "gfc".into(), ..o() }), bytes);
+    // tx -dcf -b -T t and tx -dcf -b -T tc
+    let flowed_top = "### Top DICT Data (00000105-0000011e)\n(null)[0]={125 CharStrings 95 FDArray 41 FDIndex 52 VarStore}\n";
+    assert_eq!(listing(&f, b"CFF2", "literal", ViewOptions { no_wrap: true, cff_parts: "t".into(), ..o() }), flowed_top);
+    let flowed = "### Top DICT Data (00000105-0000011e)\n[0]={125 CharStrings 95 FDArray 41 FDIndex 52 VarStore}\n\
+        ### CharStrings INDEX (0000017d-000001a6)\n--- object[index]={value}\n[0]={0 0 rmoveto} \
+        [1]={100 50 20 -5 10 -3 2 blend hstemhm hintmask[80] 10 20 rmoveto -107 callsubr -107 callgsubr} \
+        [2]={0 vsindex 30 40 rmoveto 50 5 -2 1 blend 0 rlineto}\n";
+    assert_eq!(listing(&f, b"CFF2", "literal", ViewOptions { no_wrap: true, cff_parts: "tc".into(), ..o() }), flowed);
+    // tx -dcf -g B,/1,1-2,Z
+    let a = "[1]={A,\n  100 50 20 -5 10 -3 2 blend\n  hstemhm\n  hintmask[80]\n  10 20 rmoveto\n  20 3 1 1 blend\n  0 rlineto\n  0 -30 rlineto\n}\n";
+    let b = "[2]={B,\n  0 vsindex\n  30 40 rmoveto\n  50 5 -2 1 blend\n  0 rlineto\n}\n";
+    let glyphs = ViewOptions { glyphs: ["B", "/1", "1-2", "Z"].map(String::from).to_vec(), ..o() };
+    assert_eq!(listing(&f, b"CFF2", "literal", glyphs.clone()), format!("### CharStrings (flattened)\n--- glyph[tag]={{name,path}}\n{b}{a}{b}"));
+    // tx -dcf -g A -b
+    assert_eq!(
+        listing(&f, b"CFF2", "literal", ViewOptions { no_wrap: true, glyphs: vec!["A".into()], ..o() }),
+        "### CharStrings (flattened)\n--- glyph[tag]={name,path}\n\
+        [1]={A, 100 50 20 -5 10 -3 2 blend hstemhm hintmask[80] 10 20 rmoveto 20 3 1 1 blend 0 rlineto 0 -30 rlineto}\n"
+    );
+    // The view picks the font's CFF2 table when no table is named.
+    assert_eq!(super::view(&f, &ViewOptions { view: "literal".into(), ..o() }).unwrap(), values);
+    let data = f.get(*b"CFF2").unwrap().to_vec();
+    for len in 0..data.len() {
+        let mut g = f.clone();
+        g.insert(*b"CFF2", data[..len].to_vec());
+        let _ = super::view(&g, &ViewOptions { view: "literal".into(), tables: vec![*b"CFF2"], ..o() });
+        let _ = super::view(&g, &ViewOptions { view: "literal".into(), tables: vec![*b"CFF2"], ..glyphs.clone() });
     }
 }
 

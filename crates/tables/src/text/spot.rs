@@ -9,11 +9,16 @@
 //! | hmtx | `advances`, `advances-lsb` (`units_1000` for 6 and 8) | 5 or 6, 7 or 8 |
 //! | name | `raw`, `lines`, `described` | 2, 3, 4 |
 //! | GSUB, GPOS | `features` | 5 |
+//! | GSUB | `raw`, `names` | 3, 4 ([`super::spot_gsub`]) |
 //! | glyf | `points` | 5 |
 //! | VORG | `names` | 4 |
 //! | kern | `headers`, `indices`, `names`, `pairs` | 2, 3, 4, 5 ([`super::spot_kern`]) |
 //! | BASE | `list`, `friendly` | 4, 5 ([`super::spot_base`]) |
 //! | GPOS | `pairs` | 6 ([`super::spot_gpos`]) |
+//! | cmap, hmtx, vmtx, loca | `raw` | 4 ([`super::spot_raw_lists`]) |
+//! | VORG, kern | `raw` | 3 ([`super::spot_raw_lists`]) |
+//! | BASE | `raw` | 4, the `list` listing: spot prints nothing for BASE below 4 |
+//! | head, hhea, vhea, maxp, post, OS/2, gasp, LTSH, hdmx, trak, fvar | `raw` | 4 ([`super::spot_fields`], [`super::spot_os2`]) |
 //!
 //! Glyph names are those of [`crate::ttx::glyph_order`] without spot's `@index` suffix (spot
 //! `-ngid`); a CID-keyed font names its glyphs `\CID`, as spot does. Where spot reads past the
@@ -32,6 +37,16 @@ use crate::{Result, TablesError};
 
 /// The listing of `tag` in `view`; `None` when the table has no such spot listing.
 pub(crate) fn listing(font: &SfntFont, tag: Tag, view: &str, options: &ViewOptions) -> Result<Option<String>> {
+    if view == "raw" {
+        if let Some(text) = super::spot_raw_lists::raw(font, tag, options)? {
+            return Ok(Some(text));
+        }
+        let offset = options.table_offsets.iter().find(|(t, _)| *t == tag).map_or(0, |(_, o)| *o);
+        let mut out = Out::new();
+        if super::spot_fields::raw(font, tag, offset, &mut out)? {
+            return Ok(Some(out.text));
+        }
+    }
     let level = match (&tag, view) {
         (b"cmap", "hex-gid") => 5,
         (b"cmap", "dec-gid") => 6,
@@ -44,6 +59,8 @@ pub(crate) fn listing(font: &SfntFont, tag: Tag, view: &str, options: &ViewOptio
         (b"name", "lines") => 3,
         (b"name", "described") => 4,
         (b"GSUB" | b"GPOS", "features") => 5,
+        (b"GSUB", "raw") => 3,
+        (b"GSUB", "names") => 4,
         (b"glyf", "points") => 5,
         (b"VORG", "names") => 4,
         (b"kern", "headers") => 2,
@@ -64,6 +81,8 @@ pub(crate) fn listing(font: &SfntFont, tag: Tag, view: &str, options: &ViewOptio
         b"hmtx" => hmtx(font, data, level + u8::from(options.units_1000), &Names::new(font), &mut out)?,
         b"name" => name(data, level, offset, &mut out)?,
         b"GPOS" if level == 6 => super::spot_gpos::kern_pairs(data, &Names::new(font), &mut out)?,
+        b"GSUB" if level == 3 => super::spot_gsub::gsub(data, offset, None, &mut out)?,
+        b"GSUB" if level == 4 => super::spot_gsub::gsub(data, offset, Some(&Names::new(font)), &mut out)?,
         b"GSUB" | b"GPOS" => features(data, tag, &mut out)?,
         b"glyf" => points(font, &options.glyphs, &Names::new(font), &mut out)?,
         b"VORG" => vorg(data, offset, &Names::new(font), &mut out)?,
