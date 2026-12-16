@@ -65,21 +65,64 @@ fn bad(what: &str, e: impl std::fmt::Display) -> TablesError {
     TablesError::invalid(format!("the GSUB {what} cannot be read: {e}"))
 }
 
+/// The kind of a listed `GSUB` rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubstKind {
+    Single,
+    Multiple,
+    Alternate,
+    Ligature,
+}
+
+/// One listed `GSUB` rule: under feature tag `feature`, the glyph sequence `input` becomes
+/// `output` (one glyph for single and ligature rules, several for multiple, the choices for
+/// alternate rules).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubstRule {
+    pub feature: String,
+    pub kind: SubstKind,
+    pub input: Vec<String>,
+    pub output: Vec<String>,
+}
+
+impl SubstRule {
+    fn text(&self) -> String {
+        let to = match self.kind {
+            SubstKind::Alternate => format!("[{}]", self.output.join(" ")),
+            _ => self.output.join(" "),
+        };
+        format!("{}: {} -> {}", self.feature, self.input.join(" "), to)
+    }
+}
+
 fn gsub_rules(font: &SfntFont, out: &mut LayoutRules) -> Result<()> {
+    let mut count = 0usize;
+    out.skipped += gsub_substitutions(font, |rule| {
+        count += 1;
+        if count > MAX_RULES {
+            return Err(TablesError::TooLarge { what: "the substitution rules of a font", limit: MAX_RULES });
+        }
+        let first = rule.input.first().cloned().unwrap_or_default();
+        out.substitutions.entry(first).or_default().insert(rule.text());
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// Calls `visit` for every single, multiple, alternate and ligature rule of the `GSUB` lookups
+/// the font's features use, once per feature tag and lookup. Returns the number of contextual,
+/// chaining and reverse chaining lookups, which name glyphs only through contexts and are not
+/// visited. `visit` is called at most [`MAX_RULES`] times plus the call that fails.
+pub fn gsub_substitutions(font: &SfntFont, mut visit: impl FnMut(SubstRule) -> Result<()>) -> Result<usize> {
+    let mut skipped = 0usize;
+    if font.get(*b"GSUB").is_none() {
+        return Ok(0);
+    }
     let names = crate::reorder::names::glyph_names(font)?;
     let name = |g: u32| names.get(g as usize).cloned().unwrap_or_else(|| format!("glyph{g}"));
     let gsub = Provider(font).gsub().map_err(|e| bad("table", e))?;
     let features = gsub.feature_list().map_err(|e| bad("feature list", e))?;
     let lookups = gsub.lookup_list().map_err(|e| bad("lookup list", e))?;
-    let mut count = 0usize;
-    let mut push = |out: &mut LayoutRules, first: u32, rule: String| -> Result<()> {
-        count += 1;
-        if count > MAX_RULES {
-            return Err(TablesError::TooLarge { what: "the substitution rules of a font", limit: MAX_RULES });
-        }
-        out.substitutions.entry(name(first)).or_default().insert(rule);
-        Ok(())
-    };
     // A lookup several features (or several language systems of one feature) use is listed once
     // per feature tag.
     let mut seen: BTreeSet<([u8; 4], u16)> = BTreeSet::new();
@@ -114,7 +157,7 @@ fn gsub_rules(font: &SfntFont, out: &mut LayoutRules) -> Result<()> {
                             }
                         };
                         for (from, to) in pairs {
-                            push(out, from, format!("{feat}: {} -> {}", name(from), name(to)))?;
+                            visit(SubstRule { feature: feat.clone(), kind: SubstKind::Single, input: vec![name(from)], output: vec![name(to)] })?;
                         }
                     }
                 }
@@ -125,7 +168,7 @@ fn gsub_rules(font: &SfntFont, out: &mut LayoutRules) -> Result<()> {
                         for (from, seq) in coverage.iter().zip(st.sequences().iter()) {
                             let seq = seq.map_err(|e| bad("sequence", e))?;
                             let to: Vec<String> = seq.substitute_glyph_ids().iter().map(|g| name(g.get().to_u32())).collect();
-                            push(out, from.to_u32(), format!("{feat}: {} -> {}", name(from.to_u32()), to.join(" ")))?;
+                            visit(SubstRule { feature: feat.clone(), kind: SubstKind::Multiple, input: vec![name(from.to_u32())], output: to })?;
                         }
                     }
                 }
@@ -136,7 +179,7 @@ fn gsub_rules(font: &SfntFont, out: &mut LayoutRules) -> Result<()> {
                         for (from, set) in coverage.iter().zip(st.alternate_sets().iter()) {
                             let set = set.map_err(|e| bad("alternate set", e))?;
                             let to: Vec<String> = set.alternate_glyph_ids().iter().map(|g| name(g.get().to_u32())).collect();
-                            push(out, from.to_u32(), format!("{feat}: {} -> [{}]", name(from.to_u32()), to.join(" ")))?;
+                            visit(SubstRule { feature: feat.clone(), kind: SubstKind::Alternate, input: vec![name(from.to_u32())], output: to })?;
                         }
                     }
                 }
@@ -150,16 +193,21 @@ fn gsub_rules(font: &SfntFont, out: &mut LayoutRules) -> Result<()> {
                                 let lig = lig.map_err(|e| bad("ligature", e))?;
                                 let mut parts = vec![name(first.to_u32())];
                                 parts.extend(lig.component_glyph_ids().iter().map(|g| name(g.get().to_u32())));
-                                push(out, first.to_u32(), format!("{feat}: {} -> {}", parts.join(" "), name(lig.ligature_glyph().to_u32())))?;
+                                visit(SubstRule {
+                                    feature: feat.clone(),
+                                    kind: SubstKind::Ligature,
+                                    input: parts,
+                                    output: vec![name(lig.ligature_glyph().to_u32())],
+                                })?;
                             }
                         }
                     }
                 }
-                _ => out.skipped += 1,
+                _ => skipped += 1,
             }
         }
     }
-    Ok(())
+    Ok(skipped)
 }
 
 /// The normaliser's `GPOS` text as rules per first glyph: each rule is its line and the indented
