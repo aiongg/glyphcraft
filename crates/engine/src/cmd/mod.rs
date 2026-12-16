@@ -18,6 +18,7 @@ mod autohint_font;
 mod autohint_reference;
 mod autohint_report;
 mod autohint_tt;
+mod availability;
 mod axes;
 pub mod background;
 pub mod bitmap_edit;
@@ -494,6 +495,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_io::specs,
     axes::specs,
     shape_order_view::specs,
+    availability::specs,
     special_layers::specs,
     interpolation::specs,
     compat_view::specs,
