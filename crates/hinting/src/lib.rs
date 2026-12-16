@@ -54,6 +54,7 @@ pub mod tt_glyph;
 pub mod tt_styles;
 #[cfg(test)]
 mod tt_testfont;
+pub mod tt_text;
 pub mod validate;
 
 pub use error::{

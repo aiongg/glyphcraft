@@ -212,6 +212,7 @@ pub mod tension;
 mod thickness;
 pub mod tt_assembly;
 mod tt_debug;
+mod tt_program_text;
 mod ttvm;
 mod url;
 mod view_export;
@@ -542,6 +543,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     cross_axis::specs,
     cid::specs,
     tt_assembly::specs,
+    tt_program_text::specs,
     tt_debug::specs,
     metrics_files::specs,
     component::specs,

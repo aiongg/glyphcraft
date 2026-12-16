@@ -198,6 +198,7 @@ mod transform;
 mod transform_metrics;
 mod tt_assembly;
 mod tt_debug;
+mod tt_program_text;
 mod ufo_color_layers;
 mod ufo_images;
 mod undo_steps;

@@ -231,7 +231,7 @@ type CellEdits = BTreeMap<String, BTreeMap<u16, Option<DeltaDir>>>;
 
 /// Refuses unless the addressed layer belongs to the main master, the only one whose Delta
 /// instructions count.
-fn main_master_only(p: &Params, font: &Font, r: &Read) -> Result<()> {
+pub(super) fn main_master_only(p: &Params, font: &Font, r: &Read) -> Result<()> {
     let layer = r.target.resolve(font)?.layer;
     let main = main_master(font);
     if layer.master != main {
@@ -241,7 +241,7 @@ fn main_master_only(p: &Params, font: &Font, r: &Read) -> Result<()> {
 }
 
 /// The stored column key `key` names.
-fn column(p: &Params, font: &Font, key: &str) -> Result<String> {
+pub(super) fn column(p: &Params, font: &Font, key: &str) -> Result<String> {
     if key.starts_with('{') {
         let inner = key.strip_prefix('{').and_then(|k| k.strip_suffix('}')).filter(|_| key.len() <= MAX_COLUMN_KEY);
         let Some(inner) = inner else {
