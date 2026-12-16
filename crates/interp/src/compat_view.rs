@@ -16,8 +16,9 @@
 //! - Each layer starts where the one before it ends plus a quarter em and sits 0.08 em higher; the current layer stays
 //!   at (0, 0). Everything is in font units with each layer's offset applied.
 //! - A segment is incompatible when another layer of its group lacks the path, or when the first node whose kind, count
-//!   or closedness differs is the segment's end or one of its handles (so every later segment is too). Otherwise it
-//!   turns when its chord turns by more than [`crate::ANGLE_WARNING_DEGREES`] against another layer of the group.
+//!   or closedness differs is one of the segment's nodes (so every later segment is too). When the node counts differ,
+//!   a closed path's closing segment is incompatible on both layers, since it joins different nodes on each. Otherwise
+//!   it turns when its chord turns by more than [`crate::ANGLE_WARNING_DEGREES`] against another layer of the group.
 //! - Lines join one group's layers in placed order; a layer that lacks the element gives its (0, 0). At most
 //!   [`MAX_LINES`] line pieces are made, and as many for the probe lines of selected nodes.
 //! - Nothing here fails: an unreadable path or component is left out of the shapes.
@@ -468,10 +469,16 @@ type Counterpart<'a> = (&'a Path, Option<(usize, Difference)>);
 
 /// One segment of `p` against path `q`, given where the two first part.
 fn compare(p: &Path, q: &Path, first: Option<(usize, Difference)>, seg: &Segment) -> Option<Difference> {
-    if let Some((from, difference)) = first
-        && (seg.end >= from || seg.handles.iter().any(|&h| h >= from))
-    {
-        return Some(difference);
+    if let Some((from, difference)) = first {
+        // The closing segment of a closed path runs back to node 0 (its end is not after its start).
+        let closing = seg.end <= seg.start;
+        if seg.start >= from
+            || seg.end >= from
+            || seg.handles.iter().any(|&h| h >= from)
+            || (closing && matches!(difference, Difference::Nodes { .. }))
+        {
+            return Some(difference);
+        }
     }
     let chord = |path: &Path| {
         let (a, b) = (path.nodes.get(seg.start)?, path.nodes.get(seg.end)?);

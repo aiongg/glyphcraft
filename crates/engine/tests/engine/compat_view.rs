@@ -79,9 +79,14 @@ fn a_node_count_mismatch_marks_the_segments_and_names_the_layer() {
     let mut s = session(2, |id| vec![layer(id, vec![if id == "m0" { rect() } else { pentagon() }])]);
     let v = view(&mut s, json!({"glyph": "n", "points": [[0, 2]]}));
     let layers = v["layers"].as_array().unwrap();
-    assert_eq!(states(&layers[1]), ["incompatible"; 5]);
-    assert_eq!(layers[1]["segments"][0]["note"], "M1: shape 1 has 5 nodes against 4 on M0");
-    assert_eq!(layers[0]["segments"][0]["note"], "M0: shape 1 has 4 nodes against 5 on M1");
+    // Segments before the missing node keep their colours; the one that bends to reach the extra node turns, and
+    // every segment from the first unmatched node on is incompatible, the closing one on both layers.
+    assert_eq!(states(&layers[1]), ["compatible", "compatible", "turns", "incompatible", "incompatible"]);
+    assert_eq!(states(&layers[0]), ["compatible", "compatible", "turns", "incompatible"]);
+    assert_eq!(layers[1]["segments"][0]["note"], "");
+    assert_eq!(layers[1]["segments"][3]["note"], "M1: shape 1 has 5 nodes against 4 on M0");
+    assert_eq!(layers[1]["segments"][4]["note"], "M1: shape 1 has 5 nodes against 4 on M0");
+    assert_eq!(layers[0]["segments"][3]["note"], "M0: shape 1 has 4 nodes against 5 on M1");
     // The probe joins node 2 of the edited layer to node 2 of the other.
     let probe = v["probe"].as_array().unwrap();
     assert_eq!(probe.len(), 1);
