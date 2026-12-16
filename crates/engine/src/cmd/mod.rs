@@ -55,6 +55,7 @@ pub(crate) mod features_compile;
 mod features_entries;
 pub mod features_expand;
 mod features_find;
+mod features_highlight;
 mod features_io;
 pub mod features_targets;
 mod file;
@@ -474,6 +475,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features::specs,
     features_entries::specs,
     features_find::specs,
+    features_highlight::specs,
     numbers::specs,
     features_compile::specs,
     features_check::specs,

@@ -98,6 +98,7 @@ mod extra_census;
 mod feature_compile;
 mod feature_entries;
 mod feature_find;
+mod feature_highlight;
 mod features_entries;
 mod features_io;
 mod file_format_picks;
