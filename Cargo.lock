@@ -3481,6 +3481,7 @@ dependencies = [
 name = "glyphcraft-textlayout"
 version = "0.0.1"
 dependencies = [
+ "glyphcraft-geom",
  "glyphcraft-io-glyphs",
  "glyphcraft-model",
  "glyphcraft-shaping",
