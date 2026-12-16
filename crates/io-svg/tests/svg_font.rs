@@ -21,7 +21,9 @@ const SVG_FONT: &str = r#"<?xml version="1.0" standalone="no"?>
 <glyph unicode="fi" glyph-name="f_i" horiz-adv-x="500" d="M0 0H100V100H0Z"/>
 <hkern g1="A" g2="O" k="40"/>
 <hkern u1="O" u2="A" k="-20"/>
+<hkern u1="U+41-4F" u2="U+2???" k="5"/>
 <vkern g1="A" g2="O" k="10"/>
+<vkern u1="u+4f" g2="A" k="-15"/>
 </font>
 </defs>
 </svg>
@@ -44,7 +46,7 @@ fn svg_font_reads_glyphs_metrics_and_kerning() {
     assert!(is_svg_font(SVG_FONT));
     let read = read_svg_font(SVG_FONT.as_bytes()).unwrap();
     let font = &read.font;
-    assert_eq!(read.warnings, vec!["1 vertical kerning pairs were not read".to_string()]);
+    assert!(read.warnings.is_empty(), "{:?}", read.warnings);
     assert_eq!(font.family_name, "SVG Test");
     assert_eq!(font.units_per_em, 1000);
     let names: Vec<&str> = font.glyphs.iter().map(|g| g.name.as_str()).collect();
@@ -62,6 +64,15 @@ fn svg_font_reads_glyphs_metrics_and_kerning() {
     // hkern's k narrows the space: the kerning value is minus k.
     assert_eq!(font.kerning.ltr.get(&master.id, "A", "O"), Some(-40.0));
     assert_eq!(font.kerning.ltr.get(&master.id, "O", "A"), Some(20.0));
+    // `U+` ranges name every glyph whose code point lies inside, and only those.
+    assert_eq!(font.kerning.ltr.get(&master.id, "A", "ellipsis"), Some(-5.0));
+    assert_eq!(font.kerning.ltr.get(&master.id, "O", "ellipsis"), Some(-5.0));
+    assert_eq!(font.kerning.ltr.get(&master.id, "space", "ellipsis"), None);
+    assert_eq!(font.kerning.ltr.pair_count(), 4);
+    // vkern pairs are the vertical kerning, with the same sign.
+    assert_eq!(font.kerning.vertical.get(&master.id, "A", "O"), Some(-10.0));
+    assert_eq!(font.kerning.vertical.get(&master.id, "O", "A"), Some(15.0));
+    assert_eq!(font.kerning.vertical.pair_count(), 2);
 
     // Relative commands, and two subpaths.
     let ellipsis = points(font, "ellipsis");
@@ -99,6 +110,9 @@ fn svg_font_written_reads_back_and_matches_tx() {
         }
     }
     assert_eq!(back.kerning.ltr.get(&master, "A", "O"), Some(-40.0));
+    assert!(text.contains(r#"<vkern g1="A" g2="O" k="10"/>"#), "{text}");
+    assert_eq!(back.kerning.vertical.get(&master, "A", "O"), Some(-10.0));
+    assert_eq!(back.kerning.vertical.get(&master, "O", "A"), Some(15.0));
 }
 
 #[test]
