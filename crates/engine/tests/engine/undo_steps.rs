@@ -323,3 +323,42 @@ fn inspect_lists_the_newest_hundred_history_labels() {
     let h = run(&mut s, "edit.history", json!({"limit": 5000}));
     assert_eq!(h["steps"].as_array().map(Vec::len), Some(150), "a limit over the cap is cut to 1,000");
 }
+
+#[test]
+fn history_steps_and_changes_since_say_what_changed() {
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({"familyName": "Changes Sans"}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(50.0, 0.0, 300.0, 600.0)}));
+    let start = s.doc().unwrap().revision;
+    run(&mut s, "font.info.set", json!({"values": {"designers": "Ana"}}));
+    let after_info = s.doc().unwrap().revision;
+    run(&mut s, "selection.move", json!({"glyph": "A", "points": [[0, 0]], "dx": 10, "dy": 0}));
+
+    let h = run(&mut s, "edit.history", json!({}));
+    let (newer, older) = (&h["steps"][0]["changes"], &h["steps"][1]["changes"]);
+    assert_eq!((&newer["areas"], &newer["glyphs"]), (&json!(["glyphs"]), &json!(["A"])), "{h}");
+    assert!(older["areas"].as_array().unwrap().contains(&json!("info")), "{h}");
+    assert_eq!(older["glyphs"], json!([]));
+
+    let c = run(&mut s, "document.changesSince", json!({"revision": start}));
+    assert_eq!((c["from"].as_u64(), c["to"].as_u64()), (Some(start), Some(s.doc().unwrap().revision)));
+    let areas = c["changes"]["areas"].as_array().unwrap();
+    assert!(areas.contains(&json!("info")) && areas.contains(&json!("glyphs")), "{c}");
+    assert_eq!(c["changes"]["glyphs"], json!(["A"]));
+
+    let now = s.doc().unwrap().revision;
+    let c = run(&mut s, "document.changesSince", json!({"revision": now}));
+    assert_eq!(c["changes"]["areas"], json!([]));
+
+    let c = run(&mut s, "document.changesSince", json!({"revision": 999_999_999u64}));
+    assert_eq!(c["changes"], Value::Null);
+    assert!(c["reason"].as_str().unwrap().contains("999999999"), "{c}");
+
+    // A redo step's font is found too, and its step says what redoing it changes.
+    run(&mut s, "edit.undo", json!({"steps": 2}));
+    let c = run(&mut s, "document.changesSince", json!({"revision": after_info}));
+    assert!(c["changes"]["areas"].as_array().unwrap().contains(&json!("info")), "{c}");
+    let h = run(&mut s, "edit.history", json!({}));
+    assert!(h["redo"][0]["changes"]["areas"].as_array().unwrap().contains(&json!("info")), "{h}");
+    assert_eq!(h["redo"][1]["changes"]["glyphs"], json!(["A"]), "{h}");
+}
