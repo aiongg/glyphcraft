@@ -1632,6 +1632,25 @@ guesses = [
 ]
 
 [[command]]
+id = "commands.search"
+label = "Search Commands"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text?: string, limit?: integer, includeDisabled?: bool} → {results: [{id, label, menu, shortcut, enabled, reason?, score}]}"
+area = "ui-chrome"
+milestone = "M14"
+summary = "The search behind a command palette, as a query: the engine commands in which every typed word starts a word of the label, the menu path or the id, best first, each with its shortcut and whether it can run now and why not. With no text it lists the commands run last, newest first."
+ref = "GlyphCraft design (headless access)"
+status = "inferred"
+own = true
+notes = "GlyphCraft (H9.api.5, crates/engine/src/cmd/command_search.rs): the window's palette and an agent without a window get the same ranking. The text is at most 1,024 bytes and the first 16 words count; at most 1,000 results. `enabled` and `reason` are the command's own enabled rule, as commands.list gives them; what commands.availability adds for the selection is not part of it, as the query has no selection. Window commands are not listed."
+guesses = [
+  "The score is a label word 3, a menu word 2, an id word 1 for each typed word, 5 for a label that starts with the text and 2 for a command among the last 20 run; ties go to the command run last, then the shorter label. Ours: the reference's palette ranking would settle it.",
+  "Only commands that succeeded count as run; a refused command does not enter the recent list.",
+]
+
+[[command]]
 id = "app.quickHelp"
 label = "Quick Help"
 menu = ["Help"]
