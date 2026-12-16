@@ -488,8 +488,8 @@ fn audit(argv: &[String]) -> Outcome {
 fn save(s: &mut Session, p: &args::Parsed, input: &str) -> Outcome {
     let output = p.value("output").or_else(|| p.value("output-file")).filter(|v| !v.is_empty());
     match output {
-        Some(path) => exec(s, "file.saveAs", &json!({"path": path})).map(|_| ()),
-        None if std::path::Path::new(input).exists() => exec(s, "file.save", &json!({})).map(|_| ()),
+        Some(path) => exec(s, "file.saveAs", &io::save_params(json!({"path": path}))).map(|_| ()),
+        None if std::path::Path::new(input).exists() => exec(s, "file.save", &io::save_params(json!({}))).map(|_| ()),
         None => Err(Failure::Failed(format!("cannot save {input}"))),
     }
 }

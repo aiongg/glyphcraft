@@ -234,6 +234,8 @@ static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 static JOBS: Mutex<Option<String>> = Mutex::new(None);
 /// The UFO layer `--layer` names.
 static LAYER: Mutex<Option<String>> = Mutex::new(None);
+/// The UFO layer `--write-layer` names.
+static WRITE_LAYER: Mutex<Option<String>> = Mutex::new(None);
 /// The `--save-options` file, for the subcommands with their own parser.
 static SAVE_OPTIONS: Mutex<Option<String>> = Mutex::new(None);
 /// `--json` was given.
@@ -276,6 +278,18 @@ pub fn set_layer(name: Option<String>) {
 /// The UFO layer `--layer` names.
 pub fn layer() -> Option<String> {
     get(&LAYER)
+}
+
+pub fn set_write_layer(name: Option<String>) {
+    put(&WRITE_LAYER, name);
+}
+
+/// `params` of a `file.save` or `file.saveAs`, with the `layer` `--write-layer` names.
+pub fn save_params(mut params: Value) -> Value {
+    if let (Some(layer), Some(map)) = (get(&WRITE_LAYER), params.as_object_mut()) {
+        map.insert("layer".into(), json!(layer));
+    }
+    params
 }
 
 pub fn set_save_options(file: &str) {
@@ -378,9 +392,63 @@ fn with_result_keys(value: &Value) -> Value {
 pub fn report_failure(input: Option<&str>, failure: &Failure) {
     let shown = matches!(failure, Failure::Input(_) | Failure::Failed(_));
     if wants_json() && shown && !REPORTED.load(Ordering::Relaxed) {
-        let value = json!({"input": input, "ok": false, "outputs": [], "warnings": [], "errors": [failure.message()]});
+        let mut value = json!({"input": input, "ok": false, "outputs": [], "warnings": [], "errors": [failure.message()]});
+        if let Some(map) = value.as_object_mut() {
+            map.extend(error_place(input, failure.message()));
+        }
         let _ = out(&value.to_string());
     }
+}
+
+/// The place an error message names, as the `--json` keys `file`, `table`, `glyph` and `line`:
+/// each only when the message says it (`file` falls back to the input). Messages name a place as
+/// `path:12:`, `line 12`, glyph `A` and table `GPOS`, in the spellings the readers and the
+/// compiler use.
+fn error_place(input: Option<&str>, message: &str) -> serde_json::Map<String, Value> {
+    let mut place = serde_json::Map::new();
+    let numbers_after = |marker: &str| -> Option<u64> {
+        let rest = message.split(marker).nth(1)?;
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().ok()
+    };
+    let quoted_after = |marker: &str| -> Option<String> {
+        let rest = message.split(marker).nth(1)?.trim_start();
+        let mut chars = rest.chars();
+        let open = chars.next().filter(|c| matches!(c, '`' | '\'' | '"'))?;
+        let close = if open == '`' { '`' } else { open };
+        let name: String = chars.take_while(|c| *c != close).collect();
+        (!name.is_empty() && name.len() <= 255).then_some(name)
+    };
+    // `path:12:` or `path:12:3:`: the file and the line of a reader's message.
+    let mut located = None;
+    for (at, _) in message.match_indices(':') {
+        let digits: String = message.get(at.saturating_add(1)..).unwrap_or_default().chars().take_while(char::is_ascii_digit).collect();
+        let after = message.get(at.saturating_add(1).saturating_add(digits.len())..).unwrap_or_default();
+        if !digits.is_empty() && (after.starts_with(':') || after.starts_with(' ')) && at > 0 {
+            let head = message.get(..at).unwrap_or_default();
+            let start = head.rfind(char::is_whitespace).map_or(0, |i| i.saturating_add(1));
+            located = digits.parse::<u64>().ok().map(|line| (head.get(start..).unwrap_or_default().to_string(), line));
+            break;
+        }
+    }
+    if let Some((file, line)) = &located {
+        place.insert("file".into(), json!(file));
+        place.insert("line".into(), json!(line));
+    } else {
+        if let Some(input) = input {
+            place.insert("file".into(), json!(input));
+        }
+        if let Some(line) = numbers_after("line ") {
+            place.insert("line".into(), json!(line));
+        }
+    }
+    if let Some(glyph) = quoted_after("glyph") {
+        place.insert("glyph".into(), json!(glyph));
+    }
+    if let Some(table) = quoted_after("table") {
+        place.insert("table".into(), json!(table));
+    }
+    place
 }
 /// Each stage `--timing` saw: its name, the time spent in it and how often it ran.
 static STAGES: Mutex<Vec<(String, Duration, u32)>> = Mutex::new(Vec::new());
@@ -788,5 +856,23 @@ pub fn batch_outcome<T>(results: &[Result<T, Failure>]) -> Outcome {
         (0, _) => Ok(()),
         (f, n) if f == n => Err(failed.first().map(|f| (*f).clone()).unwrap_or(Failure::Failed("no input".into()))),
         (f, n) => Err(Failure::Partial(format!("{f} of {n} inputs failed"))),
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::error_place;
+    use serde_json::json;
+
+    #[test]
+    fn an_error_message_gives_its_place() {
+        let p = error_place(Some("in.ufo"), "features.fea:12:4: unexpected token in glyph `A.alt`, table `GPOS`");
+        assert_eq!(p.get("file"), Some(&json!("features.fea")));
+        assert_eq!(p.get("line"), Some(&json!(12)));
+        assert_eq!(p.get("glyph"), Some(&json!("A.alt")));
+        assert_eq!(p.get("table"), Some(&json!("GPOS")));
+        let p = error_place(Some("in.ufo"), "cannot read the font at line 7");
+        assert_eq!((p.get("file"), p.get("line"), p.get("glyph")), (Some(&json!("in.ufo")), Some(&json!(7)), None));
+        assert_eq!(error_place(None, "broken").len(), 0);
     }
 }

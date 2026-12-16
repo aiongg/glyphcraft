@@ -71,6 +71,12 @@ pub const GLOBAL: &[OptSpec] = &[
     OptSpec::value("save-options", "FILE", "", "write the options of this run to FILE as TOML"),
     OptSpec::value("trace", "FILE", "", "write the stages of the run to FILE as Chrome trace events"),
     OptSpec::value("layer", "NAME", "", "the glyph layer to read from a UFO: a layer name, default, or processed"),
+    OptSpec::value(
+        "write-layer",
+        "NAME",
+        "",
+        "the UFO layer that receives what the run changes (processed: the layer the PostScript tools write); the default layer stays as it is",
+    ),
     OptSpec::switch("version", false, "print the version (with -v also the build target) and stop").short('V'),
 ];
 
@@ -482,7 +488,7 @@ fn apply_globals(parsed: &Parsed, globals: &[OptSpec], levels: Levels) -> Result
         io::set_jobs(jobs);
     }
     if let Some(name) = current() {
-        for option in ["dry-run", "no-clobber", "options", "save-options", "layer"] {
+        for option in ["dry-run", "no-clobber", "options", "save-options", "layer", "write-layer"] {
             let given = global(option) && (switch(option) || value(option).is_some());
             if given && behaviours::refuses(name, option) {
                 return Err(usage(format!("--{option} does not apply to `{name}`")));
@@ -499,6 +505,9 @@ fn apply_globals(parsed: &Parsed, globals: &[OptSpec], levels: Levels) -> Result
     }
     if let Some(layer) = value("layer") {
         io::set_layer(Some(layer.to_string()));
+    }
+    if let Some(layer) = value("write-layer") {
+        io::set_write_layer(Some(layer.to_string()));
     }
     if let Some(file) = value("save-options") {
         io::set_save_options(file);

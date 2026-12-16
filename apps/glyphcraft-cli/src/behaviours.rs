@@ -6,16 +6,45 @@
 use serde_json::{Map, Value, json};
 
 /// Every behaviour, as the table's columns name it.
-pub const COLUMNS: &[&str] =
-    &["dry-run", "no-clobber", "in-place", "output-dir", "stdin", "stdout", "face", "jobs", "json", "options", "save-options", "trace", "layer"];
+pub const COLUMNS: &[&str] = &[
+    "dry-run",
+    "no-clobber",
+    "in-place",
+    "output-dir",
+    "stdin",
+    "stdout",
+    "face",
+    "jobs",
+    "json",
+    "options",
+    "save-options",
+    "trace",
+    "layer",
+    "write-layer",
+];
 
 /// Subcommands whose work runs outside this process or lasts as long as a client wants, so a dry
 /// run or a refusal to overwrite cannot cover it.
 const OUTSIDE: &[&str] = &["mcp", "oracle", "bench"];
 
-/// Subcommands that take a font from standard input as `-`.
-const STDIN: &[&str] =
-    &["info", "tables", "dump", "subset", "instance", "transform", "optimize", "woff", "outlines", "dehint", "proof", "variations", "convert"];
+/// Subcommands that take a font, or a source (a UFOZ, a .glyphs file, a native file), from standard
+/// input as `-`.
+const STDIN: &[&str] = &[
+    "info",
+    "tables",
+    "dump",
+    "subset",
+    "instance",
+    "transform",
+    "optimize",
+    "woff",
+    "outlines",
+    "dehint",
+    "proof",
+    "variations",
+    "convert",
+    "compile",
+];
 
 /// Subcommands that write one font to standard output with `-o -`.
 const STDOUT: &[&str] = &["compile", "subset", "instance", "merge", "transform", "optimize", "woff", "outlines", "dehint", "convert", "features"];
@@ -28,6 +57,10 @@ const JOBS: &[&str] = &["compile", "info", "tables", "subset", "optimize", "woff
 
 /// Subcommands that open a UFO as a document, so `--layer` can choose its glyph layer.
 const LAYER: &[&str] = &["compile", "convert", "autohint", "stems", "run"];
+
+/// Subcommands that write a changed UFO, so `--write-layer` can choose the layer that gets the
+/// changes. `stems` only writes reports.
+const WRITE_LAYER: &[&str] = &["autohint", "check", "run"];
 
 /// Subcommands without an option table to fill from a file.
 const NO_OPTIONS_FILE: &[&str] = &["mcp", "oracle", "run", "commands", "completion"];
@@ -43,6 +76,7 @@ pub fn gives(name: &str, own: &[String], behaviour: &str) -> bool {
         "options" | "save-options" => !NO_OPTIONS_FILE.contains(&name),
         "trace" => true,
         "layer" => LAYER.contains(&name),
+        "write-layer" => WRITE_LAYER.contains(&name),
         option => has(option),
     }
 }
@@ -60,7 +94,7 @@ pub fn writes_stdout(name: &str) -> bool {
 /// The common options `name` refuses: it does not give what they ask for.
 pub fn refuses(name: &str, option: &str) -> bool {
     match option {
-        "dry-run" | "no-clobber" | "options" | "save-options" | "layer" => !gives(name, &[], option),
+        "dry-run" | "no-clobber" | "options" | "save-options" | "layer" | "write-layer" => !gives(name, &[], option),
         _ => false,
     }
 }
@@ -77,7 +111,7 @@ mod tests {
 
     #[test]
     fn the_lists_name_subcommands() {
-        for name in [OUTSIDE, STDIN, STDOUT, OWN_STDOUT, JOBS, LAYER, NO_OPTIONS_FILE].concat() {
+        for name in [OUTSIDE, STDIN, STDOUT, OWN_STDOUT, JOBS, LAYER, WRITE_LAYER, NO_OPTIONS_FILE].concat() {
             assert!(crate::sub::find(name).is_some(), "{name}");
         }
         assert!(refuses("bench", "dry-run") && !refuses("compile", "dry-run"));

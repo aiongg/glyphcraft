@@ -154,6 +154,15 @@ const USAGE: &str = "\
 /// `font.compilePlan` with `--plan`). The options are read from the table in `compile_opts`.
 fn compile(args: &[String]) -> Outcome {
     let (mut sources, mut params) = compile_opts::parse(args)?;
+    // One source, a font or a project file, can come from standard input.
+    if let Some(i) = sources.iter().position(|s| s == "-") {
+        if sources.len() > 1 {
+            return Err(usage("standard input is one source: give `-` alone"));
+        }
+        if let Some(slot) = sources.get_mut(i) {
+            *slot = io::stdin_place()?;
+        }
+    }
     let cli = match params.remove("cli") {
         Some(Value::Object(m)) => m,
         _ => serde_json::Map::new(),
