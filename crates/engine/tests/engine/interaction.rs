@@ -341,3 +341,42 @@ fn created_and_moved_points_land_on_the_grid() {
         assert!(close(at[0], moved), "spacing {spacing:?}: moved {at:?}");
     }
 }
+
+/// The `interaction` events after `since`, as `action label`.
+fn interaction_events(s: &mut Session, since: u64) -> Vec<Value> {
+    s.events(since).events.into_iter().filter(|e| e["kind"] == "interaction").collect()
+}
+
+#[test]
+fn interactions_are_events_and_a_drag_keeps_one_preview_entry() {
+    let mut s = session();
+    let doc = s.doc().unwrap().id;
+    let since = s.events(0).last;
+    s.begin("Drag").unwrap();
+    for i in 0..50 {
+        s.preview("selection.move", &json!({"glyph": "A", "points": [[0, 0]], "dx": i + 1, "dy": 0})).unwrap();
+    }
+    let during = interaction_events(&mut s, since);
+    let actions: Vec<&str> = during.iter().map(|e| e["action"].as_str().unwrap()).collect();
+    assert_eq!(actions, ["begun", "previewed"], "50 previews leave one entry");
+    let preview = &during[1];
+    assert_eq!((preview["label"].as_str(), preview["document"].as_u64()), (Some("Drag"), Some(doc)));
+    assert_eq!(preview["command"], "selection.move");
+    assert_eq!(preview["changes"]["glyphs"], json!(["A"]), "{preview}");
+    assert_eq!(preview["seq"].as_u64(), Some(s.events(0).last), "the newest preview has the newest number");
+    assert!(s.commit().unwrap());
+
+    let all = s.events(since).events;
+    let kinds: Vec<String> = all.iter().map(|e| format!("{} {}", e["kind"].as_str().unwrap(), e["action"].as_str().unwrap_or(""))).collect();
+    assert_eq!(kinds, ["interaction begun", "interaction previewed", "command ", "interaction committed"]);
+    let committed = all.last().unwrap();
+    assert_eq!((committed["command"].as_str(), committed["changed"].as_bool()), (Some("selection.move"), Some(true)));
+    assert_eq!(all[2]["changes"]["glyphs"], json!(["A"]), "the commit's command event compares with the start");
+
+    let since = s.events(0).last;
+    s.begin("Scale").unwrap();
+    s.preview("selection.move", &json!({"glyph": "A", "points": [[0, 0]], "dx": 5, "dy": 0})).unwrap();
+    s.cancel().unwrap();
+    let actions: Vec<String> = interaction_events(&mut s, since).iter().map(|e| e["action"].as_str().unwrap().to_string()).collect();
+    assert_eq!(actions, ["begun", "previewed", "cancelled"]);
+}
