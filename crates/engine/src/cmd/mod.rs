@@ -85,6 +85,7 @@ mod hint_preview;
 mod hint_ps;
 mod hint_tt;
 mod hint_tt_defs;
+mod hint_tt_dialogs;
 mod hint_tt_more;
 mod hoi;
 mod hoi_describe;
@@ -512,6 +513,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     preview_compare::specs,
     hint_ps::specs,
     hint_tt_defs::specs,
+    hint_tt_dialogs::specs,
     hint_tt::specs,
     hint_tt_more::specs,
     hint_points::specs,

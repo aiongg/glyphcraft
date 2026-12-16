@@ -3799,6 +3799,22 @@ status = "docs"
 origin = "fontforge"
 
 [[command]]
+id = "hint.tt.debugPlan"
+label = "Plan TrueType Debugger Step"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{state?: {glyph?, ppem?, intent?, breakpoints?, step?, running?}, glyph?, ppem?: 1 to 400, intent?, toggleBreakpoint?: offset, action?, current?: name} → {state: {glyph, ppem, intent, breakpoints}, clear: bool, run: null | hint.tt.debugStep params}"
+area = "hinting-tt"
+milestone = "M13"
+summary = "Query applying the TrueType debugger's rules to a change: a new glyph, size or intent starts again at the first instruction, a breakpoint toggles in a sorted list of at most 10,000, Stop drops the held result; returns the new state and the hint.tt.debugStep request to run. Our own command: the debugger window keeps the state, the engine the rules."
+ref = "FontForge main views › Outline Glyph View (Debugger pane)"
+status = "inferred"
+origin = "fontforge"
+own = true
+notes = "H11.small.2: `crates/engine/src/cmd/hint_tt_dialogs.rs`, ported from `crates/ui/src/dialogs/tt/debugger.rs` (`command`). Stateless: the caller passes the state it holds, so the engine keeps no debugger session. The size defaults to 12 pixels per em and the intent to grayscale."
+
+[[command]]
 id = "hint.tt.debugStep"
 label = "Debugger Step"
 menu = []
@@ -3872,6 +3888,38 @@ observe = [
   "In the secondary reference, open Review Hints on a glyph with ghost hints and note what the width field shows for one.",
   "Press Next on the last hint in the secondary reference's Review Hints and check whether it wraps to the first.",
 ]
+
+[[command]]
+id = "hint.ps.reviewState"
+label = "Describe Hint Review"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, layer?: id, direction?: 'horizontal' | 'vertical', hint?: index} → {glyph, layer, direction, hints: [{index, origin, size}], current, at, count, total, origin, size, previous, next}"
+area = "hinting-ps"
+milestone = "M13"
+summary = "Query returning what the Review Hints dialog shows for one direction of a layer's PostScript hints: the hints with their origin and size, the reviewed one (the given hint, else the first), its place and the hints before and after it. Our own command: the stepping of the dialog without the window."
+ref = "FontForge Hints menu › Review Hints"
+status = "inferred"
+origin = "fontforge"
+own = true
+notes = "H11.small.2: `crates/engine/src/cmd/hint_tt_dialogs.rs`, ported from `crates/ui/src/dialogs/review_hints.rs` (`Review::read`) and `crates/ui/src/canvas/hinting/commands.rs` (`hints_of`, `neighbour`). Previous and Next stop at the first and last hint, as the dialog turns them off there."
+
+[[command]]
+id = "font.defaultPreviewInstance"
+label = "Describe Default Preview Instance"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs?: [names], text?: string} → {instance: label | null, index: number | null, sample: null | {text, leftOut}}"
+area = "hinting-tt"
+milestone = "M13"
+summary = "Query naming the instance a hinting preview, a proof or an export builds when none is chosen (the first exported static instance, else the first static instance, else the first master), and the sample text of the edit view's glyphs. Our own command."
+ref = "FontForge main views › Outline Glyph View (Debugger pane)"
+status = "inferred"
+origin = "fontforge"
+own = true
+notes = "H11.small.2: `crates/engine/src/cmd/hint_tt_dialogs.rs`, ported from `crates/ui/src/dialogs/tt/preview_address.rs` (`default_instance`, `sample_text`). An unnamed instance is labelled `#n`, as the export names it. The sample text takes each glyph's first character and counts the glyphs without one."
 
 [[command]]
 id = "hint.ps.reviewHints"
