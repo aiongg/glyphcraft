@@ -2372,7 +2372,7 @@ guesses = [
   "The axis-aligned cap is stored as cap code 4; not confirmed against the reference's files.",
   "A forced cap axis is kept in the native key `lineCapAxis`, which .glyphs files do not hold, so saving as .glyphs loses it (a known loss).",
   "A UFO keeps strokes, masks and the other path attributes in GlyphCraft's own glyph lib key `com.glyphcraft.pathAttributes` (glyphsLib keeps none); the key's name and form are ours, so the reference app and glyphsLib drop it when they read the UFO.",
-  "A UFO does not record the .glyphs format version, so a mask code 2 (intersect in version 4) written to a UFO reads back as a subtracting mask.",
+  "A UFO does not record the .glyphs format version, so an intersecting mask is also written as `maskMode: intersect` in `com.glyphcraft.pathAttributes`, and reading it back gives the path the native `maskMode` attribute.",
   "Stroke positions and mask values keep the stored form of the document's .glyphs version, so converting a document between versions 3 and 4 changes where strokes sit and what masks do (a known loss until the reference's conversion is observed).",
 ]
 
@@ -2547,14 +2547,15 @@ menu = []
 context = ["canvas.path"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, shapes: [index], mask: bool}"
+params = "{glyph: name, layer?: id, side?: foreground|background, shapes: [index], mask?: bool, mode?: subtract|intersect}"
 area = "path-ops"
 milestone = "M3"
 summary = "Sets or clears the Mask flag of the selected path (a Palette checkbox in the reference). A mask path is subtracted from every shape below it in shape order; it stays a normal editable path, so the subtraction is live."
 ref = "Edit View › Masking"
 status = "handbook"
-notes = "Built in M3.11: writes mask value 1 (subtract), which every format version reads as a mask. Documented, not yet observed."
+notes = "Built in M3.11: writes mask value 1 (subtract), which every format version reads as a mask. H2.path.3: `mode: intersect` writes value 2, version 4's intersecting mask, which keeps only what lies inside the mask; a document of an earlier format version also gets the native attribute `maskMode`, because those versions read value 2 as subtract. Clearing the mask removes both. Documented, not yet observed."
 guesses = [
+  "An intersecting mask in a document of .glyphs version 3 is kept with GlyphCraft's own path attribute `maskMode`, which a version 3 .glyphs file cannot hold, so saving such a document as .glyphs 3 turns it into a subtracting mask (a known loss).",
   "Only paths take the mask flag, though a mask cuts components below it too (03a question 23).",
 ]
 

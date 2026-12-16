@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::attributes::is_full_color;
-use super::stroke::{CAP_AXIS_KEY, cap_axis, stroke_style};
+use super::stroke::{CAP_AXIS_KEY, MASK_MODE_KEY, cap_axis, stroke_style};
 use super::*;
 use crate::params::{Params, TargetKind as K, Targets};
 
@@ -91,6 +91,12 @@ fn put(to: &mut ShapeAttrs, from: &ShapeAttrs, color: bool) {
         to.extra.insert(Family::Native, CAP_AXIS_KEY, Plist::String(Str::from(cap_axis(from).name())));
     } else {
         to.extra.remove(Family::Native, CAP_AXIS_KEY);
+    }
+    match from.extra.get(Family::Native, MASK_MODE_KEY) {
+        Some(mode) => to.extra.insert(Family::Native, MASK_MODE_KEY, mode.clone()),
+        None => {
+            to.extra.remove(Family::Native, MASK_MODE_KEY);
+        }
     }
     if color {
         to.fill_color.clone_from(&from.fill_color);

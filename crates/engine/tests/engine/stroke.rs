@@ -313,9 +313,58 @@ fn a_mask_cuts_the_shapes_below_it_components_included() {
     assert!(covers(&out, 125.0, 5.0), "the band ends where the line ends");
 
     assert!(s.execute("path.setMask", &json!({"glyph": "A", "shapes": [0], "mask": true})).is_err(), "a component is not a path");
-    assert!(s.execute("path.setMask", &json!({"glyph": "A", "shapes": [1]})).is_err(), "`mask` is required");
+    assert!(s.execute("path.setMask", &json!({"glyph": "A", "shapes": [1]})).is_err(), "`mask` or `mode` is required");
     lock(&mut s, "A");
     assert!(s.execute("path.setMask", &json!({"glyph": "A", "shapes": [1], "mask": true})).is_err());
+}
+
+#[test]
+fn an_intersecting_mask_keeps_the_overlap_in_every_format_version() {
+    for version in [None, Some(4)] {
+        let mut s = Session::with_document();
+        s.edit("version", |font| {
+            font.source.glyphs_version = version;
+            Ok(())
+        })
+        .unwrap();
+        // A square, then a circle of radius 50 centred on the square's right edge.
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 100.0, 100.0)}));
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::oval(100.0, 50.0, 50.0, 50.0)}));
+        let r = run(&mut s, "path.setMask", json!({"glyph": "A", "shapes": [1], "mode": "intersect"}));
+        assert_eq!((&r["mask"], &r["mode"]), (&json!(true), &json!("intersect")));
+        assert_eq!(attrs(&s, "A", 1).mask, Some(2));
+        let out = outline(&s, "A");
+        let half_disc = std::f64::consts::PI * 2500.0 / 2.0;
+        assert!((area(&out) - half_disc).abs() < 40.0, "version {version:?}: {}", area(&out));
+        assert!(covers(&out, 90.0, 50.0), "the overlap stays");
+        assert!(!covers(&out, 10.0, 50.0) && !covers(&out, 130.0, 50.0), "the square outside the circle and the circle outside the square go");
+
+        // Subtract gives the square minus the half disc; clearing the mask removes the mode.
+        let r = run(&mut s, "path.setMask", json!({"glyph": "A", "shapes": [1], "mask": true, "mode": "subtract"}));
+        assert_eq!(r["mode"], json!("subtract"));
+        assert!((area(&outline(&s, "A")) - (10_000.0 - half_disc)).abs() < 40.0);
+        run(&mut s, "path.setMask", json!({"glyph": "A", "shapes": [1], "mode": "intersect"}));
+        let r = run(&mut s, "path.setMask", json!({"glyph": "A", "shapes": [1], "mask": false}));
+        assert_eq!(r["mode"], Value::Null);
+        assert!(attrs(&s, "A", 1).is_empty(), "{:?}", attrs(&s, "A", 1));
+        assert!(s.execute("path.setMask", &json!({"glyph": "A", "shapes": [1], "mask": false, "mode": "intersect"})).is_err());
+        assert!(s.execute("path.setMask", &json!({"glyph": "A", "shapes": [1], "mode": "xor"})).is_err());
+    }
+}
+
+#[test]
+fn an_intersecting_mask_survives_a_ufo() {
+    let dir = temp_dir("mask-ufo");
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 100.0, 100.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(50.0, 0.0, 150.0, 100.0)}));
+    run(&mut s, "path.setMask", json!({"glyph": "A", "shapes": [1], "mode": "intersect"}));
+    let file = dir.join("masks.ufo");
+    save(s.font().unwrap(), &file, SaveFormat::Ufo).unwrap();
+    let (back, _) = open(&file, None).unwrap();
+    let l = back.glyph("A").unwrap().layers[0].clone();
+    let out = layer_outline(&back, &l).unwrap();
+    assert!(near(area(&out), 5000.0) && covers(&out, 75.0, 50.0) && !covers(&out, 25.0, 50.0), "{}", area(&out));
 }
 
 #[test]

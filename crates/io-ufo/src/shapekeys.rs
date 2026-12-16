@@ -181,7 +181,7 @@ pub(crate) fn entries(c: &Glif<'_>, w: &mut Written) {
             pi += 1;
         }
     }
-    if let Some(v) = pathkeys::entry(&l.shapes) {
+    if let Some(v) = pathkeys::entry(&l.shapes, c.font.source.glyphs_version.unwrap_or(3)) {
         w.put(PATH_ATTRIBUTES, v);
     }
     // Anchor user data under the anchors' identifiers, with the object libs of other objects.

@@ -9,7 +9,9 @@
 //! The dictionary uses the `.glyphs` attribute names: `strokeWidth`, `strokeHeight` and
 //! `strokePos` (a number, or text for an expression; the position in the model's −1 to 1
 //! convention), `lineCapStart`, `lineCapEnd`, `lineJoin` and `mask` (the stored codes),
-//! `lineCapAxis` (the forced axis of an axis-aligned cap), `fill`, `reversePaths`, `hidden` and
+//! `lineCapAxis` (the forced axis of an axis-aligned cap), `maskMode` (`intersect` for an
+//! intersecting mask: a UFO does not record the `.glyphs` version that decides what `mask` 2
+//! means, so the mode is written out; reading it gives the path the native `maskMode` entry), `fill`, `reversePaths`, `hidden` and
 //! `locked` (written when true), `fillColor` and `strokeColor` (red, green, blue and alpha from 0
 //! to 1, or `{palette, alpha}`), `color` (a label number, or red, green, blue and alpha), and
 //! `opacity`. Gradients, shadows, other stored attributes and numbers that are not finite have no
@@ -27,11 +29,13 @@ use crate::shapekeys::is_contour;
 pub(crate) const PATH_ATTRIBUTES: &str = "com.glyphcraft.pathAttributes";
 /// The native extra key of a forced cap axis (the engine's `CAP_AXIS_KEY`).
 const CAP_AXIS: &str = "lineCapAxis";
+/// The native extra key of a mask's mode (the engine's `MASK_MODE_KEY`).
+const MASK_MODE: &str = "maskMode";
 
 /// The dictionary of the contour `s` writes, if it writes one.
-fn contour_entry(s: &Shape) -> Option<Value> {
+fn contour_entry(s: &Shape, glyphs_version: u32) -> Option<Value> {
     match s {
-        Shape::Path(p) => Some(path_dict(p)),
+        Shape::Path(p) => Some(path_dict(p, glyphs_version)),
         _ => is_contour(s).then(|| Value::Dict(Dict::new())),
     }
 }
@@ -64,8 +68,17 @@ fn write_label(c: &ColorLabel) -> Option<Value> {
     }
 }
 
+/// Whether the path is an intersecting mask in a document of `.glyphs` version `glyphs_version`:
+/// its native mode entry says so, or it has none and stores version 4's value 2.
+fn intersects(a: &ShapeAttrs, glyphs_version: u32) -> bool {
+    match a.extra.get(Family::Native, MASK_MODE).and_then(Value::as_str) {
+        Some(mode) => mode == "intersect" && a.mask.is_some_and(|m| m != 0),
+        None => a.mask == Some(2) && glyphs_version >= 4,
+    }
+}
+
 /// The dictionary of one path; empty when it has nothing to keep.
-fn path_dict(p: &Path) -> Value {
+fn path_dict(p: &Path, glyphs_version: u32) -> Value {
     let a = &p.info.attrs;
     let mut e: Vec<(&str, Value)> = Vec::new();
     for (k, d) in [("strokeWidth", &a.stroke_width), ("strokeHeight", &a.stroke_height), ("strokePos", &a.stroke_pos)] {
@@ -80,6 +93,9 @@ fn path_dict(p: &Path) -> Value {
     }
     if let Some(axis) = a.extra.get(Family::Native, CAP_AXIS).and_then(Value::as_str) {
         e.push((CAP_AXIS, string(axis)));
+    }
+    if intersects(a, glyphs_version) {
+        e.push((MASK_MODE, string("intersect")));
     }
     for (k, on) in [("fill", a.fill), ("reversePaths", a.reverse_paths), ("hidden", a.hidden), ("locked", p.info.locked)] {
         if on {
@@ -115,12 +131,13 @@ pub(crate) fn lost(p: &Path) -> bool {
         || color(&a.stroke_color)
         || a.color.as_ref().is_some_and(|c| write_label(c).is_none())
         || a.opacity.is_some_and(|o| !o.is_finite())
-        || a.extra.iter().any(|x| !(x.family == Family::Native && x.key.as_str() == CAP_AXIS && x.value.as_str().is_some()))
+        || a.extra.iter().any(|x| !(x.family == Family::Native && [CAP_AXIS, MASK_MODE].contains(&x.key.as_str()) && x.value.as_str().is_some()))
 }
 
-/// The key's value for `shapes`; `None` when no path has anything to keep.
-pub(crate) fn entry(shapes: &[Shape]) -> Option<Value> {
-    let items: Vec<Value> = shapes.iter().filter_map(contour_entry).collect();
+/// The key's value for `shapes` of a document of `.glyphs` version `glyphs_version` (3 when it
+/// has none); `None` when no path has anything to keep.
+pub(crate) fn entry(shapes: &[Shape], glyphs_version: u32) -> Option<Value> {
+    let items: Vec<Value> = shapes.iter().filter_map(|s| contour_entry(s, glyphs_version)).collect();
     let any = items.iter().any(|v| v.as_dict().is_some_and(|d| !d.is_empty()));
     any.then(|| array(items))
 }
@@ -192,6 +209,10 @@ fn read_dict(d: &Dict) -> Option<(bool, ShapeAttrs)> {
             "lineJoin" => a.line_join = Some(read_byte(v)?),
             "mask" => a.mask = Some(read_byte(v)?),
             CAP_AXIS => a.extra.insert(Family::Native, CAP_AXIS, Value::String(Str::new(v.as_str()?))),
+            MASK_MODE => match v.as_str()? {
+                mode @ ("intersect" | "subtract") => a.extra.insert(Family::Native, MASK_MODE, Value::String(Str::new(mode))),
+                _ => return None,
+            },
             "fill" => a.fill = v.as_bool()?,
             "reversePaths" => a.reverse_paths = v.as_bool()?,
             "hidden" => a.hidden = v.as_bool()?,
@@ -297,6 +318,42 @@ mod tests {
     }
 
     #[test]
+    fn an_intersecting_mask_keeps_its_mode_in_a_ufo() {
+        let mode = |l: &glyphcraft_model::Layer| match l.shapes.first() {
+            Some(Shape::Path(p)) => {
+                (p.info.attrs.mask, p.info.attrs.extra.get(Family::Native, MASK_MODE).and_then(Value::as_str).map(str::to_string))
+            }
+            _ => (None, None),
+        };
+        for (version, native) in [(Some(4), false), (None, true)] {
+            let mut font = Font::new("Masks");
+            font.source.glyphs_version = version;
+            {
+                let mut a = font.glyph_mut("A").unwrap();
+                let l = a.layers.get_mut(0).unwrap();
+                let mut mask = Path::rect(0.0, 0.0, 50.0, 50.0);
+                mask.info.attrs.mask = Some(2);
+                if native {
+                    mask.info.attrs.extra.insert(Family::Native, MASK_MODE, string("intersect"));
+                }
+                l.shapes = vec![Shape::Path(mask), Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0))];
+            }
+            let files = ufo::write(&font).unwrap();
+            let glif = String::from_utf8(files["glyphs/A_.glif"].clone()).unwrap();
+            assert!(glif.contains("<key>maskMode</key>") && glif.contains("<string>intersect</string>"), "{glif}");
+            let back = ufo::read(&files).unwrap();
+            assert_eq!(mode(&back.glyph("A").unwrap().layers[0]), (Some(2), Some("intersect".into())), "version {version:?}");
+            assert_eq!(ufo::write(&back).unwrap(), files, "it comes back unchanged");
+            assert!(!ufo::shape_losses(&font, false).iter().any(|x| x.starts_with(ufo::SHAPE_LOSSES[0])), "nothing is reported lost");
+        }
+        // Value 2 in a version 3 document without the entry is a subtracting mask: no mode is written.
+        let mut p = Path::rect(0.0, 0.0, 1.0, 1.0);
+        p.info.attrs.mask = Some(2);
+        let v = entry(&[Shape::Path(p)], 3).unwrap();
+        assert!(v.as_array().unwrap().items[0].as_dict().unwrap().get(MASK_MODE).is_none());
+    }
+
+    #[test]
     fn a_value_that_does_not_fit_stays_user_data_and_unkept_attributes_are_reported() {
         let mut font = stroked_font();
         {
@@ -323,6 +380,6 @@ mod tests {
         assert!(lost(&p), "a stored attribute has no entry");
         p.info.attrs.extra = glyphcraft_model::Extra::new();
         p.info.attrs.stroke_width = Some(Dimension::Number(f64::NAN));
-        assert!(lost(&p) && entry(&[Shape::Path(p)]).is_none(), "a number that is not finite is not written");
+        assert!(lost(&p) && entry(&[Shape::Path(p)], 3).is_none(), "a number that is not finite is not written");
     }
 }
