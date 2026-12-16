@@ -430,11 +430,7 @@ fn read_cff(p: &Params, options: &mut Options) -> Result<()> {
     if let Some(on) = group_flag(p, group, "cff", "optimizeWidths")? {
         options.cff.optimize_widths = on;
     }
-    if group.get("cidKeyed").is_some_and(|v| !v.is_null() && v != &Value::Bool(false)) {
-        return Err(EngineError::Unsupported(
-            "`cff.cidKeyed`: a name-keyed source is not converted; a source with a Registry-Ordering-Supplement and a glyph-to-CID map builds a CID-keyed CFF by itself".into(),
-        ));
-    }
+    // `cidKeyed` is read with the CID-keyed parameters (`compile_cid`).
     if let Some(on) = group_flag(p, group, "cff", "warnUnhinted")? {
         options.cff.warn_unhinted = on;
     }

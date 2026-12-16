@@ -394,7 +394,7 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 | makeotf | `-fi` | --fontinfo |  |
 | makeotf | `-fp` | --project-file (or --options FILE.fpr) |  |
 | makeotf | `-sp` | --save-options |  |
-| makeotf | `-cn / -ncn` | refused: a name-keyed source is not converted; a CID-keyed source builds a CID-keyed CFF |  |
+| makeotf | `-cn / -ncn` | --cid-keyed[=R-O-S] (font.compile `cff.cidKeyed`): each static CFF font of a source without a collection is built CID-keyed, CID n for glyph n; a CID-keyed source keeps its collection |  |
 | makeotf | `-shw / -nshw` | compile --no-warn-unhinted / --warn-unhinted (font.compile `cff.warnUnhinted`; off by default, where makeotf warns by default) |  |
 | makeotf | `-swo / -nswo` | --no-optimize-widths / --optimize-widths |  |
 | makeotf | `-stubCmap4` | --stub-cmap4 |  |
@@ -1188,7 +1188,7 @@ Engine command: `font.convert`.
 | fontmake | `--ufo-structure / --indent-json / --save-ufo-as-zip` | --ufo-structure / --indent-json |  |
 | fontmake | `--designspace-path / --master-dir / --family-name` | --emit-designspace / --master-dir / --instance-dir / --family-name |  |
 | fontmake | `--validate-ufo` | --validate-sources |  |
-| makeotf | `-cn` | convert --cid-keyed on the finished font (or compile --cid-keyed) |  |
+| makeotf | `-cn` | compile --cid-keyed while building, or convert --cid-keyed on the finished font |  |
 | mergefonts | `-cid` | --cid-keyed with --cid-info (single input); merge --cid-info for several |  |
 
 **Sources to a designspace.** `convert IN --to designspace -o OUT.designspace` (or `--emit-designspace OUT.designspace`)
@@ -1198,7 +1198,7 @@ family name, and `--normalize` writes the document from the model alone with gen
 refuses an input whose reading left something out. `--indent-json` writes a `.glyphcraft` output as plain indented JSON.
 `--t1-leniv`, `--cid-info` and `--allow-virtual-gids` apply to compiled-font conversion (`--t1-leniv` to a Type 1 input,
 `--cid-info` to a name-keyed CFF result; `--allow-virtual-gids` changes nothing, since references past the glyph count
-are always named `glyphNNNNN`). `compile --cid-keyed[=R-O-S]` converts each written CFF font the same way afterwards.
+are always named `glyphNNNNN`). `compile --cid-keyed[=R-O-S]` builds each static CFF font CID-keyed the same way while it writes it.
 
 ### `subset`
 
