@@ -550,6 +550,7 @@ pub fn with_instance_feature_axes<'a>(options: &'a Options, font: &Font, target:
 pub(crate) fn instance_source(font: &Font, index: usize, warnings: &mut Vec<String>) -> Result<Font, CompileError> {
     let options = glyphcraft_interp::instance::options_for(font, index)?;
     let staged = tt_hints::with_tt_values(font);
+    warnings.extend(tt_hints::tt_count_note(font, index, &options));
     let (mut out, notes) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, &options)?;
     warnings.extend(notes);
     color::variable::interpolate_color_layers(font, index, &options, &mut out, warnings)?;
