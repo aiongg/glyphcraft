@@ -18,7 +18,9 @@ use glyphcraft_compile::points::point_indexes;
 use glyphcraft_hinting::control::{self, ControlInstructions};
 use glyphcraft_hinting::settings::main_master;
 use glyphcraft_hinting::tt::delta_column_key;
-use glyphcraft_hinting::{AutoGlyph, HintSettings, PointMap, TtAutohintOptions, TtInstruction, autohint_glyph, set_tt_instructions};
+use glyphcraft_hinting::{
+    AutoGlyph, GlyphStyle, HintSettings, PointMap, TtAutohintOptions, TtInstruction, autohint_glyph, prepare_settings, set_tt_instructions,
+};
 use glyphcraft_model::{Font, Target};
 use serde_json::{Value, json};
 
@@ -130,6 +132,10 @@ fn hint_layers(p: &Params, font: &Font, glyphs: &[String], master: &str, setting
         Some(text) => control::parse(text).map_err(|e| p.bad(format!("the TTFAutohint control instructions cannot be read: {e}")))?,
         None => ControlInstructions::default(),
     };
+    // The zones of each script, as an autohinted export measures them.
+    let mut prepared = settings.clone();
+    let measured = prepare_settings(font, &mut prepared, &options);
+    let settings = &prepared;
     let column = font.master(master).ok().map(|m| delta_column_key(&m.location));
     let per_glyph = control.by_glyph();
     let no_control = ControlInstructions::default();
@@ -147,7 +153,11 @@ fn hint_layers(p: &Params, font: &Font, glyphs: &[String], master: &str, setting
             out.skipped.push(json!({"glyph": name, "reason": "the glyph has no layer for this master"}));
             continue;
         };
-        let zones = settings.tt_zones_for(font, name);
+        let GlyphStyle::Group(group) = measured.styles.of(font, name, &options) else {
+            out.skipped.push(json!({"glyph": name, "reason": "the glyph is left as drawn by the Fallback Scaling option"}));
+            continue;
+        };
+        let zones = measured.styles.zones_of(group, &settings.tt_zones_for(font, name));
         let stems = settings.tt_stems_for(font, name);
         // Exported point numbers, needed only when control instructions name the glyph.
         let control = per_glyph.get(name.as_str()).unwrap_or(&no_control);

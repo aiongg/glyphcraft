@@ -1122,7 +1122,11 @@ pub fn autohint_tt(
     let g = font.glyph(glyph).ok_or_else(|| HintingError::MissingGlyph(glyph.to_string()))?;
     let layer =
         g.layer(&settings.main_master).ok_or_else(|| HintingError::MissingLayer { glyph: glyph.to_string(), layer: settings.main_master.clone() })?;
-    let zones = settings.tt_zones_for(font, glyph);
+    let mut prepared = settings.clone();
+    let measured = prepare_settings(font, &mut prepared, options);
+    let settings = &prepared;
+    let crate::GlyphStyle::Group(group) = measured.styles.of(font, glyph, options) else { return Ok(Vec::new()) };
+    let zones = measured.styles.zones_of(group, &settings.tt_zones_for(font, glyph));
     let stems = settings.tt_stems_for(font, glyph);
     let column = font.master(&settings.main_master).ok().map(|m| delta_column_key(&m.location));
     let input = AutoGlyph {
