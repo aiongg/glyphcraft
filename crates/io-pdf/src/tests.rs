@@ -323,6 +323,12 @@ fn pdf_parsed_once_for_drawing_and_measuring_and_the_cache_is_bounded() {
     let drawn = render_pdf(&bytes, 1.0, 1 << 20).unwrap();
     assert_eq!(page_size(&bytes).unwrap(), (37.0, 41.0));
     assert_eq!((drawn.image.width, drawn.image.height), (37, 41), "drawn at the size measured");
+    // A file only measured is parsed for its paths and kept out of the drawing cache.
+    let measured =
+        save(document(&["0 0 0 rg 1 2 3 4 re f".as_bytes()], Dictionary::new(), dictionary! { "MediaBox" => ints(&[0, 0, 23, 29]) }, false));
+    assert_eq!(page_size(&measured).unwrap(), (23.0, 29.0));
+    assert_eq!(page_size(&measured).unwrap(), (23.0, 29.0));
+    assert!(!cache::lock(&cache::SHARED).holds(&measured));
 
     // A cache of its own counts the parses.
     let mine = Mutex::new(PageCache::new());
@@ -503,10 +509,20 @@ fn pdf_hostile_images_are_left_out_or_refused() {
     assert_eq!(pixel(&out, 50, 150)[3], 200, "the self-masked image is drawn once, with its own alpha");
     assert!(read_pdf(&bytes, TOP_200).is_ok());
 
-    // A Flate stream that expands past its allowance is refused, as a content stream is.
+    // A flat-colour image compresses far past the usual expansion; it may decode to its declared
+    // size, so it is drawn.
     let zeros = vec![0u8; 8 << 20];
-    let bomb = page_with_images(b"/Im1 Do", vec![("Im1", stream(image_dict(2048, 4096, "DeviceGray", 8), &zeros, true))]);
-    assert_eq!(render_pdf(&bomb, 1.0, 1 << 20).unwrap_err(), PdfError::StreamTooLarge);
+    let flat = page_with_images(b"q 100 0 0 100 0 0 cm /Im1 Do Q", vec![("Im1", stream(image_dict(2048, 4096, "DeviceGray", 8), &zeros, true))]);
+    let out = render_pdf(&flat, 1.0, 1 << 20).unwrap();
+    assert_eq!(out.dropped.elements.get("image"), None);
+    assert_eq!(pixel(&out, 50, 150), [0, 0, 0, 255]);
+    // A small image whose stream expands past both its declared size and the usual expansion is
+    // left out; the rest of the page still draws, and the page still measures.
+    let bomb = page_with_images(b"0 0 10 10 re f /Im1 Do", vec![("Im1", stream(image_dict(16, 16, "DeviceGray", 8), &zeros, true))]);
+    let out = render_pdf(&bomb, 1.0, 1 << 20).unwrap();
+    assert_eq!(out.dropped.elements.get("image"), Some(&1));
+    assert_eq!(pixel(&out, 5, 195)[3], 255, "the square is drawn");
+    assert_eq!(page_size(&bomb).unwrap(), (200.0, 200.0));
     // Without pictures wanted the same file reads as outlines.
     assert!(read_pdf(&bomb, TOP_200).is_ok());
 

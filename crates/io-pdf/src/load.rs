@@ -29,6 +29,22 @@ impl Budget {
         self.left = self.left.saturating_sub(data.len());
         Ok(data)
     }
+
+    /// An image's `stream` decoded, allowed at least `declared` bytes (the size its dictionary
+    /// gives it, which a flat colour can compress far beyond the usual expansion). `Ok(None)` when
+    /// it expands past its own allowance, so the image is left out and the page still draws; an
+    /// error only when the file's total runs out.
+    pub(crate) fn decode_image(&mut self, stream: &Stream, declared: usize) -> Result<Option<Vec<u8>>, PdfError> {
+        let own = allowance(stream.content.len(), usize::MAX).max(declared);
+        match decode_bounded(stream, own.min(self.left)) {
+            Ok(data) => {
+                self.left = self.left.saturating_sub(data.len());
+                Ok(Some(data))
+            }
+            Err(PdfError::StreamTooLarge) if own < self.left => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
 }
 
 fn allowance(stored: usize, left: usize) -> usize {
