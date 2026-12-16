@@ -620,6 +620,24 @@ guesses = [
   "Badges that would sit on one spot are stacked when their anchors round to the same font unit and share a direction.",
 ]
 
+[[command]]
+id = "hint.describeSelection"
+label = "Describe Selected Hints"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, kind: ps|tt, indices?: [number], direction?: vertical|horizontal, ppem?: number, intent?: grayscale|cleartype|directwrite} → ps: {glyph, layer, kind, index, hintKind, origin, size, count, warnings}; tt: {glyph, layer, kind, vertical, snaps, stems, rounded, deltas, zone, stem, rounding, zones, stemNames, stemChoices, deltaTable?}"
+area = "hinting-ps"
+milestone = "H"
+summary = "Query returning the values the Info box shows for the selected PostScript hints or TrueType instructions: for a hint its type, origin, size, warnings and how many are selected; for instructions their positions by kind, the zone, stem and rounding they share (null where they differ), the zone and stem names the pop-ups offer, the Set Stem Reference choices and, with Delta instructions selected, the Delta table. Our own command: a front end shows the Info box from it."
+ref = "PostScript Hinting › Stem Hints; Ghost Hints; TrueType Hinting › Pixel Size; Hint Direction; Instructions; Deltas"
+status = "inferred"
+own = true
+notes = "Rows infoBox.psHint, infoBox.ttInstructor and dialog.ttDeltas describe the values. ps: the first selected hint in list order, with the count. tt: positions are those of hint.tt.listInstructions; the zone pop-up names are given for Snap instructions that share the vertical direction, the stem names for Stem instructions that share a direction (a vertical Stem takes the horizontal TT stems); stemChoices lists Auto, No Stem and those names with the shared current one checked, and is empty unless every selected instruction is a Stem. The Delta table has a column per static instance (per master when there is none), instances or masters at one location sharing a column and a stored column that matches neither listed with its key; rows are the pixel sizes 8 to 80 and only cells that are not empty are listed, `mixed` where the selected Deltas differ. The same stem-choice helper (glyphcraft_hinting::choices) serves the canvas menu."
+guesses = [
+  "The Delta table's rows run from 8 to 80 pixels, the range of the hinting waterfall.",
+]
+
 [[behavior]]
 id = "hinting.ps.manual.display"
 area = "hinting-ps"

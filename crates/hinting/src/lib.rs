@@ -12,6 +12,7 @@
 //! | [`noderef`] | M10.2 | [`NodeRef`], [`Edge`], [`TtPoint`] and their resolution on a layer |
 //! | [`ps`] | M10.2 | [`PsHint`]: [`ps_hints`] / [`set_ps_hints`] over a layer's stored hints |
 //! | [`tt`] | M10.2 | [`TtInstruction`]: [`tt_instructions`] / [`set_tt_instructions`] |
+//! | [`choices`] | H4.q.5 | the zone and stem choices the Instructor's pop-ups offer, [`choices::stem_choices`] |
 //! | [`settings`] | M10.2 | [`HintSettings`] of a master or instance, parameter names, defaults |
 //! | [`validate`] | M10.2 | [`validate_font_hints`]: the zone and stem rules |
 //! | [`remap`] | M10.3 | [`remap_after_edit`]: node references kept right after edits |
@@ -38,6 +39,7 @@
 //! Limits are named in [`error`]; every function returns [`HintingError`] instead of panicking.
 #![forbid(unsafe_code)]
 
+pub mod choices;
 pub mod control;
 pub mod error;
 pub mod imported;
