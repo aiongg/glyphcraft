@@ -53,7 +53,8 @@ fn reconstructed_feature_code_compiles_back_to_the_same_layout() {
     features.features.push(ss01);
     features.features.push(entry("salt", "lookup ALTS;"));
     features.features.push(entry("calt", "sub a' lookup SWASH b;"));
-    features.features.push(entry("mark", "pos base [a b] <anchor 250 500> mark @TOP;"));
+    // A lookup flag the mark writer never uses keeps the attachment feature code.
+    features.features.push(entry("mark", "lookupflag IgnoreLigatures;\npos base [a b] <anchor 250 500> mark @TOP;"));
     let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
 
     let (d, again) = round_trip(&bytes);
