@@ -13,6 +13,7 @@ mod filters;
 mod hints;
 pub mod predicate;
 mod replace;
+mod rule_edit;
 mod rules;
 mod search;
 mod sidebar;
@@ -34,6 +35,7 @@ pub use filters::{
 };
 pub use predicate::{Attr, Expr, LayerAttr, Literal, Op, Pattern, Test, parse_predicate};
 pub use replace::Replacement;
+pub use rule_edit::{RuleEdit, apply_rule_edit};
 pub use rules::{GroupKind, Property, Rule, RuleNode, RuleOp, RuleTree, RuleValue};
 pub use search::{Matcher, Search, SearchField};
 pub use sidebar::{
