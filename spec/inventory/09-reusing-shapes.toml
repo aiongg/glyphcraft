@@ -1122,7 +1122,7 @@ ref = "Reusing Shapes › Smart Components › Smart Glyph Properties Settings"
 status = "handbook"
 notes = "Documented, not yet observed."
 guesses = [
-  "A rename carries the layers' poles and the values stored on every component of the glyph to the new name, and anchors named after the property keep their names; renaming a property in the reference app's settings window and saving settles it.",
+  "A rename carries the layers' poles, the values stored on every component of the glyph and the anchors named after the property (its handle anchors) to the new name; renaming a property in the reference app's settings window and saving settles it.",
 ]
 
 [[command]]
@@ -1134,12 +1134,12 @@ kind = "engine"
 params = "{glyph: name, property: name}"
 area = "components"
 milestone = "M6"
-summary = "Deletes a property from a smart glyph together with its pole assignments. The handbook only shows adding; removal, and what happens to values stored on existing components, is our assumption."
+summary = "Deletes a property from a smart glyph together with its pole assignments, its handle anchor on every layer and the values stored for it on every component of the glyph, in one undo step. The handbook only shows adding; removal, and what happens to values stored on existing components, is our assumption."
 ref = "Reusing Shapes › Smart Components › Smart Glyph Properties Settings"
 status = "inferred"
 notes = "The handbook shows only the plus button of the Properties tab."
 guesses = [
-  "Removing a property drops its pole on every layer and leaves values stored on components in place and ignored; a minus button in the Properties tab of the reference app settles it.",
+  "Removing a property drops its pole and its handle anchor on every layer and the values stored for it on every component in the font, so adding the name again starts from the range's default; a minus button in the Properties tab of the reference app settles it.",
 ]
 
 [[command]]
@@ -1342,6 +1342,7 @@ status = "handbook"
 notes = "Documented, not yet observed. M6.10: dragging a handle with the Select tool runs smartComponent.setValue in one interaction (`glyphcraft_tools::SmartHandle`). M6.32: the window resolves the handles of the selected smart components of the foreground, at most 64 components and 32 properties each, once per revision and selection, and draws each as a grey dot (`crates/ui/src/canvas/smart.rs`); a locked component has none. A handle exists when the anchor of the property's name moves between the property's two ends."
 guesses = [
   "Dragging a handle sets the value whose interpolated anchor position is nearest the pointer, found by projecting the pointer on the line between the anchor's positions at the property's two poles, with no clamp; dragging a handle in the reference app settles it.",
+  "Renaming a property renames its handle anchor on every layer, and is refused when a layer holding the handle anchor already has an anchor of the new name; removing a property deletes its handle anchor; renaming and removing a property in the reference app settles it.",
 ]
 
 # =====================================================================================
