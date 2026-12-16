@@ -493,3 +493,49 @@ fn describe_lists_why_export_is_blocked_and_the_selected_entries_fields() {
     assert_eq!(codes(&run(&mut s, "project.describe", json!({}))), ["unsaved"]);
     assert!(s.execute("project.describe", &json!({"select": ["Nope"]})).is_err());
 }
+
+/// `project.list` gives the open projects in the order they were opened, with the one opened last active; closing
+/// one keeps the active project where it can, else the next in line becomes active.
+#[test]
+fn project_list_follows_opening_and_closing() {
+    let dir = temp("list");
+    let font_path = saved_font(&dir);
+    let mut s = Session::new();
+    assert_eq!(run(&mut s, "project.list", json!({})), json!({"active": null, "projects": []}));
+
+    run(&mut s, "file.newProject", json!({}));
+    run(&mut s, "file.newProject", json!({"font": font_path.to_string_lossy()}));
+    run(&mut s, "file.newProject", json!({}));
+    let list = run(&mut s, "project.list", json!({}));
+    let projects = list["projects"].as_array().unwrap().clone();
+    let titles: Vec<&str> = projects.iter().map(|p| p["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["Untitled Project", "Untitled Project 2", "Untitled Project 3"]);
+    let ids: Vec<u64> = projects.iter().map(|p| p["id"].as_u64().unwrap()).collect();
+    assert!(ids.windows(2).all(|w| w[0] < w[1]), "ids in opening order: {ids:?}");
+    assert_eq!(list["active"].as_u64(), Some(ids[2]), "the project opened last is active");
+
+    let linked = &projects[1];
+    assert_eq!(names(linked), ["Regular", "Bold"]);
+    assert_eq!(linked["fontRead"], true);
+    assert!(linked["font"].as_str().unwrap().ends_with("Family.glyphcraft"), "{linked}");
+    assert_eq!(linked["path"], Value::Null, "never saved");
+    assert_eq!((&projects[0]["font"], &projects[0]["fontRead"]), (&Value::Null, &json!(false)));
+    assert!(projects[0]["instances"].as_array().unwrap().is_empty());
+
+    // Closing one before the active project leaves the active project active.
+    run(&mut s, "project.close", json!({"project": ids[1], "discard": true}));
+    let list = run(&mut s, "project.list", json!({}));
+    assert_eq!(list["active"].as_u64(), Some(ids[2]));
+    assert_eq!(list["projects"].as_array().unwrap().len(), 2);
+
+    // Closing the active project, the last in line, makes the one before it active.
+    run(&mut s, "project.close", json!({"project": ids[2], "discard": true}));
+    let list = run(&mut s, "project.list", json!({}));
+    assert_eq!(list["active"].as_u64(), Some(ids[0]));
+    let left: Vec<u64> = list["projects"].as_array().unwrap().iter().map(|p| p["id"].as_u64().unwrap()).collect();
+    assert_eq!(left, [ids[0]]);
+
+    run(&mut s, "project.close", json!({"discard": true}));
+    assert_eq!(run(&mut s, "project.list", json!({})), json!({"active": null, "projects": []}));
+    let _ = std::fs::remove_dir_all(&dir);
+}
