@@ -89,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Auto Kern",
             ["Font", "Kerning"],
             None,
-            "{pairs?: [[left, right]] (glyph names or \"@group\", logical order), glyphsLeft?: [names], glyphsRight?: [names] (every pair of a first glyph from glyphsLeft and a second from glyphsRight; give pairs, both lists, or both), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), separation?: target gap in units (default: the gap of n n for lowercase and H H for capitals and figures, averaged over the pair's two glyphs), minKern?: values smaller than this in size are dropped (default 0), onlyCloser?: bool, drop values that would loosen a pair (default false), touching?: bool, measure gaps at the outlines' closest approach instead of optically (default false), keepExisting?: bool, leave pairs that are stored already (default true), round?: units the values are rounded to (default 5), step?: units between profile samples (default 5), depth?: units each profile is clipped to inward from its extreme, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.2), skip?: [{left, right, master: id}] (pairs that stay as they are), apply?: bool, store the values (default true; false only proposes)} propose and store kerning for each pair from the optical gap between the two glyphs: target minus the distance between the left glyph's right profile and the right glyph's left profile, averaged over the rows so the closest rows count most, over the band from the baseline to the x-height (cap height when both are capitals or figures), overshoots included. A group side is measured on the member named like the group, else its first member. A value of 0, below minKern, or positive with onlyCloser stores nothing, and removes the stored pair when keepExisting is false. Masters that take their kerning from another are skipped → {pairs: [{left, right, master, value, gap, target, previous, result: \"set\" | \"kept\" | \"dropped\" | \"removed\" | \"skipped\"}], targets: {master id: {lowercase, capitals}}, skipped: [{left?, right?, master, reason}]}",
+            "{pairs?: [[left, right]] (glyph names or \"@group\", logical order), glyphsLeft?: [names], glyphsRight?: [names] (every pair of a first glyph from glyphsLeft and a second from glyphsRight; give pairs, both lists, or both), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), separation?: target gap in units (default: the gap of n n for lowercase and H H for capitals and figures, averaged over the pair's two glyphs), minKern?: values smaller than this in size are dropped (default 0), onlyCloser?: bool, drop values that would loosen a pair (default false), touching?: bool, measure gaps at the outlines' closest approach instead of optically (default false), keepExisting?: bool, leave pairs that are stored already (default true), round?: units the values are rounded to (default 5), step?: units between profile samples (default 5), depth?: units each profile is clipped to inward from its extreme, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.2), skip?: [{left, right, master: id}] (pairs that stay as they are), apply?: bool, store the values (default true; false only proposes)} propose and store kerning for each pair from the optical gap between the two glyphs: target minus the distance between the left glyph's right profile and the right glyph's left profile, averaged over the rows so the closest rows count most, over the band from the baseline to the x-height (cap height when both are capitals or figures), overshoots included. A group side is measured on the member named like the group, else its first member. A value of 0, below minKern, or positive with onlyCloser stores nothing, and removes the stored pair when keepExisting is false. Masters that take their kerning from another are skipped → {pairs: [{left, right, master, value, gap, target, previous, result: \"set\" | \"kept\" | \"dropped\" | \"removed\" | \"skipped\"}], targets: {master id: {lowercase, capitals}}, skipped: [{left?, right?, master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
             has_doc,
             auto_kern
         ),
@@ -98,7 +98,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Kern to Distance",
             ["Font", "Kerning"],
             None,
-            "{distance: units between the outlines at their closest, pairs?: [[left, right]] (glyph names or \"@group\", logical order), glyphsLeft?: [names], glyphsRight?: [names] (every pair of the two lists; default without pairs or lists: every pair stored in the master), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), skip?: [{left, right, master: id}] (pairs that stay as they are), apply?: bool (default true; false only proposes)} set each pair so the smallest horizontal distance between the two outlines, at any height both reach, equals the distance: the value is the distance minus that gap without kerning, rounded to a whole unit. A group side is measured on the member named like the group, else its first member. A value of 0 is stored only where another pair would otherwise apply. Masters that take their kerning from another are skipped → {pairs: [{left, right, master, value, gap, previous, changed: bool}], skipped: [{left?, right?, master, reason}]}",
+            "{distance: units between the outlines at their closest, pairs?: [[left, right]] (glyph names or \"@group\", logical order), glyphsLeft?: [names], glyphsRight?: [names] (every pair of the two lists; default without pairs or lists: every pair stored in the master), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), skip?: [{left, right, master: id}] (pairs that stay as they are), apply?: bool (default true; false only proposes)} set each pair so the smallest horizontal distance between the two outlines, at any height both reach, equals the distance: the value is the distance minus that gap without kerning, rounded to a whole unit. A group side is measured on the member named like the group, else its first member. A value of 0 is stored only where another pair would otherwise apply. Masters that take their kerning from another are skipped → {pairs: [{left, right, master, value, gap, previous, changed: bool}], skipped: [{left?, right?, master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
             has_doc,
             kern_to_distance
         ),
@@ -117,7 +117,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Pairs…",
             ["Font", "Kerning"],
             None,
-            "{smallerThan?: units, exceptionsWithin?: units (give one or both), glyphs?: [names] (only pairs naming one of them, or a group one of them belongs to on the side facing the pair), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr), apply?: bool (default true; false only lists)} delete stored pairs whose value is smaller in size than smallerThan, and exceptions whose value differs from their class value by at most exceptionsWithin. An exception names a glyph that has a group on the side facing the pair; its class value is what applies once it is gone (0 when nothing does). Every pair is judged on the kerning as it was before the call. Masters that take their kerning from another are skipped → {removed: [{master, left, right, value, rule: \"smallerThan\" | \"exceptionsWithin\", classValue?}], skipped: [{master, reason}]}",
+            "{smallerThan?: units, exceptionsWithin?: units (give one or both), glyphs?: [names] (only pairs naming one of them, or a group one of them belongs to on the side facing the pair), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr), apply?: bool (default true; false only lists)} delete stored pairs whose value is smaller in size than smallerThan, and exceptions whose value differs from their class value by at most exceptionsWithin. An exception names a glyph that has a group on the side facing the pair; its class value is what applies once it is gone (0 when nothing does). Every pair is judged on the kerning as it was before the call. Masters that take their kerning from another are skipped → {removed: [{master, left, right, value, rule: \"smallerThan\" | \"exceptionsWithin\", classValue?}], skipped: [{master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
             has_doc,
             remove_pairs_by_rule
         ),
@@ -578,6 +578,17 @@ fn needs_of(font: &Font, data: &GlyphData, jobs: &[Job]) -> (Vec<(String, usize)
 }
 
 /// `skip: [{left, right, master}]`: the pairs a call leaves as they are, by master, at most [`MAX_PAIRS`].
+/// A preview (`apply: false`) also lists its changes as `rows` (`kerning_batch_plan::preview_rows`).
+fn with_preview_rows(command: &str, apply: bool, reply: &mut Value) {
+    if apply {
+        return;
+    }
+    let rows = super::kerning_batch_plan::preview_rows(command, reply);
+    if let Some(o) = reply.as_object_mut() {
+        o.insert("rows".into(), Value::Array(rows));
+    }
+}
+
 fn skips(p: &Params) -> Result<HashSet<(String, Side, Side)>> {
     let Some(list) = p.opt_array("skip")? else { return Ok(HashSet::new()) };
     if list.len() > MAX_PAIRS {
@@ -698,7 +709,9 @@ pub(super) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
             Ok(())
         })?;
     }
-    Ok(json!({"pairs": out, "targets": targets, "skipped": skipped}))
+    let mut reply = json!({"pairs": out, "targets": targets, "skipped": skipped});
+    with_preview_rows("kerning.autoKern", apply, &mut reply);
+    Ok(reply)
 }
 
 // ── Kern to Distance ───────────────────────────────────────────────────────────────────────────
@@ -790,7 +803,9 @@ fn kern_to_distance(s: &mut Session, v: &Value) -> Result<Value> {
             Ok(())
         })?;
     }
-    Ok(json!({"pairs": out, "skipped": skipped}))
+    let mut reply = json!({"pairs": out, "skipped": skipped});
+    with_preview_rows("kerning.kernToDistance", apply, &mut reply);
+    Ok(reply)
 }
 
 // ── Build Kerning Groups ───────────────────────────────────────────────────────────────────────
@@ -1112,7 +1127,9 @@ fn remove_pairs_by_rule(s: &mut Session, v: &Value) -> Result<Value> {
             Ok(())
         })?;
     }
-    Ok(json!({"removed": removed, "skipped": skipped}))
+    let mut reply = json!({"removed": removed, "skipped": skipped});
+    with_preview_rows("kerning.removePairsByRule", apply, &mut reply);
+    Ok(reply)
 }
 
 /// A vertical kerning pair to store: top glyph, bottom glyph, value.
