@@ -117,6 +117,32 @@ pub(crate) fn first_page(data: &[u8]) -> Parsed {
     PageCache::get(&SHARED, data, crate::load::first_page_drawing)
 }
 
+/// First-page sizes measured from a parse of the paths alone, for files whose full drawing is not
+/// kept: measuring never decodes images. At most [`MAX_PDF_CACHE_ENTRIES`], oldest dropped first.
+static SIZES: Mutex<Vec<(Key, Result<(f64, f64), PdfError>)>> = Mutex::new(Vec::new());
+
+/// The first page of `data` measured by `measure`: from the kept drawing when there is one, else
+/// from the paths alone ([`crate::load::first_page_outlines`]), remembered for the next call.
+pub(crate) fn first_page_size(data: &[u8], measure: fn(&PageDrawing) -> Result<(f64, f64), PdfError>) -> Result<(f64, f64), PdfError> {
+    let key = Key::of(data);
+    if let Some(Ok(page)) = lock(&SHARED).lookup(key) {
+        return measure(&page);
+    }
+    let sizes = || SIZES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, size)) = sizes().iter().find(|(k, _)| *k == key) {
+        return size.clone();
+    }
+    let size = crate::load::first_page_outlines(data).and_then(|page| measure(&page));
+    let mut kept = sizes();
+    if !kept.iter().any(|(k, _)| *k == key) {
+        if kept.len() >= MAX_PDF_CACHE_ENTRIES {
+            kept.remove(0);
+        }
+        kept.push((key, size.clone()));
+    }
+    size
+}
+
 /// About how much memory a parsed drawing takes.
 fn drawing_bytes(d: &PageDrawing) -> usize {
     let names = d.dropped.elements.keys().chain(d.dropped.attributes.keys()).map(|k| k.len().saturating_add(48)).sum::<usize>();

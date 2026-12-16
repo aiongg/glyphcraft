@@ -187,14 +187,21 @@ fn stencil(data: &[u8], w: usize, h: usize, invert: bool, fill: [f64; 3]) -> Opt
     Some(out)
 }
 
-/// The stream's data with its filters undone; `None` for data that is damaged or uses a filter
-/// not read, an error when it expands past the file's limits.
-fn plain(budget: &mut Budget, stream: &Stream) -> Result<Option<Vec<u8>>, PdfError> {
-    match budget.decode(stream) {
-        Ok(data) => Ok(Some(data)),
+/// The stream's data with its filters undone, allowed at least `declared` bytes; `None` for data
+/// that is damaged, uses a filter not read or expands past its own allowance, an error when it
+/// expands past what the file may still decode.
+fn plain(budget: &mut Budget, stream: &Stream, declared: usize) -> Result<Option<Vec<u8>>, PdfError> {
+    match budget.decode_image(stream, declared) {
+        Ok(data) => Ok(data),
         Err(PdfError::Read(_)) => Ok(None),
         Err(e) => Err(e),
     }
+}
+
+/// The bytes an image of `w` by `h` samples of `n` components at `bpc` bits decodes to: rows
+/// padded to whole bytes, plus a predictor byte per row.
+fn declared_size(w: usize, h: usize, n: usize, bpc: usize) -> usize {
+    w.saturating_mul(n).saturating_mul(bpc).div_ceil(8).saturating_add(1).saturating_mul(h)
 }
 
 fn numbers(doc: &Document, obj: &Object) -> Option<Vec<f64>> {
@@ -253,7 +260,7 @@ fn decode_inner(
             let before = filters.iter().take(filters.len() - 1).map(|f| Object::Name(f.clone())).collect();
             inner.dict.set(b"Filter".to_vec(), Object::Array(before));
             inner.dict.remove(b"DecodeParms");
-            let Some(bytes) = plain(budget, &inner)? else { return Ok(None) };
+            let Some(bytes) = plain(budget, &inner, 0)? else { return Ok(None) };
             bytes
         };
         match glyphcraft_imagery::decode_rgba(&jpeg, cap as u64) {
@@ -265,13 +272,18 @@ fn decode_inner(
         if !matches!(bpc, 1 | 2 | 4 | 8 | 16) {
             return Ok(None);
         }
-        let Some(data) = plain(budget, stream)? else { return Ok(None) };
-        let decode = d.get(b"Decode").ok().and_then(|o| numbers(doc, o));
-        let pixels = if mask {
-            stencil(&data, w, h, decode.as_ref().and_then(|v| v.first()) == Some(&1.0), fill)
+        let space = if mask {
+            None
         } else {
             let Some(space) = d.get(b"ColorSpace").ok().and_then(|o| space_of(doc, o, resources, 0)) else { return Ok(None) };
-            samples(&data, w, h, bpc, &space, decode.as_deref())
+            Some(space)
+        };
+        let n = space.as_ref().map_or(1, Space::components);
+        let Some(data) = plain(budget, stream, declared_size(w, h, n, bpc))? else { return Ok(None) };
+        let decode = d.get(b"Decode").ok().and_then(|o| numbers(doc, o));
+        let pixels = match &space {
+            None => stencil(&data, w, h, decode.as_ref().and_then(|v| v.first()) == Some(&1.0), fill),
+            Some(space) => samples(&data, w, h, bpc, space, decode.as_deref()),
         };
         match pixels {
             Some(p) => (w, h, p),

@@ -25,7 +25,8 @@
 //!
 //! PDF input is untrusted. Before the parser sees the file, its size and its number of streams
 //! are checked; every stream is decoded with a bound of [`MAX_PDF_EXPANSION`] times its stored
-//! size and the [`MAX_PDF_DECOMPRESSED`] bytes the whole file may decode to; nesting, operators,
+//! size (an image's at least its declared size; an image past its bound is left undrawn) and the
+//! [`MAX_PDF_DECOMPRESSED`] bytes the whole file may decode to; nesting, operators,
 //! operands, segments, paths and pixels each have a limit below. The functions work on file
 //! contents; reading files is the caller's job, so they also run in the browser.
 //!
@@ -289,7 +290,10 @@ fn raster_of(page: &content::PageDrawing, pixels_per_point: f64, max_pixels: u64
 /// bounds of its drawing. A PDF placed as an image maps one point to one unit of its own space,
 /// so this is the size such an image has where other formats have a pixel size.
 pub fn page_size(data: &[u8]) -> Result<(f64, f64), PdfError> {
-    let page = cache::first_page(data)?;
+    cache::first_page_size(data, frame_size)
+}
+
+fn frame_size(page: &content::PageDrawing) -> Result<(f64, f64), PdfError> {
     let [x0, y0, x1, y1] = page.frame.or_else(|| outline::bounds(&page.painted)).ok_or(PdfError::NoPage)?;
     let (w, h) = (x1 - x0, y1 - y0);
     if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 { Ok((w, h)) } else { Err(PdfError::NoPage) }
