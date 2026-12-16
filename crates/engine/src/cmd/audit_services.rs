@@ -297,7 +297,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Family",
             [],
             None,
-            "{fonts?: [paths], directory?: path, singleTests?: [1-34], familyTests?: [1-21], tolerance?: number = 0, noHints?: bool, reports?: [\"menuNames\" | \"metrics\" | \"panose\" | \"featureLanguages\"]} the family audit of compiled fonts: the single-face and family checks behind the reference tool's numbered tests (all of them, or the numbers given; a number whose checks are not built is listed in `warnings`), on fonts grouped by name ID 1 and by name ID 16. `tolerance` sets the `tolerance` threshold of the checks that have one; `noHints` leaves out the stem-hint checks; `reports` adds the named audit.report.* tables of the same fonts → the result document of audit.run, with `reports: {name: table}` when asked",
+            "{fonts?: [paths], directory?: path, singleTests?: [1-34], familyTests?: [1-21], tolerance?: number = 0, noHints?: bool, expectUrl?: text, expectVendor?: text, reports?: [\"menuNames\" | \"metrics\" | \"panose\" | \"featureLanguages\"]} the family audit of compiled fonts: the single-face and family checks behind the reference tool's numbered tests (all of them, or the numbers given; a number whose checks are not built is listed in `warnings`), on fonts grouped by name ID 1 and by name ID 16. `tolerance` sets the `tolerance` threshold of the checks that have one; `noHints` leaves out the stem-hint checks; `expectUrl` and `expectVendor` are the foundry URL and vendor ID that test 6 compares with name ID 11 and OS/2.achVendID (the reference's CF_DEFAULT_URL and CF_DEFAULT_FOUNDRY_CODE); `reports` adds the named audit.report.* tables of the same fonts → the result document of audit.run, with `reports: {name: table}` when asked",
             always,
             compare_family
         )
@@ -708,7 +708,13 @@ fn compare_family(s: &mut Session, v: &Value) -> Result<Value> {
             list
         }
     };
-    let q = json!({"target": target, "profile": "strict", "checks": wanted, "config": config, "maxResults": ALL_FINDINGS});
+    let mut values = Map::new();
+    for (key, name) in [("expectUrl", "defaultUrl"), ("expectVendor", "vendorId")] {
+        if let Some(v) = p.opt_str(key)? {
+            values.insert(name.into(), json!(v));
+        }
+    }
+    let q = json!({"target": target, "profile": "strict", "checks": wanted, "config": config, "values": values, "maxResults": ALL_FINDINGS});
     let mut report = s.execute("audit.run", &q)?;
     // The reference's -rm, -rn, -rp and -rf print their tables beside the test results.
     let mut tables = Map::new();
