@@ -443,6 +443,10 @@ mod tests {
                 "edit_pointer",
                 "edit_key",
                 "edit_selection",
+                "interaction_begin",
+                "interaction_preview",
+                "interaction_commit",
+                "interaction_cancel",
                 "render"
             ]
         );

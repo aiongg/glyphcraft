@@ -98,6 +98,11 @@ impl Policy {
         self.read_only || !self.allow.is_empty() || !self.deny.is_empty()
     }
 
+    /// Whether only queries that write nothing are admitted.
+    pub(crate) fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
     /// Whether the checks need the command catalogue (queries, file declarations).
     pub(crate) fn needs_catalogue(&self) -> bool {
         self.read_only
