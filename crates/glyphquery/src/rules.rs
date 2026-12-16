@@ -206,6 +206,82 @@ impl Property {
         Property::ALL.iter().copied().find(|p| p.as_str() == text)
     }
 
+    /// The name the rule editor shows for this property.
+    pub fn label(self) -> &'static str {
+        match self {
+            Property::GlyphName => "Glyph Name",
+            Property::CountOfPaths => "Count of Paths",
+            Property::CountOfComponents => "Count of Components",
+            Property::Tags => "Tags",
+            Property::Script => "Script",
+            Property::Category => "Category & Subcategory",
+            Property::Case => "Case",
+            Property::ExportGlyph => "Export Glyph",
+            Property::HasUnicode => "Has Unicode",
+            Property::HasComponents => "Has Components",
+            Property::HasHints => "Has Hints",
+            Property::HasPostScriptHints => "Has PostScript Hints",
+            Property::HasTrueTypeHints => "Has TrueType Hints",
+            Property::HasCorners => "Has Corners",
+            Property::HasAnchors => "Has Anchors",
+            Property::ContainsComponent => "Contains Component",
+            Property::HasCustomGlyphInfo => "Has Custom Glyph Info",
+            Property::HasAnnotations => "Has Annotations",
+            Property::IsAutoAligned => "Is Auto-Aligned",
+            Property::HasMetricsKeys => "Has Metrics Keys",
+            Property::MetricsKeysOutOfSync => "Metrics Keys Out of Sync",
+            Property::MetricsKeysInvalid => "Metrics Keys Invalid",
+            Property::HasBackgroundImage => "Has Background Image",
+            Property::HasKerningGroups => "Has Kerning Groups",
+            Property::MasterCompatible => "Master Compatible",
+            Property::HasSpecialLayers => "Has Special Layers",
+            Property::ColorLabel => "Color Label",
+            Property::LayerColorLabel => "Layer Color Label",
+            Property::Custom => "Custom",
+        }
+    }
+
+    /// What the rule's value is, which decides the control that edits it: `text`, `category`, `case`, `number`,
+    /// `bool`, `color` (a label number), `glyph` (a glyph name) or `custom` (a glyph predicate).
+    pub fn value_kind(self) -> &'static str {
+        match self.kind() {
+            Kind::Text => "text",
+            Kind::Category => "category",
+            Kind::Case => "case",
+            Kind::Number => "number",
+            Kind::Bool => "bool",
+            Kind::Color => "color",
+            Kind::Glyph => "glyph",
+            Kind::Custom => "custom",
+        }
+    }
+
+    /// The comparisons the property takes, the default first.
+    pub fn ops(self) -> &'static [RuleOp] {
+        self.kind().ops()
+    }
+
+    /// The value a rule takes when its property is set to this one.
+    pub fn default_value(self) -> Value {
+        match self.kind() {
+            Kind::Category => json!("Letter"),
+            Kind::Text | Kind::Glyph | Kind::Custom => json!(""),
+            Kind::Number | Kind::Color => json!(0),
+            Kind::Bool => json!(true),
+            Kind::Case => json!("upper"),
+        }
+    }
+
+    /// True when a change from `self` to `other` keeps the rule's value meaningful: same control, and not a switch
+    /// to or from Category (whose value is a category path).
+    pub(crate) fn keeps_value_for(self, other: Property) -> bool {
+        let group = |k: Kind| match k {
+            Kind::Text | Kind::Glyph | Kind::Custom => Kind::Text,
+            k => k,
+        };
+        group(self.kind()) == group(other.kind()) && (self == Property::Category) == (other == Property::Category)
+    }
+
     fn kind(self) -> Kind {
         match self {
             Property::GlyphName | Property::Tags | Property::Script => Kind::Text,
@@ -292,6 +368,25 @@ impl RuleOp {
 
     pub fn parse(text: &str) -> Option<RuleOp> {
         RuleOp::ALL.iter().copied().find(|o| o.as_str() == text)
+    }
+
+    /// The words the rule editor shows for this comparison.
+    pub fn label(self) -> &'static str {
+        match self {
+            RuleOp::Is => "is",
+            RuleOp::IsNot => "is not",
+            RuleOp::Contains => "contains",
+            RuleOp::DoesNotContain => "does not contain",
+            RuleOp::BeginsWith => "begins with",
+            RuleOp::EndsWith => "ends with",
+            RuleOp::Matches => "matches",
+            RuleOp::Eq => "=",
+            RuleOp::Ne => "≠",
+            RuleOp::Lt => "<",
+            RuleOp::Le => "≤",
+            RuleOp::Gt => ">",
+            RuleOp::Ge => "≥",
+        }
     }
 }
 
