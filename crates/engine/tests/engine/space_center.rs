@@ -143,6 +143,36 @@ fn multi_line_text_wraps_at_the_width_after_a_space() {
 }
 
 #[test]
+fn right_to_left_rows_are_cut_from_the_reading_start() {
+    let mut s = session();
+    let unwrapped = layout(&mut s, json!({"text": "no no", "direction": "rtl"}));
+    let advance = |i: usize| unwrapped["glyphs"][i]["advance"].as_f64().unwrap();
+    let width = advance(0) + advance(1) + 1.0;
+    let r = layout(&mut s, json!({"text": "no no", "direction": "rtl", "width": width}));
+    let rows = r["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{r}");
+    assert_eq!((rows[0]["columns"].clone(), rows[1]["columns"].clone()), (json!([0, 3]), json!([3, 5])), "the first row holds the first word read");
+    assert_eq!(rows[0]["length"].as_f64().unwrap(), advance(0) + advance(1) + advance(2), "the space hangs at the row's end");
+    let lines: Vec<_> = r["glyphs"].as_array().unwrap().iter().map(|g| g["line"].clone()).collect();
+    assert_eq!(lines, [0, 0, 0, 1, 1].map(|l| json!(l)));
+}
+
+#[test]
+fn rows_break_after_the_space_glyph_and_not_after_a_no_break_space() {
+    let mut s = session();
+    s.execute("glyph.newGlyph", &json!({"name": "nbspace"})).unwrap();
+    s.execute("glyph.setUnicodes", &json!({"glyphs": ["nbspace"], "unicodes": ["00A0"]})).unwrap();
+    let text = "n no\u{a0}no";
+    let unwrapped = layout(&mut s, json!({"text": text}));
+    assert_eq!(names(&unwrapped), ["n", "space", "n", "o", "nbspace", "n", "o"]);
+    let advance = |i: usize| unwrapped["glyphs"][i]["advance"].as_f64().unwrap();
+    // Room for everything up to the no-break space: the row ends after the space instead.
+    let width = (0..5).map(advance).sum::<f64>() + 1.0;
+    let r = layout(&mut s, json!({"text": text, "width": width}));
+    assert_eq!(r["rows"][0]["columns"], json!([0, 2]), "{r}");
+}
+
+#[test]
 fn overlays_are_listed_for_each_glyph_that_has_the_layer() {
     let mut s = session();
     s.edit("alt layer", |font| {

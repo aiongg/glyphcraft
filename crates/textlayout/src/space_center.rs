@@ -15,6 +15,7 @@
 //! one column per glyph of the text (control glyphs have none).
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use crate::{Charmap, Item, MAX_ITEMS};
 use glyphcraft_geom::expr::Expr;
@@ -42,6 +43,72 @@ pub const WATERFALL_SIZES: [f64; 10] = [9.0, 10.0, 12.0, 14.0, 18.0, 24.0, 36.0,
 /// The sizes of a waterfall ending at `size`, in points, smallest first.
 pub fn waterfall_sizes(size: f64) -> Vec<f64> {
     WATERFALL_SIZES.iter().copied().filter(|s| *s < size).chain(std::iter::once(size)).collect()
+}
+
+/// A glyph of a laid-out line as [`wrap_rows`] reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WrapGlyph {
+    /// Where its advance starts, in font units from the line's visual left edge.
+    pub offset: f64,
+    pub advance: f64,
+    /// A row may end after it: the glyph `space`, or a space typed as itself.
+    pub breaks_after: bool,
+}
+
+/// Whether a row may end after `item`, placed as the glyph `glyph`.
+pub fn breaks_after(item: Option<&Item>, glyph: Option<&str>) -> bool {
+    matches!(item, Some(Item::Glyph { typed: Some(' '), .. })) || glyph == Some("space")
+}
+
+/// Splits a line, its glyphs in visual order, into rows no longer than `limit` font units: after the last glyph
+/// that allows a break, else before the glyph that overflows. Glyphs that allow a break hang past the limit at the
+/// end of a row rather than start the next one. A row holds at least one glyph; a line without glyphs is one empty
+/// row. Right-to-left text reads from the right end, so its rows are cut from the end of the visual order. Each
+/// row is a range of `glyphs`; the rows come in reading order.
+pub fn wrap_rows(glyphs: &[WrapGlyph], limit: f64, rtl: bool) -> Vec<Range<usize>> {
+    if glyphs.is_empty() {
+        return vec![0..0];
+    }
+    let span = |from: usize, to: usize| -> f64 {
+        match (glyphs.get(from), to.checked_sub(1).and_then(|l| glyphs.get(l))) {
+            (Some(a), Some(b)) => b.offset + b.advance - a.offset,
+            _ => 0.0,
+        }
+    };
+    let breaks = |i: usize| glyphs.get(i).is_some_and(|g| g.breaks_after);
+    let mut rows = Vec::new();
+    if rtl {
+        let mut end = glyphs.len();
+        while end > 0 {
+            let mut start = end - 1;
+            while start > 0 && (span(start - 1, end) <= limit || breaks(start - 1)) {
+                start -= 1;
+            }
+            if start > 0
+                && let Some(cut) = (start..end).find(|&i| breaks(i))
+            {
+                start = cut;
+            }
+            rows.push(start..end);
+            end = start;
+        }
+    } else {
+        let mut start = 0;
+        while start < glyphs.len() {
+            let mut end = start + 1;
+            while end < glyphs.len() && (span(start, end + 1) <= limit || breaks(end)) {
+                end += 1;
+            }
+            if end < glyphs.len()
+                && let Some(cut) = (start..end).rev().find(|&i| breaks(i))
+            {
+                end = cut + 1;
+            }
+            rows.push(start..end);
+            start = end;
+        }
+    }
+    rows
 }
 
 /// One row of the matrix.

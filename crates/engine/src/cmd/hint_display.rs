@@ -12,11 +12,13 @@
 //! - `kind: "tt"`: the on-curve nodes with their exported point numbers, and each instruction with
 //!   its target and reference points, the badge's anchor, the side it moves out to and its slot in a
 //!   stack of badges on one spot. With `ppem`, the pixel cells of the grid-fitted glyph, rendered as
-//!   `hint.tt.renderPreview` renders them.
+//!   `hint.tt.renderPreview` renders them, the grid-fitted outline of an instructed glyph and the
+//!   unhinted outline of an instance that is not at the layer's master, both in font units.
 
 use glyphcraft_compile::{Flavour, Options};
+use glyphcraft_geom::{BezPath, PathEl};
 use glyphcraft_hinting::{Direction, NodeRef, PointMap, TtInstruction, TtKind, TtPoint};
-use glyphcraft_model::{Layer, NodeKind, Path, Shape, Target};
+use glyphcraft_model::{Font, Layer, NodeKind, Path, Shape, Target};
 use glyphcraft_render::hinted::{HintedRenderer, MAX_PPEM, MIN_PPEM};
 use serde_json::{Map, Value, json};
 
@@ -40,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Display Hints",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), kind: \"ps\" | \"tt\", ppem?: number (tt: a whole pixel size 1 to 400; adds the pixel cells), intent?: 'grayscale'|'cleartype'|'directwrite' (tt, with ppem; default 'grayscale'), instance?: name (tt, with ppem: a static instance or master id to render; default: the layer's master)} what Edit View draws for the layer's hints, in font units. ps → {glyph, layer, kind, left, bottom, hintSource, sourceLayer, hints: [{index, direction, kind, origin, size, span: [lo, hi], nodes: {origin, target}, points: [[shape, node]], markers: [{end: \"origin\" | \"target\", at: [x, y], linked}], badge: {at: [x, y], side: \"left\" | \"below\", label, arrow?: \"up\" | \"down\"}, selection: {hints: [index]}, warnings}], warnings}. tt → {glyph, layer, kind, composite, pointCount, nodes: [{shape, node, path, at: [x, y], point}], instructions: [{index, type: \"snap\" | \"stem\" | \"tripleStem\" | \"shift\" | \"interpolate\" | \"delta\", direction, target: [x, y], targetNode?: [path, node], targetPoint, references: [[x, y]], badge: {at: [x, y], side: \"left\" | \"below\", slot}, selection: {instructions: [index]}}], pixels?: {ppem, intent, instance, instructed, hinted, message?, unit, width, height, left, top, bounds: [x0, y0, x1, y1], coverage?: [[0-255]], png}, warnings}",
+            "{glyph: name, layer?: id (default: the main master's layer), kind: \"ps\" | \"tt\", ppem?: number (tt: a whole pixel size 1 to 400; adds the pixel cells), intent?: 'grayscale'|'cleartype'|'directwrite' (tt, with ppem; default 'grayscale'), instance?: name (tt, with ppem: a static instance or master id to render; default: the layer's master)} what Edit View draws for the layer's hints, in font units. ps → {glyph, layer, kind, left, bottom, hintSource, sourceLayer, hints: [{index, direction, kind, origin, size, span: [lo, hi], nodes: {origin, target}, points: [[shape, node]], markers: [{end: \"origin\" | \"target\", at: [x, y], linked}], badge: {at: [x, y], side: \"left\" | \"below\", label, arrow?: \"up\" | \"down\"}, selection: {hints: [index]}, warnings}], warnings}. tt → {glyph, layer, kind, composite, pointCount, nodes: [{shape, node, path, at: [x, y], point}], instructions: [{index, type: \"snap\" | \"stem\" | \"tripleStem\" | \"shift\" | \"interpolate\" | \"delta\", direction, target: [x, y], targetNode?: [path, node], targetPoint, references: [[x, y]], badge: {at: [x, y], side: \"left\" | \"below\", slot}, selection: {instructions: [index]}}], pixels?: {ppem, intent, instance, instructed, hinted, message?, unit, width, height, left, top, bounds: [x0, y0, x1, y1], fitted?: [[[x, y, onCurve]]] (the grid-fitted outline of an instructed glyph), instanceOutline?: [[[x, y, onCurve]]] (the unhinted outline of an instance not at the layer's master), coverage?: [[0-255]], png}, warnings}",
             has_doc,
             display_items
         )
@@ -167,9 +169,16 @@ fn ps_item(h: &Value, layer: &Layer, left: f64, bottom: f64) -> Value {
     Value::Object(out)
 }
 
-/// A number as a badge writes it: whole numbers without a fraction.
+/// A number as a badge writes it, as a field shows it: at most two decimals, no trailing zeros, no
+/// negative zero.
 fn number(v: f64) -> String {
-    if v.fract() == 0.0 && v.abs() < 9.0e15 { format!("{}", v as i64) } else { format!("{v}") }
+    if !v.is_finite() {
+        return String::new();
+    }
+    let rounded = (v * 100.0).round() / 100.0;
+    let rounded = if rounded == 0.0 { 0.0 } else { rounded };
+    let text = format!("{rounded:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// The shape index of the `path`-th path of `layer` (paths counted without components).
@@ -267,8 +276,8 @@ fn tt_items(s: &mut Session, p: &Params) -> Result<Value> {
     if let Some(ppem) = ppem {
         let instance = p.opt_str("instance")?.map_or_else(|| layer.master.clone(), str::to_string);
         let glyph_name = glyph.name.clone();
-        let upm = f64::from(font.units_per_em);
-        if let Some(px) = pixels(s, &glyph_name, &instance, ppem, intent, upm, &mut warnings)?
+        let master = layer.master.clone();
+        if let Some(px) = pixels(s, &glyph_name, &instance, &master, ppem, intent, &mut warnings)?
             && let Some(o) = out.as_object_mut()
         {
             o.insert("pixels".into(), px);
@@ -292,16 +301,21 @@ fn type_name(ins: &TtInstruction) -> &'static str {
 }
 
 /// The pixel cells of `glyph` at `ppem`, from the instance built as `hint.tt.renderPreview` builds
-/// it. `None`, with a warning, when the glyph is not exported.
+/// it, with the grid-fitted outline of an instructed glyph and, when the instance is not at the
+/// edited `master`, the instance's unhinted outline. `None`, with a warning, when the glyph is not
+/// exported.
 fn pixels(
     s: &Session,
     glyph: &str,
     instance: &str,
+    master: &str,
     ppem: u16,
     intent: glyphcraft_render::hinted::Intent,
-    upm: f64,
     warnings: &mut Vec<String>,
 ) -> Result<Option<Value>> {
+    let font = s.font()?;
+    let upm = f64::from(font.units_per_em.max(1));
+    let same_master = at_master(font, instance, master);
     let args = json!({"instance": instance});
     let bp = Params::new("hint.displayItems", &args)?;
     let built = build(s, &bp, Flavour::TrueType)?;
@@ -322,7 +336,8 @@ fn pixels(
     m.insert("ppem".into(), json!(ppem));
     m.insert("intent".into(), json!(intent_name(intent)));
     m.insert("instance".into(), json!(built.label));
-    m.insert("instructed".into(), json!(renderer.has_instructions(gid)));
+    let instructed = renderer.has_instructions(gid);
+    m.insert("instructed".into(), json!(instructed));
     m.insert("hinted".into(), json!(outline.hinted));
     if let Some(message) = &outline.message {
         m.insert("message".into(), json!(message));
@@ -333,6 +348,16 @@ fn pixels(
     m.insert("left".into(), json!(b.left));
     m.insert("top".into(), json!(b.top));
     m.insert("bounds".into(), json!(bounds));
+    if instructed {
+        m.insert("fitted".into(), contours(&outline.path, unit));
+    }
+    if !same_master {
+        let plain = HintedRenderer::new(built.bytes.clone(), intent)
+            .map_err(|e| EngineError::Internal(format!("the preview font cannot be read: {e}")))?
+            .without_hinting();
+        let unhinted = plain.outline(gid, ppem).map_err(|e| bp.bad(e.to_string()))?;
+        m.insert("instanceOutline".into(), contours(&unhinted.path, unit));
+    }
     let cells = (w as usize).saturating_mul(h as usize);
     if cells <= MAX_COVERAGE_CELLS && w > 0 {
         // Alpha of each RGBA pixel, rows from the top.
@@ -344,6 +369,48 @@ fn pixels(
     }
     m.insert("png".into(), json!(png(&bp, &b)?));
     Ok(Some(Value::Object(m)))
+}
+
+/// Whether `instance` (a master id, an instance name or `#n`) sits at master `master`, so its
+/// unhinted outline is the master's own.
+fn at_master(font: &Font, instance: &str, master: &str) -> bool {
+    if font.masters.iter().any(|m| m.id == instance) {
+        return instance == master;
+    }
+    let index = match instance.strip_prefix('#') {
+        Some(n) => n.parse::<usize>().ok(),
+        None => font.instances.iter().position(|i| i.name == instance),
+    };
+    index.and_then(|i| font.instances.get(i)).and_then(|i| font.master_at(&i.location)).is_some_and(|m| m.id == master)
+}
+
+/// The contours of `path`, in pixels, as lists of `[x, y, onCurve]` in font units (`unit` per pixel).
+fn contours(path: &BezPath, unit: f64) -> Value {
+    let at = |q: glyphcraft_geom::Point, on: bool| json!([q.x * unit, q.y * unit, on]);
+    let mut out: Vec<Value> = Vec::new();
+    let mut current: Vec<Value> = Vec::new();
+    for el in path.elements() {
+        match *el {
+            PathEl::MoveTo(q) => {
+                if !current.is_empty() {
+                    out.push(Value::Array(std::mem::take(&mut current)));
+                }
+                current.push(at(q, true));
+            }
+            PathEl::LineTo(q) => current.push(at(q, true)),
+            PathEl::QuadTo(a, q) => current.extend([at(a, false), at(q, true)]),
+            PathEl::CurveTo(a, b, q) => current.extend([at(a, false), at(b, false), at(q, true)]),
+            PathEl::ClosePath => {
+                if !current.is_empty() {
+                    out.push(Value::Array(std::mem::take(&mut current)));
+                }
+            }
+        }
+    }
+    if !current.is_empty() {
+        out.push(Value::Array(current));
+    }
+    Value::Array(out)
 }
 
 /// Where an instruction's point is on `layer`, in font units: a node, the crossing of the two
