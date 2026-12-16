@@ -327,6 +327,7 @@ fn a_summary_counts_tables_over_compared_sources() {
         notes: Vec::new(),
         source_reading: Vec::new(),
         tables,
+        glyphcraft_sha256: None,
     };
     let reports = vec![
         report(Outcome::Compared, vec![t("head", Status::Identical), t("GSUB", Status::Skipped)]),
@@ -362,6 +363,7 @@ fn settings(tool: PathBuf, timeout: std::time::Duration) -> Settings {
         keep: None,
         shown: DEFAULT_SHOWN,
         allow: AllowList::default(),
+        options: RunOptions::default(),
     }
 }
 
@@ -462,6 +464,7 @@ fn a_source_the_tools_do_not_read_is_refused() {
         keep: None,
         shown: 1,
         allow: AllowList::default(),
+        options: RunOptions::default(),
     };
     let report = check(&dir.join("font.ttf"), "font.ttf", &s, || Err(OursError::Failed("x".into())));
     assert_eq!(report.outcome, Outcome::BothFailed);
@@ -784,4 +787,255 @@ fn variable_token_expressions_vary_between_masters_and_table_tokens_read_the_ori
     assert_eq!(kern_at(0.0), [90.0, 5.0, 30.0, 10.0]);
     assert_eq!(kern_at(1.0), [70.0, 15.0, 70.0, 30.0]);
     assert_eq!(kern_at(0.5), [80.0, 10.0, 50.0, 20.0]);
+}
+
+#[test]
+fn an_off_by_one_budget_forgives_whole_glyphs_while_it_lasts() {
+    let mut nudged = sample();
+    // A's top edge one unit higher: two coordinates off by one.
+    nudged.glyph_mut("A").unwrap().layers[0].shapes = vec![Shape::Path(Contour::rect(60.0, 0.0, 560.0, 701.0))];
+    let (ours, theirs) = (build(&sample(), 0), build(&nudged, 0));
+    let with = |budget: f64| {
+        let options = compare::CompareOptions { off_by_one_budget: budget, ..compare::CompareOptions::new(compare::Outlines::Exact) };
+        compare::compare_opts(&ours, &theirs, &options).unwrap()
+    };
+    let c = with(0.0);
+    assert_eq!(table(&c, "glyf").status, Status::Different);
+    // A budget that rounds down to no coordinate forgives nothing.
+    let c = with(0.001);
+    assert_eq!(table(&c, "glyf").status, Status::Different);
+    let c = with(100.0);
+    let glyf = table(&c, "glyf");
+    assert_eq!(glyf.status, Status::Equivalent, "{glyf:?}");
+    assert_eq!(glyf.glyphs.map(|g| g.off_by_one), Some(1));
+    assert!(glyf.note.as_deref().is_some_and(|n| n.contains("off by one")), "{:?}", glyf.note);
+    // Two units is not off by one, whatever the budget.
+    nudged.glyph_mut("A").unwrap().layers[0].shapes = vec![Shape::Path(Contour::rect(60.0, 0.0, 560.0, 702.0))];
+    let theirs = build(&nudged, 0);
+    let options = compare::CompareOptions { off_by_one_budget: 100.0, ..compare::CompareOptions::new(compare::Outlines::Exact) };
+    assert_eq!(table(&compare::compare_opts(&ours, &theirs, &options).unwrap(), "glyf").status, Status::Different);
+}
+
+/// A stand-in fontc that counts its runs in `runs` and records its arguments in `args`, then
+/// copies `font` to the path after `-o`.
+#[cfg(unix)]
+fn counting_tool(dir: &Path, font: &Path) -> PathBuf {
+    let body = format!(
+        "echo run >> '{d}/runs'; echo \"$@\" > '{d}/args'; while [ $# -gt 0 ]; do if [ \"$1\" = -o ]; then cp '{f}' \"$2\"; exit 0; fi; shift; done; exit 3",
+        d = dir.display(),
+        f = font.display()
+    );
+    fake_tool(dir, &body)
+}
+
+#[cfg(unix)]
+fn runs(dir: &Path) -> usize {
+    std::fs::read_to_string(dir.join("runs")).map(|s| s.lines().count()).unwrap_or(0)
+}
+
+#[cfg(unix)]
+#[test]
+fn kept_builds_are_reused_as_rebuild_and_the_cache_say() {
+    let dir = temp("rebuild");
+    let font = dir.join("font.ttf");
+    std::fs::write(&font, build(&sample(), 0)).unwrap();
+    let source = dir.join("src/Test.ufo");
+    std::fs::create_dir_all(&source).unwrap();
+    let mut s = settings(counting_tool(&dir, &font), DEFAULT_TIMEOUT);
+    s.keep = Some(dir.join("kept"));
+    let ours_calls = std::cell::Cell::new(0);
+    let ours = || {
+        ours_calls.set(ours_calls.get() + 1);
+        Ok(Ours { bytes: build(&sample(), 0), warnings: Vec::new(), hint: Hint::default() })
+    };
+    let first = check(&source, "Test.ufo", &s, ours);
+    assert_eq!(first.outcome, Outcome::Compared, "{first:?}");
+    assert_eq!(runs(&dir), 1);
+    let hash = first.glyphcraft_sha256.clone().unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("kept/Test.ufo/glyphcraft.sha256")).unwrap().trim(), hash);
+
+    // --rebuild ours: the reference build is reused.
+    s.options.rebuild = Rebuild::Ours;
+    let r = check(&source, "Test.ufo", &s, ours);
+    assert_eq!((r.outcome, runs(&dir), ours_calls.get()), (Outcome::Compared, 1, 2), "{r:?}");
+    assert!(r.notes.iter().any(|n| n.contains("reused")), "{:?}", r.notes);
+    // --rebuild reference: GlyphCraft's font is reused.
+    s.options.rebuild = Rebuild::Reference;
+    let r = check(&source, "Test.ufo", &s, ours);
+    assert_eq!((r.outcome, runs(&dir), ours_calls.get()), (Outcome::Compared, 2, 2), "{r:?}");
+
+    // A cache reuses the reference while the source files and settings stay the same.
+    s.options.rebuild = Rebuild::Both;
+    s.options.cached = true;
+    check(&source, "Test.ufo", &s, ours);
+    assert_eq!(runs(&dir), 2);
+    s.options.keep_direction = true;
+    check(&source, "Test.ufo", &s, ours);
+    assert_eq!(runs(&dir), 3, "other settings build again");
+    std::fs::write(source.join("fontinfo.plist"), "changed").unwrap();
+    check(&source, "Test.ufo", &s, ours);
+    assert_eq!(runs(&dir), 4, "a changed source builds again");
+    assert!(std::fs::read_to_string(dir.join("args")).unwrap().contains("--keep-direction"));
+
+    // A failed reference build is reported again from its record.
+    let failing = fake_tool(&dir, "echo 'it broke' >&2; exit 2");
+    s.tool = failing;
+    s.options.cached = false;
+    let r = check(&source, "Test.ufo", &s, ours);
+    assert_eq!(r.outcome, Outcome::ReferenceFailed);
+    s.tool = counting_tool(&dir, &font);
+    s.options.rebuild = Rebuild::None;
+    let r = check(&source, "Test.ufo", &s, ours);
+    assert_eq!(r.outcome, Outcome::ReferenceFailed);
+    assert!(r.messages.iter().any(|m| m.contains("it broke") && m.contains("earlier run")), "{:?}", r.messages);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_expected_hash_skips_the_comparison() {
+    let dir = temp("hash");
+    let font = dir.join("font.ttf");
+    std::fs::write(&font, build(&sample(), 0)).unwrap();
+    let source = dir.join("Test.ufo");
+    std::fs::create_dir_all(&source).unwrap();
+    let mut s = settings(counting_tool(&dir, &font), DEFAULT_TIMEOUT);
+    let ours = || Ok(Ours { bytes: build(&sample(), 0), ..Default::default() });
+    s.options.expect_hash = Some("0".repeat(64));
+    let r = check(&source, "Test.ufo", &s, ours);
+    assert_eq!((r.outcome, runs(&dir)), (Outcome::Compared, 1));
+    s.options.expect_hash = r.glyphcraft_sha256.clone();
+    let r = check(&source, "Test.ufo", &s, ours);
+    assert_eq!((r.outcome, runs(&dir)), (Outcome::Unchanged, 1), "{r:?}");
+    assert!(r.tables.is_empty());
+    assert!(render(&r).contains("unchanged"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_tools_are_given_the_options_glyphcraft_is_given() {
+    let dir = temp("flags");
+    let font = dir.join("font.ttf");
+    std::fs::write(&font, build(&sample(), 0)).unwrap();
+    let source = dir.join("Test.ufo");
+    std::fs::create_dir_all(&source).unwrap();
+    let mut s = settings(counting_tool(&dir, &font), DEFAULT_TIMEOUT);
+    s.options.no_production_names = true;
+    s.options.keep_direction = true;
+    let r = check(&source, "Test.ufo", &s, || Ok(Ours { bytes: build(&sample(), 0), ..Default::default() }));
+    assert_eq!(r.outcome, Outcome::Compared);
+    let args = std::fs::read_to_string(dir.join("args")).unwrap();
+    assert!(args.contains("--keep-direction") && args.contains("--no-production-names"), "{args}");
+    assert!(r.reference.unwrap().command.contains("--no-production-names"));
+    // fontmake keeps overlaps only when asked; the comparison is then exact.
+    s.oracle = Oracle::Fontmake;
+    assert!(s.removes_overlaps() && !s.tool_flags().keep_overlaps);
+    assert_eq!(s.compare_options().outlines, compare::Outlines::Coverage);
+    s.options.remove_overlaps = Some(false);
+    assert!(s.tool_flags().keep_overlaps);
+    assert_eq!(s.compare_options().outlines, compare::Outlines::Exact);
+    assert_eq!(s.tool_flags().fontmake_args(true), vec!["--keep-direction", "--no-production-names", "--keep-overlaps"]);
+    assert_eq!(s.tool_flags().fontmake_args(false), vec!["--keep-direction", "--no-production-names"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn gftools_mode_builds_one_source_through_the_builder() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp("gftools");
+    let font = dir.join("font.ttf");
+    std::fs::write(&font, build(&sample(), 0)).unwrap();
+    let sources = dir.join("sources");
+    std::fs::create_dir_all(sources.join("Test.ufo")).unwrap();
+    std::fs::write(sources.join("config.yaml"), "sources:\n  - Test.ufo\nextraFontmakeArgs: --filter x\n").unwrap();
+    // Records its arguments and the configuration it was given, and writes one font.
+    let gftools = dir.join("fake-gftools");
+    let body = format!(
+        "#!/bin/sh\necho \"$@\" > '{d}/args'; cp \"$2\" '{d}/config-used'\nwhile [ $# -gt 0 ]; do if [ \"$1\" = --experimental-simple-output ]; then mkdir -p \"$2\"; cp '{f}' \"$2/Test-Regular.ttf\"; fi; shift; done\n",
+        d = dir.display(),
+        f = font.display()
+    );
+    std::fs::write(&gftools, body).unwrap();
+    std::fs::set_permissions(&gftools, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut s = settings(dir.join("fontc"), DEFAULT_TIMEOUT);
+    s.options.mode = Mode::Gftools;
+    s.options.gftools = Some(gftools);
+    s.options.no_production_names = true;
+    let r = check(&sources.join("Test.ufo"), "Test.ufo", &s, || Ok(Ours { bytes: build(&sample(), 0), ..Default::default() }));
+    assert_eq!(r.outcome, Outcome::Compared, "{r:?}");
+    assert!(!r.has_differences(), "{:?}", r.tables);
+    let args = std::fs::read_to_string(dir.join("args")).unwrap();
+    assert!(args.starts_with("builder ") && args.contains("--experimental-single-source Test.ufo"), "{args}");
+    assert!(args.contains("--experimental-fontc"), "{args}");
+    let used = std::fs::read_to_string(dir.join("config-used")).unwrap();
+    assert!(used.contains("extraFontmakeArgs: \"--filter x --no-production-names --keep-overlaps\""), "{used}");
+    // The copy with the added options is gone; the original is untouched.
+    let left: Vec<String> = std::fs::read_dir(&sources).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(left.len(), 2, "{left:?}");
+    // Without a configuration beside the source, the reference fails with a message.
+    let lone = dir.join("lone/Test.ufo");
+    std::fs::create_dir_all(&lone).unwrap();
+    let r = check(&lone, "lone", &s, || Ok(Ours { bytes: build(&sample(), 0), ..Default::default() }));
+    assert_eq!(r.outcome, Outcome::ReferenceFailed);
+    assert!(r.messages.iter().any(|m| m.contains("--config")), "{:?}", r.messages);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn extra_fontmake_arguments_are_added_to_a_configuration() {
+    use crate::gftools::with_extra_args;
+    assert_eq!(with_extra_args("sources: [a]\n", &["--keep-overlaps"]).unwrap(), "sources: [a]\nextraFontmakeArgs: \"--keep-overlaps\"\n");
+    assert_eq!(with_extra_args("a: 1", &["-x"]).unwrap(), "a: 1\nextraFontmakeArgs: \"-x\"\n");
+    assert_eq!(with_extra_args("extraFontmakeArgs: '--a --b' # why\nb: 2\n", &["-x"]).unwrap(), "extraFontmakeArgs: \"--a --b -x\"\nb: 2\n");
+    assert_eq!(with_extra_args("extraFontmakeArgs: --a # why\n", &["-x"]).unwrap(), "extraFontmakeArgs: \"--a -x\"\n");
+    assert!(with_extra_args("extraFontmakeArgs: >\n  --a\n", &["-x"]).is_none());
+    // An indented key belongs to something else.
+    assert!(with_extra_args("x:\n  extraFontmakeArgs: --a\n", &["-x"]).unwrap().ends_with("extraFontmakeArgs: \"-x\"\n"));
+    assert_eq!(crate::gftools::relative(Path::new("/a/b/src/F.glyphs"), Path::new("/a/b/src")), PathBuf::from("F.glyphs"));
+    assert_eq!(crate::gftools::relative(Path::new("/a/b/src/F.glyphs"), Path::new("/a/c")), PathBuf::from("../b/src/F.glyphs"));
+}
+
+#[test]
+fn the_html_report_is_drawn_from_the_json_document_with_its_text_escaped() {
+    let dir = temp("report");
+    let mut r = report_of("<script>alert(1)</script>.glyphs");
+    r.tables = vec![TableResult {
+        tag: "hmtx".into(),
+        status: Status::Different,
+        differences: vec![Difference { key: "hmtx A advance".into(), ours: "600".into(), theirs: "650".into() }],
+        count: 1,
+        note: None,
+        allowed: Vec::new(),
+        allowed_entries: Vec::new(),
+        glyphs: None,
+    }];
+    let reports = vec![r];
+    let doc = serde_json::json!({ "sources": reports, "summary": summarise(&reports) });
+    let written = report::write(&dir, &doc, report::Report::Html).unwrap();
+    assert_eq!(written.len(), 2);
+    let page = std::fs::read_to_string(dir.join(report::REPORT_HTML)).unwrap();
+    assert!(!page.contains("<script>") && page.contains("&lt;script&gt;"), "{page}");
+    assert!(page.contains("hmtx A advance") && page.contains("650") && page.contains("1 tables differ"), "{page}");
+    // --html-only reads the document back and draws the same page.
+    assert_eq!(report::html(&report::read(&dir).unwrap()), page);
+    std::fs::write(dir.join(report::REPORT_JSON), "{\"summary\": 1}").unwrap();
+    assert!(report::read(&dir).unwrap_err().contains("not a report"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn report_of(label: &str) -> SourceReport {
+    SourceReport {
+        source: label.into(),
+        oracle: Oracle::Fontc,
+        flavour: Flavour::TrueType,
+        outcome: Outcome::Compared,
+        messages: Vec::new(),
+        reference: None,
+        notes: Vec::new(),
+        source_reading: Vec::new(),
+        tables: Vec::new(),
+        glyphcraft_sha256: None,
+    }
 }

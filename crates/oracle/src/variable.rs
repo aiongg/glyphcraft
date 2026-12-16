@@ -558,6 +558,7 @@ fn report(label: &str, settings: &Settings) -> SourceReport {
         notes: Vec::new(),
         source_reading: Vec::new(),
         tables: Vec::new(),
+        glyphcraft_sha256: None,
     }
 }
 
@@ -663,6 +664,7 @@ fn request<'a>(settings: &'a Settings, source: &'a Path, work: &'a Path, hint: &
         timestamp: settings.timestamp,
         timeout: settings.timeout,
         hint,
+        flags: settings.tool_flags(),
     }
 }
 
@@ -729,7 +731,7 @@ pub fn check_instances(
             }
         }
         if let (Ok(o), Ok(t)) = (&ours, &theirs) {
-            match compare::compare_with(&o.bytes, t, compare::Outlines::of(settings.oracle)) {
+            match compare::compare_opts(&o.bytes, t, &settings.compare_options()) {
                 Ok(c) => {
                     r.notes.extend(c.notes);
                     r.source_reading = c.source_reading;

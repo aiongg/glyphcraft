@@ -42,6 +42,7 @@ fn settings(oracle: Oracle, flavour: Flavour, tool: PathBuf) -> Settings {
         keep: None,
         shown: 20,
         allow: AllowList::builtin().unwrap(),
+        options: Default::default(),
     }
 }
 

@@ -514,6 +514,59 @@ Exit status 0 when everything is identical after normalisation, 1 when something
 compiler failed. A failed reference build is cached with its command line and error text so that a later
 run with `--rebuild ours` reports it again instead of rebuilding.
 
+**Build options** (H.cli.12). Each is given to both sides, so the two builds stay comparable:
+
+- `--mode default|gftools`: `gftools` builds the reference through gftools' builder
+  (`gftools builder CONFIG --experimental-simple-output OUT --experimental-single-source SRC`,
+  plus `--experimental-fontc FONTC` against fontc), which must write exactly one font. The
+  configuration is `--config FILE`, else `config.yaml` or `config.yml` beside each source; `--config`
+  alone implies `gftools`. gftools is found by `--gftools-bin`, `GLYPHCRAFT_GFTOOLS`, `PATH`, then
+  the uv and pip install folders. Options for fontmake reach it through the configuration's
+  `extraFontmakeArgs`: a copy with them added is written beside the configuration for the build
+  and removed afterwards. GlyphCraft's side is compiled as in the default mode. TrueType only.
+- `--keep-overlaps` / `--remove-overlaps`: static fonts keep or lose their overlaps on both sides;
+  without either, as the reference compiler does by default (fontmake removes, fontc keeps).
+  `--remove-overlaps` against fontc is refused: fontc cannot remove them. With overlaps removed,
+  outlines that differ are compared by coverage.
+- `--keep-direction`: contours keep the source's direction on both sides.
+- `--production-names` (the default) / `--no-production-names`: the second keeps the source's
+  glyph names on both sides (the *Don't use Production Names* parameter on ours).
+
+**Kept builds** (static comparison only). A kept work folder (`--output-dir` or `--cache`) holds
+`reference.json` (the reference build or its failure, and a key: compiler, executable, options, and
+the sizes and times of the files in the source's folder), `glyphcraft.<ext>`, `glyphcraft.json`
+and `glyphcraft.sha256`.
+
+- `--rebuild both|ours|reference|none` (default `both`): the builds named are made again, the
+  others reused from the kept folder as found, whatever settings made them (a note says when the
+  key differs). Needs a kept folder. ttx_diff names the sides `fontc` and `fontmake`; here the
+  compiler under test is GlyphCraft, so the values are `ours` and `reference`.
+- `--cache DIR`: builds are kept in `DIR` (one folder per source, as with `--output-dir`), and with
+  `--rebuild both` a reference build whose key matches is reused. fontc_crater's cache also holds
+  the fetched repositories; the corpus here is fetched by `cargo xtask corpus --fetch` instead.
+- `--expect-hash SHA256` (one source): GlyphCraft's font is built first; when its SHA-256 is the
+  one given, the reference is not built, nothing is compared, the outcome is `unchanged` and the
+  exit status 0 (ttx_diff exits 3, which means an unreadable input here). The hash of GlyphCraft's
+  font is in every JSON report (`glyphcraftSha256`).
+
+**Comparison options.**
+
+- `--off-by-one-budget PERCENT` (0 to 100, default 0): that share of the reference's outline
+  points (end and control points of the glyphs both fonts have, `glyf` or `CFF `) may have
+  coordinates off by more than half a unit and at most one without counting as a difference. A
+  glyph is forgiven whole, in glyph order, while the budget lasts; its bounds may then differ by one
+  too. The table's note and the glyph counts (`offByOne`) say how many glyphs were forgiven.
+  ttx_diff's default is 0.1; ours is 0 so that a run without the option reports every difference.
+- `--unwrap-extensions` (the default) / `--no-unwrap-extensions`: lookups are compared without
+  their Extension wrappers (`GSUB` type 7, `GPOS` type 9), as ttx_diff's `--unwrap_extensions`
+  does; the second compares whether each lookup is stored through one. ttx_diff keeps the
+  wrappers by default; the comparison here has always removed them.
+
+**Reports.** `--report json|html` writes `oracle-report.json` (the `--json` document) and, for
+`html`, `oracle-report.html` drawn from it, into `--output-dir`, else the cache folder.
+`--html-only` draws the page again from the `oracle-report.json` there and runs nothing, as
+fontc_crater's `--html-only` does for its results.
+
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|
 | ttx_diff | source | SOURCE |  |
