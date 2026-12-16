@@ -35,7 +35,7 @@ Other clients take the same command in their configuration:
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `list_commands` | `{pattern?}` | every command (or those whose id or label contains `pattern`): id, label, menu path, shortcut, a description of its parameters and result, whether it is enabled |
+| `list_commands` | `{pattern?, detail?}` | every command (or those whose id or label contains `pattern`): id, label, menu path, shortcut, a description of its parameters and result, whether it is enabled. With `detail: true` each entry also has `paramKeys`, `resultKeys` and `inputSchema` (JSON Schema for the parameters); the resource `glyphcraft://command/{id}` always has them |
 | `run_command` | `{command, params?}` | the command's JSON result. A failed command is a result with `isError: true` and the reason; it changes nothing |
 | `inspect_document` | `{}` | the open fonts: title, path, unsaved changes, revision, family name, glyph count, masters, undo and redo steps |
 | `list_events` | `{since?}` | `{events, last, dropped}`: what happened after sequence number `since` (default 0), oldest first: commands run, documents opened, saved and closed, refused requests. Pass `last` as `since` next time. Headless, the session keeps the ring; attached, the app's `events.list` answers (`docs/control-protocol.md`, Events) |

@@ -49,3 +49,38 @@ fn registry_tables_hold_every_command_once() {
     assert!(registry::install(other).is_err());
     assert_eq!(glyphcraft_engine::command_specs().len(), ids.len());
 }
+
+#[test]
+fn commands_list_with_detail_gives_keys_choices_and_a_schema() {
+    let mut s = glyphcraft_engine::Session::new();
+    let plain = s.query("commands.list", &serde_json::json!({"pattern": "kerning.pairsPreview"})).unwrap();
+    assert!(plain["commands"][0].get("inputSchema").is_none());
+    let listed = s.query("commands.list", &serde_json::json!({"pattern": "kerning.pairsPreview", "detail": true})).unwrap();
+    let entry = &listed["commands"][0];
+    let order = entry["paramKeys"].as_array().unwrap().iter().find(|k| k["name"] == "order").unwrap();
+    assert_eq!(order["optional"], true);
+    assert_eq!(order["choices"], serde_json::json!(["first", "second", "value", "stored"]));
+    assert_eq!(order["default"], "first");
+    assert!(entry["resultKeys"].as_array().unwrap().iter().any(|k| k["name"] == "rows"));
+    assert_eq!(entry["inputSchema"]["properties"]["order"]["enum"].as_array().map(Vec::len), Some(4));
+    assert!(s.query("commands.list", &serde_json::json!({"detail": "yes"})).is_err());
+}
+
+#[test]
+fn every_commands_input_schema_is_an_object_schema_naming_its_required_keys() {
+    let mut s = glyphcraft_engine::Session::new();
+    let listed = s.query("commands.list", &serde_json::json!({"detail": true})).unwrap();
+    let commands = listed["commands"].as_array().unwrap();
+    assert_eq!(commands.len(), glyphcraft_engine::command_specs().len());
+    for c in commands {
+        let id = c["id"].as_str().unwrap();
+        let schema = &c["inputSchema"];
+        assert_eq!(schema["type"], "object", "{id}");
+        assert_eq!(schema["additionalProperties"], true, "{id}");
+        let keys = c["paramKeys"].as_array().unwrap();
+        assert!(schema["properties"].as_object().is_some_and(|p| p.len() <= keys.len()), "{id}");
+        for k in keys.iter().filter(|k| k["optional"] == false) {
+            assert!(schema["required"].as_array().is_some_and(|r| r.contains(&k["name"])), "{id}: {} is not required", k["name"]);
+        }
+    }
+}
