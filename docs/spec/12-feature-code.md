@@ -641,8 +641,8 @@ specification v1.27.
 - [ ] `fea.gpos8.lookupReferences` — Explicit lookups in positioning context · fea-rs: yes
 - [ ] `fea.gpos8.inlineSingle` — In-line value records in context · fea-rs: yes
 - [ ] `fea.gpos8.pairShorthand` — Contextual kern pair shorthand · fea-rs: yes
-- [ ] `fea.gpos8.inlineCursive` — In-line cursive rule in context · fea-rs: unknown
-- [ ] `fea.gpos8.inlineMark` — In-line mark attachment in context · fea-rs: unknown
+- [ ] `fea.gpos8.inlineCursive` — In-line cursive rule in context · fea-rs: no
+- [ ] `fea.gpos8.inlineMark` — In-line mark attachment in context · fea-rs: no
 - [ ] `fea.gpos8.ignore` — ignore position · fea-rs: yes
 - [ ] `fea.gpos9.extension` — Extension positioning · fea-rs: yes
 
@@ -734,6 +734,8 @@ specification v1.27.
 | `fea.table.vhea` | partial | the three VertTypo fields; caret fields unknown |
 | `fea.anonymous` | partial | the block is parsed and skipped, spec10 test; handing the content to a caller is not shown |
 | `fea.legacy.except` | no | no such keyword |
+| `fea.gpos8.inlineCursive` | no | a parse error; feaLib refuses it too |
+| `fea.gpos8.inlineMark` | no | a parse error; feaLib refuses it too |
 | `fea.var.locationUnits` | partial | the unit suffix is optional and described as experimental; how a value without unit is read is for the caller's variation info to decide |
 | `fea.var.locationDef` | no | keyword not present |
 | `fea.var.tableValues` | partial | parsed; the validator rejects variable metrics in several table blocks as not yet supported |
@@ -741,7 +743,12 @@ specification v1.27.
 GlyphCraft compiles what the table lists from `fea.table.*` down to `fea.legacy.except`:
 `crates/fea/src/lift.rs` takes those statements out of the code before fea-rs parses it (keeping
 message positions) and applies them to what fea-rs builds, and `base.rs` adds the per-feature
-extents of `BASE`. Measured against makeotf (the caret slope, `OS/2` and `except` statements) and
+extents of `BASE`. An in-line contextual mark or cursive rule becomes a named lookup holding
+the attachment without its context, written before the enclosing feature or lookup block with
+that block's `lookupflag`, and a chaining rule applying it at the marked mark classes (merged
+into one input class) or the marked cursive glyph. Its `GPOS` is byte-identical to the same rule
+written by hand that way, which feaLib compiles to the same tables. A mark class or glyph class
+defined inside the enclosing block, after its start, is not visible to that lookup. Measured against makeotf (the caret slope, `OS/2` and `except` statements) and
 feaLib (`MinMax` extents); `LigatureCaretByDev` and per-feature extents exist in neither.
 
 The two `fea.var.*` rows are compiled the same way (H.fea.1): `lift.rs` reads the `locationDef`
