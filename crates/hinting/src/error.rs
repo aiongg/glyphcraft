@@ -11,6 +11,10 @@ pub const MAX_SOURCE_ZONES: usize = 64;
 pub const MAX_SOURCE_STEMS: usize = 64;
 /// Stems written to StemSnapH or StemSnapV (the CFF limit); the rest are reported.
 pub const MAX_PS_STEMS_WRITTEN: usize = 12;
+/// Zone pairs written to BlueValues or FamilyBlues (the CFF limit); the rest are reported.
+pub const MAX_PS_BLUE_PAIRS: usize = 7;
+/// Zone pairs written to OtherBlues or FamilyOtherBlues (the CFF limit); the rest are reported.
+pub const MAX_PS_OTHER_BLUE_PAIRS: usize = 5;
 /// TT zones per master.
 pub const MAX_TT_ZONES: usize = 256;
 /// TT stems per master.

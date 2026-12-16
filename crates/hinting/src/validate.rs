@@ -22,7 +22,8 @@
 //! The severities are our choice (guess on `hinting.ps.alignmentZones.limits`), as is the grid
 //! check (guess on `hinting.ps.alignmentZones.gridCompensation`). The export writes what it can
 //! either way: the first entries within the CFF limits, with a warning (guesses on
-//! `hinting.ps.alignmentZones.blueValuesMapping` and `hinting.ps.standardStems.privateDictMapping`).
+//! `hinting.ps.alignmentZones.blueValuesMapping` and `hinting.ps.standardStems.privateDictMapping`),
+//! and lists these findings among its warnings.
 
 use glyphcraft_model::Font;
 
@@ -56,13 +57,18 @@ pub struct HintFinding {
 /// for the CFF limits, zones closer than `2 × BlueFuzz + 1`, a zone taller than BlueScale
 /// allows, stems that are not positive… An empty list means the settings pass.
 pub fn validate_font_hints(font: &Font, master: &str) -> Result<Vec<HintFinding>, HintingError> {
-    let s = HintSettings::for_master(font, master)?;
+    Ok(validate_hint_settings(font, &HintSettings::for_master(font, master)?))
+}
+
+/// The findings for hint settings already read from `font`, as [`validate_font_hints`] gives
+/// them; the export reads an instance's settings and checks those.
+pub fn validate_hint_settings(font: &Font, s: &HintSettings) -> Vec<HintFinding> {
     let mut out = Vec::new();
-    zone_rules(&s, &mut out);
+    zone_rules(s, &mut out);
     grid_rule(font, &s.zones, &mut out);
-    stem_rules(&s, &mut out);
-    name_rules(&s, &mut out);
-    Ok(out)
+    stem_rules(s, &mut out);
+    name_rules(s, &mut out);
+    out
 }
 
 fn finding(out: &mut Vec<HintFinding>, severity: Severity, rule: &'static str, message: String) {
