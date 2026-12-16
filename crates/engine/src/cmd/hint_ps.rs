@@ -3,7 +3,8 @@
 //! Rows: `hint.ps.addHorizontalHint`, `hint.ps.addVerticalHint`, `hint.ps.makeGhostHint`,
 //! `hint.ps.setGhostDirection`, `hint.ps.setHintValues`, `hint.ps.moveHints`, `hint.ps.attachHintToNode`,
 //! `hint.ps.deleteHints`, `hint.ps.clearGlyphHints`, `hint.ps.listHints`, `hint.ps.getFontHints`,
-//! `hint.ps.validateFontHints`, `hinting.ps.manual.ghostFromSingleNode`,
+//! `hint.ps.validateFontHints`, `hint.ps.fixZones`, `hinting.ps.alignmentZones.gridCompensation`,
+//! `hinting.ps.manual.ghostFromSingleNode`,
 //! `hinting.ps.manual.overlapAllowed`, `hinting.ps.manual.horizontalHintsNeedExactY`,
 //! `hinting.ps.manual.linkToExtremes`.
 //!
@@ -19,12 +20,14 @@
 //! direction hints poorly. `hint.ps.listHints` and the add commands report both.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use glyphcraft_compile::cff::private_dict_entries;
 use glyphcraft_hinting::ps::{has_ps_hints, ps_hint_layer};
 use glyphcraft_hinting::settings::main_master;
 use glyphcraft_hinting::{
-    Edge, HintSettings, MAX_LAYER_HINTS, NodeRef, PsHint, PsHintKind, PsZone, Severity, ps_hints, set_ps_hints, validate_font_hints,
+    Edge, HintSettings, MAX_LAYER_HINTS, NodeRef, PsHint, PsHintKind, PsZone, Severity, grid_step, needs_grid_widening, ps_hints, set_ps_hints,
+    validate_font_hints, widen_zone,
 };
 use glyphcraft_model::{Font, Layer, MAX_COORDINATE, Node, Shape, Target};
 use serde_json::{Value, json};
@@ -163,6 +166,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{masters?: [id] (default: every master)} check each master's alignment zones and standard stems against the PostScript rules (zone counts, overlap, the gap of 2 × blueFuzz + 1, a zone at the baseline, the 25-unit and blueScale size limits, at most 12 stems per direction) → {findings: [{master, severity: \"error\" | \"warning\", rule, message}], errors: count, warnings: count}",
             has_doc,
             validate
+        ),
+        cmd!(
+            "hint.ps.fixZones",
+            "Widen Zones for the Grid",
+            [],
+            None,
+            "{masters?: [id] (default: every master), dryRun?: bool = false} fixes the `zones.gridCompensation` findings of `hint.ps.validateFontHints` on a font whose grid is a whole number of units above 2: each of the master's own alignment zones whose size is a whole number of grid steps is widened by one unit at each end (the position moves one unit away from the zone and the size grows by two units; a zone at position 0 keeps it and grows by one unit). A zone that comes from a metric's overshoot is not changed, because its position is the metric's; it is listed in `skipped`. A font without such a grid, or with no such zone, is left as it is. One undo step → {changed: [{master, index, old: {position, size}, new: {position, size}}], skipped: [{master, position, size, reason}], dryRun}",
+            has_doc,
+            fix_zones
         ),
     ]
 }
@@ -823,6 +835,67 @@ fn font_hints(s: &mut Session, v: &Value) -> Result<Value> {
     }
     out.insert("warnings".into(), json!(warnings));
     Ok(Value::Object(out))
+}
+
+fn fix_zones(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("hint.ps.fixZones", v)?;
+    let dry = p.bool_or("dryRun", false)?;
+    let font = s.font()?;
+    let ids: Vec<String> = match p.opt_strings("masters")? {
+        Some(ids) => {
+            let mut out: Vec<String> = Vec::with_capacity(ids.len());
+            for id in ids {
+                let m = font.master(id).map_err(|_| p.bad(format!("`masters`: there is no master `{id}`")))?;
+                if !out.contains(&m.id) {
+                    out.push(m.id.clone());
+                }
+            }
+            out
+        }
+        None => font.masters.iter().map(|m| m.id.clone()).collect(),
+    };
+    let zone_json = |z: PsZone| json!({"position": number(z.position), "size": number(z.size)});
+    let (mut changed, mut skipped) = (Vec::new(), Vec::new());
+    // (master index, zone index, widened zone) for the edit.
+    let mut edits: Vec<(usize, usize, PsZone)> = Vec::new();
+    if let Some(step) = grid_step(font) {
+        for id in &ids {
+            let Some((mi, m)) = font.masters.iter().enumerate().find(|(_, m)| m.id == *id) else { continue };
+            let derived = font.alignment_zones(m).len().saturating_sub(m.zones.len());
+            for (i, z) in font.alignment_zones(m).into_iter().enumerate() {
+                let zone = PsZone { position: z.pos, size: z.size };
+                if !needs_grid_widening(zone, step) {
+                    continue;
+                }
+                match i.checked_sub(derived) {
+                    Some(own) => {
+                        let new = widen_zone(zone);
+                        changed.push(json!({"master": id, "index": own, "old": zone_json(zone), "new": zone_json(new)}));
+                        edits.push((mi, own, new));
+                    }
+                    None => skipped.push(json!({
+                        "master": id,
+                        "position": number(zone.position),
+                        "size": number(zone.size),
+                        "reason": "the zone comes from a metric's overshoot; change the metric instead",
+                    })),
+                }
+            }
+        }
+    }
+    if !dry && !edits.is_empty() {
+        s.edit("Widen Zones for the Grid", |font| {
+            let masters = Arc::make_mut(&mut font.masters);
+            for (mi, zi, new) in &edits {
+                if let Some(z) = masters.get_mut(*mi).and_then(|m| m.zones.get_mut(*zi)) {
+                    z.pos = new.position;
+                    z.size = new.size;
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(json!({"changed": changed, "skipped": skipped, "dryRun": dry}))
 }
 
 fn validate(s: &mut Session, v: &Value) -> Result<Value> {

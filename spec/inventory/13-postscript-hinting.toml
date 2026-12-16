@@ -112,7 +112,8 @@ milestone = "M10"
 summary = "When the font uses a non-default grid (grid spacing or subdivision), zones should be widened by one unit at each end to absorb coordinate rounding: move the position one unit away from the zone and grow the size by two units. The baseline zone is the exception: its position stays 0 and only its size grows by one unit."
 ref = "PostScript Hinting › Alignment Zones"
 status = "handbook"
-guesses = ["The check flags a zone whose size is a whole number of grid steps when the grid is coarser than one unit (it was not widened), and says nothing for finer or fractional grids, where a widened zone cannot be told apart; whether the reference app checks this at all would settle it."]
+notes = "hint.ps.validateFontHints reports `zones.gridCompensation` and hint.ps.fixZones widens the flagged zones (crates/hinting/src/validate.rs)."
+guesses = ["The check flags a zone whose size is a whole number of grid steps when the grid is a whole number of units above 2 (it was not widened), and says nothing for finer, fractional or 2-unit grids, where a widened zone cannot be told apart; whether the reference app checks this at all would settle it.", "The fix widens only a master's own zones; a zone that comes from a metric's overshoot is reported and left alone, since its position is the metric's; the reference app's behaviour for these zones is unknown."]
 observe = ["T1 with a grid spacing of 10 and a zone of size 20: open Font Info and export as CFF; note any warning about the zone."]
 
 [[behavior]]
@@ -200,6 +201,21 @@ ref = "PostScript Hinting › Alignment Zones; Standard Stems"
 status = "inferred"
 own = true
 notes = "M10.4: lists the findings of glyphcraft_hinting::validate_font_hints for each master, with the rule id and the severity; the rules are in crates/hinting/src/validate.rs."
+
+[[command]]
+id = "hint.ps.fixZones"
+label = "Widen Zones for the Grid"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{masters?: [id], dryRun?: bool}"
+area = "hinting-ps"
+milestone = "M10"
+summary = "Fixes the `zones.gridCompensation` finding: widens each flagged zone of the masters by one unit at each end (the baseline zone only by one unit in size), as the handbook asks for a non-default grid. One undo step; dryRun lists the edits. Not a reference feature; it makes the stated rule fixable headless."
+ref = "PostScript Hinting › Alignment Zones"
+status = "inferred"
+own = true
+notes = "H2.ps.5: acts on a master's own zones; metric-derived zones are listed as skipped."
 
 [[command]]
 id = "hint.ps.getFontHints"

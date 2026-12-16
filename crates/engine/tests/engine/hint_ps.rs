@@ -316,3 +316,31 @@ fn font_hints_are_the_private_dict_values_and_their_check() {
     assert!(findings.iter().any(|f| f["rule"] == json!("zones.overlap") && f["severity"] == json!("error")), "{checked}");
     assert!(s.execute("hint.ps.validateFontHints", &json!({"masters": ["nope"]})).is_err());
 }
+
+#[test]
+fn fix_zones_widens_the_zones_a_coarse_grid_flags() {
+    let mut s = session();
+    s.edit("grid", |font| {
+        Arc::make_mut(&mut font.info).settings.grid_length = Some(10.0);
+        Arc::make_mut(&mut font.masters)[0].zones =
+            vec![AlignmentZone { pos: 0.0, size: -10.0 }, AlignmentZone { pos: 700.0, size: 10.0 }, AlignmentZone { pos: 500.0, size: 11.0 }];
+        Ok(())
+    })
+    .unwrap();
+    let rules = |s: &mut Session| -> Vec<Value> {
+        query(s, "hint.ps.validateFontHints", json!({}))["findings"].as_array().unwrap().iter().map(|f| f["rule"].clone()).collect()
+    };
+    assert_eq!(rules(&mut s), [json!("zones.gridCompensation"), json!("zones.gridCompensation")]);
+
+    let dry = s.execute("hint.ps.fixZones", &json!({"dryRun": true})).unwrap();
+    assert_eq!(dry["changed"].as_array().unwrap().len(), 2);
+    assert_eq!(rules(&mut s).len(), 2, "a dry run changes nothing");
+
+    let out = s.execute("hint.ps.fixZones", &json!({})).unwrap();
+    assert_eq!(out["changed"][0]["new"], json!({"position": 0, "size": -11}), "{out}");
+    assert_eq!(out["changed"][1]["new"], json!({"position": 699, "size": 12}), "{out}");
+    assert!(rules(&mut s).is_empty());
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(rules(&mut s).len(), 2);
+    assert!(s.execute("hint.ps.fixZones", &json!({"masters": ["nope"]})).is_err());
+}

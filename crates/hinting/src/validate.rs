@@ -13,7 +13,7 @@
 //! | `zones.noBaseline` | warning | there are zones but none at position 0 |
 //! | `zones.tooTall` | warning | a zone is larger than 25 units |
 //! | `zones.blueScale` | warning | a zone is larger than 240 ÷ (240 × BlueScale − 0.98) |
-//! | `zones.gridCompensation` | warning | the font uses a coarser grid than 1 unit and a zone's size is a whole number of grid steps, so it was not widened by one unit at each end |
+//! | `zones.gridCompensation` | warning | the font uses a coarser grid than 2 units and a zone's size is a whole number of grid steps, so it was not widened by one unit at each end |
 //! | `blueScale.notPositive` | error | BlueScale is 0 or less |
 //! | `stems.notPositive` | error | a standard stem is 0 or less |
 //! | `stems.tooMany` | warning | more than 12 stems in one direction |
@@ -150,18 +150,39 @@ fn zone_rules(s: &HintSettings, out: &mut Vec<HintFinding>) {
     }
 }
 
-/// With a grid coarser than one unit, every zone should reach one unit further at each end (the
-/// baseline zone one unit further down only), so its size is no longer a whole number of grid
-/// steps. A finer or fractional grid cannot be checked this way and is not reported.
-fn grid_rule(font: &Font, zones: &[PsZone], out: &mut Vec<HintFinding>) {
+/// The grid step of the font in units when it is a whole number above two, the only grids the
+/// zone check and [`widen_zone`] work with: with a step of 2 a widened zone is again a whole number
+/// of steps and cannot be told from one that was not widened.
+pub fn grid_step(font: &Font) -> Option<f64> {
     let length = font.info.settings.grid_length.unwrap_or(1.0);
     let sub = font.info.settings.grid_sub_division.filter(|s| s.is_finite() && *s >= 1.0).unwrap_or(1.0);
     let step = length / sub;
-    if !step.is_finite() || step <= 1.0 || step.fract() != 0.0 {
-        return;
+    (step.is_finite() && step > 2.0 && step.fract() == 0.0).then_some(step)
+}
+
+/// Whether `zone` is a whole number of `step` units, so it was not widened for the grid.
+pub fn needs_grid_widening(zone: PsZone, step: f64) -> bool {
+    zone.size != 0.0 && zone.size.is_finite() && (zone.size.abs() % step) == 0.0
+}
+
+/// The zone widened by one unit at each end: the position moves one unit away from the zone and
+/// the size grows by two units. A zone at position 0 keeps its position and grows by one unit.
+pub fn widen_zone(zone: PsZone) -> PsZone {
+    let sign = if zone.size < 0.0 { -1.0 } else { 1.0 };
+    if zone.position == 0.0 {
+        PsZone { position: 0.0, size: zone.size + sign }
+    } else {
+        PsZone { position: zone.position - sign, size: zone.size + 2.0 * sign }
     }
+}
+
+/// With a grid coarser than two units, every zone should reach one unit further at each end (the
+/// baseline zone one unit further down only), so its size is no longer a whole number of grid
+/// steps. A finer or fractional grid cannot be checked this way and is not reported.
+fn grid_rule(font: &Font, zones: &[PsZone], out: &mut Vec<HintFinding>) {
+    let Some(step) = grid_step(font) else { return };
     for z in zones {
-        if z.size != 0.0 && (z.size.abs() % step) == 0.0 {
+        if needs_grid_widening(*z, step) {
             finding(
                 out,
                 Severity::Warning,
@@ -259,6 +280,21 @@ mod tests {
         assert_eq!(rules(&font), ["zones.gridCompensation"], "only the zone of a whole number of grid steps");
         Arc::make_mut(&mut font.info).settings.grid_sub_division = Some(10.0);
         assert!(rules(&font).is_empty(), "a one-unit grid is the default");
+    }
+
+    #[test]
+    fn widening_a_zone_clears_the_grid_finding() {
+        let top = widen_zone(PsZone { position: 500.0, size: 10.0 });
+        assert_eq!((top.position, top.size), (499.0, 12.0));
+        let bottom = widen_zone(PsZone { position: -200.0, size: -10.0 });
+        assert_eq!((bottom.position, bottom.size), (-199.0, -12.0));
+        let base = widen_zone(PsZone { position: 0.0, size: -10.0 });
+        assert_eq!((base.position, base.size), (0.0, -11.0));
+        assert!(!needs_grid_widening(top, 10.0) && !needs_grid_widening(base, 10.0));
+        assert!(needs_grid_widening(PsZone { position: 500.0, size: 10.0 }, 10.0));
+        let mut font = with_zones(&[(0.0, -10.0)]);
+        Arc::make_mut(&mut font.info).settings.grid_length = Some(2.0);
+        assert_eq!(grid_step(&font), None, "a grid of 2 cannot be checked");
     }
 
     #[test]
