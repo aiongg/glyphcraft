@@ -820,7 +820,11 @@ parameters set is byte for byte the build without them.
 
 In variable fonts, composites whose base glyph has intermediate layers stay composites, as both
 oracles keep them; the handbook's Decompose Brace Layers default decomposes them. The parameter
-set to on decomposes them (`docs/plans/M9.md` § 7, question 4 (a)). Alternate layers are switched
+set to on decomposes them (`docs/plans/M9.md` § 7, question 4 (a)). A composite that inlines a
+glyph that does not export takes that glyph's own intermediate layers as sources, and a composite
+decomposed for any reason takes those of every glyph it decomposes; both keep their own
+interpolated advance there, and no variable font sets `USE_MY_METRICS` (fontc's
+`NonExportWithBraceLayer.glyphs`, both oracles, M9.39b). Alternate layers are switched
 in `rvrn`, as the appendix and both oracles say, against the Switching Shapes page's `rlig`
 (question 2 (a)).
 
