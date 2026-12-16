@@ -120,8 +120,10 @@ fn variable_font() -> Vec<u8> {
     ])]);
     let record = |id: u16, s: &str| NameRecord::new(3, 1, 0x409, NameId::new(id), write_fonts::OffsetMarker::new(s.to_string()));
     let name = Name::new(vec![
+        record(0, "Copyright 2026 Var Type"),
         record(1, "Var Test"),
         record(2, "Regular"),
+        record(9, "Vera Designer"),
         record(256, "Weight"),
         record(257, "Bold"),
         record(258, "Light"),
@@ -167,6 +169,15 @@ fn assert_near(a: Option<glyphcraft_geom::Rect>, b: Option<glyphcraft_geom::Rect
 
 fn bounds_of(b: glyphcraft_geom::BezPath) -> Option<glyphcraft_geom::Rect> {
     (!b.elements().is_empty()).then(|| b.bounding_box())
+}
+
+#[test]
+fn a_variable_font_opens_with_the_font_information_of_a_static_one() {
+    let f = decompile(&variable_font(), None).unwrap().font;
+    assert_eq!(f.info.properties.value("copyrights"), Some("Copyright 2026 Var Type"));
+    assert_eq!(f.info.properties.value("designers"), Some("Vera Designer"));
+    // The axis mappings the reader adds sit beside the table values.
+    assert!(f.info.params.get("Axis Mappings").is_some());
 }
 
 #[test]
