@@ -34,6 +34,14 @@ impl Segment {
         }
     }
 
+    fn points(&self) -> Vec<[f32; 2]> {
+        match *self {
+            Segment::Line(p) => vec![p],
+            Segment::Quad(a, p) => vec![a, p],
+            Segment::Cubic(a, b, p) => vec![a, b, p],
+        }
+    }
+
     fn close_to(&self, other: &Segment) -> bool {
         let near = |a: &[f32; 2], b: &[f32; 2]| (a[0] - b[0]).abs() <= TOLERANCE && (a[1] - b[1]).abs() <= TOLERANCE;
         match (self, other) {
@@ -162,6 +170,58 @@ pub fn compare(ours: &Outline, theirs: &Outline) -> Match {
         return Match::Different { ours: show(a), theirs: show(b) };
     }
     if rotated { Match::Rotated } else { Match::Same }
+}
+
+/// How many points (end and control points) `outline` has.
+pub fn point_count(outline: &Outline) -> usize {
+    outline.contours.iter().flatten().map(|s| s.points().len()).sum()
+}
+
+/// Two coordinates this far apart or closer count as off by one for the off-by-one budget.
+pub const OFF_BY_ONE: f32 = 1.0;
+
+/// When `ours` and `theirs` have the same contours and segments and every coordinate is within
+/// [`OFF_BY_ONE`] of its partner (start points free, as in [`compare`]), how many coordinates
+/// are more than [`TOLERANCE`] apart. `None` when they differ more than that.
+pub fn off_by_ones(ours: &Outline, theirs: &Outline) -> Option<usize> {
+    if ours.contours.len() != theirs.contours.len() {
+        return None;
+    }
+    let mut total = 0usize;
+    for (a, b) in ours.contours.iter().zip(&theirs.contours) {
+        if a.len() != b.len() {
+            return None;
+        }
+        let n = b.len();
+        let best = (0..n).take(MAX_ROTATIONS).filter_map(|k| near_from(a, b, k)).min()?;
+        total = total.saturating_add(best);
+    }
+    Some(total)
+}
+
+/// When `b` read from segment `k` on has `a`'s segments with every coordinate within
+/// [`OFF_BY_ONE`], how many coordinates are more than [`TOLERANCE`] apart.
+fn near_from(a: &Contour, b: &Contour, k: usize) -> Option<usize> {
+    let n = b.len();
+    let mut count = 0usize;
+    for (i, s) in a.iter().enumerate() {
+        let t = b.get((i + k) % n)?;
+        if std::mem::discriminant(s) != std::mem::discriminant(t) {
+            return None;
+        }
+        for (p, q) in s.points().iter().zip(t.points()) {
+            for (x, y) in p.iter().zip(q) {
+                let d = (x - y).abs();
+                if !d.is_finite() || d > OFF_BY_ONE {
+                    return None;
+                }
+                if d > TOLERANCE {
+                    count += 1;
+                }
+            }
+        }
+    }
+    Some(count)
 }
 
 /// The largest coverage difference of one pixel, and the share of the reference's ink the

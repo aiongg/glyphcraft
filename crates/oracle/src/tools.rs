@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Most bytes of a tool's log read back to explain a failure.
 const MAX_LOG_TAIL: u64 = 64 * 1024;
@@ -156,6 +156,42 @@ pub struct Hint {
     pub style: String,
 }
 
+/// Options passed to the reference compiler, as the same options are given to GlyphCraft.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ToolFlags {
+    /// Keep contours in the source's direction (`--keep-direction`).
+    pub keep_direction: bool,
+    /// Keep the source's glyph names (`--no-production-names`).
+    pub no_production_names: bool,
+    /// Ask fontmake to keep overlaps in static fonts (`--keep-overlaps`); fontc never removes
+    /// them.
+    pub keep_overlaps: bool,
+}
+
+impl ToolFlags {
+    /// fontc's arguments for these flags.
+    fn fontc_args(self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        if self.keep_direction {
+            out.push("--keep-direction");
+        }
+        if self.no_production_names {
+            out.push("--no-production-names");
+        }
+        out
+    }
+
+    /// fontmake's arguments for these flags; `static_build` adds `--keep-overlaps`, which
+    /// fontmake reads only for static fonts.
+    pub(crate) fn fontmake_args(self, static_build: bool) -> Vec<&'static str> {
+        let mut out = self.fontc_args();
+        if self.keep_overlaps && static_build {
+            out.push("--keep-overlaps");
+        }
+        out
+    }
+}
+
 /// A reference build to make.
 #[derive(Clone, Debug)]
 pub struct Request<'a> {
@@ -169,10 +205,11 @@ pub struct Request<'a> {
     pub timestamp: i64,
     pub timeout: Duration,
     pub hint: &'a Hint,
+    pub flags: ToolFlags,
 }
 
 /// A finished reference build.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Built {
     pub path: PathBuf,
     /// The command line that was run.
@@ -182,7 +219,7 @@ pub struct Built {
     pub notes: Vec<String>,
     /// Other files of masters with the same name as the one in `path`. The name cannot tell them
     /// apart, so [`crate::check`] compares with the closest of them all.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternatives: Vec<PathBuf>,
 }
 
@@ -228,13 +265,17 @@ fn build_fontc(req: &Request, kind: SourceKind, source: &Path, features: bool) -
     if !features {
         cmd.arg("--skip-features");
     }
+    let flags = req.flags.fontc_args();
+    cmd.args(&flags);
     cmd.arg("-b").arg(req.work_dir.join("fontc-build")).arg("-o").arg(&out).arg(&input);
     run(req, cmd)?;
     if !out.is_file() {
         return Err(format!("fontc finished but wrote no {}", out.display()));
     }
-    let skip = if features { "" } else { "--skip-features " };
-    Ok(Built { path: out, command: format!("fontc {skip}-o OUT {}", input.display()), notes, alternatives: Vec::new() })
+    let mut shown: Vec<&str> = if features { Vec::new() } else { vec!["--skip-features"] };
+    shown.extend(&flags);
+    shown.extend(["-o", "OUT"]);
+    Ok(Built { path: out, command: format!("fontc {} {}", shown.join(" "), input.display()), notes, alternatives: Vec::new() })
 }
 
 fn build_fontmake(req: &Request, kind: SourceKind, source: &Path) -> Result<Built, String> {
@@ -268,6 +309,7 @@ fn build_fontmake(req: &Request, kind: SourceKind, source: &Path) -> Result<Buil
         // fontc and GlyphCraft leave out an on-curve point exactly between two off-curve points.
         args.push("--drop-implied-oncurves".into());
     }
+    args.extend(req.flags.fontmake_args(true).into_iter().map(String::from));
     if glyphs {
         for (flag, dir) in [("--master-dir", "fontmake-masters"), ("--instance-dir", "fontmake-instances")] {
             args.extend([flag.into(), req.work_dir.join(dir).to_string_lossy().into_owned()]);
@@ -298,12 +340,16 @@ pub fn build_variable(req: &Request) -> Result<Built, String> {
         Oracle::Fontc => {
             let out = req.work_dir.join("reference-variable.ttf");
             let mut cmd = Command::new(req.tool);
+            let flags = req.flags.fontc_args();
+            cmd.args(&flags);
             cmd.arg("-b").arg(req.work_dir.join("fontc-build")).arg("-o").arg(&out).arg(&source);
             run(req, cmd)?;
             if !out.is_file() {
                 return Err(format!("fontc finished but wrote no {}", out.display()));
             }
-            Ok(Built { path: out, command: format!("fontc -o OUT {}", source.display()), notes: Vec::new(), alternatives: Vec::new() })
+            let mut shown = flags;
+            shown.extend(["-o", "OUT"]);
+            Ok(Built { path: out, command: format!("fontc {} {}", shown.join(" "), source.display()), notes: Vec::new(), alternatives: Vec::new() })
         }
         Oracle::Fontmake => {
             let out_dir = req.work_dir.join("fontmake");
@@ -337,6 +383,7 @@ fn fontmake_args(req: &Request, kind: SourceKind, source: &Path, outputs: &[&str
     args.extend(outputs.iter().map(|s| s.to_string()));
     // fontc and GlyphCraft leave out an on-curve point exactly between two off-curve points.
     args.push("--drop-implied-oncurves".into());
+    args.extend(req.flags.fontmake_args(outputs.contains(&"-i")).into_iter().map(String::from));
     if matches!(kind, SourceKind::Glyphs | SourceKind::GlyphsPackage) {
         // glyphsLib writes master and instance UFOs; keep them in the work folder.
         for (flag, dir) in [("--master-dir", "fontmake-masters"), ("--instance-dir", "fontmake-instances")] {
@@ -453,7 +500,7 @@ pub(crate) fn choose_master_file(
 }
 
 /// Runs `cmd` in the work folder with its output in `tool.log`, within the time limit.
-fn run(req: &Request, mut cmd: Command) -> Result<(), String> {
+pub(crate) fn run(req: &Request, mut cmd: Command) -> Result<(), String> {
     let log_path = req.work_dir.join(format!("{}.log", req.oracle.name()));
     let log = File::create(&log_path).map_err(|e| format!("cannot create {}: {e}", log_path.display()))?;
     let log2 = log.try_clone().map_err(|e| format!("cannot share {}: {e}", log_path.display()))?;

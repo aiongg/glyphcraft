@@ -431,6 +431,7 @@ fn mark_attachment_equals_both_references() {
                 timestamp: glyphcraft_oracle::DEFAULT_TIMESTAMP,
                 timeout: glyphcraft_oracle::DEFAULT_TIMEOUT,
                 hint: &hint,
+                flags: Default::default(),
             };
             match build_with_features(&req).and_then(|b| std::fs::read(&b.path).map_err(|e| e.to_string())) {
                 Ok(bytes) => built.push((oracle.name(), bytes)),

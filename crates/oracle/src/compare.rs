@@ -62,9 +62,36 @@ pub enum Outlines {
 impl Outlines {
     /// The comparison for builds against `oracle`.
     pub fn of(oracle: Oracle) -> Self {
-        if oracle.removes_overlaps() { Outlines::Coverage } else { Outlines::Exact }
+        Outlines::removed(oracle.removes_overlaps())
+    }
+
+    /// The comparison for builds whose overlaps were removed (`true`) or kept.
+    pub fn removed(removed: bool) -> Self {
+        if removed { Outlines::Coverage } else { Outlines::Exact }
     }
 }
+
+/// How two fonts are compared.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CompareOptions {
+    pub outlines: Outlines,
+    /// The share of the reference's outline points, in percent, whose coordinates may be off by
+    /// up to one unit without counting as a difference (`--off-by-one-budget`). A glyph is
+    /// forgiven as a whole, in glyph order, while the budget lasts; 0 forgives none.
+    pub off_by_one_budget: f64,
+    /// Compare whether each lookup is stored through an Extension lookup. Off (the default),
+    /// Extension wrappers are removed before comparing (`--unwrap-extensions`).
+    pub extensions: bool,
+}
+
+impl CompareOptions {
+    pub fn new(outlines: Outlines) -> Self {
+        CompareOptions { outlines, off_by_one_budget: 0.0, extensions: false }
+    }
+}
+
+/// The largest off-by-one budget, in percent.
+pub const MAX_OFF_BY_ONE_BUDGET: f64 = 100.0;
 
 /// Result of comparing two fonts.
 #[derive(Clone, Debug, Default)]
@@ -162,6 +189,11 @@ pub fn compare(ours: &[u8], theirs: &[u8]) -> Result<Comparison, String> {
 
 /// Compares `ours` with `theirs`, outlines as `outlines` says.
 pub fn compare_with(ours: &[u8], theirs: &[u8], outlines: Outlines) -> Result<Comparison, String> {
+    compare_opts(ours, theirs, &CompareOptions::new(outlines))
+}
+
+/// Compares `ours` with `theirs` as `options` says.
+pub fn compare_opts(ours: &[u8], theirs: &[u8], options: &CompareOptions) -> Result<Comparison, String> {
     let a = Side::new(ours, "GlyphCraft's font")?;
     let b = Side::new(theirs, "the reference font")?;
     let mut out = Comparison::default();
@@ -212,7 +244,7 @@ pub fn compare_with(ours: &[u8], theirs: &[u8], outlines: Outlines) -> Result<Co
     let mut order: Vec<String> = CORE.iter().map(|t| (*t).to_string()).filter(|t| tags_a.contains(t) || tags_b.contains(t)).collect();
     order.extend(tags_a.union(&tags_b).filter(|t| !CORE.contains(&t.as_str())).cloned());
     for tag in order {
-        out.tables.push(table(&a, &b, &common, &renamed, &tag, tags_a.contains(&tag), tags_b.contains(&tag), outlines));
+        out.tables.push(table(&a, &b, &common, &renamed, &tag, tags_a.contains(&tag), tags_b.contains(&tag), options));
     }
     Ok(out)
 }
@@ -247,7 +279,7 @@ fn table(
     tag: &str,
     in_a: bool,
     in_b: bool,
-    outlines: Outlines,
+    options: &CompareOptions,
 ) -> TableResult {
     if COMPARED_LAYOUT.contains(&tag) {
         match (in_a, in_b) {
@@ -258,7 +290,7 @@ fn table(
         let same = a.table(tag) == b.table(tag);
         let rename: BTreeMap<String, String> = renamed.iter().map(|(_, ours, theirs)| (theirs.clone(), ours.clone())).collect();
         let alternates: BTreeSet<String> = b.names.iter().filter(|n| n.contains(".BRACKET.") && !a.by_name.contains_key(*n)).cloned().collect();
-        return match crate::layout::compare(tag, a.bytes, b.bytes, &rename, &alternates) {
+        return match crate::layout::compare(tag, a.bytes, b.bytes, &rename, &alternates, options.extensions) {
             Ok(differences) => result(tag, same, differences, Some("compared lookup by lookup as feature code".to_string())),
             Err(e) => skipped(tag, &format!("cannot be decompiled: {e}")),
         };
@@ -297,14 +329,21 @@ fn table(
         "cmap" => (cmap(a, b), None),
         "hmtx" => (hmtx(a, b, common), None),
         "glyf" => {
-            let (d, g) = glyf(a, b, common, outlines);
+            let (d, g) = glyf(a, b, common, options);
             glyphs = Some(g);
-            (d, variable_reference(b).then(|| "the reference is variable: USE_MY_METRICS is not compared".to_string()))
+            let mut notes: Vec<String> = Vec::new();
+            if variable_reference(b) {
+                notes.push("the reference is variable: USE_MY_METRICS is not compared".into());
+            }
+            notes.extend(off_by_one_note(&g));
+            (d, (!notes.is_empty()).then(|| notes.join("; ")))
         }
         "CFF " => {
-            let (d, g) = cff(a, b, common, outlines);
+            let (d, g) = cff(a, b, common, options);
             glyphs = Some(g);
-            (d, Some("decoded outlines compared; size and encoding are not".to_string()))
+            let mut notes = vec!["decoded outlines compared; size and encoding are not".to_string()];
+            notes.extend(off_by_one_note(&g));
+            (d, Some(notes.join("; ")))
         }
         "loca" => (Vec::new(), Some("offsets: compared through glyf".to_string())),
         _ => {
@@ -758,16 +797,21 @@ fn glyf_structure(s: &Side, gid: GlyphId, use_my_metrics: bool) -> Result<(Strin
     }
 }
 
-fn glyf(a: &Side, b: &Side, common: &Common, outlines: Outlines) -> (Vec<Difference>, GlyphCounts) {
+fn off_by_one_note(g: &GlyphCounts) -> Option<String> {
+    (g.off_by_one > 0).then(|| format!("{} glyphs off by one unit within the budget", g.off_by_one))
+}
+
+fn glyf(a: &Side, b: &Side, common: &Common, options: &CompareOptions) -> (Vec<Difference>, GlyphCounts) {
     let mut out = Vec::new();
     let mut counts = GlyphCounts::default();
     let use_my_metrics = !variable_reference(b);
-    for (name, ga, gb) in common {
-        let outline = outline_match("glyf", name, a, *ga, b, *gb, outlines);
+    let matches = outline_matches("glyf", a, b, common, options);
+    for ((name, ga, gb), outline) in common.iter().zip(matches) {
         counts.count(&outline);
         // Two overlap removals may split a shape into contours differently and place its
         // extreme points a little differently; the coverage says whether the shape is the same.
         let same_shape = outline == OutlineMatch::CoverageEqual;
+        let off_by_one = outline == OutlineMatch::OffByOne;
         match (glyf_structure(a, *ga, use_my_metrics), glyf_structure(b, *gb, use_my_metrics)) {
             (Ok(x), Ok(y)) => {
                 let both_simple = x.0.starts_with("simple") && y.0.starts_with("simple");
@@ -775,7 +819,7 @@ fn glyf(a: &Side, b: &Side, common: &Common, outlines: Outlines) -> (Vec<Differe
                     // Bounds and instructions of glyphs of different kinds say nothing more.
                     out.push(diff(format!("glyf {name} structure"), x.0, y.0));
                 } else {
-                    if x.1 != y.1 && !same_shape {
+                    if x.1 != y.1 && !same_shape && !(off_by_one && bounds_within_one(&x.1, &y.1)) {
                         out.push(diff(format!("glyf {name} bounds"), x.1, y.1));
                     }
                     if x.2 != y.2 {
@@ -792,11 +836,19 @@ fn glyf(a: &Side, b: &Side, common: &Common, outlines: Outlines) -> (Vec<Differe
     (out, counts)
 }
 
-fn cff(a: &Side, b: &Side, common: &Common, outlines: Outlines) -> (Vec<Difference>, GlyphCounts) {
+/// Are two bounds texts (`xMin yMin xMax yMax`) within one unit of each other, value by value?
+fn bounds_within_one(x: &str, y: &str) -> bool {
+    let values = |s: &str| s.split_whitespace().map(|v| v.parse::<f64>().ok()).collect::<Option<Vec<f64>>>();
+    match (values(x), values(y)) {
+        (Some(a), Some(b)) => a.len() == b.len() && a.iter().zip(&b).all(|(p, q)| (p - q).abs() <= 1.0),
+        _ => false,
+    }
+}
+
+fn cff(a: &Side, b: &Side, common: &Common, options: &CompareOptions) -> (Vec<Difference>, GlyphCounts) {
     let mut out = Vec::new();
     let mut counts = GlyphCounts::default();
-    for (name, ga, gb) in common {
-        let outline = outline_match("CFF", name, a, *ga, b, *gb, outlines);
+    for outline in outline_matches("CFF", a, b, common, options) {
         counts.count(&outline);
         if let OutlineMatch::Different(d) = outline {
             out.push(d);
@@ -805,12 +857,50 @@ fn cff(a: &Side, b: &Side, common: &Common, outlines: Outlines) -> (Vec<Differen
     (out, counts)
 }
 
+/// Each common glyph's outline match, with the off-by-one budget spent: the budget is the given
+/// share of the reference's points over all common glyphs, and glyphs whose coordinates are all
+/// within one unit are forgiven in glyph order while their off-by-one coordinates fit in what
+/// is left.
+fn outline_matches(table: &str, a: &Side, b: &Side, common: &Common, options: &CompareOptions) -> Vec<OutlineMatch> {
+    let budget_share = if options.off_by_one_budget.is_finite() { options.off_by_one_budget.clamp(0.0, MAX_OFF_BY_ONE_BUDGET) } else { 0.0 };
+    let mut points = 0usize;
+    let mut found: Vec<(OutlineMatch, Option<usize>)> = Vec::with_capacity(common.len());
+    for (name, ga, gb) in common {
+        let m = outline_match(table, name, a, *ga, b, *gb, options.outlines, budget_share > 0.0);
+        points = points.saturating_add(m.points);
+        found.push((m.result, m.off_by_ones));
+    }
+    // Whole coordinates: a budget that rounds down to nothing forgives nothing.
+    let mut left = (budget_share / 100.0 * points as f64).floor() as usize;
+    found
+        .into_iter()
+        .map(|(result, near)| match near {
+            Some(n) if n <= left && matches!(result, OutlineMatch::Different(_)) => {
+                left -= n;
+                OutlineMatch::OffByOne
+            }
+            _ => result,
+        })
+        .collect()
+}
+
 /// How one glyph's outlines compared.
 #[derive(Clone, Debug, PartialEq)]
 enum OutlineMatch {
     Same,
     CoverageEqual,
+    /// Different within half a unit, the same within one, and forgiven by the off-by-one budget.
+    OffByOne,
     Different(Difference),
+}
+
+/// One glyph's outline match before the off-by-one budget is spent.
+struct GlyphOutline {
+    result: OutlineMatch,
+    /// The reference outline's points.
+    points: usize,
+    /// For outlines that differ: the coordinates off by one unit, when every other is the same.
+    off_by_ones: Option<usize>,
 }
 
 impl GlyphCounts {
@@ -818,33 +908,48 @@ impl GlyphCounts {
         self.compared += 1;
         match m {
             OutlineMatch::Same => self.same += 1,
+            OutlineMatch::OffByOne => {
+                self.same += 1;
+                self.off_by_one += 1;
+            }
             OutlineMatch::CoverageEqual => self.coverage_equal += 1,
             OutlineMatch::Different(_) => self.different += 1,
         }
     }
 }
 
-fn outline_match(table: &str, name: &str, a: &Side, ga: GlyphId, b: &Side, gb: GlyphId, outlines: Outlines) -> OutlineMatch {
+#[allow(clippy::too_many_arguments)]
+fn outline_match(table: &str, name: &str, a: &Side, ga: GlyphId, b: &Side, gb: GlyphId, outlines: Outlines, near: bool) -> GlyphOutline {
     let key = format!("{table} {name} outline");
     match (outline::draw(&a.font, ga), outline::draw(&b.font, gb)) {
         (Ok(x), Ok(y)) => {
             let (x, y) = (x.unwrap_or_default(), y.unwrap_or_default());
-            match outline::compare(&x, &y) {
-                Match::Same | Match::Rotated => OutlineMatch::Same,
-                Match::Different { ours, theirs } => match outlines {
-                    Outlines::Coverage => match outline::coverage_equal(&x, &y) {
-                        Ok(c) if c.equal => OutlineMatch::CoverageEqual,
-                        Ok(c) => OutlineMatch::Different(diff(
-                            key,
-                            format!("{ours}; coverage differs by up to {:.2} per pixel, {:.2}% of the ink", c.max_pixel, c.share * 100.0),
-                            theirs,
-                        )),
-                        Err(e) => OutlineMatch::Different(diff(key, format!("{ours}; coverage not compared: {e}"), theirs)),
-                    },
-                    Outlines::Exact => OutlineMatch::Different(diff(key, ours, theirs)),
-                },
-            }
+            let points = outline::point_count(&y);
+            let (result, off_by_ones) = match outline::compare(&x, &y) {
+                Match::Same | Match::Rotated => (OutlineMatch::Same, None),
+                Match::Different { ours, theirs } => {
+                    let off_by_ones = if near { outline::off_by_ones(&x, &y) } else { None };
+                    let result = match outlines {
+                        Outlines::Coverage => match outline::coverage_equal(&x, &y) {
+                            Ok(c) if c.equal => OutlineMatch::CoverageEqual,
+                            Ok(c) => OutlineMatch::Different(diff(
+                                key,
+                                format!("{ours}; coverage differs by up to {:.2} per pixel, {:.2}% of the ink", c.max_pixel, c.share * 100.0),
+                                theirs,
+                            )),
+                            Err(e) => OutlineMatch::Different(diff(key, format!("{ours}; coverage not compared: {e}"), theirs)),
+                        },
+                        Outlines::Exact => OutlineMatch::Different(diff(key, ours, theirs)),
+                    };
+                    (result, off_by_ones)
+                }
+            };
+            GlyphOutline { result, points, off_by_ones }
         }
-        (x, y) => OutlineMatch::Different(diff(key, x.err().unwrap_or_else(|| "drawn".into()), y.err().unwrap_or_else(|| "drawn".into()))),
+        (x, y) => GlyphOutline {
+            result: OutlineMatch::Different(diff(key, x.err().unwrap_or_else(|| "drawn".into()), y.err().unwrap_or_else(|| "drawn".into()))),
+            points: 0,
+            off_by_ones: None,
+        },
     }
 }

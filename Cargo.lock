@@ -3386,6 +3386,8 @@ dependencies = [
  "glyphcraft-spacing",
  "glyphcraft-tables",
  "serde",
+ "serde_json",
+ "sha2 0.11.1",
  "skrifa 0.48.0",
  "toml",
 ]

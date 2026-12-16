@@ -37,14 +37,15 @@ struct Parts {
     features: Vec<String>,
 }
 
-/// The table `tag` of `bytes` as feature code; `rename` gives glyph names to write instead.
-fn text(bytes: &[u8], tag: &str, rename: &BTreeMap<String, String>) -> Result<String, String> {
+/// The table `tag` of `bytes` as feature code; `rename` gives glyph names to write instead, and
+/// `extensions` marks lookups stored through Extension lookups (`useExtension`).
+fn text(bytes: &[u8], tag: &str, rename: &BTreeMap<String, String>, extensions: bool) -> Result<String, String> {
     let font = read(bytes, 0).map_err(|e| e.to_string())?;
     let mut t = [b' '; 4];
     for (slot, b) in t.iter_mut().zip(tag.bytes()) {
         *slot = b;
     }
-    let options = DecompileOptions { tables: vec![t], rename: rename.clone(), ..DecompileOptions::default() };
+    let options = DecompileOptions { tables: vec![t], rename: rename.clone(), show_extensions: extensions, ..DecompileOptions::default() };
     decompile(&font, &options).map_err(|e| e.to_string())
 }
 
@@ -113,7 +114,12 @@ fn parts(text: &str) -> Parts {
         {
             let name = rest.split_whitespace().next().unwrap_or("");
             let index = index_of(name).unwrap_or(usize::MAX);
-            current = Some((index, std::mem::take(&mut pending)));
+            let mut body = std::mem::take(&mut pending);
+            // The lookup's header is dropped with its name; keep the Extension mark as a line.
+            if rest.split_whitespace().any(|w| w == "useExtension") {
+                body.push("useExtension".into());
+            }
+            current = Some((index, body));
             depth = 0;
             continue;
         }
@@ -232,9 +238,10 @@ pub(crate) fn compare(
     theirs: &[u8],
     rename: &BTreeMap<String, String>,
     alternates: &BTreeSet<String>,
+    extensions: bool,
 ) -> Result<Vec<Difference>, String> {
-    let a = parts(&text(ours, tag, &BTreeMap::new()).map_err(|e| format!("GlyphCraft's {tag}: {e}"))?);
-    let b = text(theirs, tag, rename).map_err(|e| format!("the reference's {tag}: {e}"))?;
+    let a = parts(&text(ours, tag, &BTreeMap::new(), extensions).map_err(|e| format!("GlyphCraft's {tag}: {e}"))?);
+    let b = text(theirs, tag, rename, extensions).map_err(|e| format!("the reference's {tag}: {e}"))?;
     let mut out = Vec::new();
     let b = if alternates.is_empty() {
         b
@@ -309,5 +316,13 @@ mod tests {
         assert_eq!(pa.features.get(2).map(String::as_str), Some("lookup L0;"));
         assert_eq!(normalise_values("pos A V <0 0 -41 0 <device NULL> <device NULL> <device NULL> <device NULL>>;"), "pos A V -41;");
         assert_eq!(normalise_values("pos A V <0 0 -41 5>;"), "pos A V <0 0 -41 5>;");
+    }
+
+    #[test]
+    fn an_extension_lookup_differs_only_when_extensions_are_compared() {
+        let plain = "lookup GPOS_0 {\n    pos A V -80;\n} GPOS_0;\n";
+        let wrapped = "lookup GPOS_0 useExtension {\n    pos A V -80;\n} GPOS_0;\n";
+        assert_ne!(parts(plain).lookups, parts(wrapped).lookups);
+        assert_eq!(parts(wrapped).lookups.get(&0).map(|l| l.first().cloned()), Some(Some("useExtension".to_string())));
     }
 }

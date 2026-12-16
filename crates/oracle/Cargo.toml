@@ -19,6 +19,8 @@ glyphcraft-geom.workspace = true
 glyphcraft-pathops.workspace = true
 glyphcraft-tables.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 skrifa.workspace = true
 toml = "1"
 
