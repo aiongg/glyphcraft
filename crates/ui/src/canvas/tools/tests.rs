@@ -168,7 +168,7 @@ fn a_continued_path_keeps_its_curve_type_and_a_deleted_one_ends() {
     let cubic = json!([
         {"x": 400, "y": 400}, {"x": 420, "y": 430, "type": "offcurve"}, {"x": 460, "y": 450, "type": "offcurve"}, {"x": 500, "y": 450, "type": "curve"}
     ]);
-    run(&mut app, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": cubic}));
+    run(&mut app, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": cubic, "curve": "cubic"}));
     call(&mut app, "ui.tool.select", json!({"tool": "draw"}));
     press_and_release(&mut app, 500.0, 450.0);
     pointer(

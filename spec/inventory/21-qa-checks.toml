@@ -35,7 +35,7 @@ milestone = "M3"
 summary = "After components are decomposed, the glyph's contours cross each other or themselves, or a contour lies inside another contour that runs the same way. Curves are flattened into 24 line pieces each and only proper crossings count; the contours of one component are not compared with each other. A decoded variable TrueType font is skipped, since it keeps its overlaps. Message codes: `crossing` and `nested-same-direction`. The fix replaces the paths involved with their union (Remove Overlap); open paths and components stay."
 ref = "checkoutlinesufo overlap removal (do_overlap_removal); fontTools ttLib.removeOverlaps"
 status = "docs"
-notes = "Restoring the earlier contour order and start points after the union (audit.outlineFixKeepsContourOrder) is not built yet."
+notes = "After the union, audit.checkOutlines with `fix` puts the contours back in their earlier order with their earlier start points (audit.outlineFixKeepsContourOrder)."
 guesses = [
   "A decoded variable TrueType font is not checked for overlaps, whether or not its glyphs carry the overlap flag; a reference checker that reads variable fonts would settle it.",
 ]
@@ -4561,7 +4561,7 @@ milestone = "M3"
 summary = "After an outline fix the coordinates are rounded to integers, or to three decimals when decimal coordinates are allowed, and points that became coincident through rounding are merged."
 ref = "AFDKO checkoutlinesufo -d and post-fix clean-up"
 status = "docs"
-notes = "Not built in M3: the fix commands put the points they create on the font's grid, and nothing else is rounded afterwards."
+notes = "audit.checkOutlines with `fix` rounds every point of each layer the fix changed half to even (three decimals with `decimal`) and merges segments shorter than one unit into the point before them (audit_services/outline_cleanup.rs, ported from checkoutlinesufo)."
 
 [[behavior]]
 id = "audit.outlineFixKeepsContourOrder"
@@ -4570,7 +4570,7 @@ milestone = "M3"
 summary = "After overlap removal the auditor puts contours back in their earlier order: untouched contours keep their index, merged contours are matched by their topmost point, and a contour's start point is moved back to its old node when that node survives. Can be switched off."
 ref = "AFDKO checkoutlinesufo restore_contour_order, --ignore-contour-order"
 status = "docs"
-notes = "Not built in M3: path.removeOverlap keeps node names and data, but not the earlier contour order or start points."
+notes = "audit.checkOutlines with `fix` restores the order and start points; `keepContourOrder: false` switches it off. path.removeOverlap on its own keeps node names and data, but not the earlier contour order or start points."
 
 [[behavior]]
 id = "audit.fixKeepsOriginal"

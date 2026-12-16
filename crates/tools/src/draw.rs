@@ -342,6 +342,11 @@ struct Placing {
     sent: Option<Value>,
 }
 
+/// The `curve` of path.addPath for a piece the tool built: its node kinds already follow the path being drawn.
+fn curve_name(quadratic: bool) -> &'static str {
+    if quadratic { "quadratic" } else { "cubic" }
+}
+
 impl Placing {
     fn invocation(&self) -> Invocation {
         let h = &self.h;
@@ -356,7 +361,7 @@ impl Placing {
                 let hs = off_curves(*end, d.pending, h.inn, h.node, quadratic);
                 let (nodes, _) = piece(*end, &hs, h.node, h.smooth, quadratic);
                 let mut steps = vec![
-                    step("path.addPath", &self.base, json!({"closed": false, "nodes": nodes})),
+                    step("path.addPath", &self.base, json!({"closed": false, "nodes": nodes, "curve": curve_name(quadratic)})),
                     step("path.connectNodes", &self.base, json!({"points": [[d.shape, d.end_index()], [m, 0]]})),
                 ];
                 if d.at_start {
@@ -370,7 +375,7 @@ impl Placing {
                 let (a, ha, b, hb) = if d.at_start { (other.at, h.inn, *end, d.pending) } else { (*end, d.pending, other.at, h.inn) };
                 let (nodes, _) = piece(a, &off_curves(a, ha, hb, b, quadratic), b, false, quadratic);
                 let mut steps = self.far_handle(other);
-                steps.push(step("path.addPath", &self.base, json!({"closed": false, "nodes": nodes})));
+                steps.push(step("path.addPath", &self.base, json!({"closed": false, "nodes": nodes, "curve": curve_name(quadratic)})));
                 steps.push(step("path.connectNodes", &self.base, json!({"points": [[d.shape, d.count.saturating_sub(1)], [m, 0]]})));
                 steps.push(step("path.closeOpenPaths", &self.base, json!({"shapes": [d.shape]})));
                 batch("Close Path", steps)
@@ -380,7 +385,7 @@ impl Placing {
                 let hs = off_curves(*end, d.pending, h.inn, other.at, quadratic);
                 let (nodes, len) = piece(*end, &hs, other.at, smooth, quadratic);
                 let mut steps = self.far_handle(other);
-                steps.push(step("path.addPath", &self.base, json!({"closed": false, "nodes": nodes})));
+                steps.push(step("path.addPath", &self.base, json!({"closed": false, "nodes": nodes, "curve": curve_name(quadratic)})));
                 steps.push(step("path.connectNodes", &self.base, json!({"points": [[d.shape, d.end_index()], [m, 0]]})));
                 // The joined segment ends the drawn path now, whichever end it was drawn from.
                 let joined = d.count + len - 2;
@@ -789,7 +794,8 @@ fn open_at(scene: &Scene, base: &Map<String, Value>, shape: usize, node: usize, 
         nodes.push(off(path.nodes.get(i)?.point()));
     }
     nodes.push(json!({"x": end.x, "y": end.y, "type": kind_name(end.kind), "smooth": end.smooth}));
-    let add = step("path.addPath", base, json!({"closed": false, "nodes": nodes}));
+    // The segment goes back with its own node kinds: "cubic" keeps the nodes as given.
+    let add = step("path.addPath", base, json!({"closed": false, "nodes": nodes, "curve": "cubic"}));
     let mut steps = vec![step("path.deleteAndBreak", base, json!({"segments": [[shape, node]]}))];
     if path.closed {
         // What is left runs from the node round to the segment's start, which is its last node.

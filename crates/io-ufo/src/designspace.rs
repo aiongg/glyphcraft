@@ -1117,6 +1117,9 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
     let mut doc = xml::parse(kept).map_err(|e| UfoError::Syntax { file: DOC.into(), error: e })?;
     let unit = indent_unit(&doc.root);
     let axes = read_axes(&doc.root)?;
+    // A document without axes (format 3 allows it) keeps its locations as written while the
+    // model has no axes either.
+    let any_axes = !(axes.is_empty() && font.axes.is_empty());
     let names: Vec<String> = font.axes.iter().map(|a| a.name.clone()).collect();
     let pairing = pair_axes(&axes, &font.axes);
     // What the kept document says, read as the reader reads it.
@@ -1177,7 +1180,9 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
         let at = doc.root.elements().position(|e| e.name() == "instances").unwrap_or(usize::MAX);
         insert_child(&mut doc.root, at, list, &unit, 0);
     }
-    drop_stale_dimensions(&mut doc.root, &names, &added, &unit);
+    if any_axes {
+        drop_stale_dimensions(&mut doc.root, &names, &added, &unit);
+    }
     patch_cross_mappings(&mut doc.root, font, &unit)?;
     patch_root_lib(&mut doc.root, font, &unit)?;
     Ok(doc.write())

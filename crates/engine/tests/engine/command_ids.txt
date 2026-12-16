@@ -5,6 +5,8 @@ file.saveAs
 file.exportUfo
 file.openRecovered
 file.close
+file.openRecent
+file.recentDocuments
 file.lossReport
 file.exportStatic
 file.exportAll
@@ -18,6 +20,7 @@ edit.paste
 file.importOutlines
 edit.copyAttributes
 edit.pasteAttributes
+contextMenu.items
 cornerComponent.add
 cornerComponent.setGlyph
 cornerComponent.setScale
@@ -65,6 +68,7 @@ spacing.getMetrics
 spacing.evaluateMetricsKey
 spacing.listOutOfSyncMetrics
 spacing.getSharedMetrics
+glyph.properties
 selection.describe
 glyph.transformMetrics
 kerning.setPair
@@ -72,6 +76,7 @@ kerning.removePair
 kerning.getPair
 kerning.addException
 kerning.removeException
+editView.kerningContext
 kerning.increaseLeft
 kerning.increaseLeftBy10
 kerning.decreaseLeft
@@ -95,6 +100,9 @@ kerning.deletePairs
 kerning.setPairs
 kerning.expandPair
 kerning.makeGroupException
+kerning.pairsPreview
+kerning.groupsEditor
+kerning.reviewRows
 file.exportMetrics
 file.importMetrics
 font.info.get
@@ -166,6 +174,8 @@ guide.displayItems
 measure.ruler
 measure.coordinates
 measure.sidebearingsAtHeight
+textPreview.layout
+bitmap.glyphView
 dimensions.setValue
 dimensions.getValues
 selection.move
@@ -218,6 +228,7 @@ path.setStroke
 path.expandOutline
 path.expandOutlineForAllMasters
 path.setMask
+path.setReversePaths
 filter.shapeOrder
 path.removeOverlap
 path.removeOverlapForAllMasters
@@ -247,6 +258,8 @@ audit.profile.list
 audit.start
 audit.step
 audit.cancel
+audit.glyphsWithIssue
+audit.quickOutlineErrors
 app.recoverDocuments
 project.openRecovered
 app.crashReportOnNextLaunch
@@ -304,6 +317,10 @@ fontView.generateMissingGlyphs
 file.newFromGlyphSets
 glyphData.glyphSets
 glyph.search
+glyphData.readFile
+glyphData.writeFile
+glyphData.setEntries
+glyphData.compareFiles
 editView.insertText
 editView.setText
 editView.getText
@@ -343,6 +360,7 @@ font.settings.get
 font.settings.set
 font.note.get
 font.note.set
+font.info.rows
 font.info.scaleToUnitsPerEm
 font.master.list
 font.master.get
@@ -373,6 +391,7 @@ font.instance.setStyleLinking
 font.instance.setWeightClass
 font.instance.setWidthClass
 font.instance.names
+font.instance.preview
 font.expandTextTokens
 file.newProject
 project.linkFont
@@ -388,6 +407,7 @@ project.open
 project.save
 project.close
 project.list
+project.describe
 font.features.list
 font.features.get
 font.features.listAvailable
@@ -411,6 +431,7 @@ font.features.copyEntries
 font.features.pasteEntries
 font.features.find
 font.features.replace
+font.features.highlight
 font.numbers.list
 font.numbers.add
 font.numbers.rename
@@ -454,6 +475,8 @@ font.axes.listPredefined
 font.master.setAxisLocation
 font.instance.setAxisLocation
 font.instance.placement
+glyph.shapeOrderView
+commands.availability
 layers.setIntermediate
 layers.addIntermediate
 layers.clearIntermediate
@@ -470,6 +493,8 @@ axisMappings.setPoint
 axisMappings.nudgePoint
 axisMappings.removePoint
 axisMappings.convertCoordinate
+interpolation.compatibilityView
+glyphs.cellMarks
 glyph.matchMasters
 glyph.relocateStartPoints
 hoi.setInterpolationType
@@ -478,8 +503,10 @@ hoi.convertToHandles
 hoi.centerRotation
 hoi.setRotationDirection
 hoi.removeCurve
+hoi.describe
 glyph.setSourceActive
 view.showSourceInfluence
+interpolation.glyphSources
 font.instance.addForEachMaster
 font.instance.toMaster
 font.instance.addVariableFontSetting
@@ -508,6 +535,7 @@ hint.ps.clearGlyphHints
 hint.ps.listHints
 hint.ps.getFontHints
 hint.ps.validateFontHints
+hint.ps.fixZones
 hint.tt.getPsZones
 hint.tt.addZone
 hint.tt.removeZone
@@ -532,6 +560,8 @@ hint.tt.moveInstruction
 hint.tt.removeHints
 hint.tt.listInstructions
 hint.tt.getPointIndexes
+hint.describeSelection
+hint.displayItems
 hint.tt.removeImportedHinting
 hint.tt.renderPreview
 hint.ps.renderPreview
@@ -573,6 +603,7 @@ attributes.addGradientStop
 attributes.removeGradientStop
 attributes.setGradientStopColor
 attributes.setGradientPosition
+attributes.describe
 attributes.addAttribute
 glyph.addImage
 image.setTransform
@@ -643,6 +674,7 @@ document.mergeFromFile
 font.compareGlyphs
 audit.checkOutlines
 audit.checkInterpolation
+audit.interpolationReport
 audit.compareFamily
 audit.clearCache
 audit.profile.show
@@ -686,7 +718,10 @@ app.info
 app.loadExtensions
 pluginManager.reloadIndexes
 plugin.setEnabled
+plugin.reporterDrawing
 script.run
+script.runText
+script.parseText
 script.rerunLast
 script.repeatLastAction
 script.runActionSet

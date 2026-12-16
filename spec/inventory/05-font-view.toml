@@ -3288,7 +3288,7 @@ milestone = "M4"
 summary = "With Regex on, Find is a regular expression and Replace can refer to captured groups by backslash and number. Example: finding a literal dot, cv and two captured digits and replacing with .ss plus the first group turns someGlyph.cv03 into someGlyph.ss03 and otherglyph.cv15.alt into otherglyph.ss15.alt."
 ref = "Font View › Batch-Processing › Batch-Renaming Glyphs"
 status = "handbook"
-notes = "Not built yet: edit.findAndReplace refuses `regex: true` until the engine depends on the regex crate (regex.engine)."
+notes = "edit.findAndReplace with `regex: true`: `find` is a regular expression and `replace` names its groups as \\1 to \\9 (\\0 the whole match)."
 
 # ── Search ──
 

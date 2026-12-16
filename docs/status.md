@@ -2,20 +2,26 @@
 
 The short note the next session reads first. Keep it current; sessions end without warning.
 
-_Updated: 2026-12-16: plan36 integration cycle 1, master 4aabe77 plus X.integ1. Gate on 4aabe77 plus X.integ1: fmt, clippy, spec, parity, guesses, observe, assets, brands, layers, wasm and doctests pass; tests: engine 1,496 passed, 20 failed, 30 skipped; window, app and MCP 798 passed; other crates 3,336 passed, 3 failed. The 23 failures are tests the packages landed without running, queued as FIX.1 and FIX.2_
+_Updated: 2026-12-16: plan36 integration cycle 2, master fcaab92 plus X.integ2. Gate on fcaab92 plus X.integ2: fmt, clippy, spec, parity, guesses, observe, assets, brands, layers, wasm and doctests pass; tests: engine 1,709 passed, 33 skipped; window, app and MCP 797 passed; other crates all pass but for two timing tests that fail under heavy box load (cff `repetitive_and_cyclic_charstrings_finish_in_time`, pathops `random_paths_through_every_operation_never_panic`; both pass on a rerun). Three tests are ignored with a fix-queue line (H3.q.2, H3.q.4, H.path.1)._
 
 ## State of the tree
 
 - **plan36 (headless depth, 14 lanes landing on master): where it stands.** What each package does is in `ROADMAP.md`,
   Shipped so far, plan36. Plan and lanes: `.thoughts/plan36/plan.md`; what landed: `.thoughts/plan36/landed.log`.
+  - From 16 Dec evening lanes build nothing: they commit on branches and list them in `.thoughts/plan36/ready.txt`; the
+    integrator merges them in batches, builds and tests once and fixes what breaks (integration-brief.md, "Merge batches").
+    Tests that need more than a small fix are ignored with a line in `.thoughts/plan36/fix-queue.txt`.
+  - X.integ2 (cycle 2, through master fcaab92, 103 more packages): `glyphcraft-net` builds for the browser without its HTTPS
+    client; the Draw tool passes the curve type of the path it continues to path.addPath (H4.draw.1 had turned its cubic
+    pieces quadratic); a format 3 designspace without `<axes>` keeps its locations on save (H5.ds.1);
+    `file.openRecent`'s `path` is not a file parameter; three rows with milestone `H`; a fixture glyph a new font has.
   - Landed through master 4aabe77: 51 packages, one line each in ROADMAP. Most move window-only logic into engine
     queries and commands (Edit View text, Space Center, Layers rows, display aids, Info box, guides, settings, recovery,
     the headless tool driver and control channel) or add CLI options; the rest are compiler and hinting depth.
   - X.integ1 fixed H.auto.2's four failing tests: the session's starting document is the event log's baseline,
     and a document a host opens outside a command is recorded at once, before the next command.
-  - Lanes land after a compile check only, so their new tests first run here. Open after X.integ1: fixtures that add
-    glyphs a new font already has (H.comp.1, H.draw.3, H.comp.2, H.chrome.2/6, H.guides.1, H.sk.6, H.layers.1: FIX.1)
-    and values that differ (H.tt.1, H.ps.1, H.sk.5, H.auto.3, H.ie.1, H.fea.1, a `layout_tables` test: FIX.2).
+  - The 23 tests cycle 1 found failing were fixed by FIX.1 (fixtures that added glyphs a new font already has) and
+    FIX.2 (values that differ).
   - X.integ1 also fixed: wasm (`designspace_layout`, `recovery.rs`), `file.saveAs` folder parameters, H.ie.4's
     collection test, two rows with milestone `H`, H.ps.1's command row, a Space Center label that two commands shared.
   - Nothing of plan36 has been looked at in the running app.
@@ -37,10 +43,9 @@ _Updated: 2026-12-16: plan36 integration cycle 1, master 4aabe77 plus X.integ1. 
     document keeps its file's format (`push_recovered`); a project's variable settings refuse as file.exportVariable does;
     a removed package file is recorded as written only outside a dry run.
   - Known gaps: module commands inside a cancelled batch keep their change; corners beyond the drawing budget stay visible on
-    the canvas; `assets::rebase_image_paths` runs for UFOs too (looks like image loss on Save As into another folder);
-    `audit.fix` in place and `sources.merge` pick the format by `font.source.format`; instance coordinates of a project are
-    stored by position; the Shape Order window counts from 0 where the rest counts from 1; `font.instance.names` leaves out
-    names that feature code and palettes add.
+    the canvas; `audit.fix` in place and `sources.merge` pick the format by `font.source.format`; the Shape Order window
+    counts from 0 where the rest counts from 1; `font.instance.names` leaves out the suffix TrueType autohinting adds to the
+    version string.
 
 - **Batch 27 (20 branches merged): where it stands.** What each package does is in `ROADMAP.md`, Shipped so far, batch 27.
   - Measures are not run: each package's plan section has the commands. First the oracle runs of M2.10 and M3.31

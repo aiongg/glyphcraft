@@ -121,6 +121,7 @@ mod tests {
         ("tables.show", &["path"], "a record path inside a table"),
         ("file.saveAs", &["masterDir", "instanceDir"], "a folder name relative to the checked `path`; roots and `..` are refused"),
         ("tables.add", &["from"], "inside a `tables` item, checked with the `tables` parameter"),
+        ("file.openRecent", &["path"], "picks an entry of the recent list; the command is refused while roots are in force (INDIRECT_COMMANDS)"),
         (
             "font.merge",
             &["path", "map"],
