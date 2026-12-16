@@ -147,6 +147,7 @@ mod hoi_describe;
 mod image;
 mod import_naming;
 mod indic_positional;
+mod info_fixes_filters;
 mod instance_masters;
 mod instance_names;
 mod instance_preview;
