@@ -9,7 +9,18 @@ use glyphcraft_model::{Font, Glyph, Layer, MAX_COMPONENT_DEPTH, Shape};
 use crate::aligned::{derived_field, derives_metrics, is_derived_field};
 use crate::keys::{Body, Key, KeyError, Op, Scope, parse_stored};
 use crate::measure::{at_height, bounds_with, master_slant, metric_from, outline};
-use crate::{Field, LayerAt, MAX_CHAIN, Referenced, metrics_source, reference, round_half_up};
+use crate::{Field, LayerAt, MAX_CHAIN, Referenced, key_master, metrics_source, reference, round_half_up};
+
+/// The master parameter that widens the out-of-sync tolerance (units), for masters whose metrics
+/// are linked to others'. The reference has it (4.0, build 3822); its number format is a guess.
+pub const EXTRA_SYNC_THRESHOLD: &str = "Extra Sync Metrics Threshold for Linked Masters";
+/// Largest extra threshold taken from [`EXTRA_SYNC_THRESHOLD`], in units.
+pub const MAX_EXTRA_SYNC_THRESHOLD: f64 = 100.0;
+/// Units a key's value may differ from the rounded metric before it is out of sync (a guess: none).
+pub const SYNC_TOLERANCE: f64 = 0.0;
+/// The same on a layer with a width key and a sidebearing key, where rounding the parts adds up
+/// (a guess: one unit).
+pub const SYNC_TOLERANCE_WIDTH_AND_SIDE: f64 = 1.0;
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum EvalError {
@@ -22,6 +33,8 @@ pub enum EvalError {
     NoSuchGlyph(String),
     #[error("glyph `{glyph}` has no layer `{layer}`")]
     NoSuchLayer { glyph: String, layer: String },
+    #[error("the key names the master `{0}`, which the font does not have")]
+    NoSuchMaster(String),
     #[error("glyph `{0}` has no layer for this master")]
     NoLayer(String),
     #[error("glyph `{0}` is empty here, so it has no sidebearing")]
@@ -227,6 +240,14 @@ impl<'a> Ctx<'a> {
         reference(self.font, glyph, from, self.interp.is_some())
     }
 
+    /// What `key` reads of `glyph`: the layer of the master the key names, else
+    /// [`Self::reference`].
+    fn target<'g>(&self, glyph: &'g Glyph, from: &Layer, key: &Key) -> Result<Option<Referenced<'g>>, EvalError> {
+        let Some(name) = &key.master else { return Ok(self.reference(glyph, from)) };
+        let m = key_master(self.font, name).ok_or_else(|| EvalError::NoSuchMaster(name.clone()))?;
+        Ok(glyph.layer(&m.id).map(Referenced::Layer))
+    }
+
     /// `glyph` interpolated at `location` for a layer of `master`, once per run.
     fn interpolated(&mut self, glyph: &Glyph, master: &str, location: &[f64]) -> &mut Interpolated {
         let font = self.font;
@@ -326,6 +347,23 @@ impl<'a> Ctx<'a> {
             font.masters.iter().filter(|m| metrics_source(font, &m.id).is_some_and(|s| s.id == m.id)).map(|m| m.id.as_str()).collect()
         });
         own.iter().any(|id| *id == layer.master)
+    }
+
+    /// How many units a key's value may differ from the layer's rounded metric before the key is
+    /// out of sync: [`SYNC_TOLERANCE`] on every layer, [`SYNC_TOLERANCE_WIDTH_AND_SIDE`] on a layer
+    /// that has a width key and a sidebearing key, and the master's
+    /// [`EXTRA_SYNC_THRESHOLD`] parameter on top.
+    pub(crate) fn sync_tolerance(&self, glyph: &Glyph, layer: &Layer) -> f64 {
+        let has = |f: Field| effective_key(glyph, layer, f).is_some();
+        let mut tol = if has(Field::Width) && (has(Field::Left) || has(Field::Right)) { SYNC_TOLERANCE_WIDTH_AND_SIDE } else { SYNC_TOLERANCE };
+        let extra = self.font.masters.iter().find(|m| m.id == layer.master).and_then(|m| m.params.get(EXTRA_SYNC_THRESHOLD)).and_then(|v| match v {
+            glyphcraft_model::plist::Value::String(s) => s.as_str().trim().parse::<f64>().ok(),
+            v => v.as_num().map(|n| n.as_f64()),
+        });
+        if let Some(e) = extra.filter(|e| e.is_finite() && *e > 0.0) {
+            tol += e.min(MAX_EXTRA_SYNC_THRESHOLD);
+        }
+        tol
     }
 
     fn slant(&mut self, layer: &Layer) -> Option<(f64, f64)> {
@@ -462,7 +500,7 @@ impl<'a> Ctx<'a> {
             Body::Name { name, mirrored, op, .. } => {
                 let font = self.font;
                 let r = font.glyph(name).ok_or_else(|| EvalError::Unlinked(name.clone()))?;
-                let rl = self.reference(r, layer).ok_or_else(|| EvalError::NoLayer(name.clone()))?;
+                let rl = self.target(r, layer, key)?.ok_or_else(|| EvalError::NoLayer(name.clone()))?;
                 let f = if *mirrored { field.opposite() } else { field };
                 let at = key.at.filter(|_| matches!(f, Field::Left | Field::Right));
                 let v = match rl {
@@ -505,13 +543,13 @@ impl<'a> Ctx<'a> {
     }
 
     /// The metric `key` reads, one step: a glyph's layer and a field.
-    fn step(&self, layer: &Layer, field: Field, key: &Key, own: &'a Glyph) -> Option<(&'a Glyph, Field)> {
+    fn step(&self, layer: &Layer, field: Field, key: &Key, own: &'a Glyph) -> Option<(&'a Glyph, Field, Option<Referenced<'a>>)> {
         match &key.body {
-            Body::SelfMirror => Some((own, field.opposite())),
+            Body::SelfMirror => Some((own, field.opposite(), None)),
             Body::Name { name, mirrored, .. } => {
                 let r = self.font.glyph(name)?;
-                self.reference(r, layer)?;
-                Some((r, if *mirrored { field.opposite() } else { field }))
+                let target = self.target(r, layer, key).ok()??;
+                Some((r, if *mirrored { field.opposite() } else { field }, Some(target)))
             }
             Body::Constant(_) | Body::Signed(_) => None,
         }
@@ -528,8 +566,8 @@ impl<'a> Ctx<'a> {
         let mut at_layer: &Layer = layer;
         let mut next = self.step(layer, field, key, own);
         let mut steps = 0usize;
-        while let Some((g, f)) = next {
-            let l = match self.reference(g, at_layer) {
+        while let Some((g, f, target)) = next {
+            let l = match target.or_else(|| self.reference(g, at_layer)) {
                 Some(Referenced::Layer(l)) => l,
                 // An interpolated metric comes from the glyph's outlines; no key applies there.
                 Some(Referenced::At(_)) => {
