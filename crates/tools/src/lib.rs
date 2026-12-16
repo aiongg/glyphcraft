@@ -30,6 +30,7 @@
 //! | [`image`] | a placed image under the pointer, its knobs, and the drags that move, scale, rotate and crop it (M11.13) |
 #![forbid(unsafe_code)]
 
+pub mod aids;
 pub mod annotate;
 pub mod attachment;
 pub mod bbox;

@@ -8,6 +8,7 @@
 
 pub mod crossings;
 pub mod cu2qu_multi;
+pub mod curvature;
 pub mod expr;
 pub mod fit;
 pub mod qu2cu;

@@ -77,6 +77,7 @@ mod derived_glyphs;
 mod designspace_instances;
 mod detect;
 mod determinism;
+mod display_aids;
 mod drag_aids;
 mod encodings;
 mod engine;
