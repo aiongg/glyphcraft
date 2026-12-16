@@ -36,6 +36,7 @@ mod autospace;
 mod autotrace;
 mod availability;
 mod axes;
+mod axis_points;
 mod background_layers;
 mod batch_cancel;
 mod bitmap_edit;
