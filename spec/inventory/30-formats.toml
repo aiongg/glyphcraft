@@ -207,7 +207,8 @@ milestone = "M1"
 summary = "XML file that ties UFO masters into one family: axes (continuous or discrete, with user-to-design `map` nodes, localised names and STAT labels), cross-axis `mappings` (5.1, descriptions 5.2), location labels, sources (optionally a named layer of a UFO), variable-font subsets, instances, substitution rules and three lib dictionaries. Opening one loads every referenced UFO as a master of a single document; all elements are modelled and the document, variable-font and instance libs are preserved."
 ref = "fontTools designspaceLib xml.rst; norad src/designspace.rs"
 status = "docs"
-notes = "What a UFO's reader skipped is reported with the UFO's file name; a UFO two sources share is reported once (M1.10)."
+notes = "What a UFO's reader skipped is reported with the UFO's file name; a UFO two sources share is reported once (M1.10). The axes' `<mappings>` are the font's cross-axis mappings (`com.glyphcraft.crossAxisMappings`, design coordinates, by axis tag): read, written back as written when unchanged, and written as format 5.1 for a new document or when a font gains them; they are never a `<lib>` entry. A `description` attribute on `<mappings>` or `<mapping>` is kept. More than 1,024 mappings are refused."
+guesses = ["A dimension naming no axis of the document, and a mapping with an empty input or output, are dropped on read."]
 
 [[format]]
 id = "designspace4"

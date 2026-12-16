@@ -8,8 +8,8 @@
 
 use glyphcraft_model::axes::{self as rules, AXIS_MAPPINGS};
 use glyphcraft_model::{Axis, AxisLabel, AxisRange, Font, LangName};
-use glyphcraft_plist::xml::Element;
-use glyphcraft_plist::{Dict, Str, Value};
+use glyphcraft_plist::xml::{Element, Node as XNode};
+use glyphcraft_plist::{Array, Dict, Num, Number, Str, Value};
 
 use super::{DOC, MAX_ITEMS, int_or_float, number};
 use crate::{Result, bad};
@@ -273,6 +273,101 @@ pub(super) fn axis_element(font: &Font, i: usize) -> Element {
 /// The parameter's value, as the model holds it (enabled).
 pub(super) fn model_mappings(font: &Font) -> Option<&Value> {
     font.info.params.get(AXIS_MAPPINGS)
+}
+
+/// The most cross-axis mappings read; the `avar` builder's own limit
+/// (`glyphcraft_tables::variations::MAX_CROSS_AXIS_MAPPINGS`).
+const MAX_CROSS_MAPPINGS: usize = 1_024;
+
+fn plist_number(v: f64) -> Value {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        // In range, so the conversion is exact.
+        #[allow(clippy::cast_possible_truncation)]
+        let i = v as i64;
+        Value::Number(Number::int(i))
+    } else {
+        Number::float(v).map_or_else(|| Value::Number(Number::int(0)), Value::Number)
+    }
+}
+
+/// `<mapping>` children `<input>` or `<output>` as `{axis tag: design value}`. A dimension that
+/// names no axis of the document is skipped, as is one without a value.
+fn read_side(m: &Element, side: &str, axes: &[Axis]) -> Result<Dict> {
+    let mut d = Dict::new();
+    let Some(el) = m.child(side) else { return Ok(d) };
+    for dim in el.elements().filter(|e| e.name() == "dimension").take(MAX_ITEMS) {
+        let (Some(name), Some(v)) = (dim.attr("name"), number(dim, "xvalue")?) else { continue };
+        if let Some(a) = axes.iter().find(|a| a.name == name && !a.tag.is_empty()) {
+            d.insert(a.tag.as_str(), plist_number(v));
+        }
+    }
+    Ok(d)
+}
+
+/// The document's `<mappings>` (designspace 5.1) as the font's cross-axis mappings value,
+/// `{description?, mappings: [{description?, input: {tag: n}, output: {tag: n}}]}`, in design
+/// coordinates. A mapping with an empty side is dropped.
+pub(super) fn read_cross_mappings(root: &Element, axes: &[Axis]) -> Result<Option<Value>> {
+    let Some(list) = root.child("axes").and_then(|a| a.child("mappings")) else { return Ok(None) };
+    let mut items = Vec::new();
+    for m in list.elements().filter(|e| e.name() == "mapping") {
+        if items.len() >= MAX_CROSS_MAPPINGS {
+            return Err(bad(DOC, format!("more than {MAX_CROSS_MAPPINGS} cross-axis mappings")));
+        }
+        let (input, output) = (read_side(m, "input", axes)?, read_side(m, "output", axes)?);
+        if input.is_empty() || output.is_empty() {
+            continue;
+        }
+        let mut d = Dict::new();
+        if let Some(text) = m.attr("description") {
+            d.insert("description", Value::String(Str::new(text)));
+        }
+        d.insert("input", Value::Dict(input));
+        d.insert("output", Value::Dict(output));
+        items.push(Value::Dict(d));
+    }
+    if items.is_empty() {
+        return Ok(None);
+    }
+    let mut d = Dict::new();
+    if let Some(text) = list.attr("description") {
+        d.insert("description", Value::String(Str::new(text)));
+    }
+    d.insert("mappings", Value::Array(Array { items, ..Default::default() }));
+    Ok(Some(Value::Dict(d)))
+}
+
+/// The `<mappings>` element for the font's cross-axis mappings value; `None` when it holds none.
+/// Dimensions follow the axis order; a tag no axis has is left out.
+pub(super) fn cross_mappings_element(font: &Font, value: &Value) -> Option<Element> {
+    let root = value.as_dict()?;
+    let side = |name: &str, d: &Dict| {
+        let mut el = Element::new(name);
+        for a in font.axes.iter() {
+            if let Some(v) = d.get(a.tag.as_str()).and_then(Value::as_num).map(Num::as_f64) {
+                el = el.with_child(Element::new("dimension").with_attr("name", &a.name).with_attr("xvalue", int_or_float(v)));
+            }
+        }
+        el
+    };
+    let mut list = Element::new("mappings");
+    if let Some(text) = root.get("description").and_then(Value::as_str) {
+        list.set_attr("description", text);
+    }
+    for item in &root.get("mappings")?.as_array()?.items {
+        let Some(d) = item.as_dict() else { continue };
+        let (Some(i), Some(o)) = (d.get("input").and_then(Value::as_dict), d.get("output").and_then(Value::as_dict)) else { continue };
+        let (i, o) = (side("input", i), side("output", o));
+        if i.children.is_empty() || o.children.is_empty() {
+            continue;
+        }
+        let mut m = Element::new("mapping");
+        if let Some(text) = d.get("description").and_then(Value::as_str) {
+            m.set_attr("description", text);
+        }
+        list.children.push(XNode::Element(m.with_child(i).with_child(o)));
+    }
+    (!list.children.is_empty()).then_some(list)
 }
 
 #[cfg(test)]

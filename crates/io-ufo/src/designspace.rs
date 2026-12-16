@@ -35,6 +35,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN};
+use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::{
     Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, Source,
     SourceFormat, UserData,
@@ -465,6 +466,10 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     if let Some(v) = doc_mappings(root, &model_axes, &sources)? {
         params.0.push(Param::new(AXIS_MAPPINGS, v));
     }
+    let mut user_data = font_user_data(root)?;
+    if let Some(v) = axes::read_cross_mappings(root, &model_axes)? {
+        user_data.0.insert(CROSS_AXIS_MAPPINGS, v);
+    }
     let mut font = Font {
         source: Source { format: SourceFormat::Designspace, ufo_version: Some(ufo_version), ..Default::default() },
         family_name: family.clone(),
@@ -478,13 +483,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         masters: Arc::new(masters),
         instances: Arc::new(read_instances(root, &instances::Ctx { family: &family, axes: &axes, labels: &labels, unit: &indent_unit(root) })?),
         glyphs: GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect()),
-        info: Arc::new(FontInfo {
-            properties: font_info.properties,
-            params,
-            date: font_info.date,
-            user_data: font_user_data(root)?,
-            ..Default::default()
-        }),
+        info: Arc::new(FontInfo { properties: font_info.properties, params, date: font_info.date, user_data, ..Default::default() }),
         kerning: Arc::new(Kerning { ltr: KernTable::new(kerning), ..Default::default() }),
         features: Arc::new(features),
         groups: Arc::new(groups),
@@ -702,9 +701,19 @@ fn font_user_data(root: &Element) -> Result<UserData> {
     })
 }
 
+/// The font's user data that belongs in `<lib>`: all but the cross-axis mappings, which are the
+/// axes' `<mappings>`.
+fn lib_keys(font: &Font) -> Dict {
+    let mut d = font.info.user_data.0.clone();
+    if let Some(i) = d.entries.iter().position(|(k, _)| k.as_str() == CROSS_AXIS_MAPPINGS) {
+        d.remove_at(i);
+    }
+    d
+}
+
 /// The font's user data as a new `<lib>` dictionary: sorted by key, as designspaceLib writes it.
 fn root_lib_dict(font: &Font) -> Dict {
-    match crate::libkeys::sorted_keys(Value::Dict(font.info.user_data.0.clone()).without_spellings()) {
+    match crate::libkeys::sorted_keys(Value::Dict(lib_keys(font)).without_spellings()) {
         Value::Dict(d) => d,
         _ => Dict::new(),
     }
@@ -714,7 +723,7 @@ fn root_lib_dict(font: &Font) -> Dict {
 /// changed values are replaced, new keys go in sorted place; an unchanged lib stays as written.
 fn patch_root_lib(root: &mut Element, font: &Font, unit: &str) -> Result<()> {
     let kept = instances::lib_dict_at(root, unit, ROOT_LIB_LEVEL)?;
-    let model = &font.info.user_data.0;
+    let model = &lib_keys(font);
     let mut dict = kept.clone().unwrap_or_default();
     let gone: Vec<String> = dict.entries.iter().map(|(k, _)| k.as_str()).filter(|k| model.get(k).is_none()).map(str::to_string).collect();
     for k in gone {
@@ -1199,8 +1208,36 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
         let at = doc.root.elements().position(|e| e.name() == "instances").unwrap_or(usize::MAX);
         insert_child(&mut doc.root, at, list, &unit, 0);
     }
+    patch_cross_mappings(&mut doc.root, font, &unit)?;
     patch_root_lib(&mut doc.root, font, &unit)?;
     Ok(doc.write())
+}
+
+/// Brings the axes' `<mappings>` to the font's cross-axis mappings. An unchanged value leaves the
+/// kept element as written; a new one raises the document's format to 5.1.
+fn patch_cross_mappings(root: &mut Element, font: &Font, unit: &str) -> Result<()> {
+    let want = font.info.user_data.get(CROSS_AXIS_MAPPINGS);
+    let kept = axes::read_cross_mappings(root, &font.axes)?;
+    if kept.as_ref() == want {
+        return Ok(());
+    }
+    let new = want.and_then(|v| axes::cross_mappings_element(font, v));
+    let Some(axes_el) = root.elements_mut().find(|e| e.name() == "axes") else { return Ok(()) };
+    let old = axes_el.elements().position(|e| e.name() == "mappings");
+    match (old, new) {
+        (Some(i), None) => remove_child(axes_el, i),
+        (Some(_), Some(el)) => {
+            if let Some(slot) = axes_el.children.iter_mut().find(|n| matches!(n, XNode::Element(e) if e.name() == "mappings")) {
+                *slot = XNode::Element(el);
+            }
+        }
+        (None, Some(el)) => append_child(axes_el, el, unit, 1),
+        (None, None) => {}
+    }
+    if want.is_some() && root.attr("format").is_some_and(|f| f.trim() == "5.0" || f.trim().starts_with('4')) {
+        root.set_attr("format", "5.1");
+    }
+    Ok(())
 }
 
 /// What a kept `<source>` stands for in the model.
@@ -1405,12 +1442,14 @@ struct DocLayers<'a> {
 fn new_document(font: &Font, file_of: &HashMap<&str, String>, layers: &DocLayers<'_>) -> String {
     let names: Vec<String> = font.axes.iter().map(|a| a.name.clone()).collect();
     let infos = new_axis_infos(font);
-    let mut root = Element::new("designspace").with_attr("format", "5.0");
+    let cross = font.info.user_data.get(CROSS_AXIS_MAPPINGS).and_then(|v| axes::cross_mappings_element(font, v));
+    let mut root = Element::new("designspace").with_attr("format", if cross.is_some() { "5.1" } else { "5.0" });
     if !font.axes.is_empty() {
         let mut axes_el = Element::new("axes");
         for i in 0..font.axes.len() {
             axes_el.children.push(XNode::Element(axes::axis_element(font, i)));
         }
+        axes_el.children.extend(cross.map(XNode::Element));
         root.children.push(XNode::Element(axes_el));
     }
     if !layers.rules.rules.is_empty() {
@@ -1797,6 +1836,9 @@ mod tests {
         font.axes = Arc::new(model_axes);
         font.masters = Arc::new(masters);
         Arc::make_mut(&mut font.info).user_data = font_user_data(root).unwrap();
+        if let Some(v) = axes::read_cross_mappings(root, &font.axes).unwrap() {
+            Arc::make_mut(&mut font.info).user_data.0.insert(CROSS_AXIS_MAPPINGS, v);
+        }
         (font, file_of)
     }
 
@@ -2357,5 +2399,91 @@ mod tests {
         // One whose location is not its layer's name: likewise.
         let doc = out.document.replace("xvalue=\"550\"", "xvalue=\"560\"");
         assert_eq!(reread(&doc, &out.ufos).masters.len(), 3);
+    }
+
+    const CROSS_DOC: &str = "<?xml version='1.0' encoding='UTF-8'?>
+<designspace format=\"5.1\">
+  <axes>
+    <axis tag=\"wght\" name=\"Weight\" minimum=\"100\" maximum=\"900\" default=\"400\"/>
+    <axis tag=\"wdth\" name=\"Width\" minimum=\"50\" maximum=\"100\" default=\"100\"/>
+    <mappings>
+      <mapping description=\"narrow is lighter\">
+        <input>
+          <dimension name=\"Weight\" xvalue=\"900\"/>
+          <dimension name=\"Width\" xvalue=\"50\"/>
+        </input>
+        <output>
+          <dimension name=\"Weight\" xvalue=\"800\"/>
+        </output>
+      </mapping>
+      <mapping>
+        <input>
+          <dimension name=\"Weight\" xvalue=\"100\"/>
+        </input>
+        <output>
+          <dimension name=\"Weight\" xvalue=\"150.5\"/>
+        </output>
+      </mapping>
+    </mappings>
+  </axes>
+  <sources>
+    <source filename=\"A.ufo\" name=\"a\" stylename=\"A\">
+      <location>
+        <dimension name=\"Weight\" xvalue=\"400\"/>
+        <dimension name=\"Width\" xvalue=\"100\"/>
+      </location>
+    </source>
+  </sources>
+</designspace>
+";
+
+    #[test]
+    fn cross_axis_mappings_are_read_kept_and_written() {
+        let (font, file_of) = document_font(CROSS_DOC);
+        let v = font.info.user_data.get(CROSS_AXIS_MAPPINGS).and_then(Value::as_dict).unwrap();
+        let list = &v.get("mappings").and_then(Value::as_array).unwrap().items;
+        assert_eq!(list.len(), 2);
+        let first = list[0].as_dict().unwrap();
+        assert_eq!(first.get("description").and_then(Value::as_str), Some("narrow is lighter"));
+        let input = first.get("input").and_then(Value::as_dict).unwrap();
+        assert_eq!(input.get("wdth").and_then(Value::as_num).map(glyphcraft_plist::Num::as_f64), Some(50.0));
+        assert_eq!(patched(&font, CROSS_DOC, &file_of), CROSS_DOC, "kept as written");
+        // The key is no `<lib>` entry.
+        assert!(!root_lib_dict(&font).entries.iter().any(|(k, _)| k.as_str() == CROSS_AXIS_MAPPINGS));
+
+        // A new document writes the element and format 5.1, and reads back the same value.
+        let new = new_document(&font, &HashMap::new(), &DocLayers { rules: &rules::Rules::default(), braces: &[] });
+        assert!(new.contains("format=\"5.1\"") && new.contains("<mappings>"), "{new}");
+        let again = xml::parse(&new).unwrap();
+        assert_eq!(axes::read_cross_mappings(&again.root, &font.axes).unwrap().as_ref(), font.info.user_data.get(CROSS_AXIS_MAPPINGS));
+
+        // Removing them from the model removes the element.
+        let mut bare = font.clone();
+        Arc::make_mut(&mut bare.info).user_data.0.remove_at(0);
+        assert!(!patched(&bare, CROSS_DOC, &file_of).contains("<mappings"));
+        // Adding them to a document without any raises 5.0 to 5.1.
+        let old = CROSS_DOC.replace("format=\"5.1\"", "format=\"5.0\"");
+        let (head, rest) = old.split_once("    <mappings>").unwrap();
+        let without = format!("{head}{}", rest.split_once("  </axes>").map(|(_, t)| format!("  </axes>{t}")).unwrap());
+        let (bare, file_of) = document_font(&without);
+        assert!(bare.info.user_data.get(CROSS_AXIS_MAPPINGS).is_none());
+        let mut with = bare.clone();
+        Arc::make_mut(&mut with.info).user_data.0.insert(CROSS_AXIS_MAPPINGS, font.info.user_data.get(CROSS_AXIS_MAPPINGS).unwrap().clone());
+        let out = patched(&with, &without, &file_of);
+        assert!(out.contains("format=\"5.1\""));
+        assert_eq!(out, CROSS_DOC);
+    }
+
+    #[test]
+    fn too_many_cross_axis_mappings_are_refused() {
+        let one =
+            "<mapping><input><dimension name=\"Weight\" xvalue=\"1\"/></input><output><dimension name=\"Weight\" xvalue=\"2\"/></output></mapping>";
+        let text = format!(
+            "<designspace format=\"5.1\"><axes><axis tag=\"wght\" name=\"Weight\" minimum=\"0\" maximum=\"9\" default=\"0\"/><mappings>{}</mappings></axes></designspace>",
+            one.repeat(100_000)
+        );
+        let doc = xml::parse(&text).unwrap();
+        let axes = model_axes(&doc.root).unwrap();
+        assert!(axes::read_cross_mappings(&doc.root, &axes).is_err());
     }
 }
