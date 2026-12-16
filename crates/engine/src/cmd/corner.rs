@@ -21,6 +21,7 @@ use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_COORDINATE, MAX_LAYER_H
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::node::{Plan, with_matched};
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
 
@@ -46,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Corner Component",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), points?: [[shape, node]], extraNodes?: [[x, y]], corner: name} attaches the corner glyph `corner` (its name starts with _corner.) to each node in `points` and to each extra node in `extraNodes`, unscaled and aligned left. A node needs a segment on each side: an off-curve node or the end of an open path is refused. An extra node is where segments of the layer's paths cross: a point within 1 unit of two segments and more than 1 unit from their end nodes; at most 64. A node that already holds a corner gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it → {glyph, layer, corners: [hint indices], added: count, replaced: count, warning?: why the layer's corners cannot be fitted, selection: {glyph, layer, corners}}",
+            "{glyph: name, layer?: id (default: the first master's layer), points?: [[shape, node]], extraNodes?: [[x, y]], corner: name, matchLayers?: bool} attaches the corner glyph `corner` (its name starts with _corner.) to each node in `points` and to each extra node in `extraNodes`, unscaled and aligned left. A node needs a segment on each side: an off-curve node or the end of an open path is refused. An extra node is where segments of the layer's paths cross: a point within 1 unit of two segments and more than 1 unit from their end nodes; at most 64. A node that already holds a corner gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the corner also goes onto the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types (extra nodes stay on this layer); the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, corners: [hint indices], added: count, replaced: count, warning?: why the layer's corners cannot be fitted, selection: {glyph, layer, corners}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             add
         )
@@ -324,39 +325,49 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     check_corner_glyph(&p, s.font()?, &name, &t.glyph)?;
     let layer = t.layer_id(s.font()?)?;
     t.layer = Some(layer.clone());
+    let plan = Plan::of(s.font()?, &p, &t)?;
     let (corners, added, replaced) = s.edit("Add Corner Component", |font| {
-        t.edit_layer(font, |l| {
-            let mut segments = PathSegments::default();
-            let mut new = Vec::new();
-            for &(shape, node) in &points {
-                new.push(node_target(&p, l, &mut segments, shape, node)?);
-            }
-            for &at in &extra {
-                new.push(extra_target(&p, l, &mut segments, at)?);
-            }
-            let mut targets = corner_targets(&l.info.hints);
-            let (mut corners, mut added, mut replaced) = (Vec::new(), 0usize, 0usize);
-            for target in new {
-                let corner = CornerHint { target, ..CornerHint::new(name.clone(), 0, 0) };
-                let (i, was) = put(&p, &mut l.info.hints, &mut targets, &corner)?;
-                if was {
-                    replaced += 1
-                } else {
-                    added += 1
-                }
-                if !corners.contains(&i) {
-                    corners.push(i);
-                }
-            }
-            Ok((corners, added, replaced))
-        })
+        let out = t.edit_layer(font, |l| add_corners(&p, l, &name, &points, &extra))?;
+        if let Some(plan) = &plan {
+            // Crossings lie elsewhere on each layer: only the nodes are matched.
+            plan.apply_targets(font, &p, &t, |font, at| at.edit_layer(font, |l| add_corners(&p, l, &name, &points, &[]).map(|_| ())))?;
+        }
+        Ok(out)
     })?;
     let mut out = result(s, &p, &t, &layer, &corners)?;
     if let Some(o) = out.as_object_mut() {
         o.insert("added".into(), json!(added));
         o.insert("replaced".into(), json!(replaced));
     }
-    Ok(out)
+    Ok(with_matched(out, plan))
+}
+
+/// Attaches the corner `name` to the nodes `points` and the crossings `extra` of `l`. Returns the
+/// corners' hint indices and how many were added and replaced.
+fn add_corners(p: &Params, l: &mut Layer, name: &str, points: &[(usize, usize)], extra: &[Point]) -> Result<(Vec<usize>, usize, usize)> {
+    let mut segments = PathSegments::default();
+    let mut new = Vec::new();
+    for &(shape, node) in points {
+        new.push(node_target(p, l, &mut segments, shape, node)?);
+    }
+    for &at in extra {
+        new.push(extra_target(p, l, &mut segments, at)?);
+    }
+    let mut targets = corner_targets(&l.info.hints);
+    let (mut corners, mut added, mut replaced) = (Vec::new(), 0usize, 0usize);
+    for target in new {
+        let corner = CornerHint { target, ..CornerHint::new(name.to_string(), 0, 0) };
+        let (i, was) = put(p, &mut l.info.hints, &mut targets, &corner)?;
+        if was {
+            replaced += 1
+        } else {
+            added += 1
+        }
+        if !corners.contains(&i) {
+            corners.push(i);
+        }
+    }
+    Ok((corners, added, replaced))
 }
 
 /// Runs `f` on each listed corner's stored dictionary, as one undo step named `label`.

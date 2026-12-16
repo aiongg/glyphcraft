@@ -15,6 +15,7 @@ use glyphcraft_model::{Font, Hint, LayerSide, MAX_LAYER_HINTS, MAX_NAME_LEN, Sha
 use serde_json::{Value, json};
 
 use super::corner::{file_index, pair, parse_mode, set_entry};
+use super::node::{Plan, with_matched};
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
 
@@ -27,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Cap Component",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), points: [[shape, node], [shape, node]], cap: name} attaches the cap glyph `cap` (its name starts with _cap.) to two neighbouring on-curve nodes of one path, given in either order: the stroke end between them is replaced by the cap's open path. It is stored on the first of the two in path order, unscaled, aligned left, Fit off. Two nodes on different paths, nodes that are not neighbours and an off-curve node are refused. A pair that already holds a cap gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it → {glyph, layer, caps: [hint index], replaced: bool, warning?: why the layer's caps cannot be fitted, selection: {glyph, layer, caps}}",
+            "{glyph: name, layer?: id (default: the first master's layer), points: [[shape, node], [shape, node]], cap: name, matchLayers?: bool} attaches the cap glyph `cap` (its name starts with _cap.) to two neighbouring on-curve nodes of one path, given in either order: the stroke end between them is replaced by the cap's open path. It is stored on the first of the two in path order, unscaled, aligned left, Fit off. Two nodes on different paths, nodes that are not neighbours and an off-curve node are refused. A pair that already holds a cap gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the cap also goes onto the same two nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types; the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, caps: [hint index], replaced: bool, warning?: why the layer's caps cannot be fitted, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             add
         )
@@ -213,28 +214,37 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     check_cap_glyph(&p, s.font()?, &name, &t.glyph)?;
     let layer = t.layer_id(s.font()?)?;
     t.layer = Some(layer.clone());
+    let plan = Plan::of(s.font()?, &p, &t)?;
     let (index, replaced) = s.edit("Add Cap Component", |font| {
-        t.edit_layer(font, |l| {
-            let (shape, node) = cap_target(&p, l, one, two)?;
-            let hint = CapHint::new(name.clone(), shape, node).to_hint();
-            if let Some(i) = cap_targets(&l.info.hints).iter().position(|c| *c == Some((shape, node)))
-                && let Some(slot) = l.info.hints.get_mut(i)
-            {
-                *slot = hint;
-                return Ok((i, true));
-            }
-            if l.info.hints.len() >= MAX_LAYER_HINTS {
-                return Err(p.bad(format!("the layer already holds {MAX_LAYER_HINTS} hints, the most allowed")));
-            }
-            l.info.hints.push(hint);
-            Ok((l.info.hints.len() - 1, false))
-        })
+        let out = t.edit_layer(font, |l| add_cap(&p, l, &name, one, two))?;
+        if let Some(plan) = &plan {
+            plan.apply_targets(font, &p, &t, |font, at| at.edit_layer(font, |l| add_cap(&p, l, &name, one, two).map(|_| ())))?;
+        }
+        Ok(out)
     })?;
     let mut out = result(s, &p, &t, &layer, &[index])?;
     if let Some(o) = out.as_object_mut() {
         o.insert("replaced".into(), json!(replaced));
     }
-    Ok(out)
+    Ok(with_matched(out, plan))
+}
+
+/// Attaches the cap `name` to the nodes `one` and `two` of `l`. Returns its hint index and
+/// whether it replaced a cap.
+fn add_cap(p: &Params, l: &mut glyphcraft_model::Layer, name: &str, one: (usize, usize), two: (usize, usize)) -> Result<(usize, bool)> {
+    let (shape, node) = cap_target(p, l, one, two)?;
+    let hint = CapHint::new(name.to_string(), shape, node).to_hint();
+    if let Some(i) = cap_targets(&l.info.hints).iter().position(|c| *c == Some((shape, node)))
+        && let Some(slot) = l.info.hints.get_mut(i)
+    {
+        *slot = hint;
+        return Ok((i, true));
+    }
+    if l.info.hints.len() >= MAX_LAYER_HINTS {
+        return Err(p.bad(format!("the layer already holds {MAX_LAYER_HINTS} hints, the most allowed")));
+    }
+    l.info.hints.push(hint);
+    Ok((l.info.hints.len() - 1, false))
 }
 
 fn decompose(s: &mut Session, v: &Value) -> Result<Value> {
