@@ -22,8 +22,7 @@
 //! | variation tables | variable TrueType and `CFF2` fonts with equal axes stay variable ([`var`]; fontTools has no rule for them) |
 //! | anything else | dropped, with a warning |
 //!
-//! Refused, as fontTools cannot merge them: `JSTF` tables (unless dropped) and `BASE` with
-//! variation data. fontTools also refuses `CFF2` fonts and CID-keyed CFF fonts in a name-keyed
+//! Refused, as fontTools cannot merge them: `JSTF` tables (unless dropped). fontTools also refuses `CFF2` fonts and CID-keyed CFF fonts in a name-keyed
 //! result; GlyphCraft merges them by its own rules ([`cff2`], [`cff`]). The fonts must all have
 //! TrueType outlines, all `CFF ` outlines or all `CFF2` outlines. Variable fonts must all be variable, with the same axes; with `fvar`
 //! dropped they merge as their default outlines instead.
@@ -44,6 +43,7 @@ mod cff;
 mod cff2;
 mod cid;
 mod cmap;
+mod featvar;
 mod fixed;
 mod glyphs;
 mod layout;
@@ -442,12 +442,12 @@ pub fn merge_with_report(fonts: &[SfntFont], options: &MergeOptions) -> Result<M
         LayoutMode::Drop => {}
         LayoutMode::Base => {
             layout::base(fonts, &plan, &mut out)?;
-            base_math::merge(fonts, &[0], &plan, &drop, &mut out)?;
+            base_math::merge(fonts, &[0], &plan, &drop, axes.is_some(), &mut out)?;
         }
         LayoutMode::Merge => {
             layout::merge(fonts, &plan, &united.duplicates, &drop, axes.is_some(), &mut out, &mut warnings)?;
             let all: Vec<usize> = (0..fonts.len()).collect();
-            base_math::merge(fonts, &all, &plan, &drop, &mut out)?;
+            base_math::merge(fonts, &all, &plan, &drop, axes.is_some(), &mut out)?;
         }
     }
     if let Some(variations) = &variations {
@@ -532,14 +532,6 @@ fn check_input(font: &SfntFont, index: usize) -> Result<Outlines> {
             )));
         }
     }
-    for tag in [*b"GSUB", *b"GPOS"] {
-        if let Some(bytes) = font.get(tag)
-            && Data::new(tag, bytes).u16(2)? >= 1
-            && Data::new(tag, bytes).u32(10).unwrap_or(0) != 0
-        {
-            return Err(TablesError::Unsupported(format!("merging '{}' feature variations (font {})", tag_str(tag), index + 1)));
-        }
-    }
     Ok(kind)
 }
 
@@ -582,6 +574,8 @@ fn timestamp(fonts: &[SfntFont], given: Option<i64>) -> Result<(i64, i64)> {
 
 #[cfg(test)]
 mod cff2_tests;
+#[cfg(test)]
+mod featvar_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

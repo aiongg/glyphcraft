@@ -1428,7 +1428,7 @@ and `nominalWidthX`; `merge` then subroutinises the result again. `MATH` and `BA
 first font's constants and baselines, every font's glyph data and scripts.
 
 Refused, because fontTools cannot merge them either: `JSTF` tables (leave them out with
-`--drop-tables JSTF`) and `BASE` tables with variation data.
+`--drop-tables JSTF`).
 
 fontTools also refuses `CFF2` fonts and CID-keyed CFF fonts in a name-keyed result. `merge` combines
 them by its own rules:
@@ -1476,14 +1476,15 @@ are GlyphCraft's own:
 | `gvar` | Each glyph keeps its variation data. The shared tuples of all fonts are united and the tuple headers renumbered. |
 | `HVAR`, `VVAR` | Each font's store keeps the delta sets its glyphs use. The stores are joined (equal regions shared) and the index maps rewritten for the merged glyph order. A side-bearing or origin map is kept only when every font has one. When a font lacks the table, the result has none and its advances vary through `gvar`. |
 | `GDEF`, `GPOS` | The `GDEF` variation stores are joined. Each font's variation indices in `GPOS` value records and anchors and in `GDEF` carets move to its part of the joined store. |
+| `BASE` | The variation stores are joined as the `GDEF` stores are and each font's variation indices in its coordinates move to its part. |
+| `GSUB`, `GPOS` feature variations | One record for each combination of one record per font (or none); the conditions of the chosen records are joined (equal ones once) and their substitutions moved to the merged feature list. The combinations run in the order of the first font's records, then the second's, and so on, "none" last, so the first one that holds picks each font's first matching record, as each font alone does. Combinations whose axis ranges exclude each other are left out. A feature the merge built from several fonts' features is replaced as a whole: the substituting font's lookups are replaced, the others kept. Conditions that read a variation store are refused. |
 | `MVAR`, `STAT`, `cvar` | The first font's, as `OS/2`, `name` and `cvt ` are. A warning names a font whose `MVAR` differs. |
 
 The test of these rules: instancing the merged font at a location gives the same glyphs, advances and
 kerning as merging the inputs instanced at that location. With `--drop-tables fvar` the fonts merge as
 their default outlines, as fontTools merges them. A static result has no `GDEF` variation store and no
 variation-index devices: `GPOS` values, anchors and ligature carets keep their default values (fontTools
-refuses fonts with `GDEF` stores). Not yet merged: feature variations in `GSUB` or
-`GPOS` (refused), variable `COLR` and `VARC` (left out with a warning).
+refuses fonts with `GDEF` stores), and so does `BASE`; `GSUB` and `GPOS` feature variations are left out with a warning. Not yet merged: variable `COLR` and `VARC` (left out with a warning).
 
 Engine command: `font.merge`.
 

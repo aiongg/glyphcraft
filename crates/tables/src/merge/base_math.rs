@@ -12,7 +12,8 @@
 //! them all.
 //!
 //! Each table is moved to the merged glyph ids first, which needs every glyph of its font in the
-//! result. Tables with variation data are refused, as fontTools cannot merge them.
+//! result. Variation data of `BASE` follows the rules for `GDEF` in `var.rs`: the stores are concatenated and
+//! each font's variation indices move to its part (fontTools cannot merge such tables).
 
 use std::collections::BTreeSet;
 
@@ -45,7 +46,7 @@ fn write_err(tag: Tag, e: impl std::fmt::Display) -> TablesError {
 
 /// `BASE` and `MATH` of the fonts numbered in `which` (all of them, or the first alone), merged
 /// into `out`. Tables in `skip` are left alone.
-pub(super) fn merge(fonts: &[SfntFont], which: &[usize], plan: &Plan, skip: &BTreeSet<Tag>, out: &mut SfntFont) -> Result<()> {
+pub(super) fn merge(fonts: &[SfntFont], which: &[usize], plan: &Plan, skip: &BTreeSet<Tag>, variable: bool, out: &mut SfntFont) -> Result<()> {
     let present = |tag: Tag| -> Vec<(usize, &[u8])> {
         if skip.contains(&tag) {
             return Vec::new();
@@ -66,24 +67,43 @@ pub(super) fn merge(fonts: &[SfntFont], which: &[usize], plan: &Plan, skip: &BTr
     }
     let bases = present(BASE);
     if !bases.is_empty() {
+        // The variation stores are concatenated, each font's variation indices moved to its
+        // part; a static result keeps the default coordinates and no devices.
+        let mut tables: Vec<Option<&[u8]>> = vec![None; fonts.len()];
+        for (i, bytes) in &bases {
+            if let Some(slot) = tables.get_mut(*i) {
+                *slot = variable.then_some(*bytes);
+            }
+        }
+        let mut stores = super::var::LayoutStores::read_base(&tables)?;
         let mut horiz: Vec<(usize, Axis)> = Vec::new();
         let mut vert: Vec<(usize, Axis)> = Vec::new();
         for (i, bytes) in bases {
             order_for(plan, i)?;
             crate::layout_budget::check_base(bytes)?;
             let mut table: Base = read_fonts::tables::base::Base::read(FontData::new(bytes)).map_err(|e| read_err(BASE, i, e))?.to_owned_table();
-            if table.item_var_store.is_some() {
-                return Err(TablesError::Unsupported(format!("merging a 'BASE' table with variation data (font {})", i + 1)));
-            }
             let map = |g: u16| new_id(plan, i, g);
             for (axis, list) in [(table.horiz_axis.as_mut(), &mut horiz), (table.vert_axis.as_mut(), &mut vert)] {
                 if let Some(axis) = axis {
                     remap_axis(axis, &map)?;
+                    each_coord(axis, &mut |c| {
+                        if let BaseCoord::Format3(f) = c {
+                            if variable {
+                                if let Some(d) = f.device.as_mut() {
+                                    stores.move_index(i, d);
+                                }
+                            } else {
+                                *c = BaseCoord::format_1(f.coordinate);
+                            }
+                        }
+                        Ok(())
+                    })?;
                     list.push((i, axis.clone()));
                 }
             }
         }
-        let merged = Base::new(merge_axis(horiz)?, merge_axis(vert)?);
+        let mut merged = Base::new(merge_axis(horiz)?, merge_axis(vert)?);
+        merged.item_var_store = stores.store.take().into();
         out.insert(BASE, write_fonts::dump_table(&merged).map_err(|e| write_err(BASE, e))?);
     }
     Ok(())
@@ -201,13 +221,34 @@ fn remap_coord(c: &mut BaseCoord, map: &Map<'_>) -> Result<()> {
     Ok(())
 }
 
-fn remap_min_max(m: &mut MinMax, map: &Map<'_>) -> Result<()> {
+type Visit<'a> = dyn FnMut(&mut BaseCoord) -> Result<()> + 'a;
+
+fn each_min_max(m: &mut MinMax, f: &mut Visit<'_>) -> Result<()> {
     for c in [m.min_coord.as_mut(), m.max_coord.as_mut()].into_iter().flatten() {
-        remap_coord(c, map)?;
+        f(c)?;
     }
     for r in &mut m.feat_min_max_records {
         for c in [r.min_coord.as_mut(), r.max_coord.as_mut()].into_iter().flatten() {
-            remap_coord(c, map)?;
+            f(c)?;
+        }
+    }
+    Ok(())
+}
+
+/// Calls `f` on every coordinate of an axis.
+fn each_coord(axis: &mut Axis, f: &mut Visit<'_>) -> Result<()> {
+    for record in &mut axis.base_script_list.base_script_records {
+        let script = &mut *record.base_script;
+        if let Some(values) = script.base_values.as_mut() {
+            for c in &mut values.base_coords {
+                f(c)?;
+            }
+        }
+        if let Some(m) = script.default_min_max.as_mut() {
+            each_min_max(m, f)?;
+        }
+        for lang in &mut script.base_lang_sys_records {
+            each_min_max(&mut lang.min_max, f)?;
         }
     }
     Ok(())
@@ -215,21 +256,7 @@ fn remap_min_max(m: &mut MinMax, map: &Map<'_>) -> Result<()> {
 
 /// Moves the reference glyphs of an axis's coordinates to the merged glyph ids.
 fn remap_axis(axis: &mut Axis, map: &Map<'_>) -> Result<()> {
-    for record in &mut axis.base_script_list.base_script_records {
-        let script = &mut *record.base_script;
-        if let Some(values) = script.base_values.as_mut() {
-            for c in &mut values.base_coords {
-                remap_coord(c, map)?;
-            }
-        }
-        if let Some(m) = script.default_min_max.as_mut() {
-            remap_min_max(m, map)?;
-        }
-        for lang in &mut script.base_lang_sys_records {
-            remap_min_max(&mut lang.min_max, map)?;
-        }
-    }
-    Ok(())
+    each_coord(axis, &mut |c| remap_coord(c, map))
 }
 
 /// One axis from the fonts' axes (font index, axis).

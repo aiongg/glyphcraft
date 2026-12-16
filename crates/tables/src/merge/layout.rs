@@ -28,11 +28,12 @@ use write_fonts::tables::gpos::{self, Gpos, PositionLookup, PositionLookupList};
 use write_fonts::tables::gsub::{self, Gsub, SingleSubst, SingleSubstFormat1, SingleSubstFormat2, SubstitutionLookup, SubstitutionLookupList};
 use write_fonts::tables::layout::{
     ChainedSequenceContext, ClassDef, ClassDefFormat1, ClassDefFormat2, ClassRangeRecord, CoverageFormat1, CoverageFormat2, CoverageTable,
-    DeviceOrVariationIndex, Feature, FeatureList, FeatureRecord, LangSys, LangSysRecord, Lookup, LookupFlag, RangeRecord, Script, ScriptList,
-    ScriptRecord, SequenceContext,
+    DeviceOrVariationIndex, Feature, FeatureList, FeatureRecord, FeatureVariations, LangSys, LangSysRecord, Lookup, LookupFlag, RangeRecord, Script,
+    ScriptList, ScriptRecord, SequenceContext,
 };
 use write_fonts::types::{GlyphId16, Tag as OtTag};
 
+use super::featvar::{self, Segment};
 use super::plan::Plan;
 use crate::instance::ivs::StoreDeltas;
 use crate::instance::otl::{Fold, apply_gpos};
@@ -156,6 +157,7 @@ pub(super) fn merge(
                     scripts: table.script_list.into_inner().script_records,
                     features: table.feature_list.into_inner().feature_records,
                     lookups: table.lookup_list.into_inner().lookups.into_iter().map(|l| l.into_inner()).collect(),
+                    variations: keep_variations(table.feature_variations.into_inner(), variable, GSUB, i, warnings),
                 };
                 if let Some(dups) = dups {
                     add_locl(&mut part, dups)?;
@@ -182,23 +184,51 @@ pub(super) fn merge(
             for lookup in &mut lookups {
                 lookup.devices(&mut |d| stores.move_index(i, d));
             }
+            let variations = keep_variations(table.feature_variations.into_inner(), variable, GPOS, i, warnings);
             gpos_parts.push((
                 i,
-                Part { scripts: table.script_list.into_inner().script_records, features: table.feature_list.into_inner().feature_records, lookups },
+                Part {
+                    scripts: table.script_list.into_inner().script_records,
+                    features: table.feature_list.into_inner().feature_records,
+                    lookups,
+                    variations,
+                },
             ));
         }
     }
     if !gsub_parts.is_empty() {
-        let (scripts, features, lookups) = merge_parts(gsub_parts, &mark_offsets)?;
-        let table = Gsub::new(scripts, features, SubstitutionLookupList::new(lookups));
+        let (scripts, features, lookups, variations) = merge_parts(gsub_parts, &mark_offsets)?;
+        let mut table = Gsub::new(scripts, features, SubstitutionLookupList::new(lookups));
+        table.feature_variations = variations.into();
         out.insert(GSUB, write_fonts::dump_table(&table).map_err(|e| write_err(GSUB, e))?);
     }
     if !gpos_parts.is_empty() {
-        let (scripts, features, lookups) = merge_parts(gpos_parts, &mark_offsets)?;
-        let table = Gpos::new(scripts, features, PositionLookupList::new(lookups));
+        let (scripts, features, lookups, variations) = merge_parts(gpos_parts, &mark_offsets)?;
+        let mut table = Gpos::new(scripts, features, PositionLookupList::new(lookups));
+        table.feature_variations = variations.into();
         out.insert(GPOS, write_fonts::dump_table(&table).map_err(|e| write_err(GPOS, e))?);
     }
     Ok(())
+}
+
+/// A font's feature variations, kept when the result is variable. A static result has no axes
+/// for their conditions, so they are left out with a warning.
+fn keep_variations(
+    variations: Option<FeatureVariations>,
+    variable: bool,
+    tag: Tag,
+    font: usize,
+    warnings: &mut Vec<String>,
+) -> Option<FeatureVariations> {
+    if variations.is_some() && !variable {
+        warnings.push(format!(
+            "the feature variations of the '{}' table of font {} are left out: the result is not variable",
+            tag_str(tag),
+            font + 1
+        ));
+        return None;
+    }
+    variations
 }
 
 /// One font's script, feature and lookup lists.
@@ -206,6 +236,7 @@ struct Part<L> {
     scripts: Vec<ScriptRecord>,
     features: Vec<FeatureRecord>,
     lookups: Vec<L>,
+    variations: Option<FeatureVariations>,
 }
 
 /// What merging needs to change inside a lookup.
@@ -336,7 +367,7 @@ impl LayoutLookup for PositionLookup {
 fn add_locl(part: &mut Part<SubstitutionLookup>, dups: &BTreeMap<u16, u16>) -> Result<()> {
     let locl = OtTag::new(b"locl");
     let dflt = OtTag::new(b"DFLT");
-    let Part { scripts, features, lookups } = part;
+    let Part { scripts, features, lookups, .. } = part;
     let mut synth_feature: Option<u16> = None;
     let mut synth_lookup: Option<u16> = None;
     for record in scripts.iter_mut() {
@@ -434,16 +465,18 @@ pub(super) fn coverage_glyphs(c: &CoverageTable) -> Vec<G> {
     }
 }
 
-type Merged<L> = (ScriptList, FeatureList, Vec<L>);
+type Merged<L> = (ScriptList, FeatureList, Vec<L>, Option<FeatureVariations>);
 
 fn merge_parts<L: LayoutLookup>(parts: Vec<(usize, Part<L>)>, mark_offsets: &[u16]) -> Result<Merged<L>> {
     // Lookups, concatenated.
     let mut lookups: Vec<L> = Vec::new();
     let mut feature_entries: Vec<(usize, FeatureRecord)> = Vec::new();
     let mut scripts_by_part: Vec<(usize, Vec<ScriptRecord>)> = Vec::new();
+    let mut part_variations: Vec<(usize, Vec<featvar::VarRecord>)> = Vec::new();
     for (p, (font, part)) in parts.into_iter().enumerate() {
         let offset = to_u16(lookups.len(), "the merged lookup count")?;
         let local_count = part.lookups.len();
+        part_variations.push((p, featvar::read(part.variations, font, part.features.len(), local_count, offset)?));
         let marks = mark_offsets.get(font).copied().unwrap_or(0);
         for mut lookup in part.lookups {
             lookup.nested(&mut |i| {
@@ -483,9 +516,11 @@ fn merge_parts<L: LayoutLookup>(parts: Vec<(usize, Part<L>)>, mark_offsets: &[u1
     sorted.sort_by_key(|i| feature_entries.get(*i).map(|e| e.1.feature_tag));
     let mut global_of: BTreeMap<(usize, usize), u16> = BTreeMap::new();
     let mut features: Vec<FeatureRecord> = Vec::with_capacity(sorted.len());
+    let mut segments: Vec<Vec<Segment>> = Vec::with_capacity(sorted.len());
     for (new, old) in sorted.iter().enumerate() {
         let (Some((p, record)), Some(local)) = (feature_entries.get(*old), local_index.get(*old)) else { continue };
         global_of.insert((*p, *local), to_u16(new, "the merged feature count")?);
+        segments.push(vec![(*p, to_u16(*local, "the feature count")?, record.feature.lookup_list_indices.clone())]);
         features.push(record.clone());
     }
     let lookup_global = |p: usize, i: u16| -> Result<u16> {
@@ -503,6 +538,7 @@ fn merge_parts<L: LayoutLookup>(parts: Vec<(usize, Part<L>)>, mark_offsets: &[u1
         }
     }
     let mut new_features: Vec<FeatureRecord> = Vec::new();
+    let mut new_segments: Vec<Vec<Segment>> = Vec::new();
     let base_count = features.len();
     let mut script_records: Vec<ScriptRecord> = Vec::new();
     for (tag, mut list) in by_tag {
@@ -526,8 +562,11 @@ fn merge_parts<L: LayoutLookup>(parts: Vec<(usize, Part<L>)>, mark_offsets: &[u1
             script
         } else {
             let defaults: Vec<(usize, &LangSys)> = list.iter().filter_map(|(p, s)| s.default_lang_sys.as_ref().map(|ls| (*p, ls))).collect();
-            let default =
-                if defaults.is_empty() { None } else { Some(merge_lang_sys(&defaults, &features, &lookup_global, base_count, &mut new_features)?) };
+            let default = if defaults.is_empty() {
+                None
+            } else {
+                Some(merge_lang_sys(&defaults, &features, &lookup_global, base_count, &mut new_features, &mut new_segments)?)
+            };
             let mut systems: BTreeMap<OtTag, Vec<(usize, &LangSys)>> = BTreeMap::new();
             for (p, s) in &list {
                 for r in &s.lang_sys_records {
@@ -536,13 +575,17 @@ fn merge_parts<L: LayoutLookup>(parts: Vec<(usize, Part<L>)>, mark_offsets: &[u1
             }
             let mut records = Vec::with_capacity(systems.len());
             for (ls_tag, group) in systems {
-                records.push(LangSysRecord::new(ls_tag, merge_lang_sys(&group, &features, &lookup_global, base_count, &mut new_features)?));
+                records.push(LangSysRecord::new(
+                    ls_tag,
+                    merge_lang_sys(&group, &features, &lookup_global, base_count, &mut new_features, &mut new_segments)?,
+                ));
             }
             Script::new(default, records)
         };
         script_records.push(ScriptRecord::new(tag, script));
     }
     features.extend(new_features);
+    segments.extend(new_segments);
     to_u16(features.len(), "the merged feature count")?;
 
     // Drop the features no language system uses.
@@ -555,6 +598,7 @@ fn merge_parts<L: LayoutLookup>(parts: Vec<(usize, Part<L>)>, mark_offsets: &[u1
         }
     });
     let feature_map = compact(&used);
+    let combined = featvar::combine(&part_variations, &segments, &feature_map)?;
     features = features.into_iter().zip(&used).filter(|(_, u)| **u).map(|(f, _)| f).collect();
     for_each_lang_sys(&mut script_records, |ls| {
         for i in ls.feature_indices.iter_mut() {
@@ -572,6 +616,11 @@ fn merge_parts<L: LayoutLookup>(parts: Vec<(usize, Part<L>)>, mark_offsets: &[u1
             if let Some(u) = used.get_mut(usize::from(*i)) {
                 *u = true;
             }
+        }
+    }
+    for i in combined.iter().flat_map(featvar::Combined::lookups) {
+        if let Some(u) = used.get_mut(usize::from(i)) {
+            *u = true;
         }
     }
     for lookup in lookups.iter_mut() {
@@ -599,7 +648,8 @@ fn merge_parts<L: LayoutLookup>(parts: Vec<(usize, Part<L>)>, mark_offsets: &[u1
             *i = lookup_map.get(usize::from(*i)).copied().flatten().unwrap_or(*i);
         }
     }
-    Ok((ScriptList::new(script_records), FeatureList::new(features), kept))
+    let variations = featvar::finish(combined, &lookup_map);
+    Ok((ScriptList::new(script_records), FeatureList::new(features), kept, variations))
 }
 
 /// fontTools' `mergeLangSyses`: one new feature per tag the language systems use, with the
@@ -611,26 +661,29 @@ fn merge_lang_sys(
     global: &dyn Fn(usize, u16) -> Result<u16>,
     base_count: usize,
     new_features: &mut Vec<FeatureRecord>,
+    new_segments: &mut Vec<Vec<Segment>>,
 ) -> Result<LangSys> {
     if systems.iter().any(|(_, ls)| ls.required_feature_index != 0xFFFF) {
         return Err(TablesError::Unsupported("merging a required feature of a script several fonts share".into()));
     }
-    let mut by_tag: BTreeMap<OtTag, Vec<u16>> = BTreeMap::new();
+    let mut by_tag: BTreeMap<OtTag, (Vec<u16>, Vec<Segment>)> = BTreeMap::new();
     for (p, ls) in systems {
         for i in &ls.feature_indices {
             let index = global(*p, *i)?;
             let Some(record) = features.get(usize::from(index)) else { continue };
-            let entry = by_tag.entry(record.feature_tag).or_default();
+            let (entry, segs) = by_tag.entry(record.feature_tag).or_default();
             if entry.len().saturating_add(record.feature.lookup_list_indices.len()) > MAX_LAYOUT_ITEMS {
                 return Err(TablesError::TooLarge { what: "a merged feature's lookup list", limit: MAX_LAYOUT_ITEMS });
             }
             entry.extend_from_slice(&record.feature.lookup_list_indices);
+            segs.push((*p, *i, record.feature.lookup_list_indices.clone()));
         }
     }
     let mut indices = Vec::with_capacity(by_tag.len());
-    for (tag, lookups) in by_tag {
+    for (tag, (lookups, segs)) in by_tag {
         indices.push(to_u16(base_count + new_features.len(), "the merged feature count")?);
         new_features.push(FeatureRecord::new(tag, Feature::new(None, lookups)));
+        new_segments.push(segs);
     }
     Ok(LangSys::new(indices))
 }
