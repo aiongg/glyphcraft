@@ -79,7 +79,7 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         provider::check(generated, req.glyph_order.len(), limits.rules, limits.ligature_components).map_err(|d| vec![d])?;
     }
     let (root, files) = resolve::load(req.files, &limits)?;
-    let mut lifted = crate::lift::lift(&files, &limits)?;
+    let mut lifted = crate::lift::lift(&files, req.glyph_order, &limits)?;
     // The first pass compiles `GSUB` alone; validating code of a font without axes leaves the
     // refusal of its variable values to the compile.
     let unresolved = mode == Mode::FirstPass || (mode == Mode::Validate && req.variations.is_none() && req.instance.is_none());

@@ -183,9 +183,15 @@ fn fea_tag() {
 }
 
 #[test]
-fn fea_tag_quoted_gap() {
-    // fea-rs does not read quoted tags.
-    fails("feature \"liga\" { sub f i by f_i; } \"liga\";");
+fn fea_tag_quoted() {
+    // fea-rs does not read quoted tags; the lift pass writes them bare.
+    let c = ok("languagesystem \"DFLT\" \"dflt\"; feature \"ss01\" { sub a by b; } \"ss01\";");
+    assert_eq!(langs(&c, b"ss01"), ["DFLT/dflt"]);
+    assert!(warns(&c, "quoted tag"));
+    let c = ok("languagesystem latn dflt; languagesystem latn \"TRK \"; feature ss01 { script \"latn\"; language \"TRK \"; sub a by b; } ss01;");
+    assert!(warns(&c, "quoted tag"));
+    // A string that is no tag is left to the compiler.
+    fails("feature ss01 { sub a by b; } \"too long\";");
 }
 
 #[test]
@@ -227,12 +233,16 @@ fn fea_glyph_range_cid_gap() {
 }
 
 #[test]
-fn fea_glyph_range_missing_members_gap() {
-    // The specification leaves a missing member out; fea-rs refuses the range.
-    let order = GlyphOrder::new([".notdef", "a", "b", "c", "a.sc", "c.sc"].map(String::from).to_vec()).unwrap();
-    let files = files("feature smcp { sub [a c] by [a.sc-c.sc]; } smcp;");
-    let d = compile(&CompileRequest::new(&files, &order)).unwrap_err();
-    assert!(d.iter().any(|d| d.is_error() && d.message.contains("b.sc")), "{d:#?}");
+fn fea_glyph_range_missing_members() {
+    // The specification leaves a missing member out; fea-rs refuses the range, so the range
+    // is written as the members the font has.
+    let order = GlyphOrder::new([".notdef", "a", "b", "c", "a.sc", "c.sc", "g01", "g03", "h01", "h02", "h03"].map(String::from).to_vec()).unwrap();
+    let files = files("feature smcp { sub [a c] by [a.sc-c.sc]; } smcp; feature ss01 { sub [g01-g03] by [h01-h03]; } ss01;");
+    let c = compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert_eq!(gsub(&c), [1, 1]);
+    assert!(warns(&c, "leaves out 1 glyph"));
+    // A range with every member present is left alone, as is a name that holds a hyphen.
+    assert!(!warns(&ok("feature case { sub [a-c] by [A-C]; sub x-y by a; } case;"), "leaves out"));
 }
 
 #[test]
@@ -1218,9 +1228,11 @@ fn fea_table_name_nameid() {
 
 #[test]
 fn fea_table_name_reserved() {
-    // fea-rs keeps a record with a reserved id; dropping it is left to the font compiler.
+    // fea-rs keeps a record with a reserved id; the lift pass drops it with a warning.
     let c = ok("table name { nameid 2 \"Bold\"; } name;");
-    assert!(c.name.is_some() && c.warnings.is_empty());
+    assert!(c.name.is_none() && warns(&c, "name ID 2"));
+    let c = ok("table name { nameid 6 \"X\"; nameid 7 \"Trademark\"; } name;");
+    assert!(c.name.is_some() && warns(&c, "name ID 6") && !warns(&c, "name ID 7"));
 }
 
 #[test]
@@ -1386,8 +1398,14 @@ fn fea_legacy_except() {
 }
 
 #[test]
-fn fea_legacy_bare_value_record_gap() {
-    fails("feature kern { pos a 80 0 -160 0; } kern;");
+fn fea_legacy_bare_value_record() {
+    let c = ok("feature kern { pos a 80 0 -160 0; } kern;");
+    assert!(warns(&c, "without angle brackets"));
+    let same = ok("feature kern { pos a <80 0 -160 0>; } kern;");
+    assert_eq!(c.gpos, same.gpos);
+    assert!(warns(&ok("feature kern { pos [a b] 80 0 -160 0; } kern;"), "without angle brackets"));
+    // A pair or a single adjustment is not one.
+    assert!(!warns(&ok("feature kern { pos a b -80; pos a 50; } kern;"), "without angle brackets"));
 }
 
 // ------------------------------------------------------------------------------------------
