@@ -779,8 +779,13 @@ fn take_note(d: &mut Dict) -> String {
     }
 }
 
+/// Whether the font's Write DisplayStrings parameter is off: the file then holds no Edit tab text.
+fn display_strings_withheld(font: &Font) -> bool {
+    font.info.params.get("Write DisplayStrings").and_then(glyphcraft_model::param_flag) == Some(false)
+}
+
 fn push_ui_and_note(e: &mut Vec<(Str, Value)>, font: &Font) {
-    if !font.display_strings.is_empty() {
+    if !font.display_strings.is_empty() && !display_strings_withheld(font) {
         e.push(("DisplayStrings".into(), list(font.display_strings.iter().map(|s| string(s)).collect())));
     }
     if !font.note.is_empty() {

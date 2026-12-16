@@ -208,6 +208,7 @@ pub mod cross_axis;
 mod derived_glyphs;
 mod detect;
 mod display_aids;
+mod display_strings;
 mod drag_aids;
 pub mod encodings;
 mod export_check;
@@ -588,6 +589,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     component_describe::specs,
     layer_display::specs,
     display_aids::specs,
+    display_strings::specs,
     component_instance::specs,
     attach_segment::specs,
     export_profiles::specs,

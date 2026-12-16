@@ -1340,3 +1340,16 @@ fn converting_between_versions_rewrites_hints_and_leaves_out_raw_shapes_of_anoth
     assert_eq!(convert(&mut v4, 4), ["shapes kept as the version 4 file wrote them, which version 3 cannot read (1)"]);
     assert!(!v4.glyphs.iter().flat_map(|g| g.layers.iter()).flat_map(|l| l.shapes.iter()).any(|s| matches!(s, Shape::Raw(_))));
 }
+
+#[test]
+fn display_strings_are_left_out_when_write_display_strings_is_off() {
+    let mut font = read(V3).unwrap();
+    font.display_strings = Arc::new(vec!["AB".into()]);
+    assert!(write(&font).unwrap().contains("DisplayStrings = (\nAB\n);"));
+    assert!(write_package(&font).unwrap().contains_key("UIState.plist"));
+
+    Arc::make_mut(&mut font.info).params.set("Write DisplayStrings", Value::Bool(false));
+    assert!(!write(&font).unwrap().contains("DisplayStrings = ("));
+    assert!(!write_package(&font).unwrap().contains_key("UIState.plist"));
+    assert_eq!(*font.display_strings, ["AB"], "the font keeps them");
+}
