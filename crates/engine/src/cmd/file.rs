@@ -94,7 +94,7 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn open(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.open", p)?;
     let text = p.str("path")?;
     let path = std::path::PathBuf::from(text);
@@ -207,7 +207,7 @@ fn remember(s: &mut Session, path: &std::path::Path) {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn open(_: &mut Session, _: &Value) -> Result<Value> {
+pub(super) fn open(_: &mut Session, _: &Value) -> Result<Value> {
     Err(EngineError::Unsupported("opening a file by path in the browser; the web app passes the file's bytes".into()))
 }
 

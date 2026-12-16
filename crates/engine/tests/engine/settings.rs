@@ -79,3 +79,62 @@ fn opening_and_saving_record_recent_documents() {
     assert_eq!(list[0], path("n11.glyphcraft"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn open_recent_lists_opens_and_clears() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-engine-open-recent-{}", std::process::id()));
+    for sub in ["one", "two"] {
+        std::fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let mut s = Session::with_document();
+    for name in ["one/A.glyphcraft", "two/A.glyphcraft", "B.glyphcraft"] {
+        run(&mut s, "file.saveAs", json!({"path": path(name)}));
+    }
+    std::fs::remove_file(path("two/A.glyphcraft")).unwrap();
+
+    // Newest first; the repeated name carries its folder; the missing file is flagged and has no index.
+    let listed = run(&mut s, "file.recentDocuments", json!({}));
+    let rows: Vec<(String, bool, Value)> = listed["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["label"].as_str().unwrap().to_string(), d["exists"].as_bool().unwrap(), d["index"].clone()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("B.glyphcraft".to_string(), true, json!(0)),
+            ("A.glyphcraft — two".to_string(), false, Value::Null),
+            ("A.glyphcraft — one".to_string(), true, json!(1)),
+        ]
+    );
+
+    // Open by index (counting only files that exist) and by path.
+    run(&mut s, "file.close", json!({}));
+    let opened = run(&mut s, "file.openRecent", json!({"index": 1}));
+    assert_eq!(opened["path"], json!(path("one/A.glyphcraft")));
+    assert_eq!(s.settings().stored_recent_documents()[0], path("one/A.glyphcraft"));
+    let again = run(&mut s, "file.openRecent", json!({"path": path("B.glyphcraft")}));
+    assert_eq!(again["path"], json!(path("B.glyphcraft")));
+
+    for (params, needle) in [
+        (json!({"path": path("two/A.glyphcraft")}), "no longer exists"),
+        (json!({"path": path("never.glyphcraft")}), "not a recent document"),
+        (json!({"index": 2}), "below 2"),
+        (json!({}), "give `index`, `path` or `clear`"),
+        (json!({"index": 0, "path": path("B.glyphcraft")}), "not both"),
+        (json!({"clear": true, "index": 0}), "alone"),
+    ] {
+        match s.execute("file.openRecent", &params) {
+            Err(EngineError::BadParams { message, .. }) => assert!(message.contains(needle), "{params}: {message}"),
+            other => panic!("{params}: {other:?}"),
+        }
+    }
+
+    assert_eq!(run(&mut s, "file.openRecent", json!({"clear": true}))["cleared"], json!(3));
+    assert_eq!(run(&mut s, "file.recentDocuments", json!({}))["documents"], json!([]));
+    let e = s.execute("file.openRecent", &json!({"index": 0})).unwrap_err().to_string();
+    assert!(e.contains("no recent documents"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

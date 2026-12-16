@@ -111,6 +111,7 @@ pub mod preview;
 pub mod preview_compare;
 pub mod preview_line;
 mod project;
+mod recent;
 mod recovery;
 mod sample_strings;
 mod scale_upm;
@@ -381,6 +382,7 @@ pub(crate) use cmd;
 /// glyphcraft-engine --test engine registry::` and check that its diff only adds your ids.
 pub const COMMAND_TABLES: &[CommandTable] = &[
     file::specs,
+    recent::specs,
     loss_report::specs,
     compile_export::specs,
     export_check::specs,
