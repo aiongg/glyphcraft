@@ -92,7 +92,7 @@ mod measure_line;
 mod meta;
 mod metric_defs;
 mod metrics_io;
-mod metrics_keys;
+pub(crate) mod metrics_keys;
 mod new_document;
 mod node;
 mod numbers;

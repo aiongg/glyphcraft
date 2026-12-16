@@ -34,7 +34,11 @@
 //! over the glyph's). [`evaluate`] gives the value of that key, [`evaluate_key`] of any parsed
 //! key in the same context. A key reads the referenced glyph's *current* metric; keys are not
 //! live, so a chain settles when Update Metrics runs in [`update_order`]. The referenced layer is
-//! the referenced glyph's layer with the same id, else its master layer of the same master.
+//! the referenced glyph's layer with the same id, else its master layer of the same master
+//! ([`referenced_layer`]). On an intermediate (brace) layer the `_with` variants
+//! ([`evaluate_with`], [`scan_with`], [`SyncCache::update_with`], [`update_order_with`]) read the
+//! referenced glyph at the layer's location instead: its layer there, else the glyph interpolated
+//! there by a [`LayerAt`] the caller provides ([`reference`]).
 //! Results round halves up. Errors ([`EvalError`]): a missing glyph (the key is unlinked),
 //! division by zero, a chain that returns to its start or runs deeper than [`MAX_CHAIN`] steps,
 //! and a result outside [`WIDTH_RANGE`] or [`SIDEBEARING_RANGE`].
@@ -77,6 +81,10 @@
 //! effective_key<'a>(glyph: &'a Glyph, layer: &'a Layer, field: Field) -> Option<(Scope, &'a str)>
 //! evaluate(font: &Font, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError>
 //! evaluate_key(font: &Font, glyph: &str, layer: &str, field: Field, key: &Key) -> Result<f64, EvalError>
+//! evaluate_with / evaluate_key_with / scan_with / scan_glyph_with / update_order_with: the same, with interp: Option<&dyn LayerAt>
+//! SyncCache::update_with(&mut self, font: &Arc<Font>, interp: Option<&dyn LayerAt>)
+//! reference<'a>(font: &Font, glyph: &'a Glyph, from: &Layer, interpolating: bool) -> Option<Referenced<'a>>
+//! layer_location(font: &Font, layer: &Layer) -> Option<Vec<f64>>
 //! scan(font: &Font) -> Vec<Finding>;  scan_glyph(font: &Font, glyph: &Glyph) -> Vec<Finding>
 //! SyncCache::update(&mut self, font: &Arc<Font>);  SyncCache::glyph(&self, name: &str) -> &[Finding]
 //! SyncCache::all<'a>(&'a self, font: &'a Font) -> impl Iterator<Item = &'a Finding>
@@ -107,13 +115,13 @@ pub mod sync;
 mod tests;
 
 pub use aligned::{derived_field, derives_metrics, is_offset};
-pub use eval::{EvalError, effective_key, evaluate, evaluate_key};
+pub use eval::{EvalError, effective_key, evaluate, evaluate_key, evaluate_key_with, evaluate_with};
 pub use keys::{Body, Entry, Key, KeyError, KeyErrorKind, Op, Operation, Scope, parse_field, parse_stored};
 pub use link::{LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
 pub use measure::{metric, sidebearings_at_height};
-pub use sync::{Finding, Problem, Slot, SyncCache, scan, scan_glyph, update_order};
+pub use sync::{Finding, Problem, Slot, SyncCache, scan, scan_glyph, scan_glyph_with, scan_with, update_order, update_order_with};
 
-use glyphcraft_model::{Glyph, Layer, MetricsKeys};
+use glyphcraft_model::{Font, Glyph, Layer, MetricsKeys};
 
 /// Longest metrics key, in bytes.
 pub const MAX_KEY_LEN: usize = 256;
@@ -201,10 +209,53 @@ impl Field {
     }
 }
 
-/// The layer of `glyph` a key on `from` reads: the layer with the same id, else the master layer
-/// of `from`'s master.
+/// The layer of `glyph` a key on `from` reads when nothing interpolates: the layer with the same
+/// id, else the master layer of `from`'s master.
 pub fn referenced_layer<'a>(glyph: &'a Glyph, from: &Layer) -> Option<&'a Layer> {
     glyph.layers.iter().find(|l| l.id == from.id).or_else(|| glyph.layer(&from.master))
+}
+
+/// Gives a glyph's layer interpolated at a location, so that a key on an intermediate layer reads
+/// the referenced glyph's metric at that place. The engine provides it; this crate does not
+/// interpolate.
+pub trait LayerAt {
+    /// `glyph`'s layer at `location` (design coordinates, one per axis of the font in its order),
+    /// interpolated from the glyph's sources; the reason when it cannot be.
+    fn layer_at(&self, font: &Font, glyph: &Glyph, location: &[f64]) -> Result<Layer, String>;
+}
+
+/// Where an intermediate layer stands: its coordinates, a missing one taken from its master, one
+/// per axis of the font. `None` for a master layer and every layer without coordinates.
+pub fn layer_location(font: &Font, layer: &Layer) -> Option<Vec<f64>> {
+    let coords = &layer.info.attrs.coordinates;
+    if layer.is_master_layer() || coords.is_empty() || font.axes.is_empty() {
+        return None;
+    }
+    let master = font.masters.iter().find(|m| m.id == layer.master);
+    (0..font.axes.len()).map(|i| coords.get(i).copied().flatten().or_else(|| master.and_then(|m| m.location.get(i).copied()))).collect()
+}
+
+/// What a key on one layer reads of a referenced glyph.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Referenced<'a> {
+    /// One of the glyph's layers.
+    Layer(&'a Layer),
+    /// The glyph interpolated at this location ([`layer_location`]).
+    At(Vec<f64>),
+}
+
+/// The layer of `glyph` a key on `from` reads: the layer with the same id; on an intermediate
+/// layer, when `interpolating`, the glyph's layer at the same location, else the glyph
+/// interpolated there; otherwise the master layer of `from`'s master.
+pub fn reference<'a>(font: &Font, glyph: &'a Glyph, from: &Layer, interpolating: bool) -> Option<Referenced<'a>> {
+    if let Some(l) = glyph.layers.iter().find(|l| l.id == from.id) {
+        return Some(Referenced::Layer(l));
+    }
+    if interpolating && let Some(at) = layer_location(font, from) {
+        let same = glyph.layers.iter().find(|l| layer_location(font, l).as_ref() == Some(&at));
+        return Some(same.map_or(Referenced::At(at), Referenced::Layer));
+    }
+    glyph.layer(&from.master).map(Referenced::Layer)
 }
 
 /// Rounds half up (toward positive infinity), as both reference compilers round kerning.

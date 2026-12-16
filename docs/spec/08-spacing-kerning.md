@@ -492,9 +492,10 @@ step in `observe`.
     (`metricsKey.calculationSyntax`).
 21. **Keys on brace layers.** **Answered (forum, release notes):** a key on a brace layer reads the
     referenced glyph's interpolated value at that place (forum.glyphsapp.com/t/16722, 2020; builds
-    3191 and 3192). Code change: `referenced_layer` in `crates/spacing/src/lib.rs`, which falls back
-    to the master's layer, and its callers in `crates/spacing/src/eval.rs`, which need the
-    interpolated metric (`metricsKey.glyphLevelByDefault`).
+    3191 and 3192). GlyphCraft reads the referenced glyph's brace layer at the same location
+    when it has one, else the glyph interpolated there (`glyphcraft_spacing::reference`, with the
+    engine's interpolator in `crates/engine/src/cmd/metrics_keys.rs`); the out-of-sync scan and
+    Update Metrics follow (`metricsKey.glyphLevelByDefault`, whose guesses list the choices).
 22. **Vertical kerning export.** **Answered (release notes):** the reference exports vertical
     kerning, static and variable (builds 3117, 3119, 3120). GlyphCraft writes the
     vertical pairs as one `vkrn` lookup of y advances (`crates/features/src/kern.rs`,

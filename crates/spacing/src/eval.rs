@@ -9,7 +9,7 @@ use glyphcraft_model::{Font, Glyph, Layer, MAX_COMPONENT_DEPTH, Shape};
 use crate::aligned::{derived_field, derives_metrics, is_derived_field};
 use crate::keys::{Body, Key, KeyError, Op, Scope, parse_stored};
 use crate::measure::{at_height, bounds_with, master_slant, metric_from, outline};
-use crate::{Field, MAX_CHAIN, metrics_source, referenced_layer, round_half_up};
+use crate::{Field, LayerAt, MAX_CHAIN, Referenced, metrics_source, reference, round_half_up};
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum EvalError {
@@ -38,6 +38,9 @@ pub enum EvalError {
     NotFinite,
     #[error("the outline cannot be measured: {0}")]
     Measure(String),
+    /// The key is on an intermediate layer and the glyph it names cannot be interpolated there.
+    #[error("glyph `{glyph}` cannot be interpolated at this layer's location: {reason}")]
+    Interpolation { glyph: String, reason: String },
 }
 
 /// The key that applies to one field of a layer, with where it is stored: the layer's own key,
@@ -53,19 +56,30 @@ pub fn effective_key<'a>(glyph: &'a Glyph, layer: &'a Layer, field: Field) -> Op
 /// applies, which includes a field that automatic alignment derives ([`crate::aligned`]): there
 /// alignment sets the metric, and applies an offset key itself.
 pub fn evaluate(font: &Font, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError> {
+    evaluate_with(font, None, glyph, layer, field)
+}
+
+/// [`evaluate`], where a key on an intermediate layer reads the referenced glyph interpolated by
+/// `interp` at that layer's location ([`crate::reference`]).
+pub fn evaluate_with(font: &Font, interp: Option<&dyn LayerAt>, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError> {
     let (g, l) = find(font, glyph, layer)?;
     if derived_field(font, l, field) {
         return Ok(None);
     }
     let Some((scope, text)) = effective_key(g, l, field) else { return Ok(None) };
     let key = parse_stored(text, scope, field, |n| font.glyph(n).is_some())?;
-    Ctx::new(font).value(g, l, field, &key).map(Some)
+    Ctx::new(font).interpolating(interp).value(g, l, field, &key).map(Some)
 }
 
 /// The value `key` gives in `field` of layer `layer` of `glyph`, whatever key is stored there.
 pub fn evaluate_key(font: &Font, glyph: &str, layer: &str, field: Field, key: &Key) -> Result<f64, EvalError> {
+    evaluate_key_with(font, None, glyph, layer, field, key)
+}
+
+/// [`evaluate_key`] with interpolation, as [`evaluate_with`].
+pub fn evaluate_key_with(font: &Font, interp: Option<&dyn LayerAt>, glyph: &str, layer: &str, field: Field, key: &Key) -> Result<f64, EvalError> {
     let (g, l) = find(font, glyph, layer)?;
-    Ctx::new(font).value(g, l, field, key)
+    Ctx::new(font).interpolating(interp).value(g, l, field, key)
 }
 
 fn find<'a>(font: &'a Font, glyph: &str, layer: &str) -> Result<(&'a Glyph, &'a Layer), EvalError> {
@@ -108,12 +122,20 @@ impl LayerBounds {
     }
 }
 
+/// The layer a metric was read from.
+#[derive(Clone, Debug, PartialEq)]
+enum ReadLayer {
+    /// Index of the layer in the glyph.
+    Index(usize),
+    /// The glyph interpolated at a location for a layer of master `master`.
+    At { location: Arc<[f64]>, master: String },
+}
+
 /// One metric a key's value was read from.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Read {
     pub(crate) glyph: String,
-    /// Index of the layer in the glyph.
-    layer: usize,
+    layer: ReadLayer,
     field: Field,
     /// The height of an `@` key.
     at: Option<f64>,
@@ -135,10 +157,24 @@ pub(crate) enum Collect {
 /// A key's text by its place in memory, with what decides how it parses.
 type KeyAt = (usize, usize, Scope, Field);
 
+/// An interpolated layer by glyph name, master and the bits of its location.
+type InterpKey = (String, String, Vec<u64>);
+
+/// A glyph interpolated at one location, with its measured bounds once asked for. These bounds
+/// are not kept in [`LayerBounds`]: the layer lives only as long as the run.
+struct Interpolated {
+    layer: Result<Arc<Layer>, String>,
+    bounds: Option<Result<Option<Rect>, EvalError>>,
+}
+
 /// One evaluation run over one font: measured bounds and parsed keys are kept, and what the
 /// results read is collected for the out-of-sync cache.
 pub(crate) struct Ctx<'a> {
     pub(crate) font: &'a Font,
+    /// Interpolates referenced glyphs for keys on intermediate layers; without it they read the
+    /// master's layer.
+    interp: Option<&'a dyn LayerAt>,
+    interpolated: HashMap<InterpKey, Interpolated>,
     pub(crate) bounds: LayerBounds,
     /// The keys parsed, by the place of their text, which lives as long as the font.
     keys: HashMap<KeyAt, Result<Arc<Key>, KeyError>>,
@@ -166,6 +202,8 @@ impl<'a> Ctx<'a> {
     pub(crate) fn with_bounds(font: &'a Font, bounds: LayerBounds) -> Self {
         Self {
             font,
+            interp: None,
+            interpolated: HashMap::new(),
             bounds,
             keys: HashMap::new(),
             derived: HashMap::new(),
@@ -176,6 +214,82 @@ impl<'a> Ctx<'a> {
             deps: HashSet::new(),
             walked: HashSet::new(),
         }
+    }
+
+    /// The same run, with keys on intermediate layers reading interpolated glyphs through `interp`.
+    pub(crate) fn interpolating(mut self, interp: Option<&'a dyn LayerAt>) -> Self {
+        self.interp = interp;
+        self
+    }
+
+    /// What a key on `from` reads of `glyph` ([`crate::reference`]).
+    pub(crate) fn reference<'g>(&self, glyph: &'g Glyph, from: &Layer) -> Option<Referenced<'g>> {
+        reference(self.font, glyph, from, self.interp.is_some())
+    }
+
+    /// `glyph` interpolated at `location` for a layer of `master`, once per run.
+    fn interpolated(&mut self, glyph: &Glyph, master: &str, location: &[f64]) -> &mut Interpolated {
+        let font = self.font;
+        let interp = self.interp;
+        let key = (glyph.name.clone(), master.to_string(), location.iter().map(|v| v.to_bits()).collect());
+        self.interpolated.entry(key).or_insert_with(|| {
+            let layer = match interp {
+                Some(i) => i.layer_at(font, glyph, location),
+                None => Err("nothing interpolates here".to_string()),
+            };
+            // The interpolated layer stands for one of `master`: measured with its slant and its
+            // vertical metrics, its components showing that master's layers.
+            let layer = layer.map(|mut l| {
+                l.master = master.to_string();
+                l.id = master.to_string();
+                Arc::new(l)
+            });
+            Interpolated { layer, bounds: None }
+        })
+    }
+
+    /// The metric `field` of `glyph` interpolated at `location` for a layer of `master`; at height
+    /// `at` for an `@` key.
+    fn metric_interpolated(
+        &mut self,
+        glyph: &Glyph,
+        master: &str,
+        location: &[f64],
+        field: Field,
+        at: Option<f64>,
+    ) -> Result<Option<f64>, EvalError> {
+        let entry = self.interpolated(glyph, master, location);
+        let layer = entry.layer.clone().map_err(|reason| EvalError::Interpolation { glyph: glyph.name.clone(), reason })?;
+        let known = entry.bounds.clone();
+        // The result reads every source of the glyph and what their components show.
+        if self.collect == Collect::ReadsAndNames {
+            for l in &glyph.layers {
+                self.read(glyph, l);
+            }
+        }
+        let font = self.font;
+        if let Some(y) = at {
+            let path = outline(font, &layer)?;
+            match (at_height(font, &layer, &path, y), field) {
+                (Some((first, _)), Field::Left) => return Ok(Some(first)),
+                (Some((_, last)), Field::Right) => return Ok(Some(layer.width - last)),
+                _ => {}
+            }
+        }
+        let b = if field.is_sidebearing() {
+            match known {
+                Some(known) => known?,
+                None => {
+                    let slant = self.slant(&layer);
+                    let measured = bounds_with(font, &layer, slant);
+                    self.interpolated(glyph, master, location).bounds = Some(measured.clone());
+                    measured?
+                }
+            }
+        } else {
+            None
+        };
+        Ok(metric_from(font, &layer, field, b))
     }
 
     /// Starts collecting what another result reads.
@@ -229,10 +343,16 @@ impl<'a> Ctx<'a> {
     /// Whether the metric of `read` is another one now.
     pub(crate) fn differs(&mut self, read: &Read) -> bool {
         let font = self.font;
-        let Some((g, l)) = font.glyph(&read.glyph).and_then(|g| Some((g, g.layers.get(read.layer)?))) else { return true };
-        let now = match read.at {
-            Some(y) => self.metric_at(g, l, read.field, y),
-            None => self.metric(g, l, read.field),
+        let Some(g) = font.glyph(&read.glyph) else { return true };
+        let now = match &read.layer {
+            ReadLayer::At { location, master } => self.metric_interpolated(g, master, location, read.field, read.at),
+            ReadLayer::Index(i) => {
+                let Some(l) = g.layers.get(*i) else { return true };
+                match read.at {
+                    Some(y) => self.metric_at(g, l, read.field, y),
+                    None => self.metric(g, l, read.field),
+                }
+            }
         };
         now != read.value
     }
@@ -244,7 +364,25 @@ impl<'a> Ctx<'a> {
         }
         let Some(index) = glyph.layers.iter().position(|l| std::ptr::eq(l, layer)) else { return };
         let composite = layer.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
-        self.reads.push(Read { glyph: glyph.name.clone(), layer: index, field, at, composite, value: value.clone() });
+        self.reads.push(Read { glyph: glyph.name.clone(), layer: ReadLayer::Index(index), field, at, composite, value: value.clone() });
+    }
+
+    /// [`Self::record`] for a metric of `glyph` interpolated at `location`.
+    fn record_interpolated(
+        &mut self,
+        glyph: &Glyph,
+        master: &str,
+        location: &[f64],
+        field: Field,
+        at: Option<f64>,
+        value: &Result<Option<f64>, EvalError>,
+    ) {
+        if self.collect == Collect::Nothing {
+            return;
+        }
+        let composite = glyph.layers.iter().any(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(_))));
+        let layer = ReadLayer::At { location: location.into(), master: master.to_string() };
+        self.reads.push(Read { glyph: glyph.name.clone(), layer, field, at, composite, value: value.clone() });
     }
 
     fn read(&mut self, glyph: &Glyph, layer: &Layer) {
@@ -324,14 +462,24 @@ impl<'a> Ctx<'a> {
             Body::Name { name, mirrored, op, .. } => {
                 let font = self.font;
                 let r = font.glyph(name).ok_or_else(|| EvalError::Unlinked(name.clone()))?;
-                let rl = referenced_layer(r, layer).ok_or_else(|| EvalError::NoLayer(name.clone()))?;
+                let rl = self.reference(r, layer).ok_or_else(|| EvalError::NoLayer(name.clone()))?;
                 let f = if *mirrored { field.opposite() } else { field };
                 let at = key.at.filter(|_| matches!(f, Field::Left | Field::Right));
-                let v = match at {
-                    Some(y) => self.metric_at(r, rl, f, y),
-                    None => self.metric(r, rl, f),
+                let v = match rl {
+                    Referenced::Layer(rl) => {
+                        let v = match at {
+                            Some(y) => self.metric_at(r, rl, f, y),
+                            None => self.metric(r, rl, f),
+                        };
+                        self.record(r, rl, f, at, &v);
+                        v
+                    }
+                    Referenced::At(location) => {
+                        let v = self.metric_interpolated(r, &layer.master, &location, f, at);
+                        self.record_interpolated(r, &layer.master, &location, f, at, &v);
+                        v
+                    }
                 };
-                self.record(r, rl, f, at, &v);
                 let v = v?.ok_or_else(|| EvalError::Empty(name.clone()))?;
                 match op {
                     None => v,
@@ -362,7 +510,7 @@ impl<'a> Ctx<'a> {
             Body::SelfMirror => Some((own, field.opposite())),
             Body::Name { name, mirrored, .. } => {
                 let r = self.font.glyph(name)?;
-                referenced_layer(r, layer)?;
+                self.reference(r, layer)?;
                 Some((r, if *mirrored { field.opposite() } else { field }))
             }
             Body::Constant(_) | Body::Signed(_) => None,
@@ -381,7 +529,17 @@ impl<'a> Ctx<'a> {
         let mut next = self.step(layer, field, key, own);
         let mut steps = 0usize;
         while let Some((g, f)) = next {
-            let Some(l) = referenced_layer(g, at_layer) else { break };
+            let l = match self.reference(g, at_layer) {
+                Some(Referenced::Layer(l)) => l,
+                // An interpolated metric comes from the glyph's outlines; no key applies there.
+                Some(Referenced::At(_)) => {
+                    if self.collect == Collect::ReadsAndNames && !self.deps.contains(&g.name) {
+                        self.deps.insert(g.name.clone());
+                    }
+                    break;
+                }
+                None => break,
+            };
             steps += 1;
             if steps > MAX_CHAIN {
                 return Err(EvalError::TooDeep);

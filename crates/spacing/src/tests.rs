@@ -554,3 +554,72 @@ fn keys_on_an_aligned_composite_leave_its_derived_metrics_alone() {
     assert_eq!(listed(cache.glyph("n.alt")), listed(&scan(&font)));
     assert_eq!(evaluate(&font, "n.alt", "m01", Field::Right), Ok(Some(18.0)), "an offset off alignment is a constant");
 }
+
+/// Gives a glyph "interpolated" as its first layer shifted right by `self.0`, so a test can tell
+/// the interpolated reading from the master's.
+struct Shifted(f64);
+
+impl LayerAt for Shifted {
+    fn layer_at(&self, _font: &Font, glyph: &glyphcraft_model::Glyph, _location: &[f64]) -> Result<Layer, String> {
+        let mut l = glyph.layers.first().ok_or("no layers")?.clone();
+        for s in &mut l.shapes {
+            if let Shape::Path(p) = s {
+                for n in &mut p.nodes {
+                    n.x += self.0;
+                }
+            }
+        }
+        Ok(l)
+    }
+}
+
+#[test]
+fn keys_on_brace_layers_read_the_interpolated_glyph_and_the_cache_follows_it() {
+    let mut f = font();
+    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    for (m, w) in Arc::make_mut(&mut f.masters).iter_mut().zip([100.0, 900.0]) {
+        m.location = vec![w];
+    }
+    set_glyph_key(&mut f, "o", Field::Left, "=n");
+    {
+        let mut o = f.glyph_mut("o").unwrap();
+        let mut brace = o.layers[0].clone();
+        brace.id = "brace".into();
+        brace.info.attrs.coordinates = vec![Some(500.0)];
+        o.layers.push(brace);
+    }
+    let interp = Shifted(5.0);
+    let left = |f: &Font, interp: Option<&dyn LayerAt>| evaluate_with(f, interp, "o", "brace", Field::Left).unwrap();
+    // n's LSB is 50 on m01; interpolated (shifted) it reads 55; without interpolation, the master's 50.
+    assert_eq!(left(&f, Some(&interp)), Some(55.0));
+    assert_eq!(left(&f, None), Some(50.0));
+    assert_eq!(layer_location(&f, &f.glyph("o").unwrap().layers[2]), Some(vec![500.0]));
+
+    // Update Metrics puts the brace layer after every layer of n it reads.
+    let slot = |g: &str, l: &str| Slot { glyph: g.into(), layer: l.into(), field: Field::Left };
+    set_glyph_key(&mut f, "n", Field::Left, "=60");
+    let order = update_order_with(&f, &[slot("o", "brace"), slot("n", "m02"), slot("n", "m01")], Some(&interp));
+    assert_eq!(order.last(), Some(&slot("o", "brace")), "{order:?}");
+    set_glyph_key(&mut f, "n", Field::Left, "");
+
+    let mut font = Arc::new(f);
+    let mut cache = SyncCache::default();
+    let check = |cache: &mut SyncCache, font: &Arc<Font>, step: &str| {
+        cache.update_with(font, Some(&interp));
+        assert_eq!(cache.all(font).cloned().collect::<Vec<_>>(), scan_with(font, Some(&interp)), "after {step}");
+    };
+    check(&mut cache, &font, "the first scan");
+    let brace = |cache: &SyncCache| cache.glyph("o").iter().filter(|f| f.layer == "brace").map(|f| f.problem.clone()).collect::<Vec<_>>();
+    assert_eq!(brace(&cache), vec![Problem::OutOfSync { value: 55.0, actual: 40.0 }]);
+    // n's outline moves (a metrics-only edit): the brace layer reads the new interpolated value.
+    Arc::make_mut(&mut font).glyph_mut("n").unwrap().layers[0].shapes = vec![Shape::Path(Path::rect(30.0, 0.0, 430.0, 500.0))];
+    check(&mut cache, &font, "moving n");
+    assert_eq!(brace(&cache), vec![Problem::OutOfSync { value: 35.0, actual: 40.0 }]);
+    // An edit to n's other master also reaches it (the interpolation reads every layer).
+    Arc::make_mut(&mut font).glyph_mut("n").unwrap().layers[1].shapes = vec![Shape::Path(Path::rect(65.0, 0.0, 430.0, 500.0))];
+    check(&mut cache, &font, "moving n on m02");
+    // The same cache without interpolation starts over and reads the master layer.
+    cache.update(&font);
+    assert_eq!(cache.all(&font).cloned().collect::<Vec<_>>(), scan(&font));
+    assert_eq!(brace(&cache), vec![Problem::OutOfSync { value: 30.0, actual: 40.0 }]);
+}

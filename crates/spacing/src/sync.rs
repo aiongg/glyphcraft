@@ -11,12 +11,12 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
-use glyphcraft_model::{Font, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape};
+use glyphcraft_model::{Axis, Font, FontInfo, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape};
 
 use crate::aligned::{alignment_off, is_derived_field};
 use crate::eval::{Collect, Ctx, EvalError, LayerBounds, Read, effective_key};
 use crate::keys::{Body, Key, Scope, parse_stored};
-use crate::{Field, referenced_layer, round_half_up};
+use crate::{Field, LayerAt, Referenced, reference, round_half_up};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Problem {
@@ -113,7 +113,13 @@ fn check<'a>(
 
 /// Every key of the font that is out of sync, unlinked or in error, in glyph order.
 pub fn scan(font: &Font) -> Vec<Finding> {
-    let mut ctx = Ctx::new(font);
+    scan_with(font, None)
+}
+
+/// [`scan`], where keys on intermediate layers read referenced glyphs interpolated by `interp`
+/// ([`crate::reference`]).
+pub fn scan_with(font: &Font, interp: Option<&dyn LayerAt>) -> Vec<Finding> {
+    let mut ctx = Ctx::new(font).interpolating(interp);
     let mut out = Vec::new();
     for g in font.glyphs.as_arcs() {
         scan_into(&mut ctx, g, &mut out, &mut Own::none());
@@ -123,8 +129,13 @@ pub fn scan(font: &Font) -> Vec<Finding> {
 
 /// [`scan`] for one glyph.
 pub fn scan_glyph(font: &Font, glyph: &Glyph) -> Vec<Finding> {
+    scan_glyph_with(font, None, glyph)
+}
+
+/// [`scan_glyph`] with interpolation, as [`scan_with`].
+pub fn scan_glyph_with(font: &Font, interp: Option<&dyn LayerAt>, glyph: &Glyph) -> Vec<Finding> {
     let mut out = Vec::new();
-    scan_into(&mut Ctx::new(font), glyph, &mut out, &mut Own::none());
+    scan_into(&mut Ctx::new(font).interpolating(interp), glyph, &mut out, &mut Own::none());
     out
 }
 
@@ -140,13 +151,20 @@ pub fn scan_glyph(font: &Font, glyph: &Glyph) -> Vec<Finding> {
 /// metric with another value now are scanned again, and what they depend on stays as it was. Any
 /// other edit scans every reader again. A glyph scanned again reuses its own measured metrics
 /// when neither it nor any glyph its components show changed, and the measured bounds of every
-/// layer are kept while its glyph's `Arc` and what it shows stay. A change to the masters, the
-/// metrics or the units per em, or of the font's Disable Automatic Alignment option, recomputes
-/// everything.
+/// layer are kept while its glyph's `Arc` and what it shows stay. A change to the axes, the
+/// masters, the metrics or the units per em, or of the font's Disable Automatic Alignment option,
+/// recomputes everything; with interpolation ([`SyncCache::update_with`]) so does a change to the
+/// font info (where the designspace's parameters live) or to whether it interpolates.
+///
+/// A key on an intermediate layer that reads a glyph interpolated there reads all of that glyph's
+/// layers: an edit to any of them checks the key again.
 #[derive(Default)]
 pub struct SyncCache {
     /// The font of the last update; the `Weak` keeps its address from being reused.
     font: Weak<Font>,
+    axes: Option<Arc<Vec<Axis>>>,
+    info: Option<Arc<FontInfo>>,
+    interpolating: bool,
     masters: Option<Arc<Vec<Master>>>,
     metrics: Option<Arc<Vec<MetricDef>>>,
     units_per_em: u16,
@@ -265,10 +283,20 @@ fn shows(font: &Font, glyph: &Glyph) -> Vec<String> {
 impl SyncCache {
     /// Brings the cache up to date with `font`.
     pub fn update(&mut self, font: &Arc<Font>) {
-        if std::ptr::eq(self.font.as_ptr(), Arc::as_ptr(font)) {
+        self.update_with(font, None);
+    }
+
+    /// [`SyncCache::update`], where keys on intermediate layers read referenced glyphs
+    /// interpolated by `interp` ([`crate::reference`]).
+    pub fn update_with(&mut self, font: &Arc<Font>, interp: Option<&dyn LayerAt>) {
+        let interpolating = interp.is_some();
+        if std::ptr::eq(self.font.as_ptr(), Arc::as_ptr(font)) && self.interpolating == interpolating {
             return;
         }
-        let same = self.masters.as_ref().is_some_and(|m| Arc::ptr_eq(m, &font.masters))
+        let same = self.interpolating == interpolating
+            && self.axes.as_ref().is_some_and(|a| Arc::ptr_eq(a, &font.axes))
+            && (!interpolating || self.info.as_ref().is_some_and(|i| Arc::ptr_eq(i, &font.info)))
+            && self.masters.as_ref().is_some_and(|m| Arc::ptr_eq(m, &font.masters))
             && self.metrics.as_ref().is_some_and(|m| Arc::ptr_eq(m, &font.metrics))
             && self.units_per_em == font.units_per_em
             && self.alignment_off == alignment_off(font);
@@ -327,7 +355,7 @@ impl SyncCache {
         if !touched.is_empty() || !reshaped.is_empty() {
             self.bounds.forget_composites();
         }
-        let mut ctx = Ctx::with_bounds(font, std::mem::take(&mut self.bounds));
+        let mut ctx = Ctx::with_bounds(font, std::mem::take(&mut self.bounds)).interpolating(interp);
         // The glyphs whose findings change without what they depend on changing. A glyph that
         // measured nothing of its own has no such record and is scanned as a new one is.
         let mut again: HashSet<String> = HashSet::new();
@@ -403,6 +431,9 @@ impl SyncCache {
             self.computed = self.computed.saturating_add(1);
         }
         self.bounds = ctx.bounds;
+        self.axes = Some(font.axes.clone());
+        self.info = Some(font.info.clone());
+        self.interpolating = interpolating;
         self.masters = Some(font.masters.clone());
         self.metrics = Some(font.metrics.clone());
         self.units_per_em = font.units_per_em;
@@ -469,6 +500,12 @@ fn writers(field: Field) -> &'static [Field] {
 /// a chain in one run. Otherwise the given order is kept; slots in a cycle come last, in the
 /// given order. A slot given twice appears once.
 pub fn update_order(font: &Font, slots: &[Slot]) -> Vec<Slot> {
+    update_order_with(font, slots, None)
+}
+
+/// [`update_order`], where a key on an intermediate layer that reads a glyph interpolated by
+/// `interp` comes after the metrics in `slots` of every layer of that glyph.
+pub fn update_order_with(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Slot> {
     let mut index: HashMap<(&str, &str, Field), usize> = HashMap::new();
     let mut unique: Vec<&Slot> = Vec::new();
     for s in slots {
@@ -480,14 +517,16 @@ pub fn update_order(font: &Font, slots: &[Slot]) -> Vec<Slot> {
     let mut after: Vec<Vec<usize>> = vec![Vec::new(); unique.len()];
     let mut waiting: Vec<usize> = vec![0; unique.len()];
     for (i, s) in unique.iter().enumerate() {
-        let Some((r, rl, f)) = reads(font, s) else { continue };
-        for w in writers(f) {
-            if let Some(&j) = index.get(&(r.name.as_str(), rl.id.as_str(), *w))
-                && j != i
-                && let (Some(list), Some(n)) = (after.get_mut(j), waiting.get_mut(i))
-            {
-                list.push(i);
-                *n += 1;
+        let Some((r, layers, f)) = reads(font, s, interp.is_some()) else { continue };
+        for rl in layers {
+            for w in writers(f) {
+                if let Some(&j) = index.get(&(r.name.as_str(), rl.id.as_str(), *w))
+                    && j != i
+                    && let (Some(list), Some(n)) = (after.get_mut(j), waiting.get_mut(i))
+                {
+                    list.push(i);
+                    *n += 1;
+                }
             }
         }
     }
@@ -560,17 +599,22 @@ fn component_slots(font: &Font, s: &Slot, index: &HashMap<(&str, &str, Field), u
     out
 }
 
-/// The glyph, layer and field a slot's key reads.
-fn reads<'a>(font: &'a Font, s: &Slot) -> Option<(&'a Glyph, &'a Layer, Field)> {
+/// The glyph, layers and field a slot's key reads: every layer of the glyph when it reads the
+/// glyph interpolated.
+fn reads<'a>(font: &'a Font, s: &Slot, interpolating: bool) -> Option<(&'a Glyph, Vec<&'a Layer>, Field)> {
     let g = font.glyph(&s.glyph)?;
     let l = g.layers.iter().find(|l| l.id == s.layer)?;
     let (scope, text) = effective_key(g, l, s.field)?;
     let key = parse_stored(text, scope, s.field, |n| font.glyph(n).is_some()).ok()?;
     match &key.body {
-        Body::SelfMirror => Some((g, l, s.field.opposite())),
+        Body::SelfMirror => Some((g, vec![l], s.field.opposite())),
         Body::Name { name, mirrored, .. } => {
             let r = font.glyph(name)?;
-            Some((r, referenced_layer(r, l)?, if *mirrored { s.field.opposite() } else { s.field }))
+            let layers = match reference(font, r, l, interpolating)? {
+                Referenced::Layer(rl) => vec![rl],
+                Referenced::At(_) => r.layers.iter().collect(),
+            };
+            Some((r, layers, if *mirrored { s.field.opposite() } else { s.field }))
         }
         Body::Constant(_) | Body::Signed(_) => None,
     }
