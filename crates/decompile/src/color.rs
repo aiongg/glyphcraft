@@ -18,7 +18,7 @@
 //!   layers. A layer glyph is kept when it has a code point, is a colour glyph itself, or a
 //!   remaining glyph uses it as a component.
 //! - `sbix` and `CBDT` bitmaps become iColor layers (`crate::sbix`, `crate::cbdt`); a size both
-//!   tables hold is read from `sbix`. `SVG ` colour glyphs are not read; a warning says so.
+//!   tables hold is read from `sbix`. The `SVG ` table becomes svg layers (`crate::svg`).
 //!
 //! Every master gets the colour layers, each made from the layer glyph's layer of that master,
 //! with the base glyph's width on that master.
@@ -39,7 +39,7 @@ use skrifa::raw::{FontRef, TableProvider};
 use crate::Decompiled;
 
 /// The tables [`import`] reads, which `lib.rs` leaves out of its "tables not read" warning.
-pub const TABLES: &[&str] = &["COLR", "CPAL", "sbix", "CBDT", "CBLC"];
+pub const TABLES: &[&str] = &["COLR", "CPAL", "sbix", "CBDT", "CBLC", "SVG "];
 /// Most palettes read from `CPAL`; the rest are left out with a warning.
 pub const MAX_PALETTES: usize = 256;
 /// Most colours in one palette (65,535 is the text colour's index).
@@ -60,22 +60,12 @@ const MAX_FRACTION: f64 = 10_000.0;
 const MIN_EXTENT: f64 = 1e-6;
 const COLOR_PALETTES: &str = "Color Palettes";
 const FOREGROUND: u16 = 0xFFFF;
-/// Colour glyph tables this module does not read, with what they hold.
-const LOST_TABLES: &[([u8; 4], &str)] = &[(*b"SVG ", "SVG")];
 
 /// Reads the colour tables of `sfnt` into `d.font`, adding what was left out to `d.warnings`.
 pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled) {
-    for (tag, what) in LOST_TABLES {
-        if sfnt.table_data(Tag::new(tag)).is_some() {
-            let name = String::from_utf8_lossy(tag);
-            d.warnings.push(format!(
-                "the {what} colour glyphs of the `{}` table were not read: those glyphs open with their outlines only",
-                name.trim_end()
-            ));
-        }
-    }
     let sbix_sizes = crate::sbix::import(sfnt, d);
     crate::cbdt::import(sfnt, d, &sbix_sizes);
+    crate::svg::import(sfnt, d);
     let rows = read_palettes(sfnt, d);
     read_colr(sfnt, d, rows);
 }
