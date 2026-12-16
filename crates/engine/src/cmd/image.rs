@@ -242,6 +242,12 @@ fn format_name(f: ImageFormat) -> &'static str {
     }
 }
 
+/// The pixel size of the image file at `path` (a PDF's first page in points), when its header states one: what the
+/// pointer tools need to hit, scale and crop a placed image without a window.
+pub fn file_pixel_size(s: &Session, path: Option<&str>) -> Option<(f64, f64)> {
+    probe(s.assets().as_ref(), path).pixels.map(|(w, h)| (f64::from(w), f64::from(h)))
+}
+
 /// The pixel size of the addressed image's file, refused when it cannot be learnt.
 fn pixel_size(s: &Session, p: &Params, image: &Image, why: &str) -> Result<(f64, f64)> {
     let found = probe(s.assets().as_ref(), image.path.as_deref());

@@ -95,7 +95,7 @@ fn definition(name: &str) -> Value {
                 "side": {"type": "string", "enum": ["foreground", "background"]},
                 "selection": {"type": "object", "description": "The new selection, as the commands take targets: points, shapes, anchors, guides, annotations."},
                 "clear": {"type": "boolean", "description": "Empty the selection."},
-                "options": {"type": "object", "description": "View switches the tools read; the ones not named stay: lockOutline (the tools' outline edits are dropped and errors say so), tunniLines, boundingBox (true or false), reference ([x, y] font units or null: the Rotate and Scale reference point), ttDirection (vertical or horizontal), showHints (true or false: PostScript hint marks can be picked and dragged with the Select tool), hoiAxis (an axis tag: the Higher-Order Interpolation tool's axis)."},
+                "options": {"type": "object", "description": "View switches the tools read; the ones not named stay: lockOutline (the tools' outline edits are dropped and errors say so), tunniLines, boundingBox (true or false), reference ([x, y] font units or null: the Rotate and Scale reference point), ttDirection (vertical or horizontal), showHints (true or false: PostScript hint marks can be picked and dragged with the Select tool), hoiAxis (an axis tag: the Higher-Order Interpolation tool's axis), showImage (true or false, true at the start: placed images take presses)."},
                 "view": view
             }),
             &[],

@@ -84,6 +84,8 @@ pub struct Scene<'a> {
     pub suggest: crate::suggestions::Suggest,
     /// The interpolation paths the Higher-Order Interpolation tool edits, resolved by the caller while it is the tool.
     pub hoi: Option<crate::hoi::HoiMarks>,
+    /// The edited side's placed image, resolved by the caller ([`crate::handles`]).
+    pub image: Option<crate::handles::SceneImage>,
     components: Vec<ComponentGeom>,
     component_points: usize,
     /// The document's font; `None` for a bare layer.
@@ -114,6 +116,7 @@ impl<'a> Scene<'a> {
             extra_nodes: Vec::new(),
             suggest: crate::suggestions::Suggest::default(),
             hoi: None,
+            image: None,
             component_points: 0,
             font: None,
         }

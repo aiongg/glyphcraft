@@ -43,6 +43,7 @@ pub mod extra_nodes;
 pub mod geometry;
 pub mod guide_drag;
 pub mod hand;
+pub mod handles;
 pub mod hint_drag;
 pub mod hit;
 pub mod hoi;
@@ -100,6 +101,8 @@ mod attachment_tests;
 mod badge_tests;
 #[cfg(test)]
 mod draw_tests;
+#[cfg(test)]
+mod handles_tests;
 #[cfg(test)]
 mod measure_annotate_tests;
 #[cfg(test)]

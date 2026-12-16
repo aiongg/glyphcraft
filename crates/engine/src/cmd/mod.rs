@@ -251,6 +251,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub use self::file_params::{FileAccess, FileForm, FileParam};
+pub use self::image::file_pixel_size;
 pub use self::registry::{CommandTable, Hooks, Install, SlotInit};
 use crate::params::TargetKind;
 use crate::{Result, Session};
