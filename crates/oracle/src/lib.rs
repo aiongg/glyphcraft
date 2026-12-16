@@ -23,6 +23,7 @@ pub mod cache;
 pub mod compare;
 pub mod corpus;
 pub mod evaluate;
+pub mod filter_param;
 pub mod gftools;
 mod layout;
 pub mod outline;

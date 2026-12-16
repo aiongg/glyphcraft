@@ -1090,11 +1090,13 @@ milestone = "M7"
 summary = "Export string: Transformations; LSB: shift; RSB: shift; Width: shift; ScaleX: percent; ScaleY: percent; Slant: degrees; SlantCorrection: bool; OffsetX: amount; OffsetY: amount; Origin: 0–4. Shifts carry an explicit sign; it covers both the metrics and the affine dialog."
 ref = "Appendix › Custom Parameters › Filter"
 status = "handbook"
-notes = "Documented, not yet observed. Run at export by the engine's export stage (M7.10)."
+notes = "Documented, not yet observed. Run at export by the engine's export stage (M7.10). Measured against fontmake (ufo2ft 3.9.1) with `glyphcraft-cli oracle --against fontmake --filter-param STRING` on 10 corpus sources (16 Dec 2025; docs/plans/M3.md § M3.35): glyphs equal or within 1% of the ink, 99.4–99.6% for four strings; components stay composite in fontmake and are drawn in ours (outlines equal)."
 guesses = [
   "An LSB, RSB or Width value with a sign is added to the metric; a value without one replaces it.",
   "The metrics change after the scale, the slant and the offset.",
   "Width does not go with LSB or RSB: a string with both is refused.",
+  "The string follows ufo2ft's TransformationsFilter, the oracle for the export: the origin is at x = 0 and the metric height of Origin (the palette form uses half the advance), the slant is applied before the scale, the points are not rounded, the advance is scaled with ScaleX, and a layer's *origin anchor is applied before the filter and stays where it was.",
+  "ufo2ft 3.9.1 refuses LSB, RSB, Width and SlantCorrection; those keys have no oracle and stay as the handbook describes them.",
 ]
 observe = [
   "Export a font with the Filter parameters Transformations; LSB:20 and Transformations; LSB:+20 in turn, and compare the sidebearings of H.",

@@ -375,6 +375,8 @@ pub enum Origin {
     Metric(MetricPoint),
     /// The centre of the layer: half the width, midway between ascender and descender.
     Layer,
+    /// A metric height of the layer's master, at x = 0 (the export string's origin).
+    MetricLeft(MetricPoint),
 }
 
 /// Reads `origin`; `default` when it is absent.
@@ -456,6 +458,7 @@ pub fn origin_point(origin: Origin, bounds: Option<Rect>, font: &Font, master: &
         Origin::Box(b) => bounds.map_or(Point::ZERO, |r| b.point_in(r)),
         Origin::Reference(p) => p,
         Origin::Metric(m) => Point::new(width / 2.0, m.y(&master_metrics(font, master), font.metric_pos(master, metric::BASELINE, 0.0))),
+        Origin::MetricLeft(m) => Point::new(0.0, m.y(&master_metrics(font, master), font.metric_pos(master, metric::BASELINE, 0.0))),
         Origin::Layer => {
             let m = master_metrics(font, master);
             Point::new(width / 2.0, (m.ascender + m.descender) / 2.0)
@@ -852,7 +855,7 @@ fn run_jobs(
     image: Option<Rect>,
     settings: Option<&Transformations>,
 ) -> Result<Vec<Point>> {
-    let step = grid(s.font()?);
+    let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let data = if matches!(origin, Origin::Metric(_)) { s.glyph_data().ok() } else { None };
     s.edit(label, |font| {
         let mut origins = Vec::with_capacity(jobs.len());
@@ -1498,6 +1501,8 @@ pub struct Transformations {
     /// Glyph scoping of the export string: only these glyphs, or every glyph but these.
     pub include: Vec<String>,
     pub exclude: Vec<String>,
+    /// Leave the moved points unrounded (the export filter; the compiler rounds once, at the end).
+    pub exact: bool,
 }
 
 impl Default for Transformations {
@@ -1513,6 +1518,7 @@ impl Default for Transformations {
             width: None,
             include: Vec::new(),
             exclude: Vec::new(),
+            exact: false,
         }
     }
 }
@@ -1523,6 +1529,14 @@ impl Transformations {
         let (sx, sy) = (self.scale.0 / 100.0, self.scale.1 / 100.0);
         let shear = self.slant.to_radians().tan();
         Affine::new([1.0, 0.0, shear, 1.0, 0.0, 0.0]) * Affine::scale_non_uniform(sx, sy)
+    }
+
+    /// The linear part of the export filter: slant, then scale (the reference compiler's filter
+    /// builds its matrix in that order).
+    fn linear_export(&self) -> Affine {
+        let (sx, sy) = (self.scale.0 / 100.0, self.scale.1 / 100.0);
+        let shear = self.slant.to_radians().tan();
+        Affine::scale_non_uniform(sx, sy) * Affine::new([1.0, 0.0, shear, 1.0, 0.0, 0.0])
     }
 
     /// The change of metrics, as Transform Metrics makes it.
@@ -1724,7 +1738,8 @@ fn no_stems(p: &Params, master: &Master) -> EngineError {
 
 fn transformations(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.transformations", v)?;
-    let (args, mut jobs) = match p.opt_str("string")? {
+    let export_string = p.opt_str("string")?.is_some();
+    let (mut args, mut jobs) = match p.opt_str("string")? {
         Some(text) => {
             if let Some(key) = ["translate", "scale", "slant", "cursivy", "origin"].into_iter().find(|k| p.get(k).is_some()) {
                 return Err(p.bad(format!("`string` holds every setting: give it or `{key}`, not both")));
@@ -1734,12 +1749,31 @@ fn transformations(s: &mut Session, v: &Value) -> Result<Value> {
         }
         None => (transformations_from_params(&p)?, jobs(&p, s.font()?, true, false)?),
     };
+    args.exact = export_string;
     jobs.retain(|t| args.includes(&t.glyph));
     if args.metrics_mode().is_some() && jobs.iter().any(|t| t.has_lists() || t.side != LayerSide::Foreground) {
         return Err(p.bad("`LSB`, `RSB` and `Width` change whole layers: leave out the target lists and the background"));
     }
     let shift = Vec2::new(args.translate.0, args.translate.1);
-    let origins = run_jobs(s, &p, "Transformations", &jobs, args.origin, args.linear(), shift, None, Some(&args))?;
+    // The export string follows the reference compiler's filter (ufo2ft): the origin is at x = 0
+    // and a metric height, slant comes before scale, and the advance is scaled with the outline.
+    let (origin, lin) = match (export_string, args.origin) {
+        (true, Origin::Metric(m)) => (Origin::MetricLeft(m), args.linear_export()),
+        (true, other) => (other, args.linear_export()),
+        (false, other) => (other, args.linear()),
+    };
+    let origins = run_jobs(s, &p, "Transformations", &jobs, origin, lin, shift, None, Some(&args))?;
+    if export_string && args.scale.0 != 100.0 && args.metrics_mode().is_none() {
+        let factor = args.scale.0 / 100.0;
+        let step = grid(s.font()?);
+        s.edit("Transformations", |font| {
+            for t in jobs.iter().filter(|t| !t.has_lists() && t.side == LayerSide::Foreground) {
+                let width = t.resolve(font)?.layer.width * factor;
+                tm::change_target(&p, font, t, tm::Mode::Width { width: Shift { value: width, relative: false }, both: false }, step)?;
+            }
+            Ok(())
+        })?;
+    }
     Ok(result(&jobs, &origins))
 }
 
