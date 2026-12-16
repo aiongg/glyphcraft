@@ -113,7 +113,7 @@ fn a_cancel_after_files_or_extensions_changed_is_too_late() {
 }
 
 #[test]
-fn a_macro_that_fails_or_is_cancelled_names_the_files_its_steps_wrote() {
+fn a_macro_that_fails_or_is_cancelled_leaves_no_file() {
     let dir = folder("macro");
     let mut s = Session::with_document();
     let before = s.inspect();
@@ -124,13 +124,13 @@ fn a_macro_that_fails_or_is_cancelled_names_the_files_its_steps_wrote() {
         ]}})
     };
     let failed = s.execute("script.run", &script("kept.glyphcraft", json!({"name": 7}))).unwrap_err().to_string();
-    assert!(failed.contains("stay: ") && failed.contains("kept.glyphcraft"), "{failed}");
-    assert!(dir.join("kept.glyphcraft").exists());
+    assert!(failed.contains("step 2"), "{failed}");
+    assert!(!dir.join("kept.glyphcraft").exists());
     assert_eq!(s.inspect(), before);
 
     let (result, _) = cancelled_at_the_clock(&mut s, "script.run", &script("also-kept.glyphcraft", json!({"name": "one.test"})));
-    let cancelled = result.unwrap_err().to_string();
-    assert!(cancelled.contains("stay: ") && cancelled.contains("also-kept.glyphcraft"), "{cancelled}");
+    assert!(matches!(result, Err(EngineError::Cancelled)), "{result:?}");
+    assert!(!dir.join("also-kept.glyphcraft").exists());
     assert_eq!(s.inspect(), before);
     std::fs::remove_dir_all(&dir).unwrap();
 }

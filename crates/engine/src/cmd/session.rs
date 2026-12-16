@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Run Commands as One Step",
             [],
             None,
-            "{label?: string, steps: [{command: id, params?: object}]} run the steps in order as one transaction: if one fails, none takes effect (files the steps before it wrote stay, and the error names them). The edits are one undo step per document, labelled `label` (default \"Batch\"); undo and redo cannot be steps → {results: [value]}",
+            "{label?: string, steps: [{command: id, params?: object}]} run the steps in order as one transaction: if one fails, none takes effect (files the steps before it wrote are removed or put back; one that cannot be is named in the error). The edits are one undo step per document, labelled `label` (default \"Batch\"); undo and redo cannot be steps → {results: [value]}",
             always,
             batch
         ),
@@ -64,35 +64,41 @@ fn batch(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// Runs the steps `f` as one undo step of `command` ([`Session::one_step`]). When they fail or are cancelled, the
-/// documents are put back but files are not: the error names the files the steps wrote. Inside a running batch the
-/// batch names them.
+/// documents are put back and so are the files: what the steps created is removed and what they replaced is
+/// restored. A file that cannot be put back stays, and the error names it. Inside a running batch the batch does this.
 pub(super) fn one_step_naming_files<T>(s: &mut Session, label: &str, command: &str, f: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
     let outermost = s.batch_is_idle();
-    let (outcome, written) = glyphcraft_format::written::collect(|| s.one_step(label, f));
-    if !outermost || written.count == 0 {
-        return outcome;
+    if !outermost {
+        return s.one_step(label, f);
     }
+    let mut journal = None;
+    let (outcome, written) = glyphcraft_format::written::collect(|| {
+        let (outcome, kept) = glyphcraft_format::rollback::collect(|| s.one_step(label, f));
+        journal = Some(kept);
+        outcome
+    });
+    let Some(journal) = journal.filter(|j| !j.is_empty() || written.count > 0) else { return outcome };
     // A cancel after the last step is either noticed here or too late.
-    outcome.and_then(|out| crate::work::seal().map(|()| out)).map_err(|e| {
-        let why = match e {
-            crate::EngineError::BadParams { message, .. } => message,
-            e => e.to_string(),
-        };
-        let message = format!("{why}; the files its steps wrote stay: {}", files_named(&written));
-        crate::EngineError::BadParams { command: command.into(), message }
-    })
-}
-
-/// The names of the files written, and how many more there are.
-fn files_named(written: &glyphcraft_format::written::Written) -> String {
-    /// Most files named.
-    const MAX_NAMED: usize = 20;
-    let mut names: Vec<String> = written.files.iter().take(MAX_NAMED).map(|f| f.display().to_string()).collect();
-    match written.count.saturating_sub(names.len()) {
-        0 => {}
-        more => names.push(format!("{more} more")),
+    match outcome.and_then(|out| crate::work::seal().map(|()| out)) {
+        Ok(out) => Ok(out),
+        Err(e) => {
+            let left = journal.undo();
+            if left.is_empty() {
+                return Err(e);
+            }
+            let why = match e {
+                crate::EngineError::BadParams { message, .. } => message,
+                e => e.to_string(),
+            };
+            let names: Vec<String> = left.iter().take(20).map(|f| f.display().to_string()).collect();
+            let more = left.len().saturating_sub(names.len());
+            let more = if more > 0 { format!(", {more} more") } else { String::new() };
+            Err(crate::EngineError::BadParams {
+                command: command.into(),
+                message: format!("{why}; these files could not be put back: {}{more}", names.join(", ")),
+            })
+        }
     }
-    names.join(", ")
 }
 
 fn run_steps(s: &mut Session, p: &Params, steps: &[Value], results: &mut Vec<Value>) -> Result<()> {

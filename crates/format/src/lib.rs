@@ -19,6 +19,7 @@ mod gzip;
 mod layout;
 pub mod output;
 pub mod project;
+pub mod rollback;
 mod v1;
 pub mod written;
 

@@ -173,7 +173,7 @@ fn a_cancelled_request_stops_and_changes_nothing() {
     assert!(work::with(token, Some(report), || s.execute("command.batch", &steps)).is_err());
     assert_eq!(s.inspect(), before);
 
-    // A step of a batch wrote files before the cancel: they stay, and the error says which.
+    // A step of a batch wrote files before the cancel: they are removed.
     let token = work::Token::new();
     let stop = token.clone();
     let report: work::Report = Rc::new(move |_, _, _: &str| {
@@ -186,9 +186,9 @@ fn a_cancelled_request_stops_and_changes_nothing() {
         {"command": "file.saveAs", "params": {"path": written}},
         {"command": "glyph.newGlyph", "params": {"name": "two.test"}},
     ]});
-    let refused = work::with(token, Some(report), || s.execute("command.batch", &saving)).unwrap_err().to_string();
-    assert!(refused.contains("stay: ") && refused.contains("kept.glyphcraft"), "{refused}");
-    assert!(written.exists());
+    let refused = work::with(token, Some(report), || s.execute("command.batch", &saving));
+    assert!(matches!(refused, Err(glyphcraft_engine::EngineError::Cancelled)), "{refused:?}");
+    assert!(!written.exists());
     assert_eq!(s.inspect(), before);
     std::fs::remove_dir_all(&dir).unwrap();
 
