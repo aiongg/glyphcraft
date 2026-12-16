@@ -28,6 +28,7 @@ mod color_export;
 mod color_layer;
 mod common;
 mod compare;
+mod compat_view;
 pub(crate) mod compile;
 mod compile_cid;
 mod compile_device;
@@ -473,6 +474,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     axes::specs,
     special_layers::specs,
     interpolation::specs,
+    compat_view::specs,
     match_masters::specs,
     hoi::specs,
     glyph_sources::specs,

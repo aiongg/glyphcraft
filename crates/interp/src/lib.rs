@@ -12,6 +12,7 @@
 //! | [`params`] | M9.2 | reading and writing Axis Location, Axis Mappings, Virtual Master, Disable Masters |
 //! | [`sources`] | M9.3 | a glyph's master, intermediate and alternate layers with their locations |
 //! | [`compat`] | M9.3 | the compatibility check and its scope |
+//! | [`compat_view`] | H3.q.2 | the Master Compatibility view as data: placed layers, segment states, joining lines |
 //! | [`rules`] | M9.3, M9.4 | alternate range sets, inclusive bounds |
 //! | [`instance`] | M9.4 | interpolated layers, static instance fonts, master weights, a model cache |
 //! | [`hoi`] | M9.29 | higher-order interpolation curves: positions, timing, the handles of a Point curve |
@@ -28,6 +29,7 @@
 #![forbid(unsafe_code)]
 
 pub mod compat;
+pub mod compat_view;
 pub mod designspace;
 pub mod doc_rules;
 pub mod error;
