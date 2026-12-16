@@ -497,3 +497,34 @@ fn text_runs_take_their_own_sizes_on_one_baseline() {
     assert!((scales[2] / scales[0] - 3.0).abs() < 1e-9, "the second run is three times the first: {scales:?}");
     assert_eq!(scales[2], scales[3]);
 }
+
+/// `ABC` with a chained substitution (`B` after `A` becomes `I`) and a mark attachment (`B` on `A`).
+fn lookups_font() -> Vec<u8> {
+    let mut f = model("Lookups", ABC);
+    let features = Arc::make_mut(&mut f.features);
+    for (tag, code) in [("calt", "sub A B' by I;"), ("mark", "markClass B <anchor 100 600> @TOP; pos base A <anchor 300 700> mark @TOP;")] {
+        features.features.push(Snippet { name: tag.into(), code: code.into(), ..Default::default() });
+    }
+    compile_ttf(&f, &Options::default()).unwrap().bytes
+}
+
+#[test]
+fn features_sheet_draws_chained_and_mark_attachment_lookups() {
+    let font = vec![lookups_font()];
+    let all = layout(&font, &sheet(Sheet::Features { tags: vec![*b"calt", *b"mark"], font_order: false }));
+    let page_of = |heading: &str| (0..all.pages.len()).find(|p| labels(&all, *p).iter().any(|l| l == heading)).unwrap();
+    let calt = page_of("GSUB feature calt");
+    let text = labels(&all, calt).join("|");
+    assert!(text.contains("chained contextual substitution") && !text.contains("rules not drawn"), "{text}");
+    // Backtrack A, input B, then the glyph the rule applies lookup 1 to; the result is applied by that lookup.
+    assert_eq!(&primary(&all, calt)[..2], ["A", "B"]);
+    assert!(text.contains("lookup "), "the lookups the rule applies are named: {text}");
+    let mark = page_of("GPOS feature mark");
+    let text = labels(&all, mark).join("|");
+    assert!(text.contains("mark-to-base attachment") && !text.contains("rules not drawn"), "{text}");
+    assert_eq!(primary(&all, mark), ["A", "B"], "the base, then the mark placed on it");
+    // The mark's anchor (100, 600) meets the base's (300, 700): B is drawn 200 right of A, 100 up.
+    let at = origins(&all, mark);
+    let scale = super::spot::DEFAULT_SIZE / 1000.0;
+    assert!((at[1][0] - at[0][0] - 200.0 * scale).abs() < 1e-6 && (at[0][1] - at[1][1] - 100.0 * scale).abs() < 1e-6, "{at:?}");
+}
