@@ -1,0 +1,326 @@
+//! File pickers and file kinds as queries (H11.file.1): commands `file.pickerRequest` and
+//! `file.classifyPath`.
+//!
+//! Rows: `file.pickerRequest`, `file.classifyPath`.
+//!
+//! `file.pickerRequest` says which picker a command needs when it arrives without its path: the
+//! kind of picker, its title, the file types it offers, the name it suggests, the parameter the
+//! answer goes into and how several chosen paths fill it. A front end shows that picker and runs
+//! the command again with the answer; a command that runs as given answers `null`. Save asks like
+//! Save As for a document without a file it can write back to (never saved, or a compiled font).
+//!
+//! `file.classifyPath` says what opening a path does, by its name only: a font or a project opens
+//! as a document, a module or a macro installs, an image is placed on a glyph. Open, a drop on the
+//! window and a launch argument all use it.
+
+use std::path::Path;
+
+use glyphcraft_model::SourceFormat;
+use serde_json::{Map, Value, json};
+
+use super::*;
+use crate::imagery::ImageFormat;
+use crate::params::Params;
+use crate::{DocState, extensions, macros};
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(
+            query "file.pickerRequest",
+            "Get File Picker Request",
+            [],
+            None,
+            "{command: id, params?: {…}} the file picker the command needs before it runs, or null when it runs as given (its path parameter is filled, it is not a command that asks for a file, or what it acts on is missing) → null | {param: name (the parameter the chosen path goes into), mode: \"open\" | \"openMany\" | \"save\" | \"folder\", purpose: string (pickers of one purpose share a remembered folder), title, filters: [{name, extensions: [string]}], fileName?: string (the suggested name: the document's title with its format's extension), suggestedExtension?: string (added to a chosen name without one), fill: \"one\" (the first path) | \"each\" (the command runs once per path) | \"all\" (every path, as a list)}. Save asks as Save As for a document never saved or read from a format Save cannot write back (a compiled font)",
+            always,
+            picker_request
+        ),
+        cmd!(
+            query "file.classifyPath",
+            "Classify Path",
+            [],
+            None,
+            "{path: string} what opening the path does, by its name only (the file is not read): `font` opens it as a document, `project` as a project, `extension` installs a module, `macro` installs a macro, `image` places it on a glyph, `none` leaves it alone → {opensAs: \"font\" | \"project\" | \"extension\" | \"macro\" | \"image\" | \"none\", format?: string (the file kind: its extension in lower case, `pcf.gz` or `bdf.gz` for a compressed bitmap font, `pk` or `gf` for a TeX bitmap font named by its resolution), saveFormat?: string (the format Save writes the opened font back in; absent where Save asks for a new file)}",
+            always,
+            classify_path
+        ),
+    ]
+}
+
+/// `(command, parameter)`: the commands that ask for a file when they arrive without one, and the
+/// parameter the chosen path goes into.
+pub const PICKED: &[(&str, &str)] = &[
+    ("file.open", "path"),
+    ("file.openFolder", "path"),
+    ("file.saveAs", "path"),
+    ("file.save", "path"),
+    ("file.importOutlines", "files"),
+    ("file.print", "output"),
+    ("project.save", "path"),
+    ("project.linkFont", "font"),
+    ("project.setExportDestination", "folder"),
+    ("tableViewer.openFont", "path"),
+    ("tableViewer.compareWithFile", "path"),
+    ("plugin.installFromFile", "path"),
+    ("view.filterByEncodingFile", "path"),
+    ("settings.importShortcuts", "path"),
+    ("settings.exportShortcuts", "path"),
+    ("macroPanel.open", "path"),
+    ("macroPanel.save", "path"),
+    ("kerning.loadPairList", "path"),
+];
+
+/// The extensions File › Open… offers: every format `file.open` reads. `gz` stands for the
+/// gzip-compressed `.pcf.gz` and `.bdf.gz`, since a picker filters by the last extension only.
+pub const OPEN_EXTENSIONS: &[&str] = &[
+    // Sources and projects.
+    "glyphcraft",
+    "glyphs",
+    "glyphspackage",
+    "ufo",
+    "ufoz",
+    "designspace",
+    "sfd",
+    PROJECT_EXTENSION,
+    // Compiled fonts.
+    "otf",
+    "ttf",
+    "ttc",
+    "otc",
+    "woff",
+    "woff2",
+    "pfb",
+    "pfa",
+    "t1",
+    "cff",
+    "svg",
+    // Bitmap fonts.
+    "bdf",
+    "pcf",
+    "gz",
+    "fnt",
+    "fon",
+    "pk",
+    "gf",
+    "dfont",
+];
+
+/// The formats the save commands write (the `format` names of `file.saveAs`).
+pub const SAVE_EXTENSIONS: [&str; 6] = ["glyphcraft", "glyphs", "glyphspackage", "ufo", "ufoz", "designspace"];
+/// A new document's format, and the format a document Save cannot write back to is saved in.
+const NATIVE_EXTENSION: &str = "glyphcraft";
+/// A project file's extension.
+const PROJECT_EXTENSION: &str = "glyphcraftproject";
+/// The compiled fonts the Table Viewer reads.
+pub const COMPILED_EXTENSIONS: [&str; 6] = ["ttf", "otf", "ttc", "otc", "woff", "woff2"];
+/// The file kinds `plugin.installFromFile` installs: modules and macros.
+const EXTENSION_FILES: [&str; 2] = [extensions::MODULE_EXTENSION, macros::MACRO_EXTENSION];
+/// The font sources a project can link.
+pub const FONT_EXTENSIONS: [&str; 5] = ["glyphs", "glyphspackage", "ufo", "designspace", "glyphcraft"];
+
+/// The extension of the format a document read from `source` is saved in (the name
+/// `io::SaveFormat::of_source` gives it, which wasm builds lack); `None` for a source Save cannot
+/// write back to (a compiled font).
+pub fn save_extension(source: SourceFormat) -> Option<&'static str> {
+    match source {
+        SourceFormat::Native => Some(NATIVE_EXTENSION),
+        SourceFormat::Glyphs => Some("glyphs"),
+        SourceFormat::GlyphsPackage => Some("glyphspackage"),
+        SourceFormat::Ufo => Some("ufo"),
+        SourceFormat::Designspace => Some("designspace"),
+        SourceFormat::Ufoz => Some("ufoz"),
+        SourceFormat::Binary => None,
+    }
+}
+
+/// The save commands' name of the format `name`'s extension names, in any case; `None` for any
+/// other extension.
+pub fn format_of(name: &str) -> Option<&'static str> {
+    let extension = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
+    SAVE_EXTENSIONS.into_iter().find(|e| *e == extension)
+}
+
+/// Whether saving `doc` needs a file chosen first: it was never saved, or Save cannot write its
+/// format back.
+pub fn needs_save_path(doc: &DocState) -> bool {
+    doc.path.is_none() || save_extension(doc.file_format()).is_none()
+}
+
+/// A picker, as `file.pickerRequest` answers it.
+struct Picker {
+    mode: &'static str,
+    purpose: &'static str,
+    title: String,
+    filters: Vec<(&'static str, Vec<&'static str>)>,
+    file_name: Option<String>,
+    suggested_extension: Option<&'static str>,
+}
+
+impl Picker {
+    fn new(mode: &'static str, purpose: &'static str, title: &str) -> Self {
+        Picker { mode, purpose, title: title.to_string(), filters: Vec::new(), file_name: None, suggested_extension: None }
+    }
+
+    fn filter(mut self, name: &'static str, extensions: &[&'static str]) -> Self {
+        self.filters.push((name, extensions.to_vec()));
+        self
+    }
+
+    /// A save picker that offers `file_name` and adds `extension` to a name typed without one.
+    fn named(mut self, file_name: String, extension: &'static str) -> Self {
+        self.file_name = Some(file_name);
+        self.suggested_extension = Some(extension);
+        self
+    }
+
+    fn to_json(&self, param: &str, fill: &str) -> Value {
+        let filters: Vec<Value> = self.filters.iter().map(|(name, extensions)| json!({"name": name, "extensions": extensions})).collect();
+        let mut out = Map::new();
+        out.insert("param".into(), json!(param));
+        out.insert("mode".into(), json!(self.mode));
+        out.insert("purpose".into(), json!(self.purpose));
+        out.insert("title".into(), json!(self.title));
+        out.insert("filters".into(), Value::Array(filters));
+        if let Some(name) = &self.file_name {
+            out.insert("fileName".into(), json!(name));
+        }
+        if let Some(extension) = self.suggested_extension {
+            out.insert("suggestedExtension".into(), json!(extension));
+        }
+        out.insert("fill".into(), json!(fill));
+        Value::Object(out)
+    }
+}
+
+/// The Save As picker for the active document, offered as its title with its format's extension;
+/// `None` without a document.
+fn save_as(s: &Session, title: &str) -> Option<Picker> {
+    let doc = s.active()?;
+    let extension = save_extension(doc.file_format()).unwrap_or(NATIVE_EXTENSION);
+    let picker =
+        Picker::new("save", "document", title).filter("Font source", &SAVE_EXTENSIONS).named(format!("{}.{extension}", doc.title), extension);
+    Some(picker)
+}
+
+fn picker_request(s: &mut Session, raw: &Value) -> Result<Value> {
+    let p = Params::new("file.pickerRequest", raw)?;
+    let command = p.str("command")?;
+    let empty = Map::new();
+    let params = p.opt_object("params")?.unwrap_or(&empty);
+    let given = |key: &str| params.get(key).is_some_and(|v| !v.is_null());
+    let Some(&(_, param)) = PICKED.iter().find(|(id, _)| *id == command) else { return Ok(Value::Null) };
+    if given(param) {
+        return Ok(Value::Null);
+    }
+    let one = |picker: Picker| Some((picker, "one"));
+    let request = match command {
+        "file.open" => {
+            let all: Vec<&'static str> = OPEN_EXTENSIONS.iter().chain(EXTENSION_FILES.iter()).copied().collect();
+            let picker = Picker::new("openMany", "document", "Open")
+                .filter("Fonts, modules and macros", &all)
+                .filter("Fonts", OPEN_EXTENSIONS)
+                .filter("Modules and macros", &EXTENSION_FILES);
+            Some((picker, "each"))
+        }
+        "file.openFolder" => one(Picker::new("folder", "document", "Open Folder")),
+        "file.saveAs" => save_as(s, "Save As").and_then(one),
+        "file.save" if s.active().is_some_and(needs_save_path) => save_as(s, "Save").and_then(one),
+        "file.importOutlines" => Some((Picker::new("openMany", "import", "Import Outlines").filter("SVG or EPS", &["svg", "eps"]), "all")),
+        "file.print" if params.get("saveAs").and_then(Value::as_bool) == Some(true) => {
+            let title = s.active().map_or("Proof", |doc| doc.title.as_str());
+            one(Picker::new("save", "print", "Save as PDF").filter("PDF", &["pdf"]).named(format!("{title}.pdf"), "pdf"))
+        }
+        "project.save" => {
+            let project = match params.get("project").and_then(Value::as_u64) {
+                Some(id) => s.projects().iter().find(|pr| pr.id == id),
+                None => s.projects().last(),
+            };
+            project.filter(|pr| pr.path.is_none()).and_then(|pr| {
+                let picker = Picker::new("save", "document", "Save Project")
+                    .filter("Project", &[PROJECT_EXTENSION])
+                    .named(format!("{}.{PROJECT_EXTENSION}", pr.title), PROJECT_EXTENSION);
+                one(picker)
+            })
+        }
+        "project.linkFont" => one(Picker::new("open", "document", "Link Font").filter("Font sources", &FONT_EXTENSIONS)),
+        "project.setExportDestination" => one(Picker::new("folder", "export", "Export Destination")),
+        "tableViewer.openFont" => one(Picker::new("open", "document", "Open Font").filter("Fonts", &COMPILED_EXTENSIONS)),
+        "tableViewer.compareWithFile" => one(Picker::new("open", "document", "Compare With").filter("Fonts", &COMPILED_EXTENSIONS)),
+        "plugin.installFromFile" if !given("dataBase64") && !given("name") => {
+            one(Picker::new("open", "extension", "Install from File").filter("Modules and macros", &EXTENSION_FILES))
+        }
+        "view.filterByEncodingFile" if !given("name") => one(Picker::new("open", "encoding", "Filter by Encoding File")),
+        "settings.importShortcuts" if !given("shortcuts") => one(Picker::new("open", "shortcuts", "Import Shortcuts").filter("Shortcuts", &["json"])),
+        "settings.exportShortcuts" => {
+            one(Picker::new("save", "shortcuts", "Export Shortcuts").filter("Shortcuts", &["json"]).named("Shortcuts.json".into(), "json"))
+        }
+        "kerning.loadPairList" if !given("text") && !given("reset") => one(Picker::new("open", "pairList", "Load Pair List")),
+        "macroPanel.open" => one(Picker::new("open", "macro", "Open Macro").filter("Macros", &[macros::MACRO_EXTENSION])),
+        "macroPanel.save" => {
+            let extension = macros::MACRO_EXTENSION;
+            let picker = Picker::new("save", "macro", "Save Macro").filter("Macros", &[extension]).named(format!("Macro.{extension}"), extension);
+            one(picker)
+        }
+        _ => None,
+    };
+    Ok(request.map_or(Value::Null, |(picker, fill)| picker.to_json(param, fill)))
+}
+
+/// What opening a file named `name` does, and the file kind: see `file.classifyPath`.
+fn classify(name: &str) -> (&'static str, Option<String>) {
+    if extensions::is_module_file(name) {
+        return ("extension", Some(extensions::MODULE_EXTENSION.to_string()));
+    }
+    if macros::is_macro_file(name) {
+        return ("macro", Some(macros::MACRO_EXTENSION.to_string()));
+    }
+    let lower = name.to_ascii_lowercase();
+    for compressed in ["pcf.gz", "bdf.gz"] {
+        if lower.strip_suffix(compressed).is_some_and(|stem| stem.ends_with('.')) {
+            return ("font", Some(compressed.to_string()));
+        }
+    }
+    let Some((stem, ext)) = lower.rsplit_once('.') else { return ("none", None) };
+    if stem.is_empty() || ext.is_empty() {
+        return ("none", None);
+    }
+    if ext == PROJECT_EXTENSION {
+        return ("project", Some(ext.to_string()));
+    }
+    // An SVG file is placed as an image; File › Open… still reads one as an SVG font.
+    if ImageFormat::from_extension(&lower) != ImageFormat::Other {
+        return ("image", Some(ext.to_string()));
+    }
+    if ext == "gz" {
+        return ("none", None);
+    }
+    if ext == "sfdir" || OPEN_EXTENSIONS.contains(&ext) {
+        return ("font", Some(ext.to_string()));
+    }
+    // A TeX bitmap font named by its resolution: `cmr10.600pk`, `cmr10.600gf`.
+    for kind in ["pk", "gf"] {
+        if ext.strip_suffix(kind).is_some_and(|dpi| !dpi.is_empty() && dpi.bytes().all(|b| b.is_ascii_digit())) {
+            return ("font", Some(kind.to_string()));
+        }
+    }
+    ("none", None)
+}
+
+fn classify_path(_: &mut Session, raw: &Value) -> Result<Value> {
+    let p = Params::new("file.classifyPath", raw)?;
+    let path = p.str("path")?;
+    // A folder path may end in a separator (`Font.ufo/`); its name is the last component.
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    let name = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    let (opens_as, format) = classify(name);
+    let mut out = Map::new();
+    out.insert("opensAs".into(), json!(opens_as));
+    if let Some(format) = format {
+        out.insert("format".into(), json!(format));
+    }
+    if opens_as == "font"
+        && let Some(save) = format_of(name)
+    {
+        out.insert("saveFormat".into(), json!(save));
+    }
+    Ok(Value::Object(out))
+}
