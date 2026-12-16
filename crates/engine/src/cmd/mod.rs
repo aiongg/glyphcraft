@@ -64,7 +64,7 @@ mod glyph_info;
 mod glyph_search;
 mod glyph_set;
 pub mod glyph_sources;
-mod guide;
+pub mod guide;
 mod hint_import;
 mod hint_points;
 mod hint_preview;

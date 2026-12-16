@@ -461,3 +461,39 @@ fn a_long_line_of_large_glyphs_is_measured_up_to_the_element_limit() {
     let last = ruler["crossings"].as_array().unwrap().last().map(|c| c["placement"].as_u64().unwrap());
     assert_eq!(last, Some(each.len() as u64 - 1), "the ruler crosses the same glyphs");
 }
+
+/// `guide.displayItems`: a global guide filtered to Latin is absent from a Greek glyph, a right-referenced guide
+/// follows the width, a measurement guide across a rectangle reports its two crossings, and the grid lines are
+/// listed over the box.
+#[test]
+fn display_items_list_the_guides_in_scope_with_their_lines() {
+    let mut s = session();
+    run(&mut s, "path.addPath", json!({"glyph": "alpha", "nodes": rect(0.0, 0.0, 100.0, 100.0)}));
+    let g = run(&mut s, "guide.addGlobal", json!({"glyph": "A", "x": 40, "y": 50}));
+    run(&mut s, "guide.setProperties", json!({"glyph": "A", "guide": g["guide"], "filter": "script == \"latin\""}));
+    let bad = run(&mut s, "guide.addGlobal", json!({"glyph": "A", "x": 10, "y": 20}));
+    run(&mut s, "guide.setProperties", json!({"glyph": "A", "guide": bad["guide"], "filter": "((("}));
+    let items = |s: &mut Session, glyph: &str| run(s, "guide.displayItems", json!({"glyph": glyph, "box": [0, 0, 20, 10]}));
+    let a = items(&mut s, "A");
+    assert_eq!(a["guides"].as_array().unwrap().len(), 2, "{a}");
+    let alpha = items(&mut s, "alpha");
+    assert_eq!(alpha["outOfScope"], json!([0]), "{alpha}");
+    assert_eq!(alpha["guides"].as_array().unwrap().len(), 1, "a filter that does not parse leaves the guide: {alpha}");
+    // Placed x follows the width for a right-referenced local guide.
+    let l = run(&mut s, "guide.add", json!({"glyph": "A", "x": 550, "y": 50, "angle": 90}));
+    run(&mut s, "guide.setProperties", json!({"glyph": "A", "guide": l["guide"], "relativeTo": "right", "measurement": true}));
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 700}));
+    let a = items(&mut s, "A");
+    let local = a["guides"].as_array().unwrap().iter().find(|g| g["scope"] == "local").unwrap().clone();
+    assert!(close(&local["x"], 650.0), "{local}");
+    assert_eq!(local["editable"], true);
+    // A measurement guide along y = 50 crosses the rectangle's two sides.
+    let m = run(&mut s, "guide.add", json!({"glyph": "A", "x": 0, "y": 50}));
+    run(&mut s, "guide.setProperties", json!({"glyph": "A", "guide": m["guide"], "measurement": true}));
+    let a = items(&mut s, "A");
+    let measured = a["guides"].as_array().unwrap().iter().find(|g| g["index"] == m["guide"]["index"] && g["scope"] == "local").unwrap().clone();
+    assert_eq!(measured["crossings"].as_array().unwrap().len(), 2, "{measured}");
+    assert!(close(&measured["gaps"][0]["distance"], 100.0));
+    assert_eq!(a["grid"]["x"].as_array().unwrap().len(), 21);
+    assert_eq!(a["grid"]["y"].as_array().unwrap().len(), 11);
+}
