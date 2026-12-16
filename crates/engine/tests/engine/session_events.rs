@@ -143,3 +143,68 @@ fn documents_opened_outside_commands_and_committed_interactions_are_seen() {
     );
     assert_eq!(summary(&s.events(before).events), ["command command.batch true"]);
 }
+
+/// The `changes` of the newest event.
+fn last_changes(s: &mut Session) -> Value {
+    let events = s.events(0).events;
+    events.last().unwrap()["changes"].clone()
+}
+
+#[test]
+fn command_events_say_which_document_changed_and_what() {
+    let mut s = Session::with_document();
+    let doc = s.doc().unwrap().id;
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": [{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 100, "y": 200}]}));
+    run(&mut s, "selection.move", json!({"glyph": "A", "points": [[0, 0]], "dx": 10, "dy": 0}));
+    let events = s.events(0).events;
+    let moved = events.last().unwrap();
+    assert_eq!(moved["command"], "selection.move");
+    assert_eq!(moved["document"], json!(doc));
+    assert!(moved["label"].as_str().is_some_and(|l| !l.is_empty()), "{moved}");
+    assert_eq!(moved["changes"], json!({"areas": ["glyphs"], "glyphs": ["A"]}));
+
+    run(&mut s, "font.info.set", json!({"values": {"designer": "Someone"}}));
+    let info = last_changes(&mut s);
+    assert!(info["areas"].as_array().unwrap().contains(&json!("info")), "{info}");
+    assert_eq!(info["glyphs"], json!([]));
+
+    run(&mut s, "kerning.setPair", json!({"left": "A", "right": "V", "value": -50}));
+    let kerning = last_changes(&mut s);
+    assert_eq!(kerning["areas"], json!(["kerning"]), "{kerning}");
+
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(last_changes(&mut s), json!({"areas": ["glyphs"], "glyphs": ["A"]}), "undoing the move names A again");
+
+    assert!(s.execute("glyph.newGlyph", &json!({"name": "A"})).is_err());
+    let failed = s.events(0).events.last().unwrap().clone();
+    assert_eq!(failed["ok"], false);
+    assert!(failed.get("changes").is_none(), "a failed command changed nothing: {failed}");
+    assert_eq!(failed["document"], json!(doc));
+
+    run(&mut s, "glyph.newGlyph", json!({"name": "added"}));
+    assert_eq!(last_changes(&mut s), json!({"areas": ["glyphs"], "glyphs": ["added"]}), "an addition at the end does not reorder");
+}
+
+#[test]
+fn a_change_to_many_glyphs_lists_the_first_thousand() {
+    use glyphcraft_engine::changes::MAX_EVENT_GLYPHS;
+    use glyphcraft_engine::model::Glyph;
+    let mut s = Session::with_document();
+    let names: Vec<String> = (0..2_000).map(|i| format!("g{i:04}")).collect();
+    s.edit("setup", |font| {
+        for n in &names {
+            font.glyphs.push(Glyph::new(n.clone()));
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "glyph.setColorLabel", json!({"glyphs": names, "color": "red"}));
+    let changes = last_changes(&mut s);
+    let listed = changes["glyphs"].as_array().unwrap();
+    assert_eq!(listed.len(), MAX_EVENT_GLYPHS);
+    assert_eq!(listed[0], "g0000");
+    assert_eq!(changes["glyphsTruncated"], true);
+    assert!(changes.get("glyphOrder").is_none());
+}
