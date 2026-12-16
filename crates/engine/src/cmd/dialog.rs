@@ -86,10 +86,11 @@ fn built(s: &mut Session, p: &Params) -> Result<Option<Built>> {
 /// `built` with `values` applied → the dialog and the errors.
 fn checked(s: &mut Session, p: &Params) -> Result<(Built, Vec<(Option<String>, String)>)> {
     let mut d = built(s, p)?.ok_or_else(|| p.bad("the result asks no follow-up question"))?;
-    let values = p.opt_object("values")?.cloned().unwrap_or_default();
-    if values.len() > MAX_VALUES {
+    let values = p.opt_object("values")?;
+    if values.is_some_and(|v| v.len() > MAX_VALUES) {
         return Err(p.bad(format!("`values` holds at most {MAX_VALUES} entries")));
     }
+    let values = values.cloned().unwrap_or_default();
     let changed = p.opt_str("changed")?;
     let errors = d.apply(s, &values, changed);
     Ok((d, errors))
