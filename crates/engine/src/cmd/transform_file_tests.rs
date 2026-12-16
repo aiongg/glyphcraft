@@ -158,6 +158,28 @@ fn font_transform_follows_a_glyph_table() {
     assert!(session.execute("font.transform", &json!({"font": binary, "glyphTable": table, "output": refused})).is_err(), "a glyph the font lacks");
     std::fs::write(&table, ".notdef .notdef None 0 0\n12 12 None 0 0\n").unwrap();
     assert!(session.execute("font.transform", &json!({"font": binary, "glyphTable": table, "output": refused})).is_err());
+
+    // The same table given inline.
+    let inline_out = dir.join("inline.ttf");
+    let inline = json!([{"source": ".notdef", "output": ".notdef", "advance": null, "x": 0, "y": 0}, {"source": "A", "output": "A.vert", "advance": 1000, "x": 0, "y": 880}]);
+    session.execute("font.transform", &json!({"font": binary, "rotate": 90, "glyphTable": inline, "output": inline_out})).unwrap();
+    let font = glyphcraft_tables::read(&std::fs::read(&inline_out).unwrap(), 0).unwrap();
+    let bytes = glyphcraft_tables::write(&font, &glyphcraft_tables::WriteOptions::default()).unwrap();
+    let f = skrifa::FontRef::new(&bytes).unwrap();
+    let names: Vec<String> = skrifa::GlyphNames::new(&f).iter().map(|(_, n)| n.as_str().to_string()).collect();
+    assert_eq!(names, vec![".notdef", "A.vert"], "inline entries keep and rename as the file does");
+    assert_eq!(f.hmtx().unwrap().advance(skrifa::GlyphId::new(1)), Some(1000));
+    for bad in [
+        json!([]),
+        json!([".notdef .notdef None 0 0"]),
+        json!([{"source": ".notdef", "output": ".notdef", "x": 0}]),
+        json!([{"source": ".notdef", "output": ".notdef", "x": 0, "y": 0, "rotate": 1}]),
+        json!([{"source": ".notdef", "output": ".notdef", "advance": -5, "x": 0, "y": 0}]),
+        json!([{"source": ".notdef", "output": ".notdef", "x": 0, "y": 0}, {"source": 12, "output": 12, "x": 0, "y": 0}]),
+        json!(7),
+    ] {
+        assert!(session.execute("font.transform", &json!({"font": binary, "glyphTable": bad, "output": refused})).is_err(), "{bad}");
+    }
     assert!(!refused.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }

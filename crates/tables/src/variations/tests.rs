@@ -275,7 +275,6 @@ fn build_avar_refuses_maps_fonttools_refuses() {
 }
 
 #[test]
-#[ignore = "needs VariationModel::regions and ::deltas (M9.5)"]
 fn build_avar_version_2_from_cross_axis_mappings_matches_fonttools() {
     let built = build_avar(&font_with(None), &avar_options_from_designspace(DS2).unwrap()).unwrap();
     assert_eq!(avar_version(&built).unwrap(), Some(2));

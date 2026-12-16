@@ -24,6 +24,8 @@ pub enum FileForm {
     Tables,
     /// An open document's title or path; anything else is a file read from disk. A list or one.
     Document,
+    /// A path, or the data given inline as a list of objects, which hold no path.
+    PathOrInline,
 }
 
 /// One parameter that holds a path.
@@ -61,6 +63,12 @@ impl FileParam {
     /// Sets [`FileParam::form`] to [`FileForm::Document`].
     pub const fn document(mut self) -> Self {
         self.form = FileForm::Document;
+        self
+    }
+
+    /// Sets [`FileParam::form`] to [`FileForm::PathOrInline`].
+    pub const fn or_inline(mut self) -> Self {
+        self.form = FileForm::PathOrInline;
         self
     }
 

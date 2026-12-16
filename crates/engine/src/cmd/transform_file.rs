@@ -7,7 +7,7 @@
 //! document-level scaling of `font.info.scaleToUnitsPerEm` (one implementation per action);
 //! its glyph transforms belong to `path.transformations` in the editor. `to` converts the
 //! transformed font's outlines as `font.convert` does with its defaults. `glyphTable` reads a
-//! per-glyph table: the listed glyphs take their own shifts and advances, then the font keeps
+//! per-glyph table, from a file or given inline: the listed glyphs take their own shifts and advances, then the font keeps
 //! only them (a subset with the subsetter's defaults, glyph names kept) and the glyphs whose
 //! output name differs are renamed. `fd` and `excludeFd` narrow the transformed glyphs of a CFF or
 //! CFF2 font to some Font DICTs.
@@ -20,8 +20,8 @@ use glyphcraft_tables::rename::{RenameOptions, rename_glyphs};
 use glyphcraft_tables::sfnt::tag_str;
 use glyphcraft_tables::subset::{SubsetOptions, subset};
 use glyphcraft_tables::transform::{
-    GlyphKey, GlyphTableEntry, MAX_GLYPH_TABLE_BYTES, TransformOptions, TransformReport, Widths, glyph_cids, parse_glyph_table, settings_by_glyph,
-    transform_with_report,
+    GlyphKey, GlyphTableBuilder, GlyphTableEntry, MAX_GLYPH_TABLE_BYTES, MAX_GLYPH_TABLE_LINES, TransformOptions, TransformReport, Widths,
+    glyph_cids, parse_glyph_table, settings_by_glyph, transform_with_report,
 };
 use glyphcraft_tables::{TableOrder, WriteOptions};
 use serde_json::{Value, json};
@@ -41,11 +41,11 @@ pub fn specs() -> Vec<CommandSpec> {
         "Transform Font",
         [],
         None,
-        "{font: path, face?: int|name, matrix?: [a, b, c, d, e, f] (x' = a·x + c·y + e, y' = b·x + d·y + f), rotate?: degrees clockwise, translate?: {x, y} | [x, y], scale?: number | {x, y?} | [x, y], slant?: degrees, scaleEm?: bool, unitsPerEm?: 16–16384, widths?: \"auto\"|\"keep\"|\"transform\"|\"em\" (auto: transformed when the matrix's b is 0, else the em), glyphs?: [names], excludeGlyphs?: [names], fd?: [int], excludeFd?: [int] (CFF: only the glyphs of these Font DICTs, or not of these, are transformed), glyphTable?: path (lines of 'source output advance|None x y'; '#' comments; CIDs for a CID-keyed font; .notdef listed; only listed glyphs are transformed and kept, each with its own shift and advance, renamed to its output name), to?: \"ttf\"|\"otf\"|\"otf-cff2\" (convert the outlines afterwards, as font.convert does), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. The named parts apply in the order scale, slant, rotate, translate; matrix excludes them. A compiled TrueType font: the matrix transforms the selected glyphs (transformed glyphs lose their instructions; composites keep their components; on a variable font their gvar deltas turn with them), then unitsPerEm scales outlines, metrics, kerning, positioning, variation deltas and cvt and keeps instructions. A CFF or CFF2 font: the matrix transforms the selected glyphs and their stem hints (kept and turned for quarter turns, vertical ones dropped under a horizontal shear, all dropped at other angles), and unitsPerEm scales charstrings, hint values and metrics; the table is written without subroutines. A source takes unitsPerEm only. The input is never changed → {output, matrix, unitsPerEm: {from, to} | null, hintsKept, glyphsChanged, tablesChanged, tablesRemoved, warnings}",
+        "{font: path, face?: int|name, matrix?: [a, b, c, d, e, f] (x' = a·x + c·y + e, y' = b·x + d·y + f), rotate?: degrees clockwise, translate?: {x, y} | [x, y], scale?: number | {x, y?} | [x, y], slant?: degrees, scaleEm?: bool, unitsPerEm?: 16–16384, widths?: \"auto\"|\"keep\"|\"transform\"|\"em\" (auto: transformed when the matrix's b is 0, else the em), glyphs?: [names], excludeGlyphs?: [names], fd?: [int], excludeFd?: [int] (CFF: only the glyphs of these Font DICTs, or not of these, are transformed), glyphTable?: path | [{source: name|CID, output: name|CID, advance?: number|null|\"None\", x: number, y: number}] (a file of lines 'source output advance|None x y' with '#' comments, or the same entries inline; CIDs for a CID-keyed font; .notdef listed; only listed glyphs are transformed and kept, each with its own shift and advance, renamed to its output name), to?: \"ttf\"|\"otf\"|\"otf-cff2\" (convert the outlines afterwards, as font.convert does), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. The named parts apply in the order scale, slant, rotate, translate; matrix excludes them. A compiled TrueType font: the matrix transforms the selected glyphs (transformed glyphs lose their instructions; composites keep their components; on a variable font their gvar deltas turn with them), then unitsPerEm scales outlines, metrics, kerning, positioning, variation deltas and cvt and keeps instructions. A CFF or CFF2 font: the matrix transforms the selected glyphs and their stem hints (kept and turned for quarter turns, vertical ones dropped under a horizontal shear, all dropped at other angles), and unitsPerEm scales charstrings, hint values and metrics; the table is written without subroutines. A source takes unitsPerEm only. The input is never changed → {output, matrix, unitsPerEm: {from, to} | null, hintsKept, glyphsChanged, tablesChanged, tablesRemoved, warnings}",
         always,
         transform_font
     )
-    .files(const { &[FileParam::read("font"), FileParam::read("glyphTable"), FileParam::write("output"), FileParam::write("outputDir")] })
+    .files(const { &[FileParam::read("font"), FileParam::read("glyphTable").or_inline(), FileParam::write("output"), FileParam::write("outputDir")] })
     .writes_files()]
 }
 
@@ -256,19 +256,60 @@ fn selection(p: &Params<'_>, sfnt: &glyphcraft_tables::SfntFont) -> Result<Optio
     Ok(Some(set))
 }
 
-/// The lines of the glyph table file `glyphTable` names, when it names one.
+/// The entries of `glyphTable`: the lines of the file it names, or the entries it lists inline.
 fn read_glyph_table(p: &Params<'_>) -> Result<Option<Vec<GlyphTableEntry>>> {
-    let Some(path) = p.opt_str("glyphTable")? else { return Ok(None) };
-    let file = file_io::read_input_up_to(Path::new(path), MAX_GLYPH_TABLE_BYTES)?;
-    if file.bytes.len() > MAX_GLYPH_TABLE_BYTES {
-        return Err(p.bad(format!("the glyph table is larger than {MAX_GLYPH_TABLE_BYTES} bytes")));
-    }
-    let text = String::from_utf8(file.bytes).map_err(|_| p.bad("the glyph table is not UTF-8 text"))?;
-    let entries = parse_glyph_table(&text).map_err(|e| p.bad(e.to_string()))?;
+    let entries = match p.get("glyphTable") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(path)) => {
+            let file = file_io::read_input_up_to(Path::new(path), MAX_GLYPH_TABLE_BYTES)?;
+            if file.bytes.len() > MAX_GLYPH_TABLE_BYTES {
+                return Err(p.bad(format!("the glyph table is larger than {MAX_GLYPH_TABLE_BYTES} bytes")));
+            }
+            let text = String::from_utf8(file.bytes).map_err(|_| p.bad("the glyph table is not UTF-8 text"))?;
+            parse_glyph_table(&text).map_err(|e| p.bad(e.to_string()))?
+        }
+        Some(Value::Array(items)) => inline_glyph_table(p, items)?,
+        Some(_) => return Err(p.bad("glyphTable is a path or a list of {source, output, advance?, x, y} entries")),
+    };
     if entries.is_empty() {
         return Err(p.bad("the glyph table lists no glyphs"));
     }
     Ok(Some(entries))
+}
+
+/// `glyphTable` given inline: one `{source, output, advance?, x, y}` object per glyph, read as
+/// the lines of a glyph table file are. A name or CID is a string or a whole number; `advance`
+/// null or "None" follows the widths policy.
+fn inline_glyph_table(p: &Params<'_>, items: &[Value]) -> Result<Vec<GlyphTableEntry>> {
+    if items.len() > MAX_GLYPH_TABLE_LINES {
+        return Err(p.bad(format!("the glyph table lists more than {MAX_GLYPH_TABLE_LINES} entries")));
+    }
+    let mut table = GlyphTableBuilder::default();
+    for (index, item) in items.iter().enumerate() {
+        let at = format!("glyph table entry {}", index + 1);
+        let Value::Object(entry) = item else {
+            return Err(p.bad(format!("{at}: give an object {{source, output, advance?, x, y}}")));
+        };
+        if let Some(key) = entry.keys().find(|k| !matches!(k.as_str(), "source" | "output" | "advance" | "x" | "y")) {
+            return Err(p.bad(format!("{at}: unknown key `{key}`")));
+        }
+        let glyph = |key: &str| -> Result<String> {
+            match entry.get(key) {
+                Some(Value::String(name)) => Ok(name.clone()),
+                Some(Value::Number(n)) if n.is_u64() => Ok(n.to_string()),
+                _ => Err(p.bad(format!("{at}: `{key}` is a glyph name, or a CID as a whole number"))),
+            }
+        };
+        let number = |key: &str| -> Result<f64> { entry.get(key).and_then(Value::as_f64).ok_or_else(|| p.bad(format!("{at}: `{key}` is a number"))) };
+        let advance = match entry.get("advance") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(text)) if text == "None" => None,
+            Some(v) => Some(v.as_f64().ok_or_else(|| p.bad(format!("{at}: `advance` is a number, null or \"None\"")))?),
+        };
+        let (source, output) = (glyph("source")?, glyph("output")?);
+        table.push(&at, &source, &output, advance, (number("x")?, number("y")?)).map_err(|e| p.bad(e.to_string()))?;
+    }
+    Ok(table.finish())
 }
 
 /// The glyph table's settings by glyph id; glyph 0 (`.notdef`) must be listed.

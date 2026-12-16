@@ -204,7 +204,7 @@ impl Checker<'_> {
         let key = f.name;
         match (f.form, item) {
             (_, Value::String(text)) if f.keywords.contains(&text.as_str()) => Ok(()),
-            (FileForm::Path, Value::String(text)) => {
+            (FileForm::Path | FileForm::PathOrInline, Value::String(text)) => {
                 *text = self.path(key, text)?;
                 Ok(())
             }
@@ -214,6 +214,7 @@ impl Checker<'_> {
                 }
                 Ok(())
             }
+            (FileForm::PathOrInline, Value::Object(_)) => Ok(()),
             (FileForm::Tables, Value::String(text)) => {
                 *text = self.table_list(key, text)?;
                 Ok(())
@@ -339,6 +340,11 @@ mod tests {
         }
         assert!(check(&roots, &open, &doc, json!("/elsewhere/B.glyphs")).is_err());
         assert!(check(&roots, &[], &FileParam::read("index"), json!(3)).unwrap_err().contains("cannot be checked as a path"));
+
+        let table = FileParam::read("glyphTable").or_inline();
+        let inline = json!([{"source": ".notdef", "output": ".notdef", "x": 0, "y": 0}]);
+        assert_eq!(check(&roots, &[], &table, inline.clone()).unwrap(), inline, "inline entries hold no path");
+        assert!(check(&roots, &[], &table, json!("/outside/table.txt")).is_err());
         let _ = std::fs::remove_dir_all(inside.parent().unwrap());
     }
 
