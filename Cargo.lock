@@ -2955,13 +2955,13 @@ dependencies = [
  "craft",
  "eframe",
  "glyphcraft-engine",
+ "glyphcraft-net",
  "glyphcraft-ui",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "serde",
  "serde_json",
  "toml",
- "ureq",
  "winresource",
 ]
 
@@ -2998,9 +2998,13 @@ dependencies = [
 name = "glyphcraft-cli"
 version = "0.0.1"
 dependencies = [
+ "base64 0.22.1",
  "glyphcraft-engine",
  "glyphcraft-mcp",
+ "glyphcraft-net",
  "glyphcraft-oracle",
+ "glyphcraft-plugins",
+ "glyphcraft-testkit",
  "log",
  "serde_json",
  "toml",
@@ -3360,6 +3364,13 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-net"
+version = "0.0.1"
+dependencies = [
+ "ureq",
 ]
 
 [[package]]

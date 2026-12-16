@@ -92,6 +92,10 @@ pub(super) const ENGINE_COMMANDS: &[(&str, &str)] = &[
     ("tables show", "tables.show"),
     ("sources diff", "source.diff"),
     ("sources merge", "source.merge"),
+    ("extensions list", "pluginManager.list"),
+    ("extensions install", "pluginManager.install"),
+    ("extensions update", "pluginManager.reloadIndexes"),
+    ("extensions remove", "pluginManager.remove"),
 ];
 
 /// The engine command the subcommand or action `id` (`tables list`) runs.

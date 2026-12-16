@@ -16,6 +16,7 @@ mod convert;
 mod dehint;
 mod diff;
 mod dump;
+mod extensions;
 mod features;
 mod glyphs;
 mod info;
@@ -76,6 +77,7 @@ pub const ALL: &[Subcommand] = &[
     optimize::SUBCOMMAND,
     collection::SUBCOMMAND,
     woff::SUBCOMMAND,
+    extensions::SUBCOMMAND,
     diff::SUBCOMMAND,
     outlines::SUBCOMMAND,
     autohint::SUBCOMMAND,
