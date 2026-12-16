@@ -537,8 +537,9 @@ the active Edit View tab and is blank otherwise.
     **Answered for M11 (format, ours):** the crop is stored as origin and size, taken in image
     pixels from the bottom-left corner; layer bounds are 0 to the advance width by descender to
     ascender; a layer holds one image (Add Image replaces it), and the version 4 format's image
-    shapes are read, drawn and kept; PNG, JPEG and TIFF are decoded on every platform, PDF and
-    PSD kept as references (guesses on the image rows; M11 plan § 7, question 3).
+    shapes are read, drawn and kept; PNG, JPEG, TIFF and PSD (its merged image) are decoded on
+    every platform, PDF drawn through `glyphcraft-io-pdf`, SVG kept as a reference (guesses on the
+    image rows; M11 plan § 7, question 3; PSD added in H10.img.1).
 13. Preview blur range and unit; which custom parameters the instance preview honours.
     **Answered for M5 (our decision):** blur from 0 to 10 screen points of radius
     (`preview.setBlur`). Instance parameters wait for M9, when instances are interpolated.
