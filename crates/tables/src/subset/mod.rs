@@ -22,7 +22,7 @@ pub mod mirror;
 pub mod other;
 pub mod select;
 pub mod var;
-mod varc;
+pub(crate) mod varc;
 
 use std::collections::{BTreeMap, BTreeSet};
 

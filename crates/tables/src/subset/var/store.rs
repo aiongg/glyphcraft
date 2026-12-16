@@ -214,6 +214,11 @@ impl Store<'_> {
     pub fn region_counts(&self) -> Vec<usize> {
         self.data.iter().map(|d| d.regions.len()).collect()
     }
+
+    /// The number of delta sets of each item variation data subtable.
+    pub fn item_counts(&self) -> Vec<usize> {
+        self.data.iter().map(|d| d.item_count).collect()
+    }
 }
 
 impl Store<'_> {

@@ -15,6 +15,8 @@
 //! | `GSUB`, `GPOS` | lookups concatenated; features of a script several fonts share merged by tag; unused features and lookups dropped |
 //! | `GDEF` | classes, attachment points, carets and mark sets united; variation stores concatenated, each font's variation indices moved to its part (GlyphCraft's rule: fontTools refuses them) |
 //! | `MATH`, `BASE` | glyph-keyed data united, constants and baselines shared ([`base_math`]) |
+//! | `COLR`, `CPAL` | color glyphs united, palettes' entries joined, variation stores joined in a variable result ([`colr`]; fontTools has no rule for them) |
+//! | `VARC` | glyph records united, lists and stores joined, in a variable result ([`varc`]) |
 //! | `head`, `hhea`, `vhea`, `maxp`, `OS/2`, `post` | field by field: extents take the largest value, bits are OR-ed, the rest comes from the first font |
 //! | `post` names | the highest version of the fonts: 1 and 3 store none, 2 the merged names, 4 a code point for each merged name |
 //! | `maxp`, `head` | then the point, contour and component maxima, the font bounds and `head.flags` bit 1 recalculated from the merged glyphs (`maxp.recalc`), in both forms of merge |
@@ -43,12 +45,14 @@ mod cff;
 mod cff2;
 mod cid;
 mod cmap;
+mod colr;
 mod featvar;
 mod fixed;
 mod glyphs;
 mod layout;
 mod plan;
 mod var;
+mod varc;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -450,8 +454,12 @@ pub fn merge_with_report(fonts: &[SfntFont], options: &MergeOptions) -> Result<M
             base_math::merge(fonts, &all, &plan, &drop, axes.is_some(), &mut out)?;
         }
     }
+    colr::merge(fonts, &plan, axes.is_some(), &mut out, &mut warnings)?;
     if let Some(variations) = &variations {
         var::write(fonts, &plan, variations, &mut out, &mut warnings)?;
+        varc::merge(fonts, &plan, &mut out, &mut warnings)?;
+    } else if let Some(i) = fonts.iter().position(|f| f.get(*b"VARC").is_some()) {
+        warnings.push(format!("'VARC' (font {}) is left out: the result is static, and its variable components need the variation data", i + 1));
     }
     // Everything else is dropped, as fontTools drops tables it has no rule for.
     let var_tables: &[Tag] = if variations.is_some() { &var::TABLES } else { &[] };
@@ -487,9 +495,9 @@ pub fn merge_with_report(fonts: &[SfntFont], options: &MergeOptions) -> Result<M
 }
 
 /// Tables merge reads or rebuilds, so they are never reported as dropped.
-const HANDLED: [Tag; 23] = [
+const HANDLED: [Tag; 26] = [
     *b"head", *b"hhea", *b"maxp", *b"hmtx", *b"glyf", *b"loca", *b"CFF ", *b"CFF2", *b"vhea", *b"vmtx", *b"OS/2", *b"post", *b"name", *b"cvt ",
-    *b"fpgm", *b"prep", *b"gasp", *b"cmap", *b"GSUB", *b"GPOS", *b"GDEF", *b"BASE", *b"MATH",
+    *b"fpgm", *b"prep", *b"gasp", *b"cmap", *b"GSUB", *b"GPOS", *b"GDEF", *b"BASE", *b"MATH", *b"COLR", *b"CPAL", *b"VARC",
 ];
 
 /// The outline tables of a font.
@@ -574,6 +582,8 @@ fn timestamp(fonts: &[SfntFont], given: Option<i64>) -> Result<(i64, i64)> {
 
 #[cfg(test)]
 mod cff2_tests;
+#[cfg(test)]
+mod colr_tests;
 #[cfg(test)]
 mod featvar_tests;
 #[cfg(test)]

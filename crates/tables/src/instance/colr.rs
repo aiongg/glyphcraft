@@ -264,7 +264,7 @@ pub(crate) fn apply(out: &mut SfntFont, deltas: &StoreDeltas, store: Option<Writ
 
 /// Each varied record's raw field values and variation index base, in the order they are found.
 #[cfg(test)]
-pub(super) fn varied_values(data: &[u8]) -> Vec<(Vec<i64>, u32)> {
+pub(crate) fn varied_values(data: &[u8]) -> Vec<(Vec<i64>, u32)> {
     #![allow(clippy::unwrap_used)]
     var_records(data)
         .unwrap()
