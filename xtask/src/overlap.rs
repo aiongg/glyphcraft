@@ -10,7 +10,9 @@
 //!
 //! `--editor` runs the command's contour-level path (`glyphcraft_pathops::remove_overlap`, results
 //! on the grid) in place of the path-level union, and also reports start points kept or moved and
-//! merge points left on straight lines.
+//! merge points left on straight lines. A result whose coverage fails the rule, while the same
+//! operation without rounding to the grid passes it, is counted apart: it differs by the rounding
+//! of its new points alone. `--dump` writes every result to `OUT/ours.jsonl`.
 //!
 //! Each layer is also paired with a copy of itself moved by [`SHIFT`] and with a band at half the
 //! x-height, the second operands of the difference and intersection references.
@@ -92,8 +94,9 @@ pub fn contour_of(path: &ModelPath) -> Contour {
 fn band(font: &Font, master: &str, input: &[BezPath]) -> BezPath {
     let x_height = font.master(master).map_or(500.0, |m| font.metric_pos(m, metric::X_HEIGHT, 500.0));
     let b = input.iter().map(BezPath::bounding_box).reduce(|a, b| a.union(b)).unwrap_or_default();
-    let y = x_height / 2.0;
-    Rect::new(b.x0 - BAND_MARGIN, y - BAND_HALF_HEIGHT, b.x1 + BAND_MARGIN, y + BAND_HALF_HEIGHT).to_path(0.1)
+    // On the grid, as a drawn shape is, so that rounding the result does not move its edges.
+    let y = (x_height / 2.0).round();
+    Rect::new((b.x0 - BAND_MARGIN).floor(), y - BAND_HALF_HEIGHT, (b.x1 + BAND_MARGIN).ceil(), y + BAND_HALF_HEIGHT).to_path(0.1)
 }
 
 pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
@@ -102,6 +105,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let mut editor = false;
     let mut filter: Option<String> = None;
     let mut quadratic = false;
+    let mut dump = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match *a {
@@ -109,6 +113,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
             "--reference" => references.push(PathBuf::from(it.next().ok_or("--reference needs a file")?)),
             "--editor" => editor = true,
             "--quadratic" => quadratic = true,
+            "--dump" => dump = true,
             "--match" => filter = Some(it.next().ok_or("--match needs text")?.to_string()),
             other => return Err(format!("overlap: unknown argument `{other}`")),
         }
@@ -188,14 +193,27 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     for p in &references {
         read_reference(p, &mut reference)?;
     }
-    let mut report = summarise(&rows, (!reference.is_empty()).then_some(&reference));
+    let mut dumped = String::new();
+    if dump {
+        for r in &rows {
+            if let Outcome::Done { out, .. } = &r.outcome {
+                let line = json!({"source": r.source, "glyph": r.glyph, "layer": r.layer, "op": "union", "d": svg(out)});
+                writeln!(dumped, "{line}").ok();
+            }
+        }
+    }
+    let mut report = summarise(&rows, (!reference.is_empty()).then_some(&reference), editor);
     if editor {
         report.push_str(&editor_report(&rows));
     }
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     for op in [BoolOp::Difference, BoolOp::Intersection] {
-        report.push_str(&pair_report(&rows, &reference, op));
+        report.push_str(&pair_report(&rows, &reference, op, dump.then_some(&mut dumped)));
+    }
+    if dump {
+        let path = out_dir.join("ours.jsonl");
+        std::fs::write(&path, &dumped).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     std::panic::set_hook(hook);
     let mut head = format!(
@@ -360,10 +378,23 @@ fn editor_report(rows: &[Row]) -> String {
     s
 }
 
+/// Is the result of `run`, which leaves its points off the grid, within the § 5 rule of
+/// `theirs`? A result that is, while the same operation on the grid is not, differs only by the
+/// rounding of its new points.
+fn unrounded_within(theirs: &[BezPath], run: impl FnOnce() -> Result<Vec<Contour>, glyphcraft_pathops::PathOpError>) -> bool {
+    run().ok().and_then(|out| coverage_difference(theirs, &bez_of(&out)).ok()).is_some_and(|d| d.within(MAX_PIXEL, MAX_SHARE))
+}
+
+/// The editor's Remove Overlap of a row, without rounding to the grid.
+fn unrounded(r: &Row) -> Result<Vec<Contour>, glyphcraft_pathops::PathOpError> {
+    remove_overlap(&r.contours, OverlapOptions { grid: 0.0, open_paths: OpenPaths::Remove })
+}
+
 /// `op` on every layer and its two second operands, against the reference's result.
-fn pair_report(rows: &[Row], reference: &References, op: BoolOp) -> String {
+fn pair_report(rows: &[Row], reference: &References, op: BoolOp, mut dump: Option<&mut String>) -> String {
     let mut s = String::new();
     let (mut done, mut equal, mut same, mut more, mut fewer) = (0usize, 0usize, 0usize, 0usize, 0usize);
+    let mut rounding = 0usize;
     let (mut bad, mut counts, mut failed, mut missing) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
     let mut worst = (0.0f64, 0.0f64);
     for r in rows {
@@ -375,6 +406,7 @@ fn pair_report(rows: &[Row], reference: &References, op: BoolOp) -> String {
             };
             let name = format!("{} ({pair})", r.name());
             let (a, b) = (r.contours.clone(), r.pair(pair).iter().flat_map(contours_from_bez).collect::<Vec<_>>());
+            let (a0, b0) = (a.clone(), b.clone());
             let outcome = timed(move || match boolean(&a, &b, op, GRID) {
                 Ok(out) => Outcome::Done { out: bez_of(&out), again: None, micros: 0.0 },
                 Err(e) => Outcome::Error(e.to_string()),
@@ -402,11 +434,18 @@ fn pair_report(rows: &[Row], reference: &References, op: BoolOp) -> String {
                 }
             };
             done += 1;
+            if let Some(dump) = dump.as_deref_mut() {
+                let line =
+                    json!({"source": r.source, "glyph": r.glyph, "layer": r.layer, "op": operation(op, "").trim(), "pair": pair, "d": svg(&out)});
+                writeln!(dump, "{line}").ok();
+            }
             match coverage_difference(theirs, &out) {
                 Ok(d) => {
                     worst = (worst.0.max(d.max_pixel), worst.1.max(d.total / d.ink.max(1.0)));
                     if d.within(MAX_PIXEL, MAX_SHARE) {
                         equal += 1;
+                    } else if unrounded_within(theirs, || boolean(&a0, &b0, op, 0.0)) {
+                        rounding += 1;
                     } else {
                         bad.push((d.total / d.ink.max(1.0), format!("{name}: {}", describe(&d))));
                     }
@@ -432,7 +471,12 @@ fn pair_report(rows: &[Row], reference: &References, op: BoolOp) -> String {
         return s;
     }
     bad.sort_by(|a, b| b.0.total_cmp(&a.0));
-    writeln!(s, "\n{title}: {equal} of {done} equal to the reference, {} failed, {missing} without a reference result", failed.len()).ok();
+    writeln!(
+        s,
+        "\n{title}: {equal} of {done} equal to the reference, {rounding} more equal before rounding to the grid, {} failed, {missing} without a reference result",
+        failed.len()
+    )
+    .ok();
     writeln!(s, "  worst pair: {:.4} per pixel, {:.4}% of its ink", worst.0, 100.0 * worst.1).ok();
     writeln!(s, "  on-curve points: {same} the same ({:.2}%), {more} more, {fewer} fewer", 100.0 * same as f64 / done.max(1) as f64).ok();
     let lists = [("failed", failed), ("differs from the reference", bad.into_iter().map(|x| x.1).collect()), ("different point counts", counts)];
@@ -491,11 +535,12 @@ fn describe(d: &CoverageDiff) -> String {
     format!("max px {:.3}, total {:.2} u² of {:.0} u² ink ({:.3}%)", d.max_pixel, d.total, d.ink, 100.0 * d.total / d.ink.max(1.0))
 }
 
-fn summarise(rows: &[Row], reference: Option<&References>) -> String {
+fn summarise(rows: &[Row], reference: Option<&References>, editor: bool) -> String {
     let mut s = String::new();
     let (mut errors, mut panics, mut hangs) = (Vec::new(), Vec::new(), Vec::new());
     let mut times = Vec::new();
     let (mut alone_ok, mut alone_bad) = (0usize, Vec::new());
+    let (mut alone_rounding, mut ref_rounding) = (0usize, 0usize);
     let (mut idem_exact, mut idem_cov, mut idem_bad) = (0usize, 0usize, Vec::new());
     let (mut orient_ok, mut orient_bad) = (0usize, Vec::new());
     let (mut gained, mut gained_points, mut gained_list) = (0usize, 0usize, Vec::new());
@@ -531,6 +576,7 @@ fn summarise(rows: &[Row], reference: Option<&References>) -> String {
         }
         match coverage_difference(&r.input, out) {
             Ok(d) if d.within(MAX_PIXEL, MAX_SHARE) => alone_ok += 1,
+            Ok(_) if editor && unrounded_within(&r.input, || unrounded(r)) => alone_rounding += 1,
             Ok(d) => alone_bad.push((d.total / d.ink.max(1.0), format!("{name}: {}", describe(&d)))),
             Err(e) => alone_bad.push((f64::INFINITY, format!("{name}: {e}"))),
         }
@@ -583,6 +629,7 @@ fn summarise(rows: &[Row], reference: Option<&References>) -> String {
                     }
                     match coverage_difference(rp, out) {
                         Ok(d) if d.within(MAX_PIXEL, MAX_SHARE) => ref_ok += 1,
+                        Ok(_) if editor && unrounded_within(rp, || unrounded(r)) => ref_rounding += 1,
                         Ok(d) => {
                             let vs_input = coverage_difference(&r.input, rp).map(|x| x.within(MAX_PIXEL, MAX_SHARE)).unwrap_or(false);
                             if !vs_input {
@@ -613,7 +660,12 @@ fn summarise(rows: &[Row], reference: Option<&References>) -> String {
         times.last().copied().unwrap_or(0.0)
     )
     .ok();
-    writeln!(s, "alone (result vs input, ≤ {MAX_PIXEL}/px and ≤ {}% of ink): {alone_ok} of {done}", MAX_SHARE * 100.0).ok();
+    writeln!(
+        s,
+        "alone (result vs input, ≤ {MAX_PIXEL}/px and ≤ {}% of ink): {alone_ok} of {done}, {alone_rounding} more before rounding to the grid",
+        MAX_SHARE * 100.0
+    )
+    .ok();
     writeln!(s, "  worst layer: {:.4} per pixel, {:.4}% of its ink", worst_alone.0, 100.0 * worst_alone.1).ok();
     writeln!(s, "layers with quadratic input: {quad_in}; with quadratic segments in the result: {quad_out}; with cubic segments only in the result: {cubic_added}").ok();
     writeln!(s, "idempotent: {idem_exact} identical, {idem_cov} same coverage and points, {} not", idem_bad.len()).ok();
@@ -621,7 +673,14 @@ fn summarise(rows: &[Row], reference: Option<&References>) -> String {
     writeln!(s, "layers that gained on-curve points: {gained} ({gained_points} points)").ok();
     if reference.is_some() {
         ref_times.sort_by(f64::total_cmp);
-        writeln!(s, "against the reference: {ref_ok} equal of {}, {} differ ({ref_vs_input_bad} of them where the reference also differs from the input), {} reference errors", done, ref_bad.len(), ref_err.len()).ok();
+        writeln!(
+            s,
+            "against the reference: {ref_ok} equal of {}, {ref_rounding} more equal before rounding to the grid, {} differ ({ref_vs_input_bad} of them where the reference also differs from the input), {} reference errors",
+            done,
+            ref_bad.len(),
+            ref_err.len()
+        )
+        .ok();
         writeln!(s, "  worst layer: {:.4} per pixel, {:.4}% of its ink", worst_ref.0, 100.0 * worst_ref.1).ok();
         let (fewer, same, more) = points_vs_reference;
         let share = 100.0 * same as f64 / (same + fewer + more).max(1) as f64;
