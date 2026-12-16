@@ -15,6 +15,7 @@ mod attributes;
 pub(crate) mod audit;
 mod autohint;
 mod autohint_font;
+mod autohint_reference;
 mod autohint_report;
 mod autohint_tt;
 mod axes;
@@ -470,6 +471,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     autohint_tt::specs,
     autohint_report::specs,
     autohint_font::specs,
+    autohint_reference::specs,
     palette::specs,
     palette_dark::specs,
     color_layer::specs,

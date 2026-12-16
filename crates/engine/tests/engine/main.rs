@@ -25,6 +25,7 @@ mod author_docs;
 mod autohint_filter;
 mod autohint_font;
 mod autohint_ps;
+mod autohint_reference;
 mod autohint_reports;
 mod autohint_tt;
 mod autokern;

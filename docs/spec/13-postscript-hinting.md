@@ -210,7 +210,7 @@ Derived from otfautohint. Commands: `autohint.ps.run`, `autohint.ps.reportStems`
 | `-m`, `--overlaps-file`, `--force-overlap`, `--force-no-overlap` | `autohint.ps.overlapCorrection` | on for variable / reference runs, off for static | Hint overlapped glyphs as if overlap were removed |
 | `--loose-overlap-mapping` | `autohint.ps.looseOverlapMapping` | off | Looser segment matching after overlap removal |
 | `-o` | `autohint.ps.output` | in place | Write to new files, one per input |
-| `-r`, `-b` | `autohint.ps.referenceFont` | none | Hint several masters compatibly from a reference |
+| `-r`, `-b` | `autohint.ps.referenceFont` | none | Hint the inputs compatibly with a reference source; the reference is hinted and written too |
 | `-a` | `autohint.ps.hintAll` | off | Re-hint glyphs even if unchanged (UFO) |
 | `-w` | `autohint.ps.writeToDefaultLayer` | off | Write into the default layer (UFO) |
 | `-k` | `autohint.ps.variable.keepConflicts` | off | Keep stems whose order inverts in the design space |
