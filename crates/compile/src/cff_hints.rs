@@ -613,3 +613,47 @@ mod tests {
         assert!(moved.masks.iter().all(|(op, _)| *op < split.len()));
     }
 }
+
+/// Most glyph names the `cff.warnUnhinted` warning lists before it gives the count of the rest.
+pub const MAX_UNHINTED_LISTED: usize = 100;
+
+/// The warning `cff.warnUnhinted` asks for (makeotf reports unhinted glyphs unless `-shw` is
+/// given): the glyphs, in glyph order, that draw an outline but carry no stem hint in the written
+/// charstrings. `glyphs` gives each glyph's name and whether it is such a glyph; `.notdef` is
+/// never listed. `None` when there is none.
+pub fn unhinted_warning<'a>(glyphs: impl IntoIterator<Item = (&'a str, bool)>) -> Option<String> {
+    let names: Vec<&str> = glyphs.into_iter().filter(|(name, unhinted)| *unhinted && *name != crate::order::NOTDEF).map(|(name, _)| name).collect();
+    if names.is_empty() {
+        return None;
+    }
+    let shown: Vec<String> = names.iter().take(MAX_UNHINTED_LISTED).map(|n| format!("`{n}`")).collect();
+    let more = names.len().saturating_sub(MAX_UNHINTED_LISTED);
+    let list = if more > 0 { format!("{} and {more} more", shown.join(", ")) } else { shown.join(", ") };
+    let count = names.len();
+    let what = if count == 1 { "glyph has" } else { "glyphs have" };
+    Some(format!("{count} {what} an outline but no stem hints: {list}"))
+}
+
+/// Whether a static CFF glyph draws an outline and its charstring holds no stem hint.
+pub fn is_unhinted(glyph: &glyphcraft_cff::Glyph) -> bool {
+    !glyph.path.is_empty() && glyph.hints.as_ref().is_none_or(CharstringHints::is_empty)
+}
+
+#[cfg(test)]
+mod unhinted_tests {
+    use super::{MAX_UNHINTED_LISTED, unhinted_warning};
+
+    #[test]
+    fn the_warning_skips_notdef_and_hinted_glyphs_and_counts_past_the_limit() {
+        assert_eq!(unhinted_warning([(".notdef", true), ("a", false)]), None);
+        assert_eq!(
+            unhinted_warning([(".notdef", true), ("a", true), ("b", false)]).as_deref(),
+            Some("1 glyph has an outline but no stem hints: `a`")
+        );
+        let names: Vec<String> = (0..MAX_UNHINTED_LISTED + 5).map(|i| format!("g{i}")).collect();
+        let text = unhinted_warning(names.iter().map(|n| (n.as_str(), true))).unwrap_or_default();
+        assert!(text.starts_with("105 glyphs have"), "{text}");
+        assert!(text.ends_with("`g99` and 5 more"), "{text}");
+        assert!(!text.contains("`g100`"), "{text}");
+    }
+}

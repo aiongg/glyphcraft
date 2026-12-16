@@ -331,6 +331,7 @@ fn postscript(input: &CffInput, builder: &mut FontBuilder, warnings: &mut Vec<St
             input.synthesised_notdef,
             input.hinting,
             input.rounding,
+            input.cff.warn_unhinted,
             warnings,
         )?,
         None => cff::build(

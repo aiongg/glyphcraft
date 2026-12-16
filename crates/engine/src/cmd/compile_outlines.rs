@@ -5,7 +5,8 @@
 //!
 //! Three kinds of step, in build order:
 //! - Compile options ([`OutputRequest::read`] sets them): open corners, the CFF rounding tolerance, operators,
-//!   subroutine cap and widths, `USE_MY_METRICS`, the autohint switch.
+//!   subroutine cap and widths, the report of glyphs without stem hints, `USE_MY_METRICS`, the
+//!   autohint switch.
 //! - A copy of the font before the build ([`OutputRequest::font`]): the glyph subset (every other
 //!   glyph stops exporting, so the feature code is compiled against the reduced set, as the
 //!   assembly leaves non-exporting glyphs out), a replaced `.notdef`, the production-name
@@ -434,8 +435,8 @@ fn read_cff(p: &Params, options: &mut Options) -> Result<()> {
             "`cff.cidKeyed`: a name-keyed source is not converted; a source with a Registry-Ordering-Supplement and a glyph-to-CID map builds a CID-keyed CFF by itself".into(),
         ));
     }
-    if group_flag(p, group, "cff", "warnUnhinted")? == Some(true) {
-        return Err(EngineError::Unsupported("`cff.warnUnhinted`: the compile does not report CFF glyphs without stem hints yet".into()));
+    if let Some(on) = group_flag(p, group, "cff", "warnUnhinted")? {
+        options.cff.warn_unhinted = on;
     }
     Ok(())
 }
