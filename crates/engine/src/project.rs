@@ -39,6 +39,10 @@ pub struct ProjectData {
     pub font: Option<PathBuf>,
     /// The export folder (absolute). `None`: not chosen yet.
     pub destination: Option<PathBuf>,
+    /// The tags of the axes the instances' `location` lists are written for, one per position;
+    /// empty while no font has been linked (or the file predates the key): the coordinates are
+    /// then by position.
+    pub axes: Vec<String>,
     /// The project's own instances, in list order.
     pub instances: Arc<Vec<Instance>>,
     /// Keys of the file this version does not know, written back as read.
@@ -321,6 +325,7 @@ pub fn to_stored(data: &ProjectData, path: Option<&Path>) -> StoredProject {
     StoredProject {
         font: data.font.as_deref().map(|f| stored_path(path, f)),
         destination: data.destination.as_deref().map(|d| stored_path(path, d)),
+        axes: data.axes.clone(),
         instances: data.instances.as_ref().clone(),
         extra: data.extra.as_ref().clone(),
     }
@@ -331,9 +336,59 @@ pub fn from_stored(stored: StoredProject, path: Option<&Path>) -> ProjectData {
     ProjectData {
         font: stored.font.as_deref().map(|f| resolved_path(path, f)),
         destination: stored.destination.as_deref().map(|d| resolved_path(path, d)),
+        axes: stored.axes,
         instances: Arc::new(stored.instances),
         extra: Arc::new(stored.extra),
     }
+}
+
+// ---------- axis coordinates by tag ----------
+
+/// The tags `instances` are written for once moved onto `font`: the font's axes in its order,
+/// then the tags of `from` the font lacks, so coordinates on an axis the font lost are kept
+/// (and not used) and come back if the axis does.
+fn target_tags(font: &Font, from: &[String]) -> Vec<String> {
+    let mut to: Vec<String> = font.axes.iter().map(|a| a.tag.clone()).collect();
+    to.extend(from.iter().filter(|t| !font.axes.iter().any(|a| &a.tag == *t)).cloned());
+    to
+}
+
+/// Moves `data`'s coordinates onto the axes of `font` by tag and records the tags they are now
+/// written for. An axis the instances have no coordinate for takes the first master's; one the
+/// font lacks keeps its coordinate after the font's axes. Called whenever the linked font is
+/// read. Returns the warning for new axes, if any. Data without recorded tags is by position.
+pub fn adopt_axes(data: &mut ProjectData, font: &Font) -> Option<String> {
+    if data.axes.is_empty() {
+        data.axes = target_tags(font, &[]);
+        return None;
+    }
+    let to = target_tags(font, &data.axes);
+    if to == data.axes {
+        return None;
+    }
+    let from = std::mem::take(&mut data.axes);
+    let base = |k: usize| font.masters.first().and_then(|m| m.location.get(k)).copied().unwrap_or(0.0);
+    let source: Vec<Option<usize>> = to.iter().map(|tag| from.iter().position(|t| t == tag)).collect();
+    let moved: Vec<Instance> = data
+        .instances
+        .iter()
+        .map(|inst| {
+            let mut inst = inst.clone();
+            // An instance with no coordinates has none on any axis: it stays so.
+            if !inst.location.is_empty() {
+                inst.location =
+                    source.iter().enumerate().map(|(k, at)| at.and_then(|f| inst.location.get(f)).copied().unwrap_or_else(|| base(k))).collect();
+            }
+            inst
+        })
+        .collect();
+    let added: Vec<String> = to.iter().filter(|t| !from.contains(t)).map(|t| format!("`{t}`")).collect();
+    data.instances = Arc::new(moved);
+    data.axes = to;
+    if added.is_empty() {
+        return None;
+    }
+    Some(format!("the linked font has new axes {}: the instances take the first master's coordinate on them", added.join(", ")))
 }
 
 // ---------- disk ----------

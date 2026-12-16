@@ -4,7 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use glyphcraft_engine::Session;
+use std::sync::Arc;
+
+use glyphcraft_engine::{EngineError, Session, work};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -342,5 +344,123 @@ fn file_open_opens_a_project_file_as_a_project_and_activates_one_already_open() 
     let again = run(&mut s, "file.open", json!({"path": project_path.to_string_lossy()}));
     assert_eq!(again["alreadyOpen"], true);
     assert_eq!(s.projects().len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Saves a font with the axes Weight and Width, one master at 400, 100, to `dir/Two.glyphcraft`.
+fn saved_two_axis_font(dir: &Path) -> PathBuf {
+    let mut s = Session::with_document();
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.axes.add", json!({"name": "Width", "tag": "wdth"}));
+    run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": [400, 100]}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
+    let path = dir.join("Two.glyphcraft");
+    run(&mut s, "file.saveAs", json!({"path": path.to_string_lossy()}));
+    path
+}
+
+fn stored_instance(project: &Path) -> Value {
+    let text = std::fs::read_to_string(project).unwrap();
+    let file: Value = serde_json::from_str(&text).unwrap();
+    file
+}
+
+/// Coordinates are stored by axis tag: a linked font whose axes were reordered since keeps every value, and a project
+/// file written without tags is read by position.
+#[test]
+fn instance_coordinates_follow_the_axes_by_tag_when_the_font_reorders_them() {
+    let dir = temp("tags");
+    let font_path = saved_two_axis_font(&dir);
+    let mut s = Session::new();
+    run(&mut s, "file.newProject", json!({}));
+    run(&mut s, "project.linkFont", json!({"font": font_path.to_string_lossy()}));
+    run(&mut s, "project.addInstance", json!({"styleName": "Narrow Bold", "axes": {"wght": 700, "wdth": 80}}));
+    let project_path = dir.join("p.glyphcraftproject");
+    run(&mut s, "project.save", json!({"path": project_path.to_string_lossy()}));
+    assert_eq!(stored_instance(&project_path)["axes"], json!(["wght", "wdth"]));
+    run(&mut s, "project.close", json!({}));
+
+    // The font on disk now lists Width first.
+    run(&mut s, "file.open", json!({"path": font_path.to_string_lossy()}));
+    run(&mut s, "font.axes.reorder", json!({"order": ["wdth", "wght"]}));
+    run(&mut s, "file.save", json!({}));
+    run(&mut s, "file.close", json!({}));
+
+    let opened = run(&mut s, "project.open", json!({"path": project_path.to_string_lossy()}));
+    assert_eq!(opened["project"]["modified"], false, "{opened}");
+    let narrow = |s: &Session| s.projects()[0].data.instances.iter().find(|i| i.name == "Narrow Bold").unwrap().clone();
+    assert_eq!(narrow(&s).location, [80.0, 700.0]);
+    // Editing by tag lands on the right position.
+    run(&mut s, "project.editInstance", json!({"instance": "Narrow Bold", "changes": {"axes": {"wght": 650}}}));
+    assert_eq!(narrow(&s).location, [80.0, 650.0]);
+    run(&mut s, "project.save", json!({}));
+    assert_eq!(stored_instance(&project_path)["axes"], json!(["wdth", "wght"]));
+    run(&mut s, "project.close", json!({}));
+
+    // A file from before the tags were stored: by position.
+    let mut file = stored_instance(&project_path);
+    file.as_object_mut().unwrap().remove("axes");
+    std::fs::write(&project_path, serde_json::to_string(&file).unwrap()).unwrap();
+    run(&mut s, "project.open", json!({"path": project_path.to_string_lossy()}));
+    assert_eq!(narrow(&s).location, [80.0, 650.0]);
+    run(&mut s, "project.save", json!({"path": dir.join("q.glyphcraftproject").to_string_lossy()}));
+    assert_eq!(stored_instance(&dir.join("q.glyphcraftproject"))["axes"], json!(["wdth", "wght"]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// One edit changes several instances, fields included.
+#[test]
+fn an_edit_with_instances_changes_each_of_them() {
+    let dir = temp("several");
+    let font_path = saved_font(&dir);
+    let mut s = Session::new();
+    run(&mut s, "file.newProject", json!({}));
+    run(&mut s, "project.linkFont", json!({"font": font_path.to_string_lossy()}));
+    let fields = json!([{"action": "set", "key": "copyright", "value": "Copyright Test"}, {"action": "setLanguage", "key": "familyNames", "language": "DEU", "value": "Probe"}]);
+    run(&mut s, "project.editInstance", json!({"instances": ["Regular", "Bold"], "changes": {"fields": fields}}));
+    for inst in s.projects()[0].data.instances.iter() {
+        assert_eq!(inst.properties.value("copyrights"), Some("Copyright Test"), "{}", inst.name);
+        assert!(inst.properties.0.iter().any(|p| p.key == "familyNames"), "{}", inst.name);
+    }
+    let err = fails(&mut s, "project.editInstance", json!({"instance": 0, "instances": [1], "changes": {"active": false}}));
+    assert!(err.contains("not both"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The export reports every file it wrote and its progress per instance; a cancel writes nothing.
+#[test]
+fn a_project_export_reports_files_and_progress_and_a_cancel_writes_nothing() {
+    let dir = temp("cancel");
+    let font_path = saved_font(&dir);
+    let out = dir.join("out");
+    let mut s = Session::new();
+    run(&mut s, "file.newProject", json!({}));
+    run(&mut s, "project.linkFont", json!({"font": font_path.to_string_lossy()}));
+    run(&mut s, "project.setExportDestination", json!({"folder": out.to_string_lossy()}));
+    run(&mut s, "project.save", json!({"path": dir.join("p.glyphcraftproject").to_string_lossy()}));
+
+    let token = work::Token::new();
+    let stop = Arc::clone(&token);
+    let report: work::Report = std::rc::Rc::new(move |_, _, _: &str| {
+        stop.cancel();
+    });
+    let result = work::with(token, Some(report), || s.execute("project.export", &json!({"timestamp": 0})));
+    assert!(matches!(result, Err(EngineError::Cancelled)), "{result:?}");
+    assert!(!out.exists() || std::fs::read_dir(&out).unwrap().next().is_none(), "a cancelled export writes nothing");
+
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let log = std::rc::Rc::clone(&seen);
+    let report: work::Report = std::rc::Rc::new(move |_, _, what: &str| log.borrow_mut().push(what.to_string()));
+    let done = work::with(work::Token::new(), Some(report), || s.execute("project.export", &json!({"timestamp": 0}))).unwrap();
+    assert_eq!(seen.borrow().as_slice(), ["Regular", "Bold"]);
+    let files = done["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2, "{done}");
+    assert_eq!(done["written"], 2);
+    for (file, name) in files.iter().zip(["Regular", "Bold"]) {
+        assert_eq!(file["instance"], name);
+        assert_eq!(file["container"], "plain");
+        assert!(Path::new(file["path"].as_str().unwrap()).is_file());
+        assert!(file["bytes"].as_u64().unwrap() > 0);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

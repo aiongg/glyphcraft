@@ -5,7 +5,7 @@
 //! A project file is UTF-8 JSON:
 //! ```json
 //! { "format": "glyphcraft-project", "version": 1, "generator": "GlyphCraft 0.0.1",
-//!   "font": "../Sources/Family.glyphs", "destination": "fonts",
+//!   "font": "../Sources/Family.glyphs", "destination": "fonts", "axes": ["wght", "wdth"],
 //!   "instances": [ { …glyphcraft_model::Instance… } ] }
 //! ```
 //! `font` and `destination` are stored as written by the engine: relative to the project file's
@@ -55,6 +55,12 @@ pub struct Project {
     /// The folder the project exports into, as stored. `None`: not chosen yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destination: Option<String>,
+    /// The tags of the axes the instances' `location` lists are written for, one per position. A
+    /// reader maps the coordinates onto the linked font's axes by tag, so a font whose axes were
+    /// reordered keeps the values. Empty (a file written before this key): the coordinates are by
+    /// position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub axes: Vec<String>,
     /// The project's own export instances, in list order.
     #[serde(default)]
     pub instances: Vec<Instance>,
@@ -127,6 +133,9 @@ pub fn check_project(project: &Project) -> Result<(), FormatError> {
             check_path(what, path).map_err(bad)?;
         }
     }
+    if project.axes.len() > MAX_LOCATION {
+        return Err(bad(format!("more than {MAX_LOCATION} axis tags")));
+    }
     if project.instances.len() > MAX_PROJECT_INSTANCES {
         return Err(bad(format!("a project holds at most {MAX_PROJECT_INSTANCES} instances")));
     }
@@ -189,7 +198,13 @@ mod tests {
 
     fn sample() -> Project {
         let bold = Instance { name: "Bold".into(), location: vec![700.0], ..Instance::default() };
-        Project { font: Some("../Family.glyphcraft".into()), destination: Some("fonts".into()), instances: vec![bold], extra: Map::new() }
+        Project {
+            font: Some("../Family.glyphcraft".into()),
+            destination: Some("fonts".into()),
+            axes: vec!["wght".into()],
+            instances: vec![bold],
+            extra: Map::new(),
+        }
     }
 
     #[test]
@@ -215,6 +230,16 @@ mod tests {
         let huge = br#"{"format": "glyphcraft-project", "instances": [{"name": "X", "location": [1e300]}]}"#;
         assert!(load_project(huge).is_err());
         assert!(load_project(br#"{"format": "glyphcraft-project", "instances": {}}"#).is_err());
+    }
+
+    #[test]
+    fn a_file_without_axis_tags_reads_by_position() {
+        let old = br#"{"format": "glyphcraft-project", "instances": [{"name": "Bold", "location": [700]}]}"#;
+        let project = load_project(old).unwrap();
+        assert!(project.axes.is_empty() && project.extra.is_empty());
+        assert_eq!(project.instances.first().map(|i| i.location.clone()), Some(vec![700.0]));
+        let text = String::from_utf8(save_project(&project).unwrap()).unwrap();
+        assert!(!text.contains("\"axes\""), "{text}");
     }
 
     #[test]

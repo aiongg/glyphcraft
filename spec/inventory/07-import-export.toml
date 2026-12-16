@@ -1389,7 +1389,7 @@ label = "Edit Instance"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{project?: id|path|title, instance: id|name|index, changes: {active?, styleName?, weightClass?, widthClass?, axes?, isBold?, isItalic?, linkStyle?, fields?: [{action: "set"|"remove"|"setLanguage"|"removeLanguage", key, value?, language?}], customParameters?: [{action: "add"|"set"|"remove", name, index?, value?, enabled?}]}}'
+params = '{project?: id|path|title, instance: id|name|index, instances?: [id|name|index], changes: {active?, styleName?, weightClass?, widthClass?, axes?, isBold?, isItalic?, linkStyle?, fields?: [{action: "set"|"remove"|"setLanguage"|"removeLanguage", key, value?, language?}], customParameters?: [{action: "add"|"set"|"remove", name, index?, value?, enabled?}]}}'
 area = "font-info"
 milestone = "M7"
 summary = "Changes the properties and custom parameters of one project instance. The right half of the project window is the same editor as Font Info › Exports."
@@ -1398,6 +1398,7 @@ status = "handbook"
 notes = "Documented, not yet observed. `changes` takes the keys of font.instance.set plus a list of General field edits (font.info.set, removeField, setLocalizedValue, removeLocalizedValue) and a list of custom parameter edits (font.customParameters.add, set, remove). The project file format of the reference app (.glyphsproject) has no public specification and no sample in the corpus; until a project saved by the reference app is available (M7 plan § 8), projects are saved in GlyphCraft's own project format (M7 plan § 7, question 3). M7 plan § 4: M7.14."
 guesses = [
   "Edits are checked as Font Info › Exports checks an export of the linked font (its axes and masters), or of a new empty font while no font is linked.",
+  "`instances` (instead of `instance`) applies the same changes to each named instance, as editing a multi-selection in the Exports tab does; the reference app's multi-selection edit settles whether every field can be edited that way.",
 ]
 
 [[command]]
@@ -1435,6 +1436,7 @@ guesses = [
   "Export reads the font file on disk even when the font is open with unsaved changes; exporting with the font open and edited settles it.",
   "Export builds TrueType outlines in plain files unless asked otherwise, and a project without an active instance or variable font setting is refused rather than exporting the font's first master; the reference app's export from a project settles both.",
   "Export is refused, writing nothing, when one of its files would replace the linked font (a compiled font in the destination folder); exporting such a project in the reference app settles it.",
+  "Export reports progress per built instance and can be cancelled; a cancel before the files are moved into place writes nothing, one after it comes too late. The reply lists every file written (`files`).",
 ]
 
 [[command]]
@@ -1469,6 +1471,7 @@ status = "handbook"
 notes = "Documented, not yet observed. The file is GlyphCraft's own project format (`.glyphcraftproject`) until a `.glyphsproject` sample exists (M7 plan § 7, question 3); a `.glyphsproject` path is refused as not supported yet. M7 plan § 4: M7.14."
 guesses = [
   "Saving writes only the project file, atomically, and refuses a path that is the linked font; File › Save in a project window runs this command.",
+  "The file stores the axis tags its coordinates are written for (`axes`); reading maps them onto the linked font's axes by tag, so reordered axes keep their values, an axis the font gained takes the first master's coordinate and one it lost keeps its coordinate after the font's axes. A file without `axes` is read by position.",
 ]
 
 [[command]]
