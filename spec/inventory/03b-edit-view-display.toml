@@ -807,7 +807,7 @@ milestone = "M4"
 summary = "Menu opened by Ctrl-clicking or right-clicking the canvas of the active glyph. This section documents only its colour label part."
 ref = "Edit View › Glyph Display › Glyph & Layer Colors"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 11:12: the context menu with a path selected offers Set Glyph Color swatches. In Glyphs 3 it also lists Sharpen Corner, Reverse Selected Contours, Focus on Selected Paths, Component from Selection, Add Component…, Add Anchor, Add Horizontal Hint, Add Vertical Hint, Add Guide, Autohint, Export, Locked, Show Glyph in Font View and Copy Glyph Names. Not shown: Option for layer colours."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 11:12: the context menu with a path selected offers Set Glyph Color swatches. In Glyphs 3 it also lists Sharpen Corner, Reverse Selected Contours, Focus on Selected Paths, Component from Selection, Add Component…, Add Anchor, Add Horizontal Hint, Add Vertical Hint, Add Guide, Autohint, Export, Locked, Show Glyph in Font View and Copy Glyph Names. Not shown: Option for layer colours. The menu's sections and items are also a query without a window, `contextMenu.items` (H4.q.1)."
 guesses = [
   "The swatches open the glyph section of the menu as a Glyph Color submenu (Layer Color when Alt was held at the click). Settled by observation.",
   "The glyph section offers Exports, Locked and Show Glyph in Font View, and the menu ends with Copy Glyph Names, as the Glyphs 3 video lists them; the other entries of that list follow with their milestones. Settled by observation.",
@@ -841,6 +841,25 @@ summary = "Our headless equivalent of clicking an item of the open canvas contex
 ref = "Edit View › Glyph Display › Glyph & Layer Colors"
 status = "inferred"
 own = true
+
+[[command]]
+id = "contextMenu.items"
+label = "Get Canvas Context Menu"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, selection?: {points?, segments?, shapes?, components?, anchors?, guides?, annotations?, hints?, intersections?}, object?: {kind, ...}, at?: [x, y], focus?: [shape], tool?: id, includeHidden?: bool} → {glyph, layer, side, at, selection, sections: [{context, items: [{command, label, visible, enabled, reason?, checked?, alternate?, params, asks?}]}]}"
+area = "ui-chrome"
+milestone = "M4"
+summary = "Query behind the canvas context menu: the sections a click on an object offers (the object's, then the path's when it is wholly selected, then the glyph's), the items in them in menu order, each greyed out with the refusal its command gives, checked or not, with the parameters it runs with."
+ref = "Edit View › Glyph Display › Glyph & Layer Colors"
+status = "inferred"
+own = true
+notes = "H4.q.1, crates/engine/src/cmd/context_menu.rs and context_menu_rules.rs: a port of the rules of crates/ui/src/app/context_menu (mod.rs, item_state.rs), which keeps its copy until the new UI replaces it. The hit test stays in crates/tools: the caller passes the object it found (`object`, the kinds of tools::Hit) and the selection as JSON addresses; an object that is not selected becomes the selection first, as a click makes it, and the reply gives the selection the items were judged on. Items come from each command's `context`, plus the object, glyph and shell items of the module. Items that do not apply to the selection (Unlock Path on an unlocked path, Open Corner on a smooth node) are left out unless `includeHidden`. The glyph section's colour swatches and Copy Glyph Names are fontView.glyphMenu's (H4.q.2); text mode is not covered."
+guesses = [
+  "The reply lists only the items that show; `includeHidden` lists the others with `visible: false`. The brief for the query names `visible` per item, which the window computes before it draws.",
+  "An `object` of kind `path` does not exist: the path section follows from a node, handle or segment hit whose path is wholly selected, as in the window.",
+]
 
 [[command]]
 id = "contextMenu.close"

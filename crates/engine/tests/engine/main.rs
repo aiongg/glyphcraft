@@ -60,6 +60,7 @@ mod compile_project;
 mod component_describe;
 mod component_instance;
 mod construction;
+mod context_menu;
 mod corner;
 mod corner_helpers;
 mod corpus_alignment;
