@@ -77,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// An empty glyph with a layer for every master of `font`. A name that starts with an
 /// underscore makes a helper glyph that does not export (`components.underscoreNameNotExported`).
-fn fresh_glyph(font: &Font, data: &GlyphData, name: &str, code_points: &[u32]) -> Glyph {
+pub(crate) fn fresh_glyph(font: &Font, data: &GlyphData, name: &str, code_points: &[u32]) -> Glyph {
     let mut g = Glyph::new(name);
     g.export = !name.starts_with('_');
     g.unicodes = code_points.to_vec();
