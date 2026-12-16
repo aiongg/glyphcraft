@@ -274,12 +274,13 @@ fn addresses(raw: &Value, key: &str) -> Vec<[usize; 2]> {
         .collect()
 }
 
-/// The shape indices a result's location gives.
+/// The shape indices a result's location gives under `shapes` and `components`.
 fn shape_indices(raw: &Value) -> Vec<usize> {
-    raw.pointer("/location/shapes")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().take(MAX_ADDRESSES).filter_map(|s| usize::try_from(s.as_u64()?).ok()).collect())
-        .unwrap_or_default()
+    ["/location/shapes", "/location/components"]
+        .iter()
+        .filter_map(|ptr| raw.pointer(ptr).and_then(Value::as_array))
+        .flat_map(|a| a.iter().take(MAX_ADDRESSES).filter_map(|s| usize::try_from(s.as_u64()?).ok()))
+        .collect()
 }
 
 /// The selection of what a result reports on `layer`: its nodes, the end node of its segments, and
