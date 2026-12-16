@@ -159,8 +159,9 @@ milestone = "M0"
 summary = "Diagnostics, warnings, progress and timing go to standard error, each line prefixed with its level. -q shows errors only, the default shows warnings, -v adds informational messages, -vv adds debug output. --log takes a level or per-module levels (compile=debug,layout=warn). --log-file PATH writes the same stream to a file as well. Every message names the input it belongs to, and for compiled fonts the PostScript name."
 ref = "fontc --log; fontmake --verbose LEVEL; otfautohint -v/-vv and --log; comparefamily -l; tx -N"
 status = "docs"
-notes = "Built in M12.67. Levels error, warning, note, info and debug; the default shows warnings and notes (notes say what was written or skipped). -q sets error, each -v one level more (-vv debug), --log LEVEL sets the level, and the three act in the order given. --log also takes MODULE=LEVEL items, which filter the messages the libraries send through the log crate by module path (engine matches glyphcraft_engine). A line reads `glyphcraft-cli: LEVEL: INPUT: message`; the input is the one a batch worker or a script step is on, left out when the message already starts with it. --log-file FILE writes the same lines, without colour, to a new file. The common options may also come before the subcommand's name. Not built: the PostScript name on each line, and some subcommands still print a few messages with their own code instead of the shared logger."
+notes = "Built in M12.67. Levels error, warning, note, info and debug; the default shows warnings and notes (notes say what was written or skipped). -q sets error, each -v one level more (-vv debug), --log LEVEL sets the level, and the three act in the order given. --log also takes MODULE=LEVEL items, which filter the messages the libraries send through the log crate by module path (engine matches glyphcraft_engine). A line reads `glyphcraft-cli: LEVEL: INPUT: message`; the input is the one a batch worker or a script step is on, left out when the message already starts with it. --log-file FILE writes the same lines, without colour, to a new file. The common options may also come before the subcommand's name. H.cli.4: a line reads `glyphcraft-cli: LEVEL: INPUT (POSTSCRIPT-NAME): message` once the input is open as a document (the name its compile would write; left out when it has none). Every subcommand's diagnostics, including the control and mcp start-up lines, go through the shared logger."
 guesses = [
+  "The PostScript name goes in parentheses after the input; no reference fixes where it goes, so user feedback would settle it.",
   "The levels are error, warning, note, info and debug, with note (files written, steps skipped) shown by default between warnings and info; the references use the Python and Rust logging levels, which have no note, so user feedback would settle it.",
   "A line reads `glyphcraft-cli: LEVEL: INPUT: message`, in the style of compiler diagnostics; no reference fixes a format, so user feedback would settle it.",
   "--log-file creates or truncates the file instead of appending to it; a user who wants a running log would settle it.",
@@ -277,9 +278,10 @@ milestone = "M0"
 summary = "-h prints a one-screen usage summary, --help the full option reference, 'glyphcraft-cli help SUBCOMMAND' the same text. --version prints the version; with -v it adds the build commit, target triple and the versions of the font-handling crates."
 ref = "AFDKO tools -u (usage) / -h (help) / tx -v (component versions); fontc --vv"
 status = "docs"
-notes = "Built in M12.67: -h and --help print the same full text (usage, options with defaults, the engine commands the subcommand runs and a line naming the common options), as does `glyphcraft-cli help SUBCOMMAND [ACTION]`. -V and --version are common options of every subcommand (dump and diff keep their own --version switch); with -v the version adds the build target and profile. Not built: a separate short -h text, the build commit and the versions of the font crates."
+notes = "Built in M12.67: -h and --help print the same full text (usage, options with defaults, the engine commands the subcommand runs and a line naming the common options), as does `glyphcraft-cli help SUBCOMMAND [ACTION]`. -V and --version are common options of every subcommand (dump and diff keep their own --version switch); with -v the version adds the build target and profile. H.cli.4: -h prints the summary and usage lines with a pointer to --help; --help and `help SUBCOMMAND` print the full text. With -v, --version adds the build commit (set at build time from the environment variable GLYPHCRAFT_BUILD_COMMIT; a build without it prints no commit line, and no build needs git) and the versions of the font-handling crates from Cargo.lock."
 guesses = [
-  "-h prints the full reference like --help rather than a shorter summary; the AFDKO -u and -h split would settle whether users want both.",
+  "-h prints the summary and usage lines only; the AFDKO -u and -h split would settle what each should hold.",
+  "The crates --version -v lists are the glyphcraft model, compile, decompile, fea, cff and engine crates and the kurbo, font-types, brotli and flate2 libraries; a user report would settle the list.",
 ]
 
 [[behavior]]
@@ -2325,7 +2327,11 @@ summary = "Lists the command registry: id, label, kind, menu path, shortcut and 
 ref = "brief.md › everything is a command; fonttools help (lists subcommands with one-line descriptions); afdko invoker help"
 status = "inferred"
 own = true
-notes = "Built: PATTERN filters the catalogue, which prints as JSON. --cli (M12.67) lists the subcommands whose name or summary contains PATTERN, with the engine command of each subcommand and action as the inventory's `command` fields give them; with --json it also gives every option each subcommand accepts (from its option table and its usage text) and the common options, for the option-coverage measure. Not built: --kind, --area and --describe."
+notes = "Built: PATTERN filters the catalogue, which prints as JSON. --cli (M12.67) lists the subcommands whose name or summary contains PATTERN, with the engine command of each subcommand and action as the inventory's `command` fields give them; with --json it also gives every option each subcommand accepts (from its option table and its usage text) and the common options, for the option-coverage measure. H.cli.4: --kind engine|ui and --area AREA narrow the list (entries carry `kind` and `area`; the window's shell commands and every area come from the inventory rows read at build time); --describe ID prints one command with its parameter documentation, the row's summary and an example call (`glyphcraft-cli run --cmd ID --params …` and a control message), exit status 2 for an unknown ID."
+guesses = [
+  "The example call fills each required parameter with a `<type>` placeholder taken from the parameter documentation; optional parameters and alternatives are left out.",
+  "--kind ui lists the window's shell commands from the inventory, since the command line cannot link the window.",
+]
 
 [[cli]]
 id = "mcp"

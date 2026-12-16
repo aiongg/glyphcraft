@@ -146,7 +146,7 @@ fn run(args: &[String]) -> Outcome {
         return out_json_line(&result);
     }
     for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-        eprintln!("glyphcraft-cli: warning: {w}");
+        crate::io::warn(w);
     }
     out(&format!(
         "{font} -> {}: {} glyphs changed{}",

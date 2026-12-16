@@ -465,6 +465,8 @@ thread_local! {
     static THREAD: u64 = NEXT_THREAD.fetch_add(1, Ordering::Relaxed);
     /// The input the current thread works on, named on each message.
     static INPUT: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The PostScript name of the font [`open`] last opened on this thread, named after the input.
+    static FONT_NAME: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// Applies what the common options asked for.
@@ -577,8 +579,10 @@ pub fn debug(message: &str) {
 /// Runs `work` with `input` named on every message it writes from this thread.
 pub fn with_input<T>(input: &str, work: impl FnOnce() -> T) -> T {
     let previous = INPUT.with(|i| i.replace(Some(input.to_string())));
+    let previous_name = FONT_NAME.with(|n| n.replace(None));
     let result = work();
     INPUT.with(|i| i.replace(previous));
+    FONT_NAME.with(|n| n.replace(previous_name));
     result
 }
 
@@ -596,14 +600,31 @@ fn use_color(terminal: bool) -> bool {
     }
 }
 
+/// The text after the label: `INPUT (POSTSCRIPT-NAME): message`, each part left out when unknown;
+/// the input is not repeated when the message already starts with it.
+fn line_text(input: Option<&str>, font_name: Option<&str>, message: &str) -> String {
+    let Some(input) = input else {
+        return match font_name {
+            Some(name) => format!("({name}): {message}"),
+            None => message.to_string(),
+        };
+    };
+    let who = match font_name {
+        Some(name) => format!("{input} ({name})"),
+        None => input.to_string(),
+    };
+    match message.strip_prefix(&format!("{input}:")) {
+        Some(rest) => format!("{who}:{rest}"),
+        None => format!("{who}: {message}"),
+    }
+}
+
 /// Writes one line to stderr and to the log file: `glyphcraft-cli: LABEL: INPUT: message`. The
 /// input is left out when the message already starts with it.
 fn emit(label: &str, style: &str, message: &str) {
     let input = INPUT.with(|i| i.borrow().clone());
-    let text = match input {
-        Some(input) if !message.starts_with(&format!("{input}:")) => format!("{input}: {message}"),
-        _ => message.to_string(),
-    };
+    let name = FONT_NAME.with(|n| n.borrow().clone());
+    let text = line_text(input.as_deref(), name.as_deref(), message);
     if let Ok(mut slot) = LOG_FILE.lock()
         && let Some((_, file)) = slot.as_mut()
     {
@@ -781,7 +802,18 @@ pub fn open(session: &mut Session, path: &str) -> Result<Value, Failure> {
     if let (Some(layer), Some(p)) = (layer(), params.as_object_mut()) {
         p.insert("layer".into(), json!(layer));
     }
-    stage("file.open", || session.execute("file.open", &params)).map_err(|e| Failure::Input(with_causes(&e)))
+    let result = stage("file.open", || session.execute("file.open", &params)).map_err(|e| Failure::Input(with_causes(&e)))?;
+    FONT_NAME.with(|n| n.replace(postscript_name(session)));
+    detail("opened");
+    Ok(result)
+}
+
+/// The PostScript name (name ID 6) the open document would compile with, for the log lines.
+fn postscript_name(session: &Session) -> Option<String> {
+    use glyphcraft_engine::compile::{self, drawing, plan};
+    let font = session.font().ok()?;
+    let resolved = drawing::resolve(font, &font.default_target().ok()?).ok()?;
+    plan::postscript_name_from(Some(font), &resolved, &compile::Options::default()).filter(|n| !n.is_empty())
 }
 
 /// The bytes of an input: a file, or stdin for `-`. At most [`MAX_INPUT`] bytes.
@@ -866,8 +898,17 @@ pub fn batch_outcome<T>(results: &[Result<T, Failure>]) -> Outcome {
 
 #[cfg(test)]
 mod place_tests {
-    use super::error_place;
+    use super::{error_place, line_text};
     use serde_json::json;
+
+    #[test]
+    fn a_line_names_the_input_and_the_font() {
+        assert_eq!(line_text(Some("a.ufo"), Some("Foo-Bold"), "no GPOS"), "a.ufo (Foo-Bold): no GPOS");
+        assert_eq!(line_text(Some("a.ufo"), None, "a.ufo: bad"), "a.ufo: bad");
+        assert_eq!(line_text(Some("a.ufo"), Some("Foo-Bold"), "a.ufo: bad"), "a.ufo (Foo-Bold): bad");
+        assert_eq!(line_text(None, Some("Foo-Bold"), "bad"), "(Foo-Bold): bad");
+        assert_eq!(line_text(None, None, "bad"), "bad");
+    }
 
     #[test]
     fn an_error_message_gives_its_place() {

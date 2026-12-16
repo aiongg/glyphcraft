@@ -128,7 +128,7 @@ fn run(args: &[String]) -> Outcome {
                     if removed.is_empty() { "none".to_string() } else { removed.join(" ") }
                 ))?;
             }
-            Err(e) => eprintln!("glyphcraft-cli: {}", e.message()),
+            Err(e) => crate::io::error(e.message()),
         }
     }
     batch_outcome(&results)

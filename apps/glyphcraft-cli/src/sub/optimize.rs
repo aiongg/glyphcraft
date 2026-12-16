@@ -133,7 +133,7 @@ fn run(args: &[String]) -> Outcome {
         match r {
             Ok((input, result)) if as_json => out_json_line(&json!({"input": input, "result": result}))?,
             Ok((input, result)) => out(&summary(input, result))?,
-            Err(e) => eprintln!("glyphcraft-cli: {}", e.message()),
+            Err(e) => crate::io::error(e.message()),
         }
     }
     batch_outcome(&results)

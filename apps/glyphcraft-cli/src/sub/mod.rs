@@ -127,8 +127,28 @@ fn own_spellings(name: &str) -> Vec<&'static str> {
     }
 }
 
+/// The short help of `-h`: the summary and the usage lines, with a pointer to `--help`.
+pub fn short_help(sub: &Subcommand) -> String {
+    format!(
+        "glyphcraft-cli {}: {}\n\nUSAGE:\n{}\nOptions, defaults and the common options: glyphcraft-cli {} --help",
+        sub.name,
+        sub.summary,
+        sub.usage.trim_end(),
+        sub.name
+    )
+}
+
+/// Whether `-h` asks for help in `args` without `--help` doing so too.
+fn wants_short_help(args: &[String]) -> bool {
+    let options: Vec<&String> = args.iter().take_while(|a| *a != "--").collect();
+    options.iter().any(|a| *a == "-h") && !options.iter().any(|a| *a == "--help")
+}
+
 /// Runs `sub` on its arguments.
 pub fn run(sub: &Subcommand, args: &[String]) -> Outcome {
+    if wants_short_help(args) {
+        return out(&short_help(sub));
+    }
     // A line of a script leaves the next one its own switches.
     let before = (output::dry_run(), output::no_clobber(), io::layer(), args::set_current(Some(sub.name)));
     let refused = [(before.0, "dry-run"), (before.1, "no-clobber")];

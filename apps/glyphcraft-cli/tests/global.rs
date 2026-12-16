@@ -190,3 +190,64 @@ fn help_and_the_cli_listing_cover_every_subcommand() {
     assert!(list["subcommands"].as_array().unwrap().iter().any(|s| s["name"] == "run"));
     assert!(list["common_options"].as_array().unwrap().iter().any(|o| o["long"] == "log-file"));
 }
+
+#[test]
+fn short_help_is_shorter_than_the_reference() {
+    for args in [vec!["convert"], vec!["tables"], vec!["compile"], vec![]] {
+        let with = |flag: &str| {
+            let mut a = args.clone();
+            a.push(flag);
+            let (code, stdout, stderr) = cli(&a);
+            assert_eq!(code, 0, "{args:?} {flag}: {stderr}");
+            stdout
+        };
+        let (short, full) = (with("-h"), with("--help"));
+        assert!(!short.is_empty() && short.len() < full.len(), "{args:?}: -h {} bytes, --help {} bytes", short.len(), full.len());
+        assert!(short.contains("--help"), "{args:?}: -h points at --help");
+    }
+    let (_, text, _) = cli(&["help", "convert"]);
+    let (_, full, _) = cli(&["convert", "--help"]);
+    assert_eq!(text, full, "help SUBCOMMAND is the full text");
+}
+
+#[test]
+fn version_with_verbose_lists_the_font_crates() {
+    let (code, plain, _) = cli(&["--version"]);
+    assert_eq!(code, 0);
+    assert_eq!(plain.lines().count(), 1, "{plain}");
+    let (code, detailed, _) = cli(&["-v", "--version"]);
+    assert_eq!(code, 0);
+    assert!(detailed.contains("crates:") && detailed.contains("glyphcraft-compile "), "{detailed}");
+}
+
+#[test]
+fn commands_narrow_by_kind_and_area_and_describe_one() {
+    let (code, text, stderr) = cli(&["commands", "--kind", "ui"]);
+    assert_eq!(code, 0, "{stderr}");
+    let ui: Value = serde_json::from_str(&text).unwrap();
+    let list = ui["commands"].as_array().unwrap();
+    assert!(!list.is_empty() && list.iter().all(|c| c["kind"] == "ui"), "only window commands: {text}");
+    let (_, text, _) = cli(&["commands", "--kind", "engine", "--area", "compile"]);
+    let compile: Value = serde_json::from_str(&text).unwrap();
+    let list = compile["commands"].as_array().unwrap();
+    assert!(!list.is_empty() && list.iter().all(|c| c["kind"] == "engine" && c["area"] == "compile"), "{text}");
+    let (code, text, stderr) = cli(&["commands", "--describe", "font.compile"]);
+    assert_eq!(code, 0, "{stderr}");
+    let one: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(one["id"], "font.compile");
+    assert!(one["example"]["cli"].as_str().unwrap().contains("--cmd font.compile"), "{text}");
+    let (code, _, stderr) = cli(&["commands", "--describe", "no.such.command"]);
+    assert_eq!(code, 2, "{stderr}");
+    assert_eq!(cli(&["commands", "--kind", "gui"]).0, 2);
+}
+
+#[test]
+fn log_lines_name_the_font() {
+    let dir = scratch("fontname");
+    let src = dir.join("Source.glyphcraft");
+    Session::with_document().execute("file.saveAs", &json!({"path": src})).unwrap();
+    let out = dir.join("out");
+    let (_, _, stderr) = cli(&["compile", src.to_str().unwrap(), "--output-dir", out.to_str().unwrap(), "-vv", "--timestamp", "0"]);
+    let line = stderr.lines().find(|l| l.contains("): opened")).unwrap_or_else(|| panic!("a line names the PostScript name: {stderr}"));
+    assert!(line.contains("info: (") || line.contains("debug: ("), "{line}");
+}

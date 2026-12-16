@@ -540,6 +540,15 @@ fn version_text(detailed: bool) -> String {
     if detailed {
         let profile = if cfg!(debug_assertions) { "debug" } else { "release" };
         text.push_str(&format!("\ntarget: {}-{}\nbuild: {profile}", std::env::consts::ARCH, std::env::consts::OS));
+        if let Some(commit) = option_env!("GLYPHCRAFT_BUILD_COMMIT") {
+            text.push_str(&format!("\ncommit: {commit}"));
+        }
+        if let Some(crates) = option_env!("GLYPHCRAFT_CRATE_VERSIONS") {
+            text.push_str("\ncrates:");
+            for item in crates.split(';') {
+                text.push_str(&format!("\n  {item}"));
+            }
+        }
     }
     text
 }

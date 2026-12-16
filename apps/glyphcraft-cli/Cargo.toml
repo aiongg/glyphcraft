@@ -17,3 +17,7 @@ glyphcraft-oracle.workspace = true
 log.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
+toml.workspace = true
