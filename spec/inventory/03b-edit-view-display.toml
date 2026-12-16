@@ -3066,6 +3066,59 @@ guesses = [
 ]
 
 [[command]]
+id = "preview.line"
+label = "Preview Line"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{target?: 'master'|'instance'|'location'|'all', master?: id|name, instance?: id|name|index, location?: {tag: value}, text?: string, glyphs?: [names], features?: [tags], script?: tag, language?: tag, direction?: 'ltr'|'rtl', size?: number} → {target, extent, items: [{glyph, x, advance, source}], instances: [{index, name, visible, chosen}], location, range, direction, scale, warnings}"
+area = "automation"
+milestone = "M9"
+summary = "Query returning the preview line as data for a front end that draws it itself: each glyph's place and advance on the line at a master, a static instance or a location, or the one glyph once per visible static instance, with the instance pop-up's entries and the location the line stands at. Our own command."
+ref = "Edit View › Previewing & Testing › Previewing Interpolated Instances"
+status = "inferred"
+own = true
+notes = "H11.prev.1 (`engine/src/cmd/preview_line.rs`): the line is the one `preview.render` draws (shaping, kerning of the master or instance, glyphs left out with a warning), its glyphs' x measured from the line's left end in either direction; outlines come from `font.glyphOutlines`. 'all' is the window's Show All Instances line: the first glyph asked for, once per static instance whose eye is on, in font order, side by side by its advance there. An instance's name in `items` and `instances` is its name, or `#index` when an earlier instance has the same name. A variable font setting is refused."
+guesses = [
+  "`size` adds `scale`, the pixels per font unit that fit the strip from Preview Descender to Preview Ascender into that height, as `preview.render` scales; the items stay in font units.",
+  "With target 'all' the strip's edges are those of the master `master` names, else the first master, as the window uses the current master's.",
+]
+
+[[command]]
+id = "preview.location"
+label = "Previewed Location"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{shows?: 'master'|'instance'|'location'|'all', master?: id|name, instance?: id|name|index, sliders?: {tag: value}, sweep?: {axis: tag, position: number}} → {location: {tag: value}, values: [number]}"
+area = "automation"
+milestone = "M9"
+summary = "Query returning the location a preview shows, which the Glyph Sources panel follows: the chosen instance's, the location the sliders set, else the current master's, with the axis Animate Axis sweeps where the sweep is. Our own command."
+ref = "Edit View › Previewing & Testing › Previewing Interpolated Instances"
+status = "inferred"
+own = true
+notes = "H11.prev.1 (`engine/src/cmd/preview_line.rs`): the window's `location_of`. What the preview shows, the current master, the sliders' location and the sweep are window state, passed in. Internal coordinates; the sliders are read only for 'location', and an axis they do not name stands at its origin. A sweep position runs from 0 at the axis minimum to 1 at its maximum, so 0.5 is the midpoint between the outermost masters."
+
+[[command]]
+id = "preview.editViewLine"
+label = "Edit View Preview Line"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, master?: id|name, features?: [tags], localized?: bool, script?: tag, language?: tag} → {tab, shown, line: {glyphs, master, features, script?, language?, direction, color}}"
+area = "automation"
+milestone = "M9"
+summary = "Query returning the line the External Preview page draws for an Edit View tab, as the parameters of `preview.render`: the tab's glyphs, its master, its active features, the localized script and language, its direction and whether Edit View draws in colour. Our own command."
+ref = "Edit View › Previewing & Testing › Previewing Interpolated Instances"
+status = "inferred"
+own = true
+notes = "H11.prev.1 (`engine/src/cmd/preview_line.rs`): the window's `shown_line`. The glyphs are the tab's engine text session (`editView.*`), a placeholder showing the current glyph, glyphs the font lacks dropped, at most 1000; right to left only when the tab writes right to left (top to bottom is left to right). Features that are not valid tags are dropped and at most 256 kept; script and language appear only while Localized Forms is on, an invalid tag reading DFLT or dflt."
+guesses = [
+  "The tab's master, active features and Localized Forms are window state with no engine copy, so the caller passes them; `localized` defaults to whether `script` or `language` is given.",
+  "`color` is whether Edit View draws the tab's current glyph in colour in the master's own layer, since the engine does not know which layer the window shows.",
+]
+
+[[command]]
 id = "preview.compare"
 label = "Compare with Revision"
 menu = []
