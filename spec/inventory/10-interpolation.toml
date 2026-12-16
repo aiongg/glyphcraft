@@ -1417,7 +1417,7 @@ milestone = "M9"
 summary = "The tool draws small diamonds at node positions: blue for the current layer, light yellow for the next layer below along the chosen axis, dark purple for the next layer above; layers further away are not drawn. With masters Light, Regular, Medium, Bold on Weight and Regular current: yellow at Light, blue at Regular, purple at Medium, nothing for Bold; with Bold current only yellow and blue appear."
 ref = "Interpolation › Higher-Order Interpolation › Node Visualization"
 status = "handbook"
-notes = "Built in M9.31 (crates/ui/src/canvas/hoi, model `app::models::hoi::marks`): diamonds in `here`, `below` and `above`. The neighbours are the layers the commands use: the next layer along the axis with the same coordinates on the other axes. At most 4000 nodes of a layer are marked."
+notes = "Built in M9.31 (crates/ui/src/canvas/hoi, model `app::models::hoi::marks`): diamonds in `here`, `below` and `above`. The neighbours are the layers the commands use: the next layer along the axis with the same coordinates on the other axes. At most 4000 nodes of a layer are marked. H5.drive.2: the marks are resolved by `glyphcraft_editing::marks::hoi_marks`, which the headless tool driver also fills into the scene while the interpolation tool is current (`edit.selection {options: {hoiAxis}}` picks the axis; the report's `hoiPicks` lists the picked knobs)."
 
 [[behavior]]
 id = "hoi.knobOnDottedLine"

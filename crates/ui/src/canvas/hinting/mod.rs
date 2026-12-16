@@ -29,7 +29,7 @@ use glyphcraft_engine::hinting::settings::main_master;
 use glyphcraft_engine::hinting::{Direction, MAX_INSTRUCTOR_PPM, MIN_INSTRUCTOR_PPM, tt_instructions};
 use glyphcraft_engine::model::Font;
 use glyphcraft_render::hinted::Intent;
-use glyphcraft_tools::hint_drag::{self, HintLayout, HintMark, HintMarks};
+use glyphcraft_tools::hint_drag::{self, HintLayout, HintMarks};
 use glyphcraft_tools::tt_instructor::{self, TtDirection};
 use glyphcraft_tools::{Scene, Selection};
 use serde_json::{Map, Value, json};
@@ -199,22 +199,11 @@ pub fn layout(t: &HintTokens) -> HintLayout {
 /// The edited layer's PostScript hints as `hint.ps.listHints` reports them, placed for drawing and hitting. Not shown
 /// (and empty) while Show Hints is off, while the background is edited, or when the list cannot be read.
 pub fn ps_marks(session: &mut Session, view: &ViewState) -> HintMarks {
-    let mut out = HintMarks { layout: layout(&HintTokens::standard()), ..HintMarks::default() };
-    if !view.display.hints || view.edit_background {
-        return out;
-    }
-    let Some(target) = super::tools::target(session, view) else { return out };
-    let bottom = session
-        .font()
-        .ok()
-        .and_then(|font| super::tools::active_master(font, view).map(|m| crate::app::models::canvas::vertical_span(font, m).0))
-        .filter(|b| b.is_finite())
-        .unwrap_or(0.0);
-    let Ok(list) = session.query("hint.ps.listHints", &json!({"glyph": target.glyph, "layer": target.layer})) else { return out };
-    out.shown = true;
-    out.bottom = bottom;
-    out.hints = list.get("hints").and_then(Value::as_array).map(|a| a.iter().filter_map(HintMark::from_value).collect()).unwrap_or_default();
-    out
+    let layout = layout(&HintTokens::standard());
+    let Some(edit) = session.font().ok().map(|font| super::tools::edit_target(font, view, None)) else {
+        return HintMarks { layout, ..HintMarks::default() };
+    };
+    glyphcraft_editing::marks::ps_marks(session, &edit, view.display.hints, layout)
 }
 
 /// The parameters a `hint.ps.*` or `hint.tt.*` command run from a menu or a key takes from the canvas: the PostScript

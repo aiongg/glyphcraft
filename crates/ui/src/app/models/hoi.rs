@@ -13,16 +13,13 @@
 use std::collections::BTreeSet;
 
 use craft::ui::contract::PlainData;
-use glyphcraft_engine::interp::hoi::{Span, auto_center, handles, neighbour_layer, node_span, position, rotation_center, timing_graph};
+use glyphcraft_editing::marks::{Knobs, curve_of, describe_knobs, neighbour, path_of};
+use glyphcraft_engine::interp::hoi::{Span, neighbour_layer, node_span, timing_graph};
 use glyphcraft_engine::interp::{Designspace, GlyphSources};
-use glyphcraft_engine::model::{Font, Glyph, HoiCurve, HoiDirection, Layer, Path, Shape};
-use glyphcraft_geom::Point;
-use glyphcraft_tools::hoi::{HoiMarks, Kind, Knob, MAX_NODES, Span as Mark, Toward};
+use glyphcraft_engine::model::{Font, HoiCurve, HoiDirection};
+use glyphcraft_tools::hoi::{HoiMarks, Knob, Toward};
 
 use crate::app::ViewState;
-
-/// Straight pieces a drawn curve is made of.
-const CURVE_SAMPLES: usize = 24;
 
 /// Points the graph is sampled at.
 pub const GRAPH_SAMPLES: usize = 64;
@@ -106,113 +103,13 @@ fn span_box(glyph: &str, lower: &str, (shape, node): (usize, usize), axis: &str,
     b
 }
 
-/// The layer next to `layer` along `axis`.
-fn neighbour<'g>(font: &Font, glyph: &'g Glyph, layer: &Layer, axis: &str, toward: Toward) -> Option<&'g Layer> {
-    let ds = Designspace::new(font).ok()?;
-    let sources = GlyphSources::of(font, &ds, &glyph.name).ok()?;
-    let id = neighbour_layer(&ds, &sources, &layer.id, axis, toward == Toward::Up).ok()??;
-    glyph.layers.iter().find(|l| l.id == id)
-}
-
-fn curve_of<'p>(lower: &'p Path, node: usize, axis: &str) -> Option<&'p HoiCurve> {
-    lower.nodes.get(node)?.info.hoi.0.iter().find(|e| e.axis == axis).map(|e| &e.curve)
-}
-
 /// What the Higher-Order Interpolation tool shows and edits on the edited glyph's active layer; `None` while another
-/// tool is current, while the background is edited, and in a font without an axis or two masters. At most
-/// [`MAX_NODES`] nodes of a layer are taken, in shape order.
+/// tool is current, while the background is edited, and in a font without an axis or two masters.
 pub fn marks(font: &Font, view: &ViewState) -> Option<HoiMarks> {
-    if !crate::canvas::hoi::active(view) || view.edit_background || font.axes.is_empty() || font.masters.len() < 2 {
+    if !crate::canvas::hoi::active(view) {
         return None;
     }
-    let axis = crate::canvas::hoi::axis(font, view)?;
-    let glyph = font.glyph(crate::canvas::tools::edited_glyph(font, view)?)?;
-    let layer = crate::canvas::tools::active_layer(font, view)?;
-    let below = neighbour(font, glyph, layer, axis, Toward::Down);
-    let above = neighbour(font, glyph, layer, axis, Toward::Up);
-    let mut spans = Vec::new();
-    if let Some(below) = below {
-        node_paths(below, layer, axis, Toward::Down, &mut spans);
-    }
-    if let Some(above) = above {
-        node_paths(layer, above, axis, Toward::Up, &mut spans);
-    }
-    let nodes = |layer: Option<&Layer>| layer.map(node_points).unwrap_or_default();
-    Some(HoiMarks { axis: axis.to_string(), here: node_points(layer), below: nodes(below), above: nodes(above), spans })
-}
-
-/// The positions of `layer`'s path nodes.
-fn node_points(layer: &Layer) -> Vec<Point> {
-    layer.shapes.iter().filter_map(path_of).flat_map(|p| p.nodes.iter()).take(MAX_NODES).map(|n| Point::new(n.x, n.y)).collect()
-}
-
-/// The path of each node from `lower` to `upper`, where the two layers have the same shape with as many nodes.
-fn node_paths(lower: &Layer, upper: &Layer, axis: &str, toward: Toward, out: &mut Vec<Mark>) {
-    let mut left = MAX_NODES;
-    for (shape, (a, b)) in lower.shapes.iter().zip(&upper.shapes).enumerate() {
-        let (Some(a), Some(b)) = (path_of(a), path_of(b)) else { continue };
-        if a.nodes.len() != b.nodes.len() {
-            continue;
-        }
-        // One centre for the whole path: `node_span` would find it again for each node.
-        let Some(auto_center) = auto_center(a, b) else { continue };
-        for (node, (n, m)) in a.nodes.iter().zip(&b.nodes).enumerate() {
-            if left == 0 {
-                return;
-            }
-            left -= 1;
-            let span = Span { lower: (n.x, n.y), upper: (m.x, m.y), auto_center };
-            let curve = curve_of(a, node, axis);
-            let b = describe_knobs(curve, &span);
-            let knobs = if curve.is_none() { vec![span.linear(0.5)] } else { b.knobs };
-            let curve: Vec<Point> = match curve {
-                None => Vec::new(),
-                Some(c) => (0..=CURVE_SAMPLES).map(|k| point(position(c, &span, k as f64 / CURVE_SAMPLES as f64))).collect(),
-            };
-            out.push(Mark {
-                shape,
-                node,
-                toward,
-                lower: point(span.lower),
-                upper: point(span.upper),
-                kind: b.kind,
-                knobs: knobs.into_iter().map(point).collect(),
-                curve,
-            });
-        }
-    }
-}
-
-fn point((x, y): (f64, f64)) -> Point {
-    Point::new(x, y)
-}
-
-/// A curve's type, its knobs in glyph coordinates (none when one is not finite) and a rotation's direction.
-struct Knobs {
-    kind: Kind,
-    knobs: Vec<(f64, f64)>,
-    direction: Option<HoiDirection>,
-}
-
-fn describe_knobs(curve: Option<&HoiCurve>, span: &Span) -> Knobs {
-    let (kind, knobs, direction) = match curve {
-        None => (Kind::Linear, Vec::new(), None),
-        Some(HoiCurve::Point { x, y }) => (Kind::IntermediatePoint, vec![(*x, *y)], None),
-        Some(HoiCurve::Timing(t)) => {
-            let (h1, h2) = handles(span, t);
-            (Kind::Handles, vec![h1, h2], None)
-        }
-        Some(HoiCurve::Rotation { center, direction }) => (Kind::Rotation, vec![rotation_center(*center, span)], *direction),
-    };
-    let knobs = if knobs.iter().all(|(x, y)| x.is_finite() && y.is_finite()) { knobs } else { Vec::new() };
-    Knobs { kind, knobs, direction }
-}
-
-fn path_of(shape: &Shape) -> Option<&Path> {
-    match shape {
-        Shape::Path(p) => Some(p),
-        _ => None,
-    }
+    glyphcraft_editing::marks::hoi_marks(font, &crate::canvas::tools::edit_target(font, view, None), view.hoi.axis.as_deref())
 }
 
 /// The type, knobs, direction and graph of `curve` (`None`: linear) along `span`.

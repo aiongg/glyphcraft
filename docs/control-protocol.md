@@ -238,19 +238,21 @@ gesture. Without parameters it reads the state.
 `options` sets the view switches the tools read, which a window keeps in its view state; the ones not named stay.
 `lockOutline`, `tunniLines` and `boundingBox` are true or false (all false at the start). `reference` is the
 Rotate and Scale tools' reference point, `[x, y]` in font units, or null. `ttDirection` is `vertical` (the start) or
-`horizontal`, the TrueType Instructor's direction. With `lockOutline` on, the tools' edits of paths, nodes and
+`horizontal`, the TrueType Instructor's direction. `showHints` (false at the start) puts the layer's PostScript hint
+marks in the scene; `hoiAxis` is the axis tag the Higher-Order Interpolation tool works along (the first axis when null or
+unknown), whose picked knobs the state lists in `hoiPicks`. With `lockOutline` on, the tools' edits of paths, nodes and
 components are dropped and `errors` says so; commands run by name (`engine.execute`) still edit. `tunniLines` lets
 a drag on a Tunni line or point act, `boundingBox` makes the selection's knobs take presses. The state reports them
 in `options`.
 
-The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, errors}` as for
+The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, hoiPicks, errors}` as for
 `ui.pointer`, plus the `target`. A drag is one interaction: one undo step when it ends, and `Escape` or another
 tool puts the font and the selection back as they were. A command a tool runs without parameters takes the
 selection's targets, as a shortcut does in the window (`Delete` removes the selected points).
 
 The scale is one screen point per font unit, so the hit distance of 6 points and the snap distance of 4 points
-are 6 and 4 font units. Smart-component handles and sizes are in the scene as the window has them. Not available
-headless: PostScript-hint badges, interpolation knobs, suggestions and text mode. The Primitives tool's click asks for a size in a dialog there;
+are 6 and 4 font units. Smart-component handles and sizes, PostScript-hint marks (with `showHints`) and interpolation knobs (with the Higher-Order Interpolation tool current) are in the scene as the window has them. A hint mark stands 18 points to the left of the glyph's origin (horizontal hints) or 18 points below the master's descender (vertical hints), so a drag on it starts at that point. Not available
+headless: suggestions and text mode. The Primitives tool's click asks for a size in a dialog there;
 headless it answers with an error that names `path.addRectangle` and `path.addEllipse`. Code:
 `crates/editing/src/driver.rs` (`ToolSession::call`).
 

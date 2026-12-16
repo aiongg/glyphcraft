@@ -7,7 +7,7 @@ use glyphcraft_tools::tt_instructor::TtDirection;
 use serde_json::{Value, json};
 
 /// The switches of a [`ToolSession`](crate::ToolSession).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Options {
     /// Lock Outline (`view.lockOutline`): the tools' outline edits are dropped and the report says why.
     pub lock_outline: bool,
@@ -19,18 +19,24 @@ pub struct Options {
     pub reference: Option<Point>,
     /// The TrueType Instructor's direction (`hint.tt.toggleDirection`).
     pub tt_direction: TtDirection,
+    /// Show Hints (`view.showHints`): the scene carries the PostScript hint marks, so the Select tool can pick and drag
+    /// them.
+    pub show_hints: bool,
+    /// The axis tag the Higher-Order Interpolation tool works along; `None`, or a tag the font has no axis of: the first
+    /// axis.
+    pub hoi_axis: Option<String>,
 }
 
 impl Options {
     /// Takes the switches `value` names (`lockOutline`, `tunniLines`, `boundingBox`: true or false; `reference`: `[x, y]`
-    /// or null; `ttDirection`: `vertical` or `horizontal`) and leaves the others. Nothing changes when one is invalid.
+    /// or null; `ttDirection`: `vertical` or `horizontal`; `showHints`: true or false; `hoiAxis`: an axis tag or null) and leaves the others. Nothing changes when one is invalid.
     pub fn set_from(&mut self, value: &Value) -> Result<(), String> {
         let Some(object) = value.as_object() else { return Err("`options` must be an object".into()) };
-        const KNOWN: [&str; 5] = ["lockOutline", "tunniLines", "boundingBox", "reference", "ttDirection"];
+        const KNOWN: [&str; 7] = ["lockOutline", "tunniLines", "boundingBox", "reference", "ttDirection", "showHints", "hoiAxis"];
         if let Some(key) = object.keys().find(|k| !KNOWN.contains(&k.as_str())) {
             return Err(format!("`options.{key}` is not an option; the options are {}", KNOWN.join(", ")));
         }
-        let mut next = *self;
+        let mut next = self.clone();
         let flag = |key: &str, slot: &mut bool| match object.get(key) {
             None => Ok(()),
             Some(Value::Bool(b)) => {
@@ -42,6 +48,7 @@ impl Options {
         flag("lockOutline", &mut next.lock_outline)?;
         flag("tunniLines", &mut next.tunni_lines)?;
         flag("boundingBox", &mut next.bounding_box)?;
+        flag("showHints", &mut next.show_hints)?;
         match object.get("reference") {
             None => {}
             Some(Value::Null) => next.reference = None,
@@ -62,6 +69,12 @@ impl Options {
             }
             Some(_) => return Err("`options.ttDirection` must be vertical or horizontal".into()),
         }
+        match object.get("hoiAxis") {
+            None => {}
+            Some(Value::Null) => next.hoi_axis = None,
+            Some(Value::String(tag)) => next.hoi_axis = Some(tag.clone()),
+            Some(_) => return Err("`options.hoiAxis` must be an axis tag or null".into()),
+        }
         *self = next;
         Ok(())
     }
@@ -73,6 +86,8 @@ impl Options {
             "boundingBox": self.bounding_box,
             "reference": self.reference.map(|p| [p.x, p.y]),
             "ttDirection": self.tt_direction.as_str(),
+            "showHints": self.show_hints,
+            "hoiAxis": self.hoi_axis,
         })
     }
 

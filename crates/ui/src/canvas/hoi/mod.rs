@@ -70,8 +70,7 @@ pub fn active(view: &ViewState) -> bool {
 
 /// The tag of the axis the tool edits along.
 pub fn axis<'a>(font: &'a Font, view: &ViewState) -> Option<&'a str> {
-    let tags = || font.axes.iter().map(|a| a.tag.as_str());
-    view.hoi.axis.as_deref().and_then(|tag| tags().find(|t| *t == tag)).or_else(|| tags().next())
+    glyphcraft_editing::marks::axis(font, view.hoi.axis.as_deref())
 }
 
 /// What the axis pop-up shows: the font's axes as (tag, name) and the current one's tag.

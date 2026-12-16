@@ -8,12 +8,14 @@
 //! - [`smart`]: the smart handles and sizes of the selected components.
 //! - [`options`] and [`lock`]: the view switches the tools read (Lock Outline, Tunni lines, bounding box, reference
 //!   point, Instructor direction) and what Lock Outline drops.
+//! - [`marks`]: the PostScript hint marks and the interpolation tool's marks of a scene.
 //! - [`driver`]: a [`ToolSession`] that runs the pointer tools on events against an engine session, with no window.
 //!
 //! The engine never stores a selection (decision 0004): it lives beside the session, here or in a window.
 
 pub mod driver;
 pub mod lock;
+pub mod marks;
 pub mod options;
 pub mod selection;
 pub mod smart;
