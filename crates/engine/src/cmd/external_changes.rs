@@ -697,8 +697,10 @@ fn replace_font(s: &mut Session, i: usize, label: &str, next: Font) -> Result<()
             }
         }
         None => {
-            if let Some(doc) = s.docs_mut().get_mut(i) {
-                crate::push_undo(doc, label.into(), before, revision);
+            let budget = s.undo_budget();
+            let dropped = s.docs_mut().get_mut(i).and_then(|doc| crate::push_undo(doc, label.into(), before, revision, budget));
+            if let Some(dropped) = dropped {
+                s.record_error(&dropped);
             }
         }
     }

@@ -362,3 +362,36 @@ fn history_steps_and_changes_since_say_what_changed() {
     assert!(h["redo"][0]["changes"]["areas"].as_array().unwrap().contains(&json!("info")), "{h}");
     assert_eq!(h["redo"][1]["changes"]["glyphs"], json!(["A"]), "{h}");
 }
+
+#[test]
+fn the_undo_memory_budget_drops_the_oldest_steps_and_says_so() {
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({"familyName": "Budget Sans"}));
+    s.set_undo_budget_for_tests(50_000);
+    let names: Vec<String> = s.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect();
+    assert_eq!(names.len(), 54);
+    for i in 0..40 {
+        run(&mut s, "spacing.setWidth", json!({"glyphs": names, "value": 500 + i}));
+    }
+    let kept = s.doc().unwrap().history.undo.len();
+    assert!((1..40).contains(&kept), "kept {kept} steps");
+    assert!(s.doc().unwrap().history.approx_bytes() <= 50_000 || kept == 1);
+
+    run(&mut s, "edit.undo", json!({}));
+    let width = s.font().unwrap().glyph("A").unwrap().layers[0].width;
+    assert!((width - 538.0).abs() < 1e-9, "the newest step undoes to the width before the last change: {width}");
+
+    let dropped: usize = s
+        .events(0)
+        .events
+        .iter()
+        .filter(|e| e["kind"] == "error")
+        .filter_map(|e| {
+            let m = e["message"].as_str()?;
+            let rest = m.split("the oldest ").nth(1)?;
+            assert!(m.contains("undo memory budget"), "{m}");
+            rest.split(' ').next()?.parse::<usize>().ok()
+        })
+        .sum();
+    assert_eq!(dropped + kept, 40, "the error events name every dropped step");
+}

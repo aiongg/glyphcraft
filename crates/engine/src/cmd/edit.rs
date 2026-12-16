@@ -76,7 +76,7 @@ fn step_count(p: &Params) -> Result<usize> {
 /// The labels of the steps taken: a string for one, else an array.
 fn labels_json(labels: &[Arc<str>]) -> Value {
     match labels {
-        [one] => json!(one.as_ref()),
+        [one] => json!(&**one),
         many => json!(many.iter().map(|l| &**l).collect::<Vec<&str>>()),
     }
 }
@@ -92,7 +92,9 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
         let Some(step) = popped else { break };
         let font = crate::assets::rebased(step.font, step.path.as_deref(), doc.path.as_deref(), ufo);
         let current = std::mem::replace(&mut doc.font, font);
-        let entry = HistoryEntry { label: step.label.clone(), font: current, path: doc.path.clone(), revision: doc.revision };
+        // The step's size counts against the font that now replaces it, as when it was first recorded.
+        let approx_bytes = crate::unshared_bytes(&current, &doc.font);
+        let entry = HistoryEntry { label: step.label.clone(), font: current, path: doc.path.clone(), revision: doc.revision, approx_bytes };
         if redoing {
             doc.history.undo.push(entry);
         } else {
