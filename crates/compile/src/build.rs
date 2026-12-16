@@ -546,11 +546,27 @@ pub fn assemble(
         let text = crate::makeotf::metrics::version_string(revision);
         info.names.iter_mut().filter(|r| r.id == 5).for_each(|r| r.text.clone_from(&text));
     }
-    // A project compile's licence code ends a unique identifier the feature code does not set.
-    if let Some(code) = options.project.as_ref().and_then(|p| p.licence.as_deref())
+    // A project compile writes the reference's unique identifier, with the vendor id and the
+    // licence code, unless the feature code sets one.
+    if let Some(project) = options.project.as_ref()
         && info.name(3) == generated_unique
     {
-        info.names.iter_mut().filter(|r| r.id == 3).for_each(|r| r.text = format!("{};{code}", r.text));
+        let text = match project.metrics.as_ref() {
+            Some(source) => {
+                let vendor = blocks.os2.vendor_id.unwrap_or_else(|| crate::makeotf::metrics::vendor(source.trademark.as_deref()));
+                let postscript_name = info.name(6).unwrap_or_default();
+                Some(crate::makeotf::metrics::unique_id(
+                    blocks.head.font_revision.unwrap_or(1.0),
+                    vendor,
+                    &postscript_name,
+                    project.licence.as_deref(),
+                ))
+            }
+            None => project.licence.as_deref().and_then(|code| info.name(3).map(|id| format!("{id};{code}"))),
+        };
+        if let Some(text) = text {
+            info.names.iter_mut().filter(|r| r.id == 3).for_each(|r| r.text.clone_from(&text));
+        }
     }
     if options.version_stamp {
         info::stamp_version(&mut info, font);
@@ -690,6 +706,17 @@ pub fn assemble(
         ..Default::default()
     };
     crate::layout_tables::apply_head(&blocks.head, &mut head, warnings);
+    // The reference truncates the feature code's FontRevision to 16.16 bits; the ordinary
+    // compile rounds it. The feature compiler hands over the rounded value, so the decimal the
+    // code wrote is taken back from it to four places (a 16.16 step is 0.000015) first.
+    if let (true, Some(revision)) = (options.project.is_some(), blocks.head.font_revision)
+        && revision.is_finite()
+    {
+        let written = (revision * 10_000.0).round() / 10_000.0;
+        #[allow(clippy::cast_possible_truncation)]
+        let bits = (written * 65536.0).trunc().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+        head.font_revision = Fixed::from_bits(bits);
+    }
     let (h_metrics, h_side_bearings) = horizontal.split();
     let mut hhea = Hhea {
         ascender: FWord::new(i16_of(m.hhea_ascender)),
@@ -713,7 +740,11 @@ pub fn assemble(
         os2.fs_type = fs_type;
     }
     if let Some(source) = options.project.as_ref().and_then(|p| p.metrics.as_ref()) {
-        crate::makeotf::metrics::after_overrides(&mut os2, &mut hhea, source, &blocks.os2, &blocks.hhea);
+        crate::makeotf::metrics::after_overrides(&mut os2, &mut hhea, source, &blocks.os2, &blocks.hhea, font.units_per_em);
+        os2.x_avg_char_width = crate::makeotf::metrics::average_width(horizontal.metrics.iter().map(|l| l.advance));
+        if blocks.os2.panose.is_none() {
+            os2.panose_10 = crate::makeotf::metrics::panose(os2.us_weight_class, os2.us_width_class, info.fixed_pitch);
+        }
     }
 
     // Glyph names (`compile.postVersion`): in `post` 2.0 for TrueType when there are few enough;
