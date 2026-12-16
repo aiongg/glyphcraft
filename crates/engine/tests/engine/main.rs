@@ -190,6 +190,7 @@ mod overlay_fonts;
 mod pathops;
 mod pixel;
 mod plugins;
+mod power_guides;
 mod preview_instances;
 mod projects;
 mod proof;
