@@ -19,7 +19,8 @@ fn query(s: &mut Session, id: &str, p: Value) -> Value {
 /// A and V with groups A (right) and V (left); the group pair @A–@V is −50. W has no groups.
 fn session(exception: bool) -> Session {
     let mut f = Font::new("Kern");
-    f.add_glyph("W", vec![], 800.0).unwrap();
+    // A new font may already have W; only its existence matters.
+    f.add_glyph("W", vec![], 800.0).ok();
     for (glyph, right, left) in [("A", Some("A"), None), ("V", None, Some("V"))] {
         let mut g = f.glyph_mut(glyph).unwrap();
         g.kern_groups.right = right.map(str::to_string);

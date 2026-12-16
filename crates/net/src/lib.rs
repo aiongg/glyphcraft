@@ -6,7 +6,9 @@
 //! header, never in the address the client sees, so no error text or log line carries them; a
 //! redirect keeps them only to the same host. Each download has a size cap, a connection timeout
 //! and an overall timeout. [`fetch_with`] can also allow plain `http://` to a loopback address
-//! (no redirects then), for tests and local index servers.
+//! (no redirects then), for tests and local index servers. The browser build has no HTTPS
+//! client: there every download fails with a message.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
 use std::time::Duration;
 
@@ -35,6 +37,16 @@ pub fn fetch_with(url: &str, max: usize, language: &str, loopback_http: bool) ->
         _ => return Err(format!("{shown}: only https:// is fetched")),
     };
     let (credentials, address) = split_credentials(rest);
+    download(scheme, address, credentials, max, language, &shown)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn download(_scheme: &str, _address: &str, _credentials: Option<&str>, _max: usize, _language: &str, shown: &str) -> Result<Vec<u8>, String> {
+    Err(format!("{shown}: downloads are not available in the browser build"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn download(scheme: &str, address: &str, credentials: Option<&str>, max: usize, language: &str, shown: &str) -> Result<Vec<u8>, String> {
     let plain = scheme == "http";
     let config = ureq::Agent::config_builder()
         .https_only(!plain)
