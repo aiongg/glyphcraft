@@ -141,6 +141,22 @@ fn damaged_svg_fonts_fail_with_a_message() {
 }
 
 #[test]
+fn svg_font_values_beyond_the_coordinate_limit_are_not_kept() {
+    let doc = r#"<svg><font horiz-adv-x="1e308"><glyph glyph-name="a" unicode="a" horiz-adv-x="1e308" d="M0 0 L 1e308 0 L 0 10 Z"/><glyph glyph-name="b" unicode="b" d="M0 0 L 1000000 0 L 0 -1000000 Z"/></font></svg>"#;
+    // Refused, or read without the values: never a coordinate beyond the limit.
+    if let Ok(read) = read_svg_font(doc.as_bytes()) {
+        let limit = glyphcraft_model::MAX_COORDINATE;
+        for g in read.font.glyphs.iter() {
+            for l in &g.layers {
+                assert!(l.width.abs() <= limit, "{}: width {}", g.name, l.width);
+            }
+        }
+        assert!(points(&read.font, "b").iter().any(|p| p.0 == 1_000_000.0), "the limit itself reads");
+        assert!(read.font.glyph("a").is_none_or(|g| g.layers.iter().all(|l| l.shapes.is_empty())), "the outline beyond the limit is dropped");
+    }
+}
+
+#[test]
 fn hostile_svg_fonts_finish_quickly() {
     // Repeated names, some at the name length limit: every glyph gets its own name.
     let long = "a".repeat(255);
