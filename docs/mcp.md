@@ -40,6 +40,20 @@ Other clients take the same command in their configuration:
 | `inspect_document` | `{}` | the open fonts: title, path, unsaved changes, revision, family name, glyph count, masters, undo and redo steps |
 | `list_events` | `{since?}` | `{events, last, dropped}`: what happened after sequence number `since` (default 0), oldest first: commands run, documents opened, saved and closed, refused requests. Pass `last` as `since` next time. Headless, the session keeps the ring; attached, the app's `events.list` answers (`docs/control-protocol.md`, Events) |
 
+### Task tools
+
+Four tools cover the common command sequences. Each is one undo step and one transaction: when a
+step fails, nothing changed. Each runs the same commands as `run_command`, so the command
+policy, the automation roots and the event log apply as they do there. An unknown argument is
+refused.
+
+| Tool | Arguments | Runs | Returns |
+|---|---|---|---|
+| `open_font` | `{path, face?, keepGlyphNames?}` | `file.open` | its result |
+| `draw_path` | `{glyph, nodes, closed?}` or `{glyph, paths: [{nodes, closed?}]}`, with `layer?, side?` | `path.addPath` for each path, in one `command.batch` | `{paths: [result of each path]}` |
+| `set_metrics` | `{unitsPerEm?, master?, metrics?}`; `metrics` is `{name: number \| {position?, zone?}}`, `master` an id, name or index (default the first master) | `font.info.set` and `font.master.set`, in one `command.batch` | `{results}` |
+| `export_font` | `{destination, outlines?, containers?, instances?, removeOverlap?, autohint?, timestamp?}` | `file.exportStatic` | its result |
+
 An agent's first call is `list_commands`; every command documents its own parameters. Example:
 
 ```sh
@@ -399,9 +413,3 @@ without one, or after the first reply once it has been open for 10 minutes. Ther
 can reach the port edit the document, and the server warns about it at start.
 
 Transport: `crates/mcp/src/http.rs`, with the limits as named constants at the top.
-
-## Planned
-
-| What | Milestone |
-|---|---|
-| Task-level tools over common command sequences: `open_font`, `draw_path`, `set_metrics`, `export_font` | M3 |

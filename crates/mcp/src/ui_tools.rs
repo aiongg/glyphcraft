@@ -425,11 +425,29 @@ mod tests {
     #[test]
     fn the_tool_list_depends_on_the_mode() {
         let mut headless = Server::new(Box::new(Headless::with_document()));
-        assert_eq!(names(&mut headless), ["list_commands", "run_command", "inspect_document", "list_events", "render"]);
+        assert_eq!(
+            names(&mut headless),
+            [
+                "list_commands",
+                "run_command",
+                "inspect_document",
+                "list_events",
+                "open_font",
+                "draw_path",
+                "set_metrics",
+                "export_font",
+                "edit_tool_select",
+                "edit_tool_list",
+                "edit_pointer",
+                "edit_key",
+                "edit_selection",
+                "render"
+            ]
+        );
 
         let (mut s, _) = attached(Policy::unrestricted(), None);
         let all = names(&mut s);
-        assert_eq!(all.len(), 4 + TOOLS.len());
+        assert_eq!(all.len(), 4 + crate::tasks::NAMES.len() + TOOLS.len());
         assert!(
             ["screenshot", "render", "elements", "pointer", "click", "set", "key", "text", "menu", "dialog_confirm"]
                 .iter()
