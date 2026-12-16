@@ -4941,6 +4941,7 @@ summary = "Opens every application setting as an editable text document of keys 
 ref = "RoboFont reference › Preferences Editor; RoboFont topics › Features overview"
 status = "docs"
 origin = "robofont"
+notes = "Headless half built (H.chrome.1): settings.exportText gives the document, settings.importText saves it all or nothing. The window that edits the text is not built."
 
 # =====================================================================================================
 # Fontra — per-glyph design space, references, collaboration

@@ -3,6 +3,7 @@
 use super::Subcommand;
 use crate::args;
 use crate::io::{Failure, Outcome, usage};
+use crate::user_settings::KeptSettings;
 use std::path::Path;
 
 use glyphcraft_engine::file_access::AutomationRoots;
@@ -12,13 +13,23 @@ pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "mcp", summary: "Run the MCP server on stdio or HTTP", usage: USAGE, options: &[], actions: &[], run: mcp };
 
 /// The option spellings of `mcp`, which reads its own arguments.
-pub const SPELLINGS: &[&str] =
-    &["--connect", "--headless", "--transport", "--listen", "--read-only", "--allow", "--deny", "--automation-read-root", "--automation-write-root"];
+pub const SPELLINGS: &[&str] = &[
+    "--connect",
+    "--headless",
+    "--transport",
+    "--listen",
+    "--read-only",
+    "--allow",
+    "--deny",
+    "--automation-read-root",
+    "--automation-write-root",
+    "--settings-dir",
+];
 
 const USAGE: &str = "\
   glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR]
                     [--automation-read-root DIR] [--automation-write-root DIR] [--read-only]
-                    [--allow PATTERN]... [--deny PATTERN]...
+                    [--allow PATTERN]... [--deny PATTERN]... [--settings-dir DIR]
       Run the MCP server on stdio. Default: attach to a running app at 127.0.0.1:7985
       (glyphcraft --control 7985), falling back to a headless session with a new font.
       --transport http serves the streamable HTTP transport at http://ADDR/mcp instead;
@@ -34,6 +45,9 @@ const USAGE: &str = "\
       commands that match are refused, even when allowed. Patterns are shell-style (* and ?)
       over whole command ids, for example 'glyph.*'. With roots or any of these options,
       macros are refused. Refused commands are tool errors; they change nothing.
+      --settings-dir DIR: the settings folder of a headless session, whose settings, glyph data
+      and groups apply and where changed settings are written (default: GLYPHCRAFT_SETTINGS_DIR,
+      else the app's folder; an empty DIR keeps them in memory). A running app uses its own.
 ";
 
 fn mcp(args: &[String]) -> Outcome {
@@ -43,6 +57,7 @@ fn mcp(args: &[String]) -> Outcome {
     let mut listen: Option<String> = None;
     let mut policy = Policy::unrestricted();
     let (mut read_root, mut write_root): (Option<String>, Option<String>) = (None, None);
+    let mut settings_dir: Option<String> = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let arg = args::spell_long(SPELLINGS, arg)?;
@@ -72,11 +87,15 @@ fn mcp(args: &[String]) -> Outcome {
                     return Err(usage(format!("{flag} is given twice: it takes one folder")));
                 }
             }
+            "--settings-dir" => settings_dir = Some(it.next().ok_or_else(|| usage("--settings-dir needs a folder"))?.clone()),
             other => return Err(usage(format!("unknown mcp option `{other}`"))),
         }
     }
     if headless && connect.is_some() {
         return Err(usage("use either --connect or --headless"));
+    }
+    if settings_dir.is_some() && connect.is_some() {
+        return Err(usage("--settings-dir names the folder of a headless session; a running app uses its own"));
     }
     if listen.is_some() && !transport_http {
         return Err(usage("--listen is the address of the HTTP transport: add --transport http"));
@@ -92,7 +111,7 @@ fn mcp(args: &[String]) -> Outcome {
     let headless_session = || {
         let mut h = Headless::with_document();
         h.0.set_clock(Some(glyphcraft_engine::clock::system_clock()));
-        h
+        KeptSettings::new(h, settings_dir.as_deref())
     };
     let backend: Box<dyn Backend> = if let Some(roots) = &roots {
         eprintln!("glyphcraft-cli: {}", roots.describe());

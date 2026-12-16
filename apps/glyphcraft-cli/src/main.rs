@@ -2,13 +2,13 @@
 //!
 //! ```text
 //! glyphcraft-cli commands [PATTERN] [--cli [--json]]
-//! glyphcraft-cli run [--in FILE] [--cmd ID [--params JSON | --params-file FILE]]... [--script FILE [--keep-going]] [--save [FILE]] [--export FILE]...
+//! glyphcraft-cli run [--in FILE] [--cmd ID [--params JSON | --params-file FILE]]... [--script FILE [--keep-going]] [--save [FILE]] [--export FILE]... [--settings-dir DIR]
 //! glyphcraft-cli convert IN OUT [--smart-components components|outlines]
 //! glyphcraft-cli compile SOURCE... [--format ttf|otf]... [--container plain|woff|woff2]... [-o FILE | --output-dir DIR] …
 //! glyphcraft-cli info INPUT... [--section NAME,...] [--all-names] [--face N] [--json]
 //! glyphcraft-cli tables list FONT... [--sort file|tag|size] [--face N|all] [--json]
 //! glyphcraft-cli glyphs list FONT [--one-per-line | --columns COLS] [--glyphs SELECTOR] [--json]
-//! glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow P]... [--deny P]...
+//! glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow P]... [--deny P]... [--settings-dir DIR]
 //! glyphcraft-cli oracle (SOURCE... | --corpus [DIR]) [--against fontc|fontmake] [--format ttf|otf] [--variable | --instances] [--json] …
 //! ```
 //! Every subcommand is a thin shell over engine commands (`spec/inventory/20-cli.toml` lists the
@@ -26,6 +26,7 @@ mod behaviours;
 mod io;
 mod options_file;
 mod sub;
+mod user_settings;
 
 use std::process::ExitCode;
 use std::time::Instant;
@@ -42,10 +43,11 @@ USAGE:
 
   glyphcraft-cli run [--in FILE] [--cmd ID [--params JSON | --params-file FILE]]...
                     [--script FILE [--keep-going]] [--save [FILE]] [--export FILE]...
+                    [--settings-dir DIR]
       Headless batch: open FILE (a source) or start a new font, run the commands in order and
       print one JSON result per line. Stops at the first command that fails. --script runs a file
       of steps. --save writes the document (to FILE, or back to the file it was opened from);
-      --export compiles it to a font.
+      --export compiles it to a font. --settings-dir names the settings folder (below).
 
   glyphcraft-cli convert IN OUT [--smart-components components|outlines]
       Open IN (a source) and write OUT in the format its extension names (.glyphcraft, .glyphs,
@@ -82,12 +84,17 @@ USAGE:
 
   glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR]
                     [--automation-read-root DIR] [--automation-write-root DIR] [--read-only]
-                    [--allow PATTERN]... [--deny PATTERN]...
+                    [--allow PATTERN]... [--deny PATTERN]... [--settings-dir DIR]
       Run the MCP server on stdio. Default: attach to a running app at 127.0.0.1:7985
       (glyphcraft --control 7985), falling back to a headless session with a new font.
       --transport http --listen ADDR serves HTTP instead (default 127.0.0.1:7986).
       --automation-read-root and --automation-write-root confine the files commands read and
       write (headless only); --read-only, --allow and --deny restrict the commands an agent may run.
+
+  run and a headless mcp read the settings, glyph data (Info/GlyphData*.xml) and groups
+  (Info/Groups*.plist) of the app's settings folder and write changed settings back, as the app
+  does. --settings-dir DIR or GLYPHCRAFT_SETTINGS_DIR names another folder; an empty DIR keeps the
+  settings in memory. --dry-run writes no settings.
 
   glyphcraft-cli oracle (SOURCE... | --corpus [DIR]) [--against fontc|fontmake] [--format ttf|otf]
                       [--reference-bin PATH] [--output-dir DIR] [--timestamp SECS] [--timeout SECS]

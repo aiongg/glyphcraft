@@ -61,6 +61,8 @@ glyphcraft-io-pdf = { path = "crates/io-pdf" }
 # The Craft suite's shared libraries (MIT OR Apache-2.0), pinned to one commit of craft-libs.
 # Bump the rev in its own commit, with the gate (docs/decisions/0008-shared-suite-libraries.md).
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "a5f2a1178fb2b0386f8ba53a12640234dfbf6de7" }
+# The settings store of config.toml, for the headless settings folder of `glyphcraft-engine` (no egui).
+craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "a5f2a1178fb2b0386f8ba53a12640234dfbf6de7" }
 # The craft framework through its facade (`craft::ui::…`), for `glyphcraft-ui`. The egui and winit
 # `[patch.crates-io]` below must equal `craft::egui_fork::REV` at this rev.
 craft = { git = "https://github.com/storytold/craft-libs", rev = "a5f2a1178fb2b0386f8ba53a12640234dfbf6de7", default-features = false }
