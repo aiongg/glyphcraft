@@ -2,6 +2,14 @@
 //! at a master, an instance or a location, in one colour or with each glyph's colour drawing, with its nodes on request.
 //! [`request`] turns the arguments of the render tools (`ui.render`, the MCP tool `render`) into the command that draws
 //! them.
+//!
+//! The previews' lines as data, for a front end that draws them itself (rows `preview.line`, `preview.location`,
+//! `preview.editViewLine`):
+//! - `preview.line`: where each glyph of the line stands at a master, an instance or a location, or the one glyph once
+//!   per visible static instance; the outlines come from `font.glyphOutlines`.
+//! - `preview.location`: the location a preview shows, from what it shows, the sliders' location and an axis sweep.
+//!   The sliders and the sweep are view state, passed as parameters.
+//! - `preview.editViewLine`: the line a viewer outside the window draws for a tab, as `preview.render` parameters.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -10,7 +18,7 @@ use base64::Engine as _;
 use glyphcraft_color::layers::kind;
 use glyphcraft_fontinfo::target;
 use glyphcraft_geom::{Affine, BezPath, Point};
-use glyphcraft_model::{Font, Glyph, Layer, NodeKind, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, Master, NodeKind, Shape};
 use glyphcraft_render::color::artwork::{self, Item as Art, Leaf};
 use glyphcraft_render::color::composite_image;
 use glyphcraft_render::{DEFAULT_EM_PIXELS, Image, MAX_PIXELS, RenderError, Style, render_path, span};
@@ -18,13 +26,15 @@ use glyphcraft_textlayout::shaping::Tag;
 use glyphcraft_textlayout::{Direction, Item, Layout, Options, PreviewShaper, Shaping, Text, bidi, tag};
 use serde_json::{Map, Value, json};
 
-use super::preview::{MAX_RENDER_GLYPHS, preview_range};
+use super::preview::{MAX_RENDER_GLYPHS, MAX_RENDER_HEIGHT, MIN_RENDER_HEIGHT, preview_range};
 use super::stroke::{OpenCorners, layer_outline};
 use super::*;
 use crate::color_drawing::{ColorArt, ColorFiles, Content, Mode, PlacedColor, Sources, cell_color, cell_mode, content, raster};
+use crate::interp_cache::view_master_id;
 use crate::params::Params;
 use crate::prelude::*;
 use crate::preview_shapers::{PreviewPlace, shaper};
+use crate::text_session::{DEFAULT_TAB, WritingDirection, check_tab};
 
 /// Most features one line is shaped with.
 pub const MAX_FEATURES: usize = 256;
@@ -40,6 +50,38 @@ const NODE_COLOR: [u8; 4] = [0x1e, 0x88, 0xe5, 0xff];
 const NODE_SIZE: f64 = 5.0;
 const HANDLE_SIZE: f64 = 3.0;
 const HANDLE_LINE: f64 = 1.0;
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(
+            query "preview.line",
+            "Preview Line",
+            [],
+            None,
+            "{target?: \"master\" | \"instance\" | \"location\" | \"all\" (default: \"instance\" with `instance`, \"location\" with `location`, else \"master\"), master?: id or name (with \"master\": the master drawn; with \"all\": the strip's edges; default the first), instance?: id|name|index (with \"instance\": a static instance), location?: {axis tag: internal value} (with \"location\": axes not named stand at the origin master), text?: string, glyphs?: [names] (one of the two is required; at most 1000 glyphs together; \"all\" shows the first), features?: [tags], script?: tag, language?: tag, direction?: \"ltr\" | \"rtl\" (default: that of the line's first letter), size?: pixels (8 to 2048: the strip height, for `scale`)} the preview line as data, laid out as `preview.render` draws it: each glyph where it stands on one line, with the advances and the kerning of the master or the instance, shaped with the features asked for; \"all\" is the first glyph once for each static instance whose eye is on, side by side by its advance there. A glyph that cannot be interpolated is left out with a warning. Draw each glyph from `font.glyphOutlines` at the same place → {target, extent: [0, length] (font units; x runs from the line's left end in either direction), items: [{glyph, x, advance, source: the master id, the instance's name (`#index` when the name does not find it), or \"location\"}], instances: [{index, name, visible, chosen}] (every static instance; chosen: the one the line shows), location: {axis tag: internal value} | null (\"all\"), range: [lower, upper] (the strip's edges, from Preview Descender and Preview Ascender), direction, scale: pixels per font unit | null (with `size`), warnings}",
+            has_doc,
+            line_query
+        ),
+        cmd!(
+            query "preview.location",
+            "Previewed Location",
+            [],
+            None,
+            "{shows?: \"master\" | \"instance\" | \"location\" | \"all\" (what the preview shows; default \"master\"), master?: id or name (the current master; default the first), instance?: id|name|index (with \"instance\": a static instance), sliders?: {axis tag: internal value} (the location the sliders set; read only with \"location\": axes not named stand at their origin), sweep?: {axis: tag, position: 0 to 1 (from the axis minimum to its maximum)} (an Animate Axis sweep under way)} the location a preview shows, which the views that follow it (Glyph Sources) read: its instance's, the sliders' with \"location\", else the current master's; the swept axis where the sweep is → {location: {axis tag: internal value}, values: [internal value per font axis]}",
+            has_doc,
+            previewed_location
+        ),
+        cmd!(
+            query "preview.editViewLine",
+            "Edit View Preview Line",
+            [],
+            None,
+            "{tab?: id (the text session; default \"1\"), master?: id or name (the tab's current master; default the first), features?: [tags] (the tab's active features; invalid tags are dropped, at most 256 kept), localized?: bool (Localized Forms is on; default: whether `script` or `language` is given), script?: tag, language?: tag (with `localized`; an invalid tag reads DFLT or dflt)} the line a viewer outside the window draws for the tab: its glyphs in text order (a placeholder's is the current glyph's; at most 1000), its direction, and whether Edit View draws the current glyph in colour → {tab, shown: false while the tab has no glyph, line: {glyphs, master, features, script?, language?, direction, color} (the parameters `preview.render` takes for it)}",
+            has_doc,
+            edit_view_line
+        ),
+    ]
+}
 
 /// What the line is drawn in: a master, the static instance at an index, or a location (internal coordinates, one per
 /// axis).
@@ -147,6 +189,9 @@ impl Nodes {
 pub(super) struct Line {
     /// The glyphs drawn, in text order, as shaped.
     pub glyphs: Vec<String>,
+    /// Each glyph of `glyphs`: its origin's x on the line and its advance (0 for the extra glyphs shaping made of an
+    /// item).
+    pub advances: Vec<(f64, f64)>,
     /// The glyphs drawn in the text colour.
     pub ink: BezPath,
     pub colors: Vec<PlacedColor>,
@@ -493,6 +538,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
     let mut found: HashMap<&str, (Option<Arc<ColorArt>>, BezPath)> = HashMap::new();
     let mut out = Line {
         glyphs: Vec::new(),
+        advances: Vec::new(),
         ink: BezPath::new(),
         colors: Vec::new(),
         nodes: Nodes::default(),
@@ -509,7 +555,8 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
     let want_placed = p.opt_strings("reporters")?.is_some_and(|r| !r.is_empty());
     let place_key = format!("{place:?}");
     let mut left_out = false;
-    for (name, x, y, _) in drawn(&layout) {
+    let mut last_item = None;
+    for (name, x, y, item) in drawn(&layout) {
         let Some(glyph) = view.glyph(name) else { continue };
         let own = own_layers.get(&**name).and_then(|id| glyph.layers.iter().find(|l| l.id == *id));
         let Some(layer) = own.or_else(|| glyph.layer(&master)) else { continue };
@@ -518,6 +565,10 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
             break;
         }
         out.glyphs.push(name.to_string());
+        let first_of_item = last_item != Some(item);
+        last_item = Some(item);
+        let advance = if first_of_item { layout.placed.get(item).map_or(0.0, |placed| placed.advance) } else { 0.0 };
+        out.advances.push((x + shift, if advance.is_finite() { advance } else { 0.0 }));
         let (art, outline) = found.entry(&**name).or_insert_with(|| {
             let art = mode.as_ref().and_then(|(source, mode)| {
                 let mut src = Sources { assets: assets.as_ref(), files: &mut files, text: text_color, palette };
@@ -712,4 +763,328 @@ fn svg_image(placed: &PlacedColor, to_pixels: Affine, width: u32, height: u32, i
     raster::draw_over(&mut image, std::slice::from_ref(placed), to_image, ink);
     let png = base64::engine::general_purpose::STANDARD.encode(image.png().ok()?);
     Some(format!("<image x=\"{x0}\" y=\"{y0}\" width=\"{}\" height=\"{}\" href=\"data:image/png;base64,{png}\"/>", x1 - x0, y1 - y0))
+}
+
+/// What a preview shows: `target` of `preview.line`, `shows` of `preview.location`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shows {
+    Master,
+    Instance,
+    Location,
+    All,
+}
+
+impl Shows {
+    fn name(self) -> &'static str {
+        match self {
+            Shows::Master => "master",
+            Shows::Instance => "instance",
+            Shows::Location => "location",
+            Shows::All => "all",
+        }
+    }
+}
+
+fn shows_of(p: &Params, key: &str) -> Result<Option<Shows>> {
+    Ok(match p.opt_str(key)? {
+        None => None,
+        Some("master") => Some(Shows::Master),
+        Some("instance") => Some(Shows::Instance),
+        Some("location") => Some(Shows::Location),
+        Some("all") => Some(Shows::All),
+        Some(other) => {
+            let other: String = other.chars().take(16).collect();
+            return Err(p.bad(format!("`{key}` must be \"master\", \"instance\", \"location\" or \"all\", got \"{other}\"")));
+        }
+    })
+}
+
+/// Whether the instance at `index` is a static instance, not a variable font setting.
+fn is_static(font: &Font, index: usize) -> bool {
+    font.instances.get(index).is_some_and(|i| i.kind.as_deref() != Some("variable"))
+}
+
+/// How a preview names the instance at `index`: its name when that finds it, else `#index`.
+pub fn instance_key(font: &Font, index: usize) -> String {
+    match font.instances.get(index).map(target::instance_name) {
+        Some(name) if !name.is_empty() && font.instances.iter().position(|i| target::instance_name(i) == name) == Some(index) => name.to_string(),
+        _ => format!("#{index}"),
+    }
+}
+
+/// The static instance `instance` names, which goes only with an instance target and is required by it.
+fn static_instance(p: &Params, font: &Font, shows: Shows) -> Result<Option<usize>> {
+    let Some(raw) = p.get("instance") else {
+        return if shows == Shows::Instance { Err(p.bad("`instance` is required to show an instance")) } else { Ok(None) };
+    };
+    if shows != Shows::Instance {
+        return Err(p.bad(format!("`instance` goes with \"instance\", not \"{}\"", shows.name())));
+    }
+    let index = target::parse(raw).and_then(|r| target::instance(font, &r)).map_err(|e| p.bad(format!("`instance`: {e}")))?;
+    if !is_static(font, index) {
+        return Err(p.bad(format!("instance {index} is a variable font setting, not a static instance")));
+    }
+    Ok(Some(index))
+}
+
+/// The master `master` names by id or name, else the first.
+fn master_of<'f>(p: &Params, font: &'f Font) -> Result<&'f Master> {
+    match p.opt_str("master")? {
+        Some(m) => font
+            .masters
+            .iter()
+            .find(|x| x.id == m)
+            .or_else(|| font.masters.iter().find(|x| x.name == m))
+            .ok_or_else(|| p.bad(format!("no master has the id or name `{}`", m.chars().take(64).collect::<String>()))),
+        None => font.masters.first().ok_or_else(|| p.bad("the font has no master")),
+    }
+}
+
+/// `values` (internal coordinates, one per font axis) by axis tag.
+fn location_object(font: &Font, values: &[f64]) -> Value {
+    let map: Map<String, Value> =
+        font.axes.iter().enumerate().map(|(i, axis)| (axis.tag.clone(), json!(glyphcraft_model::axes::design_value(values, i)))).collect();
+    Value::Object(map)
+}
+
+/// The instance pop-up: every static instance, its eye, and whether the line shows it.
+fn instance_entries(font: &Font, chosen: Option<usize>) -> Vec<Value> {
+    (0..font.instances.len())
+        .filter(|i| is_static(font, *i))
+        .map(|i| {
+            json!({
+                "index": i,
+                "name": instance_key(font, i),
+                "visible": font.instances.get(i).is_some_and(|x| x.visible),
+                "chosen": chosen == Some(i),
+            })
+        })
+        .collect()
+}
+
+/// Pixels per font unit that fit the strip `range` into `size` pixels of height; `None` without `size`.
+fn scale_of(p: &Params, range: (f64, f64)) -> Result<Option<f64>> {
+    let Some(size) = p.opt_f64("size")? else { return Ok(None) };
+    if !(MIN_RENDER_HEIGHT..=MAX_RENDER_HEIGHT).contains(&size) {
+        return Err(p.bad(format!("`size` must be from {MIN_RENDER_HEIGHT} to {MAX_RENDER_HEIGHT} pixels")));
+    }
+    let height = range.1 - range.0;
+    Ok((height.is_finite() && height > 0.0).then_some(size / height))
+}
+
+/// `preview.line`.
+fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("preview.line", v)?;
+    let font = Arc::clone(&s.doc()?.font);
+    let shows = match shows_of(&p, "target")? {
+        Some(shows) => shows,
+        None if p.get("instance").is_some() => Shows::Instance,
+        None if p.get("location").is_some() => Shows::Location,
+        None => Shows::Master,
+    };
+    let instance = static_instance(&p, &font, shows)?;
+    if p.get("location").is_some() && shows != Shows::Location {
+        return Err(p.bad(format!("`location` goes with \"location\", not \"{}\"", shows.name())));
+    }
+    if p.get("master").is_some() && !matches!(shows, Shows::Master | Shows::All) {
+        return Err(p.bad(format!("`master` goes with \"master\" or \"all\", not \"{}\"", shows.name())));
+    }
+    if shows == Shows::All {
+        return all_line(s, &p, &font);
+    }
+    if shows == Shows::Location && font.axes.is_empty() {
+        return Err(p.bad("the font has no axes: there is no location to show"));
+    }
+
+    // The arguments of the line `preview.render` draws.
+    let mut forwarded = Map::new();
+    for key in ["text", "glyphs", "features", "script", "language", "direction"] {
+        if let Some(value) = p.get(key) {
+            forwarded.insert(key.to_string(), value.clone());
+        }
+    }
+    match (shows, instance) {
+        (Shows::Instance, Some(i)) => {
+            forwarded.insert("instance".into(), json!(i));
+        }
+        (Shows::Location, _) => {
+            forwarded.insert("location".into(), p.get("location").cloned().unwrap_or_else(|| json!({})));
+        }
+        _ => {
+            forwarded.insert("master".into(), json!(master_of(&p, &font)?.id));
+        }
+    }
+    let forwarded = Value::Object(forwarded);
+    let fp = Params::new("preview.line", &forwarded)?;
+    let located: Vec<f64> = match (shows, instance) {
+        (Shows::Instance, Some(i)) => font.instances.get(i).map(|x| x.location.clone()).unwrap_or_default(),
+        (Shows::Location, _) => location(&fp, &font)?.unwrap_or_default(),
+        _ => master_of(&p, &font)?.location.clone(),
+    };
+
+    let mut warnings = Vec::new();
+    let drawn_line = line(s, &fp, false, &mut warnings)?;
+    let source = match (shows, instance) {
+        (Shows::Instance, Some(i)) => instance_key(&font, i),
+        (Shows::Location, _) => "location".to_string(),
+        _ => drawn_line.master.clone(),
+    };
+    let items: Vec<Value> = drawn_line
+        .glyphs
+        .iter()
+        .zip(&drawn_line.advances)
+        .map(|(glyph, (x, advance))| json!({"glyph": glyph, "x": x, "advance": advance, "source": source}))
+        .collect();
+    let scale = scale_of(&p, drawn_line.range)?;
+    Ok(json!({
+        "target": shows.name(),
+        "extent": [0.0, drawn_line.length],
+        "items": items,
+        "instances": instance_entries(&font, instance),
+        "location": location_object(&font, &located),
+        "range": [drawn_line.range.0, drawn_line.range.1],
+        "direction": if drawn_line.direction == Direction::Rtl { "rtl" } else { "ltr" },
+        "scale": scale,
+        "warnings": warnings,
+    }))
+}
+
+/// `preview.line` with target "all": the first glyph asked for once per static instance whose eye is on, in font order,
+/// each from the instance's view and placed after the advances before it. An instance the glyph cannot be interpolated
+/// at is left out with a warning.
+fn all_line(s: &mut Session, p: &Params, font: &Arc<Font>) -> Result<Value> {
+    let mut warnings = Vec::new();
+    let glyph = items(p, font, &mut warnings)?
+        .into_iter()
+        .find_map(|item| match item {
+            Item::Glyph { name, .. } => Some(name.to_string()),
+            _ => None,
+        })
+        .ok_or_else(|| p.bad("give `glyphs` or `text` with a glyph to show"))?;
+    let range = preview_range(font, master_of(p, font)?);
+    let scale = scale_of(p, range)?;
+    let asked = [glyph.clone()];
+    let shown: Vec<usize> = (0..font.instances.len()).filter(|i| is_static(font, *i) && font.instances.get(*i).is_some_and(|x| x.visible)).collect();
+    let mut x = 0.0;
+    let mut items = Vec::new();
+    for i in shown {
+        let key = instance_key(font, i);
+        let width = s.instance_view(i, &asked).ok().and_then(|view| view.glyph(&glyph).and_then(|g| g.layer(&view_master_id(i))).map(|l| l.width));
+        let Some(width) = width else {
+            warnings.push(format!("`{glyph}` cannot be interpolated at instance {key} and is left out"));
+            continue;
+        };
+        let advance = if width.is_finite() { width.max(0.0) } else { 0.0 };
+        items.push(json!({"glyph": glyph, "x": x, "advance": advance, "source": key}));
+        x += advance;
+    }
+    Ok(json!({
+        "target": "all",
+        "extent": [0.0, x],
+        "items": items,
+        "instances": instance_entries(font, None),
+        "location": Value::Null,
+        "range": [range.0, range.1],
+        "direction": "ltr",
+        "scale": scale,
+        "warnings": warnings,
+    }))
+}
+
+/// `preview.location`: the location a preview that shows `shows` is at, one internal coordinate per font axis: its
+/// instance's, the location the sliders set, else the current master's. With a sweep, its axis is where the sweep is.
+fn previewed_location(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("preview.location", v)?;
+    let font = Arc::clone(&s.doc()?.font);
+    let shows = shows_of(&p, "shows")?.unwrap_or(Shows::Master);
+    let instance = static_instance(&p, &font, shows)?;
+    let base: Vec<f64> = match instance.and_then(|i| font.instances.get(i)) {
+        Some(i) => i.location.clone(),
+        None => master_of(&p, &font)?.location.clone(),
+    };
+    let mut out: Vec<f64> = (0..font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&base, i)).collect();
+    let sliders = p.opt_object("sliders")?;
+    let sweep = p.opt_object("sweep")?;
+    if shows == Shows::Location || sweep.is_some() {
+        let designspace = s.designspace().map_err(|e| p.bad(e))?;
+        if shows == Shows::Location {
+            if let Some(tag) = sliders.and_then(|map| map.keys().find(|t| designspace.axis(t).is_none())) {
+                return Err(p.bad(format!("`sliders`: the font has no axis `{}`", tag.chars().take(16).collect::<String>())));
+            }
+            for axis in designspace.axes() {
+                let value = match sliders.and_then(|map| map.get(&axis.tag)) {
+                    None => axis.internal.default,
+                    Some(v) => v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| p.bad(format!("`sliders.{}` must be a number", axis.tag)))?,
+                };
+                if let Some(slot) = out.get_mut(axis.font_axis) {
+                    *slot = value;
+                }
+            }
+        }
+        if let Some(sweep) = sweep {
+            let tag = sweep.get("axis").and_then(Value::as_str).ok_or_else(|| p.bad("`sweep.axis` must be an axis tag"))?;
+            let position = sweep
+                .get("position")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite() && (0.0..=1.0).contains(v))
+                .ok_or_else(|| p.bad("`sweep.position` must be a number from 0 to 1"))?;
+            let (_, axis) = designspace
+                .axis(tag)
+                .ok_or_else(|| p.bad(format!("`sweep.axis`: the font has no axis `{}`", tag.chars().take(16).collect::<String>())))?;
+            if let Some(slot) = out.get_mut(axis.font_axis) {
+                *slot = axis.internal.minimum + position * (axis.internal.maximum - axis.internal.minimum);
+            }
+        }
+    }
+    Ok(json!({"location": location_object(&font, &out), "values": out}))
+}
+
+/// `preview.editViewLine`: the line Edit View's tab shows, as a viewer outside the window draws it with
+/// `preview.render`. The tab's text is the engine's text session; the master, the features and Localized Forms are the
+/// window's, given as parameters.
+fn edit_view_line(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("preview.editViewLine", v)?;
+    let tab = p.opt_str("tab")?.unwrap_or(DEFAULT_TAB);
+    check_tab(tab).map_err(|e| p.bad(e))?;
+    let font = Arc::clone(&s.doc()?.font);
+    let master = master_of(&p, &font)?;
+    let features: Vec<String> =
+        p.opt_strings("features")?.unwrap_or_default().into_iter().filter(|t| tag(t).is_some()).take(MAX_FEATURES).map(str::to_string).collect();
+    let localized = p.bool_or("localized", p.get("script").is_some() || p.get("language").is_some())?;
+    // As Edit View shapes: a tag it cannot take is the default.
+    let known = |key: &str, default: &str| -> Result<String> { Ok(p.opt_str(key)?.filter(|t| tag(t).is_some()).unwrap_or(default).to_string()) };
+    let (script, language) = if localized { (Some(known("script", "DFLT")?), Some(known("language", "dflt")?)) } else { (None, None) };
+
+    let session = s.text_session(tab);
+    let glyphs: Vec<String> = session
+        .map(|t| {
+            (0..t.text.len())
+                .filter_map(|i| t.text.item_glyph(i))
+                .filter(|g| font.glyph(g).is_some())
+                .take(MAX_RENDER_GLYPHS)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let rtl = session.is_some_and(|t| t.direction == WritingDirection::Rtl);
+    let color = session
+        .and_then(|t| t.text.current_glyph())
+        .and_then(|name| font.glyph(name))
+        .and_then(|g| Some((g, g.layer(&master.id)?)))
+        .is_some_and(|(g, layer)| crate::color_drawing::mode(&font, g, layer, false).is_some());
+
+    let shown = !glyphs.is_empty();
+    let mut line = Map::new();
+    line.insert("glyphs".into(), json!(glyphs));
+    line.insert("master".into(), json!(master.id));
+    line.insert("features".into(), json!(features));
+    if let Some(script) = script {
+        line.insert("script".into(), json!(script));
+    }
+    if let Some(language) = language {
+        line.insert("language".into(), json!(language));
+    }
+    line.insert("direction".into(), json!(if rtl { "rtl" } else { "ltr" }));
+    line.insert("color".into(), json!(color));
+    Ok(json!({"tab": tab, "shown": shown, "line": line}))
 }

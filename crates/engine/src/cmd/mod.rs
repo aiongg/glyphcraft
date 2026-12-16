@@ -510,6 +510,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     compare::specs,
     preview::specs,
     preview_compare::specs,
+    preview_line::specs,
     hint_ps::specs,
     hint_tt_defs::specs,
     hint_tt::specs,
