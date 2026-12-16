@@ -466,12 +466,16 @@ fn glyph_param(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Op
 }
 
 /// Largest glyph list file read, in bytes.
-#[cfg(not(target_arch = "wasm32"))]
 const MAX_GLYPH_FILE: u64 = 16 << 20;
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_glyph_file(path: &std::path::Path) -> Result<String> {
     use std::io::Read as _;
+    if let Some(bytes) = glyphcraft_format::output::held(path) {
+        if bytes.len() as u64 > MAX_GLYPH_FILE {
+            return Err(EngineError::Io(format!("the glyph list {} is larger than {MAX_GLYPH_FILE} bytes", path.display())));
+        }
+        return String::from_utf8(bytes).map_err(|_| EngineError::Io(format!("cannot read the glyph list {}: it is not UTF-8 text", path.display())));
+    }
     let mut text = String::new();
     std::fs::File::open(path)
         .and_then(|f| f.take(MAX_GLYPH_FILE + 1).read_to_string(&mut text))
@@ -480,11 +484,6 @@ fn read_glyph_file(path: &std::path::Path) -> Result<String> {
         return Err(EngineError::Io(format!("the glyph list {} is larger than {MAX_GLYPH_FILE} bytes", path.display())));
     }
     Ok(text)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_glyph_file(_: &std::path::Path) -> Result<String> {
-    Err(EngineError::Unsupported("reading a glyph list file in the browser".into()))
 }
 
 // ── Running the checks ──────────────────────────────────────────────────────────────────────────
@@ -805,10 +804,8 @@ struct Target {
     document: Option<Value>,
     notes: Vec<String>,
     /// Bytes of the compiled font files read so far, as read and unwrapped.
-    #[cfg(not(target_arch = "wasm32"))]
     bytes_read: u64,
     /// Glyphs decoded from compiled fonts so far.
-    #[cfg(not(target_arch = "wasm32"))]
     glyphs_decoded: usize,
 }
 
@@ -850,7 +847,6 @@ fn target_paths(p: &Params) -> Result<Option<Vec<String>>> {
 
 /// Reads the files of a path target. A folder that is not a source package contributes the
 /// compiled fonts directly inside it.
-#[cfg(not(target_arch = "wasm32"))]
 fn load_paths(paths: &[String]) -> Result<Target> {
     use std::path::Path;
     let mut t = Target::default();
@@ -925,33 +921,24 @@ pub(super) fn is_compiled_font(path: &std::path::Path) -> bool {
     starts_as_font(path)
 }
 
-#[cfg(target_arch = "wasm32")]
-fn starts_as_font(_: &std::path::Path) -> bool {
-    false
-}
-
 /// Whether the file at `path` starts with the signature of a compiled font; only its first
 /// bytes are read.
-#[cfg(not(target_arch = "wasm32"))]
 fn starts_as_font(path: &std::path::Path) -> bool {
     use std::io::Read as _;
+    if let Some(bytes) = glyphcraft_format::output::held(path) {
+        return bytes.get(..4).is_some_and(|head| glyphcraft_container::sniff(head).is_some());
+    }
     let mut head = [0u8; 4];
     std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && glyphcraft_container::sniff(&head).is_some()
 }
 
-#[cfg(target_arch = "wasm32")]
-fn load_paths(_: &[String]) -> Result<Target> {
-    Err(EngineError::Unsupported("auditing files by path in the browser; audit the open document".into()))
-}
-
 /// Adds one file of a path target: each face of a compiled font, or a source.
-#[cfg(not(target_arch = "wasm32"))]
 fn load_one(path: &std::path::Path, t: &mut Target) -> Result<()> {
     let text = path.to_string_lossy().into_owned();
-    if let Ok(meta) = std::fs::metadata(path)
-        && meta.is_file()
-    {
-        charge_bytes(t, meta.len(), &text)?;
+    // A file in the memory store counts as a file of its size.
+    let held = glyphcraft_format::output::held(path).map(|b| b.len() as u64);
+    if let Some(len) = held.or_else(|| std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file).map(|m| m.len())) {
+        charge_bytes(t, len, &text)?;
         let input = super::file_io::read_input(path)?;
         if input.kind.is_font() {
             let size = input.bytes.len() as u64;
@@ -1005,31 +992,24 @@ fn load_one(path: &std::path::Path, t: &mut Target) -> Result<()> {
 }
 
 /// Most decoding warnings kept per font.
-#[cfg(not(target_arch = "wasm32"))]
 const MAX_NOTES_PER_FONT: usize = 5;
 /// Most notes on folder entries skipped because they lie outside the read root.
-#[cfg(not(target_arch = "wasm32"))]
 const MAX_SKIP_NOTES: usize = 64;
 /// Most entries of a folder target looked at.
-#[cfg(not(target_arch = "wasm32"))]
 const MAX_FOLDER_ENTRIES: usize = 4096;
 /// Most bytes the files of one path target hold in memory, compiled fonts counted as read and
 /// again unwrapped from WOFF.
-#[cfg(not(target_arch = "wasm32"))]
 const MAX_RUN_BYTES: u64 = 1 << 30;
 /// Most glyphs decoded from the compiled fonts of one path target.
-#[cfg(not(target_arch = "wasm32"))]
 const MAX_RUN_GLYPHS: usize = 1 << 19;
 
 /// Counts `len` more bytes read for `t`, refused past [`MAX_RUN_BYTES`].
-#[cfg(not(target_arch = "wasm32"))]
 fn charge_bytes(t: &mut Target, len: u64, text: &str) -> Result<()> {
     t.bytes_read = t.bytes_read.saturating_add(len);
     over_limit(t.bytes_read, text)
 }
 
 /// Refuses a run that would hold `total` bytes, past [`MAX_RUN_BYTES`].
-#[cfg(not(target_arch = "wasm32"))]
 fn over_limit(total: u64, text: &str) -> Result<()> {
     if total > MAX_RUN_BYTES {
         return Err(EngineError::Io(format!("{text}: the target's files hold more than {MAX_RUN_BYTES} bytes; audit fewer fonts at a time")));
@@ -1039,7 +1019,6 @@ fn over_limit(total: u64, text: &str) -> Result<()> {
 
 /// The size of the font a WOFF or WOFF2 file says it wraps (`totalSfntSize`, at the same offset
 /// in both headers); `None` for other files.
-#[cfg(not(target_arch = "wasm32"))]
 fn declared_sfnt_size(bytes: &[u8]) -> Option<u64> {
     use glyphcraft_container::Kind;
     if !matches!(glyphcraft_container::sniff(bytes), Some(Kind::Woff | Kind::Woff2)) {
@@ -1050,13 +1029,11 @@ fn declared_sfnt_size(bytes: &[u8]) -> Option<u64> {
 }
 
 /// The glyph count of face `face` of `sfnt` (0 when it cannot be read).
-#[cfg(not(target_arch = "wasm32"))]
 fn face_glyph_count(sfnt: &[u8], face: u32) -> usize {
     use skrifa::raw::TableProvider as _;
     skrifa::FontRef::from_index(sfnt, face).ok().and_then(|f| f.maxp().ok()).map_or(0, |m| usize::from(m.num_glyphs()))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn file_stem(path: &std::path::Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }

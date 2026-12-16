@@ -649,14 +649,8 @@ fn report_font(s: &Session, p: &Params) -> Result<Font> {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn target_font(path: &str) -> Result<Font> {
     Ok(crate::io::open(std::path::Path::new(path), None)?.0)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn target_font(_: &str) -> Result<Font> {
-    Err(EngineError::Unsupported("reading files by path in the browser".into()))
 }
 
 /// The layer a finding names: by layer id, else the master layer of a master id.
@@ -806,15 +800,9 @@ fn glyph_names(s: &Session, p: &Params) -> Result<Vec<String>> {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn target_glyph_names(path: &str) -> Result<Vec<String>> {
     let (font, _) = crate::io::open(std::path::Path::new(path), None)?;
     Ok(font.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn target_glyph_names(_: &str) -> Result<Vec<String>> {
-    Err(EngineError::Unsupported("reading files by path in the browser".into()))
 }
 
 // ── audit.compareFamily ─────────────────────────────────────────────────────────────────────────

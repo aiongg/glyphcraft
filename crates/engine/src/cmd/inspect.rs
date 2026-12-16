@@ -1,21 +1,16 @@
 //! Queries on a font file without opening it as a document: `font.inspect`, `tables.list`.
 //!
-//! Both read the file by path (native builds only) and change nothing. A section of
+//! Both read the file by path (in the browser, from the memory store) and change nothing. A section of
 //! `font.inspect` that cannot be read is reported as `{error}` inside that section instead of
 //! failing the query (`font.inspect` in `spec/inventory/20-cli.toml`).
 
-#[cfg(not(target_arch = "wasm32"))]
 use serde_json::Map;
 use serde_json::{Value, json};
-#[cfg(not(target_arch = "wasm32"))]
 use skrifa::MetadataProvider;
-#[cfg(not(target_arch = "wasm32"))]
 use skrifa::raw::TableProvider;
-#[cfg(not(target_arch = "wasm32"))]
 use skrifa::raw::tables::cmap::CmapSubtable;
 use skrifa::raw::types::Tag;
 use skrifa::raw::{FileRef, FontRef};
-#[cfg(not(target_arch = "wasm32"))]
 use skrifa::string::StringId;
 
 use super::*;
@@ -45,14 +40,8 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_bytes(path: &str) -> Result<Vec<u8>> {
     crate::io::read_file(std::path::Path::new(path))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_bytes(_: &str) -> Result<Vec<u8>> {
-    Err(EngineError::Unsupported("reading a file by path in the browser".into()))
 }
 
 fn hex32(v: u32) -> String {
@@ -184,28 +173,20 @@ fn inspect(_: &mut Session, p: &Value) -> Result<Value> {
         None => SECTIONS.to_vec(),
     };
     let all_names = p.bool_or("allNames", false)?;
-    #[cfg(not(target_arch = "wasm32"))]
+    let held = glyphcraft_format::output::held(std::path::Path::new(path)).is_some();
+    let held_folder = !held && glyphcraft_format::output::held_dir(std::path::Path::new(path));
+    let folder = held_folder || (!held && std::fs::metadata(path).map_err(|e| EngineError::Io(format!("cannot open {path}: {e}")))?.is_dir());
+    let bytes = if folder { Vec::new() } else { read_bytes(path)? };
+    if !folder
+        && let Some(kind) = glyphcraft_decompile::sniff(&bytes)
+        && !matches!(kind, "Type 1" | "bare CFF")
     {
-        let held = glyphcraft_format::output::held(std::path::Path::new(path)).is_some();
-        let folder = !held && std::fs::metadata(path).map_err(|e| EngineError::Io(format!("cannot open {path}: {e}")))?.is_dir();
-        let bytes = if folder { Vec::new() } else { read_bytes(path)? };
-        if !folder
-            && let Some(kind) = glyphcraft_decompile::sniff(&bytes)
-            && !matches!(kind, "Type 1" | "bare CFF")
-        {
-            return inspect_binary(path, kind, &bytes, face, &wanted, all_names);
-        }
-        let (font, _) = crate::io::open(std::path::Path::new(path), face)?;
-        Ok(inspect_source(path, &font, &wanted))
+        return inspect_binary(path, kind, &bytes, face, &wanted, all_names);
     }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = (path, face, wanted, all_names);
-        Err(EngineError::Unsupported("reading a file by path in the browser".into()))
-    }
+    let (font, _) = crate::io::open(std::path::Path::new(path), face)?;
+    Ok(inspect_source(path, &font, &wanted))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 /// Puts `f()` under `key` when the section is wanted; an error becomes `{error}`.
 fn section(out: &mut Map<String, Value>, wanted: &[&str], key: &str, f: impl FnOnce() -> std::result::Result<Value, String>) {
     if wanted.contains(&key) {
@@ -213,7 +194,6 @@ fn section(out: &mut Map<String, Value>, wanted: &[&str], key: &str, f: impl FnO
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn inspect_binary(path: &str, kind: &str, bytes: &[u8], face: Option<u32>, wanted: &[&str], all_names: bool) -> Result<Value> {
     let unwrapped = glyphcraft_decompile::to_sfnt(bytes)?;
     let sfnt = unwrapped.as_ref();
@@ -386,7 +366,6 @@ fn inspect_binary(path: &str, kind: &str, bytes: &[u8], face: Option<u32>, wante
     Ok(Value::Object(out))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn inspect_source(path: &str, font: &glyphcraft_model::Font, wanted: &[&str]) -> Value {
     use glyphcraft_model::{SourceFormat, metric};
     let mut out = Map::new();

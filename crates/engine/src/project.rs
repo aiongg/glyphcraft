@@ -418,7 +418,6 @@ pub fn adopt_axes(data: &mut ProjectData, font: &Font) -> Option<String> {
 /// Reads the linked font at `path` with its linked sources resolved, as File › Open reads it.
 /// A missing, moved or unreadable file is refused with a message that asks for the link again
 /// (`project.exportPreconditions`).
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn read_font(path: &Path) -> Result<(Font, Vec<String>)> {
     let broken = |e: EngineError| EngineError::Io(format!("the linked font {} cannot be read ({e}); choose the font again", path.display()));
     crate::file_access::check_read(path).map_err(|e| EngineError::Io(format!("the linked font {} cannot be read: {e}", path.display())))?;

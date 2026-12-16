@@ -514,14 +514,8 @@ struct ImportJob {
     notes: Option<String>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_bytes(path: &str) -> Result<Vec<u8>> {
     crate::io::read_file(std::path::Path::new(path))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_bytes(_: &str) -> Result<Vec<u8>> {
-    Err(EngineError::Unsupported("reading a file by path in the browser".into()))
 }
 
 /// Why `name` cannot be a new glyph's name, by the model's rule.

@@ -81,18 +81,12 @@ pub fn specs() -> Vec<CommandSpec> {
 // ── Reading text files ──────────────────────────────────────────────────────────────────────────
 
 /// The bytes of an encoding or name-list file, at most [`MAX_FILE_BYTES`].
-#[cfg(not(target_arch = "wasm32"))]
 pub fn read_text_file(path: &str) -> Result<Vec<u8>> {
     let bytes = crate::io::read_file(std::path::Path::new(path))?;
     if bytes.len() > MAX_FILE_BYTES {
         return Err(EngineError::Io(format!("{path} is {} bytes long; at most {MAX_FILE_BYTES} are read", bytes.len())));
     }
     Ok(bytes)
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn read_text_file(_: &str) -> Result<Vec<u8>> {
-    Err(EngineError::Unsupported("reading a file by path in the browser".into()))
 }
 
 /// `bytes` as text: strict UTF-8 without a byte-order mark, within the size limit.
