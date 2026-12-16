@@ -415,6 +415,9 @@ pub(crate) fn build(
     warnings: &mut Vec<String>,
 ) -> Result<cff::Built, CompileError> {
     let settings = source.and_then(|s| hint_settings(s, font, warnings));
+    if let (Some(source), Some(settings)) = (source, settings.as_ref()) {
+        crate::cff::hint_findings(source, settings, warnings);
+    }
     let font_private = crate::cff::private_dict(font, settings.as_ref(), warnings);
     let ps_name = crate::cff::font_name(info, warnings);
     let name = plan.font_name.clone().unwrap_or_else(|| ps_name.clone());

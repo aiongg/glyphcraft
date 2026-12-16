@@ -442,11 +442,14 @@ pub(super) fn master_privates(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<MasterPrivate>, CompileError> {
     // As the static export reads it: the hint settings give the family zones. Their warnings
-    // are the hint context's to report.
+    // are the hint context's to report; the font-hint checks run on the origin's settings.
     let private = |resolved: &Resolved, warnings: &mut Vec<String>| {
         let settings = crate::cff::hint_settings(prepared, resolved, &mut Vec::new());
         crate::cff::private_dict(resolved, settings.as_ref(), warnings)
     };
+    if let Some(settings) = crate::cff::hint_settings(prepared, origin, &mut Vec::new()) {
+        crate::cff::hint_findings(prepared, &settings, warnings);
+    }
     let zero = vec![0.0; sources.first().map_or(0, |s| s.normalized.len())];
     let mut out: Vec<MasterPrivate> = vec![(zero.clone(), private(origin, warnings))];
     for s in sources {

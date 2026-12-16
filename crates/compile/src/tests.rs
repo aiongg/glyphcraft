@@ -1319,6 +1319,57 @@ fn cff_dicts_hold_the_names_numbers_zones_and_stems() {
 }
 
 #[test]
+fn stems_and_zones_beyond_the_cff_limits_are_left_out_with_a_warning() {
+    let with_stems = |count: usize| {
+        let mut f = sample();
+        Arc::make_mut(&mut f.stems).push(glyphcraft_model::StemDef { horizontal: true, ..Default::default() });
+        Arc::make_mut(&mut f.stems).extend((0..count).map(|_| glyphcraft_model::StemDef::default()));
+        let master = &mut Arc::make_mut(&mut f.masters)[0];
+        master.stem_values = std::iter::once(30.0).chain((0..count).map(|i| 200.0 - i as f64)).collect();
+        f
+    };
+    let snap_v = |p: &[Entry]| p.iter().find_map(|e| if let Entry::StemSnapV(s) = e { Some(s.values().len()) } else { None });
+
+    // Thirteen vertical stems: the first twelve are written, the 13th (188) is left out.
+    let out = compile_otf(&with_stems(13));
+    let p = dicts(&out.bytes).private;
+    assert_eq!(snap_v(&p), Some(12), "{p:?}");
+    assert!(p.contains(&Entry::StdVw(fixed(200.0))));
+    let stem_warnings: Vec<&String> = out.warnings.iter().filter(|w| w.contains("vertical stems")).collect();
+    assert_eq!(stem_warnings.len(), 1, "{:?}", out.warnings);
+    assert!(stem_warnings[0].starts_with("13 vertical stems") && stem_warnings[0].contains("first 12"), "{stem_warnings:?}");
+
+    // Sixty stems used to overflow the dict's operand stack and fail the export.
+    let out = compile_otf(&with_stems(60));
+    assert_eq!(snap_v(&dicts(&out.bytes).private), Some(12));
+
+    // Nine BlueValues pairs (the baseline zone, the three metric top zones and five more): the
+    // first seven are written and one warning names the list.
+    let mut f = sample();
+    let master = &mut Arc::make_mut(&mut f.masters)[0];
+    master.zones.extend([100.0, 150.0, 200.0, 250.0, 300.0].map(|pos| glyphcraft_model::AlignmentZone { pos, size: 10.0 }));
+    let out = compile_otf(&f);
+    let blues = dicts(&out.bytes).private.iter().find_map(|e| if let Entry::BlueValues(b) = e { Some(b.values().len()) } else { None });
+    assert_eq!(blues, Some(7));
+    let blue_warnings: Vec<&String> = out.warnings.iter().filter(|w| w.contains("BlueValues")).collect();
+    assert_eq!(blue_warnings.len(), 1, "{:?}", out.warnings);
+    assert!(blue_warnings[0].contains("9 zone pairs"), "{blue_warnings:?}");
+    assert!(!out.warnings.iter().any(|w| w.contains("zones.tooManyTop")), "the writer's warning covers it: {:?}", out.warnings);
+}
+
+#[test]
+fn the_font_hint_checks_run_at_export() {
+    // A zone overlapping the x-height zone (500 to 516).
+    let mut f = sample();
+    Arc::make_mut(&mut f.masters)[0].zones.push(glyphcraft_model::AlignmentZone { pos: 505.0, size: 5.0 });
+    let out = compile_otf(&f);
+    assert!(out.warnings.iter().any(|w| w.contains("zones.overlap") && w.contains("overlap")), "{:?}", out.warnings);
+    // The sample's zones pass, and a TrueType export does not run the PostScript checks.
+    assert!(!compile_otf(&sample()).warnings.iter().any(|w| w.starts_with("PostScript hint settings")));
+    assert!(!compile_sample(&f).warnings.iter().any(|w| w.starts_with("PostScript hint settings")));
+}
+
+#[test]
 fn a_blue_scale_too_large_for_the_tallest_zone_is_reported() {
     let warned = |f: &Font| compile_otf(f).warnings.iter().any(|w| w.contains("BlueScale"));
     // 16-unit zones: 0.037 × 16 stays below 1.

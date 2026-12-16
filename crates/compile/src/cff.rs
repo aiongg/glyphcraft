@@ -27,8 +27,9 @@
 
 use glyphcraft_cff::{self as cff, Number, PathOp, PrivateDict, TopDict, Widths};
 use glyphcraft_geom::{BezPath, PathEl, Point};
-use glyphcraft_hinting::HintSettings;
 use glyphcraft_hinting::settings::{DEFAULT_BLUE_FUZZ, DEFAULT_BLUE_SCALE};
+use glyphcraft_hinting::validate::{Severity, validate_hint_settings};
+use glyphcraft_hinting::{HintSettings, MAX_PS_BLUE_PAIRS, MAX_PS_OTHER_BLUE_PAIRS, MAX_PS_STEMS_WRITTEN};
 use glyphcraft_model::plist::{Num, Value};
 use glyphcraft_model::{AlignmentZone, Font, Resolved, ResolvedGlyph, blue_values, is_ufo_family};
 use unicode_normalization::UnicodeNormalization;
@@ -77,6 +78,9 @@ pub(crate) fn build(
     warnings: &mut Vec<String>,
 ) -> Result<cff::Built, CompileError> {
     let settings = source.and_then(|s| hint_settings(s, font, warnings));
+    if let (Some(source), Some(settings)) = (source, settings.as_ref()) {
+        hint_findings(source, settings, warnings);
+    }
     let private = private_dict(font, settings.as_ref(), warnings);
     // The instance's Autohint parameter, else the export option. Without autohinting the
     // autohinter still finds flex for hand-hinted glyphs, so its zone warnings are dropped.
@@ -389,23 +393,67 @@ pub(crate) fn private_dict(font: &Resolved, settings: Option<&HintSettings>, war
         p.blue_shift = Number::Int(ot_round(param(params, &["blueShift", "postscriptBlueShift"], float).unwrap_or(7.0)) as i64);
         p.blue_scale = param(params, &["blueScale", "postscriptBlueScale"], number).unwrap_or(Number::Real(DEFAULT_BLUE_SCALE));
         p.force_bold = Number::Int(i64::from(param(params, &["postscriptForceBold"], boolean).unwrap_or(false)));
-        p.blue_values = rounded(&blues);
-        p.other_blues = rounded(&other);
-        p.family_blues = rounded(&family);
-        p.family_other_blues = rounded(&family_other);
+        p.blue_values = rounded(&first_pairs("BlueValues", blues, MAX_PS_BLUE_PAIRS, warnings));
+        p.other_blues = rounded(&first_pairs("OtherBlues", other, MAX_PS_OTHER_BLUE_PAIRS, warnings));
+        p.family_blues = rounded(&first_pairs("FamilyBlues", family, MAX_PS_BLUE_PAIRS, warnings));
+        p.family_other_blues = rounded(&first_pairs("FamilyOtherBlues", family_other, MAX_PS_OTHER_BLUE_PAIRS, warnings));
         blue_scale_check(&p, warnings);
     }
     let stems_h = param(params, &["postscriptStemSnapH"], numbers).unwrap_or_else(|| font.stems_h.clone());
     let stems_v = param(params, &["postscriptStemSnapV"], numbers).unwrap_or_else(|| font.stems_v.clone());
     if !stems_h.is_empty() && !stems_v.is_empty() {
         let round = |v: &[f64]| -> Vec<i64> { v.iter().map(|x| ot_round(*x) as i64).collect() };
-        let (h, v) = (round(&stems_h), round(&stems_v));
+        let (h, v) = (round(&first_stems("horizontal", stems_h, warnings)), round(&first_stems("vertical", stems_v, warnings)));
         p.std_hw = h.first().map(|n| Number::Int(*n));
         p.std_vw = v.first().map(|n| Number::Int(*n));
         p.stem_snap_h = sorted(h);
         p.stem_snap_v = sorted(v);
     }
     p
+}
+
+/// The first `max` pairs of the zone list `name`, with a warning when it has more: a longer
+/// list breaks the CFF Private dict limit (the dict's operand stack holds 48 numbers).
+fn first_pairs(name: &str, mut list: Vec<f64>, max: usize, warnings: &mut Vec<String>) -> Vec<f64> {
+    if list.len() > 2 * max {
+        warnings.push(format!(
+            "{name}: {} zone pairs, more than the {max} a CFF Private dict holds; the first {max} are written",
+            list.len().div_ceil(2)
+        ));
+        list.truncate(2 * max);
+    }
+    list
+}
+
+/// The first twelve stems of `stems` (the StemSnap limit) in list order, with a warning when
+/// there are more; StdHW or StdVW takes the first of them.
+fn first_stems(direction: &str, mut stems: Vec<f64>, warnings: &mut Vec<String>) -> Vec<f64> {
+    if stems.len() > MAX_PS_STEMS_WRITTEN {
+        warnings.push(format!(
+            "{} {direction} stems, more than the {MAX_PS_STEMS_WRITTEN} a CFF StemSnap list holds; the first {MAX_PS_STEMS_WRITTEN} are written",
+            stems.len()
+        ));
+        stems.truncate(MAX_PS_STEMS_WRITTEN);
+    }
+    stems
+}
+
+/// The font-hint checks' findings for the settings an export writes, as warnings (row
+/// `hint.ps.validateFontHints`). The TrueType rules, and the rules the Private dict writer
+/// reports itself (too many zones or stems, BlueScale against the tallest zone), are left out.
+pub(crate) fn hint_findings(source: &Font, settings: &HintSettings, warnings: &mut Vec<String>) {
+    const REPORTED_BY_WRITER: [&str; 4] = ["stems.tooMany", "zones.tooManyTop", "zones.tooManyBottom", "zones.blueScale"];
+    let postscript = |rule: &str| ["zones.", "stems.", "blueScale."].iter().any(|p| rule.starts_with(p));
+    for f in validate_hint_settings(source, settings) {
+        if !postscript(f.rule) || REPORTED_BY_WRITER.contains(&f.rule) {
+            continue;
+        }
+        let kind = match f.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        };
+        warnings.push(format!("PostScript hint settings ({kind}, {}): {}", f.rule, f.message));
+    }
 }
 
 /// The Private dict entries a CFF export of `target` writes, by operator name (`BlueValues`,

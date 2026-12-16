@@ -59,7 +59,8 @@ pub mod validate;
 
 pub use error::{
     HintingError, MAX_CONTROL_LINES, MAX_CONTROL_TEXT, MAX_CVT_ENTRIES, MAX_DELTA_COLUMNS, MAX_DELTA_PPM, MAX_INSTRUCTOR_PPM, MAX_LAYER_HINTS,
-    MAX_PS_STEMS_WRITTEN, MAX_SOURCE_STEMS, MAX_SOURCE_ZONES, MAX_TT_STEMS, MAX_TT_ZONES, MIN_INSTRUCTOR_PPM,
+    MAX_PS_BLUE_PAIRS, MAX_PS_OTHER_BLUE_PAIRS, MAX_PS_STEMS_WRITTEN, MAX_SOURCE_STEMS, MAX_SOURCE_ZONES, MAX_TT_STEMS, MAX_TT_ZONES,
+    MIN_INSTRUCTOR_PPM,
 };
 pub use glyphcraft_ttasm as ttasm;
 pub use noderef::{Edge, NodeOrder, NodeRef, TtPoint};
@@ -76,7 +77,7 @@ pub use tt_auto::{
 pub use tt_font::{CvtLayout, FontPrograms, control_values, font_programs};
 pub use tt_glyph::{GlyphContext, GlyphOutline, GlyphProgram, OutlinePoint, glyph_program};
 pub use tt_styles::{GlyphStyle, Styles};
-pub use validate::{HintFinding, Severity, grid_step, needs_grid_widening, validate_font_hints, widen_zone};
+pub use validate::{HintFinding, Severity, grid_step, needs_grid_widening, validate_font_hints, validate_hint_settings, widen_zone};
 
 #[cfg(test)]
 mod tests {

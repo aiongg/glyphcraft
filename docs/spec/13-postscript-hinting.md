@@ -60,7 +60,8 @@ Rows: `hinting.ps.alignmentZones`, `.effect`, `.limits`, `.gridCompensation`,
   the zone, size grown by 2). Baseline zone: position stays 0, size grows by 1.
 - Export mapping (glyphsLib's `blue_values.py`, used since M2): zones sorted by position; a zone at
   0 or with a positive size → `BlueValues`, the others → `OtherBlues`; each as (lower, upper) pairs
-  in ascending order.
+  in ascending order. At most seven pairs go to `BlueValues` and five to `OtherBlues`; the export
+  writes the first ones and warns about the rest (open question 8).
 
 ## 4. Optional Private dict parameters
 
@@ -294,7 +295,9 @@ recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the
    **Answer (oracle, guess):** glyphsLib's rule, used since M2 and equal to fontmake's builds:
    zones sorted by position, a zone at 0 or with a positive size to BlueValues, the rest to
    OtherBlues; first stems to StdHW and StdVW, sorted lists to StemSnap, only when both directions
-   have stems. Beyond the CFF limits the export keeps the first entries and warns (guess).
+   have stems. Beyond the CFF limits the export keeps the first entries and warns (guess): twelve
+   stems per StemSnap list, seven pairs in BlueValues and FamilyBlues, five in OtherBlues and
+   FamilyOtherBlues. The export also lists the font-hint checks' findings among its warnings.
 9. When several non-main masters carry hints and the main master has none, which one is used?
    **Answer (guess):** the first of them in master order.
 10. For variable CFF2 exports, how the reference derives hints (main-master manual hints with
