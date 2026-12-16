@@ -456,6 +456,23 @@ guesses = [
 ]
 
 [[command]]
+id = "glyph.shapeOrderView"
+label = "Get Shape Order View"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name} → {glyph, layers: [{layer, master, title, shapes: [{index, kind, contours}], total, bounds}], moreLayers}"
+area = "interpolation"
+milestone = "M9"
+summary = "Query behind the Shape Order window: the shapes of every layer of a glyph that takes part in interpolation, in stacking order, with their kind and flattened outlines for thumbnails, open paths included."
+ref = "Interpolation › Outline Compatibility › Reordering Shapes"
+status = "inferred"
+notes = "Layers are each master's layer, then that master's intermediate and alternate layers, titled as layer messages are. Shapes are counted from 1 in this view; glyph.setShapeOrder and glyph.swapShapes count from 0. Outlines are polylines in font units (6 steps per quadratic, 8 per cubic segment); an open path gives an open contour; at most 64 layers, 256 shapes per layer and 262144 outline points in all are listed, with `total` and `moreLayers` counting the rest."
+guesses = [
+  "The view counts shapes from 1 and the commands from 0; the reference app's numbering is not known.",
+]
+
+[[command]]
 id = "glyph.swapShapes"
 label = "Swap Shapes"
 menu = []
