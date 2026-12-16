@@ -651,7 +651,14 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             let hints = cff2::HintContext::new(prepared, &ids, &options.hinting, font_dicts.as_ref(), warnings)?;
             let cff2_font =
                 cff2::cff2_font(axis_count, &cubic, &masters, origin_resolved.units_per_em, hints.as_ref(), font_dicts.as_ref(), warnings)?;
-            extra.cff2 = Some(cff2::write(&cff2_font, warnings)?);
+            let built = cff2::write(&cff2_font, warnings)?;
+            if options.cff.warn_unhinted {
+                let unhinted = |g: &glyphcraft_cff::cff2::Cff2Glyph| {
+                    !g.path.is_empty() && (g.hints.as_ref().is_none_or(glyphcraft_cff::cff2::Cff2Hints::is_empty) || built.unhinted.contains(&g.name))
+                };
+                warnings.extend(crate::cff_hints::unhinted_warning(cff2_font.glyphs.iter().map(|g| (g.name.as_str(), unhinted(g)))));
+            }
+            extra.cff2 = Some(built);
         } else {
             let gvar = gvar::build_gvar(axis_count, &per_glyph, &gvar_options)?;
             extra.cvar = Some(cvar::CvarMasters { axis_count, origin: origin_resolved.master.clone(), masters: cvar_masters.clone() });

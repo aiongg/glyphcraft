@@ -1,13 +1,13 @@
 //! The outline, CFF, glyph-set and output options of font.compile (M2.13): the glyph subset, a
-//! replaced .notdef, tables left out, post format 3, raw table files, the version bump and the
-//! refused options.
+//! replaced .notdef, tables left out, post format 3, raw table files, the version bump, the
+//! report of unhinted CFF glyphs and the refused options.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Glyph, Layer};
+use glyphcraft_engine::model::{Glyph, Layer, Path, Shape};
 use serde_json::{Value, json};
 use skrifa::raw::TableProvider;
 use skrifa::raw::types::Tag;
@@ -216,4 +216,41 @@ fn filters_run_inside_a_compile() {
     assert_eq!(x_max(&moved), x_max(&plain) + 2000);
     assert!(s.execute("font.compile", &json!({ "outlines": { "filters": [3] } })).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Every warning of a compile result: the run's and each font's.
+fn all_warnings(r: &Value) -> Vec<String> {
+    let mut out: Vec<String> = r["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    for font in r["fonts"].as_array().into_iter().flatten() {
+        out.extend(font["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string));
+    }
+    out
+}
+
+/// `cff.warnUnhinted` names the glyph drawn without stem hints and leaves out the hinted one,
+/// the empty ones and `.notdef`; without it no such warning is given.
+#[test]
+fn warn_unhinted_lists_the_cff_glyphs_without_stem_hints() {
+    let mut s = Session::with_document();
+    s.edit("fixture", |f| {
+        f.glyph_mut("I")?.layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 180.0, 700.0))];
+        f.glyph_mut("H")?.layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 500.0, 700.0))];
+        Ok(())
+    })
+    .unwrap();
+    // A vertical stem from the bar's bottom left node (100, 0) to its bottom right one (180, 0).
+    run(&mut s, "hint.ps.addVerticalHint", json!({ "glyph": "I", "nodes": [[[0, 0], [0, 1]]] }));
+    let unhinted = |r: &Value| all_warnings(r).into_iter().filter(|w| w.contains("no stem hints")).collect::<Vec<_>>();
+
+    let r = run(&mut s, "font.compile", json!({ "formats": ["otf"], "timestamp": 0, "cff": { "warnUnhinted": true } }));
+    let found = unhinted(&r);
+    assert_eq!(found.len(), 1, "one warning per font: {r}");
+    assert!(found[0].contains("`H`"), "{}", found[0]);
+    assert!(!found[0].contains("`I`") && !found[0].contains(".notdef") && !found[0].contains("`A`"), "{}", found[0]);
+
+    let r = run(&mut s, "font.compile", json!({ "formats": ["otf"], "timestamp": 0 }));
+    assert!(unhinted(&r).is_empty(), "off by default: {r}");
+    let r = run(&mut s, "font.compile", json!({ "formats": ["otf"], "timestamp": 0, "cff": { "warnUnhinted": false } }));
+    assert!(unhinted(&r).is_empty(), "{r}");
+    assert!(s.execute("font.compile", &json!({ "formats": ["otf"], "cff": { "warnUnhinted": "yes" } })).is_err());
 }
