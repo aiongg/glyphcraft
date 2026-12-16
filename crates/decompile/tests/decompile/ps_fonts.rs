@@ -227,6 +227,30 @@ fn pfb() -> Vec<u8> {
     pfb_from(type1_parts())
 }
 
+/// The font as `detype1` writes it: the `eexec` line commented out, the Private dictionary and the
+/// charstring mnemonics in plain text, `##` where the encrypted form has each length. `bad` names a
+/// glyph whose program gets a word that is no operator.
+fn detype1(bad: Option<&str>) -> Vec<u8> {
+    let s = spec(T1_SPEC);
+    let mut out = CLEAR.replace("currentfile eexec", "%currentfile eexec");
+    out.push_str(&PRIVATE_HEAD.replace("dup /Private", "dup\n/Private"));
+    out.push_str(&format!("/Subrs {} array\n", s.subrs.len()));
+    for (i, toks) in s.subrs.iter().enumerate() {
+        out.push_str(&format!("dup {i} ## RD {{ {} }} NP\n", toks.join(" ").replace("callothersubr", "callother")));
+    }
+    out.push_str(&format!("ND\n2 index /CharStrings {} dict dup begin\n", s.glyphs.len()));
+    for (name, toks) in &s.glyphs {
+        let mut text = toks.join(" ");
+        if bad == Some(name) {
+            text.push_str(" frobnicate");
+        }
+        out.push_str(&format!("/{name} ## RD {{ {text} }} ND\n"));
+    }
+    out.push_str("end\nend\nreadonly put\nnoaccess put\ndup /FontName get exch definefont pop\nmark currentfile closefile\n");
+    out.push_str(&format!("{}cleartomark\n", format!("{}\n", "0".repeat(64)).repeat(8)));
+    out.into_bytes()
+}
+
 fn pfb_from((clear, enc, trailer): (Vec<u8>, Vec<u8>, Vec<u8>)) -> Vec<u8> {
     let seg = |t: u8, d: &[u8]| [vec![0x80, t], (d.len() as u32).to_le_bytes().to_vec(), d.to_vec()].concat();
     [seg(1, &clear), seg(2, &enc), seg(1, &trailer), vec![0x80, 3]].concat()
@@ -397,6 +421,33 @@ fn type1_pfa_and_pfb_read_as_tx_dumps_them() {
         assert_eq!(ps.dump_dicts(), expected("ps_type1.dicts.txt"), "{form}: dictionaries");
         assert_eq!(ps.dump_glyphs(), expected("ps_type1.glyphs.txt"), "{form}: glyphs");
     }
+}
+
+#[test]
+fn decrypted_detype1_text_reads_as_its_pfa_form() {
+    let mut warnings = Vec::new();
+    let ps = read_type1(&detype1(None), &mut warnings).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(ps.dump_dicts(), expected("ps_type1.dicts.txt"));
+    assert_eq!(ps.dump_glyphs(), expected("ps_type1.glyphs.txt"));
+
+    let text = decompile(&detype1(None), None).unwrap().font;
+    let binary = decompile(&pfa(), None).unwrap().font;
+    assert_eq!(text.glyphs.len(), binary.glyphs.len());
+    for g in binary.glyphs.as_arcs() {
+        let t = text.glyph(&g.name).unwrap();
+        assert_eq!(t.layers.first().map(|l| (&l.shapes, l.width)), g.layers.first().map(|l| (&l.shapes, l.width)), "{}", g.name);
+    }
+}
+
+#[test]
+fn a_detype1_glyph_with_an_unknown_word_is_reported_and_the_rest_reads() {
+    let mut warnings = Vec::new();
+    let ps = read_type1(&detype1(Some("A")), &mut warnings).unwrap();
+    assert_eq!(ps.glyphs.len(), 8);
+    assert!(warnings.iter().any(|w| w.contains("A (")), "{warnings:?}");
+    assert!(ps.glyphs.iter().find(|g| g.name == "A").is_some_and(|g| g.ops.is_empty()));
+    assert!(ps.glyphs.iter().find(|g| g.name == "E").is_some_and(|g| !g.ops.is_empty()));
 }
 
 #[test]
