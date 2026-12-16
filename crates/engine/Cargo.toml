@@ -34,6 +34,7 @@ glyphcraft-decompile.workspace = true
 glyphcraft-container.workspace = true
 glyphcraft-glyphquery.workspace = true
 glyphcraft-components.workspace = true
+glyphcraft-tools.workspace = true
 glyphcraft-fontinfo.workspace = true
 glyphcraft-interp.workspace = true
 glyphcraft-hinting.workspace = true

@@ -2440,6 +2440,24 @@ guesses = [
 ]
 
 [[command]]
+id = "layer.display"
+label = "Describe Layer Display"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates]} → {glyph, layer, master, side, width, descender, ascender, lines, zones, outline, fill, source, components: [{shape, base, state, placeholder, outline, box}], extraNodes, atLocation}"
+area = "components"
+milestone = "M6"
+summary = "Query returning what the canvas draws of one layer side: the composite outline with strokes, masks, open corners, corners and caps applied, each component's outline and state (aligned, horizontal only, manual, or a placeholder for an empty base, a missing base or a cycle), the Extra Node crossings, the metric lines and zones the glyph's scope leaves, and the vertical span. Outlines are SVG path data. Our own command: the canvas model calls the same function."
+ref = "Reusing Shapes › Components › Component states"
+status = "inferred"
+own = true
+notes = "H.comp.2: `crates/engine/src/cmd/layer_display.rs`; the canvas model (`crates/ui/src/app/models/canvas.rs`) calls `display`. Behaviour of the states: row `components.autoAlignColors`; `docs/spec/09` § 3.7, 5.1; `docs/spec/03a` § 17, 18; `docs/spec/03b` View options. `location` adds `atLocation`, the glyph interpolated there (row `view.showOutlineAtLocation`)."
+guesses = [
+  "A component whose outline cannot be built for a reason other than a missing base or an empty one reads as a circular placeholder.",
+]
+
+[[command]]
 id = "corner.describe"
 label = "Describe Corner, Cap and Segment Components"
 menu = []

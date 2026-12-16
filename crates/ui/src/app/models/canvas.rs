@@ -4,25 +4,15 @@
 //! crossings of Extra Nodes take boolean operations and font lookups, so the projection does them; the paint layers
 //! only map the result through the camera.
 
-use std::collections::HashSet;
-
 use craft::ui::contract::{PlainData, Tracked};
-use glyphcraft_engine::cmd::stroke::{OpenCorners, format_version, layer_outline, mask_mode, shapes_outline, stroke_style};
-use glyphcraft_engine::components::align::{AlignMode, component_alignment};
+pub use glyphcraft_engine::cmd::layer_display::{Placeholder, State, extra_nodes, out_of_scope, state, vertical_span};
+use glyphcraft_engine::cmd::layer_display::{display, resolved};
 use glyphcraft_engine::model::glyphdata::GlyphData;
-use glyphcraft_engine::model::shown_metrics::{ShownMetric, shown_metrics};
-use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, Master, MetricDef, Shape, metric};
+use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, Master};
 use glyphcraft_geom::BezPath;
 
 use super::ProjectCx;
 use crate::shell::masters;
-
-/// Most glyphs the circular-reference check visits for one component.
-const MAX_REFERENCE_VISITS: usize = 4096;
-/// Most components resolved one by one; past this the layer's outline alone shows them.
-const MAX_COMPONENTS: usize = 2000;
-/// Most outline elements kept for one background or other layer.
-const MAX_ELEMENTS: usize = 200_000;
 
 /// What the canvas draws; `glyph` is `None` without an open font or glyph.
 #[derive(PlainData, Clone, Debug, Default, PartialEq)]
@@ -84,33 +74,13 @@ pub struct ComponentMark {
     /// Its index among the edited side's shapes.
     pub shape: usize,
     pub base: String,
+    #[plain_data(assume = "a plain engine enum")]
     pub state: State,
     /// Its outline in the edited glyph's units; empty for a placeholder.
     #[plain_data(assume = "a kurbo path: owned points")]
     pub outline: BezPath,
     /// A placeholder's box corners in the edited glyph's units: bottom left, bottom right, top right, top left.
     pub placeholder: Option<[[f64; 2]; 4]>,
-}
-
-/// Why a component cannot be drawn from its base glyph.
-#[derive(PlainData, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Placeholder {
-    /// The base glyph's layer has no outline.
-    Empty,
-    /// No glyph has the base glyph's name.
-    Missing,
-    /// The base glyph contains, directly or through nesting, the glyph the component is in.
-    Circular,
-}
-
-/// How a component is shown (`components.autoAlignColors`).
-#[derive(PlainData, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum State {
-    Aligned,
-    /// Aligned horizontally only.
-    Shiftable,
-    Manual,
-    Placeholder(Placeholder),
 }
 
 pub fn project(model: &mut Tracked<CanvasModel>, files: &mut crate::canvas::color::ColorFiles, cx: &mut ProjectCx<'_>) {
@@ -150,28 +120,11 @@ fn location_outline(cx: &mut ProjectCx<'_>) -> Option<BezPath> {
 
 /// The canvas's picture of `glyph`'s layer `full`, editing its `side`, with the metric lines and zones of `master`.
 pub fn edited_glyph(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: &Layer, master: &Master, side: LayerSide) -> Option<EditedGlyph> {
-    let layer = glyphcraft_tools::side_view(full, side).into_owned();
-    let (descender, ascender) = vertical_span(font, master);
-    let hidden = data.map(|d| out_of_scope(font, d, glyph, &master.id)).unwrap_or_default();
-    let (lines, zones) = metric_lines(font, data, master, glyph, &hidden);
-    let plain = shapes_outline(font, &layer.shapes, &layer.master).map(concat).unwrap_or_else(|_| resolved(font, &layer.shapes, &layer.master));
-    let (outline, source) = if side == LayerSide::Background {
-        (plain, None)
-    } else {
-        match layer_outline(font, &layer) {
-            Ok(parts) if styled(&layer, format_version(font)) => (concat(parts), Some(plain)),
-            Ok(parts) => (concat(parts), None),
-            Err(_) => (plain, None),
-        }
-    };
-    let fill = OpenCorners::of(font).filled(&layer.master, &glyph.name, &outline);
-    let components = layer
-        .shapes
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| matches!(s, Shape::Component(_)))
-        .take(MAX_COMPONENTS)
-        .filter_map(|(i, _)| component_mark(font, &glyph.name, &layer, i))
+    let (layer, d) = display(font, data, glyph, full, master, side);
+    let components = d
+        .components
+        .into_iter()
+        .map(|c| ComponentMark { shape: c.shape, base: c.base, state: c.state, outline: c.outline, placeholder: c.placeholder })
         .collect();
     let background = layer.info.background.as_ref().map(|bg| {
         let shown = Layer { shapes: bg.shapes.clone(), ..Layer::new(layer.master.clone(), layer.width) };
@@ -182,168 +135,19 @@ pub fn edited_glyph(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: 
         name: glyph.name.clone(),
         master: master.id.clone(),
         width: layer.width,
-        descender,
-        ascender,
-        lines,
-        zones,
-        extra_nodes: extra_nodes(&layer),
+        descender: d.descender,
+        ascender: d.ascender,
+        lines: d.lines,
+        zones: d.zones,
+        extra_nodes: d.extra_nodes,
         attachments: super::components::attachment_bands(font, &layer),
         status: glyphcraft_engine::cmd::status::effective_status(font, &glyph.name).map(|def| def.color),
         layer,
-        outline,
-        fill,
-        source,
+        outline: d.outline,
+        fill: d.fill,
+        source: d.source,
         components,
         background,
         other_layers,
     })
-}
-
-fn concat(parts: Vec<BezPath>) -> BezPath {
-    parts.into_iter().fold(BezPath::new(), |mut all, p| {
-        all.extend(p.elements().iter().copied());
-        all
-    })
-}
-
-/// The outline of `shapes` on `master`, components resolved. Shapes that cannot be resolved (a missing component
-/// glyph, a cycle, bad coordinates) are left out.
-fn resolved(font: &Font, shapes: &[Shape], master: &str) -> BezPath {
-    let mut out = BezPath::new();
-    for shape in shapes {
-        let part = match shape {
-            Shape::Path(p) => p.to_bez().ok(),
-            Shape::Component(c) => font.component_outline(c, master).ok(),
-            _ => None,
-        };
-        let Some(part) = part else { continue };
-        if out.elements().len().saturating_add(part.elements().len()) > MAX_ELEMENTS {
-            break;
-        }
-        out.extend(part);
-    }
-    out
-}
-
-/// Whether `layer` has a stroked path or a mask shape.
-fn styled(layer: &Layer, version: u32) -> bool {
-    layer.shapes.iter().any(|shape| match shape {
-        Shape::Path(p) => mask_mode(&p.info.attrs, version).is_some() || !matches!(stroke_style(&p.info.attrs), Ok(None)),
-        Shape::Component(c) => mask_mode(&c.info.attrs, version).is_some(),
-        Shape::Image(_) | Shape::Raw(_) => false,
-    })
-}
-
-/// Descender and ascender of a master, in font units.
-pub fn vertical_span(font: &Font, master: &Master) -> (f64, f64) {
-    let upm = f64::from(font.units_per_em);
-    let ascender = font.metric_pos(master, metric::ASCENDER, upm * 0.8);
-    let descender = font.metric_pos(master, metric::DESCENDER, -upm * 0.2);
-    if ascender > descender { (descender, ascender) } else { (-upm * 0.2, upm * 0.8) }
-}
-
-/// Named metric lines and (bottom, top) zones.
-type MetricLines = (Vec<(String, f64)>, Vec<(f64, f64)>);
-
-/// The horizontal metric lines and alignment zones `master` shows for `glyph`
-/// (`glyphcraft_model::shown_metrics`: per-script parameters applied, the script from `data` when the glyph stores
-/// none), without the metrics at `hidden`. The zones
-/// are read as `Font::alignment_zones` reads them: each shown metric's overshoot, then the master's own.
-fn metric_lines(font: &Font, data: Option<&GlyphData>, master: &Master, glyph: &Glyph, hidden: &[usize]) -> MetricLines {
-    let shown: Vec<ShownMetric> =
-        shown_metrics(font, master, glyph, data).into_iter().filter(|m| m.index.is_none_or(|i| !hidden.contains(&i))).collect();
-    let lines = shown.iter().filter(|m| m.y.is_finite()).map(|m| (m.name.clone().unwrap_or_else(|| m.kind.clone()), m.y)).collect();
-    let zones = shown
-        .iter()
-        .filter(|m| m.over != 0.0)
-        .map(|m| (m.y, m.over))
-        .chain(master.zones.iter().map(|z| (z.pos, z.size)))
-        .filter(|(pos, size)| pos.is_finite() && size.is_finite())
-        .map(|(pos, size)| if size >= 0.0 { (pos, pos + size) } else { (pos + size, pos) })
-        .collect();
-    (lines, zones)
-}
-
-/// The indexes of the font's metrics whose glyph scope (`fontInfo.metrics.scopeHidesLine`) leaves out `glyph`. A
-/// scope that does not read as a predicate shows its metric.
-pub fn out_of_scope(font: &Font, data: &GlyphData, glyph: &Glyph, master: &str) -> Vec<usize> {
-    if font.metrics.iter().all(|d| scope(d).is_none()) {
-        return Vec::new();
-    }
-    let Ok(env) = glyphcraft_glyphquery::Env::new(font, data, Some(master)) else { return Vec::new() };
-    font.metrics
-        .iter()
-        .enumerate()
-        .filter(|(_, d)| {
-            let Some(text) = scope(d) else { return false };
-            let Ok(expr) = glyphcraft_glyphquery::parse_predicate(text) else { return false };
-            !glyphcraft_glyphquery::guide_in_scope(Some(&expr), glyph, &env)
-        })
-        .map(|(i, _)| i)
-        .collect()
-}
-
-fn scope(def: &MetricDef) -> Option<&str> {
-    def.filter.as_deref().map(str::trim).filter(|t| !t.is_empty())
-}
-
-/// The state of the component at shape index `shape` of `glyph`'s `layer`; `None` when that shape is not a
-/// component.
-pub fn state(font: &Font, glyph: &str, layer: &Layer, shape: usize) -> Option<State> {
-    let Some(Shape::Component(c)) = layer.shapes.get(shape) else { return None };
-    if font.glyph(&c.glyph).is_none() {
-        return Some(State::Placeholder(Placeholder::Missing));
-    }
-    if reaches(font, &c.glyph, glyph, &layer.master) {
-        return Some(State::Placeholder(Placeholder::Circular));
-    }
-    match font.component_outline(c, &layer.master) {
-        Ok(outline) if outline.elements().is_empty() => return Some(State::Placeholder(Placeholder::Empty)),
-        Ok(_) => {}
-        // Any other failure (a cycle further down, an outline past the limits) is a bad reference.
-        Err(_) => return Some(State::Placeholder(Placeholder::Circular)),
-    }
-    Some(match component_alignment(font, layer, shape) {
-        Some(AlignMode::Full) => State::Aligned,
-        Some(AlignMode::Horizontal) => State::Shiftable,
-        None => State::Manual,
-    })
-}
-
-/// Whether `from`'s layer of `master`, through its components, contains `target` or loops.
-fn reaches(font: &Font, from: &str, target: &str, master: &str) -> bool {
-    let mut stack = vec![from.to_string()];
-    let mut seen = HashSet::new();
-    while let Some(name) = stack.pop() {
-        if name == target || seen.len() >= MAX_REFERENCE_VISITS {
-            return true;
-        }
-        if !seen.insert(name.clone()) {
-            continue;
-        }
-        let Some(layer) = font.glyph(&name).and_then(|g| g.layer(master)) else { continue };
-        for shape in &layer.shapes {
-            if let Shape::Component(c) = shape {
-                stack.push(c.glyph.clone());
-            }
-        }
-    }
-    false
-}
-
-fn component_mark(font: &Font, glyph: &str, layer: &Layer, shape: usize) -> Option<ComponentMark> {
-    let Some(Shape::Component(component)) = layer.shapes.get(shape) else { return None };
-    let state = state(font, glyph, layer, shape)?;
-    let base = component.glyph.clone();
-    if let State::Placeholder(_) = state {
-        let placeholder = Some(glyphcraft_tools::placeholder_box(font, component, &layer.master).map(|p| [p.x, p.y]));
-        return Some(ComponentMark { shape, base, state, outline: BezPath::new(), placeholder });
-    }
-    let outline = font.component_outline(component, &layer.master).ok()?;
-    Some(ComponentMark { shape, base, state, outline, placeholder: None })
-}
-
-/// Where the paths of `layer` cross one another or themselves, away from their nodes: Extra Nodes.
-pub fn extra_nodes(layer: &Layer) -> Vec<[f64; 2]> {
-    glyphcraft_tools::extra_nodes::crossing_points(layer).into_iter().map(|p| [p.x, p.y]).collect()
 }

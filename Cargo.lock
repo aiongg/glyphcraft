@@ -3138,6 +3138,7 @@ dependencies = [
  "glyphcraft-tables",
  "glyphcraft-testkit",
  "glyphcraft-textlayout",
+ "glyphcraft-tools",
  "log",
  "miniz_oxide 0.8.9",
  "regex",
