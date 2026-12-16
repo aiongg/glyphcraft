@@ -27,14 +27,15 @@ pub mod sbix;
 pub mod svg;
 pub mod variable;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use glyphcraft_color::Paint;
+use glyphcraft_color::export::SvgSource;
 use glyphcraft_color::export::{
     ColrVersion, ExportPlan, Problem, ProblemKind, Switches, has_color_layers, plan_between_masters, plan_master, read_switches,
 };
 use glyphcraft_color::paint::{ShapeRef, numbered_shape_refs, outline_fill};
 use glyphcraft_color::{AssetStore, MemoryAssets};
+use glyphcraft_color::{ColorRef, Paint};
 use glyphcraft_model::{Font, Glyph, Layer, Resolved, ResolvedComponent, ResolvedGlyph, Shape, Target};
 use write_fonts::types::Tag;
 
@@ -210,6 +211,79 @@ fn outline_missing(paint: &mut Paint, names: &HashSet<&str>, missing: &mut Vec<S
             *paint = Paint::Glyph { shape, paint: Box::new(outline_fill()) };
         }
         Paint::ColrGlyph { .. } | Paint::Solid(_) | Paint::Linear { .. } | Paint::Radial { .. } | Paint::Sweep { .. } => {}
+    }
+}
+
+/// Takes out of `plan` the layers painted in one of the palette entries `entries`
+/// (`Remove Glyphs` `colorIndex=N`): a vector layer whose paint is a solid fill of the entry.
+/// A colour glyph left with no layer is a plain glyph, and a glyph that painted it by reference
+/// loses that layer too. Gradients that use the entry stay. A variable font's other sources are
+/// dropped for each glyph that lost a layer, so that glyph no longer varies in colour. `CPAL`
+/// goes when no `COLR` or `SVG` table is left to use it.
+pub fn remove_palette_entries(plan: &mut ExportPlan, entries: &BTreeSet<u16>) {
+    if entries.is_empty() {
+        return;
+    }
+    let mut changed: HashSet<String> = HashSet::new();
+    let mut emptied: HashSet<String> = HashSet::new();
+    if let Some(colr) = plan.colr.as_mut() {
+        // A glyph that paints an emptied glyph by reference loses that layer, which can empty
+        // it in turn; every pass empties at least one more glyph, so the loop ends.
+        loop {
+            let before = emptied.len();
+            colr.glyphs.retain_mut(|g| {
+                let original = g.paint.clone();
+                let keep = prune_paint(&mut g.paint, entries, &emptied, 0);
+                if !keep {
+                    emptied.insert(g.glyph.clone());
+                }
+                if !keep || g.paint != original {
+                    changed.insert(g.glyph.clone());
+                }
+                keep
+            });
+            if emptied.len() == before {
+                break;
+            }
+        }
+        if colr.glyphs.is_empty() {
+            plan.colr = None;
+        }
+    }
+    if let Some(svg) = plan.svg.as_mut() {
+        svg.documents.retain_mut(|d| match &mut d.source {
+            SvgSource::Paint(paint) => prune_paint(paint, entries, &emptied, 0),
+            SvgSource::SvgLayer { .. } | SvgSource::Bitmap { .. } => true,
+        });
+        if svg.documents.is_empty() {
+            plan.svg = None;
+        }
+    }
+    if let Some(variation) = plan.variation.as_mut() {
+        variation.glyphs.retain(|name, _| !changed.contains(name));
+    }
+    if plan.colr.is_none() && plan.svg.is_none() {
+        plan.cpal = None;
+    }
+}
+
+/// Removes from `paint` the layers of `entries`; whether anything is left to draw (a paint that
+/// had no layers to begin with stays).
+fn prune_paint(paint: &mut Paint, entries: &BTreeSet<u16>, emptied: &HashSet<String>, depth: usize) -> bool {
+    if depth > glyphcraft_color::MAX_PAINT_DEPTH {
+        return true;
+    }
+    match paint {
+        Paint::Layers(list) => {
+            let had = list.len();
+            list.retain_mut(|p| prune_paint(p, entries, emptied, depth + 1));
+            had == 0 || !list.is_empty()
+        }
+        Paint::Glyph { paint, .. } => prune_paint(paint, entries, emptied, depth + 1),
+        Paint::ColrGlyph { glyph, .. } => !emptied.contains(glyph.as_str()),
+        Paint::Solid(ColorRef::Palette { index, .. }) => !entries.contains(index),
+        Paint::Solid(ColorRef::Foreground { .. }) => !entries.contains(&u16::MAX),
+        Paint::Solid(ColorRef::Rgba(_)) | Paint::Linear { .. } | Paint::Radial { .. } | Paint::Sweep { .. } => true,
     }
 }
 
@@ -1142,5 +1216,62 @@ mod tests {
         let tags: Vec<Tag> = tables.tables.iter().map(|(t, _)| *t).collect();
         assert_eq!(tags, [Tag::new(b"SVG ")]);
         assert!(!tables.tables[0].1.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod remove_entry_tests {
+    use std::collections::BTreeSet;
+
+    use glyphcraft_color::export::{ColorGlyph, ColrPlan, ExportPlan};
+    use glyphcraft_color::{ColorRef, Paint, ShapeRef};
+    use glyphcraft_geom::Affine;
+
+    use super::remove_palette_entries;
+
+    fn shape() -> ShapeRef {
+        ShapeRef { layer: "m01".into(), shapes: vec![0], stroke: None }
+    }
+
+    fn layer(entry: u16) -> Paint {
+        Paint::Glyph { shape: shape(), paint: Box::new(Paint::Solid(ColorRef::Palette { index: entry, alpha: 1.0 })) }
+    }
+
+    fn plan() -> ExportPlan {
+        let glyph = |name: &str, paint: Paint| ColorGlyph { glyph: name.into(), paint };
+        ExportPlan {
+            colr: Some(ColrPlan {
+                glyphs: vec![
+                    glyph("A", Paint::Layers(vec![layer(0), layer(1)])),
+                    glyph("B", Paint::Layers(vec![layer(1)])),
+                    glyph("C", Paint::Layers(vec![Paint::ColrGlyph { glyph: "B".into(), transform: Affine::IDENTITY, shape: shape() }, layer(0)])),
+                ],
+                ..ColrPlan::default()
+            }),
+            ..ExportPlan::default()
+        }
+    }
+
+    fn names(plan: &ExportPlan) -> Vec<&str> {
+        plan.colr.iter().flat_map(|c| c.glyphs.iter()).map(|g| g.glyph.as_str()).collect()
+    }
+
+    #[test]
+    fn a_removed_entry_takes_its_layers_and_empties_glyphs_become_plain() {
+        let mut p = plan();
+        remove_palette_entries(&mut p, &BTreeSet::from([1]));
+        assert_eq!(names(&p), ["A", "C"], "B had only entry 1");
+        let colr = p.colr.as_ref().unwrap();
+        assert_eq!(colr.glyphs[0].paint, Paint::Layers(vec![layer(0)]));
+        assert_eq!(colr.glyphs[1].paint, Paint::Layers(vec![layer(0)]), "C no longer paints the emptied B");
+    }
+
+    #[test]
+    fn removing_every_entry_leaves_no_colr_and_no_entries_changes_nothing() {
+        let mut p = plan();
+        remove_palette_entries(&mut p, &BTreeSet::new());
+        assert_eq!(p, plan());
+        remove_palette_entries(&mut p, &BTreeSet::from([0, 1]));
+        assert!(p.colr.is_none());
     }
 }

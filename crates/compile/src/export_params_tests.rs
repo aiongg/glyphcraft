@@ -272,7 +272,7 @@ fn hostile_and_unknown_entries_are_reported_and_the_font_is_still_written() {
     let out = compile(&f);
     assert!(!has(&out, "B.alt") && has(&out, "A"));
     assert!(out.warnings.iter().any(|w| w.contains("unknown query keys") && w.contains("weight")), "{:?}", out.warnings);
-    assert!(out.warnings.iter().any(|w| w.contains("colorIndex=2")), "{:?}", out.warnings);
+    assert!(!out.warnings.iter().any(|w| w.contains("colorIndex=2")), "colour lines are applied, not skipped: {:?}", out.warnings);
 }
 
 #[test]
