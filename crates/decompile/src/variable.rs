@@ -848,20 +848,25 @@ fn vary_metrics(sfnt: &FontRef, font: &mut Font, sources: &[Source]) {
 
 /// Each master's kerning: the `kern` pair values with the `GDEF` variation deltas at the
 /// master's location. The groups and the pairs are the default master's; a pair whose value is
-/// 0 at a master is left out there. Tables the pair reader does not give (vertical) are
-/// constant across the axes.
+/// 0 at a master is left out there. Kerning that did not come from GPOS (the legacy `kern`
+/// table) and tables the pair reader does not give (vertical) are constant across the axes.
 fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[String]) {
     if font.kerning.is_empty() || sources.len() < 2 {
         return;
     }
+    let from_gpos = !gpos_kern::read(sfnt, names, MASTER, &mut Vec::new()).kerning.is_empty();
     let kerning = Arc::make_mut(&mut font.kerning);
     for source in sources.iter().skip(1) {
-        // The default read already warned about what is not read; the same text is not repeated.
-        let at = gpos_kern::read_at(sfnt, names, &source.master, &source.coords, &mut Vec::new()).kerning;
-        for (table, varied) in [(&mut kerning.ltr, at.ltr), (&mut kerning.rtl, at.rtl)] {
-            if let Some(found) = varied.0.into_iter().find(|m| m.master == source.master) {
-                table.0.push(found);
+        if from_gpos {
+            // The default read already warned about what is not read; the text is not repeated.
+            let at = gpos_kern::read_at(sfnt, names, &source.master, &source.coords, &mut Vec::new()).kerning;
+            for (table, varied) in [(&mut kerning.ltr, at.ltr), (&mut kerning.rtl, at.rtl)] {
+                if let Some(found) = varied.0.into_iter().find(|m| m.master == source.master) {
+                    table.0.push(found);
+                }
             }
+        } else if let Some(base) = kerning.ltr.0.iter().find(|m| m.master == MASTER).cloned() {
+            kerning.ltr.0.push(MasterKerning { master: source.master.clone(), ..base });
         }
         if let Some(base) = kerning.vertical.0.iter().find(|m| m.master == MASTER).cloned() {
             kerning.vertical.0.push(MasterKerning { master: source.master.clone(), ..base });

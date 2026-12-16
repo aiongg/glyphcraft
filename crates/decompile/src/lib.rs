@@ -32,6 +32,7 @@ pub mod color;
 pub mod fea;
 mod gpos_kern;
 pub mod info;
+mod kern_table;
 pub mod strikes;
 pub mod tt_hints;
 pub mod type1;
@@ -241,6 +242,9 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         font.os2().ok().map_or((metrics.ascent, metrics.descent), |o| (f32::from(o.s_typo_ascender()), f32::from(o.s_typo_descender())));
     let vertical = vertical::Vertical::new(font, f64::from(typo_ascender), f64::from(typo_descender));
     let mut recovered = gpos_kern::read(font, &glyph_names, MASTER, &mut warnings);
+    let gpos_kerning = !recovered.kerning.is_empty();
+    // A font with no GPOS kerning may still kern through the legacy table.
+    let legacy_kern = !gpos_kerning && kern_table::read(font, &glyph_names, MASTER, &mut recovered.kerning, &mut warnings);
 
     let glyf = font.glyf().ok().zip(font.loca(None).ok());
     let outlines = font.outline_glyphs();
@@ -355,6 +359,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         .chain(color::TABLES.iter().copied())
         .chain(strikes::TABLES.iter().copied())
         .chain(vertical::TABLES.iter().copied())
+        .chain(legacy_kern.then_some("kern"))
         .collect();
     let mut left_out: Vec<String> = font
         .table_directory
@@ -363,7 +368,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         .map(|r| r.tag())
         .filter(|t| !read_tables.iter().any(|r| Tag::new_checked(r.as_bytes()).ok() == Some(*t)))
         .map(|t| t.to_string().trim_end().to_string())
-        .map(|t| if t == "GPOS" && !recovered.kerning.is_empty() { "GPOS (all but pair kerning)".to_string() } else { t })
+        .map(|t| if t == "GPOS" && gpos_kerning { "GPOS (all but pair kerning)".to_string() } else { t })
         .collect();
     left_out.sort();
     if !left_out.is_empty() {
