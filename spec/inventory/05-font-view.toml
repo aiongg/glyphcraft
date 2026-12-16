@@ -4160,3 +4160,20 @@ guesses = [
   "A glyph with no layer for the asked master gets the badge `missingInMaster`; the reference app's cell for it is not documented. Settle by deleting a master layer of a glyph and looking at its cell.",
   "A call with neither `glyphs` nor `range` answers the first 4,096 glyphs of the glyph order.",
 ]
+
+[[command]]
+id = "fontView.glyphMenu"
+label = "Get Glyph Menu"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs: [name], master?: id} → {glyphs, colors, layerColors, exports, tags: {items, more}, copyNames, status?, hinting}"
+area = "font-view"
+milestone = "M4"
+summary = "Query behind the glyph context menu (fontView.glyphContextMenu): the colour swatches with a check on the colour every glyph has, the same swatches for the layer colour of a master (Alt), the Exports state (all, some, none), the first 512 tags the font uses with their state and a More Tags flag, the Copy Glyph Names formats, the status items when the font defines statuses (a check on the status every glyph is in, a dash on a partial one, and No Status), and the Hinting items with the enabled rule of each. Every item carries the command and parameters that choosing it runs."
+ref = "Font View › Glyph Properties; Copy Glyph Names"
+status = "inferred"
+own = true
+guesses = [
+  "The layer swatches colour the layer of the master named by `master`, the first master by default; the window passes the master it shows.",
+]

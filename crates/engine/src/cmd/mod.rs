@@ -71,6 +71,7 @@ mod font_view;
 pub(crate) mod format_warnings;
 mod glyph;
 mod glyph_info;
+mod glyph_menu;
 mod glyph_properties;
 mod glyph_search;
 mod glyph_set;
@@ -496,6 +497,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     axes::specs,
     shape_order_view::specs,
     availability::specs,
+    glyph_menu::specs,
     special_layers::specs,
     interpolation::specs,
     compat_view::specs,
