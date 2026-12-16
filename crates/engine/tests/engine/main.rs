@@ -112,6 +112,7 @@ mod filters_rounded_font;
 mod font_convert;
 mod font_diff;
 mod font_fields;
+mod font_info_rows;
 mod font_view;
 mod format_warnings;
 mod glyph_data;
