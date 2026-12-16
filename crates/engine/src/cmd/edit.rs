@@ -15,7 +15,7 @@ pub fn specs() -> Vec<CommandSpec> {
 fn undo(s: &mut Session, _: &Value) -> Result<Value> {
     let doc = s.doc_mut()?;
     let step = doc.history.undo.pop().ok_or_else(|| EngineError::Disabled("edit.undo".into(), "nothing to undo".into()))?;
-    let font = crate::assets::rebased(step.font, step.path.as_deref(), doc.path.as_deref());
+    let font = crate::assets::rebased(step.font, step.path.as_deref(), doc.path.as_deref(), glyphcraft_model::is_ufo_family(doc.file_format()));
     let current = std::mem::replace(&mut doc.font, font);
     doc.history.redo.push(HistoryEntry { label: step.label.clone(), font: current, path: doc.path.clone(), revision: doc.revision });
     doc.bump_revision();
@@ -25,7 +25,7 @@ fn undo(s: &mut Session, _: &Value) -> Result<Value> {
 fn redo(s: &mut Session, _: &Value) -> Result<Value> {
     let doc = s.doc_mut()?;
     let step = doc.history.redo.pop().ok_or_else(|| EngineError::Disabled("edit.redo".into(), "nothing to redo".into()))?;
-    let font = crate::assets::rebased(step.font, step.path.as_deref(), doc.path.as_deref());
+    let font = crate::assets::rebased(step.font, step.path.as_deref(), doc.path.as_deref(), glyphcraft_model::is_ufo_family(doc.file_format()));
     let current = std::mem::replace(&mut doc.font, font);
     doc.history.undo.push(HistoryEntry { label: step.label.clone(), font: current, path: doc.path.clone(), revision: doc.revision });
     doc.bump_revision();

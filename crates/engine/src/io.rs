@@ -255,6 +255,19 @@ pub fn open(path: &Path, face: Option<u32>) -> Result<(Font, Vec<String>)> {
     open_source(path, face, &mut false)
 }
 
+/// The format of the file a font was read from: the native one when `native` (a native file can
+/// hold a font read from another format or a compiled one), else the font's own source format.
+/// Refuses a file whose extension names another format than its content.
+pub(crate) fn file_format_of(path: &Path, font: &Font, native: bool) -> Result<SourceFormat> {
+    let format = if native { SourceFormat::Native } else { font.source.format };
+    if let (Some(named), Some(read)) = (SaveFormat::of_path(path), SaveFormat::of_source(format))
+        && named != read
+    {
+        return Err(EngineError::Io(format!("{} is named as a {} file but holds {}", path.display(), named.name(), read.name())));
+    }
+    Ok(format)
+}
+
 /// [`open`], which sets `native` when the file is a native one, whatever its name and whatever
 /// format its font was first read from ([`Font::source`]).
 pub(crate) fn open_source(path: &Path, face: Option<u32>, native: &mut bool) -> Result<(Font, Vec<String>)> {

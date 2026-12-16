@@ -37,15 +37,17 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
     let input = Path::new(target);
     // Taken before the files are read, so a change made while they are read counts as one made after.
     let mut read = crate::io::stamp(input);
-    let (mut font, mut problems) = crate::io::open(input, None)?;
-    if font.source.format == glyphcraft_model::SourceFormat::Binary {
+    let mut native = false;
+    let (mut font, mut problems) = crate::io::open_source(input, None, &mut native)?;
+    let file_format = crate::io::file_format_of(input, &font, native)?;
+    if file_format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("fixing this kind of compiled font; open it and save it as a source first".into()));
     }
     let output = file_io::output_path(input, &req, SUFFIX, None)?;
     if !req.in_place && file_io::resolved(&output) == file_io::resolved(input) {
         return Err(EngineError::Io(format!("the output {} is the input: pass inPlace to replace it", output.display())));
     }
-    let format = if req.in_place { SaveFormat::of_source(font.source.format) } else { SaveFormat::of_path(&output) }.ok_or_else(|| {
+    let format = if req.in_place { SaveFormat::of_source(file_format) } else { SaveFormat::of_path(&output) }.ok_or_else(|| {
         p.bad(format!(
             "{} is not in a format a source is saved in: give an `output` ending in .glyphcraft, .glyphs, .glyphspackage, .ufo or .ufoz",
             output.display()
@@ -56,7 +58,7 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
     }
     // Only the document says which UFOs it names, so what is fixed is a second reading, made after their stamp.
     if format == SaveFormat::Designspace {
-        read = crate::io::document_stamp(input, &font, font.source.format);
+        read = crate::io::document_stamp(input, &font, file_format);
         (font, problems) = crate::io::open(input, None)?;
     }
 
@@ -79,11 +81,11 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
         if req.no_clobber && !req.in_place && output.exists() {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
         }
-        if req.in_place && crate::io::document_stamp(input, &doc.saved, doc.saved.source.format) != read {
+        if req.in_place && crate::io::document_stamp(input, &doc.saved, file_format) != read {
             return Err(EngineError::Io(format!("{target} changed on disk while it was fixed, so nothing was written")));
         }
         let mut font = doc.font.as_ref().clone();
-        if !req.in_place {
+        if !req.in_place && !format.is_ufo() {
             crate::assets::rebase_image_paths(&mut font, Some(input), &output);
         }
         let created = file_io::create_output_dir(&req)?;
