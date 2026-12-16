@@ -139,7 +139,7 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear);
     let font: &Font = drawn.as_ref().unwrap_or(font);
-    super::refuse_incompatible(font, &designspace)?;
+    let left_out = super::refuse_incompatible(font, &designspace, options)?;
     let mut options = master_options(options);
 
     let aligned = super::featvar::align_alternate_layers(font, &mut notes)?;
@@ -176,7 +176,7 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
     let mut outside = Vec::new();
     let ordered = prepared.glyphs.iter().filter_map(|g| glyph_sources.get(&g.name));
     for (location, master) in intermediates(&designspace, ordered, &mut outside)? {
-        let at = font_at(prepared, &designspace, &location)?;
+        let at = font_at(prepared, &designspace, &location, &left_out)?;
         let source = MasterSource { master, intermediate: Some(layer_name(&location)) };
         let resolved = gather(&at, &at.default_target()?, None, location)?;
         sparse.push((source, at, resolved));

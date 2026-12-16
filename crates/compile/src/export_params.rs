@@ -43,7 +43,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glyphcraft_fontinfo::glyphset::{Entry, FlagKey, GlyphFacts, GlyphList, GlyphPattern, KernSide, MetricsSide, ReencodeList, RenameList};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, param_flag};
+use glyphcraft_model::{Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
 
 use crate::CompileError;
 use crate::info::{float, int};
@@ -203,6 +203,22 @@ pub fn apply(font: Option<&Font>, resolved: &mut Resolved, warnings: &mut Vec<St
         arabic_forms(&mut resolved.glyphs, &data, warnings);
     }
     Ok(edits)
+}
+
+/// The source names of the glyphs a compile of `font` at `target` exports: the export flags after
+/// Export Glyphs, Keep Glyphs and Remove Glyphs, read and applied as the compile applies them
+/// (Keep and Remove only with `options.subset`). For checks that run on the source before the
+/// compile, such as the variable font's compatibility gate. The lists' warnings are left to the
+/// compile, which reports them.
+pub fn exported_source_names(font: &Font, target: &Target, options: &crate::Options) -> Result<HashSet<String>, CompileError> {
+    let mut resolved = font.resolve(target)?;
+    let mut warnings = Vec::new();
+    crate::fill_glyph_data(&mut resolved, options, &mut warnings);
+    crate::info::expand_tokens(Some(font), &mut resolved, &mut warnings);
+    without_subset_lists(&mut resolved, options.subset);
+    let sources: Vec<String> = resolved.glyphs.iter().map(|g| g.name.clone()).collect();
+    apply(Some(font), &mut resolved, &mut warnings)?;
+    Ok(sources.into_iter().zip(&resolved.glyphs).filter(|(_, g)| g.export).map(|(source, _)| source).collect())
 }
 
 fn on(params: &Params, name: &str) -> bool {

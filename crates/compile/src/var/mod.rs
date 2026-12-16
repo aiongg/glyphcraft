@@ -346,8 +346,15 @@ fn mvar_values(origin: &crate::info::GlobalMetrics, sources: &[Source]) -> Resul
 }
 
 /// `font` interpolated at `location` (internal coordinates of `designspace`), as a font with one
-/// master there.
-fn font_at(font: &Font, designspace: &glyphcraft_interp::Designspace, location: &glyphcraft_interp::Location) -> Result<Font, CompileError> {
+/// master there. The glyphs in `left_out` (those Keep or Remove Glyphs leave out of the export)
+/// are interpolated as glyphs that do not export, so incompatible layers give their nearest layer
+/// instead of an error; their export flags are kept.
+fn font_at(
+    font: &Font,
+    designspace: &glyphcraft_interp::Designspace,
+    location: &glyphcraft_interp::Location,
+    left_out: &HashSet<String>,
+) -> Result<Font, CompileError> {
     let origin =
         designspace.origin().and_then(|o| font.masters.get(o.index)).ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
     let mut at = origin.location.clone();
@@ -360,6 +367,7 @@ fn font_at(font: &Font, designspace: &glyphcraft_interp::Designspace, location: 
         }
     }
     let mut probe = font.clone();
+    set_export(&mut probe, left_out, false);
     std::sync::Arc::make_mut(&mut probe.instances).push(glyphcraft_model::Instance {
         name: "intermediate".into(),
         location: at,
@@ -368,7 +376,18 @@ fn font_at(font: &Font, designspace: &glyphcraft_interp::Designspace, location: 
     });
     let index = probe.instances.len() - 1;
     let options = glyphcraft_interp::instance::options_for(&probe, index)?;
-    Ok(glyphcraft_interp::instance::instance_font(&probe, index, &options)?)
+    let mut at = glyphcraft_interp::instance::instance_font(&probe, index, &options)?;
+    set_export(&mut at, left_out, true);
+    Ok(at)
+}
+
+/// Sets the export flag of the glyphs of `font` named in `names`.
+fn set_export(font: &mut Font, names: &HashSet<String>, export: bool) {
+    for name in names {
+        if let Ok(mut g) = font.glyph_mut(name) {
+            g.export = export;
+        }
+    }
 }
 
 /// A glyph's vertical phantom points at one source: the y of its vertical origin and of the
@@ -452,7 +471,7 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
     let axis_count = u16::try_from(designspace.axes().len()).map_err(|_| CompileError::Table { table: "fvar", message: "too many axes".into() })?;
 
-    refuse_incompatible(font, &designspace)?;
+    let left_out = refuse_incompatible(font, &designspace, options)?;
 
     let mut options = options.clone();
     options.remove_overlap = false;
@@ -527,7 +546,7 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             notes.push(format!("intermediate layers at {:?} lie outside the axes of this variable font and were left out", location.0));
             continue;
         }
-        let mut at = font_at(prepared, &designspace, &location)?;
+        let mut at = font_at(prepared, &designspace, &location, &left_out)?;
         samples.place(&mut at, &location);
         let target = at.default_target()?;
         drawn.push(location.clone());
@@ -538,7 +557,7 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
     if !curved.is_empty() {
         let reduced = samples.reduced(prepared);
         for location in curved {
-            let mut at = font_at(&reduced, &designspace, &location)?;
+            let mut at = font_at(&reduced, &designspace, &location, &left_out)?;
             samples.place(&mut at, &location);
             let target = at.default_target()?;
             add(None, location, source_glyphs(&at, &at, &target, flavour, &options)?)?;
@@ -644,11 +663,17 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
 }
 
 /// Preflight (`compatibility.exportBlocked`): every exported glyph is compatible in every master
-/// of `designspace`, or the compile is refused, naming the glyphs.
-fn refuse_incompatible(font: &Font, designspace: &glyphcraft_interp::Designspace) -> Result<(), CompileError> {
-    let mut incompatible: Vec<String> = incompatible(font, designspace)?.into_iter().map(|(glyph, _)| glyph).collect();
+/// of `designspace`, or the compile is refused, naming the glyphs. Gives the glyphs whose export
+/// flag is set that Keep or Remove Glyphs leave out.
+pub(crate) fn refuse_incompatible(
+    font: &Font,
+    designspace: &glyphcraft_interp::Designspace,
+    options: &Options,
+) -> Result<HashSet<String>, CompileError> {
+    let exported = exported_glyphs(font, designspace, options)?;
+    let mut incompatible: Vec<String> = incompatible(font, designspace, &exported)?.into_iter().map(|(glyph, _)| glyph).collect();
     if incompatible.is_empty() {
-        return Ok(());
+        return Ok(font.glyphs.iter().filter(|g| g.export && !exported.contains(&g.name)).map(|g| g.name.clone()).collect());
     }
     let count = incompatible.len();
     incompatible.truncate(MAX_NAMED_GLYPHS);
@@ -656,12 +681,27 @@ fn refuse_incompatible(font: &Font, designspace: &glyphcraft_interp::Designspace
     Err(CompileError::Incompatible(format!("{}{more}", incompatible.join(", "))))
 }
 
-/// The exported glyphs that are not compatible in every master of `designspace`, each with the
-/// differences found first.
-fn incompatible(font: &Font, designspace: &glyphcraft_interp::Designspace) -> Result<Vec<(String, Vec<glyphcraft_interp::Mismatch>)>, CompileError> {
+/// The glyphs a compile at the origin master of `designspace` exports, after Export, Keep and
+/// Remove Glyphs: a glyph those lists leave out cannot block the export, and one Export Glyphs
+/// adds is checked.
+fn exported_glyphs(font: &Font, designspace: &glyphcraft_interp::Designspace, options: &Options) -> Result<HashSet<String>, CompileError> {
+    let target = match designspace.origin() {
+        Some(origin) => Target::Master(origin.id.clone()),
+        None => font.default_target()?,
+    };
+    crate::export_params::exported_source_names(font, &target, options)
+}
+
+/// The glyphs of `exported` that are not compatible in every master of `designspace`, each with
+/// the differences found first.
+fn incompatible(
+    font: &Font,
+    designspace: &glyphcraft_interp::Designspace,
+    exported: &HashSet<String>,
+) -> Result<Vec<(String, Vec<glyphcraft_interp::Mismatch>)>, CompileError> {
     let scope = glyphcraft_interp::MasterPairs { masters: designspace.masters().iter().map(|m| m.id.clone()).collect(), indicators: true };
     let mut out = Vec::new();
-    for g in font.glyphs.iter().filter(|g| g.export) {
+    for g in font.glyphs.iter().filter(|g| exported.contains(&g.name)) {
         let sources = glyphcraft_interp::GlyphSources::of(font, designspace, &g.name)?;
         let checked = glyphcraft_interp::compat::check_glyph(font, &sources, &scope);
         if !checked.ok {
@@ -673,7 +713,8 @@ fn incompatible(font: &Font, designspace: &glyphcraft_interp::Designspace) -> Re
 
 /// The exported glyphs whose layers keep the variable font of `setting` (an index into
 /// `Font::instances`; `None` for the whole designspace) from being made, each with the differences
-/// found first: what [`compile_variable`] refuses the font for.
+/// found first: what [`compile_variable`] refuses the font for with the default options (Keep
+/// and Remove Glyphs applied).
 pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(String, Vec<glyphcraft_interp::Mismatch>)>, CompileError> {
     font.check()?;
     let font = setting_font(font, setting);
@@ -684,7 +725,8 @@ pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(S
     };
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear);
-    incompatible(drawn.as_ref().unwrap_or(font), &designspace)
+    let font = drawn.as_ref().unwrap_or(font);
+    incompatible(font, &designspace, &exported_glyphs(font, &designspace, &Options::default())?)
 }
 
 /// The designspace of the variable font of `setting`, refused when no variable font can be built from it.
