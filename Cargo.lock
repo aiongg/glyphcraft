@@ -3102,6 +3102,7 @@ name = "glyphcraft-engine"
 version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
+ "craft-settings",
  "glyphcraft-audit",
  "glyphcraft-autohint",
  "glyphcraft-color",
@@ -3142,6 +3143,7 @@ dependencies = [
  "serde_json",
  "skrifa 0.48.0",
  "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]

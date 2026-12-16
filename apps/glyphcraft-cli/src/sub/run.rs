@@ -2,8 +2,8 @@
 //! read from a script file.
 
 use super::Subcommand;
-use crate::args;
 use crate::io::{self, Failure, Outcome, execute, open, out, usage};
+use crate::{args, user_settings};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
@@ -13,6 +13,7 @@ pub const SUBCOMMAND: Subcommand =
 const USAGE: &str = "\
   glyphcraft-cli run [--in FILE] [--cmd ID [--params JSON | --params-file FILE]]...
                     [--script FILE]... [--keep-going] [--save [FILE]] [--export FILE]...
+                    [--settings-dir DIR]
       Headless batch: open FILE (a source) or start a new font, run the steps in order and print
       one JSON result line per engine command. --params - reads the parameters from standard
       input; --params-file reads them from a JSON file.
@@ -23,10 +24,14 @@ const USAGE: &str = "\
       run and every failure is reported. Exit status 5 when some steps succeeded and one failed.
       --save writes the document (to FILE, or back to the file it was opened from) and --export
       compiles it to a font, both only when every step succeeded.
+      --settings-dir DIR: the settings folder whose settings, glyph data and groups apply, and
+      where changed settings are written (default: GLYPHCRAFT_SETTINGS_DIR, else the app's
+      folder; an empty DIR keeps them in memory).
 ";
 
 /// The option spellings of `run`, which reads its own arguments.
-const SPELLINGS: &[&str] = &["--help", "--in", "--cmd", "--params", "--params-file", "--script", "--keep-going", "--save", "--export"];
+const SPELLINGS: &[&str] =
+    &["--help", "--in", "--cmd", "--params", "--params-file", "--script", "--keep-going", "--save", "--export", "--settings-dir"];
 
 /// Most steps one script file holds.
 pub const MAX_SCRIPT_STEPS: usize = 10_000;
@@ -52,6 +57,7 @@ fn run(args: &[String]) -> Outcome {
     let mut save: Option<Option<String>> = None;
     let mut exports = Vec::new();
     let mut keep_going = false;
+    let mut settings_dir: Option<String> = None;
     let mut it = args.iter().peekable();
     while let Some(arg) = it.next() {
         let arg = args::spell_long(SPELLINGS, arg)?;
@@ -87,21 +93,38 @@ fn run(args: &[String]) -> Outcome {
             "--keep-going" => keep_going = true,
             "--save" => save = Some(it.next_if(|next| !next.starts_with("--")).cloned()),
             "--export" => exports.push(it.next().ok_or_else(|| usage("--export needs a file"))?.clone()),
+            "--settings-dir" => settings_dir = Some(it.next().ok_or_else(|| usage("--settings-dir needs a folder"))?.clone()),
             other => return Err(usage(format!("unknown run option `{other}`"))),
         }
     }
     let mut session = Session::new();
-    match &input {
-        Some(path) => open(&mut session, path)?,
-        None => execute(&mut session, "file.new", &json!({}))?,
+    // Before the document opens, so the user's glyph data names its glyphs.
+    let mut folder = user_settings::open(&mut session, settings_dir.as_deref());
+    let result = run_steps(&mut session, input.as_deref(), &steps, keep_going, save, exports);
+    user_settings::save(&mut folder, &session);
+    result
+}
+
+/// Opens `input` (else a new font) in `session`, runs the steps, then saves and exports.
+fn run_steps(
+    session: &mut Session,
+    input: Option<&str>,
+    steps: &[Planned],
+    keep_going: bool,
+    save: Option<Option<String>>,
+    exports: Vec<String>,
+) -> Outcome {
+    match input {
+        Some(path) => open(session, path)?,
+        None => execute(session, "file.new", &json!({}))?,
     };
     let total = steps.len();
     let mut done = 0usize;
     let mut failed = 0usize;
     for (n, (origin, step)) in steps.iter().enumerate() {
         let result = match origin {
-            Some(origin) => io::with_input(origin, || run_step(&mut session, step)),
-            None => run_step(&mut session, step),
+            Some(origin) => io::with_input(origin, || run_step(session, step)),
+            None => run_step(session, step),
         };
         let Err(failure) = result else {
             done += 1;
@@ -133,11 +156,11 @@ fn run(args: &[String]) -> Outcome {
         });
     }
     if let Some(path) = save {
-        let result = execute(&mut session, "file.save", &json!({"path": path}))?;
+        let result = execute(session, "file.save", &json!({"path": path}))?;
         out(&json!({"command": "file.save", "result": result}).to_string())?;
     }
     for path in exports {
-        let result = execute(&mut session, "file.exportStatic", &json!({"destination": path}))?;
+        let result = execute(session, "file.exportStatic", &json!({"destination": path}))?;
         out(&json!({"command": "file.exportStatic", "result": result}).to_string())?;
     }
     Ok(())

@@ -12,7 +12,7 @@
 //! ([`external_preview`], run each frame through the UI's frame hook). [`preview_server`] is the
 //! web server behind it and behind the TrueType preview page. The user's settings, the window's layout and custom glyph
 //! data are read from the settings folder when the window opens, and the settings and the layout written back whenever
-//! they change ([`user_files`]; `GLYPHCRAFT_SETTINGS_DIR` replaces the folder); the window's place, the snippets and the
+//! they change ([`user_files`] over `glyphcraft_engine::settings_file`; `GLYPHCRAFT_SETTINGS_DIR` replaces the folder); the window's place, the snippets and the
 //! extension folders (Modules and Macros) are in it too. The engine gets the system clock for Last Changed stamps. The PDF a drawing app puts on
 //! the clipboard is read off the window's thread for a paste on the canvas ([`clipboard`]). The Extension Manager's
 //! HTTPS downloads are [`net`]. File › Print… prints through the system's queue ([`spooler`]).
@@ -32,8 +32,6 @@ mod net;
 mod preview_server;
 #[cfg(not(target_arch = "wasm32"))]
 mod recovery;
-#[cfg(not(target_arch = "wasm32"))]
-mod settings_file;
 #[cfg(not(target_arch = "wasm32"))]
 mod spooler;
 #[cfg(not(target_arch = "wasm32"))]

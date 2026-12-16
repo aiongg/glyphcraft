@@ -36,7 +36,7 @@ apart, and fixes made in one app do not reach the other.
 3. **Adopted with the craft framework: craft-settings** (X.suite3), as `craft::settings` at the
    framework's pin, so it added no pin. It stores `config.toml` in GlyphCraft's own settings folder
    (`Location::Dir`), writes it atomically, keeps the backup and moves a damaged file aside.
-   - Kept in GlyphCraft (`apps/glyphcraft/src/settings_file.rs`): the engine's settings store and
+   - Kept in GlyphCraft (`crates/engine/src/settings_file.rs`): the engine's settings store and
      its checks; a size limit on what is read; putting the backup in a damaged file's place, which
      craft-settings leaves to the app; reporting a `settings.json` that cannot be imported.
    - Saving goes through the store by setting id, so two windows' changes to different settings

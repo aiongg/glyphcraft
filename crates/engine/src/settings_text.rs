@@ -1,0 +1,161 @@
+//! The user's settings as TOML text: the values of `config.toml` ([`to_toml`], [`from_toml`]) and the text
+//! `settings.exportText` writes and `settings.importText` reads ([`export_text`], [`import_text`]).
+//!
+//! A value TOML cannot hold as it is (one with a null in it, an integer past 64 bits signed) is written as
+//! `{ json = "…" }`.
+
+use serde_json::{Map, Value};
+
+use crate::settings::{DefaultValue, Kind, MAX_DEPTH, MAX_FILE_BYTES, SETTINGS, UserSettings, setting};
+
+/// The key of a value written as JSON text.
+pub const JSON_KEY: &str = "json";
+/// The table of `config.toml` and of the exported text that holds the settings.
+pub const TABLE: &str = "settings";
+
+/// `value` in TOML, as JSON text where TOML cannot hold it as it is.
+pub fn to_toml(value: &Value) -> toml::Value {
+    exact(value).unwrap_or_else(|| {
+        let text = toml::Value::String(value.to_string());
+        toml::Value::Table([(JSON_KEY.to_string(), text)].into_iter().collect())
+    })
+}
+
+/// The TOML value that reads back as `value`; `None` when there is none (a null, an integer past 64 bits signed, an
+/// object that looks like JSON text).
+fn exact(value: &Value) -> Option<toml::Value> {
+    Some(match value {
+        Value::Null => return None,
+        Value::Bool(b) => toml::Value::Boolean(*b),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => toml::Value::Integer(i),
+            None if n.is_f64() => toml::Value::Float(n.as_f64()?),
+            None => return None,
+        },
+        Value::String(s) => toml::Value::String(s.clone()),
+        Value::Array(items) => toml::Value::Array(items.iter().map(exact).collect::<Option<_>>()?),
+        Value::Object(fields) if fields.len() == 1 && fields.contains_key(JSON_KEY) => return None,
+        Value::Object(fields) => {
+            toml::Value::Table(fields.iter().map(|(key, value)| Some((key.clone(), exact(value)?))).collect::<Option<toml::Table>>()?)
+        }
+    })
+}
+
+/// The JSON value of `value`; `None` when it has none or nests deeper than `depth`.
+pub fn from_toml(value: &toml::Value, depth: usize) -> Option<Value> {
+    let depth = depth.checked_sub(1)?;
+    Some(match value {
+        toml::Value::Boolean(b) => Value::Bool(*b),
+        toml::Value::Integer(i) => Value::from(*i),
+        toml::Value::Float(x) => Value::Number(serde_json::Number::from_f64(*x)?),
+        toml::Value::String(s) => Value::String(s.clone()),
+        // No setting is a date; a hand edit can leave the quotes off.
+        toml::Value::Datetime(date) => Value::String(date.to_string()),
+        toml::Value::Array(items) => Value::Array(items.iter().map(|item| from_toml(item, depth)).collect::<Option<_>>()?),
+        toml::Value::Table(fields) => match fields.get(JSON_KEY) {
+            Some(toml::Value::String(text)) if fields.len() == 1 => serde_json::from_str(text).ok()?,
+            _ => Value::Object(fields.iter().map(|(key, value)| Some((key.clone(), from_toml(value, depth)?))).collect::<Option<_>>()?),
+        },
+    })
+}
+
+/// The `[settings]` table of `settings`: every stored id.
+pub fn table(settings: &UserSettings) -> toml::Table {
+    settings.stored().iter().map(|(id, value)| (id.clone(), to_toml(value))).collect()
+}
+
+/// What a setting takes and its default, for the comment above its line.
+fn describe(kind: Kind, default: DefaultValue) -> String {
+    let takes = match kind {
+        Kind::Bool => "true or false".to_string(),
+        Kind::Choice(choices) => format!("one of {}", choices.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ")),
+        Kind::Number { min, max } => format!("a number from {min} to {max}"),
+        Kind::Text => "text".to_string(),
+        Kind::Color => "a colour as \"#rrggbb\" or \"#rrggbbaa\"".to_string(),
+    };
+    let default = match default {
+        DefaultValue::Bool(b) => b.to_string(),
+        DefaultValue::Number(n) => n.to_string(),
+        DefaultValue::Text(s) => format!("{:?}", s),
+    };
+    format!("{takes}; default {default}")
+}
+
+/// One `"id" = value` line.
+fn line(id: &str, value: &Value) -> String {
+    let one = toml::Table::from_iter([(id.to_string(), to_toml(value))]);
+    toml::to_string(&one).map(|text| text.trim_end().to_string()).unwrap_or_else(|_| format!("# {id}: this value cannot be written as TOML"))
+}
+
+/// Every preference of `settings` as TOML text: a comment above each line says what it takes and its default.
+pub fn export_text(settings: &UserSettings) -> String {
+    let mut text = String::from(
+        "# GlyphCraft settings, one line per preference. Change a value and import the text to apply it.\n\
+         # A setting left out keeps its value; the whole text is refused when one line is wrong.\n\n",
+    );
+    text.push_str(&format!("[{TABLE}]\n"));
+    for def in SETTINGS {
+        let value = settings.get(def.id).unwrap_or(Value::Null);
+        text.push_str(&format!("\n# {}\n{}\n", describe(def.kind, def.default), line(def.id, &value)));
+    }
+    text
+}
+
+/// The settings the text sets, checked as `settings.set` checks one: every id must be a preference and every value
+/// one it takes. The first problem refuses the whole text.
+pub fn import_text(text: &str, current: &UserSettings) -> Result<UserSettings, String> {
+    if text.len() > MAX_FILE_BYTES {
+        return Err(format!("the text has {} bytes, over the limit of {MAX_FILE_BYTES}", text.len()));
+    }
+    let mut doc: toml::Table = toml::from_str(text).map_err(|e| format!("the text is not TOML: {}", e.message()))?;
+    let entries = match doc.remove(TABLE) {
+        Some(toml::Value::Table(entries)) => entries,
+        Some(_) => return Err(format!("`{TABLE}` must be a table")),
+        None => toml::Table::new(),
+    };
+    if let Some(key) = doc.keys().next() {
+        return Err(format!("`{key}` is not a part of the settings text; the settings go in the [{TABLE}] table"));
+    }
+    let mut next = current.clone();
+    let mut values = Map::new();
+    for (id, value) in &entries {
+        let value = from_toml(value, MAX_DEPTH + 1).ok_or_else(|| format!("the value of `{id}` cannot be read"))?;
+        values.insert(id.clone(), value);
+    }
+    for (id, value) in values {
+        // A reserved or unknown id: `set` refuses it, and says why.
+        if setting(&id).is_none() {
+            return Err(next.set(&id, value).err().map_or_else(|| format!("`{id}` is not a setting"), |e| e.to_string()));
+        }
+        if current.get(&id).ok().as_ref() == Some(&value) {
+            continue;
+        }
+        next.set(&id, value).map_err(|e| e.to_string())?;
+    }
+    Ok(next)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    use super::*;
+
+    #[test]
+    fn values_of_every_shape_survive_toml() {
+        for text in [
+            "null",
+            "[1, 1.0, -0.5, 9223372036854775807]",
+            "18446744073709551615",
+            r#"{"a": {"b.c": [true, "x\ny", []]}, "d": {}}"#,
+            r#"[{"name": "n", "kept": null}]"#,
+            r#"{"json": "{}"}"#,
+            r#"{"json": {"json": "1"}}"#,
+        ] {
+            let value: Value = serde_json::from_str(text).unwrap();
+            let written = toml::to_string(&toml::Table::from_iter([("id".to_string(), to_toml(&value))])).unwrap();
+            let read: toml::Table = toml::from_str(&written).unwrap();
+            assert_eq!(from_toml(&read["id"], MAX_DEPTH + 1), Some(value), "{written}");
+        }
+        assert_eq!(from_toml(&toml::Value::Float(f64::NAN), 1), None);
+    }
+}

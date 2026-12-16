@@ -1,36 +1,168 @@
-//! The settings store in `config.toml` of the settings folder, through the suite's settings library.
+//! The settings folder and the settings store in its `config.toml`, through the suite's settings library. The window
+//! and the headless hosts (`glyphcraft-cli run`, `mcp --headless`) read and write the same files.
 //!
-//! The file starts with `schema_version` and holds the store of `settings.get` and `settings.set` in one `[settings]`
-//! table, a key per setting id. A value TOML cannot hold as it is (one with a null in it) is written as
-//! `{ json = "…" }`. The library writes it atomically, keeps the previous version as `config.toml.bak`, and leaves
-//! comments and keys of other versions in place. A file that is not TOML is kept as `config.broken-<time>.toml` and the
-//! backup takes its place; without a usable backup the defaults do.
+//! | Platform | Folder |
+//! |---|---|
+//! | Linux and others | `$XDG_CONFIG_HOME/glyphcraft`, else `~/.config/glyphcraft` |
+//! | macOS | `~/Library/Application Support/GlyphCraft` |
+//! | Windows | `%APPDATA%\GlyphCraft` |
 //!
+//! `GLYPHCRAFT_SETTINGS_DIR`, or the CLI's `--settings-dir`, replaces the folder. Set but empty, it keeps the settings
+//! in memory: nothing is read or written.
+//!
+//! `config.toml` starts with `schema_version` and holds the store of `settings.get` and `settings.set` in one
+//! `[settings]` table, a key per setting id ([`crate::settings_text`]). The library writes it atomically, keeps the
+//! previous version as `config.toml.bak`, and leaves comments and keys of other versions in place. A file that is not
+//! TOML is kept as `config.broken-<time>.toml` and the backup takes its place; without a usable backup the defaults do.
 //! The first start that finds no `config.toml` imports `settings.json`, the settings file of earlier versions, which is
-//! left as it is.
+//! left as it is. The folder's `Info/` holds the user's glyph data and groups files ([`Session::load_user_info`]).
+//! Nothing here may stop the app or a host: a file that cannot be read is reported and the defaults are used.
 
+use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use craft::settings::store::CONFIG_FILE;
-use craft::settings::{
+use craft_settings::store::CONFIG_FILE;
+use craft_settings::{
     DiskFiles, LegacyFile, LoadReport, Location, OpenOptions, SaveStatus, SectionError, Settings, SettingsFiles, SettingsStore, Source, document,
     recovery,
 };
-use glyphcraft_engine::settings::{MAX_DEPTH, MAX_FILE_BYTES, UserSettings};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Map;
 
+use crate::Session;
+use crate::settings::{MAX_DEPTH, MAX_FILE_BYTES, UserSettings};
+use crate::settings_text::{from_toml, table};
+
+/// Replaces the settings folder; set but empty, the settings are kept in memory.
+pub const DIR_VARIABLE: &str = "GLYPHCRAFT_SETTINGS_DIR";
 /// The settings file of earlier versions.
 pub const LEGACY_FILE: &str = "settings.json";
 /// Largest `config.toml` read; its text can be longer than the same settings as JSON.
 const MAX_CONFIG_BYTES: u64 = 2 * MAX_FILE_BYTES as u64;
-/// The key of a value written as JSON text.
-const JSON_KEY: &str = "json";
 /// What [`CappedFiles`] reads where the file is not UTF-8: not TOML either, so the store moves the file aside.
 const NOT_TEXT: &str = "this file is not UTF-8 text";
+
+/// Where the settings are kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// The settings folder.
+    Dir(PathBuf),
+    /// In memory, as an empty folder name asks.
+    Memory,
+    /// In memory, because the platform names no folder (no `HOME`).
+    Unknown,
+}
+
+impl Place {
+    /// The folder `given` names (a command-line option), else the one [`DIR_VARIABLE`] names, else the platform's.
+    pub fn locate(given: Option<&OsStr>) -> Place {
+        let variable = std::env::var_os(DIR_VARIABLE);
+        match given.or(variable.as_deref()) {
+            Some(dir) if dir.is_empty() => Place::Memory,
+            Some(dir) => Place::Dir(PathBuf::from(dir)),
+            None => platform_dir().map_or(Place::Unknown, Place::Dir),
+        }
+    }
+
+    /// The folder, unless the settings are kept in memory.
+    pub fn dir(&self) -> Option<&Path> {
+        match self {
+            Place::Dir(dir) => Some(dir),
+            Place::Memory | Place::Unknown => None,
+        }
+    }
+}
+
+/// The platform's settings folder.
+fn platform_dir() -> Option<PathBuf> {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if cfg!(target_os = "macos") {
+        return env("HOME").map(|h| h.join("Library").join("Application Support").join("GlyphCraft"));
+    }
+    if cfg!(windows) {
+        return env("APPDATA").map(|d| d.join("GlyphCraft"));
+    }
+    env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config"))).map(|d| d.join("glyphcraft"))
+}
+
+/// The settings folder [`DIR_VARIABLE`] or the platform names, when the settings are not kept in memory.
+pub fn settings_dir() -> Option<PathBuf> {
+    Place::locate(None).dir().map(Path::to_path_buf)
+}
+
+/// The settings folder of a session: reads the settings and the `Info` files into it, and writes the settings back
+/// when they change.
+pub struct SettingsFolder {
+    place: Place,
+    writes: bool,
+    /// The session's settings store; `None` until it is read.
+    file: Option<SettingsFile>,
+    /// The settings' revision when they were last read or taken.
+    saved_revision: u64,
+}
+
+impl SettingsFolder {
+    /// The folder at `place`; nothing is read until [`load`](Self::load).
+    pub fn new(place: Place) -> SettingsFolder {
+        SettingsFolder { place, writes: true, file: None, saved_revision: 0 }
+    }
+
+    /// The folder read but never written (a dry run).
+    pub fn without_writes(mut self) -> SettingsFolder {
+        self.writes = false;
+        self
+    }
+
+    pub fn place(&self) -> &Place {
+        &self.place
+    }
+
+    /// Reads the settings and the user's glyph data and groups into `session`; the problems found, one line each.
+    pub fn load(&mut self, session: &mut Session) -> Vec<String> {
+        let (file, settings, mut problems) = SettingsFile::open_with(self.place.dir(), self.writes);
+        self.file = Some(file);
+        *session.settings_mut() = settings;
+        match &self.place {
+            Place::Dir(dir) => problems.extend(session.load_user_info(dir)),
+            Place::Memory => {}
+            Place::Unknown => problems.push("no settings folder (HOME is not set): settings are not kept".to_string()),
+        }
+        self.saved_revision = session.settings().revision();
+        problems
+    }
+
+    /// Takes the session's settings when they changed since the last read or call; [`tick`](Self::tick) writes them.
+    pub fn take(&mut self, session: &Session) {
+        let settings = session.settings();
+        if !self.writes || settings.revision() == self.saved_revision {
+            return;
+        }
+        self.saved_revision = settings.revision();
+        if let Some(file) = self.file.as_mut() {
+            file.take(settings);
+        }
+    }
+
+    /// Writes what has been unchanged long enough; a failure as a message, and the time until there is more to write.
+    pub fn tick(&mut self) -> (Option<String>, Option<Duration>) {
+        self.file.as_mut().map(SettingsFile::tick).unwrap_or_default()
+    }
+
+    /// Writes what is not written yet; a failure as a message.
+    pub fn flush(&mut self) -> Option<String> {
+        self.file.as_mut().and_then(SettingsFile::flush)
+    }
+}
+
+impl Drop for SettingsFolder {
+    fn drop(&mut self) {
+        // Hosts flush as they end; this is for one that ends another way. Nobody is left to tell.
+        let _ = self.flush();
+    }
+}
 
 /// What `config.toml` holds.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -44,8 +176,19 @@ impl Settings for Config {
     const SCHEMA_VERSION: u32 = 1;
 }
 
-/// The file system, with a limit on what is read, and so on what is written.
-struct CappedFiles;
+/// The file system, with a limit on what is read, and so on what is written. Without `writes` (a dry run) nothing on
+/// disk changes: no folder is made and every write fails.
+#[derive(Clone, Copy)]
+struct CappedFiles {
+    writes: bool,
+}
+
+impl CappedFiles {
+    /// Refuses a change on disk without `writes`.
+    fn allowed(self) -> io::Result<()> {
+        if self.writes { Ok(()) } else { Err(io::Error::other("this run writes nothing")) }
+    }
+}
 
 impl SettingsFiles for CappedFiles {
     fn read(&self, path: &Path) -> io::Result<Option<String>> {
@@ -61,6 +204,7 @@ impl SettingsFiles for CappedFiles {
     }
 
     fn write(&self, path: &Path, text: &str) -> io::Result<()> {
+        self.allowed()?;
         if text.len() as u64 > MAX_CONFIG_BYTES {
             return Err(io::Error::other(format!("the settings take {} bytes, over the limit of {MAX_CONFIG_BYTES}", text.len())));
         }
@@ -68,19 +212,22 @@ impl SettingsFiles for CappedFiles {
     }
 
     fn move_aside(&self, path: &Path) -> io::Result<PathBuf> {
+        self.allowed()?;
         DiskFiles.move_aside(path)
     }
 
     fn write_backup(&self, path: &Path, text: &str) -> io::Result<()> {
+        self.allowed()?;
         DiskFiles.write_backup(path, text)
     }
 
+    // Without writes the folder counts as there and writable, so the settings in it are read as usual.
     fn create_dir(&self, dir: &Path) -> io::Result<()> {
-        DiskFiles.create_dir(dir)
+        if self.writes { DiskFiles.create_dir(dir) } else { Ok(()) }
     }
 
     fn check_writable(&self, dir: &Path) -> io::Result<()> {
-        DiskFiles.check_writable(dir)
+        if self.writes { DiskFiles.check_writable(dir) } else { Ok(()) }
     }
 }
 
@@ -96,9 +243,14 @@ impl SettingsFile {
     /// Opens the settings in `dir`, or in memory without one: the store, the settings and the problems found, one line
     /// each.
     pub fn open(dir: Option<&Path>) -> (SettingsFile, UserSettings, Vec<String>) {
+        Self::open_with(dir, true)
+    }
+
+    /// [`open`](Self::open); without `writes`, an imported `settings.json` is not written to `config.toml`.
+    fn open_with(dir: Option<&Path>, writes: bool) -> (SettingsFile, UserSettings, Vec<String>) {
         let mut problems = Vec::new();
         let store = match dir {
-            Some(dir) => open_in(dir, &mut problems),
+            Some(dir) => open_in(dir, writes, &mut problems),
             None => SettingsStore::open(Location::Memory).0,
         };
         let mut entries = Map::new();
@@ -167,20 +319,20 @@ impl SettingsFile {
 }
 
 /// Opens the store in `dir`, recovering from a damaged file, with what went wrong in `problems`.
-fn open_in(dir: &Path, problems: &mut Vec<String>) -> SettingsStore<Config> {
+fn open_in(dir: &Path, writes: bool, problems: &mut Vec<String>) -> SettingsStore<Config> {
     let legacy = dir.join(LEGACY_FILE);
     let legacy_size = std::fs::metadata(&legacy).map(|m| m.len()).ok();
     let importable = legacy_size.is_some_and(|size| size <= MAX_FILE_BYTES as u64);
     let open = || {
         let files = if importable { vec![LegacyFile { path: legacy.clone(), parse: import }] } else { Vec::new() };
-        let options = OpenOptions::new(Location::Dir(dir.to_path_buf())).legacy(files).files(Arc::new(CappedFiles));
+        let options = OpenOptions::new(Location::Dir(dir.to_path_buf())).legacy(files).files(Arc::new(CappedFiles { writes }));
         SettingsStore::<Config>::open_with(options)
     };
     let (mut store, mut report) = open();
     if let Some(moved) = report.broken_moved_to.take() {
         let path = dir.join(CONFIG_FILE);
         problems.push(format!("{}: not a settings file; it was kept as {}", path.display(), moved.display()));
-        let restored = restore_backup(&path);
+        let restored = restore_backup(&path, CappedFiles { writes });
         (store, report) = open();
         problems.extend(restored.as_ref().err().cloned());
         problems.push(match (&restored, &report.source) {
@@ -192,7 +344,7 @@ fn open_in(dir: &Path, problems: &mut Vec<String>) -> SettingsStore<Config> {
     describe(dir, &report, problems);
     match &report.source {
         // Written at once, so later starts read `config.toml`.
-        Source::Legacy(_) => {
+        Source::Legacy(_) if writes => {
             if let Err(e) = store.flush() {
                 problems.push(e.to_string());
             }
@@ -201,7 +353,7 @@ fn open_in(dir: &Path, problems: &mut Vec<String>) -> SettingsStore<Config> {
             Err(why) => format!("{}: {why}; it was not imported and stays as it is", legacy.display()),
             Ok(_) => format!("{}: it was not imported and stays as it is", legacy.display()),
         }),
-        Source::Defaults | Source::File => {}
+        Source::Legacy(_) | Source::Defaults | Source::File => {}
     }
     store
 }
@@ -215,14 +367,14 @@ fn describe(dir: &Path, report: &LoadReport, problems: &mut Vec<String>) {
 }
 
 /// Puts the backup of the settings file at `path` in its place. The backup's path, or why it was not used.
-fn restore_backup(path: &Path) -> Result<PathBuf, String> {
+fn restore_backup(path: &Path, files: CappedFiles) -> Result<PathBuf, String> {
     let backup = recovery::backup_path(path);
     let refused = |why: &str| format!("{}: {why}", backup.display());
-    let text = CappedFiles.read(&backup).map_err(|e| refused(&e.to_string()))?.ok_or_else(|| refused("there is no backup"))?;
+    let text = files.read(&backup).map_err(|e| refused(&e.to_string()))?.ok_or_else(|| refused("there is no backup"))?;
     if text.trim().is_empty() || document::parse(&text).is_err() {
         return Err(refused("not a settings file"));
     }
-    CappedFiles.write(path, &text).map_err(|e| refused(&e.to_string()))?;
+    files.write(path, &text).map_err(|e| refused(&e.to_string()))?;
     Ok(backup)
 }
 
@@ -242,62 +394,22 @@ fn read_legacy(path: &Path) -> Result<Config, String> {
     import(&std::fs::read(path).map_err(|e| e.to_string())?).map(|(config, _)| config)
 }
 
-/// The `[settings]` table of `settings`.
-fn table(settings: &UserSettings) -> toml::Table {
-    settings.stored().iter().map(|(id, value)| (id.clone(), to_toml(value))).collect()
-}
-
-/// `value` in TOML, as JSON text where TOML cannot hold it as it is.
-fn to_toml(value: &Value) -> toml::Value {
-    exact(value).unwrap_or_else(|| {
-        let text = toml::Value::String(value.to_string());
-        toml::Value::Table([(JSON_KEY.to_string(), text)].into_iter().collect())
-    })
-}
-
-/// The TOML value that reads back as `value`; `None` when there is none (a null, an integer past 64 bits signed, an
-/// object that looks like JSON text).
-fn exact(value: &Value) -> Option<toml::Value> {
-    Some(match value {
-        Value::Null => return None,
-        Value::Bool(b) => toml::Value::Boolean(*b),
-        Value::Number(n) => match n.as_i64() {
-            Some(i) => toml::Value::Integer(i),
-            None if n.is_f64() => toml::Value::Float(n.as_f64()?),
-            None => return None,
-        },
-        Value::String(s) => toml::Value::String(s.clone()),
-        Value::Array(items) => toml::Value::Array(items.iter().map(exact).collect::<Option<_>>()?),
-        Value::Object(fields) if fields.len() == 1 && fields.contains_key(JSON_KEY) => return None,
-        Value::Object(fields) => {
-            toml::Value::Table(fields.iter().map(|(key, value)| Some((key.clone(), exact(value)?))).collect::<Option<toml::Table>>()?)
-        }
-    })
-}
-
-/// The JSON value of `value`; `None` when it has none or nests deeper than `depth`.
-fn from_toml(value: &toml::Value, depth: usize) -> Option<Value> {
-    let depth = depth.checked_sub(1)?;
-    Some(match value {
-        toml::Value::Boolean(b) => Value::Bool(*b),
-        toml::Value::Integer(i) => Value::from(*i),
-        toml::Value::Float(x) => Value::Number(serde_json::Number::from_f64(*x)?),
-        toml::Value::String(s) => Value::String(s.clone()),
-        // No setting is a date; a hand edit can leave the quotes off.
-        toml::Value::Datetime(date) => Value::String(date.to_string()),
-        toml::Value::Array(items) => Value::Array(items.iter().map(|item| from_toml(item, depth)).collect::<Option<_>>()?),
-        toml::Value::Table(fields) => match fields.get(JSON_KEY) {
-            Some(toml::Value::String(text)) if fields.len() == 1 => serde_json::from_str(text).ok()?,
-            _ => Value::Object(fields.iter().map(|(key, value)| Some((key.clone(), from_toml(value, depth)?))).collect::<Option<_>>()?),
-        },
-    })
+/// An empty settings folder, with its `Info` folder, for the test `tag`.
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+pub(crate) fn test_folder(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-settings-folder-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("Info")).unwrap();
+    dir
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    use serde_json::Value;
+
     use super::*;
-    use crate::user_files::test_folder;
 
     const ID: &str = "appearance.displayUnicodeValue";
 
@@ -309,25 +421,6 @@ mod tests {
         file.take(&settings);
         assert_eq!(file.flush(), None);
         SettingsFile::open(Some(dir)).1
-    }
-
-    #[test]
-    fn values_of_every_shape_survive_config_toml() {
-        for text in [
-            "null",
-            "[1, 1.0, -0.5, 9223372036854775807]",
-            "18446744073709551615",
-            r#"{"a": {"b.c": [true, "x\ny", []]}, "d": {}}"#,
-            r#"[{"name": "n", "kept": null}]"#,
-            r#"{"json": "{}"}"#,
-            r#"{"json": {"json": "1"}}"#,
-        ] {
-            let value: Value = serde_json::from_str(text).unwrap();
-            let written = toml::to_string(&toml::Table::from_iter([("id".to_string(), to_toml(&value))])).unwrap();
-            let read: toml::Table = toml::from_str(&written).unwrap();
-            assert_eq!(from_toml(&read["id"], MAX_DEPTH + 1), Some(value), "{written}");
-        }
-        assert_eq!(from_toml(&toml::Value::Float(f64::NAN), 1), None);
     }
 
     #[test]
@@ -360,13 +453,13 @@ mod tests {
 
     #[test]
     fn a_config_too_large_to_read_back_is_not_written() {
-        let dir = std::env::temp_dir().join(format!("glyphcraft-settings-large-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = test_folder("large");
         let path = dir.join(CONFIG_FILE);
-        CappedFiles.write(&path, "kept = 1\n").unwrap();
-        assert!(CappedFiles.write(&path, &"#".repeat(MAX_CONFIG_BYTES as usize + 1)).is_err());
-        assert_eq!(CappedFiles.read(&path).unwrap().as_deref(), Some("kept = 1\n"));
-        std::fs::remove_dir_all(&dir).unwrap();
+        let files = CappedFiles { writes: true };
+        files.write(&path, "kept = 1\n").unwrap();
+        assert!(files.write(&path, &"#".repeat(MAX_CONFIG_BYTES as usize + 1)).is_err());
+        assert_eq!(files.read(&path).unwrap().as_deref(), Some("kept = 1\n"));
+        assert!(CappedFiles { writes: false }.write(&path, "x = 1\n").is_err());
     }
 
     #[test]
@@ -403,5 +496,47 @@ mod tests {
         let (_, settings, _) = SettingsFile::open(Some(&dir));
         assert_eq!(settings.get("editing.leverRatio").unwrap().as_f64(), Some(7.0));
         assert_eq!((settings.get_bool(ID), settings.get_bool("editing.powerNudge")), (Some(true), Some(true)));
+    }
+
+    #[test]
+    fn a_folder_loads_settings_and_info_and_saves_only_on_change() {
+        let dir = test_folder("load");
+        std::fs::write(dir.join("Info/GlyphData.xml"), br#"<glyphData><glyph name="zz" unicode="E100" category="Symbol"/></glyphData>"#).unwrap();
+        std::fs::write(dir.join("Info/Groups.plist"), "{languages = ({name = Mine; list = (a);});}").unwrap();
+        let mut s = Session::new();
+        let mut folder = SettingsFolder::new(Place::Dir(dir.clone()));
+        assert_eq!(folder.load(&mut s), Vec::<String>::new());
+        assert_eq!(s.glyph_data().unwrap().record("zz").map(|r| r.unicode), Some(Some(0xE100)));
+        assert_eq!(s.user_groups().unwrap().languages.len(), 1);
+        folder.take(&s);
+        assert_eq!(folder.flush(), None);
+        assert!(!dir.join(CONFIG_FILE).exists(), "nothing changed, nothing written");
+        s.execute("settings.set", &serde_json::json!({"id": ID, "value": true})).unwrap();
+        folder.take(&s);
+        let (problem, wait) = folder.tick();
+        assert!(problem.is_none() && wait.is_some(), "written once the settings rest");
+        drop(folder);
+        let mut again = Session::new();
+        assert_eq!(SettingsFolder::new(Place::Dir(dir.clone())).load(&mut again), Vec::<String>::new());
+        assert_eq!(again.settings().get_bool(ID), Some(true), "written as the folder closed");
+
+        let mut dry = SettingsFolder::new(Place::Dir(dir.clone())).without_writes();
+        dry.load(&mut again);
+        again.execute("settings.set", &serde_json::json!({"id": ID, "value": false})).unwrap();
+        dry.take(&again);
+        assert_eq!(dry.flush(), None);
+        assert_eq!(SettingsFile::open(Some(&dir)).1.get_bool(ID), Some(true), "a folder without writes writes nothing");
+    }
+
+    #[test]
+    fn an_empty_folder_name_keeps_the_settings_in_memory() {
+        assert_eq!(Place::locate(Some(OsStr::new(""))), Place::Memory);
+        assert_eq!(Place::locate(Some(OsStr::new("/x"))), Place::Dir(PathBuf::from("/x")));
+        let mut s = Session::new();
+        let mut folder = SettingsFolder::new(Place::Memory);
+        assert_eq!(folder.load(&mut s), Vec::<String>::new());
+        s.execute("settings.set", &serde_json::json!({"id": ID, "value": true})).unwrap();
+        folder.take(&s);
+        assert_eq!(folder.flush(), None);
     }
 }
