@@ -249,7 +249,11 @@ source for one build, before any stage runs:
 Only when at least one axis has a range (`compile.variableOnlyTables`).
 
 - fvar and its names (`compile.fvarInstances`, `compile.nameIdAllocation`).
-- avar, version 1 or 2 (`compile.avarMaps`).
+- avar, version 1 or 2 (`compile.avarMaps`). Version 2 holds the font's cross-axis mappings
+  (`font.setCrossAxisMappings`, a designspace's `<mappings>`): their design coordinates are
+  normalized through the designspace, clamped to the axis ranges, and become an item variation
+  store of `output − input` deltas at each input location, as fontTools' `varLib._add_avar`
+  builds it. Mappings the store cannot hold leave version 1 and a warning.
 - gvar: per-glyph deltas with phantom points, IUP at 0.5 units, shared tuples
   (`compile.gvarEveryGlyph`, `compile.gvarPhantomPoints`, `compile.gvarIupOptimisation`,
   `compile.gvarSharedTuples`).
