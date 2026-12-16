@@ -278,3 +278,45 @@ fn a_recovered_document_adopts_its_copy_and_keeps_its_file_safe() {
     s.recovery_finish();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A project with unsaved changes is copied like a font; the next run is offered it and opens it equal, carrying the
+/// file it came from, and saving or closing takes the copy away.
+#[test]
+fn a_project_copy_comes_back_equal() {
+    let dir = folder("project");
+    let out = dir.join("out");
+    let file = dir.join("web.glyphcraftproject");
+    let mut first = Session::new();
+    first.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
+    first.execute("project.new", &json!({})).unwrap();
+    first.execute("project.save", &json!({"path": file.to_string_lossy()})).unwrap();
+    first.execute("project.setExportDestination", &json!({"folder": out.to_string_lossy()})).unwrap();
+    let data = Arc::clone(&first.projects()[0].data);
+    assert!(first.projects()[0].modified());
+    copy_now(&mut first);
+    drop(first);
+
+    let mut next = Session::new();
+    next.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
+    let found = pending(&mut next);
+    assert_eq!((found.len(), found[0]["title"].as_str()), (1, Some("web")));
+    assert_eq!(found[0]["original"].as_str(), file.to_str());
+    let reply = next.execute("app.recoverDocuments", &json!({"answer": "recover"})).unwrap();
+    assert_eq!(reply["pending"].as_array().unwrap().len(), 0);
+    let project = &next.projects()[0];
+    assert!(project.modified(), "the file holds the project without the destination");
+    assert_eq!(project.path.as_deref(), Some(file.as_path()));
+    assert_eq!(*project.data, *data);
+    assert_eq!(reply["recovered"]["project"]["id"].as_u64(), Some(project.id));
+
+    // Saved: the copy goes.
+    next.execute("project.save", &json!({})).unwrap();
+    next.recovery_tick(0.0, false);
+    next.recovery_finish();
+    drop(next);
+    let mut last = Session::new();
+    last.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
+    assert!(pending(&mut last).is_empty());
+    drop(last);
+    let _ = std::fs::remove_dir_all(&dir);
+}

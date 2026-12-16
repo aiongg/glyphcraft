@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod clock;
+pub mod crash;
 pub mod guard;
 pub mod params;
 pub mod sample_strings;

@@ -24,7 +24,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use super::store::{Entry, FOLDER, Meta, Store};
-use super::{EXTENSION, Leftover, MAX_DOCUMENTS, Problem, RecoveryHost, Snapshot, encode};
+use super::{EXTENSION, Leftover, MAX_DOCUMENTS, PROJECT_EXTENSION, Problem, RecoveryHost, Snapshot};
 use crate::guard::catch_panic;
 use crate::settings_file::DIR_VARIABLE;
 
@@ -188,7 +188,7 @@ fn writable(path: &Path) -> bool {
 /// Whether `entry` is a copy this app wrote: its name, its extension, and plain files.
 fn ours(dir: &Path, entry: &Entry) -> bool {
     our_key(&entry.key)
-        && entry.path.extension().is_some_and(|x| x == EXTENSION)
+        && entry.path.extension().is_some_and(|x| x == EXTENSION || x == PROJECT_EXTENSION)
         && plain_file(&entry.path)
         && writable(&dir.join(format!("{}.json", entry.key)))
 }
@@ -232,13 +232,14 @@ fn work(store: &Store, jobs: &Receiver<Job>, problem: &Mutex<Option<Problem>>) {
 }
 
 fn write(store: &Store, snapshot: &Snapshot) -> Result<(), String> {
-    let bytes = catch_panic(|| encode(&snapshot.font))??;
+    let bytes = catch_panic(|| snapshot.content.encode())??;
+    let extension = snapshot.content.extension();
     let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     if folder_size(store.dir()).saturating_add(size) > MAX_BYTES {
         return Err(format!("{} holds more than {} GB", store.dir().display(), MAX_BYTES >> 30));
     }
     let key = store.key(snapshot.document);
-    for extension in [EXTENSION, "json"] {
+    for extension in [extension, "json"] {
         // Writing follows a link, which could lead to a file of the user's.
         let path = store.dir().join(format!("{key}.{extension}"));
         if !writable(&path) {
@@ -249,7 +250,7 @@ fn write(store: &Store, snapshot: &Snapshot) -> Result<(), String> {
         name: snapshot.title.clone(),
         // The file beside the copy is text.
         original: snapshot.original.clone().filter(|p| p.to_str().is_some()),
-        extension: EXTENSION.into(),
+        extension: extension.into(),
         revision: snapshot.revision,
         // The copies open without a password.
         protected: false,
