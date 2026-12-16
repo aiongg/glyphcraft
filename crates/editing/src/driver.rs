@@ -7,9 +7,10 @@
 //! `tool.select` switches the tool. Overlays and badges come back as data in the [`Report`].
 //!
 //! Not part of a headless session: the window's view (the scale stays 1 screen point per font unit unless a tool
-//! zooms), PostScript-hint badges, interpolation knobs and suggestions (they need scene parts only the window works
-//! out), and text mode. Smart handles and sizes are in the scene as the window has them; Lock Outline, Tunni lines,
-//! the bounding box, the reference point and the Instructor direction are [`Options`](crate::Options).
+//! zooms), suggestions (they need a scene part only the window works out), and text mode. Smart handles and sizes,
+//! the PostScript hint marks and the interpolation knobs are in the scene as the window has them; Lock Outline, Tunni
+//! lines, the bounding box, the reference point, the Instructor direction, Show Hints and the interpolation axis are
+//! [`Options`](crate::Options). Hint marks stand at the window's default lane and badge sizes, in screen points.
 //!
 //! [`ToolSession::call`] is the JSON face the headless MCP backend and the control channel route: `edit.tool.select`,
 //! `edit.tool.list`, `edit.pointer`, `edit.key` and `edit.selection` (`docs/control-protocol.md`).
@@ -17,6 +18,7 @@
 use glyphcraft_engine::model::LayerSide;
 use glyphcraft_engine::{Session, find_command};
 use glyphcraft_geom::Point;
+use glyphcraft_tools::hint_drag::HintLayout;
 use glyphcraft_tools::toolbox::Keyboard;
 use glyphcraft_tools::{
     Action, Context, Invocation, Key, KeyEvent, Modifiers, Output, Overlay, PointerEvent, PointerKind, Selection, TOOLS, ToolSettings, Toolbox, View,
@@ -25,6 +27,7 @@ use glyphcraft_tools::{
 use serde_json::{Value, json};
 
 use crate::lock::{LOCKED, without_outline_edits};
+use crate::marks::{hoi_marks, ps_marks};
 use crate::options::Options;
 use crate::selection::{KeptSelection, retain_valid, selection_targets};
 use crate::smart::SmartCache;
@@ -59,6 +62,8 @@ pub struct Report {
     pub overlays: Vec<Overlay>,
     /// The view switches the tools read.
     pub options: Options,
+    /// The interpolation knobs the Higher-Order Interpolation tool has picked.
+    pub hoi_picks: Vec<glyphcraft_tools::hoi::Knob>,
     pub errors: Vec<String>,
 }
 
@@ -72,6 +77,7 @@ impl Report {
             "selection": serde_json::to_value(&self.selection).unwrap_or(Value::Null),
             "overlays": serde_json::to_value(&self.overlays).unwrap_or(Value::Null),
             "options": self.options.to_json(),
+            "hoiPicks": serde_json::to_value(&self.hoi_picks).unwrap_or(Value::Null),
             "errors": self.errors,
         })
     }
@@ -162,7 +168,8 @@ impl ToolSession {
             target: self.kept.target().cloned(),
             selection: self.kept.selection.clone(),
             overlays: self.toolbox.overlays(),
-            options: self.options,
+            options: self.options.clone(),
+            hoi_picks: self.toolbox.hoi_picks().to_vec(),
             errors,
         }
     }
@@ -246,12 +253,17 @@ impl ToolSession {
     }
 
     /// Runs `f` with the toolbox and the context of the edited glyph.
-    fn run_tool(&mut self, session: &Session, f: impl FnOnce(&mut Toolbox, &Context<'_>) -> Output) -> Result<Output, String> {
+    fn run_tool(&mut self, session: &mut Session, f: impl FnOnce(&mut Toolbox, &Context<'_>) -> Output) -> Result<Output, String> {
+        let marks = ps_marks(session, &self.edit, self.options.show_hints, HintLayout::default());
         let font = session.font().map_err(|e| e.to_string())?;
         let data = session.glyph_data().ok();
         let mut scene = scene(font, data.as_deref(), &self.edit, self.scene_options).ok_or("no glyph is being edited")?;
         self.smart.update(session, &self.edit, &self.kept.selection);
         self.smart.fill(&mut scene);
+        scene.ps_hints = marks;
+        if self.toolbox.base_id() == glyphcraft_tools::hoi::ID {
+            scene.hoi = hoi_marks(font, &self.edit, self.options.hoi_axis.as_deref());
+        }
         let settings = self.settings(session, font);
         let cx = Context { scene: &scene, view: self.view, selection: &self.kept.selection, settings };
         Ok(f(&mut self.toolbox, &cx))
@@ -523,7 +535,7 @@ impl ToolSession {
             None | Some(Value::Null) => None,
             Some(value) => Some(Selection::from_reply(value).map_err(|e| format!("{M}: {e}"))?),
         };
-        let mut options = self.options;
+        let mut options = self.options.clone();
         if let Some(value) = params.get("options") {
             options.set_from(value).map_err(|e| format!("{M}: {e}"))?;
         }

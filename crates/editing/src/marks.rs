@@ -1,0 +1,149 @@
+//! What the headless tools' scene shows beside the geometry: the PostScript hint marks (`scene.ps_hints`) and the
+//! Higher-Order Interpolation tool's marks (`scene.hoi`). The window uses the same functions, with its own view state
+//! and design tokens.
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::layer_display::vertical_span;
+use glyphcraft_engine::interp::hoi::{Span, auto_center, handles, neighbour_layer, position, rotation_center};
+use glyphcraft_engine::interp::{Designspace, GlyphSources};
+use glyphcraft_engine::model::{Font, Glyph, HoiCurve, HoiDirection, Layer, LayerSide, Path, Shape};
+use glyphcraft_geom::Point;
+use glyphcraft_tools::hint_drag::{HintLayout, HintMark, HintMarks};
+use glyphcraft_tools::hoi::{HoiMarks, Kind, MAX_NODES, Span as Mark, Toward};
+use serde_json::{Value, json};
+
+use crate::target::{EditTarget, active_layer, active_master, edited_glyph, resolve};
+
+/// Straight pieces a drawn curve is made of.
+const CURVE_SAMPLES: usize = 24;
+
+/// The edited layer's PostScript hints as `hint.ps.listHints` reports them, placed for drawing and hitting with
+/// `layout`. Not shown (and empty) while `shown` is false (Show Hints off), while the background is edited, or when the
+/// list cannot be read.
+pub fn ps_marks(session: &mut Session, edit: &EditTarget, shown: bool, layout: HintLayout) -> HintMarks {
+    let mut out = HintMarks { layout, ..HintMarks::default() };
+    let Ok(font) = session.font() else { return out };
+    let Some(target) = resolve(font, edit).filter(|t| shown && t.side == LayerSide::Foreground) else { return out };
+    let bottom = active_master(font, edit).map(|m| vertical_span(font, m).0).filter(|b| b.is_finite()).unwrap_or(0.0);
+    let Ok(list) = session.query("hint.ps.listHints", &json!({"glyph": target.glyph, "layer": target.layer})) else { return out };
+    out.shown = true;
+    out.bottom = bottom;
+    out.hints = list.get("hints").and_then(Value::as_array).map(|a| a.iter().filter_map(HintMark::from_value).collect()).unwrap_or_default();
+    out
+}
+
+/// The layer next to `layer` along `axis`.
+pub fn neighbour<'g>(font: &Font, glyph: &'g Glyph, layer: &Layer, axis: &str, toward: Toward) -> Option<&'g Layer> {
+    let ds = Designspace::new(font).ok()?;
+    let sources = GlyphSources::of(font, &ds, &glyph.name).ok()?;
+    let id = neighbour_layer(&ds, &sources, &layer.id, axis, toward == Toward::Up).ok()??;
+    glyph.layers.iter().find(|l| l.id == id)
+}
+
+pub fn curve_of<'p>(lower: &'p Path, node: usize, axis: &str) -> Option<&'p HoiCurve> {
+    lower.nodes.get(node)?.info.hoi.0.iter().find(|e| e.axis == axis).map(|e| &e.curve)
+}
+
+/// The tag of the axis the Higher-Order Interpolation tool edits along: `chosen` when the font has an axis of that tag,
+/// else its first axis.
+pub fn axis<'a>(font: &'a Font, chosen: Option<&str>) -> Option<&'a str> {
+    let tags = || font.axes.iter().map(|a| a.tag.as_str());
+    chosen.and_then(|tag| tags().find(|t| *t == tag)).or_else(|| tags().next())
+}
+
+/// What the Higher-Order Interpolation tool shows and edits on the edited glyph's active layer along the axis `chosen`
+/// names; `None` while the background is edited, and in a font without an axis or two masters. At most [`MAX_NODES`]
+/// nodes of a layer are taken, in shape order.
+pub fn hoi_marks(font: &Font, edit: &EditTarget, chosen: Option<&str>) -> Option<HoiMarks> {
+    if edit.side == LayerSide::Background || font.axes.is_empty() || font.masters.len() < 2 {
+        return None;
+    }
+    let axis = axis(font, chosen)?;
+    let glyph = font.glyph(edited_glyph(font, edit)?)?;
+    let layer = active_layer(font, edit)?;
+    let below = neighbour(font, glyph, layer, axis, Toward::Down);
+    let above = neighbour(font, glyph, layer, axis, Toward::Up);
+    let mut spans = Vec::new();
+    if let Some(below) = below {
+        node_paths(below, layer, axis, Toward::Down, &mut spans);
+    }
+    if let Some(above) = above {
+        node_paths(layer, above, axis, Toward::Up, &mut spans);
+    }
+    let nodes = |layer: Option<&Layer>| layer.map(node_points).unwrap_or_default();
+    Some(HoiMarks { axis: axis.to_string(), here: node_points(layer), below: nodes(below), above: nodes(above), spans })
+}
+
+/// The positions of `layer`'s path nodes.
+fn node_points(layer: &Layer) -> Vec<Point> {
+    layer.shapes.iter().filter_map(path_of).flat_map(|p| p.nodes.iter()).take(MAX_NODES).map(|n| Point::new(n.x, n.y)).collect()
+}
+
+/// The path of each node from `lower` to `upper`, where the two layers have the same shape with as many nodes.
+fn node_paths(lower: &Layer, upper: &Layer, axis: &str, toward: Toward, out: &mut Vec<Mark>) {
+    let mut left = MAX_NODES;
+    for (shape, (a, b)) in lower.shapes.iter().zip(&upper.shapes).enumerate() {
+        let (Some(a), Some(b)) = (path_of(a), path_of(b)) else { continue };
+        if a.nodes.len() != b.nodes.len() {
+            continue;
+        }
+        // One centre for the whole path: `node_span` would find it again for each node.
+        let Some(auto_center) = auto_center(a, b) else { continue };
+        for (node, (n, m)) in a.nodes.iter().zip(&b.nodes).enumerate() {
+            if left == 0 {
+                return;
+            }
+            left -= 1;
+            let span = Span { lower: (n.x, n.y), upper: (m.x, m.y), auto_center };
+            let curve = curve_of(a, node, axis);
+            let b = describe_knobs(curve, &span);
+            let knobs = if curve.is_none() { vec![span.linear(0.5)] } else { b.knobs };
+            let curve: Vec<Point> = match curve {
+                None => Vec::new(),
+                Some(c) => (0..=CURVE_SAMPLES).map(|k| point(position(c, &span, k as f64 / CURVE_SAMPLES as f64))).collect(),
+            };
+            out.push(Mark {
+                shape,
+                node,
+                toward,
+                lower: point(span.lower),
+                upper: point(span.upper),
+                kind: b.kind,
+                knobs: knobs.into_iter().map(point).collect(),
+                curve,
+            });
+        }
+    }
+}
+
+fn point((x, y): (f64, f64)) -> Point {
+    Point::new(x, y)
+}
+
+/// A curve's type, its knobs in glyph coordinates (none when one is not finite) and a rotation's direction.
+pub struct Knobs {
+    pub kind: Kind,
+    pub knobs: Vec<(f64, f64)>,
+    pub direction: Option<HoiDirection>,
+}
+
+pub fn describe_knobs(curve: Option<&HoiCurve>, span: &Span) -> Knobs {
+    let (kind, knobs, direction) = match curve {
+        None => (Kind::Linear, Vec::new(), None),
+        Some(HoiCurve::Point { x, y }) => (Kind::IntermediatePoint, vec![(*x, *y)], None),
+        Some(HoiCurve::Timing(t)) => {
+            let (h1, h2) = handles(span, t);
+            (Kind::Handles, vec![h1, h2], None)
+        }
+        Some(HoiCurve::Rotation { center, direction }) => (Kind::Rotation, vec![rotation_center(*center, span)], *direction),
+    };
+    let knobs = if knobs.iter().all(|(x, y)| x.is_finite() && y.is_finite()) { knobs } else { Vec::new() };
+    Knobs { kind, knobs, direction }
+}
+
+pub fn path_of(shape: &Shape) -> Option<&Path> {
+    match shape {
+        Shape::Path(p) => Some(p),
+        _ => None,
+    }
+}

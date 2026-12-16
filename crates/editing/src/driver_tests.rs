@@ -194,7 +194,7 @@ fn options_are_checked_whole_and_read_back() {
         call(&mut tools, &mut s, "edit.selection", json!({"options": {"tunniLines": true, "reference": [10, 20], "ttDirection": "horizontal"}}));
     assert_eq!(
         reply["options"],
-        json!({"lockOutline": false, "tunniLines": true, "boundingBox": false, "reference": [10.0, 20.0], "ttDirection": "horizontal"})
+        json!({"lockOutline": false, "tunniLines": true, "boundingBox": false, "reference": [10.0, 20.0], "ttDirection": "horizontal", "showHints": false, "hoiAxis": null})
     );
     for bad in [json!({"tunniLines": 1}), json!({"reference": [1]}), json!({"ttDirection": "diagonal"}), json!({"lockOutline": true, "nope": 1})] {
         let err = tools.call(&mut s, "edit.selection", &json!({"options": bad})).unwrap().unwrap_err();
@@ -237,4 +237,66 @@ fn a_tunni_line_drag_acts_only_with_tunni_lines_on() {
     let reply = drag(&mut tools, &mut s, (200.0, 200.0), (200.0, 260.0));
     assert_eq!(reply["errors"], json!([]), "{reply}");
     assert_ne!(handle_heights(&s), (200.0, 200.0), "the Tunni line drag moved the handles");
+}
+
+fn first_hint_origin(s: &mut Session) -> f64 {
+    run(s, "hint.ps.listHints", json!({"glyph": "H"}))["hints"][0]["origin"].as_f64().unwrap()
+}
+
+/// With `showHints`, a drag from a hint's marker (18 points left of the glyph's origin) moves the hint in one undo step;
+/// without it the press hits nothing.
+#[test]
+fn a_ps_hint_mark_drags_only_with_show_hints_on() {
+    let (mut s, mut tools) = session();
+    run(&mut s, "hint.ps.addHorizontalHint", json!({"glyph": "H", "origin": 100, "size": 50}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    drag(&mut tools, &mut s, (-18.0, 100.0), (-18.0, 130.0));
+    assert_eq!(first_hint_origin(&mut s), 100.0, "Show Hints is off");
+    call(&mut tools, &mut s, "edit.selection", json!({"options": {"showHints": true}}));
+    let reply = drag(&mut tools, &mut s, (-18.0, 100.0), (-18.0, 130.0));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert_eq!(first_hint_origin(&mut s), 130.0);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(first_hint_origin(&mut s), 100.0, "one undo takes the whole drag back");
+}
+
+/// Masters at weight 400 and 700; glyph `A` a rectangle that moves and widens from the first to the second.
+fn two_masters() -> (Session, ToolSession) {
+    let mut s = Session::with_document();
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.master.add", json!({}));
+    run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": {"wght": 400}}));
+    run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": {"wght": 700}}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    for (layer, x, width) in [(&ids[0], 0, 100), (&ids[1], 40, 300)] {
+        run(&mut s, "path.addRectangle", json!({"glyph": "A", "layer": layer, "x": x, "y": 0, "width": width, "height": 500}));
+    }
+    (s, ToolSession::new())
+}
+
+/// A click on the knob in the middle of a linear node's path picks it, as the window's right click does; a click
+/// elsewhere leaves the picks empty.
+#[test]
+fn the_interpolation_tool_picks_a_knob() {
+    let (mut s, mut tools) = two_masters();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "A"}));
+    let reply = call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "higherOrderInterpolation"}));
+    assert_eq!(reply["hoiPicks"], json!([]));
+    let (lower, upper) = {
+        let font = s.font().unwrap();
+        let node = |m: usize| {
+            let Shape::Path(p) = &font.glyph("A").unwrap().layer(&font.masters[m].id).unwrap().shapes[0] else { panic!("no path") };
+            (p.nodes[1].x, p.nodes[1].y)
+        };
+        (node(0), node(1))
+    };
+    let mid = ((lower.0 + upper.0) / 2.0, (lower.1 + upper.1) / 2.0);
+    let click =
+        |tools: &mut ToolSession, s: &mut Session, (x, y): (f64, f64)| call(tools, s, "edit.pointer", events(&[("down", x, y), ("up", x, y)]));
+    let reply = click(&mut tools, &mut s, (mid.0 + 300.0, mid.1 + 300.0));
+    assert_eq!(reply["hoiPicks"], json!([]), "{reply}");
+    let reply = click(&mut tools, &mut s, mid);
+    let picks = reply["hoiPicks"].as_array().unwrap();
+    assert_eq!(picks.len(), 1, "{reply}");
+    assert_eq!((picks[0]["shape"].clone(), picks[0]["node"].clone()), (json!(0), json!(1)));
 }
