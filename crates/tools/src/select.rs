@@ -252,7 +252,7 @@ impl Reshape {
 /// A smart handle being dragged: `smartComponent.setValue` previews in one interaction.
 #[derive(Clone, Debug)]
 struct SmartDrag {
-    handle: crate::scene::SmartHandle,
+    handle: crate::SmartHandle,
     begun: bool,
     last: Option<f64>,
 }

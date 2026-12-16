@@ -296,7 +296,7 @@ pub fn grab_at(cx: &Context<'_>, pos: Point) -> Option<(Rect, Grab)> {
 }
 
 /// The smart component the selection is, when it is exactly one.
-fn smart_size<'s>(scene: &'s Scene, selection: &Selection) -> Option<&'s crate::scene::SmartSize> {
+fn smart_size<'s>(scene: &'s Scene, selection: &Selection) -> Option<&'s crate::SmartSize> {
     let items = selection.items();
     let [crate::selection::Item::Shape(shape)] = items.as_slice() else { return None };
     scene.smart_sizes.iter().find(|s| s.shape == *shape)
@@ -305,8 +305,8 @@ fn smart_size<'s>(scene: &'s Scene, selection: &Selection) -> Option<&'s crate::
 /// `smartComponent.setValue` for the box scaled by `factors`: the Width property for the
 /// horizontal extent and the Height property for the vertical one, on the axes the knob moves.
 /// Both at once go in one `command.batch`; `None` when the knob moves no axis with a property.
-fn smart_invocation(scene: &Scene, smart: &crate::scene::SmartSize, rect: Rect, (fx, fy): (f64, f64), (x, y): (bool, bool)) -> Option<Invocation> {
-    let step = |axis: &crate::scene::SmartAxis, size: f64| -> Option<Value> {
+fn smart_invocation(scene: &Scene, smart: &crate::SmartSize, rect: Rect, (fx, fy): (f64, f64), (x, y): (bool, bool)) -> Option<Invocation> {
+    let step = |axis: &crate::SmartAxis, size: f64| -> Option<Value> {
         let value = round(axis.value_for(size)?);
         Some(json!({"command": "smartComponent.setValue", "params": {
             "glyph": scene.glyph, "layer": scene.layer.id, "component": smart.shape, "property": axis.property, "value": value,

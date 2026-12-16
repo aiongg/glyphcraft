@@ -86,9 +86,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// Whether a property is an on/off switch, shown as a checkbox in place of a slider: its range
 /// runs from 0 to 1 (`smart.zeroOneRangeIsToggle`).
-pub fn is_toggle(p: &PartProperty) -> bool {
-    p.bottom_value == 0.0 && p.top_value == 1.0
-}
+pub use glyphcraft_components::describe::is_toggle;
 
 /// Checks a property range (`smart.propertyRangeRules`): finite numbers within the coordinate
 /// limit, the minimum strictly below the maximum. Negative numbers are allowed.

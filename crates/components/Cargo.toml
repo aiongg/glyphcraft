@@ -14,4 +14,5 @@ workspace = true
 glyphcraft-geom.workspace = true
 glyphcraft-glyphdata.workspace = true
 glyphcraft-model.workspace = true
+serde.workspace = true
 thiserror.workspace = true

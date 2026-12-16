@@ -3049,6 +3049,7 @@ dependencies = [
  "glyphcraft-geom",
  "glyphcraft-glyphdata",
  "glyphcraft-model",
+ "serde",
  "thiserror 2.0.21",
 ]
 
