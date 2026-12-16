@@ -3099,6 +3099,7 @@ version = "0.0.1"
 dependencies = [
  "glyphcraft-engine",
  "glyphcraft-geom",
+ "glyphcraft-glyphquery",
  "glyphcraft-tools",
  "serde_json",
  "skrifa 0.48.0",

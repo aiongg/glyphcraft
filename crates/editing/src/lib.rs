@@ -19,6 +19,7 @@ pub mod marks;
 pub mod options;
 pub mod selection;
 pub mod smart;
+pub mod suggest;
 pub mod target;
 
 pub use driver::{METHODS, Report, ToolSession};
