@@ -437,6 +437,9 @@ pub struct Catalog<'a> {
     /// by name, a language entry is counted from its own characters rather than by a pass over
     /// every glyph.
     by_code: HashMap<u32, Vec<usize>>,
+    /// Whether an expected glyph counts as present only under its own name. Off by default: a
+    /// glyph with the expected code point also counts (`docs/spec/05-font-view.md` question 21).
+    missing_by_name: bool,
 }
 
 /// The labels of a category's children for a glyph: its case group, then its subcategory.
@@ -467,7 +470,15 @@ impl<'a> Catalog<'a> {
             groups: None,
             visible_scripts: DEFAULT_VISIBLE_SCRIPTS.iter().map(|s| (*s).to_string()).collect(),
             by_code,
+            missing_by_name: false,
         }
+    }
+
+    /// Counts an expected glyph as present only when the font has a glyph of that name, as the
+    /// reference does; a glyph with the character under another name then counts as missing.
+    pub fn with_missing_by_name(mut self, by_name: bool) -> Self {
+        self.missing_by_name = by_name;
+        self
     }
 
     pub fn with_filters(mut self, filters: &'a [Filter]) -> Self {
@@ -567,7 +578,7 @@ impl<'a> Catalog<'a> {
     }
 
     fn present(&self, e: &Expected) -> bool {
-        self.env.font.glyph(&e.name).is_some() || e.code_point.is_some_and(|c| self.by_code.contains_key(&c))
+        self.env.font.glyph(&e.name).is_some() || (!self.missing_by_name && e.code_point.is_some_and(|c| self.by_code.contains_key(&c)))
     }
 
     fn count(&self, m: &Member) -> usize {
@@ -765,8 +776,11 @@ impl<'a> Catalog<'a> {
             parts.push(Member::Pred(rules.clone()));
         }
         let all = Member::Intersect(parts);
-        let shown: Vec<&Subject> =
-            self.subjects.iter().filter(|s| all.contains(s, &self.env) && selection.search.as_ref().is_none_or(|m| m.matches(s.glyph))).collect();
+        let shown: Vec<&Subject> = self
+            .subjects
+            .iter()
+            .filter(|s| all.contains(s, &self.env) && selection.search.as_ref().is_none_or(|m| m.matches_in(s.glyph, self.env.font)))
+            .collect();
         Ok(match order {
             Some(list) => {
                 let names: HashSet<&str> = shown.iter().map(|s| s.glyph.name.as_str()).collect();

@@ -767,14 +767,14 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
 21. **Missing glyphs: by name or by character.** **Answered (source, version 2):** by glyph name; a
     glyph that has the character under another name counts as missing (forum.glyphsapp.com/t/5422,
     a developer's answer of 2016). GlyphCraft also counts a glyph that has the expected code point.
-    Code change: `Catalog::present` in `crates/glyphquery/src/sidebar.rs` (the name alone). The
-    source is old and the code point rule serves fonts with other naming schemes, so observe first
+    The name-alone rule is `Catalog::with_missing_by_name(true)`; the default keeps the code point
+    rule. The source is old and the code point rule serves fonts with other naming schemes, so observe first
     (`fontView.sidebar.missingBadge`).
 22. **Search terms.** **Answered in part (release notes):** a term can hold several name parts
-    (build 3201), and a search by character also finds its unencoded alternates (build 3193). How
-    parts are separated and combined stays open. Code change: `Matcher::new` and `Matcher::matches`
-    in `crates/glyphquery/src/search.rs`, which take the whole term as one part and match a
-    character by the code points alone (`fontView.search.fields`).
+    (build 3201), and a search by character also finds its unencoded alternates (build 3193). Ours:
+    parts are split at white space and all must match; a character part also finds the glyphs named
+    like the glyph encoded with it plus a suffix. `Matcher::new` and `Matcher::matches_in` in
+    `crates/glyphquery/src/search.rs` (`fontView.search.fields`).
 23. **Sort key.** **Answered in part (release notes of version 4, tutorial):** script before
     category, numbers and punctuation in a group per script, alphabetical order within a category,
     and a sort name compared in that order in place of the glyph name. `GlyphData::sort_key`
