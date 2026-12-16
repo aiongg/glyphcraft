@@ -35,17 +35,17 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// One stored entry as `file.recentDocuments` lists it.
-struct Entry {
-    path: String,
-    name: String,
+pub(super) struct Entry {
+    pub(super) path: String,
+    pub(super) name: String,
     /// The folder shown after the name, where names repeat.
-    folder: Option<String>,
-    exists: bool,
+    pub(super) folder: Option<String>,
+    pub(super) exists: bool,
 }
 
 /// The stored list, each entry with the folder that tells it apart from another of the same name: the folder's own
 /// name, or its whole path where that repeats as well.
-fn entries(s: &Session) -> Vec<Entry> {
+pub(super) fn entries(s: &Session) -> Vec<Entry> {
     let stored = s.settings().stored_recent_documents();
     let name_of = |p: &str| Path::new(p).file_name().map_or_else(|| p.to_string(), |n| n.to_string_lossy().into_owned());
     let folder_of = |p: &str| Path::new(p).parent().and_then(Path::file_name).map(|f| f.to_string_lossy().into_owned());
