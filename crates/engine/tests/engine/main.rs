@@ -146,6 +146,7 @@ mod import_naming;
 mod indic_positional;
 mod instance_masters;
 mod instance_names;
+mod instance_preview;
 mod instances;
 mod interaction;
 mod interpolation;
