@@ -123,6 +123,7 @@ pub mod linebreak;
 mod live;
 pub mod measure;
 pub mod preview;
+pub mod preview_find;
 pub mod shape;
 pub mod space_center;
 pub mod text;
