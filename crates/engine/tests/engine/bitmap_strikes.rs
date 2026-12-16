@@ -600,3 +600,71 @@ fn pk_codes_match_glyphs_by_name_only() {
     assert_eq!(strike.glyph("A").unwrap().code, Some(65));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The background image of `glyph`'s first-master layer.
+fn background_image(s: &Session, glyph: &str) -> Option<glyphcraft_engine::model::Image> {
+    let font = s.font().unwrap();
+    let master = font.default_master().unwrap().id.clone();
+    font.glyph(glyph).unwrap().layer(&master).unwrap().info.background.as_ref()?.image.clone()
+}
+
+#[test]
+fn a_bitmap_font_imports_as_background_images_without_a_strike() {
+    use glyphcraft_engine::model::Transform;
+    let dir = temp("background");
+    let path = bdf_file(&dir, "pixel.bdf", BDF);
+    let images = dir.join("images");
+    let mut s = session();
+    let steps = s.doc().unwrap().history.undo.len();
+    let out = run(&mut s, "bitmap.importStrikes", json!({ "paths": [path], "asBackground": true, "imagesFolder": images }));
+    assert_eq!(out["strikes"][0]["ppem"], 8);
+    assert_eq!(out["strikes"][0]["glyphs"], 3);
+    assert_eq!(out["strikes"][0]["leftOut"], json!(["orphan"]));
+    assert_eq!(out["images"].as_array().unwrap().len(), 3);
+    assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1, "one undo step");
+    assert!(strikes(&s).is_empty(), "no strike is added");
+
+    // One pixel is 1000 / 8 units, and A's bitmap sits on its origin.
+    let image = background_image(&s, "A").expect("A has a background image");
+    match image.transform {
+        Transform::Decomposed { pos, scale, angle, .. } => {
+            assert_eq!(pos, (0.0, 0.0));
+            assert_eq!(scale, (125.0, 125.0));
+            assert_eq!(angle, 0.0);
+        }
+        Transform::Matrix(m) => panic!("expected a decomposed transform, got {m:?}"),
+    }
+    let file = images.join("A_.png");
+    assert!(image.path.as_deref().unwrap().ends_with("A_.png"), "{:?}", image.path);
+    let png = glyphcraft_imagery::decode_rgba(&std::fs::read(&file).unwrap(), glyphcraft_imagery::MAX_PIXELS).unwrap();
+    assert_eq!((png.width, png.height), (5, 4));
+    // The top row of A is .###.: black where a pixel is on, transparent elsewhere.
+    assert_eq!(&png.pixels[0..4], &[0, 0, 0, 0]);
+    assert_eq!(&png.pixels[4..8], &[0, 0, 0, 255]);
+    assert!(background_image(&s, "B").is_some() && background_image(&s, "c").is_some());
+
+    // Undo removes the images and keeps the files.
+    run(&mut s, "edit.undo", json!({}));
+    assert!(background_image(&s, "A").is_none());
+    assert!(file.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn background_import_refuses_a_size_the_file_lacks_and_needs_a_folder() {
+    let dir = temp("background-refused");
+    let path = bdf_file(&dir, "pixel.bdf", BDF);
+    let images = dir.join("images");
+    let mut s = session();
+    let message = refused(&mut s, "bitmap.importStrikes", json!({ "paths": [path], "asBackground": true, "strike": 12, "imagesFolder": images }));
+    assert!(message.contains("no strike of 12"), "{message}");
+    assert!(!images.exists(), "a refusal writes nothing");
+    let message = refused(&mut s, "bitmap.importStrikes", json!({ "paths": [path], "asBackground": true }));
+    assert!(message.contains("imagesFolder"), "{message}");
+    let message = refused(&mut s, "bitmap.importStrikes", json!({ "paths": [path], "strike": 8 }));
+    assert!(message.contains("asBackground"), "{message}");
+    // The size the file has is accepted.
+    run(&mut s, "bitmap.importStrikes", json!({ "paths": [path], "asBackground": true, "strike": 8, "imagesFolder": images }));
+    assert!(background_image(&s, "A").is_some());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
