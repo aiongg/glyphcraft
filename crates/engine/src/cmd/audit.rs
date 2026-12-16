@@ -127,6 +127,8 @@ const NO_RUN: &str = "no audit has run on this document since it was opened: run
 mod cache;
 mod file_runs;
 mod font_steps;
+#[path = "audit_queries.rs"]
+mod queries;
 mod staged;
 
 /// The audit area's state on a document: the last run, which `audit.results` and `audit.fix`
@@ -171,6 +173,7 @@ impl DocAuditExt for DocState {
 pub fn specs() -> Vec<CommandSpec> {
     let mut v = run_specs();
     v.extend(staged::specs());
+    v.extend(queries::specs());
     v
 }
 
