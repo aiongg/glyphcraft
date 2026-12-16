@@ -3284,7 +3284,7 @@ usage = "glyphcraft-cli sources diff A B [--parts glyphs,info,masters,instances,
 options = [
   "A, B: the two sources; they may be in different formats",
   "--parts LIST: which parts to compare (default all)",
-  "--glyphs LIST, --glyph-file PATH: compare only these glyphs (glyph list syntax)",
+  "--glyphs LIST, --glyph-file PATH: compare only these glyphs (glyph list syntax: names, glyph ids, U+XXXX, ranges, re:PATTERN, *)",
   "--tolerance UNITS: coordinates closer than this count as equal (default 0)",
   "--format text|json: one line per change (default) or the change list as JSON",
   "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
@@ -3298,7 +3298,7 @@ ref = "Our design, after the reference vendor's free source-comparison companion
 status = "inferred"
 own = true
 guesses = ["Masters and instances are matched by axis location first and by name second, and glyphs by name; a renamed glyph is reported as a rename when its outlines and code points are unchanged. A comparison with the companion tool on two versions of one font would settle it.", "A change id is the part name and a hash of the change's place and both values (`glyphs:3f2a1c9b04de`), so it is stable between runs and changes when either side changes; the companion tool's own way of naming changes would settle it.", "Kerning groups are compared per glyph under the kerning part, and the non-kerning glyph groups of a UFO under the features part; how the companion tool groups them would settle it."]
-notes = "Text output: one line per change with its id, kind, place and short values. --glyphs and --glyph-file take plain glyph names; the shared glyph-list grammar (ranges, code points, patterns) is not applied yet. Values are compared in the native file's form, so data a format keeps unread (extra keys) takes part."
+notes = "Text output: one line per change with its id, kind, place and short values. --glyphs and --glyph-file take the shared glyph-list grammar (`cli.global.glyphSelector`: names, glyph ids, `U+XXXX`, ranges, `re:PATTERN`, `*`; CID items select nothing in a source), resolved against A and against B, so an item that names a glyph of only one of them still selects it. Values are compared in the native file's form, so data a format keeps unread (extra keys) takes part."
 
 [[cli]]
 id = "sources merge"
@@ -3319,7 +3319,7 @@ ref = "Our design, after the reference vendor's free source-comparison companion
 status = "inferred"
 own = true
 guesses = ["Merging is two-way only (base and other), with no common ancestor; a three-way merge needs version history, which GlyphCraft does not keep. A user workflow that needs three-way merging would settle it.", "Without -o or --in-place the merge is refused rather than written beside BASE under a derived name; a user who expects a default output name would settle it."]
-notes = "--glyphs and --glyph-file take plain glyph names; the shared glyph-list grammar (ranges, code points, patterns) is not applied yet."
+notes = "--glyphs and --glyph-file take the shared glyph-list grammar (`cli.global.glyphSelector`), resolved against BASE and against OTHER, as in sources diff."
 
 [[cli]]
 id = "extensions"
