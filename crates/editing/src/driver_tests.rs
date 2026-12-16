@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::Shape;
+use glyphcraft_engine::model::{Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
 use skrifa::raw::TableProvider;
@@ -144,4 +144,97 @@ fn unknown_tools_and_methods_are_refused() {
     assert!(err.contains("kind"), "{err}");
     let listed = tools.call(&mut s, "edit.tool.list", &json!({})).unwrap().unwrap();
     assert_eq!(listed["active"], "select");
+}
+
+fn node_count(s: &Session, glyph: &str) -> usize {
+    let font = s.font().unwrap();
+    font.glyph(glyph).unwrap().layers[0].shapes.iter().map(|sh| if let Shape::Path(p) = sh { p.nodes.len() } else { 0 }).sum()
+}
+
+/// Draws a rectangle on H and returns its first corner as `(x, y)`.
+fn lock_session() -> (Session, ToolSession) {
+    let (mut s, mut tools) = session();
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    drag(&mut tools, &mut s, (100.0, 0.0), (300.0, 600.0));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "select"}));
+    (s, tools)
+}
+
+fn first_node(s: &Session) -> (f64, f64) {
+    let font = s.font().unwrap();
+    let Shape::Path(p) = &font.glyph("H").unwrap().layers[0].shapes[0] else { panic!("no path") };
+    (p.nodes[0].x, p.nodes[0].y)
+}
+
+#[test]
+fn lock_outline_drops_a_node_drag_and_says_why_but_commands_still_edit() {
+    let (mut s, mut tools) = lock_session();
+    let at = first_node(&s);
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"options": {"lockOutline": true}}));
+    assert_eq!(reply["options"]["lockOutline"], true, "{reply}");
+    let reply = drag(&mut tools, &mut s, at, (at.0 - 50.0, at.1 - 50.0));
+    assert_eq!(first_node(&s), at, "the node stays");
+    let errors = reply["errors"].to_string();
+    assert!(errors.contains("Lock Outline"), "{errors}");
+
+    run(&mut s, "path.reverseContours", json!({"glyph": "H"}));
+    assert_eq!(node_count(&s, "H"), 4);
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"options": {"lockOutline": false}}));
+    assert_eq!(reply["options"]["lockOutline"], false);
+    let at = first_node(&s);
+    drag(&mut tools, &mut s, at, (at.0 - 50.0, at.1 - 50.0));
+    assert_ne!(first_node(&s), at, "unlocked, the drag moves the node");
+}
+
+#[test]
+fn options_are_checked_whole_and_read_back() {
+    let (mut s, mut tools) = session();
+    let reply =
+        call(&mut tools, &mut s, "edit.selection", json!({"options": {"tunniLines": true, "reference": [10, 20], "ttDirection": "horizontal"}}));
+    assert_eq!(
+        reply["options"],
+        json!({"lockOutline": false, "tunniLines": true, "boundingBox": false, "reference": [10.0, 20.0], "ttDirection": "horizontal"})
+    );
+    for bad in [json!({"tunniLines": 1}), json!({"reference": [1]}), json!({"ttDirection": "diagonal"}), json!({"lockOutline": true, "nope": 1})] {
+        let err = tools.call(&mut s, "edit.selection", &json!({"options": bad})).unwrap().unwrap_err();
+        assert!(err.contains("options"), "{err}");
+    }
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"options": {"reference": null}}));
+    assert_eq!(reply["options"]["reference"], Value::Null);
+    assert_eq!(reply["options"]["tunniLines"], true, "a refused request changed nothing");
+    assert_eq!(reply["options"]["lockOutline"], false);
+}
+
+/// An open curve on H from (0, 0) to (400, 0) whose handles (100, 200) and (300, 200) meet at the Tunni point (200, 400).
+fn curve_session() -> (Session, ToolSession) {
+    let (mut s, tools) = session();
+    s.edit("curve", |font| {
+        let nodes =
+            [(0.0, 0.0, NodeKind::Line), (100.0, 200.0, NodeKind::OffCurve), (300.0, 200.0, NodeKind::OffCurve), (400.0, 0.0, NodeKind::Curve)];
+        let path = Path::new(false, nodes.iter().map(|&(x, y, kind)| Node::new(x, y, kind)).collect());
+        font.glyph_mut("H")?.layer_mut("m01").unwrap().shapes.push(Shape::Path(path));
+        Ok(())
+    })
+    .unwrap();
+    (s, tools)
+}
+
+fn handle_heights(s: &Session) -> (f64, f64) {
+    let font = s.font().unwrap();
+    let Shape::Path(p) = &font.glyph("H").unwrap().layers[0].shapes[0] else { panic!("no path") };
+    (p.nodes[1].y, p.nodes[2].y)
+}
+
+#[test]
+fn a_tunni_line_drag_acts_only_with_tunni_lines_on() {
+    let (mut s, mut tools) = curve_session();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    assert_eq!(handle_heights(&s), (200.0, 200.0));
+    drag(&mut tools, &mut s, (200.0, 200.0), (200.0, 260.0));
+    assert_eq!(handle_heights(&s), (200.0, 200.0), "Tunni lines are off: the press hits nothing");
+    call(&mut tools, &mut s, "edit.selection", json!({"options": {"tunniLines": true}}));
+    let reply = drag(&mut tools, &mut s, (200.0, 200.0), (200.0, 260.0));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert_ne!(handle_heights(&s), (200.0, 200.0), "the Tunni line drag moved the handles");
 }

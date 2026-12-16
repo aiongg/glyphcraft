@@ -227,7 +227,7 @@ against an engine session, so a gesture and the command it stands for give the s
 | `edit.tool.list` | `{}` | `{active, tools: [{id, label, shortcut, group}]}` |
 | `edit.pointer` | `{events: [{kind, x, y, mods?}]}`, at most 10,000, positions in font units of the edited glyph | the state below |
 | `edit.key` | `{key, mods?, shift?, alt?, cmd?, ctrl?, action?}` as `ui.key`, without the menu shortcuts | the state, and `handled` |
-| `edit.selection` | `{glyph?, layer?, master?, side?, selection?, clear?}` | the state |
+| `edit.selection` | `{glyph?, layer?, master?, side?, selection?, clear?, options?}` | the state |
 
 `edit.selection` names what is edited: the glyph (the font's first when none was named), its layer (default the
 glyph's layer of the master), the master and `side` (`foreground`, `background`). `selection` replaces the
@@ -235,14 +235,22 @@ selection with the addresses the layer has (`points: [[shape, node]]`, `shapes`,
 `annotations`); `clear: true` empties it. Naming another glyph, layer or side empties the selection and ends a
 gesture. Without parameters it reads the state.
 
-The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, errors}` as for
+`options` sets the view switches the tools read, which a window keeps in its view state; the ones not named stay.
+`lockOutline`, `tunniLines` and `boundingBox` are true or false (all false at the start). `reference` is the
+Rotate and Scale tools' reference point, `[x, y]` in font units, or null. `ttDirection` is `vertical` (the start) or
+`horizontal`, the TrueType Instructor's direction. With `lockOutline` on, the tools' edits of paths, nodes and
+components are dropped and `errors` says so; commands run by name (`engine.execute`) still edit. `tunniLines` lets
+a drag on a Tunni line or point act, `boundingBox` makes the selection's knobs take presses. The state reports them
+in `options`.
+
+The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, errors}` as for
 `ui.pointer`, plus the `target`. A drag is one interaction: one undo step when it ends, and `Escape` or another
 tool puts the font and the selection back as they were. A command a tool runs without parameters takes the
 selection's targets, as a shortcut does in the window (`Delete` removes the selected points).
 
 The scale is one screen point per font unit, so the hit distance of 6 points and the snap distance of 4 points
 are 6 and 4 font units. Smart-component handles and sizes are in the scene as the window has them. Not available
-headless: PostScript-hint badges, interpolation knobs, suggestions, Lock Outline and text mode. The Primitives tool's click asks for a size in a dialog there;
+headless: PostScript-hint badges, interpolation knobs, suggestions and text mode. The Primitives tool's click asks for a size in a dialog there;
 headless it answers with an error that names `path.addRectangle` and `path.addEllipse`. Code:
 `crates/editing/src/driver.rs` (`ToolSession::call`).
 

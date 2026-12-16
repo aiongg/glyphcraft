@@ -8,7 +8,8 @@
 //!
 //! Not part of a headless session: the window's view (the scale stays 1 screen point per font unit unless a tool
 //! zooms), PostScript-hint badges, interpolation knobs and suggestions (they need scene parts only the window works
-//! out), Lock Outline, and text mode. Smart handles and sizes are in the scene as the window has them.
+//! out), and text mode. Smart handles and sizes are in the scene as the window has them; Lock Outline, Tunni lines,
+//! the bounding box, the reference point and the Instructor direction are [`Options`](crate::Options).
 //!
 //! [`ToolSession::call`] is the JSON face the headless MCP backend and the control channel route: `edit.tool.select`,
 //! `edit.tool.list`, `edit.pointer`, `edit.key` and `edit.selection` (`docs/control-protocol.md`).
@@ -23,6 +24,8 @@ use glyphcraft_tools::{
 };
 use serde_json::{Value, json};
 
+use crate::lock::{LOCKED, without_outline_edits};
+use crate::options::Options;
 use crate::selection::{KeptSelection, retain_valid, selection_targets};
 use crate::smart::SmartCache;
 use crate::target::{EditTarget, SceneOptions, Target, resolve, scene};
@@ -54,6 +57,8 @@ pub struct Report {
     pub selection: Selection,
     /// What the active tool asks to draw, in font units.
     pub overlays: Vec<Overlay>,
+    /// The view switches the tools read.
+    pub options: Options,
     pub errors: Vec<String>,
 }
 
@@ -66,6 +71,7 @@ impl Report {
             "target": self.target.as_ref().map(|t| json!({"glyph": t.glyph, "layer": t.layer, "side": t.side.as_str()})),
             "selection": serde_json::to_value(&self.selection).unwrap_or(Value::Null),
             "overlays": serde_json::to_value(&self.overlays).unwrap_or(Value::Null),
+            "options": self.options.to_json(),
             "errors": self.errors,
         })
     }
@@ -75,7 +81,8 @@ impl Report {
 pub struct ToolSession {
     toolbox: Toolbox,
     edit: EditTarget,
-    options: SceneOptions,
+    scene_options: SceneOptions,
+    options: Options,
     kept: KeptSelection,
     smart: SmartCache,
     /// The selection when the running interaction began: put back when it is cancelled. `Some` while an interaction
@@ -99,7 +106,8 @@ impl ToolSession {
         Self {
             toolbox,
             edit: EditTarget::default(),
-            options: SceneOptions { background: true, guides: true, extra_nodes: false },
+            scene_options: SceneOptions { background: true, guides: true, extra_nodes: false },
+            options: Options::default(),
             kept: KeptSelection::default(),
             smart: SmartCache::default(),
             before: None,
@@ -129,7 +137,7 @@ impl ToolSession {
     /// Brings the selection and the gesture in line with `session`: a gesture ends when the edit target changes or
     /// the interaction it began ended elsewhere (an undo), and addresses an edit removed leave the selection.
     pub fn sync(&mut self, session: &mut Session) {
-        if self.kept.sync(session, &mut self.edit, self.options).is_some() {
+        if self.kept.sync(session, &mut self.edit, self.scene_options).is_some() {
             // Another glyph, layer or side: a gesture in progress ends without touching the new one.
             let _ = self.toolbox.cancel();
             if self.before.take().is_some() && session.interaction().is_some() {
@@ -154,6 +162,7 @@ impl ToolSession {
             target: self.kept.target().cloned(),
             selection: self.kept.selection.clone(),
             overlays: self.toolbox.overlays(),
+            options: self.options,
             errors,
         }
     }
@@ -207,7 +216,7 @@ impl ToolSession {
     pub fn set_selection(&mut self, session: &mut Session, mut selection: Selection) -> Report {
         self.sync(session);
         if let Ok(font) = session.font()
-            && let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.options)
+            && let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.scene_options)
         {
             let mut focus = None;
             retain_valid(&scene, &mut selection, &mut focus);
@@ -223,7 +232,7 @@ impl ToolSession {
     fn settings(&self, session: &Session, font: &glyphcraft_engine::model::Font) -> ToolSettings {
         let curve_tension = crate::target::active_master(font, &self.edit)
             .map_or(glyphcraft_tools::rapid::DEFAULT_TENSION, |m| glyphcraft_engine::cmd::tension::master_tension(font, &m.id));
-        ToolSettings {
+        let mut settings = ToolSettings {
             hit_tolerance: HIT_TOLERANCE,
             snap_distance: SNAP_DISTANCE,
             drag_threshold: DRAG_THRESHOLD,
@@ -231,14 +240,16 @@ impl ToolSession {
             ..ToolSettings::default()
         }
         .with_font(font)
-        .with_drag_aids(|id| session.settings().get(id).ok())
+        .with_drag_aids(|id| session.settings().get(id).ok());
+        self.options.apply_to(&mut settings);
+        settings
     }
 
     /// Runs `f` with the toolbox and the context of the edited glyph.
     fn run_tool(&mut self, session: &Session, f: impl FnOnce(&mut Toolbox, &Context<'_>) -> Output) -> Result<Output, String> {
         let font = session.font().map_err(|e| e.to_string())?;
         let data = session.glyph_data().ok();
-        let mut scene = scene(font, data.as_deref(), &self.edit, self.options).ok_or("no glyph is being edited")?;
+        let mut scene = scene(font, data.as_deref(), &self.edit, self.scene_options).ok_or("no glyph is being edited")?;
         self.smart.update(session, &self.edit, &self.kept.selection);
         self.smart.fill(&mut scene);
         let settings = self.settings(session, font);
@@ -249,6 +260,15 @@ impl ToolSession {
     /// Carries out a tool's actions in order. Returns the errors.
     fn apply(&mut self, session: &mut Session, out: Output) -> Vec<String> {
         let mut errors = Vec::new();
+        let out = if self.options.lock_outline {
+            let (out, dropped) = without_outline_edits(out);
+            if dropped {
+                errors.push(LOCKED.to_string());
+            }
+            out
+        } else {
+            out
+        };
         for action in out.actions {
             match action {
                 Action::Begin { label } => {
@@ -338,7 +358,7 @@ impl ToolSession {
             return if params.is_null() { json!({}) } else { params };
         };
         let Ok(font) = session.font() else { return json!({}) };
-        let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.options) else { return json!({}) };
+        let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.scene_options) else { return json!({}) };
         Value::Object(selection_targets(&scene, &self.kept.selection, spec))
     }
 
@@ -473,8 +493,8 @@ impl ToolSession {
         Ok(reply)
     }
 
-    /// `{glyph?, layer?, master?, side?, selection?, clear?}`: names what is edited and what is selected → the
-    /// report. Without parameters it reads the state.
+    /// `{glyph?, layer?, master?, side?, selection?, clear?, options?}`: names what is edited and what is selected, and
+    /// the view switches ([`Options`]) → the report. Without parameters it reads the state.
     fn call_selection(&mut self, session: &mut Session, params: &Value) -> Result<Value, String> {
         const M: &str = "edit.selection";
         let text = |key: &str| match params.get(key) {
@@ -503,7 +523,12 @@ impl ToolSession {
             None | Some(Value::Null) => None,
             Some(value) => Some(Selection::from_reply(value).map_err(|e| format!("{M}: {e}"))?),
         };
+        let mut options = self.options;
+        if let Some(value) = params.get("options") {
+            options.set_from(value).map_err(|e| format!("{M}: {e}"))?;
+        }
         self.sync(session);
+        self.options = options;
         if edit != self.edit {
             self.edit = edit;
             self.sync(session);

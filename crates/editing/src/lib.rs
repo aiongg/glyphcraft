@@ -6,16 +6,21 @@
 //!   selection valid after edits, undo and redo and empties it when the target changes ([`KeptSelection`]).
 //!
 //! - [`smart`]: the smart handles and sizes of the selected components.
+//! - [`options`] and [`lock`]: the view switches the tools read (Lock Outline, Tunni lines, bounding box, reference
+//!   point, Instructor direction) and what Lock Outline drops.
 //! - [`driver`]: a [`ToolSession`] that runs the pointer tools on events against an engine session, with no window.
 //!
 //! The engine never stores a selection (decision 0004): it lives beside the session, here or in a window.
 
 pub mod driver;
+pub mod lock;
+pub mod options;
 pub mod selection;
 pub mod smart;
 pub mod target;
 
 pub use driver::{METHODS, Report, ToolSession};
+pub use options::Options;
 pub use selection::{KeptSelection, LayerParam, layer_param, selection_targets, takes_param};
 pub use smart::SmartCache;
 pub use target::{EditTarget, SceneOptions, Target};
