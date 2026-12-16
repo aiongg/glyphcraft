@@ -267,6 +267,19 @@ fn as_sorted_map(pairs: impl IntoIterator<Item = (f64, f64)>) -> Vec<(f64, f64)>
     out
 }
 
+/// [`as_sorted_map`] where the first of equal keys wins, for reading a map backwards.
+fn as_sorted_map_first(pairs: impl IntoIterator<Item = (f64, f64)>) -> Vec<(f64, f64)> {
+    let mut all: Vec<(f64, f64)> = pairs.into_iter().filter(|(k, v)| k.is_finite() && v.is_finite()).collect();
+    all.sort_by(|a, b| (a.0 + 0.0).total_cmp(&(b.0 + 0.0)));
+    let mut out: Vec<(f64, f64)> = Vec::with_capacity(all.len());
+    for (k, v) in all {
+        if out.last().is_none_or(|slot| slot.0 != k) {
+            out.push((k, v));
+        }
+    }
+    out
+}
+
 /// Whether two of `points` share a first value but not a second.
 fn conflicting(points: &[(f64, f64)]) -> bool {
     let mut sorted: Vec<(f64, f64)> = points.iter().copied().filter(|(u, _)| !u.is_nan()).collect();
@@ -291,7 +304,7 @@ pub fn mapping_parameter(font: &Font, tag: &str) -> Option<Vec<(f64, f64)>> {
 pub struct Mapping {
     /// `(user, design)`, sorted by user value; never empty.
     pairs: Vec<(f64, f64)>,
-    /// `pairs` read backwards: `(design, user)`, sorted by design value, a later pair winning
+    /// `pairs` read backwards: `(design, user)`, sorted by design value, the first pair winning
     /// where two share a design value.
     inverse: Vec<(f64, f64)>,
     pub default: f64,
@@ -300,7 +313,7 @@ pub struct Mapping {
 impl Mapping {
     /// The map of `pairs` (`(user, design)`, sorted by user value) with user default `default`.
     pub fn new(pairs: Vec<(f64, f64)>, default: f64) -> Mapping {
-        let inverse = as_sorted_map(pairs.iter().map(|(u, d)| (*d, *u)));
+        let inverse = as_sorted_map_first(pairs.iter().map(|(u, d)| (*d, *u)));
         Mapping { pairs, inverse, default }
     }
 
@@ -331,8 +344,8 @@ impl Mapping {
         piecewise_linear_map(user, &self.pairs)
     }
 
-    /// The user value of a design value (the map read backwards, a later pair winning where two
-    /// share a design value).
+    /// The user value of a design value (the map read backwards, the first pair winning where two
+    /// share a design value, as in fontc's and fontmake's variable fonts).
     pub fn to_user(&self, design: f64) -> f64 {
         piecewise_linear_map(design, &self.inverse)
     }
@@ -617,6 +630,15 @@ mod tests {
         assert_eq!(mapping(&f, 0).pairs(), [(300.0, 40.0), (700.0, 90.0)]);
         Arc::make_mut(&mut f.instances).push(inst("Light", 41.0));
         assert_eq!(mapping(&f, 0).pairs(), [(40.0, 40.0), (90.0, 90.0)], "one user value at two design values makes no map");
+    }
+
+    #[test]
+    fn a_many_to_one_map_read_backwards_takes_the_first_user_value() {
+        // ManyToOneAxisMap: 900 and 1000 both map to design 1000; fontc and fontmake place the
+        // Black instance (design 1000) at 900.
+        let m = Mapping::new(vec![(100.0, 100.0), (800.0, 780.0), (900.0, 1000.0), (1000.0, 1000.0)], 100.0);
+        assert_eq!(m.to_user(1000.0), 900.0);
+        assert_eq!(m.to_user(780.0), 800.0);
     }
 
     #[test]

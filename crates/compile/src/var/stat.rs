@@ -27,7 +27,7 @@
 use glyphcraft_interp::Designspace;
 use glyphcraft_interp::error::{MAX_AXES, MAX_INSTANCES};
 use glyphcraft_model::axes::{Mapping, design_value, mapping, range};
-use glyphcraft_model::{Font, Instance, Params, param_flag};
+use glyphcraft_model::{Font, Instance, Params, SourceFormat, param_flag};
 use write_fonts::tables::stat::{AxisRecord, AxisValue, AxisValueTableFlags, Stat};
 use write_fonts::types::{Fixed, NameId, Tag};
 
@@ -128,7 +128,13 @@ pub fn stat_input(font: &Font, designspace: &Designspace) -> Result<Option<StatI
     if font.axes.iter().any(|a| !a.labels.is_empty()) {
         return Ok(Some(from_axis_labels(font, &axes)));
     }
-    let instances: Vec<StatInstance> = font.instances.iter().take(MAX_INSTANCES).map(|inst| stat_instance(inst, &axes)).collect();
+    // A designspace states its labels with its axes; fontc and fontmake derive none from its
+    // instances (glyphsLib does that for a `.glyphs` source, before it writes a designspace).
+    let instances: Vec<StatInstance> = if font.source.format == SourceFormat::Designspace {
+        Vec::new()
+    } else {
+        font.instances.iter().take(MAX_INSTANCES).map(|inst| stat_instance(inst, &axes)).collect()
+    };
     let Some(mut stat_axes) = derive_stat_axes(&instances, &axes) else {
         // Nothing to derive from: the variable axes without values.
         let axes = designspace
@@ -744,6 +750,18 @@ mod tests {
         assert_labels(&input.axes, "wght", &[("Regular", 400.0, true, Some(700.0)), ("Bold", 700.0, false, None)]);
         assert_labels(&input.axes, "ital", &[("Roman", 0.0, true, Some(1.0))]);
         assert_eq!(input.elided_fallback_name.as_deref(), Some("Regular"));
+    }
+
+    // fontc and fontmake derive no labels from a designspace's instances: the document's own
+    // axis labels are all the table holds.
+    #[test]
+    fn a_designspace_derives_no_labels_from_its_instances() {
+        let mut font = source(false);
+        font.source.format = SourceFormat::Designspace;
+        let input = derived(&font, Some(3)).unwrap();
+        assert!(input.axes.iter().all(|a| a.values.is_empty()), "{:?}", input.axes);
+        assert_eq!(input.axes.len(), 1, "no `ital` axis either");
+        assert_eq!(input.elided_fallback_name, None);
     }
 
     // The values sit at the mapped user locations (300, 550, 800), not at the weight classes.
