@@ -363,7 +363,13 @@ impl Tto<'_> {
     /// The coverage table at `offset` from `base`. An unknown format prints nothing, as spot
     /// reads such a table as absent.
     pub(super) fn coverage(&mut self, base: usize, offset: u16) -> Result<()> {
-        let at = base + usize::from(offset);
+        self.coverage_at(base + usize::from(offset), offset)
+    }
+
+    /// The coverage table at `at` in the table, printed as at offset `shown`: spot keeps the
+    /// offsets of a GDEF mark glyph set's coverages in 16 bits when it prints them.
+    pub(super) fn coverage_at(&mut self, at: usize, shown: u16) -> Result<()> {
+        let offset = shown;
         let format = self.u16(at)?;
         if format != 1 && format != 2 {
             return Ok(());
@@ -413,6 +419,34 @@ impl Tto<'_> {
             }
         }
         self.line("")
+    }
+
+    /// The glyphs of the coverage table at `at`, in coverage order; none for an unknown format.
+    pub(super) fn coverage_glyphs(&self, at: usize) -> Result<Vec<u16>> {
+        let format = self.u16(at)?;
+        let count = usize::from(self.u16(at + 2)?);
+        let mut glyphs = Vec::new();
+        match format {
+            1 => {
+                for i in 0..count {
+                    glyphs.push(self.u16(at + 4 + 2 * i)?);
+                }
+            }
+            2 => {
+                for i in 0..count {
+                    let r = at + 4 + 6 * i;
+                    let (start, end) = (self.u16(r)?, self.u16(r + 2)?);
+                    for g in start..=end {
+                        if glyphs.len() >= crate::limits::MAX_GLYPHS {
+                            return Err(crate::TablesError::TooLarge { what: "the glyphs of a coverage table", limit: crate::limits::MAX_GLYPHS });
+                        }
+                        glyphs.push(g);
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(glyphs)
     }
 
     /// The class definition at `offset` from `base`. An unknown format prints nothing.
