@@ -401,7 +401,7 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
 
 // ── Queries ─────────────────────────────────────────────────────────────────────────────────────
 
-fn get_metrics(s: &mut Session, v: &Value) -> Result<Value> {
+pub(super) fn get_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("spacing.getMetrics", v)?;
     let font = s.font()?;
     let (g, l) = glyph_layer(&p, font)?;

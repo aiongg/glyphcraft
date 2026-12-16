@@ -168,6 +168,7 @@ mod quadratic_edit;
 mod realign;
 mod registry;
 mod sample_strings;
+mod selection_describe;
 mod selections;
 mod session_events;
 mod settings;

@@ -46,7 +46,7 @@ fn group<'a>(k: &'a KernGroups, side: &str) -> Option<&'a str> {
     }
 }
 
-fn get_shared(s: &mut Session, v: &Value) -> Result<Value> {
+pub(super) fn get_shared(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("spacing.getSharedMetrics", v)?;
     let font = s.font()?;
     let names = p.opt_glyphs("glyphs", font)?.ok_or_else(|| p.bad("`glyphs` is required"))?;

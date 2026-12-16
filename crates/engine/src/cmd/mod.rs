@@ -106,6 +106,7 @@ pub mod preview_line;
 mod project;
 mod sample_strings;
 mod scale_upm;
+mod selection_describe;
 mod session;
 mod settings;
 mod shared;
@@ -381,6 +382,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     vertical_metrics::specs,
     metrics_keys::specs,
     spacing_shared::specs,
+    selection_describe::specs,
     transform_metrics::specs,
     kerning::specs,
     kerning_groups::specs,

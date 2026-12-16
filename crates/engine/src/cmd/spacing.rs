@@ -381,7 +381,7 @@ fn slot(keys: &mut MetricsKeys, field: Field) -> &mut Option<String> {
 
 // ── Derived metrics ────────────────────────────────────────────────────────────────────────────
 
-fn get_derived_metrics(s: &mut Session, v: &Value) -> Result<Value> {
+pub(super) fn get_derived_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("spacing.getDerivedMetrics", v)?;
     let font = s.font()?;
     let name = p.str("glyph")?;
