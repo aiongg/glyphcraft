@@ -952,6 +952,31 @@ mod tests {
     }
 
     #[test]
+    fn a_pair_between_glyphs_with_alternates_reaches_every_combination_and_a_self_pair_only_its_own() {
+        let first = |name: &str, seconds: &[(&str, f64)]| KernFirst {
+            first: name.into(),
+            seconds: seconds.iter().map(|(s, v)| (s.to_string(), *v)).collect(),
+        };
+        let mut master = MasterKerning { master: "m".into(), firsts: vec![first("a", &[("b", -30.0), ("a", -50.0)])] };
+        let renames = [("a".to_string(), "a.alt".to_string()), ("b".to_string(), "b.alt".to_string())];
+        copy_kerning(&mut master, &renames, &mut 0).unwrap();
+        let mut pairs: Vec<(&str, &str, f64)> =
+            master.firsts.iter().flat_map(|f| f.seconds.iter().map(move |(s, v)| (f.first.as_str(), s.as_str(), *v))).collect();
+        pairs.sort_by(|x, y| x.partial_cmp(y).unwrap());
+        assert_eq!(
+            pairs,
+            vec![
+                ("a", "a", -50.0),
+                ("a", "b", -30.0),
+                ("a", "b.alt", -30.0),
+                ("a.alt", "a.alt", -50.0),
+                ("a.alt", "b", -30.0),
+                ("a.alt", "b.alt", -30.0),
+            ]
+        );
+    }
+
+    #[test]
     fn copied_kerning_keeps_its_order_and_scales_with_the_pairs() {
         let first = |name: &str, seconds: &[(&str, f64)]| KernFirst {
             first: name.into(),
