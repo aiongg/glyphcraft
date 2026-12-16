@@ -93,13 +93,19 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let mut out_dir = root.join("target/offset");
     let mut reference: Option<PathBuf> = None;
     let mut filter: Option<String> = None;
+    let mut dump: Option<PathBuf> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match *a {
             "--out" => out_dir = PathBuf::from(it.next().ok_or("--out needs a folder")?),
             "--reference" => reference = Some(PathBuf::from(it.next().ok_or("--reference needs a file")?)),
+            "--dump" => dump = Some(PathBuf::from(it.next().ok_or("--dump needs a file")?)),
             "--match" => filter = Some(it.next().ok_or("--match needs text")?.to_string()),
-            other => return Err(format!("unknown argument `{other}`; usage: cargo xtask offset [--out DIR] [--reference FILE] [--match TEXT]")),
+            other => {
+                return Err(format!(
+                    "unknown argument `{other}`; usage: cargo xtask offset [--out DIR] [--reference FILE] [--match TEXT] [--dump FILE]"
+                ));
+            }
         }
     }
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
@@ -161,8 +167,12 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
         Some(p) => read_reference(p)?,
         None => References::new(),
     };
+    let mut dumped = String::new();
     for op in operations() {
-        s.push_str(&report(&rows, &reference, &op));
+        s.push_str(&report(&rows, &reference, &op, &mut dumped));
+    }
+    if let Some(p) = &dump {
+        std::fs::write(p, dumped).map_err(|e| format!("{}: {e}", p.display()))?;
     }
     std::panic::set_hook(default_hook);
     print!("{s}");
@@ -247,7 +257,8 @@ fn ours(row: &Row, run: Run) -> Result<(Vec<BezPath>, f64), String> {
     rx.recv_timeout(TIMEOUT).unwrap_or_else(|_| Err("hung".to_string()))
 }
 
-fn report(rows: &[Row], reference: &References, op: &Operation) -> String {
+/// `dumped` collects one JSON line per differing layer: ours as SVG, for looking at a difference.
+fn report(rows: &[Row], reference: &References, op: &Operation, dumped: &mut String) -> String {
     let (mut done, mut equal, mut times) = (0usize, 0usize, Vec::new());
     let (mut bad, mut failed, mut worst) = (Vec::new(), Vec::new(), (0.0f64, 0.0f64));
     let mut causes: BTreeMap<String, usize> = BTreeMap::new();
@@ -280,6 +291,8 @@ fn report(rows: &[Row], reference: &References, op: &Operation) -> String {
                     let cause = r.causes(op.distance);
                     let kind = cause.split(" of ").next().unwrap_or(&cause).to_string();
                     *causes.entry(kind).or_default() += 1;
+                    let line = json!({"op": op.name, "source": r.source, "glyph": r.glyph, "layer": r.layer, "ours": svg(&out)});
+                    writeln!(dumped, "{line}").ok();
                     bad.push((share, format!("{}: {} ({cause})", r.name(), describe(&d))));
                 }
             }

@@ -856,4 +856,23 @@ mod tests {
             assert_eq!(Cap::from_name(c.name()), Some(c));
         }
     }
+    /// A square cap only adds to the butt-ended stroke.
+    #[test]
+    fn a_square_cap_keeps_everything_a_butt_end_covers() {
+        for svg in ["M317,4 C411,-10 502,49 532,169 L518,176", "M349,58 C466,-10 553,56 590,169 L521,192"] {
+            let path = open(svg);
+            let butt = stroke_outline(&path, &style(60.0, Join::Miter, Cap::Butt)).unwrap();
+            let square = stroke_outline(&path, &style(60.0, Join::Miter, Cap::Square)).unwrap();
+            let mut missing = Vec::new();
+            for i in 0..80 {
+                for j in 0..60 {
+                    let (x, y) = (260.0 + f64::from(i) * 5.0, -60.0 + f64::from(j) * 5.0);
+                    if covers(&butt, x, y) && !covers(&square, x, y) {
+                        missing.push((x, y));
+                    }
+                }
+            }
+            assert!(missing.is_empty(), "{svg}: square lacks {missing:?}");
+        }
+    }
 }
