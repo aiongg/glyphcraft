@@ -118,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
             [],
             None,
             "{text: string} read text typed into a number field: a number, or an arithmetic expression with `+ - * /`, signs and parentheses (`(500-20)/2`; at most 256 bytes and 32 levels deep) → {value: number | null, error?: string (why the text is not a number), text: the number as a field shows it (at most two decimals) | null}",
-            has_doc,
+            always,
             parse_number_text
         ),
         cmd!(
