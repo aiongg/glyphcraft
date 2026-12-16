@@ -85,6 +85,7 @@ mod cross_axis;
 mod cross_format;
 mod custom_params;
 mod decompose;
+mod dependencies;
 mod derived_glyphs;
 mod designspace_instances;
 mod detect;
