@@ -272,6 +272,12 @@ impl GlyphData {
             || parse_code_point_name(name).is_some_and(|cp| self.tables.han(cp).is_some())
     }
 
+    /// The records of the built-in main file (`GlyphData.xml`), in the order of the built-in
+    /// tables (by name, not the file's order); custom files and the ideographs are not included.
+    pub fn builtin_records(&self) -> impl Iterator<Item = Record> + '_ {
+        (0..self.tables.record_count()).filter_map(|i| self.tables.record(i))
+    }
+
     /// The record whose nice name is `name` (custom first), without synthesis.
     pub fn record(&self, name: &str) -> Option<Record> {
         if let Some(r) = self.custom.by_name.get(name).and_then(|i| self.custom.records.get(*i)).filter(|r| r.name == name) {

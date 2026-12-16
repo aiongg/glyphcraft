@@ -111,6 +111,7 @@ mod font_fields;
 mod font_view;
 mod format_warnings;
 mod glyph_data;
+mod glyph_data_file;
 mod glyph_info;
 mod glyph_search;
 mod glyph_set;

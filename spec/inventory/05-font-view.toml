@@ -4066,13 +4066,15 @@ label = "Read Glyph Data File"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{path: path} → {entries: [{name, unicode?, category, subCategory?, script?, production?, altNames?, description?, decompose?, anchors?, marks?, sortName?, sortNameKeep?}], problems: [{name?, line?, message}]}"
+params = "{path: path} → {entries: [{name, category, unicode?, unicodeLegacy?, subCategory?, case?, direction?, script?, production?, altNames?: [name], description?, sortName?, sortNameKeep?, decompose?, anchors?, marks?}], problems: [{name?, line?, message}], warnings: [string]}"
 area = "font-view"
 milestone = "M14"
-summary = "Reads a glyph data file within the glyph database's limits and returns its entries and the problems found (duplicate names or code points, unknown categories, invalid names). Changes nothing."
-ref = "Our design; crates/glyphdata custom-file reader"
+summary = "Reads a glyph data file within the glyph database's limits and returns its entries, the problems that make it ambiguous (a name or code point given twice, a nice, production or alternative name that breaks the naming rules) and the attributes it skipped. A malformed file, an unknown category among them, fails with the line of the first error. Changes nothing."
+ref = "Our design; crates/glyphdata custom-file reader (xml.rs) and checks (custom.rs)"
 status = "inferred"
 own = true
+notes = "Built headless in M4.22. The rows stay in M14 with the Glyph Data Editor; open decision 4 in docs/plans/depth.md would move them to M4."
+guesses = ["An unknown category, subcategory, case or direction fails the whole file with its line, as when the glyph database loads it, instead of becoming one problem among others.", "An alternative name equal to another entry's nice name is not a problem: the published main file has three."]
 
 [[command]]
 id = "glyphData.writeFile"
@@ -4080,13 +4082,15 @@ label = "Write Glyph Data File"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{path: path, entries: [entry], from?: \"empty\"|\"builtin\", names?: [name]} → {path, count}"
+params = "{path: path, entries?: [entry], from?: \"empty\"|\"builtin\", names?: [name], noClobber?: bool} → {path, count}"
 area = "font-view"
 milestone = "M14"
-summary = "Writes a glyph data file from a list of entries, or from the built-in records of the named glyphs. Refuses entries with problems and then writes nothing; the file is replaced atomically."
-ref = "Our design"
+summary = "Writes a glyph data file from a list of entries, or from the built-in records of the named glyphs (all of the built-in main file without names) with entries replacing records of the same name. Refuses malformed entries and entries with problems and then writes nothing; the file is replaced atomically. The file has the published files' declaration, document type and attribute order, so GlyphsInfo's own files are written back byte for byte."
+ref = "Our design; GlyphsInfo GlyphData.xml (DTD and attribute order)"
 status = "inferred"
 own = true
+notes = "Built headless in M4.22. The rows stay in M14 with the Glyph Data Editor; open decision 4 in docs/plans/depth.md would move them to M4."
+guesses = ["The five fields only custom files carry (sortName, sortNameKeep, decompose, anchors, marks) follow description, and the document type declares them only when an entry uses one.", "Code points are written as uppercase hex with at least four digits, alternative names joined by a comma and a space, as in the published files."]
 
 [[command]]
 id = "glyphData.setEntries"
@@ -4094,13 +4098,15 @@ label = "Edit Glyph Data Entries"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{path: path, add?: [entry], remove?: [name], change?: [{name, fields: object}], output?: path} → {path, count}"
+params = "{path: path, remove?: [name], change?: [{name, fields: object}], add?: [entry], output?: path} → {path, count}"
 area = "font-view"
 milestone = "M14"
-summary = "Adds, removes and changes entries of a glyph data file in one step and writes it back (or to output). All or nothing: an edit that leaves a problem refuses the whole call."
+summary = "Removes, then changes (by the names before the call; null removes a field, name renames), then appends entries of a glyph data file in one step and writes it back (or to output) atomically. All or nothing: a name not in the file, a malformed field or a problem left in the result refuses the whole call and writes nothing."
 ref = "Our design"
 status = "inferred"
 own = true
+notes = "Built headless in M4.22. The rows stay in M14 with the Glyph Data Editor; open decision 4 in docs/plans/depth.md would move them to M4."
+guesses = ["The edits apply in the order remove, change, add, and a problem the file already had refuses the call until the same call fixes it."]
 
 [[command]]
 id = "glyphData.compareFiles"
@@ -4111,7 +4117,8 @@ kind = "engine"
 params = "{a: path, b: path} → {added: [name], removed: [name], changed: [{name, fields: {field: [a, b]}}]}"
 area = "font-view"
 milestone = "M14"
-summary = "Compares two glyph data files entry by entry, matched by name. Changes nothing."
+summary = "Compares two glyph data files entry by entry, matched by name: names only b has, names only a has, and the fields that differ for entries in both (null for a missing field). A name given twice counts by its first entry. Changes nothing."
 ref = "Our design"
 status = "inferred"
 own = true
+notes = "Built headless in M4.22. The rows stay in M14 with the Glyph Data Editor; open decision 4 in docs/plans/depth.md would move them to M4."
