@@ -93,6 +93,7 @@ mod import_naming;
 mod inspect;
 mod instance_masters;
 pub mod instance_names;
+mod instance_preview;
 mod instances;
 mod interpolation;
 mod kerning;
@@ -475,6 +476,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     metric_defs::specs,
     instances::specs,
     instance_names::specs,
+    instance_preview::specs,
     clipboard_scale::specs,
     tokens::specs,
     project::specs,

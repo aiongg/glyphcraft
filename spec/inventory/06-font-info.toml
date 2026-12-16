@@ -3360,6 +3360,24 @@ observe = [
   "In font A (m7-one), type `# Head`, `*it*`, `**bold**` and `<https://example.org>` in the Notes tab: note how each is highlighted.",
 ]
 
+[[command]]
+id = "font.instance.preview"
+label = "Instance Preview"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{instance: id|name|index, glyphs?: [name]} → {instance, name, source, glyphs: [{name, x, advance, outline}], width, top, bottom, problems}"
+area = "font-info"
+milestone = "H"
+summary = "Query returning the Exports tab's preview of a static instance: the glyphs of its Instance Preview parameter (else the default Aang126, else the glyphs the request names), side by side without kerning, each with its x, advance width and outline as SVG path data in the instance's interpolated shapes, the width of the line and the heights it lies between, and the glyphs it could not show. Our own command: a front end draws the preview from it."
+ref = "Appendix › Custom Parameters (Instance Preview)"
+status = "inferred"
+own = true
+notes = "Row fontInfo.exports.instancePreview describes the preview. Glyph names of the parameter are split at spaces, commas and lines; a name the font lacks is listed in `problems` and left out, and when none remains the default characters show. Glyphs that cannot be interpolated at the instance are listed too. At most 32 glyphs and 50,000 path elements are shown, the rest named in `problems`. The heights are the master's ascender and descender metrics (0.8 and -0.2 of the em without them). A variable font setting is refused."
+guesses = [
+  "`problems` lists missing glyphs of the parameter and of a request but not characters of the default string the font lacks, which the reference app skips silently.",
+]
+
 [[behavior]]
 id = "fontInfo.exports.instancePreview"
 area = "font-info"
