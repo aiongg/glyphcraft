@@ -826,4 +826,24 @@ mod tests {
         assert!(warned("line 3") && warned("line 4") && warned("line 5") && warned("line 6"), "{:?}", m.warnings);
         assert_eq!(m.warnings.len(), 4, "{:?}", m.warnings);
     }
+
+    /// Outside the hint set range the origin of a stem in no zone is placed as at the range's end,
+    /// stretched to the size, so it differs from the rounding at the size; inside the range the
+    /// range changes nothing.
+    #[test]
+    fn a_stem_outside_the_hinting_range_is_placed_by_the_end_of_the_range() {
+        let mut font = boxes(&[('x', 500.0), ('o', 500.0), ('-', 330.0)]);
+        let dash = name_of(&font, '-');
+        font.glyph_mut(&dash).unwrap().layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(50.0, 210.0, 450.0, 330.0))];
+        let edges = |options: &str, ppem: u16| {
+            let options = TtAutohintOptions::parse(options).unwrap().0;
+            let built = tt::autohinted(&font, &dash, &options);
+            let ys = tt::hinted_y(&built, ppem, tt::grayscale());
+            (ys.iter().copied().fold(f32::MAX, f32::min), ys.iter().copied().fold(f32::MIN, f32::max))
+        };
+        let wide = "--hinting-range-max=100 --hinting-limit=200";
+        assert_eq!(edges("", 20), edges(wide, 20), "inside the range nothing depends on it");
+        let (inside, outside) = (edges(wide, 72), edges("", 72));
+        assert_ne!(inside, outside, "a range that ends at 50 PPM places the stem of 72 PPM apart");
+    }
 }
