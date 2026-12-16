@@ -1,5 +1,5 @@
-//! What the headless tools' scene shows beside the geometry: the PostScript hint marks (`scene.ps_hints`) and the
-//! Higher-Order Interpolation tool's marks (`scene.hoi`). The window uses the same functions, with its own view state
+//! What the headless tools' scene shows beside the geometry: the PostScript hint marks (`scene.ps_hints`), the
+//! Higher-Order Interpolation tool's marks (`scene.hoi`) and the edited side's placed image (`scene.image`). The window uses the same functions, with its own view state
 //! and design tokens.
 
 use glyphcraft_engine::Session;
@@ -8,8 +8,10 @@ use glyphcraft_engine::interp::hoi::{Span, auto_center, handles, neighbour_layer
 use glyphcraft_engine::interp::{Designspace, GlyphSources};
 use glyphcraft_engine::model::{Font, Glyph, HoiCurve, HoiDirection, Layer, LayerSide, Path, Shape};
 use glyphcraft_geom::Point;
+use glyphcraft_tools::handles::SceneImage;
 use glyphcraft_tools::hint_drag::{HintLayout, HintMark, HintMarks};
 use glyphcraft_tools::hoi::{HoiMarks, Kind, MAX_NODES, Span as Mark, Toward};
+use glyphcraft_tools::image::ImageGeom;
 use serde_json::{Value, json};
 
 use crate::target::{EditTarget, active_layer, active_master, edited_glyph, resolve};
@@ -30,6 +32,54 @@ pub fn ps_marks(session: &mut Session, edit: &EditTarget, shown: bool, layout: H
     out.bottom = bottom;
     out.hints = list.get("hints").and_then(Value::as_array).map(|a| a.iter().filter_map(HintMark::from_value).collect()).unwrap_or_default();
     out
+}
+
+/// The edited side's placed image with its file's pixel size, and whether it is drawn: `show_image` (View › Show
+/// Image) is on, or the side has no paths and no components. `None` without an image on the edited side. An image
+/// whose file cannot be read has no size; it can be hit only through its crop.
+pub fn scene_image(session: &Session, edit: &EditTarget, show_image: bool, sizes: &mut ImageSizes) -> Option<SceneImage> {
+    let font = session.font().ok()?;
+    let target = resolve(font, edit)?;
+    let layer = active_layer(font, edit)?;
+    let (image, shapes) = match target.side {
+        LayerSide::Foreground => (layer.info.image.as_ref()?, layer.shapes.as_slice()),
+        LayerSide::Background => {
+            let background = layer.info.background.as_ref()?;
+            (background.image.as_ref()?, background.shapes.as_slice())
+        }
+    };
+    let empty = !shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Component(_)));
+    let size = sizes.get(session, image.path.as_deref());
+    Some(SceneImage { geom: ImageGeom::new(image, size), shown: show_image || empty })
+}
+
+/// Most image files whose pixel size [`ImageSizes`] keeps.
+const MAX_KEPT_SIZES: usize = 16;
+
+/// The pixel sizes of image files, each read once until [`ImageSizes::clear`]: a drag asks for the image on every
+/// event, and the size comes from the file's header.
+#[derive(Clone, Debug, Default)]
+pub struct ImageSizes(std::collections::HashMap<String, Option<(f64, f64)>>);
+
+impl ImageSizes {
+    /// The pixel size of the file at `path`, read from the session's assets the first time.
+    pub fn get(&mut self, session: &Session, path: Option<&str>) -> Option<(f64, f64)> {
+        let path = path?;
+        if let Some(size) = self.0.get(path) {
+            return *size;
+        }
+        let size = glyphcraft_engine::cmd::file_pixel_size(session, Some(path));
+        if self.0.len() >= MAX_KEPT_SIZES {
+            self.0.clear();
+        }
+        self.0.insert(path.to_string(), size);
+        size
+    }
+
+    /// Forgets every size: the files may have changed.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
 }
 
 /// The layer next to `layer` along `axis`.

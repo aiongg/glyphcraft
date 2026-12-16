@@ -1181,7 +1181,7 @@ guesses = [
   "A linear gradient's knob moves its own end and keeps the other; the radial knob moves the start circle and the end circle with it; a conic gradient has no knob. Settled by dragging each knob in the reference and reading the saved positions.",
   "A knob lies above the path's nodes, so a press on a knob drags the gradient even where a node lies under it. Settled by placing a knob on a node in the reference and dragging there.",
 ]
-notes = "Documented in the handbook; not yet observed in the reference app. Knobs are placed in the path's own bounds, as `attributes.setGradientPosition` converts font units; a drag is that command, one undo step."
+notes = "Documented in the handbook; not yet observed in the reference app. Knobs are placed in the path's own bounds, as `attributes.setGradientPosition` converts font units; a drag is that command, one undo step. H11.tool.2: the gesture lives in `glyphcraft_tools::handles`, which the headless tool driver consults before the toolbox, so a Select-tool drag on a knob works over `edit.pointer`."
 
 [[behavior]]
 id = "color.fullColor.imageOnlyEffects"
