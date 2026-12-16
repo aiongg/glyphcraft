@@ -178,3 +178,35 @@ fn family_log_keeps_the_text_printed_before_a_failure() {
     assert!(report.get("families").is_some(), "the log holds the metrics report: {text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn check_outlines_takes_decimal_contour_order_keep_original_and_clear_cache() {
+    let dir = scratch("outlines-options");
+    let (source, _) = fixtures(&dir);
+    let fixed = dir.join("fixed.glyphcraft");
+    let fixed_s = fixed.to_string_lossy().into_owned();
+    // Each option is accepted next to --fix; a value the engine does not know is a usage error.
+    let (code, _, stderr) =
+        cli(&["check", "outlines", &source, "--fix", "--decimal", "--no-keep-contour-order", "--keep-original", "none", "-o", &fixed_s]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(fixed.exists());
+    assert_eq!(cli(&["check", "outlines", &source, "--keep-original", "elsewhere"]).0, 2);
+    let (code, stdout, stderr) = cli(&["check", "outlines", &source, "--clear-cache"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(!stdout.contains("check.outlines"), "--clear-cache runs no audit: {stdout}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_family_compares_the_expected_url_and_vendor() {
+    let dir = scratch("family-expect");
+    let (_, ttf) = fixtures(&dir);
+    let (code, stdout, stderr) =
+        cli(&["check", "family", &ttf, "--single", "6", "--expect-vendor", "WXYZ", "--expect-url", "https://example.org", "--json"]);
+    assert!(code == 0 || code == 1, "{stderr}");
+    let doc: Value = serde_json::from_str(&stdout).unwrap();
+    let codes: Vec<&str> = doc["results"].as_array().unwrap().iter().filter_map(|r| r["code"].as_str()).collect();
+    assert!(codes.contains(&"vendor-id-mismatch"), "{codes:?}");
+    assert_eq!(cli(&["check", "family", &ttf, "--expect-vendor", "TOOLONG"]).0, 2);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

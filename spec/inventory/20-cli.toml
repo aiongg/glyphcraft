@@ -1466,11 +1466,12 @@ guesses = [
 
 [[cli]]
 id = "outlines"
-usage = "glyphcraft-cli outlines remove-overlaps|direction|extremes|round|to-quadratic|to-cubic|componentize|decompose INPUT... [args]"
+usage = "glyphcraft-cli outlines remove-overlaps|direction|extremes|round|to-quadratic|to-cubic|componentize|decompose INPUT... [args]\n  glyphcraft-cli outlines --fix INPUT... [check outlines options]"
 options = [
   "ACTION: remove-overlaps | direction | extremes | round | to-quadratic | to-cubic | componentize | decompose",
   "--glyphs SELECTOR, --exclude-glyphs SELECTOR, --glyphs-file FILE: limit any action to some glyphs",
   "--layer NAME|default|processed, --write-layer NAME: UFO layer to read and to write",
+  "--fix: with no action, run `check outlines --fix` on the inputs (every repair of the outline audit in one pass); the options of check outlines apply",
   "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
 ]
 command = ""
@@ -1653,7 +1654,7 @@ guesses = [
 
 [[cli]]
 id = "outlines decompose"
-usage = "glyphcraft-cli outlines decompose INPUT... [--nested-only] [--transformed-only] [-o OUT | --output-dir DIR]"
+usage = "glyphcraft-cli outlines decompose INPUT... [--nested-only] [--transformed-only] [--list] [-o OUT | --output-dir DIR]"
 options = [
   "INPUT...: fonts, sources, or folders (every TrueType font in a folder is processed)",
   "--nested-only: only flatten components of components so that every composite refers to simple glyphs",
@@ -1810,7 +1811,7 @@ notes = "Built in M12.44. Several inputs are checked as one target (one family);
 
 [[cli]]
 id = "check outlines"
-usage = "glyphcraft-cli check outlines INPUT... [--fix] [--no-overlap-checks] [--no-basic-checks] [--min-area N] [--tolerance N] [--glyphs LIST] [--all] [-o OUT]"
+usage = "glyphcraft-cli check outlines INPUT... [--fix] [--no-overlap-checks] [--no-basic-checks] [--min-area N] [--tolerance N] [--glyphs LIST] [--all] [-o OUT] [--decimal] [--no-keep-contour-order] [--keep-original backup-layer|none] [--clear-cache]"
 options = [
   "--fix: correct the reported problems and write the result",
   "--no-overlap-checks: skip the overlap and tiny-contour tests",
@@ -1838,7 +1839,7 @@ notes = "Built in M12.44 on audit.checkOutlines. The reference names -e/--error-
 
 [[cli]]
 id = "check family"
-usage = "glyphcraft-cli check family DIR|FONT... [--tolerance N] [--menu-names] [--metrics] [--panose] [--layout] [--single LIST] [--family LIST] [--no-hints] [-l PATH]"
+usage = "glyphcraft-cli check family DIR|FONT... [--tolerance N] [--menu-names] [--metrics] [--panose] [--layout] [--single LIST] [--family LIST] [--no-hints] [-l PATH] [--expect-url URL] [--expect-vendor ID]"
 options = [
   "DIR|FONT...: folder to scan for fonts (default the current folder) or explicit fonts",
   "--tolerance N: allowed difference in units before a metric mismatch is reported; default 0",

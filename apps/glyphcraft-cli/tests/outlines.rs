@@ -47,3 +47,31 @@ fn outlines_repairs_cff_fonts_one_or_several_at_once() {
     assert!(stderr.contains("missing.otf"), "{stderr}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn decompose_list_names_the_glyphs_it_decomposed_and_outlines_fix_runs_the_audit_repair() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cli-outlines-list-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::with_document();
+    let rect = |x0: f64, y0: f64, x1: f64, y1: f64| json!([{"x": x0, "y": y0}, {"x": x1, "y": y0}, {"x": x1, "y": y1}, {"x": x0, "y": y1}]);
+    s.execute("path.addPath", &json!({"glyph": "dot", "nodes": rect(0.0, 0.0, 100.0, 100.0)})).unwrap();
+    s.execute("glyph.newGlyph", &json!({"name": "colon"})).unwrap();
+    s.execute("glyph.addComponent", &json!({"glyph": "colon", "component": "dot"})).unwrap();
+    let ttf = dir.join("Dots.ttf");
+    s.execute("file.exportStatic", &json!({"destination": ttf, "timestamp": 0})).unwrap();
+    let out = dir.join("flat.ttf");
+
+    let (code, stdout, stderr) = cli(&["outlines", "decompose", ttf.to_str().unwrap(), "--list", "-o", out.to_str().unwrap()]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout.lines().collect::<Vec<_>>(), ["colon"]);
+    assert!(out.exists());
+
+    let source = dir.join("Dots.glyphcraft");
+    s.execute("file.saveAs", &json!({"path": source})).unwrap();
+    let fixed = dir.join("fixed.glyphcraft");
+    let (code, _, stderr) = cli(&["outlines", "--fix", source.to_str().unwrap(), "-o", fixed.to_str().unwrap()]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(fixed.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

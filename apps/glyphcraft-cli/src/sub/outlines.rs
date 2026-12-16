@@ -27,7 +27,9 @@ const USAGE: &str = "\
   glyphcraft-cli outlines to-quadratic INPUT... [--max-error EM] [--mixed] [--interpolatable] [--keep-direction] [-o OUT | --output-dir DIR]
   glyphcraft-cli outlines to-cubic INPUT... [--max-error EM] [--all-cubic] [-o OUT | --output-dir DIR]
   glyphcraft-cli outlines componentize FONT.ttf [--reference UFO | --detect] [-o OUT]
-  glyphcraft-cli outlines decompose INPUT... [--nested-only] [--transformed-only] [-o OUT | --output-dir DIR]
+  glyphcraft-cli outlines decompose INPUT... [--nested-only] [--transformed-only] [--list] [-o OUT | --output-dir DIR]
+  glyphcraft-cli outlines --fix INPUT... [check outlines options]
+      Runs `check outlines --fix`: every repair of the outline audit on a source, in one pass.
 ";
 
 /// The options, as data (M12.28, M12.29).
@@ -53,6 +55,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("min-segment", "N", "3", "extremes: 3 skips extremes closer than 3 units to a point; 0 adds every one"),
     OptSpec::value("grid", "N", "1", "round: the grid, in units"),
     OptSpec::value("tolerance", "F", "", "round: only values within F of the grid"),
+    OptSpec::switch("list", false, "decompose: print the names of the glyphs that were decomposed, one per line, instead of the result lines"),
     OptSpec::switch("nested-only", false, "decompose: only flatten components of components"),
     OptSpec::switch("transformed-only", false, "decompose: only glyphs with a scaled, rotated or slanted component"),
     // M12.29
@@ -71,6 +74,10 @@ fn run(args: &[String]) -> Outcome {
     // M12.28, M12.29
     if args.iter().any(|a| a == "-h" || a == "--help") || args.is_empty() {
         return if args.is_empty() { Err(usage(super::help(&SUBCOMMAND))) } else { out(&super::help(&SUBCOMMAND)) };
+    }
+    if args.iter().any(|a| a == "--fix") {
+        let forwarded: Vec<String> = std::iter::once("outlines".to_string()).chain(args.iter().cloned()).collect();
+        return (super::check::SUBCOMMAND.run)(&forwarded);
     }
     let Some((action, rest)) = args.split_first() else { return Err(usage(super::help(&SUBCOMMAND))) };
     let command = match action.as_str() {
@@ -142,8 +149,17 @@ fn run(args: &[String]) -> Outcome {
             params.insert("transformedOnly".into(), json!(parsed.switch("transformed-only")));
             params.insert("inputs".into(), json!(parsed.positional));
             let result = execute(&mut session, command, &Value::Object(params))?;
+            let list = parsed.switch("list");
+            let several = parsed.positional.len() > 1;
             for r in result.get("results").and_then(Value::as_array).into_iter().flatten() {
-                out_json_line(r)?;
+                if !list {
+                    out_json_line(r)?;
+                    continue;
+                }
+                let input = r.get("input").and_then(Value::as_str).unwrap_or_default();
+                for name in r.get("changed").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                    out(&if several { format!("{input}: {name}") } else { name.to_string() })?;
+                }
             }
             Ok(())
         }

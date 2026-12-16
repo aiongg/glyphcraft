@@ -29,7 +29,9 @@ pub const SUBCOMMAND: Subcommand = Subcommand {
 const USAGE: &str = "\
   glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--fix] [--report PATH] [options]
   glyphcraft-cli check outlines INPUT... [--fix] [--no-overlap-checks] [--no-basic-checks] [--min-area N] [--tolerance N] [--glyphs LIST] [--all] [-o OUT]
+      [--decimal] [--no-keep-contour-order] [--keep-original backup-layer|none] [--clear-cache]
   glyphcraft-cli check family DIR|FONT... [--tolerance N] [--menu-names] [--metrics] [--panose] [--layout] [--single LIST] [--family LIST] [--no-hints] [-l PATH]
+      [--expect-url URL] [--expect-vendor ID]
   glyphcraft-cli check interpolation INPUT... [--glyphs LIST] [--tolerance F] [--kinkiness F] [--show-all] [--ignore-missing] [--master NAME]... [--report PATH]
 ";
 
@@ -124,6 +126,8 @@ const FAMILY: &[OptSpec] = &{
         OptSpec::list("single", "LIST", "", "run only these single-face tests, by number 1 to 34"),
         OptSpec::list("family", "LIST", "", "run only these family tests, by number 1 to 21"),
         OptSpec::switch("hints", true, "check stem-hint widths and positions"),
+        OptSpec::value("expect-url", "URL", "", "the foundry URL test 6 expects in name ID 11"),
+        OptSpec::value("expect-vendor", "ID", "", "the vendor ID test 6 expects in OS/2.achVendID (1 to 4 characters)"),
         OptSpec::value("log-output", "PATH", "", "write what would be printed to PATH instead of standard output").short('l'),
         c[0],
         c[1],
@@ -618,6 +622,13 @@ fn family_run(p: &args::Parsed, o: &mut Output) -> Outcome {
     }
     if !p.switch("hints") {
         q.insert("noHints".into(), json!(true));
+    }
+    // The reference tool's environment variables are the defaults.
+    for (opt, key, var) in [("expect-url", "expectUrl", "CF_DEFAULT_URL"), ("expect-vendor", "expectVendor", "CF_DEFAULT_FOUNDRY_CODE")] {
+        let given = p.value(opt).filter(|v| !v.is_empty()).map(str::to_string);
+        if let Some(v) = given.or_else(|| std::env::var(var).ok().filter(|v| !v.is_empty())) {
+            q.insert(key.into(), json!(v));
+        }
     }
     let reports = [
         ("menu-names", "audit.report.menuNames"),

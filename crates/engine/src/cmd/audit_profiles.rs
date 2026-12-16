@@ -138,7 +138,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// A JSON parameter as a property-list value. `null` is dropped (inside a list or object too);
 /// numbers must be finite.
-fn to_plist(v: &Value, depth: usize) -> std::result::Result<Option<PValue>, String> {
+pub(super) fn to_plist(v: &Value, depth: usize) -> std::result::Result<Option<PValue>, String> {
     if depth > MAX_JSON_DEPTH {
         return Err(format!("a value nests deeper than {MAX_JSON_DEPTH}"));
     }
