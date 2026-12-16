@@ -48,8 +48,10 @@ pub struct SourceMap {
     pub instance: Option<String>,
     /// Source glyph name per glyph id.
     pub glyphs: Vec<String>,
-    /// Compiled field (`OS/2.usWinAscent`) → the source field or custom parameter that produces
-    /// it (`master.customParameters.winAscent`).
+    /// Compiled field → the source field or custom parameter that produces it. Keys are
+    /// `table.field` (`OS/2.usWinAscent` → `master.customParameters.winAscent`) and, for
+    /// findings without a field, `table[instance][axis]`, `table[instance]`, `table[axis]` and
+    /// the bare table tag (`gasp` → `font.customParameters.gasp Table`).
     pub fields: BTreeMap<String, String>,
 }
 
@@ -62,6 +64,27 @@ impl SourceMap {
     /// The source field behind `table.field`.
     pub fn field(&self, key: &str) -> Option<&str> {
         self.fields.get(key).map(String::as_str)
+    }
+
+    /// The source field behind a finding's location. A location with a field is looked up as
+    /// `table.field` only, so an unmapped field never falls back to a key of the whole table.
+    /// One without a field tries its named instance with its axis, the instance, the axis, then
+    /// the table.
+    pub fn locate(&self, location: &crate::Location) -> Option<&str> {
+        let table = location.table.as_deref()?.trim_end();
+        if let Some(field) = &location.field {
+            return self.field(&format!("{table}.{field}"));
+        }
+        let (instance, axis) = (location.instance.is_some(), location.axis.is_some());
+        [
+            (instance && axis).then(|| format!("{table}[instance][axis]")),
+            instance.then(|| format!("{table}[instance]")),
+            axis.then(|| format!("{table}[axis]")),
+            Some(table.to_string()),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|key| self.field(&key))
     }
 }
 

@@ -4452,6 +4452,13 @@ milestone = "M3"
 summary = "A check with scope source reads the editable document; one with scope binary reads compiled tables, and when the target is a source the auditor compiles each exporting instance in memory first and maps findings back to source glyphs and Font Info fields where it can; one with scope family needs at least two fonts and is skipped otherwise."
 ref = "Our design"
 status = "inferred"
+notes = "Source fields are named for OS/2, hhea, head, post, name, vhea and vmtx fields, fvar and STAT axes and named instances, gasp, GDEF glyph classes and ligature carets, CPAL, meta, BASE and the maxp TrueType limits. A finding without a field is looked up by its named instance and axis, then by its table. A font or master custom parameter the compiled instance sets itself is named on the instance."
+guesses = [
+  "Table-level STAT findings name the font's axes, from which the compiler builds the design axes and axis values; the instances and the STAT parameters also feed the table.",
+  "The maxp TrueType limits name the fpgm Table Assembly parameter (function and instruction definitions) or the prep Table Assembly parameter (stack, storage, twilight points, zones), and maxSizeOfInstructions the layer hints, although the autohinter and the Instructor hints also produce programs.",
+  "Ligature caret findings name the caret_N anchors of the ligature's layers, and GDEF glyph-class findings the glyph's category.",
+  "Table-level fvar findings (no Regular or no Bold instance) name the font's instances.",
+]
 
 [[behavior]]
 id = "audit.preconditions"

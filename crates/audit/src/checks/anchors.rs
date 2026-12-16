@@ -241,26 +241,22 @@ pub(crate) fn ligature_carets_missing(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink:
     let count = ligatures.len() as f64;
     // Carets are added in the source; a font given as a binary has no command to fix it.
     let fixable = ctx.source.is_some();
-    let font_wide = |code: &'static str, message: String, field: Option<&str>| {
+    let font_wide = |code: &'static str, message: String| {
         let hit = Hit::new(code, message).data("ligatures", count).place(Location {
             table: Some("GDEF".into()),
-            field: field.map(str::to_string),
+            field: Some("LigCaretList".into()),
             ..Location::default()
         });
         if fixable { hit } else { hit.without_fix() }
     };
     if font.table_data(Tag::new(b"GDEF")).is_none() {
-        sink.push(font_wide("no-gdef", format!("The font has {} ligatures but no GDEF table, so no caret positions.", ligatures.len()), None));
+        sink.push(font_wide("no-gdef", format!("The font has {} ligatures but no GDEF table, so no caret positions.", ligatures.len())));
         return;
     }
     let covered: HashSet<u32> = match font.gdef().ok().and_then(|g| g.lig_caret_list()).and_then(Result::ok) {
         Some(list) if list.lig_glyph_count() > 0 => list.coverage().map(|c| c.iter().map(|g| g.to_u32()).collect()).unwrap_or_default(),
         _ => {
-            sink.push(font_wide(
-                "no-carets",
-                format!("The font has {} ligatures but no caret positions in GDEF.", ligatures.len()),
-                Some("LigCaretList"),
-            ));
+            sink.push(font_wide("no-carets", format!("The font has {} ligatures but no caret positions in GDEF.", ligatures.len())));
             return;
         }
     };

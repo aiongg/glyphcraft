@@ -200,16 +200,15 @@ pub fn run_binary(ctx: &BinaryCtx<'_>, checks: &[&'static CheckSpec], config: &C
     tally.absorb(&ready, report);
 }
 
-/// Fills what a binary finding leaves out and its source map knows: the instance, and the source
-/// field behind `table.field`.
+/// Fills what a binary finding leaves out and its source map knows: the source field behind its
+/// location ([`SourceMap::locate`]), then the instance. The field comes first: a finding's own
+/// instance is a named instance of the variable font, the compiled instance is not.
 pub fn map_back(f: &mut Finding, map: &SourceMap) {
+    if f.location.source_field.is_none() {
+        f.location.source_field = map.locate(&f.location).map(str::to_string);
+    }
     if f.location.instance.is_none() {
         f.location.instance.clone_from(&map.instance);
-    }
-    if f.location.source_field.is_none()
-        && let (Some(table), Some(field)) = (&f.location.table, &f.location.field)
-    {
-        f.location.source_field = map.field(&format!("{}.{field}", table.trim_end())).map(str::to_string);
     }
 }
 
@@ -315,6 +314,7 @@ pub fn select_glyphs(font: &Font, entries: &[&str]) -> Selection {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 mod tests {
     use super::*;
+    use crate::{Location, Severity};
     use glyphcraft_model::Glyph;
 
     fn font(names: &[&str]) -> Font {
@@ -323,6 +323,57 @@ mod tests {
             f.glyphs.push(Glyph::new(*n));
         }
         f
+    }
+
+    #[test]
+    fn map_back_names_the_source_field_of_fields_axes_instances_and_tables() {
+        let fields = [
+            ("vhea.ascender", "master.customParameters.vheaVertAscender"),
+            ("fvar[instance][axis]", "instance.axesValues"),
+            ("fvar[instance]", "instance.name"),
+            ("fvar[axis]", "font.axes"),
+            ("fvar", "font.instances"),
+            ("gasp", "font.customParameters.gasp Table"),
+            ("GDEF", "glyph.category"),
+        ];
+        let map = SourceMap {
+            instance: Some("Bold".into()),
+            fields: fields.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect(),
+            ..SourceMap::default()
+        };
+        let at = |table: &str, field: Option<&str>, instance: Option<&str>, axis: Option<&str>| Location {
+            table: Some(table.into()),
+            field: field.map(String::from),
+            instance: instance.map(String::from),
+            axis: axis.map(String::from),
+            ..Location::default()
+        };
+        let mapped = |location: Location| {
+            let mut f = Finding {
+                check: "check.test",
+                code: "test",
+                severity: Severity::Warn,
+                message: String::new(),
+                location,
+                data: BTreeMap::new(),
+                fix: None,
+            };
+            map_back(&mut f, &map);
+            (f.location.source_field, f.location.instance)
+        };
+        let field = |location: Location| mapped(location).0;
+        assert_eq!(field(at("vhea", Some("ascender"), None, None)).as_deref(), Some("master.customParameters.vheaVertAscender"));
+        assert_eq!(field(at("fvar", None, Some("Light"), Some("wght"))).as_deref(), Some("instance.axesValues"));
+        assert_eq!(field(at("fvar", None, None, Some("wght"))).as_deref(), Some("font.axes"));
+        assert_eq!(field(at("fvar", None, None, None)).as_deref(), Some("font.instances"));
+        assert_eq!(field(at("gasp", None, None, None)).as_deref(), Some("font.customParameters.gasp Table"));
+        assert_eq!(field(at("GDEF", Some("MarkGlyphSetsDef"), None, None)), None, "an unmapped field does not take the table's key");
+        assert_eq!(field(at("vhea", Some("advanceHeightMax"), None, None)), None);
+        assert_eq!(field(at("hmtx", None, None, None)), None);
+        // The named instance of a variable-font finding is kept and picks the instance key; a
+        // finding without one gets the compiled instance after the field is found.
+        assert_eq!(mapped(at("fvar", None, Some("Light"), None)), (Some("instance.name".into()), Some("Light".into())));
+        assert_eq!(mapped(at("gasp", None, None, None)).1.as_deref(), Some("Bold"));
     }
 
     #[test]
