@@ -472,7 +472,10 @@ fn remove_hints(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let mut targets = Vec::new();
     let mut removed = 0usize;
+    crate::work::plan(names.len());
     for name in names {
+        crate::work::check()?;
+        crate::work::advance(1, &name);
         let target = Targets::new(p.command(), name.clone(), Some(layer.clone()));
         let count = glyphcraft_hinting::tt_instructions(target.resolve(font)?.layer).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?.len();
         if count > 0 {

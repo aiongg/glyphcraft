@@ -139,8 +139,10 @@ fn hint_layers(p: &Params, font: &Font, glyphs: &[String], master: &str, setting
     let column = font.master(master).ok().map(|m| delta_column_key(&m.location));
     let per_glyph = control.by_glyph();
     let no_control = ControlInstructions::default();
+    crate::work::plan(glyphs.len());
     for name in glyphs {
         crate::work::check()?;
+        crate::work::advance(1, name);
         let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
         if let Err(e) = crate::check_unlocked(glyph) {
             if explicit {

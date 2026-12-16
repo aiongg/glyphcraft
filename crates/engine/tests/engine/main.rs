@@ -122,6 +122,7 @@ mod hint_import;
 mod hint_node_order;
 mod hint_points;
 mod hint_preview;
+mod hint_progress;
 mod hint_ps;
 mod hint_tt;
 mod hint_tt_defs;
