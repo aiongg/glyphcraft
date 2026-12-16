@@ -674,7 +674,10 @@ fn clear(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let mut todo: Vec<(String, String)> = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
+    crate::work::plan(glyphs.len());
     for name in &glyphs {
+        crate::work::check()?;
+        crate::work::advance(1, name);
         let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
         let chosen: Vec<&Layer> =
             glyph.layers.iter().filter(|l| layers.as_ref().is_none_or(|ids| ids.contains(&l.id.as_str())) && has_ps_hints(l)).collect();

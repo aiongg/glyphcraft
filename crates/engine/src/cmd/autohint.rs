@@ -191,8 +191,10 @@ fn hint_layers(
         };
         dicts.push(entry);
     }
+    crate::work::plan(glyphs.len());
     for name in glyphs {
         crate::work::check()?;
+        crate::work::advance(1, name);
         let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
         crate::check_unlocked(glyph)?;
         // The layers to hint, with their charstring paths.
