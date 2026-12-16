@@ -2,7 +2,10 @@
 //!
 //! The boolean engine is linesweeper. It panics on a NaN coordinate, gives wrong results for
 //! infinite ones, and loses small contours next to huge ones (its tolerance grows with the
-//! largest coordinate), so every path is checked by [`prepare`] before linesweeper sees it.
+//! largest coordinate), so every path is checked by [`prepare`] before linesweeper sees it. On
+//! rare inputs it computes winding numbers that do not fit together, and building contours from
+//! them loops forever; [`binary`] checks them first and retries with the input turned by a tiny
+//! angle.
 //!
 //! | Operation | Function |
 //! |---|---|
@@ -53,7 +56,7 @@ pub mod trace;
 
 use std::fmt;
 
-use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Rect, Shape};
+use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, Rect, Shape};
 
 pub use boolean::{BoolOp, OpenPaths, OverlapOptions, SMOOTH_MAX_DEGREES, binary, boolean, difference, intersection, remove_overlap};
 pub use contour::{Contour, MAX_NODES, MIN_GRID, Node, NodeKind, contours_from_bez, round_to_grid};
@@ -146,7 +149,10 @@ impl std::error::Error for PathOpError {}
 /// `paths` as one path for the boolean engine, after checking every coordinate, the segment
 /// count and that every subpath is closed, with every point on the [`SNAP`] grid. A curve that
 /// crosses itself is split inside its loop: linesweeper 0.5 panics on a result contour made of
-/// one input segment alone.
+/// one input segment alone. A straight curve ([`is_straight`]) goes in as a line, and one that
+/// ends where it starts, which encloses nothing, is left out: linesweeper 0.5 can loop forever
+/// building its topology when such curves lie on top of each other and other curves cross them.
+/// Neither changes what the paths cover.
 pub fn prepare(paths: &[BezPath]) -> Result<BezPath, PathOpError> {
     let mut out = BezPath::new();
     let mut segments = 0usize;
@@ -191,12 +197,12 @@ pub fn prepare(paths: &[BezPath]) -> Result<BezPath, PathOpError> {
                     current = p;
                     out.push(el);
                 }
+                // A quadratic that ends where it starts is always straight.
                 PathEl::QuadTo(a, b) => {
-                    if current == b {
-                        let (x, y) = QuadBez::new(current, a, b).subdivide();
-                        let mid = snap_point(x.p2);
-                        out.quad_to(x.p1, mid);
-                        out.quad_to(y.p1, b);
+                    if is_straight(current, &[a], b) {
+                        if current != b {
+                            out.line_to(b);
+                        }
                     } else {
                         out.push(el);
                     }
@@ -204,7 +210,11 @@ pub fn prepare(paths: &[BezPath]) -> Result<BezPath, PathOpError> {
                 }
                 PathEl::CurveTo(a, b, c) => {
                     let cubic = CubicBez::new(current, a, b, c);
-                    if let Some(t) = loop_split(cubic) {
+                    if is_straight(current, &[a, b], c) {
+                        if current != c {
+                            out.line_to(c);
+                        }
+                    } else if let Some(t) = loop_split(cubic) {
                         let x = cubic.subsegment(0.0..t);
                         let y = cubic.subsegment(t..1.0);
                         let mid = snap_point(x.p3);
@@ -226,6 +236,21 @@ pub fn prepare(paths: &[BezPath]) -> Result<BezPath, PathOpError> {
         }
     }
     Ok(out)
+}
+
+/// Most distance, in units, of a curve's control points from the line through its ends for the
+/// curve to count as straight. Treating such a curve as its line moves the outline by less than
+/// the engine's tolerance.
+pub const STRAIGHT_TOLERANCE: f64 = 1e-6;
+
+/// Is the curve from `from` through `ctrl` to `to` straight: is every control point within
+/// [`STRAIGHT_TOLERANCE`] of the line through its ends (of one line through `from` when it ends
+/// where it starts)? It then covers nothing its line does not.
+pub(crate) fn is_straight(from: Point, ctrl: &[Point], to: Point) -> bool {
+    let along = if from == to { ctrl.iter().map(|&c| c - from).find(|d| d.hypot() > STRAIGHT_TOLERANCE) } else { Some(to - from) };
+    let Some(along) = along else { return true };
+    let length = along.hypot();
+    length > 0.0 && ctrl.iter().all(|&c| ((c - from).cross(along) / length).abs() <= STRAIGHT_TOLERANCE)
 }
 
 fn snap_point(p: Point) -> Point {
@@ -634,11 +659,16 @@ mod tests {
     }
 
     /// Runs `cases` random cases through `run`, each on its own thread, and lists the cases that
-    /// panicked or took more than a second.
+    /// panicked or took more than a second, each with the seed that makes it again
+    /// ([`random_case_from`]) and the first one with its paths.
     fn random_run(cases: usize, run: fn(&[BezPath], u64)) -> Vec<String> {
-        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        random_run_from(0x9E37_79B9_7F4A_7C15, cases, run)
+    }
+
+    fn random_run_from(mut seed: u64, cases: usize, run: fn(&[BezPath], u64)) -> Vec<String> {
         let mut failures = Vec::new();
         for i in 0..cases {
+            let start = seed;
             let paths = random_case(&mut seed);
             let (tx, rx) = std::sync::mpsc::channel();
             let input = paths.clone();
@@ -649,13 +679,21 @@ mod tests {
             });
             let failure = match rx.recv_timeout(std::time::Duration::from_secs(1)) {
                 Ok(true) => continue,
-                Ok(false) => format!("case {i} panicked"),
-                Err(_) => format!("case {i} took more than a second"),
+                Ok(false) => format!("case {i} (seed {start:#x}) panicked"),
+                Err(_) => format!("case {i} (seed {start:#x}) took more than a second"),
             };
             let svg = paths.iter().map(BezPath::to_svg).collect::<Vec<_>>().join(" ");
+            eprintln!("{failure}");
             failures.push(if failures.is_empty() { format!("{failure}: {svg}") } else { failure });
         }
         failures
+    }
+
+    /// The case [`random_run`] reports with `seed`, and the operation that seed's run used.
+    #[allow(dead_code)]
+    fn random_case_from(mut seed: u64) -> (Vec<BezPath>, u64) {
+        let paths = random_case(&mut seed);
+        (paths, seed)
     }
 
     #[test]
@@ -665,13 +703,46 @@ mod tests {
     }
 
     /// The plan's random-path measure: 10,000 cases of up to 64 segments through every operation.
-    /// Ignored for its length, and because linesweeper 0.5 still hangs on rare inputs
-    /// (docs/plans/M3.md › M3.6, spike result), which a thread cannot stop.
+    /// Ignored for its length (about 9 minutes in a debug build).
     /// `cargo test -p glyphcraft-pathops -- --ignored random_paths`
     #[test]
     #[ignore]
     fn random_paths_never_panic_and_finish_within_a_second() {
         let failures = random_run(10_000, every_operation);
         assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    /// The boolean operations alone, on more cases than the gate's measure, to search for hangs:
+    /// `PATHOPS_CASES=100000 PATHOPS_SEED=0x1234 cargo test --release -p glyphcraft-pathops --
+    /// --ignored random_booleans --nocapture`.
+    #[test]
+    #[ignore]
+    fn random_booleans_never_panic_and_finish_within_a_second() {
+        let cases = std::env::var("PATHOPS_CASES").ok().and_then(|v| v.parse().ok()).unwrap_or(10_000);
+        let seed = std::env::var("PATHOPS_SEED")
+            .ok()
+            .and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok())
+            .unwrap_or(0x9E37_79B9_7F4A_7C15);
+        let failures = random_run_from(seed, cases, booleans);
+        for f in &failures {
+            eprintln!("{f}");
+        }
+        assert!(failures.is_empty(), "{} failures", failures.len());
+    }
+
+    fn booleans(paths: &[BezPath], _seed: u64) {
+        let (a, b) = paths.split_at(paths.len() / 2);
+        if boolean::windings_disagree(paths, &[]) || boolean::windings_disagree(a, b) {
+            let svg = paths.iter().map(BezPath::to_svg).collect::<Vec<_>>().join(" ");
+            eprintln!("windings disagree, retried: {svg}");
+        }
+        let contours: Vec<Contour> = paths.iter().flat_map(contours_from_bez).collect();
+        let _ = union(paths);
+        let (a, b) = paths.split_at(paths.len() / 2);
+        let _ = difference(a, b);
+        let _ = intersection(a, b);
+        let _ = remove_overlap(&contours, OverlapOptions::default());
+        let (ca, cb) = contours.split_at(contours.len() / 2);
+        let _ = boolean(ca, cb, BoolOp::Intersection, 1.0);
     }
 }

@@ -3,10 +3,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Rect, Shape};
+use linesweeper::topology::{BinaryWindingNumber, Topology};
 
 use crate::contour::{Contour, Node, NodeKind, RNode, Ring, dist_to_segment, round_to_grid};
-use crate::{MAX_SEGMENTS, PathOpError, merge_close_points, prepare, snap_point};
+use crate::{MAX_SEGMENTS, PathOpError, is_straight, merge_close_points, prepare, snap_point};
 
 /// A result node with no input node at its place is smooth when its two directions are within
 /// this many degrees (the Tidy up Paths rule).
@@ -56,6 +57,10 @@ impl Default for OverlapOptions {
 /// `op` applied to the closed contours of `a` and `b`, each set filled with the nonzero rule.
 /// Each result contour is simple and ends with an explicit line back to its start before the
 /// close; outer contours run counter-clockwise (y up), counters clockwise.
+///
+/// When the engine's winding numbers for the input do not fit together (`windings_agree`), the
+/// operation runs again on the input turned by a tiny angle and turns the result back; when no
+/// angle in `RETRY_ANGLES` helps, it fails with [`PathOpError::Engine`] instead of looping.
 pub fn binary(a: &[BezPath], b: &[BezPath], op: BoolOp) -> Result<Vec<BezPath>, PathOpError> {
     let pa = prepare(a)?;
     let pb = prepare(b)?;
@@ -73,13 +78,100 @@ pub fn binary(a: &[BezPath], b: &[BezPath], op: BoolOp) -> Result<Vec<BezPath>, 
     if nothing {
         return Ok(Vec::new());
     }
-    let op = match op {
-        BoolOp::Union => linesweeper::BinaryOp::Union,
-        BoolOp::Difference => linesweeper::BinaryOp::Difference,
-        BoolOp::Intersection => linesweeper::BinaryOp::Intersection,
+    let inside = move |w: &BinaryWindingNumber| {
+        let (in_a, in_b) = (w.shape_a != 0, w.shape_b != 0);
+        match op {
+            BoolOp::Union => in_a || in_b,
+            BoolOp::Difference => in_a && !in_b,
+            BoolOp::Intersection => in_a && in_b,
+        }
     };
-    let contours = linesweeper::binary_op(&pa, &pb, linesweeper::FillRule::NonZero, op).map_err(|e| PathOpError::Engine(e.to_string()))?;
-    Ok(contours.into_contours().map(|c| merge_close_points(&c.path)).collect())
+    let bounds = pa.bounding_box().union(pb.bounding_box());
+    let eps = engine_tolerance(bounds);
+    let top = topology(&pa, &pb, eps)?;
+    if windings_agree(&top) {
+        return Ok(top.contours(inside).into_contours().map(|c| merge_close_points(&c.path)).collect());
+    }
+    // Turning the input by a tiny angle removes the degenerate configuration (so far always one
+    // with a horizontal segment); the result is turned back.
+    for angle in RETRY_ANGLES {
+        let turn = Affine::rotate_about(angle, bounds.center());
+        let top = topology(&(turn * pa.clone()), &(turn * pb.clone()), eps)?;
+        if windings_agree(&top) {
+            let back = turn.inverse();
+            return Ok(top.contours(inside).into_contours().map(|c| merge_close_points(&turned_back(&c.path, back))).collect());
+        }
+    }
+    Err(PathOpError::Engine("the outlines meet in a way the boolean engine cannot resolve".into()))
+}
+
+/// Angles, in radians, the input is turned by when the engine's first topology is inconsistent.
+/// At 1,000,000 units the largest turns a point by 19 units in the engine's frame; the result is
+/// turned back, so only rounding error of about 1e-9 units remains.
+const RETRY_ANGLES: [f64; 4] = [1e-6, -2.7e-6, 7.3e-6, -1.9e-5];
+
+/// The engine's tolerance for paths within `bounds`, computed as `linesweeper::binary_op` does.
+/// Within ±[`crate::MAX_COORDINATE`] it is the floor, 1e-6 units.
+fn engine_tolerance(bounds: Rect) -> f64 {
+    let m = bounds.min_x().min(bounds.min_y()).abs().max(bounds.max_x().max(bounds.max_y()).abs());
+    (m * f64::EPSILON * 64.0).max(1e-6)
+}
+
+fn topology(a: &BezPath, b: &BezPath, eps: f64) -> Result<Topology<BinaryWindingNumber>, PathOpError> {
+    Topology::from_paths_binary(a, b, eps).map_err(|e| PathOpError::Engine(e.to_string()))
+}
+
+/// Do the winding numbers around every point of the topology fit together?
+///
+/// Going round a point, the region counter-clockwise of one segment end is the region clockwise
+/// of the next, so the clockwise and counter-clockwise winding numbers of the segment ends at a
+/// point are the same multiset. linesweeper 0.5 sometimes computes windings that break this.
+/// Building its contours then walks round such a point forever when every region there is inside
+/// (docs/plans/M3.md › M3.6, spike result), or returns a wrong outline.
+fn windings_agree(top: &Topology<BinaryWindingNumber>) -> bool {
+    // (point, winding) → clockwise sides minus counter-clockwise sides.
+    let mut balance: HashMap<(PointKey, (i32, i32)), i32> = HashMap::new();
+    for idx in top.segment_indices() {
+        for half in [idx.first_half(), idx.second_half()] {
+            let p = top.point(half);
+            let at = ((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits());
+            let cw = top.winding_clockwise(half);
+            let ccw = top.winding_counter_clockwise(half);
+            *balance.entry((at, (cw.shape_a, cw.shape_b))).or_default() += 1;
+            *balance.entry((at, (ccw.shape_a, ccw.shape_b))).or_default() -= 1;
+        }
+    }
+    balance.values().all(|&n| n == 0)
+}
+
+/// Does the engine's first topology for `a` and `b` fail [`windings_agree`]? For the random search.
+#[cfg(test)]
+pub(crate) fn windings_disagree(a: &[BezPath], b: &[BezPath]) -> bool {
+    let (Ok(pa), Ok(pb)) = (prepare(a), prepare(b)) else { return false };
+    topology(&pa, &pb, engine_tolerance(pa.bounding_box().union(pb.bounding_box()))).is_ok_and(|t| !windings_agree(&t))
+}
+
+/// A point's exact coordinates, as bits.
+type PointKey = (u64, u64);
+
+/// `path` transformed by `back`, with points that land within the engine's tolerance of the input
+/// grid put on it, so input points come back exactly.
+fn turned_back(path: &BezPath, back: Affine) -> BezPath {
+    let place = |p: Point| {
+        let q = back * p;
+        let s = snap_point(q);
+        if q.distance(s) < 1e-6 { s } else { q }
+    };
+    path.elements()
+        .iter()
+        .map(|el| match *el {
+            PathEl::MoveTo(a) => PathEl::MoveTo(place(a)),
+            PathEl::LineTo(a) => PathEl::LineTo(place(a)),
+            PathEl::QuadTo(a, b) => PathEl::QuadTo(place(a), place(b)),
+            PathEl::CurveTo(a, b, c) => PathEl::CurveTo(place(a), place(b), place(c)),
+            PathEl::ClosePath => PathEl::ClosePath,
+        })
+        .collect()
 }
 
 /// What is in `a` and not in `b`, as [`binary`] gives it.
@@ -150,8 +242,10 @@ struct InputNodes {
     off: HashMap<(u64, u64), Node>,
     /// The start point of each input contour, in input order.
     starts: Vec<(u64, u64)>,
-    /// Where an input contour has a node on a straight line.
+    /// Where an input contour has a node on a straight line, or at an end of a straight curve.
     flat: HashSet<(u64, u64)>,
+    /// The straight curves of the input contours, by their ends: the engine gets them as lines.
+    straight: HashMap<(PointKey, PointKey), (NodeKind, Vec<Node>)>,
 }
 
 impl InputNodes {
@@ -160,6 +254,7 @@ impl InputNodes {
         let mut off = HashMap::new();
         let mut starts = Vec::with_capacity(inputs.len());
         let mut flat = HashSet::new();
+        let mut straight = HashMap::new();
         for ring in inputs {
             if let Some(first) = ring.nodes.first() {
                 starts.push(key(first.node.point, grid));
@@ -168,13 +263,22 @@ impl InputNodes {
                 if is_flat(ring, j) {
                     flat.insert(key(r.node.point, grid));
                 }
+                if let Some(seg) = ring.seg(j).filter(|s| s.kind != NodeKind::Line && !s.ctrl.is_empty()) {
+                    let ctrl: Vec<Point> = seg.ctrl.iter().map(|c| c.point).collect();
+                    if is_straight(seg.from, &ctrl, seg.to) {
+                        let ends = (key(seg.from, grid), key(seg.to, grid));
+                        flat.insert(ends.0);
+                        flat.insert(ends.1);
+                        straight.entry(ends).or_insert((seg.kind, seg.ctrl.to_vec()));
+                    }
+                }
                 on.entry(key(r.node.point, grid)).or_insert(r.node);
                 for c in &r.ctrl {
                     off.entry(key(c.point, grid)).or_insert(*c);
                 }
             }
         }
-        Self { on, off, starts, flat }
+        Self { on, off, starts, flat, straight }
     }
 }
 
@@ -293,6 +397,25 @@ fn settle(mut ring: Ring, known: &InputNodes, grid: f64) -> Option<(usize, Ring)
             ring.nodes.remove(j);
         } else {
             j += 1;
+        }
+    }
+    // A line between the ends of a straight input curve is that curve again, with its off-curve
+    // nodes reversed when the result runs the other way.
+    for j in 0..ring.len() {
+        let Some(p) = ring.prev(j).filter(|&p| p != j) else { continue };
+        let (Some(a), Some(b)) = (ring.nodes.get(p), ring.nodes.get(j)) else { continue };
+        if b.node.kind != NodeKind::Line {
+            continue;
+        }
+        let (ka, kb) = (key(a.node.point, grid), key(b.node.point, grid));
+        let restored = match (known.straight.get(&(ka, kb)), known.straight.get(&(kb, ka))) {
+            (Some((kind, ctrl)), _) => Some((*kind, ctrl.clone())),
+            (None, Some((kind, ctrl))) => Some((*kind, ctrl.iter().rev().copied().collect())),
+            (None, None) => None,
+        };
+        if let (Some((kind, ctrl)), Some(r)) = (restored, ring.nodes.get_mut(j)) {
+            r.node.kind = kind;
+            r.ctrl = ctrl;
         }
     }
     // Input nodes come back as they were; every other point goes on the grid.
@@ -533,5 +656,118 @@ mod tests {
         let spline = Contour::new(true, vec![q, o(100.0, 0.0), o(100.0, 100.0), o(-100.0, 100.0), o(-100.0, 0.0)]);
         let out = remove_overlap(std::slice::from_ref(&spline), OverlapOptions::default()).unwrap();
         assert_eq!(out, vec![spline]);
+    }
+}
+
+/// Inputs on which linesweeper 0.5 computes inconsistent windings: building its contours from
+/// them never finished before the retry. Each must finish well inside the time limit.
+#[cfg(test)]
+mod hangs {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    use super::*;
+    use crate::coverage_difference;
+    use std::time::Duration;
+
+    /// The spike's smallest case: two contours, whole units, one horizontal line.
+    pub(crate) const SPIKE: &str = "M648,-423 C162,713 -615,-1 983,-825 C-978,621 216,-353 -245,468 Q493,57 -673,-576 Z \
+        M-902,239 C-219,-93 -41,59 169,-315 L254,-315 Q-374,-844 273,247 Z";
+
+    /// The spike's case with the horizontal line tilted by one unit, which the engine resolves.
+    const SPIKE_TILTED: &str = "M648,-423 C162,713 -615,-1 983,-825 C-978,621 216,-353 -245,468 Q493,57 -673,-576 Z \
+        M-902,239 C-219,-93 -41,59 169,-315 L254,-314 Q-374,-844 273,247 Z";
+
+    /// Every operation on `svg` (alone, and against a moved copy) returns within a second.
+    fn finishes(svg: &str) -> Vec<BezPath> {
+        let paths = vec![BezPath::from_svg(svg).unwrap()];
+        let prepared = prepare(&paths).unwrap();
+        assert!(!windings_agree(&topology(&prepared, &BezPath::new(), 1e-6).unwrap()), "the engine resolves this case now: {svg}");
+        let input = paths.clone();
+        let out = crate::run_with_time_limit(Duration::from_secs(1), move || crate::union(&input)).unwrap().unwrap();
+        let (a, b) = (paths.clone(), vec![glyphcraft_geom::Affine::translate((37.0, 11.0)) * paths[0].clone()]);
+        for op in [BoolOp::Union, BoolOp::Difference, BoolOp::Intersection] {
+            let (a, b) = (a.clone(), b.clone());
+            crate::run_with_time_limit(Duration::from_secs(1), move || binary(&a, &b, op)).unwrap().unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn inconsistent_windings_are_retried_turned_and_finish() {
+        let out = finishes(SPIKE);
+        // The result is as close to its input as the tilted case's, which takes the normal path,
+        // is to its input. (Both differ by about 2.7% of the ink, from the first contour's
+        // self-crossing cubics.)
+        let d = coverage_difference(&[BezPath::from_svg(SPIKE).unwrap()], &out).unwrap();
+        let tilted = [BezPath::from_svg(SPIKE_TILTED).unwrap()];
+        let t = coverage_difference(&tilted, &crate::union(&tilted).unwrap()).unwrap();
+        assert!(d.total < t.total + 50.0, "{d:?} {t:?}");
+    }
+
+    /// Reduced from random case seed 0xff791d6c53d4bf30: the quadratic from (100,400) ends where
+    /// it starts, and split in two it is a pair of straight curves on top of each other that the
+    /// other curves cross. linesweeper never finished building the topology.
+    const STACKED_STRAIGHT: &str = "M100,400 Q300,0,100,400 L200,400 Q0,400,400,0 Z M0,0 C400,400,100,0,100,400 L200,400 Z";
+    /// The same with the pair written out as two straight quadratics and as two straight cubics.
+    const STACKED_QUADS: &str = "M100,400 Q150,300,200,200 Q150,300,100,400 L200,400 Q0,400,400,0 Z M0,0 C400,400,100,0,100,400 L200,400 Z";
+    const STACKED_CUBICS: &str =
+        "M100,400 C130,340,170,260,200,200 C170,260,130,340,100,400 L200,400 Q0,400,400,0 Z M0,0 C400,400,100,0,100,400 L200,400 Z";
+    /// The whole random case.
+    const RANDOM_CASE: &str = "M100,400 C100,400 300,0 100,400 L100,400 C0,400 100,0 0,400 C200,100 400,0 200,100 Q200,200 100,400 L0,200 Q200,100 0,400 L100,100 C300,0 200,100 0,200 Q400,100 200,200 Q100,0 200,300 L400,400 Q300,0 100,400 Q300,100 200,100 L200,200 L200,400 L400,300 C200,400 0,0 300,100 C200,400 0,400 400,100 C400,100 100,200 100,400 Q300,400 400,200 L100,100 L400,100 C0,100 0,300 400,300 Q100,400 200,400 Q0,400 400,0 Q400,400 100,100 L200,300 C300,300 300,400 200,300 L200,100 Q0,300 0,300 Z M400,200 L400,100 L400,100 C400,400 100,300 0,300 L300,200 L300,400 C0,300 100,200 0,300 C400,100 300,400 200,200 C300,400 400,0 200,400 C0,300 0,200 0,200 Q400,100 400,100 Z M0,0 Q100,200 200,0 L100,400 L300,400 C100,100 0,0 100,400 Q200,300 200,300 C100,200 300,0 400,100 C300,300 200,400 300,0 L300,300 L300,300 C400,400 100,0 100,400 Q200,200 100,300 Q300,0 200,400 Z M0,200 C100,300 100,400 100,300 C200,0 300,300 200,200 L200,200 C200,0 400,0 0,100 C100,200 100,400 100,0 C400,400 100,200 100,200 Z";
+
+    #[test]
+    fn straight_curves_on_top_of_each_other_finish() {
+        for svg in [STACKED_STRAIGHT, STACKED_QUADS, STACKED_CUBICS, RANDOM_CASE] {
+            let paths = vec![BezPath::from_svg(svg).unwrap()];
+            let input = paths.clone();
+            let out = crate::run_with_time_limit(Duration::from_secs(1), move || crate::union(&input)).unwrap().unwrap();
+            let d = coverage_difference(&paths, &out).unwrap();
+            assert!(d.within(0.5, 0.005), "{svg}: {d:?}");
+            let contours = crate::contours_from_bez(&paths[0]);
+            crate::run_with_time_limit(Duration::from_secs(1), move || remove_overlap(&contours, OverlapOptions::default())).unwrap().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_straight_curve_keeps_its_handles() {
+        // The right edge of the first square is a cubic with its handles on the edge; the second
+        // square overlaps the left half. The edge goes to the engine as a line and comes back
+        // as the curve, with the same off-curve nodes.
+        let edge = crate::contours_from_bez(&BezPath::from_svg("M0,0 L100,0 C100,30 100,70 100,100 L0,100 Z").unwrap());
+        let other = crate::fixtures::rect(-50.0, 20.0, 50.0, 80.0);
+        let out = remove_overlap(&[edge[0].clone(), other], OverlapOptions::default()).unwrap();
+        assert_eq!(out.len(), 1);
+        let offs: Vec<Point> = out[0].nodes.iter().filter(|n| !n.on_curve()).map(|n| n.point).collect();
+        assert_eq!(offs, vec![Point::new(100.0, 30.0), Point::new(100.0, 70.0)], "{out:?}");
+        // Drawn the other way round, the handles come back in the other order.
+        let reversed = crate::contours_from_bez(&BezPath::from_svg("M0,0 L0,100 L100,100 C100,70 100,30 100,0 Z").unwrap());
+        let out = remove_overlap(&reversed, OverlapOptions::default()).unwrap();
+        let offs: Vec<Point> = out[0].nodes.iter().filter(|n| !n.on_curve()).map(|n| n.point).collect();
+        assert_eq!(offs.len(), 2, "{out:?}");
+        assert!((out[0].to_bez().unwrap().area() - 10_000.0).abs() < 1e-6);
+    }
+
+    /// Still open: reduced from random case seed 0x6645dc1e4cf59b34. Two quadratics meet at
+    /// (400,100), both tangent to the vertical there, a horizontal line starts at that point and a
+    /// cubic has a control point on it. linesweeper 0.5 never finishes building the topology, and
+    /// its memory grows while it runs. Turning the input by some angles helps and by others does
+    /// not, so no check before the engine catches it; the time limit is what stops a caller
+    /// waiting. Run with `--ignored` against a new linesweeper release.
+    const SWEEP_HANG: &str = "M200,0 L0,0 Q400,200,400,100 Z M300,200 L100,300 Q400,0,400,100 L0,100 C300,100,400,100,300,300 L300,0 Z";
+
+    #[test]
+    #[ignore]
+    fn tangent_curves_at_a_horizontal_line_finish() {
+        let paths = vec![BezPath::from_svg(SWEEP_HANG).unwrap()];
+        crate::run_with_time_limit(Duration::from_secs(1), move || crate::union(&paths)).unwrap().unwrap();
+    }
+
+    #[test]
+    fn a_turned_result_comes_back_on_the_input_points() {
+        let paths = vec![BezPath::from_svg(SPIKE).unwrap()];
+        let input: HashSet<(u64, u64)> = paths[0].elements().iter().filter_map(|e| e.end_point()).map(|p| (p.x.to_bits(), p.y.to_bits())).collect();
+        let out = crate::union(&paths).unwrap();
+        let kept =
+            out.iter().flat_map(|p| p.elements()).filter_map(|e| e.end_point()).filter(|p| input.contains(&(p.x.to_bits(), p.y.to_bits()))).count();
+        assert!(kept >= 3, "{out:?}");
     }
 }
