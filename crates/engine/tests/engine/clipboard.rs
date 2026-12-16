@@ -470,3 +470,82 @@ fn bad_glif_or_glyphs_text_fails_with_a_message_and_changes_nothing() {
         .unwrap_err();
     assert!(err.to_string().contains("MiB"), "{err}");
 }
+
+// ── Clipboard routing: edit.classifyClipboard and edit.pasteTarget ──────────────────────────────
+
+fn flavour(s: &mut Session, text: &str) -> String {
+    let v = s.query("edit.classifyClipboard", &json!({ "text": text })).unwrap();
+    v["flavour"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn classify_names_each_kind_of_copied_text() {
+    let mut s = session();
+    let copied = s.query("edit.copy", &json!({"glyph": "A", "shapes": [0]})).unwrap();
+    assert_eq!(flavour(&mut s, copied["json"].as_str().unwrap()), "drawing");
+    assert_eq!(flavour(&mut s, copied["svg"].as_str().unwrap()), "svg");
+    if let Some(glif) = copied["glif"].as_str() {
+        assert_eq!(flavour(&mut s, glif), "glif");
+    }
+    let glyphs = s.query("edit.copy", &json!({"glyphs": ["A", "C"]})).unwrap();
+    assert_eq!(flavour(&mut s, glyphs["json"].as_str().unwrap()), "glyphs");
+    let attributes = s.query("edit.copyAttributes", &json!({"glyph": "A", "shapes": [0]})).unwrap();
+    assert_eq!(flavour(&mut s, attributes["text"].as_str().unwrap()), "attributes");
+    let rows = r#"{"glyphcraftRows": 1, "rows": [{"scope": "font", "kind": "field", "key": "designer", "value": "Someone"}]}"#;
+    assert_eq!(flavour(&mut s, rows), "infoRows");
+    assert_eq!(flavour(&mut s, "# entry: feature liga\nfeature liga {\nsub f i by fi;\n} liga;\n"), "featureEntries");
+    assert_eq!(flavour(&mut s, "kerning-text\t1\nA\tV\t-50\n"), "kerningPairs");
+    assert_eq!(flavour(&mut s, r#"{"other": 1}"#), "json");
+    assert_eq!(flavour(&mut s, "{\nglyphname = A;\nlayers = ();\n}"), "glyphsDict");
+    assert_eq!(flavour(&mut s, "just some words"), "text");
+}
+
+#[test]
+fn copied_corner_components_classify_as_corners() {
+    let mut s = session();
+    let text = format!("{{\"format\": \"{}\", \"version\": 1, \"corners\": []}}", "glyphcraft-corners");
+    assert_eq!(flavour(&mut s, &text), "corners");
+}
+
+#[test]
+fn paste_target_picks_the_command_for_where_the_paste_goes() {
+    let mut s = session();
+    let glyphs = s.query("edit.copy", &json!({"glyphs": ["A"]})).unwrap()["json"].as_str().unwrap().to_string();
+    let target = |s: &mut Session, extra: Value| {
+        let mut params = json!({});
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        s.query("edit.pasteTarget", &params).unwrap()
+    };
+    // Font View with copied glyphs: they go into the font.
+    let v = target(&mut s, json!({"text": glyphs, "front": "fontView", "glyphs": ["B"]}));
+    assert_eq!(v, json!({"command": "edit.paste", "params": {"text": glyphs}}));
+    // Font View with glyphs selected and a drawing: nothing to add.
+    let v = target(&mut s, json!({"flavour": "drawing", "front": "fontView", "glyphs": ["B"]}));
+    assert_eq!(v["refused"], "Paste: the clipboard holds no copied glyphs to add to the font");
+    // The canvas without an edited glyph refuses; with one, the drawing goes into it.
+    let v = target(&mut s, json!({"flavour": "drawing", "front": "canvas"}));
+    assert_eq!(v["refused"], "Paste: select a glyph first");
+    let v = target(&mut s, json!({"flavour": "corners", "front": "canvas", "editedGlyph": "C", "points": [[0, 1]]}));
+    assert_eq!(v, json!({"command": "edit.paste", "params": {"glyph": "C", "points": [[0, 1]]}}));
+    // Plain text on the canvas: the host may paste the clipboard's PDF instead.
+    let v = target(&mut s, json!({"text": "hello", "front": "canvas", "editedGlyph": "C"}));
+    assert_eq!(v["readsPdf"], true);
+    // Paste Special needs copied glyphs and opens its dialog.
+    let v = target(&mut s, json!({"flavour": "svg", "front": "canvas", "editedGlyph": "C", "special": true}));
+    assert_eq!(v["refused"], "Paste Special: the clipboard holds no copied glyphs");
+    let v = target(&mut s, json!({"flavour": "glyphs", "front": "fontView", "glyphs": ["B", "C"], "special": true, "master": "m01"}));
+    assert_eq!(v, json!({"dialog": "dialog.pasteSpecial", "params": {"targets": ["B", "C"], "master": "m01"}}));
+    // Lists take their own kinds.
+    let v = target(&mut s, json!({"text": "# entry: x", "front": "features"}));
+    assert_eq!(v["command"], "font.features.pasteEntries");
+    let v = target(&mut s, json!({"flavour": "infoRows", "front": "canvas", "editedGlyph": "C", "infoTarget": {"scope": "font"}}));
+    assert_eq!(v, json!({"command": "font.info.pasteRows", "params": {"scope": "font"}}));
+    let v = target(&mut s, json!({"flavour": "kerningPairs", "front": "kerning", "master": "m01"}));
+    assert_eq!(v, json!({"dialog": "dialog.pasteKerningConflict", "params": {"direction": "ltr", "master": "m01"}}));
+    let v = target(&mut s, json!({"flavour": "attributes", "front": "canvas", "editedGlyph": "A", "attributes": true, "targets": {"shapes": [0]}}));
+    assert_eq!(v, json!({"command": "edit.pasteAttributes", "params": {"shapes": [0], "glyph": "A"}}));
+    // Bad input is an error.
+    assert!(s.query("edit.pasteTarget", &json!({"flavour": "nope", "front": "canvas"})).is_err());
+    assert!(s.query("edit.pasteTarget", &json!({"flavour": "text", "front": "elsewhere"})).is_err());
+    assert!(s.query("edit.pasteTarget", &json!({"front": "canvas"})).is_err());
+}

@@ -51,7 +51,7 @@ use crate::params::Params;
 use crate::{Result, Session};
 
 /// The start of the line before each copied entry.
-const MARKER: &str = "# entry: ";
+pub(super) const MARKER: &str = "# entry: ";
 /// Most bytes of a pasted stylistic-set name's language tag.
 const MAX_LANGUAGE_BYTES: usize = 32;
 

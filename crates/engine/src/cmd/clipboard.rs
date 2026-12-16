@@ -385,14 +385,14 @@ fn incoming(p: &Params, units_per_em: u16) -> Result<Incoming> {
 }
 
 /// Whether text is XML with a `<glyph>` element and no `<svg>` one (an SVG font has glyphs too).
-fn looks_like_glif(text: &str) -> bool {
+pub(super) fn looks_like_glif(text: &str) -> bool {
     let t = text.trim_start_matches('\u{feff}').trim_start();
     t.starts_with('<') && t.contains("<glyph") && !looks_like_svg(t)
 }
 
 /// Whether text opens like a `.glyphs` dictionary or list. Our own fragment and copied glyphs,
 /// which open with `{` as well, are recognised before this is asked.
-fn looks_like_glyphs_text(text: &str) -> bool {
+pub(super) fn looks_like_glyphs_text(text: &str) -> bool {
     let t = text.trim_start_matches('\u{feff}').trim_start();
     t.starts_with('{') || t.starts_with('(')
 }
