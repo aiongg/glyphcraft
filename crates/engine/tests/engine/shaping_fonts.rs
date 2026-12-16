@@ -83,7 +83,9 @@ fn write_the_fonts_and_sample_lines() {
         };
         let Some(master) = glyphcraft_engine::model::axes::origin(&font).or_else(|| font.masters.first()).map(|m| m.id.clone()) else { continue };
         let name = source.file_stem().unwrap().to_string_lossy().replace(' ', "");
-        let build = match layout_fonts_with(&font, &master, &Options::default()) {
+        // Include statements resolve against the source's folder, as for an open document.
+        let options = Options { feature_dir: glyphcraft_engine::io::feature_dir(&source), ..Options::default() };
+        let build = match layout_fonts_with(&font, &master, &options) {
             Ok(b) => b,
             Err(e) => {
                 eprintln!("{name}: the preview fonts do not build: {e}");
@@ -94,7 +96,7 @@ fn write_the_fonts_and_sample_lines() {
         std::fs::write(dir.join(format!("{name}.edit.ttf")), &build.gsub_only.bytes).unwrap();
         write_pua(&dir.join(format!("{name}.text.pua")), &build.full);
         write_pua(&dir.join(format!("{name}.edit.pua")), &build.gsub_only);
-        match compile_ttf(&font, &Options::default()) {
+        match compile_ttf(&font, &options) {
             Ok(c) => {
                 assert_eq!(c.glyph_order, build.full.glyph_order, "{name}: the preview font has the export's glyph order");
                 std::fs::write(dir.join(format!("{name}.full.ttf")), &c.bytes).unwrap();
