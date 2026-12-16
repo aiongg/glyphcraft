@@ -278,6 +278,11 @@ fn the_feature_writer_setting_and_the_tags_turn_generated_features_off() {
     assert_eq!(tags(Some("({class = MarkFeatureWriter; options = {mode = bogus;};})")), (MarkTags::NONE, 0), "a malformed entry is dropped");
     assert_eq!(tags(Some("({class = MarkFeatureWriter; options = {features = (kern);};})")), (MarkTags::NONE, 0), "a tag of another writer");
     assert_eq!(
+        tags(Some("({class = MarkFeatureWriter; options = {quantization = 10;};})")),
+        (MarkTags { mark: true, mkmk: true, abvm: true, blwm: true, quantization: 10, ..MarkTags::NONE }, 0),
+        "quantization is applied"
+    );
+    assert_eq!(
         tags(Some("({class = MarkFeatureWriter; options = {groupMarkClasses = 1;};})")),
         (MarkTags { mark: true, mkmk: true, abvm: true, blwm: true, ..MarkTags::NONE }, 1),
         "an option fontc refuses is written with the standard settings and a warning"
@@ -404,4 +409,16 @@ fn ligature_component_slots_are_charged_to_the_work_budget() {
     let work = 1_000_000;
     let limited = mark_features(&MarkRequest { input: &input, master: "m01", tags: MarkTags::default(), limits: MarkLimits { work }, gsub: None });
     assert!(matches!(limited, Err(FeatureError::TooMany { what: "steps of work", .. })), "{limited:?}");
+}
+
+#[test]
+fn mark_writer_quantization_rounds_anchor_positions_to_a_multiple_halves_up() {
+    let input = probe();
+    let names = names(&input);
+    let out = write(&input, MarkTags { quantization: 250, ..MarkTags::default() });
+    let lines = describe(out.gpos.as_ref().unwrap(), &names);
+    assert!(lines.contains(&"3 base 0 - acutecomb@0,500 <- A@250,750 Aacute@250,1000".to_string()), "{lines:#?}");
+    // Carets are not anchors of the mark writer: the ligature caret keeps its position.
+    let gdef = out.gdef.as_ref().unwrap();
+    assert!(gdef.lig_caret_list.is_some());
 }

@@ -137,16 +137,19 @@ pub struct MarkTags {
     /// The `GDEF` glyph classes and ligature carets. Mark filtering sets are written whenever a
     /// lookup uses one.
     pub gdef: bool,
+    /// The mark writer's `quantization` option: anchor positions are rounded to a multiple of it
+    /// (1 by default, which changes nothing).
+    pub quantization: u32,
 }
 
 impl Default for MarkTags {
     fn default() -> Self {
-        Self { mark: true, mkmk: true, abvm: true, blwm: true, curs: true, gdef: true }
+        Self { mark: true, mkmk: true, abvm: true, blwm: true, curs: true, gdef: true, quantization: 1 }
     }
 }
 
 impl MarkTags {
-    pub const NONE: MarkTags = MarkTags { mark: false, mkmk: false, abvm: false, blwm: false, curs: false, gdef: false };
+    pub const NONE: MarkTags = MarkTags { mark: false, mkmk: false, abvm: false, blwm: false, curs: false, gdef: false, quantization: 1 };
 }
 
 /// The caps [`mark_features`] works under. The default is the `MAX_…` constants.
@@ -267,7 +270,7 @@ pub fn mark_tags(setting: Option<&Value>, warnings: &mut Vec<String>) -> MarkTag
     let Some(entries) = setting.as_array() else { return MarkTags::NONE };
     let mut tags = MarkTags::NONE;
     for entry in &entries.items {
-        let Some((writer, features)) = writer_entry(entry, warnings) else { continue };
+        let Some((writer, features, quantization)) = writer_entry(entry, warnings) else { continue };
         match writer {
             WriterKind::Curs => tags.curs = true,
             WriterKind::Gdef => tags.gdef = true,
@@ -277,6 +280,7 @@ pub fn mark_tags(setting: Option<&Value>, warnings: &mut Vec<String>) -> MarkTag
                 tags.mkmk = wants("mkmk");
                 tags.abvm = wants("abvm");
                 tags.blwm = wants("blwm");
+                tags.quantization = quantization;
             }
         }
     }
@@ -284,8 +288,8 @@ pub fn mark_tags(setting: Option<&Value>, warnings: &mut Vec<String>) -> MarkTag
 }
 
 /// One entry of the setting, when it is a valid entry of one of the three writers: the writer and
-/// the tags its `features` option keeps.
-fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind, Option<Vec<String>>)> {
+/// the tags its `features` option keeps and its `quantization`.
+fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind, Option<Vec<String>>, u32)> {
     let dict = entry.as_dict()?;
     let class = dict.get("class")?.as_str()?;
     let module = match dict.get("module") {
@@ -300,6 +304,7 @@ fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind
         _ => return None,
     };
     let mut features = None;
+    let mut quantization = 1;
     let mut unapplied = Vec::new();
     if let Some(options) = dict.get("options") {
         for (key, value) in &options.as_dict()?.entries {
@@ -325,11 +330,7 @@ fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind
                     }
                     features = Some(tags);
                 }
-                ("quantization", WriterKind::Mark) => match value.as_num()? {
-                    Num::Int(1) => {}
-                    Num::Int(q) => unapplied.push(format!("anchor quantization {q}")),
-                    Num::Float(_) => return None,
-                },
+                ("quantization", WriterKind::Mark) => quantization = crate::writers::quantization(value)?,
                 ("groupMarkClasses", WriterKind::Mark) => match flag(value)? {
                     false => {}
                     true => unapplied.push("grouped mark classes".to_string()),
@@ -341,7 +342,7 @@ fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind
     for what in unapplied {
         warnings.push(format!("the feature-writer setting asks for {what}, which is not supported: the standard settings are used"));
     }
-    Some((writer, features))
+    Some((writer, features, quantization))
 }
 
 fn string_list(value: &Value) -> Option<Vec<String>> {
@@ -522,7 +523,11 @@ fn read_anchors(req: &MarkRequest, budget: &mut Budget, warnings: &mut Vec<Strin
                 }
                 continue;
             }
-            let (Some(x), Some(y)) = (round_i16(a.x), round_i16(a.y)) else {
+            let q = f64::from(req.tags.quantization);
+            let position = |v: f64| {
+                if req.tags.quantization > 1 && !matches!(kind, AnchorKind::Caret(_) | AnchorKind::VCaret(_)) { q * (v / q + 0.5).floor() } else { v }
+            };
+            let (Some(x), Some(y)) = (round_i16(position(a.x)), round_i16(position(a.y))) else {
                 unplaced_count += 1;
                 if unplaced.len() < NAMED_IN_WARNING {
                     unplaced.push(format!("`{}` of `{}`", a.name, glyph.name));

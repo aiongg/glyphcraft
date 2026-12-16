@@ -213,9 +213,14 @@ The source's feature-writer setting (the `com.github.googlei18n.ufo2ft.featureWr
 the font's user data or the master's UFO lib) is read as fontc reads it: without the key the
 kerning is written; with it, only when the list has a valid kern writer entry, whose `features`
 option can limit it to `kern` or `dist`. An entry with an unknown option, or a malformed one, is
-dropped. Where fontc refuses to build (a value that is not a list, `ignoreMarks` off, a
-quantization other than 1, the legacy `kernFeatureWriter2`), GlyphCraft builds with the standard
-settings and warns; a value that is not a list turns the kerning off, as in fontmake.
+dropped. The kern writer's `ignoreMarks` (off: one set of lookups, none skipping marks) and
+`quantization`, and the mark writer's `quantization`, are applied as ufo2ft applies them: every
+kerning value, and every anchor position of the mark writer but the ligature carets, is rounded
+to a multiple of the number, halves up. A `quantization` that is not a whole number from 1 to
+32,767 drops the entry. A writer the setting names that has no generator (another class or module)
+is left out with a warning. Where fontc refuses to build (a value that is not a list, the legacy
+`kernFeatureWriter2`), GlyphCraft builds with the standard settings and warns; a value that is
+not a list turns the kerning off, as in fontmake.
 
 The `features` group of `font.compile` (M2.12; the command line's feature options) changes the
 source for one build, before any stage runs:

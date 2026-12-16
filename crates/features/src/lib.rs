@@ -91,7 +91,7 @@ pub use source_map::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, OffsetMap
 pub use target::{GlyphMetric, MasterValues, Target, TargetValues};
 use write_fonts::tables::gpos::Gpos;
 use write_fonts::types::{GlyphId16, Tag};
-pub use writers::{FEATURE_WRITERS_KEY, KernTags, append_tags, kern_tags};
+pub use writers::{FEATURE_WRITERS_KEY, KernTags, MAX_QUANTIZATION, append_tags, kern_tags, unknown_writers};
 
 /// Most bytes of code one prefix, class or feature may hold.
 pub const MAX_ENTRY_BYTES: usize = 4 << 20;

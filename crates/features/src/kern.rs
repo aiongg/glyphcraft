@@ -130,6 +130,7 @@ pub(crate) fn finalize_kerning(
     let known_scripts = guess_font_scripts(char_map, &fea_scripts);
     let mut split_ctx = KernSplitContext::new(char_map, &known_scripts, marks, *limits, code.gsub.as_ref());
     split_ctx.axes = axes.to_vec();
+    split_ctx.ignore_marks = tags.ignore_marks;
     let lookups = split_ctx.make_lookups(pairs, budget, skipped)?;
     let (lookups_by_script, lookups) = split_lookups_by_script(lookups);
     let mut features: BTreeMap<FeatureKey, Vec<usize>> = assign_lookups_to_scripts(lookups_by_script.clone(), KERN, &code.languages)
@@ -301,6 +302,8 @@ struct KernSplitContext {
     limits: KernLimits,
     /// The variable font's axes, which the values' deltas span; empty for a static font.
     axes: Vec<Tag>,
+    /// The kern writer's `ignoreMarks` option ([`KernTags::ignore_marks`]).
+    ignore_marks: bool,
 }
 
 /// The distinct classes of one lookup, for the cap on classes per side.
@@ -382,11 +385,17 @@ impl KernSplitContext {
             common_scripts: HashSet::from([COMMON_SCRIPT]),
             limits,
             axes: Vec::new(),
+            ignore_marks: true,
         }
     }
 
     /// The lookups of each set of scripts: the rules between bases first, then those with marks.
     fn make_lookups(&self, pairs: &[KernPair], budget: &mut Budget, skipped: &mut Skipped) -> Result<LookupsByScripts, FeatureError> {
+        if !self.ignore_marks {
+            // One set of lookups for every pair, none of which skips marks.
+            let all: Vec<Cow<KernPair>> = pairs.iter().map(Cow::Borrowed).collect();
+            return self.make_split_script_kern_lookups(&all, true, &mut Totals::default(), budget, skipped);
+        }
         let (base_pairs, mark_pairs) = self.split_base_and_mark_pairs(pairs, budget)?;
         let mut result = BTreeMap::new();
         let mut totals = Totals::default();
@@ -468,7 +477,7 @@ impl KernSplitContext {
             return Err(FeatureError::TooMany { what: "vertical kerning class cells", limit });
         }
         budget.spend(cells)?;
-        Ok(self.make_lookup(builder, !marks))
+        Ok(self.make_lookup(builder, self.ignore_marks && !marks))
     }
 
     fn make_lookup(&self, rules: Rules, ignore_marks: bool) -> PendingLookup {

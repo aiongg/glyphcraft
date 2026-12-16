@@ -7,10 +7,17 @@
 //! commit 4504578c3f74c2739f7e55cae133bbfe773f6d8c, Apache-2.0), which mirrors ufo2ft: without
 //! the key every writer runs; with it only the writers it lists, so an empty list turns the
 //! generated kerning off. An entry that is malformed, or has an option the writer does not take,
-//! is dropped. Where fontc refuses to build (a value that is not a list, a kern option it does not
-//! implement), GlyphCraft builds and warns.
+//! is dropped. Where fontc refuses to build (a value that is not a list, the legacy kern writer),
+//! GlyphCraft builds and warns. The kern writer's `ignoreMarks` and `quantization` options and the
+//! mark writer's `quantization` ([`crate::MarkTags::quantization`]) are applied as ufo2ft applies
+//! them (`featureWriters/kernFeatureWriter.py`, `baseFeatureWriter.py`; MIT). A writer the setting
+//! names that GlyphCraft has no generator for is reported by [`unknown_writers`].
 
 use glyphcraft_model::plist::{Num, Value};
+
+/// The largest `quantization` a writer takes: a multiple above the range of a 16-bit value would
+/// round every value to 0.
+pub const MAX_QUANTIZATION: u32 = 32_767;
 
 /// The key that holds the setting.
 pub const FEATURE_WRITERS_KEY: &str = "com.github.googlei18n.ufo2ft.featureWriters";
@@ -27,14 +34,20 @@ pub struct KernTags {
     pub dist: bool,
     /// Vertical kerning.
     pub vkrn: bool,
+    /// The kern writer's `ignoreMarks` option (on by default): the lookups skip marks and the pairs
+    /// with a mark go to lookups of their own. Off, one set of lookups holds every pair and none skips marks.
+    pub ignore_marks: bool,
+    /// The kern writer's `quantization` option: every kerning value is rounded to a multiple of it
+    /// (1 by default, which changes nothing).
+    pub quantization: u32,
     /// Keep Kerning in one Lookup: the generated lookups that share their flags are merged
     /// ([`crate::kern_lookups`]). Not part of the feature-writer setting.
     pub one_lookup: bool,
 }
 
 impl KernTags {
-    pub const ALL: KernTags = KernTags { kern: true, dist: true, vkrn: true, one_lookup: false };
-    pub const NONE: KernTags = KernTags { kern: false, dist: false, vkrn: false, one_lookup: false };
+    pub const ALL: KernTags = KernTags { kern: true, dist: true, vkrn: true, ignore_marks: true, quantization: 1, one_lookup: false };
+    pub const NONE: KernTags = KernTags { kern: false, dist: false, vkrn: false, ignore_marks: true, quantization: 1, one_lookup: false };
 
     pub fn any(self) -> bool {
         self.kern || self.dist || self.vkrn
@@ -66,6 +79,7 @@ fn kern_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<KernTags> {
         return None;
     }
     let mut tags = KernTags::ALL;
+    let mut features_option = None;
     let mut unapplied = Vec::new();
     if legacy {
         unapplied.push("the legacy kern writer (kernFeatureWriter2)".to_string());
@@ -79,25 +93,73 @@ fn kern_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<KernTags> {
                         return None;
                     }
                 }
-                "features" => tags = features(value)?,
-                "ignoreMarks" => match flag(value)? {
-                    true => {}
-                    false => unapplied.push("ignoreMarks off".to_string()),
-                },
-                "quantization" => match value.as_num()? {
-                    Num::Int(1) => {}
-                    Num::Int(q) => unapplied.push(format!("quantization {q}")),
-                    Num::Float(_) => return None,
-                },
+                "features" => features_option = Some(features(value)?),
+                "ignoreMarks" => tags.ignore_marks = flag(value)?,
+                "quantization" => tags.quantization = quantization(value)?,
                 _ => return None,
             }
         }
+    }
+    if let Some(wanted) = features_option {
+        tags = KernTags { kern: wanted.kern, dist: wanted.dist, vkrn: wanted.vkrn, ..tags };
     }
     for what in unapplied {
         warnings
             .push(format!("the feature-writer setting asks for {what}, which is not supported: the kerning is written with the standard settings"));
     }
     Some(tags)
+}
+
+/// The `quantization` option: a whole number from 1 to [`MAX_QUANTIZATION`].
+pub(crate) fn quantization(value: &Value) -> Option<u32> {
+    let q = match value.as_num()? {
+        Num::Int(q) => u32::try_from(q).ok()?,
+        Num::Float(f) if f.fract() == 0.0 && f >= 1.0 && f <= f64::from(MAX_QUANTIZATION) => f as u32,
+        Num::Float(_) => return None,
+    };
+    (1..=MAX_QUANTIZATION).contains(&q).then_some(q)
+}
+
+/// The entries of the setting that name a writer GlyphCraft has no generator for (a class of the
+/// user's own, or one of ufo2ft's that has no counterpart here), and those that name none, as
+/// messages. Those entries are left out of the build.
+pub fn unknown_writers(setting: Option<&Value>) -> Vec<String> {
+    let Some(entries) = setting.and_then(Value::as_array) else { return Vec::new() };
+    let mut out = Vec::new();
+    for entry in &entries.items {
+        let named = entry.as_dict().and_then(|d| {
+            let class = d.get("class")?.as_str()?;
+            let module = match d.get("module") {
+                None => DEFAULT_MODULE,
+                Some(m) => m.as_str()?,
+            };
+            Some((module, class))
+        });
+        match named {
+            Some((module, class)) if !known_writer(module, class) => {
+                out.push(format!(
+                    "the feature-writer setting names the writer {module}.{class}, which GlyphCraft has no generator for: it is left out"
+                ));
+            }
+            Some(_) => {}
+            None => out.push("the feature-writer setting has an entry without a class name, which is left out".to_string()),
+        }
+    }
+    out
+}
+
+/// The writers ufo2ft and glyphsLib ship that GlyphCraft maps onto a generator, by module and class.
+fn known_writer(module: &str, class: &str) -> bool {
+    match class {
+        "KernFeatureWriter" => matches!(module, DEFAULT_MODULE | KERN_MODULE | KERN2_MODULE),
+        "CursFeatureWriter" => matches!(module, DEFAULT_MODULE | "ufo2ft.featureWriters.cursFeatureWriter"),
+        "GdefFeatureWriter" => matches!(module, DEFAULT_MODULE | "ufo2ft.featureWriters.gdefFeatureWriter"),
+        "MarkFeatureWriter" => {
+            matches!(module, DEFAULT_MODULE | "ufo2ft.featureWriters.markFeatureWriter" | "glyphsLib.featureWriters.markFeatureWriter")
+        }
+        "ContextualMarkFeatureWriter" => module == "glyphsLib.featureWriters.markFeatureWriter",
+        _ => false,
+    }
 }
 
 /// A yes-or-no option: a property-list boolean, or 0 or 1 in a format without booleans.

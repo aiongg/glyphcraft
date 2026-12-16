@@ -3585,6 +3585,20 @@ mod tests {
     }
 
     #[test]
+    fn the_ufo2ft_feature_writers_lib_key_is_kept_as_it_is() {
+        const KEY: &str = "com.github.googlei18n.ufo2ft.featureWriters";
+        let text = "({class = KernFeatureWriter; options = {mode = append; quantization = 10;};}, {class = MarkFeatureWriter;})";
+        let setting = glyphcraft_model::plist::openstep::parse_value(text).unwrap();
+        let mut font = Font::new("Writers");
+        Arc::make_mut(&mut font.masters)[0].user_data.0.insert(KEY, setting.clone());
+        let files = write(&font).unwrap();
+        assert!(s(&files[LIB]).contains("<string>KernFeatureWriter</string>"), "{}", s(&files[LIB]));
+        let back = read(&files).unwrap();
+        assert_eq!(back.masters[0].user_data.get(KEY), Some(&setting), "the setting is the master's user data, which the compile reads");
+        assert_eq!(write(&back).unwrap(), files);
+    }
+
+    #[test]
     fn a_ufo1_opens_as_its_ufo3_form_and_saves_as_ufo3() {
         let (one, three) = ufo1_and_ufo3();
         let font = read(&one).unwrap();

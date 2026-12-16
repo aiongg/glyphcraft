@@ -988,6 +988,15 @@ guesses = [
 ]
 
 [[behavior]]
+id = "ufo.featureWritersKey"
+area = "import-export"
+milestone = "M10"
+summary = "lib.plist's com.github.googlei18n.ufo2ft.featureWriters (a list of dictionaries with `class`, `module` and `options`) is kept as the master's user data and written back as it was read; at compile it decides which generated features run and how (implicit.featureWriterSetting)."
+ref = "ufo2ft featureWriters/__init__.py (loadFeatureWriters, isValidFeatureWriter); fontmake USAGE.md"
+status = "docs"
+notes = "H3.ufo.2. The compile reads the font's user data first, then the compiled master's, so a UFO's lib key reaches it. Entries are not checked at read: an unknown class or option shows as a warning when the font is compiled."
+
+[[behavior]]
 id = "ufo.truetypeOverlap"
 area = "import-export"
 milestone = "M10"

@@ -1640,7 +1640,7 @@ ref = "fontc fontbe/src/features/kern.rs; fontmake USAGE.md (KernFeatureWriter)"
 status = "docs"
 notes = "Moved from M8 by the M5 plan, which the owner accepted (docs/plans/M5.md § 7 question 3): M5.17 ports fontc's kern writer (fontbe/src/features/kern.rs) to write pair kerning to GPOS at export. A hand-written kern feature and `# Automatic Code` stay in M8. Built in M5.17 (`crates/features`, ported from fontc at commit 4504578) for sources without feature code: the substitution closure and feature-code language systems are not used, since such sources get no generated kerning before M8. Lookups that skip marks get the IgnoreMarks flag and no GDEF is written (fontc uses a mark filtering set when the font has spacing marks); without GDEF neither changes shaping. Marks are the glyphs of category Mark with subcategory Nonspacing or Spacing Combining; a UFO's are its stored categories, not public.openTypeCategories. Unicode data: ICU4X 2.1.2 with fontc's Unicode 18 overlay. The ufo2ft featureWriters key of the font's user data or the master's lib decides whether kern and dist are written, read as fontc reads it (docs/spec/40-compile.md § 1.6)."
 guesses = [
-  "Where the featureWriters setting asks for what fontc refuses to build (ignoreMarks off, a quantization other than 1, kernFeatureWriter2), GlyphCraft writes the kerning with the standard settings and warns; a build with fontmake would settle what the setting does there.",
+  "Where the featureWriters setting asks for what fontc refuses to build (the legacy kernFeatureWriter2), GlyphCraft writes the kerning with the standard settings and warns; ignoreMarks off and a quantization are applied as ufo2ft applies them (implicit.featureWriterSetting). A build with fontmake would settle what the legacy writer does there.",
   "The featureWriters setting is read from the font's user data, then from the built master's; fontc reads only a .glyphs font's user data, while glyphsLib also carries a master's into its UFO lib.",
 ]
 
@@ -1648,9 +1648,10 @@ guesses = [
 id = "compile.kernQuantisation"
 area = "compile"
 milestone = "M8"
-summary = "fontmake's kern and mark writers accept a quantization option that rounds values to a multiple of a given number to make tables compress better; it is off by default. fontc has no such option. We expose it as an export option, off by default."
+summary = "fontmake's kern and mark writers accept a quantization option that rounds values to a multiple of a given number to make tables compress better; it is off by default. fontc has no such option. GlyphCraft reads it from the source's featureWriters setting (implicit.featureWriterSetting) and has no separate export option."
 ref = "fontmake USAGE.md (KernFeatureWriter, MarkFeatureWriter); fontc fontbe/src/features/"
 status = "docs"
+notes = "H3.ufo.2: built for the kern writer (values) and the mark writer (anchor positions); `font.compile`'s `features.writers` takes names only, so a build that wants a quantization sets the source's setting."
 
 [[behavior]]
 id = "compile.markFeatureWriter"
