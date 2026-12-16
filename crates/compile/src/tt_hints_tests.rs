@@ -681,6 +681,30 @@ fn a_variable_export_warns_that_an_intermediate_layer_s_instructions_are_left_ou
 }
 
 #[test]
+fn an_instance_whose_paths_differ_from_the_main_master_warns_that_its_hints_stay_behind() {
+    let warned = |f: &Font| {
+        let out = compile(f, &Target::Instance(0), crate::Flavour::TrueType, &Options::default()).unwrap();
+        out.warnings.into_iter().filter(|w| w.contains("hints are not carried over")).collect::<Vec<_>>()
+    };
+    assert!(warned(&two_masters()).is_empty(), "same paths: the hints carry over");
+    let mut f = two_masters();
+    {
+        // From weight 140 both masters draw `o` as a rectangle, so the instance at 150 does too.
+        let mut o = f.glyph_mut("o").unwrap();
+        for master in ["m01", "m02"] {
+            let mut alt = glyphcraft_model::Layer::new(master, 600.0);
+            alt.id = format!("{master}-alt");
+            alt.shapes.push(Shape::Path(Path::rect(50.0, 0.0, 550.0, 500.0)));
+            alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(140.0), max: None }];
+            o.layers.push(alt);
+        }
+    }
+    let about = warned(&f);
+    assert_eq!(about.len(), 1, "{about:?}");
+    assert!(about[0].contains("glyph `o`"), "{about:?}");
+}
+
+#[test]
 fn masters_with_different_tt_zone_counts_warn_at_an_instance_between_them() {
     let zone = |pos: i64| {
         let mut d = glyphcraft_model::plist::Dict::new();
