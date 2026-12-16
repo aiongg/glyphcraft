@@ -26,6 +26,7 @@ mod bitmap_strikes;
 mod bitmap_view;
 mod cell_marks;
 mod clipboard;
+mod clipboard_route;
 mod clipboard_scale;
 mod color_export;
 mod color_layer;
@@ -408,6 +409,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     export_settings::specs,
     edit::specs,
     clipboard::specs,
+    clipboard_route::specs,
     attributes_clipboard::specs,
     context_menu::specs,
     corner::specs,
