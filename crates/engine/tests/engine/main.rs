@@ -4,8 +4,8 @@
 //! once. Run one module with `cargo test -p glyphcraft-engine --test engine <module>::`.
 
 mod aligned_metrics;
-mod anchor_context;
 mod all_masters_edits;
+mod anchor_context;
 mod anchors;
 mod annotation;
 mod attach_cap;
@@ -114,6 +114,7 @@ mod filters_hatch_outline;
 mod filters_offset_curve;
 mod filters_roughen;
 mod filters_rounded_font;
+mod fit_curve_context;
 mod font_convert;
 mod font_diff;
 mod font_fields;
