@@ -65,9 +65,10 @@ pub(crate) fn glyphs<'a>(
 /// The kern features the source asks for: its feature-writer setting (the font's first, then the
 /// master's: a UFO's lib, where glyphsLib also puts a `.glyphs` master's user data), less the
 /// features `declared_without_marker` names.
-pub(crate) fn tags(font: &Font, master: &str, declared_without_marker: &[&str], warnings: &mut Vec<String>) -> KernTags {
+pub(crate) fn tags(font: &Font, master: &str, declared_without_marker: &[&str], one_lookup: bool, warnings: &mut Vec<String>) -> KernTags {
     let setting = font.info.user_data.get(FEATURE_WRITERS_KEY).or_else(|| font.master(master).ok()?.user_data.get(FEATURE_WRITERS_KEY));
     let mut tags = kern_tags(setting, warnings);
+    tags.one_lookup = one_lookup;
     tags.kern &= !declared_without_marker.contains(&"kern");
     tags.dist &= !declared_without_marker.contains(&"dist");
     tags.vkrn &= !declared_without_marker.contains(&"vkrn");

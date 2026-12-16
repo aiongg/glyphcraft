@@ -281,7 +281,52 @@ pub fn kern_lookups(req: &KernRequest) -> Result<(glyphcraft_fea::GeneratedLooku
     for (key, indices) in kerns.features {
         out.features.insert(glyphcraft_fea::FeatureKey { feature: key.feature, script: key.script, language: key.language }, indices);
     }
+    if req.tags.one_lookup {
+        merge_kern_lookups(&mut out);
+    }
     Ok((out, warnings))
+}
+
+/// Keep Kerning in one Lookup: the pair lookups with the same flags and filtering set become one
+/// lookup (the first of each kind keeps its place), so a shaper that reads only the first kerning
+/// lookup finds every pair. Base pairs and mark pairs differ in their flags and stay two lookups.
+/// Where two merged lookups hold a rule for the same pair, the earlier one wins.
+fn merge_kern_lookups(out: &mut glyphcraft_fea::GeneratedLookups) {
+    use glyphcraft_fea::GeneratedRules;
+    // The vertical kerning (`vkrn`) holds vertical values and stays apart.
+    let vertical: std::collections::HashSet<usize> =
+        out.features.iter().filter(|(key, _)| key.feature.to_be_bytes() == *b"vkrn").flat_map(|(_, indices)| indices.iter().copied()).collect();
+    let old = std::mem::take(&mut out.lookups);
+    let mut remap = Vec::with_capacity(old.len());
+    let mut kept_from: Vec<bool> = Vec::new();
+    for (index, lookup) in old.into_iter().enumerate() {
+        let mergeable = !vertical.contains(&index);
+        let same = if mergeable {
+            out.lookups.iter().zip(&kept_from).position(|(kept, &m)| {
+                m && kept.flags == lookup.flags && kept.filter_set == lookup.filter_set && matches!(kept.rules, GeneratedRules::Pair { .. })
+            })
+        } else {
+            None
+        };
+        match (same, lookup.rules) {
+            (Some(at), GeneratedRules::Pair { glyph_pairs, class_pairs }) => {
+                if let Some(GeneratedRules::Pair { glyph_pairs: g, class_pairs: c }) = out.lookups.get_mut(at).map(|l| &mut l.rules) {
+                    g.extend(glyph_pairs);
+                    c.extend(class_pairs);
+                }
+                remap.push(at);
+            }
+            (_, rules) => {
+                remap.push(out.lookups.len());
+                kept_from.push(mergeable);
+                out.lookups.push(glyphcraft_fea::GeneratedLookup { rules, ..lookup });
+            }
+        }
+    }
+    for indices in out.features.values_mut() {
+        let mut seen = std::collections::HashSet::new();
+        *indices = indices.iter().filter_map(|i| remap.get(*i).copied()).filter(|i| seen.insert(*i)).collect();
+    }
 }
 
 /// The kern writer's lookups and features, with the warnings.

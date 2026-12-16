@@ -53,6 +53,7 @@ pub mod extras;
 pub mod gasp;
 pub mod info;
 mod kern;
+mod kern_ext;
 pub mod kern_table;
 pub mod layout;
 pub mod layout_tables;
