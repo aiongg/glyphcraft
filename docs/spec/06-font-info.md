@@ -22,6 +22,7 @@ The window is a view over three scopes of data: the **font**, each **master**, e
 | Optional fields under a General heading | `font.info.listFields`, `font.info.addField`, `font.info.removeField` |
 | Localizations of a field | `font.info.setLocalizedValue`, `font.info.removeLocalizedValue` |
 | Row clipboard | `font.info.copyRows`, `font.info.pasteRows` |
+| Tab rows with editor kinds | `font.info.rows` |
 | Custom parameters, all three scopes | `font.customParameters.list / describe / add / set / remove` |
 | Axes | `font.axes.list / add / set / remove / listPredefined` |
 | Masters | `font.master.list / get / set / add / addFromOtherFont / duplicate / remove / reorder / setIcon / setAxisLocation / setMetric / setStem / setNumber` |

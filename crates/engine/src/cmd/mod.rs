@@ -63,6 +63,7 @@ pub mod filter;
 pub mod fit_curve;
 mod font;
 mod font_fields;
+mod font_info_rows;
 mod font_view;
 pub(crate) mod format_warnings;
 mod glyph;
@@ -459,6 +460,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     space_center::specs,
     custom_params::specs,
     font_fields::specs,
+    font_info_rows::specs,
     scale_upm::specs,
     masters::specs,
     metric_defs::specs,

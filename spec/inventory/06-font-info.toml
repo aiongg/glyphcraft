@@ -193,6 +193,24 @@ guesses = [
 ]
 
 [[command]]
+id = "font.info.rows"
+label = "Get Font Info Rows"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{scope: 'font'|'master'|'instance', targets?: [id|name|index], check?: [{key: string, kind?: 'field'|'param', value}]}"
+area = "font-info"
+milestone = "M7"
+summary = "Returns the rows of the Font, Masters or Exports tab as the tab shows them: the built-in fields, the added fields and the custom parameters, each with the editor its value takes (check box, number, text, lines, menu with its choices, menu of several, master, axis, dictionary, text per language, dialog, feature code, summary), whether the selected targets disagree on it, which targets hold it, the warnings under it and why the stored value would be refused. The Masters tab adds the axes coordinates, the metrics and alignment zones, the stems and the number values, each with a mixed flag; the Exports tab adds the axes coordinates."
+ref = "Font Info"
+status = "inferred"
+notes = "Headless form of the window's row models (H3.q.6): the editor kinds follow the catalogue's value kinds and the parameter rows' `values`; the font adds the axis tags and master ids a menu lists. A row the targets disagree on has a null value; `check` answers what a candidate value would be refused with, using the same checks as font.info.set and font.customParameters.set."
+guesses = [
+  "Without `targets`, the Masters and Exports tabs read the first master or instance, as the tab does with nothing selected.",
+  "The Exports tab's Bold, Italic and Link Style rows read the static entries only, and Active reads every entry; a variable font setting has none of the first three.",
+]
+
+[[command]]
 id = "font.info.listFields"
 label = "List Available Fields"
 menu = []
