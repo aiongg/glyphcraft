@@ -241,6 +241,7 @@ fn definition(name: &str) -> Value {
                 "color": {"type": "boolean", "description": "Draw colour layers, or a layered font's masters in their Master Colors."},
                 "palette": {"type": "integer", "description": "The palette colour layers take their colours from (with color; default 0)."},
                 "showNodes": {"type": "boolean", "description": "Mark nodes and handles."},
+                "reporters": {"type": "array", "items": {"type": "string"}, "description": "Ids of installed reporter modules to draw over the line (at most 8)."},
                 "invert": {"type": "boolean", "description": "Light on dark."},
                 "compare": {"type": "object", "properties": {"revision": {"type": "integer"}, "steps": {"type": "integer"}}, "description": "Draw each glyph as it was at a revision the document had (or that many undo steps back, default 1) in red under as it is in blue; unchanged drawings in grey. The text part lists the changed glyphs."},
                 "size": {"type": "number", "description": "Pixels per em (default 256)."},

@@ -18,6 +18,9 @@
 
 pub mod color;
 pub mod hinted;
+mod marks;
+
+pub use marks::{Mark, draw_marks};
 
 use glyphcraft_geom::{Affine, BezPath, PathEl, Point};
 use glyphcraft_model::{Font, Glyph, Layer, Shape, metric};
@@ -139,10 +142,10 @@ pub fn closed_contours(path: &BezPath) -> BezPath {
     out
 }
 
-/// Fills the closed contours of `path` into `pixmap`. Elements with a coordinate that is not
-/// finite after the transform are skipped with the rest of their contour.
-fn fill(pixmap: &mut Pixmap, path: &BezPath, transform: Affine, style: &Style) {
-    let path = closed_contours(path);
+/// `path` mapped to pixels by `transform` as a tiny-skia path. An element with a coordinate
+/// that is not finite after the transform is skipped with the rest of its contour. `None`: nothing
+/// to draw (an empty path or one without area).
+pub(crate) fn skia_path(path: &BezPath, transform: Affine) -> Option<tiny_skia::Path> {
     let mut builder = PathBuilder::new();
     let mut broken = false;
     let f = |p: Point| {
@@ -181,8 +184,12 @@ fn fill(pixmap: &mut Pixmap, path: &BezPath, transform: Affine, style: &Style) {
             broken = true;
         }
     }
-    // `None`: nothing to draw (an empty path or one without area).
-    let Some(path) = builder.finish() else { return };
+    builder.finish()
+}
+
+/// Fills the closed contours of `path` into `pixmap`.
+fn fill(pixmap: &mut Pixmap, path: &BezPath, transform: Affine, style: &Style) {
+    let Some(path) = skia_path(&closed_contours(path), transform) else { return };
     let mut paint = Paint::default();
     let [r, g, b, a] = style.ink;
     paint.set_color_rgba8(r, g, b, a);
