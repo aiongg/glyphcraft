@@ -504,10 +504,10 @@ pub fn read(text: &str) -> Result<FeaKern, ReadError> {
     let mut wanted: Vec<(GroupSide, String)> = Vec::new();
     let mut seen: HashSet<(GroupSide, String)> = HashSet::new();
     for class in &r.class_order {
-        if let Some(side) = named_side(class) {
-            if seen.insert((side, class.clone())) {
-                wanted.push((side, class.clone()));
-            }
+        if let Some(side) = named_side(class)
+            && seen.insert((side, class.clone()))
+        {
+            wanted.push((side, class.clone()));
         }
         for (side, used) in &r.used {
             if used == class && seen.insert((*side, class.clone())) {
