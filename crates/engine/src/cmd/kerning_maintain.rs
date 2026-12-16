@@ -140,7 +140,20 @@ fn compress(s: &mut Session, v: &Value) -> Result<Value> {
     let direction = direction(&p)?;
     let master = master(&p, s.font()?)?;
     let runs = if p.bool_or("untilStable", false)? { kerning::MAX_COMPRESS_RUNS } else { 1 };
-    let report = s.edit("Compress Kerning", |font| kerning::compress(font, direction, &master, runs).map_err(|e| maintain_error(&p, e)))?;
+    crate::work::plan(runs);
+    let report = s.edit("Compress Kerning", |font| {
+        let mut go_on = |_run: usize| {
+            let alive = !crate::work::cancelled();
+            if alive {
+                crate::work::advance(1, "compress runs");
+            }
+            alive
+        };
+        kerning::compress_while(font, direction, &master, runs, &mut go_on).map_err(|e| match e {
+            MaintainError::Stopped => EngineError::Cancelled,
+            e => maintain_error(&p, e),
+        })
+    })?;
     Ok(compress_json(&master, direction, &report))
 }
 

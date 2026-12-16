@@ -648,8 +648,10 @@ fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
             return Err(p.bad(format!("master `{}` has neither n nor H to measure the target on; give `separation`", m.name)));
         }
         let stored = stored_by_sides(font, direction, id);
+        crate::work::plan(jobs.len());
         for j in &jobs {
             crate::work::check()?;
+            crate::work::advance(1, "pairs");
             let (bl, br) = (band_of_glyph(&j.left), band_of_glyph(&j.right));
             let shared = if bl == CAPS && br == CAPS { CAPS } else { LOWER };
             let gap = if touching { kit.closest(&j.left, &j.right) } else { kit.optical(&j.left, &j.right, shared) };
@@ -749,8 +751,10 @@ fn kern_to_distance(s: &mut Session, v: &Value) -> Result<Value> {
         let (needs, _) = needs_of(font, &data, &jobs);
         let kit = Kit::new(font, m, None, None, KERN_DEPTH_SHARE, &needs, true).map_err(|e| p.bad(e))?;
         let table = index.table(direction, id).map_err(|e| p.bad(e.to_string()))?;
+        crate::work::plan(jobs.len());
         for j in &jobs {
             crate::work::check()?;
+            crate::work::advance(1, "pairs");
             let gap = match kit.closest(&j.left, &j.right) {
                 Ok(g) => g,
                 Err(reason) => {
@@ -889,8 +893,10 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
     let mut comparisons = 0usize;
     for side in &sides {
         let mut candidates: Vec<Candidate> = Vec::new();
+        crate::work::plan(usable.len());
         for (name, band) in &usable {
             crate::work::check()?;
+            crate::work::advance(1, "glyph profiles");
             if !replace && let Some(existing) = font.glyph(name).and_then(|g| side.of(&g.kern_groups)) {
                 skipped.push(json!({"glyph": name, "side": side.name(), "reason": format!("it keeps its {} group `{existing}`", side.name())}));
                 continue;
@@ -917,8 +923,10 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
         }
         // Clusters of candidate indices, in glyph order.
         let mut clusters: Vec<(usize, Vec<usize>)> = Vec::new();
+        crate::work::plan(candidates.len());
         for (ci, cand) in candidates.iter().enumerate() {
             crate::work::check()?;
+            crate::work::advance(1, "grouping");
             let mut best: Option<(f64, usize)> = None;
             for (k, (band, members)) in clusters.iter().enumerate() {
                 if *band != cand.band {
