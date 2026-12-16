@@ -41,6 +41,9 @@ pub(crate) fn listing(font: &SfntFont, tag: Tag, view: &str, options: &ViewOptio
         if let Some(text) = super::spot_raw_lists::raw(font, tag, options)? {
             return Ok(Some(text));
         }
+        if let Some(text) = super::spot_raw::raw(font, tag, options)? {
+            return Ok(Some(text));
+        }
         let offset = options.table_offsets.iter().find(|(t, _)| *t == tag).map_or(0, |(_, o)| *o);
         let mut out = Out::new();
         if super::spot_fields::raw(font, tag, offset, &mut out)? {
