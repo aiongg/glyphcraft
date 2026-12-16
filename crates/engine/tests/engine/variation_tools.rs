@@ -98,6 +98,10 @@ fn adjust_by_variation_interpolates_and_extrapolates_a_master_layer() {
 
     refused(&mut s, "glyph.replaceWithInstance", json!({"location": {"opsz": 12}}));
     refused(&mut s, "glyph.replaceWithInstance", json!({"location": {}}));
+
+    // The window fills `glyphs` with the chosen glyphs, which the command declares as its targets.
+    let spec = glyphcraft_engine::cmd::find_command("glyph.replaceWithInstance").unwrap();
+    assert_eq!(spec.targets, [glyphcraft_engine::params::TargetKind::Glyphs]);
 }
 
 #[test]

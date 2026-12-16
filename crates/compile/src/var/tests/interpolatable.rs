@@ -117,6 +117,36 @@ fn cubic_masters_draw_the_same_commands_without_subroutines() {
 }
 
 #[test]
+fn inactive_master_layers_are_drawn_as_their_glyph_interpolates_there() {
+    let mut font = two_masters();
+    {
+        let mut g = font.glyph_mut("a").unwrap();
+        let black = g.layers.iter_mut().find(|l| l.id == "black").unwrap();
+        // An outline that cannot interpolate does not matter once the layer is left out.
+        black.shapes = vec![bowl(300.0)];
+        glyphcraft_interp::sources::set_inactive(black, true);
+    }
+    let fonts = compile_masters(&font, Flavour::TrueType, &Options::default()).unwrap();
+    let [thin, black, _] = fonts.as_slice() else { panic!("{} fonts", fonts.len()) };
+    // Only Thin is left, so Black draws Thin's `a`, and so does the scaled composite made of it.
+    assert_eq!((advance(thin, "a"), advance(black, "a")), (300, 300));
+    assert_eq!(structure(black, "a"), structure(thin, "a"));
+    let right = |font: &MasterFont, name: &str| {
+        let parsed = FontRef::new(&font.compiled.bytes).unwrap();
+        let gid = font.compiled.glyph_order.iter().position(|g| g == name).unwrap();
+        match parsed.loca(None).unwrap().get_glyf(GlyphId::new(gid as u32), &parsed.glyf().unwrap()).unwrap() {
+            Some(GlyfGlyph::Simple(g)) => g.points().map(|p| p.x).max().unwrap(),
+            _ => panic!("{name} is not a simple glyph"),
+        }
+    };
+    assert_eq!((right(thin, "c"), right(black, "c")), (100, 150));
+    for name in &thin.compiled.glyph_order {
+        let (a, b) = (structure(thin, name), structure(black, name));
+        assert_eq!((&a.0, &a.1), (&b.0, &b.1), "{name}");
+    }
+}
+
+#[test]
 fn a_glyph_that_cannot_interpolate_is_refused_by_name() {
     let mut font = two_masters();
     font.glyphs.push(glyph("x", 0x78, vec![layer("thin", 300.0, vec![rect(100.0)]), layer("black", 500.0, vec![bowl(300.0)])]));

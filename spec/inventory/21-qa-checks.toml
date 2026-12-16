@@ -2289,7 +2289,7 @@ milestone = "M12"
 summary = "An instance lies outside the range spanned by the masters on some axis and would need extrapolation."
 ref = "Editor audit convention (designspace)"
 status = "inferred"
-notes = "Compares each exported instance's design location with the range of the masters on each axis; variable-font settings are left out."
+notes = "Uses the static export's own test (`glyphcraft_interp::instance::instances_beyond_masters`, through the audit services), so the check, the export's extrapolation warning and `font.instance.placement` name the same instances and axes: a coordinate beyond the masters' range on its axis, with no tolerance, or one outside the axis range the designspace gives the axis. Without the engine each coordinate is compared with the masters' range, as that test does when the designspace cannot be built. Variable-font settings are left out."
 guesses = ["Instances that do not export are left out; whether the reference app's own audit counts them would be settled by an inactive instance placed beyond the masters."]
 
 [[check]]
