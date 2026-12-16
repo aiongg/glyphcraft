@@ -679,3 +679,21 @@ fn a_variable_export_warns_that_an_intermediate_layer_s_instructions_are_left_ou
     let plain = crate::var::compile_variable(&two_masters(), None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
     assert!(!plain.compiled.warnings.iter().any(|w| w.contains("intermediate layers")));
 }
+
+#[test]
+fn masters_with_different_tt_zone_counts_warn_at_an_instance_between_them() {
+    let zone = |pos: i64| {
+        let mut d = glyphcraft_model::plist::Dict::new();
+        d.insert("position", Value::Number(Number::int(pos)));
+        d.insert("size", Value::Number(Number::int(16)));
+        Value::Dict(d)
+    };
+    let mut f = two_masters();
+    let masters = std::sync::Arc::make_mut(&mut f.masters);
+    masters[0].params.0.push(Param::new("TTFZones", Value::Array(Array { items: vec![zone(0), zone(500)], ..Default::default() })));
+    masters[1].params.0.push(Param::new("TTFZones", Value::Array(Array { items: vec![zone(0)], ..Default::default() })));
+    let out = compile(&f, &Target::Instance(0), crate::Flavour::TrueType, &Options::default()).unwrap();
+    let about: Vec<&String> = out.warnings.iter().filter(|w| w.contains("TTFZones and TTFStems differ")).collect();
+    assert_eq!(about.len(), 1, "{:?}", out.warnings);
+    assert!(about[0].contains("`Bold` has 1 zone and"), "{about:?}");
+}

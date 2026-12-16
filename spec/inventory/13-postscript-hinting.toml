@@ -184,7 +184,11 @@ milestone = "M10"
 summary = "Family Alignment Zones is an optional custom parameter holding a second zone list shared by all fonts of a family, written as FamilyBlues (baseline and top zones) and FamilyOtherBlues (other bottom zones). The handbook only names the parameter; its exact scope (font, master or instance) and editor are not described in this chapter."
 ref = "PostScript Hinting › Custom Parameters"
 status = "handbook"
-guesses = ["Family Alignment Zones is read where it is most specific (instance, then master, then font) and written as FamilyBlues and FamilyOtherBlues with the same rule as the master zones (a zone at 0 or of positive size to FamilyBlues); an export from the reference app would confirm the scope and the split."]
+notes = "H2.int.2: a static instance interpolates per-master Family Alignment Zones zone by zone with the vertical weights, each zone kept in the form the origin master writes it (a pair, a `{pos, size}` string or a dictionary); when a weighted master states a different number of zones, or none, the instance keeps the origin master's and the export warns, naming the masters (crates/interp/src/instance.rs, interpolate_family_zones). The master's own alignment zones behave the same way and warn the same way."
+guesses = [
+  "Family Alignment Zones is read where it is most specific (instance, then master, then font) and written as FamilyBlues and FamilyOtherBlues with the same rule as the master zones (a zone at 0 or of positive size to FamilyBlues); an export from the reference app would confirm the scope and the split.",
+  "Per-master Family Alignment Zones interpolate in static instances like the alignment zones, matched by position in the list, and a count mismatch keeps the origin master's list with a warning; an instance export from masters with different family zones would settle it.",
+]
 observe = ["T1: add a Family Alignment Zones parameter with one top zone and two bottom zones, export as CFF and read the Private dict; note which zones go to FamilyBlues and which to FamilyOtherBlues."]
 
 [[command]]

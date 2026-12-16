@@ -909,6 +909,31 @@ pub(crate) fn with_tt_values(font: &Font) -> Option<Font> {
     Some(out)
 }
 
+/// A warning for static instance `instance` when the masters that weigh in it state different
+/// numbers of TTFZones or TTFStems: their values then do not interpolate, and the instance keeps
+/// the origin master's (`hinting.tt.export.instanceValues`).
+pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_interp::InterpOptions) -> Option<String> {
+    if !font.masters.iter().any(|m| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some()) {
+        return None;
+    }
+    let designspace = glyphcraft_interp::Designspace::new(font).ok()?;
+    let location = designspace.instance_location(font, instance).ok()?;
+    let weights = glyphcraft_interp::instance::master_weights(&designspace, &location, options).ok()?;
+    let mut counts: Vec<(&str, usize, usize)> = Vec::new();
+    for (id, _) in weights.iter().filter(|(_, w)| *w != 0.0) {
+        let m = font.masters.iter().find(|m| &m.id == id)?;
+        let s = HintSettings::for_master(font, id).ok()?;
+        counts.push((m.name.as_str(), s.tt_zones.len(), s.tt_stems.len()));
+    }
+    let &(_, zones, stems) = counts.first()?;
+    if counts.iter().all(|&(_, z, s)| z == zones && s == stems) {
+        return None;
+    }
+    let count = |n: usize, word: &str| if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") };
+    let list: Vec<String> = counts.iter().map(|&(n, z, s)| format!("`{n}` has {} and {}", count(z, "zone"), count(s, "stem"))).collect();
+    Some(format!("the masters' TTFZones and TTFStems differ in number ({}), so the instance keeps the origin master's values", list.join(", ")))
+}
+
 /// The glyphs whose intermediate layer with instructions stands exactly at the location of
 /// instance `instance`: the interpolated layer is that layer, so its instructions are the
 /// glyph's.
