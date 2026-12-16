@@ -182,7 +182,9 @@ pub fn interpolate_layer_in(
     let at = At { x: location.clone(), y: y_location(designspace, location, options) };
     let mut cache = ModelCache::new();
     let (layers, locations, weights) = glyph_inputs(designspace, glyph, sources, &at, None, options, &mut cache)?;
-    match combine(&layers, &weights, false)? {
+    let filled = with_vertical_defaults(font, layers.clone());
+    let filled: Vec<&Layer> = filled.iter().map(|l| l.as_ref()).collect();
+    match combine(&filled, &weights, false)? {
         Some(mut layer) => {
             if options.hoi {
                 apply_hoi(designspace, &layers, &locations, &weights, &mut layer)?;
@@ -275,7 +277,15 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
         };
         let layer = match glyph_inputs(&designspace, g, &sources, &at, manual.as_ref(), options, &mut cache).and_then(|(layers, locations, w)| {
             let heaviest = w.x.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i);
-            let mut combined = combine(&layers, &w, false)?;
+            let filled = with_vertical_defaults(font, layers.clone());
+            let filled: Vec<&Layer> = filled.iter().map(|l| l.as_ref()).collect();
+            let mut combined = combine(&filled, &w, false)?;
+            // As fontmake's instancer: the vertical origin is the origin master's, not interpolated.
+            if let Some(layer) = combined.as_mut()
+                && let Some(o) = layers.iter().find(|l| l.master == origin.id && l.is_master_layer())
+            {
+                layer.info.vert_origin = o.info.vert_origin;
+            }
             if let Some(layer) = combined.as_mut()
                 && options.hoi
             {
@@ -632,6 +642,44 @@ fn plan(layers: &[&Layer]) -> Option<Plan> {
         components,
         anchors,
     })
+}
+
+/// `layers` with the vertical advance a layer leaves unstated made explicit when another layer
+/// states one: the typographic ascender minus descender of the layer's master. The UFO reader
+/// drops a stated value that equals the default, so a master at the default would otherwise stop
+/// the others' from interpolating.
+fn with_vertical_defaults<'l>(font: &Font, layers: Vec<&'l Layer>) -> Vec<std::borrow::Cow<'l, Layer>> {
+    use std::borrow::Cow;
+    let any_width = layers.iter().any(|l| l.info.vert_width.is_some());
+    layers
+        .into_iter()
+        .map(|l| {
+            let need_width = any_width && l.info.vert_width.is_none();
+            if !need_width {
+                return Cow::Borrowed(l);
+            }
+            let mut layer = l.clone();
+            if need_width {
+                layer.info.vert_width = Some(default_vertical_advance(font, &l.master));
+            }
+            Cow::Owned(layer)
+        })
+        .collect()
+}
+
+/// The typographic ascender minus descender of master `id`: the parameter, else the metric.
+fn default_vertical_advance(font: &Font, id: &str) -> f64 {
+    let master = font.masters.iter().find(|m| m.id == id);
+    let number = |name: &str, kind: &str| {
+        master
+            .and_then(|m| m.params.get(name))
+            .or_else(|| font.info.params.get(name))
+            .and_then(Value::as_num)
+            .map(|n| n.as_f64())
+            .or_else(|| master.map(|m| font.metric_pos(m, kind, 0.0)))
+            .unwrap_or(0.0)
+    };
+    number("typoAscender", "ascender") - number("typoDescender", "descender")
 }
 
 /// The numbers of `layer` in the plan's order, each with whether it is vertical.
@@ -1229,6 +1277,24 @@ mod tests {
         assert!(notes.iter().any(|n| n.contains("`I1000`") && n.contains("extrapolated")), "{notes:?}");
         let refused = instance_font(&font, 1, &InterpOptions { extrapolate: false, ..InterpOptions::default() });
         assert!(matches!(refused, Err(InterpError::OutsideDesignspace { .. })), "{refused:?}");
+    }
+
+    #[test]
+    fn a_vertical_advance_a_master_leaves_at_its_default_still_interpolates() {
+        // The UFO reader drops a height equal to the default, so Thin states none.
+        let mut black = layer("black", "black", vec![rect(300.0)]);
+        black.info.vert_width = Some(1100.0);
+        black.info.vert_origin = Some(-40.0);
+        let v = glyph("v", vec![layer("thin", "thin", vec![rect(100.0)]), black]);
+        let mut font = two(&[500.0], vec![v]);
+        let thin = &mut Arc::make_mut(&mut font.masters)[0];
+        thin.params.set("typoAscender", Value::Number(Number::int(800)));
+        thin.params.set("typoDescender", Value::Number(Number::int(-200)));
+        let out = instance_font(&font, 0, &InterpOptions::default()).unwrap();
+        let info = &out.glyph("v").unwrap().layers[0].info;
+        assert_eq!(info.vert_width, Some(1050.0), "midway between the default 1000 and 1100");
+        assert_eq!(info.vert_origin, None, "the origin master's origin, not interpolated");
+        assert_eq!(out.glyph("n").unwrap().layers[0].info.vert_width, None, "no layer states one: none is made up");
     }
 
     #[test]
