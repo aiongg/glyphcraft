@@ -505,6 +505,27 @@ fn build(font: &Font, indices: &[usize]) -> Result<Designspace, InterpError> {
     Ok(Designspace { axes: axis_infos, masters, virtual_masters, origin, setting: None, warnings })
 }
 
+/// The axis name the variable font writes (`fvar`, `STAT`): the English label name when the axis
+/// has one; else, for an axis of a standard tag named by the lower-case keyword (`weight`,
+/// `width`, `italic`, `slant`, `optical size`, `optical`), the standard name (`Weight`, `Width`, `Italic`,
+/// `Slant`, `Optical Size`), as fontc and fontmake write it; else the axis's own name.
+fn exported_axis_name(axis: &glyphcraft_model::Axis) -> String {
+    if let Some(label) = axis.label_names.iter().find(|l| l.language == "en" && !l.name.is_empty()) {
+        return label.name.clone();
+    }
+    let standard = match axis.tag.get(..4) {
+        Some("wght") => "Weight",
+        Some("wdth") => "Width",
+        Some("ital") => "Italic",
+        Some("slnt") => "Slant",
+        Some("opsz") => "Optical Size",
+        _ => return axis.name.clone(),
+    };
+    let keyword = |s: &str| s.to_ascii_lowercase().replace(['_', '-'], " ");
+    let named = keyword(&axis.name);
+    if named == keyword(standard) || (standard == "Optical Size" && named == "optical") { standard.to_string() } else { axis.name.clone() }
+}
+
 /// Axis `i` of `font`: its map, internal and external ranges. `origin` is the origin's internal
 /// coordinate and `designs` the coordinates of every master and virtual master.
 fn axis_info(font: &Font, i: usize, tag: &str, origin: f64, designs: &[f64], warnings: &mut Vec<String>) -> Result<AxisInfo, InterpError> {
@@ -558,7 +579,7 @@ fn axis_info(font: &Font, i: usize, tag: &str, origin: f64, designs: &[f64], war
         let map = Mapping::new(vec![(origin, origin)], origin);
         return Ok(AxisInfo {
             tag: tag.to_string(),
-            name: axis.name.clone(),
+            name: exported_axis_name(axis),
             hidden: axis.hidden,
             internal: range,
             external: range,
@@ -579,7 +600,7 @@ fn axis_info(font: &Font, i: usize, tag: &str, origin: f64, designs: &[f64], war
     map.default = edefault;
     Ok(AxisInfo {
         tag: tag.to_string(),
-        name: axis.name.clone(),
+        name: exported_axis_name(axis),
         hidden: axis.hidden,
         internal: AxisRange { minimum: imin, default: origin, maximum: imax },
         external: AxisRange { minimum: emin, default: edefault, maximum: emax },
@@ -641,6 +662,17 @@ pub(crate) mod tests {
 
     fn named(name: &str, weight: f64, class: StyleClass) -> Instance {
         Instance { name: name.into(), location: vec![weight], weight_class: Some(class), ..Default::default() }
+    }
+
+    #[test]
+    fn standard_axes_written_in_lower_case_take_the_standard_name() {
+        let axes = [("weight", "wght"), ("width", "wdth"), ("italic", "ital"), ("slant", "slnt"), ("optical", "opsz"), ("Cap Height", "CPHT")];
+        let mut f = font(&axes, &[("Regular", &[0.0; 6]), ("Bold", &[1.0; 6])]);
+        // A label name in English wins over the standard name.
+        Arc::make_mut(&mut f.axes)[1].label_names = vec![glyphcraft_model::LangName { language: "en".into(), name: "Breadth".into() }];
+        let ds = Designspace::new(&f).unwrap();
+        let names: Vec<&str> = ds.axes().iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Weight", "Breadth", "Italic", "Slant", "Optical Size", "Cap Height"]);
     }
 
     #[test]
