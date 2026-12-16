@@ -193,7 +193,7 @@ fn outline(layer: &Layer) -> impl Iterator<Item = &Shape> {
 
 /// Whether two layers have the same shapes in the same order, node kind for node kind, as the
 /// compatibility check sees them (anchors aside).
-fn compatible(a: &Layer, b: &Layer) -> bool {
+pub(super) fn compatible(a: &Layer, b: &Layer) -> bool {
     let (sa, sb): (Vec<&Shape>, Vec<&Shape>) = (outline(a).collect(), outline(b).collect());
     sa.len() == sb.len()
         && sa.iter().zip(&sb).all(|(x, y)| match (x, y) {

@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Loss Report",
         [],
         None,
-        "{format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, smartComponents?: \"components\"|\"outlines\", exportUfo?: bool, decomposeSmartStuff?: bool} what saving the document in this format would leave out, without writing anything: what file.save and file.saveAs return as losses, the smart components drawn (or not drawable) as outlines included. The format defaults to the one Save writes. exportUfo: the report of file.exportUfo instead (decomposeSmartStuff as there). privateData lists what a UFO holds only in glyph lib keys that other UFO tools ignore (corner components, caps, brushes, segments, smart components kept as components). fresh lists the entries of both that the document's file, as last saved, does not already leave out; it is empty when a save loses nothing new. glyphs names the glyphs of an entry, at most 256 → {format, version?, losses: [{family, entries, what, items?, files?, glyphs?}], privateData: [same], fresh: [same], smartComponents: number}",
+        "{format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, smartComponents?: \"components\"|\"outlines\", exportUfo?: bool, productionNames?: bool, decomposeSmartStuff?: bool} what saving the document in this format would leave out, without writing anything: what file.save and file.saveAs return as losses, the smart components drawn (or not drawable) as outlines included. The format defaults to the one Save writes. exportUfo: the report of file.exportUfo instead (decomposeSmartStuff and productionNames as there: the glyphs that would keep their names because their production names are empty, break the naming rules, are taken or are used by feature code are listed without an export). privateData lists what a UFO holds only in glyph lib keys that other UFO tools ignore (corner components, caps, brushes, segments, smart components kept as components). fresh lists the entries of both that the document's file, as last saved, does not already leave out; it is empty when a save loses nothing new. glyphs names the glyphs of an entry, at most 256 → {format, version?, losses: [{family, entries, what, items?, files?, glyphs?}], privateData: [same], fresh: [same], smartComponents: number}",
         has_doc,
         report
     )]
@@ -72,6 +72,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     use crate::io::{self, SaveFormat};
     let p = Params::new("file.lossReport", p)?;
     let export = p.bool_or("exportUfo", false)?;
+    let data = s.glyph_data()?;
     let doc = s.doc()?;
     let own = SaveFormat::of_source(doc.file_format());
     let format = match (export, p.opt_str("format")?) {
@@ -96,6 +97,9 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let losses_of = |font: &glyphcraft_model::Font| if export { io::export_losses(font) } else { io::save_losses(font, format) };
     let mut losses = losses_of(written);
     losses.extend(left_out);
+    if export && p.bool_or("productionNames", false)? {
+        losses.extend(super::import_naming::production_copy(written, &data).1);
+    }
     let private = if format.is_ufo() { super::format_warnings::private_features(written) } else { Vec::new() };
     // What the document's file lost when it was read or written is no news on the next save.
     let in_file = doc.path.is_some() && if export { own.is_some_and(SaveFormat::is_ufo) } else { own == Some(format) };

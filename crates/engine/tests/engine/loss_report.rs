@@ -268,3 +268,52 @@ fn a_loss_that_moves_to_another_glyph_is_new() {
     assert!(r["fresh"].as_array().unwrap().iter().any(|l| l["glyphs"] == json!(["B"])), "{r}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A collection's members open as masters of one document only when they can be placed and interpolate.
+#[test]
+fn collection_members_that_share_a_place_are_refused_as_masters() {
+    let dir = glyphcraft_testkit::temp_dir("loss-faces");
+    let mut s = Session::with_document();
+    let (ttf, ttc) = (dir.join("One.ttf"), dir.join("Two.ttc"));
+    run(&mut s, "file.exportStatic", json!({"destination": ttf, "timestamp": 0}));
+    run(&mut s, "collection.pack", json!({"fonts": [ttf, ttf], "output": ttc}));
+    let before = s.documents().len();
+    let err = s.execute("file.open", &json!({"path": ttc, "faces": [0, 1]})).unwrap_err().to_string();
+    assert!(err.contains("share a place"), "{err}");
+    let err = s.execute("file.open", &json!({"path": ttc, "faces": [0, 0]})).unwrap_err().to_string();
+    assert!(err.contains("once"), "{err}");
+    assert_eq!(s.documents().len(), before, "a refused open changes nothing");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The production-name losses of a UFO export are known before it runs, and are what the export reports.
+#[test]
+fn the_report_lists_production_name_losses_before_the_export() {
+    use glyphcraft_engine::model::{Glyph, Layer, Path as Outline, Shape as S, Snippet};
+    let dir = glyphcraft_testkit::temp_dir("loss-production");
+    let mut s = Session::with_document();
+    s.edit("fixture", |f| {
+        let master = f.masters[0].id.clone();
+        for (name, cp) in [("A-cy", 0x410), ("Be-cy", 0x411)] {
+            let mut g = Glyph::new(name);
+            g.unicodes.push(cp);
+            let mut l = Layer::new(&master, 600.0);
+            l.shapes.push(S::Path(Outline::rect(50.0, 0.0, 550.0, 700.0)));
+            g.layers.push(l);
+            f.glyphs.push(g);
+        }
+        let code = "sub space by Be-cy;".to_string();
+        std::sync::Arc::make_mut(&mut f.features).features.push(Snippet { name: "ss01".into(), code, ..Default::default() });
+        Ok(())
+    })
+    .unwrap();
+    let held = |r: &Value| r["losses"].as_array().unwrap().iter().find(|l| l["what"].as_str().unwrap().contains("feature code")).cloned();
+    let plain = run(&mut s, "file.lossReport", json!({"exportUfo": true}));
+    assert!(held(&plain).is_none(), "{plain}");
+    let report = run(&mut s, "file.lossReport", json!({"exportUfo": true, "productionNames": true}));
+    assert_eq!(held(&report).unwrap()["items"], json!(["Be-cy"]), "{report}");
+    assert!(report["fresh"].as_array().unwrap().iter().any(|l| l["items"] == json!(["Be-cy"])), "{report}");
+    let out = run(&mut s, "file.exportUfo", json!({"destination": dir.join("out"), "productionNames": true}));
+    assert_eq!(held(&out).unwrap()["items"], json!(["Be-cy"]), "{out}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
