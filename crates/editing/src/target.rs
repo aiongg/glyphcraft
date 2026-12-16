@@ -1,0 +1,104 @@
+//! What the tools edit: the edited glyph's active layer on the edited side (`docs/spec/03a` § 4 "Addressing").
+
+use glyphcraft_engine::model::glyphdata::GlyphData;
+use glyphcraft_engine::model::{Font, Layer, LayerSide, Master};
+use glyphcraft_tools::Scene;
+use glyphcraft_tools::extra_nodes::{MAX_CROSSING_POINT_WORK, extra_nodes_within};
+
+/// The glyph, layer, side and path focus an editor asks to edit. Names that do not resolve fall back as each field
+/// says, so a stale target still edits something sensible.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EditTarget {
+    /// The glyph asked for; the font's first glyph when `None` or not in the font.
+    pub glyph: Option<String>,
+    /// The active layer's id: a master, special or backup layer of the glyph. `None`, or an id the glyph does not
+    /// have: the glyph's layer of the current master.
+    pub layer: Option<String>,
+    /// The current master's id; the font's first master when `None` or not in the font.
+    pub master: Option<String>,
+    /// The edited side of the layer.
+    pub side: LayerSide,
+    /// The paths whose nodes alone show and take the selection (`path.focusOnSelectedPath`).
+    pub focus: Option<Vec<usize>>,
+}
+
+/// What the scene of [`scene`] shows besides the edited side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SceneOptions {
+    /// The background shows behind the foreground (it can be hit and snapped to).
+    pub background: bool,
+    /// Guides show.
+    pub guides: bool,
+    /// Extra nodes (where paths cross) show and can be selected.
+    pub extra_nodes: bool,
+}
+
+/// What a selection belongs to: an [`EditTarget`] resolved against a font.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub glyph: String,
+    pub layer: String,
+    pub side: LayerSide,
+}
+
+impl Target {
+    /// The target's layer: a master, special or backup layer. [`Glyph::layer`](glyphcraft_engine::model::Glyph::layer)
+    /// finds master layers only.
+    pub fn layer_in<'f>(&self, font: &'f Font) -> Option<&'f Layer> {
+        font.glyph(&self.glyph)?.layers.iter().find(|l| l.id == self.layer)
+    }
+}
+
+/// The edited glyph: the one asked for, else the font's first.
+pub fn edited_glyph<'f>(font: &'f Font, target: &EditTarget) -> Option<&'f str> {
+    match target.glyph.as_deref().and_then(|name| font.glyphs.get(name)) {
+        Some(glyph) => Some(glyph.name.as_str()),
+        None => font.glyphs.first().map(|g| g.name.as_str()),
+    }
+}
+
+/// The current master: the one asked for, else the font's first.
+pub fn current_master<'f>(font: &'f Font, target: &EditTarget) -> Option<&'f Master> {
+    target.master.as_deref().and_then(|id| font.masters.iter().find(|m| m.id == id)).or_else(|| font.masters.first())
+}
+
+/// The active layer: the edited glyph's layer asked for, else its layer of the current master.
+pub fn active_layer<'f>(font: &'f Font, target: &EditTarget) -> Option<&'f Layer> {
+    let glyph = font.glyph(edited_glyph(font, target)?)?;
+    if let Some(id) = target.layer.as_deref()
+        && let Some(layer) = glyph.layers.iter().find(|l| l.id == id)
+    {
+        return Some(layer);
+    }
+    glyph.layer(&current_master(font, target)?.id)
+}
+
+/// The active layer's master, else the current master: its metric lines, zones and curve tension apply.
+pub fn active_master<'f>(font: &'f Font, target: &EditTarget) -> Option<&'f Master> {
+    match active_layer(font, target) {
+        Some(layer) => font.masters.iter().find(|m| m.id == layer.master).or_else(|| current_master(font, target)),
+        None => current_master(font, target),
+    }
+}
+
+/// What `target` edits in `font`: the edited glyph's active layer, on the edited side.
+pub fn resolve(font: &Font, target: &EditTarget) -> Option<Target> {
+    let glyph = edited_glyph(font, target)?;
+    let layer = active_layer(font, target)?;
+    Some(Target { glyph: glyph.to_string(), layer: layer.id.clone(), side: target.side })
+}
+
+/// The scene the tools work on: the edited side of the edited glyph's active layer, with `target`'s path focus.
+/// `data` is the session's glyph data, so the snapped metric lines are the drawn ones.
+pub fn scene<'f>(font: &'f Font, data: Option<&GlyphData>, target: &EditTarget, options: SceneOptions) -> Option<Scene<'f>> {
+    let glyph = edited_glyph(font, target)?;
+    let layer = active_layer(font, target)?;
+    let mut scene = Scene::from_font_side(font, data, glyph, Some(&layer.id), target.side)?;
+    scene.focus = target.focus.clone();
+    scene.background_shown = options.background;
+    scene.guides_shown = options.guides;
+    if options.extra_nodes {
+        scene.extra_nodes = extra_nodes_within(&scene.layer, MAX_CROSSING_POINT_WORK);
+    }
+    Some(scene)
+}
