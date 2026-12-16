@@ -3046,6 +3046,7 @@ guesses = [
   "errorLog lists the glyphs left out of a selection; the reference script's error log columns are not reproduced.",
   "Margins are one number per side in points; the title line sits at the top and left margins.",
   "The HTML specimen has no script: feature switches are checkboxes and each axis is a row of stops (nine even values plus the default) that CSS turns into font settings, so the axes are not free sliders. Settled by the owner if a scripted slider is wanted.",
+  "A run's `font` is an open document's title or path, or the path of a compiled font; a document is compiled from its default master and a variable font is set at its default location. No source says how the reference names a run's font.",
 ]
 
 [[command]]

@@ -63,6 +63,8 @@ pub const MAX_SCALE: f64 = 20.0;
 pub const MAX_SHEET_GLYPHS: usize = 65_535;
 /// Most runs of the text sheet.
 pub const MAX_RUNS: usize = 256;
+/// Most fonts of its own that the runs of one text sheet name.
+pub const MAX_RUN_FONTS: usize = 8;
 
 /// The file format of a proof.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -136,6 +138,8 @@ pub struct TextRun {
     pub features: Vec<([u8; 4], u32)>,
     /// The BCP 47 language of this run; the proof's `language` when `None`.
     pub language: Option<String>,
+    /// The run's own font: an index into [`ProofOptions::run_fonts`]; the proof's font when `None`.
+    pub font: Option<usize>,
 }
 
 /// What [`proof`] makes.
@@ -194,6 +198,9 @@ pub struct ProofOptions {
     /// Runs the text sheet sets in place of its `text` when not empty, each with its own size,
     /// features and language.
     pub runs: Vec<TextRun>,
+    /// The compiled fonts runs name by index ([`TextRun::font`]), each at its default location;
+    /// at most [`MAX_RUN_FONTS`].
+    pub run_fonts: Vec<Vec<u8>>,
     /// One group of glyph names per page group, in order; a group starts on a new page. Replaces
     /// `glyphs` when not empty.
     pub page_groups: Vec<Vec<String>>,
@@ -228,6 +235,7 @@ impl Default for ProofOptions {
             shape_features: Vec::new(),
             language: None,
             runs: Vec::new(),
+            run_fonts: Vec::new(),
             page_groups: Vec::new(),
         }
     }

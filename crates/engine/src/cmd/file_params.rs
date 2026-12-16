@@ -120,6 +120,7 @@ mod tests {
         ("hint.tt.renderPreview", &["output"], "'outline' or 'bitmap'"),
         ("tables.show", &["path"], "a record path inside a table"),
         ("file.saveAs", &["masterDir", "instanceDir"], "a folder name relative to the checked `path`; roots and `..` are refused"),
+        ("font.proof", &["font"], "inside a `runs` item: declared as `runs[].font` and checked with the `runs` parameter"),
         ("tables.add", &["from"], "inside a `tables` item, checked with the `tables` parameter"),
         (
             "font.merge",

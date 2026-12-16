@@ -40,12 +40,18 @@ impl Shaper {
     /// A shaper for `face`; `palt` turns the `palt` feature on (the text sheet's `palt_in_kern`). A font the shaper cannot read leaves it without one: every line then
     /// comes back `None`.
     pub(crate) fn new(face: &Face<'_>, options: &ProofOptions, palt: bool) -> Self {
+        Self::at(face, &options.location, options, palt)
+    }
+
+    /// [`Shaper::new`] at `location` (axis tag, user value) in place of the proof's: a font of a
+    /// text run is shaped at its default location.
+    pub(crate) fn at(face: &Face<'_>, location: &[([u8; 4], f64)], options: &ProofOptions, palt: bool) -> Self {
         let bytes: Arc<[u8]> = Arc::from(face.font.data().as_bytes());
         let font = ShapingFont::new(bytes, &[]).ok().map(|f| {
-            if options.location.is_empty() {
+            if location.is_empty() {
                 f
             } else {
-                let location: Vec<(Tag, f32)> = options.location.iter().map(|(tag, v)| (Tag::new(tag), *v as f32)).collect();
+                let location: Vec<(Tag, f32)> = location.iter().map(|(tag, v)| (Tag::new(tag), *v as f32)).collect();
                 f.at_location(&location)
             }
         });
