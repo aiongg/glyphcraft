@@ -28,6 +28,7 @@ use crate::ProofError;
 use crate::font::{El, Face, Outline};
 use crate::kern::Kerning;
 use crate::page::{Anchor, Document, GlyphStyle, Item, LINE_WIDTH, OUTLINED_FILL, POINT_RADIUS, Page};
+use crate::shape::Shaper;
 
 /// The resource name of the label font.
 const LABEL_FONT: Name<'static> = Name(b"F1");
@@ -77,7 +78,7 @@ const WIN_ANSI_HIGH: [(char, u8); 27] = [
 /// Writes every page of `doc` as one PDF. `face` is the font the document was laid out from; it
 /// gives the outlines, advances and kerning of waterfall text. Without it (a picture drawn from
 /// outlines the caller gave, `crate::vector`) waterfall text is left out.
-pub(crate) fn write(doc: &Document, face: Option<&Face<'_>>) -> Result<Vec<u8>, ProofError> {
+pub(crate) fn write(doc: &Document, face: Option<&Face<'_>>, shaper: Option<&Shaper>) -> Result<Vec<u8>, ProofError> {
     let mut next = Ref::new(1);
     let catalog = next.bump();
     let tree = next.bump();
@@ -93,7 +94,7 @@ pub(crate) fn write(doc: &Document, face: Option<&Face<'_>>) -> Result<Vec<u8>, 
     pdf.document_info(info).title(TextStr(&doc.title)).producer(TextStr(PRODUCER));
 
     let kerning = face.map(|f| Kerning::new(&f.font));
-    let mut writer = Writer { doc, face, glyphs: Glyphs::new(doc), kerning, shaped: HashMap::new(), forms: BTreeMap::new(), next };
+    let mut writer = Writer { doc, face, shaper, glyphs: Glyphs::new(doc), kerning, shaped: HashMap::new(), forms: BTreeMap::new(), next };
     for (page, &page_ref) in doc.pages.iter().zip(&page_refs) {
         let (content, used, links) = writer.page(page)?;
         let content_ref = writer.next.bump();
@@ -168,10 +169,11 @@ impl<'d> Glyphs<'d> {
 struct Writer<'d, 'f> {
     doc: &'d Document,
     face: Option<&'d Face<'f>>,
+    shaper: Option<&'d Shaper>,
     glyphs: Glyphs<'d>,
     kerning: Option<Kerning<'f>>,
     /// Waterfall lines already set: each glyph with its x offset in font units.
-    shaped: HashMap<String, Vec<(u32, f64)>>,
+    shaped: HashMap<String, Vec<(u32, f64, f64)>>,
     /// The form XObject of each filled glyph, written after the pages.
     forms: BTreeMap<GlyphKey, Ref>,
     next: Ref,
@@ -281,11 +283,11 @@ impl Writer<'_, '_> {
                     c.begin_marked_content_with_properties(SPAN_TAG).properties().actual_text(TextStr(text));
                     c.save_state();
                     c.set_fill_rgb(0.0, 0.0, 0.0);
-                    for (gid, pen) in placed {
+                    for (gid, pen, lift) in placed {
                         let Some(form) = self.form((0, gid)) else { continue };
                         used.insert((0, gid), form);
                         c.save_state();
-                        c.transform([coord(k), 0.0, 0.0, coord(k), coord(x + pen * k), coord(h - y)]);
+                        c.transform([coord(k), 0.0, 0.0, coord(k), coord(x + pen * k), coord(h - y + lift * k)]);
                         c.x_object(Name(form_name((0, gid)).as_bytes()));
                         c.restore_state();
                     }
@@ -310,24 +312,33 @@ impl Writer<'_, '_> {
         Some(form)
     }
 
-    /// The glyphs of a waterfall line with their x offsets in font units: glyphs from `cmap`,
-    /// advances from the font, pair kerning between neighbours.
-    fn shape(&mut self, face: &Face<'_>, text: &str) -> Result<Vec<(u32, f64)>, ProofError> {
+    /// The glyphs of a waterfall line with their x offsets and heights in font units: shaped
+    /// with the font's features, marks and bidirectional runs; a line the shaper refuses gets
+    /// glyphs from `cmap`, advances from the font and pair kerning between neighbours.
+    fn shape(&mut self, face: &Face<'_>, text: &str) -> Result<Vec<(u32, f64, f64)>, ProofError> {
         if let Some(placed) = self.shaped.get(text) {
             return Ok(placed.clone());
         }
         let mut placed = Vec::new();
         let mut pen = 0.0;
-        let mut previous: Option<u32> = None;
-        for ch in text.chars() {
-            let gid = face.glyph_for(ch).unwrap_or(0);
-            self.glyphs.load(face, gid)?;
-            if let (Some(left), Some(kerning)) = (previous, self.kerning.as_mut()) {
-                pen += kerning.pair(left, gid);
+        if let Some(line) = self.shaper.and_then(|s| s.line(text)) {
+            for g in line {
+                self.glyphs.load(face, g.gid)?;
+                placed.push((g.gid, pen + g.dx, g.dy));
+                pen += g.advance;
             }
-            placed.push((gid, pen));
-            pen += self.glyphs.get((0, gid)).map_or(0.0, |o| o.advance);
-            previous = Some(gid);
+        } else {
+            let mut previous: Option<u32> = None;
+            for ch in text.chars() {
+                let gid = face.glyph_for(ch).unwrap_or(0);
+                self.glyphs.load(face, gid)?;
+                if let (Some(left), Some(kerning)) = (previous, self.kerning.as_mut()) {
+                    pen += kerning.pair(left, gid);
+                }
+                placed.push((gid, pen, 0.0));
+                pen += self.glyphs.get((0, gid)).map_or(0.0, |o| o.advance);
+                previous = Some(gid);
+            }
         }
         self.shaped.insert(text.to_string(), placed.clone());
         Ok(placed)

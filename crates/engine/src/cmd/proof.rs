@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Make Proof Sheet",
         [],
         None,
-        "{fonts: [path] (or document: true), document?: bool, master?: id|name, instance?: name, face?: int|name, layout: \"palette\"|\"outline\"|\"palette+outline\"|\"digi\"|\"boxes\"|\"hints\"|\"waterfall\"|\"compare\"|\"synopsis\"|\"features\"|\"cmap\"|\"vorg\"|\"text\", format?: \"pdf\"|\"svg\"|\"html\", output?: path, outputDir?: path, noClobber?: bool, listSettings?: bool, glyphs?: selector, excludeGlyphs?: selector, glyphsPerPage?: int, size?: number, sizes?: [number], sort?: \"gid\"|\"name\"|\"unicode\"|\"lookup\", text?: string, features?: [tag]|\"*\", location?: {axis: number}, metrics?: \"h\"|\"v\"|\"both\", vertical?: bool, baseline?: number|\"BASE\", show?: [string], hide?: [string], pointLabels?: [\"index\"|\"type\"|\"position\"], hintGroups?: [int], panels?: [{index: int, show?: [string], hide?: [string], settings?: object}], cidLayout?: path, errorLog?: path, fitBbox?: [l, b, r, t], scale?: {x: number, y?: number}, units?: \"font\"|1000, paltInKern?: bool, black?: bool, header?: bool, pageSize?: [w, h], margins?: [t, r, b, l], settings?: {name: value}} proof sheets of compiled fonts, written next to each input as NAME.proof.svg (NAME.proof-001.svg … for several pages), .html or .pdf; format defaults to pdf; a selector is a list of glyph names or ranges (a-b, a..b, by glyph index) or one comma-separated string; the HTML specimen embeds the font as WOFF2 and shows sample text, a waterfall, the character set, feature switches and axis stops; every layout is built as PDF and SVG, and HTML; compare makes one proof of every font, named after the first; metrics and baseline apply to boxes, hints and digi, hintGroups to hints, panels to digi, features (tags, or \"*\" for all; default all) and sort lookup to features; show and hide take drawing elements (em-box, bbox, advance, baseline, zones, hhints, vhints, points, handles, point-labels, contour-labels, center-marks, name, numeric-labels, sidebearings, hint-counts, path-counts, filled-thumbnail) for every layout but palette, outline, palette+outline and waterfall; header false leaves out the title line of each page; baseline \"BASE\" reads the em-box bottom from the font's BASE table; vertical and paltInKern (default true) apply to the text layout, units (\"font\" or units per em) to boxes, hints, digi, synopsis and vorg, fitBbox to outline and palette+outline, scale ({x, y?}) to every layout but waterfall and hints, margins ([top, right, bottom, left] points) and pointLabels (index, type, position) to PDF and SVG, cidLayout (a file with one page per line of glyph names, CIDs and CID ranges) to PDF and SVG of font files, errorLog (a file) leaves out glyphs the font lacks and lists them, adding errorLog and skipped to the result; settings take the names listSettings returns, with a number, true/false or [r, g, b] (parts from 0 to 1); document true proofs the active document instead of files: its master, or its static instance (by name, #n for an unnamed one), compiled in memory (default the default master), glyphs named as in the document, and without output or outputDir the PDF or HTML file is returned → {proofs: [{font, format, layout, pages, files: [path], dataBase64?}]}, or with listSettings {settings: [{name, default, about}]}",
+        "{fonts: [path] (or document: true), document?: bool, master?: id|name, instance?: name, face?: int|name, layout: \"palette\"|\"outline\"|\"palette+outline\"|\"digi\"|\"boxes\"|\"hints\"|\"waterfall\"|\"compare\"|\"synopsis\"|\"features\"|\"cmap\"|\"vorg\"|\"text\", format?: \"pdf\"|\"svg\"|\"html\", output?: path, outputDir?: path, noClobber?: bool, listSettings?: bool, glyphs?: selector, excludeGlyphs?: selector, glyphsPerPage?: int, size?: number, sizes?: [number], sort?: \"gid\"|\"name\"|\"unicode\"|\"lookup\", text?: string, features?: [tag]|\"*\", location?: {axis: number}, metrics?: \"h\"|\"v\"|\"both\", vertical?: bool, baseline?: number|\"BASE\", show?: [string], hide?: [string], pointLabels?: [\"index\"|\"type\"|\"position\"], hintGroups?: [int], panels?: [{index: int, show?: [string], hide?: [string], settings?: object}], cidLayout?: path, errorLog?: path, fitBbox?: [l, b, r, t], scale?: {x: number, y?: number}, units?: \"font\"|1000, paltInKern?: bool, textFeatures?: [string], language?: string, black?: bool, header?: bool, pageSize?: [w, h], margins?: [t, r, b, l], settings?: {name: value}} proof sheets of compiled fonts, written next to each input as NAME.proof.svg (NAME.proof-001.svg … for several pages), .html or .pdf; format defaults to pdf; a selector is a list of glyph names or ranges (a-b, a..b, by glyph index) or one comma-separated string; the HTML specimen embeds the font as WOFF2 and shows sample text, a waterfall, the character set, feature switches and axis stops; every layout is built as PDF and SVG, and HTML; compare makes one proof of every font, named after the first; metrics and baseline apply to boxes, hints and digi, hintGroups to hints, panels to digi, features (tags, or \"*\" for all; default all) and sort lookup to features; show and hide take drawing elements (em-box, bbox, advance, baseline, zones, hhints, vhints, points, handles, point-labels, contour-labels, center-marks, name, numeric-labels, sidebearings, hint-counts, path-counts, filled-thumbnail) for every layout but palette, outline, palette+outline and waterfall; header false leaves out the title line of each page; baseline \"BASE\" reads the em-box bottom from the font's BASE table; textFeatures (tag, -tag to turn off, tag=n for alternate n) and language (BCP 47) shape the waterfall and text layouts (ligatures, alternates, marks and mixed-direction text are shaped; a line the shaper refuses is set by character with pair kerning), vertical and paltInKern (default true) apply to the text layout, units (\"font\" or units per em) to boxes, hints, digi, synopsis and vorg, fitBbox to outline and palette+outline, scale ({x, y?}) to every layout but waterfall and hints, margins ([top, right, bottom, left] points) and pointLabels (index, type, position) to PDF and SVG, cidLayout (a file with one page per line of glyph names, CIDs and CID ranges) to PDF and SVG of font files, errorLog (a file) leaves out glyphs the font lacks and lists them, adding errorLog and skipped to the result; settings take the names listSettings returns, with a number, true/false or [r, g, b] (parts from 0 to 1); document true proofs the active document instead of files: its master, or its static instance (by name, #n for an unnamed one), compiled in memory (default the default master), glyphs named as in the document, and without output or outputDir the PDF or HTML file is returned → {proofs: [{font, format, layout, pages, files: [path], dataBase64?}]}, or with listSettings {settings: [{name, default, about}]}",
         always,
         proof
     ).files(const { &[FileParam::read("fonts"), FileParam::read("cidLayout"), FileParam::write("errorLog"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files()]
@@ -81,6 +81,9 @@ struct Extras {
     fit_bbox: Option<[f64; 4]>,
     vertical: bool,
     palt_in_kern: bool,
+    /// `textFeatures`: tag and value for the waterfall and text layouts.
+    shape_features: Vec<([u8; 4], u32)>,
+    language: Option<String>,
     /// `pointLabels` as the settings that switch the label parts.
     point_labels: Vec<(String, SettingValue)>,
     error_log: Option<PathBuf>,
@@ -95,6 +98,8 @@ impl Extras {
         };
         only("vertical", layout == "text" && !html, "the text layout")?;
         only("paltInKern", layout == "text" && !html, "the text layout")?;
+        only("textFeatures", matches!(layout, "text" | "waterfall") && !html, "the waterfall and text layouts")?;
+        only("language", matches!(layout, "text" | "waterfall") && !html, "the waterfall and text layouts")?;
         only("units", UNIT_LAYOUTS.contains(&layout) && !html, "the boxes, hints, digi, synopsis and vorg layouts")?;
         only("fitBbox", matches!(layout, "outline" | "palette+outline") && !html, "the outline and palette+outline layouts")?;
         only("scale", !html && !matches!(layout, "waterfall" | "hints"), "every layout but waterfall and hints, and not to HTML")?;
@@ -156,6 +161,12 @@ impl Extras {
                 point_labels.push((name.to_string(), SettingValue::Number(if parts.contains(&part) { 1.0 } else { 0.0 })));
             }
         }
+        let shape_features = text_features(p)?;
+        let language = match p.opt_str("language")? {
+            None => None,
+            Some(tag) if !tag.is_empty() && tag.len() <= 35 && tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') => Some(tag.to_string()),
+            Some(_) => return Err(p.bad("`language` is a BCP 47 tag such as `tr` or `sr-Latn`")),
+        };
         let error_log = p.opt_str("errorLog")?.map(PathBuf::from);
         let cid_groups = match p.opt_str("cidLayout")? {
             None => Vec::new(),
@@ -173,6 +184,8 @@ impl Extras {
             fit_bbox,
             vertical: p.bool_or("vertical", false)?,
             palt_in_kern: p.bool_or("paltInKern", true)?,
+            shape_features,
+            language,
             point_labels,
             error_log,
             cid_groups,
@@ -426,6 +439,8 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
         fit_bbox: extra.fit_bbox,
         vertical: extra.vertical,
         palt_in_kern: extra.palt_in_kern,
+        shape_features: extra.shape_features.clone(),
+        language: extra.language.clone(),
         page_groups: Vec::new(),
     };
     if document {
@@ -759,6 +774,33 @@ fn names(p: &Params<'_>, v: Option<&Value>, key: &str) -> Result<Vec<String>> {
         return Err(p.bad(format!("`{key}` holds at most {MAX_NAMES} names")));
     }
     Ok(items)
+}
+
+/// `textFeatures`: features to shape the text with, each `tag` (on), `-tag` (off) or `tag=n`
+/// (value `n`, picking an alternate), at most 64.
+fn text_features(p: &Params<'_>) -> Result<Vec<([u8; 4], u32)>> {
+    let list = names(p, p.get("textFeatures"), "textFeatures")?;
+    if list.len() > 64 {
+        return Err(p.bad("`textFeatures` holds at most 64 features"));
+    }
+    list.iter()
+        .map(|item| {
+            let (off, rest) = item.strip_prefix('-').map_or((false, item.as_str()), |r| (true, r));
+            let (name, value) = match rest.split_once('=') {
+                Some((n, v)) => (n, v.parse::<u32>().ok().filter(|v| *v <= 1_000 && !off)),
+                None => (rest, Some(u32::from(!off))),
+            };
+            let bytes = name.as_bytes();
+            let (Some(value), true) = (value, !bytes.is_empty() && bytes.len() <= 4 && bytes.iter().all(|b| (0x20..0x7f).contains(b))) else {
+                return Err(p.bad(format!("`{item}` is not a feature: give `tag`, `-tag` or `tag=n`")));
+            };
+            let mut tag = *b"    ";
+            for (slot, b) in tag.iter_mut().zip(bytes) {
+                *slot = *b;
+            }
+            Ok((tag, value))
+        })
+        .collect()
 }
 
 /// `features`: tags of one to four printable characters, or `"*"` (and by default) for every

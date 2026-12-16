@@ -103,7 +103,7 @@ pub fn write_vector(page: &VectorPage, format: VectorFormat) -> Result<Vec<u8>, 
     let doc = document(page)?;
     match format {
         VectorFormat::Svg => crate::svg::write(&doc).into_iter().next().ok_or_else(|| ProofError::BadOptions("the picture has no page".into())),
-        VectorFormat::Pdf => crate::pdf::write(&doc, None),
+        VectorFormat::Pdf => crate::pdf::write(&doc, None, None),
     }
 }
 

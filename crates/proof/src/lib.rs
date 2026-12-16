@@ -40,6 +40,7 @@ mod layouts;
 mod page;
 mod pdf;
 mod select;
+mod shape;
 mod svg;
 mod text;
 mod vector;
@@ -170,6 +171,11 @@ pub struct ProofOptions {
     pub vertical: bool,
     /// The text sheet adds the `palt` advance changes of the left glyph to the pair kerning.
     pub palt_in_kern: bool,
+    /// Features the waterfall and text sheets shape with, beyond the shaper's defaults for the
+    /// script: tag and value (0 off, 1 on, higher an alternate).
+    pub shape_features: Vec<([u8; 4], u32)>,
+    /// The BCP 47 language of waterfall and text sheets, which picks the font's language system.
+    pub language: Option<String>,
     /// One group of glyph names per page group, in order; a group starts on a new page. Replaces
     /// `glyphs` when not empty.
     pub page_groups: Vec<Vec<String>>,
@@ -201,6 +207,8 @@ impl Default for ProofOptions {
             fit_bbox: None,
             vertical: false,
             palt_in_kern: true,
+            shape_features: Vec::new(),
+            language: None,
             page_groups: Vec::new(),
         }
     }
@@ -271,14 +279,15 @@ pub fn proof_set(fonts: &[&[u8]], face: u32, options: &ProofOptions) -> Result<P
         // The PDF draws waterfall text as outlines, so it embeds no font.
         ProofFormat::Pdf => {
             let doc = page::layout(&faces, &gids, options, None)?;
-            Ok(Proof { pages: doc.pages.len(), files: vec![pdf::write(&doc, Some(face))?] })
+            Ok(Proof { pages: doc.pages.len(), files: vec![pdf::write(&doc, Some(face), Some(&shape::Shaper::new(face, options, false)))?] })
         }
     }
 }
 
 fn embedded(bytes: Vec<u8>, container: font::Container, options: &ProofOptions) -> page::Embedded {
     let variation = options.location.iter().map(|(tag, v)| (String::from_utf8_lossy(tag).into_owned(), *v)).collect();
-    page::Embedded { bytes, container, variation }
+    let features = options.shape_features.iter().map(|(tag, v)| (String::from_utf8_lossy(tag).into_owned(), *v)).collect();
+    page::Embedded { bytes, container, variation, features, language: options.language.clone() }
 }
 
 #[cfg(test)]

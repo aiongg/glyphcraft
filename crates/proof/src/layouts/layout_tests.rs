@@ -414,3 +414,29 @@ fn lenient_selection_lists_the_glyphs_the_font_lacks() {
     let (known, unknown) = crate::known_glyphs(&font, 0, &["I".into(), "q".into(), "A".into()]).unwrap();
     assert_eq!((known, unknown), (vec!["I".to_string(), "A".to_string()], vec!["q".to_string()]));
 }
+
+/// The primary glyph names of a proof's first page for `text` on the text sheet.
+fn text_names(font: &[Vec<u8>], text: &str, extra: ProofOptions) -> Vec<String> {
+    primary(&layout(font, &ProofOptions { sheets: vec![Sheet::Text { text: text.into() }], ..extra }), 0)
+}
+
+#[test]
+fn text_sheet_is_shaped_with_substitutions_and_the_features_asked_for() {
+    let font = vec![features_font()];
+    let none = ProofOptions { sizes: Vec::new(), ..ProofOptions::default() };
+    assert_eq!(text_names(&font, "AB", none.clone()), ["I"], "liga turns A B into the ligature glyph");
+    let off = ProofOptions { shape_features: vec![(*b"liga", 0)], ..none.clone() };
+    assert_eq!(text_names(&font, "AB", off), ["A", "B"], "a feature turned off");
+    let salt = ProofOptions { shape_features: vec![(*b"salt", 1), (*b"liga", 0)], ..none };
+    assert_eq!(text_names(&font, "AA", salt), ["B", "B"], "an alternate asked for");
+}
+
+#[test]
+fn right_to_left_text_is_set_from_the_right() {
+    let font = vec![ttf("Bidi", &[("alef", 0x5D0, 60.0, 540.0), ("bet", 0x5D1, 70.0, 520.0), ("A", 0x41, 60.0, 540.0)])];
+    let none = ProofOptions { sizes: Vec::new(), ..ProofOptions::default() };
+    // Logical order alef, bet: the first letter stands at the right.
+    assert_eq!(text_names(&font, "\u{5D0}\u{5D1}", none.clone()), ["uni05D1", "uni05D0"]);
+    // A left-to-right letter between right-to-left ones: the paragraph runs from the right.
+    assert_eq!(text_names(&font, "\u{5D0}A\u{5D1}", none), ["uni05D1", "A", "uni05D0"]);
+}

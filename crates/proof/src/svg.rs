@@ -34,6 +34,17 @@ pub(crate) fn write(doc: &Document) -> Vec<Vec<u8>> {
             format!("font-variation-settings:{};", settings.join(","))
         })
         .unwrap_or_default();
+    let features = doc
+        .embedded
+        .as_ref()
+        .filter(|e| !e.features.is_empty())
+        .map(|e| {
+            let settings: Vec<String> = e.features.iter().map(|(tag, v)| format!("\"{}\" {v}", escape(tag))).collect();
+            format!("font-feature-settings:{};", settings.join(","))
+        })
+        .unwrap_or_default();
+    let variation = format!("{variation}{features}");
+    let language = doc.embedded.as_ref().and_then(|e| e.language.as_deref()).map(|l| format!(" xml:lang=\"{}\"", escape(l))).unwrap_or_default();
     let total = doc.pages.len();
     doc.pages
         .iter()
@@ -41,19 +52,19 @@ pub(crate) fn write(doc: &Document) -> Vec<Vec<u8>> {
         .map(|(i, page)| {
             let has_sample = page.items.iter().any(|it| matches!(it, Item::Sample { .. }));
             let face = if has_sample { font_face.as_deref() } else { None };
-            page_svg(doc, page, i + 1, total, face, &variation).into_bytes()
+            page_svg(doc, page, i + 1, total, face, &variation, &language).into_bytes()
         })
         .collect()
 }
 
-fn page_svg(doc: &Document, page: &Page, number: usize, total: usize, font_face: Option<&str>, variation: &str) -> String {
+fn page_svg(doc: &Document, page: &Page, number: usize, total: usize, font_face: Option<&str>, variation: &str, language: &str) -> String {
     let (w, h) = (num(page.width), num(page.height));
     let mut out = String::new();
     push(&mut out, format_args!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"));
     push(
         &mut out,
         format_args!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\" width=\"{w}pt\" height=\"{h}pt\" viewBox=\"0 0 {w} {h}\" data-page=\"{number}\" data-pages=\"{total}\">\n"
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\"{language} width=\"{w}pt\" height=\"{h}pt\" viewBox=\"0 0 {w} {h}\" data-page=\"{number}\" data-pages=\"{total}\">\n"
         ),
     );
     push(&mut out, format_args!("<title>{} \u{2014} page {number} of {total}</title>\n", escape(&doc.title)));

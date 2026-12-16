@@ -3429,6 +3429,7 @@ dependencies = [
  "glyphcraft-decompile",
  "glyphcraft-model",
  "glyphcraft-render",
+ "glyphcraft-shaping",
  "glyphcraft-tables",
  "lopdf",
  "pdf-writer",
