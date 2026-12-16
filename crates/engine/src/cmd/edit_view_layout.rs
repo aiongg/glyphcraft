@@ -12,7 +12,7 @@ use glyphcraft_model::{Font, Glyph, Layer, Master, metric};
 use glyphcraft_spacing::kerning::{GroupSide, Position, facing, members};
 use glyphcraft_spacing::{Field, sidebearings_at_height};
 use glyphcraft_textlayout::edit_view::{self as geometry, Rect};
-use glyphcraft_textlayout::{Direction, Item, LENGTH_RANGE, Layout, MAX_ITEMS, Options, Text};
+use glyphcraft_textlayout::{Direction, Item, LENGTH_RANGE, Layout, MAX_ITEMS, Options, Shaping, Text};
 use serde_json::{Value, json};
 
 use super::layer_display::vertical_span;
@@ -20,6 +20,7 @@ use super::text::tab;
 use super::*;
 use crate::params::Params;
 use crate::prelude::*;
+use crate::preview_shapers::{PreviewPlace, shaper};
 use crate::text_session::{SessionTextExt, TextSession};
 
 /// The setting that sets where Edit View text wraps, in thousandths of an em.
@@ -41,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
              items: [{index, glyph, layer, x, y, advance, line, missing?: char, extra?: [{glyph, x, y}]}] (every item but line breaks; `layer` is the layer of its glyph it draws, `glyph` null for a missing character), \
              kerned: [{box: [x0, y0, x1, y1], negative}] (the stretch kerning adds or takes before an item, while the tab shows kerning), selection: [box] (the selected items' advance boxes), caret: [[x, y], [x, y]] | null (the cursor, while nothing is selected), \
              rect: box | null (every glyph's advance box from the descender to the ascender), labels: [{item, box, sides: [start, end] | null, advance, overlap: [start, end]}] (with `metrics`: left and right sidebearings, top and bottom in vertical text, null for an empty layer; `overlap` is how far a neighbour's negative kerning reaches into the box at its left and right), \
-             measurement: {height, rules: [y], glyphs: [{item, x0, x1, bottom, top, y, sides: [left, right] | null}]} | null (horizontal text only), members: [{glyph, item, side, x, y}] (with `groupMembers`: the edited glyph's group on its side facing the glyph before it and that glyph's group facing it, each member's facing side lined up with the glyph it stands for)}. Boxes are [x0, y0, x1, y1] from the descender to the ascender of each line, one line height wide in vertical text",
+             measurement: {height, rules: [y], glyphs: [{item, x0, x1, bottom, top, y, sides: [left, right] | null}]} | null (horizontal text only), members: [{glyph, item, side, x, y}] (with `groupMembers`: the edited glyph's group on its side facing the glyph before it and that glyph's group facing it, each member's facing side lined up with the glyph it stands for), features: [tags] (the tab's active preview features, set with editView.setFeature; the text is shaped with them through the master's preview font), shapingError: string | null (why the text is not shaped as the features ask)}. Boxes are [x0, y0, x1, y1] from the descender to the ascender of each line, one line height wide in vertical text",
             has_doc,
             layout_query
         ),
@@ -162,15 +163,26 @@ pub(crate) fn lay_out_tab(s: &mut Session, p: &Params, tab: &str) -> Result<TabL
         }
         text.select(start, end);
     }
+    // Edit View shapes only while a feature is on; the shaper is the master's GSUB-only preview font.
+    let (active, localized) = (session.features.active_tags(), session.features.localized_tags());
+    let made = if session.features.any() { Some(shaper(s, &PreviewPlace::Master(master.id.clone()))?) } else { None };
+    let shaping = match &made {
+        Some(Ok(shaper)) => Some(Shaping { shaper: shaper.as_ref(), active: &active, localized }),
+        _ => None,
+    };
     let options = Options {
         direction: session.direction.layout(),
         kerning: session.kerning,
         line_width,
         index: index.as_deref(),
         cursive: true,
+        shaping,
         ..Default::default()
     };
-    let layout = glyphcraft_textlayout::layout(&font, &master.id, &text, &options).map_err(|e| p.bad(e.to_string()))?;
+    let mut layout = glyphcraft_textlayout::layout(&font, &master.id, &text, &options).map_err(|e| p.bad(e.to_string()))?;
+    if let Some(Err(why)) = &made {
+        layout.shaping_error.get_or_insert_with(|| why.clone());
+    }
     let span = vertical_span(&font, master);
     let edited = text.edited_index();
     let from_edited = match p.opt_str("origin")? {
@@ -284,6 +296,8 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
         "labels": labels,
         "measurement": measurement,
         "members": members,
+        "features": laid.session.features.active,
+        "shapingError": layout.shaping_error,
     }))
 }
 

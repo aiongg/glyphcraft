@@ -212,7 +212,13 @@ metrics labels, measurement line, group members) and `editView.hit` with where a
 (cursor index, item under the point); both lay out at `appearance.textViewWidth`.
 `editView.pointer` and `editView.key` run the Text tool itself on a tab: clicks, drags,
 Shift-clicks, double-clicks and the measurement-line drag, and typing, deleting, arrows by
-writing direction and the spacing and kerning shortcuts of text mode. The system character picker (`edit.emojiAndSymbols`, Cmd+Ctrl+Space)
+writing direction and the spacing and kerning shortcuts of text mode.
+`editView.copyText` and `editView.pasteText` move a tab's selection to and from clipboard text
+(`/name` for a glyph without a character); `editView.setFeature`, `editView.clearTabFeatures`,
+`editView.setTabLocalizedForms` and the query `editView.featureList` are the Features menu for a
+tab's text session, which editView.layout then shapes; `editView.showPairInTab` is Show Pair in
+Edit View on a tab. The window's own ids for these (`editView.toggleFeature`,
+`kerning.showPairInEditView`) act on its tabs until it is replaced. The system character picker (`edit.emojiAndSymbols`, Cmd+Ctrl+Space)
 and OS text services are platform features.
 
 **Find glyphs** (`edit.find`, Cmd+F; panel `editView.findGlyphs`; query `glyph.search`):

@@ -90,6 +90,7 @@ mod display_aids;
 mod drag_aids;
 mod edit_view_input;
 mod edit_view_layout;
+mod edit_view_text;
 mod encodings;
 mod engine;
 mod export;
