@@ -259,14 +259,19 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
     let i = targets(&p, font, scope, "target")?.first().copied().unwrap_or(0);
     let (params, _) = view(font, scope, i).ok_or_else(|| p.bad(format!("there is no {} #{i}", scope.name())))?;
     // The canonical names whose first enabled row has been seen, for the duplicate mark.
-    let mut counted: Vec<&str> = Vec::new();
+    let mut counted: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    // How many rows of each parameter came before, counted once for the whole list (a master
+    // may hold 100,000 rows).
+    let mut before: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     let rows: Vec<Value> = params
         .0
         .iter()
         .enumerate()
         .map(|(row, param)| {
             let spec = catalog::lookup(&param.name);
-            let index = params.0.iter().take(row).filter(|q| same(&q.name, &param.name)).count();
+            let seen_rows = before.entry(catalog::canonical(&param.name).unwrap_or(&param.name)).or_insert(0);
+            let index = *seen_rows;
+            *seen_rows += 1;
             let mut out = json!({
                 "row": row,
                 "name": param.name,
@@ -281,11 +286,7 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
                 }
                 obj.insert("kind".into(), json!(kind_name(spec)));
                 if !spec.repeatable && !param.disabled {
-                    let seen = counted.contains(&spec.name);
-                    obj.insert("duplicate".into(), json!(seen));
-                    if !seen {
-                        counted.push(spec.name);
-                    }
+                    obj.insert("duplicate".into(), json!(!counted.insert(spec.name)));
                 }
             }
             out
