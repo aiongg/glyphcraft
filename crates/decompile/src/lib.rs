@@ -36,6 +36,7 @@ mod gpos_kern;
 pub mod info;
 mod sbix;
 pub mod strikes;
+mod svg;
 pub mod tt_hints;
 pub mod type1;
 pub mod variable;
@@ -102,7 +103,7 @@ pub fn to_sfnt(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>, DecompileErro
 pub struct Decompiled {
     pub font: Font,
     pub warnings: Vec<String>,
-    /// The image files the font's layers refer to (colour bitmaps of `sbix` and `CBDT`), by the
+    /// The image files the font's layers refer to (colour bitmaps of `sbix` and `CBDT`, files made from the `SVG ` table), by the
     /// stored path in each layer's image. A document that keeps the font serves them from an
     /// asset store; saving the font to a source format writes them beside it.
     pub assets: glyphcraft_color::MemoryAssets,

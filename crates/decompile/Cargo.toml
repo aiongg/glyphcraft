@@ -18,6 +18,7 @@ glyphcraft-model.workspace = true
 glyphcraft-container.workspace = true
 glyphcraft-spacing.workspace = true
 glyphcraft-ttasm.workspace = true
+roxmltree = "0.21"
 skrifa.workspace = true
 thiserror.workspace = true
 
