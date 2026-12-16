@@ -10,9 +10,11 @@
 //! - single adjustments: the glyph, an arrow, the glyph moved by the placement, with its value;
 //! - pair adjustments: the two glyphs set with the adjustment applied, its value under them.
 //!
-//! Contextual, chained, reverse, cursive and mark lookups are named in their heading but not
-//! drawn. A class pair subtable is drawn as every pair of glyphs its classes hold, without class 0
-//! of the second glyph. Only the first glyph's advance (or vertical advance) of a pair is read;
+//! - contextual, chained contextual and reverse chaining rules, cursive attachment and the three
+//!   mark attachments: see [`super::lookup_rules`].
+//!
+//! A class pair subtable is drawn as every pair of glyphs its classes hold, with class 0 of the
+//! second glyph (the glyphs its class definition does not list). Only the first glyph's advance (or vertical advance) of a pair is read;
 //! device tables and variation deltas are left out.
 //!
 //! Rules come in glyph-id order of their first glyph inside each lookup, or in the font's own order
@@ -35,7 +37,7 @@ use crate::text::num;
 use crate::{ProofError, ProofOptions};
 
 /// Most rules one feature sheet draws.
-pub(crate) const MAX_RULES: usize = 50_000;
+pub(super) const MAX_RULES: usize = 50_000;
 /// Most glyphs, pairs and records read from the layout tables for one sheet.
 pub(crate) const MAX_WORK: usize = 4_000_000;
 /// Most scripts, language systems and feature records looked at in one table.
@@ -54,13 +56,20 @@ pub(crate) struct Request<'r> {
 
 /// One rule of a lookup, by glyph id.
 #[derive(Clone, Debug, PartialEq)]
-enum Rule {
+pub(super) enum Rule {
     /// `input` becomes `output`; for an alternate substitution `output` lists the choices.
     Sub { input: Vec<u32>, output: Vec<u32> },
     /// A single adjustment: x and y placement, x and y advance.
     Single { glyph: u32, value: [f64; 4] },
     /// A pair adjustment of the first glyph's advance.
     Pair { first: u32, second: u32, value: f64 },
+    /// A contextual rule: the glyphs before, in and after the input (a representative glyph per
+    /// position), the glyphs a reverse chain turns the input into, and the lookups applied.
+    Context { backtrack: Vec<u32>, input: Vec<u32>, lookahead: Vec<u32>, result: Vec<u32>, actions: String },
+    /// A glyph with its cursive entry and exit anchors.
+    Cursive { glyph: u32, entry: Option<[f64; 2]>, exit: Option<[f64; 2]> },
+    /// A mark attached to a base (glyph, ligature or mark) where the two anchors meet.
+    Attach { base: u32, mark: u32, base_anchor: [f64; 2], mark_anchor: [f64; 2], note: String },
 }
 
 impl Rule {
@@ -69,6 +78,9 @@ impl Rule {
             Rule::Sub { input, .. } => input.first().copied().unwrap_or(0),
             Rule::Single { glyph, .. } => *glyph,
             Rule::Pair { first, .. } => *first,
+            Rule::Context { input, .. } => input.first().copied().unwrap_or(0),
+            Rule::Cursive { glyph, .. } => *glyph,
+            Rule::Attach { base, .. } => *base,
         }
     }
 }
@@ -92,10 +104,10 @@ struct Section {
 }
 
 /// A budget of glyphs and pairs to read.
-struct Work(usize);
+pub(super) struct Work(pub(super) usize);
 
 impl Work {
-    fn take(&mut self) -> bool {
+    pub(super) fn take(&mut self) -> bool {
         if self.0 == 0 {
             return false;
         }
@@ -113,6 +125,7 @@ pub(crate) fn sheet(
     request: Request<'_>,
 ) -> Result<(), ProofError> {
     let mut work = Work(MAX_WORK);
+    let glyph_count = u32::try_from(face.names.len()).unwrap_or(u32::MAX);
     let mut sections: Vec<Section> = Vec::new();
     let wanted = |tag: &[u8; 4]| request.tags.is_empty() || request.tags.contains(tag);
     let gsub = face.font.gsub().ok().and_then(|t| Some((t.script_list().ok()?, t.feature_list().ok()?, t.lookup_list().ok()?)));
@@ -121,7 +134,7 @@ pub(crate) fn sheet(
             let mut shown = Vec::new();
             for (index, users) in lookups {
                 let (kind, drawn, rules) = match list.lookups().get(usize::from(index)) {
-                    Ok(lookup) => gsub_rules(&lookup, &mut work),
+                    Ok(lookup) => gsub_rules(&lookup, glyph_count, &mut work),
                     Err(_) => ("unreadable lookup", false, Vec::new()),
                 };
                 shown.push(Shown { index, kind, drawn, users, rules, cut: work.0 == 0 });
@@ -135,7 +148,7 @@ pub(crate) fn sheet(
             let mut shown = Vec::new();
             for (index, users) in lookups {
                 let (kind, drawn, rules) = match list.lookups().get(usize::from(index)) {
-                    Ok(lookup) => gpos_rules(&lookup, &mut work),
+                    Ok(lookup) => gpos_rules(&lookup, glyph_count, &mut work),
                     Err(_) => ("unreadable lookup", false, Vec::new()),
                 };
                 shown.push(Shown { index, kind, drawn, users, rules, cut: work.0 == 0 });
@@ -264,7 +277,7 @@ fn features_of(scripts: &ScriptList<'_>, features: &FeatureList<'_>) -> Vec<Feat
 }
 
 /// The kind of a `GSUB` lookup, whether the sheet draws it, and its rules.
-fn gsub_rules(lookup: &SubstitutionLookup<'_>, work: &mut Work) -> (&'static str, bool, Vec<Rule>) {
+fn gsub_rules(lookup: &SubstitutionLookup<'_>, glyph_count: u32, work: &mut Work) -> (&'static str, bool, Vec<Rule>) {
     let mut rules = Vec::new();
     let push = |input: Vec<u32>, output: Vec<u32>, rules: &mut Vec<Rule>| {
         if rules.len() < MAX_RULES {
@@ -345,9 +358,24 @@ fn gsub_rules(lookup: &SubstitutionLookup<'_>, work: &mut Work) -> (&'static str
             }
             ("ligature substitution", true)
         }
-        Ok(SubstitutionSubtables::Contextual(_)) => ("contextual substitution", false),
-        Ok(SubstitutionSubtables::ChainContextual(_)) => ("chained contextual substitution", false),
-        Ok(SubstitutionSubtables::Reverse(_)) => ("reverse chained substitution", false),
+        Ok(SubstitutionSubtables::Contextual(subtables)) => {
+            for t in subtables.iter().filter_map(Result::ok) {
+                super::lookup_rules::sequence_context(&t, glyph_count, work, &mut rules);
+            }
+            ("contextual substitution", true)
+        }
+        Ok(SubstitutionSubtables::ChainContextual(subtables)) => {
+            for t in subtables.iter().filter_map(Result::ok) {
+                super::lookup_rules::chained_context(&t, glyph_count, work, &mut rules);
+            }
+            ("chained contextual substitution", true)
+        }
+        Ok(SubstitutionSubtables::Reverse(subtables)) => {
+            for t in subtables.iter().filter_map(Result::ok) {
+                super::lookup_rules::reverse_chain(&t, work, &mut rules);
+            }
+            ("reverse chained substitution", true)
+        }
         Ok(SubstitutionSubtables::EmptyExtension) => ("empty extension lookup", false),
         Err(_) => ("unreadable lookup", false),
     };
@@ -355,7 +383,7 @@ fn gsub_rules(lookup: &SubstitutionLookup<'_>, work: &mut Work) -> (&'static str
 }
 
 /// The kind of a `GPOS` lookup, whether the sheet draws it, and its rules.
-fn gpos_rules(lookup: &PositionLookup<'_>, work: &mut Work) -> (&'static str, bool, Vec<Rule>) {
+fn gpos_rules(lookup: &PositionLookup<'_>, glyph_count: u32, work: &mut Work) -> (&'static str, bool, Vec<Rule>) {
     let mut rules = Vec::new();
     let kind = match lookup.subtables() {
         Ok(PositionSubtables::Single(subtables)) => {
@@ -388,23 +416,53 @@ fn gpos_rules(lookup: &PositionLookup<'_>, work: &mut Work) -> (&'static str, bo
         }
         Ok(PositionSubtables::Pair(subtables)) => {
             for subtable in subtables.iter().filter_map(Result::ok) {
-                pair_rules(&subtable, work, &mut rules);
+                pair_rules(&subtable, glyph_count, work, &mut rules);
             }
             ("pair adjustment", true)
         }
-        Ok(PositionSubtables::Cursive(_)) => ("cursive attachment", false),
-        Ok(PositionSubtables::MarkToBase(_)) => ("mark-to-base attachment", false),
-        Ok(PositionSubtables::MarkToLig(_)) => ("mark-to-ligature attachment", false),
-        Ok(PositionSubtables::MarkToMark(_)) => ("mark-to-mark attachment", false),
-        Ok(PositionSubtables::Contextual(_)) => ("contextual positioning", false),
-        Ok(PositionSubtables::ChainContextual(_)) => ("chained contextual positioning", false),
+        Ok(PositionSubtables::Cursive(subtables)) => {
+            for t in subtables.iter().filter_map(Result::ok) {
+                super::lookup_rules::cursive(&t, work, &mut rules);
+            }
+            ("cursive attachment", true)
+        }
+        Ok(PositionSubtables::MarkToBase(subtables)) => {
+            for t in subtables.iter().filter_map(Result::ok) {
+                super::lookup_rules::mark_to_base(&t, work, &mut rules);
+            }
+            ("mark-to-base attachment", true)
+        }
+        Ok(PositionSubtables::MarkToLig(subtables)) => {
+            for t in subtables.iter().filter_map(Result::ok) {
+                super::lookup_rules::mark_to_ligature(&t, work, &mut rules);
+            }
+            ("mark-to-ligature attachment", true)
+        }
+        Ok(PositionSubtables::MarkToMark(subtables)) => {
+            for t in subtables.iter().filter_map(Result::ok) {
+                super::lookup_rules::mark_to_mark(&t, work, &mut rules);
+            }
+            ("mark-to-mark attachment", true)
+        }
+        Ok(PositionSubtables::Contextual(subtables)) => {
+            for t in subtables.iter().filter_map(Result::ok) {
+                super::lookup_rules::sequence_context(&t, glyph_count, work, &mut rules);
+            }
+            ("contextual positioning", true)
+        }
+        Ok(PositionSubtables::ChainContextual(subtables)) => {
+            for t in subtables.iter().filter_map(Result::ok) {
+                super::lookup_rules::chained_context(&t, glyph_count, work, &mut rules);
+            }
+            ("chained contextual positioning", true)
+        }
         Ok(PositionSubtables::EmptyExtension) => ("empty extension lookup", false),
         Err(_) => ("unreadable lookup", false),
     };
     (kind.0, kind.1, rules)
 }
 
-fn pair_rules(subtable: &PairPos<'_>, work: &mut Work, rules: &mut Vec<Rule>) {
+fn pair_rules(subtable: &PairPos<'_>, glyph_count: u32, work: &mut Work, rules: &mut Vec<Rule>) {
     match subtable {
         PairPos::Format1(t) => {
             let Ok(coverage) = t.coverage() else { return };
@@ -428,17 +486,21 @@ fn pair_rules(subtable: &PairPos<'_>, work: &mut Work, rules: &mut Vec<Rule>) {
                 if c1 >= t.class1_count() {
                     continue;
                 }
-                for (second, c2) in class2.iter() {
+                // Every glyph of the font has a class in the second class definition; class 0 holds
+                // the glyphs the definition does not list.
+                for second in 0..glyph_count.min(65_536) {
                     if !work.take() || rules.len() >= MAX_RULES {
                         return;
                     }
-                    if c2 == 0 || c2 >= t.class2_count() {
+                    let Ok(second_id) = u16::try_from(second) else { break };
+                    let c2 = class2.get(skrifa::raw::types::GlyphId16::new(second_id));
+                    if c2 >= t.class2_count() {
                         continue;
                     }
                     let Some([v, _]) = records.get(c1, c2) else { continue };
                     let value = advance(&v);
                     if value != 0.0 {
-                        rules.push(Rule::Pair { first: first.to_u32(), second: second.to_u32(), value });
+                        rules.push(Rule::Pair { first: first.to_u32(), second, value });
                     }
                 }
             }
@@ -522,6 +584,104 @@ fn draw_rule(face: &Face<'_>, doc: &mut Document, d: &Display, flow: &mut Flow, 
             }
             if d.numeric_labels {
                 flow.value([x, y], value_text(*value), colour);
+            }
+        }
+        Rule::Context { backtrack, input, lookahead, result, actions } => {
+            let bar = s * 0.25;
+            let mut cells: Vec<(usize, f64)> = Vec::new();
+            for g in backtrack.iter().chain(input).chain(lookahead).chain(result) {
+                let i = glyphs.get(face, doc, *g)?;
+                cells.push((i, flow.cell(doc.glyphs.get(i).map_or(0.0, |g| g.outline.advance))));
+            }
+            let note_size = s * 0.4;
+            let note_w = if actions.is_empty() { 0.0 } else { crate::helvetica::width(actions, note_size) + s * 0.2 };
+            let arrow_here = !result.is_empty() || !actions.is_empty();
+            let width = cells.iter().map(|c| c.1).sum::<f64>() + 2.0 * bar + if arrow_here { arrow_w } else { 0.0 } + note_w;
+            let origin = flow.place(doc, width)?;
+            let (mut x, y) = (origin[0], origin[1]);
+            let ink = Ink::Rgb(colour);
+            let mut drawn = cells.into_iter();
+            let bar_at =
+                |flow: &mut Flow, x: f64| flow.items.push(Item::Line { from: [x + bar * 0.5, y - s * 0.8], to: [x + bar * 0.5, y + s * 0.2], ink });
+            for _ in backtrack {
+                if let Some((i, w)) = drawn.next() {
+                    glyph_at(face, doc, d, flow, i, [x, y]);
+                    x += w;
+                }
+            }
+            bar_at(flow, x);
+            x += bar;
+            for _ in input {
+                if let Some((i, w)) = drawn.next() {
+                    glyph_at(face, doc, d, flow, i, [x, y]);
+                    x += w;
+                }
+            }
+            bar_at(flow, x);
+            x += bar;
+            for _ in lookahead {
+                if let Some((i, w)) = drawn.next() {
+                    glyph_at(face, doc, d, flow, i, [x, y]);
+                    x += w;
+                }
+            }
+            if arrow_here {
+                arrow(flow, [x, y], colour);
+                x += arrow_w;
+            }
+            for _ in result {
+                if let Some((i, w)) = drawn.next() {
+                    glyph_at(face, doc, d, flow, i, [x, y]);
+                    x += w;
+                }
+            }
+            if !actions.is_empty() {
+                flow.items.push(Item::Label {
+                    x: x + s * 0.1,
+                    y: y - s * 0.3,
+                    size: note_size,
+                    text: actions.clone(),
+                    anchor: crate::page::Anchor::Start,
+                    ink,
+                });
+            }
+        }
+        Rule::Cursive { glyph, entry, exit } => {
+            let i = glyphs.get(face, doc, *glyph)?;
+            let a = doc.glyphs.get(i).map_or(0.0, |g| g.outline.advance);
+            let origin = flow.place(doc, flow.cell(a))?;
+            let (x, y) = (origin[0], origin[1]);
+            glyph_at(face, doc, d, flow, i, [x, y]);
+            let ink = Ink::Rgb(colour);
+            let at = |p: &[f64; 2]| (x + p[0] * flow.scale, y - p[1] * flow.scale);
+            let mut text = Vec::new();
+            if let Some(p) = entry {
+                let (px, py) = at(p);
+                flow.items.push(Item::Point { x: px, y: py, on_curve: false, ink });
+                text.push(format!("entry {} {}", num(p[0]), num(p[1])));
+            }
+            if let Some(p) = exit {
+                let (px, py) = at(p);
+                flow.items.push(Item::Point { x: px, y: py, on_curve: true, ink });
+                text.push(format!("exit {} {}", num(p[0]), num(p[1])));
+            }
+            if d.numeric_labels && !text.is_empty() {
+                flow.value([x, y], text.join("  "), colour);
+            }
+        }
+        Rule::Attach { base, mark, base_anchor, mark_anchor, note } => {
+            let (bi, mi) = (glyphs.get(face, doc, *base)?, glyphs.get(face, doc, *mark)?);
+            let a = doc.glyphs.get(bi).map_or(0.0, |g| g.outline.advance);
+            let origin = flow.place(doc, flow.cell(a))?;
+            let (x, y) = (origin[0], origin[1]);
+            glyph_at(face, doc, d, flow, bi, [x, y]);
+            let scale = flow.scale;
+            let at = [x + (base_anchor[0] - mark_anchor[0]) * scale, y - (base_anchor[1] - mark_anchor[1]) * scale];
+            draw_glyph(face, doc, d, mi, at, scale, &mut flow.items);
+            flow.items.push(Item::Point { x: x + base_anchor[0] * scale, y: y - base_anchor[1] * scale, on_curve: true, ink: Ink::Rgb(colour) });
+            if d.numeric_labels {
+                let name = doc.glyphs.get(mi).map_or("", |g| g.name.as_str());
+                flow.value([x, y], format!("{name} {note}  {} {}", num(base_anchor[0]), num(base_anchor[1])), colour);
             }
         }
         Rule::Pair { first, second, value } => {
