@@ -1228,7 +1228,13 @@ effect = "features"
 summary = "Works around Microsoft applications that ignore kerning outside the first lookup. When off, kerning is split into lookups by glyph category."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Built (H.fea.2, compile layout stage): on, the generated pair lookups with the same flags become one lookup (`glyphcraft_features::kern_lookups`), and every kern or dist feature lists it; the rules of each pair stay the writer's. No oracle reads the parameter."
+guesses = [
+  "Off is the writer's split by script group (and base pairs apart from mark pairs); that split is what the summary calls glyph categories.",
+  "On merges across script groups. Base pairs (which skip marks) and pairs with marks have different lookup flags and stay two lookups; vertical kerning (`vkrn`) stays apart because its values are vertical.",
+  "Where two merged lookups hold a rule for the same glyph pair, the earlier lookup's rule wins.",
+  "Only the generated kerning is merged; hand-written kern lookups are left as the code has them.",
+]
 
 [[parameter]]
 name = "Keep Overlapping Components"
@@ -2501,7 +2507,12 @@ effect = "features"
 summary = "When checked, additional kerning lookups are written as GPOS extension lookups (type 9), which use 32-bit offsets and so hold more kerning. For fonts whose export fails with a GPOS offset overflow."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Built (H.fea.2, `crates/compile/src/kern_ext.rs`): on, the compiled `GPOS` is read back and every pair lookup (type 2) that a kern, dist or vkrn feature lists is wrapped as an extension lookup (type 9). An export whose `GPOS` cannot be written (offsets overflow) with the parameter off fails with a message that names it. No oracle reads the parameter."
+guesses = [
+  "Hand-written pair lookups in the kern, dist and vkrn features are wrapped as well as the generated ones.",
+  "Other lookups (marks, ligature substitutions) stay as they are; a lookup that is not a pair lookup is never wrapped.",
+  "The overflow message is added when the GPOS write fails, whatever the cause of the failure.",
+]
 
 [[parameter]]
 name = "Use Line Breaks"

@@ -27,11 +27,14 @@ pub struct KernTags {
     pub dist: bool,
     /// Vertical kerning.
     pub vkrn: bool,
+    /// Keep Kerning in one Lookup: the generated lookups that share their flags are merged
+    /// ([`crate::kern_lookups`]). Not part of the feature-writer setting.
+    pub one_lookup: bool,
 }
 
 impl KernTags {
-    pub const ALL: KernTags = KernTags { kern: true, dist: true, vkrn: true };
-    pub const NONE: KernTags = KernTags { kern: false, dist: false, vkrn: false };
+    pub const ALL: KernTags = KernTags { kern: true, dist: true, vkrn: true, one_lookup: false };
+    pub const NONE: KernTags = KernTags { kern: false, dist: false, vkrn: false, one_lookup: false };
 
     pub fn any(self) -> bool {
         self.kern || self.dist || self.vkrn

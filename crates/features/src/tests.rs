@@ -284,7 +284,7 @@ fn the_feature_writer_setting_decides_which_kern_features_are_written() {
     assert_eq!(tags(Some("({class = MarkFeatureWriter;})")), (KernTags::NONE, 0));
     assert_eq!(tags(Some("({class = KernFeatureWriter;})")), (KernTags::ALL, 0));
     let only_dist = "({class = KernFeatureWriter; module = ufo2ft.featureWriters.kernFeatureWriter; options = {features = (dist); mode = append;};})";
-    assert_eq!(tags(Some(only_dist)), (KernTags { kern: false, dist: true, vkrn: false }, 0));
+    assert_eq!(tags(Some(only_dist)), (KernTags { kern: false, dist: true, vkrn: false, ..KernTags::NONE }, 0));
     assert_eq!(tags(Some("({class = KernFeatureWriter; options = {other = 1;};})")), (KernTags::NONE, 0), "an unknown option drops the entry");
     assert_eq!(tags(Some("({class = KernFeatureWriter; options = {ignoreMarks = 0;};})")), (KernTags::ALL, 1), "written, with a warning");
     assert_eq!(tags(Some("{class = KernFeatureWriter;}")), (KernTags::NONE, 1), "not a list");
@@ -305,7 +305,10 @@ fn the_feature_writer_setting_decides_which_kern_features_are_written() {
         variable: None,
     };
     assert!(kern_feature(&request(KernTags::NONE)).unwrap().gpos.is_none());
-    assert!(kern_feature(&request(KernTags { kern: false, dist: true, vkrn: false })).unwrap().gpos.is_none(), "Latin kerning goes to kern only");
+    assert!(
+        kern_feature(&request(KernTags { kern: false, dist: true, vkrn: false, ..KernTags::NONE })).unwrap().gpos.is_none(),
+        "Latin kerning goes to kern only"
+    );
     assert!(kern_feature(&request(KernTags::ALL)).unwrap().gpos.is_some());
 }
 

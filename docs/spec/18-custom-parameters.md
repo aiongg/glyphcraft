@@ -228,9 +228,9 @@ Parameters that change the feature code or how layout tables are generated.
 
 | Name | Scope | What it does | Table field |
 |---|---|---|---|
-| `Keep Kerning in one Lookup` | ? | Tries to put all pair kerning in the first GPOS lookup. | GPOS |
+| `Keep Kerning in one Lookup` | ? | Tries to put all pair kerning in the first GPOS lookup. Built: the generated pair lookups with equal flags become one; vertical kerning stays apart. | GPOS |
 | `Propagate Anchors` | ? | Lets composites inherit top and bottom anchors from their base glyphs. | GPOS mark, mkmk |
-| `Use Extension Kerning` | ? | Puts kerning in extension lookups to avoid offset overflow. | GPOS lookup type 9 |
+| `Use Extension Kerning` | ? | Puts kerning in extension lookups to avoid offset overflow. Built: every pair lookup of kern, dist and vkrn becomes a type 9 lookup; a `GPOS` that cannot be written without it names the parameter. | GPOS lookup type 9 |
 
 ### Layout compilation
 

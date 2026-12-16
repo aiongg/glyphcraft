@@ -49,6 +49,13 @@ use crate::export_params::{ExportEdits, automatic_disabled};
 /// The parameter that turns the regeneration of automatic feature code off.
 const UPDATE_FEATURES: &str = "Update Features";
 
+/// The parameter that merges the generated kerning lookups.
+const KEEP_KERNING_IN_ONE_LOOKUP: &str = "Keep Kerning in one Lookup";
+
+fn flag(resolved: &Resolved, name: &str) -> bool {
+    resolved.params.get(name).and_then(param_flag) == Some(true)
+}
+
 /// How the layout stage runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayoutOptions {
@@ -191,6 +198,10 @@ fn tag_bytes(tag: &str) -> [u8; 4] {
         *slot = b;
     }
     out
+}
+
+fn request_note(message: String) -> EntryDiagnostic {
+    EntryDiagnostic { place: None, diagnostic: Diagnostic::request(Severity::Error, message) }
 }
 
 fn request_error(message: String) -> CompileError {
@@ -344,7 +355,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
                     index,
                     master: &resolved.master,
                     glyphs: &kern_glyphs,
-                    tags: crate::kern::tags(font, &resolved.master, &declared, warnings),
+                    tags: crate::kern::tags(font, &resolved.master, &declared, flag(resolved, KEEP_KERNING_IN_ONE_LOOKUP), warnings),
                     limits: crate::kern::limits(),
                     language_systems: &first.language_systems,
                     gsub: first.gsub.as_deref(),
@@ -424,7 +435,27 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     };
     let mut request = CompileRequest { files: contextual_files.as_ref().unwrap_or(&files), ..request };
     request.generated = (!generated_lookups.is_empty()).then_some(&generated_lookups);
-    let compiled = glyphcraft_fea::compile(&request).map_err(mapped)?;
+    let mut compiled = glyphcraft_fea::compile(&request).map_err(|found| {
+        let overflow = found.iter().any(|d| d.message.starts_with("the GPOS table could not be written"));
+        let mut error = mapped(found);
+        if overflow
+            && opts.gpos
+            && !flag(resolved, crate::kern_ext::USE_EXTENSION_KERNING)
+            && let CompileError::Features(list) = &mut error
+        {
+            list.push(request_note(format!(
+                "the GPOS table does not fit its offsets: set the parameter {} to write the kerning lookups as extension lookups",
+                crate::kern_ext::USE_EXTENSION_KERNING
+            )));
+        }
+        error
+    })?;
+    if opts.gpos
+        && flag(resolved, crate::kern_ext::USE_EXTENSION_KERNING)
+        && let Some(bytes) = compiled.gpos.as_deref().and_then(crate::kern_ext::extend)
+    {
+        compiled.gpos = Some(bytes);
+    }
     let diagnostics: Vec<EntryDiagnostic> = compiled.warnings.iter().map(|d| map.map(d.clone())).collect();
     warnings.extend(diagnostics.iter().map(|d| describe(&entries, d)));
     let declared = first.features.iter().map(|(tag, _)| *tag).collect();
