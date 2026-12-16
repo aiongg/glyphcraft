@@ -359,18 +359,19 @@ id = "app.recoverDocuments"
 label = "Recover Unsaved Work"
 menu = []
 shortcut = ""
-kind = "ui"
-params = "{key?: string, answer?: \"recover\" | \"discard\" | \"later\"} → {pending: [{key, title, original, ageSeconds}]}"
+kind = "engine"
+params = "{key?: string, answer?: \"recover\" | \"discard\" | \"later\"} → {pending: [{key, title, original, ageSeconds}], recovered?: {title, path, glyphs, document, warnings}}"
 area = "ui-chrome"
 milestone = "M14"
 summary = "Copies of documents with unsaved changes are kept in a recovery folder of the app's own while they are open: at most every 30 seconds, and when the window loses the focus. Saving or closing a document, or closing the window after answering for it, removes its copy. After a run that ended any other way, the next start asks about each copy it left, with the time it was written: Recover opens it as a document with unsaved changes, Discard removes it, Escape keeps it for the next start. No copy is ever written into the user's own file, and a recovered document's Save asks before it replaces that file. A copy that cannot be written is reported once, tried again every 30 seconds and stops nothing."
 ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
 own = true
-notes = "GlyphCraft (M14.24): crates/ui/src/app/recovery.rs decides, apps/glyphcraft/src/recovery.rs writes on a thread of its own, through the framework's recovery store, whose lock per run keeps two windows apart. At most 32 documents and 2 GB; a copy first asked about more than 14 days ago and not written since is removed, one never asked about is kept. Only plain files of the app's own names are offered, removed or written. Projects have no copies, and the browser build keeps none."
+notes = "GlyphCraft (M14.24, H.chrome.2): the engine decides (crates/engine/src/recovery.rs: Session::recovery_tick with the host's clock, recovery_start, recovery_finish; the command in cmd/recovery.rs) and keeps the copies (recovery/copies.rs over recovery/store.rs: a thread of its own, a lock per run that keeps two windows or hosts apart). The window only ticks it each frame and shows the Recover dialog (crates/ui/src/app/recovery.rs); glyphcraft-cli mcp --headless --recovery keeps copies too, ticking after each request. At most 32 documents and 2 GB; a copy first asked about more than 14 days ago and not written since is removed, one never asked about is kept. Only plain files of the app's own names are offered, removed or written. Projects have no copies, and the browser build keeps none. A session without a host has no copies: pending is empty."
 guesses = [
   "The interval of 30 seconds, the limits and the folder (the platform's state folder) are ours; the reference leaves recovery to the system's versioned documents.",
   "Each copy is asked about in a question of its own with its age, rather than in one list.",
+  "A headless host (mcp --headless --recovery) copies after a request, not on a timer, so a document changed and then left idle is copied by the next request; and it keeps the copies of documents still unsaved when it ends, which the window would have asked about first.",
 ]
 observe = [
   "Change a font, kill the reference app, start it again: note whether and how it offers the changes.",

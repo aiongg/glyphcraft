@@ -24,12 +24,13 @@ pub const SPELLINGS: &[&str] = &[
     "--automation-read-root",
     "--automation-write-root",
     "--settings-dir",
+    "--recovery",
 ];
 
 const USAGE: &str = "\
   glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR]
                     [--automation-read-root DIR] [--automation-write-root DIR] [--read-only]
-                    [--allow PATTERN]... [--deny PATTERN]... [--settings-dir DIR]
+                    [--allow PATTERN]... [--deny PATTERN]... [--settings-dir DIR] [--recovery]
       Run the MCP server on stdio. Default: attach to a running app at 127.0.0.1:7985
       (glyphcraft --control 7985), falling back to a headless session with a new font.
       --transport http serves the streamable HTTP transport at http://ADDR/mcp instead;
@@ -48,6 +49,12 @@ const USAGE: &str = "\
       --settings-dir DIR: the settings folder of a headless session, whose settings, glyph data
       and groups apply and where changed settings are written (default: GLYPHCRAFT_SETTINGS_DIR,
       else the app's folder; an empty DIR keeps them in memory). A running app uses its own.
+      --recovery: a headless session keeps copies of its unsaved documents in the app's folder
+      of copies (beside the settings folder when --settings-dir names one). After each request a
+      document changed since its last copy is copied once 30 seconds have passed since then; the
+      copies an earlier run left are listed
+      (app.recoverDocuments). Copies of documents still unsaved when the server ends stay for
+      the next start.
 ";
 
 fn mcp(args: &[String]) -> Outcome {
@@ -58,6 +65,7 @@ fn mcp(args: &[String]) -> Outcome {
     let mut policy = Policy::unrestricted();
     let (mut read_root, mut write_root): (Option<String>, Option<String>) = (None, None);
     let mut settings_dir: Option<String> = None;
+    let mut recovery = false;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let arg = args::spell_long(SPELLINGS, arg)?;
@@ -88,6 +96,7 @@ fn mcp(args: &[String]) -> Outcome {
                 }
             }
             "--settings-dir" => settings_dir = Some(it.next().ok_or_else(|| usage("--settings-dir needs a folder"))?.clone()),
+            "--recovery" => recovery = true,
             other => return Err(usage(format!("unknown mcp option `{other}`"))),
         }
     }
@@ -96,6 +105,9 @@ fn mcp(args: &[String]) -> Outcome {
     }
     if settings_dir.is_some() && connect.is_some() {
         return Err(usage("--settings-dir names the folder of a headless session; a running app uses its own"));
+    }
+    if recovery && connect.is_some() {
+        return Err(usage("--recovery is for a headless session; a running app keeps its own copies"));
     }
     if listen.is_some() && !transport_http {
         return Err(usage("--listen is the address of the HTTP transport: add --transport http"));
@@ -111,7 +123,7 @@ fn mcp(args: &[String]) -> Outcome {
     let headless_session = || {
         let mut h = Headless::with_document();
         h.0.set_clock(Some(glyphcraft_engine::clock::system_clock()));
-        KeptSettings::new(h, settings_dir.as_deref())
+        KeptSettings::new(h, settings_dir.as_deref(), recovery)
     };
     let backend: Box<dyn Backend> = if let Some(roots) = &roots {
         eprintln!("glyphcraft-cli: {}", roots.describe());

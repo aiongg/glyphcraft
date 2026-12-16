@@ -4,9 +4,11 @@
 //! after each command, and never in a dry run. Problems are warnings: the settings never stop a run.
 
 use std::ffi::OsStr;
+use std::time::Instant;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::format::output;
+use glyphcraft_engine::recovery::{self, Copies};
 use glyphcraft_engine::settings_file::{Place, SettingsFolder};
 use glyphcraft_mcp::{Backend, Headless};
 use serde_json::Value;
@@ -37,13 +39,22 @@ pub fn save(folder: &mut SettingsFolder, session: &Session) {
 pub struct KeptSettings {
     session: Headless,
     folder: SettingsFolder,
+    /// Set with `--recovery`: the start of the run, whose clock times the copies.
+    copies: Option<Instant>,
 }
 
 impl KeptSettings {
-    /// `session` with the settings of the folder `given` names, or the default one.
-    pub fn new(mut session: Headless, given: Option<&str>) -> KeptSettings {
+    /// `session` with the settings of the folder `given` names, or the default one. With `recovery` it also keeps copies
+    /// of its unsaved documents ([`glyphcraft_engine::recovery`]); never in a dry run.
+    pub fn new(mut session: Headless, given: Option<&str>, recovery: bool) -> KeptSettings {
         let folder = open(&mut session.0, given);
-        KeptSettings { session, folder }
+        let own = recovery::settings_dir_is_own(given.map(OsStr::new));
+        let host = if recovery && !output::dry_run() { Copies::open(folder.place().dir(), own) } else { None };
+        let copies = host.map(|host| {
+            session.0.recovery_start(Some(Box::new(host)));
+            Instant::now()
+        });
+        KeptSettings { session, folder, copies }
     }
 }
 
@@ -51,6 +62,12 @@ impl Backend for KeptSettings {
     fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
         let result = self.session.execute(command, params);
         save(&mut self.folder, &self.session.0);
+        if let Some(start) = self.copies {
+            let tick = self.session.0.recovery_tick(start.elapsed().as_secs_f64(), false);
+            if let Some(problem) = tick.failure {
+                io::warn(&format!("recovery: {problem}"));
+            }
+        }
         result
     }
 

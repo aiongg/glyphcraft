@@ -1,16 +1,264 @@
 //! Copies of unsaved work, kept beside the user's own files until the work is saved or closed.
 //!
-//! The app decides when a copy is written and where; this module says what it holds ([`encode`]: the document in the
-//! native format, whatever it was opened from) and `file.openRecovered` opens one. A recovered document carries the
-//! file it came from; saving over that file asks first, as it does for a file something else changed.
+//! The session decides what is copied and when; a host ([`RecoveryHost`]) keeps the copies. [`encode`] says what a copy
+//! holds (the document in the native format, whatever it was opened from) and `file.openRecovered` opens one. A
+//! recovered document carries the file it came from; saving over that file asks first, as it does for a file something
+//! else changed. No copy is ever written into the user's own file, and projects have none.
+//!
+//! [`Session::recovery_tick`] hands the host a snapshot of every document with unsaved changes that changed since its
+//! last copy, at most every [`INTERVAL`] and when the host says the window lost the focus, and takes away the copies of
+//! documents that were saved or closed. Time comes in as seconds from any steady clock the host chooses, so tests
+//! inject theirs. After a run that ended without closing its documents, [`Session::recovery_start`] lists the copies it
+//! left, and `app.recoverDocuments` (`cmd/recovery.rs`) reports and answers for them.
+//!
+//! [`Copies`] is the host over a folder (native builds); the folder is [`folder`].
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
 use glyphcraft_model::Font;
 
+use crate::Session;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod copies;
+#[cfg(not(target_arch = "wasm32"))]
+mod store;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use copies::{Copies, MAX_AGE, MAX_BYTES, folder, settings_dir_is_own};
+
 /// The extension of a copy, without the dot.
 pub const EXTENSION: &str = "glyphcraft";
+/// The shortest time between two copies of one document.
+pub const INTERVAL: Duration = Duration::from_secs(30);
+/// Most documents copied, and most copies offered.
+pub const MAX_DOCUMENTS: usize = 32;
+
+/// The revision of a copy that has to be written again; no document has it.
+const NONE: u64 = u64::MAX;
 
 /// The bytes of a copy of `font`. The source format it was opened from is in them, so a recovered document is saved in
 /// that format again.
 pub fn encode(font: &Font) -> Result<Vec<u8>, String> {
     glyphcraft_format::save(font).map_err(|e| e.to_string())
+}
+
+/// A snapshot of a document for the host to write.
+#[derive(Clone, Debug)]
+pub struct Snapshot {
+    /// The document's id in this session.
+    pub document: u64,
+    pub title: String,
+    /// The file it was opened from or last saved to.
+    pub original: Option<PathBuf>,
+    pub revision: u64,
+    pub font: Arc<Font>,
+}
+
+/// A copy an earlier run left.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Leftover {
+    /// Names the copy to the host.
+    pub key: String,
+    pub title: String,
+    pub original: Option<PathBuf>,
+    /// The copy.
+    pub path: PathBuf,
+    /// How long before the list was made it was written.
+    pub age: Duration,
+}
+
+/// What went wrong with the copies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    /// The first failure.
+    pub text: String,
+    /// The documents whose copy was not written.
+    pub documents: Vec<u64>,
+}
+
+/// Where the copies are kept. Every call returns at once but [`finish`](Self::finish); the writing may happen on
+/// another thread, in the order of the calls.
+pub trait RecoveryHost: Send {
+    /// The copies of runs that are gone, newest first.
+    fn leftovers(&mut self) -> Vec<Leftover>;
+    /// The leftover `key` is being asked about.
+    fn offered(&mut self, key: &str);
+    /// Writes a copy of a document, in place of its last one.
+    fn write(&mut self, snapshot: Snapshot);
+    /// Removes a document's copy: it was saved or closed.
+    fn discard(&mut self, document: u64);
+    /// The document was recovered from the leftover `key`: its copies replace that one, unless another run took it
+    /// meanwhile.
+    fn adopt(&mut self, document: u64, key: &str);
+    /// Removes a leftover.
+    fn remove(&mut self, key: &str);
+    /// What went wrong since the last call.
+    fn problem(&mut self) -> Option<Problem>;
+    /// The run ends and the user has answered for every document: waits until what was asked is done.
+    fn finish(&mut self);
+}
+
+/// A document's last copy.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Copied {
+    revision: u64,
+    /// The time of the copy, in seconds.
+    at: f64,
+}
+
+/// What the session keeps of the recovery.
+#[derive(Default)]
+pub struct State {
+    host: Option<Box<dyn RecoveryHost>>,
+    /// The documents with a copy, by id. A recovered document has one from the start.
+    copied: BTreeMap<u64, Copied>,
+    /// When each changed document without a copy was first seen changed, in seconds.
+    changed: BTreeMap<u64, f64>,
+    /// The time of the last failure, in seconds. While failures follow one another only the first is reported.
+    failed: Option<f64>,
+    /// The copies still to ask about.
+    pending: Vec<Leftover>,
+}
+
+/// What [`Session::recovery_tick`] found.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tick {
+    /// How long until a document is due for its next copy.
+    pub next: Option<Duration>,
+    /// A failure to tell the user about: the first of a run of them.
+    pub failure: Option<String>,
+}
+
+impl Session {
+    /// Gives the session a host and lists what an earlier run left. Without a host nothing is copied (tests, the
+    /// browser).
+    pub fn recovery_start(&mut self, host: Option<Box<dyn RecoveryHost>>) {
+        self.recovery.host = host;
+        if let Some(host) = self.recovery.host.as_mut() {
+            let mut found = host.leftovers();
+            found.truncate(MAX_DOCUMENTS);
+            self.recovery.pending = found;
+        }
+    }
+
+    /// The copies an earlier run left that were not answered for yet.
+    pub fn recovery_pending(&self) -> &[Leftover] {
+        &self.recovery.pending
+    }
+
+    /// The pending copy `key` is being asked about.
+    pub fn recovery_offered(&mut self, key: &str) {
+        if let Some(host) = self.recovery.host.as_mut() {
+            host.offered(key);
+        }
+    }
+
+    /// Hands the host what changed. `now` is in seconds on a steady clock; `focus_lost` asks for every changed document
+    /// to be copied now.
+    pub fn recovery_tick(&mut self, now: f64, focus_lost: bool) -> Tick {
+        let state = &mut self.recovery;
+        let Some(host) = state.host.as_mut() else { return Tick::default() };
+        let documents = &self.docs;
+        let unsaved = |id: u64| documents.iter().any(|d| d.id == id && d.modified());
+        let done: Vec<u64> = state.copied.keys().copied().filter(|id| !unsaved(*id)).collect();
+        for id in done {
+            state.copied.remove(&id);
+            host.discard(id);
+        }
+        state.changed.retain(|id, _| unsaved(*id));
+
+        let mut next: Option<Duration> = None;
+        for doc in documents.iter().filter(|d| d.modified()).take(MAX_DOCUMENTS) {
+            let since = match state.copied.get(&doc.id) {
+                Some(copied) if copied.revision == doc.revision => continue,
+                Some(copied) => copied.at,
+                None => *state.changed.entry(doc.id).or_insert(now),
+            };
+            let left = INTERVAL.as_secs_f64() - (now - since);
+            // A clock that went back counts as due.
+            if left > 0.0 && left <= INTERVAL.as_secs_f64() && !focus_lost {
+                let left = Duration::from_secs_f64(left);
+                next = Some(next.map_or(left, |n| n.min(left)));
+                continue;
+            }
+            host.write(Snapshot {
+                document: doc.id,
+                title: doc.title.clone(),
+                original: doc.path.clone(),
+                revision: doc.revision,
+                font: Arc::clone(&doc.font),
+            });
+            state.copied.insert(doc.id, Copied { revision: doc.revision, at: now });
+            state.changed.remove(&doc.id);
+        }
+        let mut failure = None;
+        if let Some(problem) = host.problem() {
+            // Written again after the interval.
+            for id in problem.documents {
+                if let Some(copied) = state.copied.get_mut(&id) {
+                    *copied = Copied { revision: NONE, at: now };
+                    next = Some(next.map_or(INTERVAL, |n| n.min(INTERVAL)));
+                }
+            }
+            let quiet = 3.0 * INTERVAL.as_secs_f64();
+            if state.failed.replace(now).is_none_or(|at| !(0.0..=quiet).contains(&(now - at))) {
+                failure = Some(problem.text);
+            }
+        }
+        Tick { next, failure }
+    }
+
+    /// The run ends and every document was saved or left unsaved on purpose: no copy of this run stays.
+    pub fn recovery_finish(&mut self) {
+        let state = &mut self.recovery;
+        // Taken: a tick after this one copies nothing.
+        let Some(mut host) = state.host.take() else { return };
+        for id in std::mem::take(&mut state.copied).into_keys() {
+            host.discard(id);
+        }
+        host.finish();
+    }
+
+    /// Answers for the pending copy `key` (the first when `None`). Recover opens it as a document with unsaved changes
+    /// and returns the reply of `file.openRecovered`; discard removes it; later keeps it for the next start. A copy
+    /// that cannot be opened stays on disk and is not asked about again in this run.
+    pub(crate) fn recovery_answer(&mut self, key: Option<&str>, answer: &str) -> crate::Result<Option<serde_json::Value>> {
+        let at = match key {
+            None => (!self.recovery.pending.is_empty()).then_some(0),
+            Some(key) => self.recovery.pending.iter().position(|l| l.key == key),
+        };
+        let leftover = at.map(|at| self.recovery.pending.remove(at)).ok_or_else(|| crate::EngineError::BadParams {
+            command: "app.recoverDocuments".into(),
+            message: "there is no such copy of unsaved work".into(),
+        })?;
+        match answer {
+            "recover" => {
+                let mut given = serde_json::json!({"path": leftover.path.to_string_lossy(), "title": leftover.title});
+                if let (Some(original), Some(map)) = (&leftover.original, given.as_object_mut()) {
+                    // A name that is not text would name another file.
+                    if let Some(original) = original.to_str() {
+                        map.insert("original".into(), original.into());
+                    }
+                }
+                let reply = self.execute("file.openRecovered", &given)?;
+                if let (Some(id), Some(host)) = (reply.get("document").and_then(serde_json::Value::as_u64), self.recovery.host.as_mut()) {
+                    host.adopt(id, &leftover.key);
+                    // Written at once, so the copy names this run and no other run offers it.
+                    self.recovery.copied.insert(id, Copied { revision: NONE, at: f64::NEG_INFINITY });
+                }
+                Ok(Some(reply))
+            }
+            "discard" => {
+                if let Some(host) = self.recovery.host.as_mut() {
+                    host.remove(&leftover.key);
+                }
+                Ok(None)
+            }
+            _ => Ok(None),
+        }
+    }
 }

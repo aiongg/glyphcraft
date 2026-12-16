@@ -3103,6 +3103,7 @@ name = "glyphcraft-engine"
 version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
+ "craft-atomic",
  "craft-settings",
  "glyphcraft-audit",
  "glyphcraft-autohint",

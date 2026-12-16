@@ -1,141 +1,35 @@
-//! Recovery of unsaved work.
+//! Recovery of unsaved work, in the window.
 //!
-//! The desktop app supplies a [`RecoveryHost`], which keeps copies of open documents in a folder of its own and writes
-//! them off the window's thread. Each frame [`tick`] hands it a snapshot of every document with unsaved changes that has
-//! changed since its last copy, at most every [`INTERVAL`] and when the window loses the focus, and takes away the
-//! copies of documents that were saved or closed. The snapshot is the document's own `Arc`, so it costs the window
-//! nothing. No copy ever goes into the user's own file.
-//!
-//! After a run that ended without closing its documents, [`start`] lists the copies it left, and the Recover dialog asks
-//! about them one at a time: Recover opens the copy as a document with unsaved changes ([`glyphcraft_engine`]'s
-//! `file.openRecovered`), Discard removes it, Escape keeps it for the next start. A failed write says so in the status
-//! line once. `app.recoverDocuments` reports and answers the same, so the control channel can drive it.
+//! The engine decides what is copied and when, and answers for the copies an earlier run left
+//! (`glyphcraft_engine::recovery`, command `app.recoverDocuments`). The window supplies the host that keeps the copies
+//! ([`RecoveryHost`]), ticks the engine each frame with the input time and the focus, shows a failure in the status
+//! line once, and asks about each leftover in the Recover dialog: Recover opens the copy as a document with unsaved
+//! changes, Discard removes it, Escape keeps it for the next start.
 //!
 //! Projects have no copies. Rows: `app.recoverDocuments`, `app.crashReportOnNextLaunch`.
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::Duration;
 
 use craft::ui::dialog::{DialogHost, DialogResult, RecoveredDocument, RecoveryAnswer, RecoveryChoice, RecoveryDialog};
-use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::model::Font;
+pub use glyphcraft_engine::recovery::{INTERVAL, Leftover, MAX_DOCUMENTS, Problem, RecoveryHost, Snapshot};
 use serde_json::{Map, Value, json};
 
-use super::{GlyphCraftApp, Msg};
-use crate::shell::commands::{Module, UiCommand};
-use crate::shell::params;
+use super::GlyphCraftApp;
 
-/// The shortest time between two copies of one document.
-pub const INTERVAL: Duration = Duration::from_secs(30);
-/// Most documents copied, and most copies offered.
-pub const MAX_DOCUMENTS: usize = 32;
 /// The command that reports and answers.
 pub const RECOVER: &str = "app.recoverDocuments";
-
-/// The revision of a copy that has to be written again; no document has it.
-const NONE: u64 = u64::MAX;
-
-/// A snapshot of a document for the host to write.
-#[derive(Clone, Debug)]
-pub struct Snapshot {
-    /// The document's id in this session.
-    pub document: u64,
-    pub title: String,
-    /// The file it was opened from or last saved to.
-    pub original: Option<PathBuf>,
-    pub revision: u64,
-    pub font: Arc<Font>,
-}
-
-/// A copy an earlier run left.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Leftover {
-    /// Names the copy to the host.
-    pub key: String,
-    pub title: String,
-    pub original: Option<PathBuf>,
-    /// The copy.
-    pub path: PathBuf,
-    /// How long before the list was made it was written.
-    pub age: Duration,
-}
-
-/// What went wrong with the copies.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Problem {
-    /// The first failure.
-    pub text: String,
-    /// The documents whose copy was not written.
-    pub documents: Vec<u64>,
-}
-
-/// Where the desktop app keeps the copies. Every call returns at once but [`finish`](Self::finish); the writing happens
-/// on another thread, in the order of the calls.
-pub trait RecoveryHost: Send {
-    /// The copies of runs that are gone, newest first.
-    fn leftovers(&mut self) -> Vec<Leftover>;
-    /// The leftover `key` is being asked about.
-    fn offered(&mut self, key: &str);
-    /// Writes a copy of a document, in place of its last one.
-    fn write(&mut self, snapshot: Snapshot);
-    /// Removes a document's copy: it was saved or closed.
-    fn discard(&mut self, document: u64);
-    /// The document was recovered from the leftover `key`: its copies replace that one, unless another run took it
-    /// meanwhile.
-    fn adopt(&mut self, document: u64, key: &str);
-    /// Removes a leftover.
-    fn remove(&mut self, key: &str);
-    /// What went wrong since the last call.
-    fn problem(&mut self) -> Option<Problem>;
-    /// The window closes and the user has answered for every document: waits until what was asked is done.
-    fn finish(&mut self);
-}
-
-/// A document's last copy.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Copied {
-    revision: u64,
-    /// The input time of the copy, in seconds.
-    at: f64,
-}
 
 /// What the window keeps of the recovery.
 #[derive(Default)]
 pub struct Recovery {
-    pub host: Option<Box<dyn RecoveryHost>>,
-    /// The documents with a copy, by id. A recovered document has one from the start.
-    copied: BTreeMap<u64, Copied>,
-    /// When each changed document without a copy was first seen changed, in seconds.
-    changed: BTreeMap<u64, f64>,
     focused: bool,
-    /// The time of the last failure, in seconds. While failures follow one another only the first is reported.
-    failed: Option<f64>,
-    /// The copies still to ask about.
-    pub pending: Vec<Leftover>,
     /// The copy the open dialog asks about: its answer is for that one, whatever was answered meanwhile.
     asked: Option<String>,
 }
 
-pub const COMMANDS: &[UiCommand] = &[UiCommand {
-    id: RECOVER,
-    label: "Recover Unsaved Work",
-    menu: &[],
-    shortcut: None,
-    params: "{key?: string (default: the copy asked about), answer?: \"recover\" | \"discard\" | \"later\"} the copies of unsaved work an earlier run left behind. With answer, answers for one as the dialog's buttons do: recover opens it as a document with unsaved changes, discard removes it, later keeps it for the next start. ui.inspect reports them as recovery: {pending: [{key, title, original, ageSeconds}]}",
-}];
-
-pub const MODULE: Module = Module { commands: COMMANDS, run };
-
 /// Lists what an earlier run left, when the window opens.
 pub fn start(app: &mut GlyphCraftApp, host: Option<Box<dyn RecoveryHost>>) {
-    app.recovery.host = host;
-    if let Some(host) = app.recovery.host.as_mut() {
-        let mut found = host.leftovers();
-        found.truncate(MAX_DOCUMENTS);
-        app.recovery.pending = found;
-    }
+    app.session.recovery_start(host);
 }
 
 /// Hands the host what changed. Returns how long until it has more to write.
@@ -145,124 +39,29 @@ pub fn tick(app: &mut GlyphCraftApp, ctx: &egui::Context) -> Option<Duration> {
 }
 
 fn tick_at(app: &mut GlyphCraftApp, now: f64, focused: bool) -> Option<Duration> {
-    let recovery = &mut app.recovery;
-    let host = recovery.host.as_mut()?;
-    let lost_focus = std::mem::replace(&mut recovery.focused, focused) && !focused;
-    let documents = app.session.documents();
-    let unsaved = |id: u64| documents.iter().any(|d| d.id == id && d.modified());
-    let done: Vec<u64> = recovery.copied.keys().copied().filter(|id| !unsaved(*id)).collect();
-    for id in done {
-        recovery.copied.remove(&id);
-        host.discard(id);
+    let lost_focus = std::mem::replace(&mut app.recovery.focused, focused) && !focused;
+    let tick = app.session.recovery_tick(now, lost_focus);
+    if let Some(text) = tick.failure {
+        log::warn!("recovery copies: {text}");
+        app.status = format!("Unsaved work could not be copied for recovery: {text}");
     }
-    recovery.changed.retain(|id, _| unsaved(*id));
-
-    let mut next: Option<Duration> = None;
-    for doc in documents.iter().filter(|d| d.modified()).take(MAX_DOCUMENTS) {
-        let since = match recovery.copied.get(&doc.id) {
-            Some(copied) if copied.revision == doc.revision => continue,
-            Some(copied) => copied.at,
-            None => *recovery.changed.entry(doc.id).or_insert(now),
-        };
-        let left = INTERVAL.as_secs_f64() - (now - since);
-        // A clock that went back counts as due.
-        if left > 0.0 && left <= INTERVAL.as_secs_f64() && !lost_focus {
-            let left = Duration::from_secs_f64(left);
-            next = Some(next.map_or(left, |n| n.min(left)));
-            continue;
-        }
-        host.write(Snapshot {
-            document: doc.id,
-            title: doc.title.clone(),
-            original: doc.path.clone(),
-            revision: doc.revision,
-            font: Arc::clone(&doc.font),
-        });
-        recovery.copied.insert(doc.id, Copied { revision: doc.revision, at: now });
-        recovery.changed.remove(&doc.id);
-    }
-    if let Some(problem) = host.problem() {
-        // Written again after the interval.
-        for id in problem.documents {
-            if let Some(copied) = recovery.copied.get_mut(&id) {
-                *copied = Copied { revision: NONE, at: now };
-                next = Some(next.map_or(INTERVAL, |n| n.min(INTERVAL)));
-            }
-        }
-        let quiet = 3.0 * INTERVAL.as_secs_f64();
-        if recovery.failed.replace(now).is_none_or(|at| !(0.0..=quiet).contains(&(now - at))) {
-            log::warn!("recovery copies: {}", problem.text);
-            app.status = format!("Unsaved work could not be copied for recovery: {}", problem.text);
-        }
-    }
-    next
+    tick.next
 }
 
 /// The window closes and every document was saved or left unsaved on purpose: no copy of this run stays.
 pub fn finish(app: &mut GlyphCraftApp) {
-    let recovery = &mut app.recovery;
-    // Taken: a frame after this one copies nothing.
-    let Some(mut host) = recovery.host.take() else { return };
-    for id in std::mem::take(&mut recovery.copied).into_keys() {
-        host.discard(id);
-    }
-    host.finish();
+    app.session.recovery_finish();
 }
 
 /// `ui.inspect`'s `recovery`.
 pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let pending: Vec<Value> = app
-        .recovery
-        .pending
+        .session
+        .recovery_pending()
         .iter()
         .map(|l| json!({"key": l.key, "title": l.title, "original": l.original.as_ref().map(|p| p.to_string_lossy()), "ageSeconds": l.age.as_secs()}))
         .collect();
     out.insert("recovery".into(), json!({ "pending": pending }));
-}
-
-fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
-    let p = &command.params;
-    let key = params::string(p, "key")?;
-    let Some(answer) = params::string(p, "answer")? else { return Ok(()) };
-    if !matches!(answer, "recover" | "discard" | "later") {
-        return Err(format!("`answer` is recover, discard or later, not `{}`", params::quoted(answer)));
-    }
-    let at = match key {
-        None => (!app.recovery.pending.is_empty()).then_some(0),
-        Some(key) => app.recovery.pending.iter().position(|l| l.key == key),
-    };
-    let leftover = at.and_then(|at| app.recovery.pending.get(at)).cloned().ok_or("there is no such copy of unsaved work")?;
-    // A copy that cannot be opened stays on disk and is not asked about again in this run.
-    app.recovery.pending.retain(|l| l.key != leftover.key);
-    match answer {
-        "recover" => recover(app, &leftover),
-        "discard" => {
-            if let Some(host) = app.recovery.host.as_mut() {
-                host.remove(&leftover.key);
-            }
-            Ok(())
-        }
-        _ => Ok(()),
-    }
-}
-
-fn recover(app: &mut GlyphCraftApp, leftover: &Leftover) -> Result<(), String> {
-    let mut given = json!({"path": leftover.path.to_string_lossy(), "title": leftover.title});
-    if let (Some(original), Some(map)) = (&leftover.original, given.as_object_mut()) {
-        // A name that is not text would name another file.
-        if let Some(original) = original.to_str() {
-            map.insert("original".into(), json!(original));
-        }
-    }
-    let reply = app.run_command("file.openRecovered", given)?;
-    if let (Some(id), Some(host)) = (reply.get("document").and_then(Value::as_u64), app.recovery.host.as_mut()) {
-        host.adopt(id, &leftover.key);
-        // Written at once, so the copy names this run and no other window offers it.
-        app.recovery.copied.insert(id, Copied { revision: NONE, at: f64::NEG_INFINITY });
-    }
-    app.status = format!("Recovered `{}`: it is not saved yet", leftover.title);
-    app.view.start.open = false;
-    Ok(())
 }
 
 /// Asks about the first copy left; the next one once it is answered.
@@ -274,28 +73,38 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             _ => "later",
         };
         // A copy the control channel answered for meanwhile is no longer pending.
-        if let Some(key) = app.recovery.asked.take().filter(|key| app.recovery.pending.iter().any(|l| l.key == *key)) {
-            app.sent.push(Msg::Shell(CommandRef::with_params(RECOVER, json!({ "key": key, "answer": answer }))));
+        let key = app.recovery.asked.take().filter(|key| app.session.recovery_pending().iter().any(|l| l.key == *key));
+        if let Some(key) = key {
+            match app.run_command(RECOVER, json!({ "key": key, "answer": answer })) {
+                Ok(reply) => {
+                    if let Some(title) = reply.pointer("/recovered/title").and_then(Value::as_str) {
+                        app.status = format!("Recovered `{title}`: it is not saved yet");
+                        app.view.start.open = false;
+                    }
+                }
+                Err(e) => app.status = e,
+            }
         }
         return;
     }
-    let answering = app.sent.iter().any(|m| m.command_id() == Some(RECOVER));
-    if answering || host.is_open::<RecoveryDialog>() {
+    if host.is_open::<RecoveryDialog>() {
         return;
     }
-    if let Some(first) = app.recovery.pending.first() {
-        app.recovery.asked = Some(first.key.clone());
-        if let Some(copies) = app.recovery.host.as_mut() {
-            copies.offered(&first.key);
-        }
-        host.open(RecoveryDialog::new(RecoveredDocument::new(first.key.clone(), first.title.clone(), first.age)));
+    let first = app.session.recovery_pending().first().map(|l| (l.key.clone(), l.title.clone(), l.age));
+    if let Some((key, title, age)) = first {
+        app.recovery.asked = Some(key.clone());
+        app.session.recovery_offered(&key);
+        host.open(RecoveryDialog::new(RecoveredDocument::new(key, title, age)));
     }
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
-    use std::sync::Mutex;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    use glyphcraft_engine::model::Font;
 
     use super::*;
     use crate::testing::TestApp;
@@ -344,70 +153,6 @@ mod tests {
 
     fn calls(log: &Arc<Mutex<Log>>) -> Vec<String> {
         std::mem::take(&mut log.lock().unwrap().calls)
-    }
-
-    /// A changed document is copied after the interval, at once when the window loses the focus, and not again until it
-    /// changes; undoing to the saved state, saving or closing takes the copy away, and so does the window's close.
-    #[test]
-    fn changed_documents_are_copied_and_saved_ones_are_not() {
-        let mut t = TestApp::new();
-        let log = Arc::new(Mutex::new(Log::default()));
-        start(&mut t.app, Some(Box::new(Fake(Arc::clone(&log)))));
-        let id = t.app.session.active().unwrap().id;
-        assert_eq!(tick_at(&mut t.app, 0.0, true), None);
-        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "recoverA"}}));
-        calls(&log);
-        t.app.recovery.changed.clear();
-        assert_eq!(tick_at(&mut t.app, 100.0, true), Some(INTERVAL));
-        assert!(calls(&log).is_empty());
-        tick_at(&mut t.app, 131.0, true);
-        assert_eq!(calls(&log), [format!("write {id}")]);
-        tick_at(&mut t.app, 200.0, true);
-        assert!(calls(&log).is_empty(), "no change, no copy");
-        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "recoverB"}}));
-        calls(&log);
-        t.app.recovery.copied.insert(id, Copied { revision: 0, at: 200.0 });
-        tick_at(&mut t.app, 205.0, true);
-        assert!(calls(&log).is_empty(), "within the interval");
-        tick_at(&mut t.app, 206.0, false);
-        assert_eq!(calls(&log), [format!("write {id}")], "the window lost the focus");
-
-        t.ok("engine.execute", json!({"command": "edit.undo", "params": {}}));
-        t.ok("engine.execute", json!({"command": "edit.undo", "params": {}}));
-        assert!(!t.app.session.active().unwrap().modified());
-        t.frame();
-        assert!(calls(&log).contains(&format!("discard {id}")), "an unchanged document has no copy");
-
-        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "recoverC"}}));
-        tick_at(&mut t.app, 1000.0, true);
-        tick_at(&mut t.app, 1001.0, false);
-        calls(&log);
-        finish(&mut t.app);
-        assert_eq!(calls(&log), [format!("discard {id}"), "finish".into()]);
-        tick_at(&mut t.app, 2000.0, false);
-        assert!(calls(&log).is_empty(), "nothing is copied once the window closes");
-    }
-
-    #[test]
-    fn a_failed_copy_is_reported_once_and_written_again() {
-        let mut t = TestApp::new();
-        let log = Arc::new(Mutex::new(Log::default()));
-        start(&mut t.app, Some(Box::new(Fake(Arc::clone(&log)))));
-        let id = t.app.session.active().unwrap().id;
-        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "recoverA"}}));
-        t.app.recovery.changed.clear();
-        tick_at(&mut t.app, 1000.0, true);
-        tick_at(&mut t.app, 1031.0, true);
-        calls(&log);
-        for (now, shown) in [(1032.0, true), (1063.0, false), (2000.0, true)] {
-            log.lock().unwrap().problem = Some(Problem { text: "the disk is full".into(), documents: vec![id] });
-            t.app.status.clear();
-            let next = tick_at(&mut t.app, now, true);
-            assert_eq!((!t.app.status.is_empty(), next), (shown, Some(INTERVAL)), "{now}");
-        }
-        calls(&log);
-        tick_at(&mut t.app, 2031.0, true);
-        assert_eq!(calls(&log), [format!("write {id}")], "the unsaved work has no copy yet");
     }
 
     /// The copy of an earlier run opens as a document with unsaved changes; saving over its file asks first. A hostile
@@ -466,7 +211,7 @@ mod tests {
         assert_eq!(t.app.session.documents().len(), documents, "nothing opens");
         t.ok("engine.execute", json!({"command": RECOVER, "params": {"answer": "discard"}}));
         assert!(calls(&log).contains(&"remove c".to_string()));
-        assert!(t.app.recovery.pending.is_empty());
+        assert!(t.app.session.recovery_pending().is_empty());
         assert!(!t.error("engine.execute", json!({"command": RECOVER, "params": {"answer": "recover"}})).is_empty());
 
         t.ok("engine.execute", json!({"command": "file.save", "params": {"force": true}}));

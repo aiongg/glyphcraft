@@ -60,7 +60,6 @@ pub const MODULES: &[Module] = &[
     crate::app::file_questions::MODULE,
     crate::app::open_report::MODULE,
     crate::app::export_results::MODULE,
-    crate::app::recovery::MODULE,
     super::start::MODULE,
     super::images::MODULE,
     super::settings::MODULE,

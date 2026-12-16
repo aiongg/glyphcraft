@@ -332,6 +332,8 @@ pub struct Session {
     pub(crate) batch: Option<Batch>,
     interaction: Option<Interaction>,
     settings: settings::UserSettings,
+    /// The copies of unsaved work ([`recovery`]).
+    recovery: recovery::State,
     /// The user's custom glyph data files.
     user_glyph_data: glyph_data::CustomData,
     /// The entries of the user's `Groups*.plist` files.

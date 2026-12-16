@@ -167,6 +167,7 @@ mod projects;
 mod proof;
 mod quadratic_edit;
 mod realign;
+mod recovery;
 mod registry;
 mod sample_strings;
 mod selection_describe;

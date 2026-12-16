@@ -57,6 +57,7 @@ toml.workspace = true
 # The settings folder's config.toml (settings_file); no egui in it.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 craft-settings.workspace = true
+craft-atomic.workspace = true
 
 [dev-dependencies]
 base64.workspace = true
