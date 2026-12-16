@@ -285,6 +285,9 @@ fn import_as_background(
     folder: &Path,
     mut warnings: Vec<String>,
 ) -> Result<Value> {
+    // Absolute, so the file written and the path stored agree in a saved document, where a
+    // relative stored path is read from the document's folder.
+    let folder = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
     let font = s.font()?;
     if let Some(ppem) = wanted
         && !files.iter().any(|(_, f)| f.pixel_size == ppem)
