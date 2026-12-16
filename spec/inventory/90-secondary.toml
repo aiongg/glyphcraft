@@ -2890,6 +2890,45 @@ status = "docs"
 origin = "fontforge"
 notes = "Moved from M12 to M13 by the M12 planning pass: a secondary-reference feature goes to M13, as the M3, M5 and M6 passes moved such rows (owner decision M3 § 7, question 3); docs/plans/M12.md § 7, question 2."
 
+[[command]]
+id = "audit.glyphsWithIssue"
+label = "Glyphs with This Issue"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{check: checkId, masters?: [id]}"
+area = "qa"
+milestone = "M13"
+summary = "Returns the names of the glyphs that currently have a result of the given check: the set audit.selectGlyphsWithIssue selects in Font View. Read-only; keeps no run."
+ref = "FontForge dialogs › Font Validation window (context menu)"
+status = "inferred"
+origin = "fontforge"
+notes = "Headless half of audit.selectGlyphsWithIssue (H.qa.4). Runs the document's layer, glyph and source checks as audit.run does, with the document's profile thresholds, no result cap and the ignore list applied, and lists each glyph once in font order."
+guesses = [
+  "A check of compiled fonts (binary or family scope) is refused: its results name no glyph of the document.",
+  "Every result of the check counts, whatever its severity.",
+]
+
+[[command]]
+id = "audit.quickOutlineErrors"
+label = "Quick Outline Errors"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, layer?, maxAngle?: degrees}"
+area = "qa"
+milestone = "M13"
+summary = "Lists the two faults view.showOutlineErrors marks on a layer: on-curve points that lie on one another, and straight segments within a small angle (default 0.5 degrees) of horizontal, vertical or the master's italic angle without being exactly so. Read-only; no audit run."
+ref = "RoboFont reference › Display options (Outline Errors)"
+status = "inferred"
+origin = "robofont"
+notes = "Headless half of view.showOutlineErrors (H.qa.4). Addresses are [shape, node]; a segment is named by the node that ends it. The italic reference direction leans right of vertical by the master's italic angle."
+guesses = [
+  "Overlapping points are on-curve nodes with identical coordinates anywhere in the layer, not only neighbours; off-curve points are not compared.",
+  "A segment near both an axis and the italic direction is reported once, for the nearest.",
+  "A positive italic angle leans the stem right, as the reference's italic angle metric does.",
+]
+
 [[behavior]]
 id = "audit.nearTolerance"
 area = "qa"
