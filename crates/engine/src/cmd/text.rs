@@ -5,14 +5,17 @@
 //! them on its own tabs' texts; headless callers name their own tabs.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use glyphcraft_model::MAX_GLYPHS;
-use glyphcraft_textlayout::{DEFAULT_LINE_WIDTH, Item, KerningMode, Options};
+use glyphcraft_textlayout::shaping::Tag;
+use glyphcraft_textlayout::{DEFAULT_LINE_WIDTH, Item, KerningMode, Options, Shaping, tag};
 use serde_json::{Value, json};
 
 use super::*;
 use crate::params::Params;
 use crate::prelude::*;
+use crate::preview_shapers::{PreviewPlace, shaper};
 use crate::text_session::{DEFAULT_TAB, Extent, SessionTextExt, Step, TextSession, WritingDirection, check_tab, parse_items};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -40,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Tab Text",
             [],
             None,
-            "{tab?: id (default \"1\"), layout?: bool (default false), master?: id (default: the first master), bidi?: bool (default false)} the tab's text → {tab, items: [glyph name | {placeholder: true} | {lineBreak: true} | {missing: char}], layers?: [layer id | null] (items with their own layer), text (the display string, with /name escapes), cursor, selection: [start, end], current (the glyph after the cursor, which placeholders show), direction, kerning, layout?: {master, lineHeight, lines: [{start, end, baseline, length}], placed: [{glyph, x, y, advance, kern, line}], levels: [UAX #9 level per item] | null (with `bidi`; null when every item runs in the tab's direction)}}. The layout places every item in the master with the tab's direction and kerning mode, lines wrapped as Edit View wraps them, without the preview features; with `bidi` each line is ordered by the Unicode Bidirectional Algorithm as Text Preview orders it, so a Latin word in right-to-left text keeps its letters in order; a tab with no text yet answers an empty text",
+            "{tab?: id (default \"1\"), layout?: bool (default false), master?: id (default: the first master), bidi?: bool (default false), shaped?: bool (default false), features?: [tags], localized?: {script?: tag, language?: tag}} the tab's text → {tab, items: [glyph name | {placeholder: true} | {lineBreak: true} | {missing: char}], layers?: [layer id | null] (items with their own layer), text (the display string, with /name escapes), cursor, selection: [start, end], current (the glyph after the cursor, which placeholders show), direction, kerning, layout?: {master, lineHeight, lines: [{start, end, baseline, length}], placed: [{glyph, x, y, advance, kern, line}], levels: [UAX #9 level per item] | null (with `bidi`; null when every item runs in the tab's direction), shaped?: {features: [tags], glyphs: [{item, glyph, x, y}], error: string | null} (with `shaped`)}}. The layout places every item in the master with the tab's direction and kerning mode, lines wrapped as Edit View wraps them, without the preview features unless `shaped` is set; with `bidi` each line is ordered by the Unicode Bidirectional Algorithm as Text Preview orders it, so a Latin word in right-to-left text keeps its letters in order. With `shaped` (it needs `layout`) the text is laid out as Edit View draws it with the tab's active preview features: `features` names them (a tag the font does not have does nothing) and `localized` turns Localized Forms on for a script and language (default DFLT and dflt), and the master's preview font (the font's `GSUB` as the last feature compile built it) substitutes: a ligature merges its items into the first, which gets the ligature (the others get no glyph and no advance), and a one-to-many substitution gives one item every output glyph. `placed` then holds each item's first glyph, its advance holds all of the item's glyphs, and `shaped.glyphs` lists every drawn glyph in text order with the `item` it came from and its own origin. `shaped.error` says why the text was laid out by character instead (the feature code does not compile); without features `shaped` changes nothing. A tab with no text yet answers an empty text",
             has_doc,
             get_text
         ),
@@ -300,15 +303,29 @@ fn get_text(s: &mut Session, v: &Value) -> Result<Value> {
     let tab = tab(&p)?;
     let session = s.text_session(&tab).cloned().unwrap_or_default();
     let with_layout = p.bool_or("layout", false)?;
+    let shaped = p.bool_or("shaped", false)?;
+    if shaped && !with_layout {
+        return Err(p.bad("`shaped` needs `layout`"));
+    }
+    if !shaped && (p.get("features").is_some() || p.get("localized").is_some()) {
+        return Err(p.bad("`features` and `localized` need `shaped`"));
+    }
+    let features = if shaped { shaping_features(&p)? } else { ShapeFeatures::default() };
     let index = if with_layout && session.kerning.shows_kerning() { Some(s.kern_index()?) } else { None };
-    let font = s.font()?;
-    let mut reply = session.reply(font, &tab);
+    let font = Arc::clone(&s.doc()?.font);
+    let mut reply = session.reply(&font, &tab);
     if !with_layout {
         return Ok(reply);
     }
     let master = match p.opt_str("master")? {
         Some(id) => font.masters.iter().find(|m| m.id == id).ok_or_else(|| p.bad(format!("there is no master `{id}`")))?,
         None => font.masters.first().ok_or_else(|| p.bad("the font has no master"))?,
+    };
+    // Edit View shapes only while a feature is on; the shaper is the master's GSUB-only preview font.
+    let made = if features.any() { Some(shaper(s, &PreviewPlace::Master(master.id.clone()))?) } else { None };
+    let shaping = match &made {
+        Some(Ok(shaper)) => Some(Shaping { shaper: shaper.as_ref(), active: &features.active, localized: features.localized }),
+        _ => None,
     };
     let options = Options {
         direction: session.direction.layout(),
@@ -317,9 +334,10 @@ fn get_text(s: &mut Session, v: &Value) -> Result<Value> {
         index: index.as_deref(),
         cursive: true,
         bidi: p.bool_or("bidi", false)?,
+        shaping,
         ..Default::default()
     };
-    let layout = glyphcraft_textlayout::layout(font, &master.id, &session.text, &options).map_err(|e| p.bad(e.to_string()))?;
+    let layout = glyphcraft_textlayout::layout(&font, &master.id, &session.text, &options).map_err(|e| p.bad(e.to_string()))?;
     let placed: Vec<Value> = layout
         .placed
         .iter()
@@ -327,11 +345,72 @@ fn get_text(s: &mut Session, v: &Value) -> Result<Value> {
         .collect();
     let lines: Vec<Value> =
         layout.lines.iter().map(|l| json!({"start": l.items.start, "end": l.items.end, "baseline": l.baseline, "length": l.length})).collect();
+    let mut value = json!({"master": master.id, "lineHeight": layout.line_height, "lines": lines, "placed": placed, "levels": layout.levels});
+    if shaped && let Some(m) = value.as_object_mut() {
+        let error = match &made {
+            Some(Err(why)) => Some(why.clone()),
+            _ => layout.shaping_error.clone(),
+        };
+        let mut glyphs = Vec::new();
+        for (item, g) in layout.placed.iter().enumerate() {
+            if let Some(name) = g.glyph.as_deref() {
+                glyphs.push(json!({"item": item, "glyph": name, "x": g.x, "y": g.y}));
+            }
+            glyphs.extend(g.extra.iter().map(|(name, x, y)| json!({"item": item, "glyph": &**name, "x": x, "y": y})));
+        }
+        let tags: Vec<String> = features.active.iter().map(|t| t.to_string().trim_end().to_string()).collect();
+        m.insert("shaped".into(), json!({"features": tags, "glyphs": glyphs, "error": error}));
+    }
     if let Some(m) = reply.as_object_mut() {
-        m.insert(
-            "layout".into(),
-            json!({"master": master.id, "lineHeight": layout.line_height, "lines": lines, "placed": placed, "levels": layout.levels}),
-        );
+        m.insert("layout".into(), value);
     }
     Ok(reply)
+}
+
+/// The tab's preview features as `editView.getText` takes them.
+#[derive(Default)]
+struct ShapeFeatures {
+    active: Vec<Tag>,
+    localized: Option<(Tag, Tag)>,
+}
+
+impl ShapeFeatures {
+    fn any(&self) -> bool {
+        !self.active.is_empty() || self.localized.is_some()
+    }
+}
+
+/// Most features one text keeps active, as in the window.
+const MAX_FEATURES: usize = 256;
+
+fn shaping_features(p: &Params) -> Result<ShapeFeatures> {
+    let parse = |key: &str, text: &str| {
+        tag(text).ok_or_else(|| {
+            p.bad(format!("`{key}` must be one to four printable ASCII characters, got \"{}\"", text.chars().take(16).collect::<String>()))
+        })
+    };
+    let mut active = Vec::new();
+    if let Some(names) = p.opt_strings("features")? {
+        if names.len() > MAX_FEATURES {
+            return Err(p.bad(format!("`features` holds at most {MAX_FEATURES} tags")));
+        }
+        for name in names {
+            let t = parse("features", name)?;
+            if !active.contains(&t) {
+                active.push(t);
+            }
+        }
+    }
+    let localized = match p.opt_object("localized")? {
+        None => None,
+        Some(o) => {
+            let part = |key: &str, default: &[u8; 4]| match o.get(key) {
+                None | Some(Value::Null) => Ok(Tag::new(default)),
+                Some(Value::String(text)) => parse(key, text),
+                Some(_) => Err(p.bad(format!("`localized.{key}` must be a string"))),
+            };
+            Some((part("script", b"DFLT")?, part("language", b"dflt")?))
+        }
+    };
+    Ok(ShapeFeatures { active, localized })
 }
