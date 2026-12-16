@@ -79,7 +79,7 @@ fn gdef_lists_attachment_points_ligature_carets_and_mark_glyph_sets() {
     assert!(
         text.ends_with(
             "\n\t# Mark Glyph Sets Definitions\n--- markGlyphSets (003a)\nMarkSetTableFormat=1\nMarkSetCount=1\n--- Coverage[index]=offset\n\
-             [0]=0008 \n--- Coverage (0008)\nCoverageFormat=1\nGlyphCount    =1\n--- GlyphArray[index]=glyphId glyphName/CID\n[0]=1 (A) \n\n"
+             [0]=0008 \n--- Coverage (0008)\nCoverageFormat=1\nGlyphCount    =1\n--- GlyphArray[index]=glyphId glyphName/CID\n[0]=1 (A) \n"
         ),
         "{text}"
     );

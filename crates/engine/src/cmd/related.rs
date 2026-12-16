@@ -542,6 +542,14 @@ mod tests {
     #[test]
     fn list_dependencies_follows_nested_components_nearest_first() {
         let mut s = session();
+        // The Xc/Yc component cycle stops the font from compiling, which would null the
+        // substitution half.
+        s.edit("drop the cycle", |f| {
+            f.glyphs.remove("Xc");
+            f.glyphs.remove("Yc");
+            Ok(())
+        })
+        .unwrap();
         let out = run(&mut s, LIST, json!({"glyph": "A"}));
         assert_eq!(
             out["components"],

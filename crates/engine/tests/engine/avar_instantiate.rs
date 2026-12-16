@@ -327,12 +327,8 @@ fn plan_avar_places_the_targets_evenly_and_plot_draws_the_font() {
     assert_eq!(wght["limits"], json!([400.0, 400.0, 700.0]));
     assert_eq!(r["avar"], json!(false), "{r}");
     assert!(tables(&dir.join("even.ttf")).get(*b"avar").is_none(), "no table for an identity map");
-    let mapping: Vec<(f64, f64)> = wght["mapping"].as_array().unwrap().iter().map(|p| (p[0].as_f64().unwrap(), p[1].as_f64().unwrap())).collect();
-    assert_eq!(mapping.first().map(|m| m.0), Some(400.0), "{r}");
-    assert_eq!(mapping.last().map(|m| m.0), Some(700.0), "{r}");
-    for (user, design) in &mapping {
-        assert!((user - design).abs() < 3.0, "an even target on a linear stem moves nothing: {mapping:?}");
-    }
+    assert_eq!(wght["mapping"], json!([]), "an identity plan lists no mapping: {r}");
+    assert_eq!(wght["normalized"], json!([]), "{r}");
 
     // Uneven targets bend the map: the last target is 700, the first 400, and the middle ones
     // land where the measurements put them (a quarter of the way to 700 is 475).

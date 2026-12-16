@@ -1,5 +1,5 @@
 //! Small read-only queries on hand-built fonts (H6.test.4): `glyph.listComposites`,
-//! `glyph.listDependencies` (components), `font.expandTextTokens`, `axisMappings.convertCoordinate`,
+//! `glyph.listDependencies`, `font.expandTextTokens`, `axisMappings.convertCoordinate`,
 //! `spacing.evaluateMetricsKey`, `glyphData.compareFiles`, `font.stems.list`, `font.numbers.list`
 //! and `font.axes.listPredefined`: the answers, the refusals, and that a query changes nothing.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Axis, Font, Master};
+use glyphcraft_engine::model::{Axis, Font, Layer, Master};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -73,7 +73,7 @@ fn list_composites_names_direct_and_indirect_users_and_refuses_unknown_glyphs() 
 }
 
 #[test]
-fn list_dependencies_gives_depth_and_via_and_leaves_substitutions_unsupported() {
+fn list_dependencies_gives_depth_and_via_and_an_empty_substitution_half_without_rules() {
     let mut s = composites();
     let out = query(&mut s, "glyph.listDependencies", json!({"glyph": "A", "kind": "components"}));
     assert_eq!(out["kind"], "components");
@@ -86,16 +86,18 @@ fn list_dependencies_gives_depth_and_via_and_leaves_substitutions_unsupported() 
             {"glyph": "E", "depth": 3, "via": "C"}
         ])
     );
-    assert!(out.get("substitutions").is_none_or(Value::is_null));
+    assert!(out.get("substitutions").is_none(), "components alone leaves the substitution half out");
 
-    // `both` answers the components and says the substitutions are not available.
+    // `both` answers both halves; the font has no feature code, so no substitution leads anywhere.
     let both = query(&mut s, "glyph.listDependencies", json!({"glyph": "B"}));
     assert_eq!(both["components"].as_array().unwrap().len(), 2);
-    assert!(both["substitutions"].is_null());
-    assert!(both["note"].as_str().is_some_and(|n| n.contains("not supported")), "{both}");
+    assert_eq!(both["substitutions"], json!([]), "{both}");
+    assert!(both.get("note").is_none(), "{both}");
 
     assert_eq!(query(&mut s, "glyph.listDependencies", json!({"glyph": "E", "kind": "components"}))["components"], json!([]));
-    assert!(refused(&mut s, "glyph.listDependencies", json!({"glyph": "A", "kind": "substitutions"})).contains("not supported"));
+    let only = query(&mut s, "glyph.listDependencies", json!({"glyph": "A", "kind": "substitutions"}));
+    assert_eq!(only["substitutions"], json!([]), "{only}");
+    assert!(only.get("components").is_none(), "{only}");
     assert!(refused(&mut s, "glyph.listDependencies", json!({"glyph": "A", "kind": "sideways"})).contains("sideways"));
     assert!(refused(&mut s, "glyph.listDependencies", json!({"glyph": "nosuch", "kind": "components"})).contains("nosuch"));
 }
@@ -143,6 +145,12 @@ fn weight_session() -> Session {
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
         Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
     ]);
+    // The starter glyphs have layers for the starter master; give them one for each new master.
+    for i in 0..f.glyphs.len() {
+        let Some(mut g) = f.glyphs.get_mut_at(i) else { continue };
+        let Some(base) = g.layers.iter().find(|l| l.is_master_layer()).cloned() else { continue };
+        g.layers = ["thin", "black"].map(|m| Layer { id: m.into(), master: m.into(), ..base.clone() }).into();
+    }
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
     s

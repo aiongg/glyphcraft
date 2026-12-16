@@ -308,10 +308,9 @@ fn stroke_color_and_remove_stroke_reach_the_listed_paths_and_undo() {
     run(&mut s, "attributes.removeStroke", on(Some(&[0]), json!({})));
     assert_eq!(attrs(&s, 0).stroke_width, Some(Dimension::Number(0.0)));
 
-    // Every command was one undo step; the font is the very one it was.
-    for _ in 0..2 {
-        undo(&mut s);
-    }
+    // Every command that changed the font was one undo step (the second Remove Stroke changed
+    // nothing, so it made none); the font is the very one it was.
+    undo(&mut s);
     assert_eq!(attrs(&s, 0).stroke_width, Some(Dimension::Number(12.0)));
     assert_eq!(attrs(&s, 1).stroke_color, Some(RED));
     undo(&mut s);

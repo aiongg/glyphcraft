@@ -141,6 +141,7 @@ fn two_glyph_session() -> Session {
 fn non_linear_transform_of_two_glyphs_is_one_undo_step() {
     let mut s = two_glyph_session();
     let before = s.doc().unwrap().font.clone();
+    let steps_before = undo_labels(&s).len();
     let out = run(&mut s, "filter.nonLinearTransform", json!({"glyphs": ["A", "B"], "x": "x + 20", "y": "y"}));
     assert_eq!(out["glyphs"], json!(["A", "B"]));
     let font = s.font().unwrap();
@@ -150,7 +151,7 @@ fn non_linear_transform_of_two_glyphs_is_one_undo_step() {
     };
     assert_eq!((x_min("A"), x_min("B")), (120.0, 120.0));
     assert_eq!(font.glyph("A").unwrap().layers[0].anchors[0].x, 320.0, "the anchor moves too");
-    assert_eq!(undo_labels(&s).len(), 1, "{:?}", undo_labels(&s));
+    assert_eq!(undo_labels(&s).len(), steps_before + 1, "{:?}", undo_labels(&s));
     run(&mut s, "edit.undo", json!({}));
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "one undo restores both glyphs");
 }
@@ -195,6 +196,7 @@ fn glyph_as_image_writes_what_export_artwork_writes_and_changes_no_font() {
     let mut s = Session::with_document();
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
     let before = s.doc().unwrap().font.clone();
+    let steps_before = undo_labels(&s);
     let out = run(&mut s, "filter.glyphAsImage", json!({"glyphs": ["A", "space"], "format": "svg", "directory": dir.join("filter")}));
     run(&mut s, "glyph.exportArtwork", json!({"glyphs": ["A", "space"], "format": "svg", "directory": dir.join("export")}));
     assert_eq!(files_in(&dir.join("filter")), ["A.svg", "space.svg"], "{out}");
@@ -202,7 +204,7 @@ fn glyph_as_image_writes_what_export_artwork_writes_and_changes_no_font() {
         assert_eq!(std::fs::read(dir.join("filter").join(f)).unwrap(), std::fs::read(dir.join("export").join(f)).unwrap(), "{f}");
     }
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "the pictures change no document");
-    assert!(undo_labels(&s).is_empty());
+    assert_eq!(undo_labels(&s), steps_before, "the pictures add no undo step");
 
     // Without a directory the picture comes back in the result.
     let out = run(&mut s, "filter.glyphAsImage", json!({"glyphs": ["A"], "format": "png"}));

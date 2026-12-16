@@ -42,6 +42,10 @@ fn math_font() -> Font {
         anchors.push(Anchor::new("math.tr1", 510.0, 100.0));
         anchors.push(Anchor::new("math.bl1", 30.0, -50.0));
     }
+    // The glyph data gives U+2192 another production name; the reader names glyphs as the font does.
+    for name in ["arrow", "arrow.long"] {
+        f.glyph_mut(name).unwrap().info.production = Some(name.into());
+    }
     f.glyph_mut("integral.top").unwrap().layers[0].anchors.push(Anchor::new(source::ITALIC_ANCHOR, 430.0, 500.0));
     {
         let mut g = f.glyph_mut("integral").unwrap();
@@ -137,10 +141,11 @@ fn the_reader_and_the_compiler_use_the_same_names() {
 
 #[test]
 fn a_coverage_list_with_65535_glyphs_is_capped_with_a_warning() {
+    // The extended shape coverage has no value array, so one range covers all 65,535 glyphs and
+    // the table stays within 16-bit offsets.
     let count = 65_535usize;
     let coverage = CoverageTableBuilder::from_glyphs((0..count).map(|g| GlyphId16::new(u16::try_from(g).unwrap())).collect()).build();
-    let records = vec![w::MathValueRecord::new(FWord::new(7), None); count];
-    let info = w::MathGlyphInfo::new(Some(w::MathItalicsCorrectionInfo::new(coverage, records)), None, None, None);
+    let info = w::MathGlyphInfo::new(None, None, Some(coverage), None);
     let table = w::Math::new(w::MathConstants::default(), info, w::MathVariants::new(UfWord::new(0), None, None, vec![], vec![]));
     let bytes = write_fonts::dump_table(&table).unwrap();
     let math = Math::read(FontData::new(&bytes)).unwrap();
@@ -152,7 +157,7 @@ fn a_coverage_list_with_65535_glyphs_is_capped_with_a_warning() {
     let mut warnings = Vec::new();
     let read = read(&math, &glyphs, &mut warnings);
     assert_eq!(read.glyphs.len(), MAX_ENTRIES);
-    assert!(read.glyphs.values().all(|g| g.italic == Some(7.0)));
+    assert!(read.glyphs.values().all(|g| g.extended));
     assert!(warnings.iter().any(|w| w.contains("65535") && w.contains(&MAX_ENTRIES.to_string())), "{warnings:?}");
 }
 

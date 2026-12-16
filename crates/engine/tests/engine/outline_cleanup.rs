@@ -123,15 +123,29 @@ fn correct_path_direction_for_all_masters_turns_each_master_its_own_way_in_one_s
 #[test]
 fn round_coordinates_for_all_masters_rounds_both_masters_and_reports_collapsed_handles() {
     let mut s = session();
-    let square = |d: f64| points(&[(0.4, 0.6), (100.0 + d, 0.4), (100.0 + d, 100.6), (0.4, 100.4)]);
-    add(&mut s, "A", "m01", square(0.2));
-    add(&mut s, "A", "m02", square(0.3));
+    let square = |d: f64| [(0.4, 0.6), (100.0 + d, 0.4), (100.0 + d, 100.6), (0.4, 100.4)];
+    add(&mut s, "A", "m01", points(&square(0.2)));
+    add(&mut s, "A", "m02", points(&square(0.3)));
     // A handle closer than half a unit to its node collapses onto it when rounded.
-    let curve = json!([
-        {"x": 0, "y": 0}, {"x": 0.3, "y": 0.2, "type": "offcurve"}, {"x": 100, "y": 100, "type": "offcurve"}, {"x": 200, "y": 0, "type": "curve"}
+    let curve = [(0.0, 0.0), (0.3, 0.2), (100.0, 100.0), (200.0, 0.0)];
+    let curve_json = json!([
+        {"x": 0, "y": 0}, {"x": 0, "y": 10, "type": "offcurve"}, {"x": 100, "y": 100, "type": "offcurve"}, {"x": 200, "y": 0, "type": "curve"}
     ]);
-    open(&mut s, "B", "m01", curve.clone());
-    open(&mut s, "B", "m02", curve);
+    open(&mut s, "B", "m01", curve_json.clone());
+    open(&mut s, "B", "m02", curve_json);
+    // path.addPath rounds to the grid, so the fractions go in directly.
+    s.edit("fractions", |font| {
+        for (glyph, layer, xy) in [("A", "m01", square(0.2)), ("A", "m02", square(0.3)), ("B", "m01", curve), ("B", "m02", curve)] {
+            let mut g = font.glyph_mut(glyph)?;
+            let l = g.layers.iter_mut().find(|l| l.id == layer).unwrap();
+            let Some(Shape::Path(p)) = l.shapes.first_mut() else { panic!("{glyph} {layer}: no path") };
+            for (n, (x, y)) in p.nodes.iter_mut().zip(xy) {
+                (n.x, n.y) = (x, y);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
 
     let r = one_step(&mut s, "path.roundCoordinatesForAllMasters", json!({"glyphs": ["A", "B"]}));
     assert_eq!(r["glyphs"], json!(["A", "B"]), "{r}");
