@@ -284,3 +284,24 @@ fn proof_layout_options_change_the_pages_and_wrong_layouts_refuse() {
     assert!(!out.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn proof_text_features_and_language_apply_to_the_text_layouts_only() {
+    let (dir, ttf) = font("textfeatures");
+    let mut s = Session::new();
+    let out = dir.join("text");
+    let ok = json!({ "fonts": [ttf], "layout": "text", "text": "AB", "format": "pdf", "outputDir": out, "textFeatures": ["liga", "-kern", "salt=2"], "language": "tr" });
+    run(&mut s, "font.proof", ok);
+    for bad in [
+        json!({"textFeatures": ["toolong"]}),
+        json!({"textFeatures": ["-liga=1"]}),
+        json!({"language": "not a tag!"}),
+        json!({"layout": "synopsis", "language": "tr"}),
+    ] {
+        let mut p = json!({ "fonts": [ttf], "layout": "text", "format": "pdf", "outputDir": out });
+        for (k, v) in bad.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        assert!(s.execute("font.proof", &p).is_err(), "{p}");
+    }
+}

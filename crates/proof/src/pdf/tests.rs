@@ -103,3 +103,32 @@ fn waterfall_text_is_placed_by_advances_and_pair_kerning() {
 fn labels_are_written_in_win_ansi() {
     assert_eq!(win_ansi("A \u{2014}\u{e9}\u{4e00}\u{2026}"), vec![b'A', b' ', 0x97, 0xE9, b'?', 0x85]);
 }
+
+#[test]
+fn waterfall_text_in_a_pdf_uses_the_ligature_and_the_features_asked_for() {
+    let mut f = Font::new("Proof Liga");
+    f.glyphs.retain(|g| g.name == ".notdef");
+    for (name, cp) in [("A", 0x41), ("V", 0x56), ("A_V", 0)] {
+        f.add_glyph(name, if cp == 0 { vec![] } else { vec![cp] }, 600.0).unwrap();
+        f.glyph_mut(name).unwrap().layers[0].shapes.push(Shape::Path(Path::rect(50.0, 0.0, 550.0, 700.0)));
+    }
+    Arc::make_mut(&mut f.features).features.push(glyphcraft_model::Snippet {
+        name: "liga".into(),
+        code: "sub A V by A_V;".into(),
+        ..Default::default()
+    });
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let drawn = |shape_features: Vec<([u8; 4], u32)>| {
+        let options = ProofOptions {
+            format: ProofFormat::Pdf,
+            sheets: vec![Sheet::Waterfall { text: "AV".into() }],
+            sizes: vec![10.0],
+            shape_features,
+            ..ProofOptions::default()
+        };
+        let pdf = proof(&bytes, 0, &options).unwrap();
+        read(&pdf.files[0])[0].1.iter().filter(|op| op.operator == "cm").count()
+    };
+    assert_eq!(drawn(Vec::new()), 1, "A V is one ligature glyph");
+    assert_eq!(drawn(vec![(*b"liga", 0)]), 2, "with liga off, two glyphs");
+}

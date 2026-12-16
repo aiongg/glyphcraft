@@ -177,6 +177,10 @@ pub(crate) struct Embedded {
     pub container: Container,
     /// `font-variation-settings` of the proof's location.
     pub variation: Vec<(String, f64)>,
+    /// `font-feature-settings` of the proof's shaping features.
+    pub features: Vec<(String, u32)>,
+    /// The BCP 47 language of the sample text.
+    pub language: Option<String>,
 }
 
 /// A laid-out proof.
