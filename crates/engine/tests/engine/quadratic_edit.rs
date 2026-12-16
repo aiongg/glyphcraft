@@ -123,6 +123,94 @@ fn deleting_and_copying_keep_quadratic_curves_and_fit_curve_says_why_not() {
     assert!(e.contains("quadratic"), "{e}");
 }
 
+// ── Shapes added to a quadratic layer ───────────────────────────────────────────────────────────
+
+/// Points along the outline of `path`, `per` per segment.
+fn outline(path: &Path, per: usize) -> Vec<glyphcraft_geom::Point> {
+    path.segments().iter().flat_map(|seg| seg.pieces.iter().flat_map(|piece| (0..=per).map(|k| piece.eval(k as f64 / per as f64)))).collect()
+}
+
+/// The largest distance from a point of `a` to the outline of `b`.
+fn deviation(a: &Path, b: &Path) -> f64 {
+    let reference = outline(b, 2000);
+    outline(a, 50).iter().map(|p| reference.iter().map(|q| p.distance(*q)).fold(f64::MAX, f64::min)).fold(0.0, f64::max)
+}
+
+fn only_quadratic(p: &Path) -> bool {
+    p.closed && p.nodes.iter().all(|n| matches!(n.kind, NodeKind::QCurve | NodeKind::OffCurve | NodeKind::Line))
+}
+
+/// A pencil stroke as the tool sends it: a cubic S-curve closed by a line.
+fn stroke() -> Value {
+    json!([
+        on(0, 0, "line", false),
+        off(0, 120),
+        off(200, 160),
+        on(200, 300, "curve", true),
+        off(200, 400),
+        off(400, 400),
+        on(400, 300, "curve", false)
+    ])
+}
+
+#[test]
+fn shapes_added_to_a_quadratic_glyph_are_quadratic_and_follow_the_cubic() {
+    let ellipse = json!({"glyph": "A", "x": 0, "y": 0, "width": 400, "height": 300});
+    let with = |extra: Value| {
+        let mut p = ellipse.clone();
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        p
+    };
+
+    let mut s = ring();
+    run(&mut s, "path.addEllipse", ellipse.clone());
+    let quad = path(&s);
+    assert!(only_quadratic(&quad) && quad.nodes.iter().any(|n| n.kind == NodeKind::QCurve), "{:?}", quad.nodes);
+    let mut cubic = ring();
+    run(&mut cubic, "path.addEllipse", with(json!({"curve": "cubic"})));
+    assert!(path(&cubic).nodes.iter().any(|n| n.kind == NodeKind::Curve), "curve: cubic keeps cubics");
+    let d = deviation(&quad, &path(&cubic));
+    assert!(d <= 1.0, "the ellipse moved by {d}");
+
+    // A rectangle has no curves and stays four lines.
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 50, "height": 50}));
+    assert_eq!(path(&s).nodes.len(), 4);
+
+    // What Pencil, Rapid Drawing and Spiro send: the path of `curve` nodes.
+    let mut s = ring();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": stroke()}));
+    let quad = path(&s);
+    assert!(only_quadratic(&quad), "{:?}", quad.nodes);
+    let mut cubic = ring();
+    run(&mut cubic, "path.addPath", json!({"glyph": "A", "nodes": stroke(), "curve": "cubic"}));
+    assert!(path(&cubic).nodes.iter().any(|n| n.kind == NodeKind::Curve));
+    let d = deviation(&quad, &path(&cubic));
+    assert!(d <= 1.0, "the stroke moved by {d}");
+
+    // Quadratic nodes given as they are stay.
+    let mut s = ring();
+    let given = json!([on(0, 0, "qcurve", true), off(100, 0), on(100, 100, "qcurve", true), off(0, 100)]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": given}));
+    assert_eq!(path(&s).nodes.len(), 4);
+}
+
+#[test]
+fn shapes_added_to_a_cubic_or_empty_glyph_stay_cubic_unless_asked() {
+    // An empty glyph in a font without curves draws cubic.
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": stroke()}));
+    assert!(path(&s).nodes.iter().any(|n| n.kind == NodeKind::Curve));
+    run(&mut s, "path.addEllipse", json!({"glyph": "A", "x": 0, "y": 0, "width": 100, "height": 100}));
+    assert_eq!(path(&s).nodes.iter().filter(|n| n.kind == NodeKind::Curve).count(), 4);
+
+    // `curve: quadratic` asks for the conversion there.
+    run(&mut s, "path.addEllipse", json!({"glyph": "A", "x": 0, "y": 0, "width": 100, "height": 100, "curve": "quadratic"}));
+    assert!(only_quadratic(&path(&s)));
+    let e =
+        s.execute("path.addEllipse", &json!({"glyph": "A", "x": 0, "y": 0, "width": 9, "height": 9, "curve": "bezier"})).expect_err("unknown curve");
+    assert!(e.to_string().contains("cubic or quadratic"), "{e}");
+}
+
 // ── Corpus measure ──────────────────────────────────────────────────────────────────────────────
 
 fn sources(dir: &FilePath, out: &mut Vec<PathBuf>) {

@@ -1354,7 +1354,7 @@ fn quadratic_paths(paths: &[&Path], tolerance: f64, step: f64) -> Option<(Vec<Pa
 }
 
 /// Converts the paths among `shapes` one by one; returns how many segments changed.
-fn convert_shapes(shapes: &mut [Shape], quadratic: bool, tolerance: f64, step: f64) -> usize {
+pub(super) fn convert_shapes(shapes: &mut [Shape], quadratic: bool, tolerance: f64, step: f64) -> usize {
     let mut count = 0;
     for shape in shapes {
         let Shape::Path(path) = shape else { continue };
