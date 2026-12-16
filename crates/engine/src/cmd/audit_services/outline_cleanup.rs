@@ -3,15 +3,16 @@
 //! the point before them, and the original contour order and start points restored unless
 //! `keepContourOrder` is false.
 //!
-//! Ported from AFDKO 5.0.1 (Apache License 2.0, Copyright 2015 Adobe): `run`,
-//! `restore_contour_order`, `sort_contours` and `set_max_p` in `checkoutlinesufo.py`, and
+//! Ported from AFDKO 5.0.1 (Apache License 2.0, Copyright 2015 Adobe): `run` in
+//! `checkoutlinesufo.py` (its `restore_contour_order` lives in `glyphcraft_pathops::contour_order`), and
 //! `thresholdAttrGlyph` in `ufotools.py`, which draws through fontPens' `ThresholdPen`
 //! (BSD 3-Clause, Copyright 2005-2026 Erik van Blokland, Tal Leming, Just van Rossum) and
 //! fontTools' point-to-segment conversion.
 
-use std::collections::HashMap;
-
 use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_pathops::OrderRule;
+
+use super::super::contour_order;
 
 /// A segment whose end lies closer than this to the point before it is dropped.
 const MERGE_DISTANCE: f64 = 1.0;
@@ -141,88 +142,9 @@ fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
     (a.0 - b.0).hypot(a.1 - b.1)
 }
 
-/// The reference's top point of a contour, the key its sort and its second matching pass use.
-/// It starts from the first node and compares the x of the best point with the y of the next on
-/// a tie, as the reference does; kept so the order matches its output.
-fn max_point(path: &Path) -> (f64, f64) {
-    let Some(first) = path.nodes.first() else { return (0.0, 0.0) };
-    let mut max = (first.x, first.y);
-    for n in path.nodes.iter().filter(|n| n.on_curve()) {
-        if max.1 < n.y || (max.1 == n.y && max.0 < n.y) {
-            max = (n.x, n.y);
-        }
-    }
-    max
-}
-
-/// Puts the fixed contours back into the order of the original ones. The new contours are first
-/// sorted by their top point and node count. Then each is matched to the first original contour
-/// with as many nodes, or else to the first original contour with an on-curve node on its top
-/// point (and then starts where that contour started, when it has a node there); the rest go to
-/// the end. Ties keep the sorted order.
+/// The reference's contour matching ([`OrderRule::Reference`]).
 fn restore_order(paths: Vec<Path>, original: &[&Path]) -> Vec<Path> {
-    let mut new: Vec<(Path, (f64, f64))> = paths
-        .into_iter()
-        .map(|p| {
-            let m = max_point(&p);
-            (p, m)
-        })
-        .collect();
-    new.sort_by(|(a, am), (b, bm)| am.1.total_cmp(&bm.1).then(am.0.total_cmp(&bm.0)).then(a.nodes.len().cmp(&b.nodes.len())));
-    // The first original contour with each node count, and the first with an on-curve node at
-    // each point, looked up in constant time so a layer of many contours stays linear.
-    let mut by_count: HashMap<usize, usize> = HashMap::new();
-    let mut by_point: HashMap<(u64, u64), usize> = HashMap::new();
-    for (j, o) in original.iter().enumerate() {
-        by_count.entry(o.nodes.len()).or_insert(j);
-        for n in o.nodes.iter().filter(|n| n.on_curve()) {
-            if let Some(key) = point_key(n.x, n.y) {
-                by_point.entry(key).or_insert(j);
-            }
-        }
-    }
-    let mut order: Vec<(usize, usize)> = Vec::with_capacity(new.len());
-    let mut matched = vec![false; new.len()];
-    for (i, (path, _)) in new.iter().enumerate() {
-        if let Some(&j) = by_count.get(&path.nodes.len()) {
-            order.push((j, i));
-            if let Some(m) = matched.get_mut(i) {
-                *m = true;
-            }
-        }
-    }
-    for (i, (path, max)) in new.iter_mut().enumerate() {
-        if matched.get(i).copied().unwrap_or(true) {
-            continue;
-        }
-        let Some(&j) = point_key(max.0, max.1).and_then(|key| by_point.get(&key)) else { continue };
-        order.push((j, i));
-        if let Some(m) = matched.get_mut(i) {
-            *m = true;
-        }
-        let (Some(old_start), Some(new_start)) = (original.get(j).and_then(|o| o.nodes.first()), path.nodes.first()) else { continue };
-        if path.closed
-            && !(old_start.x == new_start.x && old_start.y == new_start.y)
-            && let Some(at) = path.nodes.iter().position(|n| n.on_curve() && n.x == old_start.x && n.y == old_start.y)
-        {
-            path.nodes.rotate_left(at);
-        }
-    }
-    let end = new.len();
-    for (i, done) in matched.iter().enumerate() {
-        if !done {
-            order.push((end, i));
-        }
-    }
-    order.sort_unstable();
-    let mut slots: Vec<Option<Path>> = new.into_iter().map(|(p, _)| Some(p)).collect();
-    order.into_iter().filter_map(|(_, i)| slots.get_mut(i).and_then(Option::take)).collect()
-}
-
-/// A point as a map key that matches as `==` on its coordinates does: zero and negative zero are
-/// one key, and a point with a NaN coordinate has none.
-fn point_key(x: f64, y: f64) -> Option<(u64, u64)> {
-    (!x.is_nan() && !y.is_nan()).then(|| ((x + 0.0).to_bits(), (y + 0.0).to_bits()))
+    contour_order::restore_order(paths, original, OrderRule::Reference)
 }
 
 #[cfg(test)]

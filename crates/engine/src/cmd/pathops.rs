@@ -27,10 +27,11 @@ use std::time::Duration;
 
 use glyphcraft_geom::{BezPath, CubicBez, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
 use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, Transform};
-use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
+use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, each_layer, grid, in_range, scope};
+use super::contour_order;
 use super::corner_helpers::handles_of;
 use super::node::{Plan, undo_label, with_matched};
 use super::*;
@@ -58,7 +59,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Overlap",
             ["Path"],
             Some("Cmd+Shift+O"),
-            "{glyph: name, layer?: id (default the first master's), side?: \"foreground\" | \"background\", shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, keepOpenPaths?: bool = false. Merges the overlapping closed paths into outlines without overlaps (nonzero rule; new points on the grid) and deletes the open paths and one-node paths among them unless keepOpenPaths. Small open corners are erased first when an export of the font erases them in every glyph. Components stay. With `glyphs`, a locked glyph or a layer that cannot be done (one taking longer than 5 s included) is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}], selection?: {glyph, layer, shapes} (one glyph: the result paths)}",
+            "{glyph: name, layer?: id (default the first master's), side?: \"foreground\" | \"background\", shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, keepOpenPaths?: bool = false, keepContourOrder?: bool = true. Merges the overlapping closed paths into outlines without overlaps (nonzero rule; new points on the grid) and deletes the open paths and one-node paths among them unless keepOpenPaths. With keepContourOrder the result paths keep the order and start points of the paths they come from: a path that comes back unchanged takes its old place and start point, a merged path the place and start point of the first earlier path with a node on its top point, and the rest follow; without it they come in the engine's order. Small open corners are erased first when an export of the font erases them in every glyph. Components stay. With `glyphs`, a locked glyph or a layer that cannot be done (one taking longer than 5 s included) is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}], selection?: {glyph, layer, shapes} (one glyph: the result paths)}",
             has_doc,
             remove_overlap
         )
@@ -68,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Overlap for All Masters",
             ["Path"],
             None,
-            "{glyphs: [names] | glyph: name, keepOpenPaths?: bool = false} path.removeOverlap on every master layer of the glyphs. A locked glyph is skipped (an error with one `glyph`); a layer that cannot be done is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
+            "{glyphs: [names] | glyph: name, keepOpenPaths?: bool = false, keepContourOrder?: bool = true} path.removeOverlap on every master layer of the glyphs. A locked glyph is skipped (an error with one `glyph`); a layer that cannot be done is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             remove_overlap_for_all_masters
         )
@@ -435,21 +436,50 @@ fn apply(
 /// [`apply`] of a job that has more to say than its contours.
 fn apply_with<T: Send + 'static>(
     shapes: &mut Vec<Shape>,
+    input: Input,
+    limit: Duration,
+    job: impl FnOnce(Vec<po::Contour>) -> std::result::Result<(Done, T), PathOpError> + Send + 'static,
+) -> Op<Option<(Picked, T)>> {
+    apply_ordered(shapes, input, limit, job, false)
+}
+
+/// [`apply_with`] that, with `keep_order`, puts the closed result paths back in the order of the
+/// closed input paths with their start points ([`in_earlier_order`]).
+fn apply_ordered<T: Send + 'static>(
+    shapes: &mut Vec<Shape>,
     mut input: Input,
     limit: Duration,
     job: impl FnOnce(Vec<po::Contour>) -> std::result::Result<(Done, T), PathOpError> + Send + 'static,
+    keep_order: bool,
 ) -> Op<Option<(Picked, T)>> {
     if input.contours.is_empty() {
         return Ok(None);
     }
     let contours = std::mem::take(&mut input.contours);
     let (done, more) = run_with_time_limit(limit, move || job(contours)).map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-    let paths = to_paths(&input, &done)?;
+    let mut paths = to_paths(&input, &done)?;
+    if keep_order {
+        paths = in_earlier_order(&input, paths);
+    }
     let index = place(shapes, &input, paths);
     let points = done.selection.iter().filter_map(|&(r, k)| index.get(r).map(|&s| (s, k))).collect();
     let mut made = index;
     made.sort_unstable();
     Ok(Some((Picked { points, shapes: made }, more)))
+}
+
+/// The closed result paths in the order of the closed input paths, each starting where the path it
+/// is matched to started ([`OrderRule::Unchanged`]). The k-th of them takes the slot of the k-th
+/// closed input path, and extra ones follow the last; open paths keep their slots.
+fn in_earlier_order(input: &Input, paths: Vec<(usize, Path)>) -> Vec<(usize, Path)> {
+    let slots: Vec<usize> = input.paths.iter().enumerate().filter(|(_, p)| p.closed).map(|(c, _)| c).collect();
+    let Some(&last) = slots.last() else { return paths };
+    let old: Vec<&Path> = input.paths.iter().filter(|p| p.closed).collect();
+    let (closed, open): (Vec<(usize, Path)>, Vec<(usize, Path)>) = paths.into_iter().partition(|(_, p)| p.closed);
+    let ordered = contour_order::restore_order(closed.into_iter().map(|(_, p)| p).collect(), &old, OrderRule::Unchanged);
+    let mut out: Vec<(usize, Path)> = ordered.into_iter().enumerate().map(|(k, p)| (slots.get(k).copied().unwrap_or(last), p)).collect();
+    out.extend(open);
+    out
 }
 
 // ── Targets ─────────────────────────────────────────────────────────────────────────────────────
@@ -656,18 +686,28 @@ fn run_all_masters(
 
 // ── Remove Overlap and the booleans ─────────────────────────────────────────────────────────────
 
-fn overlap_options(p: &Params, font: &Font) -> Result<OverlapOptions> {
+/// Remove Overlap's options: the engine's, and whether the contour order is kept.
+fn overlap_options(p: &Params, font: &Font) -> Result<(OverlapOptions, bool)> {
     let keep = p.bool_or("keepOpenPaths", false)?;
-    Ok(OverlapOptions { grid: grid(font), open_paths: if keep { OpenPaths::Keep } else { OpenPaths::Remove } })
+    let order = p.bool_or("keepContourOrder", true)?;
+    Ok((OverlapOptions { grid: grid(font), open_paths: if keep { OpenPaths::Keep } else { OpenPaths::Remove } }, order))
 }
 
 /// Remove Overlap on one layer. Invisible open corners are erased first in a font whose export
-/// erases them (`openCorner.invisibleWhenSmall`).
-fn remove_overlap_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, options: OverlapOptions, corners: bool) -> Op<Option<Picked>> {
+/// erases them (`openCorner.invisibleWhenSmall`). With `keep_order` the result paths come back in
+/// the earlier order with their earlier start points.
+fn remove_overlap_in(
+    layer: &mut Layer,
+    side: LayerSide,
+    t: Option<&Targets>,
+    options: OverlapOptions,
+    corners: bool,
+    keep_order: bool,
+) -> Op<Option<Picked>> {
     let shapes = layer.parts_mut(side).shapes;
     let chosen = chosen_paths(t, shapes)?;
     let input = Input::new(shapes, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
-    apply(shapes, input, TIME_LIMIT, move |c| {
+    let job = move |c: Vec<po::Contour>| -> std::result::Result<(Done, ()), PathOpError> {
         let mut contours = c;
         let mut work = po::MAX_CORNER_WORK;
         for c in contours.iter_mut().filter(|c| corners && c.closed) {
@@ -675,22 +715,25 @@ fn remove_overlap_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, op
                 *c = erased;
             }
         }
-        Ok(Done::merged(po::remove_overlap(&contours, options)?))
-    })
+        Ok((Done::merged(po::remove_overlap(&contours, options)?), ()))
+    };
+    Ok(apply_ordered(shapes, input, TIME_LIMIT, job, keep_order)?.map(|(picked, ())| picked))
 }
 
 fn remove_overlap(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.removeOverlap", v)?;
-    let options = overlap_options(&p, s.font()?)?;
+    let (options, order) = overlap_options(&p, s.font()?)?;
     let corners = erases_corners(s.font()?);
-    run_layers(s, &p, "Remove Overlap", &["shapes"], |layer, side, t| remove_overlap_in(layer, side, t, options, corners))
+    run_layers(s, &p, "Remove Overlap", &["shapes"], |layer, side, t| remove_overlap_in(layer, side, t, options, corners, order))
 }
 
 fn remove_overlap_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.removeOverlapForAllMasters", v)?;
-    let options = overlap_options(&p, s.font()?)?;
+    let (options, order) = overlap_options(&p, s.font()?)?;
     let corners = erases_corners(s.font()?);
-    run_all_masters(s, &p, "Remove Overlap for All Masters", master_layer, |layer, side, t| remove_overlap_in(layer, side, t, options, corners))
+    run_all_masters(s, &p, "Remove Overlap for All Masters", master_layer, |layer, side, t| {
+        remove_overlap_in(layer, side, t, options, corners, order)
+    })
 }
 
 /// Whether an export of `font` erases the invisible open corners of every glyph of every master.
