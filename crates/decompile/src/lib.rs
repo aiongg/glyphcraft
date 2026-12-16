@@ -10,7 +10,8 @@
 //! (`gpos_kern`), and the rest of the layout comes back as feature code ([`fea`]). Hinting comes back too: CFF stems, zones and stems ([`cff_hints`]), and
 //! TrueType `cvt `, `fpgm`, `prep`, `gasp` and glyph programs ([`tt_hints`]). Colour palettes and
 //! `COLR` glyphs come back as the `Color Palettes` parameter and colour layers ([`color`]), and
-//! `EBLC`/`EBDT` (or `bloc`/`bdat`) bitmaps as the font's bitmap strikes ([`strikes`]). Every other table is
+//! `EBLC`/`EBDT` (or `bloc`/`bdat`) bitmaps as the font's bitmap strikes ([`strikes`]). `MATH` comes back as
+//! math data in user data and anchors ([`math`]). Every other table is
 //! not read, and [`Decompiled::warnings`] lists them. The glyph order is recorded in a `glyphOrder` custom parameter, so a later export keeps
 //! the glyph ids (`open.recordsGlyphOrder`).
 //!
@@ -32,6 +33,7 @@ pub mod color;
 pub mod fea;
 mod gpos_kern;
 pub mod info;
+pub mod math;
 pub mod strikes;
 pub mod tt_hints;
 pub mod type1;
@@ -141,6 +143,8 @@ pub fn decompile(bytes: &[u8], face: Option<u32>) -> Result<Decompiled, Decompil
         }
     };
     let mut d = variable::read_any(&font)?;
+    // Before anything that adds or removes glyphs: `MATH` names glyphs by their place in the font.
+    math::import(&font, &mut d);
     color::import(&font, &mut d);
     strikes::import(&font, &mut d);
     fea::import(&font, &mut d);
@@ -355,6 +359,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         .chain(color::TABLES.iter().copied())
         .chain(strikes::TABLES.iter().copied())
         .chain(vertical::TABLES.iter().copied())
+        .chain(math::TABLES.iter().copied())
         .collect();
     let mut left_out: Vec<String> = font
         .table_directory
