@@ -10,10 +10,10 @@ label = "Undo"
 menu = ["Edit"]
 shortcut = "Cmd+Z"
 kind = "engine"
-params = "{} → {undone: label, revision}"
+params = "{document?: id, steps?: 1..1000 = 1} → {undone: label | [labels], revision}"
 area = "ui-chrome"
 milestone = "M0"
-summary = "Reverts the last change of the active document and moves it to the redo list. GlyphCraft keeps one history per document; the reference keeps one per glyph, with font-level changes outside it (docs/spec/00-open-decisions.md, D4)."
+summary = "Reverts the last change of the active document, or of the document whose id `document` gives, and moves it to the redo list. `steps` undoes several steps in one call with one new revision; asking for more steps than are kept changes nothing. Enablement follows the active document. GlyphCraft keeps one history per document; the reference keeps one per glyph, with font-level changes outside it (docs/spec/00-open-decisions.md, D4)."
 ref = "platform convention"
 status = "memory"
 guesses = [
@@ -26,14 +26,31 @@ label = "Redo"
 menu = ["Edit"]
 shortcut = "Cmd+Shift+Z"
 kind = "engine"
-params = "{} → {redone: label, revision}"
+params = "{document?: id, steps?: 1..1000 = 1} → {redone: label | [labels], revision}"
 area = "ui-chrome"
 milestone = "M0"
-summary = "Reapplies the change last undone. Any new change empties the redo list."
+summary = "Reapplies the change last undone, in the active document or the one whose id `document` gives; `steps` redoes several in one call. Any new change empties the redo list."
 ref = "platform convention"
 status = "memory"
 guesses = [
   "The menu label and Cmd+Shift+Z are recalled from the reference, not read in a source.",
+]
+
+[[command]]
+id = "edit.history"
+label = "Undo History"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{document?: id, limit?: number = 100} → {document, steps: [{label, revision, saved}], redo: [{label, revision, saved}], undoCount, redoCount, savedAt}"
+area = "ui-chrome"
+milestone = "M0"
+summary = "Lists a document's undo steps newest first and its redo steps next first, at most `limit` each (capped at 1,000), with each step's revision and whether it holds the font as last saved. `savedAt` says where the saved state is: `current`, `undo:N`, `redo:N` or null. For a history panel in a new UI and for agents."
+ref = "platform convention"
+status = "inferred"
+guesses = [
+  "The reference shows no history list; the query, its label and its fields are ours.",
+  "`undone` and `redone` stay a string for one step and become an array for several, so existing callers keep working.",
 ]
 
 [[command]]
@@ -301,10 +318,10 @@ label = "Inspect Documents"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{} → {documents: [{index, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo}], active}"
+params = "{} → {documents: [{index, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo, undoCount, redoCount}], active}"
 area = "automation"
 milestone = "M0"
-summary = "Summarises the open documents. `revision` grows with every change, so an agent can tell whether a document changed since it last looked, whoever changed it."
+summary = "Summarises the open documents. `revision` grows with every change, so an agent can tell whether a document changed since it last looked, whoever changed it. `undo` and `redo` list at most the newest 100 labels, oldest first; `undoCount` and `redoCount` give the full lengths, and `edit.history` lists more."
 ref = "GlyphCraft design (docs/control-protocol.md)"
 status = "inferred"
 own = true
