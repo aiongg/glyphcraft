@@ -101,7 +101,11 @@ impl Control {
                 let inner = params.get("params").cloned().filter(|p| !p.is_null()).unwrap_or_else(|| json!({}));
                 self.server.run_command(command, &inner)
             }
-            "engine.commands" => self.server.list_commands(None),
+            "engine.commands" => {
+                let pattern = params.get("pattern").and_then(Value::as_str);
+                let detail = params.get("detail").and_then(Value::as_bool).unwrap_or(false);
+                self.server.list_commands(pattern, detail)
+            }
             "document.inspect" => self.server.backend.inspect(),
             "events.list" => {
                 let since = glyphcraft_engine::events::since_param(params).map_err(|e| e.to_string())?;
