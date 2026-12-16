@@ -198,6 +198,7 @@ mod preview_instances;
 mod projects;
 mod proof;
 mod quadratic_edit;
+mod query_shapes;
 mod realign;
 mod recovery;
 mod registry;
