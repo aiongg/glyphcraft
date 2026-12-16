@@ -631,7 +631,7 @@ summary = "Blocks pointer and keyboard editing of outlines in the window while l
 ref = "FontLab 8 What's new › Edit & refine › Nodes and handles (Lock outline)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented, not yet observed in the reference app."
+notes = "Documented, not yet observed in the reference app. H5.drive.4: what the lock drops is `crates/editing/src/lock.rs`, shared by the window and the headless tool driver, where `edit.selection {options: {lockOutline}}` turns it on and the report's `errors` name the refusal."
 guesses = [
   "The lock drops the pointer and key edits whose command changes paths, nodes or components, and a drag that moves nodes and anchors together is refused whole. The reference app with a mixed selection would settle it.",
   "Menu shortcuts run commands by name, so they still edit the outline while it is locked. The reference app's Delete key and transform shortcuts while locked would settle it.",

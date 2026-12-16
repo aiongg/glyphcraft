@@ -91,7 +91,8 @@ fn definition(name: &str) -> Value {
                 "master": {"type": ["string", "null"], "description": "The current master's id."},
                 "side": {"type": "string", "enum": ["foreground", "background"]},
                 "selection": {"type": "object", "description": "The new selection, as the commands take targets: points, shapes, anchors, guides, annotations."},
-                "clear": {"type": "boolean", "description": "Empty the selection."}
+                "clear": {"type": "boolean", "description": "Empty the selection."},
+                "options": {"type": "object", "description": "View switches the tools read; the ones not named stay: lockOutline (the tools' outline edits are dropped and errors say so), tunniLines, boundingBox (true or false), reference ([x, y] font units or null: the Rotate and Scale reference point), ttDirection (vertical or horizontal)."}
             }),
             &[],
         ),
