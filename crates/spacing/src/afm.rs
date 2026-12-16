@@ -731,4 +731,82 @@ mod tests {
             assert!(e.contains(says), "{text:?}: {e}");
         }
     }
+
+    #[test]
+    fn every_limit_holds_at_the_limit_and_one_past() {
+        let glyph_lines = |n: usize| format!("StartFontMetrics 2.0\n{}", "C 1 ; WX 1 ; N a ;\n".repeat(n));
+        assert_eq!(read(&glyph_lines(MAX_CHARS)).unwrap().chars.len(), MAX_CHARS);
+        assert!(read(&glyph_lines(MAX_CHARS + 1)).unwrap_err().to_string().contains("glyphs"));
+
+        // A line of exactly the limit is read; one byte more is refused with its number.
+        let pad = |n: usize| format!("StartFontMetrics 2.0\nComment {}\n", "x".repeat(n));
+        assert!(read(&pad(MAX_LINE_BYTES - "Comment ".len())).is_ok());
+        assert!(matches!(read(&pad(MAX_LINE_BYTES - "Comment ".len() + 1)), Err(ReadError::LineTooLong { line: 2, .. })));
+
+        // Names: 255 bytes pass, 256 do not; a number is at most 64 characters.
+        let name = |n: usize| format!("StartFontMetrics 2.0\nKPX {} b 1\n", "n".repeat(n));
+        assert!(read(&name(MAX_NAME_LEN)).is_ok());
+        assert!(read(&name(MAX_NAME_LEN + 1)).unwrap_err().to_string().contains("longer"));
+        let number = |n: usize| format!("StartFontMetrics 2.0\nC 1 ; WX {} ; N a ;\n", "0".repeat(n));
+        assert!(read(&number(64)).is_ok());
+        assert!(read(&number(65)).unwrap_err().to_string().contains("not a number"));
+    }
+
+    #[test]
+    fn odd_lines_give_a_message_or_are_skipped() {
+        for text in [
+            "StartFontMetrics\nC",
+            "StartFontMetrics\nCH",
+            "StartFontMetrics\nCH <>; WX 1 ; N a ;",
+            "StartFontMetrics\nCH <FFFFFFFF> ; WX 1 ; N a ;",
+            "StartFontMetrics\nC -2 ; WX 1 ; N a ;",
+            "StartFontMetrics\nC 99999999999999999999 ; WX 1 ; N a ;",
+            "StartFontMetrics\nC 1 ; W 1 ; N a ;",
+            "StartFontMetrics\nC 1 ; WX ; N a ;",
+            "StartFontMetrics\nFontBBox",
+            "StartFontMetrics\nItalicAngle 91",
+            "StartFontMetrics\nItalicAngle -",
+            "StartFontMetrics\nCapHeight 1e",
+            "StartFontMetrics\nFontName a\u{1}b",
+            "StartFontMetrics\nKPX a",
+            "StartFontMetrics\nKP a b 1",
+            "StartFontMetrics\nKPX \u{1}a b 1",
+            "StartFontMetrics\0",
+            "\0",
+            "\u{feff}",
+            "\u{feff}\u{feff}StartFontMetrics",
+        ] {
+            let _ = read(text);
+        }
+        // A line of thousands of fields, and names and numbers of many-byte characters.
+        let fields = format!("StartFontMetrics 2.0\nC 1 ; WX 1 ; N a{}\n", " ;".repeat(MAX_LINE_BYTES / 2 - 20));
+        assert_eq!(read(&fields).unwrap().chars.len(), 1);
+        let wide = "é".repeat(100);
+        assert!(read(&format!("StartFontMetrics\nKPX {wide} {wide} 1\n")).is_ok());
+        assert!(read(&format!("StartFontMetrics\nKPX a b {wide}\n")).unwrap_err().to_string().contains("not a number"));
+        assert!(read(&format!("StartFontMetrics\nKPX a b {}\n", "9".repeat(60))).unwrap_err().to_string().contains("outside"));
+        // A bare carriage return ends a line, so a text without line feeds still reads.
+        assert_eq!(read("StartFontMetrics 2.0\rC 1 ; WX 1 ; N a ;\rKPX a a 2\r").unwrap().pairs.len(), 1);
+    }
+
+    /// Every character of a good text replaced in turn by awkward ones: the reader answers, whatever it says.
+    #[test]
+    fn a_good_text_with_any_character_replaced_never_panics() {
+        let text = write(&sample()).unwrap();
+        let replacements = ["\0", "\n", "\r", ";", " ", "-", "e", "9", "<", "é", "\u{10FFFF}", "\u{feff}"];
+        let mut answered = 0usize;
+        for (at, c) in text.char_indices() {
+            for r in replacements {
+                let mut changed = String::with_capacity(text.len() + 4);
+                changed.push_str(text.get(..at).unwrap_or_default());
+                changed.push_str(r);
+                changed.push_str(text.get(at + c.len_utf8()..).unwrap_or_default());
+                let _ = read(&changed);
+                answered += 1;
+            }
+            // And the text cut off here.
+            let _ = read(text.get(..at).unwrap_or_default());
+        }
+        assert!(answered > 1000, "{answered}");
+    }
 }

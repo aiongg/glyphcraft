@@ -339,4 +339,87 @@ mod tests {
         assert_eq!(read(&no_ext), Err(ReadError::NoExtension));
         assert!(matches!(read(&vec![0u8; MAX_BYTES + 1]), Err(ReadError::TooLarge(_))));
     }
+
+    #[test]
+    fn the_pair_count_is_a_sixteen_bit_word_and_the_list_is_read_whole() {
+        let pairs: Vec<(u8, u8, i16)> = (0..MAX_PAIRS).map(|i| ((i % 251) as u8, (i / 251 % 251) as u8, (i % 1000) as i16 - 500)).collect();
+        let good = build(&pairs, true);
+        assert!(good.len() < MAX_BYTES);
+        assert_eq!(read(&good).unwrap().pairs.len(), MAX_PAIRS);
+
+        // The count word gives the count when `etmKernPairs` is 0; the list may not be shorter than it says.
+        let etm = HEADER_LEN + EXTENSION_LEN;
+        let mut d = good.clone();
+        d[etm + 48..etm + 50].copy_from_slice(&0u16.to_le_bytes());
+        assert_eq!(read(&d).unwrap().pairs.len(), MAX_PAIRS);
+        d.truncate(d.len() - 4);
+        assert!(matches!(read(&d), Err(ReadError::PastEnd { .. })), "{:?}", read(&d).map(|p| p.pairs.len()));
+
+        // The largest file read: padded to MAX_BYTES it still reads, one byte more is refused.
+        let mut padded = build(&[(b'A', b'V', -80)], true);
+        padded.resize(MAX_BYTES, 0);
+        assert_eq!(read(&padded).unwrap().pairs.len(), 1);
+        padded.push(0);
+        assert_eq!(read(&padded), Err(ReadError::TooLarge(MAX_BYTES + 1)));
+    }
+
+    #[test]
+    fn a_face_name_is_cut_at_its_limit_and_dropped_when_unreadable() {
+        let with_face = |name: &[u8]| {
+            let mut d = build(&[(b'A', b'V', -80)], true);
+            let at = d.len() as u32;
+            d.extend_from_slice(name);
+            d.push(0);
+            d[105..109].copy_from_slice(&at.to_le_bytes());
+            read(&d).unwrap()
+        };
+        let long = with_face(&[b'A'; 1000]);
+        assert_eq!(long.face.as_deref().map(str::len), Some(MAX_FACE_BYTES));
+        assert_eq!(long.pairs.len(), 1, "a name after the list does not shorten it");
+        assert_eq!(with_face(b"Caf\xe9").face.as_deref(), Some("Café"), "Windows-1252");
+        assert_eq!(with_face(b"Te\x01st").face, None, "a control character");
+        assert_eq!(with_face(b"Te\x81st").face, None, "a code the code page leaves undefined");
+        assert_eq!(with_face(b"").face, None);
+    }
+
+    #[test]
+    fn a_reversed_character_range_reads_without_widths() {
+        let mut d = build(&[(b'A', b'V', -80)], true);
+        d[95] = 200;
+        d[96] = 100;
+        let pfm = read(&d).unwrap();
+        assert!(pfm.widths.is_empty());
+        assert_eq!(pfm.width(150), None);
+        assert_eq!(pfm.pairs.len(), 1);
+        // The extension also reads after a width table of the widest possible range.
+        d[95] = 0;
+        d[96] = 255;
+        let _ = read(&d);
+    }
+
+    /// Every byte of a good file set to awkward values in turn, and every cut of it: the reader answers, whatever it says.
+    #[test]
+    fn a_good_file_with_any_byte_changed_never_panics() {
+        let good = build(&[(b'A', b'V', -80), (b'T', b'o', -45), (3, 0, -10)], true);
+        let mut answered = 0usize;
+        for at in 0..good.len() {
+            for value in [0x00u8, 0x01, 0x7F, 0x80, 0xFE, 0xFF] {
+                let mut d = good.clone();
+                d[at] = value;
+                let _ = read(&d);
+                answered += 1;
+            }
+        }
+        // Whole words and double words of the header and extension set to the extremes.
+        for at in 0..HEADER_LEN + EXTENSION_LEN {
+            for word in [0u32, 1, 0xFFFF, 0x1_0000, 0x7FFF_FFFF, 0x8000_0000, u32::MAX] {
+                let mut d = good.clone();
+                let end = (at + 4).min(d.len());
+                d[at..end].copy_from_slice(&word.to_le_bytes()[..end - at]);
+                let _ = read(&d);
+                answered += 1;
+            }
+        }
+        assert!(answered > 2000, "{answered}");
+    }
 }
