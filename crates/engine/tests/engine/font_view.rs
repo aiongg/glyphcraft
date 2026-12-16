@@ -230,3 +230,23 @@ fn query_glyphs_rule_metrics_keys_out_of_sync_follows_an_edit_to_the_referenced_
     run(&mut s, "spacing.updateMetricsKey", json!({"glyph": "B", "field": "width"}));
     assert!(q(&mut s).is_empty(), "updating the key brings B back in sync");
 }
+
+#[test]
+fn query_glyphs_rules_metrics_keys_invalid_and_has_background_image() {
+    let mut s = Session::with_document();
+    for name in ["A", "B", "C"] {
+        run(&mut s, "path.addRectangle", json!({"glyph": name, "x": 50, "y": 0, "width": 400, "height": 500}));
+    }
+    s.edit("setup", |f| {
+        f.glyph_mut("B")?.info.metrics_keys.left = Some("=NoSuchGlyph".into());
+        f.glyph_mut("C")?.layers[0].info.image = Some(glyphcraft_model::Image::default());
+        Ok(())
+    })
+    .unwrap();
+    let q = |s: &mut Session, property: &str| {
+        names(&run(s, "fontView.queryGlyphs", json!({"rules": {"all": [{"property": property, "op": "is", "value": true}]}})))
+    };
+    assert_eq!(q(&mut s, "metricsKeysInvalid"), vec!["B"]);
+    assert!(q(&mut s, "metricsKeysOutOfSync").is_empty(), "a key to a missing glyph is invalid, not out of sync");
+    assert_eq!(q(&mut s, "hasBackgroundImage"), vec!["C"]);
+}

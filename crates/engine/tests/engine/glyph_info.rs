@@ -350,7 +350,24 @@ fn copy_glyph_names_in_every_format() {
     assert_eq!(copy(&mut s, json!(["five.alt", "five"]), "unicodes"), "0035\n- # five.alt");
     run(&mut s, "glyph.setUnicodes", json!({"glyphs": ["six"], "unicodes": ["0036", "1F600"]}));
     assert_eq!(copy(&mut s, json!(["six"]), "unicodes"), "0036, 1F600");
+    // Production names: the glyph's own, else the glyph data's, else the glyph's name.
+    run(&mut s, "glyph.setProductionName", json!({"glyphs": ["five"], "productionName": "uniF005"}));
+    assert_eq!(copy(&mut s, json!(["five", "six", "seven"]), "productionNames"), "uniF005 six seven ");
     refused(&mut s, "glyph.copyGlyphNames", json!({"glyphs": three, "format": "tabbed"}));
+}
+
+#[test]
+fn rename_dry_run_gives_the_reply_of_the_real_rename_and_changes_nothing() {
+    let mut s = built("part");
+    let before = s.font().unwrap().clone();
+    let params = json!({"glyph": "part", "newName": "piece"});
+    let dry = run(&mut s, "glyph.rename", json!({"glyph": "part", "newName": "piece", "dryRun": true}));
+    assert_eq!(s.font().unwrap(), &before, "the font is unchanged");
+    let real = run(&mut s, "glyph.rename", params);
+    assert_eq!(dry, real);
+    assert!(!dry["updated"].as_array().unwrap().is_empty());
+    // A refused rename is refused as a dry run too.
+    refused(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "A", "dryRun": true}));
 }
 
 #[test]

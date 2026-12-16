@@ -92,6 +92,10 @@ pub enum Property {
     HasMetricsKeys,
     /// Read from the set the caller gives `Env::with_out_of_sync`.
     MetricsKeysOutOfSync,
+    /// Read from the set the caller gives `Env::with_invalid_keys`.
+    MetricsKeysInvalid,
+    /// A placed image on any layer of the glyph or its background.
+    HasBackgroundImage,
     HasKerningGroups,
     /// Read from the set the caller gives `Env::with_incompatible`.
     MasterCompatible,
@@ -154,6 +158,8 @@ impl Property {
         Property::IsAutoAligned,
         Property::HasMetricsKeys,
         Property::MetricsKeysOutOfSync,
+        Property::MetricsKeysInvalid,
+        Property::HasBackgroundImage,
         Property::HasKerningGroups,
         Property::MasterCompatible,
         Property::HasSpecialLayers,
@@ -185,6 +191,8 @@ impl Property {
             Property::HasAnnotations => "hasAnnotations",
             Property::HasMetricsKeys => "hasMetricsKeys",
             Property::MetricsKeysOutOfSync => "metricsKeysOutOfSync",
+            Property::MetricsKeysInvalid => "metricsKeysInvalid",
+            Property::HasBackgroundImage => "hasBackgroundImage",
             Property::HasKerningGroups => "hasKerningGroups",
             Property::MasterCompatible => "masterCompatible",
             Property::HasSpecialLayers => "hasSpecialLayers",
@@ -217,6 +225,8 @@ impl Property {
             | Property::IsAutoAligned
             | Property::HasMetricsKeys
             | Property::MetricsKeysOutOfSync
+            | Property::MetricsKeysInvalid
+            | Property::HasBackgroundImage
             | Property::HasKerningGroups
             | Property::MasterCompatible
             | Property::HasSpecialLayers => Kind::Bool,
@@ -578,6 +588,8 @@ impl Rule {
                     Property::HasCustomGlyphInfo => Attr::HasCustomGlyphInfo,
                     Property::HasMetricsKeys => Attr::HasMetricsKeys,
                     Property::MetricsKeysOutOfSync => Attr::MetricsKeysOutOfSync,
+                    Property::MetricsKeysInvalid => Attr::MetricsKeysInvalid,
+                    Property::HasBackgroundImage => Attr::HasBackgroundImage,
                     Property::HasKerningGroups => Attr::HasKerningGroups,
                     Property::MasterCompatible => Attr::MasterCompatible,
                     Property::HasSpecialLayers => Attr::Flag(Flag::HasSpecialLayers),
