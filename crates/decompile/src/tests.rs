@@ -118,3 +118,40 @@ fn damaged_fonts_are_errors_not_panics() {
         assert!(decompile(junk, None).is_err());
     }
 }
+
+#[test]
+fn vertical_metrics_read_back_and_export_the_same_vmtx() {
+    use glyphcraft_model::plist::{Number, Value};
+    let mut f = sample();
+    for (n, v) in [("vheaVertAscender", 500), ("vheaVertDescender", -500), ("vheaVertLineGap", 1000)] {
+        Arc::make_mut(&mut f.info).params.set(n, Value::Number(Number::int(v)));
+    }
+    f.glyph_mut("A").unwrap().layers[0].info.vert_width = Some(900.0);
+    f.glyph_mut("A").unwrap().layers[0].info.vert_origin = Some(40.0);
+    f.glyph_mut("B").unwrap().layers[0].info.vert_width = Some(1200.0);
+    let first = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = decompile(&first, None).unwrap();
+    assert!(!d.warnings.iter().any(|w| w.contains("tables not read") && (w.contains("vhea") || w.contains("vmtx"))), "{:?}", d.warnings);
+    let back = d.font;
+    let layer = |n: &str| back.glyph(n).unwrap().layers[0].info.clone();
+    assert_eq!((layer("A").vert_width, layer("A").vert_origin), (Some(900.0), Some(40.0)));
+    assert_eq!((layer("B").vert_width, layer("B").vert_origin), (Some(1200.0), None));
+    assert_eq!((layer("C").vert_width, layer("C").vert_origin), (None, None), "defaults stay unset");
+    assert_eq!(back.info.params.get("vheaVertAscender").and_then(|v| v.as_num()).map(|n| n.as_f64()), Some(500.0));
+    assert_eq!(back.info.params.get("vheaVertLineGap").and_then(|v| v.as_num()).map(|n| n.as_f64()), Some(1000.0));
+    let second = compile_ttf(&back, &Options::default()).unwrap().bytes;
+    let table = |bytes: &[u8], tag: &[u8; 4]| {
+        let font = FontRef::new(bytes).unwrap();
+        font.table_data(Tag::new(tag)).map(|d| d.as_bytes().to_vec())
+    };
+    assert_eq!(table(&first, b"vmtx"), table(&second, b"vmtx"));
+    assert_eq!(table(&first, b"vhea"), table(&second, b"vhea"));
+}
+
+#[test]
+fn a_font_without_vhea_opens_without_vertical_values() {
+    let bytes = compile_ttf(&sample(), &Options::default()).unwrap().bytes;
+    let back = decompile(&bytes, None).unwrap().font;
+    assert!(back.info.params.get("vheaVertAscender").is_none());
+    assert!(back.glyph("A").unwrap().layers[0].info.vert_width.is_none());
+}
