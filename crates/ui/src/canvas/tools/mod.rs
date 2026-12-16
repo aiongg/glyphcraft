@@ -76,7 +76,7 @@ pub struct Tools {
     /// The edited side's placed image is selected (`canvas::images`); it belongs to the same target as the selection.
     pub image: bool,
     /// The selected smart components' handles and sizes.
-    pub smart: crate::canvas::smart::SmartCache,
+    pub smart: glyphcraft_editing::SmartCache,
     /// What [`ToolView::cloud`] was worked out from.
     pub cloud: crate::canvas::mark_cloud::CloudCache,
     /// What [`ToolView::marks`] was worked out from.
@@ -104,7 +104,7 @@ impl Default for Tools {
             checked: None,
             mods: Modifiers::NONE,
             image: false,
-            smart: crate::canvas::smart::SmartCache::default(),
+            smart: glyphcraft_editing::SmartCache::default(),
             cloud: crate::canvas::mark_cloud::CloudCache::default(),
             marks_key: None,
             nodes: BTreeMap::new(),

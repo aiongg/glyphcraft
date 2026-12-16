@@ -89,7 +89,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
 }
 
 fn marks(app: &mut GlyphCraftApp, key: &MarksKey) -> Marks {
-    app.tools.smart.update(&app.session, &app.view, &app.tools.selection);
+    crate::canvas::smart::update(&mut app.tools.smart, &app.session, &app.view, &app.tools.selection);
     let mut out = Marks { handles: app.tools.smart.handles.iter().map(|h| h.at).collect(), ..Marks::default() };
     let freehand = matches!(key.tool, "rotate" | "scale");
     let boxed = key.boxed && key.tool == "select" && !key.image && (key.selection.len() > 1 || !key.selection.shapes.is_empty());

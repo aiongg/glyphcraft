@@ -241,8 +241,8 @@ tool puts the font and the selection back as they were. A command a tool runs wi
 selection's targets, as a shortcut does in the window (`Delete` removes the selected points).
 
 The scale is one screen point per font unit, so the hit distance of 6 points and the snap distance of 4 points
-are 6 and 4 font units. Not available headless: PostScript-hint badges, smart-component handles, interpolation
-knobs, suggestions, Lock Outline and text mode. The Primitives tool's click asks for a size in a dialog there;
+are 6 and 4 font units. Smart-component handles and sizes are in the scene as the window has them. Not available
+headless: PostScript-hint badges, interpolation knobs, suggestions, Lock Outline and text mode. The Primitives tool's click asks for a size in a dialog there;
 headless it answers with an error that names `path.addRectangle` and `path.addEllipse`. Code:
 `crates/editing/src/driver.rs` (`ToolSession::call`).
 

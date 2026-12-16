@@ -62,7 +62,7 @@ fn with_tool<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Toolbox, &Context<'
     sync(app);
     let view = tools_view(&camera(app));
     let marks = crate::canvas::hinting::ps_marks(&mut app.session, &app.view);
-    app.tools.smart.update(&app.session, &app.view, &app.tools.selection);
+    crate::canvas::smart::update(&mut app.tools.smart, &app.session, &app.view, &app.tools.selection);
     let font = app.session.font().map_err(|e| e.to_string())?;
     let mut scene = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref()).ok_or("no glyph is being edited")?;
     scene.ps_hints = marks;

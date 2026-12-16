@@ -7,8 +7,8 @@
 //! `tool.select` switches the tool. Overlays and badges come back as data in the [`Report`].
 //!
 //! Not part of a headless session: the window's view (the scale stays 1 screen point per font unit unless a tool
-//! zooms), PostScript-hint badges, smart handles, interpolation knobs and suggestions (they need scene parts only the
-//! window works out), Lock Outline, and text mode.
+//! zooms), PostScript-hint badges, interpolation knobs and suggestions (they need scene parts only the window works
+//! out), Lock Outline, and text mode. Smart handles and sizes are in the scene as the window has them.
 //!
 //! [`ToolSession::call`] is the JSON face the headless MCP backend and the control channel route: `edit.tool.select`,
 //! `edit.tool.list`, `edit.pointer`, `edit.key` and `edit.selection` (`docs/control-protocol.md`).
@@ -24,6 +24,7 @@ use glyphcraft_tools::{
 use serde_json::{Value, json};
 
 use crate::selection::{KeptSelection, retain_valid, selection_targets};
+use crate::smart::SmartCache;
 use crate::target::{EditTarget, SceneOptions, Target, resolve, scene};
 
 /// Most pointer events one request may carry.
@@ -76,6 +77,7 @@ pub struct ToolSession {
     edit: EditTarget,
     options: SceneOptions,
     kept: KeptSelection,
+    smart: SmartCache,
     /// The selection when the running interaction began: put back when it is cancelled. `Some` while an interaction
     /// a tool began runs.
     before: Option<Selection>,
@@ -99,6 +101,7 @@ impl ToolSession {
             edit: EditTarget::default(),
             options: SceneOptions { background: true, guides: true, extra_nodes: false },
             kept: KeptSelection::default(),
+            smart: SmartCache::default(),
             before: None,
             view: View::default(),
         }
@@ -235,7 +238,9 @@ impl ToolSession {
     fn run_tool(&mut self, session: &Session, f: impl FnOnce(&mut Toolbox, &Context<'_>) -> Output) -> Result<Output, String> {
         let font = session.font().map_err(|e| e.to_string())?;
         let data = session.glyph_data().ok();
-        let scene = scene(font, data.as_deref(), &self.edit, self.options).ok_or("no glyph is being edited")?;
+        let mut scene = scene(font, data.as_deref(), &self.edit, self.options).ok_or("no glyph is being edited")?;
+        self.smart.update(session, &self.edit, &self.kept.selection);
+        self.smart.fill(&mut scene);
         let settings = self.settings(session, font);
         let cx = Context { scene: &scene, view: self.view, selection: &self.kept.selection, settings };
         Ok(f(&mut self.toolbox, &cx))
