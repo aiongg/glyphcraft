@@ -4,7 +4,7 @@
 //!   `glyphcraft_imagery` within its limits ([`imagery::MAX_FILE_BYTES`], [`imagery::MAX_SIDE`],
 //!   [`imagery::MAX_PIXELS`]).
 //! - A file's header is read first ([`HEADER_BYTES`]): it gives the format and the pixel size, so a file that is too
-//!   large, a format kept as a reference only (PSD, SVG) and a file that cannot be read are known without decoding
+//!   large, a format kept as a reference only (SVG) and a file that cannot be read are known without decoding
 //!   anything.
 //! - A PDF's first page is drawn by `glyphcraft_io_pdf`, whose limits on file size, streams, decompression, operators
 //!   and drawing work run before and while it parses. The page is drawn once per file and read revision, at
