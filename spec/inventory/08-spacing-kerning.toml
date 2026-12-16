@@ -781,10 +781,15 @@ ref = "Spacing & Kerning › Spacing › Metrics Keys › Local Metrics Keys"
 status = "handbook"
 notes = "The file format stores glyph-level keys on the glyph (`metricLeft`, `metricRight`, `metricWidth`) and local keys on the layer (GlyphsSDK file-format specification, versions 3 and 4). On a brace layer the key reads the referenced glyph's interpolated value at that place, not its master's layer: a user reports the master's value as wrong and a developer fixes it (thread \"Brace trick, metrics keys sync with master layer\", forum.glyphsapp.com/t/16722, 2020-11-29, version 3); version 3 release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html), builds 3191 and 3192, keep working on keys on brace layers."
 guesses = [
-  "A layer that is not a master layer (intermediate, alternate, backup) reads the referenced glyph's layer with the same layer id, else the layer of its own master. On a brace layer the reference reads the interpolated value instead (notes; 08 question 21); no source covers alternate and backup layers.",
+  "A layer that is not a master layer (alternate, backup, colour) reads the referenced glyph's layer with the same layer id, else the layer of its own master; no source covers alternate and backup layers.",
+  "On a brace layer the referenced glyph's own brace layer at the same location is read as drawn, and the glyph is interpolated there only when it has none (interpolating would give the same outline when the glyph is compatible).",
+  "When the referenced glyph cannot be interpolated at a brace layer's location (incompatible masters), the key is in error rather than reading the master's layer.",
+  "An interpolated referenced glyph is measured with its components showing their base glyphs' layers of the brace layer's master, not their interpolations.",
+  "A key on a brace layer that reads an interpolated glyph ends its chain there: no key applies to the interpolated metric, so Update Metrics orders the brace layer after every layer of that glyph instead.",
 ]
 observe = [
   "Give M a brace layer and the LSB key =H, H having none, in a font with two masters: run Update Metrics on the brace layer and compare with H interpolated there.",
+  "Give H a brace layer at the same location as M's, drawn off its interpolation: run Update Metrics on M's brace layer and note whether it takes H's brace layer or H interpolated.",
   "Do the same on an alternate and on a backup layer: note which layer of H is read.",
 ]
 

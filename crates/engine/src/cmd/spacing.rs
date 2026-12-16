@@ -192,7 +192,8 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
             };
             let target = match &entry {
                 Entry::Number(n) => *n,
-                Entry::Key(k) => spacing::evaluate_key(font, name, &layer, field, k).map_err(|e| p.bad(format!("`value` in glyph `{name}`: {e}")))?,
+                Entry::Key(k) => spacing::evaluate_key_with(font, Some(&super::metrics_keys::KeyInterp::default()), name, &layer, field, k)
+                    .map_err(|e| p.bad(format!("`value` in glyph `{name}`: {e}")))?,
             };
             let vertical = match field {
                 Field::Top | Field::Bottom => vertical_width(font, l).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?,

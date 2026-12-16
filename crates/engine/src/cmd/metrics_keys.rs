@@ -7,13 +7,20 @@
 //! width moves the right edge; a top sidebearing moves the vertical origin and keeps the bottom one; a
 //! bottom sidebearing or a vertical width changes the vertical width; a vertical origin moves the
 //! vertical box and keeps its height.
+//!
+//! A key on an intermediate (brace) layer reads the referenced glyph at that layer's location:
+//! its layer there, else the glyph interpolated there ([`KeyInterp`], the `LayerAt` this module
+//! hands to `glyphcraft_spacing`).
 
+use std::cell::OnceCell;
 use std::collections::HashSet;
 
+use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer_in};
+use glyphcraft_interp::{Designspace, GlyphSources, Location};
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Font, Glyph, Layer, Master};
 use glyphcraft_spacing::{
-    EvalError, Field, Finding, Key, KeyError, Problem, Scope, Slot, WIDTH_RANGE, effective_key, metric, parse_field, parse_stored,
+    EvalError, Field, Finding, Key, KeyError, LayerAt, Problem, Scope, Slot, WIDTH_RANGE, effective_key, metric, parse_field, parse_stored,
 };
 use serde_json::{Value, json};
 
@@ -24,6 +31,25 @@ use crate::prelude::*;
 
 /// Most master ids `spacing.listOutOfSyncMetrics` takes.
 const MAX_MASTER_IDS: usize = 1_000;
+
+/// Interpolates a referenced glyph at an intermediate layer's location, as an instance would. The
+/// designspace is built from the first font asked about, on the first call: keep one only while
+/// the font's axes, masters and info stay.
+#[derive(Default)]
+pub(crate) struct KeyInterp {
+    designspace: OnceCell<std::result::Result<Designspace, String>>,
+}
+
+impl LayerAt for KeyInterp {
+    fn layer_at(&self, font: &Font, glyph: &Glyph, location: &[f64]) -> std::result::Result<Layer, String> {
+        let ds = self.designspace.get_or_init(|| Designspace::new(font).map_err(|e| e.to_string())).as_ref().map_err(Clone::clone)?;
+        let at: Option<Vec<f64>> = ds.axes().iter().map(|a| location.get(a.font_axis).copied()).collect();
+        let at = Location(at.ok_or("the location has no value on an axis that interpolates")?);
+        let sources = GlyphSources::of(font, ds, &glyph.name).map_err(|e| e.to_string())?;
+        let model = if font.info.settings.font_type.as_deref() == Some("variable") { ModelKind::Variable } else { ModelKind::Default };
+        interpolate_layer_in(font, ds, &sources, &at, &InterpOptions { model, ..InterpOptions::default() }).map_err(|e| e.to_string())
+    }
+}
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -226,7 +252,7 @@ fn apply(layer: &mut Layer, change: &Change, both: BothGuides) -> std::result::R
 
 /// Sets one metric to its key's value. `Ok(None)`: no key applies, or the metric is in sync.
 fn update_slot(font: &mut Font, slot: &Slot) -> std::result::Result<Option<(f64, f64)>, String> {
-    let value = match glyphcraft_spacing::evaluate(font, &slot.glyph, &slot.layer, slot.field) {
+    let value = match glyphcraft_spacing::evaluate_with(font, Some(&KeyInterp::default()), &slot.glyph, &slot.layer, slot.field) {
         Ok(Some(v)) => v,
         Ok(None) => return Ok(None),
         Err(e) => return Err(e.to_string()),
@@ -273,7 +299,7 @@ fn update_metrics_key(s: &mut Session, v: &Value) -> Result<Value> {
     let (previous, value) = match done {
         Some(pair) => pair,
         None => {
-            let value = glyphcraft_spacing::evaluate(s.font()?, &slot.glyph, &slot.layer, field).ok().flatten();
+            let value = glyphcraft_spacing::evaluate_with(s.font()?, Some(&KeyInterp::default()), &slot.glyph, &slot.layer, field).ok().flatten();
             (current.unwrap_or_default(), value.or(current).unwrap_or_default())
         }
     };
@@ -345,7 +371,7 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
             }
         }
     }
-    let order = glyphcraft_spacing::update_order(font, &slots);
+    let order = glyphcraft_spacing::update_order_with(font, &slots, Some(&KeyInterp::default()));
     let (updated, changed, failed) = s.edit(label, |font| {
         let mut updated = Vec::new();
         let mut changed: Vec<String> = Vec::new();
@@ -382,11 +408,13 @@ fn get_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let measured = |f: Field| metric(font, l, f).map_err(|e| p.bad(e.to_string()));
     let mut out = serde_json::Map::new();
     let mut keys = serde_json::Map::new();
+    let interp = KeyInterp::default();
     for f in Field::ALL {
         let actual = measured(f)?;
         out.insert(f.name().into(), json!(actual));
         let entry = shown_key(font, g, l, f).map(|(scope, parsed, shown)| {
-            let value = parsed.map_err(EvalError::from).and_then(|k| glyphcraft_spacing::evaluate_key(font, &g.name, &l.id, f, &k));
+            let value =
+                parsed.map_err(EvalError::from).and_then(|k| glyphcraft_spacing::evaluate_key_with(font, Some(&interp), &g.name, &l.id, f, &k));
             let (value, error) = match value {
                 Ok(v) => (Some(v), None),
                 Err(e) => (None, Some(e.to_string())),
@@ -415,7 +443,8 @@ fn evaluate_metrics_key(s: &mut Session, v: &Value) -> Result<Value> {
     match parse_field(text, field, |n| font.glyph(n).is_some()).map_err(|e| p.bad(format!("`key`: {e}")))? {
         glyphcraft_spacing::Entry::Number(n) => Ok(json!({"value": n, "key": null, "scope": null})),
         glyphcraft_spacing::Entry::Key(k) => {
-            let value = glyphcraft_spacing::evaluate_key(font, &g.name, &l.id, field, &k).map_err(|e| p.bad(format!("`key`: {e}")))?;
+            let value = glyphcraft_spacing::evaluate_key_with(font, Some(&KeyInterp::default()), &g.name, &l.id, field, &k)
+                .map_err(|e| p.bad(format!("`key`: {e}")))?;
             Ok(json!({"value": value, "key": k.display(), "scope": scope_name(k.scope)}))
         }
     }

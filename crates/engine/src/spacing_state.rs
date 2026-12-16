@@ -37,7 +37,7 @@ impl SessionSpacingExt for Session {
         let state = self.slot_mut::<SpacingState>();
         state.metrics_sync.retain(|id, _| open.contains(id));
         let cache = state.metrics_sync.entry(id).or_default();
-        cache.update(&font);
+        cache.update_with(&font, Some(&crate::cmd::metrics_keys::KeyInterp::default()));
         Ok(cache)
     }
 

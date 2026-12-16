@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::Value as Plist;
-use glyphcraft_model::{Anchor, Font, Param, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Font, Glyph, GlyphTable, Layer, Master, Param, Path, Shape};
 use serde_json::{Value, json};
 
 /// Masters `m01` Regular, `m02` Bold and `m03` Linked (Link Metrics With First Master).
@@ -154,6 +154,72 @@ fn spacing_list_out_of_sync_metrics_follows_edits_to_the_referenced_glyph() {
     assert_eq!(after["count"], 1, "{after}");
     assert_eq!(after["findings"][0]["layer"], "m02");
     assert!(s.execute("spacing.listOutOfSyncMetrics", &json!({"masters": ["nope"]})).is_err());
+}
+
+/// A weight axis with masters `light` (100) and `bold` (900). n: LSB 50 on light, 90 on bold, so
+/// 70 at 500. o: LSB 40 everywhere, with a brace layer at 500 and the glyph-level key `=n`.
+fn brace_session() -> Session {
+    let mut f = Font::new("Brace");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let master = |id: &str, wght: f64| Master { id: id.into(), name: id.into(), location: vec![wght], ..Master::default() };
+    f.masters = Arc::new(vec![master("light", 100.0), master("bold", 900.0)]);
+    let layer = |master: &str, id: &str, left: f64| {
+        let mut l = Layer::new(master, 500.0);
+        l.id = id.into();
+        l.shapes = vec![Shape::Path(Path::rect(left, 0.0, 450.0, 500.0))];
+        l
+    };
+    let mut n = Glyph::new("n");
+    n.layers = vec![layer("light", "light", 50.0), layer("bold", "bold", 90.0)];
+    let mut brace = layer("light", "o-brace", 40.0);
+    brace.info.attrs.coordinates = vec![Some(500.0)];
+    let mut o = Glyph::new("o");
+    o.layers = vec![layer("light", "light", 40.0), layer("bold", "bold", 40.0), brace];
+    o.info.metrics_keys.left = Some("n".into());
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(n), Arc::new(o)]);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    s
+}
+
+#[test]
+fn a_key_on_a_brace_layer_reads_the_referenced_glyph_interpolated_there() {
+    let mut s = brace_session();
+    let left = |s: &mut Session, layer: &str| get(s, "o", layer)["keys"]["left"]["value"].clone();
+    // Master layers read n's layer of their master; the brace layer reads n interpolated at 500.
+    assert_eq!((left(&mut s, "light"), left(&mut s, "bold"), left(&mut s, "o-brace")), (json!(50.0), json!(90.0), json!(70.0)));
+    let list = |s: &mut Session| {
+        let r = run(s, "spacing.listOutOfSyncMetrics", json!({"glyphs": ["o"]}));
+        r["findings"].as_array().unwrap().iter().filter(|f| f["layer"] == "o-brace").cloned().collect::<Vec<Value>>()
+    };
+    let brace = list(&mut s);
+    assert_eq!((brace.len(), &brace[0]["value"], &brace[0]["actual"]), (1, &json!(70.0), &json!(40.0)), "{brace:?}");
+    let r = run(&mut s, "glyph.updateMetricsForAllMasters", json!({"glyphs": ["o"]}));
+    assert!(r["skipped"].as_array().unwrap().is_empty(), "{r}");
+    assert_eq!(get(&mut s, "o", "o-brace")["left"], 70.0);
+    assert!(list(&mut s).is_empty());
+    // An edit to n's bold master moves the value at 500 to 80: the brace layer is out of sync again.
+    s.edit("move n", |f| {
+        let mut g = f.glyph_mut("n")?;
+        g.layers[1].shapes = vec![Shape::Path(Path::rect(110.0, 0.0, 450.0, 500.0))];
+        Ok(())
+    })
+    .unwrap();
+    let brace = list(&mut s);
+    assert_eq!((brace.len(), &brace[0]["value"], &brace[0]["actual"]), (1, &json!(80.0), &json!(70.0)), "{brace:?}");
+    // n's own brace layer at 500 is read as drawn.
+    s.edit("n brace", |f| {
+        let mut g = f.glyph_mut("n")?;
+        let mut l = g.layers[0].clone();
+        l.id = "n-brace".into();
+        l.info.attrs.coordinates = vec![Some(500.0)];
+        l.shapes = vec![Shape::Path(Path::rect(75.0, 0.0, 450.0, 500.0))];
+        g.layers.push(l);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(left(&mut s, "o-brace"), json!(75.0));
+    assert_eq!(list(&mut s)[0]["value"], 75.0);
 }
 
 #[test]
