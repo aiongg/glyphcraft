@@ -69,3 +69,20 @@ fn dump_writes_unicode_names_maps_glyph_names_and_checks_the_glyphs_options() {
     assert_eq!(cli(&["dump", ttf, "-t", "cmap", "--unicode-data", missing.to_str().unwrap()]).0, 3, "an unreadable file is exit status 3");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn dump_lists_glyf_as_spot_does_and_still_refuses_what_is_not_built() {
+    let (dir, ttf, _, _) = files();
+    let ttf = ttf.to_str().unwrap();
+    let (code, stdout, stderr) = cli(&["dump", ttf, "-t", "glyf", "--format", "text"]);
+    assert_eq!(code, 0, "glyf is built for the raw listing: {stderr}");
+    assert!(stdout.starts_with("### [glyf] ("), "{stdout}");
+    assert!(stdout.contains("--- glyph[0]\nnumberOfContours="), "{stdout}");
+    let (code, stdout, stderr) = cli(&["dump", ttf, "-t", "glyf", "--format", "text", "--glyphs", "A"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stdout.matches("--- glyph[").count(), 1, "one glyph selected: {stdout}");
+    // GPOS is not built.
+    let (code, _, _) = cli(&["dump", ttf, "-t", "GPOS", "--format", "text"]);
+    assert_ne!(code, 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
