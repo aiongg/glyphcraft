@@ -5644,3 +5644,38 @@ guesses = [
   "A pair row's word that names no glyph but is one character stands for the glyph that encodes it, as stepping to the row puts it in the edit view.",
   "A pair row whose words name nothing in the font carries the reason and is left out of a proposal.",
 ]
+
+[[command]]
+id = "actions.list"
+label = "List Actions"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{search?: string} → {actions}"
+area = "automation"
+milestone = "M13"
+summary = "Lists the commands the Actions window offers: editing commands that take `glyphs`, in menu-bar order and by label within a menu, filtered by a part of the label or id."
+ref = "FontLab 8 What's new › Test & adjust › Actions"
+status = "inferred"
+notes = "GlyphCraft: crates/engine/src/cmd/actions_plan.rs; the window's own list is crates/ui/src/dialogs/actions/mod.rs (`actions`, `matching`). The script commands and the commands a macro cannot run (undo, redo, record, repeat) are no actions."
+guesses = [
+  "A command is an action when it is a journalled editing command with the `glyphs` target and a `glyphs` parameter in its doc; the reference app's list of actions is not documented command by command.",
+]
+
+[[command]]
+id = "actions.plan"
+label = "Plan an Action"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{command: id, params?: object, scope?: \"shown\"|\"selection\"|\"category\"|\"font\", category?: string, layers?: \"active\"|\"visible\"|\"masters\", shown?: {glyph, layer?}, selected?: [name], visibleLayers?: [id], master?: id|name, asSet?: bool} → {command, label, glyphs, layers, steps}"
+area = "automation"
+milestone = "M13"
+summary = "Works out what an action does over a glyph and layer scope: the glyphs (the shown glyph, the selection, a category, the font), the layers (active, visible, every master) and the command steps, which run as one undo step through command.batch or are kept in an action set."
+ref = "FontLab 8 What's new › Test & adjust › Actions"
+status = "inferred"
+notes = "GlyphCraft: crates/engine/src/cmd/actions_plan.rs, from the Actions window (crates/ui/src/dialogs/actions/mod.rs: `scope_glyphs`, `scope_layers`, `build_steps`). The window's state (shown glyph and layer, Font View selection, visible layers) is given in the parameters. A command that takes `layers` gets them in one step; with every master and a command that takes `allMasters`, that; one that takes one `layer` runs once per layer; any other runs once. With asSet the glyphs and layers are placeholders and a scope without glyphs is no error."
+guesses = [
+  "Without a shown layer the active layer is the default master's layer, or the master the `master` parameter names; the window uses the master it shows.",
+  "`visible` adds the layers of the scope's glyphs that are marked visible, after the active layer, unless `visibleLayers` names them.",
+]
