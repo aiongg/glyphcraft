@@ -542,6 +542,7 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
     let mut stage = |origin_resolved: &glyphcraft_model::Resolved,
                      glyphs: &[ResolvedGlyph],
                      settings: &crate::outline::Settings,
+                     code_metrics: &[(Tag, glyphcraft_fea::Metric)],
                      warnings: &mut Vec<String>|
      -> Result<(Vec<Prepared>, crate::Extra), CompileError> {
         let programs = flavour == Flavour::TrueType && crate::tt_hints::compiles_glyph_programs(prepared, origin_resolved, &options);
@@ -582,7 +583,9 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             let vvar = hvar::build_vvar(axis_count, &heights, origins.as_deref())?;
             extra.tables.push((Tag::new(b"VVAR"), dump("VVAR", write_fonts::dump_table(&vvar))?));
         }
-        if let Some(mvar) = mvar::build_mvar(axis_count, &mvar_values(&info.metrics, &sources)?)? {
+        let axis_tags: Vec<Tag> = axes.axes.iter().map(|a| a.tag).collect();
+        let metrics = mvar::with_code_values(mvar_values(&info.metrics, &sources)?, code_metrics, &axis_tags);
+        if let Some(mvar) = mvar::build_mvar(axis_count, &metrics)? {
             extra.tables.push((Tag::new(b"MVAR"), dump("MVAR", write_fonts::dump_table(&mvar))?));
         }
         if let Some(stat) = stat {

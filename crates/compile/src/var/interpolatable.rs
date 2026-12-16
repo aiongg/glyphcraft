@@ -200,6 +200,7 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
         let mut stage = |_: &Resolved,
                          glyphs: &[ResolvedGlyph],
                          settings: &Settings,
+                         _: &[(write_fonts::types::Tag, glyphcraft_fea::Metric)],
                          warnings: &mut Vec<String>|
          -> Result<(Vec<Prepared>, crate::Extra), CompileError> {
             if shared.is_none() {

@@ -12,8 +12,8 @@ use write_fonts::tables::mvar::{Mvar, ValueRecord};
 use write_fonts::tables::variations::ivs_builder::VariationStoreBuilder;
 use write_fonts::types::{MajorMinor, Tag};
 
-use super::VarValue;
 use super::hvar::store_deltas;
+use super::{Region, RegionAxis, VarValue};
 use crate::CompileError;
 
 /// The most value records (the table's count is 16 bits).
@@ -52,6 +52,33 @@ pub fn build_mvar(axis_count: u16, values: &[(Tag, VarValue)]) -> Result<Option<
         })
         .collect::<Result<Vec<_>, CompileError>>()?;
     Ok(Some(Mvar::new(MajorMinor::VERSION_1_0, Some(store), records)))
+}
+
+/// `values` with the varied values of the feature code's table blocks in place of the masters'
+/// for their tags (H.fea.1); `axes` are the font's axis tags in `fvar` order.
+pub(crate) fn with_code_values(mut values: Vec<(Tag, VarValue)>, code: &[(Tag, glyphcraft_fea::Metric)], axes: &[Tag]) -> Vec<(Tag, VarValue)> {
+    for (tag, metric) in code {
+        let deltas = metric
+            .deltas
+            .iter()
+            .map(|(region, delta)| {
+                let tents = axes
+                    .iter()
+                    .map(|t| {
+                        region.0.iter().find(|a| a.axis == *t).map_or(RegionAxis { start: 0.0, peak: 0.0, end: 0.0 }, |a| RegionAxis {
+                            start: a.start,
+                            peak: a.peak,
+                            end: a.end,
+                        })
+                    })
+                    .collect();
+                (Region(tents), i32::from(*delta))
+            })
+            .collect();
+        values.retain(|(t, _)| t != tag);
+        values.push((*tag, VarValue { default: i32::from(metric.default), deltas }));
+    }
+    values
 }
 
 #[cfg(test)]

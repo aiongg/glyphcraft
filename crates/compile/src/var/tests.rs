@@ -1173,3 +1173,62 @@ fn a_curve_fades_along_the_other_axes_as_in_instances() {
         assert!((drawn.1 - bottom).abs() <= 1.05, "at width {wdth}: {drawn:?}");
     }
 }
+
+/// Variable values in the feature code's table blocks (H.fea.1): `MVAR`, the `GDEF` carets and
+/// the `BASE` coordinates vary with the masters; a static master or instance gets the values at
+/// its location.
+#[test]
+fn variable_values_in_table_blocks_vary_and_static_fonts_read_them() {
+    use skrifa::raw::tables::base::BaseCoord;
+    use skrifa::raw::tables::gdef::CaretValue;
+    use skrifa::raw::tables::layout::DeviceOrVariationIndex;
+    use skrifa::raw::tables::variations::DeltaSetIndex;
+    use skrifa::raw::types::F2Dot14;
+
+    let index = |device: DeviceOrVariationIndex| match device {
+        DeviceOrVariationIndex::VariationIndex(v) => DeltaSetIndex { outer: v.delta_set_outer_index(), inner: v.delta_set_inner_index() },
+        DeviceOrVariationIndex::Device(_) => panic!("a device table"),
+    };
+    let mid = [F2Dot14::from_f32(0.5)];
+    let mut f = two_masters();
+    let code = "table OS/2 { XHeight (500 wght=900:540); } OS/2;\n\
+                table hhea { CaretOffset (0 wght=900:-20); } hhea;\n\
+                table GDEF { LigatureCaretByPos a (100 wght=900:140); } GDEF;\n\
+                table BASE { HorizAxis.BaseTagList ideo romn; HorizAxis.BaseScriptList latn romn -120 (0 wght=900:10); } BASE;";
+    Arc::make_mut(&mut f.features).prefixes.push(glyphcraft_model::Snippet { name: "Blocks".into(), code: code.into(), ..Default::default() });
+    Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
+
+    let v = build(&f, None);
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    assert_eq!(font.os2().unwrap().sx_height(), Some(500));
+    let location = font.axes().location([("wght", 500.0)]);
+    assert_eq!(font.metrics(Size::unscaled(), &location).x_height, Some(520.0));
+    let mvar = font.mvar().unwrap();
+    let store = mvar.item_variation_store().unwrap().unwrap();
+    let record = mvar.value_records().iter().find(|r| r.value_tag() == "hcof").unwrap();
+    let hcof = DeltaSetIndex { outer: record.delta_set_outer_index(), inner: record.delta_set_inner_index() };
+    assert_eq!(store.compute_delta(hcof, &mid).unwrap().to_f64().round(), -10.0);
+
+    let gdef = font.gdef().unwrap();
+    let caret = gdef.lig_caret_list().unwrap().unwrap().lig_glyphs().get(0).unwrap().caret_values().get(0).unwrap();
+    let CaretValue::Format3(caret) = caret else { panic!("not a variable caret") };
+    let delta = gdef.item_var_store().unwrap().unwrap().compute_delta(index(caret.device().unwrap()), &mid).unwrap().to_f64().round();
+    assert_eq!((caret.coordinate(), delta), (100, 20.0));
+
+    let base = font.base().unwrap();
+    let list = base.horiz_axis().unwrap().unwrap().base_script_list().unwrap();
+    let script = list.base_script_records()[0].base_script(list.offset_data()).unwrap();
+    let BaseCoord::Format3(romn) = script.base_values().unwrap().unwrap().base_coords().get(1).unwrap() else { panic!("not variable") };
+    let delta = base.item_var_store().unwrap().unwrap().compute_delta(index(romn.device().unwrap().unwrap()), &mid).unwrap().to_f64().round();
+    assert_eq!((romn.coordinate(), delta), (0, 5.0));
+
+    for (target, x_height, caret) in [(Target::Instance(0), 520, 120), (Target::Master("black".into()), 540, 140)] {
+        let compiled = crate::compile(&f, &target, Flavour::TrueType, &Options::default()).unwrap();
+        let font = FontRef::new(&compiled.bytes).unwrap();
+        assert_eq!(font.os2().unwrap().sx_height(), Some(x_height), "{target:?}");
+        let gdef = font.gdef().unwrap();
+        let value = gdef.lig_caret_list().unwrap().unwrap().lig_glyphs().get(0).unwrap().caret_values().get(0).unwrap();
+        assert!(matches!(value, CaretValue::Format1(t) if t.coordinate() == caret), "{target:?}");
+        assert!(font.mvar().is_err(), "{target:?}");
+    }
+}

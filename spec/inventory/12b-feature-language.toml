@@ -1403,7 +1403,8 @@ milestone = "M9"
 summary = "`locationDef <location> @name;` names a location; the name starts with `@`, then a letter or underscore, then letters, digits, underscores or periods, never a hyphen. It can then replace a literal location. fea-rs: no (keyword not present)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §2.e.iib; AFDKO Variable_Feature_Guide.md"
 status = "docs"
-notes = "GlyphCraft (M9.12): compiled by fea-rs in the variable font export, with the variation info of `glyphcraft_features::var_info`; a static export refuses it, as fea-rs does outside a variable font."
+notes = "GlyphCraft (H.fea.1): fea-rs has no such keyword, so `crates/fea/src/lift.rs` reads every definition outside the blocks before fea-rs runs (in any file of the code) and writes each `@name:` of a variable value as its location, in table blocks and in rules alike. A name defined twice, a malformed name and an unknown name in a table block are errors; an unknown name in a rule is left to fea-rs, which refuses it."
+guesses = ["A definition counts in the whole code, before and after it, including included files: a name used before its definition is accepted."]
 
 [[behavior]]
 id = "fea.var.scalar"
@@ -1475,7 +1476,14 @@ milestone = "M9"
 summary = "Variable values are allowed for BASE coordinates, GDEF LigatureCaretByPos positions, the hhea and vhea caret fields, the OS/2 metric fields and the vmtx overrides; they are meant to end up in the matching variation tables (MVAR, VVAR, item variation stores). fea-rs: partial (parsed; the validator rejects variable metrics in several table blocks as not yet supported)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §9.a, §9.b, §9.d, §9.f, §9.g, §9.h"
 status = "docs"
-notes = "GlyphCraft (M9.12): compiled by fea-rs in the variable font export, with the variation info of `glyphcraft_features::var_info`; a static export refuses it, as fea-rs does outside a variable font."
+notes = "GlyphCraft (H.fea.1): `crates/fea/src/lift.rs` takes the values out before fea-rs runs and `var_values.rs` resolves them with the variation info of `glyphcraft_features::var_info`. hhea, vhea and OS/2 fields: the default goes into the table and the deltas into the field's MVAR record (hcof, hcrs, hcrn, vcof, vcrs, vcrn, vasc, vdsc, vlgp, hasc, hdsc, hlgp, hcla, hcld, xhgt, cpht, the sub- and superscript and strikeout tags), replacing the record the masters' metrics give. LigatureCaretByPos: caret format 3 with a variation index into GDEF's store, after the delta sets of GPOS. BASE coordinates and MinMax extents: BaseCoord format 3 with a variation index into BASE's own store (version 1.1). A static master or instance export reads each value at its location; a font without axes refuses it. Not built: the vmtx overrides, whose fixed values fea-rs's result does not carry either (fea.table.vmtx)."
+guesses = [
+    "hhea Ascender, Descender and LineGap have no MVAR tag: a variable value writes its default, with a warning that it cannot vary.",
+    "A variable value in the code replaces the MVAR record the masters' metrics give for the same tag; a fixed value in the code leaves that record as it is.",
+    "A static export of a master or an instance resolves each value at its own location, through a model over the locations the value lists.",
+    "winAscent and winDescent refuse a variable value whose value at the location compiled is negative.",
+]
+observe = ["Compile a two-master font with `table OS/2 { XHeight (500 wght=900:540); } OS/2;` in the reference app's variable export and read MVAR's xhgt record."]
 
 [[behavior]]
 id = "fea.var.conditionset"

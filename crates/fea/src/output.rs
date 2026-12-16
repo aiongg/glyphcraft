@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{Diagnostic, GlyphClass, GlyphId16, LookupDebug, Tag};
+use crate::{Diagnostic, GlyphClass, GlyphId16, LookupDebug, Metric, Tag};
 
 /// Which layout table a feature is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -98,6 +98,9 @@ pub struct Compiled {
     pub hhea: MetricsValues,
     pub vhea: MetricsValues,
     pub os2: Os2Values,
+    /// The values of `hhea`, `vhea` and `OS/2` the code's table blocks vary, by `MVAR` value
+    /// tag in tag order; their defaults are in [`Self::hhea`], [`Self::vhea`] and [`Self::os2`].
+    pub metric_variations: Vec<(Tag, Metric)>,
     /// The features of `GSUB` and `GPOS`, in feature-list order.
     pub features: Vec<FeatureSummary>,
     /// `GDEF` came from the code's `table GDEF` block rather than the generated classes.

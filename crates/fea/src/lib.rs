@@ -50,6 +50,11 @@
 //!   [`GeneratedLookups::feature_variations`] holds the alternate layers' substitutions (M9.8)
 //!   and [`Metric`] deltas the variable kerning and marks (M9.9). One variation store holds the
 //!   code's and the generated deltas.
+//! - Variable values in table blocks (H.fea.1, `var_values.rs`): `hhea`, `vhea` and `OS/2`
+//!   fields give their default in the values and their deltas in [`Compiled::metric_variations`];
+//!   ligature carets go into `GDEF`'s variation store and `BASE` coordinates into `BASE`'s. A
+//!   static font made at a location of the design ([`CompileRequest::instance`]) gets the values
+//!   there.
 #![forbid(unsafe_code)]
 
 mod base;
@@ -68,6 +73,7 @@ mod resolve;
 mod rows_tests;
 mod run;
 mod split;
+mod var_values;
 mod variations;
 
 pub use debug::{DEBG_KEY, LookupDebug, LookupOrigin, SourcePlace};
@@ -84,7 +90,7 @@ pub use limits::{
     MAX_INCLUDE_FILES, MAX_LOCATIONS, MAX_NESTING_DEPTH, MAX_PATH_BYTES, STACK_SIZE,
 };
 pub use output::{AnonymousBlock, Compiled, FeatureSummary, FirstPass, HeadValues, LayoutTable, MetricsValues, Os2Values};
-pub use variations::{Axis, FeaVariations, Location};
+pub use variations::{Axis, FeaVariations, Instance, Location};
 pub use write_fonts_052::types::{GlyphId16, Tag};
 
 /// What [`compile`] and [`validate`] work on.
@@ -97,6 +103,9 @@ pub struct CompileRequest<'a> {
     pub generated: Option<&'a GeneratedLookups>,
     /// Axes, master locations and number values of a variable font; `None` for a static font.
     pub variations: Option<&'a dyn FeaVariations>,
+    /// For a static font made at a location of a variable design: where, at which the variable
+    /// values of the code's table blocks are resolved. Not read when [`Self::variations`] is set.
+    pub instance: Option<Instance<'a>>,
     /// The first name id free in the font's `name` table: name ids of 256 and above that the
     /// code declares are moved up to start there. 256 moves nothing.
     pub first_name_id: u16,
@@ -120,6 +129,7 @@ impl<'a> CompileRequest<'a> {
             glyph_order,
             generated: None,
             variations: None,
+            instance: None,
             first_name_id: 256,
             gpos: true,
             lookup_per_rule_type: false,
