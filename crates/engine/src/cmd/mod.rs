@@ -44,6 +44,7 @@ mod compile_project;
 mod compile_select;
 mod component;
 mod crash_reports;
+mod custom_param_editor;
 mod custom_params;
 mod decompose;
 #[cfg(not(target_arch = "wasm32"))]
@@ -470,6 +471,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     sample_strings::specs,
     space_center::specs,
     custom_params::specs,
+    custom_param_editor::specs,
     font_fields::specs,
     font_info_rows::specs,
     scale_upm::specs,

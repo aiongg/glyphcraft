@@ -80,6 +80,7 @@ mod corpus_tangents;
 mod crash_reports;
 mod cross_axis;
 mod cross_format;
+mod custom_param_editor;
 mod custom_params;
 mod decompose;
 mod derived_glyphs;
