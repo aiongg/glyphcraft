@@ -10,6 +10,7 @@ use std::sync::Arc;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Alignment, Font, Glyph, KernGroups, Layer, MetricsKeys, Shape, SourceFormat};
 use glyphcraft_spacing::afm::{self, Afm};
+use glyphcraft_spacing::fea_kern;
 use glyphcraft_spacing::kerning::pairs::{self, NewPair};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
 use glyphcraft_spacing::kerning_text::{self, KerningText, MetricsLine};
@@ -48,6 +49,15 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             import_metrics
         ).files(const { &[FileParam::read("file")] }),
+        cmd!(
+            "metrics.importKerning",
+            "Import Kerning from Feature Code",
+            [],
+            None,
+            "{path?: file | text?: the feature code (exactly one of the two), format?: \"fea-kern\" (default), master?: id (default: the first master), importKerningGroups?: bool (default true)} reads the kerning of a feature file into one master as one undo step: what file.exportFeatures writes with format fea-kern, and the same shapes written by hand. Reads class definitions (`@name = [a b @other];`) and, in a `kern` or `dist` feature (directly or in nested lookups), pair rules `pos a b 10;`, `enum pos @a b 10;` and `pos @a @b <10 0 10 0>;` (the value is the x advance); a lookup is right to left when it holds `lookupflag RightToLeft;` or its name holds `rtl`. A class becomes a kerning group on the side that faces the pair where the class stands in a rule, named without an `MMK_L_` or `MMK_R_` prefix; a class with such a prefix is a group also when no rule uses it. Pairs replace the master's pairs in each direction the file has rules for, with the values as given. Groups are set on the glyphs the classes list (a glyph in two classes of one side keeps the first); other glyphs keep their groups. Glyphs and groups the font lacks are listed. Rules it cannot turn into pairs (contextual, single adjustments, cursive and mark, inline classes, other features) are left out and counted in `skipped` → {master, format, kerning: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs, overlaps}, skipped: [sentences]}",
+            has_doc,
+            import_kerning_features
+        ).files(const { &[FileParam::read("path")] }),
     ]
 }
 
@@ -841,4 +851,87 @@ fn restore(font: &mut Font, original: &Arc<Glyph>) -> Result<()> {
     let g: &mut Glyph = &mut gm;
     *g = Glyph::clone(original);
     Ok(())
+}
+
+// ---------- metrics.importKerning ----------
+
+fn import_kerning_features(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("metrics.importKerning", v)?;
+    match p.opt_str("format")? {
+        None | Some("fea-kern") => {}
+        Some(other) => return Err(p.bad(format!("`format` must be fea-kern, got `{}`", clip(other)))),
+    }
+    let font = s.font()?;
+    let master = super::shared::editable_master(&p, font)?;
+    let groups = p.bool_or("importKerningGroups", true)?;
+    let doc = match (p.opt_str("path")?, p.opt_str("text")?) {
+        (Some(path), None) => read_feature_file(&p, path)?,
+        (None, Some(text)) => fea_kern::read(text).map_err(|e| p.bad(format!("`text`: {e}")))?,
+        (None, None) => return Err(p.bad("give `path` or `text`")),
+        _ => return Err(p.bad("give only one of `path` and `text`")),
+    };
+    let plan: Vec<(Direction, Vec<NewPair>)> =
+        [(Direction::Ltr, &doc.ltr), (Direction::Rtl, &doc.rtl)].into_iter().filter(|(_, l)| !l.is_empty()).map(|(d, l)| (d, l.clone())).collect();
+    if plan.is_empty() && !(groups && !doc.groups.is_empty()) {
+        return Err(p.bad("the feature code holds no kerning rules this command reads"));
+    }
+    let out = s.edit("Import Kerning from Feature Code", |font| {
+        let mut out = Map::new();
+        out.insert("master".into(), json!(master));
+        out.insert("format".into(), json!("fea-kern"));
+        if groups {
+            out.insert("groups".into(), import_feature_groups(font, &doc.groups)?);
+        }
+        out.insert("kerning".into(), import_kerning(font, &master, &plan));
+        out.insert("skipped".into(), json!(doc.skipped));
+        Ok(out)
+    })?;
+    Ok(Value::Object(out))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_feature_file(p: &Params, path: &str) -> Result<fea_kern::FeaKern> {
+    let bytes = crate::io::read_file(std::path::Path::new(path))?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| p.bad("`path` is not UTF-8 text"))?;
+    fea_kern::read(text).map_err(|e| p.bad(format!("`path`: {e}")))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn read_feature_file(_: &Params, _: &str) -> Result<fea_kern::FeaKern> {
+    Err(EngineError::Unsupported("reading a file by path in the browser; pass the file's contents as `text`".into()))
+}
+
+/// Sets each listed glyph's group on the side of its class; the first class of a side wins for a
+/// glyph in several, and glyphs no class lists keep their groups.
+fn import_feature_groups(font: &mut Font, lines: &[kerning_text::GroupLine]) -> Result<Value> {
+    let mut wanted: HashMap<(GroupSide, &str), &str> = HashMap::new();
+    let (mut unknown, mut seen) = (Vec::new(), HashSet::new());
+    let mut overlaps = 0usize;
+    for g in lines {
+        for m in &g.members {
+            if font.glyph(m).is_none() {
+                report(&mut unknown, &mut seen, m);
+            } else if wanted.contains_key(&(g.side, m.as_str())) {
+                overlaps += 1;
+            } else {
+                wanted.insert((g.side, m.as_str()), g.name.as_str());
+            }
+        }
+    }
+    let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+    let mut changed = 0usize;
+    for name in &names {
+        let Some(g) = font.glyph(name) else { continue };
+        let mut next = g.kern_groups.clone();
+        for side in GroupSide::ALL {
+            if let Some(group) = wanted.get(&(side, name.as_str())) {
+                *group_slot(&mut next, side) = Some(group.to_string());
+            }
+        }
+        if next != g.kern_groups {
+            font.glyph_mut(name)?.kern_groups = next;
+            changed += 1;
+        }
+    }
+    Ok(json!({ "glyphs": changed, "unknownGlyphs": unknown, "overlaps": overlaps }))
 }

@@ -1039,6 +1039,26 @@ guesses = [
   "Selected Glyphs means the glyphs selected in Font View, also while an Edit View tab shows; the handbook does not say which selection. Ticking it with a tab open in the reference app would settle it.",
 ]
 
+[[command]]
+id = "metrics.importKerning"
+label = "Import Kerning from Feature Code"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{path?: file, text?: string, format?: "fea-kern", master?: id, importKerningGroups?: bool}'
+area = "spacing-kerning"
+milestone = "M8"
+summary = "Reads the kerning of a feature file into one master: the class definitions as kerning groups and the pair rules of its kern (or dist) feature as pairs. Headless form; reads what file.exportFeatures writes with format fea-kern."
+ref = "Import & Export › Importing OpenType Features"
+status = "inferred"
+notes = "Built (H4.io.1) in `crates/engine/src/cmd/metrics_io.rs` with the reader `crates/spacing/src/fea_kern.rs`; one undo step, refused for a linked master. Reads `@name = [...]` classes (a class inside a class is expanded), and in `feature kern` or `feature dist`, directly or in nested lookups, `pos a b v;`, `enum pos @a b v;` and `pos @a @b <v 0 v 0>;` (the x advance is the value). A lookup with `lookupflag RightToLeft` or a name holding `rtl` gives right-to-left pairs. A class is a group on the side that faces the pair where it stands (so a class used first in a right-to-left rule is a left-side group); `MMK_L_` and `MMK_R_` prefixes are dropped from the group name. Pairs replace the master's pairs in each direction the file has rules for. Groups are set on the listed glyphs only; other glyphs keep theirs. Rules that are not a plain pair, other features and inline classes are counted in `skipped`. Limits: 16 MB, 65,535 classes, 262,140 class members, 500,000 pairs, blocks 8 deep, values from -32,768 to 32,767."
+guesses = [
+  "Pairs replace the master's pairs in each direction the file has rules for (as file.importMetrics does), so export then import gives back the same table.",
+  "A glyph named in two classes of one side keeps the first class; glyphs no class names keep their groups, since the fea-kern export writes only the groups pairs use.",
+  "A lookup is right to left when it holds `lookupflag RightToLeft` or its name holds `rtl` (the fea-kern export names it `kern_rtl`); every other rule is left to right.",
+  "The value of a value record is its x advance, the third number.",
+]
+
 [[panel]]
 id = "dialog.importMetricsFile"
 label = "Import Metrics (Metrics or AFM file)"

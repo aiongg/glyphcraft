@@ -101,6 +101,7 @@
 pub mod afm;
 pub mod aligned;
 pub mod eval;
+pub mod fea_kern;
 pub mod kerning;
 pub mod kerning_text;
 pub mod keys;
