@@ -249,7 +249,7 @@ fn target(rows: &[PairListRow], current: Option<usize>, line: usize, forward: bo
     Some(match current.filter(|c| *c <= last) {
         None if forward => (0, 0),
         None => (last, lines(last) - 1),
-        Some(c) if forward && line + 1 < lines(c) => (c, line + 1),
+        Some(c) if forward && line.saturating_add(1) < lines(c) => (c, line.saturating_add(1)),
         Some(c) if forward && c < last => (c + 1, 0),
         Some(c) if !forward && line > 0 => (c, line.min(lines(c)) - 1),
         Some(c) if !forward && c > 0 => (c - 1, lines(c - 1) - 1),
