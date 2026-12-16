@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Shape};
+use glyphcraft_engine::model::{Anchor, Component, Glyph, Layer, Shape};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -533,4 +533,35 @@ fn audit_fix_realigns_misaligned_components() {
     })
     .unwrap();
     assert!(codes(&run(&mut s, "audit.run", select)).is_empty(), "automatic alignment does not apply in this font");
+}
+
+/// `check.components.misaligned`: an aligned mark that finds no anchor on the base before it is
+/// reported as `unattached-mark`, with no fix, and alignment leaves it where it is.
+#[test]
+fn audit_reports_a_mark_with_no_anchor_to_attach_to() {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        let master = font.masters[0].id.clone();
+        let mut mark = Glyph::new("acutecomb");
+        let mut l = Layer::new(&master, 300.0);
+        l.anchors.push(Anchor::new("_top", 150.0, 500.0));
+        mark.layers.push(l);
+        let mut bare = Glyph::new("bare");
+        bare.layers.push(Layer::new(&master, 400.0));
+        let mut g = Glyph::new("bareacute");
+        let mut l = Layer::new(&master, 400.0);
+        l.shapes.push(Shape::Component(Component::new("bare", 0.0, 0.0)));
+        l.shapes.push(Shape::Component(Component::new("acutecomb", 50.0, 200.0)));
+        g.layers.push(l);
+        for g in [mark, bare, g] {
+            font.glyphs.push(g);
+        }
+        Ok(())
+    })
+    .unwrap();
+    let doc = run(&mut s, "audit.run", json!({"profile": "strict", "checks": ["check.components.misaligned"], "glyphs": ["bareacute"]}));
+    let hits: Vec<&Value> = doc["results"].as_array().unwrap().iter().filter(|r| r["check"] == "check.components.misaligned").collect();
+    assert_eq!(hits.len(), 1, "{doc}");
+    assert_eq!(hits[0]["code"], "unattached-mark", "{doc}");
+    assert_ne!(hits[0]["fix"]["available"], json!(true), "{doc}");
 }

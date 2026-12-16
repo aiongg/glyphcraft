@@ -133,7 +133,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.components.misaligned",
         label: "Components out of alignment",
-        description: "A component attached through its anchors is not where they put it, or a composite's width differs from the one its automatically aligned components give it.",
+        description: "A component attached through its anchors is not where they put it, an aligned mark finds no anchor to attach to among the components before it, or a composite's width differs from the one its automatically aligned components give it.",
         scope: CheckScope::Glyph,
         severity: Info,
         profile: Strict,
@@ -145,7 +145,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
             safe: false,
             description: "Align the reported components automatically again; the layer's width then follows its bases.",
         }),
-        codes: &["misplaced", "width-differs"],
+        codes: &["misplaced", "unattached-mark", "width-differs"],
         preconditions: &[Precondition::SourceData],
         run: Runner::Glyph(c::misaligned),
         ..LAYER

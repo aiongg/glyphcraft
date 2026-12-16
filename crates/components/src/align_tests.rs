@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Alignment, Anchor, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphTable, Layer, Path, Shape, Transform};
 
-use crate::align::{AlignMode, align_layer, aligned_components, aligned_placement, component_alignment, is_aligned};
+use crate::align::{AlignMode, align_layer, aligned_components, aligned_placement, component_alignment, is_aligned, layer_alignment};
+use crate::propagate::AnchorCache;
 
 pub(crate) const M: &str = "m01";
 
@@ -140,12 +141,26 @@ fn several_bases_sit_side_by_side_and_marks_follow_the_base_before_them() {
 }
 
 #[test]
-fn a_mark_without_a_matching_anchor_is_set_after_the_base() {
+fn a_mark_without_a_matching_anchor_stays_put_and_is_reported() {
     let bare = drawn("bare", 400.0, (0.0, 0.0, 400.0, 500.0), &[]);
-    let f = font(vec![bare, top_mark("acutecomb"), composite("bareacute", vec![part("bare"), part_at("acutecomb", 9.0, 9.0)])]);
-    let l = aligned(&f, "bareacute");
-    assert_eq!(pos(&l, 1), (400.0, 0.0));
-    assert_eq!(l.width, 400.0, "the zero-width mark adds nothing");
+    let wide_mark = drawn("widecomb", 300.0, (0.0, 520.0, 300.0, 620.0), &[("_top", 150.0, 500.0)]);
+    let f = font(vec![bare, wide_mark, letter_a(), composite("barewide", vec![part("bare"), part_at("widecomb", 9.0, 9.0), part_at("A", 3.0, 0.0)])]);
+    let l = aligned(&f, "barewide");
+    assert_eq!(pos(&l, 1), (9.0, 9.0), "the mark stays where it was");
+    assert_eq!(pos(&l, 2), (400.0, 0.0), "the next base follows the first, not the mark");
+    assert_eq!(l.width, 1000.0, "the mark's 300 units add nothing");
+    let g = f.glyph("barewide").unwrap();
+    let found = layer_alignment(&f, g, &g.layers[0], &mut AnchorCache::new()).unwrap();
+    assert_eq!(found.unattached, [1]);
+    assert!(found.attachments.iter().all(|a| a.shape != 1), "an unattached mark has no anchor position");
+    // A mark alone on the layer is its base.
+    let alone = font(vec![
+        drawn("widecomb", 300.0, (0.0, 520.0, 300.0, 620.0), &[("_top", 150.0, 500.0)]),
+        composite("solo", vec![part_at("widecomb", 5.0, 0.0)]),
+    ]);
+    let solo = alone.glyph("solo").unwrap();
+    assert!(layer_alignment(&alone, solo, &solo.layers[0], &mut AnchorCache::new()).unwrap().unattached.is_empty());
+    assert_eq!(aligned(&alone, "solo").width, 300.0);
 }
 
 #[test]

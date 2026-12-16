@@ -244,6 +244,8 @@ pub struct LayerAlignment {
     pub aligned: Vec<usize>,
     /// The width the aligned components give the layer, when it follows them.
     pub width: Option<f64>,
+    /// Aligned marks that found no anchor to attach to, left where they are.
+    pub unattached: Vec<usize>,
 }
 
 /// The L3 services checks may ask for. Every method answers [`Unavailable`] unless the
