@@ -15,13 +15,15 @@
 //! | OtherBlues | a zone ending at the descender as its overshoot; any other as an alignment zone |
 //! | StemSnapH, StemSnapV (else StdHW, StdVW) | the font's stems, `hStem0`… and `vStem0`…, with the master's widths |
 //! | BlueScale, BlueShift, BlueFuzz | the blueScale, blueShift and blueFuzz parameters of the master, when the dict sets them |
+//! | FamilyBlues, FamilyOtherBlues | the font's Family Alignment Zones parameter: a zone from each FamilyBlues pair (position its lower edge) and from each FamilyOtherBlues pair (position its upper edge, size negative), so an export writes the same lists |
 //!
 //! The hints are numbers, not linked to nodes, as the handbook says of imported hints. A font
 //! whose `CFF ` table cannot be read this way keeps its outlines without hints, with a warning.
 
 use std::sync::Arc;
 
-use glyphcraft_model::plist::{Number, Value};
+use glyphcraft_hinting::settings::FAMILY_ALIGNMENT_ZONES;
+use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{AlignmentZone, Font, MAX_COORDINATE, StemDef, metric};
 use skrifa::raw::FontRef;
 use skrifa::raw::types::Tag;
@@ -71,7 +73,7 @@ pub fn import(sfnt: &FontRef, font: &mut Font, warnings: &mut Vec<String>) -> Re
         warnings.push("the CFF table and the font disagree on the number of glyphs, so the glyphs' PostScript hints were not kept".into());
     }
 
-    private_dict(&ps.private, font, warnings);
+    private_dict(&ps.private, font);
     font.check()?;
     Ok(())
 }
@@ -89,7 +91,7 @@ fn number(v: f64) -> Value {
 }
 
 /// The Private dict as zones, stems and blue parameters of the font's first master.
-fn private_dict(p: &PrivateDict, font: &mut Font, warnings: &mut Vec<String>) {
+fn private_dict(p: &PrivateDict, font: &mut Font) {
     let slot = |kind: &str| font.metrics.iter().position(|d| d.kind == kind && d.name.is_none() && d.filter.is_none());
     let [baseline, descender] = [slot(metric::BASELINE), slot(metric::DESCENDER)];
     let tops: Vec<usize> = [metric::ASCENDER, metric::CAP_HEIGHT, metric::X_HEIGHT].into_iter().filter_map(slot).collect();
@@ -140,8 +142,21 @@ fn private_dict(p: &PrivateDict, font: &mut Font, warnings: &mut Vec<String>) {
             master.params.set(key, number(v));
         }
     }
-    if !p.family_blues.is_empty() || !p.family_other_blues.is_empty() {
-        warnings.push("FamilyBlues and FamilyOtherBlues were not read".into());
+    // The compiler writes FamilyBlues and FamilyOtherBlues from this parameter by the master zones'
+    // rule: a top zone and the baseline from FamilyBlues, a bottom zone from FamilyOtherBlues.
+    let family: Vec<Value> = pairs(&p.family_blues)
+        .into_iter()
+        .map(|(lo, hi)| (lo, hi - lo))
+        .chain(pairs(&p.family_other_blues).into_iter().map(|(lo, hi)| (hi, lo - hi)))
+        .map(|(pos, size)| {
+            let mut zone = Dict::new();
+            zone.insert("pos", number(pos));
+            zone.insert("size", number(size));
+            Value::Dict(zone)
+        })
+        .collect();
+    if !family.is_empty() {
+        Arc::make_mut(&mut font.info).params.set(FAMILY_ALIGNMENT_ZONES, Value::Array(Array { items: family, ..Default::default() }));
     }
 }
 
@@ -205,6 +220,35 @@ mod tests {
         let stems: Vec<(bool, f64)> = f.stems.iter().zip(&m.stem_values).map(|(s, w)| (s.horizontal, *w)).collect();
         assert_eq!(stems, vec![(true, 40.0), (false, 80.0)]);
         assert!(!d.warnings.iter().any(|w| w.contains("hints were not kept")), "{:?}", d.warnings);
+    }
+
+    #[test]
+    fn family_blues_come_back_as_family_alignment_zones_and_export_the_same_lists() {
+        let mut source = hinted();
+        let zone = |pos: f64, size: f64| {
+            let mut d = Dict::new();
+            d.insert("pos", number(pos));
+            d.insert("size", number(size));
+            Value::Dict(d)
+        };
+        let zones = Value::Array(Array { items: vec![zone(0.0, -12.0), zone(700.0, 12.0), zone(-250.0, -10.0)], ..Default::default() });
+        Arc::make_mut(&mut source.info).params.set(FAMILY_ALIGNMENT_ZONES, zones);
+        let out = compile(&source, &Target::Master("m01".into()), Flavour::Cff, &Options::default()).unwrap();
+        let private = |bytes: &[u8]| {
+            let font = FontRef::new(bytes).unwrap();
+            let data = font.table_data(Tag::new(b"CFF ")).unwrap();
+            crate::bare_cff::read_cff(data.as_bytes(), &mut Vec::new()).unwrap().private
+        };
+        let written = private(&out.bytes);
+        assert_eq!(written.family_blues, [-12.0, 0.0, 700.0, 712.0]);
+        assert_eq!(written.family_other_blues, [-260.0, -250.0]);
+
+        let d = crate::decompile(&out.bytes, None).unwrap();
+        assert!(d.font.info.params.get(FAMILY_ALIGNMENT_ZONES).is_some());
+        assert!(!d.warnings.iter().any(|w| w.contains("FamilyBlues")), "{:?}", d.warnings);
+        let again = compile(&d.font, &Target::Master("m01".into()), Flavour::Cff, &Options::default()).unwrap();
+        let rewritten = private(&again.bytes);
+        assert_eq!((rewritten.family_blues, rewritten.family_other_blues), (written.family_blues, written.family_other_blues));
     }
 
     #[test]

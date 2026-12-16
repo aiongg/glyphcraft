@@ -12,6 +12,7 @@
 //! `COLR` glyphs come back as the `Color Palettes` parameter and colour layers ([`color`]), and
 //! `EBLC`/`EBDT` (or `bloc`/`bdat`) bitmaps as the font's bitmap strikes ([`strikes`]). `MATH` comes back as
 //! math data in user data and anchors ([`math`]). Every other table is
+//! `EBLC`/`EBDT` (or `bloc`/`bdat`) bitmaps as the font's bitmap strikes ([`strikes`]). `meta` as the `meta Table` parameter ([`meta`]). Every other table is
 //! not read, and [`Decompiled::warnings`] lists them. The glyph order is recorded in a `glyphOrder` custom parameter, so a later export keeps
 //! the glyph ids (`open.recordsGlyphOrder`).
 //!
@@ -37,6 +38,7 @@ mod gpos_kern;
 pub mod info;
 mod sbix;
 pub mod math;
+pub mod meta;
 pub mod strikes;
 pub mod tt_hints;
 pub mod type1;
@@ -152,6 +154,7 @@ pub fn decompile(bytes: &[u8], face: Option<u32>) -> Result<Decompiled, Decompil
     let mut d = variable::read_any(&font)?;
     // Before anything that adds or removes glyphs: `MATH` names glyphs by their place in the font.
     math::import(&font, &mut d);
+    meta::import(&font, &mut d);
     color::import(&font, &mut d);
     strikes::import(&font, &mut d);
     fea::import(&font, &mut d);
@@ -367,6 +370,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         .chain(strikes::TABLES.iter().copied())
         .chain(vertical::TABLES.iter().copied())
         .chain(math::TABLES.iter().copied())
+        .chain(meta::TABLES.iter().copied())
         .collect();
     let mut left_out: Vec<String> = font
         .table_directory
