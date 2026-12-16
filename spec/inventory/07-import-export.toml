@@ -1440,6 +1440,25 @@ guesses = [
 ]
 
 [[command]]
+id = "project.describe"
+label = "Describe Project"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{project?: id|path|title, select?: [index|name]}'
+area = "font-info"
+milestone = "M7"
+summary = "Query returning what the Project window shows for one project without a window: font link, destination, saved state, the entries, the selected entries' fields and custom parameters, and the reasons Export is not yet possible."
+ref = "Import & Export › Projects"
+status = "inferred"
+own = true
+notes = "A query of ours beside `project.list` (H3.q.16). `blocked` lists every reason, most basic first: `noFont`, `fontUnread` (a font is linked but could not be read), `noDestination`, `noActiveInstance` (no entry is set to export), `neverSaved`, `unsaved`; `canExport` is true when it is empty. The selected entries' fields are those of `font.instance.get` on the project's instances. Without `select` the first entry is shown."
+guesses = [
+  "`noActiveInstance` is listed as a reason although the window does not disable Export for it, because export refuses such a project.",
+  "`fontUnread` is listed beside `noDestination` and the saved-state reasons rather than instead of them, so one answer lists all of them.",
+]
+
+[[command]]
 id = "project.open"
 label = "Open Project"
 menu = []

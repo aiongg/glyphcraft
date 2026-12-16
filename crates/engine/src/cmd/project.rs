@@ -161,6 +161,15 @@ pub fn specs() -> Vec<CommandSpec> {
             always,
             list_projects
         ),
+        cmd!(
+            query "project.describe",
+            "Describe Project",
+            [],
+            None,
+            "{project?: id|path|title (default: the active project), select?: [index|name] (the entries whose fields are listed; default: the first)} what the Project panel shows for one project: its font link, destination and saved state, its entries, the fields and custom parameters of the selected ones, and why Export is not possible yet → {project: {id, title, path, font, fontRead, destination, instances, modified}, selected: [index], fields: [{index, id, type, name, active, weightClass, widthClass, axes, isBold, isItalic, linkStyle, warnings, visible, properties, customParameters}], blocked: [{code: \"noFont\"|\"fontUnread\"|\"noDestination\"|\"noActiveInstance\"|\"neverSaved\"|\"unsaved\", message}], canExport: bool}. Refused: no project open, a project or entry that does not exist",
+            has_project,
+            describe_project
+        ),
     ]
 }
 
@@ -865,4 +874,58 @@ fn list_projects(s: &mut Session, v: &Value) -> Result<Value> {
     Params::new("project.list", v)?;
     let projects: Vec<Value> = s.projects().iter().map(ProjectDoc::summary).collect();
     Ok(json!({ "active": s.active_project().map(|d| d.id), "projects": projects }))
+}
+
+/// Why `doc` cannot export now, most basic first; empty when it can.
+fn export_blocks(doc: &ProjectDoc) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut add = |code: &str, message: &str| out.push(json!({"code": code, "message": message}));
+    if doc.data.font.is_none() {
+        add("noFont", "no font is linked");
+    } else if doc.font.is_none() {
+        add("fontUnread", "the linked font could not be read");
+    }
+    if doc.data.destination.is_none() {
+        add("noDestination", "no export destination is set");
+    }
+    if !doc.data.instances.iter().any(|i| i.exports) {
+        add("noActiveInstance", "no entry is set to export");
+    }
+    if doc.path.is_none() {
+        add("neverSaved", "the project has never been saved");
+    } else if doc.modified() {
+        add("unsaved", "the project has unsaved changes");
+    }
+    out
+}
+
+fn describe_project(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("project.describe", v)?;
+    let i = project_index(s, &p)?;
+    let doc = s.projects().get(i).ok_or_else(|| p.bad("the project is gone"))?;
+    let selected = if p.get("select").is_some() {
+        picked(&p, doc, "select")?
+    } else if doc.data.instances.is_empty() {
+        Vec::new()
+    } else {
+        vec![0]
+    };
+    let blocked = export_blocks(doc);
+    let (_, fields) = on_carrier("project.describe", doc, |private| {
+        let mut out = Vec::new();
+        for index in &selected {
+            let got = private.query("font.instance.get", &json!({"instance": index}))?;
+            if let Some(entry) = got.get("instance") {
+                out.push(entry.clone());
+            }
+        }
+        Ok(Value::Array(out))
+    })?;
+    Ok(json!({
+        "project": doc.summary(),
+        "selected": selected,
+        "fields": fields,
+        "canExport": blocked.is_empty(),
+        "blocked": blocked,
+    }))
 }

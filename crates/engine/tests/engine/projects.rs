@@ -464,3 +464,32 @@ fn a_project_export_reports_files_and_progress_and_a_cancel_writes_nothing() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn describe_lists_why_export_is_blocked_and_the_selected_entries_fields() {
+    let dir = temp("describe");
+    let font_path = saved_font(&dir);
+    let mut s = Session::new();
+    run(&mut s, "file.newProject", json!({}));
+    let codes = |d: &Value| -> Vec<String> { d["blocked"].as_array().unwrap().iter().map(|b| b["code"].as_str().unwrap().to_string()).collect() };
+    let d = run(&mut s, "project.describe", json!({}));
+    assert_eq!(codes(&d), ["noFont", "noDestination", "noActiveInstance", "neverSaved"]);
+    assert_eq!(d["canExport"], json!(false));
+
+    run(&mut s, "project.linkFont", json!({"font": font_path.to_string_lossy()}));
+    run(&mut s, "project.setExportDestination", json!({"folder": dir.join("out").to_string_lossy()}));
+    let d = run(&mut s, "project.describe", json!({"select": ["Bold"]}));
+    assert_eq!(codes(&d), ["neverSaved"]);
+    assert_eq!(d["fields"][0]["name"], "Bold");
+    assert_eq!(d["fields"][0]["weightClass"], 700);
+
+    run(&mut s, "project.save", json!({"path": dir.join("p.glyphcraftproject").to_string_lossy()}));
+    let d = run(&mut s, "project.describe", json!({}));
+    assert!(codes(&d).is_empty(), "{d}");
+    assert_eq!(d["canExport"], json!(true));
+    assert_eq!(d["selected"], json!([0]));
+
+    run(&mut s, "project.removeInstances", json!({"instances": ["Bold"]}));
+    assert_eq!(codes(&run(&mut s, "project.describe", json!({}))), ["unsaved"]);
+    assert!(s.execute("project.describe", &json!({"select": ["Nope"]})).is_err());
+}
