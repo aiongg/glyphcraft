@@ -8,7 +8,7 @@ use super::{Member, merge};
 fn face(style: &str, w: f64) -> Font {
     let mut f = Font::new("Fam");
     f.masters = std::sync::Arc::new(vec![glyphcraft_model::Master { id: "m01".into(), name: style.into(), ..Default::default() }]);
-    f.add_glyph("A", vec![65], 600.0).unwrap();
+    // A new font already has an empty, encoded `A`.
     f.glyph_mut("A").unwrap().layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(50.0, 0.0, w, 700.0))];
     f
 }

@@ -931,8 +931,13 @@ status = "docs"
 notes = "GlyphCraft's CLI never writes over an input by default (cli.global rule): sources and compiled CFF fonts alike go to INPUT.autohinted.EXT unless -o, --output-dir or --in-place. --report-only hints without writing; on a compiled CFF font it runs autohint.ps.runFont with dryRun (M10.37)."
 guesses = ["autohint on a compiled font writes INPUT.autohinted.otf, as for source input, where otfautohint writes over the input; --in-place gives otfautohint's behaviour."]
 
-[[behavior]]
+[[command]]
 id = "autohint.ps.referenceFont"
+label = "Autohint PostScript Against a Reference Font"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{reference: path, fonts: [path], referenceOutput?: path, outputs?: [path] (one per font), outputDir?: path, inPlace?: bool, noClobber?: bool, glyphs?: [names] (default: every exporting glyph of the reference), excludeGlyphs?: [names], hintAll?: bool (also glyphs whose layer already has PostScript hints, which are replaced; default false: such a glyph is left as it is in every font), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (default and at most 100), allowChanges?: bool, keepConflicts?: bool, decimal?: bool, overlap?: \"auto\"|\"all\"|\"none\" (default auto: hinted on the outline with overlaps removed), overlapGlyphs?: [names], looseOverlapMapping?: bool, fontinfo?: text (override sets read against the reference), dryRun?: bool, layer?: string (the UFO layer every font is read from: a layer name, default or processed), writeLayer?: string (a UFO layer name, or processed: write the hints on that layer of each UFO and leave its default layer as it is)}"
 area = "hinting-ps"
 milestone = "M10"
 summary = "For a set of compatible masters, -r names a reference font whose hint structure is computed first and then imposed on the other inputs so that all end up with matching hint lists; -b gives an output path for the hinted reference. The reference font may not also appear among the inputs."

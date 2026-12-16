@@ -122,6 +122,11 @@ impl EventLog {
         }
     }
 
+    /// Takes `docs` as seen without recording anything.
+    pub(crate) fn seen(&mut self, docs: &[DocState]) {
+        self.documents = docs.iter().map(SeenDocument::of).collect();
+    }
+
     /// The entries after sequence number `since`, oldest first.
     pub fn after(&self, since: u64) -> EventPage {
         let first = self.ring.front().map_or(self.last.saturating_add(1), |e| e.seq);

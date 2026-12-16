@@ -80,7 +80,7 @@ const COMMANDS: &[UiCommand] = &[
     },
     UiCommand {
         id: "spaceCenter.setColumnValue",
-        label: "Set Space Center Value",
+        label: "Set Space Center Column Value",
         menu: &[],
         shortcut: None,
         params: "{column: index, row: \"width\"|\"left\"|\"right\", text: string (at most 64 characters)} enter a value in the Space Center's matrix for the glyph of that column: a number, or = and an expression whose names are glyphs standing for their value in the same row and master (=n, =e+10, =(n+o)/2). The result rounds halves up and runs spacing.setWidth, spacing.setLeftSidebearing or spacing.setRightSidebearing on the column's layer with that number",
