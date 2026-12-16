@@ -10,6 +10,9 @@
 //! by the group's x-height, or only round ([`Script::scales`] off, or no x-height letter drawn).
 //! Group [`NO_ZONES`] is for the glyphs of no script: their stems are hinted without zones.
 //!
+//! Superscripts and subscripts each have a group of their own, measured on those glyphs, and a letter
+//! that only a feature reaches counts by the glyph its name is a form of.
+//!
 //! The heights of a script: the tops and bottoms of its encoded letters, lower case, capitals and
 //! caseless letters apart, gathered into clusters of [`CLUSTER_EM`] em. A cluster of at least a
 //! fifth of those letters is a zone from the median flat edge to the median round one. The
@@ -42,7 +45,7 @@ const fn script(tag: &'static str, name: &'static str, scales: bool) -> Script {
 }
 
 /// Latin first; its zones are the master's.
-pub const SCRIPTS: [Script; 25] = [
+pub const SCRIPTS: [Script; 40] = [
     script("latn", "latin", true),
     script("cyrl", "cyrillic", true),
     script("grek", "greek", true),
@@ -68,7 +71,61 @@ pub const SCRIPTS: [Script; 25] = [
     script("ethi", "ethiopic", false),
     script("cher", "cherokee", false),
     script("tfng", "tifinagh", false),
+    // Scripts FreeType's autofitter lists beyond those above. Only Vai was observed (plain
+    // rounding); the rest follow the pattern of the observed ones: x-height scaling for scripts with
+    // lower case or a headline, plain rounding for the others (guesses in the row).
+    script("vaii", "vai", false),
+    script("orya", "oriya", false),
+    script("tibt", "tibetan", true),
+    script("thaa", "thaana", false),
+    script("nkoo", "nko", false),
+    script("syrc", "syriac", false),
+    script("mong", "mongolian", false),
+    script("cans", "canadian_aboriginal", false),
+    script("adlm", "adlam", true),
+    script("osge", "osage", true),
+    script("dsrt", "deseret", true),
+    script("olck", "ol_chiki", false),
+    script("lisu", "lisu", false),
+    script("runr", "runic", false),
+    script("goth", "gothic", false),
 ];
+
+/// Keys of the groups for raised and lowered glyphs, after the scripts' places.
+const SUPERIOR: usize = SCRIPTS.len();
+const INFERIOR: usize = SCRIPTS.len() + 1;
+
+/// What the zone names and the scaling of a key of the script table come from: a script, or
+/// the superscripts or subscripts of the font.
+fn script_info(key: usize) -> Option<Script> {
+    match key {
+        SUPERIOR => Some(script("sups", "superscripts", false)),
+        INFERIOR => Some(script("subs", "subscripts", false)),
+        _ => SCRIPTS.get(key).copied(),
+    }
+}
+
+/// Name suffixes (parts after a dot) that make a glyph a superscript or a subscript, or a small
+/// capital or like form of another letter, which no script's zones are measured on.
+const SUPERIOR_SUFFIXES: [&str; 3] = ["sups", "superior", "numr"];
+const INFERIOR_SUFFIXES: [&str; 4] = ["subs", "inferior", "sinf", "dnom"];
+const CASED_SUFFIXES: [&str; 3] = ["sc", "smcp", "c2sc"];
+
+/// Whether `glyph` is a superscript ([`SUPERIOR`]) or a subscript ([`INFERIOR`]): by one of its
+/// characters (the superscript and subscript forms of Latin-1 and the Unicode blocks of the same
+/// names), else by its name's suffixes.
+fn raised(glyph: &Glyph) -> Option<usize> {
+    let by_char = |cp: &u32| match cp {
+        0xB2 | 0xB3 | 0xB9 | 0x2070 | 0x2071 | 0x2074..=0x207F => Some(SUPERIOR),
+        0x2080..=0x209C => Some(INFERIOR),
+        _ => None,
+    };
+    if !glyph.unicodes.is_empty() {
+        return glyph.unicodes.iter().find_map(by_char);
+    }
+    let mut parts = glyph.name.split('.').skip(1);
+    parts.find_map(|p| if SUPERIOR_SUFFIXES.contains(&p) { Some(SUPERIOR) } else { INFERIOR_SUFFIXES.contains(&p).then_some(INFERIOR) })
+}
 
 /// The group of glyphs hinted without zones.
 pub const NO_ZONES: usize = 1;
@@ -141,6 +198,9 @@ impl Styles {
     /// default script, any other by the fallback options.
     pub fn of(&self, font: &Font, glyph: &str, options: &TtAutohintOptions) -> GlyphStyle {
         let tagged = |tag: &str| SCRIPTS.iter().position(|s| s.tag == tag);
+        if let Some(group) = font.glyph(glyph).and_then(|g| raised(g)).and_then(|key| self.scripts.get(&key)) {
+            return GlyphStyle::Group(*group);
+        }
         let script = font.glyph(glyph).map_or(Lookup::None, |g| script_of(font, g, MAX_SUFFIXES));
         let script = match script {
             Lookup::Script(s) => Some(s),
@@ -218,17 +278,56 @@ enum Class {
     Caseless,
 }
 
-/// The letters of each script but Latin that the main master draws, by class.
+/// The glyph a letter reached only through features is a form of: the nearest one up its name's
+/// suffixes that has a character.
+fn base_of<'a>(font: &'a Font, glyph: &'a Glyph) -> Option<&'a Glyph> {
+    let mut at = glyph;
+    for _ in 0..MAX_SUFFIXES {
+        if !at.unicodes.is_empty() {
+            return Some(at);
+        }
+        let (base, _) = at.name.rsplit_once('.').filter(|(base, _)| !base.is_empty())?;
+        at = font.glyph(base)?;
+    }
+    None
+}
+
+/// The letters of each script but Latin that the main master draws, by class, and under
+/// [`SUPERIOR`] and [`INFERIOR`] the superscripts and subscripts. A glyph without character that a
+/// feature reaches takes its script and case from the glyph its name is a form of; the small
+/// capitals are left out, as they do not stand at the heights of their script's letters.
 fn letters(font: &Font, master: &str) -> BTreeMap<usize, Vec<(Class, String)>> {
     let mut out: BTreeMap<usize, Vec<(Class, String)>> = BTreeMap::new();
     let Some(data) = glyph_data() else { return out };
-    for g in font.glyphs.iter().filter(|g| !g.unicodes.is_empty()) {
-        let Lookup::Script(s) = script_of(font, g, 0) else { continue };
+    for g in font.glyphs.iter() {
+        if g.layer(master).is_none_or(|l| l.shapes.is_empty()) {
+            continue;
+        }
+        let list = |out: &mut BTreeMap<usize, Vec<(Class, String)>>, key: usize, class: Class| {
+            let list = out.entry(key).or_default();
+            if list.len() < MAX_LETTERS {
+                list.push((class, g.name.clone()));
+            }
+        };
+        if let Some(key) = raised(g) {
+            list(&mut out, key, Class::Caseless);
+            continue;
+        }
+        let encoded = !g.unicodes.is_empty();
+        let from = if encoded {
+            Some(&**g)
+        } else if g.name.split('.').skip(1).any(|p| CASED_SUFFIXES.contains(&p)) {
+            None
+        } else {
+            base_of(font, g)
+        };
+        let Some(from) = from else { continue };
+        let Lookup::Script(s) = script_of(font, from, 0) else { continue };
         if s == 0 {
             continue;
         }
-        let props = glyph_props(g, data, false);
-        if props.category.value.as_deref() != Some("Letter") || g.layer(master).is_none_or(|l| l.shapes.is_empty()) {
+        let props = glyph_props(from, data, false);
+        if props.category.value.as_deref() != Some("Letter") {
             continue;
         }
         let class = match props.case.value.as_deref() {
@@ -236,10 +335,7 @@ fn letters(font: &Font, master: &str) -> BTreeMap<usize, Vec<(Class, String)>> {
             Some("upper") => Class::Upper,
             _ => Class::Caseless,
         };
-        let list = out.entry(s).or_default();
-        if list.len() < MAX_LETTERS {
-            list.push((class, g.name.clone()));
-        }
+        list(&mut out, s, class);
     }
     out
 }
@@ -408,7 +504,7 @@ pub(crate) fn measure_scripts(font: &Font, settings: &HintSettings, main_zones: 
     let (x_zone, cap_zone) = (named("xHeight"), named("capHeight"));
     let room = MAX_TT_ZONES.saturating_sub(settings.tt_zones.len());
     for (s, list) in letters(font, main) {
-        let Some(script) = SCRIPTS.get(s) else { continue };
+        let Some(script) = script_info(s) else { continue };
         let zones = measure(font, main, &settings.master, &list);
         if zones.is_empty() {
             continue;
@@ -575,5 +671,50 @@ mod tests {
         assert_eq!(style('→', "--fallback-scaling"), GlyphStyle::Unhinted);
         assert_eq!(style('x', "--fallback-scaling"), GlyphStyle::Group(0));
         assert_eq!(styles.of(&font, ".notdef", &TtAutohintOptions::default()), GlyphStyle::Group(0), "unencoded: the default script");
+    }
+
+    fn group_of(font: &Font, c: char) -> GlyphStyle {
+        let mut settings = HintSettings::for_master(font, "m01").unwrap();
+        let options = TtAutohintOptions::default();
+        crate::prepare_settings(font, &mut settings, &options).styles.of(font, &name_of(font, c), &options)
+    }
+
+    /// Scripts beyond the first 25 are measured too: Oriya letters of their own height get a group
+    /// of their own instead of the fallback's.
+    #[test]
+    fn a_script_outside_the_first_list_gets_its_own_zones() {
+        let font = boxes(&[('x', 500.0), ('o', 500.0), ('\u{b05}', 640.0), ('\u{b06}', 640.0), ('\u{b07}', 640.0)]);
+        assert!(matches!(group_of(&font, '\u{b05}'), GlyphStyle::Group(g) if g >= FIRST_OWN));
+        assert_eq!(group_of(&font, 'x'), GlyphStyle::Group(0));
+    }
+
+    /// Superscripts and subscripts are measured apart from the letters beside them, by their
+    /// characters or by their names' suffixes.
+    #[test]
+    fn raised_glyphs_get_zones_of_their_own() {
+        let font = boxes(&[('x', 500.0), ('o', 500.0), ('\u{b2}', 360.0), ('\u{b3}', 360.0), ('\u{b9}', 360.0)]);
+        assert!(matches!(group_of(&font, '\u{b2}'), GlyphStyle::Group(g) if g >= FIRST_OWN));
+        assert_eq!(group_of(&font, 'x'), GlyphStyle::Group(0));
+        let named = |name: &str| raised(&Glyph::new(name));
+        assert_eq!(named("o.sups"), Some(SUPERIOR));
+        assert_eq!(named("a.ss01.sinf"), Some(INFERIOR));
+        assert_eq!(named("o"), None);
+    }
+
+    /// A letter only a feature reaches counts for the script of the glyph its name is a form of;
+    /// small capitals do not.
+    #[test]
+    fn feature_letters_count_by_their_names() {
+        let mut font = boxes(&[('x', 500.0), ('\u{43f}', 550.0), ('\u{43d}', 550.0)]);
+        let base = name_of(&font, '\u{43f}');
+        for suffix in ["alt", "sc"] {
+            let mut g = Glyph::new(format!("{base}.{suffix}"));
+            g.layers.push(glyphcraft_model::Layer::new("m01", 600.0));
+            g.layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 450.0, 550.0))];
+            font.glyphs.push(g);
+        }
+        let list = &letters(&font, "m01")[&1];
+        assert!(list.iter().any(|(_, n)| n.ends_with(".alt")), "{list:?}");
+        assert!(!list.iter().any(|(_, n)| n.ends_with(".sc")), "{list:?}");
     }
 }

@@ -204,3 +204,30 @@ fn autohint_tt_run_skips_a_locked_glyph_unless_it_is_named() {
     assert_eq!(hint_count(&s, "l"), 0);
     assert!(s.execute("autohint.tt.run", &json!({"glyphs": ["l"]})).is_err());
 }
+
+/// A glyph of a script that has zones of its own is hinted against them, not the master's: three
+/// Oriya letters 640 high (no master zone holds that) get a snap at the top as well as the baseline.
+#[test]
+fn hint_tt_autohint_glyph_uses_the_zones_of_the_glyphs_script() {
+    use glyphcraft_engine::model::{Glyph, Layer};
+    let mut s = session();
+    s.edit("setup", |font| {
+        for cp in [0xB05u32, 0xB06, 0xB07] {
+            let mut g = Glyph::new(format!("uni{cp:04X}"));
+            g.unicodes.push(cp);
+            let mut layer = Layer::new("m01", 600.0);
+            layer.shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 450.0, 640.0))];
+            g.layers.push(layer);
+            font.glyphs.push(g);
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "hint.tt.autohintGlyph", json!({"glyphs": ["uni0B05", "l"]}));
+    let snaps = |name: &str| {
+        let font = s.font().unwrap();
+        font.glyph(name).unwrap().layer("m01").unwrap().info.hints.iter().filter(|h| h.kind() == Some("TTSnap")).count()
+    };
+    assert_eq!(snaps("uni0B05"), 2, "baseline and its script's top zone");
+    assert_eq!(snaps("l"), 2, "baseline and cap height");
+}
