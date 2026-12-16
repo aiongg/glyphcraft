@@ -235,3 +235,67 @@ fn export_features_writes_kerning_as_a_kern_feature() {
     let e = bare.execute("file.exportFeatures", &json!({"format": "afm"})).unwrap_err().to_string();
     assert!(e.contains("fea or fea-kern"), "{e}");
 }
+
+/// The font of `kerned_font` with its kerning and groups taken away.
+fn unkerned_font() -> Font {
+    let mut f = kerned_font();
+    f.kerning = Arc::default();
+    for name in ["T", "Tcaron", "o", "oacute"] {
+        f.glyph_mut(name).unwrap().kern_groups = Default::default();
+    }
+    f
+}
+
+#[test]
+fn import_kerning_reads_back_what_export_writes() {
+    let text = run(&mut session(kerned_font()), "file.exportFeatures", json!({"format": "fea-kern"}))["text"].as_str().unwrap().to_string();
+    let mut s = session(unkerned_font());
+    let r = run(&mut s, "metrics.importKerning", json!({"text": text}));
+    assert_eq!(r["kerning"]["pairs"], 5, "the pair naming a missing glyph was not exported");
+    assert_eq!(r["kerning"]["directions"], json!(["ltr", "rtl"]));
+    assert_eq!(r["skipped"], json!([]));
+    let font = s.doc().unwrap().font.clone();
+    assert_eq!(font.glyph("Tcaron").unwrap().kern_groups.right.as_deref(), Some("T"));
+    assert_eq!(font.glyph("oacute").unwrap().kern_groups.left.as_deref(), Some("o"));
+    assert_eq!(font.glyph("o").unwrap().kern_groups.right, None);
+    // The same table: it exports to the same rules (the class lines may come in another order).
+    let again = run(&mut s, "file.exportFeatures", json!({"format": "fea-kern"}));
+    let sorted = |t: &str| {
+        let mut lines: Vec<String> = t.lines().map(str::to_string).collect();
+        lines.sort();
+        lines
+    };
+    assert_eq!(sorted(again["text"].as_str().unwrap()), sorted(&text));
+    assert_eq!(again["warnings"], json!([]));
+    // One undo step puts the empty table back.
+    run(&mut s, "edit.undo", json!({}));
+    let font = s.doc().unwrap().font.clone();
+    assert!(font.glyph("Tcaron").unwrap().kern_groups.right.is_none());
+}
+
+#[test]
+fn import_kerning_reads_hand_written_rules_and_refuses_hostile_input() {
+    let mut s = session(unkerned_font());
+    let text = "@a = [A];\n@b = [V];\nfeature kern {\n  lookupflag RightToLeft;\n  pos alef-ar beh-ar -7;\n  lookupflag 0;\n  enum pos @a V -5;\n  pos @a @b -9;\n  pos A 4;\n} kern;\nfeature liga { sub A by V; } liga;\n";
+    let r = run(&mut s, "metrics.importKerning", json!({"text": text}));
+    assert_eq!(r["kerning"]["pairs"], 3);
+    assert_eq!(r["skipped"].as_array().unwrap().len(), 2, "{r}");
+    let font = s.doc().unwrap().font.clone();
+    // An enum rule is a glyph-group pair and a class pair is a group pair, in command spelling.
+    let master = font.masters[0].id.clone();
+    let pairs = font.kerning.ltr.0.iter().find(|m| m.master == master).unwrap();
+    assert_eq!(pairs.firsts.len(), 1);
+    assert!(font.kerning.rtl.0.iter().any(|m| m.master == master && !m.firsts.is_empty()));
+
+    let many: String = (0..100_000).map(|i| format!("@c{i} = [A];\n")).collect();
+    let e = refused(&mut s, "metrics.importKerning", json!({"text": many}));
+    assert!(e.contains("more than 65535 classes"), "{e}");
+    let e = refused(&mut s, "metrics.importKerning", json!({"text": "feature kern { pos A V 99999; } kern;"}));
+    assert!(e.contains("outside -32768 to 32767"), "{e}");
+    let e = refused(&mut s, "metrics.importKerning", json!({"text": "feature kern { pos A V -5;"}));
+    assert!(e.contains("not closed"), "{e}");
+    let e = refused(&mut s, "metrics.importKerning", json!({"text": "feature liga { sub A by V; } liga;"}));
+    assert!(e.contains("no kerning rules"), "{e}");
+    let e = refused(&mut s, "metrics.importKerning", json!({}));
+    assert!(e.contains("give `path` or `text`"), "{e}");
+}
