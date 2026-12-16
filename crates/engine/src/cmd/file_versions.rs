@@ -1,4 +1,7 @@
 //! Versions of a document's file: `file.listVersions`, `file.revertTo`, `file.revertToSaved` (`crate::versions`).
+//!
+//! The commands are registered on every target. The browser keeps no versions folder: a document
+//! there has no versions and `file.revertTo` is refused; `file.revertToSaved` works everywhere.
 
 use std::sync::Arc;
 
@@ -39,6 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn list(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.listVersions", v)?;
     let doc = match p.opt_int("document", 0, i64::MAX)? {
@@ -51,6 +55,7 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({"versions": versions}))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.revertTo", v)?;
     let id = p.str("version")?;
@@ -66,6 +71,28 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
         Ok(())
     })?;
     Ok(json!({"version": id, "glyphs": glyphs}))
+}
+
+/// The browser has no versions folder, so every document there has none.
+#[cfg(target_arch = "wasm32")]
+fn list(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("file.listVersions", v)?;
+    match p.opt_int("document", 0, i64::MAX)? {
+        Some(id) => {
+            if !s.documents().iter().any(|d| i64::try_from(d.id).ok() == Some(id)) {
+                return Err(p.bad(format!("no document {id} is open")));
+            }
+        }
+        None => {
+            s.doc()?;
+        }
+    }
+    Ok(json!({"versions": []}))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn revert_to(_: &mut Session, _: &Value) -> Result<Value> {
+    Err(crate::EngineError::Unsupported("versions of a file on disk in the browser".into()))
 }
 
 fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
