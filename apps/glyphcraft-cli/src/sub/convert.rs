@@ -24,6 +24,13 @@ const USAGE: &str = "\
       .woff, .woff2) of its first exportable instance. --smart-components: a UFO, UFOZ or
       designspace keeps smart components as components with their values (default) or holds them
       drawn as outlines.
+  glyphcraft-cli convert IN --to designspace -o OUT.designspace [--master-dir DIR] [--instance-dir DIR]
+      [--family-name NAME] [--normalize] [--validate-sources]
+      Write IN as a designspace with a UFO per master: the masters in DIR beside it, the instances
+      in --instance-dir (default instance_ufos), --family-name replacing the family name,
+      --normalize writing the document from the model alone with generated UFO file names.
+      --emit-designspace PATH is --to designspace -o PATH. --validate-sources refuses a source
+      that reads with warnings. --indent-json writes a .glyphcraft file as indented JSON, not gzip.
   glyphcraft-cli convert FONT OUT | convert FONT... --to ttf|otf|otf-cff2|cff|cff2|ufo|svg-font [options]
       Rewrite compiled fonts, TTX text, Type 1 fonts (.pfa, .pfb) and bare CFF tables with other
       outlines: CFF or CFF2 to TrueType (cubic curves become quadratic within one font unit or
@@ -53,6 +60,9 @@ const USAGE: &str = "\
       --svg-standalone, --svg-absolute or --svg-glyph-names say otherwise; glyphs without a
       character get private-use ones; --newline sets the line ending. UFOs: --ufo-structure zip
       writes a UFOZ.
+      --t1-leniv N reads a Type 1 input's charstrings with that padding length, --cid-info FILE
+      makes a name-keyed CFF result CID-keyed with the collection of a cidfontinfo file, and
+      --allow-virtual-gids is accepted and changes nothing.
       --zopfli asks for zopfli compression of a WOFF result; no zopfli compressor is built in,
       so it is refused with a WOFF result and has no effect on others.
 ";
@@ -127,6 +137,30 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("remove-overlaps", false, "merge overlapping contours (a merged CFF glyph loses its stem hints)"),
     OptSpec::switch("ignore-overlap-errors", false, "keep a glyph whose overlaps cannot be merged as it is"),
     OptSpec::value("smart-components", "components|outlines", "", "sources: how a UFO or designspace holds smart components"),
+    OptSpec::value("master-dir", "DIR", "", "designspace output: the folder, beside the designspace, the master UFOs go into"),
+    OptSpec::value("instance-dir", "DIR", "", "designspace output: the folder the instance UFOs go into (default instance_ufos)"),
+    OptSpec::value("family-name", "NAME", "", "designspace output: the family name of the document and its UFO file names"),
+    OptSpec::switch("normalize", false, "designspace output: write the document in canonical form, from the model, with generated UFO file names"),
+    OptSpec::switch("validate-sources", false, "refuse a source that reads with warnings (parts the reader had to leave out) and write nothing"),
+    OptSpec::value("emit-designspace", "PATH", "", "write the designspace and its UFOs to PATH (the same as --to designspace -o PATH)"),
+    OptSpec::switch("indent-json", false, "a .glyphcraft output: indented JSON, not gzip (the default is the form of the input)"),
+    OptSpec::value(
+        "t1-leniv",
+        "N",
+        "",
+        "Type 1 input: read the charstrings with this padding length in place of the font's lenIV (4 is usual, -1 for unencrypted)",
+    ),
+    OptSpec::switch(
+        "allow-virtual-gids",
+        false,
+        "TTX input: accept glyph indices beyond the glyph count (always accepted, they are named glyphNNNNN; the option changes nothing)",
+    ),
+    OptSpec::value(
+        "cid-info",
+        "FILE",
+        "",
+        "make a name-keyed CFF result CID-keyed with the Registry, Ordering and Supplement of this cidfontinfo file",
+    ),
     OptSpec::value("output", "OUT", "", "the output file (one input only)").short('o'),
     OptSpec::value("output-dir", "DIR", "", "the folder outputs go into"),
     OptSpec::switch("in-place", false, "replace each input"),
@@ -144,11 +178,29 @@ fn convert(raw: &[String]) -> Outcome {
     }
     let Some(first) = parsed.positional.first() else { return Err(usage(super::help(&SUBCOMMAND))) };
     let second = parsed.positional.get(1).map(String::as_str);
-    let compiled = parsed.value("to").is_some() || is_compiled(first) || (program_kind(first).is_some() && second.is_some_and(writes_binary));
+    let emit = parsed.value("emit-designspace").filter(|v| !v.is_empty());
+    let designspace = emit.is_some() || parsed.value("to") == Some("designspace");
+    let compiled =
+        !designspace && (parsed.value("to").is_some() || is_compiled(first) || (program_kind(first).is_some() && second.is_some_and(writes_binary)));
     if compiled {
         return convert_fonts(&parsed, raw);
     }
-    let [input, output] = parsed.positional.as_slice() else { return Err(usage("convert needs IN and OUT")) };
+    let (input, output) = if designspace {
+        let [input] = parsed.positional.as_slice() else { return Err(usage("convert --to designspace takes one IN")) };
+        let named = parsed.value("output").filter(|v| !v.is_empty());
+        let output = match (emit, named) {
+            (Some(_), Some(_)) => return Err(usage("give --emit-designspace or -o, not both")),
+            (Some(path), None) | (None, Some(path)) => path,
+            (None, None) => return Err(usage("convert --to designspace needs -o OUT.designspace")),
+        };
+        if !output.to_ascii_lowercase().ends_with(".designspace") {
+            return Err(usage("a designspace is written to a file ending in .designspace"));
+        }
+        (input, output)
+    } else {
+        let [input, output] = parsed.positional.as_slice() else { return Err(usage("convert needs IN and OUT")) };
+        (input, output.as_str())
+    };
     let given = ["glyphs", "exclude-glyphs", "goadb"].into_iter().find(|name| parsed.value(name).is_some_and(|v| !v.is_empty()));
     let given = given.or_else(|| ["location", "fd-select", "exclude-fd"].into_iter().find(|name| !parsed.list(name).is_empty()));
     let given = given.or_else(|| parsed.value("cid-keyed").is_some().then_some("cid-keyed"));
@@ -157,6 +209,7 @@ fn convert(raw: &[String]) -> Outcome {
             .into_iter()
             .find(|name| parsed.value(name).is_some_and(|v| !v.is_empty()))
     });
+    let given = given.or_else(|| ["t1-leniv", "cid-info"].into_iter().find(|name| parsed.value(name).is_some_and(|v| !v.is_empty())));
     let given = given.or_else(|| (!parsed.list("rebuild-tables").is_empty()).then_some("rebuild-tables"));
     let given = given.or_else(|| raw.iter().any(|a| a == "--no-recalc-bounds").then_some("no-recalc-bounds"));
     let given = given.or_else(|| {
@@ -180,6 +233,7 @@ fn convert(raw: &[String]) -> Outcome {
             "svg-absolute",
             "svg-standalone",
             "recalc-bounds",
+            "allow-virtual-gids",
         ]
         .into_iter()
         .find(|name| parsed.switch(name))
@@ -194,8 +248,24 @@ fn convert(raw: &[String]) -> Outcome {
         return Err(usage("--smart-components needs components or outlines"));
     }
     let mut session = Session::new();
-    open(&mut session, input)?;
+    let opened = open(&mut session, input)?;
     let extension = std::path::Path::new(output).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if parsed.switch("validate-sources") {
+        let warnings: Vec<&str> = opened.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+        if !warnings.is_empty() {
+            return Err(Failure::Input(format!("{input} does not read cleanly (--validate-sources): {}", warnings.join("; "))));
+        }
+    }
+    let layout: Vec<&str> =
+        ["master-dir", "instance-dir", "family-name"].into_iter().filter(|n| parsed.value(n).is_some_and(|v| !v.is_empty())).collect();
+    if extension != "designspace"
+        && let Some(name) = layout.first().copied().or(parsed.switch("normalize").then_some("normalize"))
+    {
+        return Err(usage(format!("--{name} applies to .designspace output")));
+    }
+    if parsed.switch("indent-json") && extension != "glyphcraft" {
+        return Err(usage("--indent-json applies to .glyphcraft output"));
+    }
     if smart.is_some() && !matches!(extension.as_str(), "ufo" | "ufoz" | "designspace") {
         return Err(usage("--smart-components applies to .ufo, .ufoz and .designspace output"));
     }
@@ -206,6 +276,19 @@ fn convert(raw: &[String]) -> Outcome {
             let mut params = json!({"path": output});
             if let (Some(v), Value::Object(m)) = (smart, &mut params) {
                 m.insert("smartComponents".into(), json!(v));
+            }
+            if let Value::Object(m) = &mut params {
+                for (key, name) in [("masterDir", "master-dir"), ("instanceDir", "instance-dir"), ("familyName", "family-name")] {
+                    if let Some(v) = parsed.value(name).filter(|v| !v.is_empty()) {
+                        m.insert(key.into(), json!(v));
+                    }
+                }
+                if parsed.switch("normalize") {
+                    m.insert("normalize".into(), json!(true));
+                }
+                if parsed.switch("indent-json") {
+                    m.insert("compress".into(), json!(false));
+                }
             }
             execute(&mut session, "file.saveAs", &params)?
         }
@@ -305,6 +388,12 @@ fn flavour_of(path: &str) -> Result<&'static str, Failure> {
 }
 
 fn convert_fonts(parsed: &args::Parsed, raw: &[String]) -> Outcome {
+    let source_only =
+        ["master-dir", "instance-dir", "family-name", "emit-designspace"].into_iter().find(|n| parsed.value(n).is_some_and(|v| !v.is_empty()));
+    let source_only = source_only.or_else(|| ["normalize", "validate-sources", "indent-json"].into_iter().find(|n| parsed.switch(n)));
+    if let Some(name) = source_only {
+        return Err(usage(format!("--{name} applies to a source converted to a designspace or another source format")));
+    }
     let params = font_params(parsed, raw)?;
     let result = execute(&mut Session::new(), "font.convert", &Value::Object(params)).map_err(|f| match f {
         Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
@@ -511,6 +600,18 @@ fn font_params(parsed: &args::Parsed, raw: &[String]) -> Result<Map<String, Valu
         Some(v) => Some(v.parse::<u64>().map_err(|_| usage(format!("--fd takes a Font DICT number, not {v}")))?),
         None => None,
     };
+    if let Some(file) = parsed.value("cid-info").filter(|v| !v.is_empty()) {
+        if parsed.value("cid-keyed").is_some() || parsed.switch("decid") {
+            return Err(usage("--cid-info gives the character collection: leave out --cid-keyed and --decid"));
+        }
+        params.insert("cidInfo".into(), json!(file));
+    }
+    if let Some(v) = parsed.value("t1-leniv").filter(|v| !v.is_empty()) {
+        let n = v.parse::<i64>().ok().filter(|n| (-1..=64).contains(n)).ok_or_else(|| usage("--t1-leniv needs a whole number from -1 to 64"))?;
+        if let Value::Object(cff) = params.entry("cff").or_insert_with(|| json!({})) {
+            cff.insert("t1Leniv".into(), json!(n));
+        }
+    }
     if parsed.switch("decid") {
         let cid = params.entry("cid").or_insert_with(|| json!({}));
         if let Value::Object(m) = cid {

@@ -41,6 +41,7 @@ mod component;
 mod crash_reports;
 mod custom_params;
 mod decompose;
+mod designspace_layout;
 mod dimensions;
 mod edit;
 mod features;

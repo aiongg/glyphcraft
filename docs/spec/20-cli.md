@@ -1132,10 +1132,19 @@ Engine command: `font.convert`.
 | fontmake | `-o ufo` | convert SOURCE --to ufo (masters; instances come from instance --to ufo) |  |
 | fontmake | `--no-write-skipexportglyphs` | --skip-export-key glyphs |  |
 | fontmake | `--ufo-structure / --indent-json / --save-ufo-as-zip` | --ufo-structure / --indent-json |  |
-| fontmake | `--designspace-path / --master-dir / --family-name` | --emit-designspace / --master-dir / --family-name |  |
+| fontmake | `--designspace-path / --master-dir / --family-name` | --emit-designspace / --master-dir / --instance-dir / --family-name |  |
 | fontmake | `--validate-ufo` | --validate-sources |  |
 | makeotf | `-cn` | convert --cid-keyed on the finished font (or compile --cid-keyed) |  |
 | mergefonts | `-cid` | --cid-keyed with --cid-info (single input); merge --cid-info for several |  |
+
+**Sources to a designspace.** `convert IN --to designspace -o OUT.designspace` (or `--emit-designspace OUT.designspace`)
+opens IN as a source and writes a designspace with a UFO per master through `file.saveAs`. `--master-dir` and
+`--instance-dir` name folders beside the designspace for the master and instance UFOs, `--family-name` replaces the
+family name, and `--normalize` writes the document from the model alone with generated file names. `--validate-sources`
+refuses an input whose reading left something out. `--indent-json` writes a `.glyphcraft` output as plain indented JSON.
+`--t1-leniv`, `--cid-info` and `--allow-virtual-gids` apply to compiled-font conversion (`--t1-leniv` to a Type 1 input,
+`--cid-info` to a name-keyed CFF result; `--allow-virtual-gids` changes nothing, since references past the glyph count
+are always named `glyphNNNNN`). `compile --cid-keyed[=R-O-S]` converts each written CFF font the same way afterwards.
 
 ### `subset`
 

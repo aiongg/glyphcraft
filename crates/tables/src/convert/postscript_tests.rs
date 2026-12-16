@@ -427,3 +427,17 @@ fn tx_switches_keep_the_file_order_and_draw_seac_out() {
     assert_ne!(before[8], after[8]);
     assert!(flat.left_behind.iter().any(|l| l.contains("seac")), "{:?}", flat.left_behind);
 }
+
+#[test]
+fn t1_leniv_replaces_the_fonts_own_padding_length() {
+    let pfa = pfa_from(type1_parts());
+    let bytes = |options: &PsReadOptions| -> Option<Vec<u8>> {
+        let input = read_postscript_with(&pfa, options).ok()?;
+        Some(convert_postscript(&input, &ConvertOptions::new(ConvertTarget::BareCff)).ok()?.bytes)
+    };
+    let own = bytes(&PsReadOptions::default()).unwrap();
+    // The font states `/lenIV 4`: giving 4 changes nothing.
+    assert_eq!(bytes(&PsReadOptions { len_iv: Some(4), ..PsReadOptions::default() }), Some(own.clone()));
+    // Another padding length reads other bytes as charstrings.
+    assert_ne!(bytes(&PsReadOptions { len_iv: Some(1), ..PsReadOptions::default() }), Some(own));
+}
