@@ -73,7 +73,11 @@ Shown in the inspector at the bottom left (`fontView.toggleInspector`; the chevr
 Unicode field reveals production name, script, category, subcategory:
 `fontView.toggleInspectorDetails`), in List View columns, in the Selection Info window
 (`edit.infoForSelection`, Cmd+Alt+I; panel `window.selectionInfo`) and partly in the glyph context
-menu (panel `fontView.glyphContextMenu`). `glyph.getInfo` is our read query.
+menu (panel `fontView.glyphContextMenu`). `glyph.getInfo` is our read query per glyph;
+`glyph.properties` gives what the inspector and Selection Info show for several glyphs together:
+each field's shared text or a mixed mark, its source (stored, glyph data, metrics key, measured),
+and the command and parameter an edit of it runs. Its metric fields read one master (the first
+unless `master` names another) through `spacing.getSharedMetrics`.
 
 Mixed selections: a text field shows a grey *Multiple Values* placeholder and typing overwrites the
 value on every selected glyph; the Exports checkbox shows a line.
