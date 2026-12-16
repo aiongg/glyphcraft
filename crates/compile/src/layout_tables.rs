@@ -499,7 +499,7 @@ mod tests {
                 "table head { FontRevision 2.5; } head;\n",
                 "table hhea { Ascender 950; CaretOffset 20; } hhea;\n",
                 "table OS/2 { FSType 0; TypoAscender 950; winAscent 1100; WeightClass 700; } OS/2;\n",
-                "table name { nameid 9 \"Joachim Müller-Lancé\"; nameid 4 \"set from FEA name table\"; } name;\n",
+                "table name { nameid 9 \"Joachim Müller-Lancé\"; nameid 7 \"set from FEA name table\"; nameid 4 \"reserved\"; } name;\n",
             ));
         }
         features.prefixes.push(Snippet { name: "Blocks".into(), code: prefix, ..Default::default() });
@@ -535,7 +535,9 @@ mod tests {
         assert_eq!(plain.os2().unwrap().us_max_context(), Some(3));
 
         assert_eq!(names(&font, 9), ["Joachim Müller-Lancé"]);
-        assert_eq!(names(&font, 4), ["set from FEA name table"]);
+        assert_eq!(names(&font, 7), ["set from FEA name table"]);
+        // IDs 1-6 are reserved to the font's own names: feature code cannot set them.
+        assert_eq!(names(&font, 4), names(&plain, 4));
         // The stylistic set's name goes above the source's ID 300 and leaves it alone.
         assert_eq!(names(&font, 300), ["Source name"]);
         assert_eq!(names(&font, 301), ["Alternate a"]);

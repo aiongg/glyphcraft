@@ -16,13 +16,15 @@ use skrifa::raw::types::Tag;
 use skrifa::{FontRef, MetadataProvider as _};
 
 /// `l`: a stem from x 100 to 180, 0 to 700 high, on master `m01`, whose metrics give zones at
-/// the baseline and the cap height.
+/// the baseline and the cap height. `H` is drawn 700 high too: the autohinter keeps only the
+/// zones that drawn letters define, and the cap height is measured on capitals.
 fn session() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
         let n = |x, y| Node::new(x, y, NodeKind::Line);
         let stem = Shape::Path(Path::new(true, vec![n(100.0, 0.0), n(180.0, 0.0), n(180.0, 700.0), n(100.0, 700.0)]));
         font.glyph_mut("l")?.layer_mut("m01").unwrap().shapes = vec![stem];
+        font.glyph_mut("H")?.layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 550.0, 700.0))];
         Ok(())
     })
     .unwrap();
@@ -71,8 +73,8 @@ fn hint_tt_autohint_glyph_stores_instructions_in_one_undo_step() {
 
     let r = run(&mut s, "hint.tt.autohintGlyph", json!({"glyphs": ["l"]}));
     assert_eq!(r["hinted"][0]["glyph"], json!("l"), "{r}");
-    // Two snaps (baseline, cap height) and the vertical stem.
-    assert!(hint_count(&s, "l") >= 3, "{r}");
+    // Both nodes at the baseline and both at the cap height; only heights are hinted.
+    assert_eq!(hint_count(&s, "l"), 4, "{r}");
     // Stored instructions are manual ones: the export compiles them with autohinting off.
     assert!(!exported_program(&mut s, false).0.is_empty());
     run(&mut s, "edit.undo", json!({}));
@@ -97,7 +99,7 @@ fn autohint_tt_run_reads_options_and_control_instructions_and_refuses_bad_ones()
     let r = run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"], "options": "--stem-width-mode=nnn --hinting-limit=100"}));
     assert_eq!(r["ignoredOptions"], json!(["stem-width-mode"]), "{r}");
     let plain = hint_count(&s, "l");
-    assert!(plain >= 3);
+    assert_eq!(plain, 4);
     // A `touch` correction adds a Delta; `nodir` keeps a point out of the instructions.
     run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"], "controlInstructions": "l touch 2 yshift 1 @ 12"}));
     assert_eq!(hint_count(&s, "l"), plain + 1);
@@ -206,7 +208,7 @@ fn autohint_tt_run_skips_a_locked_glyph_unless_it_is_named() {
 }
 
 /// A glyph of a script that has zones of its own is hinted against them, not the master's: three
-/// Oriya letters 640 high (no master zone holds that) get a snap at the top as well as the baseline.
+/// Oriya letters 640 high (no master zone holds that) get snaps at the top as well as the baseline.
 #[test]
 fn hint_tt_autohint_glyph_uses_the_zones_of_the_glyphs_script() {
     use glyphcraft_engine::model::{Glyph, Layer};
@@ -228,6 +230,7 @@ fn hint_tt_autohint_glyph_uses_the_zones_of_the_glyphs_script() {
         let font = s.font().unwrap();
         font.glyph(name).unwrap().layer("m01").unwrap().info.hints.iter().filter(|h| h.kind() == Some("TTSnap")).count()
     };
-    assert_eq!(snaps("uni0B05"), 2, "baseline and its script's top zone");
-    assert_eq!(snaps("l"), 2, "baseline and cap height");
+    // Every node of an extreme in a zone is snapped: two at each edge.
+    assert_eq!(snaps("uni0B05"), 4, "baseline and its script's top zone");
+    assert_eq!(snaps("l"), 4, "baseline and cap height");
 }

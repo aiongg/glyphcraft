@@ -113,7 +113,11 @@ fn run_steps(s: &mut Session, p: &Params, steps: &[Value], results: &mut Vec<Val
         if let (Some(roots), Some(spec)) = (crate::file_access::current(), super::registry::find(id)) {
             params = crate::file_access::command::check(s, spec, &params, &roots).map_err(|e| p.bad(format!("step {i} (`{id}`) failed: {e}")))?;
         }
-        let value = s.execute(id, &params).map_err(|e| p.bad(format!("step {i} (`{id}`) failed: {e}")))?;
+        // A cancel stays a cancel, so the caller can tell it from a step that failed.
+        let value = s.execute(id, &params).map_err(|e| match e {
+            crate::EngineError::Cancelled => e,
+            e => p.bad(format!("step {i} (`{id}`) failed: {e}")),
+        })?;
         results.push(value);
         crate::work::advance(1, id);
     }

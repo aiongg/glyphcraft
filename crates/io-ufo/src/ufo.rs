@@ -2653,6 +2653,12 @@ mod tests {
             let meta = s(&files[METAINFO]).replace("<integer>3</integer>", "<integer>2</integer>");
             files.insert(METAINFO.into(), meta.into_bytes());
             files.remove(LAYERCONTENTS);
+            // UFO 2 glyphs are GLIF format 1.
+            for (path, bytes) in files.iter_mut() {
+                if path.ends_with(".glif") {
+                    *bytes = s(bytes).replacen("format=\"2\"", "format=\"1\"", 1).into_bytes();
+                }
+            }
         }
         files
     }
