@@ -27,19 +27,17 @@ use glyphcraft_engine::model::{Font, Guide};
 use glyphcraft_tools::{GuideRef, GuideScope};
 use serde_json::Value;
 
+use glyphcraft_engine::cmd::guide::{MAX_GRID_LINES, MAX_MEASURED_GUIDES, grid_steps as steps};
+
 use super::tokens::OverlayTokens;
 use super::{Drawn, num};
 use crate::canvas::layers::PaintCx;
 use crate::canvas::tools::Target;
 
-/// Most measurement guides measured.
-const MAX_MEASURED_GUIDES: usize = 64;
 /// Most labels the Measurement tool draws; a larger glyph shows the first ones.
 const MAX_LABELS: usize = 5_000;
 /// Most segments of overlapped stretches drawn.
 const MAX_OVERLAP_SEGMENTS: usize = 20_000;
-/// Most lines one grid draws in each direction.
-const MAX_GRID_LINES: usize = 2_000;
 /// Most entries read from one list of a query's answer.
 const MAX_ITEMS: usize = 20_000;
 
@@ -181,17 +179,8 @@ impl Coordinates {
 pub fn out_of_scope(session: &Session, font: &Font, target: &Target) -> Vec<usize> {
     let Some(glyph) = font.glyph(&target.glyph) else { return Vec::new() };
     let Some(master) = target.layer_in(font).and_then(|l| font.masters.iter().find(|m| m.id == l.master)) else { return Vec::new() };
-    if master.guides.iter().all(|g| g.filter.as_deref().is_none_or(|f| f.trim().is_empty())) {
-        return Vec::new();
-    }
     let Ok(data) = session.glyph_data() else { return Vec::new() };
-    let in_scope = |guide: &Guide| {
-        let Some(text) = guide.filter.as_deref().map(str::trim).filter(|t| !t.is_empty()) else { return true };
-        let Ok(scope) = glyphcraft_glyphquery::parse_predicate(text) else { return true };
-        let Ok(env) = glyphcraft_glyphquery::Env::new(font, &data, Some(&master.id)) else { return true };
-        glyphcraft_glyphquery::guide_in_scope(Some(&scope), glyph, &env)
-    };
-    master.guides.iter().enumerate().filter(|(_, g)| !in_scope(g)).map(|(i, _)| i).collect()
+    glyphcraft_engine::cmd::guide::out_of_scope(font, &data, glyph, master)
 }
 
 /// The guides of the target's layer that show their measurement: local, then the global ones in scope.
@@ -224,13 +213,6 @@ fn visible(cx: &PaintCx<'_>) -> Option<[f64; 4]> {
         (x0, y0, x1, y1) = (x0.min(p.x), y0.min(p.y), x1.max(p.x), y1.max(p.y));
     }
     Some([x0, y0, x1, y1])
-}
-
-/// The multiples of `step` from `lo` to `hi`, at most [`MAX_GRID_LINES`] of them.
-fn steps(lo: f64, hi: f64, step: f64) -> impl Iterator<Item = f64> {
-    let (lo, hi) = (lo.min(hi), lo.max(hi));
-    let first = if step > 0.0 && lo.is_finite() { (lo / step).ceil() } else { f64::INFINITY };
-    (0..MAX_GRID_LINES).map(move |k| (first + k as f64) * step).take_while(move |v| v.is_finite() && *v <= hi)
 }
 
 /// The grid, the metric lines parameters set, the CJK grid and the design grid.

@@ -4,6 +4,8 @@
 //!
 //! `guide.displayLines` gives the other lines Edit View draws for a layer: the master's metrics
 //! with the per-script parameters applied, the alignment zones, the grid and the CJK grids.
+//! `guide.displayItems` gives what the canvas draws as guides: the guides in scope with their
+//! placed lines, the crossings of measurement guides, and the grid, CJK and design grid lines.
 
 use std::sync::Arc;
 
@@ -24,6 +26,10 @@ const MAX_GUIDE_TEXT: usize = 4096;
 const MAX_CJK_DIVISIONS: f64 = 1000.0;
 /// Most numbers read from a `Design Grid` value.
 const MAX_DESIGN_GRID_VALUES: usize = 8;
+/// Most measurement guides whose crossings `guide.displayItems` measures.
+pub const MAX_MEASURED_GUIDES: usize = 64;
+/// Most lines one grid has in each direction.
+pub const MAX_GRID_LINES: usize = 2_000;
 
 const LIST_DOC: &str = "guides: [{scope: \"local\" | \"global\", index}…]";
 
@@ -145,6 +151,16 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, layer?: id} the lines Edit View draws for a layer besides guides: the grid, the master's metrics with the per-script ascender, cap height and descender parameters and the small-cap and shoulder heights applied, the alignment zones, and the CJK grid, CJK guide and design grid parameters → {glyph, layer, master, width, grid: {spacing, subdivision, step}, metrics: [{kind, name?, filter?, y, overshoot, source: \"master\" | \"parameter\"}], zones: [{pos, size}], cjk?: {box: [x0, y0, x1, y1], rows?, columns?, guide?: [x0, y0, x1, y1]}, designGrid?: [numbers]}",
             has_doc,
             display_lines
+        )
+        .targets(&[TargetKind::Layer]),
+        cmd!(
+            query "guide.displayItems",
+            "Display Guides",
+            [],
+            None,
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", box?: [x0, y0, x1, y1] (font units; the grid lines are listed over it)} what Edit View draws as guides: the layer's guides and the master's global guides whose filter takes the glyph in (a filter that does not read as a glyph predicate leaves the guide in), each with its place, angle, colour and whether it may change, the crossings and gaps of every measurement guide, the grid lines over `box`, and the lines of the CJK grid and the design grid → {glyph, layer, master, width, locked, guides: [{scope, index, x, y, angle, locked, angleLocked, measurement, relativeTo, name?, filter?, color?, editable, crossings?: [{x, y}], gaps?: [{from, to, distance}]}], outOfScope: [global guide index…], grid?: {step, x: [numbers], y: [numbers]}, cjk?: {x, y, guide?: [x0, y0, x1, y1]}, designGrid?: {x, y}}",
+            has_doc,
+            display_items
         )
         .targets(&[TargetKind::Layer]),
     ]
@@ -711,6 +727,164 @@ fn display_lines(s: &mut Session, p: &Value) -> Result<Value> {
         && values.len() <= MAX_DESIGN_GRID_VALUES
     {
         o.insert("designGrid".into(), json!(values));
+    }
+    Ok(out)
+}
+
+// ── display items ───────────────────────────────────────────────────────────────────────────────
+
+/// The indexes of `master`'s global guides whose filter leaves `glyph` out. A filter that does not
+/// read as a glyph predicate keeps its guide.
+pub fn out_of_scope(font: &Font, data: &glyphcraft_model::glyphdata::GlyphData, glyph: &glyphcraft_model::Glyph, master: &Master) -> Vec<usize> {
+    let filter = |g: &Guide| g.filter.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
+    if master.guides.iter().all(|g| filter(g).is_none()) {
+        return Vec::new();
+    }
+    let Ok(env) = glyphcraft_glyphquery::Env::new(font, data, Some(&master.id)) else { return Vec::new() };
+    master
+        .guides
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| {
+            let Some(text) = filter(g) else { return false };
+            let Ok(scope) = glyphcraft_glyphquery::parse_predicate(&text) else { return false };
+            !glyphcraft_glyphquery::guide_in_scope(Some(&scope), glyph, &env)
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The multiples of `step` from `lo` to `hi`, at most [`MAX_GRID_LINES`] of them.
+pub fn grid_steps(lo: f64, hi: f64, step: f64) -> impl Iterator<Item = f64> {
+    let (lo, hi) = (lo.min(hi), lo.max(hi));
+    let first = if step > 0.0 && lo.is_finite() { (lo / step).ceil() } else { f64::INFINITY };
+    (0..MAX_GRID_LINES).map(move |k| (first + k as f64) * step).take_while(move |v| v.is_finite() && *v <= hi)
+}
+
+fn numbers<const N: usize>(v: Option<&Value>) -> Option<[f64; N]> {
+    let a = v?.as_array().filter(|a| a.len() == N)?;
+    let mut out = [0.0; N];
+    for (slot, item) in out.iter_mut().zip(a) {
+        *slot = item.as_f64().filter(|n| n.is_finite())?;
+    }
+    Some(out)
+}
+
+/// `v[key]`, `null` when missing.
+fn field<'a>(v: &'a Value, key: &str) -> &'a Value {
+    v.get(key).unwrap_or(&Value::Null)
+}
+
+fn display_items(s: &mut Session, p: &Value) -> Result<Value> {
+    let params = Params::new("guide.displayItems", p)?;
+    let t = Targets::parse(&params)?;
+    if t.has_lists() {
+        return Err(params.bad("takes no target lists: it describes the whole layer"));
+    }
+    let area = match params.get("box") {
+        None => None,
+        Some(v) => Some(
+            numbers::<4>(Some(v))
+                .filter(|b| b.iter().all(|n| n.abs() <= MAX_COORDINATE))
+                .ok_or_else(|| params.bad("`box` must be [x0, y0, x1, y1], numbers within the coordinate limit"))?,
+        ),
+    };
+    // The layer's own lines (metrics, grid step, CJK and design grid), asked for the same layer.
+    let mut base = p.clone();
+    if let Some(o) = base.as_object_mut() {
+        o.remove("box");
+        o.remove("side");
+    }
+    let lines = display_lines(s, &base)?;
+    let data = s.glyph_data()?;
+    let font = s.font()?;
+    let r = t.resolve(font)?;
+    let (width, glyph_locked) = (r.layer.width, r.glyph.info.locked);
+    let hidden = out_of_scope(font, &data, r.glyph, r.master);
+    let mut guides: Vec<Value> = Vec::new();
+    let all = r
+        .parts
+        .guides
+        .iter()
+        .enumerate()
+        .map(|(i, g)| (GuideScope::Local, i, g))
+        .chain(r.master.guides.iter().enumerate().filter(|(i, _)| !hidden.contains(i)).map(|(i, g)| (GuideScope::Global, i, g)));
+    for (scope, index, g) in all {
+        let mut v = guide_json(scope, index, g, width);
+        if let Some(o) = v.as_object_mut() {
+            o.insert("editable".into(), json!(!g.locked && (scope == GuideScope::Global || !glyph_locked)));
+        }
+        guides.push(v);
+    }
+    let (glyph, layer, master) = (r.glyph.name.to_string(), r.layer.id.to_string(), r.master.id.to_string());
+    let side = p.get("side").cloned();
+    let measured: Vec<(usize, Value)> = guides
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| field(g, "measurement").as_bool() == Some(true))
+        .take(MAX_MEASURED_GUIDES)
+        .map(|(i, g)| (i, json!({"scope": field(g, "scope"), "index": field(g, "index")})))
+        .collect();
+    for (i, address) in measured {
+        let mut q = json!({"glyph": glyph, "layer": layer, "guide": address});
+        if let (Some(side), Some(o)) = (&side, q.as_object_mut()) {
+            o.insert("side".into(), side.clone());
+        }
+        let Ok(ruler) = super::measure::ruler(s, &q) else { continue };
+        let crossings: Vec<Value> =
+            field(&ruler, "crossings").as_array().into_iter().flatten().map(|c| json!({"x": field(c, "x"), "y": field(c, "y")})).collect();
+        let gaps: Vec<Value> = field(&ruler, "gaps")
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|g| json!({"from": field(g, "from"), "to": field(g, "to"), "distance": field(g, "distance")}))
+            .collect();
+        if let Some(o) = guides.get_mut(i).and_then(Value::as_object_mut) {
+            o.insert("crossings".into(), json!(crossings));
+            o.insert("gaps".into(), json!(gaps));
+        }
+    }
+    let mut out = json!({
+        "glyph": glyph, "layer": layer, "master": master, "width": width, "locked": glyph_locked,
+        "guides": guides, "outOfScope": hidden,
+    });
+    let step = field(field(&lines, "grid"), "step").as_f64().unwrap_or(0.0);
+    let Some(o) = out.as_object_mut() else { return Ok(out) };
+    if let Some([x0, y0, x1, y1]) = area {
+        o.insert(
+            "grid".into(),
+            json!({"step": step, "x": grid_steps(x0, x1, step).collect::<Vec<_>>(), "y": grid_steps(y0, y1, step).collect::<Vec<_>>()}),
+        );
+    }
+    let cjk = lines.get("cjk").filter(|c| c.is_object());
+    if let Some(c) = cjk {
+        let [bx0, by0, bx1, by1] = numbers::<4>(c.get("box")).unwrap_or_default();
+        let divide = |count: Option<f64>, lo: f64, hi: f64| -> Vec<f64> {
+            let Some(n) = count.filter(|n| *n >= 1.0 && *n <= MAX_GRID_LINES as f64) else { return Vec::new() };
+            (1..(n as usize)).map(|k| lo + (hi - lo) * k as f64 / n).collect()
+        };
+        let mut cjk_out = json!({"x": divide(field(c, "columns").as_f64(), bx0, bx1), "y": divide(field(c, "rows").as_f64(), by0, by1)});
+        if let (Some(g), Some(co)) = (c.get("guide"), cjk_out.as_object_mut()) {
+            co.insert("guide".into(), g.clone());
+        }
+        o.insert("cjk".into(), cjk_out);
+    }
+    if let Some(values) = lines.get("designGrid").and_then(Value::as_array) {
+        let nums: Vec<f64> = values.iter().filter_map(Value::as_f64).collect();
+        let body = match cjk {
+            Some(c) => numbers::<4>(c.get("box")),
+            None => {
+                let ys: Vec<f64> = field(&lines, "metrics").as_array().into_iter().flatten().filter_map(|m| field(m, "y").as_f64()).collect();
+                ys.iter().copied().reduce(f64::min).zip(ys.iter().copied().reduce(f64::max)).map(|(lo, hi)| [0.0, lo, width, hi])
+            }
+        };
+        if let (Some(&h), Some([bx0, by0, bx1, by1])) = (nums.first(), body) {
+            let v = nums.get(1).copied().unwrap_or(h);
+            o.insert(
+                "designGrid".into(),
+                json!({"x": grid_steps(bx0, bx1, h).collect::<Vec<_>>(), "y": grid_steps(by0, by1, v).collect::<Vec<_>>()}),
+            );
+        }
     }
     Ok(out)
 }

@@ -504,7 +504,7 @@ fn keep_stretch(out: &mut Vec<Vec<Point>>, open: &mut Vec<Point>) {
     }
 }
 
-fn ruler(s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn ruler(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("measure.ruler", p)?;
     let t = Targets::parse(&p)?;
     if t.has_lists() {

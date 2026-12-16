@@ -3210,6 +3210,25 @@ guesses = [
   "The design grid parameter is read as a horizontal and a vertical step in units, drawn over the CJK box, or over the glyph's width and metric span when no CJK grid is set; the handbook does not explain it.",
 ]
 
+[[command]]
+id = "guide.displayItems"
+label = "Display Guides"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: foreground|background, box?: [x0, y0, x1, y1]} → {glyph, layer, master, width, locked, guides, outOfScope, grid?, cjk?, designGrid?}"
+area = "guides-metrics"
+milestone = "H"
+summary = "Query returning what Edit View draws as guides: the layer's guides and the master's global guides that are in scope for the glyph, with place, angle, colour and whether each may change; the crossings and gaps of measurement guides; the grid lines over a box; the CJK grid, CJK guide and design grid lines. Our own command: the canvas and the guide Info box read it."
+ref = "Edit View › Local & Global Guides"
+status = "inferred"
+own = true
+notes = "A global guide with a filter shows only in the glyphs the filter takes in; a filter that does not read as a glyph predicate leaves the guide shown. `editable` is false for a locked guide and for a local guide of a locked glyph. Measurement guides are measured as `measure.ruler` does."
+guesses = [
+  "The grid lines are listed only when `box` is given, as the multiples of the grid step inside it, at most 2,000 per direction.",
+  "The design grid lines cover the CJK box, or the glyph's width and metric span when no CJK grid is set.",
+]
+
 [[behavior]]
 id = "guides.infoBoxFields"
 area = "guides-metrics"
