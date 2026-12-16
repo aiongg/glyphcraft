@@ -24,7 +24,7 @@ pub(crate) const BUILT_IN_LAYER_WIDTH: f64 = 600.0;
 const CJK_LAYER_WIDTH: f64 = 1000.0;
 
 /// The scripts whose glyphs get [`CJK_LAYER_WIDTH`].
-const CJK_SCRIPTS: [&str; 4] = ["han", "hangul", "kana", "bopomofo"];
+pub(crate) const CJK_SCRIPTS: [&str; 4] = ["han", "hangul", "kana", "bopomofo"];
 
 /// The built-in width of a new layer of a corner component, and the prefix that names one.
 const CORNER_LAYER_WIDTH: f64 = 200.0;

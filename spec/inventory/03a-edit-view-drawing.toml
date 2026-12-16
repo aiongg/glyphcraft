@@ -3238,12 +3238,13 @@ params = "{glyph: name, layer?: id} → {glyph, layer, master, width, grid, metr
 area = "guides-metrics"
 milestone = "M3"
 summary = "Query returning the lines Edit View draws for a layer besides guides: the grid step, the master's metrics with the per-script ascender, cap height and descender parameters and the small-cap and shoulder heights applied, the alignment zones, and the CJK grid, CJK guide and design grid parameters. Our own command: the canvas draws what it returns."
-ref = "Font Info › Masters › Metrics & Alignment Zones; Appendix › Custom Parameters"
+ref = "Font Info › Masters › Metrics & Alignment Zones; Appendix › Custom Parameters › CJK Grid"
 status = "inferred"
 own = true
-notes = "Script-prefixed parameters match the glyph's effective script: the one it stores, else the glyph data's."
+notes = "Script-prefixed parameters match the glyph's effective script: the one it stores, else the glyph data's. A CJK Grid, CJK Grid Horizontal, CJK Grid Vertical, CJK Guide or Design Grid parameter without a script prefix applies only to a glyph whose effective script is han, hangul, kana or bopomofo (H9.guide.1); the handbook describes the CJK grid as drawn while editing CJK glyphs. guide.displayItems follows, since it lists what this command returns."
 guesses = [
-  "A display-lines parameter without a script prefix applies to every glyph, since the glyph data that marks CJK glyphs is not built yet.",
+  "The scripts that count as CJK for an unprefixed grid parameter are han, hangul, kana and bopomofo, the same set that gives new CJK glyphs their width; the handbook says only \"CJK glyphs\".",
+  "An unprefixed Design Grid parameter is for CJK glyphs as the CJK grid parameters are; the handbook says it is mainly for CJK design.",
   "The CJK grid divides the box from x 0 to the width and from the descender to the ascender.",
   "The design grid parameter is read as a horizontal and a vertical step in units, drawn over the CJK box, or over the glyph's width and metric span when no CJK grid is set; the handbook does not explain it.",
 ]
