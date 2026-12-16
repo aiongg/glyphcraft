@@ -126,6 +126,9 @@ the real switch; the name only sets its default.
 - Option-drag duplicates (`components.optionDragDuplicates`); Delete removes
   (`components.deleteKeyRemoves`).
 - Flipping a component vertically swaps the roles of its top and bottom anchors (rule AP-5).
+- The Info box data is a query: `component.describe` returns the component part, `corner.describe` the corner,
+  cap, segment component and brush parts, and `smart.describe` the Smart Component rows, the smart handles and
+  the Width and Height extents, each for explicit targets (`crates/components/src/describe.rs`).
 
 ### 3.3 Swapping the base glyph
 

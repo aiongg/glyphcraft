@@ -2420,3 +2420,54 @@ summary = "The pixel glyph may hold any shape (an x-mark for a stitched look). T
 ref = "Reusing Shapes › Pixel Tool › Pixel Shape"
 status = "handbook"
 notes = "Documented, not yet observed. Pixels are components, so they show whatever the pixel glyph holds."
+
+[[command]]
+id = "component.describe"
+label = "Describe Components"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, shapes?: [indices]} → {glyph, layer, component: null | {components, base, x, y, scaleX, scaleY, slant, rotation, xFree, yFree, editable, smart, anchors, anchor}}"
+area = "components"
+milestone = "M6"
+summary = "Query returning what the component Info box shows for the listed components of the foreground: the shared base glyph, position, scale, slant and rotation (null where they differ), which fields can be edited, which components are smart, and the anchor menu. Our own command: the window builds the box from the same function."
+ref = "Edit View › Measuring › Measuring with the Info box"
+status = "inferred"
+own = true
+notes = "H.comp.1: `crates/components/src/describe.rs` (`component_box`), `crates/engine/src/cmd/component_describe.rs`. Behaviour of the box: rows `infoBox.component` and `components.infoBoxExtraControls`. Without `shapes` it describes every component of the layer; shapes that are not components are skipped."
+guesses = [
+  "The query refuses the background, since the component setters it mirrors act on the foreground only.",
+]
+
+[[command]]
+id = "corner.describe"
+label = "Describe Corner, Cap and Segment Components"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, hints?: [hint indices], points?: [[shape, node]]} → {glyph, layer, corner, cap, segment, brush}"
+area = "components"
+milestone = "M6"
+summary = "Query returning the corner, cap, segment component and brush parts of the Info box: for each kind, the listed hints of that kind, else those on the listed nodes, with the shared glyph, scale, alignment mode and Fit (null where they differ) and whether every glyph exists. Our own command: the window builds the boxes from the same functions."
+ref = "Reusing Shapes › Corner Components › Using Corner Components; Reusing Shapes › Cap Components › Using Cap Components"
+status = "inferred"
+own = true
+notes = "H.comp.1: `crates/components/src/describe.rs` (`corner_box`, `cap_box`, `segment_box`), `crates/engine/src/cmd/component_describe.rs`. Behaviour of the boxes: rows `infoBox.cornerComponent`, `infoBox.capComponent`, `infoBox.segmentComponent`, `infoBox.brush`. A cap is found on either of its two nodes, a segment component or brush on the node that ends its segment."
+guesses = [
+  "Without `hints` or `points` the query describes every attachment of the layer, so a caller can read them all at once.",
+]
+
+[[command]]
+id = "smart.describe"
+label = "Describe Smart Components"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", shapes?: [indices]} → {glyph, layer, background, components, rows, handles, sizes}"
+area = "components"
+milestone = "M6"
+summary = "Query returning the Smart Component controls for the listed smart components (one row per property with its range, toggle and shared value), their smart handles, and the Width and Height extents the bounding box knobs read. Our own command: the canvas and the controls use the same functions."
+ref = "Reusing Shapes › Smart Components › Smart Handles; Reusing Shapes › Smart Components › Width & Height Properties"
+status = "inferred"
+own = true
+notes = "H.comp.1: `crates/components/src/describe.rs` (`smart_model`, `smart_handles`, `smart_sizes`), `crates/engine/src/cmd/component_describe.rs`. Handles follow `smart.handlesFromPropertyAnchors` (foreground only, at most 64 components and 32 properties each, none on a locked component); sizes follow `smart.widthHeightFollowBoundingBox` and are given only when `shapes` names exactly one smart component of the foreground, as the box knobs act only on one component selected alone."

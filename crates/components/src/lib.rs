@@ -13,6 +13,7 @@
 //! | [`compose`] | M6.3 | the parts of a glyph name, a new composite glyph |
 //! | [`recipe`] | M6.3 | recipe parsing and part roles |
 //! | [`default_anchors`] | M6.3 | the anchors Set Anchors adds |
+//! | [`describe`] | H.comp.1 | what the Info box and the Smart Component controls show for components and attachments |
 //! | [`construction`] | M13.17 | construction rules: a rules file read, and the glyphs it builds |
 //! | [`auto_layer`], [`expressions`] | M13.16 | automatic layers, anchor expressions, the engine hook [`expressions::follow_changes`] |
 //!
@@ -30,6 +31,7 @@ pub mod auto_layer;
 pub mod compose;
 pub mod construction;
 pub mod default_anchors;
+pub mod describe;
 pub mod error;
 pub mod expressions;
 pub mod index;
