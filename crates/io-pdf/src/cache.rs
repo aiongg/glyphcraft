@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::PdfError;
-use crate::content::{PageDrawing, Painted, Seg};
+use crate::content::{PageDrawing, Painted, Picture, PictureKind, Seg};
 
 /// Most PDFs whose parsed first page is kept.
 pub const MAX_PDF_CACHE_ENTRIES: usize = 16;
@@ -120,8 +120,21 @@ pub(crate) fn first_page(data: &[u8]) -> Parsed {
 /// About how much memory a parsed drawing takes.
 fn drawing_bytes(d: &PageDrawing) -> usize {
     let names = d.dropped.elements.keys().chain(d.dropped.attributes.keys()).map(|k| k.len().saturating_add(48)).sum::<usize>();
+    let pictures = d.pictures.iter().map(picture_bytes).fold(0usize, usize::saturating_add);
     d.painted
         .iter()
         .map(|p| p.segs.capacity().saturating_mul(size_of::<Seg>()).saturating_add(size_of::<Painted>()))
-        .fold(size_of::<PageDrawing>().saturating_add(names), usize::saturating_add)
+        .fold(size_of::<PageDrawing>().saturating_add(names).saturating_add(pictures), usize::saturating_add)
+}
+
+/// An image counts its pixels in full each time it is placed, though placements share them.
+fn picture_bytes(p: &Picture) -> usize {
+    let own = size_of::<Picture>();
+    match &p.kind {
+        PictureKind::Image { image, .. } => own.saturating_add(image.rgba.capacity()),
+        PictureKind::Shading { clip, shading, .. } => {
+            let clip = clip.as_ref().map_or(0, |(segs, _)| segs.capacity().saturating_mul(size_of::<Seg>()));
+            own.saturating_add(clip).saturating_add(shading.ramp.capacity().saturating_mul(3))
+        }
+    }
 }
