@@ -17,7 +17,8 @@
 //! - The layer glyphs a colour glyph used are removed: an export makes them again from the
 //!   layers. A layer glyph is kept when it has a code point, is a colour glyph itself, or a
 //!   remaining glyph uses it as a component.
-//! - `sbix`, `SVG ` and `CBDT` colour glyphs are not read; a warning says so.
+//! - `sbix` bitmaps become iColor layers (`crate::sbix`). `SVG ` and `CBDT` colour glyphs are not
+//!   read; a warning says so.
 //!
 //! Every master gets the colour layers, each made from the layer glyph's layer of that master,
 //! with the base glyph's width on that master.
@@ -38,7 +39,7 @@ use skrifa::raw::{FontRef, TableProvider};
 use crate::Decompiled;
 
 /// The tables [`import`] reads, which `lib.rs` leaves out of its "tables not read" warning.
-pub const TABLES: &[&str] = &["COLR", "CPAL"];
+pub const TABLES: &[&str] = &["COLR", "CPAL", "sbix"];
 /// Most palettes read from `CPAL`; the rest are left out with a warning.
 pub const MAX_PALETTES: usize = 256;
 /// Most colours in one palette (65,535 is the text colour's index).
@@ -60,7 +61,7 @@ const MIN_EXTENT: f64 = 1e-6;
 const COLOR_PALETTES: &str = "Color Palettes";
 const FOREGROUND: u16 = 0xFFFF;
 /// Colour glyph tables this module does not read, with what they hold.
-const LOST_TABLES: &[([u8; 4], &str)] = &[(*b"sbix", "bitmap"), (*b"SVG ", "SVG"), (*b"CBDT", "bitmap")];
+const LOST_TABLES: &[([u8; 4], &str)] = &[(*b"SVG ", "SVG"), (*b"CBDT", "bitmap")];
 
 /// Reads the colour tables of `sfnt` into `d.font`, adding what was left out to `d.warnings`.
 pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled) {
@@ -73,6 +74,7 @@ pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled) {
             ));
         }
     }
+    crate::sbix::import(sfnt, d);
     let rows = read_palettes(sfnt, d);
     read_colr(sfnt, d, rows);
 }

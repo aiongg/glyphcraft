@@ -27,11 +27,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 pub mod bare_cff;
+mod bitmap;
 pub mod cff_hints;
 pub mod color;
 pub mod fea;
 mod gpos_kern;
 pub mod info;
+mod sbix;
 pub mod strikes;
 pub mod tt_hints;
 pub mod type1;
@@ -99,6 +101,10 @@ pub fn to_sfnt(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>, DecompileErro
 pub struct Decompiled {
     pub font: Font,
     pub warnings: Vec<String>,
+    /// The image files the font's layers refer to (colour bitmaps of `sbix` and `CBDT`), by the
+    /// stored path in each layer's image. A document that keeps the font serves them from an
+    /// asset store; saving the font to a source format writes them beside it.
+    pub assets: glyphcraft_color::MemoryAssets,
 }
 
 /// The kind of compiled font `bytes` holds, from its first bytes; `None` for anything else.
@@ -410,7 +416,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     font.check()?;
     cff_hints::import(sfnt, &mut font, &mut warnings)?;
     tt_hints::import(sfnt, &mut font, &mut warnings)?;
-    Ok(Decompiled { font, warnings })
+    Ok(Decompiled { font, warnings, assets: Default::default() })
 }
 
 /// A TrueType contour as nodes, quadratic segments kept: an on-curve point ends a quadratic
