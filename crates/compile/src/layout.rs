@@ -128,6 +128,9 @@ pub struct VariableLayout<'a> {
     pub layout: &'a glyphcraft_features::var_layout::VarLayout,
     pub masters: Vec<OtherMaster<'a>>,
     pub alternates: Option<&'a crate::var::featvar::AlternateRules>,
+    /// The first name ID above the axis, instance and `STAT` names, which are allocated before
+    /// the layout stage as fontc allocates them: the code's own names start at or above it.
+    pub first_name_id: u16,
 }
 
 /// What the layout stage reads.

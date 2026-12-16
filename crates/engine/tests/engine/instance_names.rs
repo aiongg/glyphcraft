@@ -235,6 +235,15 @@ fn feature_code_names_are_in_the_answer() {
         let built = compile(&font, &Target::Instance(index), Flavour::TrueType, &with_features()).unwrap();
         assert_eq!(names, records(&built.bytes));
     }
+    // The variable font keeps the label too, above its axis and instance names.
+    let out = run(&mut s, "font.instance.names", json!({"instances": [3]}));
+    let entry = &out["instances"][0];
+    assert_eq!(entry["error"], Value::Null, "{entry}");
+    let names = answered(entry);
+    let built = compile_variable(&font, Some(3), &with_features(), &VariableOptions::default()).unwrap();
+    assert_eq!(names, records(&built.compiled.bytes));
+    let id_of = |text: &str| names.iter().find(|r| r.0 == 3 && r.3 == text).map(|r| r.2).unwrap_or_else(|| panic!("{text}: {names:?}"));
+    assert!(id_of("Alternate B") > id_of("Weight").max(id_of("Medium")), "{names:?}");
 }
 
 /// M7.32: on every `.glyphs` source of the corpus, the query equals the `name` table `font.compile` writes for each

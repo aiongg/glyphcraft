@@ -486,9 +486,8 @@ struct CffInput<'a> {
     cff: &'a crate::CffOptions,
 }
 
-/// Adds the names the feature code's `name` block writes. A variable font's names are allocated
-/// after the layout stage, so the code's IDs may meet them; `allocated` (the IDs and texts the
-/// variable compile added) keep their IDs.
+/// Adds the names the feature code's `name` block writes. `allocated` (the IDs and texts the
+/// variable compile added) keep their IDs should the code's meet them.
 pub(crate) fn merge_code_names(names: &mut Vec<info::NameRecord>, code: Option<&[u8]>, allocated: &[(u16, String)], warnings: &mut Vec<String>) {
     let Some(code) = code else { return };
     let protected: Vec<u16> = allocated.iter().map(|(id, _)| *id).filter(|id| *id >= crate::var::names::FIRST_FONT_NAME_ID).collect();
