@@ -5,7 +5,10 @@
 //! - Show Dependencies walks the reverse component index level by level, so a glyph used
 //!   through other composites is listed with its depth and the glyph it reaches it through.
 //!   Each glyph is visited once, which makes the walk linear and safe on cyclic fonts. The
-//!   substitution half needs the compiled substitution graph and answers "not supported yet".
+//!   substitution half compiles the font's feature code in memory and walks the `GSUB`
+//!   single, multiple, alternate and ligature rules the same way: a rule leads from each of its
+//!   input glyphs to each of its output glyphs. When the font does not compile, the answer holds
+//!   the component half and a note.
 //! - [`related_glyphs`] gathers what the Related Glyphs & Characters Palette section lists: the
 //!   alternates, the components in both directions, and the characters in both directions of
 //!   Unicode's canonical decompositions. The reverse decomposition table is built once.
@@ -32,8 +35,8 @@ const COPY: &str = "component.copyTransformation";
 /// Most entries one section of [`RelatedGlyphs`] holds.
 pub const MAX_RELATED: usize = 1000;
 
-/// What `kind: substitutions` answers until the substitution graph exists.
-const SUBSTITUTIONS_UNSUPPORTED: &str = "substitution dependencies are not supported yet: they need the compiled substitution graph";
+/// Most glyphs the substitution half lists.
+const MAX_SUBSTITUTION_DEPENDENTS: usize = MAX_RELATED;
 
 /// Canonical decompositions end at U+2FA1D (CJK compatibility ideographs supplement); the
 /// reverse table scans the code points below this bound once.
@@ -46,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Dependencies",
             ["Glyph"],
             None,
-            "{glyph: name, kind?: \"components\" | \"substitutions\" | \"both\" = \"both\"} lists the glyphs that use the glyph as a component, directly (depth 1) or through other composites (depth 2 and more, `via` naming the glyph they contain on the way), nearest first and in font order within a depth. Substitution dependencies are not supported yet: `kind: \"substitutions\"` is refused and `both` answers `substitutions: null` with a note → {glyph, kind, components?: [{glyph, depth, via}], substitutions?: null, note?}",
+            "{glyph: name, kind?: \"components\" | \"substitutions\" | \"both\" = \"both\"} lists the glyphs that use the glyph as a component, directly (depth 1) or through other composites (depth 2 and more, `via` naming the glyph they contain on the way), nearest first and in font order within a depth. `substitutions` compiles the font's feature code in memory and lists the glyphs the glyph's substitutions lead to: through a single, multiple, alternate or ligature rule that has the glyph among its inputs (depth 1), or through the glyphs those lead to (depth 2 and more), `via` naming the glyph a substitution starts from and `feature` its feature tag; contextual lookups are counted in `skippedLookups`. At most 1000 glyphs are listed. When the feature code does not compile, `substitutions` is null and `note` says why (`kind: \"substitutions\"` alone answers the same way) → {glyph, kind, components?: [{glyph, depth, via}], substitutions?: [{glyph, depth, via, feature}] | null, skippedLookups?, truncated?, note?}",
             has_doc,
             list_dependencies
         )
@@ -100,6 +103,80 @@ pub fn component_dependents(index: &ComponentIndex, glyph: &str) -> Vec<Dependen
     out
 }
 
+/// A glyph reached from another through a substitution.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubstitutionDependent {
+    pub glyph: String,
+    /// 1 for a glyph a rule produces from the glyph; n through n − 1 other substituted glyphs.
+    pub depth: usize,
+    /// The glyph the substitution that produces this one starts from (an input glyph of the rule).
+    pub via: String,
+    /// The tag of the feature the substitution sits in.
+    pub feature: String,
+}
+
+/// What [`substitution_dependents`] found.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SubstitutionDependents {
+    pub dependents: Vec<SubstitutionDependent>,
+    /// Contextual, chaining and reverse chaining lookups, which the walk does not follow.
+    pub skipped: usize,
+    pub truncated: bool,
+}
+
+/// The glyphs that substitutions lead to from `glyph`, nearest first and in font order within a
+/// depth, compiling `font` in memory at its default master. Errs with the reason when the font
+/// does not compile.
+pub fn substitution_dependents(font: &Font, glyph: &str) -> std::result::Result<SubstitutionDependents, String> {
+    let compiled = glyphcraft_compile::compile(
+        font,
+        &font.default_target().map_err(|e| e.to_string())?,
+        glyphcraft_compile::Flavour::TrueType,
+        &glyphcraft_compile::Options::default(),
+    )
+    .map_err(|e| e.to_string())?;
+    let sfnt = glyphcraft_tables::sfnt::read(&compiled.bytes, 0).map_err(|e| e.to_string())?;
+    // Input glyph → (output glyph, feature) in rule order.
+    let mut edges: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    let skipped = glyphcraft_tables::layout_rules::gsub_substitutions(&sfnt, |rule| {
+        for input in &rule.input {
+            let list = edges.entry(input.clone()).or_default();
+            for output in rule.output.iter().filter(|o| *o != input) {
+                list.push((output.clone(), rule.feature.clone()));
+            }
+        }
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?;
+    let order: HashMap<&str, usize> = font.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
+    let mut seen: HashSet<String> = HashSet::from([glyph.to_string()]);
+    let mut found = SubstitutionDependents { skipped, ..Default::default() };
+    let mut level: Vec<String> = vec![glyph.to_string()];
+    let mut depth = 0usize;
+    // Every glyph enters `seen` once, so the loop ends after at most as many levels as glyphs.
+    while !level.is_empty() && !found.truncated {
+        depth = depth.saturating_add(1);
+        let mut next: Vec<SubstitutionDependent> = Vec::new();
+        for base in &level {
+            for (output, feature) in edges.get(base).map(Vec::as_slice).unwrap_or_default() {
+                if order.contains_key(output.as_str()) && seen.insert(output.clone()) {
+                    next.push(SubstitutionDependent { glyph: output.clone(), depth, via: base.clone(), feature: feature.clone() });
+                }
+            }
+        }
+        next.sort_by_key(|d| order.get(d.glyph.as_str()).copied().unwrap_or(usize::MAX));
+        level = next.iter().map(|d| d.glyph.clone()).collect();
+        for d in next {
+            if found.dependents.len() >= MAX_SUBSTITUTION_DEPENDENTS {
+                found.truncated = true;
+                break;
+            }
+            found.dependents.push(d);
+        }
+    }
+    Ok(found)
+}
+
 fn list_dependencies(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new(LIST, v)?;
     let font = s.font()?;
@@ -114,19 +191,33 @@ fn list_dependencies(s: &mut Session, v: &Value) -> Result<Value> {
         "both" => (true, true),
         other => return Err(p.bad(format!("`kind` must be \"components\", \"substitutions\" or \"both\", got \"{other}\""))),
     };
-    if !components {
-        return Err(p.bad(SUBSTITUTIONS_UNSUPPORTED));
-    }
     let mut out = Map::new();
     out.insert("glyph".into(), json!(glyph));
     out.insert("kind".into(), json!(kind));
-    let index = ComponentIndex::new(font);
-    let list: Vec<Value> =
-        component_dependents(&index, glyph).into_iter().map(|d| json!({"glyph": d.glyph, "depth": d.depth, "via": d.via})).collect();
-    out.insert("components".into(), Value::Array(list));
+    if components {
+        let index = ComponentIndex::new(font);
+        let list: Vec<Value> =
+            component_dependents(&index, glyph).into_iter().map(|d| json!({"glyph": d.glyph, "depth": d.depth, "via": d.via})).collect();
+        out.insert("components".into(), Value::Array(list));
+    }
     if substitutions {
-        out.insert("substitutions".into(), Value::Null);
-        out.insert("note".into(), json!(SUBSTITUTIONS_UNSUPPORTED));
+        match substitution_dependents(font, glyph) {
+            Ok(found) => {
+                let list: Vec<Value> =
+                    found.dependents.iter().map(|d| json!({"glyph": d.glyph, "depth": d.depth, "via": d.via, "feature": d.feature})).collect();
+                out.insert("substitutions".into(), Value::Array(list));
+                if found.skipped > 0 {
+                    out.insert("skippedLookups".into(), json!(found.skipped));
+                }
+                if found.truncated {
+                    out.insert("truncated".into(), json!(true));
+                }
+            }
+            Err(why) => {
+                out.insert("substitutions".into(), Value::Null);
+                out.insert("note".into(), json!(format!("substitution dependencies are not listed: {why}")));
+            }
+        }
     }
     Ok(Value::Object(out))
 }
@@ -459,8 +550,8 @@ mod tests {
                 {"glyph": "Aacute.ss01", "depth": 2, "via": "Aacute"},
             ])
         );
-        assert_eq!(out["substitutions"], Value::Null, "both answers the component half");
-        assert!(out["note"].as_str().unwrap().contains("not supported yet"));
+        assert_eq!(out["substitutions"], json!([]), "both also answers the substitution half; this font has no rules");
+        assert!(out.get("note").is_none());
         let only = run(&mut s, LIST, json!({"glyph": "acutecomb", "kind": "components"}));
         assert_eq!(only["components"].as_array().unwrap().len(), 2);
         assert!(only.get("note").is_none());
@@ -468,12 +559,12 @@ mod tests {
     }
 
     #[test]
-    fn list_dependencies_ends_on_a_cycle_and_refuses_substitutions_and_unknown_glyphs() {
+    fn list_dependencies_ends_on_a_cycle_and_refuses_unknown_kinds_and_glyphs() {
         let mut s = session();
         let out = run(&mut s, LIST, json!({"glyph": "Xc", "kind": "components"}));
         assert_eq!(out["components"], json!([{"glyph": "Yc", "depth": 1, "via": "Xc"}]), "the glyph itself is left out");
-        let e = s.execute(LIST, &json!({"glyph": "A", "kind": "substitutions"})).unwrap_err().to_string();
-        assert!(e.contains("not supported yet"), "{e}");
+        let only = run(&mut s, LIST, json!({"glyph": "A", "kind": "substitutions"}));
+        assert!(only.get("components").is_none(), "substitutions alone leaves the component half out");
         assert!(s.execute(LIST, &json!({"glyph": "A", "kind": "ligatures"})).is_err());
         assert!(s.execute(LIST, &json!({"glyph": "nosuchglyph"})).is_err());
     }
