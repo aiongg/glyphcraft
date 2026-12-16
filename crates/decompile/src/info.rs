@@ -106,7 +106,7 @@ fn decode(name: &Name, record: &NameRecord, cut: &mut usize) -> Option<String> {
 }
 
 /// The PostScript name the compiler makes from a family and a style.
-fn default_postscript_name(family: &str, style: &str) -> String {
+pub(crate) fn default_postscript_name(family: &str, style: &str) -> String {
     let mut ps = family.replace(' ', "");
     if !style.is_empty() {
         ps.push('-');

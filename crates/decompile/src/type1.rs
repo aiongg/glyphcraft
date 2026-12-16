@@ -1700,6 +1700,11 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
     if let Some(c) = top.copyright.as_ref().or(top.notice.as_ref()) {
         info.properties.set("copyrights", c, true);
     }
+    // As a compiled font's name ID 6: stated only when the export would make another.
+    let family_for_name = clean_name(&family_name);
+    if !ps.font_name.is_empty() && ps.font_name != crate::info::default_postscript_name(&family_for_name, &clean_name(&style)) {
+        info.properties.set("postscriptFontName", &ps.font_name, false);
+    }
     let version = top.version.as_deref().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(1.0);
 
     // The glyph order, as an opened binary records it.

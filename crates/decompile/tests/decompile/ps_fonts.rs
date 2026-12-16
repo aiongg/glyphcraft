@@ -584,3 +584,24 @@ fn charstrings_after_dup_are_read() {
     let font = read_type1(&pfb_from(type1_parts_with("def\nput\ndup /CharStrings")), &mut Vec::new()).unwrap();
     assert_eq!(font.glyphs.len(), expected);
 }
+
+#[test]
+fn type1_font_information_lands_in_the_properties_a_binary_font_uses() {
+    let plain = decompile(&pfa(), None).unwrap().font;
+    // The notice is the copyright when the font states none; the PostScript name that the export
+    // would make anyway is not stated.
+    assert_eq!(plain.info.properties.value("copyrights"), Some("Test font for GlyphCraft."));
+    assert!(plain.info.properties.get("postscriptFontName").is_none());
+
+    let text = String::from_utf8(pfa()).unwrap();
+    let both = text
+        .replace(
+            "/Notice (Test font for GlyphCraft.) readonly def\n",
+            "/Notice (A notice.) readonly def\n/Copyright (Copyright 2026 Test) readonly def\n",
+        )
+        .replace("/FontName /PSTest-Regular def", "/FontName /Other-Name def");
+    let font = decompile(both.as_bytes(), None).unwrap().font;
+    assert_eq!(font.info.properties.value("copyrights"), Some("Copyright 2026 Test"));
+    assert_eq!(font.info.properties.value("postscriptFontName"), Some("Other-Name"));
+    assert_eq!((font.family_name.as_str(), font.masters[0].name.as_str()), ("PS Test", "Regular"));
+}
