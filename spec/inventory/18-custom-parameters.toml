@@ -1591,7 +1591,7 @@ effect = "other"
 summary = "Number of font units equal to one point, which sets the scale of exported PDFs and of artwork copied to the clipboard for use in drawing applications. The source labels it a float but describes an integer."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. Neither oracle reads it (fontmake 3.12.1 with glyphsLib 6.15.0, fontc 1.0.0; probe of the M7 planning pass), so GlyphCraft follows the handbook and nothing is compared. GlyphCraft has no PDF export; the ratio scales the SVG flavour that edit.copy and edit.cut return. M7 plan § 4: M7.11. 2 corpus sources use it. Checked when added or set (M7.21): a number above 0."
+notes = "Documented, not yet observed. Neither oracle reads it (fontmake 3.12.1 with glyphsLib 6.15.0, fontc 1.0.0; probe of the M7 planning pass), so GlyphCraft follows the handbook and nothing is compared. The ratio scales the SVG flavour that edit.copy and edit.cut return, and file.exportWindowContents (PDF and SVG) when it is given no size. M7 plan § 4: M7.11. 2 corpus sources use it. Checked when added or set (M7.21): a number above 0."
 guesses = [
   "The copied SVG gives coordinates in points, font units divided by the ratio, and declares its width and height in pt; without the parameter the SVG keeps one font unit per user unit with no unit on its size; copying into a drawing application from the reference app settles the scale.",
   "The master's parameter wins over the font's, and a ratio that is not a number from 0.001 to 1,000,000 is ignored; copying from a font with the parameter on a master in the reference app settles it.",

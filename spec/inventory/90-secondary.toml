@@ -2740,7 +2740,7 @@ notes = "Documented, not yet observed. The shell owns the tabs, so the command t
 guesses = [
   "Only Edit View tabs are exported; the reference's Font View and Preview panel exports are not followed. Exporting a Font View window in the reference would settle whether it is offered there.",
   "The page spans every glyph's advance from the master's descender to its ascender, widened to the outlines, with a tenth of the em around it; an export in the reference would settle the frame.",
-  "One point per font unit by default (size defaults to the units per em), scaled down so no side passes 14400 points.",
+  "Without a size, the master's or the font's Point To Unit Ratio sets the scale (the units per em divided by the ratio, kept within 1 to 10000 points per em), else one point per font unit; either way scaled down so no side passes 14400 points.",
   "SVG draws each glyph with a light fill and a thin contour, and nodes, handles and guides on every glyph unless `edited` names some; metric lines, anchors, open paths and the canvas background are left out.",
   "Feature substitutions active in the tab are not applied: the text is laid out by code point.",
   "Global guides are drawn at every edited glyph's origin, whatever their glyph filter says.",
