@@ -216,6 +216,15 @@ fn locked_glyph_changed(next: &Font, before: &Font) -> Option<String> {
     None
 }
 
+/// Most labels of each history list `document.inspect` shows; `edit.history` lists more.
+const INSPECT_HISTORY_LABELS: usize = 100;
+
+/// The labels of the newest [`INSPECT_HISTORY_LABELS`] entries of a history list, oldest first.
+fn newest_labels(list: &[HistoryEntry]) -> Vec<&str> {
+    let skip = list.len().saturating_sub(INSPECT_HISTORY_LABELS);
+    list.iter().skip(skip).map(|h| h.label.as_ref()).collect()
+}
+
 /// One undo step: the font as it was before the change.
 #[derive(Clone, Debug)]
 pub struct HistoryEntry {
@@ -1130,8 +1139,10 @@ impl Session {
                     "familyName": d.font.family_name,
                     "glyphs": d.font.glyphs.len(),
                     "masters": d.font.masters.iter().map(|m| json!({"id": m.id, "name": m.name})).collect::<Vec<_>>(),
-                    "undo": d.history.undo.iter().map(|h| h.label.as_ref()).collect::<Vec<_>>(),
-                    "redo": d.history.redo.iter().map(|h| h.label.as_ref()).collect::<Vec<_>>(),
+                    "undo": newest_labels(&d.history.undo),
+                    "redo": newest_labels(&d.history.redo),
+                    "undoCount": d.history.undo.len(),
+                    "redoCount": d.history.redo.len(),
                 })
             })
             .collect();
