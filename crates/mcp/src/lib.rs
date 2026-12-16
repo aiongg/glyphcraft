@@ -25,6 +25,7 @@ mod backend;
 pub mod control;
 mod edit_tools;
 pub mod http;
+mod interaction_tools;
 pub mod policy;
 mod prompts;
 mod resources;
@@ -134,6 +135,10 @@ pub struct Server {
     token: Option<Arc<Token>>,
 }
 
+/// The live-preview methods of a headless session (`docs/control-protocol.md`, Without a window).
+pub const INTERACTION_METHODS: &[&str] =
+    &["interaction.begin", "interaction.preview", "interaction.commit", "interaction.cancel", "interaction.state"];
+
 /// Most queries one `run_queries` call or `engine.queries` request runs.
 pub const MAX_QUERIES: usize = 64;
 
@@ -232,6 +237,9 @@ impl Server {
             }
             if self.backend.has_edit() {
                 all.extend(edit_tools::list(self.policy.is_restricted()));
+                if !self.policy.is_read_only() {
+                    all.extend(interaction_tools::list());
+                }
             }
             if self.backend.has_app() {
                 all.extend(ui_tools::list(self.policy.is_restricted()));
@@ -394,6 +402,9 @@ impl Server {
                     },
                     other => {
                         if let Some(content) = edit_tools::call(self, other, &args) {
+                            return Ok(tool_result(content));
+                        }
+                        if let Some(content) = interaction_tools::call(self, other, &args) {
                             return Ok(tool_result(content));
                         }
                         return match ui_tools::call(self, other, &args) {
@@ -579,6 +590,26 @@ impl Server {
         self.backend.query(command, &params)
     }
 
+    /// One of the live-preview methods ([`INTERACTION_METHODS`]). A read-only server refuses all but
+    /// `interaction.state`; the command a preview runs is checked as `run_command` checks it.
+    fn interaction(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        if method != "interaction.state" && self.policy.is_read_only() {
+            return Err(self.refuse(format!("`{method}` changes documents, and this server is read-only")));
+        }
+        if method == "interaction.preview" {
+            let Some(command) = params.get("command").and_then(Value::as_str) else {
+                return Err(self.refuse(format!("{method}: `command` (a command id) is required")));
+            };
+            let inner = params.get("params").unwrap_or(&Value::Null);
+            if let Err(reason) = self.check_command(command, inner, 0) {
+                self.log(LogLevel::Warning, json!({"command": command, "refused": reason}));
+                self.backend.record_error(&format!("`{command}` refused: {reason}"));
+                return Err(reason);
+            }
+        }
+        self.backend.interaction(method, params)
+    }
+
     fn list_commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {
         let mut all = self.backend.commands(pattern)?;
         if self.policy.is_restricted() || self.roots.is_some() {
@@ -710,6 +741,10 @@ mod tests {
                 "edit_pointer",
                 "edit_key",
                 "edit_selection",
+                "interaction_begin",
+                "interaction_preview",
+                "interaction_commit",
+                "interaction_cancel",
                 "render"
             ]
         );
@@ -817,6 +852,22 @@ mod tests {
         assert!(reply["revision"].is_u64(), "{reply}");
         let (is_error, _) = tool(&mut s, "run_queries", json!({"queries": "glyph.getInfo"}));
         assert!(is_error);
+    }
+
+    #[test]
+    fn interaction_tools_preview_and_commit_headless() {
+        let mut s = server();
+        let (is_error, text) = tool(&mut s, "interaction_begin", json!({"label": "Scale"}));
+        assert!(!is_error, "{text}");
+        let (is_error, text) = tool(&mut s, "interaction_preview", json!({"command": "glyph.newGlyph", "params": {"name": "p"}}));
+        assert!(!is_error, "{text}");
+        let (is_error, text) = tool(&mut s, "interaction_commit", json!({}));
+        assert!(!is_error && text.contains("\"changed\":true"), "{text}");
+        let (is_error, text) = tool(&mut s, "interaction_cancel", json!({}));
+        assert!(is_error && text.contains("no interaction"), "{text}");
+        let mut read_only = restricted(Policy::unrestricted().read_only(true));
+        let (is_error, text) = tool(&mut read_only, "interaction_begin", json!({"label": "Scale"}));
+        assert!(is_error && text.contains("read-only"), "{text}");
     }
 
     fn restricted(policy: Policy) -> Server {

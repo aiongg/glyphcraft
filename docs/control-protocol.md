@@ -85,7 +85,8 @@ glyphcraft-cli control --listen 7985 --automation-read-root /work/fonts --automa
 
 `glyphcraft-cli control` serves the same protocol over an engine session in the CLI process, with no window.
 It answers `engine.execute`, `engine.queries`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`,
-`events.subscribe`, `events.unsubscribe` ([pushed events](#pushed-events)), `control.cancel`, `control.methods` and the [`edit.*` methods](#editing-without-a-window), with the request keys, limits and replies described above: one JSON
+`events.subscribe`, `events.unsubscribe` ([pushed events](#pushed-events)), the [live previews](#live-previews-without-a-window)
+(`interaction.*`), `control.cancel`, `control.methods` and the [`edit.*` methods](#editing-without-a-window), with the request keys, limits and replies described above: one JSON
 object per line with a string `method`, lines of at most 4 MiB, 16 connections, `cancelKey` and `progress`.
 A `ui.*` method answers that it needs the running app. The session starts with a new font; open files with
 `file.open`. `--listen` takes a port (loopback) or an address; the default is 7985, so `mcp --connect` finds
@@ -99,6 +100,25 @@ a panel reads everything it shows in one round trip: `{revision, document, resul
 false, error}]}`, one result per query in order; `document` is the active document's index and `revision` its
 revision. A command that changes something, an unknown id or a query the restrictions refuse fails in its own
 result and the others still run. MCP's `run_queries` tool takes the same.
+
+### Live previews without a window
+
+A client previews a command the way a dialog or a drag does: the font changes on screen with each new value, and
+only the last value becomes an undo step.
+
+| Method | Params | Result |
+|---|---|---|
+| `interaction.begin` | `{label}` | starts an interaction on the active document; `label` names its undo step. One runs at a time |
+| `interaction.preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction.begin`, replacing the previous preview, with no undo step: `{result}`. A failed preview changes nothing. Undo, redo and commands that open, close or switch documents cannot be previewed |
+| `interaction.commit` | | ends it, keeping the last preview as one undo step: `{changed}`, false when the font ended as it began |
+| `interaction.cancel` | | ends it and puts the font back as it was at `interaction.begin`: `{cancelled}` |
+| `interaction.state` | | `{running, label, document, revision}` |
+
+Every reply also holds `running`, `label`, and the active document's index (`document`) and `revision`. The
+revision changes with each preview, so a client knows to redraw. The restrictions check a preview's command as they
+check `engine.execute`; a read-only server refuses every method but `interaction.state`. A connection that closes
+while an interaction it began is running cancels it. MCP offers the same as the tools `interaction_begin`,
+`interaction_preview`, `interaction_commit` and `interaction_cancel`, headless only.
 
 ## Methods today
 
