@@ -2411,6 +2411,7 @@ guesses = [
   "The default port is 7985, the window app's, so `mcp --connect` finds a headless control server the same way; running both needs another port. The sibling apps' conventions would settle it.",
   "A non-loopback --listen address is allowed with a warning on standard error, as for `mcp --transport http`; a token protocol (the suite's `craft-control-protocol`) is the owner's open decision and would replace the warning.",
   "The session starts with a new font, as `mcp --headless` does; an agent opens its own file with file.open.",
+  "The headless tool driver records a `selection` event once per edit request whose selection differs at its end, not for every step of a drag, and a `tool` event only when the chosen tool changes, not for a tool held for the length of a key; the window's events, once it records them, would settle it.",
 ]
 
 [[cli]]

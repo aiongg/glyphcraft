@@ -3,6 +3,7 @@
 
 use glyphcraft_geom::Point;
 use glyphcraft_tools::ToolSettings;
+use glyphcraft_tools::suggestions::Switches;
 use glyphcraft_tools::tt_instructor::TtDirection;
 use serde_json::{Value, json};
 
@@ -25,6 +26,9 @@ pub struct Options {
     /// The axis tag the Higher-Order Interpolation tool works along; `None`, or a tag the font has no axis of: the first
     /// axis.
     pub hoi_axis: Option<String>,
+    /// The snapping suggestions that are on (`view.suggestHandles`, `view.suggestLines`, `view.suggestDistance`,
+    /// `view.suggestStems`); all off at the start.
+    pub suggest: Switches,
 }
 
 impl Options {
@@ -32,7 +36,7 @@ impl Options {
     /// or null; `ttDirection`: `vertical` or `horizontal`; `showHints`: true or false; `hoiAxis`: an axis tag or null) and leaves the others. Nothing changes when one is invalid.
     pub fn set_from(&mut self, value: &Value) -> Result<(), String> {
         let Some(object) = value.as_object() else { return Err("`options` must be an object".into()) };
-        const KNOWN: [&str; 7] = ["lockOutline", "tunniLines", "boundingBox", "reference", "ttDirection", "showHints", "hoiAxis"];
+        const KNOWN: [&str; 8] = ["lockOutline", "tunniLines", "boundingBox", "reference", "ttDirection", "showHints", "hoiAxis", "suggest"];
         if let Some(key) = object.keys().find(|k| !KNOWN.contains(&k.as_str())) {
             return Err(format!("`options.{key}` is not an option; the options are {}", KNOWN.join(", ")));
         }
@@ -75,6 +79,26 @@ impl Options {
             Some(Value::String(tag)) => next.hoi_axis = Some(tag.clone()),
             Some(_) => return Err("`options.hoiAxis` must be an axis tag or null".into()),
         }
+        match object.get("suggest") {
+            None => {}
+            Some(Value::Object(switches)) => {
+                const SWITCHES: [&str; 4] = ["handles", "lines", "distance", "stems"];
+                if let Some(key) = switches.keys().find(|k| !SWITCHES.contains(&k.as_str())) {
+                    return Err(format!("`options.suggest.{key}` is not a suggestion; they are {}", SWITCHES.join(", ")));
+                }
+                let mut on = next.suggest;
+                for (key, slot) in [("handles", &mut on.handles), ("lines", &mut on.lines), ("distance", &mut on.distance), ("stems", &mut on.stems)]
+                {
+                    match switches.get(key) {
+                        None => {}
+                        Some(Value::Bool(b)) => *slot = *b,
+                        Some(_) => return Err(format!("`options.suggest.{key}` must be true or false")),
+                    }
+                }
+                next.suggest = on;
+            }
+            Some(_) => return Err("`options.suggest` must be an object of true/false switches".into()),
+        }
         *self = next;
         Ok(())
     }
@@ -88,6 +112,7 @@ impl Options {
             "ttDirection": self.tt_direction.as_str(),
             "showHints": self.show_hints,
             "hoiAxis": self.hoi_axis,
+            "suggest": {"handles": self.suggest.handles, "lines": self.suggest.lines, "distance": self.suggest.distance, "stems": self.suggest.stems},
         })
     }
 

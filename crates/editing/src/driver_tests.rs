@@ -194,7 +194,8 @@ fn options_are_checked_whole_and_read_back() {
         call(&mut tools, &mut s, "edit.selection", json!({"options": {"tunniLines": true, "reference": [10, 20], "ttDirection": "horizontal"}}));
     assert_eq!(
         reply["options"],
-        json!({"lockOutline": false, "tunniLines": true, "boundingBox": false, "reference": [10.0, 20.0], "ttDirection": "horizontal", "showHints": false, "hoiAxis": null})
+        json!({"lockOutline": false, "tunniLines": true, "boundingBox": false, "reference": [10.0, 20.0], "ttDirection": "horizontal", "showHints": false, "hoiAxis": null,
+            "suggest": {"handles": false, "lines": false, "distance": false, "stems": false}})
     );
     for bad in [json!({"tunniLines": 1}), json!({"reference": [1]}), json!({"ttDirection": "diagonal"}), json!({"lockOutline": true, "nope": 1})] {
         let err = tools.call(&mut s, "edit.selection", &json!({"options": bad})).unwrap().unwrap_err();
@@ -299,4 +300,86 @@ fn the_interpolation_tool_picks_a_knob() {
     let picks = reply["hoiPicks"].as_array().unwrap();
     assert_eq!(picks.len(), 1, "{reply}");
     assert_eq!((picks[0]["shape"].clone(), picks[0]["node"].clone()), (json!(0), json!(1)));
+}
+
+/// Glyph A, a 100-unit square, in a font whose master declares a vertical stem of 80.
+fn stem_session() -> (Session, ToolSession) {
+    use glyphcraft_engine::model::StemDef;
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addGlyphs", json!({"text": "A"}));
+    s.edit("stem", |font| {
+        std::sync::Arc::make_mut(&mut font.stems).push(StemDef { name: "lc".into(), ..Default::default() });
+        let count = font.stems.len();
+        let master = std::sync::Arc::make_mut(&mut font.masters).first_mut().unwrap();
+        master.stem_values.resize(count, 0.0);
+        *master.stem_values.last_mut().unwrap() = 80.0;
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 100, "height": 100}));
+    let mut tools = ToolSession::new();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "A"}));
+    (s, tools)
+}
+
+fn right_edge(s: &Session) -> f64 {
+    let font = s.font().unwrap();
+    let Shape::Path(p) = &font.glyph("A").unwrap().layers[0].shapes[0] else { panic!("no path") };
+    p.nodes.iter().map(|n| n.x).fold(f64::MIN, f64::max)
+}
+
+#[test]
+fn suggest_stems_snaps_a_dragged_edge_to_a_declared_stem_only_when_on() {
+    let (mut s, mut tools) = stem_session();
+    drag(&mut tools, &mut s, (100.0, 50.0), (82.0, 50.0));
+    assert_eq!(right_edge(&s), 82.0, "suggestions start off");
+    drag(&mut tools, &mut s, (82.0, 50.0), (100.0, 50.0));
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"options": {"suggest": {"stems": true}}}));
+    assert_eq!(reply["options"]["suggest"], json!({"handles": false, "lines": false, "distance": false, "stems": true}));
+    drag(&mut tools, &mut s, (100.0, 50.0), (82.0, 50.0));
+    assert_eq!(right_edge(&s), 80.0, "snapped to the stem width from the left edge");
+    call(&mut tools, &mut s, "edit.selection", json!({"options": {"suggest": {"stems": false}}}));
+    drag(&mut tools, &mut s, (80.0, 50.0), (62.0, 50.0));
+    assert_eq!(right_edge(&s), 62.0);
+    for bad in [json!({"suggest": {"nope": true}}), json!({"suggest": {"stems": 1}}), json!({"suggest": true})] {
+        let err = tools.call(&mut s, "edit.selection", &json!({"options": bad})).unwrap().unwrap_err();
+        assert!(err.contains("options.suggest"), "{err}");
+    }
+}
+
+/// The entries of `kind` the session's event log recorded after sequence number `since`.
+fn host_events(s: &mut Session, since: u64, kind: &str) -> Vec<Value> {
+    s.events(since).events.into_iter().filter(|e| e["kind"] == kind).collect()
+}
+
+#[test]
+fn a_marquee_over_two_nodes_records_one_selection_event() {
+    let (mut s, mut tools) = session();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    run(&mut s, "path.addRectangle", json!({"glyph": "H", "x": 100, "y": 0, "width": 200, "height": 200}));
+    let since = s.events(0).last;
+    // From empty space below the outline over the two bottom corners.
+    drag(&mut tools, &mut s, (50.0, -50.0), (350.0, 100.0));
+    let found = host_events(&mut s, since, "selection");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["nodes"], 2, "{found:?}");
+    assert_eq!(found[0]["glyph"], "H");
+    assert_eq!(found[0]["total"], 2);
+    // The same selection again changes nothing.
+    let since = s.events(0).last;
+    let selection = tools.selection().clone();
+    tools.set_selection(&mut s, selection);
+    assert!(host_events(&mut s, since, "selection").is_empty());
+}
+
+#[test]
+fn selecting_the_same_tool_twice_records_one_tool_event() {
+    let (mut s, mut tools) = session();
+    let since = s.events(0).last;
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));
+    let found = host_events(&mut s, since, "tool");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["tool"], "rectangle");
+    assert_eq!(found[0]["previous"], "select");
 }
