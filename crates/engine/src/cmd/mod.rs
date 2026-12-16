@@ -134,6 +134,7 @@ mod spacing_shared;
 mod special_layers;
 pub mod stroke;
 mod text;
+mod text_preview;
 mod tokens;
 pub mod transform;
 mod transform_metrics;
@@ -429,6 +430,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     guide::specs,
     measure::specs,
     measure_line::specs,
+    text_preview::specs,
     dimensions::specs,
     node::specs,
     segment_reshape::specs,

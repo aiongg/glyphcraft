@@ -1,13 +1,15 @@
-//! The shapers `preview.render` shapes with: the preview font of a master, or of a static instance.
+//! The shapers the previews shape with: the preview font of a master, or of a static instance. `preview.render` takes
+//! the `GSUB`-only font ([`shaper`]), `textPreview.layout` the full one with `GPOS` ([`full_shaper`]).
 //!
-//! A master's shaper comes from the document's last feature compile while that describes the font, else from the preview
-//! build kept for the revision, else from a build made here and kept for the other readers. An instance's comes from a
-//! build of the instance, whose parameters change its features. The last [`MAX_SHAPERS`] are kept by document revision.
+//! A master's shaper comes from the document's last feature compile while that describes the font (`GSUB` only), else
+//! from the preview build kept for the revision, else from a build made here and kept for the other readers. An
+//! instance's comes from a build of the instance, whose parameters change its features and, in the full font, whose
+//! kerning and marks are the instance's. The last [`MAX_SHAPERS`] are kept by document revision.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use glyphcraft_compile::preview::{PreviewFont, instance_layout_font};
+use glyphcraft_compile::preview::{PreviewFont, PreviewKind, instance_layout_font_of};
 use glyphcraft_compile::{DataRef, Options};
 use glyphcraft_textlayout::{PreviewShaper, shaping::Tag};
 
@@ -24,8 +26,8 @@ pub enum PreviewPlace {
     Instance(usize),
 }
 
-/// A document, its revision and the place.
-type Key = (u64, u64, PreviewPlace);
+/// A document, its revision, the place and whether the font is the full one.
+type Key = (u64, u64, PreviewPlace, bool);
 
 #[derive(Default)]
 struct Shapers(VecDeque<(Key, std::result::Result<Arc<PreviewShaper>, String>)>);
@@ -50,14 +52,23 @@ pub fn build_options(s: &Session) -> Result<Options> {
     })
 }
 
-/// The shaper of the active document at `place`, or why its feature code gives none.
+/// The shaper of the active document's `GSUB`-only preview font at `place`, or why its feature code gives none.
 pub fn shaper(s: &mut Session, place: &PreviewPlace) -> Result<std::result::Result<Arc<PreviewShaper>, String>> {
+    kept_or_built(s, place, false)
+}
+
+/// The shaper of the active document's full preview font (`GSUB` and `GPOS`) at `place`, as Text Preview shapes.
+pub fn full_shaper(s: &mut Session, place: &PreviewPlace) -> Result<std::result::Result<Arc<PreviewShaper>, String>> {
+    kept_or_built(s, place, true)
+}
+
+fn kept_or_built(s: &mut Session, place: &PreviewPlace, full: bool) -> Result<std::result::Result<Arc<PreviewShaper>, String>> {
     let doc = s.doc()?;
-    let key: Key = (doc.id, doc.revision, place.clone());
+    let key: Key = (doc.id, doc.revision, place.clone(), full);
     if let Some((_, kept)) = s.slot_mut::<Shapers>().0.iter().find(|(k, _)| *k == key) {
         return Ok(kept.clone());
     }
-    let made = build(s, place)?;
+    let made = build(s, place, full)?;
     let kept = &mut s.slot_mut::<Shapers>().0;
     while kept.len() >= MAX_SHAPERS {
         kept.pop_front();
@@ -66,16 +77,18 @@ pub fn shaper(s: &mut Session, place: &PreviewPlace) -> Result<std::result::Resu
     Ok(made)
 }
 
-fn build(s: &Session, place: &PreviewPlace) -> Result<std::result::Result<Arc<PreviewShaper>, String>> {
+fn build(s: &Session, place: &PreviewPlace, full: bool) -> Result<std::result::Result<Arc<PreviewShaper>, String>> {
     let doc = s.doc()?;
     let options = build_options(s)?;
     let master = match place {
         PreviewPlace::Master(master) => master,
         PreviewPlace::Instance(i) => {
-            return Ok(instance_layout_font(&doc.font, *i, &options).map_err(|e| e.to_string()).and_then(|f| shaper_of(&f)));
+            let kind = if full { PreviewKind::Full } else { PreviewKind::GsubOnly };
+            return Ok(instance_layout_font_of(&doc.font, *i, kind, &options).map_err(|e| e.to_string()).and_then(|f| shaper_of(&f)));
         }
     };
-    if let Some(state) = s.feature_state()
+    if !full
+        && let Some(state) = s.feature_state()
         && state.master == *master
         && state.is_current(s, doc)
         && let Some(preview) = &state.preview
@@ -91,5 +104,5 @@ fn build(s: &Session, place: &PreviewPlace) -> Result<std::result::Result<Arc<Pr
             result
         }
     };
-    Ok(result.map_err(|e| e.to_string()).and_then(|b| shaper_of(&b.gsub_only)))
+    Ok(result.map_err(|e| e.to_string()).and_then(|b| shaper_of(if full { &b.full } else { &b.gsub_only })))
 }

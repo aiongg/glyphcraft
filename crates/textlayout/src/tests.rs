@@ -625,3 +625,32 @@ fn bidi_layout_of_edit_view_options_equals_text_preview_layout_on_twenty_mixed_s
         }
     }
 }
+
+/// Text Preview's plain-text layout: a missing character is listed as fallback, each line's runs
+/// follow the levels, and lines say why they end.
+#[test]
+fn preview_layout_lists_fallbacks_runs_and_line_ends() {
+    let f = font();
+    let what = preview::PreviewText {
+        text: "ab \u{5d0}\u{5d1} cd\nef",
+        vertical: false,
+        rtl: Some(false),
+        runs: &[],
+        line_width: 10_000.0,
+        index: None,
+        measure: None,
+    };
+    let (text, layout) = preview::lay_out(&f, "m01", &what).unwrap();
+    let mut drawn = Vec::new();
+    let shaped = std::collections::HashMap::new();
+    assert_eq!(preview::drawn(&text, &layout, &shaped, 0..layout.lines.len(), usize::MAX, &mut drawn), None);
+    let fallbacks: Vec<(usize, char)> =
+        drawn.iter().filter_map(|d| if let preview::Source::Fallback(c) = d.source { Some((d.item, c)) } else { None }).collect();
+    assert_eq!(fallbacks, [(3, '\u{5d0}'), (4, '\u{5d1}')], "the Hebrew letters the font lacks");
+    let runs = preview::runs(&layout, 0);
+    assert!(runs.iter().any(|(r, level)| *r == (3..5) && *level == 1), "{runs:?}");
+    let ends = preview::line_ends(what.text, &layout);
+    assert_eq!(ends.last(), Some(&preview::LineEnd::End));
+    assert!(ends.contains(&preview::LineEnd::Mandatory), "{ends:?}");
+    assert!(preview::drawn(&text, &layout, &shaped, 0..layout.lines.len(), 2, &mut Vec::new()).is_some(), "a limit stops the list");
+}

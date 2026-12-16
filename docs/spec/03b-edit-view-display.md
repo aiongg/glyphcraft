@@ -272,6 +272,13 @@ across runs, once decision 6 settles it (`editView.getText` takes `bidi`).
   letters in their own order. Trailing spaces take the text's direction.
 - Kerning applies between neighbours in the same run, from the table of that run's direction.
 
+`textPreview.layout` answers the same layout without a window, for the CLI, MCP and the control
+channel: the window's model and the query both call `crates/textlayout/src/preview.rs`, so they
+break and order lines the same way. It takes a master, a static instance (shaped through a font
+compiled as that instance, with the instance's kerning and marks) or a location (laid out by code
+point), and lists each line's glyphs with origin, advance and source (`font` or `fallback`), the
+bidirectional runs and why the line ends. Long texts come back in parts (`nextLine`).
+
 ## Measuring
 
 **Info box.** See the selection part above.

@@ -44,6 +44,10 @@
 //! positioning, advances live from the model (`live.rs`). A vertical layout's columns are shaped
 //! top to bottom with [`vertical_features`], vertical advances and origins live from the model.
 //!
+//! # Text Preview's plain text ([`preview`])
+//! [`preview::lay_out`] turns a plain text into one item per character and lays it out with the
+//! options below; [`preview::drawn`] lists what a range of lines draws, shaped where it was.
+//!
 //! # Line breaking ([`linebreak`], [`measure`])
 //! With [`Options::break_opportunities`] (Text Preview), lines break at the opportunities of the
 //! Unicode Line Breaking Algorithm (UAX #14): after spaces and hyphens, between ideographs, never
@@ -84,12 +88,21 @@
 //! Embedding { items: Range<usize>, rtl: bool };  bidi::MAX_EMBEDDINGS = 1_000
 //! bidi::is_strong_rtl(c: char) -> bool
 //! Options { …, break_opportunities: bool, measure: Option<Measure<'a>> }
-//! Measure<'a> { shaper: &'a PreviewShaper, cache: &'a WidthCache };  WidthCache::new();  len;  is_empty
+//! Measure<'a> { shaper: &'a PreviewShaper, cache: &'a WidthCache, features: &'a [FeatureSetting] };  WidthCache::new();  len;  is_empty
 //! measure::{MAX_SEGMENT_CHARS = 128, MAX_CACHED_SEGMENTS = 65_536}
 //! linebreak::opportunities(chars: impl IntoIterator<Item = char>) -> Vec<Break>
 //! Break::{Never, Prohibited, Allowed, Mandatory}  (entry k: after character k)
 //! shape_line(font: &Font, master: &str, text: &Text, layout: &Layout, line: usize, shaper: &PreviewShaper) -> Option<ShapedLine>
+//! shape_line_with(…same…, extra: &[FeatureSetting]) -> Option<ShapedLine>
 //! vertical_features(shaper: &PreviewShaper) -> Vec<FeatureSetting>
+//! preview::PreviewText<'a> { text: &'a str, vertical: bool, rtl: Option<bool>, runs: &'a [Embedding], line_width: f64,
+//!                            index: Option<&'a KernIndex>, measure: Option<Measure<'a>> }
+//! preview::lay_out(font: &Font, master: &str, what: &PreviewText) -> Result<(Text, Layout), String>
+//! preview::base_is_rtl(text: &str, rtl: Option<bool>) -> bool;  preview::FALLBACK_RAISE = 0.35
+//! preview::placed_of(layout, shaped: &HashMap<usize, Arc<ShapedLine>>, i) -> Option<&Placed>;  preview::items_of(layout, lines) -> Range<usize>
+//! preview::drawn(text, layout, shaped, lines: Range<usize>, limit: usize, out: &mut Vec<Drawn>) -> bool (entries left out)
+//! preview::Drawn { item, line, source: Source::{Glyph(Arc<str>), Fallback(char)}, x, y, advance };  Drawn::centre(direction, upm) -> (f64, f64)
+//! preview::runs(layout, line) -> Vec<(Range<usize>, u8 level)>;  preview::line_ends(chars: &str, layout) -> Vec<LineEnd::{Mandatory, Allowed, Forced, End}>
 //! ShapedLine { placed: Vec<Placed>, length: f64, error: Option<String> }
 //! layout(font: &Font, master: &str, text: &Text, options: &Options) -> Result<Layout, LayoutError>
 //! line_height(font: &Font, master: &Master) -> f64
@@ -109,6 +122,7 @@ pub mod line_shape;
 pub mod linebreak;
 mod live;
 pub mod measure;
+pub mod preview;
 pub mod shape;
 pub mod space_center;
 pub mod text;
@@ -123,7 +137,7 @@ pub use layout::{
     DEFAULT_LINE_WIDTH, KerningMode, LENGTH_RANGE, LINE_HEIGHT_PARAM, Layout, LayoutError, Line, MISSING_ADVANCE_RANGE, Options, Placed, item_master,
     kerning_master, layout, line_height,
 };
-pub use line_shape::{ShapedLine, shape_line, vertical_features};
+pub use line_shape::{ShapedLine, shape_line, shape_line_with, vertical_features};
 pub use linebreak::Break;
 pub use measure::{Measure, WidthCache};
 pub use shape::{PreviewShaper, Shaping, tag};
