@@ -17,6 +17,11 @@
 //! Input is untrusted: at most [`MAX_KERN_PAIRS`] covered pairs are read, a class subtable with
 //! more than [`MAX_CLASS_RECORDS`] class pairs is skipped, and all work is capped; each cut is a
 //! warning, never a failure.
+//!
+//! A variable font's pair values may carry a `VariationIndex` device into `GDEF`'s item variation
+//! store. [`read_at`] reads the kerning of one location: the default values plus those deltas at
+//! its coordinates. The groups and the pairs that have a value are the same at every location
+//! (a pair whose value is 0 is not kept), so the default's groups serve every master.
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -24,7 +29,9 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_model::{KernFirst, KernGroups, Kerning, MasterKerning};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, MAX_GROUP_NAME_LEN, Position, Side, check_group_name, facing};
 use skrifa::raw::tables::gpos::{Gpos, PairPos, PairPosFormat1, PairPosFormat2, PositionSubtables, ValueRecord};
-use skrifa::raw::types::{GlyphId16, Tag};
+use skrifa::raw::tables::layout::DeviceOrVariationIndex;
+use skrifa::raw::tables::variations::{DeltaSetIndex, ItemVariationStore};
+use skrifa::raw::types::{F2Dot14, GlyphId16, Tag};
 use skrifa::raw::{FontRef, TableProvider};
 
 /// Most covered pairs read from one font.
@@ -51,8 +58,17 @@ pub(crate) struct Recovered {
 /// Reads the `kern` feature's pair kerning into kerning for `master`. `names` are the glyph names
 /// by glyph id. A font without that feature gives empty kerning and no warning.
 pub(crate) fn read(font: &FontRef, names: &[String], master: &str, warnings: &mut Vec<String>) -> Recovered {
+    read_at(font, names, master, &[], warnings)
+}
+
+/// [`read`] for the location `coords` (normalized, one per axis) of a variable font: pair values
+/// with a variation index get their delta there. Empty `coords` give the default values.
+pub(crate) fn read_at(font: &FontRef, names: &[String], master: &str, coords: &[F2Dot14], warnings: &mut Vec<String>) -> Recovered {
     let Ok(gpos) = font.gpos() else { return Recovered::default() };
     let mut reader = Reader::new(names.len());
+    if !coords.is_empty() {
+        reader.varied = font.gdef().ok().and_then(|g| g.item_var_store()).and_then(Result::ok).map(|store| (store, coords.to_vec()));
+    }
     let records = kern_records(&gpos, &mut reader.budget);
     if records.is_empty() {
         if reader.budget.exhausted {
@@ -208,8 +224,17 @@ fn split(key: u32) -> (u16, u16) {
     ((key >> 16) as u16, (key & 0xFFFF) as u16)
 }
 
-fn advance(v: &ValueRecord) -> i32 {
-    v.x_advance().map_or(0, i32::from)
+/// The first glyph's advance adjustment of a pair value, the variation delta included when the
+/// reader has a location.
+fn advance(v: &ValueRecord, varied: &Option<(ItemVariationStore<'_>, Vec<F2Dot14>)>) -> i32 {
+    let base = v.x_advance().map_or(0, i32::from);
+    let Some((store, coords)) = varied else { return base };
+    let Some(Ok(DeviceOrVariationIndex::VariationIndex(index))) = v.x_advance_device() else { return base };
+    let at = DeltaSetIndex { outer: index.delta_set_outer_index(), inner: index.delta_set_inner_index() };
+    let Some(delta) = store.compute_delta(at, coords) else { return base };
+    // Rounded to whole units, and clamped so a hostile store cannot overflow.
+    let sum = (f64::from(base) + delta.to_f64() + 0.5).floor().clamp(-1.0e9, 1.0e9);
+    sum as i32
 }
 
 struct Budget {
@@ -239,7 +264,7 @@ impl Budget {
     }
 }
 
-struct Reader {
+struct Reader<'a> {
     glyph_count: usize,
     budget: Budget,
     /// Per glyph: the stamp of the lookup in which a class subtable took it.
@@ -251,10 +276,12 @@ struct Reader {
     contextual: usize,
     skipped_classes: usize,
     unreadable: usize,
+    /// The item variation store and the location the values are read at.
+    varied: Option<(ItemVariationStore<'a>, Vec<F2Dot14>)>,
 }
 
-impl Reader {
-    fn new(glyph_count: usize) -> Reader {
+impl<'a> Reader<'a> {
+    fn new(glyph_count: usize) -> Reader<'a> {
         Reader {
             glyph_count,
             budget: Budget { steps: MAX_STEPS, pairs: MAX_KERN_PAIRS, exhausted: false },
@@ -265,6 +292,7 @@ impl Reader {
             contextual: 0,
             skipped_classes: 0,
             unreadable: 0,
+            varied: None,
         }
     }
 
@@ -331,7 +359,7 @@ impl Reader {
                     if !self.budget.pair() {
                         return;
                     }
-                    slot.insert(advance(record.value_record1()));
+                    slot.insert(advance(record.value_record1(), &self.varied));
                 }
             }
         }
@@ -408,7 +436,7 @@ impl Reader {
                 if !self.budget.step(1) {
                     return;
                 }
-                let value = records.get(c1, c2).map_or(0, |[v, _]| advance(&v));
+                let value = records.get(c1, c2).map_or(0, |[v, _]| advance(&v, &self.varied));
                 if value == 0 {
                     continue;
                 }
