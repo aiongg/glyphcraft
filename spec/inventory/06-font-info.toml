@@ -3088,7 +3088,8 @@ ref = "Font Info › Features › Naming Stylistic Sets"
 status = "handbook"
 notes = "Documented, not yet observed. The names are written as a `featureNames` block at the start of the feature, the default language as `name \"…\";` and the others as Windows names in their language, as glyphsLib writes them. The language menu shows the languages by their registered names, Default first (M8.50)."
 guesses = [
-  "A name in a language without a Windows language id is left out, as fontc does (glyphsLib stops with an error), and text tokens in names are not expanded yet; a name in such a language exported from the reference app settles it.",
+  "A name in a language without a Windows language id is left out, as fontc does (glyphsLib stops with an error); a name in such a language exported from the reference app settles it.",
+  "Text tokens in the names are expanded at export in the context of the master or instance being built, as in the name table's strings, and a token that names nothing is written as it is with a warning; an exported stylistic set name holding a token settles it.",
   "Choosing another language for a name row removes the name and adds it in the new language, as two undo steps; changing a row's language in the reference app settles whether it is one step.",
 ]
 
