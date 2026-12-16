@@ -98,6 +98,7 @@ mod instance_preview;
 mod instances;
 mod interpolation;
 mod kerning;
+mod kerning_batch_plan;
 mod kerning_context;
 mod kerning_groups;
 mod kerning_maintain;
@@ -428,6 +429,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     kerning_groups::specs,
     kerning_maintain::specs,
     kerning_window::specs,
+    kerning_batch_plan::specs,
     kerning_views::specs,
     metrics_io::specs,
     font::specs,
