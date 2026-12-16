@@ -7,6 +7,7 @@
 
 pub mod clock;
 pub mod crash;
+pub mod field_text;
 pub mod guard;
 pub mod params;
 pub mod sample_strings;
