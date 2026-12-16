@@ -39,7 +39,7 @@ mod palettes;
 mod shape;
 mod v2;
 
-pub use convert::convert;
+pub use convert::{convert, images_to_layer_images};
 pub use kept::without_stale_layouts;
 pub use package::{Files, glyph_file_stem, read_package, read_package_reporting, write_package};
 
