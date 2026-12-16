@@ -509,7 +509,7 @@ fn build(font: &Font, indices: &[usize]) -> Result<Designspace, InterpError> {
 /// has one; else, for an axis of a standard tag named by the lower-case keyword (`weight`,
 /// `width`, `italic`, `slant`, `optical size`, `optical`), the standard name (`Weight`, `Width`, `Italic`,
 /// `Slant`, `Optical Size`), as fontc and fontmake write it; else the axis's own name.
-fn exported_axis_name(axis: &glyphcraft_model::Axis) -> String {
+pub fn exported_axis_name(axis: &glyphcraft_model::Axis) -> String {
     if let Some(label) = axis.label_names.iter().find(|l| l.language == "en" && !l.name.is_empty()) {
         return label.name.clone();
     }

@@ -235,7 +235,7 @@ fn source_axes(font: &Font, designspace: &Designspace) -> Result<Vec<SourceAxis>
                     (mapping(font, i), r.minimum, r.default, r.maximum)
                 }
             };
-            Ok(SourceAxis { tag: tag_of(&axis.tag)?, name: axis.name.clone(), min, default, max, map })
+            Ok(SourceAxis { tag: tag_of(&axis.tag)?, name: glyphcraft_interp::designspace::exported_axis_name(axis), min, default, max, map })
         })
         .collect()
 }
