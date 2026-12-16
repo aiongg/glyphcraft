@@ -6,6 +6,9 @@
 //! reader keeps what the text says (rules, classes, anchors, lookup references by name) for
 //! the feature-code writer.
 
+use std::collections::HashSet;
+
+use crate::keyed::Keyed;
 use crate::{Result, TablesError};
 
 /// A line of the file: its number and its fields, each trimmed.
@@ -412,14 +415,6 @@ fn anchor(data: &[String], no: usize) -> Result<AnchorPt> {
     Ok(AnchorPt { x: *x, y: *y, point })
 }
 
-/// Inserts or replaces by key, keeping the first position, as a dictionary does.
-fn upsert<K: PartialEq, V>(list: &mut Vec<(K, V)>, key: K, value: V) {
-    match list.iter_mut().find(|(k, _)| *k == key) {
-        Some(entry) => entry.1 = value,
-        None => list.push((key, value)),
-    }
-}
-
 pub(super) struct Reader<'a> {
     pub cur: Cursor,
     pub order: &'a [String],
@@ -433,9 +428,10 @@ impl Reader<'_> {
     fn class_def(&mut self) -> Result<Vec<(String, u16)>> {
         self.cur.begin("class definition")?;
         let mut out: Vec<(String, u16)> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
         while let Some(line) = self.cur.next_in_block() {
             let g = glyph(line.first(), line.no, self.order)?;
-            if out.iter().any(|(n, _)| *n == g) {
+            if !seen.insert(g.clone()) {
                 return Err(err(line.no, format!("{g} is in the class definition twice")));
             }
             out.push((g, small(line.field(1), line.no)?));
@@ -472,6 +468,7 @@ impl Reader<'_> {
             return self.gdef().map(Table::Gdef);
         }
         let mut layout = Layout::default();
+        let mut lookup_names: HashSet<String> = HashSet::new();
         while let Some(line) = self.cur.peek().cloned() {
             match line.first().to_lowercase().as_str() {
                 "script table begin" => {
@@ -488,7 +485,7 @@ impl Reader<'_> {
                 }
                 "lookup" => {
                     let lookup = self.lookup(&table)?;
-                    if layout.lookups.iter().any(|l| l.name == lookup.name) {
+                    if !lookup_names.insert(lookup.name.clone()) {
                         return Err(err(line.no, format!("Duplicate lookup name: {}", lookup.name)));
                     }
                     layout.lookups.push(lookup);
@@ -522,12 +519,13 @@ impl Reader<'_> {
     fn feature_table(&mut self) -> Result<Vec<FeatureRow>> {
         self.cur.begin("feature table")?;
         let mut rows: Vec<FeatureRow> = Vec::new();
+        let mut names: HashSet<String> = HashSet::new();
         while let Some(line) = self.cur.next_in_block() {
             if line.fields.len() > 3 {
                 return Err(err(line.no, "a feature table line has more than three fields"));
             }
             let name = line.first().to_string();
-            if rows.iter().any(|r| r.name == name) {
+            if !names.insert(name.clone()) {
                 return Err(err(line.no, format!("Duplicate feature name: {name}")));
             }
             if let Ok(n) = name.parse::<usize>()
@@ -599,53 +597,47 @@ impl Reader<'_> {
     fn subtable(&mut self, kind: Kind) -> Result<Subtable> {
         Ok(match kind {
             Kind::SingleSub => {
-                let mut m = Vec::new();
+                let mut m: Keyed<String, String> = Keyed::default();
                 while let Some(line) = self.cur.next_in_block() {
                     let [a, b] = line.fields.as_slice() else { return Err(err(line.no, "a single substitution line has two glyphs")) };
-                    upsert(&mut m, glyph(a, line.no, self.order)?, glyph(b, line.no, self.order)?);
+                    m.insert(glyph(a, line.no, self.order)?, glyph(b, line.no, self.order)?);
                 }
-                Subtable::SingleSub(m)
+                Subtable::SingleSub(m.into_vec())
             }
             Kind::MultipleSub | Kind::AlternateSub => {
-                let mut m = Vec::new();
+                let mut m: Keyed<String, Vec<String>> = Keyed::default();
                 while let Some(line) = self.cur.next_in_block() {
                     let g = self.glyphs(&line.fields, line.no)?;
                     let (first, rest) = g.split_first().ok_or_else(|| err(line.no, "an empty line"))?;
-                    upsert(&mut m, first.clone(), rest.to_vec());
+                    m.insert(first.clone(), rest.to_vec());
                 }
+                let m = m.into_vec();
                 if kind == Kind::MultipleSub { Subtable::MultipleSub(m) } else { Subtable::AlternateSub(m) }
             }
             Kind::LigatureSub => {
-                let mut m: Vec<(Vec<String>, String)> = Vec::new();
+                let mut m: Keyed<Vec<String>, String> = Keyed::default();
                 while let Some(line) = self.cur.next_in_block() {
                     if line.fields.len() < 2 {
                         return Err(err(line.no, "a ligature line has the ligature and its components"));
                     }
                     let g = self.glyphs(&line.fields, line.no)?;
                     let (lig, comps) = g.split_first().ok_or_else(|| err(line.no, "an empty line"))?;
-                    upsert(&mut m, comps.to_vec(), lig.clone());
+                    m.insert(comps.to_vec(), lig.clone());
                 }
-                Subtable::Ligature(m.into_iter().map(|(c, l)| (l, c)).collect())
+                Subtable::Ligature(m.into_vec().into_iter().map(|(c, l)| (l, c)).collect())
             }
             Kind::SinglePos => {
-                let mut values: Vec<(String, Value)> = Vec::new();
+                let mut values: Keyed<String, Value> = Keyed::default();
                 while let Some(line) = self.cur.next_in_block() {
                     let [what, g, v] = line.fields.as_slice() else { return Err(err(line.no, "a single positioning line has three fields")) };
                     let i = value_index(what, line.no)?;
                     let g = glyph(g, line.no, self.order)?;
                     let v = int(v, line.no)?;
-                    let entry = match values.iter().position(|(n, _)| *n == g) {
-                        Some(p) => p,
-                        None => {
-                            values.push((g, [None; 4]));
-                            values.len() - 1
-                        }
-                    };
-                    if let Some((_, record)) = values.get_mut(entry) {
+                    if let Some(record) = values.entry(g, || [None; 4]) {
                         set_value(record, i, v, line.no)?;
                     }
                 }
-                Subtable::SinglePos(values)
+                Subtable::SinglePos(values.into_vec())
             }
             Kind::Pair => self.pair()?,
             Kind::Kernset => {
@@ -660,7 +652,7 @@ impl Reader<'_> {
                 }
             }
             Kind::Cursive => {
-                let mut records: Vec<(String, Option<AnchorPt>, Option<AnchorPt>)> = Vec::new();
+                let mut records: Keyed<String, (Option<AnchorPt>, Option<AnchorPt>)> = Keyed::default();
                 while let Some(line) = self.cur.next_in_block() {
                     if !(3..=4).contains(&line.fields.len()) {
                         return Err(err(line.no, "a cursive line has three or four fields"));
@@ -672,26 +664,21 @@ impl Reader<'_> {
                     };
                     let g = glyph(line.field(1), line.no, self.order)?;
                     let a = anchor(line.fields.get(2..).unwrap_or_default(), line.no)?;
-                    let entry = match records.iter().position(|(n, _, _)| *n == g) {
-                        Some(p) => p,
-                        None => {
-                            records.push((g.clone(), None, None));
-                            records.len() - 1
-                        }
-                    };
-                    if let Some(r) = records.get_mut(entry) {
-                        let slot = if exit { &mut r.2 } else { &mut r.1 };
+                    if let Some(r) = records.entry(g.clone(), || (None, None)) {
+                        let slot = if exit { &mut r.1 } else { &mut r.0 };
                         if slot.is_some() {
                             return Err(err(line.no, format!("{g} has two {} anchors", line.first())));
                         }
                         *slot = Some(a);
                     }
                 }
-                Subtable::Cursive(records)
+                Subtable::Cursive(records.into_vec().into_iter().map(|(g, (entry, exit))| (g, entry, exit)).collect())
             }
             Kind::MarkBase | Kind::MarkLigature | Kind::MarkMark => {
                 let start = self.cur.peek().map_or(0, |l| l.no);
                 let (mut marks, mut bases) = (Vec::new(), Vec::new());
+                let mut mark_names: HashSet<String> = HashSet::new();
+                let mut base_keys: HashSet<(String, u16, Option<(u16, u16)>)> = HashSet::new();
                 let base_word = if kind == Kind::MarkLigature { "ligature" } else { "base" };
                 while let Some(line) = self.cur.next_in_block() {
                     let typ = line.first();
@@ -699,7 +686,7 @@ impl Reader<'_> {
                     if typ == "mark" {
                         let c = small(line.field(2), line.no)?;
                         let a = anchor(line.fields.get(3..).unwrap_or_default(), line.no)?;
-                        if marks.iter().any(|(m, _, _): &(String, u16, AnchorPt)| *m == g) {
+                        if !mark_names.insert(g.clone()) {
                             return Err(err(line.no, format!("mark {g} is given twice")));
                         }
                         marks.push((g, c, a));
@@ -710,8 +697,7 @@ impl Reader<'_> {
                         } else {
                             (None, small(line.field(2), line.no)?, anchor(line.fields.get(3..).unwrap_or_default(), line.no)?)
                         };
-                        if bases.iter().any(|(b, k, comp, _): &(String, u16, Option<(u16, u16)>, AnchorPt)| *b == g && *k == c && *comp == component)
-                        {
+                        if !base_keys.insert((g.clone(), c, component)) {
                             return Err(err(line.no, format!("{g} has two anchors for class {c}")));
                         }
                         bases.push((g, c, component, a));
@@ -735,12 +721,12 @@ impl Reader<'_> {
                         _ => return Err(err(start, format!("unknown coverage \"{first}\" in a reverse chaining lookup"))),
                     }
                 }
-                let mut mapping = Vec::new();
+                let mut mapping: Keyed<String, String> = Keyed::default();
                 while let Some(line) = self.cur.next_in_block() {
                     let [a, b] = line.fields.as_slice() else { return Err(err(line.no, "a reverse substitution line has two glyphs")) };
-                    upsert(&mut mapping, glyph(a, line.no, self.order)?, glyph(b, line.no, self.order)?);
+                    mapping.insert(glyph(a, line.no, self.order)?, glyph(b, line.no, self.order)?);
                 }
-                Subtable::Reverse { backtrack, lookahead, mapping, line: start }
+                Subtable::Reverse { backtrack, lookahead, mapping: mapping.into_vec(), line: start }
             }
         })
     }
@@ -759,7 +745,7 @@ impl Reader<'_> {
             Ok((right, value_index(first.get(side.len()..).unwrap_or_default(), line.no)?))
         };
         if typ == "left" || typ == "right" {
-            let mut pairs: Vec<(String, String, Value, Value)> = Vec::new();
+            let mut pairs: Keyed<(String, String), (Value, Value)> = Keyed::default();
             while let Some(line) = self.cur.next_in_block() {
                 if line.fields.len() != 4 {
                     return Err(err(line.no, "a pair line has four fields"));
@@ -767,18 +753,11 @@ impl Reader<'_> {
                 let (right, i) = side_value(&line)?;
                 let (g1, g2) = (glyph(line.field(1), line.no, self.order)?, glyph(line.field(2), line.no, self.order)?);
                 let v = int(line.field(3), line.no)?;
-                let entry = match pairs.iter().position(|(a, b, _, _)| *a == g1 && *b == g2) {
-                    Some(p) => p,
-                    None => {
-                        pairs.push((g1, g2, [None; 4], [None; 4]));
-                        pairs.len() - 1
-                    }
-                };
-                if let Some(p) = pairs.get_mut(entry) {
-                    set_value(if right { &mut p.3 } else { &mut p.2 }, i, v, line.no)?;
+                if let Some(p) = pairs.entry((g1, g2), || ([None; 4], [None; 4])) {
+                    set_value(if right { &mut p.1 } else { &mut p.0 }, i, v, line.no)?;
                 }
             }
-            return Ok(Subtable::PairGlyph(pairs));
+            return Ok(Subtable::PairGlyph(pairs.into_vec().into_iter().map(|((a, b), (l, r))| (a, b, l, r)).collect()));
         }
         if !typ.ends_with("class") {
             return Err(err(start, format!("expected a pair line or a class definition, got \"{typ}\"")));
@@ -802,7 +781,7 @@ impl Reader<'_> {
         };
         let count = |d: &[(String, u16)]| d.iter().map(|(_, c)| *c).max().unwrap_or(0);
         let (n1, n2) = (count(&first), count(&second));
-        let mut records: Vec<(u16, u16, Value, Value)> = Vec::new();
+        let mut records: Keyed<(u16, u16), (Value, Value)> = Keyed::default();
         while let Some(line) = self.cur.next_in_block() {
             if line.fields.len() != 4 {
                 return Err(err(line.no, "a class pair line has four fields"));
@@ -812,17 +791,11 @@ impl Reader<'_> {
             if c1 > n1 || c2 > n2 {
                 return Err(err(line.no, format!("class {c1} or {c2} is not defined")));
             }
-            let entry = match records.iter().position(|(a, b, _, _)| *a == c1 && *b == c2) {
-                Some(p) => p,
-                None => {
-                    records.push((c1, c2, [None; 4], [None; 4]));
-                    records.len() - 1
-                }
-            };
-            if let Some(r) = records.get_mut(entry) {
-                set_value(if right { &mut r.3 } else { &mut r.2 }, i, v, line.no)?;
+            if let Some(r) = records.entry((c1, c2), || ([None; 4], [None; 4])) {
+                set_value(if right { &mut r.1 } else { &mut r.0 }, i, v, line.no)?;
             }
         }
+        let records = records.into_vec().into_iter().map(|((a, b), (l, r))| (a, b, l, r)).collect();
         Ok(Subtable::PairClass { first, second, records, line: start })
     }
 
@@ -942,9 +915,10 @@ impl Reader<'_> {
                     }
                     self.cur.begin("attachment list")?;
                     let mut points: Vec<(String, Vec<i64>)> = Vec::new();
+                    let mut seen: HashSet<String> = HashSet::new();
                     while let Some(l) = self.cur.next_in_block() {
                         let name = glyph(l.first(), l.no, self.order)?;
-                        if points.iter().any(|(n, _)| *n == name) {
+                        if !seen.insert(name.clone()) {
                             return Err(err(l.no, format!("{name} is listed twice")));
                         }
                         let p = l.fields.get(1..).unwrap_or_default().iter().map(|f| int(f, l.no)).collect::<Result<Vec<_>>>()?;
@@ -959,9 +933,10 @@ impl Reader<'_> {
                     }
                     self.cur.begin("carets")?;
                     let mut carets: Vec<(String, Vec<i64>)> = Vec::new();
+                    let mut seen: HashSet<String> = HashSet::new();
                     while let Some(l) = self.cur.next_in_block() {
                         let name = glyph(l.first(), l.no, self.order)?;
-                        if carets.iter().any(|(n, _)| *n == name) {
+                        if !seen.insert(name.clone()) {
                             return Err(err(l.no, format!("{name} is listed twice")));
                         }
                         let n = int(l.field(1), l.no)?;
@@ -979,17 +954,17 @@ impl Reader<'_> {
                         return Err(twice());
                     }
                     self.cur.begin("set definition")?;
-                    let mut sets: Vec<(u32, Vec<String>)> = Vec::new();
+                    let mut sets: Keyed<u32, Vec<String>> = Keyed::default();
                     while let Some(l) = self.cur.next_in_block() {
                         let [name, set] = l.fields.as_slice() else { return Err(err(l.no, "a mark filtering set line has two fields")) };
                         let name = glyph(name, l.no, self.order)?;
                         let set = u32::try_from(int(set, l.no)?).map_err(|_| err(l.no, "mark filtering set out of range"))?;
-                        match sets.iter_mut().find(|(s, _)| *s == set) {
-                            Some((_, list)) => list.push(name),
-                            None => sets.push((set, vec![name])),
+                        if let Some(list) = sets.entry(set, Vec::new) {
+                            list.push(name);
                         }
                     }
                     self.cur.end("set definition")?;
+                    let mut sets = sets.into_vec();
                     sets.sort_by_key(|(s, _)| *s);
                     g.filter_sets = Some(sets);
                 }

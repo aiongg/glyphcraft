@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use parse::{Body, Coverage, Item, LookupDef, Pos, Position, ProcessMarks, Statement, Substitution};
 
+use crate::keyed::{Keyed, UniqueNames};
 use crate::limits::{MAX_FEATURE_SOURCE, MAX_LAYOUT_ITEMS};
 use crate::sfnt::Tag;
 use crate::{Result, TablesError};
@@ -284,10 +285,15 @@ struct Converter<'a> {
     anchors: HashMap<String, HashMap<String, BTreeMap<i64, Anchor>>>,
     use_extension: bool,
     lookup_names: HashMap<String, String>,
-    lookup_names_used: HashSet<String>,
+    lookup_names_used: UniqueNames,
     class_names: HashMap<String, String>,
-    class_names_used: HashSet<String>,
+    class_names_used: UniqueNames,
     features: FeatureMap,
+    /// Where each feature tag, (feature, script) and (feature, script, language) sits in
+    /// `features`.
+    feature_index: HashMap<String, usize>,
+    script_index: HashMap<(usize, String), usize>,
+    langs_seen: HashSet<(usize, usize, String)>,
     lookups: Vec<FeaLookup>,
     lookup_index: HashMap<String, usize>,
     warnings: Vec<String>,
@@ -321,10 +327,13 @@ impl<'a> Converter<'a> {
             anchors: HashMap::new(),
             use_extension: false,
             lookup_names: HashMap::new(),
-            lookup_names_used: HashSet::new(),
+            lookup_names_used: UniqueNames::default(),
             class_names: HashMap::new(),
-            class_names_used: HashSet::new(),
+            class_names_used: UniqueNames::default(),
             features: Vec::new(),
+            feature_index: HashMap::new(),
+            script_index: HashMap::new(),
+            langs_seen: HashSet::new(),
             lookups: Vec::new(),
             lookup_index: HashMap::new(),
             warnings: Vec::new(),
@@ -348,12 +357,8 @@ impl<'a> Converter<'a> {
         if let Some(n) = self.lookup_names.get(name) {
             return n.clone();
         }
-        let mut res = sanitize(name, &[]);
-        while self.lookup_names_used.contains(&res) {
-            res.push('_');
-        }
+        let res = self.lookup_names_used.take(sanitize(name, &[]));
         self.lookup_names.insert(name.to_string(), res.clone());
-        self.lookup_names_used.insert(res.clone());
         res
     }
 
@@ -361,12 +366,8 @@ impl<'a> Converter<'a> {
         if let Some(n) = self.class_names.get(name) {
             return n.clone();
         }
-        let mut res = sanitize(name, &['-']);
-        while self.class_names_used.contains(&res) {
-            res.push('_');
-        }
+        let res = self.class_names_used.take(sanitize(name, &['-']));
         self.class_names.insert(name.to_string(), res.clone());
-        self.class_names_used.insert(res.clone());
         res
     }
 
@@ -583,29 +584,34 @@ impl<'a> Converter<'a> {
         for lang in &script.langs {
             for feature in &lang.features {
                 let mut lookups: Vec<String> = Vec::new();
+                let mut seen: HashSet<String> = HashSet::new();
                 for l in &feature.lookups {
                     let base = l.split('\\').next().unwrap_or_default().to_string();
-                    if !lookups.contains(&base) {
+                    if seen.insert(base.clone()) {
                         lookups.push(base);
                     }
                 }
-                let f = match self.features.iter().position(|(t, _)| *t == feature.tag) {
+                let f = match self.feature_index.get(&feature.tag).copied() {
                     Some(i) => i,
                     None => {
+                        let i = self.features.len();
                         self.features.push((feature.tag.clone(), Vec::new()));
-                        self.features.len() - 1
+                        self.feature_index.insert(feature.tag.clone(), i);
+                        i
                     }
                 };
                 let Some((_, scripts)) = self.features.get_mut(f) else { continue };
-                let s = match scripts.iter().position(|(t, _)| *t == script.tag) {
+                let s = match self.script_index.get(&(f, script.tag.clone())).copied() {
                     Some(i) => i,
                     None => {
+                        let i = scripts.len();
                         scripts.push((script.tag.clone(), Vec::new()));
-                        scripts.len() - 1
+                        self.script_index.insert((f, script.tag.clone()), i);
+                        i
                     }
                 };
                 let Some((_, langs)) = scripts.get_mut(s) else { continue };
-                if langs.iter().any(|(t, _)| *t == lang.tag) {
+                if !self.langs_seen.insert((f, s, lang.tag.clone())) {
                     return Err(parse::error_at(
                         script.loc,
                         format!("feature \"{}\" is listed twice for script \"{}\" language \"{}\"", feature.tag, script.tag, lang.tag),
@@ -801,7 +807,7 @@ impl<'a> Converter<'a> {
             }
         };
         if kind == SubKind::Alternate {
-            let mut alternates: Vec<(String, Vec<String>)> = Vec::new();
+            let mut alternates: Keyed<String, Vec<String>> = Keyed::default();
             for (key, val) in &sub.pairs {
                 if key.is_empty() || val.is_empty() {
                     self.empty_warning(sub);
@@ -814,13 +820,12 @@ impl<'a> Converter<'a> {
                 let dst = self.fea_glyph_set(&first)?;
                 for (s, r) in src.iter().zip(dst.iter()) {
                     let s = s.fea();
-                    match alternates.iter_mut().find(|(k, _)| *k == s) {
-                        Some((_, list)) => list.push(r.fea()),
-                        None => alternates.push((s, vec![r.fea()])),
+                    if let Some(list) = alternates.entry(s, Vec::new) {
+                        list.push(r.fea());
                     }
                 }
             }
-            for (glyph, replacements) in alternates {
+            for (glyph, replacements) in alternates.into_vec() {
                 out.push(format!("sub {glyph} from [{}];", replacements.join(" ")));
             }
             return Ok(());
@@ -973,16 +978,34 @@ impl<'a> Converter<'a> {
                         exit_glyphs.extend(self.volt_glyphs(item)?);
                     }
                 }
+                // Each entry glyph pairs with the first exit occurrence of the same glyph not yet
+                // paired; the exit occurrences left over are written after.
+                let mut exits_left: HashMap<&str, usize> = HashMap::new();
+                for n in &exit_glyphs {
+                    let count = exits_left.entry(n.as_str()).or_default();
+                    *count = count.saturating_add(1);
+                }
+                let mut paired: HashMap<&str, usize> = HashMap::new();
                 for name in &enter_glyphs {
                     let entry = self.anchor(name, "entry", 1, lookup.loc)?;
                     let mut exit_anchor = None;
-                    if let Some(i) = exit_glyphs.iter().position(|n| n == name) {
+                    if let Some(left) = exits_left.get_mut(name.as_str())
+                        && *left > 0
+                    {
                         exit_anchor = Some(self.anchor(name, "exit", 1, lookup.loc)?);
-                        exit_glyphs.remove(i);
+                        *left -= 1;
+                        let count = paired.entry(name.as_str()).or_default();
+                        *count = count.saturating_add(1);
                     }
                     out.push(format!("pos cursive {} {} {};", self.glyph(name).fea(), entry.fea(), anchor_or_null(exit_anchor.as_ref())));
                 }
                 for name in &exit_glyphs {
+                    if let Some(skip) = paired.get_mut(name.as_str())
+                        && *skip > 0
+                    {
+                        *skip -= 1;
+                        continue;
+                    }
                     let exit_anchor = self.anchor(name, "exit", 1, lookup.loc)?;
                     out.push(format!("pos cursive {} <anchor NULL> {};", self.glyph(name).fea(), exit_anchor.fea()));
                 }
@@ -1002,6 +1025,7 @@ impl<'a> Converter<'a> {
 
     fn attach(&mut self, lookup: &LookupDef, coverage: &Coverage, to: &[(Coverage, String)], out: &mut Vec<String>) -> Result<()> {
         let mut bases: Vec<(String, Vec<(String, String)>)> = Vec::new();
+        let mut base_index: HashMap<String, usize> = HashMap::new();
         let mut all_marks: HashSet<String> = HashSet::new();
         for (cov, anchor_name) in to {
             // Mark classes are global in feature code but per lookup in VOLT: the class is
@@ -1031,11 +1055,13 @@ impl<'a> Converter<'a> {
             }
             for item in coverage {
                 for name in self.volt_glyphs(item)? {
-                    let entry = match bases.iter().position(|(n, _)| *n == name) {
+                    let entry = match base_index.get(&name).copied() {
                         Some(i) => i,
                         None => {
+                            let i = bases.len();
+                            base_index.insert(name.clone(), i);
                             bases.push((name, Vec::new()));
-                            bases.len() - 1
+                            i
                         }
                     };
                     if let Some((_, list)) = bases.get_mut(entry) {
