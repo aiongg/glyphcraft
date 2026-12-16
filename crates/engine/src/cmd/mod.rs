@@ -22,6 +22,7 @@ mod axes;
 pub mod background;
 pub mod bitmap_edit;
 mod bitmap_strikes;
+mod cell_marks;
 mod clipboard;
 mod clipboard_scale;
 mod color_export;
@@ -482,6 +483,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     special_layers::specs,
     interpolation::specs,
     compat_view::specs,
+    cell_marks::specs,
     match_masters::specs,
     hoi::specs,
     glyph_sources::specs,

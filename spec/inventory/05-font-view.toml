@@ -4142,3 +4142,21 @@ ref = "Our design"
 status = "inferred"
 own = true
 notes = "Built headless in M4.22. The rows stay in M14 with the Glyph Data Editor; open decision 4 in docs/plans/depth.md would move them to M4."
+
+[[command]]
+id = "glyphs.cellMarks"
+label = "Describe Font View Cell Marks"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs?: [names], range?: [first, count], master?: id|name|index, work?: n}"
+area = "font-view"
+milestone = "M4"
+summary = "Query: what each Font View cell shows besides the drawing, for the listed glyphs or a range of the glyph order in one master: colour labels (glyph and layer), badges (out-of-sync metrics, custom glyph info, annotation, not exported, incompatible with the reason, missing in the master), the Unicode mark of the name line and the start of the note. Incompatibility is checked under a work budget; glyphs left over are named in `pending`."
+ref = "Font View › Grid View"
+status = "inferred"
+notes = "GlyphCraft: crates/engine/src/cmd/cell_marks.rs; the grid's own projection is crates/ui/src/app/models/cell_marks.rs and incompatibility.rs, which read the same session caches. The budget is the one the window spends per frame (20,000 compared nodes); `work` raises or lowers it. A second call checks the glyphs the first left pending, and an edit to a glyph makes only that glyph pending again."
+guesses = [
+  "A glyph with no layer for the asked master gets the badge `missingInMaster`; the reference app's cell for it is not documented. Settle by deleting a master layer of a glyph and looking at its cell.",
+  "A call with neither `glyphs` nor `range` answers the first 4,096 glyphs of the glyph order.",
+]
