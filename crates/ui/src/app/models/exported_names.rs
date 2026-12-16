@@ -85,12 +85,15 @@ pub fn place(model: &mut ExportsModel, cx: &ProjectCx<'_>) {
     if entries.len().saturating_add(left_out) != font.instances.len() {
         return;
     }
-    model.conflicts = entries.iter().filter(|e| !list(e, "conflicts").is_empty()).filter_map(|e| index(e.get("index")?)).collect();
+    let mut clashing: Vec<usize> = list(&known.reply, "clashes").iter().flat_map(|c| list(c, "entries")).filter_map(index).collect();
+    clashing.sort_unstable();
+    clashing.dedup();
+    model.conflicts = clashing;
     let Some(first) = model.selected.first().copied() else { return };
     let Some(entry) = entries.iter().find(|e| e.get("index").and_then(index) == Some(first)) else { return };
     let mut shown = exported(font, entry, entries);
     for problem in list(entry, "tokens") {
-        token_problem(model, &mut shown, font, problem);
+        token_problem(model, &mut shown, problem);
     }
     model.exported = Some(shown);
 }
@@ -204,9 +207,8 @@ fn conflict(font: &Font, c: &Value) -> ConflictLine {
 }
 
 /// Puts one entry of `tokens` under the row that holds the text, or with the section's when no row of the tab does.
-fn token_problem(model: &mut ExportsModel, shown: &mut ExportedModel, font: &Font, problem: &Value) {
-    let tokens: Vec<String> = list(problem, "tokens").iter().filter_map(Value::as_str).take(MAX_NAMED).map(|t| format!("{{{{{{{t}}}}}}}")).collect();
-    let message = format!("nothing is named {}; it is written as it stands", tokens.join(", "));
+fn token_problem(model: &mut ExportsModel, shown: &mut ExportedModel, problem: &Value) {
+    let message = text(problem, "message");
     let (key, param) = (text(problem, "key"), problem.get("param").and_then(Value::as_bool).unwrap_or(false));
     let occurrence = problem.get("index").and_then(index).unwrap_or(0);
     match problem.get("scope").and_then(Value::as_str) {
@@ -220,12 +222,6 @@ fn token_problem(model: &mut ExportsModel, shown: &mut ExportedModel, font: &Fon
                 fields.field_warnings.push(FieldWarning { field: key, message });
             }
         }
-        scope => {
-            let place = match (scope, problem.get("master").and_then(Value::as_str)) {
-                (Some("master"), Some(id)) => font.masters.iter().find(|m| m.id == id).map_or_else(|| id.to_string(), |m| m.name.clone()),
-                _ => "Font".to_string(),
-            };
-            shown.tokens.push(format!("{place} › {key}: {message}"));
-        }
+        _ => shown.tokens.push(format!("{} › {key}: {message}", text(problem, "place"))),
     }
 }

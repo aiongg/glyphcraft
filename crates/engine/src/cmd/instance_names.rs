@@ -26,6 +26,8 @@ pub const MAX_ENTRIES: usize = 1_000;
 const MAX_TEXT_BYTES: usize = 16 * 1024 * 1024;
 /// Most other entries one conflict lists.
 const MAX_CONFLICT_ENTRIES: usize = 100;
+/// Most tokens one token message names.
+const MAX_TOKENS_NAMED: usize = 8;
 /// The bits of `fsSelection` by name, from bit 0.
 const SELECTION_NAMES: [&str; 10] =
     ["italic", "underscore", "negative", "outlined", "strikeout", "bold", "regular", "useTypoMetrics", "wws", "oblique"];
@@ -38,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Exported Names",
         [],
         None,
-        "{instances?: [id|name|index] (default all)} what the export of each entry writes: its file name, its name records with their text tokens expanded, its OS/2 classes and style flags, the style-linked family and slot it takes, and for a variable font setting the named instances and axis values. tokens lists the texts whose tokens name nothing (they are written as they stand), conflicts the active entries of the same kind that take the same file name, PostScript name or style-linked slot. The names that feature code, colour palettes and autohinting add are not listed, and tokens read glyphs before filters. An entry that cannot be exported has its error instead → {instances: [{index, id?, name, type: \"static\"|\"variable\", active, error?, folder?, fileName, postscriptName?, names: [{id, platform, encoding, language, tag?, text}], weightClass, widthClass, fsSelection: [string], styleGroup?: {family, style, entries: [index]}, axes?: [tag], namedInstances?: [{name, postscriptName?, coordinates: [number]}], stat?: {axes: [{tag, name, values: [{name, value, min?, max?, linkedValue?, elidable}]}], elidedFallbackName?}, tokens: [{scope: \"font\"|\"master\"|\"instance\", master?, param: bool, key, index, tokens: [string]}], conflicts: [{field: \"fileName\"|\"postscriptName\"|\"styleLinking\", value, entries: [index]}], warnings: [string]}], leftOut: n}",
+        "{instances?: [id|name|index] (default all)} what the export of each entry writes: its file name, its name records with their text tokens expanded, its OS/2 classes and style flags, the style-linked family and slot it takes, and for a variable font setting the named instances and axis values. tokens lists the texts whose tokens name nothing (they are written as they stand), each with the place that holds it (Font, the master's name or the entry's name) and a message; conflicts the active entries of the same kind that take the same file name, PostScript name or style-linked slot. The names that feature code, colour palettes and autohinting add are not listed, and tokens read glyphs before filters. An entry that cannot be exported has its error instead → {instances: [{index, id?, name, type: \"static\"|\"variable\", active, error?, folder?, fileName, postscriptName?, names: [{id, platform, encoding, language, tag?, text}], weightClass, widthClass, fsSelection: [string], styleGroup?: {family, style, entries: [index]}, axes?: [tag], namedInstances?: [{name, postscriptName?, coordinates: [number]}], stat?: {axes: [{tag, name, values: [{name, value, min?, max?, linkedValue?, elidable}]}], elidedFallbackName?}, tokens: [{scope: \"font\"|\"master\"|\"instance\", master?, param: bool, key, index, tokens: [string], place, message}], conflicts: [{field: \"fileName\"|\"postscriptName\"|\"styleLinking\", value, entries: [index]}], warnings: [string]}], clashes: [{field, value, entries: [index]}] (each name two or more computed entries share, once, with every entry that takes it), leftOut: n}",
         has_doc,
         names
     )]
@@ -73,15 +75,23 @@ pub fn names_of(font: &Font, title: &str, raw: &Value) -> Result<Value> {
         bytes = bytes.saturating_add(entry.names.iter().map(|n| n.text.len()).fold(0, usize::saturating_add));
         entries.push(entry);
     }
-    let conflicts = conflicts(&entries);
+    let clashes = clashes(&entries);
+    let conflicts = conflicts(&clashes);
     let groups = style_groups(&entries);
     let left_out = font.instances.len().saturating_sub(entries.len());
     let out: Vec<Value> = entries
         .iter()
         .filter(|e| asked.as_ref().is_none_or(|a| a.contains(&e.index)))
-        .map(|e| entry_json(e, conflicts.get(&e.index).map(Vec::as_slice).unwrap_or_default(), &groups))
+        .map(|e| entry_json(font, e, conflicts.get(&e.index).map(Vec::as_slice).unwrap_or_default(), &groups))
         .collect();
-    Ok(json!({ "instances": out, "leftOut": left_out }))
+    let clashes: Vec<Value> = clashes
+        .iter()
+        .map(|c| {
+            let value = c.holders.first().map(|h| h.1.as_str()).unwrap_or_default();
+            json!({ "field": c.field, "value": value, "entries": c.holders.iter().map(|h| h.0).collect::<Vec<_>>() })
+        })
+        .collect();
+    Ok(json!({ "instances": out, "clashes": clashes, "leftOut": left_out }))
 }
 
 /// What one entry writes.
@@ -228,12 +238,19 @@ struct Conflict {
     entries: Vec<usize>,
 }
 
+/// A name several entries take: each entry with the name as it writes it (file names differ in case at most).
+struct Clash {
+    field: &'static str,
+    holders: Vec<(usize, String)>,
+}
+
 /// What two entries may not share: the field, whether a variable font, and the value as compared.
 type NameKey = (&'static str, bool, String);
 
-/// The conflicts of each active entry. Files of one kind land in one folder, so their names may not differ in case
-/// alone; a variable font may share its PostScript name with a static one.
-fn conflicts(entries: &[Entry]) -> HashMap<usize, Vec<Conflict>> {
+/// The names two or more active entries take, each once with every entry that takes it, in the order of their first
+/// entry. Files of one kind land in one folder, so their names may not differ in case alone; a variable font may share
+/// its PostScript name with a static one.
+fn clashes(entries: &[Entry]) -> Vec<Clash> {
     let mut taken: HashMap<NameKey, Vec<(usize, String)>> = HashMap::new();
     for e in entries.iter().filter(|e| e.active && e.error.is_none()) {
         let folder = e.folder.as_deref().unwrap_or_default();
@@ -246,14 +263,19 @@ fn conflicts(entries: &[Entry]) -> HashMap<usize, Vec<Conflict>> {
             taken.entry(("styleLinking", e.variable, format!("{family}\n{style}"))).or_default().push((e.index, format!("{family} {style}")));
         }
     }
+    let mut out: Vec<Clash> =
+        taken.into_iter().filter(|(_, holders)| holders.len() > 1).map(|((field, _, _), holders)| Clash { field, holders }).collect();
+    out.sort_by(|a, b| (a.holders.first().map(|h| h.0), a.field).cmp(&(b.holders.first().map(|h| h.0), b.field)));
+    out
+}
+
+/// The conflicts of each entry of `clashes`: the name it shares, as it writes it, and the other entries that take it.
+fn conflicts(clashes: &[Clash]) -> HashMap<usize, Vec<Conflict>> {
     let mut out: HashMap<usize, Vec<Conflict>> = HashMap::new();
-    for ((field, _, _), holders) in taken {
-        if holders.len() < 2 {
-            continue;
-        }
-        for (index, value) in &holders {
-            let entries = holders.iter().map(|(i, _)| *i).filter(|i| i != index).take(MAX_CONFLICT_ENTRIES).collect();
-            out.entry(*index).or_default().push(Conflict { field, value: value.clone(), entries });
+    for clash in clashes {
+        for (index, value) in &clash.holders {
+            let entries = clash.holders.iter().map(|h| h.0).filter(|i| i != index).take(MAX_CONFLICT_ENTRIES).collect();
+            out.entry(*index).or_default().push(Conflict { field: clash.field, value: value.clone(), entries });
         }
     }
     for list in out.values_mut() {
@@ -262,13 +284,13 @@ fn conflicts(entries: &[Entry]) -> HashMap<usize, Vec<Conflict>> {
     out
 }
 
-fn entry_json(e: &Entry, conflicts: &[Conflict], groups: &HashMap<&str, Vec<usize>>) -> Value {
+fn entry_json(font: &Font, e: &Entry, conflicts: &[Conflict], groups: &HashMap<&str, Vec<usize>>) -> Value {
     let mut out = json!({
         "index": e.index,
         "name": e.name,
         "type": if e.variable { "variable" } else { "static" },
         "active": e.active,
-        "tokens": e.tokens.iter().map(token_json).collect::<Vec<_>>(),
+        "tokens": e.tokens.iter().map(|t| token_json(font, e, t)).collect::<Vec<_>>(),
         "conflicts": conflicts.iter().map(|c| json!({ "field": c.field, "value": c.value, "entries": c.entries })).collect::<Vec<_>>(),
         "warnings": e.warnings,
     });
@@ -313,13 +335,21 @@ fn name_json(r: &NameRecord) -> Value {
     out
 }
 
-fn token_json(t: &TokenProblem) -> Value {
-    let (scope, master) = match &t.scope {
-        TextScope::Font => ("font", None),
-        TextScope::Master(id) => ("master", Some(id)),
-        TextScope::Instance => ("instance", None),
+/// One text of `e` whose tokens name nothing, with the place that holds it and the sentence that says so.
+fn token_json(font: &Font, e: &Entry, t: &TokenProblem) -> Value {
+    let (scope, master, place) = match &t.scope {
+        TextScope::Font => ("font", None, "Font".to_string()),
+        TextScope::Master(id) => {
+            let name = font.masters.iter().find(|m| &m.id == id).map_or_else(|| id.clone(), |m| m.name.clone());
+            ("master", Some(id), name)
+        }
+        TextScope::Instance => ("instance", None, e.name.clone()),
     };
-    let mut out = json!({ "scope": scope, "param": t.param, "key": t.key, "index": t.index, "tokens": t.tokens });
+    let named: Vec<String> = t.tokens.iter().take(MAX_TOKENS_NAMED).map(|t| format!("{{{{{{{t}}}}}}}")).collect();
+    let message = format!("nothing is named {}; it is written as it stands", named.join(", "));
+    let mut out = json!({
+        "scope": scope, "param": t.param, "key": t.key, "index": t.index, "tokens": t.tokens, "place": place, "message": message,
+    });
     if let (Some(id), Some(m)) = (master, out.as_object_mut()) {
         m.insert("master".into(), json!(id));
     }
