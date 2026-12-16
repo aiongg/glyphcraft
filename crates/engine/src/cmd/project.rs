@@ -103,7 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Instance",
             [],
             None,
-            "{project?: id|path|title, instance: id|name|index, changes: {active?, styleName?, weightClass?, widthClass?, axes?, isBold?, isItalic?, linkStyle?, fields?: [{action: \"set\"|\"remove\"|\"setLanguage\"|\"removeLanguage\", key: string, value?: any, language?: string}], customParameters?: [{action: \"add\"|\"set\"|\"remove\", name: string, index?: integer, value?: any, enabled?: bool}]}} change one project instance as Font Info › Exports changes an export: the property keys are those of font.instance.set, each General field edit is font.info.set, removeField, setLocalizedValue or removeLocalizedValue and each custom parameter edit is font.customParameters.add, set or remove on this instance, in order. All of it is checked before anything changes → {project, changed: [keys], warnings}",
+            "{project?: id|path|title, instance: id|name|index, instances?: [id|name|index], changes: {active?, styleName?, weightClass?, widthClass?, axes?, isBold?, isItalic?, linkStyle?, fields?: [{action: \"set\"|\"remove\"|\"setLanguage\"|\"removeLanguage\", key: string, value?: any, language?: string}], customParameters?: [{action: \"add\"|\"set\"|\"remove\", name: string, index?: integer, value?: any, enabled?: bool}]}} change one project instance (instance), or the same change to several at once (instances, instead of instance), as Font Info › Exports changes an export: the property keys are those of font.instance.set, each General field edit is font.info.set, removeField, setLocalizedValue or removeLocalizedValue and each custom parameter edit is font.customParameters.add, set or remove on the instance or instances, in order. All of it is checked before anything changes → {project, changed: [keys], warnings}",
             has_project,
             edit_instance
         ),
@@ -252,14 +252,16 @@ fn link(p: &Params, data: &mut ProjectData, path: PathBuf) -> Result<(Arc<Font>,
     if font.instances.len() > MAX_PROJECT_INSTANCES {
         return Err(p.bad(format!("the font has {} instances; a project holds at most {MAX_PROJECT_INSTANCES}", font.instances.len())));
     }
-    warnings.extend(axis_warning(&font, &data.instances));
     data.font = Some(path);
     let copied = if data.instances.is_empty() {
         data.instances = font.instances.clone();
+        data.axes.clear();
         data.instances.len()
     } else {
         0
     };
+    warnings.extend(crate::project::adopt_axes(data, &font));
+    warnings.extend(axis_warning(&font, &data.instances));
     Ok((Arc::new(font), copied, warnings))
 }
 
@@ -440,9 +442,21 @@ fn edit_instance(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("project.editInstance", v)?;
     let i = project_index(s, &p)?;
     let doc = s.project_at(i)?;
-    let reference = p.get("instance").ok_or_else(|| p.bad("`instance` is required"))?;
-    let reference = target::parse(reference).map_err(|e| p.bad(format!("`instance`: {e}")))?;
-    let k = target::instance(&carrier(doc), &reference).map_err(|e| p.bad(format!("`instance`: {e}")))?;
+    let ks: Vec<usize> = match (p.get("instance"), p.get("instances")) {
+        (Some(_), Some(_)) => return Err(p.bad("give `instance` or `instances`, not both")),
+        (None, None) => return Err(p.bad("`instance` or `instances` is required")),
+        (Some(reference), None) => {
+            let reference = target::parse(reference).map_err(|e| p.bad(format!("`instance`: {e}")))?;
+            vec![target::instance(&carrier(doc), &reference).map_err(|e| p.bad(format!("`instance`: {e}")))?]
+        }
+        (None, Some(_)) => {
+            let picked = picked(&p, doc, "instances")?;
+            if picked.is_empty() {
+                return Err(p.bad("`instances` names no instance"));
+            }
+            picked
+        }
+    };
     let changes = p.opt_object("changes")?.ok_or_else(|| p.bad("`changes` is required"))?;
     if changes.is_empty() {
         return Err(p.bad("`changes` names nothing to change"));
@@ -469,11 +483,11 @@ fn edit_instance(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let mut steps: Vec<(&'static str, Value)> = Vec::with_capacity(edits.len() + 1);
     if !set.is_empty() {
-        set.insert("instances".into(), json!([k]));
+        set.insert("instances".into(), json!(ks));
         steps.push(("font.instance.set", Value::Object(set)));
     }
     for (n, edit) in field_edits.iter().enumerate() {
-        steps.push(field_step(&p, n, edit, k)?);
+        steps.extend(field_steps(&p, n, edit, &ks)?);
     }
     for (n, edit) in edits.iter().enumerate() {
         let Value::Object(edit) = edit else { return Err(p.bad(format!("custom parameter edit #{n} is not an object"))) };
@@ -485,7 +499,7 @@ fn edit_instance(s: &mut Session, v: &Value) -> Result<Value> {
         };
         let mut forward: Map<String, Value> = edit.iter().filter(|(key, _)| *key != "action").map(|(key, v)| (key.clone(), v.clone())).collect();
         forward.insert("scope".into(), json!("instance"));
-        forward.insert("targets".into(), json!([k]));
+        forward.insert("targets".into(), json!(ks));
         steps.push((id, Value::Object(forward)));
     }
     let (instances, outputs) = on_carrier("project.editInstance", doc, |t| {
@@ -513,8 +527,8 @@ fn edit_instance(s: &mut Session, v: &Value) -> Result<Value> {
     with_project(s, i, out)
 }
 
-/// The command and parameters of General field edit `n` on instance `k`.
-fn field_step(p: &Params, n: usize, edit: &Value, k: usize) -> Result<(&'static str, Value)> {
+/// The commands and parameters of General field edit `n` on the instances `ks`.
+fn field_steps(p: &Params, n: usize, edit: &Value, ks: &[usize]) -> Result<Vec<(&'static str, Value)>> {
     let Value::Object(edit) = edit else { return Err(p.bad(format!("field edit #{n} is not an object"))) };
     let key = edit.get("key").and_then(Value::as_str).ok_or_else(|| p.bad(format!("field edit #{n}: `key` names the field")))?;
     let value = || edit.get("value").cloned().unwrap_or(Value::Null);
@@ -523,13 +537,17 @@ fn field_step(p: &Params, n: usize, edit: &Value, k: usize) -> Result<(&'static 
         Some("set") => {
             let mut values = Map::new();
             values.insert(key.into(), value());
-            ("font.info.set", json!({"scope": "instance", "targets": [k], "values": values}))
+            vec![("font.info.set", json!({"scope": "instance", "targets": ks, "values": values}))]
         }
-        Some("remove") => ("font.info.removeField", json!({"scope": "instance", "targets": [k], "keys": [key]})),
-        Some("setLanguage") => {
-            ("font.info.setLocalizedValue", json!({"scope": "instance", "target": k, "key": key, "language": language(), "value": value()}))
-        }
-        Some("removeLanguage") => ("font.info.removeLocalizedValue", json!({"scope": "instance", "target": k, "key": key, "language": language()})),
+        Some("remove") => vec![("font.info.removeField", json!({"scope": "instance", "targets": ks, "keys": [key]}))],
+        Some("setLanguage") => ks
+            .iter()
+            .map(|k| ("font.info.setLocalizedValue", json!({"scope": "instance", "target": k, "key": key, "language": language(), "value": value()})))
+            .collect(),
+        Some("removeLanguage") => ks
+            .iter()
+            .map(|k| ("font.info.removeLocalizedValue", json!({"scope": "instance", "target": k, "key": key, "language": language()})))
+            .collect(),
         _ => return Err(p.bad(format!("field edit #{n}: `action` is \"set\", \"remove\", \"setLanguage\" or \"removeLanguage\""))),
     })
 }
@@ -572,7 +590,8 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let font_path = doc.data.font.clone().ok_or_else(|| p.bad("the project is linked to no font: choose one first"))?;
     let destination = doc.data.destination.clone().ok_or_else(|| p.bad("the project has no export destination: set one first"))?;
-    let instances = doc.data.instances.clone();
+    let mut instances = doc.data.instances.clone();
+    let stored_axes = doc.data.axes.clone();
     let mut flavours = Vec::new();
     for name in p.opt_strings("outlines")?.unwrap_or_else(|| vec!["truetype"]) {
         let f = match name {
@@ -607,6 +626,10 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
     };
 
     let (mut font, mut warnings) = crate::project::read_font(&font_path)?;
+    // The font on disk may have its axes in another order than when the coordinates were stored.
+    let mut moved = ProjectData { axes: stored_axes, instances, ..ProjectData::default() };
+    warnings.extend(crate::project::adopt_axes(&mut moved, &font));
+    instances = moved.instances;
     warnings.extend(axis_warning(&font, &instances));
     font.instances = instances;
     // Only the project's own instances: a project without one exports nothing, not a master.
@@ -686,13 +709,38 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
     let written = report.file_count().saturating_add(variable_paths(&variable).count());
     let mut fonts = report.fonts_json(false);
     fonts.extend(variable);
+    let files = file_report(&fonts);
     Ok(json!({
         "destination": destination.to_string_lossy(),
         "written": written,
+        "files": files,
         "fonts": fonts,
         "skipped": report.skipped,
         "warnings": report.warnings,
     }))
+}
+
+/// One entry per file written, in build order: the entry's instance, what it is built as and the file's name, container,
+/// size and path.
+#[cfg(not(target_arch = "wasm32"))]
+fn file_report(fonts: &[Value]) -> Vec<Value> {
+    let mut out = Vec::new();
+    for font in fonts {
+        let Some(files) = font.get("files").and_then(Value::as_array) else { continue };
+        for file in files {
+            let mut entry = Map::new();
+            for key in ["instance", "source", "format", "outlines"] {
+                if let Some(v) = font.get(key) {
+                    entry.insert(key.into(), v.clone());
+                }
+            }
+            if let Some(file) = file.as_object() {
+                entry.extend(file.iter().map(|(k, v)| (k.clone(), v.clone())));
+            }
+            out.push(Value::Object(entry));
+        }
+    }
+    out
 }
 
 /// The paths of the files of variable fonts, as `compile_select::build_variable` lists them.
@@ -738,12 +786,13 @@ pub(super) fn open_project(s: &mut Session, v: &Value) -> Result<Value> {
         return with_project(s, i, out);
     }
     let stored = crate::project::read_file(&path)?;
-    let data = crate::project::from_stored(stored, Some(&path));
+    let mut data = crate::project::from_stored(stored, Some(&path));
     let mut warnings = Vec::new();
     let font = match &data.font {
         Some(font_path) => match crate::project::read_font(font_path) {
             Ok((font, mut w)) => {
                 warnings.append(&mut w);
+                warnings.extend(crate::project::adopt_axes(&mut data, &font));
                 warnings.extend(axis_warning(&font, &data.instances));
                 Some(Arc::new(font))
             }

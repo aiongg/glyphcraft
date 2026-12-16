@@ -465,6 +465,7 @@ pub(super) fn build_variable(
 ) -> Result<()> {
     let options = variable_options(req);
     let optimize_deltas = build.optimize_deltas;
+    crate::work::plan(picks.len().saturating_mul(flavours.len()));
     for pick in picks {
         let containers = crate::export_steps::setting_containers(font, pick.setting, &req.containers, &mut report.warnings);
         let ctx = crate::export_steps::StepContext { data: build.data };
@@ -521,6 +522,7 @@ pub(super) fn build_variable(
                 "outlines": outlines_name(Formats::file_flavour(flavour)), "fileName": stem,
                 "glyphs": compiled.glyph_order.len(), "warnings": warnings, "files": files,
             }));
+            crate::work::advance(1, &pick.label);
         }
     }
     Ok(())
