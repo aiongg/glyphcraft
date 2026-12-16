@@ -13,10 +13,12 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 
 /// `_part.bar`, a smart glyph with a Width property from 200 to 600: its master layer holds a 200 × 100 rectangle and
 /// an anchor `Width` at (200, 50), its layer `Wide` a 600 × 100 rectangle and the anchor at (600, 50). `A` holds
-/// components of `_part.bar` at (10, 0) and (40, 0) (shapes 0 and 2) and one of `B` (shape 1).
+/// components of `_part.bar` at (10, 0) and (40, 0) (shapes 0 and 2) and one of `B` (shape 1). Automatic alignment is
+/// off, so the components stay where they are placed.
 fn smart_session() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
+        std::sync::Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = Some(true);
         let mut part = Glyph::new("_part.bar");
         for (id, name, width) in [("m01", None, 200.0), ("wide", Some("Wide"), 600.0)] {
             let mut l = Layer::new("m01", 600.0);
@@ -100,7 +102,10 @@ fn cap_session() -> Session {
         ("l", lines(true, &[(100.0, 0.0), (180.0, 0.0), (180.0, 700.0), (100.0, 700.0)]), 280.0),
     ];
     for (name, shape, width) in glyphs {
-        font.add_glyph(name, Vec::new(), width).unwrap();
+        // A new font already has `l`.
+        if font.glyph(name).is_none() {
+            font.add_glyph(name, Vec::new(), width).unwrap();
+        }
         let mut g = font.glyph_mut(name).unwrap();
         let l = g.layer_mut("m01").unwrap();
         l.shapes = vec![shape];

@@ -108,7 +108,7 @@ fn only_copies_of_ours_that_were_asked_about_grow_old() {
     std::fs::create_dir_all(&dir).unwrap();
     let old = std::time::SystemTime::now() - 3 * MAX_AGE;
     let touch = |path: &Path, at: std::time::SystemTime| std::fs::File::options().write(true).open(path).unwrap().set_modified(at).unwrap();
-    let bytes = recovery::encode(&edited("a").active().unwrap().font).unwrap();
+    let bytes = recovery::encode(&edited("leftoverGlyph").active().unwrap().font).unwrap();
     for name in ["MyFont.glyphcraft", "MyFont.glyphs", "doc-x-2.glyphs", "doc-x-1.glyphcraft"] {
         std::fs::write(dir.join(name), &bytes).unwrap();
         touch(&dir.join(name), old);
@@ -199,13 +199,14 @@ fn changed_documents_are_copied_on_the_interval_and_saved_ones_are_not() {
     assert_eq!(s.recovery_tick(120.0, false).next, Some(Duration::from_secs(10)));
     s.recovery_tick(131.0, false);
     assert_eq!(calls(&log), [format!("write {id}")]);
-    s.recovery_tick(200.0, false);
+    s.recovery_tick(140.0, false);
     assert!(calls(&log).is_empty(), "no change, no copy");
 
     s.execute("glyph.newGlyph", &json!({"name": "recoverB"})).unwrap();
-    s.recovery_tick(205.0, false);
+    // The interval counts from the last copy, at 131.
+    s.recovery_tick(145.0, false);
     assert!(calls(&log).is_empty(), "within the interval");
-    s.recovery_tick(206.0, true);
+    s.recovery_tick(146.0, true);
     assert_eq!(calls(&log), [format!("write {id}")], "the window lost the focus");
 
     s.execute("edit.undo", &json!({})).unwrap();
@@ -288,7 +289,7 @@ fn a_project_copy_comes_back_equal() {
     let file = dir.join("web.glyphcraftproject");
     let mut first = Session::new();
     first.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
-    first.execute("project.new", &json!({})).unwrap();
+    first.execute("file.newProject", &json!({})).unwrap();
     first.execute("project.save", &json!({"path": file.to_string_lossy()})).unwrap();
     first.execute("project.setExportDestination", &json!({"folder": out.to_string_lossy()})).unwrap();
     let data = Arc::clone(&first.projects()[0].data);

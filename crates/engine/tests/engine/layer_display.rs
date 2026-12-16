@@ -76,14 +76,14 @@ fn layer_display_reports_component_states_and_placeholders() {
 fn layer_display_expands_a_stroked_open_path() {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        font.glyphs.push(rect_glyph("S", 200.0));
+        font.glyphs.push(rect_glyph("stroked", 200.0));
         Ok(())
     })
     .unwrap();
-    let plain = display(&mut s, "S");
+    let plain = display(&mut s, "stroked");
     assert_eq!(plain["source"], Value::Null);
-    s.execute("path.setStroke", &json!({"glyph": "S", "shapes": [0], "width": 40})).unwrap();
-    let r = display(&mut s, "S");
+    s.execute("path.setStroke", &json!({"glyph": "stroked", "shapes": [0], "width": 40})).unwrap();
+    let r = display(&mut s, "stroked");
     assert!(r["source"].is_string(), "the paths as drawn stay available");
     assert_ne!(r["outline"], r["source"]);
     assert_ne!(r["outline"], plain["outline"]);

@@ -13,6 +13,15 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 
 /// A font with `A`, `O` and `B` drawn, exported as TrueType into a fresh folder.
 fn font(tag: &str) -> (PathBuf, PathBuf) {
+    exported(tag, false)
+}
+
+/// As [`font`], with only `.notdef` and the three drawn glyphs: a new font's empty starter glyphs left out.
+fn drawn_font(tag: &str) -> (PathBuf, PathBuf) {
+    exported(tag, true)
+}
+
+fn exported(tag: &str, drawn_only: bool) -> (PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!("glyphcraft-proof-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -21,6 +30,13 @@ fn font(tag: &str) -> (PathBuf, PathBuf) {
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
     run(&mut s, "path.addPath", json!({"glyph": "O", "nodes": rect(80.0, 0.0, 500.0, 700.0)}));
     run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(70.0, 0.0, 520.0, 700.0)}));
+    if drawn_only {
+        s.edit("drawn only", |font| {
+            font.glyphs.retain(|g| [".notdef", "A", "B", "O"].contains(&g.name.as_str()));
+            Ok(())
+        })
+        .unwrap();
+    }
     let ttf = dir.join("Proof.ttf");
     run(&mut s, "file.exportStatic", json!({ "destination": ttf, "timestamp": 0 }));
     (dir, ttf)
@@ -231,7 +247,7 @@ fn proof_spot_layouts_take_show_hide_and_header() {
 
 #[test]
 fn proof_layout_options_change_the_pages_and_wrong_layouts_refuse() {
-    let (dir, ttf) = font("options");
+    let (dir, ttf) = drawn_font("options");
     let mut s = Session::new();
     let pages = |s: &mut Session, extra: Value, name: &str| -> usize {
         let mut p = json!({ "fonts": [ttf], "layout": "palette", "format": "svg", "size": 200, "outputDir": dir.join(name) });

@@ -383,14 +383,15 @@ fn round_coordinates_rounds_nodes_anchors_and_component_offsets() {
 #[test]
 fn round_coordinates_reports_handles_it_collapses_onto_their_node() {
     let mut s = Session::with_document();
-    add(
-        &mut s,
-        "A",
-        json!([
-            {"x": 0, "y": 0},
-            {"x": 0.4, "y": 0.3, "type": "offcurve"}, {"x": 100, "y": 100, "type": "offcurve"}, {"x": 200, "y": 0, "type": "curve"},
-        ]),
-    );
+    // path.addPath rounds to the grid, so the fraction goes in directly.
+    let (off, curve) = (NodeKind::OffCurve, NodeKind::Curve);
+    let nodes = [(0.0, 0.0, NodeKind::Line), (0.4, 0.3, off), (100.0, 100.0, off), (200.0, 0.0, curve)];
+    s.edit("fraction", |font| {
+        let mut g = font.glyph_mut("A")?;
+        g.layers[0].shapes = vec![Shape::Path(Path::new(true, nodes.iter().map(|&(x, y, k)| Node::new(x, y, k)).collect()))];
+        Ok(())
+    })
+    .unwrap();
     let r = run(&mut s, "path.roundCoordinates", json!({"glyphs": ["A"]}));
     assert_eq!(r["incompatible"], json!([]));
     let c = r["collapsed"].as_array().unwrap();

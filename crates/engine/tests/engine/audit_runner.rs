@@ -351,7 +351,7 @@ fn compare_family_adds_the_reports_asked_for() {
 /// The source fields of the results of `checks` at `table` in an audit of the binary scope, with
 /// the compiled instance of each.
 fn fields_at(s: &mut Session, checks: &[&str], table: &str) -> Vec<(Value, Value)> {
-    let r = run(s, "audit.run", json!({"checks": checks, "scope": ["binary"]}));
+    let r = run(s, "audit.run", json!({"profile": "strict", "checks": checks, "scope": ["binary"]}));
     let found: Vec<(Value, Value)> = results(&r)
         .iter()
         .filter(|x| x["location"]["table"] == table)

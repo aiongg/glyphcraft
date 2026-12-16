@@ -396,7 +396,10 @@ fn rows_are_given_by_query() {
 
 #[test]
 fn kerning_expand_pair_lists_every_glyph_pair_of_a_row_one_line_per_left_glyph() {
-    let mut s = session();
+    let mut f = font();
+    f.remove_glyph("space").unwrap();
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
     let out = run(&mut s, "kerning.expandPair", json!({"left": "@T", "right": "@o"}));
     assert_eq!(out["lefts"], json!(["T", "Tcaron"]));
     assert_eq!(out["rights"], json!(["o", "oacute"]));
@@ -404,10 +407,8 @@ fn kerning_expand_pair_lists_every_glyph_pair_of_a_row_one_line_per_left_glyph()
     assert_eq!(out["lines"], json!([["T", "o", "T", "oacute"], ["Tcaron", "o", "Tcaron", "oacute"]]));
     assert_eq!((out["pairs"].as_u64(), out["items"].as_u64()), (Some(4), Some(9)), "two glyphs a pair and a line break");
 
-    // A space glyph goes between the pairs of a line; a plain glyph side stands for itself.
-    let mut f = font();
-    f.add_glyph("space", vec![], 250.0).unwrap();
-    f.glyph_mut("space").unwrap().unicodes = vec![0x20];
+    // A space glyph (a new font has one) goes between the pairs of a line; a plain glyph side stands for itself.
+    let f = font();
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
     let out = run(&mut s, "kerning.expandPair", json!({"left": "A", "right": "@o"}));
