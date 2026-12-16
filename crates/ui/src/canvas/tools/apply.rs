@@ -119,17 +119,14 @@ pub fn sync(app: &mut GlyphCraftApp) {
             app.tools.selection = before;
         }
     }
-    let revision = app.session.active().map(|d| (d.id, d.revision));
+    let revision = glyphcraft_editing::selection::revision(&app.session);
     if revision != app.tools.checked {
         app.tools.checked = revision;
         // After an edit, undo or redo, drop the addresses that no longer resolve.
         if let Ok(font) = app.session.font()
             && let Some(scene) = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
         {
-            app.tools.selection.retain_valid(&scene);
-            if let Some(focus) = app.tools.focus.as_mut() {
-                focus.retain(|&shape| scene.path(shape).is_some());
-            }
+            glyphcraft_editing::selection::retain_valid(&scene, &mut app.tools.selection, &mut app.tools.focus);
         }
     }
     if app.tools.toolbox.base_id() != app.view.tool

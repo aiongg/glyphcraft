@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 glyphcraft-engine.workspace = true
+glyphcraft-editing.workspace = true
 glyphcraft-decompile.workspace = true
 glyphcraft-geom.workspace = true
 glyphcraft-glyphquery.workspace = true

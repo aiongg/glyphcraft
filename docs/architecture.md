@@ -73,6 +73,7 @@ Nothing below L6 may depend on a UI toolkit. Everything from L0 to L6 builds for
 | L4 | `tools` | today (M3.3: Select, Lasso Select, Hand, Zoom) | pointer tools: events in, commands and overlays out; hit testing, snapping, the selection and the Edit View keys |
 | L5 | `engine-core` | today | the session-free parts of the engine: `EngineError`, command parameters, user settings, the edit clock and the panic guard. Same-layer order: `engine` builds on it and re-exports each at its old path |
 | L5 | `engine` | today | sessions, history, the command registry |
+| L5 | `editing` | today (H.draw.1) | editing state without a window: the edit target (glyph, layer, side, path focus) resolved against a font, the scene the tools work on, the command targets a selection supplies, and the selection's upkeep after edits. Same-layer order: builds on `engine` |
 | L6 | `ui` | today | the UI on the craft framework ([ui.md](ui.md)). Same-layer order: uses `craft-ext` |
 | L6 | `craft-ext` | today (UI.34) | framework pieces craft lacks, in craft-libs' layout and free of GlyphCraft code, used by `ui` ([decision 0009](decisions/0009-framework-gaps-staged-here.md)) |
 | L6 | `mcp` | today | the MCP server |

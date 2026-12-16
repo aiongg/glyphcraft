@@ -139,6 +139,11 @@ are in decision 0004 › How commands name their targets. In short:
 - An address that does not resolve is an error and changes nothing. Commands that change a
   layer's structure return the new `selection`. Created or moved points are rounded to the grid.
 - `layer.inspect` returns a layer with every address, so an agent can read before it edits.
+- An editor turns its selection into these parameters with `crates/editing`, which needs no
+  window: an `EditTarget` (glyph, layer, current master, side, path focus) resolves to the edited
+  layer and the tools' scene; `selection_targets` fills each target kind a command declares; and
+  `KeptSelection` empties the selection when the glyph, layer or side changes and drops addresses
+  an edit, undo or redo removed.
 - A glyph lock (`glyph.toggleLocked`) refuses every command that changes the glyph's drawing
   (its layers, with their outlines, anchors, guides and width, and its metrics keys), with a
   message naming it. Unlocking, renaming, re-encoding and removing the glyph stay allowed.

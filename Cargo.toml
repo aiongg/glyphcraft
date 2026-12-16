@@ -30,6 +30,7 @@ glyphcraft-compile = { path = "crates/compile" }
 glyphcraft-oracle = { path = "crates/oracle" }
 glyphcraft-engine-core = { path = "crates/engine-core" }
 glyphcraft-engine = { path = "crates/engine" }
+glyphcraft-editing = { path = "crates/editing" }
 glyphcraft-mcp = { path = "crates/mcp" }
 glyphcraft-ui = { path = "crates/ui" }
 glyphcraft-craft-ext = { path = "crates/craft-ext" }

@@ -17,10 +17,10 @@ pub mod tokens;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use glyphcraft_editing::{EditTarget, SceneOptions};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Master};
-use glyphcraft_tools::extra_nodes::{MAX_CROSSING_POINT_WORK, extra_nodes_within};
 use glyphcraft_tools::toolbox::Keyboard;
 use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, PointerEvent, Scene, Selection, Toolbox};
 
@@ -39,20 +39,7 @@ pub enum ToolInput {
 }
 
 /// What the selection belongs to: the edited glyph, its active layer and the edited side.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Target {
-    pub glyph: String,
-    pub layer: String,
-    pub side: LayerSide,
-}
-
-impl Target {
-    /// The target's layer: a master, special or backup layer. [`Glyph::layer`](glyphcraft_engine::model::Glyph::layer)
-    /// finds master layers only.
-    pub fn layer_in<'f>(&self, font: &'f Font) -> Option<&'f Layer> {
-        font.glyph(&self.glyph)?.layers.iter().find(|l| l.id == self.layer)
-    }
-}
+pub use glyphcraft_editing::Target;
 
 /// What the canvas's tool layers paint.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -243,12 +230,23 @@ impl Tools {
     }
 }
 
+/// What the canvas asks to edit: the shown glyph, the layer the Layers panel or the edited text item picked for it, the
+/// current master, the edited side and the path focus.
+pub fn edit_target(font: &Font, view: &ViewState, focus: Option<&Vec<usize>>) -> EditTarget {
+    let mut edit = EditTarget { glyph: view.glyph.clone(), layer: None, master: view.layers.master.clone(), side: side(view), focus: focus.cloned() };
+    let glyph = glyphcraft_editing::target::edited_glyph(font, &edit).and_then(|name| font.glyph(name));
+    edit.layer = glyph.and_then(|g| masters::shown_layer(font, &view.layers, g)).map(|l| l.id.clone());
+    edit
+}
+
+/// What the canvas shows besides the edited side.
+pub fn scene_options(view: &ViewState) -> SceneOptions {
+    SceneOptions { background: view.display.background, guides: view.display.guides, extra_nodes: view.display.extra_nodes }
+}
+
 /// The glyph the canvas edits: the shown one, else the font's first.
-pub fn edited_glyph<'a>(font: &'a Font, view: &'a ViewState) -> Option<&'a str> {
-    match &view.glyph {
-        Some(name) if font.glyphs.get(name).is_some() => Some(name.as_str()),
-        _ => font.glyphs.first().map(|g| g.name.as_str()),
-    }
+pub fn edited_glyph<'a>(font: &'a Font, view: &ViewState) -> Option<&'a str> {
+    glyphcraft_editing::target::edited_glyph(font, &EditTarget { glyph: view.glyph.clone(), ..EditTarget::default() })
 }
 
 /// The edited side of the layer.
@@ -259,39 +257,24 @@ pub fn side(view: &ViewState) -> LayerSide {
 /// The active layer: the edited glyph's layer the Layers panel picked (`layers.select`), else its layer of the
 /// current master (`view.selectMaster`). The canvas draws it and the tools edit it.
 pub fn active_layer<'a>(font: &'a Font, view: &ViewState) -> Option<&'a Layer> {
-    let glyph = font.glyph(edited_glyph(font, view)?)?;
-    masters::shown_layer(font, &view.layers, glyph)
+    glyphcraft_editing::target::active_layer(font, &edit_target(font, view, None))
 }
 
 /// The active layer's master, else the current master: its metric lines, zones and curve tension apply.
 pub fn active_master<'a>(font: &'a Font, view: &ViewState) -> Option<&'a Master> {
-    match active_layer(font, view) {
-        Some(layer) => masters::layer_master(font, &view.layers, layer),
-        None => masters::current_master(font, &view.layers),
-    }
+    glyphcraft_editing::target::active_master(font, &edit_target(font, view, None))
 }
 
 /// What the canvas edits now: the edited glyph's active layer, on the edited side.
 pub fn target(session: &Session, view: &ViewState) -> Option<Target> {
     let font = session.font().ok()?;
-    let glyph = edited_glyph(font, view)?;
-    let layer = active_layer(font, view)?;
-    Some(Target { glyph: glyph.to_string(), layer: layer.id.clone(), side: side(view) })
+    glyphcraft_editing::target::resolve(font, &edit_target(font, view, None))
 }
 
 /// The scene the tools work on: the edited side of the edited glyph's active layer, as the canvas shows it.
 /// `data` is the session's glyph data, so the snapped metric lines are the drawn ones.
 pub fn scene<'a>(font: &'a Font, data: Option<&GlyphData>, view: &ViewState, focus: Option<&Vec<usize>>) -> Option<Scene<'a>> {
-    let glyph = edited_glyph(font, view)?;
-    let layer = active_layer(font, view)?;
-    let mut scene = Scene::from_font_side(font, data, glyph, Some(&layer.id), side(view))?;
-    scene.focus = focus.cloned();
-    scene.background_shown = view.display.background;
-    scene.guides_shown = view.display.guides;
-    if view.display.extra_nodes {
-        scene.extra_nodes = extra_nodes_within(&scene.layer, MAX_CROSSING_POINT_WORK);
-    }
-    Some(scene)
+    glyphcraft_editing::target::scene(font, data, &edit_target(font, view, focus), scene_options(view))
 }
 
 #[cfg(test)]

@@ -1,0 +1,244 @@
+use glyphcraft_engine::CommandSpec;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::LayerSide;
+use glyphcraft_engine::params::TargetKind;
+use glyphcraft_tools::Selection;
+use glyphcraft_tools::extra_nodes::{MAX_CROSSING_POINT_WORK, extra_nodes_within};
+use serde_json::{Value, json};
+
+use crate::selection::{KeptSelection, LayerParam, layer_param, selected_paths, selected_segments, selection_targets};
+use crate::target::{EditTarget, SceneOptions, active_layer, active_master, edited_glyph, resolve, scene};
+
+fn run(s: &mut Session, id: &str, params: Value) -> Value {
+    s.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+/// Glyph `A` with a closed square (shape 0, nodes 0–3) and an open two-node line (shape 1).
+fn session() -> Session {
+    let mut s = Session::with_document();
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": [{"x": 600, "y": 100}, {"x": 700, "y": 100}]}));
+    s
+}
+
+fn edit_a() -> EditTarget {
+    EditTarget { glyph: Some("A".into()), ..EditTarget::default() }
+}
+
+fn points(list: &[(usize, usize)]) -> Selection {
+    let mut sel = Selection::new();
+    sel.points.extend(list.iter().copied());
+    sel
+}
+
+fn spec(id: &'static str, params: &'static str, targets: &'static [TargetKind]) -> CommandSpec {
+    CommandSpec {
+        id,
+        label: "",
+        menu: &[],
+        shortcut: None,
+        params,
+        enabled: |_| Ok(()),
+        run: |_, _| Ok(Value::Null),
+        journal: false,
+        targets,
+        when: None,
+        context: &[],
+        files: &[],
+        writes_files: false,
+    }
+}
+
+#[test]
+fn a_target_falls_back_to_the_first_glyph_and_the_current_masters_layer() {
+    let s = session();
+    let font = s.font().unwrap();
+    let first = font.glyphs.first().unwrap().name.clone();
+    let missing = EditTarget { glyph: Some("no such glyph".into()), master: Some("no such master".into()), ..EditTarget::default() };
+    assert_eq!(edited_glyph(font, &missing), Some(first.as_str()));
+    assert_eq!(active_master(font, &missing).map(|m| m.id.as_str()), font.masters.first().map(|m| m.id.as_str()));
+
+    let master = font.masters.first().unwrap().id.clone();
+    let layer = font.glyph("A").unwrap().layer(&master).unwrap().id.clone();
+    let stale = EditTarget { layer: Some("no such layer".into()), side: LayerSide::Background, ..edit_a() };
+    let resolved = resolve(font, &stale).unwrap();
+    assert_eq!((resolved.glyph.as_str(), resolved.layer.as_str(), resolved.side), ("A", layer.as_str(), LayerSide::Background));
+}
+
+#[test]
+fn a_target_edits_the_backup_layer_it_names() {
+    let mut s = session();
+    let made = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["A"]}));
+    let backup = made["layer"].as_str().unwrap().to_string();
+    let font = s.font().unwrap();
+    let edit = EditTarget { layer: Some(backup.clone()), ..edit_a() };
+    let layer = active_layer(font, &edit).unwrap();
+    assert_eq!(layer.id, backup);
+    // A backup layer's metrics are its master's.
+    assert_eq!(active_master(font, &edit).map(|m| m.id.as_str()), Some(layer.master.as_str()));
+    assert_eq!(resolve(font, &edit).unwrap().layer_in(font).map(|l| l.id.as_str()), Some(backup.as_str()));
+}
+
+#[test]
+fn the_selection_fills_points_segments_and_whole_paths() {
+    let s = session();
+    let font = s.font().unwrap();
+    let sc = scene(font, None, &edit_a(), SceneOptions::default()).unwrap();
+    // Every node of the square, and one end of the line.
+    let sel = points(&[(0, 0), (0, 1), (0, 2), (0, 3), (1, 0)]);
+    assert_eq!(selected_paths(&sc, &sel), vec![0]);
+
+    let with_points = spec("test.points", "{glyph: name, layer?: id, side?, points: [[shape, node]]}", &[TargetKind::Layer, TargetKind::Points]);
+    let m = selection_targets(&sc, &sel, &with_points);
+    assert_eq!(m["glyph"], json!("A"));
+    assert_eq!(m["points"], json!([[0, 0], [0, 1], [0, 2], [0, 3], [1, 0]]));
+    assert!(!m.contains_key("side"), "the foreground needs no side");
+
+    let with_segments = spec("test.segments", "{glyph: name, segments: [[shape, node]]}", &[TargetKind::Layer, TargetKind::Segments]);
+    let m = selection_targets(&sc, &sel, &with_segments);
+    assert_eq!(m["segments"], json!(selected_segments(&sc, &sel).iter().map(|&(s, n)| json!([s, n])).collect::<Vec<_>>()));
+    assert!(m["segments"].as_array().unwrap().iter().all(|seg| seg[0] == 0), "the line has one selected end only");
+
+    let with_shapes = spec("test.shapes", "{glyph: name, shapes?: [index]}", &[TargetKind::Layer, TargetKind::Shapes]);
+    assert_eq!(selection_targets(&sc, &sel, &with_shapes)["shapes"], json!([0]));
+}
+
+#[test]
+fn the_background_side_is_given_to_commands_that_take_it() {
+    let mut s = session();
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "side": "background", "x": 0, "y": 0, "width": 50, "height": 50}));
+    let font = s.font().unwrap();
+    let edit = EditTarget { side: LayerSide::Background, ..edit_a() };
+    let sc = scene(font, None, &edit, SceneOptions::default()).unwrap();
+    let sel = points(&[(0, 0)]);
+    let takes_side = spec("test.side", "{glyph: name, layer?: id, side?, points}", &[TargetKind::Layer, TargetKind::Points]);
+    assert_eq!(selection_targets(&sc, &sel, &takes_side)["side"], json!("background"));
+    let no_side = spec("test.noSide", "{glyph: name, layer?: id, points}", &[TargetKind::Layer, TargetKind::Points]);
+    assert!(!selection_targets(&sc, &sel, &no_side).contains_key("side"));
+}
+
+#[test]
+fn a_glyphs_command_gets_the_edited_glyph_and_the_shown_layer() {
+    let s = session();
+    let font = s.font().unwrap();
+    let sc = scene(font, None, &edit_a(), SceneOptions::default()).unwrap();
+    let layer_id = spec("test.layer", "{glyphs: [names], layer?: id}", &[TargetKind::Glyphs]);
+    let layers = spec("test.layers", "{glyphs: [names], layers?: [ids] (default: the first master)}", &[TargetKind::Glyphs]);
+    let master = spec("test.master", "{glyphs: [names], master?: id (default: the first master)}", &[TargetKind::Glyphs]);
+    let layer_master = spec("test.layerMaster", "{glyphs: [names], layer?: master id}", &[TargetKind::Glyphs]);
+    let every = spec("test.every", "{glyphs: [names], layer?: id (default: every master)}", &[TargetKind::Glyphs]);
+    assert_eq!(layer_param(&layer_id), Some(LayerParam::Layer));
+    assert_eq!(layer_param(&layers), Some(LayerParam::Layers));
+    assert_eq!(layer_param(&master), Some(LayerParam::Master));
+    assert_eq!(layer_param(&layer_master), Some(LayerParam::LayerMaster));
+    assert_eq!(layer_param(&every), None);
+
+    let m = selection_targets(&sc, &Selection::new(), &layers);
+    assert_eq!(m["glyphs"], json!(["A"]));
+    assert_eq!(m["layers"], json!([sc.layer_id]));
+    let m = selection_targets(&sc, &Selection::new(), &master);
+    assert_eq!(m["master"], json!(sc.layer.master));
+    assert!(!selection_targets(&sc, &Selection::new(), &every).contains_key("layer"));
+}
+
+#[test]
+fn reversing_with_only_components_selected_takes_every_path() {
+    let s = session();
+    let font = s.font().unwrap();
+    let sc = scene(font, None, &edit_a(), SceneOptions::default()).unwrap();
+    let reverse = spec("path.reverseContours", "{glyph: name, shapes?: [index]}", &[TargetKind::Layer, TargetKind::Shapes]);
+    let mut sel = Selection::new();
+    sel.shapes.insert(7);
+    assert!(!selection_targets(&sc, &sel, &reverse).contains_key("shapes"));
+}
+
+#[test]
+fn selected_extra_nodes_go_to_corner_component_add() {
+    let mut s = session();
+    // A vertical line across the square's bottom and top edges.
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": [{"x": 200, "y": 0}, {"x": 200, "y": 400}]}));
+    let font = s.font().unwrap();
+    let options = SceneOptions { extra_nodes: true, ..SceneOptions::default() };
+    let sc = scene(font, None, &edit_a(), options).unwrap();
+    let crossings = extra_nodes_within(&sc.layer, MAX_CROSSING_POINT_WORK);
+    assert_eq!(sc.extra_nodes.len(), crossings.len());
+    let first = crossings.first().expect("the line crosses the square");
+    let mut sel = Selection::new();
+    sel.intersections.insert(first.key());
+    let add = spec("cornerComponent.add", "{glyph: name, points: [[shape, node]]}", &[TargetKind::Points]);
+    assert_eq!(selection_targets(&sc, &sel, &add)["extraNodes"], json!([[first.at.x, first.at.y]]));
+}
+
+#[test]
+fn a_selected_corner_is_deleted_as_a_hint_and_mirrored_alone() {
+    let mut s = session();
+    run(&mut s, "glyph.newGlyph", json!({"name": "_corner.one"}));
+    let nodes = json!([{"x": 0, "y": 50}, {"x": -50, "y": 50}, {"x": -50, "y": 0}, {"x": 25, "y": 0}]);
+    run(&mut s, "path.addPath", json!({"glyph": "_corner.one", "closed": false, "nodes": nodes}));
+    run(&mut s, "cornerComponent.add", json!({"glyph": "A", "points": [[0, 0], [0, 1]], "corner": "_corner.one"}));
+    let font = s.font().unwrap();
+    let sc = scene(font, None, &edit_a(), SceneOptions::default()).unwrap();
+    let mut sel = points(&[(0, 2)]);
+    sel.hints.insert(0);
+
+    let delete = spec("edit.delete", "{glyph: name, points?, hints?}", &[TargetKind::Layer, TargetKind::Points]);
+    let m = selection_targets(&sc, &sel, &delete);
+    assert_eq!(m["hints"], json!([0]));
+    assert_eq!(m["points"], json!([[0, 2]]));
+
+    let mirror = spec("transform.mirrorHorizontal", "{glyph: name, side?, points?, corners?}", &[TargetKind::Layer, TargetKind::Points]);
+    let m = selection_targets(&sc, &sel, &mirror);
+    assert_eq!(m["corners"], json!([0]));
+    assert!(!m.contains_key("points"), "the corner flips alone: {m:?}");
+}
+
+#[test]
+fn the_kept_selection_drops_what_a_delete_and_an_undo_removed() {
+    let mut s = session();
+    let mut edit = EditTarget { focus: Some(vec![0, 1]), ..edit_a() };
+    let mut kept = KeptSelection::default();
+    let left = kept.sync(&s, &mut edit, SceneOptions::default()).unwrap();
+    assert_eq!(left.target, None, "the first sync takes the target");
+    assert_eq!(kept.target().map(|t| t.glyph.as_str()), Some("A"));
+    // The focus belongs to the target the selection had before; a new target starts without it.
+    assert_eq!(edit.focus, None);
+
+    edit.focus = Some(vec![0, 1]);
+    kept.selection = points(&[(0, 0), (1, 0), (1, 1)]);
+    assert!(kept.sync(&s, &mut edit, SceneOptions::default()).is_none(), "nothing changed");
+    assert_eq!(kept.selection.points.len(), 3);
+
+    run(&mut s, "edit.delete", json!({"glyph": "A", "shapes": [1]}));
+    assert!(kept.sync(&s, &mut edit, SceneOptions::default()).is_none());
+    assert_eq!(kept.selection, points(&[(0, 0)]));
+    assert_eq!(edit.focus, Some(vec![0]));
+
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": [{"x": 0, "y": 0}, {"x": 10, "y": 0}]}));
+    kept.sync(&s, &mut edit, SceneOptions::default());
+    kept.selection = points(&[(0, 0), (1, 0)]);
+    run(&mut s, "edit.undo", json!({}));
+    assert!(kept.sync(&s, &mut edit, SceneOptions::default()).is_none());
+    assert_eq!(kept.selection, points(&[(0, 0)]));
+}
+
+#[test]
+fn the_kept_selection_empties_when_the_glyph_or_side_changes() {
+    let s = session();
+    let mut edit = edit_a();
+    let mut kept = KeptSelection::default();
+    kept.sync(&s, &mut edit, SceneOptions::default());
+    kept.selection = points(&[(0, 0)]);
+    edit.focus = Some(vec![0]);
+
+    edit.side = LayerSide::Background;
+    let left = kept.sync(&s, &mut edit, SceneOptions::default()).unwrap();
+    assert_eq!(left.selection, points(&[(0, 0)]));
+    assert_eq!(left.target.map(|t| t.side), Some(LayerSide::Foreground));
+    assert!(kept.selection.points.is_empty());
+    assert_eq!(edit.focus, None);
+
+    edit.glyph = Some("B".into());
+    let left = kept.sync(&s, &mut edit, SceneOptions::default()).unwrap();
+    assert_eq!(left.target.map(|t| t.glyph), Some("A".into()));
+    assert_eq!(kept.target().map(|t| t.glyph.as_str()), Some("B"));
+}

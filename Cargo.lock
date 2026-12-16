@@ -3089,6 +3089,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyphcraft-editing"
+version = "0.0.1"
+dependencies = [
+ "glyphcraft-engine",
+ "glyphcraft-tools",
+ "serde_json",
+]
+
+[[package]]
 name = "glyphcraft-engine"
 version = "0.0.1"
 dependencies = [
@@ -3503,6 +3512,7 @@ dependencies = [
  "egui",
  "glyphcraft-craft-ext",
  "glyphcraft-decompile",
+ "glyphcraft-editing",
  "glyphcraft-engine",
  "glyphcraft-geom",
  "glyphcraft-glyphquery",
