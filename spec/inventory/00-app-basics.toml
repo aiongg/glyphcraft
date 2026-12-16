@@ -642,3 +642,64 @@ guesses = [
   "Rules that read the drawing itself (Connect Nodes needs two open ends, Close Open Paths an open path) are not part of it; the answer depends on the targets named, not on the outlines.",
   "The query answers for the active document; naming a document to ask about is not supported.",
 ]
+
+[[command]]
+id = "files.put"
+label = "Put File in Memory"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path: string, data?: base64, text?: string, asFolder?: bool} → {path, bytes, folder}"
+area = "ui-chrome"
+milestone = "M4"
+summary = "Keeps a file in the memory store at a path, from base64 or UTF-8 text, or marks a folder whose writes stay in memory. Every command that reads a path reads the store first, and a write to a held path stays in memory. The browser build holds every absolute path, so the host puts a file there before file.open; natively only the paths put here are held."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+notes = "Kept by glyphcraft_format::output (the same store the command line uses for standard input and output). Caps: one file at most MAX_BYTES, the store MAX_HELD bytes and MAX_HELD_FILES files."
+guesses = [
+  "The browser host puts a document's files in the store before file.open and reads saved files back with files.get; there is no separate upload or download command.",
+  "A file put at a path shadows a file on disk at the same path until files.remove.",
+]
+
+[[command]]
+id = "files.get"
+label = "Get File from Memory"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path: string} → {path, bytes, data: base64}"
+area = "ui-chrome"
+milestone = "M4"
+summary = "Gives back the bytes held at a path in the memory store as base64: a file put there, or one a save or export wrote there. Refused when nothing is held at the path; the disk is never read."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+
+[[command]]
+id = "files.list"
+label = "List Files in Memory"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{prefix?: string} → {files: [{path, bytes}]}"
+area = "ui-chrome"
+milestone = "M4"
+summary = "Lists the files held in the memory store at or under a folder (all of them without one), in path order, with their sizes: what a save of a package or UFO, or a UFO export, wrote there."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+
+[[command]]
+id = "files.remove"
+label = "Remove File from Memory"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path: string} → {removed}"
+area = "ui-chrome"
+milestone = "M4"
+summary = "Drops a file, or every file under a folder, from the memory store, and ends the holds at or under it, so natively a later write there goes to disk again. In the browser every path stays in the store."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true

@@ -46,7 +46,6 @@ mod component;
 mod crash_reports;
 mod custom_params;
 mod decompose;
-#[cfg(not(target_arch = "wasm32"))]
 mod designspace_layout;
 mod dimensions;
 mod edit;
@@ -62,6 +61,7 @@ pub mod features_targets;
 mod file;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_versions;
+mod files_store;
 pub mod filter;
 pub mod fit_curve;
 mod font;
@@ -89,7 +89,6 @@ mod hint_tt_more;
 mod hoi;
 mod hoi_describe;
 mod image;
-#[cfg(not(target_arch = "wasm32"))]
 mod import_naming;
 mod inspect;
 mod instance_masters;
@@ -162,7 +161,6 @@ mod audit_profiles;
 mod audit_reports;
 pub mod audit_services;
 pub mod collection;
-#[cfg(not(target_arch = "wasm32"))]
 mod collection_masters;
 mod convert_file;
 mod dehint;
@@ -604,6 +602,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     metrics_files::specs,
     component::specs,
     overlay::specs,
+    files_store::specs,
 ];
 
 /// Installs every command table for this process; later calls do nothing. Sessions call it when

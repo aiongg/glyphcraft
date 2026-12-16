@@ -36,7 +36,6 @@ pub mod feature_state;
 pub mod file_access;
 pub mod glyph_data;
 pub mod interp_cache;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod io;
 pub(crate) mod linked;
 pub mod log;
@@ -255,10 +254,8 @@ pub struct DocState {
     pub saved: Arc<Font>,
     /// What the file on disk looked like when it was last read or written, so a save notices a
     /// change made by something else in between.
-    #[cfg(not(target_arch = "wasm32"))]
     pub stamp: Option<io::Stamp>,
     /// Recovered from a copy and not saved yet: its file may hold work the copy does not, so a save over it asks.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) recovered: bool,
     /// The command areas' state for this document ([`slots`]).
     pub(crate) exts: slots::DocExts,
@@ -292,7 +289,6 @@ impl DocState {
     }
 
     /// Records the format of the document's file, with what the file looks like now.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn set_file_format(&mut self, format: glyphcraft_model::SourceFormat) {
         self.set_ext(SavedAs(format));
         self.stamp = self.path.as_deref().and_then(|p| io::document_stamp(p, &self.saved, format));
@@ -410,6 +406,9 @@ pub(crate) struct Batch {
 
 impl Session {
     pub fn new() -> Self {
+        // In the browser every absolute path is in the memory store (`files.put`, `files.get`).
+        #[cfg(target_arch = "wasm32")]
+        glyphcraft_format::output::hold(std::path::Path::new("/"));
         Self::default()
     }
 
@@ -482,7 +481,6 @@ impl Session {
             }
         };
         let font = Arc::new(font);
-        #[cfg(not(target_arch = "wasm32"))]
         let stamp = path.as_deref().and_then(|p| io::document_stamp(p, &font, font.source.format));
         self.next_id += 1;
         self.docs.push(DocState {
@@ -493,9 +491,7 @@ impl Session {
             path,
             title,
             revision: 0,
-            #[cfg(not(target_arch = "wasm32"))]
             stamp,
-            #[cfg(not(target_arch = "wasm32"))]
             recovered: false,
             exts: slots::DocExts::default(),
             glyph_data: glyph_data::CustomData::default(),

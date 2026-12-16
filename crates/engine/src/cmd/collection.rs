@@ -154,23 +154,21 @@ fn member_names(font: &skrifa::FontRef<'_>) -> MemberNames {
     }
 }
 
-/// Whether the file at `path` is a font collection (or a WOFF2 one), by its first bytes.
-#[cfg(not(target_arch = "wasm32"))]
+/// Whether the file at `path` (on disk or in the memory store) is a font collection (or a WOFF2
+/// one), by its first bytes.
 pub fn is_collection_file(path: &Path) -> bool {
     use std::io::Read as _;
+    let is_collection = |head: &[u8]| head.starts_with(b"ttcf") || (head.starts_with(b"wOF2") && head.get(4..8) == Some(b"ttcf".as_slice()));
+    if let Some(bytes) = glyphcraft_format::output::held(path) {
+        return is_collection(&bytes);
+    }
     // A named pipe or a device can wait for a writer forever.
     if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
         return false;
     }
     let mut head = Vec::new();
     let read = std::fs::File::open(path).and_then(|f| f.take(8).read_to_end(&mut head));
-    read.is_ok() && (head.starts_with(b"ttcf") || (head.starts_with(b"wOF2") && head.get(4..8) == Some(b"ttcf".as_slice())))
-}
-
-/// The browser reads no files by path.
-#[cfg(target_arch = "wasm32")]
-pub fn is_collection_file(_: &Path) -> bool {
-    false
+    read.is_ok() && is_collection(&head)
 }
 
 // ── collection.pack ──────────────────────────────────────────────────────────────────────────

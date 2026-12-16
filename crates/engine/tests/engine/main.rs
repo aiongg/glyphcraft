@@ -108,6 +108,7 @@ mod features_io;
 mod file_format_picks;
 mod file_helpers;
 mod files;
+mod files_store;
 mod filters;
 mod filters_extrude;
 mod filters_hatch_outline;
