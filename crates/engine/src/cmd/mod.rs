@@ -27,6 +27,7 @@ mod bitmap_view;
 mod cell_marks;
 mod clipboard;
 mod clipboard_scale;
+mod close_plan;
 mod color_export;
 mod color_layer;
 mod common;
@@ -496,6 +497,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     axes::specs,
     shape_order_view::specs,
     availability::specs,
+    close_plan::specs,
     special_layers::specs,
     interpolation::specs,
     compat_view::specs,

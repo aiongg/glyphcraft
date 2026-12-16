@@ -47,6 +47,7 @@ mod cid;
 mod clipboard;
 mod clipboard_pdf;
 mod clipboard_scale;
+mod close_plan;
 mod color_export;
 mod color_layers;
 mod color_palettes;
