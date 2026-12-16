@@ -393,3 +393,25 @@ fn shape_order_decides_what_a_mask_cuts() {
     lock(&mut s, "A");
     assert!(s.execute("filter.shapeOrder", &json!({"glyph": "A", "order": [2, 1, 0]})).is_err());
 }
+
+// A path flagged Reverse Paths is exported in the opposite direction; clearing the flag restores
+// it, and the stored nodes never change.
+#[test]
+fn set_reverse_paths_reverses_the_exported_path_only() {
+    let mut s = Session::with_document();
+    add_line(&mut s, "A");
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 50.0, 50.0)}));
+    let plain = area(&outline(&s, "A"));
+    let nodes = |s: &Session| match &layer(s, "A", "m01").shapes[1] {
+        Shape::Path(p) => p.nodes.iter().map(|n| (n.x, n.y)).collect::<Vec<_>>(),
+        other => panic!("not a path: {other:?}"),
+    };
+    let stored = nodes(&s);
+    let r = run(&mut s, "path.setReversePaths", json!({"glyph": "A", "shapes": [1]}));
+    assert_eq!(r["reverse"], json!(true));
+    assert!(attrs(&s, "A", 1).reverse_paths);
+    assert!(near(area(&outline(&s, "A")), -plain), "flagged: {} vs {plain}", area(&outline(&s, "A")));
+    assert_eq!(nodes(&s), stored);
+    run(&mut s, "path.setReversePaths", json!({"glyph": "A", "shapes": [1], "reverse": false}));
+    assert!(near(area(&outline(&s, "A")), plain));
+}

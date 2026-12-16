@@ -230,7 +230,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Round Coordinates",
             ["Path"],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} or {glyphs: [names], layer?: id | layers?: [ids]} or {glyphs | glyph, allMasters: true}. Moves every node, handle, anchor and component offset to the nearest point of the font's grid (whole units when the font has no grid). With `points` or `segments` it moves only those nodes, the handles next to each on-curve one, and every node of each segment; anchors and components stay. `incompatible` is always empty (rounding adds, removes or retypes no point), as Tidy up Paths returns it → {glyphs, skipped, incompatible: []}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} or {glyphs: [names], layer?: id | layers?: [ids]} or {glyphs | glyph, allMasters: true}. Moves every node, handle, anchor and component offset to the nearest point of the font's grid (whole units when the font has no grid). With `points` or `segments` it moves only those nodes, the handles next to each on-curve one, and every node of each segment; anchors and components stay. `incompatible` lists the glyphs whose layers could interpolate before and no longer can (as Tidy up Paths); `collapsed` lists the handles rounding moved onto the on-curve node next to them, which were not there before → {glyphs, skipped, incompatible: [names], collapsed: [{glyph, layer, shape, node}]}",
             has_doc,
             round_coordinates
         )
@@ -240,7 +240,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Round Coordinates for All Masters",
             ["Path"],
             None,
-            "{glyphs: [names] | glyph: name} path.roundCoordinates on every master layer of the glyphs. A locked glyph is skipped (an error with one `glyph`) → {glyphs, skipped, incompatible: []}",
+            "{glyphs: [names] | glyph: name} path.roundCoordinates on every master layer of the glyphs. A locked glyph is skipped (an error with one `glyph`) → {glyphs, skipped, incompatible: [names], collapsed: [{glyph, layer, shape, node}]}",
             has_doc,
             round_coordinates_for_all_masters
         )
@@ -1523,6 +1523,7 @@ fn round_step(font: &Font) -> f64 {
 fn round_coordinates(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.roundCoordinates", v)?;
     let step = round_step(s.font()?);
+    let before = font_before(s)?;
     let op = |layer: &mut Layer, side: LayerSide, t: Option<&Targets>| -> Op<Option<Picked>> {
         round_in(layer, side, step, t);
         Ok(None)
@@ -1532,26 +1533,64 @@ fn round_coordinates(s: &mut Session, v: &Value) -> Result<Value> {
     } else {
         run_layers(s, &p, "Round Coordinates", &["points", "segments"], op)?
     };
-    Ok(none_incompatible(out))
+    Ok(note_rounding(s, before, out))
 }
 
 fn round_coordinates_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.roundCoordinatesForAllMasters", v)?;
     let step = round_step(s.font()?);
+    let before = font_before(s)?;
     let out = run_all_masters(s, &p, "Round Coordinates for All Masters", master_layer, |layer, side, _| {
         round_in(layer, side, step, None);
         Ok(None)
     })?;
-    Ok(none_incompatible(out))
+    Ok(note_rounding(s, before, out))
 }
 
-/// `out` with an empty `incompatible`. Rounding moves points but never adds, removes or retypes
-/// them, and compatibility depends only on that structure, so there is nothing to check.
-fn none_incompatible(mut out: Value) -> Value {
+/// `out` with `incompatible` (the compatibility check, as for Tidy up Paths) and `collapsed`: the
+/// handles that rounding moved onto the on-curve node next to them. Rounding adds, removes and
+/// retypes no point, so the check rarely finds a new mismatch; a collapsed handle leaves the
+/// outline compatible but changes the curve's shape, so it is listed apart.
+fn note_rounding(s: &mut Session, before: (Arc<Font>, u64), out: Value) -> Value {
+    let old = Arc::clone(&before.0);
+    let mut out = note_incompatible(s, before, out);
+    let names: Vec<String> =
+        out.get("glyphs").and_then(Value::as_array).map(|a| a.iter().filter_map(|g| g.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let mut collapsed = Vec::new();
+    if let Ok(font) = s.font() {
+        for name in &names {
+            let (Some(g_old), Some(g_new)) = (old.glyph(name), font.glyph(name)) else { continue };
+            for new_layer in &g_new.layers {
+                let Some(old_layer) = g_old.layers.iter().find(|l| l.id == new_layer.id) else { continue };
+                for (shape, (a, b)) in old_layer.shapes.iter().zip(&new_layer.shapes).enumerate() {
+                    let (Shape::Path(pa), Shape::Path(pb)) = (a, b) else { continue };
+                    if pa.nodes.len() != pb.nodes.len() {
+                        continue;
+                    }
+                    for node in 0..pb.nodes.len() {
+                        if handle_on_node(pb, node) && !handle_on_node(pa, node) {
+                            collapsed.push(json!({"glyph": name, "layer": new_layer.id, "shape": shape, "node": node}));
+                        }
+                    }
+                }
+            }
+        }
+    }
     if let Some(o) = out.as_object_mut() {
-        o.insert("incompatible".into(), json!([]));
+        o.insert("collapsed".into(), json!(collapsed));
     }
     out
+}
+
+/// Whether `node` of `path` is a handle lying exactly on a neighbouring on-curve node.
+fn handle_on_node(path: &Path, node: usize) -> bool {
+    let n = path.nodes.len();
+    let Some(h) = path.nodes.get(node).filter(|h| h.kind == NodeKind::OffCurve) else { return false };
+    let neighbours = [(node + n - 1) % n, (node + 1) % n];
+    neighbours.iter().any(|&k| {
+        let reachable = path.closed || (k + 1 == node && node > 0) || (k == node + 1 && k < n);
+        reachable && path.nodes.get(k).is_some_and(|m| m.kind != NodeKind::OffCurve && m.x == h.x && m.y == h.y)
+    })
 }
 
 #[cfg(test)]
