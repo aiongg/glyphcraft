@@ -1354,6 +1354,13 @@ fn element(name: &str, attributes: &[(&str, &str)]) -> Element {
     }
 }
 
+/// An attribute value escaped as fontTools' `escapeattr` escapes it.
+pub(crate) fn escape_attr(text: &str) -> String {
+    let mut out = String::new();
+    escape_into(&mut out, text, true);
+    out
+}
+
 /// fontTools' `escape` (and `escapeattr` for attribute values): `& < >` and carriage returns as
 /// entities, characters XML 1.0 does not allow as `?`.
 fn escape_into(out: &mut String, text: &str, attribute: bool) {
