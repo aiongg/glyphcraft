@@ -100,7 +100,7 @@ pub fn specs() -> Vec<CommandSpec> {
 // ── Helpers ─────────────────────────────────────────────────────────────────────────────────────
 
 /// The row kind of a layer in the palette.
-fn kind(l: &Layer) -> &'static str {
+pub(super) fn kind(l: &Layer) -> &'static str {
     let a = &l.info.attrs;
     if l.is_master_layer() {
         "master"
@@ -122,7 +122,7 @@ fn is_backup(l: &Layer) -> bool {
 }
 
 /// The glyph's layers in palette order.
-fn palette_order<'g>(font: &Font, g: &'g Glyph) -> Vec<&'g Layer> {
+pub(super) fn palette_order<'g>(font: &Font, g: &'g Glyph) -> Vec<&'g Layer> {
     let mut out = Vec::with_capacity(g.layers.len());
     for m in font.masters.iter() {
         out.extend(g.layers.iter().filter(|l| l.master == m.id && l.is_master_layer()));

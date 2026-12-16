@@ -1144,3 +1144,20 @@ milestone = "M3"
 summary = "The three boolean buttons combine closed paths. Behaviour for open paths in the selection is not described."
 ref = "Palette › Transformations › Boolean Operations"
 status = "handbook"
+
+[[command]]
+id = "layers.rows"
+label = "List Layer Rows"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs: [names], master?: id, layers?: {glyph: layer id}, onlyCurrentMaster?: bool, hideBackups?: bool} → {glyphs, rows, shown, activeLayer, activeMaster, rowMenu, masters}"
+area = "layers"
+milestone = "H"
+summary = "Query returning the Layers palette's rows for one or several glyphs: the first glyph's layers in palette order that every other glyph has too (rows of other glyphs matched by master layer, id, or name and special attributes), each with kind, master, visibility, bracket and brace labels and colour entry; the ids the two filter switches keep; the row all glyphs are shown in; the commands of a row's menu with why each cannot run; and the masters with their icons."
+ref = "Palette › Layers"
+status = "inferred"
+guesses = [
+  "A glyph with no entry in `layers` is shown in its layer of `master`, else of the first master.",
+  "The filter for the current master uses the active row's master, else `master`.",
+]

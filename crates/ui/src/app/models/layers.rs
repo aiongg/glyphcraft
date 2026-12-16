@@ -1,30 +1,17 @@
 //! The Layers panel's and the master switcher's view models.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::Session;
-use glyphcraft_engine::color::layers::{self as color_layers, ColorLayerKind};
-use glyphcraft_engine::color::palette as color_palette;
-use glyphcraft_engine::interp::labels::{brace_label, bracket_label};
-use glyphcraft_engine::model::{Font, Layer, Master, PaletteEntry};
-use glyphcraft_geom::{Affine, PathEl, Shape as _};
-use serde_json::{Value, json};
+use glyphcraft_engine::cmd::layers_rows as engine;
+use glyphcraft_engine::model::{Font, Master};
 
 use super::ProjectCx;
 use crate::app::ViewState;
 use crate::shell::masters::{self, LayersView};
 
-/// Most rows the panel lists.
-pub const MAX_ROWS: usize = 500;
-/// Most palette colours a colour layer's chooser lists.
-pub const MAX_CHOOSER_ROWS: usize = 256;
-/// The `context` of the commands the row menu offers.
-pub const ROW_CONTEXT: &str = "layers.row";
-/// Most points of a glyph master icon.
-const MAX_ICON_POINTS: usize = 2048;
-/// Room left around a glyph icon, as a share of the side.
-const GLYPH_MARGIN: f64 = 0.1;
+pub use glyphcraft_engine::cmd::layers_rows::{DEFAULT_ICON, ICON_GLYPH_PARAM, ICON_WIDTHS, MAX_CHOOSER_ROWS, ROW_CONTEXT};
 
 /// The part of a special layer's label: `{…}` for an intermediate layer, `[…]` for an alternate one.
 #[derive(PlainData, Clone, Copy, Debug, PartialEq, Eq)]
@@ -192,12 +179,6 @@ pub enum MasterIcon {
     Outline(Vec<Vec<[f32; 2]>>),
 }
 
-/// The icon a master without one shows.
-pub const DEFAULT_ICON: &str = "Regular";
-
-/// The built-in icons per row of the grid.
-pub const ICON_WIDTHS: usize = 5;
-
 pub fn project(model: &mut Tracked<LayersModel>, cx: &mut ProjectCx<'_>) {
     let value = layers(cx.session, cx.view).unwrap_or_default();
     super::set(model, value);
@@ -233,13 +214,12 @@ fn layers(session: &mut Session, view: &ViewState) -> Option<LayersModel> {
 
 /// The panel's glyphs and their rows, filters ignored. `None` without a glyph.
 pub fn panel_rows(session: &mut Session, view: &ViewState) -> Option<(Vec<String>, Vec<LayerRow>)> {
-    let glyphs = masters::panel_glyphs(session.font().ok()?, view);
-    let mut all = rows(session, glyphs.first()?);
     let font = session.font().ok()?;
-    let layers: Vec<&[Layer]> = glyphs.iter().filter_map(|name| font.glyph(name)).map(|g| g.layers.as_slice()).collect();
-    if let [first, others @ ..] = layers.as_slice() {
-        shared(&mut all, first, others);
+    let glyphs = masters::panel_glyphs(font, view);
+    if glyphs.is_empty() {
+        return None;
     }
+    let all = engine::panel_rows(font, &glyphs).into_iter().map(LayerRow::from).collect();
     Some((glyphs, all))
 }
 
@@ -250,56 +230,18 @@ pub fn shown_rows(session: &mut Session, view: &ViewState) -> Option<(Vec<LayerR
     Some((filtered(&all, view, master.as_deref()).cloned().collect(), layer))
 }
 
-/// Keeps the rows of the first glyph, which has the layers `first`, that every glyph of `others` has too: the master
-/// layer of the same master, else the layer with the same id, else the next one under the same master with the same
-/// name and the same special attributes. Records the ids that differ.
-fn shared(rows: &mut Vec<LayerRow>, first: &[Layer], others: &[&[Layer]]) {
-    for (at, layers) in others.iter().enumerate() {
-        let mut used: HashSet<&str> = layers.iter().filter(|l| rows.iter().any(|r| r.id == l.id)).map(|l| l.id.as_str()).collect();
-        let mut found: Vec<Option<(usize, String)>> = Vec::with_capacity(rows.len());
-        let mut kept: Vec<bool> = Vec::with_capacity(rows.len());
-        for row in rows.iter() {
-            let here = layers.iter().find(|l| l.id == row.id && l.master == row.master);
-            if here.is_some() {
-                kept.push(true);
-                found.push(None);
-                continue;
-            }
-            let like = first.iter().find(|l| l.id == row.id).filter(|_| !row.is_master());
-            let twin = like.and_then(|like| {
-                layers.iter().find(|l| {
-                    l.master == like.master
-                        && !l.is_master_layer()
-                        && l.info.name == like.info.name
-                        && l.info.attrs == like.info.attrs
-                        && !used.contains(l.id.as_str())
-                })
-            });
-            kept.push(twin.is_some());
-            found.push(twin.map(|l| (at + 1, l.id.clone())));
-            used.extend(twin.map(|l| l.id.as_str()));
-        }
-        for (row, twin) in rows.iter_mut().zip(found) {
-            row.others.extend(twin);
-        }
-        let mut kept = kept.into_iter();
-        rows.retain(|_| kept.next().unwrap_or(false));
-    }
-}
-
 /// The row the panel's glyphs are shown in, when it is one, and its master, else the current master.
 fn active(font: &Font, view: &ViewState, glyphs: &[String], all: &[LayerRow]) -> (Option<String>, Option<String>) {
     let current = masters::current_master(font, &view.layers).map(|m| m.id.clone());
     let chosen = crate::app::targets::chosen_glyphs(font, view);
-    let layer = if chosen.is_empty() {
-        masters::panel_layer(font, view).map(|l| l.id.clone())
+    let shown: HashMap<String, String> = if chosen.is_empty() {
+        let layer = masters::panel_layer(font, view).map(|l| l.id.clone());
+        glyphs.first().zip(layer).map(|(glyph, id)| (glyph.clone(), id)).into_iter().collect()
     } else {
-        let places: HashMap<&str, usize> = glyphs.iter().enumerate().map(|(at, name)| (name.as_str(), at)).collect();
-        let in_groups = |row: &&LayerRow| {
-            chosen.iter().all(|g| g.glyphs.iter().all(|name| places.get(name.as_str()).is_some_and(|at| row.layer_in(*at) == g.layer)))
-        };
-        all.iter().find(in_groups).map(|r| r.id.clone())
+        chosen.iter().flat_map(|g| g.glyphs.iter().map(|name| (name.clone(), g.layer.clone()))).collect()
     };
+    let rows: Vec<engine::LayerRow> = all.iter().cloned().map(Into::into).collect();
+    let layer = engine::active_row(glyphs, &rows, &shown).map(|r| r.id.clone());
     let master = layer.as_ref().and_then(|id| all.iter().find(|r| r.id == *id)).map(|r| r.master.clone());
     (layer, master.or(current))
 }
@@ -309,63 +251,8 @@ fn filtered<'r>(all: &'r [LayerRow], view: &ViewState, master: Option<&str>) -> 
     all.iter().filter(move |r| !current_only || Some(r.master.as_str()) == master).filter(move |r| !no_backups || !r.is_backup())
 }
 
-/// Every layer of `glyph` in palette order (`layers.list`), with its special label and colour entry.
-fn rows(session: &mut Session, glyph: &str) -> Vec<LayerRow> {
-    let listed = session.query("layers.list", &json!({ "glyph": glyph })).unwrap_or(Value::Null);
-    let Some(list) = listed.get("layers").and_then(Value::as_array) else { return Vec::new() };
-    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-    let mut rows: Vec<LayerRow> = list
-        .iter()
-        .take(MAX_ROWS)
-        .map(|v| LayerRow {
-            id: s(v, "id"),
-            name: s(v, "name"),
-            kind: s(v, "kind"),
-            master: s(v, "master"),
-            visible: v.get("visible").and_then(Value::as_bool).unwrap_or(true),
-            ..LayerRow::default()
-        })
-        .collect();
-    let Some((font, g)) = session.font().ok().and_then(|font| Some((font, font.glyph(glyph)?))) else { return rows };
-    let mut palettes: HashMap<&str, Vec<[u8; 4]>> = HashMap::new();
-    for row in &mut rows {
-        let Some(layer) = g.layers.iter().find(|l| l.id == row.id) else { continue };
-        row.bracket = bracket_label(font, layer);
-        row.brace = brace_label(font, layer);
-        let Some(kind) = color_layers::kind(layer) else { continue };
-        let label = color_layers::label(&kind);
-        row.color = Some(match kind {
-            ColorLayerKind::Palette(entry) => {
-                let palette = palettes.entry(layer.master.as_str()).or_insert_with(|| palette_zero(font, &layer.master)).clone();
-                let current = match entry {
-                    PaletteEntry::Index(i) => Some(i),
-                    PaletteEntry::Foreground => None,
-                };
-                ColorEntry::Palette { label, current, palette }
-            }
-            ColorLayerKind::FullColor => ColorEntry::Full { label },
-            ColorLayerKind::IColor(size) => ColorEntry::IColor { label, size },
-            ColorLayerKind::Svg => ColorEntry::Svg { label },
-        });
-    }
-    rows
-}
-
-/// Palette 0 of the palettes that apply to `master`: its own, else the font's.
-fn palette_zero(font: &Font, master: &str) -> Vec<[u8; 4]> {
-    color_palette::read(font, Some(master))
-        .ok()
-        .and_then(|p| p.palette(0).map(|row| row.iter().take(MAX_CHOOSER_ROWS + 1).map(|c| [c.r, c.g, c.b, c.a]).collect()))
-        .unwrap_or_default()
-}
-
-/// The commands whose context names the Layers rows, with why each cannot run now.
 fn row_menu(session: &Session) -> Vec<RowCommand> {
-    glyphcraft_engine::command_specs()
-        .iter()
-        .filter(|spec| spec.context.contains(&ROW_CONTEXT))
-        .map(|spec| RowCommand { id: spec.id.to_string(), label: spec.label.to_string(), refused: (spec.enabled)(session).err() })
-        .collect()
+    engine::row_menu(session).into_iter().map(|c| RowCommand { id: c.id, label: c.label, refused: c.refused }).collect()
 }
 
 fn masters(font: &Font, view: &LayersView) -> MastersModel {
@@ -375,67 +262,76 @@ fn masters(font: &Font, view: &LayersView) -> MastersModel {
     }
 }
 
-/// The master custom parameter naming the glyph a master without an icon of its own shows.
-pub const ICON_GLYPH_PARAM: &str = "Master Icon Glyph Name";
-
-/// The icon of `master`: its own icon (a built-in one, else the glyph it names drawn in it), else the glyph its Master
-/// Icon Glyph Name names, else the Regular icon. A name that is no glyph of the font, or a glyph with no outline in the
-/// master, falls through to the next.
 pub fn icon(font: &Font, master: &Master) -> MasterIcon {
-    let own = master.icon.as_deref().and_then(|name| builtin(name).or_else(|| glyph_icon(font, master, name)));
-    let named = || master.params.get(ICON_GLYPH_PARAM).and_then(|v| v.as_str()).and_then(|name| glyph_icon(font, master, name.trim()));
-    own.or_else(named).or_else(|| builtin(DEFAULT_ICON)).unwrap_or(MasterIcon::Builtin { weight: 1, width: 2 })
+    engine::icon(font, master).into()
 }
 
-/// Glyph `name` of the font drawn in `master`, as an icon.
-fn glyph_icon(font: &Font, master: &Master, name: &str) -> Option<MasterIcon> {
-    font.glyph(name).and_then(|_| glyph_outline(font, name, &master.id))
-}
-
-/// The built-in icon `name` (`MASTER_ICONS`, row by row).
+/// The built-in icon `name`.
 pub fn builtin(name: &str) -> Option<MasterIcon> {
-    let at = glyphcraft_engine::cmd::masters::MASTER_ICONS.iter().position(|n| *n == name)?;
-    let (weight, width) = (u8::try_from(at / ICON_WIDTHS).ok()?, u8::try_from(at % ICON_WIDTHS).ok()?);
-    Some(MasterIcon::Builtin { weight, width })
+    engine::builtin(name).map(Into::into)
 }
 
-/// Glyph `glyph` in master `master` fitted into the unit square, y down; `None` when it has no outline to draw.
-fn glyph_outline(font: &Font, glyph: &str, master: &str) -> Option<MasterIcon> {
-    let path = font.outline(glyph, master).ok()?;
-    let bounds = path.bounding_box();
-    let (w, h) = (bounds.width(), bounds.height());
-    if !(w.is_finite() && h.is_finite()) || (w <= 0.0 && h <= 0.0) {
-        return None;
+impl From<engine::MasterIcon> for MasterIcon {
+    fn from(icon: engine::MasterIcon) -> Self {
+        match icon {
+            engine::MasterIcon::Builtin { weight, width } => MasterIcon::Builtin { weight, width },
+            engine::MasterIcon::Outline(contours) => MasterIcon::Outline(contours),
+        }
     }
-    let scale = (1.0 - 2.0 * GLYPH_MARGIN) / w.max(h);
-    let to_unit =
-        Affine::translate((0.5, 0.5)) * Affine::scale_non_uniform(scale, -scale) * Affine::translate((-bounds.center().x, -bounds.center().y));
-    let mut contours: Vec<Vec<[f32; 2]>> = Vec::new();
-    let mut count = 0usize;
-    let point = |p: glyphcraft_geom::Point| [p.x as f32, p.y as f32];
-    glyphcraft_geom::flatten(&(to_unit * path), 0.002, |el| {
-        count += 1;
-        if count > MAX_ICON_POINTS {
-            return;
+}
+
+impl From<engine::ColorEntry> for ColorEntry {
+    fn from(entry: engine::ColorEntry) -> Self {
+        match entry {
+            engine::ColorEntry::Palette { label, current, palette } => ColorEntry::Palette { label, current, palette },
+            engine::ColorEntry::Full { label } => ColorEntry::Full { label },
+            engine::ColorEntry::IColor { label, size } => ColorEntry::IColor { label, size },
+            engine::ColorEntry::Svg { label } => ColorEntry::Svg { label },
         }
-        match el {
-            PathEl::MoveTo(p) => contours.push(vec![point(p)]),
-            PathEl::LineTo(p) => {
-                if let Some(c) = contours.last_mut() {
-                    c.push(point(p));
-                }
-            }
-            PathEl::ClosePath => {
-                if let Some(c) = contours.last_mut()
-                    && let Some(first) = c.first().copied()
-                {
-                    c.push(first);
-                }
-            }
-            _ => {}
+    }
+}
+
+impl From<ColorEntry> for engine::ColorEntry {
+    fn from(entry: ColorEntry) -> Self {
+        match entry {
+            ColorEntry::Palette { label, current, palette } => engine::ColorEntry::Palette { label, current, palette },
+            ColorEntry::Full { label } => engine::ColorEntry::Full { label },
+            ColorEntry::IColor { label, size } => engine::ColorEntry::IColor { label, size },
+            ColorEntry::Svg { label } => engine::ColorEntry::Svg { label },
         }
-    });
-    (!contours.is_empty()).then_some(MasterIcon::Outline(contours))
+    }
+}
+
+impl From<engine::LayerRow> for LayerRow {
+    fn from(r: engine::LayerRow) -> Self {
+        LayerRow {
+            id: r.id,
+            others: r.others,
+            name: r.name,
+            kind: r.kind,
+            master: r.master,
+            visible: r.visible,
+            bracket: r.bracket,
+            brace: r.brace,
+            color: r.color.map(Into::into),
+        }
+    }
+}
+
+impl From<LayerRow> for engine::LayerRow {
+    fn from(r: LayerRow) -> Self {
+        engine::LayerRow {
+            id: r.id,
+            others: r.others,
+            name: r.name,
+            kind: r.kind,
+            master: r.master,
+            visible: r.visible,
+            bracket: r.bracket,
+            brace: r.brace,
+            color: r.color.map(Into::into),
+        }
+    }
 }
 
 #[cfg(test)]

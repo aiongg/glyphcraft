@@ -85,6 +85,7 @@ mod kerning_maintain;
 mod kerning_window;
 mod layer;
 mod layers;
+pub mod layers_rows;
 mod loss_report;
 pub mod masters;
 mod match_masters;
@@ -405,6 +406,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     annotation::specs,
     background::specs,
     layers::specs,
+    layers_rows::specs,
     transform::specs,
     guide::specs,
     measure::specs,
