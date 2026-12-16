@@ -192,13 +192,17 @@ impl EngineServices {
             targets.truncate(MAX_SOURCE_INSTANCES);
         }
         for (name, target) in targets {
+            let params = match &target {
+                Target::Instance(n) => font.instances.get(*n).map(|i| &i.params),
+                Target::Master(_) => None,
+            };
             match glyphcraft_compile::compile(font, &target, Flavour::TrueType, &options) {
                 Ok(c) => out.push(CompiledInstance {
                     name: name.clone(),
                     format: "ttf",
                     variable: false,
                     bytes: c.bytes,
-                    map: source_map(Some(name), c.glyph_order),
+                    map: source_map(Some(name), params, c.glyph_order),
                 }),
                 Err(e) => notes.push(format!("the instance {name} could not be compiled, so the binary checks skip it: {e}")),
             }
@@ -210,7 +214,7 @@ impl EngineServices {
                     format: "ttf",
                     variable: true,
                     bytes: v.compiled.bytes,
-                    map: source_map(None, v.compiled.glyph_order),
+                    map: source_map(None, None, v.compiled.glyph_order),
                 }),
                 Err(e) => notes.push(format!("the variable font could not be compiled, so the binary checks skip it: {e}")),
             }
@@ -220,7 +224,10 @@ impl EngineServices {
 }
 
 /// Compiled fields and the source field or custom parameter that produces each
-/// (`audit.scopeResolution`). Keys are `table.field`; name records are `name.<ID>`.
+/// (`audit.scopeResolution`). Keys are `table.field`; name records are `name.<ID>`. Findings
+/// without a field are looked up by `table[instance][axis]`, `table[instance]`, `table[axis]`,
+/// then the table tag ([`SourceMap::locate`]). Values the compiler derives from the outlines
+/// (`vhea.advanceHeightMax`, `maxp.numGlyphs`) have no row: there is no source field to change.
 const SOURCE_FIELDS: &[(&str, &str)] = &[
     ("OS/2.usWinAscent", "master.customParameters.winAscent"),
     ("OS/2.usWinDescent", "master.customParameters.winDescent"),
@@ -266,12 +273,53 @@ const SOURCE_FIELDS: &[(&str, &str)] = &[
     ("name.14", "font.licenseURL"),
     ("name.16", "instance.preferredFamilyNames"),
     ("name.17", "instance.preferredSubfamilyNames"),
+    ("vhea.ascender", "master.customParameters.vheaVertAscender"),
+    ("vhea.descender", "master.customParameters.vheaVertDescender"),
+    ("vhea.lineGap", "master.customParameters.vheaVertLineGap"),
+    ("vhea.caretSlopeRise", "font.customParameters.openTypeVheaCaretSlopeRise"),
+    ("vhea.caretSlopeRun", "font.customParameters.openTypeVheaCaretSlopeRun"),
+    ("vhea.caretOffset", "font.customParameters.openTypeVheaCaretOffset"),
+    ("vmtx.advanceHeight", "layer.vertWidth"),
+    ("vmtx.topSideBearing", "layer.vertOrigin"),
+    ("fvar", "font.instances"),
+    ("fvar[axis]", "font.axes"),
+    ("fvar[instance]", "instance.name"),
+    ("fvar[instance][axis]", "instance.axesValues"),
+    ("STAT", "font.axes"),
+    ("STAT[axis]", "font.axes"),
+    ("gasp", "font.customParameters.gasp Table"),
+    ("GDEF", "glyph.category"),
+    ("GDEF.GlyphClassDef", "glyph.category"),
+    ("GDEF.LigCaretList", "layer.anchors.caret_N"),
+    ("CPAL", "font.customParameters.Color Palettes"),
+    ("meta", "font.customParameters.meta Table"),
+    ("BASE", "font.featurePrefixes"),
+    ("maxp.maxFunctionDefs", "master.customParameters.fpgm Table Assembly"),
+    ("maxp.maxInstructionDefs", "master.customParameters.fpgm Table Assembly"),
+    ("maxp.maxStackElements", "master.customParameters.prep Table Assembly"),
+    ("maxp.maxStorage", "master.customParameters.prep Table Assembly"),
+    ("maxp.maxTwilightPoints", "master.customParameters.prep Table Assembly"),
+    ("maxp.maxZones", "master.customParameters.prep Table Assembly"),
+    ("maxp.maxSizeOfInstructions", "layer.hints"),
 ];
 
 /// The source map of one compiled font: its instance, its glyph order by source glyph name and
-/// [`SOURCE_FIELDS`].
-fn source_map(instance: Option<String>, glyphs: Vec<String>) -> SourceMap {
-    SourceMap { instance, glyphs, fields: SOURCE_FIELDS.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect() }
+/// [`SOURCE_FIELDS`]. A font or master custom parameter the compiled instance sets itself is
+/// named on the instance, since the instance's value is the one compiled.
+fn source_map(instance: Option<String>, params: Option<&glyphcraft_model::Params>, glyphs: Vec<String>) -> SourceMap {
+    let own = |name: &str| params.is_some_and(|p| p.get(name).is_some());
+    let fields = SOURCE_FIELDS
+        .iter()
+        .map(|(k, v)| {
+            let param = v.strip_prefix("font.customParameters.").or_else(|| v.strip_prefix("master.customParameters."));
+            let field = match param {
+                Some(name) if own(name) => format!("instance.customParameters.{name}"),
+                _ => (*v).to_string(),
+            };
+            ((*k).to_string(), field)
+        })
+        .collect();
+    SourceMap { instance, glyphs, fields }
 }
 
 pub fn specs() -> Vec<CommandSpec> {

@@ -347,3 +347,68 @@ fn compare_family_adds_the_reports_asked_for() {
     assert!(s.execute("audit.compareFamily", &json!({"directory": dir, "reports": ["glyphs"]})).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The source fields of the results of `checks` at `table` in an audit of the binary scope, with
+/// the compiled instance of each.
+fn fields_at(s: &mut Session, checks: &[&str], table: &str) -> Vec<(Value, Value)> {
+    let r = run(s, "audit.run", json!({"checks": checks, "scope": ["binary"]}));
+    let found: Vec<(Value, Value)> = results(&r)
+        .iter()
+        .filter(|x| x["location"]["table"] == table)
+        .map(|x| (x["location"]["sourceField"].clone(), x["location"]["instance"].clone()))
+        .collect();
+    assert!(!found.is_empty(), "no result at {table}: {r}");
+    found
+}
+
+/// The two-master export fixture opened from a file, with `edit` applied to its text.
+fn two_masters_edited(tag: &str, edit: impl Fn(&str) -> String) -> (Session, PathBuf) {
+    let dir = scratch(tag);
+    let path = dir.join("TestSans.glyphs");
+    std::fs::write(&path, edit(crate::export::TWO_MASTERS)).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    (s, dir)
+}
+
+#[test]
+fn table_findings_on_a_source_name_the_custom_parameter_or_feature_code() {
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
+    run(&mut s, "font.customParameters.add", json!({"scope": "font", "name": "gasp Table", "value": {"8": 2}}));
+    for (check, table, field) in [
+        ("check.hinting.gasp", "gasp", "font.customParameters.gasp Table"),
+        ("check.tables.metaScriptLangTags", "meta", "font.customParameters.meta Table"),
+        ("check.tables.baseTable", "BASE", "font.featurePrefixes"),
+    ] {
+        for (source_field, _) in fields_at(&mut s, &[check], table) {
+            assert_eq!(source_field, field, "{check}");
+        }
+    }
+}
+
+#[test]
+fn a_parameter_an_instance_sets_itself_is_named_on_the_instance() {
+    let (mut s, dir) = two_masters_edited("instance-param", str::to_string);
+    run(&mut s, "font.customParameters.add", json!({"scope": "instance", "targets": "Regular", "name": "gasp Table", "value": {"8": 2}}));
+    let found = fields_at(&mut s, &["check.hinting.gasp"], "gasp");
+    let of = |instance: &str| found.iter().filter(|(_, i)| i == instance).map(|(f, _)| f.clone()).collect::<Vec<_>>();
+    assert!(!of("Regular").is_empty() && of("Regular").iter().all(|f| f == "instance.customParameters.gasp Table"), "{found:?}");
+    assert!(!of("Bold").is_empty() && of("Bold").iter().all(|f| f == "font.customParameters.gasp Table"), "{found:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn variable_font_findings_on_a_source_name_the_axes_and_instances() {
+    let (mut s, dir) = two_masters_edited("fvar-axis", |text| text.replace("tag = wght;", "tag = WGHT;"));
+    let axis = fields_at(&mut s, &["check.variations.foundryAxisTags"], "fvar");
+    assert!(axis.iter().all(|(f, _)| f == "font.axes"), "{axis:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let (mut s, dir) = two_masters_edited("fvar-instance", |text| text.replace("name = Medium;", "name = Regular;"));
+    let r = run(&mut s, "audit.run", json!({"checks": ["check.variations.duplicateInstanceNames"], "scope": ["binary"]}));
+    let duplicate = results(&r).iter().find(|x| x["code"] == "duplicate-instance-names").unwrap_or_else(|| panic!("{r}"));
+    assert_eq!(duplicate["location"]["instance"], "Regular", "the named instance, not the compiled one");
+    assert_eq!(duplicate["location"]["sourceField"], "instance.name");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
