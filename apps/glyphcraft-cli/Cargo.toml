@@ -21,6 +21,8 @@ serde_json.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+glyphcraft-decompile.workspace = true
+glyphcraft-tables.workspace = true
 glyphcraft-plugins.workspace = true
 glyphcraft-testkit.workspace = true
 

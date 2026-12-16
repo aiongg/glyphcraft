@@ -60,8 +60,12 @@ fn run(argv: &[String]) -> Outcome {
         let mut p = params.clone();
         p.insert("font".into(), json!(font));
         let mut session = Session::new();
-        let result =
-            io::execute(&mut session, "font.reportMetrics", &Value::Object(p)).and_then(|r| print(font, &r, format, several, parsed.switch("quiet")));
+        let result = io::execute(&mut session, "font.reportMetrics", &Value::Object(p))
+            .map_err(|f| match f {
+                Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
+                other => other,
+            })
+            .and_then(|r| print(font, &r, format, several, parsed.switch("quiet")));
         if let Err(e) = &result {
             io::note(&format!("{font}: {}", e.message()));
         }
