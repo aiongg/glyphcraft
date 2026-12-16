@@ -2280,3 +2280,39 @@ notes = "Show All Glyphs needs a pressed row; a rename needs a group on that sid
 guesses = [
   "Make Exception is offered only for a row with a group side, as a row of two glyphs is already an exception or a plain pair.",
 ]
+
+[[command]]
+id = "kerning.stepList"
+label = "Step Through Pair List"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{list?: "pairs"|"phrases"|"window", text?: pair-list text, rows?: [{left, right}], current?: {row, line?}, direction?: "next"|"previous", index?: row}'
+area = "spacing-kerning"
+milestone = "M13"
+summary = "Where a step through the Pairs and Phrases lists, or through the Kerning window's rows, lands, and what the line shows: a pair's two sides or a phrase's glyphs."
+ref = "Our design; the stepping of kerning.stepPairList"
+status = "inferred"
+own = true
+notes = "The headless form of the stepping kerning.stepPairList and the Kerning window's next and previous pair do: the caller holds the list and where it stands. A pair-list row steps through its `\\n` lines before the next row. A pair side is a glyph name, an @group, or a single character mapped through the font's character map. Pair-list text is read as kerning.loadPairList reads files (4 MiB, 100,000 lines)."
+guesses = [
+  "Next on the last line and previous on the first leave the list where it is instead of wrapping round (the guess of kerning.stepPairList).",
+]
+
+[[command]]
+id = "text.glyphsForString"
+label = "Glyphs for Phrase"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{text: string}'
+area = "spacing-kerning"
+milestone = "M13"
+summary = "The glyphs a phrase line of a pair list stands for: a word naming a glyph is that glyph, other words map through the character map, with the space glyph between two such words."
+ref = "Our design; the phrase lines of kerning.stepPairList"
+status = "inferred"
+own = true
+notes = "A character no glyph encodes refuses the text. At most 64 KiB of text and 1,000 glyphs. Unlike Insert Text it reads no `/name` escapes."
+guesses = [
+  "A word that names a glyph cuts the run of character words, so no space glyph goes before or after it.",
+]

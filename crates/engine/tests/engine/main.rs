@@ -191,6 +191,7 @@ mod metrics_report;
 mod native_corpus;
 mod nodes;
 mod overlay_fonts;
+mod pair_list;
 mod pathops;
 mod pixel;
 mod plugins;

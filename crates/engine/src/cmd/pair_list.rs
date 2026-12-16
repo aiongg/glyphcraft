@@ -1,7 +1,8 @@
 //! Kerning pair lists: the plain-text work lists that the Pairs and Phrases section of the
 //! Palette steps through (`kerning.loadPairList`, `kerning.stepPairList`; the shell commands live
-//! in `glyphcraft_ui::shell::kerning_review`). This module reads the files and holds the
-//! built-in lists; it registers no command.
+//! in `glyphcraft_ui::shell::kerning_review`). This module reads the files, holds the built-in
+//! lists, and answers two queries a window needs: where a step through a list lands and what it
+//! shows (`kerning.stepList`), and the glyphs a typed phrase stands for (`text.glyphsForString`).
 //!
 //! # Format
 //! One row per line. A row is a pair or a phrase: words separated by spaces or tabs, each a glyph
@@ -14,8 +15,12 @@ use std::collections::HashMap;
 use std::io::Read;
 
 use glyphcraft_model::Font;
+use glyphcraft_spacing::kerning::Side;
+use serde_json::{Value, json};
 
-use super::CommandSpec;
+use super::{CommandSpec, cmd, has_doc};
+use crate::Session;
+use crate::params::Params;
 
 /// Longest pair list file, in bytes.
 pub const MAX_PAIR_LIST_BYTES: usize = 4 * 1024 * 1024;
@@ -208,8 +213,147 @@ pub fn row_pairs(font: &Font, rows: &[PairListRow], wanted: &[usize]) -> Result<
     Ok(out)
 }
 
+/// Most rows of the Kerning window `kerning.stepList` reads.
+const MAX_WINDOW_ROWS: usize = 500_000;
+/// Longest text `text.glyphsForString` reads, in bytes.
+const MAX_PHRASE_BYTES: usize = 64 * 1024;
+
 pub fn specs() -> Vec<CommandSpec> {
-    Vec::new()
+    vec![
+        cmd!(
+            query "kerning.stepList",
+            "Step Through Pair List",
+            [],
+            None,
+            "{list?: \"pairs\"|\"phrases\"|\"window\" (default pairs), text?: pair-list text (pairs and phrases; default the built-in list), rows?: [{left, right}] (window: the rows the Kerning window lists), current?: {row, line?} (where the list stands; none: before the first row), direction?: \"next\"|\"previous\" (default next), index?: row (go to this row's first line instead of stepping)} where a step through a pair list or the Kerning window's rows lands and what it shows. A pair-list step goes through each row's lines before the next row; next on the last line and previous on the first stay where they are. A pair row shows its two sides (a glyph name, an @group, or a single character a glyph encodes); a phrase line shows its glyphs as text.glyphsForString reads them. The Kerning window steps row by row and stops at either end → {list, row, line, lines, sourceLine: number|null, label, show: {kind: \"pair\", left, right} | {kind: \"phrase\", glyphs: [names]}}",
+            has_doc,
+            step_list
+        ),
+        cmd!(
+            query "text.glyphsForString",
+            "Glyphs for Phrase",
+            [],
+            None,
+            "{text: string (at most 64 KiB)} the glyphs a phrase line stands for: words are separated by white space; a word that names a glyph is that glyph, any other word maps character by character to the first glyph encoding each, and two such words in a row get the glyph encoding the space between them. A character no glyph encodes is refused; at most 1000 glyphs → {glyphs: [names], count}",
+            has_doc,
+            glyphs_for_string
+        ),
+    ]
+}
+
+/// The row and line a step goes to; `None` when the list has no rows. Next on the last line and
+/// previous on the first stay where they are.
+fn target(rows: &[PairListRow], current: Option<usize>, line: usize, forward: bool) -> Option<(usize, usize)> {
+    let lines = |i: usize| rows.get(i).map_or(1, |r| r.lines.len().max(1));
+    let last = rows.len().checked_sub(1)?;
+    Some(match current.filter(|c| *c <= last) {
+        None if forward => (0, 0),
+        None => (last, lines(last) - 1),
+        Some(c) if forward && line + 1 < lines(c) => (c, line + 1),
+        Some(c) if forward && c < last => (c + 1, 0),
+        Some(c) if !forward && line > 0 => (c, line.min(lines(c)) - 1),
+        Some(c) if !forward && c > 0 => (c - 1, lines(c - 1) - 1),
+        Some(c) => (c, line.min(lines(c) - 1)),
+    })
+}
+
+/// What one line of a row shows: a pair row its two sides, any other line its glyphs.
+fn show_row(font: &Font, row: &PairListRow, line: usize) -> Result<Value, String> {
+    let words = row.lines.get(line).ok_or("the row has no such line")?;
+    let map = char_map(font);
+    if let ([left, right], true) = (words.as_slice(), row.is_pair()) {
+        let (left, right) = (side_for_word(font, &map, left)?, side_for_word(font, &map, right)?);
+        return Ok(json!({"kind": "pair", "left": left, "right": right}));
+    }
+    let glyphs = phrase_glyphs(font, &map, words.as_slice())?;
+    if glyphs.is_empty() {
+        return Err("the line shows no glyph".into());
+    }
+    Ok(json!({"kind": "phrase", "glyphs": glyphs}))
+}
+
+fn step_list(s: &mut Session, v: &Value) -> crate::Result<Value> {
+    let p = Params::new("kerning.stepList", v)?;
+    let list = p.opt_str("list")?.unwrap_or("pairs");
+    let forward = match p.opt_str("direction")? {
+        None | Some("next") => true,
+        Some("previous") => false,
+        Some(other) => return Err(p.bad(format!("`direction` must be next or previous, got `{}`", other.chars().take(40).collect::<String>()))),
+    };
+    let (current, line) = match p.opt_object("current")? {
+        None => (None, 0),
+        Some(c) => {
+            let number = |key: &str| -> crate::Result<Option<usize>> {
+                match c.get(key).filter(|v| !v.is_null()) {
+                    None => Ok(None),
+                    Some(v) => v
+                        .as_u64()
+                        .and_then(|n| usize::try_from(n).ok())
+                        .map(Some)
+                        .ok_or_else(|| p.bad(format!("`current.{key}` must be a whole number from 0"))),
+                }
+            };
+            (number("row")?, number("line")?.unwrap_or(0))
+        }
+    };
+    let index = p.opt_int("index", 0, i64::MAX)?.and_then(|i| usize::try_from(i).ok());
+    match list {
+        "window" => {
+            let rows = p.opt_array("rows")?.ok_or_else(|| p.bad("list window needs `rows`, the pairs the Kerning window lists"))?;
+            if rows.len() > MAX_WINDOW_ROWS {
+                return Err(p.bad(format!("`rows` holds {} rows; at most {MAX_WINDOW_ROWS} are read", rows.len())));
+            }
+            let last = rows.len().checked_sub(1).ok_or_else(|| p.bad("the Kerning window lists no pairs"))?;
+            let at = match (index, current) {
+                (Some(i), _) if i <= last => i,
+                (Some(_), _) => return Err(p.bad(format!("the list has {} rows; `index` is out of range", rows.len()))),
+                (None, Some(i)) if forward => i.saturating_add(1).min(last),
+                (None, Some(i)) => i.min(last).saturating_sub(1),
+                (None, None) if forward => 0,
+                (None, None) => last,
+            };
+            let row = rows.get(at).ok_or_else(|| p.bad("the Kerning window lists no such row"))?;
+            let side = |key: &str| -> crate::Result<String> {
+                let text = row.get(key).and_then(Value::as_str).ok_or_else(|| p.bad(format!("`rows[{at}].{key}` must be a glyph name or @group")))?;
+                Side::parse(text).map_err(|e| p.bad(format!("`rows[{at}].{key}`: {e}")))?;
+                Ok(text.to_string())
+            };
+            let (left, right) = (side("left")?, side("right")?);
+            let label = format!("{left} {right}");
+            Ok(json!({"list": list, "row": at, "line": 0, "lines": 1, "sourceLine": null, "label": label,
+                      "show": {"kind": "pair", "left": left, "right": right}}))
+        }
+        "pairs" | "phrases" => {
+            let rows = match p.opt_str("text")? {
+                Some(text) => parse_pair_list(text.as_bytes()).map_err(|e| p.bad(format!("`text`: {e}")))?,
+                None => builtin(list == "pairs"),
+            };
+            let (row, line) = match index {
+                Some(i) if i < rows.len() => (i, 0),
+                Some(_) => return Err(p.bad(format!("the list has {} rows; `index` is out of range", rows.len()))),
+                None => target(&rows, current, line, forward).ok_or_else(|| p.bad("the list has no rows"))?,
+            };
+            let entry = rows.get(row).ok_or_else(|| p.bad("the list has no such row"))?;
+            let font = s.font()?;
+            let show = show_row(font, entry, line).map_err(|e| p.bad(format!("row {row} (line {} of the list): {e}", entry.line)))?;
+            Ok(
+                json!({"list": list, "row": row, "line": line, "lines": entry.lines.len(), "sourceLine": entry.line, "label": entry.label(), "show": show}),
+            )
+        }
+        other => Err(p.bad(format!("`list` must be pairs, phrases or window, got `{}`", other.chars().take(40).collect::<String>()))),
+    }
+}
+
+fn glyphs_for_string(s: &mut Session, v: &Value) -> crate::Result<Value> {
+    let p = Params::new("text.glyphsForString", v)?;
+    let text = p.str("text")?;
+    if text.len() > MAX_PHRASE_BYTES {
+        return Err(p.bad(format!("`text` is {} bytes long; at most {MAX_PHRASE_BYTES} are read", text.len())));
+    }
+    let font = s.font()?;
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let glyphs = phrase_glyphs(font, &char_map(font), words.as_slice()).map_err(|e| p.bad(e))?;
+    Ok(json!({"count": glyphs.len(), "glyphs": glyphs}))
 }
 
 #[cfg(test)]
