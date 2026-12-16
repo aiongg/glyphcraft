@@ -35,6 +35,7 @@ mod automation_roots;
 mod autospace;
 mod autotrace;
 mod availability;
+mod avar_instantiate;
 mod axes;
 mod background_layers;
 mod batch_cancel;
