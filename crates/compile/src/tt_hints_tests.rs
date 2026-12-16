@@ -215,7 +215,11 @@ fn imported_tables_are_written_as_they_are() {
 /// [`hinted_font`] with a second master at weight 200 whose layers carry no hints, and an
 /// instance `Medium` at 150.
 fn two_masters() -> Font {
-    let mut f = hinted_font();
+    with_second_master(hinted_font())
+}
+
+/// `f` with a second master at weight 200 whose layers copy the first's, without hints.
+fn with_second_master(mut f: Font) -> Font {
     f.axes = std::sync::Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
     let masters = std::sync::Arc::make_mut(&mut f.masters);
     masters[0].location = vec![100.0];
@@ -257,6 +261,32 @@ fn a_variable_font_takes_the_main_master_s_programs_without_deltas() {
     assert!(font.table_data(skrifa::Tag::new(b"cvar")).is_none(), "the masters' control values are the same");
     assert!(!program(&font, gid(out, "o")).is_empty(), "{:?}", out.warnings);
     runs_everywhere(&out.bytes);
+}
+
+#[test]
+fn a_variable_font_keeps_the_imported_programs_of_glyphs_that_match_in_every_master() {
+    let f = with_second_master(with_own_programs("SVTCA[0]", "SVTCA[1]"));
+    let var = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+    let out = &var.compiled;
+    let font = FontRef::new(&out.bytes).unwrap();
+    assert_eq!(program(&font, gid(out, "I")), [0x00], "{:?}", out.warnings);
+    assert_eq!(program(&font, gid(out, "J")), [0x01]);
+    assert!(!out.warnings.iter().any(|w| w.contains("imported")), "{:?}", out.warnings);
+    runs_everywhere(&out.bytes);
+}
+
+#[test]
+fn masters_that_differ_in_points_do_not_match() {
+    let mut f = with_second_master(with_own_programs("SVTCA[0]", "SVTCA[1]"));
+    {
+        let mut g = f.glyph_mut("J").unwrap();
+        let layer = g.layer_mut("m02").unwrap();
+        if let Some(Shape::Path(p)) = layer.shapes.last_mut() {
+            p.nodes.pop();
+        }
+    }
+    assert!(!crate::tt_hints::masters_match(&f, "J", f.glyph("J").unwrap().layer("m01").unwrap()));
+    assert!(crate::tt_hints::masters_match(&f, "I", f.glyph("I").unwrap().layer("m01").unwrap()));
 }
 
 #[test]

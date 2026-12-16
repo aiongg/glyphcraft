@@ -230,7 +230,7 @@ pub(crate) fn compiles_glyph_programs(source: &Font, resolved: &Resolved, option
 }
 
 /// The TrueType hinting for the glyphs of `order` with outlines `outlines`, or `None` when the
-/// font gets none. `source` is the font `resolved` was resolved from; `variable`: the font is a
+/// font gets those of the glyphs that match in every master. `source` is the font `resolved` was resolved from; `variable`: the font is a
 /// variable font whose outlines are the default master's.
 #[allow(clippy::too_many_arguments)]
 pub fn tt_hinting(
@@ -712,8 +712,8 @@ fn raw_only(raw: Imported, warnings: &mut Vec<String>) -> Option<TtHinting> {
 /// program was stored; they win over the glyphs' Instructor hints. A simple glyph is written from its layer's nodes as they
 /// are, in their order and without overlap removal or a change of direction, since the program
 /// numbers those points; a composite keeps the components the outline stage made. A variable
-/// font gets none, since its points must match the other masters', and neither does an instance
-/// away from its master, whose outline is not the layer's.
+/// font gets the programs of the glyphs whose shapes match in every master, and an instance
+/// away from its master none, since its outline is not the layer's.
 fn imported_glyph_programs(
     source: &Font,
     settings: &HintSettings,
@@ -727,7 +727,7 @@ fn imported_glyph_programs(
         None => true,
         Some(instance) => source.master(&settings.master).is_ok_and(|m| m.location == instance.location),
     };
-    let (mut stale, mut unwritable, mut dropped) = (Vec::new(), Vec::new(), 0usize);
+    let (mut stale, mut unwritable, mut mismatched, mut dropped) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
     for (gid, g) in order.iter().enumerate() {
         let Some(layer) = source.glyph(&g.name).and_then(|sg| sg.layer(&settings.master)) else { continue };
         let text = match imported_program(layer) {
@@ -738,7 +738,12 @@ fn imported_glyph_programs(
             }
             ImportedProgram::Current(text) => text,
         };
-        if variable || !at_master {
+        if variable {
+            if !masters_match(source, &g.name, layer) {
+                mismatched.push(g.name.clone());
+                continue;
+            }
+        } else if !at_master {
             dropped += 1;
             continue;
         }
@@ -777,11 +782,33 @@ fn imported_glyph_programs(
     if !unwritable.is_empty() {
         warnings.push(format!("the imported TrueType programs of these glyphs cannot be written, so they were left out: {}", unwritable.join(", ")));
     }
+    if !mismatched.is_empty() {
+        warnings.push(format!(
+            "the imported TrueType programs of {} were left out of the variable font, since the points of its masters do not match the glyph's",
+            names(&mismatched)
+        ));
+    }
     if dropped > 0 {
-        let what = if variable { "the variable font" } else { "an instance away from its master" };
-        warnings.push(format!("{dropped} imported glyph programs were left out of {what}"));
+        warnings.push(format!("{dropped} imported glyph programs were left out of an instance away from its master"));
     }
     out
+}
+
+/// Whether the glyph has the same shapes in every master as on `layer`: the same number of
+/// shapes of the same kind, and in each path the same number of nodes, so a program that numbers
+/// the points holds at every master.
+pub(crate) fn masters_match(source: &Font, name: &str, layer: &Layer) -> bool {
+    use glyphcraft_model::Shape;
+    let shape = |s: &Shape| match s {
+        Shape::Path(p) => Some(p.nodes.len()),
+        _ => None,
+    };
+    let want: Vec<Option<usize>> = layer.shapes.iter().map(shape).collect();
+    let Some(glyph) = source.glyph(name) else { return false };
+    source
+        .masters
+        .iter()
+        .all(|m| glyph.layer(&m.id).is_some_and(|l| l.shapes.len() == want.len() && l.shapes.iter().map(shape).collect::<Vec<_>>() == want))
 }
 
 /// The `glyf` entry of a layer's paths as they are: one contour per closed path, its nodes in
