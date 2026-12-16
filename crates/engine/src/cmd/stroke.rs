@@ -24,7 +24,9 @@ use crate::EngineError;
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets};
 
 pub use glyphcraft_compile::components_opt::OpenCorners;
-pub use glyphcraft_compile::drawing::{CAP_AXIS_KEY, cap_axis, format_version, layer_outline, mask_mode, shapes_outline, stroke_style};
+pub use glyphcraft_compile::drawing::{
+    CAP_AXIS_KEY, MASK_MODE_KEY, cap_axis, format_version, layer_outline, mask_mode, shapes_outline, stroke_style,
+};
 
 /// The keys `path.setStroke` reads besides the target.
 const STROKE_KEYS: [&str; 8] = ["width", "height", "fill", "position", "join", "capStart", "capEnd", "capAxis"];
@@ -68,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Mask",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes: [index] (paths), mask: bool} set or clear the paths' mask flag. A mask path subtracts its outline (its stroke outline when stroked) from every shape before it in shape order, components included; it stays an ordinary editable path. A locked glyph refuses it → {glyph, layer, shapes: [index], mask: bool}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes: [index] (paths), mask?: bool, mode?: \"subtract\" | \"intersect\" (default subtract; gives a mask without `mask`)} set or clear the paths' mask flag; give `mask`, `mode` or both. A subtracting mask removes its outline (its stroke outline when stroked) from every shape before it in shape order, components included; an intersecting mask keeps only what lies inside it. A mask path stays an ordinary editable path. A locked glyph refuses it → {glyph, layer, shapes: [index], mask: bool, mode: \"subtract\" | \"intersect\" | null}",
             has_doc,
             set_mask
         )
@@ -269,24 +271,60 @@ fn set_stroke(s: &mut Session, value: &Value) -> Result<Value> {
 
 fn set_mask(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("path.setMask", value)?;
-    if p.get("mask").is_none() {
-        return Err(p.bad("`mask` is required: true or false"));
+    let mode = named(&p, "mode", mask_mode_named, "\"subtract\", \"intersect\"")?;
+    let mask = match (p.get("mask").is_some(), mode) {
+        (false, None) => return Err(p.bad("give `mask` (true or false) or `mode`")),
+        (false, Some(_)) => true,
+        (true, _) => p.bool_or("mask", false)?,
+    };
+    if !mask && mode.is_some() {
+        return Err(p.bad("`mode` sets a mask; it cannot be given with `mask: false`"));
     }
-    let mask = p.bool_or("mask", false)?;
+    let mode = mask.then_some(mode.unwrap_or(MaskMode::Subtract));
     let t = path_targets(&p, s)?;
-    s.edit(if mask { "Mask" } else { "Unmask" }, |font| {
+    // Version 4 stores an intersecting mask as value 2; earlier versions read every value as a
+    // subtracting mask, so there the mode is also kept in the native extra key.
+    let v4 = format_version(s.font()?) >= 4;
+    let label = match mode {
+        None => "Unmask",
+        Some(MaskMode::Subtract) => "Mask",
+        Some(MaskMode::Intersect) => "Intersecting Mask",
+    };
+    s.edit(label, |font| {
         t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(t.side);
             for &i in &t.shapes {
                 let path = parts.path_mut(i).ok_or_else(|| p.bad(format!("shape {i} is not a path")))?;
-                path.info.attrs.mask = mask.then_some(MaskMode::Subtract.code());
+                let attrs = &mut path.info.attrs;
+                attrs.mask = mode.map(MaskMode::code);
+                match mode {
+                    Some(MaskMode::Intersect) if !v4 => attrs.extra.insert(Family::Native, MASK_MODE_KEY, Plist::String(Str::from("intersect"))),
+                    _ => {
+                        attrs.extra.remove(Family::Native, MASK_MODE_KEY);
+                    }
+                }
                 path.info.tidy();
             }
             Ok(())
         })
     })?;
     let layer = t.layer_id(s.font()?)?;
-    Ok(json!({"glyph": t.glyph, "layer": layer, "shapes": t.shapes, "mask": mask}))
+    Ok(json!({"glyph": t.glyph, "layer": layer, "shapes": t.shapes, "mask": mask, "mode": mode.map(mask_mode_name)}))
+}
+
+fn mask_mode_named(name: &str) -> Option<MaskMode> {
+    match name {
+        "subtract" => Some(MaskMode::Subtract),
+        "intersect" => Some(MaskMode::Intersect),
+        _ => None,
+    }
+}
+
+fn mask_mode_name(mode: MaskMode) -> &'static str {
+    match mode {
+        MaskMode::Subtract => "subtract",
+        MaskMode::Intersect => "intersect",
+    }
 }
 
 // ── Shape Order ─────────────────────────────────────────────────────────────────────────────────

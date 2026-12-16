@@ -27,6 +27,11 @@ use glyphcraft_pathops::{Cap, CapAxis, Join, LayerShape, MaskMode, StrokeStyle, 
 /// `y`); without it the cap picks the nearer axis.
 pub const CAP_AXIS_KEY: &str = "lineCapAxis";
 
+/// The native extra key that names a mask's mode (`subtract` or `intersect`) whatever the
+/// document's `.glyphs` version. Version 3 has no intersecting mask, so a version 3 document
+/// needs it to keep one; without it the stored `mask` value decides.
+pub const MASK_MODE_KEY: &str = "maskMode";
+
 /// A stroke size or position as a number. A stored expression that is not a plain number cannot
 /// be evaluated yet.
 fn number(d: &Option<Dimension>, what: &str) -> Result<Option<f64>, String> {
@@ -78,7 +83,12 @@ pub fn stroke_style(attrs: &ShapeAttrs) -> Result<Option<StrokeStyle>, String> {
 
 /// What a shape with `attrs` does as a mask, if it is one.
 pub fn mask_mode(attrs: &ShapeAttrs, glyphs_version: u32) -> Option<MaskMode> {
-    attrs.mask.and_then(|code| MaskMode::from_code(code, glyphs_version))
+    let mode = attrs.mask.and_then(|code| MaskMode::from_code(code, glyphs_version))?;
+    match attrs.extra.get(Family::Native, MASK_MODE_KEY).and_then(Plist::as_str) {
+        Some("intersect") => Some(MaskMode::Intersect),
+        Some("subtract") => Some(MaskMode::Subtract),
+        _ => Some(mode),
+    }
 }
 
 /// Does any of `shapes` have a stroke or act as a mask? A stroke that cannot be read counts: the

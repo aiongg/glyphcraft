@@ -672,7 +672,11 @@ removal. When the layer has a stroked or a mask path, the paths themselves are d
 under it: the centre lines of strokes, the parts masks cut away and the mask paths. The canvas
 keeps each glyph's composite until the glyph's shapes change (or, for a glyph with components,
 until any edit).
-`path.setMask` writes mask value 1, which every format version reads as a subtracting mask.
+`path.setMask` writes mask value 1, which every format version reads as a subtracting mask;
+with `mode: "intersect"` it writes value 2, and in a document of format version 3 or earlier,
+which reads value 2 as subtract, also the native path attribute `maskMode: intersect`. That
+attribute decides the mode whatever the version; a UFO keeps it in
+`com.glyphcraft.pathAttributes`.
 `filter.shapeOrder` takes the new order as a list of every shape index; hints that refer to a path
 by index are not renumbered.
 The Shape Order dialog lists the layer's shapes with the bottom shape (shape 0) first; each row
