@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save As…",
             ["File"],
             Some("Cmd+Shift+S"),
-            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, force?: bool, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3). A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. compress: gzip a .glyphcraft file (default: as it was opened). smartComponents (UFO, UFOZ and designspace): keep smart components as components with their values in the glyph lib (default), or draw them as outlines interpolated from the smart glyph's pole layers; the document keeps its components. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
+            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, force?: bool, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3); another version converts the document, which then has that version, and losses lists what the version cannot hold. A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. compress: gzip a .glyphcraft file (default: as it was opened). smartComponents (UFO, UFOZ and designspace): keep smart components as components with their values in the glyph lib (default), or draw them as outlines interpolated from the smart glyph's pole layers; the document keeps its components. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
             has_doc,
             save_as
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -367,10 +367,13 @@ pub(super) struct Prepared {
 }
 
 /// Makes `font`, a copy of `doc`'s, what a save in `format` writes: the version its format
-/// family is written in (the one asked for, else the one read, else the newest that is not a
-/// draft, 3 for both) and the format it is then read from, with the files beside its source where
-/// the format keeps them ([`crate::io::place_files`]). Converting between versions is not
-/// supported yet.
+/// family is written in (the one asked for, else the document's, else 3 for both) and the format it
+/// is then read from, with the files beside its source where the format keeps them
+/// ([`crate::io::place_files`]).
+///
+/// A `.glyphs` document written in another version than it was read or last saved in has the
+/// values kept in that file's own form converted ([`glyphcraft_io_glyphs::convert`]); what has no
+/// form in the new version is left out and reported. The UFO writer converts as it writes.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format: crate::io::SaveFormat, version: Option<u32>) -> Result<Prepared> {
     use crate::io::SaveFormat;
@@ -379,26 +382,40 @@ pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format
         if !range.contains(&want) {
             return Err(p.bad(format!("`version` {want} does not exist for {}", format.name())));
         }
-        if have.is_some_and(|h| h != want) {
-            return Err(EngineError::Unsupported(format!("converting between format versions ({} to {want})", have.unwrap_or_default())));
-        }
         Ok(want)
     };
+    let mut converted = Vec::new();
     let version = match format {
         SaveFormat::Native => None,
         SaveFormat::Glyphs | SaveFormat::GlyphsPackage => {
             let v = pick(font.source.glyphs_version, 2..=4)?;
             font.source.glyphs_version = Some(v);
+            // The kept values are in the form of the file last read or written.
+            if let Some(from) = doc.saved.source.glyphs_version.filter(|from| *from != v) {
+                let lost = glyphcraft_io_glyphs::convert(font, from);
+                if !lost.is_empty() {
+                    let what = format!("values kept in the version {from} file's own form, which version {v} has no form for");
+                    converted.push(serde_json::json!({ "family": "glyphs", "entries": lost.len(), "what": what, "items": lost }));
+                }
+            }
             Some(v)
         }
         SaveFormat::Ufo | SaveFormat::Ufoz | SaveFormat::Designspace => {
             let v = pick(font.source.ufo_version, 2..=3)?;
+            let layer_sources = || font.masters.iter().any(|m| m.extra.get(glyphcraft_model::Family::Designspace, "layer").is_some());
+            if v == 2 && format == SaveFormat::Designspace && layer_sources() {
+                return Err(p.bad("a UFO 2 has no layers for the masters stored as layers of another UFO: save the designspace with version 3"));
+            }
+            if v == 2 && p.get("layer").is_some() {
+                return Err(p.bad("`layer` needs a UFO 3: a UFO 2 has the default layer alone"));
+            }
             font.source.ufo_version = Some(v);
             Some(v)
         }
     };
     let kept = doc.ext::<crate::io::ParkedFiles>();
     let (mut losses, parked) = crate::io::place_files(font, format, kept);
+    losses.extend(converted);
     if format != SaveFormat::Native {
         font.source.format = format.source();
     }

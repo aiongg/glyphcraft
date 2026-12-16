@@ -689,7 +689,9 @@ fn ufo_layer_losses(font: &Font, designspace: bool) -> Option<Value> {
     for (glyph, n) in glyphcraft_io_ufo::ufo::layers_left_out_by_glyph(font, designspace) {
         lost.add(n, Some(&glyph));
     }
-    let what = if designspace {
+    let what = if font.source.ufo_version == Some(2) {
+        "layers other than the masters' own, and backgrounds, which a UFO 2 has no place for"
+    } else if designspace {
         "layers without a name, alternate layers in a font without axes, and other layers of masters stored as a layer of another UFO, which a designspace cannot hold yet"
     } else {
         "alternate layers and layers without a name, which a UFO cannot hold yet"

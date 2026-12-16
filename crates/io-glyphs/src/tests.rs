@@ -1307,3 +1307,36 @@ fn use_line_breaks_writes_feature_code_with_raw_line_breaks() {
     assert_eq!(again.features, font.features);
     assert_eq!(write(&again).unwrap(), text, "a round trip");
 }
+
+#[test]
+fn converting_between_versions_rewrites_hints_and_leaves_out_raw_shapes_of_another_syntax() {
+    let hint = "hints = (\n{\nhorizontal = 1;\norigin = \"{0, 1}\";\ntarget = \"{0, 2}\";\ntype = Stem;\n}\n);\nlayerId = \"3FB85DAF-C7EF\";\npaths";
+    let text = V2.replacen("layerId = \"3FB85DAF-C7EF\";\npaths", hint, 1);
+    let mut font = read(&text).unwrap();
+    assert_eq!(font.source.glyphs_version, Some(2));
+    let hint_of = |f: &Font| f.glyph("A").unwrap().layers[0].info.hints[0].value.clone();
+    font.source.glyphs_version = Some(3);
+    assert!(convert(&mut font, 2).is_empty());
+    let v3 = read(&write(&font).unwrap()).unwrap();
+    assert_eq!(v3.source.glyphs_version, Some(3));
+    let h = hint_of(&v3);
+    let d = h.as_dict().unwrap();
+    let list = |k: &str| d.get(k).and_then(Value::as_array).map(|a| a.items.iter().filter_map(|v| v.as_num()).map(Num::as_f64).collect::<Vec<_>>());
+    assert_eq!((list("origin"), list("target")), (Some(vec![0.0, 1.0]), Some(vec![0.0, 2.0])), "{h:?}");
+
+    // And back: version 2's brace strings.
+    let mut back = v3.clone();
+    back.source.glyphs_version = Some(2);
+    assert!(convert(&mut back, 3).is_empty());
+    let out = write(&back).unwrap();
+    assert!(out.contains("origin = \"{0, 1}\";") && out.contains("target = \"{0, 2}\";"), "{out}");
+
+    // A shape kept in version 4's syntax has no place in version 3.
+    let mut v4 = read(V3).unwrap();
+    let raw = glyphcraft_plist::openstep::parse("{shapes = ();}").unwrap().root;
+    let at = v4.glyphs.iter().position(|g| !g.layers.is_empty()).unwrap();
+    v4.glyphs.get_mut_at(at).unwrap().layers[0].shapes.push(Shape::Raw(glyphcraft_model::RawShape { family: Family::Glyphs, value: raw }));
+    v4.source.glyphs_version = Some(3);
+    assert_eq!(convert(&mut v4, 4), ["shapes kept as the version 4 file wrote them, which version 3 cannot read (1)"]);
+    assert!(!v4.glyphs.iter().flat_map(|g| g.layers.iter()).flat_map(|l| l.shapes.iter()).any(|s| matches!(s, Shape::Raw(_))));
+}
