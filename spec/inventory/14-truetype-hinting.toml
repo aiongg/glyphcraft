@@ -235,6 +235,17 @@ guesses = ["With GlyphCraft's own TrueType autohinter (decided in M10 § 7, ques
 observe = ["T3: export as TTF with Autohint and the default TTFAutohint options; read name ID 5 and note whether autohinter version information was added to it."]
 
 [[behavior]]
+id = "autohint.tt.option.familySuffix"
+area = "hinting-tt"
+milestone = "M10"
+summary = "The family suffix option (family-suffix, F) appends a text to the family name of an autohinted font in name IDs 1, 4, 6, 16 and 21, so fonts hinted with different options can be installed side by side; the PostScript name (ID 6) gets it without spaces. The text is printable ASCII without %()/<>[]{}."
+ref = "ttfautohint manual › Options › --family-suffix"
+status = "docs"
+notes = "H10.tt.2, crates/compile/src/tt_hints.rs (add_family_suffix) and crates/hinting/src/tt_auto.rs: an autohinted TrueType export renames the font; family `Foo`, suffix ` 1` gives `Foo 1`, full name `Foo 1 Bold`, PostScript name `Foo1-Bold`. A value with spaces is quoted in the options text (`-F \" 1\"`). The commands that store instructions report the option as ignored."
+guesses = ["The family name the suffix goes after is the record's ID 1 text, else its ID 16 text, of the same platform, encoding and language; a full name that does not start with it gets the suffix at its end, and a PostScript name before its first hyphen, else at its end. ttfautohint's output on a font whose typographic and legacy family names differ would settle it.", "A quoted value in the TTFAutohint options text (single or double quotes) runs to the closing quote, its words joined by single spaces, as a shell would pass it to ttfautohint."]
+observe = ["T3: export as TTF with Autohint and the TTFAutohint options `--family-suffix=\" 1\"`; read name IDs 1, 4, 6, 16 and 21."]
+
+[[behavior]]
 id = "autohint.tt.option.ttfaTable"
 area = "hinting-tt"
 milestone = "M10"
