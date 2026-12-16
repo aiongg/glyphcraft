@@ -2814,6 +2814,72 @@ observe = [
 ]
 
 [[command]]
+id = "textPreview.findMatches"
+label = "Find Matches in Text Preview Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text, query, ignoreCase?, matching?: contains|startsWith|fullWord} → {count, length, starts, truncated}"
+area = "proofing"
+milestone = "M8"
+summary = "Query for other front ends: where a Text Preview search matches in a text, with the pattern tokens for a space, digit, letter and line end, matching anywhere, at the start of a word or whole words."
+ref = "Edit View › Entering Text › Text Preview"
+status = "inferred"
+own = true
+notes = "A query (H11.tp.1); it changes nothing. The id `textPreview.find` stays the window's find bar command. Positions are character indexes. GlyphCraft: crates/textlayout/src/preview_find.rs, crates/engine/src/cmd/text_preview_find.rs."
+guesses = [
+  "Pattern tokens are \\s (space other than a line break), \\d, \\l and \\n; matches are leftmost and do not overlap; a word character is a letter, digit or `_`. The reference app's search syntax is unknown.",
+]
+
+[[command]]
+id = "textPreview.replaceAll"
+label = "Replace in Text Preview Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text, query, replacement, ignoreCase?, matching?, index?, runs?} → {text, replaced, runs?}"
+area = "proofing"
+milestone = "M8"
+summary = "Query for other front ends: the preview text with every match of a search (or one chosen match) replaced, and the direction ranges moved through the edit."
+ref = "Edit View › Entering Text › Text Preview"
+status = "inferred"
+own = true
+notes = "A query (H11.tp.1); refused when the result would pass 1,000,000 characters, checked before it is built."
+
+[[command]]
+id = "textPreview.shiftRuns"
+label = "Move Text Preview Direction Ranges"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{old, new, runs} → {runs}"
+area = "proofing"
+milestone = "M8"
+summary = "Query for other front ends: where the ranges with their own writing direction lie after the text changed from one string to another."
+ref = "Edit View › Entering Text › Text Preview"
+status = "inferred"
+own = true
+notes = "A query (H11.tp.1); characters before the first difference and after the last keep their ranges."
+guesses = [
+  "A range reaching into the changed part ends or starts at its edge and one inside it is dropped; a range starting at an insertion point moves with the text after it.",
+]
+
+[[command]]
+id = "textPreview.setRun"
+label = "Set Text Preview Direction Range"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{runs, range: [start, end], direction: default|ltr|rtl} → {runs}"
+area = "proofing"
+milestone = "M8"
+summary = "Query for other front ends: the direction ranges after one range is set to a direction (default clears it): overlapping ranges are cut or split."
+ref = "Edit View › Entering Text › Text Preview"
+status = "inferred"
+own = true
+notes = "A query (H11.tp.1); at most 1,000 ranges."
+
+[[command]]
 id = "textPreview.layout"
 label = "Text Preview Layout"
 menu = []
