@@ -22,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Dialog",
             [],
             None,
-            "{dialog?: id | command?: id | after?: {command, request?, result}, tab?: id | position, params?: {}, glyphs?: [names], master?: id} what a dialog shows → {id, title, command, mode: \"preview\" | \"runOnOk\", buttons: {ok, cancel}, message?, third?: {id, caption, key, ok, value} (a third button that answers field `key`), actions: [{id, label, command}], tabs?: {active, list: [{id, label, dialog}]}, fields: [{key, label, kind: \"number\" | \"integer\" | \"bool\" | \"lock\" | \"text\" | \"choice\" | \"multi\" | \"folder\" | \"openFile\" | \"saveFile\" | \"order\" | \"list\" | \"custom\", min?, max?, step?, max? (text length), lines?, choices?: [{value, label}], extensions?, labels?, rows?, select?, custom?: id (a kind the UI draws itself: \"ruleTree\", \"predicate\"…), default, doc, group?, sameAs?, lockedWith?: key (the lock that ties this field to others), links?: [keys] (on a lock: the fields it ties), readOnly?}], values: {key: value} (what it opens with), targets: {…} (the given parameters that are no field's), needsDestination: [keys] (folder or save fields still empty), needsTargets: bool (a previewing dialog given nothing to act on)}; null when `after` names a result that asks nothing",
+            "{dialog?: id | command?: id | after?: {command, request?, result}, tab?: id | position, params?: {}, glyphs?: [names], master?: id} what a dialog shows → {id, title, command, mode: \"preview\" | \"runOnOk\", buttons: {ok, cancel}, message?, third?: {id, caption, key, ok, value} (a third button that answers field `key`), actions: [{id, label, command}], tabs?: {active, list: [{id, label, dialog}]}, fields: [{key, label, kind: \"number\" | \"integer\" | \"bool\" | \"lock\" | \"text\" | \"choice\" | \"multi\" | \"folder\" | \"openFile\" | \"saveFile\" | \"order\" | \"list\" | \"custom\", min?, max?, step?, max? (text length), lines?, choices?: [{value, label}], extensions?, labels?, rows?, select?, custom?: id (a kind the UI draws itself: \"ruleTree\", \"predicate\"…), default, doc, group?, sameAs?, lockedWith?: key (the lock that ties this field to others), links?: [keys] (on a lock: the fields it ties), readOnly?}], values: {key: value} (what it opens with), targets: {…} (the given parameters that are no field's), needsDestination: [keys] (folder or save fields still empty), needsTargets: bool (a previewing dialog given nothing to act on)}; null when `after` names a result that asks nothing, or `command` runs without its dialog here (file.exportAll when every open document has its own export folder)",
             always,
             describe
         ),
@@ -47,8 +47,9 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-/// The dialog a request names, and the parameters it opens with; `None` when `after` names a result that asks nothing.
-fn named(p: &Params) -> Result<Option<(DialogSpec, Map<String, Value>)>> {
+/// The dialog a request names, and the parameters it opens with; `None` when `after` names a result that asks nothing,
+/// or `command` runs without its dialog in this session.
+fn named(s: &Session, p: &Params) -> Result<Option<(DialogSpec, Map<String, Value>)>> {
     let mut given = p.opt_object("params")?.cloned().unwrap_or_default();
     let spec = if let Some(after) = p.opt_object("after")? {
         let command = after.get("command").and_then(Value::as_str).ok_or_else(|| p.bad("`after.command` must be a command id"))?;
@@ -62,6 +63,9 @@ fn named(p: &Params) -> Result<Option<(DialogSpec, Map<String, Value>)>> {
     } else if let Some(id) = p.opt_str("dialog")? {
         crate::dialog::find(id).ok_or_else(|| p.bad(format!("there is no dialog `{id}`")))?
     } else if let Some(id) = p.opt_str("command")? {
+        if crate::dialog::runs_without_dialog(s, id) {
+            return Ok(None);
+        }
         crate::dialog::for_command(id).ok_or_else(|| p.bad(format!("the command `{id}` has no dialog")))?
     } else {
         return Err(p.bad("give `dialog`, `command` or `after`"));
@@ -77,7 +81,7 @@ fn named(p: &Params) -> Result<Option<(DialogSpec, Map<String, Value>)>> {
 
 /// The dialog a request names, built; `None` as for [`named`].
 fn built(s: &mut Session, p: &Params) -> Result<Option<Built>> {
-    let Some((spec, given)) = named(p)? else { return Ok(None) };
+    let Some((spec, given)) = named(s, p)? else { return Ok(None) };
     let (spec, tabs) = form::resolve(spec, p.get("tab")).map_err(|e| p.bad(e))?;
     let master = p.opt_str("master")?;
     form::build(s, spec, tabs, &given, master).map(Some).map_err(|e| p.bad(e))
@@ -85,7 +89,7 @@ fn built(s: &mut Session, p: &Params) -> Result<Option<Built>> {
 
 /// `built` with `values` applied → the dialog and the errors.
 fn checked(s: &mut Session, p: &Params) -> Result<(Built, Vec<(Option<String>, String)>)> {
-    let mut d = built(s, p)?.ok_or_else(|| p.bad("the result asks no follow-up question"))?;
+    let mut d = built(s, p)?.ok_or_else(|| p.bad("no dialog: the result asks no follow-up question, or the command runs without one"))?;
     let values = p.opt_object("values")?.cloned().unwrap_or_default();
     if values.len() > MAX_VALUES {
         return Err(p.bad(format!("`values` holds at most {MAX_VALUES} entries")));

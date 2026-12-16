@@ -96,3 +96,18 @@ pub fn tidy(node: &mut Value) {
         }
     }
 }
+
+// ── Colours ──
+
+/// A colour as red, green, blue and alpha bytes.
+pub type Rgba8 = [u8; 4];
+
+/// `#RRGGBBAA`.
+pub fn hex([r, g, b, a]: Rgba8) -> String {
+    format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+}
+
+/// `#RRGGBB` or `#RRGGBBAA`, either case.
+pub fn parse_hex(text: &str) -> Option<Rgba8> {
+    glyphcraft_color::palette::Rgba::parse_hex(text.trim()).map(|c| [c.r, c.g, c.b, c.a])
+}

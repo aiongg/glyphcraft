@@ -156,6 +156,10 @@ fn every_dialog_names_a_command_and_describes_without_a_panic() {
     assert!(all.len() > 40, "{} dialogs", all.len());
     let mut s = Session::with_document();
     for d in &all {
+        // A dialog with tabs runs what its tabs run; its own command is the window's menu item.
+        if matches!(d.fields, glyphcraft_engine::dialog::spec::Fields::Tabs(_)) {
+            continue;
+        }
         assert!(find_command(d.command).is_some(), "{} runs the unknown command {}", d.id, d.command);
         let id = glyphcraft_engine::dialog::id_of(d);
         if d.follow_up {
@@ -166,4 +170,105 @@ fn every_dialog_names_a_command_and_describes_without_a_panic() {
     }
     assert!(s.execute("dialog.describe", &json!({"dialog": "dialog.none"})).is_err());
     assert!(s.execute("dialog.describe", &json!({})).is_err());
+}
+
+// ── H11.dlg.2: export, font data, palettes and the other hand-written dialogs ──
+
+#[test]
+fn export_opens_on_its_first_tab_and_profiles_list_every_profile() {
+    let mut s = Session::with_document();
+    let export = run(&mut s, "dialog.describe", json!({"command": "file.export"}));
+    assert_eq!(export["id"], "dialog.exportOtf");
+    assert_eq!(export["tabs"]["list"].as_array().unwrap().len(), 4);
+    assert_eq!(export["buttons"]["ok"], "Next…");
+    assert_eq!(export["needsDestination"], json!(["destination"]));
+    let ufo = run(&mut s, "dialog.describe", json!({"command": "file.export", "tab": "ufo"}));
+    assert_eq!(ufo["id"], "dialog.exportUfo");
+
+    let profiles = run(&mut s, "dialog.describe", json!({"dialog": "dialog.exportProfiles"}));
+    assert!(!field(&profiles, "existing")["rows"].as_array().unwrap().is_empty(), "{profiles}");
+    let saved = run(&mut s, "dialog.params", json!({"dialog": "dialog.exportProfiles", "values": {"name": "Web", "keepGlyphs": "A B"}}));
+    assert_eq!(saved["command"], "file.saveExportProfile");
+    assert_eq!(saved["params"]["settings"]["compile"]["keepGlyphs"], json!(["A", "B"]));
+    assert_eq!(saved["params"]["settings"]["compile"]["variable"], Value::Null);
+}
+
+#[test]
+fn next_to_each_source_takes_the_place_of_the_export_folder() {
+    let mut s = Session::with_document();
+    let checked = run(&mut s, "dialog.check", json!({"dialog": "dialog.exportFontsAs", "values": {"bySource": true}}));
+    assert_eq!(checked["ok"], true, "{checked}");
+    assert_eq!(checked["values"]["destination"], "(next to each source file)");
+    let p = run(&mut s, "dialog.params", json!({"dialog": "dialog.exportFontsAs", "values": {"bySource": true}}));
+    assert_eq!(p["command"], "file.exportWithProfiles");
+    assert_eq!(p["params"]["bySource"], true);
+    assert!(p["params"].get("destination").is_none(), "{p}");
+
+    // Unticked again, the folder is empty and the export folder is a parameter once given.
+    let back = run(&mut s, "dialog.params", json!({"dialog": "dialog.exportFontsAs", "values": {"bySource": false, "destination": "/tmp/out"}}));
+    assert!(back["params"].get("bySource").is_none());
+    assert_eq!(back["params"]["destination"], "/tmp/out");
+}
+
+#[test]
+fn baselines_typed_as_text_are_written_and_read_back() {
+    let mut s = Session::with_document();
+    let opened = run(&mut s, "dialog.describe", json!({"dialog": "dialog.baselines"}));
+    assert_eq!(opened["values"]["hTags"], "");
+    let p = run(
+        &mut s,
+        "dialog.params",
+        json!({"dialog": "dialog.baselines", "values": {"hTags": "romn ideo", "hScripts": "latn romn 0 -120", "hExtents": "latn dflt -300 900"}}),
+    );
+    assert_eq!(p["command"], "font.setBaselines");
+    let command = p["command"].as_str().unwrap().to_string();
+    run(&mut s, &command, p["params"].clone());
+    let reopened = run(&mut s, "dialog.describe", json!({"dialog": "dialog.baselines"}));
+    assert_eq!(reopened["values"]["hTags"], "ideo romn");
+    assert_eq!(reopened["values"]["hScripts"], "latn romn -120 0");
+}
+
+#[test]
+fn palette_edits_become_one_batch_of_palette_commands() {
+    let mut s = Session::with_document();
+    let opened = run(&mut s, "dialog.describe", json!({"dialog": "dialog.colorPalettes"}));
+    assert_eq!(field(&opened, "edits")["custom"], "palettes");
+    let edits = json!([
+        {"command": "colorPalette.addColor", "params": {"color": "#FF0000FF"}},
+        {"command": "colorPalette.setColor", "params": {"palette": 0, "index": 0, "color": "#00FF00FF"}},
+    ]);
+    let p = run(&mut s, "dialog.params", json!({"dialog": "dialog.colorPalettes", "values": {"edits": edits}}));
+    assert_eq!(p["command"], "command.batch");
+    assert_eq!(p["params"]["label"], "Color Palettes");
+    assert_eq!(p["params"]["steps"], edits);
+    run(&mut s, "command.batch", p["params"].clone());
+
+    // An edit the palettes cannot take is refused before anything runs.
+    let bad = run(
+        &mut s,
+        "dialog.check",
+        json!({"dialog": "dialog.colorPalettes", "values": {"edits": [{"command": "colorPalette.removeColor", "params": {"index": 5}}]}}),
+    );
+    assert_eq!(bad["ok"], false);
+    assert_eq!(bad["errors"][0]["key"], "edits");
+}
+
+#[test]
+fn status_definitions_open_on_the_font_and_send_unit_colours() {
+    let mut s = Session::with_document();
+    let opened = run(&mut s, "dialog.describe", json!({"dialog": "dialog.statusDefinitions"}));
+    assert_eq!(field(&opened, "statuses")["custom"], "statusDefinitions");
+    let statuses = json!([{"code": 1, "name": "Done", "color": "#00FF00FF", "isDefault": true}]);
+    let p = run(&mut s, "dialog.params", json!({"dialog": "dialog.statusDefinitions", "values": {"statuses": statuses}}));
+    assert_eq!(p["command"], "font.setStatusDefinitions");
+    assert_eq!(p["params"]["statuses"][0]["color"], json!([0.0, 1.0, 0.0, 1.0]));
+}
+
+#[test]
+fn export_all_asks_for_a_folder_only_when_a_document_has_none() {
+    let mut s = Session::with_document();
+    let asked = run(&mut s, "dialog.describe", json!({"command": "file.exportAll"}));
+    // A new document has no export folder of its own, so Export All asks for one.
+    assert_eq!(asked["id"], "export.promptWhenNoDestination");
+    assert_eq!(asked["needsDestination"], json!(["fallbackDestination"]));
 }
