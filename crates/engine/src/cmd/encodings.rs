@@ -1,9 +1,10 @@
 //! Encoding files, name lists and the font comparison table (M13.46). Rows:
-//! `view.filterByEncodingFile`, `font.renameGlyphsByNamelist`, `font.compareInTable`.
+//! `view.filterByEncodingFile`, `font.renameGlyphsByNamelist`, `font.compareInTable`,
+//! `file.exportEncodingFile`, `font.exportNamelist`.
 //!
-//! `font.renameGlyphsByNamelist` is the engine command here. The other two rows are shell
-//! commands (`kind = "ui"`): the shell reads files and builds the table with the functions below,
-//! so the logic is tested without the UI.
+//! `font.renameGlyphsByNamelist` and the two export commands are the engine commands here. The
+//! other two rows are shell commands (`kind = "ui"`): the shell reads files and builds the table
+//! with the functions below, so the logic is tested without the UI.
 //!
 //! # Encoding files
 //!
@@ -42,7 +43,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::glyphdata::{GlyphData, validate};
-use glyphcraft_model::{Font, GlyphTable, Layer, MAX_NAME_LEN, RenameReport, Renamed, Shape, rename_glyphs};
+use glyphcraft_model::{Font, GlyphTable, Layer, MAX_GLYPHS, MAX_NAME_LEN, RenameReport, Renamed, Shape, insert_by_sort_key, rename_glyphs};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -64,18 +65,43 @@ pub const MAX_TITLE_BYTES: usize = 256;
 pub const MAX_COMPARE_FONTS: usize = 64;
 /// Most renaming problems listed in one refusal.
 const MAX_LISTED_PROBLEMS: usize = 20;
+/// Most skipped glyph names listed in the result of an export.
+const MAX_LISTED_SKIPPED: usize = 100;
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![cmd!(
-        "font.renameGlyphsByNamelist",
-        "Rename Glyphs by Name List…",
-        ["Font"],
-        None,
-        "{namelist?: path | \"nice\" | \"production\", text?: string (a name list's lines, in place of namelist; exactly one of the two), glyphs?: [names] (default every glyph), updateReferences?: bool (default true)} renames each glyph to the name the name list gives the glyph's first code point (a glyph whose first code point the list does not name keeps its name); an unencoded glyph whose name is a renamed glyph's name plus a suffix follows it (uni0041.sc becomes A.sc). A name list is a text file of lines `0x0041 A`, `U+0041 A` or `A;0041`; nice and production are the glyph data's names. updateReferences renames components, metrics keys, kerning, groups and the glyphOrder parameter too. Glyphs keep their code points and places. Refused whole when a new name breaks the naming rules or is taken → {renamed: [{from, to}], updated: [{name, place}], stillUsed: [{name, place}]}",
-        has_doc,
-        rename_by_namelist
-    ).files(const { &[FileParam::read("namelist").keywords(&["nice", "production"])] })
-    .targets(&[crate::params::TargetKind::Glyphs])]
+    vec![
+        cmd!(
+            "font.renameGlyphsByNamelist",
+            "Rename Glyphs by Name List…",
+            ["Font"],
+            None,
+            "{namelist?: path | \"nice\" | \"production\", text?: string (a name list's lines, in place of namelist; exactly one of the two), glyphs?: [names] (default every glyph), updateReferences?: bool (default true), createMissing?: bool (default false)} renames each glyph to the name the name list gives the glyph's first code point (a glyph whose first code point the list does not name keeps its name); an unencoded glyph whose name is a renamed glyph's name plus a suffix follows it (uni0041.sc becomes A.sc). A name list is a text file of lines `0x0041 A`, `U+0041 A`, `A;0041` or a bare name `A`; nice and production are the glyph data's names. updateReferences renames components, metrics keys, kerning, groups and the glyphOrder parameter too. Glyphs keep their code points and places. createMissing adds an empty glyph without a code point, in every master, for each bare name of the list that no glyph has after the renaming (all of them, whatever `glyphs` says; a list of bare names only is then accepted); the renames and the new glyphs are one undo step. Refused whole when a new name breaks the naming rules or is taken → {renamed: [{from, to}], created: [names], updated: [{name, place}], stillUsed: [{name, place}]}",
+            has_doc,
+            rename_by_namelist
+        ).files(const { &[FileParam::read("namelist").keywords(&["nice", "production"])] })
+        .targets(&[crate::params::TargetKind::Glyphs]),
+        cmd!(
+            "file.exportEncodingFile",
+            "Export Encoding File…",
+            [],
+            None,
+            "{path: file, name?: string (the title in the file's header; default the family name), glyphs?: [names] (the slots, in this order; default every glyph in the font's order)} writes an encoding file: a header line with the title and one line `glyphName slot` per glyph, slots from 0 in order, which view.filterByEncodingFile reads back as the same slots. A glyph whose name the reader would refuse (outside the naming rules, or one that reads as a number) is left out, and the slots stay consecutive. The file is written atomically; refused when it would pass 8 MiB or 65,536 slots → {path, name?, slots, skipped: [names], skippedCount}",
+            has_doc,
+            export_encoding_file
+        ).files(const { &[FileParam::write("path")] })
+        .targets(&[crate::params::TargetKind::Glyphs])
+        .writes_files(),
+        cmd!(
+            "font.exportNamelist",
+            "Export Name List…",
+            [],
+            None,
+            "{path: file, unencoded?: bool (default false: also write the unencoded glyphs' names as bare lines)} writes the font's mapping as a name list: a header line with the family name and one line `0x0041 A` per code point, in the font's glyph order, where the first glyph with a code point names it. font.renameGlyphsByNamelist reads the file back; its bare lines are the names createMissing adds. A glyph whose name the reader would refuse is left out. The file is written atomically → {path, names, unencoded, skipped: [names], skippedCount}",
+            has_doc,
+            export_namelist
+        ).files(const { &[FileParam::write("path")] })
+        .writes_files(),
+    ]
 }
 
 // ── Reading text files ──────────────────────────────────────────────────────────────────────────
@@ -427,6 +453,14 @@ enum Names {
 }
 
 impl Names {
+    /// The names the list gives without a code point.
+    fn bare(&self) -> &[String] {
+        match self {
+            Names::File(list) => &list.bare,
+            Names::Nice | Names::Production => &[],
+        }
+    }
+
     fn name_for(&self, data: &GlyphData, cp: u32) -> Option<String> {
         match self {
             Names::File(list) => list.names.get(&cp).cloned(),
@@ -436,24 +470,25 @@ impl Names {
     }
 }
 
-/// A name list read from `bytes`; `what` names it in messages.
-fn names_from_bytes(bytes: &[u8], what: &str) -> std::result::Result<Names, String> {
+/// A name list read from `bytes`; `what` names it in messages. A list with bare names only is
+/// accepted when `allow_bare` is set.
+fn names_from_bytes(bytes: &[u8], what: &str, allow_bare: bool) -> std::result::Result<Names, String> {
     if bytes.len() > MAX_FILE_BYTES {
         return Err(format!("{what} is {} bytes long; at most {MAX_FILE_BYTES} are read", bytes.len()));
     }
     let list = parse_namelist(bytes).map_err(|e| format!("{what}: {e}"))?;
-    if list.names.is_empty() {
+    if list.names.is_empty() && !(allow_bare && !list.bare.is_empty()) {
         return Err(format!("{what} names no code points"));
     }
     Ok(Names::File(list))
 }
 
-fn read_names(source: NameSource<'_>) -> Result<std::result::Result<Names, String>> {
+fn read_names(source: NameSource<'_>, allow_bare: bool) -> Result<std::result::Result<Names, String>> {
     Ok(match source {
         NameSource::List("nice") => Ok(Names::Nice),
         NameSource::List("production") => Ok(Names::Production),
-        NameSource::List(path) => names_from_bytes(&read_text_file(path)?, path),
-        NameSource::Text(text) => names_from_bytes(text.as_bytes(), "the name list"),
+        NameSource::List(path) => names_from_bytes(&read_text_file(path)?, path, allow_bare),
+        NameSource::Text(text) => names_from_bytes(text.as_bytes(), "the name list", allow_bare),
     })
 }
 
@@ -515,7 +550,19 @@ pub fn preview_renames(
     source: NameSource<'_>,
     targets: Option<&[String]>,
 ) -> Result<std::result::Result<Vec<PlannedRename>, String>> {
-    let names = match read_names(source)? {
+    Ok(plan_renames(font, data, source, targets, false)?.map(|(planned, _)| planned))
+}
+
+/// [`preview_renames`], and the list's bare names; `allow_bare` accepts a list that has no
+/// code points.
+fn plan_renames(
+    font: &Font,
+    data: &GlyphData,
+    source: NameSource<'_>,
+    targets: Option<&[String]>,
+    allow_bare: bool,
+) -> Result<std::result::Result<(Vec<PlannedRename>, Vec<String>), String>> {
+    let names = match read_names(source, allow_bare)? {
         Ok(names) => names,
         Err(e) => return Ok(Err(e)),
     };
@@ -527,7 +574,7 @@ pub fn preview_renames(
             &all
         }
     };
-    Ok(Ok(checked_renames(font, planned_renames(font, data, &names, targets))))
+    Ok(Ok((checked_renames(font, planned_renames(font, data, &names, targets)), names.bare().to_vec())))
 }
 
 /// Renames glyphs and nothing else: references keep the old names.
@@ -559,32 +606,227 @@ fn name_source<'a>(p: &Params<'a>) -> Result<NameSource<'a>> {
     }
 }
 
+/// The bare names that no glyph has once `pairs` are applied, each once, checked against the
+/// naming rules and the glyph limit.
+fn missing_names(font: &Font, pairs: &[(String, String)], bare: &[String]) -> std::result::Result<Vec<String>, String> {
+    let renamed: HashSet<&str> = pairs.iter().map(|(from, _)| from.as_str()).collect();
+    let mut taken: HashSet<&str> = font.glyphs.iter().map(|g| g.name.as_str()).filter(|n| !renamed.contains(n)).collect();
+    taken.extend(pairs.iter().map(|(_, to)| to.as_str()));
+    let mut missing = Vec::new();
+    for name in bare {
+        if !taken.insert(name.as_str()) {
+            continue;
+        }
+        validate(name, !name.starts_with('_')).map_err(|e| format!("`{name}` cannot be created: {e}"))?;
+        missing.push(name.clone());
+    }
+    if font.glyphs.len().saturating_add(missing.len()) > MAX_GLYPHS {
+        return Err(format!("the font would hold more than {MAX_GLYPHS} glyphs"));
+    }
+    Ok(missing)
+}
+
 fn rename_by_namelist(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.renameGlyphsByNamelist", v)?;
     let source = name_source(&p)?;
     let update = p.bool_or("updateReferences", true)?;
+    let create = p.bool_or("createMissing", false)?;
     let data = s.glyph_data()?;
     let font = s.font()?;
     let targets = p.opt_glyphs("glyphs", font)?;
-    let planned = preview_renames(font, &data, source, targets.as_deref())?.map_err(|e| p.bad(e))?;
-    if planned.is_empty() {
-        return Ok(json!({"renamed": [], "updated": [], "stillUsed": []}));
-    }
+    let (planned, bare) = plan_renames(font, &data, source, targets.as_deref(), create)?.map_err(|e| p.bad(e))?;
     // Every new name is checked before anything is renamed: a list with a problem is refused whole.
     let problems: Vec<String> = planned.iter().filter_map(|r| r.problem.as_ref().map(|why| format!("`{}` to `{}`: {why}", r.from, r.to))).collect();
     if !problems.is_empty() {
         let count = problems.len();
         let listed: Vec<String> = problems.into_iter().take(MAX_LISTED_PROBLEMS).collect();
         let more = if count > listed.len() { format!(" and {} more", count - listed.len()) } else { String::new() };
-        return Err(p.bad(format!("nothing was renamed: {}{more}", listed.join("; "))));
+        return Err(p.bad(format!("nothing was done: {}{more}", listed.join("; "))));
     }
     let pairs: Vec<(String, String)> = planned.into_iter().map(|r| (r.from, r.to)).collect();
-    let label = "Rename Glyphs by Name List";
-    let report =
-        if update { s.edit(label, |font| Ok(rename_glyphs(font, &pairs)?))? } else { s.edit(label, |font| rename_names_only(font, &pairs))? };
+    let missing = if create { missing_names(font, &pairs, &bare).map_err(|e| p.bad(format!("nothing was done: {e}")))? } else { Vec::new() };
+    if pairs.is_empty() && missing.is_empty() {
+        return Ok(json!({"renamed": [], "created": [], "updated": [], "stillUsed": []}));
+    }
+    let report = s.edit("Rename Glyphs by Name List", |font| {
+        let report = if pairs.is_empty() {
+            RenameReport::default()
+        } else if update {
+            rename_glyphs(font, &pairs)?
+        } else {
+            rename_names_only(font, &pairs)?
+        };
+        let fresh = missing.iter().map(|name| super::glyph_set::fresh_glyph(font, &data, name, &[])).collect();
+        insert_by_sort_key(font, &data, fresh)?;
+        Ok(report)
+    })?;
     let refs = |list: &[glyphcraft_model::GlyphReference]| Value::Array(list.iter().map(|x| json!({"name": x.name, "place": x.place})).collect());
     let renamed: Vec<Value> = report.renamed.iter().map(|r| json!({"from": r.from, "to": r.to})).collect();
-    Ok(json!({"renamed": renamed, "updated": refs(&report.updated), "stillUsed": refs(&report.still_used)}))
+    Ok(json!({"renamed": renamed, "created": missing, "updated": refs(&report.updated), "stillUsed": refs(&report.still_used)}))
+}
+
+// ── Writing encoding files and name lists ───────────────────────────────────────────────────────
+
+/// A glyph name an encoding file or a name list can hold and its reader accepts: within the naming
+/// rules, and not one that reads as a slot number (`123`, `0x41`).
+fn listable(name: &str) -> bool {
+    name.len() <= MAX_NAME_LEN && validate(name, false).is_ok() && number(name).is_none()
+}
+
+/// A title for a header line: one line, no `;`, at most [`MAX_TITLE_BYTES`] bytes.
+fn header_text(title: &str) -> String {
+    let mut out = String::new();
+    for c in title.trim().chars().map(|c| if c.is_control() || c == ';' { ' ' } else { c }) {
+        if out.len() + c.len_utf8() > MAX_TITLE_BYTES {
+            break;
+        }
+        out.push(c);
+    }
+    out.trim().to_string()
+}
+
+/// What [`encoding_text`] and [`namelist_text`] produced.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ListText {
+    pub text: String,
+    /// Slots written (encoding) or code point lines written (name list).
+    pub count: usize,
+    /// Bare name lines written (name list only).
+    pub unencoded: usize,
+    /// Glyph names left out because the reader would refuse them, at most [`MAX_LISTED_SKIPPED`].
+    pub skipped: Vec<String>,
+    /// How many glyphs were left out.
+    pub skipped_count: usize,
+}
+
+impl ListText {
+    fn skip(&mut self, name: &str) {
+        self.skipped_count += 1;
+        if self.skipped.len() < MAX_LISTED_SKIPPED {
+            self.skipped.push(name.to_string());
+        }
+    }
+}
+
+/// The encoding file for `names` in this order: a header with `title` (left out when empty) and
+/// a line `name slot` for each name [`parse_encoding`] accepts, slots from 0 without gaps.
+pub fn encoding_text(title: &str, names: &[String]) -> std::result::Result<ListText, String> {
+    let mut out = ListText::default();
+    let title = header_text(title);
+    if !title.is_empty() {
+        out.text.push_str("%%FONTLAB ENCODING: 0; "); // brand-ok: the file-format key
+        out.text.push_str(&title);
+        out.text.push('\n');
+    }
+    for name in names {
+        if !listable(name) {
+            out.skip(name);
+            continue;
+        }
+        if out.count >= MAX_SLOTS {
+            return Err(format!("an encoding holds at most {MAX_SLOTS} slots"));
+        }
+        out.text.push_str(name);
+        out.text.push(' ');
+        out.text.push_str(&out.count.to_string());
+        out.text.push('\n');
+        out.count += 1;
+    }
+    if out.count == 0 {
+        return Err("there is no glyph to write a slot for".into());
+    }
+    if out.text.len() > MAX_FILE_BYTES {
+        return Err(format!("the encoding file would pass {MAX_FILE_BYTES} bytes"));
+    }
+    Ok(out)
+}
+
+/// The name list of `font`: `0x0041 A` for each code point, named by the first glyph (in the
+/// font's order) that has it, then, with `unencoded`, a bare line for each glyph without one.
+pub fn namelist_text(font: &Font, unencoded: bool) -> std::result::Result<ListText, String> {
+    let mut out = ListText::default();
+    let title = header_text(&font.family_name);
+    if !title.is_empty() {
+        out.text.push_str("%%FONTLAB NAMETABLE: "); // brand-ok: the file-format key
+        out.text.push_str(&title);
+        out.text.push('\n');
+    }
+    let mut seen = HashSet::new();
+    let mut bare = String::new();
+    for g in font.glyphs.iter() {
+        if !listable(&g.name) {
+            if unencoded || !g.unicodes.is_empty() {
+                out.skip(&g.name);
+            }
+            continue;
+        }
+        for cp in &g.unicodes {
+            if char::from_u32(*cp).is_some() && seen.insert(*cp) {
+                out.text.push_str(&format!("0x{cp:04X} {}\n", g.name));
+                out.count += 1;
+            }
+        }
+        if unencoded && g.unicodes.is_empty() {
+            bare.push_str(&g.name);
+            bare.push('\n');
+            out.unencoded += 1;
+        }
+        if out.count + out.unencoded > MAX_NAMES {
+            return Err(format!("a name list holds at most {MAX_NAMES} entries"));
+        }
+    }
+    out.text.push_str(&bare);
+    if out.count + out.unencoded == 0 {
+        return Err("no glyph has a code point to write".into());
+    }
+    if out.text.len() > MAX_FILE_BYTES {
+        return Err(format!("the name list would pass {MAX_FILE_BYTES} bytes"));
+    }
+    Ok(out)
+}
+
+/// The `path` parameter of an export.
+fn export_path<'a>(p: &Params<'a>) -> Result<&'a std::path::Path> {
+    let path = p.str("path")?;
+    if path.trim().is_empty() {
+        return Err(p.bad("`path` is empty"));
+    }
+    Ok(std::path::Path::new(path))
+}
+
+fn export_encoding_file(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("file.exportEncodingFile", v)?;
+    let path = export_path(&p)?;
+    let font = s.font()?;
+    let names = match p.opt_glyphs("glyphs", font)? {
+        Some(names) => names,
+        None => font.glyphs.iter().map(|g| g.name.clone()).collect(),
+    };
+    let title = p.opt_str("name")?.map_or_else(|| font.family_name.clone(), str::to_string);
+    let list = encoding_text(&title, &names).map_err(|e| p.bad(e))?;
+    super::metrics_io::write_text(path, &list.text)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "name": header_text(&title),
+        "slots": list.count,
+        "skipped": list.skipped,
+        "skippedCount": list.skipped_count,
+    }))
+}
+
+fn export_namelist(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("font.exportNamelist", v)?;
+    let path = export_path(&p)?;
+    let unencoded = p.bool_or("unencoded", false)?;
+    let list = namelist_text(s.font()?, unencoded).map_err(|e| p.bad(e))?;
+    super::metrics_io::write_text(path, &list.text)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "names": list.count,
+        "unencoded": list.unencoded,
+        "skipped": list.skipped,
+        "skippedCount": list.skipped_count,
+    }))
 }
 
 // ── The comparison table ────────────────────────────────────────────────────────────────────────
