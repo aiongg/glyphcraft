@@ -184,7 +184,7 @@ milestone = "M10"
 summary = "Family Alignment Zones is an optional custom parameter holding a second zone list shared by all fonts of a family, written as FamilyBlues (baseline and top zones) and FamilyOtherBlues (other bottom zones). The handbook only names the parameter; its exact scope (font, master or instance) and editor are not described in this chapter."
 ref = "PostScript Hinting › Custom Parameters"
 status = "handbook"
-guesses = ["Family Alignment Zones is read where it is most specific (instance, then master, then font) and written as FamilyBlues and FamilyOtherBlues with the same rule as the master zones (a zone at 0 or of positive size to FamilyBlues); an export from the reference app would confirm the scope and the split."]
+guesses = ["Family Alignment Zones is read where it is most specific (instance, then master, then font) and written as FamilyBlues and FamilyOtherBlues with the same rule as the master zones (a zone at 0 or of positive size to FamilyBlues); an export from the reference app would confirm the scope and the split.", "Opening a CFF font turns FamilyBlues into zones (position the lower edge, size the height) and FamilyOtherBlues into zones with a negative size (position the upper edge) in the font-level Family Alignment Zones parameter, so the export writes the same two lists."]
 observe = ["T1: add a Family Alignment Zones parameter with one top zone and two bottom zones, export as CFF and read the Private dict; note which zones go to FamilyBlues and which to FamilyOtherBlues."]
 
 [[command]]
