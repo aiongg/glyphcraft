@@ -147,10 +147,10 @@ label = "Loss Report"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{format?: string, version?: 2|3|4, smartComponents?: components|outlines, exportUfo?: bool, decomposeSmartStuff?: bool} → {format, version?, losses, privateData, fresh, smartComponents}"
+params = "{format?: string, version?: 2|3|4, smartComponents?: components|outlines, exportUfo?: bool, productionNames?: bool, decomposeSmartStuff?: bool} → {format, version?, losses, privateData, fresh, smartComponents}"
 area = "import-export"
 milestone = "M1"
-summary = "What saving the active document in a format, or exporting it as UFO, would leave out, without writing anything. `fresh` is what the document's file does not already leave out, which the window asks about before a person's save (roundtrip.lossReport)."
+summary = "What saving the active document in a format, or exporting it as UFO, would leave out, without writing anything. `fresh` is what the document's file does not already leave out, which the window asks about before a person's save (roundtrip.lossReport). With exportUfo and productionNames, it also lists the glyphs that would keep their names in a production-named export (clashes, names that break the rules, names feature code uses)."
 ref = "GlyphCraft addition"
 status = "docs"
 
@@ -736,7 +736,7 @@ label = "Open…"
 menu = ["File"]
 shortcut = "Cmd+O"
 kind = "engine"
-params = '{path: path, keepGlyphNames?: bool, disableAutomaticAlignment?: bool, face?: number, layer?: string}'
+params = '{path: path, keepGlyphNames?: bool, disableAutomaticAlignment?: bool, face?: number, faces?: [number], layer?: string}'
 area = "import-export"
 milestone = "M1"
 summary = "Opens a source (.glyphs, .glyphspackage, .ufo) or a compiled font (.otf, .ttf, .ttc, .pfb) as a document. The item is File › Open… with the platform's Cmd+O shortcut; face picks one font of a collection, a GlyphCraft addition."
@@ -744,6 +744,7 @@ ref = "Import & Export › Opening Font Files"
 status = "handbook"
 notes = "GlyphCraft additions (M13.55d): a BDF or PCF bitmap font opens as a bitmap-only font whose glyphs come from the file and whose strike holds the bitmaps (formats `bdf`, `pcf`; gzip-compressed `.pcf.gz` and `.bdf.gz`, Windows `fnt` and `fon` added in M13.55e, TeX `pk` and `gf` and Mac `nfnt` in M13.55f; a FON file or a Mac family opens with one strike per font or size, its glyphs from the first strike, the smallest of a Mac family, and the other strikes holding the bitmaps whose names that strike has), and a compiled font's EBLC/EBDT (or bloc/bdat) strikes open as the font's bitmap strikes, so a bitmap-only `.otb` opens with its glyphs and strikes (table EBDT). The handbook says nothing about bitmap fonts."
 guesses = [
+  "faces (several collection members as the masters of one document) places each member by its OS/2 weight class on a Weight axis and its width class (as the percentage the OpenType specification gives) on a Width axis, each axis made only when the members differ on it; two members with the same classes are refused. The first listed member is the default master; kerning follows each member and the OpenType features are the first member's. The handbook does not say how the reference app places masters it builds from collection members.",
   "The menu label and place are our assumption, and the shortcut is the platform convention; the chapter states neither.",
   "File › Open… without a path asks the system chooser for files with one filter, Fonts, that holds every extension file.open reads (gz standing for .pcf.gz and .bdf.gz); the reference app's chooser filter is not documented.",
   "Several files chosen at once each open, the last one shown; when some fail, the status bar lists the failures.",

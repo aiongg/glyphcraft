@@ -137,6 +137,8 @@ mod audit_profiles;
 mod audit_reports;
 pub mod audit_services;
 pub mod collection;
+#[cfg(not(target_arch = "wasm32"))]
+mod collection_masters;
 mod convert_file;
 mod dehint;
 mod diff;
