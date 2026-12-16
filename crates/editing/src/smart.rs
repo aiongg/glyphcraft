@@ -1,0 +1,68 @@
+//! Smart components under the pointer tools: the handles of the selected ones and the sizes their box knobs set
+//! (`smart.handlesFromPropertyAnchors`, `smart.widthHeightFollowBoundingBox`).
+//!
+//! A handle is the anchor of a smart glyph's property, by the property's exact name, when it lies elsewhere at the two
+//! ends of the property's range. [`SmartCache`] resolves handles and sizes (`glyphcraft_components::describe`, also
+//! behind the `smart.describe` query) once per document revision and selection; the Select tool gets them in its
+//! scene. Smart values are set on the foreground, so the background's components have neither. A locked component
+//! has no handles.
+
+use std::collections::BTreeSet;
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::components::describe::{smart_handles, smart_sizes};
+use glyphcraft_engine::model::LayerSide;
+use glyphcraft_tools::{Scene, Selection, SmartHandle, SmartSize};
+
+use crate::target::{EditTarget, Target, active_layer, resolve};
+
+/// What the handles and sizes were resolved from.
+#[derive(Clone, Debug, PartialEq)]
+struct Key {
+    doc: Option<(u64, u64)>,
+    target: Target,
+    shapes: BTreeSet<usize>,
+    /// One component is selected and nothing else: the only selection whose box knobs set sizes.
+    alone: bool,
+}
+
+/// The handles and sizes of the selected smart components, kept while what they come from stays the same.
+#[derive(Clone, Debug, Default)]
+pub struct SmartCache {
+    key: Option<Key>,
+    pub handles: Vec<SmartHandle>,
+    pub sizes: Vec<SmartSize>,
+}
+
+impl SmartCache {
+    /// Brings the handles and sizes up to date with the layer `edit` names and `selection`.
+    pub fn update(&mut self, session: &Session, edit: &EditTarget, selection: &Selection) {
+        let font = session.font().ok();
+        let target = font.and_then(|font| resolve(font, edit));
+        let key = match target {
+            Some(target) if target.side == LayerSide::Foreground && !selection.shapes.is_empty() => {
+                Key { doc: session.active().map(|d| (d.id, d.revision)), target, shapes: selection.shapes.clone(), alone: selection.len() == 1 }
+            }
+            _ => {
+                *self = SmartCache::default();
+                return;
+            }
+        };
+        if self.key.as_ref() == Some(&key) {
+            return;
+        }
+        (self.handles, self.sizes) = match font.and_then(|font| active_layer(font, edit).map(|layer| (font, layer))) {
+            Some((font, layer)) => {
+                (smart_handles(font, layer, &key.shapes), if key.alone { smart_sizes(font, layer, &key.shapes) } else { Vec::new() })
+            }
+            None => Default::default(),
+        };
+        self.key = Some(key);
+    }
+
+    /// Puts the handles and sizes into `scene`.
+    pub fn fill(&self, scene: &mut Scene<'_>) {
+        scene.smart_handles.clone_from(&self.handles);
+        scene.smart_sizes.clone_from(&self.sizes);
+    }
+}
