@@ -4,7 +4,10 @@
 //! entry runs the row's spacing setter, so nothing stays linked as a metrics key would. Behaviour notes:
 //! `docs/spec/08-spacing-kerning.md`; rows `spaceCenter.inputSyntax`, `spaceCenter.matrixEntry`.
 
-use glyphcraft_textlayout::space_center::{Context, Input, MAX_TEXT_CHARS, Row, normalised_suffix, resolve, value};
+use glyphcraft_model::MAX_NAME_LEN;
+use glyphcraft_textlayout::space_center::{
+    Context, Input, MAX_OVERLAY_LAYERS, MAX_TEXT_CHARS, Row, layer_named, normalised_suffix, resolve, value, waterfall_sizes,
+};
 use glyphcraft_textlayout::{Direction, LENGTH_RANGE, Options, Text, layout};
 use serde_json::{Value, json};
 
@@ -16,6 +19,20 @@ use crate::params::Params;
 const MAX_CELL_CHARS: usize = 64;
 /// Most names `selection` lists.
 const MAX_SELECTION: usize = 10_000;
+/// The window's sizes in points, and the size it starts at.
+const SIZE_RANGE: std::ops::RangeInclusive<f64> = 4.0..=1_000.0;
+const DEFAULT_SIZE: f64 = 72.0;
+
+/// How the window shows the text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineMode {
+    /// Several lines, wrapped at the width.
+    Multi,
+    /// One line, line breaks take no room.
+    Single,
+    /// The one line at a series of sizes.
+    Waterfall,
+}
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -24,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Space Center Layout",
             [],
             None,
-            "{text: string, before?: string, after?: string (control glyphs: their glyphs stand before and after every glyph of the text), suffix?: string (preferred suffix: each glyph is replaced by its variant with the suffix where the font has one), master?: id (default: the first master), current?: glyph name (what /? stands for; default: the first glyph), selection?: [glyph names] (what /! stands for), direction?: \"ltr\"|\"rtl\" (default ltr), kerning?: bool (default true)} read a Space Center text: a character is the glyph that encodes it, /name a glyph by name, /name@layer that glyph from the layer (or master) named, /? the current glyph, /! the selection, /:group every glyph in the kerning group, \\n or a line break a new line. Unknown names and layers are listed in `problems`; the text is cut at 10,000 glyphs → {master, count, glyphs: [{column, glyph, layer, advance, left, right, kern (before this glyph; 0 on a line's first)}], lines, replaced, problems}; left and right are null for an empty layer",
+            "{text: string, before?: string, after?: string (control glyphs: their glyphs stand before and after every glyph of the text), suffix?: string (preferred suffix: each glyph is replaced by its variant with the suffix where the font has one), master?: id (default: the first master), current?: glyph name (what /? stands for; default: the first glyph), selection?: [glyph names] (what /! stands for), direction?: \"ltr\"|\"rtl\" (default ltr), kerning?: bool (default true), lineMode?: \"multi\"|\"single\"|\"waterfall\" (default multi), size?: points (4 to 1000, default 72), width?: font units (1 to 1000000; the length multi-line text wraps at, default: only at its own line breaks), overlays?: [layer names] (at most 8: layers drawn over each glyph)} read a Space Center text: a character is the glyph that encodes it, /name a glyph by name, /name@layer that glyph from the layer (or master) named, /? the current glyph, /! the selection, /:group every glyph in the kerning group, \\n or a line break a new line. Unknown names and layers are listed in `problems`; the text is cut at 10,000 glyphs. `multi` lays the text out in lines (its own breaks, and wraps after the last space that fits `width`, else before the glyph that overflows); `single` lays it out as one line; `waterfall` as one line at each size from the window's list (9, 10, 12, 14, 18, 24, 36, 48, 72, 96) below `size`, then `size`. An overlay name is read as after `/name@`: a layer of the master by name or id, else any layer of the glyph, else the master of that name → {master, lineMode, size, count, glyphs: [{column, line, glyph, layer, advance, left, right, kern (before this glyph; 0 on a line's first), overlays: [{name, layer}] (the overlay layers this glyph has; only with `overlays`)}], lines, rows: [{line, size, columns: [first, after the last], length (font units), points (the row's length at its size)}], overlays: [names] (only with `overlays`), replaced, problems}; one row for each line (`multi`, `single`) or each size (`waterfall`); left and right are null for an empty layer",
             has_doc,
             layout_query
         ),
@@ -65,6 +82,24 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
         Some(other) => return Err(p.bad(format!("`direction` must be ltr or rtl, got `{}`", other.chars().take(32).collect::<String>()))),
     };
     let kerning = p.bool_or("kerning", true)?;
+    let mode = match p.opt_str("lineMode")? {
+        None | Some("multi") => LineMode::Multi,
+        Some("single") => LineMode::Single,
+        Some("waterfall") => LineMode::Waterfall,
+        Some(other) => {
+            return Err(p.bad(format!("`lineMode` must be multi, single or waterfall, got `{}`", other.chars().take(32).collect::<String>())));
+        }
+    };
+    let size = p.opt_f64("size")?.unwrap_or(DEFAULT_SIZE);
+    if !SIZE_RANGE.contains(&size) {
+        return Err(p.bad(format!("`size` lies between {} and {} points", SIZE_RANGE.start(), SIZE_RANGE.end())));
+    }
+    let width = match p.opt_f64("width")? {
+        Some(w) if LENGTH_RANGE.contains(&w) => w,
+        Some(_) => return Err(p.bad(format!("`width` lies between {} and {} font units", LENGTH_RANGE.start(), LENGTH_RANGE.end()))),
+        None => *LENGTH_RANGE.end(),
+    };
+    let overlays = overlay_names(&p)?;
     let selection: Vec<String> = match p.opt_array("selection")? {
         Some(list) if list.len() > MAX_SELECTION => return Err(p.bad(format!("`selection` lists at most {MAX_SELECTION} glyphs"))),
         _ => p.opt_strings("selection")?.unwrap_or_default().into_iter().map(str::to_string).collect(),
@@ -80,36 +115,90 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
 
     let mut shown = Text::new();
     shown.replace(0..0, r.items.clone()).map_err(|e| p.bad(e.to_string()))?;
-    let mut options = Options { direction, line_width: *LENGTH_RANGE.end(), layers: Some(&r.layers), ..Options::default() };
+    let line_width = if mode == LineMode::Multi { width } else { *LENGTH_RANGE.end() };
+    let mut options = Options { direction, line_width, single_line: mode != LineMode::Multi, layers: Some(&r.layers), ..Options::default() };
     if !kerning {
         options.kerning = glyphcraft_textlayout::KerningMode::None;
     }
     let laid = layout(font, &master, &shown, &options).map_err(|e| p.bad(e.to_string()))?;
+    let line_of = |item: usize| laid.lines.iter().position(|l| l.items.contains(&item)).unwrap_or(0);
     let glyphs: Vec<Value> = r
         .columns
         .iter()
         .enumerate()
         .map(|(i, c)| {
             let placed = laid.placed.get(c.item);
-            json!({
+            let mut entry = json!({
                 "column": i,
+                "line": line_of(c.item),
                 "glyph": c.glyph,
                 "layer": c.layer,
                 "advance": placed.map(|p| p.advance),
                 "left": value(font, &c.glyph, &c.layer, Row::Left),
                 "right": value(font, &c.glyph, &c.layer, Row::Right),
                 "kern": placed.map_or(0.0, |p| p.kern),
-            })
+            });
+            if !overlays.is_empty()
+                && let Some(m) = entry.as_object_mut()
+            {
+                let has: Vec<Value> = overlays
+                    .iter()
+                    .filter_map(|name| layer_named(font, &c.glyph, &master, name).map(|layer| json!({"name": name, "layer": layer})))
+                    .collect();
+                m.insert("overlays".into(), Value::Array(has));
+            }
+            entry
         })
         .collect();
-    Ok(json!({
+    // The columns of a line: the glyphs whose items it holds.
+    let columns_of = |line: &glyphcraft_textlayout::Line| {
+        let before = |item: usize| r.columns.iter().filter(|c| c.item < item).count();
+        [before(line.items.start), before(line.items.end)]
+    };
+    let upm = f64::from(font.units_per_em.max(1));
+    let row = |line: usize, size: f64, columns: [usize; 2], length: f64| json!({"line": line, "size": size, "columns": columns, "length": length, "points": length * size / upm});
+    let rows: Vec<Value> = match mode {
+        LineMode::Waterfall => {
+            laid.lines.first().map(|l| waterfall_sizes(size).into_iter().map(|at| row(0, at, columns_of(l), l.length)).collect()).unwrap_or_default()
+        }
+        LineMode::Single | LineMode::Multi => laid.lines.iter().enumerate().map(|(i, l)| row(i, size, columns_of(l), l.length)).collect(),
+    };
+    let mut reply = json!({
         "master": master,
+        "lineMode": match mode { LineMode::Multi => "multi", LineMode::Single => "single", LineMode::Waterfall => "waterfall" },
+        "size": size,
         "count": glyphs.len(),
         "glyphs": glyphs,
         "lines": laid.lines.len(),
+        "rows": rows,
         "replaced": r.replaced,
         "problems": r.problems,
-    }))
+    });
+    if !overlays.is_empty()
+        && let Some(m) = reply.as_object_mut()
+    {
+        m.insert("overlays".into(), json!(overlays));
+    }
+    Ok(reply)
+}
+
+/// The overlay layer names `overlays` gives: trimmed, each once, at most [`MAX_OVERLAY_LAYERS`].
+fn overlay_names(p: &Params) -> Result<Vec<String>> {
+    let Some(names) = p.opt_strings("overlays")? else { return Ok(Vec::new()) };
+    let mut out: Vec<String> = Vec::new();
+    for name in names {
+        let name = name.trim();
+        if name.is_empty() || name.len() > MAX_NAME_LEN {
+            return Err(p.bad(format!("a layer name in `overlays` has 1 to {MAX_NAME_LEN} bytes")));
+        }
+        if !out.iter().any(|o| o == name) {
+            out.push(name.to_string());
+        }
+        if out.len() > MAX_OVERLAY_LAYERS {
+            return Err(p.bad(format!("`overlays` names at most {MAX_OVERLAY_LAYERS} layers")));
+        }
+    }
+    Ok(out)
 }
 
 fn set_value(s: &mut Session, v: &Value) -> Result<Value> {

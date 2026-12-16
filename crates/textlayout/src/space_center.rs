@@ -34,6 +34,15 @@ fn quoted(s: &str) -> String {
 pub const MAX_TEXT_CHARS: usize = 10_000;
 /// Most glyphs laid out, control glyphs included; longer texts are cut.
 pub const MAX_GLYPHS_SHOWN: usize = MAX_ITEMS;
+/// Most overlay layers drawn over the text.
+pub const MAX_OVERLAY_LAYERS: usize = 8;
+/// The sizes of a waterfall below the window's size, in points; the window's size ends it.
+pub const WATERFALL_SIZES: [f64; 10] = [9.0, 10.0, 12.0, 14.0, 18.0, 24.0, 36.0, 48.0, 72.0, 96.0];
+
+/// The sizes of a waterfall ending at `size`, in points, smallest first.
+pub fn waterfall_sizes(size: f64) -> Vec<f64> {
+    WATERFALL_SIZES.iter().copied().filter(|s| *s < size).chain(std::iter::once(size)).collect()
+}
 
 /// One row of the matrix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
