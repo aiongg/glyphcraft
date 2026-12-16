@@ -41,7 +41,7 @@ use crate::{BoolOp, MAX_NODES, OpenPaths, OverlapOptions, PathOpError, SMOOTH_MA
 pub const MAX_OFFSET: f64 = 10_000.0;
 /// Most distance, in units, between a fitted offset curve and the true offset before the curve is
 /// split.
-const TOLERANCE: f64 = 0.25;
+const TOLERANCE: f64 = 0.1;
 /// Points of a curve tested for an offset that runs backwards.
 const FOLD_SAMPLES: usize = 16;
 /// Most a stretch of a curve turns, in radians, when its stroke is built as a band of its own
@@ -566,7 +566,10 @@ fn join(a: &Bez, b: &Bez, pa: &Bez, pb: &Bez, k: f64, joins: Joins) -> Join {
     }
     let node = pa.end();
     let (Some(tin), Some(tout)) = (pa.end_dir(), pb.start_dir()) else { return straight(&[ae, bs]) };
-    let (da, db) = (a.end_dir().unwrap_or(tin), b.start_dir().unwrap_or(tout));
+    // An offset curve that folds over at its end runs backwards there: the original direction
+    // then gives the line the join follows.
+    let forward = |d: Option<Vec2>, original: Vec2| d.filter(|d| d.dot(original) > 0.0).unwrap_or(original);
+    let (da, db) = (forward(a.end_dir(), tin), forward(b.start_dir(), tout));
     let width = ae.distance(node).max(bs.distance(node));
     let outer = tin.cross(tout) * k < 0.0;
     if outer || joins == Joins::Parallel {
@@ -1120,5 +1123,40 @@ mod tests {
         assert!(offset_curve(&edge, &OffsetOptions { compatible: true, ..options(100.0, 100.0) }, 1.0).is_err());
         // Zero distances change nothing.
         assert_eq!(offset_curve(&square, &options(0.0, 0.0), 1.0).unwrap(), square.to_vec());
+    }
+    /// A hook whose last curve ends in a tight turn into a straight face: the corner is mitred
+    /// like any other, not cut off along the face's own offset.
+    #[test]
+    fn a_curve_ending_in_a_sharp_turn_is_mitred() {
+        let on = |x: f64, y: f64, k: NodeKind| Node::new(Point::new(x, y), k);
+        let off = |x: f64, y: f64| Node::off(Point::new(x, y));
+        let hook = Contour::new(
+            true,
+            vec![
+                on(14.0, -155.0, NodeKind::Curve),
+                off(89.0, -155.0),
+                off(134.0, -121.0),
+                on(134.0, -28.0, NodeKind::Curve),
+                on(134.0, 578.0, NodeKind::Line),
+                on(81.0, 578.0, NodeKind::Line),
+                on(81.0, -25.0, NodeKind::Line),
+                off(81.0, -67.0),
+                off(78.0, -111.0),
+                on(8.0, -111.0, NodeKind::Curve),
+                off(5.0, -111.0),
+                off(-14.0, -111.0),
+                on(-16.0, -110.0, NodeKind::Curve),
+                on(-16.0, -153.0, NodeKind::Line),
+                off(-12.0, -154.0),
+                off(9.0, -155.0),
+            ],
+        );
+        let out = offset_curve(&[hook], &options(20.0, 20.0), 0.0).unwrap();
+        let tip = out
+            .iter()
+            .flat_map(|c| c.nodes.iter())
+            .filter(|n| n.on_curve())
+            .any(|n| (n.point.x + 36.0).abs() < 0.5 && (n.point.y + 77.6).abs() < 1.0);
+        assert!(tip, "no mitre tip near (-36, -77.6): {:?}", out.iter().map(on_curve).collect::<Vec<_>>());
     }
 }
