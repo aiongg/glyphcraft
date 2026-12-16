@@ -1,4 +1,4 @@
-//! Variable TrueType fonts merged as variable fonts (M12.23c).
+//! Variable fonts merged as variable fonts (M12.23c; `CFF2` outlines H.cli.5, in [`super::cff2`]).
 //!
 //! fontTools' merge (4.66.1) has no rule for any variation table: it leaves them out. Every
 //! rule here is therefore GlyphCraft's own, recorded as a guess in the `merge` row:

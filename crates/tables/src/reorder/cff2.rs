@@ -455,6 +455,178 @@ impl Cff2<'_> {
     }
 }
 
+/// Private DICT `vsindex`.
+const VSINDEX: u16 = 22;
+/// Top DICT `maxstack`.
+const MAXSTACK: u16 = 25;
+
+/// One input table of [`merge_tables`].
+pub(crate) struct MergePart<'p, 'a> {
+    pub table: &'p Cff2<'a>,
+    /// Added to the `vsindex` of each of its Private DICTs; `None` leaves them as they are.
+    pub vsindex_base: Option<u16>,
+}
+
+impl Cff2<'_> {
+    /// The Font DICT of glyph `gid`.
+    pub(crate) fn font_dict_of(&self, gid: usize) -> usize {
+        self.fd_select.as_ref().map_or(0, |fds| usize::from(fds.get(gid).copied().unwrap_or(0)))
+    }
+
+    /// The `vsindex` of Font DICT `fd`'s Private DICT (0 when it has none).
+    pub(crate) fn private_vsindex(&self, fd: usize) -> Result<usize> {
+        let d = Data::new(TAG, &[]);
+        match self.privates.get(fd).and_then(|p| find(&p.dict, VSINDEX)) {
+            Some(e) => offset(d, e.last, VSINDEX),
+            None => Ok(0),
+        }
+    }
+
+    /// The variation store without its two-byte length.
+    pub(crate) fn vstore(&self) -> Option<&[u8]> {
+        self.vstore.and_then(|v| v.get(2..))
+    }
+
+    /// Every charstring, in glyph order.
+    pub(crate) fn charstrings(&self) -> &[&[u8]] {
+        &self.charstrings
+    }
+
+    /// Whether some Private DICT still has local subroutines, or the table global ones.
+    pub(crate) fn has_subroutines(&self) -> bool {
+        self.gsubrs.len() > 4 || self.privates.iter().any(|p| p.subrs.is_some())
+    }
+}
+
+/// One `CFF2` table made of several: the header and Top DICT of the first, every part's Font
+/// DICTs in order (each with its Private DICT, its `vsindex` moved up by the part's base), the
+/// glyphs `glyphs` (part, glyph id) with the charstrings `charstrings`, an FDSelect when there
+/// is more than one Font DICT, and the variation store `vstore` (without its length). The parts
+/// must have no subroutines; `maxstack` is the largest of the parts'.
+pub(crate) fn merge_tables(parts: &[MergePart<'_, '_>], glyphs: &[(usize, u16)], charstrings: &[Vec<u8>], vstore: Option<&[u8]>) -> Result<Vec<u8>> {
+    let first = parts.first().ok_or_else(|| TablesError::invalid("no CFF2 tables to merge"))?.table;
+    if glyphs.len() != charstrings.len() {
+        return Err(TablesError::invalid("the merged CFF2 glyphs and charstrings differ in number"));
+    }
+    if glyphs.len() > MAX_GLYPHS {
+        return Err(TablesError::TooLarge { what: "the merged glyph count", limit: MAX_GLYPHS });
+    }
+    let mut fd_base = Vec::with_capacity(parts.len());
+    let mut font_dicts: Vec<&[Entry]> = Vec::new();
+    let mut privates: Vec<Private<'_>> = Vec::new();
+    let mut max_stack: Option<usize> = None;
+    for part in parts {
+        if part.table.has_subroutines() {
+            return Err(TablesError::invalid("a CFF2 table to merge still has subroutines"));
+        }
+        if let Some(e) = find(&part.table.top, MAXSTACK) {
+            let v = offset(Data::new(TAG, &[]), e.last, MAXSTACK)?.min(MAX_CFF2_STACK);
+            max_stack = Some(max_stack.map_or(v, |m| m.max(v)));
+        }
+        fd_base.push(font_dicts.len());
+        for (fd, (dict, private)) in part.table.font_dicts.iter().zip(&part.table.privates).enumerate() {
+            if font_dicts.len() >= MAX_FONT_DICTS {
+                return Err(TablesError::TooLarge { what: "the Font DICTs of the merged CFF2 table", limit: MAX_FONT_DICTS });
+            }
+            let mut entries: Vec<Entry> = private.dict.iter().filter(|e| e.op != SUBRS).cloned().collect();
+            if let Some(base) = part.vsindex_base {
+                let new = part.table.private_vsindex(fd)?.saturating_add(usize::from(base));
+                entries.retain(|e| e.op != VSINDEX);
+                if new != 0 {
+                    // `vsindex` must come before any blend of the DICT.
+                    let mut raw = Vec::with_capacity(5);
+                    int29(new, &mut raw)?;
+                    entries.insert(0, Entry { op: VSINDEX, raw, last: i64::try_from(new).ok(), before_last: None });
+                }
+            }
+            privates.push(Private { dict: entries, subrs: None });
+            font_dicts.push(dict);
+        }
+    }
+    let fds: Vec<u16> = glyphs
+        .iter()
+        .map(|(part, gid)| {
+            let table = parts.get(*part).ok_or_else(|| TablesError::invalid("a merged glyph comes from a table that was not given"))?.table;
+            let fd = fd_base.get(*part).copied().unwrap_or(0) + table.font_dict_of(usize::from(*gid));
+            to_u16(fd, "a Font DICT index")
+        })
+        .collect::<Result<_>>()?;
+    let multi = font_dicts.len() > 1;
+    let cs_index = write_index(&charstrings.iter().map(Vec::as_slice).collect::<Vec<_>>())?;
+    let fd_select_bytes = if multi { write_fd_select(&fds)? } else { Vec::new() };
+    let vstore_bytes = match vstore {
+        Some(store) => {
+            let mut v = Vec::with_capacity(store.len() + 2);
+            put_u16(&mut v, to_u16(store.len(), "the merged CFF2 variation store")?);
+            v.extend_from_slice(store);
+            v
+        }
+        None => Vec::new(),
+    };
+    let privates_sized: Vec<Vec<u8>> = privates.iter().map(encode_private).collect::<Result<_>>()?;
+    let fd_dummy: Vec<Vec<u8>> = font_dicts.iter().map(|fd| encode(fd, &[(PRIVATE, vec![0, 0])])).collect::<Result<_>>()?;
+    let fd_index_len = write_index(&fd_dummy.iter().map(Vec::as_slice).collect::<Vec<_>>())?.len();
+    let top_entries: Vec<Entry> = first.top.iter().filter(|e| ![FDSELECT, VSTORE, MAXSTACK].contains(&e.op)).cloned().collect();
+    let top_replace = |cs: usize, fds: usize, fda: usize, vs: usize| {
+        let mut r = vec![(CHARSTRINGS, vec![cs]), (FDARRAY, vec![fda])];
+        if multi {
+            r.push((FDSELECT, vec![fds]));
+        }
+        if vstore.is_some() {
+            r.push((VSTORE, vec![vs]));
+        }
+        if let Some(m) = max_stack {
+            r.push((MAXSTACK, vec![m]));
+        }
+        r
+    };
+    let top_len = encode(&top_entries, &top_replace(0, 0, 0, 0))?.len();
+    // An empty global subroutine INDEX.
+    let gsubrs = [0u8; 4];
+    let mut pos = first.header.len() + top_len + gsubrs.len();
+    let cs_at = pos;
+    pos += cs_index.len();
+    let fd_select_at = pos;
+    pos += fd_select_bytes.len();
+    let fd_array_at = pos;
+    pos += fd_index_len;
+    let mut private_at = Vec::with_capacity(privates_sized.len());
+    for p in &privates_sized {
+        private_at.push(pos);
+        pos += p.len();
+    }
+    let vstore_at = pos;
+    pos += vstore_bytes.len();
+    if pos > MAX_SFNT {
+        return Err(TablesError::TooLarge { what: "the merged CFF2 table", limit: MAX_SFNT });
+    }
+    let top = encode(&top_entries, &top_replace(cs_at, fd_select_at, fd_array_at, vstore_at))?;
+    let mut header = first.header.to_vec();
+    if let Some(slot) = header.get_mut(3..5) {
+        slot.copy_from_slice(&to_u16(top.len(), "the CFF2 Top DICT")?.to_be_bytes());
+    }
+    let mut out = Vec::with_capacity(pos);
+    out.extend_from_slice(&header);
+    out.extend_from_slice(&top);
+    out.extend_from_slice(&gsubrs);
+    out.extend(cs_index);
+    out.extend(fd_select_bytes);
+    let fd_bytes: Vec<Vec<u8>> = font_dicts
+        .iter()
+        .enumerate()
+        .map(|(i, fd)| encode(fd, &[(PRIVATE, vec![privates_sized.get(i).map_or(0, Vec::len), private_at.get(i).copied().unwrap_or(0)])]))
+        .collect::<Result<_>>()?;
+    out.extend(write_index(&fd_bytes.iter().map(Vec::as_slice).collect::<Vec<_>>())?);
+    for p in &privates_sized {
+        out.extend_from_slice(p);
+    }
+    out.extend(vstore_bytes);
+    if out.len() != pos {
+        return Err(TablesError::invalid("the merged CFF2 layout did not come out as planned"));
+    }
+    Ok(out)
+}
+
 /// A Private DICT whose local subroutines follow it directly.
 fn encode_private(p: &Private<'_>) -> Result<Vec<u8>> {
     if p.subrs.is_none() {

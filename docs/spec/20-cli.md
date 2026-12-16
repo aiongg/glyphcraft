@@ -1413,7 +1413,7 @@ the later font's scripts substitutes the later font's glyph (this needs a GSUB t
 does this even when the two glyphs are identical, and so does `merge`. GSUB/GPOS script, feature and lookup lists are concatenated
 with indices renumbered; GDEF classes are united; vertical extents such as `hhea` ascent take the
 largest value; `OS/2` range bits are OR-ed; names and other metadata come from the first font. All fonts must share units per em (rescale with `transform --upem`
-first) and outline flavour (use `convert`).
+first) and outline flavour: TrueType, `CFF ` or `CFF2` (use `convert`).
 
 Glyph names are the ones fontTools gives each font: the `CFF ` charset; `post` version 1, 2 or 4
 names (version 4 names come from its code points); else names made from the Unicode `cmap` (the
@@ -1427,9 +1427,25 @@ DICTs are kept, and each later glyph's width operand is rewritten for the first 
 and `nominalWidthX`; `merge` then subroutinises the result again. `MATH` and `BASE` are merged too: the
 first font's constants and baselines, every font's glyph data and scripts.
 
-Refused, because fontTools cannot merge them either: `CFF2` fonts, CID-keyed CFF fonts merged into a
-name-keyed result, `JSTF` tables (leave them out with `--drop-tables JSTF`), and `BASE` tables with
-variation data.
+Refused, because fontTools cannot merge them either: `JSTF` tables (leave them out with
+`--drop-tables JSTF`) and `BASE` tables with variation data.
+
+fontTools also refuses `CFF2` fonts and CID-keyed CFF fonts in a name-keyed result. `merge` combines
+them by its own rules:
+
+- **`CFF2`**, static or variable: every font's subroutines are expanded. Each font's Font DICTs are
+  kept with their Private DICTs, in font order, and an FDSelect maps each glyph to its own font's
+  Font DICT; `CFF2` charstrings carry no widths, so nothing in them is rewritten for another Private
+  DICT. The variation stores are joined as the `HVAR` stores are (each font's item variation data in
+  order, equal regions shared), and each font's `vsindex` values, in its charstrings and its Private
+  DICTs, move to its part of the joined store. The Top DICT is the first font's, with the largest
+  `maxstack` of the fonts. The result is subroutinised again. Variable `CFF2` fonts follow the rules
+  for variable fonts below (`fvar`, `HVAR`, `GDEF` and the rest).
+- **A CID-keyed font after a name-keyed first font**: its glyphs keep fontTools' names for them,
+  `cidNNNNN`, unless its map renames them; the map may name a source glyph by its CID (`123` or
+  `cid00123`). Each width is read with the glyph's own Font DICT and written for the first font's
+  Private DICT, and the hint values of its Private DICTs are not carried over, as for any later CFF
+  font. A CID-keyed first font, `--cid-info` or numeric map names make a CID-keyed result instead.
 
 **mergefonts' options.** These follow the mergefonts help text; they are documented there but not yet
 observed.
@@ -1450,7 +1466,7 @@ observed.
 The CFF-only options are refused on TrueType fonts; map headers are ignored there, with a warning.
 
 **Variable fonts.** fontTools' merge has no rule for variation tables: it drops them and keeps the
-default outlines. `merge` keeps variable TrueType fonts variable when they share their axes. The rules
+default outlines. `merge` keeps variable TrueType and `CFF2` fonts variable when they share their axes. The rules
 are GlyphCraft's own:
 
 | Table | Rule |

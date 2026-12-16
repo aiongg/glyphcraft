@@ -209,6 +209,14 @@ impl<'a> Store<'a> {
 }
 
 impl Store<'_> {
+    /// The number of regions each item variation data subtable lists, by outer index (a
+    /// `CFF2` `blend` takes one delta per region of its `vsindex`).
+    pub fn region_counts(&self) -> Vec<usize> {
+        self.data.iter().map(|d| d.regions.len()).collect()
+    }
+}
+
+impl Store<'_> {
     /// The whole store, every region, subtable and row kept, for a table that copies its store.
     pub fn whole(&self) -> Result<Subset> {
         let mut budget = MAX_STORE_DELTAS;
