@@ -156,7 +156,7 @@ fn run_steps(
         });
     }
     if let Some(path) = save {
-        let result = execute(session, "file.save", &json!({"path": path}))?;
+        let result = execute(session, "file.save", &io::save_params(json!({"path": path})))?;
         out(&json!({"command": "file.save", "result": result}).to_string())?;
     }
     for path in exports {

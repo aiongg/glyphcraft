@@ -75,7 +75,7 @@ milestone = "M1"
 summary = "'-' as an input reads one font from standard input (binary fonts, TTX and feature text; not directory formats such as UFO). With no -o, subcommands whose result is text (dump, info, metrics, diff, check, tables list, features decompile) write to standard output; subcommands whose result is a binary font require -o, --output-dir or --in-place and refuse to write binary data to a terminal."
 ref = "tx help (stdin to stdout by default); ttx '-' input and '-o -'"
 status = "docs"
-notes = "M12.102: - reads a font from standard input in info, tables, dump, subset, instance, transform, optimize, woff, outlines, dehint, proof, variations and convert, and -o - writes one to standard output in compile, subset, instance, merge, transform, optimize, woff, outlines, dehint, convert and features; what the run would print goes to standard error then. Sources are not read from standard input."
+notes = "M12.102: - reads a font from standard input in info, tables, dump, subset, instance, transform, optimize, woff, outlines, dehint, proof, variations and convert, and -o - writes one to standard output in compile, subset, instance, merge, transform, optimize, woff, outlines, dehint, convert and features; what the run would print goes to standard error then. `compile -` reads one source (a native file, a .glyphs file, a UFOZ, a font) from standard input; directory formats cannot be piped."
 
 [[behavior]]
 id = "cli.global.batch"
@@ -138,7 +138,7 @@ summary = "--json switches standard output to machine-readable JSON: one object 
 ref = "ttx_diff --json; fontTools varLib.interpolatable --json"
 status = "inferred"
 own = true
-notes = "M12.102: every JSON result carries input, ok, outputs, warnings and errors beside the keys of the engine command; an input that fails gives an object with ok false after the others. compile prints text, one line per file written, unless --json or --plan is given."
+notes = "M12.102: every JSON result carries input, ok, outputs, warnings and errors beside the keys of the engine command; an input that fails gives an object with ok false after the others. compile prints text, one line per file written, unless --json or --plan is given. A failed input's object also has file (the input, else the path the message names), and line, glyph and table when the message names them."
 guesses = [
   "compile prints the files it wrote as text and JSON only with --json or --plan, like the other subcommands; scripts that read its JSON without the option would settle whether to keep it.",
 ]
@@ -316,7 +316,11 @@ milestone = "M12"
 summary = "For UFO input the option --layer NAME|default|processed chooses the glyph layer to read. Without it the default layer is read; 'processed' selects the AFDKO layer com.adobe.type.processedglyphs when present and falls back to the default layer glyph by glyph. Tools that write corrected outlines or hints into a UFO write to the default layer unless --write-layer NAME is given."
 ref = "AFDKO makeotf -f help; tx -ufo -altLayer; checkoutlinesufo -w; otfautohint -w"
 status = "docs"
-notes = "Built in M12.102 for compile, convert (of sources), autohint, stems and run, through file.open {layer}: the outlines, anchors and advance of the named layer, glyph by glyph. Not built: --write-layer."
+notes = "Built in M12.102 for compile, convert (of sources), autohint, stems and run, through file.open {layer}: the outlines, anchors and advance of the named layer, glyph by glyph. --write-layer NAME (autohint, check --fix, run --save; stems writes reports only and refuses it) saves through file.save and file.saveAs {layer}: the file is read again, its default layer kept as the file holds it, and the document's glyphs go to the UFO layer NAME (processed: com.adobe.type.processedglyphs) as the layer of each master."
+guesses = [
+  "--write-layer writes every master layer of the document to the named layer, whatever layer --layer read; a glyph the document renamed since the file was read is skipped and counted.",
+  "stems takes no --write-layer: it writes reports, no UFO.",
+]
 
 
 # ============================================================ subcommands

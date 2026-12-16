@@ -82,7 +82,6 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("force-overlap", false, "account for overlaps in every glyph"),
     OptSpec::switch("force-no-overlap", false, "account for overlaps in no glyph (default: those hinted in several masters)"),
     OptSpec::switch("loose-overlap-mapping", false, "match the overlap-free outline to the original loosely"),
-    OptSpec::value("write-layer", "NAME|processed", "", "the UFO layer that receives the hints (not built yet: hints go on the master layers)"),
     OptSpec::switch("write-to-default-layer", false, "write the hints to the default layer, where they always go").short('w'),
     OptSpec::switch("keep-conflicts", false, "keep a stem whose order against another changes between masters").short('k'),
     OptSpec::switch(
@@ -230,7 +229,7 @@ pub(super) fn jobs(parsed: &Parsed) -> Result<usize, Failure> {
 
 /// The reference tool's options the autohinter does not offer yet.
 fn refuse_unbuilt(parsed: &Parsed) -> Outcome {
-    match ["reference", "reference-out", "write-layer"].into_iter().find(|name| parsed.value(name).is_some()) {
+    match ["reference", "reference-out"].into_iter().find(|name| parsed.value(name).is_some()) {
         Some(name) => Err(not_built(name)),
         None => Ok(()),
     }
@@ -239,7 +238,6 @@ fn refuse_unbuilt(parsed: &Parsed) -> Outcome {
 pub(super) fn not_built(option: &str) -> Failure {
     let hint = match option {
         "reference" | "reference-out" => ": hint one source with several masters, whose masters are hinted together",
-        "write-layer" => ": hints are stored on the master layers, which a UFO keeps in its default layer",
         _ => "",
     };
     Failure::Failed(format!("--{option} is not built yet{hint}"))
@@ -541,13 +539,13 @@ fn hint_compiled(parsed: &Parsed, input: &str, target: &Target, shared: &Map<Str
 /// Saves the session's document to `target`, making the output's folder when it is missing.
 pub(super) fn save(session: &mut Session, target: &Target) -> Outcome {
     match target {
-        Target::InPlace => execute(session, "file.save", &json!({}))?,
+        Target::InPlace => execute(session, "file.save", &io::save_params(json!({})))?,
         Target::File(path) => {
             if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
                 glyphcraft_engine::format::output::create_dir_all(dir)
                     .map_err(|e| Failure::Failed(format!("cannot create {}: {e}", dir.display())))?;
             }
-            execute(session, "file.saveAs", &json!({"path": path}))?
+            execute(session, "file.saveAs", &io::save_params(json!({"path": path})))?
         }
     };
     Ok(())
@@ -909,7 +907,7 @@ mod tests {
         assert_eq!(code(&["in.ufo", "--tt-options", "--hinting-range-min=8", "--force-overlap"]), 2);
         // Built options get past the checks to the missing input.
         assert_eq!(code(&["/nonexistent/in.ufo", "--keep-conflicts", "--decimal", "--allow-changes", "-w", "--force-overlap"]), 3);
-        assert_eq!(code(&["/nonexistent/in.ufo", "--write-layer", "processed"]), 4, "a layer other than the default is not built");
+        assert_eq!(code(&["/nonexistent/in.ufo", "--write-layer", "processed"]), 3, "a layer to write to is built");
     }
 
     #[test]

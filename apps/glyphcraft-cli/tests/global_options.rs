@@ -216,3 +216,54 @@ fn a_ufo_layer_is_read_in_place_of_the_default_one() {
     assert_ne!(cli(&dir, &["compile", "Layers.ufo", "--layer", "nosuch", "-o", "x.ttf"]).code, 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn write_layer_leaves_the_default_layer_as_it_was() {
+    let dir = fixture("write-layer");
+    let mut s = Session::with_document();
+    let square = json!([{"x": 0, "y": 0}, {"x": 500, "y": 0}, {"x": 500, "y": 500}, {"x": 0, "y": 500}]);
+    s.execute("path.addPath", &json!({"glyph": "A", "nodes": square})).unwrap();
+    s.execute("file.saveAs", &json!({ "path": dir.join("Src.ufo") })).unwrap();
+    let before = contents(&dir.join("Src.ufo"));
+    let other = json!([{"x": 10, "y": 10}, {"x": 90, "y": 10}, {"x": 90, "y": 90}, {"x": 10, "y": 90}]);
+    let params = json!({"glyph": "A", "nodes": other}).to_string();
+    let ran = cli(&dir, &["run", "--in", "Src.ufo", "--cmd", "path.addPath", "--params", &params, "--save", "Out.ufo", "--write-layer", "processed"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert_eq!(contents(&dir.join("Src.ufo")), before, "the input is untouched");
+    let shapes = |layer: Option<&str>| {
+        let mut s = Session::new();
+        let mut open = json!({"path": dir.join("Out.ufo"), "keepGlyphNames": true});
+        if let Some(l) = layer {
+            open["layer"] = json!(l);
+        }
+        s.execute("file.open", &open).unwrap();
+        s.font().unwrap().glyph("A").unwrap().layers[0].shapes.len()
+    };
+    assert_eq!(shapes(None), 1, "the default layer keeps the original outline");
+    assert_eq!(shapes(Some("processed")), 2, "the processed layer holds the run's result");
+    // Not for a subcommand that writes no UFO.
+    assert_eq!(cli(&dir, &["info", "Font.ttf", "--write-layer", "processed"]).code, 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_source_comes_from_standard_input() {
+    let dir = fixture("stdin-source");
+    let source = std::fs::read(dir.join("Source.glyphcraft")).unwrap();
+    let ran = cli_with(&dir, &["compile", "-", "-o", "Out.ttf", "--timestamp", "0"], &source);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert_eq!(&std::fs::read(dir.join("Out.ttf")).unwrap()[..4], [0, 1, 0, 0]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_failed_input_names_its_place_in_json() {
+    let dir = fixture("error-place");
+    std::fs::write(dir.join("Bad.ttf"), b"not a font").unwrap();
+    let ran = cli(&dir, &["info", "Bad.ttf", "--json"]);
+    assert_ne!(ran.code, 0);
+    let line = ran.text().lines().find(|l| l.contains("\"ok\":false")).map(str::to_string).unwrap_or_default();
+    let v: Value = serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {}", ran.text()));
+    assert_eq!(v["file"], json!("Bad.ttf"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -39,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save",
             ["File"],
             Some("Cmd+S"),
-            "{path?: string, force?: bool, document?: number, smartComponents?: \"components\"|\"outlines\", strict?: bool} write the document to its file in the format it was opened or last saved in (or to `path`, choosing the format from its extension). smartComponents as in file.saveAs. strict: true refuses, writing nothing, when the format cannot hold part of the document (file.lossReport lists it); in the window, a person's Save asks first when the report has something the file did not already leave out, unless strict is given. document: the session id of the document meant, which the app passes when it asks to overwrite; refused when another document is active, and left out of the command log. Refuses when the file changed on disk since it was read (for a designspace: the document or any of its UFOs), unless force is true. Single files (a UFOZ among them) are written atomically; a package or UFO folder rewrites only changed files; a designspace writes its UFOs, then the document → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
+            "{path?: string, force?: bool, document?: number, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to its file in the format it was opened or last saved in (or to `path`, choosing the format from its extension). smartComponents as in file.saveAs. strict: true refuses, writing nothing, when the format cannot hold part of the document (file.lossReport lists it); in the window, a person's Save asks first when the report has something the file did not already leave out, unless strict is given. document: the session id of the document meant, which the app passes when it asks to overwrite; refused when another document is active, and left out of the command log. Refuses when the file changed on disk since it was read (for a designspace: the document or any of its UFOs), unless force is true. Single files (a UFOZ among them) are written atomically; a package or UFO folder rewrites only changed files; a designspace writes its UFOs, then the document → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
             has_doc,
             save
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save As…",
             ["File"],
             Some("Cmd+Shift+S"),
-            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, force?: bool, smartComponents?: \"components\"|\"outlines\", strict?: bool} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3). A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. compress: gzip a .glyphcraft file (default: as it was opened). smartComponents (UFO, UFOZ and designspace): keep smart components as components with their values in the glyph lib (default), or draw them as outlines interpolated from the smart glyph's pole layers; the document keeps its components. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
+            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, force?: bool, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3). A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. compress: gzip a .glyphcraft file (default: as it was opened). smartComponents (UFO, UFOZ and designspace): keep smart components as components with their values in the glyph lib (default), or draw them as outlines interpolated from the smart glyph's pole layers; the document keeps its components. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
             has_doc,
             save_as
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -252,7 +252,15 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
             return Err(p.bad(format!("{what}; save elsewhere, or pass force: true to overwrite")));
         }
     }
-    let mut font = Font::clone(&doc.font);
+    let mut layer_report = None;
+    let mut font = match p.opt_str("layer")? {
+        Some(name) => {
+            let (font, report) = with_written_layer(p, doc, name, format)?;
+            layer_report = Some(report);
+            font
+        }
+        None => Font::clone(&doc.font),
+    };
     crate::assets::rebase_image_paths(&mut font, doc.path.as_deref(), &path);
     let Prepared { version, losses: left_out, parked } = prepare(p, doc, &mut font, format, version)?;
     let (smart, smart_losses) = smart_choice(&font, outlines);
@@ -286,11 +294,67 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
         rebase(&mut it.before);
     }
     remember(s, &path);
-    Ok(json!({
+    let mut reply = json!({
         "path": path.to_string_lossy(), "format": format.name(), "version": version, "bytes": saved.bytes,
         "filesWritten": saved.files_written, "filesRemoved": saved.files_removed, "losses": saved.losses,
-    }))
+    });
+    if let (Some(report), Some(map)) = (layer_report, reply.as_object_mut()) {
+        map.insert("layer".into(), report);
+    }
+    Ok(reply)
 }
+
+/// The font a save with `layer` writes: the document's file as it is on disk, its default layer
+/// untouched, with the document's master layers (outlines, anchors, advance, hints) added to each
+/// glyph as the UFO layer `name` (`processed` is the layer the PostScript tools write). A glyph of
+/// the document the file does not have is left out. Also answers `{name, glyphs, skipped}`.
+#[cfg(not(target_arch = "wasm32"))]
+fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: crate::io::SaveFormat) -> Result<(Font, Value)> {
+    if !format.is_ufo() {
+        return Err(p.bad("`layer` applies to UFO, UFOZ and designspace files"));
+    }
+    let source = doc.path.clone().ok_or_else(|| p.bad("`layer` needs a document read from a UFO file"))?;
+    let mut native = false;
+    let (mut font, _) = crate::io::open_source(&source, None, &mut native)?;
+    if native || !glyphcraft_model::is_ufo_family(font.source.format) {
+        return Err(p.bad("`layer` applies to a document read from a UFO, UFOZ or designspace"));
+    }
+    let wanted = match name {
+        "default" => return Err(p.bad("`layer` names a layer other than the default one, which a save writes anyway")),
+        "processed" => PROCESSED_LAYER,
+        other => other,
+    };
+    if wanted.is_empty() || wanted.len() > MAX_LAYER_NAME || wanted.chars().any(char::is_control) {
+        return Err(p.bad("`layer` is not a layer name"));
+    }
+    let (mut written, mut skipped) = (0usize, 0usize);
+    for glyph in doc.font.glyphs.iter() {
+        let Some(mut target) = font.glyphs.get_mut(&glyph.name) else {
+            skipped += 1;
+            continue;
+        };
+        for master in glyph.layers.iter().filter(|l| l.is_master_layer()) {
+            let id = format!("{}#{wanted}", master.master);
+            let mut layer = master.clone();
+            layer.id = id.clone();
+            layer.info.name = Some(wanted.to_string());
+            match target.layers.iter().position(|l| l.id == id) {
+                Some(at) => {
+                    if let Some(slot) = target.layers.get_mut(at) {
+                        *slot = layer;
+                    }
+                }
+                None => target.layers.push(layer),
+            }
+            written += 1;
+        }
+    }
+    Ok((font, json!({"name": wanted, "glyphs": written, "skipped": skipped})))
+}
+
+/// Longest UFO layer name a save writes, in bytes.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_LAYER_NAME: usize = 255;
 
 /// What [`prepare`] did.
 #[cfg(not(target_arch = "wasm32"))]

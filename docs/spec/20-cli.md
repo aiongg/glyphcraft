@@ -226,7 +226,7 @@ a document. `docs/cli-options.md` › Shared behaviours lists what each subcomma
 - **Switches** (`cli.global.booleanFlags`): `--x` and `--no-x` always both exist.
 - **Precedence** (`cli.global.optionOrder`, `.optionsFile`): source settings < `--options` file <
   command line, left to right, last one wins.
-- **Layers of a UFO** (`cli.global.afdkoProcessedLayer`): `--layer` to read, `--write-layer` to write.
+- **Layers of a UFO** (`cli.global.afdkoProcessedLayer`): `--layer` to read, `--write-layer` to write (autohint, check --fix, run --save): the file is read again and the changed glyphs are added to the named layer, so its default layer is as it was.
 
 ### Sources and binaries (`cli.global.sourceOrBinary`)
 
@@ -2052,7 +2052,7 @@ hinting inventories).
 | otfautohint | `-r / --reference-font` | --reference |  |
 | otfautohint | `-b / --reference-out` | --reference-out |  |
 | otfautohint | `-a / --all` | --all |  |
-| otfautohint | `-w / --write-to-default-layer` | (default); -w / --write-to-default-layer accepted | the reference default, a separate processed layer, is --write-layer processed (not built) |
+| otfautohint | `-w / --write-to-default-layer` | (default); -w / --write-to-default-layer accepted | the reference default, a separate processed layer, is --write-layer processed |
 | otfautohint | `-k / --keep-conflicts` | --keep-conflicts |  |
 | otfautohint | `-c / --allow-changes` | --allow-changes |  |
 | otfautohint | `--report-only` | --report-only |  |
@@ -2171,9 +2171,8 @@ Tests, their order, the repair procedure and the hash cache are specified in `do
 - For a binary font `--fix` needs `-o` or `--in-place`; only the outline table and what depends on it are
   rewritten.
 - AFDKO pipelines expect the repaired outlines of a UFO in the layer `com.adobe.type.processedglyphs`
-  and the originals untouched. Our default is the other way round. Whether a `--write-layer processed`
-  mode is needed for drop-in compatibility is open (QA open question 3; `compile --layer processed`
-  already reads such a layer).
+  and the originals untouched. Our default is the other way round; `--write-layer processed` gives the AFDKO
+  layout, and `compile --layer processed` reads it back.
 
 Engine commands: `audit.checkOutlines`, `audit.clearCache`.
 
