@@ -166,6 +166,15 @@ pub fn specs() -> Vec<CommandSpec> {
             set_gradient_position
         ),
         cmd!(
+            query "attributes.describe",
+            "Describe Attributes",
+            [],
+            None,
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path)} what the paths share: → {glyph, layer, shapes, shared: {fill, strokeWidth, strokeAlignment, strokeColor, gradient, gradientType, gradientStops, shadow, innerShadow} (each the value every path has, or {mixed: true} when they differ; colours as the attribute commands report them), anyGradient: whether some path has a gradient, attributes: [one entry per path as the attribute commands report it]}",
+            has_doc,
+            describe_paths
+        ),
+        cmd!(
             "attributes.addAttribute",
             "Add Attribute",
             [],
@@ -875,6 +884,45 @@ fn add_attribute(s: &mut Session, value: &Value) -> Result<Value> {
         Ok(())
     })?;
     report(s, &t)
+}
+
+/// The value at `keys` in `v`, null when absent.
+fn at(v: &Value, keys: &[&str]) -> Value {
+    keys.iter().try_fold(v, |v, k| v.get(*k)).cloned().unwrap_or(Value::Null)
+}
+
+/// What the paths share, field by field: the value when every path has it, `{"mixed": true}` when they differ.
+fn shared(paths: &[Value]) -> Value {
+    let field = |get: &dyn Fn(&Value) -> Value| {
+        let mut values = paths.iter().map(get);
+        match values.next() {
+            Some(first) if values.all(|v| v == first) => first,
+            Some(_) => json!({"mixed": true}),
+            None => Value::Null,
+        }
+    };
+    let gradient = |v: &Value| at(v, &["gradient"]);
+    json!({
+        "fill": field(&|v| at(v, &["fill"])),
+        "strokeWidth": field(&|v| at(v, &["stroke", "width"])),
+        "strokeAlignment": field(&|v| at(v, &["stroke", "alignment"])),
+        "strokeColor": field(&|v| at(v, &["stroke", "color"])),
+        "gradient": field(&gradient),
+        "gradientType": field(&|v| at(&gradient(v), &["type"])),
+        "gradientStops": field(&|v| at(&gradient(v), &["stops"])),
+        "shadow": field(&|v| at(v, &["shadow"])),
+        "innerShadow": field(&|v| at(v, &["innerShadow"])),
+    })
+}
+
+fn describe_paths(s: &mut Session, value: &Value) -> Result<Value> {
+    let p = Params::new("attributes.describe", value)?;
+    let t = targets(&p, s)?;
+    let font = s.font()?;
+    let r = t.resolve(font)?;
+    let paths: Vec<Value> = t.shapes.iter().filter_map(|&i| r.parts.path(i).map(|path| describe(i, &path.info.attrs))).collect();
+    let any_gradient = t.shapes.iter().any(|&i| r.parts.path(i).is_some_and(|path| has_gradient(&path.info.attrs)));
+    Ok(json!({"glyph": t.glyph, "layer": t.layer, "shapes": t.shapes, "shared": shared(&paths), "anyGradient": any_gradient, "attributes": paths}))
 }
 
 #[cfg(test)]

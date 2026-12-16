@@ -297,3 +297,20 @@ fn attribute_edits_undo_in_one_step() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!((attrs(&s, 0).fill_color, attrs(&s, 1).fill_color), (Some(GRAY), Some(GRAY)));
 }
+
+#[test]
+fn attributes_describe_gives_the_shared_fill_and_marks_a_differing_stroke_mixed() {
+    let mut s = colour_session();
+    run(&mut s, "attributes.setFillColor", json!({"glyph": "A", "layer": "color", "color": "#FF0000"}));
+    run(&mut s, "attributes.setStrokeWidth", json!({"glyph": "A", "layer": "color", "shapes": [1], "width": 20}));
+    let t = json!({"glyph": "A", "layer": "color"});
+    let out = s.query("attributes.describe", &t).unwrap();
+    assert_eq!(out["shapes"], json!([0, 1]));
+    assert_eq!(out["shared"]["fill"], "#FF0000FF");
+    assert_eq!(out["shared"]["strokeWidth"], json!({"mixed": true}));
+    assert_eq!(out["shared"]["strokeAlignment"], "center");
+    assert_eq!(out["anyGradient"], false);
+    let one = s.query("attributes.describe", &json!({"glyph": "A", "layer": "color", "shapes": [1]})).unwrap();
+    assert_eq!(one["shared"]["strokeWidth"], 20.0);
+    assert!(s.query("attributes.describe", &json!({"glyph": "A", "layer": "m01"})).is_err(), "a layer that is not full-colour is refused");
+}
