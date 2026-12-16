@@ -285,9 +285,9 @@ fn update(s: &mut Session, p: &Value) -> Result<Value> {
         s.edit("Delete Annotations", |font| {
             t.edit_layer(font, |l| {
                 let list = l.parts_mut(t.side).annotations;
-                if index >= list.len() {
-                    return Err(p.bad(format!("`annotation`: {index} does not resolve")));
-                }
+                let a = list.get(index).ok_or_else(|| p.bad(format!("`annotation`: {index} does not resolve")))?;
+                // Only a text note can be emptied: `text` on another type is refused as without `amend`.
+                values.check_for(&p, Kind::of(a))?;
                 list.remove(index);
                 Ok(())
             })
