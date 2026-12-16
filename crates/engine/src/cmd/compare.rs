@@ -11,7 +11,7 @@
 //! |---|---|
 //! | `fontInfo` | `familyName`, `unitsPerEm`, `versionMajor`, `versionMinor`, `date`, `property:<key>`, `parameter:<name>` |
 //! | `masterMetrics` | `metric:<kind>[:<name>][\|<filter>]`, `stem:<name>` (`stem:#<n>` when unnamed), `number:<name>` |
-//! | `glyph` | the glyph name; compares the master layer's width, shapes and anchors |
+//! | `glyph` | the glyph name; compares the master layer's width, shapes and anchors, the glyph's code points, category and subcategory, export flag and metrics keys, the master layer's metrics keys and guides, and which special layers (intermediate, alternate, colour, smart) the master has |
 //! | `kerning` | `<first> <second>` (a tab between them when `<first>` has a space), the left-to-right pairs of the master; each row also has `first` and `second` |
 
 use std::collections::{HashMap, HashSet};
@@ -39,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use Left",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the left master to the right one, as one undo step in the right document; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes and anchors (adding the glyph when the right font lacks it); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category, key}",
+            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the left master to the right one, as one undo step in the right document; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category, key}",
             has_doc,
             use_left
         ),
@@ -57,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Diff Two Masters",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, categories?: [fontInfo|masterMetrics|glyph|kerning]} the rows whose values differ between two masters of one or two open documents, grouped by category in that order; a value the side lacks is null. Glyph rows summarise each layer and list `differences` (width, shapes, anchors) → {left: {document, title, master}, right: {…}, rows: [{category, key, label, left, right, differences?, first?, second?}], truncated}",
+            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, categories?: [fontInfo|masterMetrics|glyph|kerning]} the rows whose values differ between two masters of one or two open documents, grouped by category in that order; a value the side lacks is null. Glyph rows summarise each glyph and master layer and list `differences` (width, shapes, anchors, unicodes, category, export, metricsKeys, guides, specialLayers) → {left: {document, title, master}, right: {…}, rows: [{category, key, label, left, right, differences?, first?, second?}], truncated}",
             has_doc,
             diff
         ),
@@ -331,7 +331,20 @@ fn diff_entries(category: Category, left: Vec<Entry>, right: Vec<Entry>, rows: &
     }
 }
 
-fn layer_summary(l: &Layer) -> Value {
+/// The non-master layers of `g` that belong to `master` and have special attributes
+/// (intermediate location, alternate ranges, colour, smart pole).
+fn special_layers<'a>(g: &'a Glyph, master: &'a str) -> impl Iterator<Item = &'a Layer> + 'a {
+    g.layers.iter().filter(move |l| l.master == master && !l.is_master_layer() && !l.info.attrs.is_empty())
+}
+
+/// The special layers of `master` as their attributes, sorted: what Compare Fonts compares.
+fn special_layer_list(g: &Glyph, master: &str) -> Vec<Value> {
+    let mut list: Vec<Value> = special_layers(g, master).map(|l| serde_json::to_value(&l.info.attrs).unwrap_or(Value::Null)).collect();
+    list.sort_by_cached_key(Value::to_string);
+    list
+}
+
+fn glyph_summary(g: &Glyph, l: &Layer) -> Value {
     let mut paths = 0usize;
     let mut nodes = 0usize;
     let mut components = Vec::new();
@@ -346,32 +359,50 @@ fn layer_summary(l: &Layer) -> Value {
         }
     }
     let anchors: Vec<Value> = l.anchors.iter().map(|a| json!({ "name": a.name, "x": a.x, "y": a.y })).collect();
-    json!({ "width": l.width, "paths": paths, "nodes": nodes, "components": components, "anchors": anchors })
+    let unicodes: Vec<String> = g.unicodes.iter().map(|u| format!("{u:04X}")).collect();
+    json!({
+        "width": l.width,
+        "paths": paths,
+        "nodes": nodes,
+        "components": components,
+        "anchors": anchors,
+        "unicodes": unicodes,
+        "category": g.info.category,
+        "subCategory": g.info.sub_category,
+        "export": g.export,
+        "metricsKeys": serde_json::to_value(&g.info.metrics_keys).unwrap_or(Value::Null),
+        "layerMetricsKeys": serde_json::to_value(&l.info.metrics_keys).unwrap_or(Value::Null),
+        "guides": l.info.guides.len(),
+        "specialLayers": special_layer_list(g, &l.master),
+    })
 }
 
 fn same_anchors(a: &Layer, b: &Layer) -> bool {
     a.anchors.len() == b.anchors.len() && a.anchors.iter().zip(&b.anchors).all(|(x, y)| x.name == y.name && x.x == y.x && x.y == y.y)
 }
 
-fn master_layer<'a>(font: &'a Font, glyph: &str, master: &str) -> Option<&'a Layer> {
-    font.glyph(glyph).and_then(|g| g.layer(master))
+/// What differs between two glyphs' master layers, in the order the row lists them.
+fn glyph_differences(ga: &Glyph, a: &Layer, gb: &Glyph, b: &Layer) -> Vec<&'static str> {
+    let checks = [
+        ("width", a.width != b.width),
+        ("shapes", a.shapes != b.shapes),
+        ("anchors", !same_anchors(a, b)),
+        ("unicodes", ga.unicodes != gb.unicodes),
+        ("category", ga.info.category != gb.info.category || ga.info.sub_category != gb.info.sub_category),
+        ("export", ga.export != gb.export),
+        ("metricsKeys", ga.info.metrics_keys != gb.info.metrics_keys || a.info.metrics_keys != b.info.metrics_keys),
+        ("guides", a.info.guides != b.info.guides),
+        ("specialLayers", special_layer_list(ga, &a.master) != special_layer_list(gb, &b.master)),
+    ];
+    checks.into_iter().filter_map(|(name, differs)| differs.then_some(name)).collect()
 }
 
 fn diff_glyphs(left: &Font, lm: &str, right: &Font, rm: &str, rows: &mut Rows) {
-    let row = |name: &str, l: Option<&Layer>, r: Option<&Layer>| -> Option<Value> {
+    let row = |name: &str, l: Option<(&Glyph, &Layer)>, r: Option<(&Glyph, &Layer)>| -> Option<Value> {
         let differences: Vec<&str> = match (l, r) {
             (None, None) => return None,
-            (Some(a), Some(b)) => {
-                let mut d = Vec::new();
-                if a.width != b.width {
-                    d.push("width");
-                }
-                if a.shapes != b.shapes {
-                    d.push("shapes");
-                }
-                if !same_anchors(a, b) {
-                    d.push("anchors");
-                }
+            (Some((ga, a)), Some((gb, b))) => {
+                let d = glyph_differences(ga, a, gb, b);
                 if d.is_empty() {
                     return None;
                 }
@@ -383,20 +414,22 @@ fn diff_glyphs(left: &Font, lm: &str, right: &Font, rm: &str, rows: &mut Rows) {
             "category": Category::Glyph.name(),
             "key": name,
             "label": name,
-            "left": l.map_or(Value::Null, layer_summary),
-            "right": r.map_or(Value::Null, layer_summary),
+            "left": l.map_or(Value::Null, |(g, l)| glyph_summary(g, l)),
+            "right": r.map_or(Value::Null, |(g, l)| glyph_summary(g, l)),
             "differences": differences,
         }))
     };
     for g in left.glyphs.iter() {
-        if let Some(v) = row(&g.name, g.layer(lm), master_layer(right, &g.name, rm))
+        let l = g.layer(lm).map(|l| (&**g, l));
+        let r = right.glyph(&g.name).and_then(|rg| rg.layer(rm).map(|l| (&**rg, l)));
+        if let Some(v) = row(&g.name, l, r)
             && !rows.push(v)
         {
             return;
         }
     }
     for g in right.glyphs.iter().filter(|g| left.glyph(&g.name).is_none()) {
-        if let Some(v) = row(&g.name, None, g.layer(rm))
+        if let Some(v) = row(&g.name, None, g.layer(rm).map(|l| (&**g, l)))
             && !rows.push(v)
         {
             return;
@@ -632,6 +665,66 @@ impl Transfer<'_> {
         target.width = layer.width;
         target.shapes.clone_from(&layer.shapes);
         target.anchors.clone_from(&layer.anchors);
+        if target.info.metrics_keys != layer.info.metrics_keys {
+            target.info.metrics_keys.clone_from(&layer.info.metrics_keys);
+        }
+        if target.info.guides != layer.info.guides {
+            target.info.guides.clone_from(&layer.info.guides);
+        }
+        if g.export != src_glyph.export {
+            g.export = src_glyph.export;
+        }
+        if g.info.category != src_glyph.info.category || g.info.sub_category != src_glyph.info.sub_category {
+            g.info.category.clone_from(&src_glyph.info.category);
+            g.info.sub_category.clone_from(&src_glyph.info.sub_category);
+        }
+        if g.info.metrics_keys != src_glyph.info.metrics_keys {
+            g.info.metrics_keys.clone_from(&src_glyph.info.metrics_keys);
+        }
+        drop(g);
+        self.unicodes(font, src_glyph, name)?;
+        self.special_layers(font, src_glyph, name)
+    }
+
+    /// Gives glyph `name` the giving glyph's code points, leaving out those another glyph of
+    /// `font` maps.
+    fn unicodes(&self, font: &mut Font, src_glyph: &Glyph, name: &str) -> Result<()> {
+        let used: HashSet<u32> = font.glyphs.iter().filter(|g| g.name != name).flat_map(|g| g.unicodes.iter().copied()).collect();
+        let unicodes: Vec<u32> = src_glyph.unicodes.iter().copied().filter(|u| !used.contains(u)).collect();
+        if font.glyph(name).is_some_and(|g| g.unicodes != unicodes) {
+            font.glyph_mut(name)?.unicodes = unicodes;
+        }
+        Ok(())
+    }
+
+    /// Replaces the receiving master's special layers of glyph `name` by copies of the giving
+    /// master's, with new ids. Layers tied to axis locations need both fonts to have the same axes.
+    fn special_layers(&self, font: &mut Font, src_glyph: &Glyph, name: &str) -> Result<()> {
+        let (from, to) = (self.from, self.to);
+        let giving: Vec<&Layer> = special_layers(src_glyph, from).collect();
+        let Some(g) = font.glyph(name) else { return Ok(()) };
+        if special_layer_list(src_glyph, from) == special_layer_list(g, to) {
+            return Ok(());
+        }
+        let located = |l: &Layer| !l.info.attrs.coordinates.is_empty() || !l.info.attrs.axis_rules.is_empty();
+        let tags = |f: &Font| f.axes.iter().map(|a| a.tag.clone()).collect::<Vec<_>>();
+        if giving.iter().any(|l| located(l)) && tags(self.source) != tags(font) {
+            let (giver, _) = self.names;
+            return Err(self.p.bad(format!(
+                "glyph `{name}` has intermediate or alternate layers, and the {giver} font's axes differ from the receiving font's; they cannot be copied"
+            )));
+        }
+        let mut g = font.glyph_mut(name)?;
+        g.layers.retain(|l| !(l.master == to && !l.is_master_layer() && !l.info.attrs.is_empty()));
+        for src in giving {
+            let taken = |id: &str| g.layers.iter().any(|l| l.id == id);
+            let id = super::layers::new_layer_id(&format!("{name}|{to}|{}", src.id), taken)
+                .ok_or_else(|| self.p.bad(format!("could not find a free layer id in glyph `{name}`")))?;
+            let mut copy = src.clone();
+            copy.id = id;
+            copy.master = to.to_string();
+            g.layers.push(copy);
+        }
         Ok(())
     }
 

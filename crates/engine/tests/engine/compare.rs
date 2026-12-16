@@ -174,6 +174,67 @@ fn compare_fonts_compares_two_masters_of_one_document() {
     assert_eq!(f.glyph("B").unwrap().layer("m02").unwrap().width, 600.0, "a missing master layer is added");
 }
 
+/// Two documents with the same glyph A; `change` edits the right one's A.
+fn alike(change: impl FnOnce(&mut Font)) -> Session {
+    let left = Font::new("Same");
+    let mut right = Font::new("Same");
+    change(&mut right);
+    let mut s = Session::new();
+    s.add_document(left, None).unwrap();
+    s.add_document(right, None).unwrap();
+    s
+}
+
+#[test]
+fn compare_fonts_lists_and_copies_a_differing_code_point() {
+    let mut s = alike(|f| f.glyph_mut("A").unwrap().unicodes = vec![0x41, 0x391]);
+    let out = run(&mut s, "compareFonts.diff", sides());
+    let rows = out["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let a = row(rows, "glyph", "A").unwrap();
+    assert_eq!(a["differences"], json!(["unicodes"]));
+    assert_eq!(a["right"]["unicodes"], json!(["0041", "0391"]));
+    run(&mut s, "compareFonts.useLeft", with(sides(), "row", json!({"category": "glyph", "key": "A"})));
+    assert_eq!(font_of(&s, 1).glyph("A").unwrap().unicodes, font_of(&s, 0).glyph("A").unwrap().unicodes);
+    assert_eq!(run(&mut s, "compareFonts.diff", sides())["rows"], json!([]));
+}
+
+#[test]
+fn compare_fonts_lists_and_copies_glyph_attributes_and_special_layers() {
+    let mut s = alike(|f| {
+        let mut a = f.glyph_mut("A").unwrap();
+        a.export = false;
+        a.info.category = Some("Mark".into());
+        a.info.metrics_keys.left = Some("=H".into());
+        let l = a.layer_mut("m01").unwrap();
+        l.info.guides.push(glyphcraft_engine::model::Guide { x: 10.0, ..Default::default() });
+        let mut brace = glyphcraft_engine::model::Layer::new("m01", 600.0);
+        brace.id = "brace-1".into();
+        brace.info.name = Some("Color".into());
+        brace.info.attrs.full_color = true;
+        a.layers.push(brace);
+    });
+    let out = run(&mut s, "compareFonts.diff", sides());
+    let a = row(out["rows"].as_array().unwrap(), "glyph", "A").unwrap();
+    assert_eq!(a["differences"], json!(["category", "export", "metricsKeys", "guides", "specialLayers"]));
+    assert_eq!((&a["right"]["export"], &a["right"]["guides"]), (&json!(false), &json!(1)));
+    run(&mut s, "compareFonts.useRight", with(sides(), "row", json!({"category": "glyph", "key": "A"})));
+    assert_eq!(run(&mut s, "compareFonts.diff", sides())["rows"], json!([]));
+    let left = font_of(&s, 0);
+    let g = left.glyph("A").unwrap();
+    assert!(!g.export && g.layers.iter().any(|l| l.info.attrs.full_color && l.master == "m01" && l.id != "brace-1"));
+    // Copying from a plain font removes the special layer again.
+    s.add_document(Font::new("Same"), None).unwrap();
+    run(
+        &mut s,
+        "compareFonts.useLeft",
+        with(json!({"left": {"document": 2}, "right": {"document": 0}}), "row", json!({"category": "glyph", "key": "A"})),
+    );
+    let g = font_of(&s, 0).glyph("A").unwrap().clone();
+    assert!(g.export && g.layers.iter().all(|l| l.is_master_layer()), "{:?}", g.layers);
+    assert_eq!(s.documents()[0].history.undo.len(), 2);
+}
+
 #[test]
 fn compare_family_report_shows_one_attribute_per_document_with_filters() {
     let mut s = two_documents();
