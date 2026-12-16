@@ -36,6 +36,7 @@ pub mod strikes;
 pub mod tt_hints;
 pub mod type1;
 pub mod variable;
+mod vertical;
 pub use gpos_kern::{MAX_CLASS_RECORDS, MAX_KERN_PAIRS};
 
 use glyphcraft_model::plist::{Array, Dict, Layout, Str, Value};
@@ -236,6 +237,9 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         unicodes.entry(gid.to_u32()).or_default().push(cp);
     }
 
+    let (typo_ascender, typo_descender) =
+        font.os2().ok().map_or((metrics.ascent, metrics.descent), |o| (f32::from(o.s_typo_ascender()), f32::from(o.s_typo_descender())));
+    let vertical = vertical::Vertical::new(font, f64::from(typo_ascender), f64::from(typo_descender));
     let mut recovered = gpos_kern::read(font, &glyph_names, MASTER, &mut warnings);
 
     let glyf = font.glyf().ok().zip(font.loca(None).ok());
@@ -245,6 +249,10 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     for (gid, name) in (0..count).zip(&glyph_names) {
         let id = GlyphId::new(gid);
         let mut layer = Layer::new(MASTER, f64::from(glyph_metrics.advance_width(id).unwrap_or(0.0)));
+        if let Some(v) = &vertical {
+            let top = glyph_metrics.bounds(id).map_or(0.0, |b| f64::from(b.y_max).ceil());
+            v.read_glyph(gid, top, &mut layer);
+        }
         match &glyf {
             Some((glyf, loca)) => match loca.get(id, glyf) {
                 Some(skrifa::raw::tables::loca::LocaGlyph::Glyph(RawGlyph::Simple(s))) => {
@@ -346,6 +354,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         .chain(tt_hints::TABLES.iter().copied())
         .chain(color::TABLES.iter().copied())
         .chain(strikes::TABLES.iter().copied())
+        .chain(vertical::TABLES.iter().copied())
         .collect();
     let mut left_out: Vec<String> = font
         .table_directory
@@ -370,7 +379,10 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         descender: f64::from(descent),
         units_per_em,
     };
-    let info = info::read(font, &basics, &mut warnings);
+    let mut info = info::read(font, &basics, &mut warnings);
+    if let Some(v) = &vertical {
+        v.read_params(Arc::make_mut(&mut info));
+    }
     let sfnt: &FontRef = font;
     let mut font = Font {
         source: Source { format: SourceFormat::Binary, ..Default::default() },
