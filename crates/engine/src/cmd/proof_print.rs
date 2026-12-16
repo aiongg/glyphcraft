@@ -85,7 +85,9 @@ pub(super) fn translate(font: &Font, raw: &Value) -> Result<Value> {
     if let Some(m) = raw.as_object()
         && let Some(key) = m.keys().find(|k| !KEYS.contains(&k.as_str()))
     {
-        return Err(p.bad(format!("`{key}` does not apply to the print preset: it takes {}", KEYS[1..].join(", "))));
+        return Err(
+            p.bad(format!("`{key}` does not apply to the print preset: it takes {}", KEYS.iter().skip(1).copied().collect::<Vec<_>>().join(", ")))
+        );
     }
     if p.get("document").is_some_and(|v| v != &Value::Bool(true)) {
         return Err(p.bad("the print preset proofs the active document: leave `document` out or true"));
