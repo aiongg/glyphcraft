@@ -206,7 +206,10 @@ index. Commands: `editView.insertText`, `editView.setText`, `editView.getText`,
 `editView.setCursor`, `editView.moveCursor`, `editView.delete`. They are engine commands on a
 text session per tab (`crates/engine/src/text_session.rs`), keyed by a `tab` id the caller
 chooses, so CLI and MCP can type, move the cursor and read the laid-out line without a window;
-the window runs the same commands on its live tab's text. The system character picker (`edit.emojiAndSymbols`, Cmd+Ctrl+Space)
+the window runs the same commands on its live tab's text. `editView.layout` answers with what
+the window draws around the text (item places and layers, kerned gaps, selection boxes, cursor,
+metrics labels, measurement line, group members) and `editView.hit` with where a click lands
+(cursor index, item under the point); both lay out at `appearance.textViewWidth`. The system character picker (`edit.emojiAndSymbols`, Cmd+Ctrl+Space)
 and OS text services are platform features.
 
 **Find glyphs** (`edit.find`, Cmd+F; panel `editView.findGlyphs`; query `glyph.search`):
