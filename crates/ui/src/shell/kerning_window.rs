@@ -25,10 +25,8 @@ use std::sync::Arc;
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
-use glyphcraft_engine::model::Font;
 use glyphcraft_model::MAX_NAME_LEN;
-use glyphcraft_spacing::kerning::{Position, facing, members};
-use glyphcraft_textlayout::{Direction, Item, MAX_ITEMS};
+use glyphcraft_textlayout::{Direction, Item};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
@@ -597,21 +595,6 @@ fn step(app: &mut GlyphCraftApp, forward: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// The glyphs a pair side covers: the glyph itself, or every member of the group on the side facing the pair.
-fn side_glyphs(font: &Font, direction: Direction, position: Position, side: &str) -> Result<Vec<String>, String> {
-    match side.strip_prefix('@') {
-        None => font.glyph(side).map(|g| vec![g.name.clone()]).ok_or_else(|| format!("the font has no glyph `{}`", quoted(side))),
-        Some(group) => {
-            let group_side = facing(direction, position);
-            let found: Vec<String> = members(font, group_side, group).into_iter().map(str::to_string).collect();
-            if found.is_empty() {
-                return Err(format!("no glyph has the {} kerning group `{}`", group_side.name(), quoted(group)));
-            }
-            Ok(found)
-        }
-    }
-}
-
 /// The row `left` and `right` name, else the current one.
 fn row_arg(app: &GlyphCraftApp, p: &Map<String, Value>) -> Result<(String, String), String> {
     let side = |key: &str| match p.get(key) {
@@ -632,50 +615,35 @@ fn row_arg(app: &GlyphCraftApp, p: &Map<String, Value>) -> Result<(String, Strin
 
 fn make_exception(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let (left, right) = row_arg(app, p)?;
-    let which = match (left.starts_with('@'), right.starts_with('@')) {
-        (true, true) => "both",
-        (true, false) => "left",
-        (false, true) => "right",
-        (false, false) => return Err("the pair already names two glyphs".into()),
-    };
     let direction = crate::app::models::kerning_window::direction(&app.view);
-    let font = app.session.font().map_err(|e| e.to_string())?;
-    let lefts = side_glyphs(font, direction, Position::First, &left)?;
-    let rights = side_glyphs(font, direction, Position::Second, &right)?;
     let text = &app.view.text;
     let at_cursor = text.edited_index().and_then(|i| Some((text.item_glyph(i.checked_sub(1)?)?.to_string(), text.item_glyph(i)?.to_string())));
-    let (l, r) = match at_cursor.filter(|(l, r)| lefts.contains(l) && rights.contains(r)) {
-        Some(shown) => shown,
-        None => (lefts.first().cloned().unwrap_or_default(), rights.first().cloned().unwrap_or_default()),
-    };
     let mut params = Map::new();
-    for (key, value) in [("left", l.as_str()), ("right", r.as_str()), ("side", which), ("direction", direction.name())] {
-        params.insert(key.into(), json!(value));
+    params.insert("left".into(), json!(left));
+    params.insert("right".into(), json!(right));
+    params.insert("direction".into(), json!(direction.name()));
+    if let Some((l, r)) = at_cursor {
+        params.insert("near".into(), json!({"left": l, "right": r}));
     }
     if let Some(master) = listed_master(app) {
         params.insert("master".into(), json!(master));
     }
-    app.run_command("kerning.addException", Value::Object(params)).map(|_| ())
+    app.run_command("kerning.makeGroupException", Value::Object(params)).map(|_| ())
 }
 
 fn show_all(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let (left, right) = row_arg(app, p)?;
     let direction = crate::app::models::kerning_window::direction(&app.view);
-    let font = app.session.font().map_err(|e| e.to_string())?;
-    // Both sides are read before a tab comes to the front, so a refused row changes nothing.
-    let lefts = side_glyphs(font, direction, Position::First, &left)?;
-    let rights = side_glyphs(font, direction, Position::Second, &right)?;
-    let space = font.glyphs.iter().find(|g| g.unicodes.contains(&0x20)).map(|g| g.name.clone());
-    // Two glyphs a pair, a space between pairs, a line break between lines.
-    let per_line = rights.len().saturating_mul(2).saturating_add(if space.is_some() { rights.len().saturating_sub(1) } else { 0 });
-    let count = lefts.len().saturating_mul(per_line).saturating_add(lefts.len().saturating_sub(1));
-    if count > MAX_ITEMS {
-        let pairs = lefts.len().saturating_mul(rights.len());
-        return Err(format!("the row covers {pairs} glyph pairs, {count} items; the text holds at most {MAX_ITEMS}"));
-    }
+    // The row is expanded before a tab comes to the front, so a refused row changes nothing.
+    let expanded = app.run_command("kerning.expandPair", json!({"left": left, "right": right, "direction": direction.name()}))?;
+    let names =
+        |v: &Value| -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default() };
+    let lines: Vec<Vec<String>> = expanded.get("lines").and_then(Value::as_array).map(|a| a.iter().map(names).collect()).unwrap_or_default();
+    let first = expanded.get("lefts").map(names).unwrap_or_default();
+    let count = expanded.get("items").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
     let opened = !crate::shell::tabs::bring_edit_view(app);
     if opened {
-        crate::shell::tabs::open_glyphs(app, lefts.get(..1).unwrap_or_default())?;
+        crate::shell::tabs::open_glyphs(app, first.get(..1).unwrap_or_default())?;
         crate::canvas::text::set_direction(app, direction);
     }
     let font = app.session.font().map_err(|e| e.to_string())?;
@@ -683,21 +651,12 @@ fn show_all(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Strin
         crate::canvas::text::hold_shown_glyph(app);
     }
     let font = app.session.font().map_err(|e| e.to_string())?;
-    let item = |name: &str| crate::canvas::text::commands::glyph_item(font, name);
     let mut items = Vec::with_capacity(count);
-    for (i, l) in lefts.iter().enumerate() {
+    for (i, line) in lines.iter().enumerate() {
         if i > 0 {
             items.push(Item::LineBreak);
         }
-        for (j, r) in rights.iter().enumerate() {
-            if j > 0
-                && let Some(s) = &space
-            {
-                items.push(item(s));
-            }
-            items.push(item(l));
-            items.push(item(r));
-        }
+        items.extend(line.iter().map(|name| crate::canvas::text::commands::glyph_item(font, name)));
     }
     let mut next = app.view.text.clone();
     let range = match next.edited_index() {

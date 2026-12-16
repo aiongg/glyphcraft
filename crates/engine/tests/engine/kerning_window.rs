@@ -393,3 +393,41 @@ fn rows_are_given_by_query() {
     assert_eq!(run(&mut s, "kerning.deletePairs", json!({"query": groups}))["deleted"], 2);
     assert_eq!(rows(&mut s, "m01").len(), 3);
 }
+
+#[test]
+fn kerning_expand_pair_lists_every_glyph_pair_of_a_row_one_line_per_left_glyph() {
+    let mut s = session();
+    let out = run(&mut s, "kerning.expandPair", json!({"left": "@T", "right": "@o"}));
+    assert_eq!(out["lefts"], json!(["T", "Tcaron"]));
+    assert_eq!(out["rights"], json!(["o", "oacute"]));
+    assert_eq!(out["space"], Value::Null, "the font has no space glyph");
+    assert_eq!(out["lines"], json!([["T", "o", "T", "oacute"], ["Tcaron", "o", "Tcaron", "oacute"]]));
+    assert_eq!((out["pairs"].as_u64(), out["items"].as_u64()), (Some(4), Some(9)), "two glyphs a pair and a line break");
+
+    // A space glyph goes between the pairs of a line; a plain glyph side stands for itself.
+    let mut f = font();
+    f.add_glyph("space", vec![], 250.0).unwrap();
+    f.glyph_mut("space").unwrap().unicodes = vec![0x20];
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let out = run(&mut s, "kerning.expandPair", json!({"left": "A", "right": "@o"}));
+    assert_eq!(out["lines"], json!([["A", "o", "space", "A", "oacute"]]));
+
+    assert!(refused(&mut s, "kerning.expandPair", json!({"left": "@Nope", "right": "o"})).contains("no glyph has the"));
+    assert!(refused(&mut s, "kerning.expandPair", json!({"left": "Nope", "right": "o"})).contains("no glyph"));
+}
+
+#[test]
+fn kerning_make_group_exception_stores_the_pair_near_the_cursor_or_the_first_members() {
+    let mut s = session();
+    let before = ltr(&s, "m01", "T", "o");
+    assert_eq!(before, None);
+    let out = run(&mut s, "kerning.makeGroupException", json!({"left": "@T", "right": "@o", "near": {"left": "Tcaron", "right": "oacute"}}));
+    assert_eq!((out["left"].as_str(), out["right"].as_str(), out["side"].as_str()), (Some("Tcaron"), Some("oacute"), Some("both")));
+    assert_eq!(ltr(&s, "m01", "Tcaron", "oacute"), Some(-60.0), "the exception keeps the kerning that applied");
+
+    // `near` outside the row falls back to the first member of each group.
+    let out = run(&mut s, "kerning.makeGroupException", json!({"left": "@T", "right": "@o", "near": {"left": "A", "right": "V"}}));
+    assert_eq!((out["left"].as_str(), out["right"].as_str()), (Some("T"), Some("o")));
+    assert!(refused(&mut s, "kerning.makeGroupException", json!({"left": "T", "right": "o"})).contains("already names two glyphs"));
+}

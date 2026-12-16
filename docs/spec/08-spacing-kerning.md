@@ -514,8 +514,8 @@ step in `observe`.
     chosen in it (`window.kerning`). **Open:** whether the reference's control follows the tab, and
     whether choosing a direction there changes the tab's.
 25. **Show All Glyphs.** **Answered in part (release notes, builds 3312 and 3820):** spaces go
-    between Arabic pairs, so that they do not join. Code change: `show_all` in
-    `crates/ui/src/shell/kerning_window.rs` puts one between all pairs (`kerning.showAllGlyphs`).
+    between Arabic pairs, so that they do not join. Code change: `expand_pair` in
+    `crates/engine/src/cmd/kerning_window.rs` puts one between all pairs (`kerning.expandPair`, used by `kerning.showAllGlyphs`).
 26. **Space Center keys** (RoboFont reference, edited 2021-09-01). **Answered (source):** with Alt,
     Left takes from and Right adds to the left margin; Ctrl+Shift shifts the outline by 10 and
     Ctrl+Shift+Cmd by 100. Code change: `key_command` and `step` in
