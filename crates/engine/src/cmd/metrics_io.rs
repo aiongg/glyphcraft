@@ -911,10 +911,10 @@ fn import_feature_groups(font: &mut Font, lines: &[kerning_text::GroupLine]) -> 
         for m in &g.members {
             if font.glyph(m).is_none() {
                 report(&mut unknown, &mut seen, m);
-            } else if wanted.contains_key(&(g.side, m.as_str())) {
-                overlaps += 1;
+            } else if let std::collections::hash_map::Entry::Vacant(e) = wanted.entry((g.side, m.as_str())) {
+                e.insert(g.name.as_str());
             } else {
-                wanted.insert((g.side, m.as_str()), g.name.as_str());
+                overlaps += 1;
             }
         }
     }
