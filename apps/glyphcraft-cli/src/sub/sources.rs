@@ -24,8 +24,13 @@ const MAX_GLYPH_FILE: u64 = 16 << 20;
 /// The options, as data.
 const OPTIONS: &[OptSpec] = &[
     OptSpec::list("parts", "LIST", "", "parts to compare: glyphs, info, masters, instances, axes, kerning, features (default all)"),
-    OptSpec::list("glyphs", "LIST", "", "compare only these glyphs (names in A or B)"),
-    OptSpec::value("glyph-file", "PATH", "", "read glyph names from a file, separated by commas or whitespace, # starts a comment"),
+    OptSpec::list(
+        "glyphs",
+        "LIST",
+        "",
+        "compare only these glyphs, in the glyph-list syntax: names, glyph ids, U+XXXX, ranges (A..Z, U+0041..U+0043), re:PATTERN, * (picked in A and in B)",
+    ),
+    OptSpec::value("glyph-file", "PATH", "", "read glyph-list items from a file, separated by commas or whitespace, # starts a comment"),
     OptSpec::value("tolerance", "UNITS", "", "coordinates closer than this count as equal (default 0)"),
     OptSpec::value("format", "text|json", "text", "diff: one line per change, or the result as JSON"),
     OptSpec::list("take", "ID,...", "", "merge: the change ids printed by sources diff"),
@@ -194,5 +199,16 @@ mod tests {
         run(&args(&["diff", &path("C.glyphcraft"), &path("B.glyphcraft"), "--format", "json"])).unwrap();
         let e = run(&args(&["merge", &path("A.glyphcraft"), &path("B.glyphcraft")])).unwrap_err();
         assert_eq!(e.exit_code(), 2);
+
+        // The glyph selector is the shared glyph-list grammar: B's only new glyph is `A.alt`.
+        let (a, b) = (path("A.glyphcraft"), path("B.glyphcraft"));
+        run(&args(&["diff", &a, &b, "--glyphs", "U+0041..U+0043"])).unwrap();
+        run(&args(&["diff", &a, &b, "--glyphs", "re:B.*"])).unwrap();
+        for selector in ["re:.*\\.alt", "U+0041..U+0043,A.alt", "*"] {
+            let e = run(&args(&["diff", &a, &b, "--glyphs", selector])).unwrap_err();
+            assert_eq!(e.exit_code(), 1, "{selector}: {}", e.message());
+        }
+        let e = run(&args(&["diff", &a, &b, "--glyphs", "U+0043..U+0041"])).unwrap_err();
+        assert!(e.message().contains("runs backwards"), "{}", e.message());
     }
 }
