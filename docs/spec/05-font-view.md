@@ -61,6 +61,11 @@ menu (`fontView.setColumns`). Columns the chapter documents individually:
 | Components | names of the components used | yes: adds/removes components (`glyph.setComponents`) |
 | Last Changed | timestamp of the last modification | no |
 
+Headless, `fontView.listRows` gives the rows of a page as text per column, in the list's order, and
+`fontView.visibleGlyphs` the names Font View shows in that order. Sorting compares numbers as
+numbers and text lowercased; a glyph without a value goes last in either direction, and ties keep
+glyph order.
+
 The chapter says every glyph property has a column but does not enumerate the rest (behaviour row
 `fontView.column.otherProperties`).
 

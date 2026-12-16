@@ -68,6 +68,7 @@ mod font;
 mod font_fields;
 mod font_info_rows;
 mod font_view;
+mod font_view_rows;
 pub(crate) mod format_warnings;
 mod glyph;
 mod glyph_info;
@@ -463,6 +464,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     sharing::specs,
     glyph_info::specs,
     font_view::specs,
+    font_view_rows::specs,
     new_document::specs,
     glyph_search::specs,
     glyph_data_file::specs,
