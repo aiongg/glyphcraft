@@ -6,22 +6,30 @@
 //! | Target | Lands on |
 //! |---|---|
 //! | a node or handle of the background | that point (nodes before handles) |
-//! | a guide that crosses another guide, a metric line or a sidebearing near the point | the crossing |
-//! | a guide | the nearest point of the guide |
+//! | a guide line that crosses another, a metric line or a sidebearing near the point | the crossing |
+//! | a guide line | the nearest point of the line |
 //!
-//! A crossing beats the guide alone, so a point dragged near where a guide meets the baseline
+//! A guide offers several lines (`guide.setThickness`, `guide.addMarkers`): the guide itself; with
+//! a thickness, its second edge and the centre line between the two; and at each marker, a line
+//! across the guide through the marker. A guide with magnetism (`guide.setAppearance`) catches a
+//! point within its own distance, in screen points, instead of the snap distance.
+//!
+//! A crossing beats the line alone, so a point dragged near where a guide meets the baseline
 //! lands exactly on both. Metric lines and sidebearings on their own stay with
 //! [`crate::snap::snap`], after guides.
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::Shape;
+use glyphcraft_model::{Guide, Shape, guide_data};
 
 use crate::geometry::{direction, dist, finite};
 use crate::scene::Scene;
 use crate::snap::{HoldAxis, Snap, SnapKind};
+use crate::view::View;
 
 /// Lines closer to parallel than this (the sine of the angle between them) do not cross.
 const PARALLEL: f64 = 1e-9;
+/// A direction component smaller than this is taken as 0 (axis-aligned lines).
+const AXIS_EPSILON: f64 = 1e-12;
 
 /// A straight line: a point on it and its direction (a unit vector).
 #[derive(Clone, Copy, Debug)]
@@ -32,7 +40,11 @@ struct Line {
 
 impl Line {
     fn new(origin: Point, angle_degrees: f64) -> Option<Self> {
-        let dir = direction(angle_degrees);
+        // cos 90° is not exactly 0: round such leftovers so a point snapped to a line across a
+        // horizontal guide lands on a whole coordinate.
+        let exact = |c: f64| if c.abs() < AXIS_EPSILON { 0.0 } else { c };
+        let (dx, dy) = direction(angle_degrees);
+        let dir = (exact(dx), exact(dy));
         (finite(origin) && dir.0.is_finite() && dir.1.is_finite()).then_some(Self { origin, dir })
     }
 
@@ -82,48 +94,94 @@ pub fn background(scene: &Scene, p: Point, tol: f64) -> Option<Snap> {
     None
 }
 
-/// The guides that show in the scene, as lines.
-fn lines<'s>(scene: &'s Scene<'_>) -> impl Iterator<Item = Line> + 's {
-    scene.local_guides().iter().chain(scene.shown_global_guides().map(|(_, g)| g)).filter_map(move |g| Line::new(scene.knob(g), g.angle))
+/// One line a guide offers as a snap target.
+#[derive(Clone, Copy, Debug)]
+struct GuideLine {
+    line: Line,
+    /// How near, in font units, a point must be to snap to it.
+    tol: f64,
+    /// For the line across a guide at a marker: the marker's point on the guide.
+    marker: Option<Point>,
 }
 
-/// Where the guides cross the line through `p` along `axis`.
-pub fn crossings<'s>(scene: &'s Scene<'_>, p: Point, axis: HoldAxis) -> impl Iterator<Item = Point> + 's {
-    let held = Line::new(p, if axis == HoldAxis::Horizontal { 0.0 } else { 90.0 });
-    lines(scene).filter_map(move |guide| held?.crossing(&guide))
+/// The lines `g` offers, placed in the scene: the guide, its second edge and centre line when it
+/// has a thickness, and a line across it at each marker. They all catch a point within the
+/// guide's magnetism when it has one, else within `tol`.
+fn guide_lines(scene: &Scene, view: &View, g: &Guide, tol: f64, out: &mut Vec<GuideLine>) {
+    let knob = scene.knob(g);
+    let Some(main) = Line::new(knob, g.angle) else { return };
+    let tol = guide_data::magnetism(g).map_or(tol, |m| view.units(m));
+    if !(tol.is_finite() && tol > 0.0) {
+        return;
+    }
+    out.push(GuideLine { line: main, tol, marker: None });
+    let (dx, dy) = main.dir;
+    if let Some(t) = guide_data::thickness(g) {
+        // The second edge lies on the left of the guide's direction for a positive thickness.
+        for offset in [t, t / 2.0] {
+            let origin = Point::new(knob.x - dy * offset, knob.y + dx * offset);
+            if let Some(line) = Line::new(origin, g.angle) {
+                out.push(GuideLine { line, tol, marker: None });
+            }
+        }
+    }
+    for d in guide_data::markers(g) {
+        let at = Point::new(knob.x + dx * d, knob.y + dy * d);
+        if let Some(line) = Line::new(at, g.angle + 90.0) {
+            out.push(GuideLine { line, tol, marker: Some(at) });
+        }
+    }
 }
 
-/// The guide nearest to `p` within `tol` font units: where it crosses another guide, a metric
-/// line or a sidebearing, when that crossing is also within `tol`, else the nearest point of the
-/// guide.
-pub fn guides(scene: &Scene, p: Point, tol: f64) -> Option<Snap> {
-    let all: Vec<Line> = lines(scene).collect();
+/// The lines of the guides that show in the scene; `tol` is the snap distance in font units.
+fn lines(scene: &Scene, view: &View, tol: f64) -> Vec<GuideLine> {
+    let mut out = Vec::new();
+    for g in scene.local_guides().iter().chain(scene.shown_global_guides().map(|(_, g)| g)) {
+        guide_lines(scene, view, g, tol, &mut out);
+    }
+    out
+}
+
+/// Where the guides' lines cross the line through `p` along `axis`, each with the distance in
+/// font units within which it catches a point. `distance` is the snap distance in screen points.
+pub fn crossings(scene: &Scene, view: &View, p: Point, axis: HoldAxis, distance: f64) -> Vec<(Point, f64)> {
+    let Some(held) = Line::new(p, if axis == HoldAxis::Horizontal { 0.0 } else { 90.0 }) else { return Vec::new() };
+    lines(scene, view, view.units(distance)).iter().filter_map(|g| held.crossing(&g.line).map(|q| (q, g.tol))).collect()
+}
+
+/// The guide line nearest to `p` within its distance (the guide's magnetism, else `distance`
+/// screen points): where it crosses another guide line, a metric line or a sidebearing, when that
+/// crossing is also within that distance, else the nearest point of the line.
+pub fn guides(scene: &Scene, view: &View, p: Point, distance: f64) -> Option<Snap> {
+    let all = lines(scene, view, view.units(distance));
     let mut nearest: Option<(f64, usize, Point)> = None;
-    for (i, line) in all.iter().enumerate() {
-        let Some((d, foot)) = line.nearest(p) else { continue };
-        if d <= tol && nearest.is_none_or(|b| d < b.0) {
+    for (i, g) in all.iter().enumerate() {
+        let Some((d, foot)) = g.line.nearest(p) else { continue };
+        if d <= g.tol && nearest.is_none_or(|b| d < b.0) {
             nearest = Some((d, i, foot));
         }
     }
     let (_, index, foot) = nearest?;
     let guide = all.get(index)?;
+    let tol = guide.tol;
 
     let width = if scene.layer.width.is_finite() { scene.layer.width } else { 0.0 };
     let others = all
         .iter()
         .enumerate()
         .filter(|(i, _)| *i != index)
-        .map(|(_, l)| *l)
+        .map(|(_, g)| g.line)
         .chain(scene.metric_lines.iter().filter_map(|&y| Line::new(Point::new(0.0, y), 0.0)))
         .chain([0.0, width].into_iter().filter_map(|x| Line::new(Point::new(x, 0.0), 90.0)));
     let mut crossing: Option<(f64, Point)> = None;
     for other in others {
-        let Some(q) = guide.crossing(&other) else { continue };
+        let Some(q) = guide.line.crossing(&other) else { continue };
         let d = dist(p, q);
         if d <= tol && crossing.is_none_or(|b| d < b.0) {
             crossing = Some((d, q));
         }
     }
     let point = crossing.map_or(foot, |(_, q)| q);
-    Some(Snap { point, kind: Some(SnapKind::Guide), node: None, marker: Some(point), lines: Vec::new() })
+    let lines = guide.marker.filter(|m| dist(*m, point) > 0.0).map(|m| vec![(m, point)]).unwrap_or_default();
+    Some(Snap { point, kind: Some(SnapKind::Guide), node: None, marker: Some(point), lines })
 }
