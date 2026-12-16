@@ -116,6 +116,7 @@ mod spacing;
 mod spacing_shared;
 mod special_layers;
 pub mod stroke;
+mod text;
 mod tokens;
 pub mod transform;
 mod transform_metrics;
@@ -412,6 +413,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     font_view::specs,
     new_document::specs,
     glyph_search::specs,
+    text::specs,
     custom_params::specs,
     font_fields::specs,
     scale_upm::specs,

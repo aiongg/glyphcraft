@@ -321,6 +321,43 @@ impl Text {
         }
     }
 
+    /// The glyph item `index` shows: its own, or the current glyph for a placeholder.
+    pub fn item_glyph(&self, index: usize) -> Option<&str> {
+        match self.items.get(index)? {
+            Item::Glyph { name, .. } => Some(name),
+            Item::Placeholder => self.current_glyph(),
+            Item::Missing(_) | Item::LineBreak => None,
+        }
+    }
+
+    /// The index of the item that shows the current glyph: the item after the cursor, else the one before it, else
+    /// the first item that shows it.
+    pub fn edited_index(&self) -> Option<usize> {
+        let current = self.current_glyph()?;
+        let shows = |i: usize| self.item_glyph(i) == Some(current);
+        let cursor = self.cursor;
+        [Some(cursor), cursor.checked_sub(1)].into_iter().flatten().find(|&i| shows(i)).or_else(|| (0..self.items.len()).find(|&i| shows(i)))
+    }
+
+    /// The cursor place one word on from `from`: forward, past any spaces and line breaks and then to the end of the
+    /// next word; backward, to the start of the word before. A word ends at a line break or a glyph typed as white
+    /// space (or the glyph `space` entered by name).
+    pub fn word_boundary(&self, from: usize, forward: bool) -> usize {
+        let items = self.items.as_slice();
+        let from = from.min(items.len());
+        if forward {
+            let rest = items.get(from..).unwrap_or_default();
+            let gap = rest.iter().take_while(|i| ends_word(i)).count();
+            let word = rest.iter().skip(gap).take_while(|i| !ends_word(i)).count();
+            from.saturating_add(gap).saturating_add(word)
+        } else {
+            let before = items.get(..from).unwrap_or_default();
+            let gap = before.iter().rev().take_while(|i| ends_word(i)).count();
+            let word = before.iter().rev().skip(gap).take_while(|i| !ends_word(i)).count();
+            from.saturating_sub(gap).saturating_sub(word)
+        }
+    }
+
     /// The display string: each glyph as the character it was typed as while the font still
     /// maps that character to it, otherwise as `/name`; placeholders as `/Placeholder`; a
     /// missing character as itself. A space follows a name only where the next character would
@@ -388,5 +425,15 @@ impl Text {
             out.extend(c);
         }
         out
+    }
+}
+
+/// Whether `item` ends a word: a line break, or a glyph typed as white space (or the glyph `space` entered by name).
+fn ends_word(item: &Item) -> bool {
+    match item {
+        Item::LineBreak => true,
+        Item::Glyph { typed: Some(c), .. } | Item::Missing(c) => c.is_whitespace(),
+        Item::Glyph { typed: None, name } => &**name == "space",
+        Item::Placeholder => false,
     }
 }

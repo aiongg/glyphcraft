@@ -183,6 +183,7 @@ mod subset_file;
 mod subset_varc;
 mod tables_file;
 mod tables_import;
+mod text_session;
 mod thickness;
 mod transform;
 mod transform_metrics;

@@ -507,3 +507,29 @@ fn a_mixed_direction_paragraph_breaks_first_and_each_line_is_reordered_on_its_ow
     assert_eq!(l.levels.as_deref(), Some(&[0, 0, 0, 1, 1, 0, 1, 1, 0, 0, 0][..]));
     assert_eq!(l.placed[6].y, -1000.0);
 }
+
+#[test]
+fn words_end_at_spaces_and_line_breaks_and_the_edited_item_follows_the_cursor() {
+    let f = font();
+    let t = text(&f, "ab  cd\nef");
+    // Forward: past the gap, then to the end of the next word; backward: to the start of the word before.
+    assert_eq!(t.word_boundary(0, true), 2);
+    assert_eq!(t.word_boundary(2, true), 6);
+    assert_eq!(t.word_boundary(6, true), 9);
+    assert_eq!(t.word_boundary(9, false), 7);
+    assert_eq!(t.word_boundary(7, false), 4);
+    assert_eq!(t.word_boundary(3, false), 0);
+    assert_eq!(t.word_boundary(99, false), 7);
+    // The glyph `space` entered by name ends a word as a typed space does.
+    assert_eq!(text(&f, "a/space b").word_boundary(0, true), 1);
+
+    let mut t = text(&f, "n/Placeholder o");
+    t.set_cursor(1);
+    assert_eq!(t.current_glyph(), Some("n"));
+    // The placeholder after the cursor shows the current glyph, so it is the edited item.
+    assert_eq!(t.edited_index(), Some(1));
+    assert_eq!(t.item_glyph(1), Some("n"));
+    t.set_cursor(3);
+    assert_eq!((t.current_glyph(), t.edited_index()), (Some("o"), Some(2)));
+    assert_eq!(t.item_glyph(9), None);
+}

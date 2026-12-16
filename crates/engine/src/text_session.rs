@@ -1,0 +1,368 @@
+//! Edit View text sessions: the text of a tab, its cursor and selection, its writing direction and kerning mode, and
+//! the edits the `editView.*` text commands make to it (`cmd/text.rs`). The window keeps the text of each of its tabs
+//! and runs these same edits through the commands; headless callers (CLI, MCP, the control channel) keep theirs here,
+//! one per tab id they choose.
+//!
+//! Sessions are document extensions ([`crate::slots`]): a failing command rolls them back with its document, undo does
+//! not touch them, closing the document drops them, and they are never saved.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::sync::Arc;
+
+use glyphcraft_model::Font;
+use glyphcraft_textlayout::{Charmap, Direction, Item, KerningMode, MAX_ITEMS, Text, TextError, parse};
+use serde_json::{Map, Value, json};
+
+use crate::{EngineError, Result, Session};
+
+/// Most text sessions one document keeps.
+pub const MAX_TEXT_SESSIONS: usize = 256;
+/// Most bytes in a tab id.
+pub const MAX_TAB_ID_LEN: usize = 64;
+/// The tab a text command works on when it names none.
+pub const DEFAULT_TAB: &str = "1";
+
+/// The direction an Edit View tab lays its text out in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WritingDirection {
+    #[default]
+    Ltr,
+    Rtl,
+    Ttb,
+}
+
+impl WritingDirection {
+    pub const ALL: [WritingDirection; 3] = [WritingDirection::Ltr, WritingDirection::Rtl, WritingDirection::Ttb];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            WritingDirection::Ltr => "ltr",
+            WritingDirection::Rtl => "rtl",
+            WritingDirection::Ttb => "ttb",
+        }
+    }
+
+    /// `ltr`, `rtl`, `ttb` or `vertical`.
+    pub fn from_name(name: &str) -> Option<WritingDirection> {
+        match name {
+            "vertical" => Some(WritingDirection::Ttb),
+            _ => WritingDirection::ALL.into_iter().find(|d| d.name() == name),
+        }
+    }
+
+    /// The layout's and the kerning lookup's direction.
+    pub fn layout(self) -> Direction {
+        match self {
+            WritingDirection::Ltr => Direction::Ltr,
+            WritingDirection::Rtl => Direction::Rtl,
+            WritingDirection::Ttb => Direction::Vertical,
+        }
+    }
+}
+
+/// How far [`TextSession::move_cursor`] moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Item,
+    Word,
+    /// To the start or the end of the text.
+    Text,
+}
+
+impl Step {
+    pub fn from_name(name: &str) -> Option<Step> {
+        match name {
+            "item" => Some(Step::Item),
+            "word" => Some(Step::Word),
+            "text" => Some(Step::Text),
+            _ => None,
+        }
+    }
+}
+
+/// What a text command sets beside the cursor: a selection of `Length` items after it, or from `Anchor` to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Extent {
+    None,
+    Length(usize),
+    Anchor(usize),
+}
+
+/// The text of one Edit View tab and how it is laid out.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TextSession {
+    pub text: Text,
+    pub direction: WritingDirection,
+    pub kerning: KerningMode,
+}
+
+impl TextSession {
+    /// The selection's anchor: the end of the selection away from the cursor.
+    fn anchor(&self) -> usize {
+        let (cursor, selection) = (self.text.cursor(), self.text.selection());
+        if cursor == selection.start { selection.end } else { selection.start }
+    }
+
+    /// Puts `items` in place of the selection, at `at`, or in place of `replace`; the cursor ends after them.
+    pub fn insert(&mut self, items: Vec<Item>, at: Option<usize>, replace: Option<Range<usize>>) -> std::result::Result<(), String> {
+        let len = self.text.len();
+        let range = match (at, replace) {
+            (Some(_), Some(_)) => return Err("give `at` or `replace`, not both".into()),
+            (Some(at), None) => {
+                let at = in_text("at", at, len)?;
+                at..at
+            }
+            (None, Some(range)) => {
+                let (start, end) = (in_text("replace", range.start, len)?, in_text("replace", range.end, len)?);
+                if start > end {
+                    return Err("`replace` must run from a start to an end at or after it".into());
+                }
+                start..end
+            }
+            (None, None) => self.text.selection(),
+        };
+        self.text.replace(range, items).map_err(|e| e.to_string())
+    }
+
+    /// Replaces the whole text with `items`; the cursor ends after them.
+    pub fn set_text(&mut self, items: Vec<Item>) -> std::result::Result<(), String> {
+        let len = self.text.len();
+        self.text.replace(0..len, items).map_err(|e| e.to_string())
+    }
+
+    /// Puts the cursor before item `index` and selects as `extent` says; `glyph`, when given, becomes the current glyph.
+    pub fn set_cursor(&mut self, font: &Font, index: usize, extent: Extent, glyph: Option<&str>) -> std::result::Result<(), String> {
+        let len = self.text.len();
+        let at = in_text("index", index, len)?;
+        let anchor = match extent {
+            Extent::Anchor(anchor) => in_text("anchor", anchor, len)?,
+            Extent::None => at,
+            Extent::Length(length) => at
+                .checked_add(length)
+                .filter(|e| *e <= len)
+                .ok_or_else(|| format!("`selectionLength` reaches past the end of the text ({len} items)"))?,
+        };
+        if let Some(glyph) = glyph
+            && font.glyph(glyph).is_none()
+        {
+            return Err(format!("the font has no glyph `{glyph}`"));
+        }
+        self.text.select(anchor, at);
+        if let Some(glyph) = glyph {
+            self.text.set_current_glyph(Some(glyph));
+        }
+        Ok(())
+    }
+
+    /// Moves the cursor one item, one word or to an end of the text, forward or backward in text order. Without
+    /// `extend` a selection collapses: an item step goes to the selection's edge on that side, a word step starts there;
+    /// with `extend` the selection follows the cursor.
+    pub fn move_cursor(&mut self, step: Step, forward: bool, extend: bool) {
+        let (cursor, len, selection) = (self.text.cursor(), self.text.len(), self.text.selection());
+        let anchor = self.anchor();
+        let edge = if forward { selection.end } else { selection.start };
+        let target = match step {
+            Step::Item if !extend && !selection.is_empty() => edge,
+            Step::Item if forward => cursor.saturating_add(1).min(len),
+            Step::Item => cursor.saturating_sub(1),
+            Step::Word => self.text.word_boundary(if extend { cursor } else { edge }, forward),
+            Step::Text if forward => len,
+            Step::Text => 0,
+        };
+        self.text.select(if extend { anchor } else { target }, target);
+    }
+
+    /// Removes the selection, else the item before the cursor (`forward`: after it). At the start (end) of the text
+    /// nothing changes.
+    pub fn delete(&mut self, forward: bool) -> std::result::Result<(), String> {
+        let (selection, cursor, len) = (self.text.selection(), self.text.cursor(), self.text.len());
+        let range = if !selection.is_empty() {
+            selection
+        } else if forward {
+            cursor..cursor.saturating_add(1).min(len)
+        } else {
+            cursor.saturating_sub(1)..cursor
+        };
+        if range.is_empty() {
+            return Ok(());
+        }
+        self.text.delete(range).map_err(|e| e.to_string())
+    }
+
+    /// Replaces the current glyph with the glyph before or after it in the font's glyph order; at either end nothing
+    /// changes.
+    pub fn step_glyph(&mut self, font: &Font, forward: bool) -> std::result::Result<(), String> {
+        let current = self.text.current_glyph().ok_or("the text has no current glyph")?.to_string();
+        let position = font.glyphs.position(&current).ok_or_else(|| format!("the font has no glyph `{current}`"))?;
+        let at = if forward { position.checked_add(1) } else { position.checked_sub(1) };
+        if let Some(name) = at.and_then(|i| font.glyphs.as_arcs().get(i)).map(|g| g.name.clone()) {
+            self.replace_current(font, &name);
+        }
+        Ok(())
+    }
+
+    /// Replaces the current glyph with the glyph before or after it in `listed`; a current glyph not listed steps to the
+    /// last or the first listed glyph. At either end nothing changes.
+    pub fn step_listed(&mut self, font: &Font, listed: &[&str], forward: bool) -> std::result::Result<(), String> {
+        let current = self.text.current_glyph().ok_or("the text has no current glyph")?;
+        let found = match listed.iter().position(|n| *n == current) {
+            Some(at) if forward => at.checked_add(1),
+            Some(at) => at.checked_sub(1),
+            None if forward => Some(0),
+            None => listed.len().checked_sub(1),
+        };
+        let Some(name) = found.and_then(|i| listed.get(i)).map(|s| s.to_string()) else { return Ok(()) };
+        if font.glyph(&name).is_none() {
+            return Err(format!("the font has no glyph `{name}`"));
+        }
+        self.replace_current(font, &name);
+        Ok(())
+    }
+
+    /// Puts glyph `name` in place of the item that shows the current glyph and makes it the current glyph; the cursor
+    /// and the selection stay. A placeholder stays a placeholder and shows it.
+    fn replace_current(&mut self, font: &Font, name: &str) {
+        let anchor = self.anchor();
+        let text = &mut self.text;
+        let (at, cursor) = (text.edited_index(), text.cursor());
+        let placeholder = at.is_some_and(|i| matches!(text.items().get(i), Some(Item::Placeholder)));
+        if let Some(i) = at
+            && !placeholder
+        {
+            // The item keeps its own layer while the new glyph has one of the same id (a master's).
+            let own = text.layer(i).filter(|id| font.glyph(name).is_some_and(|g| g.layers.iter().any(|l| l.id == *id))).map(str::to_string);
+            if text.replace(i..i + 1, vec![glyph_item(font, name)]).is_ok() {
+                text.set_layer(i, own.as_deref());
+            }
+        }
+        text.select(anchor, cursor);
+        text.set_current_glyph(Some(name));
+    }
+
+    /// The session as text commands answer: items, layers, display string, cursor, selection, current glyph, direction
+    /// and kerning mode.
+    pub fn reply(&self, font: &Font, tab: &str) -> Value {
+        let text = &self.text;
+        let items: Vec<Value> = text
+            .items()
+            .iter()
+            .map(|item| match item {
+                Item::Glyph { name, .. } => json!(name.as_ref()),
+                Item::Placeholder => json!({"placeholder": true}),
+                Item::LineBreak => json!({"lineBreak": true}),
+                Item::Missing(c) => json!({"missing": c.to_string()}),
+            })
+            .collect();
+        let selection = text.selection();
+        let layers: Vec<Option<&str>> = (0..text.len()).map(|i| text.layer(i)).collect();
+        json!({
+            "tab": tab,
+            "items": items,
+            "layers": layers.iter().any(Option::is_some).then_some(layers),
+            "text": text.to_display_string(font),
+            "cursor": text.cursor(),
+            "selection": [selection.start, selection.end],
+            "current": text.current_glyph(),
+            "direction": self.direction.name(),
+            "kerning": self.kerning.name(),
+        })
+    }
+}
+
+/// `key` as a place in a text of `len` items.
+fn in_text(key: &str, at: usize, len: usize) -> std::result::Result<usize, String> {
+    (at <= len).then_some(at).ok_or_else(|| format!("`{key}` must lie between 0 and the text's length ({len})"))
+}
+
+/// The item for glyph `name`, typed as its first character.
+pub fn glyph_item(font: &Font, name: &str) -> Item {
+    let typed = font.glyph(name).and_then(|g| g.unicodes.first().copied()).and_then(char::from_u32);
+    Item::Glyph { name: name.into(), typed }
+}
+
+/// The items one of the parameters `text` (`/name` escapes read), `chars` (every character as typed) or `glyphs` (glyph
+/// names) gives; `None` when none of them is there.
+pub fn parse_items(font: &Font, p: &Map<String, Value>) -> std::result::Result<Option<Vec<Item>>, String> {
+    let present = |k: &str| p.get(k).is_some_and(|v| !v.is_null());
+    if ["text", "chars", "glyphs"].iter().filter(|k| present(k)).count() > 1 {
+        return Err("give one of `text`, `chars` and `glyphs`".into());
+    }
+    let string = |k: &str| match p.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(format!("`{k}` must be a string")),
+    };
+    if let Some(text) = string("text")? {
+        return parse(font, text, MAX_ITEMS).map(Some).map_err(|e| e.to_string());
+    }
+    if let Some(chars) = string("chars")? {
+        if chars.chars().nth(MAX_ITEMS).is_some() {
+            return Err(TextError::TooManyItems { limit: MAX_ITEMS }.to_string());
+        }
+        let map = Charmap::new(font);
+        return Ok(Some(chars.chars().map(|c| map.item(c)).collect()));
+    }
+    let Some(glyphs) = p.get("glyphs").filter(|v| !v.is_null()) else { return Ok(None) };
+    let list = glyphs.as_array().ok_or("`glyphs` must be a list of glyph names")?;
+    if list.len() > MAX_ITEMS {
+        return Err(TextError::TooManyItems { limit: MAX_ITEMS }.to_string());
+    }
+    let mut out = Vec::with_capacity(list.len());
+    for name in list {
+        let name = name.as_str().ok_or("`glyphs` must be a list of glyph names")?;
+        if font.glyph(name).is_none() {
+            return Err(format!("no glyph named `{name}`"));
+        }
+        out.push(glyph_item(font, name));
+    }
+    Ok(Some(out))
+}
+
+/// The text sessions of one document, by tab id.
+#[derive(Clone, Debug, Default)]
+pub struct TextSessions(BTreeMap<String, Arc<TextSession>>);
+
+/// Checks a tab id: 1 to [`MAX_TAB_ID_LEN`] bytes.
+pub fn check_tab(tab: &str) -> std::result::Result<(), String> {
+    if tab.is_empty() || tab.len() > MAX_TAB_ID_LEN {
+        return Err(format!("a tab id holds 1 to {MAX_TAB_ID_LEN} bytes"));
+    }
+    Ok(())
+}
+
+/// The text sessions of the active document.
+pub trait SessionTextExt {
+    /// The text session of tab `tab`, if the active document has one.
+    fn text_session(&self, tab: &str) -> Option<&TextSession>;
+    /// Keeps `session` as the text of tab `tab` in the active document.
+    fn put_text_session(&mut self, tab: &str, session: TextSession) -> Result<()>;
+    /// Removes tab `tab`'s text session from the active document and returns it.
+    fn take_text_session(&mut self, tab: &str) -> Option<TextSession>;
+}
+
+impl SessionTextExt for Session {
+    fn text_session(&self, tab: &str) -> Option<&TextSession> {
+        self.doc().ok()?.ext::<TextSessions>()?.0.get(tab).map(Arc::as_ref)
+    }
+
+    fn put_text_session(&mut self, tab: &str, session: TextSession) -> Result<()> {
+        check_tab(tab).map_err(EngineError::Internal)?;
+        let doc = self.doc_mut()?;
+        let mut sessions = doc.ext::<TextSessions>().cloned().unwrap_or_default();
+        if !sessions.0.contains_key(tab) && sessions.0.len() >= MAX_TEXT_SESSIONS {
+            return Err(EngineError::Internal(format!("a document keeps at most {MAX_TEXT_SESSIONS} text sessions")));
+        }
+        sessions.0.insert(tab.to_string(), Arc::new(session));
+        doc.set_ext(sessions);
+        Ok(())
+    }
+
+    fn take_text_session(&mut self, tab: &str) -> Option<TextSession> {
+        let doc = self.doc_mut().ok()?;
+        let mut sessions = doc.ext::<TextSessions>()?.clone();
+        let taken = sessions.0.remove(tab)?;
+        doc.set_ext(sessions);
+        Some(Arc::unwrap_or_clone(taken))
+    }
+}

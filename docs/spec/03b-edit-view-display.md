@@ -203,7 +203,10 @@ glyph or several lines; lines wrap at a maximum width taken from the settings.
 **Editing.** Typing, arrow keys, selection and the clipboard behave as in a text field. Data
 model: the tab holds a sequence of glyph references, placeholders and line breaks, plus a cursor
 index. Commands: `editView.insertText`, `editView.setText`, `editView.getText`,
-`editView.setCursor`. The system character picker (`edit.emojiAndSymbols`, Cmd+Ctrl+Space)
+`editView.setCursor`, `editView.moveCursor`, `editView.delete`. They are engine commands on a
+text session per tab (`crates/engine/src/text_session.rs`), keyed by a `tab` id the caller
+chooses, so CLI and MCP can type, move the cursor and read the laid-out line without a window;
+the window runs the same commands on its live tab's text. The system character picker (`edit.emojiAndSymbols`, Cmd+Ctrl+Space)
 and OS text services are platform features.
 
 **Find glyphs** (`edit.find`, Cmd+F; panel `editView.findGlyphs`; query `glyph.search`):

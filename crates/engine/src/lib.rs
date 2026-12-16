@@ -46,6 +46,7 @@ pub mod recovery;
 pub mod shortcuts;
 pub mod slots;
 pub mod spacing_state;
+pub mod text_session;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -89,6 +90,7 @@ pub mod prelude {
     pub use crate::feature_state::SessionFeaturesExt;
     pub use crate::interp_cache::SessionInterpExt;
     pub use crate::spacing_state::SessionSpacingExt;
+    pub use crate::text_session::SessionTextExt;
 }
 
 /// Most undo steps kept per document. A step is a pointer to the font as it was (glyphs it shares
