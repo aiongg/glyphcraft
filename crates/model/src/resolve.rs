@@ -305,10 +305,36 @@ impl Font {
 
         let mut properties = self.info.properties.clone();
         let mut params = Params(self.info.params.0.iter().filter(|p| !p.disabled).cloned().collect());
-        overlay(&mut properties, &mut params, &master.properties, &master.params);
+        let ufo_instance = instance.is_some() && is_ufo_family(self.source.format);
+        let lone = self.masters.len() == 1;
+        if ufo_instance && !lone {
+            // fontmake's instancer takes the default source's information and interpolates its
+            // numbers; at a master, the numbers are that master's.
+            let numbers = Params(master.params.0.iter().filter(|p| matches!(p.value, glyphcraft_plist::Value::Number(_))).cloned().collect());
+            overlay(&mut properties, &mut params, &Properties::default(), &numbers);
+        } else {
+            overlay(&mut properties, &mut params, &master.properties, &master.params);
+        }
+        if ufo_instance {
+            // The embedding type is copied from the default source, so its file decides.
+            let default_id = self.extra.get(crate::Family::Designspace, "defaultSource").and_then(glyphcraft_plist::Value::as_str);
+            let source = if lone { master } else { self.masters.iter().find(|m| Some(m.id.as_str()) == default_id).unwrap_or(master) };
+            for (param, _, value) in crate::ufo_instance::glyphs_defaults(self, &params, source) {
+                params.set(param, value);
+            }
+            if !lone {
+                let panose = crate::ufo_instance::shared_panose(self, params.get(crate::ufo_instance::PANOSE).is_some());
+                match panose {
+                    Some(digits) => params.set(crate::ufo_instance::PANOSE, digits),
+                    None => {
+                        params.remove(crate::ufo_instance::PANOSE);
+                    }
+                }
+            }
+        }
         if let Some(inst) = instance {
             if is_ufo_family(self.source.format) {
-                strip_instance_info(&mut properties, &mut params, self.masters.len() == 1);
+                strip_instance_info(&mut properties, &mut params, lone);
                 for (tag, name) in [("wght", WEIGHT_CLASS), ("wdth", WIDTH_CLASS)] {
                     if let Some(class) = location_class(self, &inst.location, tag) {
                         params.set(name, glyphcraft_plist::Value::Number(glyphcraft_plist::Number::int(class)));
@@ -742,6 +768,38 @@ mod tests {
         f.source.format = SourceFormat::Ufo;
         let r = f.resolve(&f.default_target().unwrap()).unwrap();
         assert_eq!(r.glyphs.iter().find(|g| g.name == "B").unwrap().anchors.len(), 2);
+    }
+
+    #[test]
+    fn a_designspace_instance_at_another_master_takes_the_default_sources_information() {
+        // fontinfo_var.designspace and wght_var.designspace in the corpus, as fontmake builds
+        // their instances.
+        let mut f = font();
+        f.source.format = SourceFormat::Designspace;
+        Arc::make_mut(&mut f.axes).push(crate::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        let panose = |first: i64| Value::Array(glyphcraft_plist::Array { items: (first..first + 10).map(int).collect(), ..Default::default() });
+        Arc::make_mut(&mut f.info).params.0.push(Param::new("panose", panose(2)));
+        let masters = Arc::make_mut(&mut f.masters);
+        masters[0].location = vec![100.0];
+        let mut bold = masters[0].clone();
+        bold.id = "m02".into();
+        bold.name = "Bold".into();
+        bold.location = vec![400.0];
+        bold.params.0.push(Param::new("vendorID", Value::String("RODS".into())));
+        bold.params.0.push(Param::new("panose", panose(3)));
+        bold.params.0.push(Param::new("hheaAscender", int(950)));
+        masters.push(bold);
+        Arc::make_mut(&mut f.extra).insert(crate::Family::Designspace, "defaultSource", Value::String("m01".into()));
+        Arc::make_mut(&mut f.instances).push(Instance { name: "Bold".into(), location: vec![400.0], ..Default::default() });
+        let r = f.resolve(&Target::Instance(0)).unwrap();
+        assert_eq!(r.params.get("vendorID"), None, "text comes from the default source");
+        assert_eq!(r.params.get("hheaAscender"), Some(&int(950)), "numbers are the master's");
+        assert_eq!(r.params.get("panose"), None, "no digit is shared");
+        assert_eq!(r.params.get("underlinePosition"), Some(&int(-100)), "glyphsLib's default: no file states one");
+        assert_eq!(r.params.get("fsType").and_then(Value::as_array).map(|a| a.items.clone()), Some(vec![int(3)]));
+        // At the master itself, the master's build keeps its own information.
+        let m = f.resolve(&Target::Master("m02".into())).unwrap();
+        assert_eq!(m.params.get("vendorID"), Some(&Value::String("RODS".into())));
     }
 
     #[test]

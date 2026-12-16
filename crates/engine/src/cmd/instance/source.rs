@@ -665,75 +665,27 @@ fn postscript_weight_name(class: f64) -> Option<&'static str> {
     NAMES.get(index).copied()
 }
 
-/// The PANOSE digits of an instance between masters, as ufo2ft's instantiator gives them: only
-/// when the default source has some, each digit the sources that have PANOSE share, 0 where they
-/// differ, and none when every digit is 0.
-#[allow(clippy::cast_possible_truncation)]
+/// The PANOSE digits of an instance between masters ([`glyphcraft_model::ufo_instance::shared_panose`]).
 fn shared_panose(font: &Font, info: &mut glyphcraft_model::Params, own: &mut glyphcraft_model::Params) {
-    const PANOSE: &str = "panose";
-    const DIGITS: usize = 10;
+    use glyphcraft_model::ufo_instance::PANOSE;
     let has_default = own.get(PANOSE).or_else(|| info.get(PANOSE)).is_some();
     info.remove(PANOSE);
     own.remove(PANOSE);
-    if !has_default {
-        return;
-    }
-    let digits = |v: &PValue| -> Option<Vec<f64>> {
-        v.as_array().map(|a| a.items.iter().take(DIGITS).map(|d| d.as_num().map_or(f64::NAN, |n| n.as_f64())).collect())
-    };
-    let lists: Vec<Vec<f64>> =
-        font.masters.iter().filter_map(|m| m.params.get(PANOSE).or_else(|| font.info.params.get(PANOSE))).filter_map(digits).collect();
-    let len = lists.iter().map(Vec::len).min().unwrap_or(0);
-    let shared: Vec<i64> = (0..DIGITS)
-        .map(|i| {
-            let mut values = lists.iter().map(|l| l.get(i).copied().unwrap_or(f64::NAN));
-            let first = values.next().unwrap_or(f64::NAN);
-            if i < len && first.is_finite() && values.all(|v| v == first) { first.round() as i64 } else { 0 }
-        })
-        .collect();
-    if shared.iter().any(|d| *d != 0) {
-        let items = shared.into_iter().map(|d| PValue::Number(Number::int(d))).collect();
-        own.set(PANOSE, PValue::Array(glyphcraft_model::plist::Array { items, ..Default::default() }));
+    if let Some(digits) = glyphcraft_model::ufo_instance::shared_panose(font, has_default) {
+        own.set(PANOSE, digits);
     }
 }
 
-/// glyphsLib's defaults where the font information states none (`DEFAULT_PARAMETERS`, which
-/// fontmake applies to every instance UFO): (parameter, UFO key, value).
-const GLYPHS_DEFAULTS: [(&str, &str, i64); 3] = [
-    ("fsType", "openTypeOS2Type", 3),
-    ("underlineThickness", "postscriptUnderlineThickness", 50),
-    ("underlinePosition", "postscriptUnderlinePosition", -100),
-];
-
-/// Gives the instance glyphsLib's defaults where its sources state none. A UFO-family source's
-/// reader fills these keys with ufo2ft's defaults, so there the sources' files decide: the
-/// default source's for the embedding type, which is copied from it, any source's for the
-/// underline, which is interpolated. Each value is put in the instance's font information as
-/// read, so that the UFO writer writes it even where it equals ufo2ft's default.
+/// Gives the instance glyphsLib's defaults where its sources state none
+/// ([`glyphcraft_model::ufo_instance::glyphs_defaults`]). Each value is put in the instance's
+/// font information as read, so that the UFO writer writes it even where it equals ufo2ft's
+/// default.
 fn glyphs_defaults(font: &Font, info: &mut glyphcraft_model::Params, master: &mut glyphcraft_model::Master) {
     use glyphcraft_model::Family;
-    const FONTINFO: &str = "fontinfo.plist";
-    let file_has =
-        |m: &glyphcraft_model::Master, key: &str| m.extra.get(Family::Ufo, FONTINFO).and_then(PValue::as_dict).is_some_and(|d| d.get(key).is_some());
-    let ufo = glyphcraft_model::is_ufo_family(font.source.format);
-    for (param, key, value) in GLYPHS_DEFAULTS {
-        let stated = if !ufo {
-            master.params.get(param).or_else(|| info.get(param)).is_some()
-        } else if param == "fsType" {
-            file_has(master, key)
-        } else {
-            font.masters.iter().any(|m| file_has(m, key))
-        };
-        if stated {
-            continue;
-        }
+    use glyphcraft_model::ufo_instance::FONTINFO;
+    for (param, key, value) in glyphcraft_model::ufo_instance::glyphs_defaults(font, info, master) {
         info.remove(param);
         master.params.remove(param);
-        let value = if param == "fsType" {
-            PValue::Array(glyphcraft_model::plist::Array { items: vec![PValue::Number(Number::int(value))], ..Default::default() })
-        } else {
-            PValue::Number(Number::int(value))
-        };
         let mut read = master.extra.get(Family::Ufo, FONTINFO).and_then(PValue::as_dict).cloned().unwrap_or_default();
         read.insert(key, value);
         master.extra.insert(Family::Ufo, FONTINFO, PValue::Dict(read));

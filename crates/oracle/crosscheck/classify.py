@@ -7,6 +7,11 @@ Works on the JSON of any `oracle` run. Prints each class of difference, a table 
 the glyph, lookup and location names replaced by `*`, with the number of sources and differences and
 the sources; then the sources that were not compared, by message. Two sources with the same set of
 classes usually share a cause, so the sets are listed too.
+
+    python -I classify.py --unused ../allow.toml fontc-ttf.json fontmake-ttf.json ...
+
+lists the allow-list entries that no difference in any of the given runs used. Give it every run
+the list serves (static, instances, variable) before removing an entry.
 """
 
 import argparse
@@ -25,7 +30,28 @@ def cls(table, key):
     return f"{table.strip()}: {key}"
 
 
+def unused(allow_path, report_paths):
+    import tomllib
+
+    with open(allow_path, "rb") as f:
+        entries = tomllib.load(f).get("allow", [])
+    used = set()
+    for path in report_paths:
+        with open(path, encoding="utf-8") as f:
+            for r in json.load(f)["sources"]:
+                for t in r.get("tables", []):
+                    used.update(t.get("allowedEntries", []))
+    left = [(n, e) for n, e in enumerate(entries, 1) if n not in used]
+    print(f"{len(entries)} entries, {len(left)} unused in {len(report_paths)} runs")
+    for n, e in left:
+        where = e.get("sources") or ([e["source"]] if "source" in e else [])
+        print(f"  #{n} {e['table']}: {e['key']} {e.get('oracle', '')} {where[:3]}")
+
+
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "--unused":
+        unused(sys.argv[2], sys.argv[3:])
+        return
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("report")
     parser.add_argument("--sources", type=int, default=6, help="sources named per class")

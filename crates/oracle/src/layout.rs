@@ -158,6 +158,9 @@ fn normalise_values(line: &str) -> String {
 /// glyphs alone says nothing about the others) and it names one outside a class or is left with
 /// an empty class.
 fn without(line: &str, dropped: &BTreeSet<String>, rules: bool) -> Option<String> {
+    // The decompiler writes the one glyph of an attachment rule's coverage without brackets, so a
+    // set left with one glyph there is written the same way.
+    let attachment = ["pos base ", "pos mark ", "pos ligature "].iter().any(|k| line.trim_start().starts_with(k));
     let mut out = String::with_capacity(line.len());
     let mut emptied = false;
     let mut rest = line;
@@ -167,6 +170,8 @@ fn without(line: &str, dropped: &BTreeSet<String>, rules: bool) -> Option<String
         let kept: Vec<&str> = class.split_whitespace().filter(|g| !dropped.contains(*g)).collect();
         if kept.is_empty() && !class.trim().is_empty() {
             emptied = true;
+        } else if attachment && kept.len() == 1 && class.split_whitespace().count() > 1 {
+            out.push_str(&kept.join(" "));
         } else {
             out.push('[');
             out.push_str(&kept.join(" "));
@@ -181,6 +186,17 @@ fn without(line: &str, dropped: &BTreeSet<String>, rules: bool) -> Option<String
         return None;
     }
     Some(out)
+}
+
+/// Drops the lookups left without rules once the alternate glyphs are gone (every rule was about
+/// them alone), and the features' references to them.
+fn drop_emptied(parts: &mut Parts) {
+    let emptied: Vec<usize> = parts.lookups.iter().filter(|(_, body)| body.iter().all(|l| l.starts_with("lookupflag "))).map(|(i, _)| *i).collect();
+    for i in emptied {
+        parts.lookups.remove(&i);
+        let reference = format!("lookup L{i};");
+        parts.features.retain(|l| *l != reference);
+    }
 }
 
 fn sorted(lines: &[String]) -> Vec<&str> {
@@ -233,7 +249,10 @@ pub(crate) fn compare(
         }
         kept.join("\n")
     };
-    let b = parts(&b);
+    let mut b = parts(&b);
+    if !alternates.is_empty() {
+        drop_emptied(&mut b);
+    }
     part("outside lookups".into(), &a.outside, &b.outside, &mut out);
     let indices: BTreeSet<usize> = a.lookups.keys().chain(b.lookups.keys()).copied().collect();
     for i in indices {
@@ -262,7 +281,22 @@ mod tests {
         assert_eq!(w("    pos A.BRACKET.varAlt01 V -10;"), None);
         assert_eq!(w("    pos [A.BRACKET.varAlt01] V -10;"), None);
         assert_eq!(w("    pos base A <anchor 0 0> mark @top;").as_deref(), Some("    pos base A <anchor 0 0> mark @top;"));
+        assert_eq!(w("    pos base [A A.BRACKET.varAlt01] <anchor 0 0> mark @top;").as_deref(), Some("    pos base A <anchor 0 0> mark @top;"));
+        assert_eq!(w("    pos base [A] <anchor 0 0> mark @top;").as_deref(), Some("    pos base [A] <anchor 0 0> mark @top;"));
         assert!(without("    sub A by A.BRACKET.varAlt01;", &dropped, false).is_some(), "a substitution stays a difference");
+    }
+
+    #[test]
+    fn a_lookup_about_alternate_glyphs_alone_leaves_with_them() {
+        let dropped: BTreeSet<String> = ["x.BRACKET.varAlt01".to_string()].into();
+        let theirs = "lookup GPOS_0 {\n    pos a x -100;\n    pos a x.BRACKET.varAlt01 -100;\n} GPOS_0;\n\nlookup GPOS_1 {\n    lookupflag IgnoreMarks;\n    pos x.BRACKET.varAlt01 x.BRACKET.varAlt01 -50;\n} GPOS_1;\n\nfeature kern {\n    script DFLT;\n    lookup GPOS_1;\n    lookup GPOS_0;\n} kern;\n";
+        let kept: Vec<String> = theirs.lines().filter_map(|l| without(l, &dropped, true)).collect();
+        let mut b = parts(&kept.join("\n"));
+        drop_emptied(&mut b);
+        let a = parts("lookup kern_0 {\n    pos a x -100;\n} kern_0;\n\nfeature kern {\n    script DFLT;\n    lookup kern_0;\n} kern;\n");
+        assert_eq!(b.lookups.keys().collect::<Vec<_>>(), vec![&0]);
+        assert_eq!(a.lookups, b.lookups);
+        assert_eq!(a.features, b.features);
     }
 
     #[test]

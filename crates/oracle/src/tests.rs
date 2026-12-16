@@ -225,6 +225,7 @@ fn the_allow_list_accepts_a_table_only_when_every_difference_is_listed() {
         differences: diffs,
         note: None,
         allowed: Vec::new(),
+        allowed_entries: Vec::new(),
         glyphs: None,
     };
     let mut tables = vec![t("OS/2", vec![d("OS/2.usMaxContext")]), t("name", vec![d("name 3/1/0x0409/5")]), t("hhea", vec![d("hhea.ascender")])];
@@ -306,8 +307,16 @@ fn colour_sequences_are_removed_from_tool_logs() {
 
 #[test]
 fn a_summary_counts_tables_over_compared_sources() {
-    let t =
-        |tag: &str, status| TableResult { tag: tag.into(), status, differences: Vec::new(), count: 0, note: None, allowed: Vec::new(), glyphs: None };
+    let t = |tag: &str, status| TableResult {
+        tag: tag.into(),
+        status,
+        differences: Vec::new(),
+        count: 0,
+        note: None,
+        allowed: Vec::new(),
+        allowed_entries: Vec::new(),
+        glyphs: None,
+    };
     let report = |outcome, tables| SourceReport {
         source: "s".into(),
         oracle: Oracle::Fontc,

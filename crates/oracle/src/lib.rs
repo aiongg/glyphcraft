@@ -101,6 +101,10 @@ pub struct TableResult {
     /// Reasons of the allow-list entries that matched.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub allowed: Vec<String>,
+    /// Numbers (from 1, in file order) of the allow-list entries that matched, so a run over the
+    /// corpus shows which entries no difference uses.
+    #[serde(rename = "allowedEntries", skip_serializing_if = "Vec::is_empty")]
+    pub allowed_entries: Vec<usize>,
     /// For an outline table (`glyf`, `CFF `): how the glyphs both fonts have compared.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub glyphs: Option<GlyphCounts>,
@@ -336,11 +340,15 @@ fn closest_master(ours: &[u8], built: &mut tools::Built, outlines: compare::Outl
 pub fn apply_allow(tables: &mut [TableResult], allow: &AllowList, oracle: &str, source: &str) {
     for t in tables.iter_mut().filter(|t| t.status == Status::Different) {
         let mut reasons: Vec<String> = Vec::new();
+        let mut entries: Vec<usize> = Vec::new();
         let tag = t.tag.trim_end().to_string();
         t.differences.retain(|d| match allow.find(oracle, source, &tag, d) {
-            Some(e) => {
+            Some((n, e)) => {
                 if !reasons.contains(&e.reason) {
                     reasons.push(e.reason.clone());
+                }
+                if !entries.contains(&n) {
+                    entries.push(n);
                 }
                 false
             }
@@ -351,6 +359,8 @@ pub fn apply_allow(tables: &mut [TableResult], allow: &AllowList, oracle: &str, 
             t.status = Status::Allowed;
         }
         t.allowed = reasons;
+        entries.sort_unstable();
+        t.allowed_entries = entries;
     }
 }
 

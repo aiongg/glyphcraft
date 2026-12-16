@@ -233,6 +233,7 @@ fn skipped(tag: &str, note: &str) -> TableResult {
         count: 0,
         note: Some(note.to_string()),
         allowed: Vec::new(),
+        allowed_entries: Vec::new(),
         glyphs: None,
     }
 }
@@ -330,7 +331,7 @@ fn result(tag: &str, identical: bool, mut differences: Vec<Difference>, note: Op
     } else {
         Status::Equivalent
     };
-    TableResult { tag: tag.to_string(), status, differences, count, note, allowed: Vec::new(), glyphs: None }
+    TableResult { tag: tag.to_string(), status, differences, count, note, allowed: Vec::new(), allowed_entries: Vec::new(), glyphs: None }
 }
 
 fn diff(key: impl Into<String>, ours: impl Into<String>, theirs: impl Into<String>) -> Difference {

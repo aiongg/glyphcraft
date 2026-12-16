@@ -72,9 +72,10 @@ impl AllowList {
         Ok(AllowList { entries: file.allow })
     }
 
-    /// The entry that accepts difference `d` of `table`, for `oracle` and `source`.
-    pub fn find(&self, oracle: &str, source: &str, table: &str, d: &Difference) -> Option<&Entry> {
-        self.entries.iter().find(|e| {
+    /// The entry that accepts difference `d` of `table`, for `oracle` and `source`, with its
+    /// number in the list (from 1).
+    pub fn find(&self, oracle: &str, source: &str, table: &str, d: &Difference) -> Option<(usize, &Entry)> {
+        self.entries.iter().enumerate().map(|(i, e)| (i + 1, e)).find(|(_, e)| {
             let any_source = e.source.is_none() && e.sources.is_empty();
             e.table == table
                 && std::iter::once(&e.key).chain(&e.keys).any(|k| key_matches(k, &d.key))

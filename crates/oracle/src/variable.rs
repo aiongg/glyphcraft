@@ -265,6 +265,7 @@ impl Check {
             count: self.count,
             note: None,
             allowed: Vec::new(),
+            allowed_entries: Vec::new(),
             glyphs: self.glyphs,
         }
     }
@@ -441,6 +442,7 @@ fn compare_structure(tag: &str, a: Option<BTreeMap<String, String>>, b: Option<B
                 count: 0,
                 note: Some("neither font has it".into()),
                 allowed: Vec::new(),
+                allowed_entries: Vec::new(),
                 glyphs: None,
             };
         }
