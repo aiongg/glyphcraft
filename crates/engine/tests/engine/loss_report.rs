@@ -317,3 +317,42 @@ fn the_report_lists_production_name_losses_before_the_export() {
     assert_eq!(held(&out).unwrap()["items"], json!(["Be-cy"]), "{out}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A designspace's STAT labels, localized axis names and axis order come back through a `.glyphs` file, which
+/// reports nothing lost about them.
+#[test]
+fn designspace_axis_labels_survive_a_glyphs_file() {
+    use glyphcraft_model::{Axis, AxisLabel, LangName};
+    let dir = glyphcraft_testkit::temp_dir("ds-axis-labels");
+    let mut font = Font::new("Labels");
+    std::sync::Arc::make_mut(&mut font.axes).push(Axis {
+        name: "Width".into(),
+        tag: "wdth".into(),
+        label_names: vec![LangName { language: "de".into(), name: "Breite".into() }],
+        labels: vec![AxisLabel { name: "Normal".into(), user_value: 100.0, elidable: true, ..Default::default() }],
+        ordering: Some(0),
+        ..Default::default()
+    });
+    for m in std::sync::Arc::make_mut(&mut font.masters).iter_mut() {
+        m.location = vec![100.0];
+    }
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    std::fs::create_dir_all(dir.join("ds")).unwrap();
+    let ds = dir.join("ds/Labels.designspace");
+    run(&mut s, "file.saveAs", json!({ "path": ds }));
+
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ds }));
+    let opened = s.font().unwrap().axes[0].clone();
+    assert_eq!((opened.labels.len(), opened.label_names.len()), (1, 1), "{opened:?}");
+    let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("Labels.glyphs") }));
+    let axis_loss = saved["losses"].as_array().unwrap().iter().find(|l| l.to_string().contains("axis `Width`")).cloned();
+    assert_eq!(axis_loss, None, "{saved}");
+
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": dir.join("Labels.glyphs") }));
+    let back = &s.font().unwrap().axes[0];
+    assert_eq!((&back.labels, &back.label_names, back.ordering), (&opened.labels, &opened.label_names, opened.ordering));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
