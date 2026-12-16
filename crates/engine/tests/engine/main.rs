@@ -122,6 +122,7 @@ mod glyph_set;
 mod glyph_sources;
 mod glyphs_kept_extras;
 mod guides;
+mod hint_display;
 mod hint_import;
 mod hint_node_order;
 mod hint_points;

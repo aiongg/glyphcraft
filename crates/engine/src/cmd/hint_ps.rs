@@ -725,7 +725,7 @@ fn clear(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── queries ─────────────────────────────────────────────────────────────────────────────────────
 
-fn list(s: &mut Session, v: &Value) -> Result<Value> {
+pub(super) fn list(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.ps.listHints", v)?;
     let font = s.font()?;
     let r = read(&p, font)?;

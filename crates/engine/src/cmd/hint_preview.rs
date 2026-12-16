@@ -165,7 +165,7 @@ fn glyph_ids(p: &Params, source: &Font, built: &Built, text_key_required: bool) 
     Ok(out)
 }
 
-fn intent(p: &Params) -> Result<Intent> {
+pub(super) fn intent(p: &Params) -> Result<Intent> {
     match p.opt_str("intent")? {
         None | Some("grayscale") => Ok(Intent::Grayscale),
         Some("cleartype") => Ok(Intent::GdiClearType),
@@ -174,7 +174,7 @@ fn intent(p: &Params) -> Result<Intent> {
     }
 }
 
-fn intent_name(intent: Intent) -> &'static str {
+pub(super) fn intent_name(intent: Intent) -> &'static str {
     match intent {
         Intent::Grayscale => "grayscale",
         Intent::GdiClearType => "cleartype",
@@ -211,7 +211,7 @@ fn contours(path: &BezPath) -> Value {
     Value::Array(out)
 }
 
-fn png(p: &Params, bitmap: &HintedBitmap) -> Result<String> {
+pub(super) fn png(p: &Params, bitmap: &HintedBitmap) -> Result<String> {
     let bytes = bitmap.image.png().map_err(|e| render_err(p, e))?;
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
