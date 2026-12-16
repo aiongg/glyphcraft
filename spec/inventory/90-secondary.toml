@@ -5563,3 +5563,63 @@ notes = "Built for M7.35 (crates/ui/src/dialogs/interp/fonts.rs). It draws no pr
 guesses = [
   "The dialog opens at 50 percent with the first two open fonts of one master; the reference asks for the second font as a file.",
 ]
+
+# Kerning review views as queries (pass 3, H3.q.7): what the Kerning Pairs Preview, the Kerning
+# Groups Editor and the Pairs & Phrases section show, for any front end.
+
+[[command]]
+id = "kerning.pairsPreview"
+label = "Kerning Pairs Preview Rows"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{master?: id, glyph?: name, order?: "first" | "second" | "value" | "stored", range?: {start?, count?}, select?: {left, right}, jump?: string, since?: [{left, right, value}]}'
+area = "spacing-kerning"
+milestone = "M13"
+summary = "The rows of the Kerning Pairs Preview for one master: each stored left-to-right pair with the glyphs it is drawn by, in the preview's order, a page at a time, with the selected row, the row a typed character jumps to and the values changed since the preview opened."
+ref = "FontForge dialogs › The Kerning Pairs dialog"
+status = "docs"
+origin = "fontforge"
+notes = "The query behind `window.kerningPairsPreview`; the order and drawn glyphs follow that row's guesses. `stored` lists the order of `kerning.listPairs`."
+guesses = [
+  "A reply holds 1000 rows unless `range` asks for another count; the window lists at most 200000 pairs.",
+  "A linked master lists the pairs of the master it takes its kerning from, as `kerning.listPairs` does.",
+]
+
+[[command]]
+id = "kerning.groupsEditor"
+label = "Kerning Groups Editor Contents"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{side?: "left" | "right", group?: name, master?: id, pair?: {left, right}}'
+area = "spacing-kerning"
+milestone = "M13"
+summary = "What the Kerning Groups Editor shows: the groups of one side with member counts, the current group's members with their stacked-view offsets and the master's ascender and descender; for a pair with a group side, every glyph combination it covers with the value and stored pair that apply."
+ref = "RoboFont reference › Groups Editor; FontForge dialogs › The Kerning Pairs dialog"
+status = "docs"
+origin = "robofont"
+notes = "The query behind `dialog.kerningGroupsEditor` and the combinations list of `window.kerningPairsPreview`. The stacked offsets follow the editor row's guess."
+guesses = [
+  "Without `side`, a group that only the right side has is shown on the right; otherwise the left side.",
+  "A pair covering more than 2500 combinations reports the count and lists none.",
+]
+
+[[command]]
+id = "kerning.reviewRows"
+label = "Pairs and Phrases Rows"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{master?: id, list?: "pairs" | "phrases", text?: string, path?: path, propose?: bool | object, rows?: [number]}'
+area = "spacing-kerning"
+milestone = "M13"
+summary = "The rows of a Pairs & Phrases work list with each pair row's sides and the value stored for exactly that pair, and with `propose` the auto-kerning proposal for the pair rows, computed without storing."
+ref = "FontLab 7 manual › Pairs and Phrases panel; FontLab 8 What's new › Metrics & kerning"
+status = "docs"
+origin = "fontlab"
+notes = "The query behind `palette.pairsAndPhrases` and the review step of `kerning.autoKernPairList`. The work list is given as text or a file, else the built-in list; which list a window has loaded stays window state."
+guesses = [
+  "A pair row's word that names no glyph but is one character stands for the glyph that encodes it, as stepping to the row puts it in the edit view.",
+  "A pair row whose words name nothing in the font carries the reason and is left out of a proposal.",
+]

@@ -83,7 +83,7 @@ manual page for the same feature.
 | Auto-spacing and metrics beam | `spacing.autoSpace`, setting `spacing.autoSpaceMethod`, `view.showMetricsBeam` | First-pass spacing; sidebearings measured at a chosen height |
 | Auto-kerning | `kerning.autoKern`, `kerning.kernToDistance` | First-pass kerning for a pair list |
 | Kerning audit and clean-up | `kerning.auditExceptions`, `kerning.removePairsByRule`, `kerning.matchAcrossMasters` | Find collisions hidden by class kerning; keep kerning interpolable |
-| Pair list work panel | panel `palette.pairsAndPhrases`, `kerning.loadPairList`, `kerning.stepPairList`, `kerning.representativeGlyph` | Walk a kerning list with the keyboard |
+| Pair list work panel | panel `palette.pairsAndPhrases`, `kerning.loadPairList`, `kerning.stepPairList`, `kerning.representativeGlyph`, `kerning.reviewRows` | Walk a kerning list with the keyboard |
 | Optical bounds | `features.opticalBoundsFromGuides`, parameter `opticalOffset` | `lfbd`/`rtbd` from guides |
 | Matchmaker | tool `matchmaker`, `glyph.matchMasters`, `glyph.relocateStartPoints`, `edit.toggleMatchWhenEditing` | Fixing compatibility by direct manipulation and automatically |
 | Master set-up helpers | `font.mergeFontsToMasters`, `font.addVariation`, `glyph.replaceWithInstance`, `font.setMasterLocations`, `view.animateAxis` | Turn a static family into a variable source; correct single glyphs by interpolation |
@@ -180,7 +180,7 @@ that functions should be separate tools rather than built-in features. **Licence
 | Space Center | panel `window.spaceCenter`, `spaceCenter.inputSyntax`, `spaceCenter.matrixEntry`, `spaceCenter.pointerAndKeys` | Multi-line spacing with a numeric matrix, without opening glyphs for drawing |
 | Cut-off band, preferred suffix | `view.setSpacingCutOff`, `view.setPreferredSuffix` | Judge rhythm without extenders; proof an alternate set without a feature |
 | Beam | `view.showMetricsBeam` (row filed under FontLab, which has the same aid) | Sidebearings at a chosen height |
-| Groups editor with stacked view | panel `dialog.kerningGroupsEditor` | See at once which member does not fit its kerning group |
+| Groups editor with stacked view | panel `dialog.kerningGroupsEditor`, `kerning.groupsEditor` | See at once which member does not fit its kerning group |
 | Group pair preview | `kerning.previewGroupCombinations` | Every glyph combination a class pair covers |
 | Guide colour, magnetism, slicing | `guide.setAppearance`, `guide.sliceContours` | Per-guide snapping strength; cut along a guide |
 | Display toggles | `view.showOutlineErrors`, `view.showIndexes`, `view.showCurveLength` | Cheap always-on warnings; indexes give people and agents a shared way to name parts |
@@ -254,7 +254,7 @@ GPL. Only the user documentation was read.
 | TrueType debugger | panel `window.ttDebugger`, `hint.tt.debugStep` | Step through a glyph program and watch points move |
 | Delta suggestions | `hint.tt.suggestDeltas` | Find sizes that need a delta |
 | PostScript hint review | panel `dialog.stemHistogram` *(memory for its controls)*, panel `dialog.reviewHints` | Pick standard stems and zones from a distribution; inspect hints one by one |
-| Kerning review and groups | panel `window.kerningPairsPreview`, `kerning.buildGroups`, `kerning.verticalFromHorizontal` | See every pair rendered; propose kerning groups from side profiles |
+| Kerning review and groups | panel `window.kerningPairsPreview`, `kerning.pairsPreview`, `kerning.buildGroups`, `kerning.verticalFromHorizontal` | See every pair rendered; propose kerning groups from side profiles |
 | MATH and BASE editors | panel `dialog.mathTable`, `font.setMathData`, panel `dialog.baselines` | Math fonts; explicit baseline data |
 | Name lists | `font.renameGlyphsByNamelist` | Switch a font between naming schemes |
 | CID-keyed fonts | `cid.convertToCid`, `cid.flatten`, `cid.editSubfonts` | Sub-font management beyond a registry/ordering/supplement parameter |

@@ -597,7 +597,7 @@ fn skips(p: &Params) -> Result<HashSet<(String, Side, Side)>> {
 
 // ── Auto Kern ──────────────────────────────────────────────────────────────────────────────────
 
-fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
+pub(super) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("kerning.autoKern", v)?;
     let direction = horizontal(&p)?;
     let step = opt_in(&p, "step", profile::MIN_PROFILE_STEP..=MAX_COORDINATE)?.unwrap_or(DEFAULT_STEP);
