@@ -85,7 +85,8 @@ glyphcraft-cli control --listen 7985 --automation-read-root /work/fonts --automa
 
 `glyphcraft-cli control` serves the same protocol over an engine session in the CLI process, with no window.
 It answers `engine.execute`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`,
-`control.cancel`, `control.methods` and the [`edit.*` methods](#editing-without-a-window), with the request keys, limits and replies described above: one JSON
+`control.cancel`, `control.methods` and the [`edit.*` methods](#editing-without-a-window) (`edit.tool.select`,
+`edit.tool.list`, `edit.pointer`, `edit.key`, `edit.selection`), with the request keys, limits and replies described above: one JSON
 object per line with a string `method`, lines of at most 4 MiB, 16 connections, `cancelKey` and `progress`.
 A `ui.*` method answers that it needs the running app. The session starts with a new font; open files with
 `file.open`. `--listen` takes a port (loopback) or an address; the default is 7985, so `mcp --connect` finds
@@ -605,13 +606,12 @@ when the ring is read; `dialog` events stay the window's. MCP's `list_events` to
 Pass the reply's `last` as `since` next time to read only newer events. `dropped: true` says that events after
 `since` have already left the ring. Error texts are cut at 2,000 bytes.
 
-## Planned, in the order the milestones need them
+## Files and quitting
 
-The names and shapes follow the sibling apps so their agents' habits carry over.
-
-| Method | Params | Milestone |
-|---|---|---|
-| `app.open` / `app.save` / `app.export` / `app.quit` | `{path}` … through the host (file dialogs, the browser's download) | M1 |
+The sibling apps' `app.open`, `app.save`, `app.export` and `app.quit` methods have no counterpart here: they are
+commands, run through `engine.execute` (or `ui.menu.invoke` for the click with its file dialog): `file.open`,
+`file.save`, `file.saveAs`, `file.exportStatic`, `file.exportVariable`, `file.close`. Quitting is the window's;
+`ui.menu.invoke` on its Quit row asks about unsaved work as a click does.
 
 Check drawing with `ui.screenshot` on the running app, or with a headless frame test
 (`crates/ui/src/testing.rs`). Without a display the app runs on a virtual one

@@ -17,6 +17,7 @@ the same commands. The primary reference for the editor is Glyphs 4; for the com
 Deeper reading, on demand: [`docs/architecture.md`](docs/architecture.md) (crates, layers, the
 model, commands), [`docs/decisions/`](docs/decisions/) (why things are the way they are),
 [`docs/testing.md`](docs/testing.md) (oracles and corpora), [`docs/development.md`](docs/development.md).
+For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-api.md).
 
 ## Non-negotiables
 - **Clean-room.** Behaviour comes from public documentation and from watching the reference apps
