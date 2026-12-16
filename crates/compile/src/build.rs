@@ -780,7 +780,8 @@ pub fn assemble(
         builder.add_table(&gasp).map_err(table("gasp"))?;
     }
     if info.vertical {
-        let (mut vhea, vmtx) = vertical(order, &boxes, &info, &blocks.vmtx);
+        let vrt2 = crate::layout_tables::vrt2_sources(blocks.gsub.as_deref());
+        let (mut vhea, vmtx) = vertical(order, &boxes, &info, &blocks.vmtx, &vrt2);
         crate::layout_tables::apply_vhea(&blocks.vhea, &mut vhea);
         builder.add_table(&vhea).map_err(table("vhea"))?;
         builder.add_table(&vmtx).map_err(table("vmtx"))?;
@@ -903,13 +904,19 @@ fn os2(info: &Info, metrics: &[LongMetric], code_points: &BTreeSet<u32>, max_con
 /// own or the typographic ascender. The model measures a vertical origin down from the
 /// typographic ascender, for every source format (glyphsLib's rule, which the UFO reader
 /// follows). The feature code's `table vmtx` block (`fea.table.vmtx`) overrides both, by glyph.
-fn vertical(order: &[ResolvedGlyph], boxes: &Boxes, info: &Info, code: &glyphcraft_fea::VmtxValues) -> (Vhea, Vmtx) {
+/// A glyph a `vrt2` substitution gives (`vrt2`: its target glyph and the glyph it replaces, by
+/// glyph id) with no vertical advance of its own and none in the block takes the horizontal
+/// advance of the glyph it replaces.
+fn vertical(order: &[ResolvedGlyph], boxes: &Boxes, info: &Info, code: &glyphcraft_fea::VmtxValues, vrt2: &BTreeMap<u16, u16>) -> (Vhea, Vmtx) {
     let m = &info.metrics;
     let mut v = MetricsBuilder::default();
     for (i, g) in order.iter().enumerate() {
-        let advance = match code_vmtx(&code.advances, i) {
-            Some(a) => u16::try_from(a).unwrap_or(0),
-            None => u16_of(g.vert_width.unwrap_or(m.typo_ascender - m.typo_descender)),
+        let upright = u16::try_from(i).ok().and_then(|id| vrt2.get(&id)).and_then(|source| order.get(usize::from(*source)));
+        let advance = match (code_vmtx(&code.advances, i), g.vert_width, upright) {
+            (Some(a), _, _) => u16::try_from(a).unwrap_or(0),
+            (None, Some(own), _) => u16_of(own),
+            (None, None, Some(upright)) => u16_of(upright.width),
+            (None, None, None) => u16_of(m.typo_ascender - m.typo_descender),
         };
         let origin = code_vmtx(&code.origins, i).unwrap_or_else(|| vertical_origin(g, info));
         let bbox = boxes.glyphs.get(i).copied().flatten();

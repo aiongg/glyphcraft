@@ -1140,6 +1140,31 @@ fn vertical_tables_come_with_the_vhea_parameters() {
     assert!(FontRef::new(&compile_sample(&sample()).bytes).unwrap().vhea().is_err(), "none without vertical data");
 }
 
+/// `fea.table.vmtx`: a glyph a `vrt2` substitution gives, with no vertical advance of its own and
+/// none in the `vmtx` block, takes the horizontal advance of the upright glyph it replaces.
+#[test]
+fn a_vrt2_target_takes_the_horizontal_advance_of_the_glyph_it_replaces() {
+    let mut f = sample();
+    f.glyph_mut("O").unwrap().layers[0].info.vert_width = Some(900.0);
+    for name in ["A.vert", "O.vert", "B.vert", "x1"] {
+        f.add_glyph(name, Vec::new(), 1000.0).unwrap();
+    }
+    f.glyph_mut("O.vert").unwrap().layers[0].info.vert_width = Some(800.0);
+    let code = "feature vrt2 { sub A by A.vert; sub O by O.vert; sub B by B.vert; } vrt2;\ntable vmtx { VertAdvanceY B.vert 1100; } vmtx;";
+    std::sync::Arc::make_mut(&mut f.features).prefixes.push(glyphcraft_model::Snippet {
+        name: "Vertical".into(),
+        code: code.into(),
+        ..Default::default()
+    });
+    let out = compile_sample(&f);
+    let font = FontRef::new(&out.bytes).unwrap();
+    let vmtx = font.vmtx().unwrap();
+    assert_eq!(vmtx.advance(gid_of(&out, "A.vert")), Some(620), "A's horizontal advance");
+    assert_eq!(vmtx.advance(gid_of(&out, "O.vert")), Some(800), "its own vertical width");
+    assert_eq!(vmtx.advance(gid_of(&out, "B.vert")), Some(1100), "the vmtx block");
+    assert_eq!(vmtx.advance(gid_of(&out, "x1")), Some(1000), "no vrt2 substitution: the typographic ascender to descender");
+}
+
 #[test]
 fn stated_non_spacing_marks_have_no_advance() {
     let mut f = sample();
