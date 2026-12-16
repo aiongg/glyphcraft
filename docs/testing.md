@@ -311,3 +311,21 @@ channel and MCP readers.
 `glyphcraft-cli perf` and `bench` (planned, M3) check the targets in `architecture.md` on a
 synthetic font and on the `inter` corpus. Numbers are recorded with the date and the machine;
 a budget that is not measured is not claimed.
+
+## Performance budgets
+
+`cargo run --release -p xtask -- perf` times the operations that have a budget on a 3,000-glyph
+two-axis family built in code and on `corpus/inter` (when fetched): open, undo, redo, the preview
+font after an edit, static and variable compiles, `tables.show`, the TTX dump, a Basic Latin subset,
+a static instance, `audit.run` with `universal`, one edit with 1,000 undo steps in the history, and
+the recovery copy of the document. The budgets are in `xtask/perf-budgets.toml`; rows marked GUESS
+there have no reference number yet.
+
+- Only a release build is judged. A debug build prints the numbers and marks every row `unjudged`.
+- `--save FILE` writes the date, the machine (processor model and thread count) and every sample as
+  JSON. `--baseline FILE --threshold PCT` marks a median more than PCT percent (default 20) and
+  0.5 ms above the saved one as `REGRESSED`. The command exits 1 when a row is over budget,
+  regressed or failed.
+- `--glyphs N`, `--runs N` and `--subject synthetic|inter` shrink or narrow a run. The smoke test
+  `perf::tests::the_suite_runs_every_case_on_a_tiny_family` runs every synthetic case on 120 glyphs
+  and checks that each produced a time, not what the time was.

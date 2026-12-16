@@ -6,7 +6,7 @@
 //! from an existing font or from the reference app. The output folder defaults to the git-ignored
 //! `plan/local/testfonts/`.
 
-mod draw;
+pub(crate) mod draw;
 mod early;
 mod images;
 mod late;

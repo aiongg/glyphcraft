@@ -20,6 +20,7 @@ mod overlap;
 mod paramcatalog;
 mod parity;
 mod pathops_noop;
+mod perf;
 mod roundtrip;
 mod sha256;
 mod spec;
@@ -84,6 +85,11 @@ commands:
   pathops-noop [--out DIR] [--match TEXT]
                   run Correct Path Direction and Add Extremes on every master layer of the corpus's .glyphs
                   sources and report what they change (the full lists go to DIR/summary.txt)
+  perf [--runs N] [--glyphs N] [--subject synthetic|inter]... [--save FILE] [--baseline FILE] [--threshold PCT] [--json]
+                  time the operations that have a budget (xtask/perf-budgets.toml) on a family built in code and
+                  on corpus/inter; exits 1 when a release-build median is over its budget or over --baseline
+                  by more than --threshold percent (default 20). Run it as `cargo xtask perf` in a release
+                  build (`cargo run --release -p xtask -- perf`): debug-build numbers are not judged
   ico <out.ico> <in.png>...
                   pack square PNGs (<= 256 px) into a Windows .ico (see packaging/icons.sh)
   testfonts [--out DIR]
@@ -114,6 +120,7 @@ fn main() -> ExitCode {
         Some("offset") => offset::run(&root(), &rest),
         Some("overlap") => overlap::run(&root(), &rest),
         Some("pathops-noop") => pathops_noop::run(&root(), &rest),
+        Some("perf") => perf::run(&root(), &rest),
         Some("ico") => ico::run(&rest),
         Some("testfonts") => testfonts::run(&root(), &rest),
         Some("-h" | "--help" | "help") | None => {

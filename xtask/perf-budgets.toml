@@ -1,0 +1,117 @@
+# Performance budgets for `cargo xtask perf`. A budget is the most the median of the runs may take,
+# in milliseconds, on a release build. Numbers from a debug build are printed and never judged.
+#
+# `subject` is `synthetic` (the family `cargo xtask perf` builds in code) or `inter` (Inter Roman
+# from the corpus, when `cargo xtask corpus --fetch` has fetched it).
+#
+# The first block comes from docs/architecture.md § Performance targets and docs/plans/M12.md § 5
+# "Speed". The second block is ours: no reference number exists, so each is a guess recorded in
+# `note` and settled by the first release measure.
+
+[[budget]]
+id = "open"
+subject = "synthetic"
+ms = 500
+note = "open a 3,000-glyph two-axis family (architecture § Performance targets)"
+
+[[budget]]
+id = "undo"
+subject = "synthetic"
+ms = 1
+note = "one undo step (architecture § Performance targets)"
+
+[[budget]]
+id = "redo"
+subject = "synthetic"
+ms = 1
+note = "one redo step (architecture § Performance targets)"
+
+[[budget]]
+id = "preview"
+subject = "synthetic"
+ms = 16
+note = "rebuild the layout-only preview font of one master after an edit; there is no per-glyph compile, so this is the closest case to 'recompile one edited glyph' (architecture § Performance targets)"
+
+[[budget]]
+id = "compile-static"
+subject = "synthetic"
+ms = 2000
+note = "full static compile, 3,000 glyphs (architecture § Performance targets)"
+
+[[budget]]
+id = "tables-show"
+subject = "synthetic"
+ms = 200
+note = "tables.show of every table (M12 § 5 Speed)"
+
+[[budget]]
+id = "tables-show"
+subject = "inter"
+ms = 200
+note = "tables.show of every table of Inter Roman's static export (M12 § 5 Speed)"
+
+[[budget]]
+id = "ttx-dump"
+subject = "synthetic"
+ms = 2000
+note = "font.dumpTables as TTX (M12 § 5 Speed)"
+
+[[budget]]
+id = "ttx-dump"
+subject = "inter"
+ms = 2000
+note = "font.dumpTables as TTX of Inter Roman's static export (M12 § 5 Speed)"
+
+[[budget]]
+id = "subset"
+subject = "synthetic"
+ms = 500
+note = "subset to Basic Latin (M12 § 5 Speed)"
+
+[[budget]]
+id = "subset"
+subject = "inter"
+ms = 500
+note = "subset Inter Roman's static export to Basic Latin (M12 § 5 Speed)"
+
+[[budget]]
+id = "instance"
+subject = "synthetic"
+ms = 1000
+note = "static instance of a variable font (M12 § 5 Speed)"
+
+[[budget]]
+id = "instance"
+subject = "inter"
+ms = 1000
+note = "static instance of Inter's variable build (M12 § 5 Speed)"
+
+[[budget]]
+id = "audit-universal"
+subject = "synthetic"
+ms = 3000
+note = "audit.run with the universal profile on the compiled font (M12 § 5 Speed)"
+
+[[budget]]
+id = "audit-universal"
+subject = "inter"
+ms = 3000
+note = "audit.run with the universal profile on Inter Roman's static export (M12 § 5 Speed)"
+
+[[budget]]
+id = "edit-long-history"
+subject = "synthetic"
+ms = 5
+note = "GUESS: one edit with 1,000 undo steps in the history; each command's rollback snapshot walks the history list (docs/status.md Known limits, row 1)"
+
+[[budget]]
+id = "recovery-copy"
+subject = "synthetic"
+ms = 1000
+note = "GUESS: encode the document as a recovery copy (M14.24); the plan never measured it on Inter"
+
+[[budget]]
+id = "recovery-copy"
+subject = "inter"
+ms = 2000
+note = "GUESS: encode Inter Roman as a recovery copy (M14.24)"
