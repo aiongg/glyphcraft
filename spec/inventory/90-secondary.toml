@@ -2565,6 +2565,24 @@ notes = "Built in M13.66. At most 1000 glyphs and 2,000,000 path elements per ca
 own = true
 
 [[command]]
+id = "font.overlayDefaults"
+label = "Overlay Fonts Defaults"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph?: name}"
+area = "color"
+milestone = "M13"
+summary = "Query: the settings the Overlay Fonts dialog opens with: one source per open document (at most 8, bottom first) with colours taken in turn, output colorLayers, and the glyph to preview (the one given, else the active font's first three)."
+ref = "FontLab 8 What's new › Color › Overlay Fonts"
+status = "inferred"
+notes = "Built in H11.small.1 so a new UI does not repeat the default rules."
+own = true
+guesses = [
+  "The six source colours (black, red, blue, green, amber, purple) are ours; the reference app's defaults settle them.",
+]
+
+[[command]]
 id = "dialog.overlayFonts"
 label = "Overlay Fonts…"
 menu = ["Font"]

@@ -2515,13 +2515,13 @@ label = "Add Class"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{name: string, code?: string, glyphs?: [glyphName], automatic?: bool}"
+params = "{name?: string, code?: string, glyphs?: [glyphName], automatic?: bool}"
 area = "features"
 milestone = "M8"
 summary = "Adds a glyph class whose body is a list of glyph names separated by spaces or line breaks. Classes that can be generated but are not added by Update, such as All (every exporting glyph), are added this way."
 ref = "Font Info › Features › Editing Feature Code; Automatic Feature Code"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Without `name` the class is called NewClass, NewClass1, NewClass2… (the first free)."
 
 [[command]]
 id = "font.features.addFeature"

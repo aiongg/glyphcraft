@@ -74,6 +74,15 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             overlay_preview
         ),
+        cmd!(
+            query "font.overlayDefaults",
+            "Overlay Fonts Defaults",
+            [],
+            None,
+            "{glyph?: name} the settings the Overlay Fonts dialog opens with → {layers: [{font: document index, color: \"#RRGGBBAA\", opacity: 1, scale: 1, offset: [0, 0]}] (one per open document, at most 8, bottom first; the colours cycle through six), output: \"colorLayers\", glyphs: [names] (the glyph given, else the active font's first three)}",
+            has_doc,
+            overlay_defaults
+        ),
     ]
 }
 
@@ -491,6 +500,26 @@ fn overlay_fonts(s: &mut Session, v: &Value) -> Result<Value> {
         o.insert("palette".into(), json!(palette));
     }
     Ok(out)
+}
+
+/// The colours new sources take in turn.
+const SOURCE_COLORS: [&str; 6] = ["#000000FF", "#D32F2FFF", "#1976D2FF", "#388E3CFF", "#F9A825FF", "#7B1FA2FF"];
+/// Most sources the dialog opens with.
+const MAX_DEFAULT_SOURCES: usize = 8;
+
+fn overlay_defaults(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("font.overlayDefaults", v)?;
+    let layers: Vec<Value> = (0..s.documents().len().min(MAX_DEFAULT_SOURCES))
+        .map(|i| {
+            let color = SOURCE_COLORS.get(i % SOURCE_COLORS.len()).copied().unwrap_or("#000000FF");
+            json!({"font": i, "color": color, "opacity": 1.0, "scale": 1.0, "offset": [0.0, 0.0]})
+        })
+        .collect();
+    let glyphs: Vec<String> = match p.opt_str("glyph")? {
+        Some(name) => vec![name.to_string()],
+        None => s.font().map(|f| f.glyphs.iter().take(3).map(|g| g.name.to_string()).collect()).unwrap_or_default(),
+    };
+    Ok(json!({"layers": layers, "output": "colorLayers", "glyphs": glyphs}))
 }
 
 fn overlay_preview(s: &mut Session, v: &Value) -> Result<Value> {

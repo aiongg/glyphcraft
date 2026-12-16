@@ -1297,14 +1297,14 @@ label = "Search Glyphs"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{query: string, mode?: 'name'|'unicode'|'all', limit?: number}"
+params = "{query: string, mode?: 'name'|'unicode'|'all', limit?: number, prefix?: string, startsFirst?: bool}"
 area = "edit-text"
 milestone = "M5"
 summary = "Query returning the glyph names the Find Glyphs pop-up would list for a search string, using the same matching rules. Lets agents use the search without the dialog."
 ref = "Edit View › Entering Text › Find Glyphs to Insert"
 status = "inferred"
 own = true
-notes = "Built in M5.13 (`cmd/glyph_search.rs`); returns `{results: [{name, unicodes}], count, total}`, at most 1,000 results. The handbook's examples (`ha cy`, `228E` in Unicode mode, a typed character) are its tests."
+notes = "`prefix` limits the search to glyphs whose name starts with it (`_corner.`, `_cap.`, `_segment.`, `_brush.`) and matches the terms against the name only; `startsFirst` lists, for a query of one term, names that start with it before the others. Built in M5.13 (`cmd/glyph_search.rs`); returns `{results: [{name, unicodes}], count, total}`, at most 1,000 results. The handbook's examples (`ha cy`, `228E` in Unicode mode, a typed character) are its tests."
 guesses = [
   "The default mode is Name; the handbook does not say which mode the pop-up starts in.",
   "For a query of one term, the glyph encoded with it or named exactly by it comes first, then names that differ only in case, then the rest in glyph order; the reference's order of results is not documented.",
