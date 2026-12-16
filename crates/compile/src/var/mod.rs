@@ -590,8 +590,10 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
         if flavour == Flavour::Cff {
             let masters = cff2::master_privates(prepared, origin_resolved, &sources, warnings)?;
             let ids: Vec<String> = designspace.masters().iter().map(|m| m.id.clone()).collect();
-            let hints = cff2::HintContext::new(prepared, &ids, &options.hinting, warnings)?;
-            let cff2_font = cff2::cff2_font(axis_count, &cubic, &masters, origin_resolved.units_per_em, hints.as_ref(), warnings)?;
+            let font_dicts = cff2::FontDicts::read(prepared, warnings);
+            let hints = cff2::HintContext::new(prepared, &ids, &options.hinting, font_dicts.as_ref(), warnings)?;
+            let cff2_font =
+                cff2::cff2_font(axis_count, &cubic, &masters, origin_resolved.units_per_em, hints.as_ref(), font_dicts.as_ref(), warnings)?;
             extra.cff2 = Some(cff2::write(&cff2_font, warnings)?);
         } else {
             let gvar = gvar::build_gvar(axis_count, &per_glyph, &gvar_options)?;

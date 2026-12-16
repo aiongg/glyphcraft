@@ -394,7 +394,7 @@ reference compilers.
 | glyf | S V | read-fonts | write-fonts | no instruction assembler; no cubic outlines |
 | loca | S V | read-fonts | write-fonts | none |
 | CFF  | O | read-fonts | none-yet | whole writer: DICTs, INDEXes, charsets, charstrings, specialiser, subroutiniser, CID structures |
-| CFF2 | C | read-fonts | own (M9.13, M12.25c, M12.25d) | FDSelect not written; hints only where every source's hints share one structure |
+| CFF2 | C | read-fonts | own (M9.13, M12.25c, M12.25d, H.out.5) | hints only where every source's hints share one structure |
 | vhea, vmtx | s o v c | read-fonts | write-fonts | none |
 | VORG | o c | read-fonts | none-yet | generated code exists in the repository but is not compiled into the crate |
 | GSUB | s o v c | read-fonts | write-fonts | none (contextual lookups assembled by fea-rs) |
@@ -497,11 +497,11 @@ GlyphCraft.
 ### 3.2 CFF2 writing (blocks variable OTF, M9)
 
 `glyphcraft_cff::cff2` writes the whole table (M9.13): header, Top DICT, an empty global
-subroutine INDEX, one Font DICT in the FDArray (no FDSelect), a Private DICT with `blend`, the
-charstrings with `blend` and `vsindex`, and the item variation store with no items. The
-charstrings are specialised as fontTools specialises a `CFF2` merge, and the export subroutinises
-the table when that makes it smaller (M12.25c), and writes blended hints (M12.25d, M12.25e). Not
-written: FDSelect for CID-keyed fonts.
+subroutine INDEX, the FDArray, a Private DICT with `blend` per Font DICT, the charstrings with
+`blend` and `vsindex`, and the item variation store with no items. The charstrings are
+specialised as fontTools specialises a `CFF2` merge, and the export subroutinises the table when
+that makes it smaller (M12.25c), and writes blended hints (M12.25d, M12.25e). A CID-keyed source
+with sub-fonts gets one Font DICT per sub-font and an FDSelect (H.out.5).
 
 | What | fontmake `-o variable-cff2` | GlyphCraft |
 |---|---|---|
@@ -510,6 +510,7 @@ written: FDSelect for CID-keyed fonts.
 | Hints | the hints of the masters' CFF tables, merged into blended stems and masks | the same merge over every source of the glyph, intermediate and alternate layers included; autohinted sources are hinted together, so they share one structure; a glyph whose sources' hints still differ in structure is written without hints, with a warning |
 | Private DICT | blended where the masters differ; a list some master lacks keeps the default's | the same, with a warning; BlueScale, BlueShift and BlueFuzz blended too |
 | Composites | decomposed in each master; a composite follows its components' intermediate layers | the same: a decomposed composite gains its components' intermediate locations as sources |
+| Font DICTs | fontmake builds no CID-keyed fonts; buildcff2vf keeps the FDArray and FDSelect of CID-keyed master fonts | one Font DICT per sub-font, FDSelect format 0 or 3 (the smaller; 3 on a tie); a sub-font's own hinting values fixed at every location, the others the font's blended Private DICT. Glyphs keep the source's order, not CID order |
 | `post` | 2.0 with names (varLib switches CFF2 fonts to it) | 2.0 with names |
 
 ### 3.3 TrueType instruction assembly (M10)
