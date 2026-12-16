@@ -58,6 +58,9 @@ pub const ROS_PARAM: &str = "ROS";
 pub struct CidOptions {
     /// A UTF-32 (or other Unicode) CMap for horizontal glyphs (makeotf's `-ch`).
     pub unicode_cmap: Option<Vec<u8>>,
+    /// A Unicode CMap for vertical glyphs (`-cv`): the code points it gives a glyph's CID are
+    /// added when the horizontal CMap leaves them unmapped.
+    pub vertical_cmap: Option<Vec<u8>>,
     /// A Macintosh CMap (`-cm`).
     pub mac_cmap: Option<Vec<u8>>,
     /// The Macintosh subtable's script (`-cs`); `None`: from the ordering.
@@ -297,6 +300,18 @@ pub(crate) fn plan(
         let by_cid = cmap.codes_by_cid();
         for g in &mut glyphs {
             g.unicodes = cids.get(&g.name).and_then(|c| by_cid.get(c)).cloned().unwrap_or_default();
+        }
+    }
+    if let Some(bytes) = &options.vertical_cmap {
+        let vertical = read_cmap(bytes, CodeKind::Unicode, "vertical Unicode CMap", &state.ros, warnings)?;
+        let by_cid = vertical.codes_by_cid();
+        let mut taken: HashSet<u32> = glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
+        for g in &mut glyphs {
+            for code in cids.get(&g.name).and_then(|c| by_cid.get(c)).into_iter().flatten() {
+                if taken.insert(*code) {
+                    g.unicodes.push(*code);
+                }
+            }
         }
     }
     let mac = match &options.mac_cmap {

@@ -139,8 +139,17 @@ impl Formats {
 const STATIC_REFUSED: &[&str] = &["instances", "mastersAsInstances", "interpolateBinaryLayout", "cbdt"];
 
 /// The parameters that keep a font with several masters from defaulting to a variable font.
-const STATIC_ONLY: &[&str] =
-    &["instances", "mastersAsInstances", "collection", "interpolateBinaryLayout", "cbdt", "passThroughTables", "stubDsig", "subset"];
+const STATIC_ONLY: &[&str] = &[
+    "instances",
+    "mastersAsInstances",
+    "collection",
+    "interpolateBinaryLayout",
+    "cbdt",
+    "passThroughTables",
+    "keepOutlineTable",
+    "stubDsig",
+    "subset",
+];
 
 /// The parameter of `STATIC_ONLY` the request gives, other than as `false`, if any.
 fn static_only(p: &Params) -> Option<&'static str> {

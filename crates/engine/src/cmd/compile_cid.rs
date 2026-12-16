@@ -1,5 +1,5 @@
 //! The CID-keyed parameters of `font.compile` (M12.41; `glyphcraft_compile::cid`): the CMap files
-//! named by `cidCmap` and `cidMacCmap`, read here, and the Macintosh `cmap` ids. The compile
+//! named by `cidCmap`, `cidCmapV` and `cidMacCmap`, read here, and the Macintosh `cmap` ids. The compile
 //! crate parses the files and uses them only when the font is CID-keyed. The Unicode Variation
 //! Sequences file `uvsFile` is read here too and serves every font.
 
@@ -22,6 +22,7 @@ pub(super) fn read(p: &Params, options: &mut Options) -> Result<()> {
     let id = |key: &str| -> Result<Option<u16>> { Ok(p.opt_int(key, 0, 32_767)?.and_then(|v| u16::try_from(v).ok())) };
     options.cid = CidOptions {
         unicode_cmap: file("cidCmap")?,
+        vertical_cmap: file("cidCmapV")?,
         mac_cmap: file("cidMacCmap")?,
         mac_script: id("cidMacScript")?,
         mac_language: id("cidMacLanguage")?,

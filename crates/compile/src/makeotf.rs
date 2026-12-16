@@ -115,6 +115,8 @@ enum Key {
     Os2Version,
     Licence,
     MacScript,
+    ShowFinal,
+    LookupFinal,
 }
 
 /// Files a project file names, relative to the project file's folder.
@@ -129,6 +131,8 @@ pub struct ProjectPaths {
     pub mac_cmap: Option<String>,
     /// A CID-keyed font's Unicode CMap (`H_UniEncodingCMAPPath`).
     pub unicode_cmap: Option<String>,
+    /// A CID-keyed font's vertical Unicode CMap (`V_UniEncodingCMAPPath`).
+    pub vertical_cmap: Option<String>,
     /// A Unicode Variation Sequences file (`UVSPath`).
     pub uvs: Option<String>,
 }
@@ -175,6 +179,12 @@ pub struct Settings {
     /// with it set and only adds an empty class record at the end, which changes no pair's
     /// value (row `compile.kernClassOptimisation`).
     pub suppress_kern_class0: bool,
+    /// Name glyphs by their final names in the compile's messages (`ShowFinalNames`,
+    /// `-showFinal`), not by their source names.
+    pub show_final_names: bool,
+    /// Take a glyph's code points from the name the GlyphOrderAndAliasDB gives it even when the
+    /// glyphs are not renamed (`-lookupFinal`).
+    pub lookup_final_names: bool,
     pub paths: ProjectPaths,
     pub os2: Os2Settings,
     /// Text appended to the unique font identifier (name ID 3), after a semicolon.
@@ -209,6 +219,8 @@ pub const OPTION_WORDS: &[&str] = &[
     "kern-class0-optimization",
     "no-kern-class0-optimization",
     "synthetic-glyphs",
+    "show-final-names",
+    "lookup-final-names",
 ];
 
 impl Settings {
@@ -226,6 +238,8 @@ impl Settings {
             Key::StubCmap4 => &mut self.stub_cmap4,
             Key::DoubleMap => &mut self.double_map,
             Key::SuppressKernClass0 => &mut self.suppress_kern_class0,
+            Key::ShowFinal => &mut self.show_final_names,
+            Key::LookupFinal => &mut self.lookup_final_names,
             Key::BitsOn | Key::Os2Version | Key::Licence | Key::MacScript => return,
         };
         *slot = on;
@@ -270,6 +284,8 @@ impl Settings {
             "kern-class0-optimization" | "no-kern-class0-optimization" => {
                 self.set(Key::SuppressKernClass0, word == "no-kern-class0-optimization");
             }
+            "show-final-names" | "showFinal" => self.set(Key::ShowFinal, true),
+            "lookup-final-names" | "lookupFinal" => self.set(Key::LookupFinal, true),
             "synthetic-glyphs" => {
                 return err(
                     "glyphs are not synthesised at compile time: draw the missing glyphs (the Euro and the other symbols) in the source instead",
@@ -327,6 +343,10 @@ impl Settings {
                 }
                 "H_UniEncodingCMAPPath" => {
                     path(&mut self.paths.unicode_cmap);
+                    continue;
+                }
+                "V_UniEncodingCMAPPath" => {
+                    path(&mut self.paths.vertical_cmap);
                     continue;
                 }
                 "UVSPath" => {
@@ -387,6 +407,7 @@ impl Settings {
                 // The file format spells this key with the letters swapped.
                 "DoulbeMapGlyphs" | "DoubleMapGlyphs" => Key::DoubleMap,
                 "SuppressKernOptimization" => Key::SuppressKernClass0,
+                "ShowFinalNames" => Key::ShowFinal,
                 k if KNOWN_UNUSED_KEYS.contains(&k) => {
                     unused.push(format!("the project file setting {k} is not used by this compile"));
                     continue;
@@ -590,9 +611,7 @@ const KNOWN_UNUSED_KEYS: &[&str] = &[
     "ConvertToCID",
     "SuppressHintWarnings",
     "SuppressWidthOptimization",
-    "V_UniEncodingCMAPPath",
     "OverrideMenuNames",
-    "ShowFinalNames",
     "VerboseWarnings",
     "MVAR",
 ];
@@ -1052,6 +1071,8 @@ impl Project {
                 _ => name.to_string(),
             }
         };
+        // The name a message uses: the final one with `show_final_names`.
+        let shown = |name: &str| if s.show_final_names { written(name) } else { name.to_string() };
         // Glyphs the font leaves out: not exported, or not listed when subsetting.
         let dropped = |name: &str, export: bool| !export || (rename && s.subset_to_goadb && name != ".notdef" && !by_source.contains_key(name));
         let mut replaced = Vec::new();
@@ -1062,16 +1083,22 @@ impl Project {
                 continue;
             }
             let out = written(&g.name);
+            // Without renaming, the final name still decides the code points when asked.
+            let looked_up = match by_source.get(g.name.as_str()) {
+                Some(a) if s.lookup_final_names => a.final_name.as_str(),
+                _ => out.as_str(),
+            };
             let mut cps = match by_source.get(g.name.as_str()) {
                 Some(a) if !a.code_points.is_empty() => a.code_points.clone(),
-                _ => name_code_point(&out).into_iter().collect(),
+                _ => name_code_point(looked_up).into_iter().collect(),
             };
             cps.dedup();
             for cp in &cps {
                 if let Some(other) = taken.insert(*cp, g.name.clone()) {
                     return err(format!(
-                        "U+{cp:04X} would be mapped to both `{other}` and `{}`: give one of them other code points in the GlyphOrderAndAliasDB",
-                        g.name
+                        "U+{cp:04X} would be mapped to both `{}` and `{}`: give one of them other code points in the GlyphOrderAndAliasDB",
+                        shown(&other),
+                        shown(&g.name)
                     ));
                 }
             }
@@ -1096,7 +1123,7 @@ impl Project {
             warnings.push(format!(
                 "{} glyphs get the code points their names and the GlyphOrderAndAliasDB give, not the source's: {}",
                 replaced.len(),
-                listed(&replaced)
+                listed(&replaced.iter().map(|n| shown(n)).collect::<Vec<_>>())
             ));
         }
         for (name, cps) in codes {

@@ -152,7 +152,14 @@ fn a_unicode_cmap_gives_the_code_points_and_a_mac_cmap_a_format_6_subtable() {
     let f = cid_source();
     let target = f.default_target().unwrap();
     let mut o = options();
-    o.cid = CidOptions { unicode_cmap: Some(UNI_CMAP.into()), mac_cmap: Some(MAC_CMAP.into()), mac_script: None, mac_language: None, uvs: None };
+    o.cid = CidOptions {
+        unicode_cmap: Some(UNI_CMAP.into()),
+        vertical_cmap: None,
+        mac_cmap: Some(MAC_CMAP.into()),
+        mac_script: None,
+        mac_language: None,
+        uvs: None,
+    };
     let out = compile(&f, &target, Flavour::Cff, &o).unwrap();
     let font = FontRef::new(&out.bytes).unwrap();
     let cmap = font.cmap().unwrap();
@@ -345,4 +352,25 @@ fn the_ros_parameter_makes_a_font_cid_keyed_and_a_bad_value_is_left_out() {
     assert_eq!(&out.glyph_order[..3], [".notdef", "space", "A"], "the stored CID map is kept");
     assert_eq!(cid_in_name("cid01234"), Some(1234));
     assert_eq!([cid_in_name("cid"), cid_in_name("cid65535"), cid_in_name("cidx1"), cid_in_name("cid+1")], [None; 4]);
+}
+
+#[test]
+fn a_vertical_cmap_adds_code_points_the_horizontal_one_leaves_unmapped() {
+    let f = cid_source();
+    let target = f.default_target().unwrap();
+    // CID 2 (A) is already U+0041; U+3001 is new for it; U+0042 belongs to CID 3 horizontally.
+    let vertical =
+        UNI_CMAP.replace("2 begincidrange\n<00000041> <00000042> 2\n", "3 begincidrange\n<00003001> <00003001> 2\n<00000042> <00000042> 2\n");
+    let mut o = options();
+    o.cid.unicode_cmap = Some(UNI_CMAP.into());
+    let without = compile(&f, &target, Flavour::Cff, &o).unwrap();
+    assert!(FontRef::new(&without.bytes).unwrap().cmap().unwrap().map_codepoint(0x3001u32).is_none());
+    o.cid.vertical_cmap = Some(vertical.into());
+    let out = compile(&f, &target, Flavour::Cff, &o).unwrap();
+    let cmap = FontRef::new(&out.bytes).unwrap().cmap().unwrap();
+    assert_eq!(cmap.map_codepoint(0x3001u32).map(|g| g.to_u32()), Some(gid(&out, "A")));
+    assert_eq!(cmap.map_codepoint('B').map(|g| g.to_u32()), Some(gid(&out, "B")), "a code point already mapped keeps its glyph");
+    o.cid.vertical_cmap = Some(UNI_CMAP.replace("(Test)", "(Adobe)").into());
+    let e = compile(&f, &target, Flavour::Cff, &o).map(|_| ()).unwrap_err().to_string();
+    assert!(e.contains("vertical Unicode CMap") && e.contains("is for Adobe-Latin1"), "{e}");
 }

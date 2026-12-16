@@ -46,6 +46,10 @@ pub const MAX_META_DATA: usize = 4_096;
 /// `LTSH`, `VDMX`, `hdmx`, `JSTF`, `EBDT`, `morx`, `kerx`, `trak`).
 pub const STORED_TABLES: [&str; 14] =
     ["LTSH", "VDMX", "hdmx", "JSTF", "EBDT", "EBLC", "EBSC", "morx", "mort", "feat", "ltag", "kerx", "ankr", "trak"];
+/// The outline tables a compiled font keeps when it is opened, for [`crate::Options::keep_outline_table`]
+/// (makeotf's `-dr`). They are stored like [`STORED_TABLES`] but never copied by
+/// `pass_through_tables`.
+pub const OUTLINE_TABLES: [&str; 2] = ["CFF ", "CFF2"];
 /// The key of the stored tables' glyph-order checksum ([`glyph_set_checksum`]).
 pub const GLYPH_SET_KEY: &str = "tableGlyphSet";
 /// The key prefix of a stored table; the tag follows.
@@ -163,14 +167,14 @@ pub fn glyph_set_checksum<S: AsRef<str>>(order: &[S]) -> String {
 /// before are replaced. For the reader of compiled fonts.
 pub fn store_tables(font: &mut Font, tables: &[(Tag, &[u8])], order: &[String]) -> usize {
     let extra = Arc::make_mut(&mut font.extra);
-    for tag in STORED_TABLES {
+    for tag in STORED_TABLES.iter().chain(OUTLINE_TABLES.iter()) {
         extra.remove(Family::Binary, &format!("{TABLE_KEY_PREFIX}{tag}"));
     }
     let mut kept = 0usize;
     let mut bytes = 0usize;
     for (tag, data) in tables {
         let name = tag.to_string();
-        if !STORED_TABLES.contains(&name.as_str()) {
+        if !STORED_TABLES.contains(&name.as_str()) && !OUTLINE_TABLES.contains(&name.as_str()) {
             continue;
         }
         bytes = bytes.saturating_add(data.len());
@@ -200,6 +204,48 @@ pub fn stored_tables(font: &Font) -> (Vec<(Tag, &[u8])>, Option<&str>) {
         .collect();
     let checksum = font.extra.get(Family::Binary, GLYPH_SET_KEY).and_then(Value::as_str);
     (tables, checksum)
+}
+
+/// The outline table `tag` (`CFF ` or `CFF2`) `font` kept from the compiled font it was opened
+/// from, when the glyph order `order` is the one it was made for.
+fn stored_outline_table<'a>(font: &'a Font, tag: &str, order: &[String]) -> Option<&'a [u8]> {
+    let checksum = font.extra.get(Family::Binary, GLYPH_SET_KEY).and_then(Value::as_str)?;
+    if checksum != glyph_set_checksum(order) {
+        return None;
+    }
+    match font.extra.get(Family::Binary, &format!("{TABLE_KEY_PREFIX}{tag}")) {
+        Some(Value::Data(d)) => Some(d.bytes()),
+        _ => None,
+    }
+}
+
+/// `compiled` with its outline table replaced by the one `font` kept from the opened font
+/// ([`crate::Options::keep_outline_table`]). The compile's own table stays, with a warning, when
+/// the font kept none, the glyph order changed, or the build has no table of that tag.
+fn keep_outline_table(font: &Font, compiled: &mut Compiled) -> Result<(), CompileError> {
+    let table_error = |e: String| CompileError::Table { table: "the font directory", message: e };
+    let built = FontRef::new(&compiled.bytes).map_err(|e| table_error(e.to_string()))?;
+    let Some(tag) = OUTLINE_TABLES.iter().find(|t| Tag::new_checked(t.as_bytes()).ok().is_some_and(|t| built.table_data(t).is_some())) else {
+        compiled.warnings.push("the outline table was not kept: the build has no CFF or CFF2 table".into());
+        return Ok(());
+    };
+    let Some(kept) = stored_outline_table(font, tag, &compiled.glyph_order) else {
+        compiled.warnings.push(format!(
+            "the `{}` table was not kept: the source holds none from an opened font, or its glyph order is no longer the one the table was made for",
+            tag.trim_end()
+        ));
+        return Ok(());
+    };
+    let mut builder = FontBuilder::new();
+    for record in built.table_directory().table_records() {
+        let record_tag = record.tag();
+        if let Some(data) = built.table_data(record_tag) {
+            let bytes = if record_tag.to_be_bytes().as_slice() == tag.as_bytes() { kept.to_vec() } else { data.as_bytes().to_vec() };
+            builder.add_raw(record_tag, bytes);
+        }
+    }
+    compiled.bytes = builder.build();
+    Ok(())
 }
 
 /// The tags of the stored tables a build of `font` with glyph order `order` copies
@@ -265,6 +311,12 @@ pub(crate) fn finish(font: Option<&Font>, compiled: &mut Compiled, options: &Opt
         match font {
             Some(font) => pass_through(font, compiled)?,
             None => compiled.warnings.push("no tables were passed through: the compile was given no source".into()),
+        }
+    }
+    if options.keep_outline_table {
+        match font {
+            Some(font) => keep_outline_table(font, compiled)?,
+            None => compiled.warnings.push("the outline table was not kept: the compile was given no source".into()),
         }
     }
     if options.stub_dsig {

@@ -140,6 +140,7 @@ pub(super) fn read(p: &Params, source: Option<&Path>) -> Result<Option<(Project,
     let mut cid = CidOptions { mac_script: settings.mac_script, mac_language: settings.mac_language, ..CidOptions::default() };
     for (relative, key, slot) in [
         (&settings.paths.unicode_cmap, "`projectFile` H_UniEncodingCMAPPath", &mut cid.unicode_cmap),
+        (&settings.paths.vertical_cmap, "`projectFile` V_UniEncodingCMAPPath", &mut cid.vertical_cmap),
         (&settings.paths.mac_cmap, "`projectFile` MacEncodingCMAPPath", &mut cid.mac_cmap),
         (&settings.paths.uvs, "`projectFile` UVSPath", &mut cid.uvs),
     ] {
@@ -184,9 +185,12 @@ pub(super) fn prepare(p: &Params, project: &Project, font: &Font, options: &mut 
     }
     // The parameters (the command line) come before the project file's files and ids.
     let (given, from_project) = (&mut options.cid, &project.cid);
-    for (slot, value) in
-        [(&mut given.unicode_cmap, &from_project.unicode_cmap), (&mut given.mac_cmap, &from_project.mac_cmap), (&mut given.uvs, &from_project.uvs)]
-    {
+    for (slot, value) in [
+        (&mut given.unicode_cmap, &from_project.unicode_cmap),
+        (&mut given.vertical_cmap, &from_project.vertical_cmap),
+        (&mut given.mac_cmap, &from_project.mac_cmap),
+        (&mut given.uvs, &from_project.uvs),
+    ] {
         if slot.is_none() {
             slot.clone_from(value);
         }
