@@ -75,7 +75,8 @@ use crate::{Result, TablesError};
 use fixed::{i16_at, put_i16, put_u16, u16_at};
 use glyf::{Args, Glyph, SCALED_COMPONENT_OFFSET, Shape, UNSCALED_COMPONENT_OFFSET, coord, ot_round};
 pub use glyph_table::{
-    GlyphKey, GlyphSettings, GlyphTableEntry, MAX_GLYPH_TABLE_BYTES, MAX_GLYPH_TABLE_LINES, glyph_cids, parse_glyph_table, settings_by_glyph,
+    GlyphKey, GlyphSettings, GlyphTableBuilder, GlyphTableEntry, MAX_GLYPH_TABLE_BYTES, MAX_GLYPH_TABLE_LINES, glyph_cids, parse_glyph_table,
+    settings_by_glyph,
 };
 use layout::Scaler;
 

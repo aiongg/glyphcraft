@@ -236,6 +236,15 @@ fn glyph_tables_are_read_with_limits() {
     }
     let long = "# x\n".repeat(MAX_GLYPH_TABLE_LINES + 1);
     assert!(matches!(parse_glyph_table(&long), Err(TablesError::TooLarge { .. })));
+
+    // Inline entries go through the same checks.
+    let mut table = crate::transform::GlyphTableBuilder::default();
+    table.push("entry 1", ".notdef", ".notdef", None, (0.0, 0.0)).unwrap();
+    assert!(matches!(table.push("entry 2", "", "A", None, (0.0, 0.0)), Err(TablesError::BadOptions(_))), "an empty name");
+    assert!(matches!(table.push("entry 2", "A", "A", Some(f64::NAN), (0.0, 0.0)), Err(TablesError::BadOptions(_))));
+    assert!(matches!(table.push("entry 2", "12", "12", None, (0.0, 0.0)), Err(TablesError::BadOptions(_))), "names, then a CID");
+    table.push("entry 2", "A", "A.vert", Some(1000.0), (0.0, 880.0)).unwrap();
+    assert_eq!(table.finish().len(), 2);
 }
 
 #[test]

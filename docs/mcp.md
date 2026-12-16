@@ -165,7 +165,9 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
   - Form `path`: a path or a list of paths. Form `tables`: `"TAG"`, `"TAG=FILE"` (several
     comma-separated in one string) or `{tag, file?, from?: {font}}`; the file parts are checked.
     Form `document`: an open document's title or path is left as it is; anything else is checked
-    as a path. `keywords` are values that are not paths (`"nice"` for a list of names).
+    as a path. Form `pathOrInline`: a path, or the data inline as a list of objects, which hold
+    no path and are left as they are. `keywords` are values that are not paths (`"nice"` for a
+    list of names).
   - A source a command reads may read other files in turn: the UFOs of a designspace, the Import
     Font and Import Master files, a project's linked font. They must lie inside the read root too,
     and are checked before anything is read.
