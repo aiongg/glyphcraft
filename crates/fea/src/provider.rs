@@ -104,12 +104,17 @@ pub(crate) fn check(generated: &GeneratedLookups, glyph_count: usize, rules_limi
             return refuse(format!("a generated ligature may have at most {ligature_components} components"));
         }
     }
-    let carets_ok = generated.carets.iter().all(|(g, c)| glyph_ok(g) && c.len() <= ligature_components && !c.iter().any(Metric::is_variable));
+    let carets_ok = generated
+        .carets
+        .iter()
+        .all(|(g, c)| glyph_ok(g) && c.len() <= ligature_components && c.iter().all(|m| metric_problem(m, &generated.axes).is_none()));
     if generated.axes.len() > crate::MAX_AXES {
         return refuse(format!("a variable font may have at most {} axes", crate::MAX_AXES));
     }
     if !carets_ok || !generated.glyph_classes.keys().all(glyph_ok) {
-        return refuse("the generated glyph classes or carets name a glyph the font does not have, or carets need a variable font".into());
+        return refuse(
+            "the generated glyph classes or carets name a glyph the font does not have, or a caret has deltas the font cannot take".into(),
+        );
     }
     Ok(())
 }
@@ -327,7 +332,17 @@ impl FeatureProvider for Provider<'_> {
             let carets = generated
                 .carets
                 .iter()
-                .map(|(g, c)| (*g, c.iter().map(|m| CaretValueBuilder::Coordinate { default: m.default, deltas: DeviceOrDeltas::None }).collect()))
+                .map(|(g, c)| {
+                    (
+                        *g,
+                        c.iter()
+                            .map(|m| CaretValueBuilder::Coordinate {
+                                default: m.default,
+                                deltas: deltas(m, &generated.axes).unwrap_or(DeviceOrDeltas::None),
+                            })
+                            .collect(),
+                    )
+                })
                 .collect();
             builder.add_lig_carets(carets);
         }

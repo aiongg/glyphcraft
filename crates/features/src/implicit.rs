@@ -53,7 +53,7 @@ pub fn generated(req: &ImplicitRequest) -> Implicit {
     };
     let marks = match req.marks.map(|m| crate::marks::generate_marks(m, &mut warnings)) {
         Some(Ok(marks)) => match req.master_marks {
-            Some((layout, others)) => match from_master_marks(layout, &marks, others) {
+            Some((layout, others)) => match from_master_marks(layout, &marks, others, &mut warnings) {
                 Ok(lookups) => lookups,
                 Err(e) => {
                     warnings.push(format!("the mark positions do not vary in the variable font, they are the origin's: {e}"));
@@ -97,13 +97,19 @@ pub fn from_marks(marks: &GeneratedMarks) -> GeneratedLookups {
 /// runs for each other master (`others`, in `layout`'s order), and each position's values become
 /// the origin's plus deltas. Refused when a master's lookups do not have the origin's rules and
 /// glyphs (anchors missing in a master).
-pub fn from_master_marks(layout: &VarLayout, origin: &GeneratedMarks, others: &[MarkRequest]) -> Result<GeneratedLookups, FeatureError> {
+pub fn from_master_marks(
+    layout: &VarLayout,
+    origin: &GeneratedMarks,
+    others: &[MarkRequest],
+    warnings: &mut Vec<String>,
+) -> Result<GeneratedLookups, FeatureError> {
     let mut out = from_marks(origin);
-    if out.lookups.is_empty() {
+    if out.lookups.is_empty() && out.carets.is_empty() {
         return Ok(out);
     }
     let (origin_keys, origin_values) = positions(&mut out);
     let mut values: Vec<Vec<f64>> = vec![origin_values.iter().map(|v| f64::from(**v)).collect()];
+    let mut others_carets = Vec::new();
     for req in others {
         let mut quiet = Vec::new();
         let mut theirs = from_marks(&crate::marks::generate_marks(req, &mut quiet)?);
@@ -112,13 +118,58 @@ pub fn from_master_marks(layout: &VarLayout, origin: &GeneratedMarks, others: &[
             return Err(FeatureError::Unsupported(format!("master `{}` attaches other glyphs or anchors than the origin", req.master)));
         }
         values.push(list.iter().map(|v| f64::from(**v)).collect());
+        others_carets.push((req.master.to_string(), theirs.carets));
     }
     let resolved = layout.resolve(&values)?;
     let (_, mut slots) = metrics(&mut out);
     for (slot, value) in slots.iter_mut().zip(&resolved) {
         **slot = layout.metric(value);
     }
+    vary_carets(layout, &mut out, &others_carets, warnings)?;
     Ok(out)
+}
+
+type CaretMap = std::collections::BTreeMap<glyphcraft_fea::GlyphId16, Vec<Metric>>;
+
+/// Gives the ligature carets of `out` (the origin's) deltas from the other masters' carets. A
+/// glyph whose caret count differs between masters has no carets in the font.
+fn vary_carets(
+    layout: &VarLayout,
+    out: &mut GeneratedLookups,
+    others: &[(String, CaretMap)],
+    warnings: &mut Vec<String>,
+) -> Result<(), FeatureError> {
+    let mut kept = Vec::new();
+    for (gid, carets) in &out.carets {
+        let mismatch = others.iter().find(|(_, c)| c.get(gid).map(Vec::len) != Some(carets.len()));
+        match mismatch {
+            Some((master, _)) => warnings.push(format!(
+                "glyph {} has a different number of ligature carets in master `{master}` than in the origin, so its carets were left out of the font",
+                gid.to_u16()
+            )),
+            None => kept.push(*gid),
+        }
+    }
+    out.carets.retain(|g, _| kept.contains(g));
+    if kept.is_empty() || others.is_empty() {
+        return Ok(());
+    }
+    let flat =
+        |carets: &CaretMap| -> Vec<f64> { kept.iter().flat_map(|g| carets.get(g).into_iter().flatten().map(|m| f64::from(m.default))).collect() };
+    let mut values = vec![flat(&out.carets)];
+    values.extend(others.iter().map(|(_, c)| flat(c)));
+    let resolved = layout.resolve(&values)?;
+    let mut next = resolved.iter();
+    for gid in &kept {
+        if let Some(list) = out.carets.get_mut(gid) {
+            for m in list {
+                if let Some(v) = next.next() {
+                    *m = layout.metric(v);
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Where each position of `lookups` sits (lookup, glyph and slot), and the positions' default
