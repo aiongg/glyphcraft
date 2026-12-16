@@ -136,6 +136,63 @@ fn make_arc_turns_a_corner_segment_into_a_quarter_circle() {
 }
 
 #[test]
+fn make_arc_joins_the_ends_of_two_open_paths() {
+    // Two horizontal strokes, one above the other, both drawn to the right: their right ends face
+    // the same way, so the arc between them is half a circle about (300, 200) through (400, 200).
+    let strokes = [(line(&[(100.0, 100.0), (300.0, 100.0)]), false), (line(&[(100.0, 300.0), (300.0, 300.0)]), false)];
+    let o = on_the_addressed_layer_only(&strokes, "path.makeArc", json!({"ends": [[0, 1], [1, 1]]}));
+    assert_eq!(o.len(), 1, "the two paths become one: {o:?}");
+    let pts = xy(&o, 0);
+    assert_eq!(pts.len(), 9, "{:?}", o[0]);
+    assert_eq!((pts[0], pts[1], pts[7], pts[8]), ((100.0, 100.0), (300.0, 100.0), (300.0, 300.0), (100.0, 300.0)), "the strokes stay: {pts:?}");
+    assert!(near(pts[4], (400.0, 200.0), 0.5) && o[0][4].2 == NodeKind::Curve, "a node at the middle of the half circle: {:?}", o[0]);
+    assert_eq!(
+        (o[0][2].2, o[0][3].2, o[0][5].2, o[0][6].2, o[0][7].2),
+        (NodeKind::OffCurve, NodeKind::OffCurve, NodeKind::OffCurve, NodeKind::OffCurve, NodeKind::Curve)
+    );
+
+    // A stroke ending at (100, 0) going right and one starting at (200, 100) going up: a quarter
+    // of the circle about (100, 100), the order of `ends` not mattering.
+    let corner = [(line(&[(0.0, 0.0), (100.0, 0.0)]), false), (line(&[(200.0, 100.0), (200.0, 200.0)]), false)];
+    let o = on_the_addressed_layer_only(&corner, "path.makeArc", json!({"ends": [[1, 0], [0, 1]]}));
+    assert_eq!(o.len(), 1, "{o:?}");
+    assert_eq!(o[0].len(), 6, "{:?}", o[0]);
+    assert!(near(xy(&o, 0)[2], (155.23, 0.0), 1.0) && near(xy(&o, 0)[3], (200.0, 44.77), 1.0), "{:?}", o[0]);
+    assert_eq!((xy(&o, 0)[4], o[0][4].2), ((200.0, 100.0), NodeKind::Curve));
+}
+
+#[test]
+fn make_arc_closes_an_open_path_and_refuses_what_is_not_two_open_ends() {
+    // A C open to the right: the arc from its last node back to its first bulges right, half an
+    // ellipse through (150, 50), and the path closes.
+    let c = [(line(&[(100.0, 100.0), (0.0, 100.0), (0.0, 0.0), (100.0, 0.0)]), false)];
+    let (mut s, ids) = fixture(&c);
+    run(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 3], [0, 0]]}));
+    let o = outline(&s, "A", &ids[0]);
+    let path = &s.font().unwrap().glyph("A").unwrap().layer(&ids[0]).unwrap().shapes[0];
+    assert!(matches!(path, Shape::Path(p) if p.closed), "the path is closed");
+    assert_eq!(o[0].len(), 9, "{:?}", o[0]);
+    assert!(xy(&o, 0).iter().any(|q| near(*q, (150.0, 50.0), 0.5)), "{:?}", o[0]);
+
+    let (mut s, _) = fixture(&[(line(&[(0.0, 0.0), (100.0, 0.0), (200.0, 0.0)]), false), (line(&[(0.0, 100.0), (100.0, 100.0)]), false)]);
+    let e = run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 1], [1, 0]]}));
+    assert!(e.contains("not an open end"), "a middle node: {e}");
+    // Both strokes drawn to the right: the first's end and the second's start have no arc between them.
+    run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 2], [1, 0]]}));
+    run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 2], [0, 2]]}));
+    run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 2]]}));
+    run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 2], [1, 1]], "segments": [[0, 2]]}));
+    run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 2], [9, 0]]}));
+
+    // Ends that lie on each other, and the ends of a closed path.
+    let (mut s, _) = fixture(&[(line(&[(0.0, 0.0), (100.0, 0.0)]), false), (line(&[(100.0, 0.0), (100.0, 100.0)]), false)]);
+    let e = run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 1], [1, 0]]}));
+    assert!(e.contains("lie on each other"), "{e}");
+    let (mut s, _) = fixture(&[(rect(0.0, 0.0, 100.0, 100.0), true)]);
+    run_err(&mut s, "path.makeArc", json!({"glyph": "A", "ends": [[0, 0], [0, 3]]}));
+}
+
+#[test]
 fn make_parallel_turns_the_moved_segment_about_its_other_end() {
     // Segment [1, 1] runs from (0, 50) to (60, 80), 67.08 long; the other lies along the x axis.
     let (mut s, ids) = fixture(&[(line(&[(0.0, 0.0), (100.0, 0.0)]), false), (line(&[(0.0, 50.0), (60.0, 80.0)]), false)]);

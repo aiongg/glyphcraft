@@ -531,13 +531,13 @@ fn insert_in_spline(path: &Path, k: usize, t: f64, step: f64) -> Result<(Path, u
 
 /// Whether two open ends are close enough to become one node when connected: within half a
 /// grid step.
-pub(super) fn coincide(a: Point, b: Point, step: f64) -> bool {
+pub(in crate::cmd) fn coincide(a: Point, b: Point, step: f64) -> bool {
     a.distance(b) <= step.max(0.0) / 2.0 + 1e-6
 }
 
 /// Closes an open path. With `merge` its two ends become one node, the first; otherwise a straight
 /// segment joins them.
-pub(super) fn close(path: &Path, merge: bool) -> Result<Path, String> {
+pub(in crate::cmd) fn close(path: &Path, merge: bool) -> Result<Path, String> {
     if path.closed {
         return Err("it is already closed".into());
     }
@@ -562,7 +562,7 @@ pub(super) fn close(path: &Path, merge: bool) -> Result<Path, String> {
 /// Joins two open paths at the open ends `a_end` of `a` and `b_end` of `b` (each the first or
 /// the last node). `a` keeps its direction where it can. Returns the joined path and the
 /// indices in it of the joined nodes (one with `merge`, which makes the ends one node).
-pub(super) fn join(a: &Path, a_end: usize, b: &Path, b_end: usize, merge: bool) -> Result<(Path, Vec<usize>), String> {
+pub(in crate::cmd) fn join(a: &Path, a_end: usize, b: &Path, b_end: usize, merge: bool) -> Result<(Path, Vec<usize>), String> {
     let a = if a_end == 0 && a.nodes.len() > 1 { reversed(a)? } else { a.clone() };
     let b = if b_end + 1 == b.nodes.len() && b.nodes.len() > 1 { reversed(b)? } else { b.clone() };
     let Some(at) = a.nodes.len().checked_sub(1) else { return Err(malformed()) };

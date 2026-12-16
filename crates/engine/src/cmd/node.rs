@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 
 pub(super) use self::matching::{Plan, undo_label};
 use self::moving::Mode;
-pub(super) use self::ops::keep_tangents;
+pub(super) use self::ops::{close as close_open_path, coincide, join as join_open_paths, keep_tangents};
 use super::common::grid;
 use super::*;
 use crate::params::{GuideScope, Params, ResolvedTargets, TargetKind as K, Targets};

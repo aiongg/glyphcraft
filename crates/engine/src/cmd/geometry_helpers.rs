@@ -76,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Make Arc",
             ["Path"],
             None,
-            "{glyph: name, layer?: id, side?, segments: [[shape, node]]}. Each segment becomes an elliptical arc between its two nodes that leaves the first along the direction the path arrives there and reaches the second along the direction the path leaves there (at an open end without a neighbouring segment, the segment's own direction). Where those two tangent lines meet ahead of the nodes, the arc is a quarter of the ellipse they frame (a quarter circle when they meet square and at equal distances); where the directions are opposite, it is half an ellipse with a new node in the middle. Any other pair of directions has no such arc and refuses. The result is cubic, rounded to the grid; both nodes become smooth where a neighbouring segment gave the direction → {selection: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, segments?: [[shape, node]], ends?: [[shape, node], [shape, node]]}. Each segment becomes an elliptical arc between its two nodes that leaves the first along the direction the path arrives there and reaches the second along the direction the path leaves there (at an open end without a neighbouring segment, the segment's own direction). Where those two tangent lines meet ahead of the nodes, the arc is a quarter of the ellipse they frame (a quarter circle when they meet square and at equal distances); where the directions are opposite, it is half an ellipse with a new node in the middle. Any other pair of directions has no such arc and refuses. The result is cubic, rounded to the grid; both nodes become smooth where a neighbouring segment gave the direction. `ends` instead of `segments` names two open ends, of two open paths or both ends of one, and joins them with the arc a segment between them would become, by the same rule: the two paths become one at the lower shape index, or the one path closes; ends that lie on each other refuse. One undo step → {selection: {glyph, layer, shapes}}",
             has_doc,
             make_arc
         )
@@ -746,8 +746,14 @@ fn arc_nodes(path: &Path, end: usize, step: f64) -> std::result::Result<(Segment
 fn make_arc(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.makeArc", v)?;
     let t = Targets::parse(&p)?;
+    if p.get("ends").is_some() {
+        if !t.segments.is_empty() {
+            return Err(p.bad("give `segments` or `ends`, not both"));
+        }
+        return arc_between_ends(s, &p, &t);
+    }
     if t.segments.is_empty() {
-        return Err(p.bad("give `segments`: the segments to turn into arcs"));
+        return Err(p.bad("give `segments`: the segments to turn into arcs, or `ends`: two open ends to join with one"));
     }
     let step = grid(s.font()?);
     let layer = t.layer_id(s.font()?)?;
@@ -761,31 +767,98 @@ fn make_arc(s: &mut Session, v: &Value) -> Result<Value> {
                 // From the last segment back, so that the end nodes still to come keep their index.
                 ends.sort_unstable_by(|a, b| b.cmp(a));
                 for end in ends {
-                    let (seg, before, smooth_start, smooth_end) =
-                        arc_nodes(path, end, step).map_err(|m| p.bad(format!("segment [{sh}, {end}]: {m}")))?;
-                    // Where the two nodes are after the rebuild: the handles before them are gone, and
-                    // the new nodes go before the end node unless the segment wraps to the tail.
-                    let wraps = seg.end <= seg.start;
-                    let shift = |i: usize, added: usize| {
-                        let kept = i.saturating_sub(seg.handles.iter().filter(|h| **h < i).count());
-                        if !wraps && i >= seg.end { kept + added } else { kept }
-                    };
-                    let (start, end_at) = (shift(seg.start, before.len()), shift(seg.end, before.len()));
-                    let mut out = BTreeMap::new();
-                    out.insert(seg.end, (seg, Replacement { before: before.into_iter().map(|n| (n, false)).collect(), end_kind: NodeKind::Curve }));
-                    let (new, _) = rebuild(path, &out);
-                    *path = new;
-                    for (i, smooth) in [(start, smooth_start), (end_at, smooth_end)] {
-                        if smooth && let Some(n) = path.nodes.get_mut(i) {
-                            n.smooth = true;
-                        }
-                    }
+                    arc_segment(path, end, step).map_err(|m| p.bad(format!("segment [{sh}, {end}]: {m}")))?;
                 }
             }
             Ok(())
         })
     })?;
     Ok(json!({"selection": selection_shapes(&t, &layer, by_shape.keys().copied().collect())}))
+}
+
+/// Turns the segment of `path` that ends at node `end` into the arc of Make Arc.
+fn arc_segment(path: &mut Path, end: usize, step: f64) -> std::result::Result<(), String> {
+    let (seg, before, smooth_start, smooth_end) = arc_nodes(path, end, step)?;
+    // Where the two nodes are after the rebuild: the handles before them are gone, and the new
+    // nodes go before the end node unless the segment wraps to the tail.
+    let wraps = seg.end <= seg.start;
+    let shift = |i: usize, added: usize| {
+        let kept = i.saturating_sub(seg.handles.iter().filter(|h| **h < i).count());
+        if !wraps && i >= seg.end { kept + added } else { kept }
+    };
+    let (start, end_at) = (shift(seg.start, before.len()), shift(seg.end, before.len()));
+    let mut out = BTreeMap::new();
+    out.insert(seg.end, (seg, Replacement { before: before.into_iter().map(|n| (n, false)).collect(), end_kind: NodeKind::Curve }));
+    let (new, _) = rebuild(path, &out);
+    *path = new;
+    for (i, smooth) in [(start, smooth_start), (end_at, smooth_end)] {
+        if smooth && let Some(n) = path.nodes.get_mut(i) {
+            n.smooth = true;
+        }
+    }
+    Ok(())
+}
+
+/// The `ends` of Make Arc: two different `[shape, node]` pairs.
+fn open_ends(p: &Params<'_>) -> Result<[(usize, usize); 2]> {
+    let pair = |v: &Value| -> Option<(usize, usize)> {
+        let [shape, node] = v.as_array()?.as_slice() else { return None };
+        Some((usize::try_from(shape.as_u64()?).ok()?, usize::try_from(node.as_u64()?).ok()?))
+    };
+    let wrong = || p.bad("`ends` must hold two [shape, node] pairs: the open ends to join");
+    let Some([a, b]) = p.get("ends").and_then(Value::as_array).map(Vec::as_slice) else { return Err(wrong()) };
+    match (pair(a), pair(b)) {
+        (Some(a), Some(b)) if a == b => Err(p.bad("`ends` names the same node twice")),
+        (Some(a), Some(b)) => Ok([a, b]),
+        _ => Err(wrong()),
+    }
+}
+
+/// Make Arc with `ends`: joins two open ends, of one path (which closes it) or of two (which become
+/// one at the lower shape index), with the arc a segment between them would become.
+fn arc_between_ends(s: &mut Session, p: &Params<'_>, t: &Targets) -> Result<Value> {
+    let [first, second] = open_ends(p)?;
+    let (a, b) = if first.0 <= second.0 { (first, second) } else { (second, first) };
+    let step = grid(s.font()?);
+    let layer = t.layer_id(s.font()?)?;
+    s.edit("Make Arc", |font| t.edit_layer(font, |l| join_with_arc(l.parts_mut(t.side).shapes, a, b, step).map_err(|m| p.bad(m))))?;
+    Ok(json!({"selection": selection_shapes(t, &layer, vec![a.0])}))
+}
+
+/// Joins the open ends `a` and `b` (`a.0 <= b.0`) with a straight segment as Connect Nodes does,
+/// then turns that segment into the arc that leaves `a` along the direction its path arrives
+/// there and reaches `b` along the direction its path leaves there.
+fn join_with_arc(shapes: &mut Vec<Shape>, a: (usize, usize), b: (usize, usize), step: f64) -> std::result::Result<(), String> {
+    let end = |(sh, n): (usize, usize)| match shapes.get(sh) {
+        Some(Shape::Path(path))
+            if !path.closed && (n == 0 || path.nodes.len().checked_sub(1) == Some(n)) && path.nodes.get(n).is_some_and(Node::on_curve) =>
+        {
+            Ok(path)
+        }
+        _ => Err(format!("[{sh}, {n}] is not an open end of a path")),
+    };
+    let (pa, pb) = (end(a)?, end(b)?);
+    if let (Some(x), Some(y)) = (pa.nodes.get(a.1), pb.nodes.get(b.1))
+        && super::node::coincide(x.point(), y.point(), step)
+    {
+        return Err("the two ends lie on each other: no arc joins them (Connect Nodes makes them one node)".into());
+    }
+    let (mut path, joint) = if a.0 == b.0 {
+        // The closing segment runs from the last node to the first.
+        (super::node::close_open_path(pa, false)?, 0)
+    } else {
+        let (path, at) = super::node::join_open_paths(pa, a.1, pb, b.1, false)?;
+        let joint = at.last().copied().ok_or("the paths could not be joined")?;
+        (path, joint)
+    };
+    arc_segment(&mut path, joint, step)?;
+    if let Some(slot) = shapes.get_mut(a.0) {
+        *slot = Shape::Path(path);
+    }
+    if a.0 != b.0 && b.0 < shapes.len() {
+        shapes.remove(b.0);
+    }
+    Ok(())
 }
 
 // ── Insert Node at Coordinate ───────────────────────────────────────────────────────────────────
