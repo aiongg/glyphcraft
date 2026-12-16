@@ -1,4 +1,4 @@
-//! Table actions on compiled fonts: `tables.extract`, `.add`, `.delete`, `.edit`, `.checksum`, `.reorder` and `tables.show` (M12.2; `glyphcraft_tables::edit`, `glyphcraft_tables::show`).
+//! Table actions on compiled fonts: `tables.extract`, `.add`, `.delete`, `.edit`, `.checksum`, `.reorder`, `.regenerateKern` and `tables.show` (M12.2; `glyphcraft_tables::edit`, `glyphcraft_tables::show`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web. A WOFF or WOFF2 input is unwrapped, edited and
@@ -80,6 +80,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{font: path, face?: number|name, order?: \"recommended\"|[tag], output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} writes the font with its tables in the recommended order, or the tags given first and the others after them in file order; table bytes are unchanged (default output: FONT.reordered.EXT) → {output, order: [tag]}",
             always,
             tables_reorder
+        ).files(const { &[FileParam::read("font"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
+        cmd!(
+            query "tables.regenerateKern",
+            "Regenerate kern Table",
+            [],
+            None,
+            "{font: path, face?: number|name, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} replaces the legacy kern table (or adds one) with format 0 subtables built from the font's GPOS pair kerning: the left-to-right kern feature value of every pair whose two glyphs a cmap subtable maps, at the default location, in glyph order; pairs whose value is 0 are left out, and past 65,535 pairs the rest too. Refused when the GPOS gives no such pair (default output: FONT.edited.EXT) → {output, pairs, unencoded: pairs left out for an unmapped glyph, overLimit, clamped: values outside the 16-bit range, warnings: [string]}",
+            always,
+            tables_regenerate_kern
         ).files(const { &[FileParam::read("font"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
         cmd!(
             query "tables.show",
@@ -452,6 +461,30 @@ fn tables_delete(_: &mut Session, p: &Value) -> Result<Value> {
     let result = edit(loaded.font.clone(), &options)?;
     let output = write_font(&p, &loaded, &result.font, options.effective_write_order(), ".edited")?;
     Ok(json!({ "output": output, "deleted": deleted, "warnings": warnings }))
+}
+
+fn tables_regenerate_kern(_: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("tables.regenerateKern", p)?;
+    let loaded = load(&p, "font", "face")?;
+    let sfnt = glyphcraft_tables::write(&loaded.font, &WriteOptions { order: TableOrder::Keep })?;
+    let legacy = glyphcraft_decompile::legacy_pairs(&sfnt, glyphcraft_fontinfo::MAX_KERN_PAIRS).map_err(EngineError::Io)?;
+    if legacy.pairs.is_empty() {
+        let why =
+            if legacy.unencoded > 0 { "every GPOS kerning pair names a glyph the cmap does not map" } else { "the font has no GPOS pair kerning" };
+        return Err(EngineError::Disabled("tables.regenerateKern".into(), format!("{why}, so there is nothing to write into a kern table")));
+    }
+    let table = glyphcraft_compile::kern_table::encode(&legacy.pairs);
+    let options = EditOptions { add: vec![(*b"kern", table)], ..EditOptions::default() };
+    let result = edit(loaded.font.clone(), &options)?;
+    let output = write_font(&p, &loaded, &result.font, options.effective_write_order(), ".edited")?;
+    Ok(json!({
+        "output": output,
+        "pairs": legacy.pairs.len(),
+        "unencoded": legacy.unencoded,
+        "overLimit": legacy.over_limit,
+        "clamped": legacy.clamped,
+        "warnings": legacy.warnings,
+    }))
 }
 
 fn tables_edit(_: &mut Session, p: &Value) -> Result<Value> {

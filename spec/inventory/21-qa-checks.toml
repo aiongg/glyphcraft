@@ -2774,12 +2774,12 @@ scope = "binary"
 fixable = true
 area = "qa"
 milestone = "M12"
-summary = "A legacy kern table is present and unusable: it kerns glyphs that have no cmap entry (failure) or has no format 0 subtable (warning). A well-formed kern table is only noted. The fix removes it."
+summary = "A legacy kern table is present and unusable: it kerns glyphs that have no cmap entry (failure) or has no format 0 subtable (warning). A well-formed kern table is only noted. The first fix removes it; the second (regenerateKern, chosen with audit.fix fixes) rebuilds it as format 0 from the GPOS pair kerning of encoded glyphs."
 ref = "fontbakery opentype/kern_table; MS Font Validator W0022 (afdko MSFontValidatorIssues.md 1.a)"
 status = "docs"
 notes = "Follows FontBakery 1.1.0 opentype/kern_table: the glyphs every cmap subtable maps are the encoded ones, format 0 subtables are the usable ones. A kern table that cannot be read is a warning (kern-unreadable)."
 guesses = [
-  "The fix only removes the table (tables.delete); regenerating a format 0 table from GPOS for encoded glyphs is not built, and nothing says which of the two a user expects first.",
+  "Removing the table is the first fix and regenerating it from GPOS the second: modern systems read GPOS, and no source says which of the two a user expects first.",
 ]
 
 [[check]]
@@ -3742,7 +3742,7 @@ label = "Fix Issues"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{target?: 'document'|path, results?: [resultId], runId?: id, profile?: id, checks?: [id|glob], exclude?: [id|glob], groups?: [group], glyphs?: [names], masters?: [ids], layers?: [ids], minSeverity?: 'info'|'warn'|'fail', config?: object, maxResults?: count, safeOnly?: bool, dryRun?: bool, keepOriginal?: 'backupLayer'|'none', decimal?: bool, keepContourOrder?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
+params = "{target?: 'document'|path, results?: [resultId], runId?: id, profile?: id, checks?: [id|glob], exclude?: [id|glob], groups?: [group], glyphs?: [names], masters?: [ids], layers?: [ids], minSeverity?: 'info'|'warn'|'fail', config?: object, maxResults?: count, safeOnly?: bool, fixes?: [fixId], dryRun?: bool, keepOriginal?: 'backupLayer'|'none', decimal?: bool, keepContourOrder?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
 area = "qa"
 milestone = "M3"
 summary = "Applies the registered fix of every selected result that has one, as a single undo step, then re-runs the affected checks and returns what changed and what remains. `dryRun` reports the planned edits only; `safeOnly` (default true) skips fixes that alter the design; `output` writes a fixed copy of a file target instead of overwriting it."
@@ -4821,6 +4821,26 @@ ref = "Our design; OpenType GPOS specification (lookup types 7 and 8); fontbaker
 status = "inferred"
 own = true
 notes = "The audit fix recompileLayout runs it on compiled fonts (check.layout.gpos7); added by the M12 spec pass. Sources need no such fix: the feature compiler writes contextual positioning as type 8."
+
+[[command]]
+id = "tables.regenerateKern"
+label = "Regenerate kern Table"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{font: path, face?: int|name, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} → {output, pairs, unencoded, overLimit, clamped, warnings}"
+area = "cli-tools"
+milestone = "M12"
+summary = "Replaces the legacy kern table, or adds one, with format 0 subtables built from the font's GPOS pair kerning: the left-to-right kern feature value of every pair whose two glyphs a cmap subtable maps, at the default location, in glyph order. Pairs whose value is 0 are left out, at most 65,535 pairs are written, and values outside the 16-bit range are clamped. A font whose GPOS gives no such pair is refused and left unchanged."
+ref = "Our design; OpenType kern table specification (format 0); docs/spec/21-qa.md § 5 (fix regenerateKern)"
+status = "inferred"
+own = true
+notes = "The second fix of check.kerning.kernTable (audit.fix fixes: [\"regenerateKern\"]). The pairs are read as the decompiler's GPOS reader reads them (lookups in lookup-list order, values added up, the first subtable that applies decides); contextual kerning is not read."
+guesses = [
+  "Past 65,535 pairs the pairs left out are the last in glyph-id order; the compiler's own kern table keeps exceptions first, but a compiled GPOS no longer says which pairs were exceptions.",
+  "Only left-to-right kerning is written, as the compiler's kern table does: the format 0 table has no direction, and the programs that read it lay out left-to-right text.",
+  "A font with no GPOS kerning between encoded glyphs is refused rather than left without a kern table, so the command never deletes what it is asked to rebuild.",
+]
 
 [[command]]
 id = "tables.dropAxis"
