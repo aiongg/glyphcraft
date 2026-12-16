@@ -813,7 +813,7 @@ milestone = "M1"
 summary = "Opening a compiled font is a reconstruction, not a faithful load: some hinting data and some OpenType tables are dropped, so re-exporting never reproduces the original binary. Sources are the preferred starting point."
 ref = "Import & Export › Opening Font Files"
 status = "handbook"
-notes = "GlyphCraft: what opening a file left out (tables of a compiled font that are not read, parts of a source that were skipped, name strings that were cut or had no language tag) is in file.open's warnings; the window keeps them per document, counts them in the bar over it and lists them with Show Warnings… (file.openReport). Vertical metrics come back: vhea gives the three vheaVert* parameters; vmtx advances become layer vertical widths unless they equal the typographic ascender minus descender; VORG, or vmtx top side bearings plus the glyph top without it, give vertical origins measured down from the typographic ascender (unset at the ascender)."
+notes = "GlyphCraft: what opening a file left out (tables of a compiled font that are not read, parts of a source that were skipped, name strings that were cut or had no language tag) is in file.open's warnings; the window keeps them per document, counts them in the bar over it and lists them with Show Warnings… (file.openReport). Vertical metrics come back: vhea gives the three vheaVert* parameters; vmtx advances become layer vertical widths unless they equal the typographic ascender minus descender; VORG, or vmtx top side bearings plus the glyph top without it, give vertical origins measured down from the typographic ascender (unset at the ascender). Colour bitmaps of sbix open as iColor layers (color.open.compiledColorTables)."
 
 [[behavior]]
 id = "open.compiledIsViewOnly"

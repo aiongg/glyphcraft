@@ -11,7 +11,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+glyphcraft-color.workspace = true
 glyphcraft-hinting.workspace = true
+glyphcraft-imagery.workspace = true
 glyphcraft-model.workspace = true
 glyphcraft-container.workspace = true
 glyphcraft-spacing.workspace = true

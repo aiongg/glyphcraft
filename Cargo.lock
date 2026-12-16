@@ -3081,10 +3081,12 @@ dependencies = [
 name = "glyphcraft-decompile"
 version = "0.0.1"
 dependencies = [
+ "glyphcraft-color",
  "glyphcraft-compile",
  "glyphcraft-container",
  "glyphcraft-geom",
  "glyphcraft-hinting",
+ "glyphcraft-imagery",
  "glyphcraft-model",
  "glyphcraft-spacing",
  "glyphcraft-ttasm",

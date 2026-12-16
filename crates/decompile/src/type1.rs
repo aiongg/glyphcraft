@@ -1749,7 +1749,7 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         extra: Arc::new(extra),
     };
     font.check()?;
-    Ok(Decompiled { font, warnings })
+    Ok(Decompiled { font, warnings, assets: Default::default() })
 }
 
 /// The highest or lowest on-curve or off-curve point of a glyph's paths.
