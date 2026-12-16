@@ -7,7 +7,7 @@
 //! they were read from, so they are left out when that syntax differs (into or out of version 2,
 //! and version 4's shape groups and node types going to an older version).
 
-use glyphcraft_model::{Family, Font, Hint, Layer, Shape};
+use glyphcraft_model::{Family, Font, Hint, Image, Layer, Shape};
 use glyphcraft_plist::{Array, Dict, Number, Value};
 
 /// Prepares `font`, read from a file of format version `from`, for writing in the version its
@@ -39,6 +39,63 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
         out.push(format!("shapes kept as the version {from} file wrote them, which version {to} cannot read ({shapes})"));
     }
     out
+}
+
+/// Makes the layer image of each image among a layer's shapes (a version 4 `.glyphs` holds
+/// images there), for the formats that have only a layer image: `.glyphs` before version 4 and
+/// UFO. A layer (and a background) without a layer image takes the first image shape as its
+/// layer image; the other image shapes are left out. Returns one line per kind of change, with
+/// the number of images, for the loss report.
+pub fn images_to_layer_images(font: &mut Font) -> Vec<String> {
+    let (mut moved, mut dropped) = (0usize, 0usize);
+    for i in 0..font.glyphs.len() {
+        if !font.glyphs.as_arcs().get(i).is_some_and(|g| g.layers.iter().any(has_image_shape)) {
+            continue;
+        }
+        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+        for l in g.layers.iter_mut() {
+            let (m, d) = take_image_shapes(&mut l.shapes, &mut l.info.image);
+            moved += m;
+            dropped += d;
+            if let Some(b) = l.info.background.as_mut() {
+                let (m, d) = take_image_shapes(&mut b.shapes, &mut b.image);
+                moved += m;
+                dropped += d;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if moved > 0 {
+        out.push(format!("images among the shapes, written as the layer image, which reads back as a layer image and not as a shape ({moved})"));
+    }
+    if dropped > 0 {
+        out.push(format!("images among the shapes beyond the one the layer image holds, left out ({dropped})"));
+    }
+    out
+}
+
+fn has_image_shape(l: &Layer) -> bool {
+    let bg = l.info.background.as_ref();
+    l.shapes.iter().chain(bg.into_iter().flat_map(|b| b.shapes.iter())).any(|s| matches!(s, Shape::Image(_)))
+}
+
+/// Takes the image shapes out of `shapes`: the first goes into `slot` when it is empty; how many
+/// went there and how many were left out.
+fn take_image_shapes(shapes: &mut Vec<Shape>, slot: &mut Option<Image>) -> (usize, usize) {
+    let (mut moved, mut dropped) = (0, 0);
+    let mut kept = Vec::with_capacity(shapes.len());
+    for s in std::mem::take(shapes) {
+        match s {
+            Shape::Image(i) if slot.is_none() => {
+                *slot = Some(*i);
+                moved += 1;
+            }
+            Shape::Image(_) => dropped += 1,
+            other => kept.push(other),
+        }
+    }
+    *shapes = kept;
+    (moved, dropped)
 }
 
 struct Rule {
