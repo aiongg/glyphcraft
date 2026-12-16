@@ -142,7 +142,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// The tab the parameters name: a string or a whole number.
-fn tab(p: &Params) -> Result<String> {
+pub(super) fn tab(p: &Params) -> Result<String> {
     let tab = match p.get("tab") {
         None => DEFAULT_TAB.to_string(),
         Some(Value::String(s)) => s.clone(),
