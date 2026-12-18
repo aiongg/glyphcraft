@@ -193,7 +193,7 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
     let focused = text_focused(ui.ctx(), out.response.id);
     let caret = out.selection(ui.ctx()).filter(|s| focused && s.is_empty()).map(|s| s.caret);
     let found: &[(usize, usize)] = entry.find.as_ref().map(|f| f.here.as_slice()).unwrap_or_default();
-    let accent = Color32::from(Srgba::from(env.tokens.color.accent.solid));
+    let accent = Color32::from(Srgba::from(env.tokens.color.accent.indicator));
     // The field paints its selection only while it has the keyboard; Next and Previous select a match while the find
     // bar's query keeps it, so the selected match gets the selection's fill here.
     let picked = out.last_selection(ui.ctx()).filter(|s| !focused && !s.is_empty() && entry.find.is_some()).map(|s| s.range());
@@ -712,7 +712,7 @@ fn gutter(
     let (pos, galley) = field_layout(ui, field)?;
     let env = Env::of(ui);
     let color = |c: Rgba| Color32::from(Srgba::from(c));
-    let (muted, bad, warn) = (color(env.tokens.color.text.muted), color(env.tokens.color.status.bad.fg), color(env.tokens.color.status.warn.fg));
+    let (muted, bad, warn) = (color(env.tokens.color.text.muted), color(env.tokens.color.status.bad.text), color(env.tokens.color.status.warn.text));
     let gap = env.tokens.space.gap.inline;
     let stroke = env.tokens.stroke.thin;
     let area = field.rect;
@@ -836,7 +836,7 @@ const MAX_UNDERLINES: usize = 1_000;
 fn ink(kind: HighlightKind, tokens: &UiTokens) -> Rgba {
     let series = |i: usize| tokens.color.data.series.get(i).copied().unwrap_or(tokens.color.text.normal);
     match kind {
-        HighlightKind::Keyword | HighlightKind::Tag => tokens.color.accent.solid,
+        HighlightKind::Keyword | HighlightKind::Tag => tokens.color.accent.indicator,
         HighlightKind::GlyphName => tokens.color.text.normal,
         HighlightKind::ClassName => series(5),
         HighlightKind::LookupName => series(1),
@@ -902,7 +902,7 @@ fn palette(tokens: &UiTokens) -> [Color32; 11] {
         color(ink(HighlightKind::Comment, tokens)),
         color(ink(HighlightKind::Punctuation, tokens)),
         color(ink(HighlightKind::Token, tokens)),
-        color(tokens.color.status.bad.fg),
+        color(tokens.color.status.bad.text),
     ]
 }
 
@@ -911,9 +911,9 @@ fn palette(tokens: &UiTokens) -> [Color32; 11] {
 fn runs(text: &str, diagnostics: &[DiagnosticModel], found: &[(usize, usize)], tokens: &UiTokens) -> Vec<Highlight> {
     let color = |c: Rgba| Color32::from(Srgba::from(c));
     let mut out: Vec<Highlight> = highlight(text).into_iter().map(|h| Highlight::ink(h.range, color(ink(h.kind, tokens)))).collect();
-    let bad = color(tokens.color.status.bad.fg);
+    let bad = color(tokens.color.status.bad.text);
     out.extend(diagnostics.iter().filter_map(|d| d.range).take(MAX_UNDERLINES).map(|(start, end)| Highlight::underline(start..end, bad)));
-    let accent = color(tokens.color.accent.solid);
+    let accent = color(tokens.color.accent.indicator);
     out.extend(found.iter().take(MAX_UNDERLINES).map(|(start, end)| Highlight::underline(*start..*end, accent)));
     out
 }

@@ -159,7 +159,7 @@ fn marked_row<T>(ui: &mut Ui, marked: &MarkedEntry<T>) -> bool {
     let ink = if !entry.is_enabled() {
         text.disabled
     } else if shown.active {
-        text.on_accent
+        text.on_accent_fill
     } else {
         text.normal
     };
