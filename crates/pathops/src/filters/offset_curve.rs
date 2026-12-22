@@ -32,8 +32,8 @@ use crate::boolean::takes_part;
 use crate::contour::{Contour, Node, NodeKind, RNode, Ring, Seg, round_to_grid};
 use crate::stroke::CapAxis;
 use crate::stroker::{
-    Bez, CapShape, Fit, JOIN_EPSILON, MITER_LIMIT, cap_edge, cut_normal, fit, intersect, miter_tip, offset_dir, offset_piece, reach, tangent, to_cut,
-    unit,
+    Bez, CapShape, Fit, JOIN_EPSILON, MITER_LIMIT, cap_edge, cut_normal, fit, folds, intersect, miter_tip, offset_piece, reach, to_cut,
+    turn_stretches, unit,
 };
 use crate::{BoolOp, MAX_NODES, OpenPaths, OverlapOptions, PathOpError, SMOOTH_MAX_DEGREES, boolean, remove_overlap};
 
@@ -42,12 +42,6 @@ pub const MAX_OFFSET: f64 = 10_000.0;
 /// Most distance, in units, between a fitted offset curve and the true offset before the curve is
 /// split.
 const TOLERANCE: f64 = 0.1;
-/// Points of a curve tested for an offset that runs backwards.
-const FOLD_SAMPLES: usize = 16;
-/// Most a stretch of a curve turns, in radians, when its stroke is built as a band of its own
-/// (a little over a quarter turn, so a quarter circle stays whole).
-const MAX_BAND_TURN: f64 = 1.6;
-const MAX_TURN_DEPTH: u32 = 6;
 
 const CAP_STYLES: &[&str] = &["flat", "square", "round", "roundInset", "aligned"];
 
@@ -439,10 +433,7 @@ fn pieces_of(ring: &Ring) -> Vec<Bez> {
 }
 
 /// The bands between sides `ks` of the curves that turn tighter than the pen reaches on one of
-/// them. There the offset side folds over, and the two sides of the path cancel part of its
-/// stroke (a circle of radius 5 stroked 40 wide would have a hole). Each band covers a stretch that
-/// turns by at most [`MAX_BAND_TURN`], too little to cancel itself, so a stroke united with its
-/// bands is whole.
+/// them, a band for each of their [`turn_stretches`]. A stroke united with its bands is whole.
 fn tight_bands(pieces: &[Bez], pen: Vec2, ks: [f64; 2], budget: &mut usize) -> Result<Vec<Contour>, PathOpError> {
     let [kl, kr] = ks;
     let mut out = Vec::new();
@@ -451,10 +442,8 @@ fn tight_bands(pieces: &[Bez], pen: Vec2, ks: [f64; 2], budget: &mut usize) -> R
         if !ks.iter().any(|k| folds(c, pen, *k)) {
             continue;
         }
-        let mut stretches = Vec::new();
-        split_turns(*c, 0, &mut stretches);
-        for s in stretches {
-            let s = Bez::Cubic(s);
+        for (from, to) in turn_stretches(c) {
+            let s = Bez::Cubic(c.subsegment(from..to));
             let mut band = offset_piece(&s, pen, kr, Fit::Pen(TOLERANCE), budget)?;
             let left = offset_piece(&s, pen, kl, Fit::Pen(TOLERANCE), budget)?;
             let (Some(r0), Some(r1), Some(l0), Some(l1)) =
@@ -469,27 +458,6 @@ fn tight_bands(pieces: &[Bez], pen: Vec2, ks: [f64; 2], budget: &mut usize) -> R
         }
     }
     Ok(out)
-}
-
-/// Does side `k`'s offset of `c` run backwards anywhere?
-fn folds(c: &CubicBez, pen: Vec2, k: f64) -> bool {
-    (0..=FOLD_SAMPLES).any(|i| {
-        let t = i as f64 / FOLD_SAMPLES as f64;
-        matches!((tangent(c, t), offset_dir(c, t, pen, k)), (Some(a), Some(b)) if a.dot(b) < 0.0)
-    })
-}
-
-/// `c` in stretches whose control polygon turns by at most [`MAX_BAND_TURN`], in at most
-/// `2^MAX_TURN_DEPTH` pieces.
-fn split_turns(c: CubicBez, depth: u32, out: &mut Vec<CubicBez>) {
-    let legs: Vec<Vec2> = [c.p1 - c.p0, c.p2 - c.p1, c.p3 - c.p2].into_iter().filter_map(unit).collect();
-    let turn: f64 = legs.windows(2).map(|w| if let [a, b] = w { a.cross(*b).atan2(a.dot(*b)).abs() } else { 0.0 }).sum();
-    if turn <= MAX_BAND_TURN || depth >= MAX_TURN_DEPTH {
-        out.push(c);
-        return;
-    }
-    split_turns(c.subsegment(0.0..0.5), depth + 1, out);
-    split_turns(c.subsegment(0.5..1.0), depth + 1, out);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
