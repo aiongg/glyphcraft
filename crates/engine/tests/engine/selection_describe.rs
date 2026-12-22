@@ -76,6 +76,19 @@ fn stroked_paths_report_their_width_and_caps_and_mark_what_differs() {
     assert!(both["stroke"]["width"].is_null(), "{both}");
 }
 
+/// Several glyphs chosen in the text beside a selection in the edited glyph: the glyph box shows what the glyphs
+/// share, the selection box and the strokes the selection. A segment names its path as a node does.
+#[test]
+fn glyphs_of_a_text_selection_go_with_a_selection_in_the_edited_glyph() {
+    let mut s = session();
+    let out = describe(&mut s, json!({"glyph": "H", "glyphs": ["H", "O"], "points": [[0, 0]]}));
+    assert_eq!(out["glyphBox"]["glyphs"], json!(["H", "O"]), "{out}");
+    assert_eq!(out["selection"]["kind"], json!("node"), "{out}");
+    assert_eq!(out["stroke"]["paths"], json!([0]), "{out}");
+    let segment = describe(&mut s, json!({"glyph": "H", "segments": [[0, 1]]}));
+    assert_eq!(segment["stroke"]["paths"], json!([0]), "{segment}");
+}
+
 /// A selection of two kinds of object (a node and an anchor, a path and an anchor) is measured as one box over both;
 /// two nodes give their distance; one handle gives its offset from its node.
 #[test]

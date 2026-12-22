@@ -218,6 +218,19 @@ fn source_merge_refuses_a_stale_change_and_writes_nothing() {
 }
 
 #[test]
+fn source_merge_keeps_a_designspace_out_of_bases_folder_however_it_is_spelled() {
+    let d = dir("beside");
+    std::fs::create_dir_all(d.join("sub")).unwrap();
+    let (a, b) = (d.join("A.designspace"), d.join("B.glyphcraft"));
+    save(&version_a(), &a);
+    save(&version_b(), &b);
+    let out = d.join("sub").join("..").join("M.designspace");
+    let err = Session::new().execute("source.merge", &json!({ "base": a, "other": b, "take": "all", "output": out })).unwrap_err();
+    assert!(err.to_string().contains("overwrite"), "{err}");
+    assert!(!d.join("M.designspace").exists());
+}
+
+#[test]
 fn source_merge_writes_base_format_and_needs_in_place_to_replace_base() {
     let d = dir("format");
     let (a, b) = (d.join("A.glyphs"), d.join("B.glyphcraft"));

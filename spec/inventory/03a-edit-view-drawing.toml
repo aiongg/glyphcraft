@@ -1217,7 +1217,7 @@ milestone = "M3"
 summary = "Changes the lengths of a curve segment's first and last handles, keeping both end nodes and each handle's direction, so that the segment's point at t lands on a given position. It is what an Option-drag on a curve segment runs."
 ref = "Edit View › Moving Selected Nodes and Paths"
 status = "handbook"
-notes = "Documented gesture (move.dragSegment), not yet observed; the construction is ours. t runs from 0.01 to 0.99. A line segment is left as it is and returns changed: false; a quadratic segment is reshaped as move.dragSegment says. The selection afterwards is the segment's two end nodes, as the press selected them."
+notes = "Documented gesture (move.dragSegment), not yet observed; the construction is ours. t runs from 0.01 to 0.99. A line segment is left as it is and returns changed: false, as a curve does when no handle moves; a quadratic segment is reshaped as move.dragSegment says. The selection afterwards is the segment's two end nodes, as the press selected them."
 guesses = [
   "A handle that lies on its node takes the direction towards the other handle, else towards the other end node.",
 ]

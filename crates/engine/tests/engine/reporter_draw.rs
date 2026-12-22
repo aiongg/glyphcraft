@@ -90,3 +90,37 @@ fn preview_render_reporters_a_failing_module_is_left_out_with_a_warning() {
     assert_eq!(out["png"], plain["png"]);
     assert!(out["warnings"][0].as_str().unwrap().contains("boom"), "{}", out["warnings"]);
 }
+
+/// A module that fails on the second glyph of a line is left out whole: the first glyph has none of its marks either.
+#[test]
+fn preview_render_reporters_a_module_failing_on_a_later_glyph_leaves_no_marks() {
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 100.0, 100.0)}));
+    let zigzag: Vec<Value> = (0..400).map(|i| json!({"x": i, "y": if i % 2 == 0 { 0 } else { 500 }})).collect();
+    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": zigzag}));
+    // Traps on a layer of more than 6,000 bytes, as `B` is.
+    let body = format!(
+        "(if (i32.gt_u (local.get $il) (i32.const 6000)) (then unreachable)) (i64.or (i64.shl (i64.const {}) (i64.const 32)) (i64.const 65536))",
+        DRAWING.len()
+    );
+    let data = format!("(data (i32.const 65536) \"{}\")", wat::string(DRAWING));
+    let text = wat::module(&wat::manifest(ID, "reporter", "{}"), &body, &data, 2);
+    s.extensions_mut().registry.install_bytes(&::wat::parse_str(text).unwrap(), None).unwrap();
+
+    let alone = run(&mut s, "preview.render", json!({"glyphs": ["A"], "format": "svg", "reporters": [ID]}));
+    assert!(alone["svg"].as_str().unwrap().contains("#dc2828"), "{}", alone["warnings"]);
+    let both = run(&mut s, "preview.render", json!({"glyphs": ["A", "B"], "format": "svg", "reporters": [ID]}));
+    assert!(both["warnings"].to_string().contains("left out of the picture"), "{}", both["warnings"]);
+    assert!(!both["svg"].as_str().unwrap().contains("#dc2828"), "the marks on A go with the module");
+}
+
+/// A module's text repeats a glyph as often as it likes, so the text of a picture stops at a number of path elements.
+#[test]
+fn preview_render_reporters_text_of_a_heavy_glyph_is_drawn_in_part() {
+    let drawing = json!({"foreground": [{"type": "text", "at": [0, 0], "text": "A".repeat(1000), "color": [0, 0, 0, 255], "size": 12}]});
+    let mut s = with_reporter(&drawing.to_string());
+    let zigzag: Vec<Value> = (0..2000).map(|i| json!({"x": i, "y": if i % 2 == 0 { 0 } else { 500 }})).collect();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": zigzag}));
+    let out = run(&mut s, "preview.render", json!({"glyphs": ["A"], "format": "svg", "reporters": [ID]}));
+    assert!(out["warnings"].to_string().contains("drawn in part"), "{}", out["warnings"]);
+}

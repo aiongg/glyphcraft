@@ -599,7 +599,7 @@ summary = "Saves the current node selection of the glyph under a name in the gly
 ref = "FontLab 8 What's new › Edit & refine › Selections panel"
 status = "docs"
 origin = "fontlab"
-notes = "Documented, not yet observed. Kept in the glyph's user data under com.glyphcraft.storedSelections as {name, nodes: [[shape, node]], anchors, components}, so .glyphs and UFO files keep it. Commands take explicit targets, so the glyph is required; the shell fills it and the lists from the Edit View selection. At most 256 entries per glyph. Refused, as edit.removeStoredSelection is, while another entry the file holds has more than 100000 items in a list, since writing the entries back would cut it."
+notes = "Documented, not yet observed. Kept in the glyph's user data under com.glyphcraft.storedSelections as {name, nodes: [[shape, node]], anchors, components}, so .glyphs and UFO files keep it. Commands take explicit targets, so the glyph is required; the shell fills it and the lists from the Edit View selection. At most 256 entries per glyph. This command and edit.removeStoredSelection change the entry of the given name alone: entries past the 256th, or in a form this app does not read, stay in the file as they are."
 guesses = [
   "Selected anchors and components are stored with the nodes, by anchor name and shape index; FontLab documents node selections only, and its panel on a selection with a component would settle it.",
   "Storing an empty selection is refused; FontLab's Add button with nothing selected would settle it.",
@@ -1093,7 +1093,7 @@ summary = "Removes all node links from the given power guides, or from every gui
 ref = "FontLab 7 manual › Power Guides (Removing links); FontLab 8 What's new › Test & adjust"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft adds `nodes` (the Magnet tool's drag of a linked node into empty space unlinks that node only). Without `guides` or `nodes` it removes each glyph's links from its local guides and its entries from its masters' global guides."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft adds `nodes` (the Magnet tool's drag of a linked node into empty space unlinks that node only). Without `guides` or `nodes` it removes each glyph's links from the local guides of the named layers (default: the first master's) and its entries from those layers' masters' global guides, metric lines and zones."
 guesses = [
   "Unlinking with nothing to unlink fails with a message instead of adding an empty undo step.",
 ]
@@ -1112,7 +1112,7 @@ summary = "Moves a guide's knob and reshapes the outlines its links hold: linked
 ref = "FontLab 7 manual › Power Guides (Scaling with Power guides)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft runs this command for a move of a power guide; a global guide reshapes every glyph it links as one undo step, and locked glyphs keep their outline and are listed in `skipped`. A metric line moves by `y` alone: the metric's position is set and its zone goes with it; a zone edge sets the zone's size. The links are kept on their nodes through other edits (`guide.makePowerGuide`). The Select tool's guide drag calls it."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft runs this command for a move of a power guide; a global guide reshapes every glyph it links as one undo step, and locked glyphs keep their outline and are listed in `skipped`. Moved nodes are rounded to the font's grid. A metric line moves by `y` alone: the metric's position is set and its zone goes with it; a zone edge sets the zone's size. The links are kept on their nodes through other edits (`guide.makePowerGuide`). The Select tool's guide drag calls it."
 guesses = [
   "Unlinked nodes beyond the outermost power guides stay where they are; the manual speaks only of nodes between power guides.",
   "Links to guides that are not parallel to the moved one play no part in the move, so nodes held by them move like unlinked nodes.",
@@ -3731,14 +3731,14 @@ label = "Show Dependencies"
 menu = ["Glyph"]
 shortcut = ""
 kind = "engine"
-params = "{glyph, kind?: 'components' | 'substitutions' | 'both' = 'both', glyph: name}"
+params = "{glyph: name, kind?: 'components' | 'substitutions' | 'both' = 'both'}"
 area = "font-view"
 milestone = "M13"
 summary = "Lists the glyphs that use the given glyph as a component and the glyphs whose substitutions depend on it (for example the ligatures an i takes part in), with a way to open any of them. Read-only."
 ref = "FontForge Element menu › Show Dependencies"
 status = "docs"
 origin = "fontforge"
-notes = "Moved from M6 to M13 by the M6 planning pass: it comes from a secondary reference and goes beyond the primary one, as the M3 and M5 passes moved such rows (owner decision M3 § 7, question 3; M5 § 7, question 5). The component half lists the users of the glyph through other composites, nearest first, and in `attachments` the glyphs that use it as a corner, cap, segment component or brush. The substitution half compiles the font's feature code in memory at the default master and walks the GSUB single, multiple, alternate and ligature rules: a rule leads from each of its input glyphs to each of its output glyphs, so a ligature is listed from every glyph it is made of; chains give depth 2 and more, with `via` and the feature tag. Contextual and chaining lookups are counted in `skippedLookups`, not followed. At most 1000 glyphs are listed. A font that does not compile answers the component half and a note. The window that lists the result with a way to open each glyph is not built yet; the menu item reports the result like any query."
+notes = "Moved from M6 to M13 by the M6 planning pass: it comes from a secondary reference and goes beyond the primary one, as the M3 and M5 passes moved such rows (owner decision M3 § 7, question 3; M5 § 7, question 5). The component half lists the users of the glyph through other composites, nearest first, and in `attachments` the glyphs that use it as a corner, cap, segment component or brush. The substitution half compiles the font's feature code in memory at the default master and walks the GSUB single, multiple, alternate and ligature rules: a rule leads from each of its input glyphs to each of its output glyphs, so a ligature is listed from every glyph it is made of; chains give depth 2 and more, with `via` and the feature tag. Contextual and chaining lookups are counted in `skippedLookups`, not followed. At most 1000 glyphs of the substitution half are listed, with `truncated` when there are more. A font that does not compile answers the component half and a note. The window that lists the result with a way to open each glyph is not built yet; the menu item reports the result like any query."
 guesses = [
   "Glyphs that use the glyph through other composites are listed too, with their depth and the glyph they reach it through, nearest first; the reference's documentation does not say whether nested references are shown.",
 ]
