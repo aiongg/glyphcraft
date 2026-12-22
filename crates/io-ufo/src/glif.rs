@@ -1029,7 +1029,8 @@ pub fn write(head: Head<'_>, layer: &Layer, format: u32, style: &Style) -> Resul
         }
         for g in &layer.info.guides {
             // A guideline has an absolute place.
-            let mut el = guideline_el(&guide_follow::placed(g, layer.width), style).ok_or_else(|| bad(name, "a guide value is not a number"))?;
+            let mut el = guideline_el(&guide_follow::placed(g, guide_follow::Holder::Layer, layer.width), style)
+                .ok_or_else(|| bad(name, "a guide value is not a number"))?;
             apply_tag(&mut el, &g.extra, "<");
             children.push(el);
         }

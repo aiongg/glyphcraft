@@ -4,24 +4,25 @@
 //! The model keeps a guide's `orientation` and position as a `.glyphs` file does: absent or `left`
 //! for the left sidebearing, `right`, or `center` for both. A right-referenced guide's x counts
 //! from the right sidebearing, so it is drawn at the layer's width plus x, a global guide in every
-//! glyph at that glyph's own width plus x. The x of a guide referenced to the left or to both is
-//! its place (what a both-referenced one counts from is not documented, so its number is taken as
-//! it stands).
+//! glyph at that glyph's own width plus x. The x of a global guide referenced to both counts from
+//! the middle of the width, so it is drawn at half the width plus x in every glyph. The x of a
+//! guide referenced to the left, and of a local one referenced to both, is its place.
 //!
 //! The reference is the only source of the key in the files written. A key of either version's
 //! spelling ([`REFERENCE_KEYS`]) that a guide holds as unknown data (documents GlyphCraft wrote while
 //! it kept the reference there have one) is never written, so that a guide placed in a layer is not
 //! read again as an offset: the writers take a guide's unknown data from [`unknown_data`].
 //!
-//! Whoever needs a guide's place in glyph space asks [`placed_x`] or [`placed`] with the width of
-//! the layer it is shown in, and stores a place through [`place_x`] or [`edit_placed`]. Commands
-//! take and return places; the files, the native format and the clipboard hold the stored x.
+//! Whoever needs a guide's place in glyph space asks [`placed_x`] or [`placed`] with the guide's
+//! [`Holder`] and the width of the layer it is shown in, and stores a place through [`place_x`] or
+//! [`edit_placed`]. A guide that goes from a layer to a master or back goes through [`rehold`].
+//! Commands take and return places; the files, the native format and the clipboard hold the stored x.
 //!
 //! When a width changes, a right-referenced guide keeps its stored x and so its distance from the
-//! right edge. A local guide referenced to both keeps its fraction of the width in a document of
-//! version 2 ([`BothGuides`]); elsewhere no change of width or sidebearings writes its x, which may
-//! already count from something that moves. Every command that writes a layer's advance width calls
-//! [`follow_width`] in the same edit, so the guides move in the same undo step.
+//! right edge, and a global guide referenced to both its distance from the middle. A local guide
+//! referenced to both keeps its fraction of the width in a document of version 2 ([`BothGuides`]);
+//! elsewhere no change of width or sidebearings writes its x. Every command that writes a layer's
+//! advance width calls [`follow_width`] in the same edit, so the guides move in the same undo step.
 
 use std::borrow::Cow;
 
@@ -31,6 +32,15 @@ use crate::{Extra, ExtraEntry, Family, Font, Guide, Layer, MAX_COORDINATE};
 
 /// The `.glyphs` keys of a guide's reference: version 2's, then the later versions'.
 pub const REFERENCE_KEYS: [&str; 2] = ["alignment", "orientation"];
+
+/// What holds a guide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holder {
+    /// A layer or its background: a local guide.
+    Layer,
+    /// A master: a global guide.
+    Master,
+}
 
 /// The spellings of the references a file writes; an absent one is the left.
 const RIGHT: &str = "right";
@@ -88,15 +98,15 @@ pub(crate) fn serialize_unknown_data<S: Serializer>(extra: &Extra, s: S) -> Resu
 }
 
 /// Sets a guide's sidebearing reference, keeping its place in a layer `width` wide.
-pub fn set_reference(g: &mut Guide, to: Reference, width: f64) {
-    let x = placed_x(g, width);
+pub fn set_reference(g: &mut Guide, to: Reference, holder: Holder, width: f64) {
+    let x = placed_x(g, holder, width);
     g.extra.retain(|e| !is_reference_key(e));
     g.orientation = match to {
         Reference::Right => Some(RIGHT.into()),
         Reference::Both => Some(BOTH.into()),
         Reference::Left => None,
     };
-    place_x(g, x, width);
+    place_x(g, x, holder, width);
 }
 
 /// Sums of a width and an offset are rounded to one part of a unit in this many, so that an x goes
@@ -108,56 +118,73 @@ fn rounded(v: f64) -> f64 {
     if r.is_finite() { r } else { v }
 }
 
-/// What a right-referenced guide's x is added to; a width that is not a number counts as 0.
-fn right_edge(width: f64) -> f64 {
-    if width.is_finite() { width } else { 0.0 }
-}
-
-/// The x of a guide in the glyph space of a layer `width` wide.
-pub fn placed_x(g: &Guide, width: f64) -> f64 {
-    match reference(g) {
-        Reference::Right => rounded(right_edge(width) + g.x),
-        Reference::Left | Reference::Both => g.x,
+/// What the stored x of a guide is added to in a layer `width` wide; `None` when the x is a place.
+/// A width that is not a number counts as 0.
+fn origin(g: &Guide, holder: Holder, width: f64) -> Option<f64> {
+    let width = if width.is_finite() { width } else { 0.0 };
+    match (reference(g), holder) {
+        (Reference::Right, _) => Some(width),
+        (Reference::Both, Holder::Master) => Some(width / 2.0),
+        (Reference::Both, Holder::Layer) | (Reference::Left, _) => None,
     }
 }
 
+/// The x of a guide in the glyph space of a layer `width` wide.
+pub fn placed_x(g: &Guide, holder: Holder, width: f64) -> f64 {
+    origin(g, holder, width).map_or(g.x, |o| rounded(o + g.x))
+}
+
 /// Whether [`place_x`] stores `x` as it is, within the model's coordinate range.
-pub fn can_place(g: &Guide, x: f64, width: f64) -> bool {
-    let stored = if reference(g) == Reference::Right { x - right_edge(width) } else { x };
-    crate::in_range(stored)
+pub fn can_place(g: &Guide, x: f64, holder: Holder, width: f64) -> bool {
+    crate::in_range(x - origin(g, holder, width).unwrap_or(0.0))
 }
 
 /// Stores `x`, a place in the glyph space of a layer `width` wide, by the guide's reference,
 /// within the model's coordinate range. A command that can refuse an x asks [`can_place`] first.
-pub fn place_x(g: &mut Guide, x: f64, width: f64) {
-    g.x = match reference(g) {
+pub fn place_x(g: &mut Guide, x: f64, holder: Holder, width: f64) {
+    g.x = match origin(g, holder, width) {
         // Unchanged, so that a guide put back where it is keeps its stored digits.
-        Reference::Right if x == placed_x(g, width) => return,
-        Reference::Right => rounded(x - right_edge(width)).clamp(-MAX_COORDINATE, MAX_COORDINATE),
-        Reference::Left | Reference::Both => x,
+        Some(_) if x == placed_x(g, holder, width) => return,
+        Some(o) => rounded(x - o).clamp(-MAX_COORDINATE, MAX_COORDINATE),
+        None => x,
     };
+}
+
+/// Stores the x of a guide of `from` as `to` counts it, the guide staying where it is in a layer
+/// `width` wide. `false`, and the guide unchanged, when that x is beyond the coordinate range.
+pub fn rehold(g: &mut Guide, from: Holder, to: Holder, width: f64) -> bool {
+    if origin(g, from, width) == origin(g, to, width) {
+        return true;
+    }
+    let x = placed_x(g, from, width);
+    let fits = can_place(g, x, to, width);
+    if fits {
+        place_x(g, x, to, width);
+    }
+    fits
 }
 
 /// A copy of a guide for reading in the glyph space of a layer `width` wide: its x is its place,
 /// and it has no reference to be added to it again. Not for storing: [`edit_placed`] changes a
 /// stored guide.
-pub fn placed(g: &Guide, width: f64) -> Guide {
-    Guide { x: placed_x(g, width), orientation: None, ..g.clone() }
+pub fn placed(g: &Guide, holder: Holder, width: f64) -> Guide {
+    Guide { x: placed_x(g, holder, width), orientation: None, ..g.clone() }
 }
 
 /// Runs `f` on a guide placed in the glyph space of a layer `width` wide and stores what it leaves.
 /// The reference stays, whatever `f` does; after an error the guide is as it was.
-pub fn edit_placed<T, E>(g: &mut Guide, width: f64, f: impl FnOnce(&mut Guide) -> Result<T, E>) -> Result<T, E> {
-    let mut at = placed(g, width);
+pub fn edit_placed<T, E>(g: &mut Guide, holder: Holder, width: f64, f: impl FnOnce(&mut Guide) -> Result<T, E>) -> Result<T, E> {
+    let mut at = placed(g, holder, width);
     let out = f(&mut at)?;
     let x = std::mem::replace(&mut at.x, g.x);
     at.orientation = g.orientation.take();
-    place_x(&mut at, x, width);
+    place_x(&mut at, x, holder, width);
     *g = at;
     Ok(out)
 }
 
-/// Whether changes of width and sidebearings write the x of guides referenced to both sidebearings.
+/// Whether changes of width and sidebearings write the x of local guides referenced to both
+/// sidebearings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BothGuides {
     /// Their x follows the change.
@@ -219,7 +246,7 @@ mod tests {
         let mut layer = Layer::new("m01", 600.0);
         for (x, to) in [(100.0, Reference::Left), (550.0, Reference::Right), (300.0, Reference::Both)] {
             let mut g = Guide { x, ..Guide::default() };
-            set_reference(&mut g, to, 600.0);
+            set_reference(&mut g, to, Holder::Layer, 600.0);
             layer.info.guides.push(g);
         }
         assert_eq!(layer.info.guides.iter().map(|g| g.x).collect::<Vec<_>>(), vec![100.0, -50.0, 300.0], "as a file has them");
@@ -227,11 +254,11 @@ mod tests {
         follow_width(&mut layer, 600.0, BothGuides::Keep);
         assert_eq!(layer.info.guides[2].x, 300.0);
         follow_width(&mut layer, 600.0, BothGuides::Follow);
-        let xs: Vec<f64> = layer.info.guides.iter().map(|g| placed_x(g, layer.width)).collect();
+        let xs: Vec<f64> = layer.info.guides.iter().map(|g| placed_x(g, Holder::Layer, layer.width)).collect();
         assert_eq!(xs, vec![100.0, 650.0, 350.0]);
         assert_eq!(layer.info.guides.iter().map(reference).collect::<Vec<_>>(), vec![Reference::Left, Reference::Right, Reference::Both]);
         assert_eq!(both_x(10.0, 0.0, 100.0), Some(60.0));
-        assert_eq!(placed_x(&layer.info.guides[1], f64::NAN), -50.0);
+        assert_eq!(placed_x(&layer.info.guides[1], Holder::Layer, f64::NAN), -50.0);
     }
 
     #[test]
@@ -245,31 +272,57 @@ mod tests {
         let back: Guide = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
         assert_eq!((back.x, back.orientation.as_deref(), back.extra.len()), (385.0, None, 1));
         assert!(back.extra.get(Family::Glyphs, "userData").is_some());
-        set_reference(&mut g, Reference::Left, 459.0);
+        set_reference(&mut g, Reference::Left, Holder::Layer, 459.0);
         assert_eq!(g, back);
     }
 
     #[test]
     fn a_place_goes_into_the_stored_x_and_comes_back() {
         let mut g = Guide { x: -74.3, orientation: Some("right".into()), ..Guide::default() };
-        edit_placed(&mut g, 459.7, |g| {
+        edit_placed(&mut g, Holder::Layer, 459.7, |g| {
             g.y = 10.0;
             Ok::<(), ()>(())
         })
         .unwrap();
         assert_eq!((g.x, g.y, g.orientation.as_deref()), (-74.3, 10.0, Some("right")), "a change elsewhere keeps the stored digits");
-        place_x(&mut g, 500.3, 600.0);
-        assert_eq!((g.x, placed_x(&g, 600.0), placed(&g, 600.0).x), (-99.7, 500.3, 500.3));
+        place_x(&mut g, 500.3, Holder::Layer, 600.0);
+        assert_eq!((g.x, placed_x(&g, Holder::Layer, 600.0), placed(&g, Holder::Layer, 600.0).x), (-99.7, 500.3, 500.3));
         let before = g.clone();
         assert!(
-            edit_placed(&mut g, 600.0, |g| {
+            edit_placed(&mut g, Holder::Layer, 600.0, |g| {
                 g.x = 0.0;
                 Err::<(), ()>(())
             })
             .is_err()
         );
         assert_eq!(g, before);
-        set_reference(&mut g, Reference::Left, 600.0);
+        set_reference(&mut g, Reference::Left, Holder::Layer, 600.0);
         assert_eq!((g.x, g.orientation), (500.3, None));
+    }
+
+    #[test]
+    fn a_global_guide_referenced_to_both_counts_from_the_middle() {
+        let mut g = Guide { x: -30.0, orientation: Some("center".into()), ..Guide::default() };
+        let at = |g: &Guide| [400.0, 601.0, f64::NAN].map(|w| placed_x(g, Holder::Master, w));
+        assert_eq!(at(&g), [170.0, 270.5, -30.0]);
+        assert_eq!(placed_x(&g, Holder::Layer, 400.0), -30.0, "a local one's x is its place");
+        place_x(&mut g, 270.5, Holder::Master, 601.0);
+        assert_eq!(g.x, -30.0);
+        assert!(can_place(&g, MAX_COORDINATE, Holder::Master, 400.0) && !can_place(&g, -MAX_COORDINATE, Holder::Master, 400.0));
+
+        // From a master to a layer and back, the place stays; a refusal leaves the guide.
+        assert!(rehold(&mut g, Holder::Master, Holder::Layer, 400.0));
+        assert_eq!((g.x, reference(&g)), (170.0, Reference::Both));
+        assert!(rehold(&mut g, Holder::Layer, Holder::Master, 400.0));
+        assert_eq!(g.x, -30.0);
+        g.x = -MAX_COORDINATE;
+        assert!(!rehold(&mut g, Holder::Layer, Holder::Master, 400.0));
+        assert_eq!(g.x, -MAX_COORDINATE);
+        let mut right = Guide { x: -74.3, orientation: Some("right".into()), ..Guide::default() };
+        assert!(rehold(&mut right, Holder::Layer, Holder::Master, 459.7));
+        assert_eq!(right.x, -74.3);
+
+        set_reference(&mut right, Reference::Both, Holder::Master, 600.0);
+        assert_eq!((right.x, placed_x(&right, Holder::Master, 600.0)), (225.7, 525.7));
     }
 }

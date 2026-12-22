@@ -59,16 +59,19 @@ impl Ctx<'_> {
     }
 
     /// A guide's position and direction. The x of a guide referenced to the right counts from the
-    /// advance width, `widths` of its layer before and after the transform; a master's guide has
-    /// none, and its offset takes the linear part.
+    /// advance width, `widths` of its layer before and after the transform. A master's guide has
+    /// none: transformed widths move the right edge by the matrix's whole x offset and the middle,
+    /// which one referenced to both counts from, by half of it, so its own x takes the rest.
     fn guide(&self, m: [f64; 6], g: &mut Guide, widths: Option<(f64, f64)>, what: &str) -> Result<()> {
-        let right = reference(g) == Reference::Right;
+        let to = reference(g);
+        let right = to == Reference::Right;
         (g.x, g.y) = match widths {
             Some((before, after)) if right => {
                 let (x, y) = self.point(m, before + g.x, g.y, what)?;
                 (self.value(x - after, what)?, y)
             }
             None if right => self.point([m[0], m[1], m[2], m[3], 0.0, m[5]], g.x, g.y, what)?,
+            None if to == Reference::Both => self.point([m[0], m[1], m[2], m[3], m[4] / 2.0, m[5]], g.x, g.y, what)?,
             _ => self.point(m, g.x, g.y, what)?,
         };
         if m[1] != 0.0 || m[2] != 0.0 || m[0] < 0.0 || m[3] < 0.0 || m[0] != m[3] {

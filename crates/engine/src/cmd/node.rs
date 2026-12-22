@@ -483,7 +483,7 @@ fn selection_bounds(font: &Font, r: &ResolvedTargets, t: &Targets) -> Option<Rec
             GuideScope::Local => parts.guides.get(g.index),
             GuideScope::Global => r.master.guides.get(g.index),
         };
-        pts.extend(guide.map(|g| Point::new(placed_x(g, r.layer.width), g.y)));
+        pts.extend(guide.map(|found| Point::new(placed_x(found, g.scope.into(), r.layer.width), found.y)));
     }
     pts.extend(t.annotations.iter().filter_map(|&i| parts.annotations.get(i)).map(|a| Point::new(a.x, a.y)));
     if let Some(b) = glyphcraft_geom::bounds(pts) {

@@ -87,6 +87,15 @@ pub enum GuideScope {
     Global,
 }
 
+impl From<GuideScope> for glyphcraft_model::guide_follow::Holder {
+    fn from(scope: GuideScope) -> Self {
+        match scope {
+            GuideScope::Local => Self::Layer,
+            GuideScope::Global => Self::Master,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FragmentGuide {
     pub scope: GuideScope,

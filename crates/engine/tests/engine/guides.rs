@@ -361,20 +361,42 @@ fn a_right_referenced_guide_counts_from_the_right_sidebearing() {
     assert_eq!((xs(&mut s, "A"), xs(&mut s, "B")), (vec![400.0], vec![241.0]));
 }
 
-/// What a both-referenced guide counts from is not documented: its number is taken as it stands.
+/// The x of a global guide referenced to both sidebearings counts from the middle of each glyph's width; the x of a
+/// local one is its place.
 #[test]
-fn a_both_referenced_guide_is_where_its_number_says() {
+fn a_global_guide_referenced_to_both_counts_from_the_middle_of_the_width() {
     let mut s = session();
     s.edit("guide", |font| {
-        let both = Guide { x: 40.0, angle: 90.0, orientation: Some("center".into()), ..Guide::default() };
-        Arc::make_mut(&mut font.masters)[0].guides.push(both);
+        let both = |x: f64| Guide { x, angle: 90.0, orientation: Some("center".into()), ..Guide::default() };
+        Arc::make_mut(&mut font.masters)[0].guides.push(both(-30.0));
+        font.glyph_mut("C")?.layer_mut("m01").unwrap().info.guides.push(both(40.0));
         Ok(())
     })
     .unwrap();
-    run(&mut s, "spacing.setWidth", json!({"glyphs": ["B"], "value": 300}));
-    for glyph in ["A", "B"] {
-        assert_eq!(guides(&mut s, glyph)[0]["x"], 40.0, "{glyph}");
+    for (glyph, width) in [("A", 400), ("B", 600), ("C", 500)] {
+        run(&mut s, "spacing.setWidth", json!({"glyphs": [glyph], "value": width}));
     }
+    let xs = |s: &mut Session, glyph: &str| guides(s, glyph).iter().map(|g| g["x"].as_f64().unwrap()).collect::<Vec<f64>>();
+    let stored = |s: &Session| s.font().unwrap().masters[0].guides.iter().map(|g| g.x).collect::<Vec<f64>>();
+    assert_eq!((xs(&mut s, "A"), xs(&mut s, "B"), xs(&mut s, "C")), (vec![170.0], vec![270.0], vec![40.0, 220.0]));
+    assert_eq!(stored(&s), vec![-30.0], "a width change leaves the stored number");
+
+    // Commands take the place in the glyph they name.
+    let global = json!({"scope": "global", "index": 0});
+    run(&mut s, "guide.setProperties", json!({"glyph": "B", "guide": global, "x": 310}));
+    run(&mut s, "selection.move", json!({"glyph": "A", "guides": [global], "dx": 5, "dy": 0}));
+    assert_eq!((stored(&s), xs(&mut s, "A"), xs(&mut s, "B")), (vec![15.0], vec![215.0], vec![315.0]));
+    let ruler = run(&mut s, "measure.ruler", json!({"glyph": "A", "guide": global}));
+    assert_eq!(ruler["crossings"], json!([]), "{ruler}: x 215 is right of the rectangle");
+    refused(&mut s, "guide.setProperties", json!({"glyph": "B", "guide": global, "x": -999_900}));
+
+    // Between the scopes it stays where the glyph shows it.
+    run(&mut s, "guide.makeLocal", json!({"glyph": "A", "guides": [global]}));
+    assert_eq!((xs(&mut s, "A"), xs(&mut s, "B")), (vec![215.0], vec![]));
+    run(&mut s, "guide.makeGlobal", json!({"glyph": "A", "guides": [{"scope": "local", "index": 0}]}));
+    assert_eq!((stored(&s), xs(&mut s, "B")), (vec![15.0], vec![315.0]));
+    run(&mut s, "guide.setProperties", json!({"glyph": "B", "guide": global, "relativeTo": "right"}));
+    assert_eq!((stored(&s), xs(&mut s, "B")), (vec![-285.0], vec![315.0]));
 }
 
 /// `dimensions.fieldsFollowScript`: a glyph that stores no script gets the fields of the script the glyph data gives.
