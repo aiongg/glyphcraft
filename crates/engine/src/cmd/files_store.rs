@@ -94,6 +94,9 @@ fn put(_: &mut Session, p: &Value) -> Result<Value> {
     if output::held_dir(path) {
         return Err(p.bad(format!("{} is a folder in the memory store", path.display())));
     }
+    if let Some(file) = path.ancestors().skip(1).find(|a| output::held_file(a)) {
+        return Err(p.bad(format!("{} is a file in the memory store, so nothing can be put under it", file.display())));
+    }
     let n = bytes.len();
     output::put_held(path, bytes)?;
     Ok(json!({ "path": path.to_string_lossy(), "bytes": n, "folder": false }))
