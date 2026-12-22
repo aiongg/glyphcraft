@@ -1824,7 +1824,7 @@ guesses = [
 
 [[cli]]
 id = "check"
-usage = "glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--config FILE] [--fix] [--report PATH] [options]"
+usage = "glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--config FILE] [--fix] [--report PATH] [--settings-dir DIR] [options]"
 options = [
   "INPUT...: sources or fonts; several files or a directory are additionally treated as one family",
   "ACTION: outlines | family | interpolation select a classic audit (own rows); a file with one of these names must be written with a path prefix",
@@ -1847,6 +1847,7 @@ options = [
   "--list: print the check registry (id, group, severity, scope, fixable, description), filtered by --profile and --group, and exit",
   "--describe ID: print everything about one check (preconditions, messages, thresholds, fix) and exit",
   "--profiles: list the available profiles and exit",
+  "--settings-dir DIR: load the check modules turned on in DIR's Modules folder and the audit profiles and default profile of its settings; without it none are loaded",
   "--include-passed, --include-ignored: also list checks that passed and findings on the ignore list",
   "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
 ]
@@ -1861,7 +1862,7 @@ milestone = "M12"
 summary = "Runs the quality checks of a profile on sources or binary fonts and prints the findings; several files or a folder are also checked as a family. Three action words give the classic single-purpose audits with the option sets of their reference tools: outlines, family and interpolation. Nothing is changed unless --fix is given. Exit status 1 when a finding reaches the --fail-on severity."
 ref = "docs/spec/21-qa.md › Running an audit (the mapping this row implements); AFDKO checkoutlinesufo.py, comparefamily.py; fontTools varLib.interpolatable"
 status = "docs"
-notes = "Built in M12.44. Several inputs are checked as one target (one family); text output prints one line per result and a summary line; --format markdown and html render through audit.export. --fix takes one source (audit.fix on the opened document, saved over the input or to -o) or font files (audit.fix on the files: new files unless --in-place); the findings and the status describe what is left. `check outlines` keeps a hash cache of UFO glyphs (see that row). --check, --exclude, --group, --master and --set add up when repeated (X.audit4)."
+notes = "Built in M12.44. Several inputs are checked as one target (one family); text output prints one line per result and a summary line; --format markdown and html render through audit.export. --fix takes one source (audit.fix on the opened document, saved over the input or to -o) or font files (audit.fix on the files: new files unless --in-place); the findings and the status describe what is left. `check outlines` keeps a hash cache of UFO glyphs (see that row). --check, --exclude, --group, --master and --set add up when repeated (X.audit4). --settings-dir reads only the check modules and audit profiles, writes nothing there, and refuses a folder that is not there; the action words do not take it."
 
 [[cli]]
 id = "check outlines"

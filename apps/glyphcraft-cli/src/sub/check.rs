@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::format::{output, write_atomic};
+use glyphcraft_engine::settings_file::load_check_setup;
 use glyphcraft_engine::{EngineError, Session};
 use serde_json::{Map, Value, json};
 
@@ -32,7 +33,7 @@ pub const SUBCOMMAND: Subcommand = Subcommand {
 
 const USAGE: &str = "\
   glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--config FILE] [--set NAME=VALUE]... [--fix]
-      [-o OUT | --output-dir DIR | --in-place] [--report PATH] [options]
+      [-o OUT | --output-dir DIR | --in-place] [--report PATH] [--settings-dir DIR] [options]
   glyphcraft-cli check outlines INPUT... [--fix] [--no-overlap-checks] [--no-basic-checks] [--min-area N] [--tolerance N] [--glyphs LIST] [--all]
       [-o OUT | --output-dir DIR | --in-place]
       [--decimal] [--no-keep-contour-order] [--keep-original backup-layer|none] [--clear-cache]
@@ -87,6 +88,7 @@ const OPTIONS: &[OptSpec] = &{
         OptSpec::value("describe", "ID", "", "print everything about one check and exit"),
         OptSpec::switch("profiles", false, "list the available profiles and exit"),
         OptSpec::switch("include-passed", false, "also list the checks that passed"),
+        OptSpec::value("settings-dir", "DIR", "", "load the check modules turned on and the audit profiles saved in this settings folder"),
         c[0],
         c[1],
         c[2],
@@ -554,6 +556,9 @@ fn audit(argv: &[String]) -> Outcome {
     }
     let mut o = Output::read(&p)?;
     let mut s = Session::new();
+    if let Some(dir) = p.value("settings-dir").filter(|v| !v.is_empty()) {
+        load_setup(&mut s, Path::new(dir))?;
+    }
     if p.switch("profiles") {
         return io::out_json(&exec(&mut s, "audit.profile.list", &json!({}))?);
     }
@@ -673,6 +678,18 @@ fn audit(argv: &[String]) -> Outcome {
         obj.insert("fix".into(), fixed);
     }
     finish_inputs(&mut s, &p.positional, doc, &mut o)
+}
+
+/// Loads the check modules and audit profiles of `--settings-dir`. A folder that is not there is refused, so that
+/// a mistyped name does not pass as a run without them.
+fn load_setup(s: &mut Session, dir: &Path) -> Outcome {
+    if !dir.is_dir() {
+        return Err(Failure::Input(format!("--settings-dir: {} is not a folder", dir.display())));
+    }
+    for problem in load_check_setup(s, dir) {
+        io::warn(&format!("settings: {problem}"));
+    }
+    Ok(())
 }
 
 /// [`finish`], naming the input when there is one.
