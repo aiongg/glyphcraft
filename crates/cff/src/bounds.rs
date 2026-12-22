@@ -53,14 +53,15 @@ impl Bounds {
 
 /// Collects bounds from absolute drawing calls.
 #[derive(Default)]
-pub(crate) struct BoundsPen {
+pub struct BoundsPen {
     bounds: Option<Bounds>,
     start: Option<(f64, f64)>,
     current: (f64, f64),
 }
 
 impl BoundsPen {
-    pub(crate) fn bounds(&self) -> Option<Bounds> {
+    /// The box of everything drawn so far; `None` when nothing was.
+    pub fn bounds(&self) -> Option<Bounds> {
         self.bounds
     }
 
@@ -82,19 +83,21 @@ impl BoundsPen {
         b
     }
 
-    pub(crate) fn move_to(&mut self, p: (f64, f64)) {
+    /// Starts a contour at `p`, which counts even when nothing is drawn from it.
+    pub fn move_to(&mut self, p: (f64, f64)) {
         self.start = Some(p);
         self.add_move_to();
         self.current = p;
     }
 
-    pub(crate) fn line_to(&mut self, p: (f64, f64)) {
+    pub fn line_to(&mut self, p: (f64, f64)) {
         self.add_move_to();
         self.add(p.0, p.1);
         self.current = p;
     }
 
-    pub(crate) fn curve_to(&mut self, b1: (f64, f64), b2: (f64, f64), p: (f64, f64)) {
+    /// A cubic from the current point with the control points `b1` and `b2`.
+    pub fn curve_to(&mut self, b1: (f64, f64), b2: (f64, f64), p: (f64, f64)) {
         self.add_move_to();
         let mut b = self.add(p.0, p.1);
         if !b.contains(b1.0, b1.1) || !b.contains(b2.0, b2.1) {
@@ -151,6 +154,10 @@ mod tests {
         assert_eq!((b.x_min, b.y_min, b.x_max, b.y_max), (0.0, 0.0, 100.0, 75.0));
         let b = cubic_bounds((50.0, 0.0), (0.0, 100.0), (100.0, 100.0), (50.0, 0.0));
         assert_eq!(format!("{:.6} {:.6} {:.6} {:.6}", b.x_min, b.y_min, b.x_max, b.y_max), "35.566243 0.000000 64.433757 75.000000");
+        // An extreme on a whole unit stays on it, so rounding outwards adds nothing. The curve is
+        // from `hah-ar.fina` of fontTools' `Tests/merge/data/CFFFont1.ttx`.
+        let b = cubic_bounds((648.0, -188.0), (650.0, -186.0), (649.0, -185.0), (645.0, -186.0));
+        assert_eq!(b.x_max, 649.0);
     }
 
     #[test]

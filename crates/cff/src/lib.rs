@@ -52,7 +52,7 @@ pub mod write_options;
 
 use std::collections::HashSet;
 
-pub use bounds::Bounds;
+pub use bounds::{Bounds, BoundsPen};
 pub use charset::predefined_charset_sid;
 pub use error::Error;
 pub use hints::{BOTTOM_GHOST, CharstringHints, MAX_COUNTER_MASKS, MAX_STEM_HINTS, Mask, StemHint, TOP_GHOST, writable_stems};
