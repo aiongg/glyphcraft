@@ -1189,7 +1189,9 @@ struct Scope<'a> {
 
 impl<'a> Scope<'a> {
     fn new(font: &'a Font, master: &'a Master) -> Self {
-        let file = |m: &'a Master| m.extra.get(Family::Designspace, "filename").and_then(Value::as_str);
+        fn file(m: &Master) -> Option<&str> {
+            m.extra.get(Family::Designspace, "filename").and_then(Value::as_str)
+        }
         let in_layer = |m: &&'a Master| m.extra.get(Family::Designspace, "layer").is_some() && file(m).is_some() && file(m) == file(master);
         let dirs = |key: &str| ufo_get(&master.extra, key).and_then(Value::as_dict).into_iter().flat_map(|d| &d.entries);
         let mut read: HashSet<&'a str> = HashSet::new();
@@ -1623,7 +1625,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         }
     }
     for (k, v) in glyphs_keys {
-        if master.user_data.get(&k).is_none() {
+        if master.user_data.get(&k).is_none() && !lib.get(&k).is_some_and(|old| libkeys::writes_back(&k, &v, old)) {
             patch(&mut lib, &k, Some(v));
         }
     }
@@ -2109,6 +2111,11 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
     }
     if font.source.ufo_version == Some(2) {
         out.extend(ufo2_losses(font, files));
+    }
+    let unwritable = |t: &str| !t.chars().all(xml::is_xml_char);
+    let texts = std::iter::once(&font.note).chain(font.glyphs.iter().map(|g| &g.info.note)).filter(|t| unwritable(t)).count();
+    if texts > 0 {
+        out.push(format!("control characters in notes, which XML has no place for ({texts})"));
     }
     out.extend(glyph_losses(font));
     out.extend(layer_losses(font, files));
@@ -2654,10 +2661,10 @@ fn kept_renames(font: &Font, master: &Master, version: u32) -> kerning::Renames 
     kerning::ufo2_renames(&groups, Some(&kept_kerning), &names)
 }
 
-/// A kerning group's name in the file: in a UFO 2 its old name, or `@MMK_L_`/`@MMK_R_` and its
-/// name for a new group.
-fn file_group_name(name: &str, version: u32, renames: &kerning::Renames) -> String {
-    if version != 2 {
+/// A kerning group's name in the file, whose groups as read are `kept`: in a UFO 2 its old name, or
+/// `@MMK_L_`/`@MMK_R_` and its name for a new group.
+fn file_group_name(name: &str, version: u32, renames: &kerning::Renames, kept: &Dict) -> String {
+    if version != 2 || kept.get(name).is_some() {
         return name.to_string();
     }
     if let Some(old) = renames.old_name(name) {
@@ -2726,19 +2733,24 @@ fn write_groups(font: &Font, master: &Master, version: u32, scope: &Scope<'_>) -
     let mut made: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for g in font.glyphs.iter().filter(|g| scope.holds(g)) {
         if let Some(r) = &g.kern_groups.right {
-            made.entry(file_group_name(&format!("{KERN1}{r}"), version, &renames)).or_default().push(&g.name);
+            made.entry(file_group_name(&format!("{KERN1}{r}"), version, &renames, &groups)).or_default().push(&g.name);
         }
         if let Some(l) = &g.kern_groups.left {
-            made.entry(file_group_name(&format!("{KERN2}{l}"), version, &renames)).or_default().push(&g.name);
+            made.entry(file_group_name(&format!("{KERN2}{l}"), version, &renames, &groups)).or_default().push(&g.name);
         }
     }
-    // Kerning groups that no glyph is in any more go, but not those that were empty or named only
-    // glyphs the UFO does not have; other groups go when the font no longer has them.
-    let fonts: HashSet<&str> = font.groups.iter().map(|g| g.name.as_str()).collect();
+    // Kerning groups that no glyph is in any more go, unless they were empty already or name glyphs
+    // the UFO does not have; other groups go when the font no longer has them.
+    let is_kern = |k: &str| k.starts_with(KERN1) || k.starts_with(KERN2) || renames.is_old(k);
+    for (k, v) in groups.entries.iter().filter(|(k, _)| is_kern(k.as_str())) {
+        if strings(Some(v)).iter().any(|m| scope.foreign(m)) {
+            made.entry(k.as_str().to_string()).or_default();
+        }
+    }
+    let others: HashSet<&str> = font.groups.iter().map(|g| g.name.as_str()).collect();
     groups.entries.retain(|(k, v)| {
         let k = k.as_str();
-        let kern = k.starts_with(KERN1) || k.starts_with(KERN2) || renames.is_old(k);
-        if kern { made.contains_key(k) || strings(Some(v)).iter().all(|m| scope.foreign(m)) } else { !kerning::is_name_list(v) || fonts.contains(k) }
+        if is_kern(k) { made.contains_key(k) || strings(Some(v)).is_empty() } else { !kerning::is_name_list(v) || others.contains(k) }
     });
     for g in font.groups.iter() {
         let value = Value::Array(Array { items: g.members.iter().map(|m| str_value(m)).collect(), ..Default::default() });
@@ -2770,9 +2782,14 @@ fn write_kerning(font: &Font, master: &Master, version: u32) -> Dict {
     // groups' old names back.
     let from_ufo = ufo_get(&master.extra, METAINFO).is_some();
     let renames = kept_renames(font, master, version);
+    let (kept_groups, _) = kept_dict(master, GROUPS);
     let side = |s: &str| {
         let s = if from_ufo { Cow::Borrowed(s) } else { glyphcraft_model::ufo_side(s) };
-        if (s.starts_with(KERN1) || s.starts_with(KERN2)) && version == 2 { file_group_name(&s, version, &renames) } else { s.into_owned() }
+        if (s.starts_with(KERN1) || s.starts_with(KERN2)) && version == 2 {
+            file_group_name(&s, version, &renames, &kept_groups)
+        } else {
+            s.into_owned()
+        }
     };
     let kept_firsts: HashMap<&str, &Dict> = kept.entries.iter().rev().filter_map(|(k, v)| Some((k.as_str(), v.as_dict()?))).collect();
     for f in &mk.firsts {
@@ -3544,6 +3561,68 @@ mod tests {
         assert_eq!(raw, ["postscriptBlueValues", "postscriptOtherBlues"]);
         assert!(m.metric_values.iter().all(|v| v.over == 0.0) && m.zones.is_empty());
         assert_eq!(s(&write(&font).unwrap()["fontinfo.plist"]), odd);
+        // Zones set since are written, in place of both keys, and the replacing is named.
+        let mut font = font;
+        let zone = glyphcraft_model::AlignmentZone { pos: 650.0, size: 12.0 };
+        Arc::make_mut(&mut font.masters)[0].zones.push(zone);
+        let back = read(&write(&font).unwrap()).unwrap();
+        assert_eq!(back.default_master().unwrap().zones, [zone]);
+        assert!(info_losses(&font).iter().any(|l| l.contains("`postscriptOtherBlues` as the file had it")), "{:?}", info_losses(&font));
+    }
+
+    #[test]
+    fn a_guideline_in_another_form_is_a_guide_and_keeps_its_form() {
+        use glyphcraft_model::Guide;
+        let mut files = lenient_ufo();
+        let guide = |x: i64, y: i64, angle: i64| {
+            let mut d = Dict::new();
+            for (k, v) in [("x", x), ("y", y), ("angle", angle)] {
+                d.insert(k, Value::Number(Number::int(v)));
+            }
+            Value::Dict(d)
+        };
+        let list = Value::Array(Array { items: vec![guide(0, 500, 0), guide(5, 0, 90)], ..Default::default() });
+        edit_plist(&mut files, FONTINFO, |d| patch(d, "guidelines", Some(list)));
+        let (mut font, _) = unchanged(&files);
+        let at = |font: &Font| font.default_master().unwrap().guides.iter().map(|g| (g.x, g.y, g.angle)).collect::<Vec<_>>();
+        assert_eq!(at(&font), [(0.0, 500.0, 0.0), (5.0, 0.0, 90.0)]);
+        let guides = &mut Arc::make_mut(&mut font.masters)[0].guides;
+        guides[0].y = 510.0;
+        guides.push(Guide { x: 1.0, y: 2.0, angle: 30.0, ..Default::default() });
+        let back = read(&write(&font).unwrap()).unwrap();
+        assert_eq!(at(&back), [(0.0, 510.0, 0.0), (5.0, 0.0, 90.0), (1.0, 2.0, 30.0)]);
+    }
+
+    #[test]
+    fn a_palette_colour_between_8_bit_steps_stays_as_written() {
+        let mut files = lenient_ufo();
+        edit_plist(&mut files, LIB, |d| {
+            let array = |items: Vec<Value>| Value::Array(Array { items, ..Default::default() });
+            let color = array(vec![num_value(1.0), num_value(0.0), num_value(0.0), num_value(0.5)]);
+            patch(d, crate::colorkeys::COLOR_PALETTES, Some(array(vec![array(vec![color])])));
+        });
+        unchanged(&files);
+    }
+
+    #[test]
+    fn a_renamed_glyph_keeps_the_class_its_ufo_states() {
+        let mut font = Font::new("Classes");
+        font.add_glyph("acutecomb", vec![0x301], 0.0).unwrap();
+        font.glyph_mut("acutecomb").unwrap().layers[0].anchors.push(glyphcraft_model::Anchor::new("_top", 0.0, 500.0));
+        let mut back = read(&write(&font).unwrap()).unwrap();
+        assert_eq!(back.glyph("acutecomb").unwrap().info.opentype_category, None, "the rules give it");
+        glyphcraft_model::rename_glyphs(&mut back, &[("acutecomb".into(), "acutecomb.x".into())]).unwrap();
+        let out = write(&back).unwrap();
+        let lib = s(&out[LIB]);
+        assert!(lib.contains("<key>acutecomb.x</key>\n      <string>mark</string>") && !lib.contains("<key>acutecomb</key>"), "{lib}");
+    }
+
+    #[test]
+    fn ufo2_groups_that_would_get_one_new_name_stay_apart() {
+        let groups = format!("    <key>@MMK_L_round</key>\n{}    <key>round</key>\n{}", list(&["O"]), list(&["C"]));
+        let side = |name: &str, v: i32| format!("    <key>{name}</key>\n    <dict>\n      <key>A</key>\n      <integer>{v}</integer>\n    </dict>\n");
+        let files = ufo_with(&groups, &format!("{}{}", side("@MMK_L_round", -10), side("round", -20)), 2);
+        assert_eq!(write(&read(&files).unwrap()).unwrap(), files);
     }
 
     #[test]
