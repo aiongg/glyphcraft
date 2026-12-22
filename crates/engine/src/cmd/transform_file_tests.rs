@@ -183,3 +183,38 @@ fn font_transform_follows_a_glyph_table() {
     assert!(!refused.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn font_transform_refuses_a_matrix_with_an_entry_that_is_no_number() {
+    let dir = scratch("matrix");
+    let source = dir.join("in.glyphcraft");
+    crate::io::save(drawn().font().unwrap(), &source, crate::io::SaveFormat::Native).unwrap();
+    let out = dir.join("out.glyphcraft");
+    let r = Session::new().execute("font.transform", &json!({"font": source, "matrix": [1, 0, "x", 0, 1, 10, 0], "output": out}));
+    assert!(r.is_err());
+    assert!(!out.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn font_transform_leaving_one_glyph_out_transforms_every_glyph_of_a_repeated_name() {
+    let dir = scratch("names");
+    let mut s = drawn();
+    for name in ["Qone", "Qtwo"] {
+        s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+        s.execute("path.addPath", &json!({"glyph": name, "nodes": [{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 100, "y": 100}]})).unwrap();
+    }
+    let mut bytes = glyphcraft_compile::compile_ttf(s.font().unwrap(), &glyphcraft_compile::Options::default()).unwrap().bytes;
+    let changed = |bytes: &[u8], tag: &str| {
+        let input = dir.join(format!("{tag}.ttf"));
+        std::fs::write(&input, bytes).unwrap();
+        let r = Session::new().execute("font.transform", &json!({"font": input, "translate": [10, 0], "excludeGlyphs": ["A"]})).unwrap();
+        r["glyphsChanged"].as_u64().unwrap()
+    };
+    let own_names = changed(&bytes, "own");
+    // The post table names both glyphs Qone.
+    let at = bytes.windows(4).position(|w| w == b"Qtwo").unwrap();
+    bytes[at..at + 4].copy_from_slice(b"Qone");
+    assert_eq!(changed(&bytes, "same"), own_names);
+    let _ = std::fs::remove_dir_all(&dir);
+}

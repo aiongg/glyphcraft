@@ -167,9 +167,9 @@ fn options(p: &Params<'_>) -> Result<TransformOptions> {
     let matrix = match p.opt_array("matrix")? {
         None => None,
         Some(a) => {
-            let values: Vec<f64> = a.iter().filter_map(|v| v.as_f64().filter(|f| f.is_finite())).collect();
-            let m: [f64; 6] = values.try_into().map_err(|_| p.bad("`matrix` must hold six finite numbers"))?;
-            Some(m)
+            let values: Option<Vec<f64>> = a.iter().map(|v| v.as_f64().filter(|f| f.is_finite())).collect();
+            let m: Option<[f64; 6]> = values.and_then(|v| v.try_into().ok());
+            Some(m.ok_or_else(|| p.bad("`matrix` must hold six finite numbers"))?)
         }
     };
     let finite = |key: &str| -> Result<Option<f64>> {
@@ -236,6 +236,11 @@ fn glyph_ids_by_name(sfnt: &glyphcraft_tables::SfntFont) -> Result<HashMap<Strin
     Ok(by_name)
 }
 
+/// The number of glyphs `maxp` gives.
+fn glyph_count(font: &glyphcraft_tables::SfntFont) -> usize {
+    font.get(*b"maxp").and_then(|m| m.get(4..6)).and_then(|b| <[u8; 2]>::try_from(b).ok()).map_or(0, |b| usize::from(u16::from_be_bytes(b)))
+}
+
 /// The glyph ids `glyphs` and `excludeGlyphs` name; `None` when neither is given.
 fn selection(p: &Params<'_>, sfnt: &glyphcraft_tables::SfntFont) -> Result<Option<BTreeSet<u16>>> {
     let include = names(p, "glyphs")?;
@@ -249,7 +254,8 @@ fn selection(p: &Params<'_>, sfnt: &glyphcraft_tables::SfntFont) -> Result<Optio
     };
     let mut set = match &include {
         Some(list) => resolve(list)?,
-        None => by_name.values().copied().collect(),
+        // By number: several glyphs may have one name.
+        None => (0..glyph_count(sfnt)).filter_map(|g| u16::try_from(g).ok()).collect(),
     };
     if let Some(list) = &exclude {
         for g in resolve(list)? {
@@ -349,8 +355,7 @@ fn keep_listed(
     report: &mut TransformReport,
 ) -> Result<glyphcraft_tables::SfntFont> {
     let listed: Vec<u32> = options.per_glyph.iter().flat_map(|t| t.keys()).map(|g| u32::from(*g)).collect();
-    let count =
-        font.get(*b"maxp").and_then(|m| m.get(4..6)).and_then(|b| <[u8; 2]>::try_from(b).ok()).map_or(0, |b| usize::from(u16::from_be_bytes(b)));
+    let count = glyph_count(&font);
     let mut font = font;
     if listed.len() < count {
         let options = SubsetOptions {
@@ -403,8 +408,16 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: O
     if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(&output) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
     }
+    if format == SaveFormat::Designspace && !request.in_place {
+        refuse_shared_ufos(input, &output)?;
+    }
     let done = source::transform(p, font, o, table)?;
-    crate::io::save(&done.font, &output, format)?;
+    file_io::check_write(&output)?;
+    let created = file_io::create_output_dir(request)?;
+    if let Err(e) = crate::io::save(&done.font, &output, format) {
+        file_io::remove_created(&created);
+        return Err(e);
+    }
     let report = TransformReport {
         matrix: done.matrix,
         units_per_em: done.units_per_em,
@@ -414,6 +427,22 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: O
         ..TransformReport::default()
     };
     Ok(result(&output, &report))
+}
+
+/// A designspace written beside its input would write its UFOs over the input's.
+fn refuse_shared_ufos(input: &Path, output: &Path) -> Result<()> {
+    if crate::io::SaveFormat::of_path(input) != Some(crate::io::SaveFormat::Designspace) {
+        return Ok(());
+    }
+    let text = std::fs::read_to_string(input).map_err(|e| EngineError::Io(format!("cannot read {}: {e}", input.display())))?;
+    let ufos = glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Io(format!("{}: {e}", input.display())))?;
+    let (from, to) = (input.parent().unwrap_or(Path::new(".")), output.parent().unwrap_or(Path::new(".")));
+    match ufos.iter().find(|ufo| file_io::resolved(&from.join(ufo)) == file_io::resolved(&to.join(ufo))) {
+        Some(ufo) => {
+            Err(EngineError::Io(format!("the transformed UFO {ufo} would replace the input's: give an output in another folder, or inPlace")))
+        }
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]

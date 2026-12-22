@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Layer, Master, Path as Contour, Shape, Transform};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Guide, Layer, Master, Path as Contour, Shape, Transform};
 use serde_json::json;
 
 use crate::Session;
@@ -225,5 +225,62 @@ fn a_glyph_table_keeps_and_renames_the_listed_glyphs() {
     assert_eq!(renamed.width, 1000.0);
     // Its base is gone, so it is outlines, where the composite was: A at (30, 40) moved by 880.
     assert_eq!(nodes(renamed)[0], (30.0, 920.0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_source_moves_guides_by_what_they_count_from() {
+    let dir = scratch("guides");
+    let mut font = two_masters();
+    let guide = |orientation: Option<&str>, x: f64| Guide { x, y: 20.0, angle: 45.0, orientation: orientation.map(Into::into), ..Default::default() };
+    font.glyph_mut("A").unwrap().layers[0].info.guides = vec![guide(None, 10.0), guide(Some("center"), 100.0), guide(Some("right"), -50.0)];
+    let input = saved(&dir, &font);
+    let out = dir.join("out.glyphcraft");
+    run(&input, &out, json!({"scale": [2, 1], "translate": [10, 30]})).unwrap();
+    let (after, _) = crate::io::open(&out, None).unwrap();
+    let guides = &layer(&after, "A", "m01").info.guides;
+    // The right-referenced guide keeps counting from the advance, which became 2 · width + 10.
+    assert_eq!(guides.iter().map(|g| (g.x, g.y)).collect::<Vec<_>>(), [(30.0, 50.0), (210.0, 50.0), (-100.0, 50.0)]);
+    let turned = 0.5f64.atan().to_degrees();
+    assert!(guides.iter().all(|g| (g.angle - turned).abs() < 1e-6), "stretched sideways, a 45° line is flatter: {guides:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_source_goes_into_a_new_output_folder() {
+    let dir = scratch("folder");
+    let input = saved(&dir, &two_masters());
+    let r = Session::new().execute("font.transform", &json!({"font": input, "rotate": 90, "outputDir": dir.join("new/deep")})).unwrap();
+    assert!(Path::new(r["output"].as_str().unwrap()).exists(), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_designspace_is_not_written_over_its_own_ufos() {
+    let dir = scratch("designspace");
+    let input = dir.join("in.designspace");
+    crate::io::save(&two_masters(), &input, crate::io::SaveFormat::Designspace).unwrap();
+    let e = Session::new().execute("font.transform", &json!({"font": input, "rotate": 90})).unwrap_err().to_string();
+    assert!(e.contains("would replace the input's"), "{e}");
+    let (after, _) = crate::io::open(&input, None).unwrap();
+    let id = after.masters[0].id.clone();
+    assert!(nodes(layer(&after, "A", &id)).contains(&(200.0, 700.0)), "the input is as it was");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_glyph_table_can_swap_two_names() {
+    let dir = scratch("swap");
+    let input = saved(&dir, &two_masters());
+    let out = dir.join("out.glyphcraft");
+    let table = json!([
+        {"source": ".notdef", "output": ".notdef", "x": 0, "y": 0},
+        {"source": "A", "output": "B", "x": 0, "y": 0},
+        {"source": "B", "output": "A", "x": 0, "y": 0}
+    ]);
+    run(&input, &out, json!({"glyphTable": table})).unwrap();
+    let (after, _) = crate::io::open(&out, None).unwrap();
+    assert_eq!(nodes(layer(&after, "B", "m01"))[2], (200.0, 700.0));
+    assert!(matches!(&layer(&after, "A", "m01").shapes[0], Shape::Component(c) if c.glyph == "B"));
     let _ = std::fs::remove_dir_all(&dir);
 }
