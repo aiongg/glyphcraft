@@ -15,7 +15,7 @@
 //!    neighbour only when it lies at the end of the range its two touched neighbours span, and a
 //!    node next to a slanted line moves along that line.
 //! 2. Vertical Stem for every horizontal stem the PostScript autohinter finds (its `hstem`
-//!    list, ghosts left out, hint substitution off so no two stems overlap): between the
+//!    list, ghosts left out; stems of different parts of the glyph may overlap): between the
 //!    on-curve nodes on its two edges that lie closest together across, from the edge already
 //!    touched to the other. Stems with a touched edge go first; when none is left, the lowest
 //!    stem starts from its bottom edge, which the compiler rounds.
@@ -1475,7 +1475,7 @@ fn ps_stems(input: &AutoGlyph, zones: &[(f64, f64, bool)], warnings: &mut Vec<St
         warnings.push(format!("glyph `{}`: its zones and stems cannot be used for the stem analysis", input.glyph));
         return StemEdges::default();
     };
-    let options = PsOptions { no_flex: true, no_hint_sub: true, allow_no_blues: true, explicit_glyphs: true, ..PsOptions::default() };
+    let options = PsOptions { no_flex: true, allow_no_blues: true, explicit_glyphs: true, ..PsOptions::default() };
     let hints = match hint_glyph(&HintInput { name: input.glyph, contours: &contours, without_overlap: None, dict: &dict, options: &options }) {
         Ok(h) => h,
         Err(e) => {

@@ -1134,11 +1134,14 @@ impl GlyphData {
     /// The original takes the elements from a set, in no fixed order; this port takes them in
     /// path order. The outcome for each element does not depend on the order.
     pub fn associate_path(&mut self, orig: &GlyphData, loose: bool) {
-        let orig_refs: Vec<PeRef> = orig.elements().collect();
+        // Each original element with its match distance and bounds, worked out once: every element
+        // without a counterpart is compared with all of them.
+        let mut near: Vec<(PeRef, f64, BoundsState)> = Vec::new();
         let mut pe_map: HashMap<(u64, u64), Vec<PeRef>> = HashMap::new();
-        for &r in &orig_refs {
+        for r in orig.elements() {
             if let Some(oc) = orig.element(r) {
                 pe_map.entry(round_key(oc.e)).or_default().push(r);
+                near.push((r, oc.assoc_factor(loose), oc.bounds.clone().unwrap_or_else(|| BoundsState::new(oc))));
             }
         }
         let mut si = 0;
@@ -1146,7 +1149,7 @@ impl GlyphData {
             let mut idx = 0;
             while idx < self.subpaths.get(si).map_or(0, Vec::len) {
                 let pending = self.subpaths.get(si).and_then(|sp| sp.get(idx)).is_some_and(|pe| pe.association.is_none());
-                if !pending || self.associate_one(orig, &orig_refs, &pe_map, si, idx, loose) != Assoc::Split {
+                if !pending || self.associate_one(orig, &near, &pe_map, si, idx, loose) != Assoc::Split {
                     idx += 1;
                 }
             }
@@ -1159,7 +1162,7 @@ impl GlyphData {
     fn associate_one(
         &mut self,
         orig: &GlyphData,
-        orig_refs: &[PeRef],
+        near: &[(PeRef, f64, BoundsState)],
         pe_map: &HashMap<(u64, u64), Vec<PeRef>>,
         si: usize,
         idx: usize,
@@ -1204,13 +1207,12 @@ impl GlyphData {
             return Assoc::NoMatch;
         };
         for from_end in [false, true] {
-            for &oc_ref in orig_refs {
-                let Some(oc) = orig.element(oc_ref) else { continue };
-                let factor = oc.assoc_factor(loose);
-                let oc_bounds = oc.bounds.clone().unwrap_or_else(|| BoundsState::new(oc));
-                if !c_bounds.intersects(&oc_bounds, factor) {
+            for (oc_ref, factor, oc_bounds) in near {
+                let (oc_ref, factor) = (*oc_ref, *factor);
+                if !c_bounds.intersects(oc_bounds, factor) {
                     continue;
                 }
+                let Some(oc) = orig.element(oc_ref) else { continue };
                 let (held, other, map_end) = if from_end { (ce, cs, true) } else { (cs, ce, false) };
                 if !oc.contains_point(held, factor, false).0 {
                     continue;

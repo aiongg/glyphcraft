@@ -233,6 +233,58 @@ mod tests {
         }
     }
 
+    #[test]
+    fn another_masters_stems_are_placed_with_its_own_blue_fuzz() {
+        // otfautohint 5.0.1: BlueFuzz 0 in the main master and 4 in the other. 518 lies in the other's
+        // zone 500 to 515 with its fuzz, so it wins over 540.
+        let a = [rect(0.0, 450.0, 100.0, 510.0), rect(200.0, 450.0, 350.0, 510.0)];
+        let b = [rect(0.0, 450.0, 100.0, 518.0), rect(200.0, 450.0, 350.0, 540.0)];
+        let dict = |blue_fuzz: f64| crate::FdDict { blue_fuzz, ..test_dict() };
+        let (main, other) = (dict(0.0), dict(4.0));
+        let options = Options::default();
+        let inputs = [
+            HintInput { name: "bars", contours: &a, without_overlap: None, dict: &main, options: &options },
+            HintInput { name: "bars", contours: &b, without_overlap: None, dict: &other, options: &options },
+        ];
+        let hints = hint_masters(&inputs).unwrap();
+        assert_eq!(hints[0].h, vec![Stem::new(450.0, 510.0)]);
+        assert_eq!(hints[1].h, vec![Stem::new(450.0, 518.0)]);
+    }
+
+    #[test]
+    fn one_dimension_leaves_the_curve_extremes_of_the_other_as_they_were() {
+        // otfautohint 5.0.1. Working out the glyph's bounds widens those of the first curve, which
+        // must not happen before the vertical stems of the second master are placed.
+        let shape = |p: [(f64, f64); 11]| {
+            let mut b = BezPath::new();
+            b.move_to(p[0]);
+            b.curve_to(p[1], p[2], p[3]);
+            b.line_to(p[4]);
+            b.curve_to(p[5], p[6], p[7]);
+            b.curve_to(p[8], p[9], p[10]);
+            b.close_path();
+            [b]
+        };
+        let a =
+            [(275., 102.), (275., 138.), (241., 160.), (187., 160.), (100., 102.), (100., 75.), (146., 45.), (187., 45.), (247., 45.), (275., 63.)];
+        let b = [(269., 92.), (284., 130.), (232., 150.), (176., 150.), (88., 96.), (96., 78.), (158., 47.), (176., 44.), (244., 45.), (282., 65.)];
+        let closed = |p: [(f64, f64); 10]| {
+            let mut out = [p[0]; 11];
+            out[..10].copy_from_slice(&p);
+            shape(out)
+        };
+        let (a, b) = (closed(a), closed(b));
+        let dict = test_dict();
+        let options = Options::default();
+        let inputs = [
+            HintInput { name: "blob", contours: &a, without_overlap: None, dict: &dict, options: &options },
+            HintInput { name: "blob", contours: &b, without_overlap: None, dict: &dict, options: &options },
+        ];
+        let hints = hint_masters(&inputs).unwrap();
+        assert_eq!((&hints[0].h, &hints[0].v), (&vec![Stem::new(45.0, 160.0)], &vec![Stem::new(100.0, 275.0)]));
+        assert_eq!((&hints[1].h, &hints[1].v), (&vec![Stem::new(44.0, 150.0)], &vec![Stem::new(88.0, 272.0)]));
+    }
+
     fn tee(dx: f64) -> [BezPath; 2] {
         [rect(100.0 + dx, 0.0, 180.0 + dx, 700.0), rect(140.0 + dx, 300.0, 500.0 + dx, 380.0)]
     }

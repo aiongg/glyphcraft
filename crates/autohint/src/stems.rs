@@ -13,7 +13,7 @@
 //!
 //! Work is bounded by the segment cap ([`crate::Options::segment_limit`]): at most
 //! `cap × cap` pairs plus one ghost per segment, and pruning compares every pair of them, as the
-//! original does.
+//! original does. The path between two segments is looked up, not walked ([`crate::arcs`]).
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -25,6 +25,10 @@ use crate::hinter::{
     PRUNE_DISTANCE, PRUNE_FACTOR, PRUNE_FACTOR_LT, PRUNE_VALUE, S_FACTOR, SPC_BONUS, STEM_LIMIT, VERY_MUCH_PF,
 };
 use crate::state::{HintSegment, SegId, SegType, StemId, StemValue};
+
+/// Subpaths of a counter glyph whose bounding boxes are tried as counter stems; each is compared
+/// with the ones before it. A glyph with more is hinted without counter hints.
+const MAX_BBOX_SUBPATHS: usize = 2_048;
 
 /// A `(compVal, stem value)` tuple as the original's `max` and `sort` see it.
 type Scored = ((f64, f64), StemId);
@@ -469,6 +473,9 @@ impl DimHinter<'_> {
         }
         loca -= CLOSE_MERGE;
         locb += CLOSE_MERGE;
+        if let Some(joined) = self.st.arcs.as_ref().and_then(|arcs| arcs.joined(pe1, pe2, loca, locb)) {
+            return joined;
+        }
         let dim = self.dim();
         let glyph = self.glyph();
         let len = glyph.subpaths.get(self.subpath_of(pe1)).map_or(0, Vec::len);
@@ -873,7 +880,11 @@ impl DimHinter<'_> {
     pub fn add_bbox(&mut self, do_subpaths: bool) {
         let is_v = self.is_v();
         let dim = self.dim();
-        let params: Vec<Option<usize>> = if do_subpaths { (0..self.glyph().subpaths.len()).map(Some).collect() } else { vec![None] };
+        let subpaths = self.glyph().subpaths.len();
+        if do_subpaths && subpaths > MAX_BBOX_SUBPATHS {
+            return;
+        }
+        let params: Vec<Option<usize>> = if do_subpaths { (0..subpaths).map(Some).collect() } else { vec![None] };
         let (ltype, utype) = if do_subpaths { (SegType::LsBbox, SegType::UsBbox) } else { (SegType::LgBbox, SegType::UgBbox) };
         let peidx = if is_v { 0 } else { 1 };
         for param in params {
