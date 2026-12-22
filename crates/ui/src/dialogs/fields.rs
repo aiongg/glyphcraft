@@ -230,6 +230,11 @@ impl Field {
         matches!(self.kind, Kind::Folder | Kind::File { .. }) && value.as_str().is_none_or(str::is_empty)
     }
 
+    /// A list that only shows its rows: it answers nothing, so it is left out of the parameters.
+    pub fn only_shows(&self) -> bool {
+        matches!(self.kind, Kind::List { select: false, .. })
+    }
+
     /// Where the output goes, still empty: a folder or a file to write with no path. OK in the window asks the chooser
     /// for it.
     pub fn needs_destination(&self, value: &Value) -> bool {

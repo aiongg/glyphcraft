@@ -137,7 +137,7 @@ impl DialogKey {
 
 impl OpenDialog {
     /// The command's parameters: the targets and every field's value (shaped, for a [`Fields::Shaped`] dialog). An
-    /// empty folder or file field is left out.
+    /// empty folder or file field and a list that only shows its rows are left out.
     pub fn params(&self) -> Value {
         self.params_on(&self.targets)
     }
@@ -147,7 +147,7 @@ impl OpenDialog {
         let values: Map<String, Value> = self
             .values
             .iter()
-            .filter(|(k, v)| !self.fields.iter().any(|f| f.key == **k && f.is_empty_path(v)))
+            .filter(|(k, v)| !self.fields.iter().any(|f| f.key == **k && (f.only_shows() || f.is_empty_path(v))))
             .filter(|(k, _)| !self.fields.iter().any(|f| f.same_as.is_some() && lock_key(&f.key) == **k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();

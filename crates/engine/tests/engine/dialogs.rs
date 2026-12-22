@@ -141,6 +141,7 @@ fn a_follow_up_question_comes_from_the_result_that_asks_it() {
     assert_eq!(replace["params"]["text"], "A zz");
     let keep = run(&mut s, "dialog.params", json!({"after": after}));
     assert_eq!(keep["params"]["onExisting"], "keep");
+    assert_eq!(keep["params"].get("existing"), None, "a list that only shows its rows is no parameter");
     assert!(s.execute("dialog.params", &json!({"after": after, "button": "other"})).is_err());
 
     // A result that asks nothing has no dialog.
