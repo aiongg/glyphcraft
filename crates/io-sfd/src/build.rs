@@ -130,7 +130,9 @@ pub(crate) fn build(mut raw: RawFont, report: &mut Report, sort_by_gid: bool) ->
         }
     }
     if let Some(angle) = hn("ItalicAngle").filter(|a| *a != 0.0 && a.abs() < 90.0) {
-        font.set_metric_pos(MASTER, metric::ITALIC_ANGLE, angle)?;
+        // The file's angle is the PostScript one, counter-clockwise from the vertical: negative for
+        // letters that lean right. The model's is positive for them.
+        font.set_metric_pos(MASTER, metric::ITALIC_ANGLE, -angle)?;
     }
 
     let info = Arc::make_mut(&mut font.info);
