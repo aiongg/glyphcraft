@@ -107,7 +107,7 @@ const FREEZE_OPTIONS: &[OptSpec] = &[
 /// `features freeze FONT [OUT] -f TAGS`: the characters the features substitute mapped to their
 /// substitutes (`font.freezeFeatures`).
 fn freeze(args: &[String]) -> Outcome {
-    let parsed = args::parse(FREEZE_OPTIONS, args)?;
+    let parsed = args::parse_in_out(FREEZE_OPTIONS, args)?;
     if parsed.help {
         return out(&format!("{}\n{}", super::help(&SUBCOMMAND), args::help("", FREEZE_OPTIONS)));
     }

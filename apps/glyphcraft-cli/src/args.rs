@@ -241,16 +241,21 @@ fn current() -> Option<&'static str> {
 
 /// Reads `args` against `specs`.
 pub fn parse(specs: &[OptSpec], args: &[String]) -> Result<Parsed, Failure> {
-    parse_inner(specs, args, false)
+    parse_inner(specs, args, false, false)
+}
+
+/// [`parse`] for a subcommand whose second argument is its output: `-` there is standard output.
+pub fn parse_in_out(specs: &[OptSpec], args: &[String]) -> Result<Parsed, Failure> {
+    parse_inner(specs, args, false, true)
 }
 
 /// Reads `args` against `specs`, also accepting `--opt?` (and `--no-opt?`), which records the
 /// option's value at that point of the line in [`Parsed::queries`].
 pub fn parse_with_queries(specs: &[OptSpec], args: &[String]) -> Result<Parsed, Failure> {
-    parse_inner(specs, args, true)
+    parse_inner(specs, args, true, false)
 }
 
-fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Parsed, Failure> {
+fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool, second_is_output: bool) -> Result<Parsed, Failure> {
     let globals = globals_for(specs);
     let tiers: [&[OptSpec]; 2] = [specs, &globals];
     let mut expanded = Vec::with_capacity(args.len());
@@ -350,6 +355,7 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Pars
             let spec = specs.iter().chain(&globals).find(|s| s.short == Some(c)).ok_or_else(|| usage(format!("unknown option -{c}")))?;
             match spec.kind {
                 Kind::Switch => {
+                    parsed.off.retain(|n| *n != spec.name);
                     parsed.values.insert(spec.name, OptValue::Switch(true));
                 }
                 Kind::OptionalValue => {
@@ -379,6 +385,9 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Pars
                 if let Some(input) = parsed.positional.get(i) {
                     io::warn_mismatch(input);
                 }
+            }
+            if second_is_output && let Some(slot) = parsed.positional.get_mut(1).filter(|p| p.as_str() == "-") {
+                *slot = io::stdout_place("")?;
             }
             use_standard_streams(name, &mut parsed)?;
         }
@@ -481,12 +490,13 @@ fn use_standard_streams(name: &str, parsed: &mut Parsed) -> Result<(), Failure> 
     Ok(())
 }
 
-/// The options of `specs` set to something other than their default, for `--save-options`.
+/// The options of `specs` set to something other than their default, and the switches turned off
+/// on the line (for some that differs from saying nothing), for `--save-options`.
 fn options_table(parsed: &Parsed, specs: &[OptSpec]) -> toml::Table {
     let mut table = toml::Table::new();
     for spec in specs {
         let value = match parsed.values.get(spec.name) {
-            Some(OptValue::Switch(on)) if *on != (spec.default == "true") => toml::Value::Boolean(*on),
+            Some(OptValue::Switch(on)) if *on != (spec.default == "true") || parsed.off.contains(&spec.name) => toml::Value::Boolean(*on),
             Some(OptValue::Value(v)) if v != spec.default => {
                 toml::Value::String(if options_file::is_path(spec.value_name) { options_file::path_value(v) } else { v.clone() })
             }
