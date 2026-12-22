@@ -77,7 +77,7 @@ Notation in the tables: `[4]` = only in Glyphs format version 4; `[≤3]` = remo
 | STAT | custom parameters `Export STAT Table`, `Style Name as STAT entry`, `Elidable STAT Axis Value Name` | `<axes elidedfallbackname>`, per-axis `<labels ordering><label name uservalue userminimum usermaximum linkeduservalue elidable oldersibling>`, top-level `<labels><label><location>` (format 4) | DS is explicit and localisable; Glyphs derives most of STAT from instance names. |
 | Glyph-local axes | glyph `partsSettings[] {name, bottomValue, topValue}`; `[4]` glyph `axes[]` | none | Smart glyphs only exist in Glyphs. |
 | Extra extremes | custom parameter `Virtual Master` (repeatable) | not needed: axis ranges are explicit | |
-| Default location | custom parameter `Variable Font Origin` (a master id); otherwise the first master | the source located at every axis default | |
+| Default location | custom parameter `Variable Font Origin` (a master id); otherwise the first master | the source located at every axis default. A save puts the axes' defaults at the master the origin parameters name (else at the default source the document was read with), so a parameter set, changed or taken out in an opened document moves them | |
 
 ### 2.3 Masters / sources
 
@@ -324,12 +324,14 @@ Rules for every key:
   not at all. A list holds at most 10,000 entries.
 - Dictionaries are written sorted by key, as fontTools writes them. Only `value` entries hold free data.
 
-`lib.plist` of the default source, for the font:
+`lib.plist` of the default source, for the font. In a designspace, where the default source has none of these keys
+(another tool made it the default), the first source that has any gives them all. A save writes them to the default
+source and takes them out of the other sources; a copy that said something else is named in a warning on opening.
 
 | Key | Form |
 |---|---|
 | `com.glyphcraft.settings` | dictionary: `gridLength`, `gridSubDivision`, `keyboardIncrement`, `keyboardIncrementBig`, `keyboardIncrementHuge` (numbers), `disablesAutomaticAlignment`, `disablesNiceNames`, `keepAlternatesTogether`, `previewRemoveOverlap`, `snapToObjects` (booleans), `fontType` (string), `extra` |
-| `com.glyphcraft.font.customParameters` | the whole ordered parameter list: `{name, value, disabled?, extra?}`. An entry with a `name` alone takes the value the file states elsewhere; for `Variation Font Origin` in a designspace, that is the name of the default source's master |
+| `com.glyphcraft.font.customParameters` | the whole ordered parameter list: `{name, value, disabled?, extra?}`. An entry with a `name` alone takes the value the file states elsewhere; for `Variable Font Origin` and `Variation Font Origin` in a designspace, that is the id or the name of the default source's master |
 | `com.glyphcraft.font.properties` | the whole ordered list of names: `{key, value}` or `{key, values: [{language, value}]}`, `extra?`; a `key` alone as above |
 | `com.glyphcraft.font.date` | the creation date with its time zone as text; `false` for none |
 | `com.glyphcraft.font.extra` | the `extra` list of the font |
@@ -344,7 +346,7 @@ Rules for every key:
 |---|---|
 | `com.glyphcraft.master` | dictionary: `visible`, the design `location` where the document does not hold it exactly, `iconName`, `weight`, `width`, `customName` when they state a default, and `extra` |
 | `com.glyphcraft.master.customParameters`, `…master.properties` | as the font's |
-| `com.glyphcraft.metrics` | the font's metrics in order with this master's values: `{type, name?, filter?, extra?, value?: [position, overshoot]}`. The default source's list defines the metrics |
+| `com.glyphcraft.metrics` | the font's metrics in order with this master's values: `{type, name?, filter?, extra?, value?: [position, overshoot]}`. The default source's list defines the metrics; where it has none, the first source's that has one |
 | `com.glyphcraft.alignmentZones` | list of `[position, size]`: the zones that are no metric's overshoot |
 | `com.glyphcraft.stems` | `{name?, horizontal?, filter?, extra?, value?}` |
 | `com.glyphcraft.numbers` | `{name, extra?, value?}` |
