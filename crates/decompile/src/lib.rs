@@ -4,7 +4,7 @@
 //! Opening a compiled font is a reconstruction, not a load (`open.compiledIsLossy`): the result is
 //! a document with the outlines, advance widths, code points, glyph names, vertical metrics and
 //! names of the font. A static font opens with one master; a variable font (one with `fvar`)
-//! opens with its axes, masters, intermediate layers and named instances ([`variable`]). TrueType outlines stay quadratic and composite glyphs stay
+//! opens with its axes, masters, intermediate layers and named instances ([`variable`]), and the `GSUB` feature variations that switch glyphs as alternate layers ([`feature_variations`]). TrueType outlines stay quadratic and composite glyphs stay
 //! components (`open.truetypeKeepsQuadratic`, `open.truetypeKeepsComponents`); CFF outlines come
 //! back cubic. Pair kerning and kerning groups come back from the GPOS `kern` feature
 //! (`gpos_kern`), and the rest of the layout comes back as feature code ([`fea`]). Hinting comes back too: CFF stems, zones and stems ([`cff_hints`]), and
@@ -33,6 +33,7 @@ mod cbdt;
 pub mod cff_hints;
 pub mod color;
 pub mod fea;
+pub mod feature_variations;
 mod gpos_kern;
 pub mod info;
 pub mod math;
@@ -158,7 +159,11 @@ pub fn decompile(bytes: &[u8], face: Option<u32>) -> Result<Decompiled, Decompil
     meta::import(&font, &mut d);
     color::import(&font, &mut d);
     strikes::import(&font, &mut d);
-    fea::import(&font, &mut d);
+    // The plan is made before the feature code, which leaves out what it turns into layers, and
+    // carried out after it, while glyph ids still match the font's.
+    let mut alternates = feature_variations::plan(&font, &d);
+    fea::import(&font, &mut d, &mut alternates);
+    feature_variations::apply(alternates, &mut d);
     Ok(d)
 }
 
