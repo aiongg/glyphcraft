@@ -1771,8 +1771,13 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         .entries
         .iter()
         .map(|(k, _)| k.as_str())
-        .filter(|k| !TYPED_LIB.contains(k) && *k != glyphcraft_model::VARIATION_SEQUENCES_KEY
-                && (master.user_data.get(k).is_none() || in_layer(k)) && !glyphs_keys.contains_key(*k) && !from_layers(k))
+        .filter(|k| {
+            !TYPED_LIB.contains(k)
+                && *k != glyphcraft_model::VARIATION_SEQUENCES_KEY
+                && (master.user_data.get(k).is_none() || in_layer(k))
+                && !glyphs_keys.contains_key(*k)
+                && !from_layers(k)
+        })
         .map(str::to_string)
         .collect();
     for k in stale {
