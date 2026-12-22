@@ -287,3 +287,45 @@ fn family_names_in_other_languages_come_back_and_lost_names_are_reported() {
     let font = FontRef::new(&again).unwrap();
     assert!(font.name().unwrap().name_record().iter().any(|r| r.platform_id() == 1 && r.name_id().to_u16() == 1), "Macintosh names stay");
 }
+
+/// Style bits the style name does not give come back on the master and are written again, with the
+/// linked names that go with them; bits it does give are not stated.
+#[test]
+fn style_bits_the_name_does_not_give_come_back_on_the_master() {
+    use glyphcraft_model::param_names::STYLE_FLAGS;
+    let seen = |bytes: &[u8]| {
+        let font = FontRef::new(bytes).unwrap();
+        let bits = font.os2().unwrap().fs_selection().bits();
+        (bits, font.head().unwrap().mac_style().bits(), record(bytes, 0x409, 1), record(bytes, 0x409, 2))
+    };
+    // The style name, the bits the font states, `fsSelection`, `macStyle` and names 1 and 2.
+    let stated: [(&str, &[i64], u16, u16, &str, &str); 5] = [
+        ("Condensed Bold", &[5], 0x20, 1, "Info Sans Condensed", "Bold"),
+        ("Light Oblique", &[0, 9], 0x201, 2, "Info Sans Light", "Italic"),
+        ("Regular", &[], 0, 0, "Info Sans", "Regular"),
+        ("Bold", &[6], 0x40, 0, "Info Sans Bold", "Regular"),
+        ("Black", &[2, 5, 6], 0x64, 1, "Info Sans Black", "Bold"),
+    ];
+    for (style, bits, selection, mac, family, linked) in stated {
+        let mut f = source();
+        let master = &mut Arc::make_mut(&mut f.masters)[0];
+        master.name = style.into();
+        master.params.set(STYLE_FLAGS, bit_values(bits));
+        // A bit with a parameter of its own stays with that parameter.
+        set_param(&mut f, "Use Typo Metrics", number(1));
+        let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+        assert_eq!(seen(&bytes), (selection | 0x80, mac, Some(family.to_string()), Some(linked.to_string())), "{style}");
+
+        let d = decompile(&bytes, None).unwrap();
+        assert_eq!(d.font.masters[0].params.get(STYLE_FLAGS), Some(&bit_values(bits)), "{style}");
+        assert!(!d.warnings.iter().any(|w| w.contains("name IDs")), "{style}: {:?}", d.warnings);
+        assert_eq!(seen(&compile_ttf(&d.font, &Options::default()).unwrap().bytes), seen(&bytes), "{style}");
+    }
+    for style in ["Regular", "Bold", "Italic", "Bold Italic", "Bold Oblique", "Condensed Bold", "Light Italic", "Oblique", "bold"] {
+        let mut f = source();
+        Arc::make_mut(&mut f.masters)[0].name = style.into();
+        let d = decompile(&compile_ttf(&f, &Options::default()).unwrap().bytes, None).unwrap();
+        assert!(d.font.masters[0].params.is_empty(), "{style}: {:?}", d.font.masters[0].params);
+        assert!(!d.warnings.iter().any(|w| w.contains("name IDs")), "{style}: {:?}", d.warnings);
+    }
+}
