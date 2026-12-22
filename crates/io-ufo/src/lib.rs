@@ -28,6 +28,7 @@ use glyphcraft_model::ModelError;
 
 mod colorglyphs;
 mod colorkeys;
+mod colorsettle;
 mod design;
 pub mod designspace;
 pub mod features;
