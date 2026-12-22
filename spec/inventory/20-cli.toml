@@ -1810,7 +1810,7 @@ usage = "glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profil
 options = [
   "INPUT...: sources or fonts; several files or a directory are additionally treated as one family",
   "ACTION: outlines | family | interpolation select a classic audit (own rows); a file with one of these names must be written with a path prefix",
-  "--profile ID: profile to run; default the source's own default profile, else universal (built in: outlines, opentype, universal, strict)",
+  "--profile ID: profile to run; default the source's own default profile, else universal (built in: outlines, opentype, universal, strict, legibility)",
   "--check ID_OR_GLOB: run only matching checks (also by a reference checker id, or a part of one); repeatable",
   "--config FILE: a reference checker configuration file (TOML or YAML); --check and --exclude replace its lists",
   "--exclude ID_OR_GLOB: leave matching checks out; repeatable",
