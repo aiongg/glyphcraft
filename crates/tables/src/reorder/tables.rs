@@ -29,6 +29,12 @@ impl Order {
         self.new_to_old.len()
     }
 
+    /// The order that undoes this one.
+    #[cfg(test)]
+    pub fn inverse(&self) -> Self {
+        Order::new(self.old_to_new.clone())
+    }
+
     /// The new id of old glyph `old`; ids past the glyph count, and glyphs a subset drops, are
     /// an error.
     pub fn map(&self, old: u16) -> Result<u16> {
@@ -196,39 +202,6 @@ pub(crate) fn vorg(table: &[u8], order: &Order) -> Result<Vec<u8>> {
     for (g, y) in records {
         put_u16(&mut out, g);
         put_u16(&mut out, y);
-    }
-    Ok(out)
-}
-
-/// The OpenType `kern` table (version 0) with format 0 subtables: pairs remapped and sorted.
-pub(crate) fn kern(table: &[u8], order: &Order) -> Result<Vec<u8>> {
-    let d = Data::new(*b"kern", table);
-    if d.u16(0)? != 0 {
-        return Err(TablesError::Unsupported("a kern table of the Apple version".into()));
-    }
-    let count = usize::from(d.u16(2)?);
-    let mut out = d.slice(0, 4)?.to_vec();
-    let mut at = 4usize;
-    for _ in 0..count {
-        let coverage = d.u16(at + 4)?;
-        if coverage >> 8 != 0 {
-            return Err(TablesError::Unsupported(format!("a kern subtable of format {}", coverage >> 8)));
-        }
-        let pairs = usize::from(d.u16(at + 6)?);
-        // The length field wraps for large subtables, so the pair count decides the size.
-        let mut list = Vec::with_capacity(pairs);
-        for p in 0..pairs {
-            let base = at + 14 + 6 * p;
-            list.push(((order.map(d.u16(base)?)?, order.map(d.u16(base + 2)?)?), d.u16(base + 4)?));
-        }
-        list.sort_unstable_by_key(|(pair, _)| *pair);
-        out.extend_from_slice(d.slice(at, 14)?);
-        for ((left, right), value) in list {
-            put_u16(&mut out, left);
-            put_u16(&mut out, right);
-            put_u16(&mut out, value);
-        }
-        at += 14 + 6 * pairs;
     }
     Ok(out)
 }

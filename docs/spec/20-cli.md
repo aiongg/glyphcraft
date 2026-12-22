@@ -977,6 +977,11 @@ Engine command: `font.renameGlyphs`.
 | tx | `-go` | glyphs rename --goadb F --order, or glyphs reorder --goadb F |  |
 | makeotf | `-ga with -gf` | compile --apply-goadb, or glyphs rename --goadb F --order --update-unicodes on an existing font |  |
 
+`--update-unicodes` replaces the code points of each glyph whose GOADB line has a third column. A line finds
+its glyph by the old name, or by the new name when the font already has it. In a compiled font the Unicode
+subtables of `cmap` are written again and `usFirstCharIndex` and `usLastCharIndex` of `OS/2` follow; the
+other `cmap` subtables are copied. A code point given to two glyphs, or to `.notdef`, is an error.
+
 #### `glyphs reorder`
 
 Changes the glyph order of a font and rewrites everything indexed by glyph: outlines, metrics, cmap, coverage and class tables in GDEF/GSUB/GPOS, variation data, colour tables. The new order must contain every glyph exactly once, except that glyphs left unnamed keep their relative order at the end; .notdef stays at index 0.
@@ -992,6 +997,19 @@ Engine command: `font.reorderGlyphs`.
 | ttLib.reorderGlyphs | reorderGlyphs(font, new_glyph_order) | glyphs reorder |  |
 | tx | `-go` | glyphs reorder --goadb |  |
 | tx | `+b / -b` | convert --keep-glyph-order / (default lets the writer sort) |  |
+
+What moves with the glyphs of a compiled font, beyond outlines, metrics, `cmap` and names:
+
+- `COLR` versions 0 and 1: base records and clip boxes sorted again, glyph ids changed in place. A clip
+  record whose glyphs are no longer neighbours becomes several that share its box.
+- `SVG`: one record per run of neighbouring glyphs, all pointing at the same document. In the document the
+  ids `glyphN`, and `#glyphN` in attributes and `style` elements, are renumbered; the rest keeps its bytes.
+- `sbix`: every strike, with the glyph a `dupe` or `flip` record names. `CBLC`/`CBDT` and `EBLC`/`EBDT`: index
+  subtables in glyph order, split where they would overlap; composite bitmaps name their new components.
+- `MATH`, `BASE`, `JSTF`, `VARC`, and `kern`: the OpenType table (formats 0 and 2) and the Apple one (0 to 3).
+
+A font with `morx`, `mort`, `kerx`, `just`, `Zapf`, `bloc`, `TSI0`, `TSI1` or another table known to index
+glyphs is refused, and nothing is written.
 
 ### `metrics`
 

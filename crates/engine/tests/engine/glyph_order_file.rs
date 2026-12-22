@@ -228,3 +228,50 @@ fn renaming_in_a_source_rewrites_feature_code_that_compiles_to_the_same_gsub() {
     let r = run(&mut s, "font.renameGlyphs", json!({"font": input, "renames": {"B": "Beta"}, "output": d.at("token-out.glyphcraft")}));
     assert_eq!(r["stillUsed"], json!([{"name": "B", "place": "feature `kern`"}]), "{r}");
 }
+
+/// The glyph name each code point of a compiled font maps to.
+fn encoded(path: &FsPath) -> Vec<(u32, String)> {
+    let font = glyphcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap();
+    let names = glyphcraft_tables::reorder::glyph_names(&font).unwrap();
+    let codes = glyphcraft_tables::reorder::glyph_code_points(&font).unwrap();
+    let mut out: Vec<(u32, String)> = codes.iter().zip(&names).flat_map(|(cps, n)| cps.iter().map(move |c| (*c, n.clone()))).collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn a_goadb_sets_the_code_points_of_a_compiled_font() {
+    let d = Dir::new("unicodes");
+    let input = ttf(&d);
+    let e = |c: u32, n: &str| (c, n.to_string());
+    assert_eq!(encoded(&input), [e(0x41, "A"), e(0x42, "B"), e(0x43, "C")]);
+    // Alpha takes U+0391 and a code point past the BMP for U+0041; Beta has no third column and keeps
+    // U+0042; the third line names a glyph by the final name the font already has.
+    std::fs::write(d.at("GOADB"), "Beta B\nAlpha A uni0391,u1F600\nC C.old uni0063\nZeta Z uni005A\n").unwrap();
+    let mut s = Session::new();
+    let r = run(
+        &mut s,
+        "font.renameGlyphs",
+        json!({"font": input, "goadb": d.at("GOADB"), "updateUnicodes": true, "order": true, "output": d.at("out.ttf")}),
+    );
+    assert_eq!(r["missing"], json!(["C.old", "Z"]), "{r}");
+    assert_eq!(names_of_ttf(&d.at("out.ttf"))[..4], [".notdef", "Beta", "Alpha", "C"], "the new order applies too");
+    assert_eq!(encoded(&d.at("out.ttf")), [e(0x42, "Beta"), e(0x63, "C"), e(0x391, "Alpha"), e(0x1F600, "Alpha")]);
+
+    // Applied the other way, a line names its glyph by the final name.
+    run(
+        &mut s,
+        "font.renameGlyphs",
+        json!({"font": d.at("out.ttf"), "goadb": d.at("GOADB"), "reverse": true, "updateUnicodes": true, "output": d.at("back.ttf")}),
+    );
+    assert_eq!(encoded(&d.at("back.ttf")), [e(0x42, "B"), e(0x63, "C.old"), e(0x391, "A"), e(0x1F600, "A")]);
+
+    // Without the switch the code points stay; one code point for two glyphs writes nothing.
+    run(&mut s, "font.renameGlyphs", json!({"font": input, "goadb": d.at("GOADB"), "output": d.at("names.ttf")}));
+    assert_eq!(encoded(&d.at("names.ttf")), [e(0x41, "Alpha"), e(0x42, "Beta"), e(0x43, "C")]);
+    std::fs::write(d.at("twice"), "Beta B uni0061\nAlpha A uni0061\n").unwrap();
+    let clash = json!({"font": input, "goadb": d.at("twice"), "updateUnicodes": true, "output": d.at("clash.ttf")});
+    let error = s.execute("font.renameGlyphs", &clash).unwrap_err().to_string();
+    assert!(error.contains("U+0061"), "{error}");
+    assert!(!d.at("clash.ttf").exists());
+}
