@@ -4,12 +4,12 @@ use glyphcraft_model::{Font, Snippet};
 use super::*;
 use crate::fea::layout_summary;
 
-fn add_anchor(f: &mut Font, glyph: &str, name: &str, x: f64, y: f64) {
+pub(crate) fn add_anchor(f: &mut Font, glyph: &str, name: &str, x: f64, y: f64) {
     f.glyph_mut(glyph).unwrap().layers[0].anchors.push(Anchor::new(name, x, y));
 }
 
 /// A font whose anchors the mark writer turns into mark, mkmk and ligature attachment.
-fn marked() -> Font {
+pub(crate) fn marked() -> Font {
     let mut f = Font::new("Anchors Back");
     for name in ["f_i", "acutecomb"] {
         f.add_glyph(name, vec![], 600.0).unwrap();
