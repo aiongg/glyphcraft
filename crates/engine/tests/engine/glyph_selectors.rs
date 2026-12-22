@@ -130,7 +130,7 @@ const LISTS: [&str; 12] = [
 /// The parameters of one entry of [`LISTS`]: the words with a hyphen before them are excluded.
 fn lists(entry: &str) -> (Vec<&str>, Vec<&str>) {
     let (exclude, include): (Vec<&str>, Vec<&str>) = entry.split(' ').partition(|w| w.starts_with('-'));
-    (include, exclude.into_iter().map(|w| &w[1..]).collect())
+    (include, exclude.into_iter().map(|w| w.get(1..).unwrap()).collect())
 }
 
 #[test]

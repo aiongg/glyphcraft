@@ -1204,7 +1204,7 @@ mod tests {
             let mut log = PaintLog { names: &out.glyph_order, events: Vec::new() };
             glyph.paint(LocationRef::default(), &mut log).unwrap();
             let linear = log.events.iter().find(|e| e.starts_with("linear")).unwrap();
-            linear[linear.find('[').unwrap()..].to_string()
+            linear.split_once('[').map(|(_, stops)| format!("[{stops}")).unwrap()
         };
         assert_eq!(stops(Extend::Pad), "[0 0 1, 1 1 0.5]");
         for extend in [Extend::Repeat, Extend::Reflect] {

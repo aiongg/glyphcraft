@@ -64,7 +64,7 @@ fn the_fit_curve_range_is_written_to_the_font_only_when_it_has_the_parameter() {
     assert_eq!(options(&mut s)["fitCurveRange"], json!([1.0, 100.0]), "held to 1..100");
     assert!(s.execute("fitCurve.setRange", &json!({})).is_err());
     assert_eq!(s.doc().unwrap().history.undo.len(), steps);
-    assert!(!s.font().unwrap().info.params.get("Fit Curve Panel Settings").is_some());
+    assert!(s.font().unwrap().info.params.get("Fit Curve Panel Settings").is_none());
 
     s.edit("param", |font| {
         Arc::make_mut(&mut font.info).params.set("Fit Curve Panel Settings", Plist::String("40, 60".into()));
