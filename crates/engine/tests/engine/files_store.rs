@@ -96,11 +96,31 @@ fn text_files_round_trip_and_bad_requests_change_nothing() {
         json!({"path": &other}),
         json!({"path": &other, "data": "not base64 !"}),
         json!({"path": ""}),
+        json!({"path": note.join("under-a-file.fea"), "text": "x"}),
+        json!({"path": dir.join("notes"), "text": "x"}),
     ] {
         assert!(s.execute("files.put", &bad).is_err(), "{bad}");
     }
     assert!(s.execute("files.get", &json!({"path": &other})).is_err(), "nothing is held there");
     assert_eq!(listed(&mut s, &dir.join("notes")).len(), 1);
+
+    // A file held in memory counts as existing: noClobber keeps it, and a UFO does not go in its place.
+    let font = dir.join("notes/Font.ttf");
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
+    run(&mut s, "files.put", json!({"path": dir.join("notes"), "asFolder": true}));
+    run(&mut s, "file.exportStatic", json!({"destination": &font, "timestamp": 0}));
+    let out = dir.join("notes/Out.ttf");
+    run(&mut s, "files.put", json!({"path": &out, "text": "taken"}));
+    let e = s.execute("hints.remove", &json!({"input": &font, "output": &out, "noClobber": true})).unwrap_err().to_string();
+    assert!(e.contains("noClobber"), "{e}");
+    let e = s.execute("file.saveAs", &json!({"path": &out, "format": "ufo"})).unwrap_err().to_string();
+    assert!(e.contains("it is a file"), "{e}");
+    let got = run(&mut s, "files.get", json!({"path": &out}));
+    assert_eq!(STANDARD.decode(got["data"].as_str().unwrap()).unwrap(), b"taken");
+    for path in [&font, &out] {
+        run(&mut s, "files.remove", json!({"path": path}));
+    }
 
     run(&mut s, "files.remove", json!({"path": &note}));
     assert!(s.execute("files.get", &json!({"path": &note})).is_err());
@@ -119,6 +139,22 @@ fn a_feature_file_in_memory_imports_with_its_includes() {
     assert_eq!(r["includes"], json!(["classes.fea"]), "{r}");
     assert!(r["classes"].as_array().unwrap().iter().any(|c| c == "Upper"), "{r}");
     assert!(r["features"].as_array().unwrap().iter().any(|f| f == "kern"), "{r}");
+    run(&mut s, "files.remove", json!({"path": &folder}));
+    assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "nothing reached the disk");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_folder_of_fonts_in_memory_is_audited() {
+    let dir = temp_dir("files-store-audit");
+    let folder = dir.join("fonts");
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
+    run(&mut s, "files.put", json!({"path": &folder, "asFolder": true}));
+    run(&mut s, "file.exportStatic", json!({"destination": folder.join("One.ttf"), "timestamp": 0}));
+    run(&mut s, "files.put", json!({"path": folder.join("notes.txt"), "text": "not a font"}));
+    let r = run(&mut s, "audit.run", json!({"target": &folder, "scope": ["binary"]}));
+    assert_eq!(r["target"]["fonts"].as_array().map(Vec::len), Some(1), "{r}");
     run(&mut s, "files.remove", json!({"path": &folder}));
     assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "nothing reached the disk");
     std::fs::remove_dir_all(&dir).unwrap();

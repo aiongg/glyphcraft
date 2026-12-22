@@ -182,7 +182,7 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
 /// parameter the command checks before it runs.
 pub fn write_output(path: &Path, bytes: &[u8], req: &OutputRequest) -> Result<()> {
     check_write(path)?;
-    if req.no_clobber && !req.in_place && path.exists() {
+    if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(path) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
     }
     let created = create_output_dir(req)?;

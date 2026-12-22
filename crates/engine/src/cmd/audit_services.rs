@@ -668,7 +668,7 @@ fn interpolation_report(s: &mut Session, v: &Value) -> Result<Value> {
         }
         // Both files are made before either is written, so a refusal leaves nothing behind.
         for (path, _, _) in &made {
-            if req.no_clobber && path.exists() {
+            if req.no_clobber && glyphcraft_format::output::exists(path) {
                 return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
             }
         }
