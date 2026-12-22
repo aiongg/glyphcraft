@@ -608,6 +608,50 @@ fn audit_fix_on_files_creates_the_output_folder_and_never_writes_over_an_input()
 }
 
 #[test]
+fn audit_fix_copies_a_font_with_nothing_to_fix_to_a_named_output() {
+    let dir = scratch("copies");
+    let (mut s, ttf) = exported(&dir);
+    let original = std::fs::read(&ttf).unwrap();
+    let call = |key: &str, value: Value| {
+        let mut p = json!({"target": ttf, "profile": "strict", "checks": ["check.metrics.maxAdvanceWidth"]});
+        p[key] = value;
+        p
+    };
+    let none = run(&mut s, "audit.fix", call("dryRun", json!(false)));
+    assert_eq!(none["output"], Value::Null, "{none}");
+    assert!(!dir.join("Font.fixed.ttf").exists());
+
+    let mut dry = call("output", json!(dir.join("copy.ttf")));
+    dry["dryRun"] = json!(true);
+    run(&mut s, "audit.fix", dry);
+    assert!(!dir.join("copy.ttf").exists(), "a dry run writes no copy");
+
+    for (key, value, output) in
+        [("output", dir.join("copy.ttf"), dir.join("copy.ttf")), ("outputDir", dir.join("out"), dir.join("out/Font.fixed.ttf"))]
+    {
+        let r = run(&mut s, "audit.fix", call(key, json!(value)));
+        assert_eq!((r["output"].clone(), r["applied"].clone()), (json!(output), json!([])), "{r}");
+        assert_eq!(std::fs::read(&output).unwrap(), original, "{key}");
+    }
+    let mut taken = call("output", json!(dir.join("copy.ttf")));
+    taken["noClobber"] = json!(true);
+    assert!(s.execute("audit.fix", &taken).is_err());
+    assert!(s.execute("audit.fix", &call("output", json!(ttf))).is_err(), "never over the input");
+
+    // A family: every file has its copy in the folder.
+    let bold = dir.join("Bold.ttf");
+    std::fs::write(&bold, &original).unwrap();
+    let mut family = call("outputDir", json!(dir.join("family")));
+    family["target"] = json!([ttf, bold]);
+    let r = run(&mut s, "audit.fix", family);
+    let outputs = [dir.join("family/Font.fixed.ttf"), dir.join("family/Bold.fixed.ttf")];
+    assert_eq!(r["outputs"], json!(outputs), "{r}");
+    assert!(outputs.iter().all(|o| std::fs::read(o).unwrap() == original));
+    assert_eq!(std::fs::read(&ttf).unwrap(), original);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn audit_fix_on_a_family_makes_only_the_fixes_that_fixes_lists() {
     let dir = scratch("family-chosen");
     let (mut s, regular) = exported(&dir);

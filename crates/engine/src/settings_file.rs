@@ -34,7 +34,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Map;
 
 use crate::Session;
-use crate::settings::{MAX_DEPTH, MAX_FILE_BYTES, UserSettings};
+use crate::extensions::{self, MODULES_FOLDER};
+use crate::settings::{MAX_DEPTH, MAX_FILE_BYTES, Reserved, UserSettings};
 use crate::settings_text::{from_toml, table};
 
 /// Replaces the settings folder; set but empty, the settings are kept in memory.
@@ -183,6 +184,32 @@ impl Drop for SettingsFolder {
         // Hosts flush as they end; this is for one that ends another way. Nobody is left to tell.
         let _ = self.flush();
     }
+}
+
+/// Reads what a check run takes from the settings folder `dir` (`glyphcraft-cli check --settings-dir`): the user's audit
+/// profiles with their default, and the modules of its Modules folder, each on or off as its switch there says. The
+/// other settings and the `Info` files are left unread, and nothing is written. The problems found, one line each.
+pub fn load_check_setup(session: &mut Session, dir: &Path) -> Vec<String> {
+    let (_, settings, mut problems) = SettingsFile::open_with(Some(dir), false);
+    let copied = settings.reserved::<serde_json::Value>(Reserved::AuditProfiles).and_then(|stored| match stored {
+        Some(profiles) => session.settings_mut().set_reserved(Reserved::AuditProfiles, &profiles),
+        None => Ok(()),
+    });
+    if let Err(e) = copied {
+        problems.push(e.to_string());
+    }
+    let modules = dir.join(MODULES_FOLDER);
+    let ext = session.extensions_mut();
+    match extensions::read_switches(&modules) {
+        Ok(switches) => ext.module_switches = switches,
+        Err(e) => problems.push(format!("module switches: {e}")),
+    }
+    // Not `poll_modules`, which records the switches of new files in the folder.
+    let (stamps, files) = extensions::read_modules_folder(&modules);
+    let report = ext.sync_modules(files, stamps);
+    problems.extend(report.failed.iter().map(|(file, e)| format!("module {file}: {e}")));
+    problems.extend(report.new.iter().map(|id| format!("module {id} has not been turned on, so it does not run")));
+    problems
 }
 
 /// What `config.toml` holds.
