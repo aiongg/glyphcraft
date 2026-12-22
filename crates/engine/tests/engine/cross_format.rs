@@ -12,11 +12,11 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_io_ufo::designspace;
-use glyphcraft_io_ufo::ufo::{GLYPHS_LOST, SHAPE_LOSSES, ufo_layer_name};
+use glyphcraft_io_ufo::ufo::{GLYPHS_LOST, SHAPE_LOSSES};
 use glyphcraft_model::plist::{Array, Dict, Value};
 use glyphcraft_model::{
-    Anchor, Axis, AxisLabel, Background, ColorLabel, Family, Font, Glyph, GlyphInfo, Guide, Image, Instance, LangName, Layer, Master, Param, Params,
-    Properties, Settings, Shape, UserData, axes, metric,
+    Anchor, Axis, AxisLabel, AxisRange, Background, ColorLabel, Family, Font, Glyph, GlyphInfo, Guide, Image, Instance, LangName, Layer, Master,
+    Param, Params, Properties, Settings, Shape, UserData, axes, metric,
 };
 
 include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
@@ -128,8 +128,13 @@ fn axis_labels(a: &Axis) -> Vec<AxisLabel> {
     a.labels.iter().map(|l| AxisLabel { names: by_language(&l.names), ..l.clone() }).collect()
 }
 
+/// `v` as a designspace holds it, with at most six decimals: a user value derived for an axis can have more.
+fn stored(v: f64) -> f64 {
+    designspace::int_or_float(v).parse().unwrap()
+}
+
 /// The axes: names, tags, user ranges and maps, as the source states them or the reference's rules
-/// derive them.
+/// derive them, in the precision of a designspace.
 fn axes_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
     if font.axes.len() != back.axes.len() {
         diffs.push(format!("axes: {} → {}", font.axes.len(), back.axes.len()));
@@ -139,7 +144,8 @@ fn axes_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
         if (&a.name, &a.tag, a.hidden) != (&b.name, &b.tag, b.hidden) {
             diffs.push(format!("axis `{}`: name, tag or hidden", a.name));
         }
-        let (before, after) = (axes::range(font, i), axes::range(back, i));
+        let (r, after) = (axes::range(font, i), axes::range(back, i));
+        let before = AxisRange { minimum: stored(r.minimum), default: stored(r.default), maximum: stored(r.maximum) };
         if before != after {
             diffs.push(format!("axis `{}`: range {before:?} → {after:?}", a.name));
         }
@@ -152,7 +158,7 @@ fn axes_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
                 diffs.push(format!("axis `{}`: {what}", a.name));
             }
         }
-        let before = bent(axes::mapping(font, i).into_pairs());
+        let before = bent(axes::mapping(font, i).into_pairs().into_iter().map(|(user, design)| (stored(user), stored(design))).collect());
         let after = bent(axes::mapping_parameter(back, &b.tag).unwrap_or_default());
         if before != after {
             diffs.push(format!("axis `{}`: map {before:?} → {after:?}", a.name));
@@ -431,7 +437,8 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
         let Some(b) = back.glyph(&g.name) else { continue };
         let mut used: Vec<&str> = Vec::new();
         let mut positions: Vec<usize> = Vec::new();
-        let mut alternate_positions: Vec<usize> = Vec::new();
+        // Those of the alternate layers too.
+        let mut all_positions: Vec<usize> = Vec::new();
         for l in &g.layers {
             let at = format!("glyph `{}` layer `{}`", g.name, l.id);
             let found = if l.is_master_layer() {
@@ -484,10 +491,9 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
                 continue;
             };
             let at_back = b.layers.iter().position(|y| std::ptr::eq(y, x));
-            if is_alternate(l) {
-                alternate_positions.extend(at_back)
-            } else {
-                positions.extend(at_back)
+            all_positions.extend(at_back);
+            if !is_alternate(l) {
+                positions.extend(at_back);
             }
             if l.is_master_layer() && l.info.name != x.info.name {
                 diffs.push(format!("{}: {at} {:?}", "the layers' names", l.info.name));
@@ -566,13 +572,8 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
         if positions.windows(2).any(|w| matches!(w, [a, b] if a > b)) {
             diffs.push(format!("travelling: the layers' order: glyph `{}` {positions:?}", g.name));
         }
-        // Alternate layers come back after the others.
-        let last = positions.iter().max().copied().unwrap_or(0);
-        let first_alt = g.layers.iter().position(is_alternate);
-        let moved = first_alt
-            .is_some_and(|f| g.layers.iter().skip(f).any(|l| !is_alternate(l) && (l.is_master_layer() || ufo_layer_name(font, l).is_some())));
-        if moved || alternate_positions.windows(2).any(|w| matches!(w, [a, b] if a > b)) || alternate_positions.iter().any(|p| *p < last) {
-            diffs.push(format!("glyphs whose alternate layers come back after their other layers: glyph `{}` {alternate_positions:?}", g.name));
+        if g.layers.iter().any(is_alternate) && all_positions.windows(2).any(|w| matches!(w, [a, b] if a > b)) {
+            diffs.push(format!("glyphs whose alternate layers come back after their other layers: glyph `{}` {all_positions:?}", g.name));
         }
     }
 }
@@ -639,7 +640,8 @@ fn intermediate_and_alternate_layers_survive_a_designspace() {
         }
         // Only the intermediate and alternate layers: the rest of these hand-made files is
         // compared elsewhere.
-        let mut trimmed = font.clone();
+        // A master layer with a range and its `[]` layer trade places, as the loss report says.
+        let mut trimmed = glyphcraft_model::alternates::with_pairs_turned(&font).unwrap_or_else(|| font.clone());
         for i in 0..trimmed.glyphs.len() {
             let mut g = trimmed.glyphs.get_mut_at(i).unwrap();
             g.layers.retain(|l| l.is_master_layer() || is_alternate(l) || is_intermediate(l));
@@ -926,15 +928,7 @@ fn font_information_survives_a_designspace() {
             *exercised.entry(what).or_default() += usize::from(on);
         }
         let losses = designspace::info_losses(&font);
-        // Colours a colour layer list adds to the palettes come back as part of each palette.
-        let palettes_grow = losses.iter().any(|l| l.contains("added to the end of each colour palette"));
-        for d in info_trip(&font) {
-            let listed = losses.iter().any(|l| d.contains(l.split(" (").next().unwrap_or(l).split(':').next().unwrap_or(l)))
-                || (palettes_grow && d.ends_with("parameter `Color Palettes`"));
-            if !listed {
-                failures.push(format!("{}: {d}", path.display()));
-            }
-        }
+        failures.extend(info_trip(&font).iter().filter(|d| !listed(&losses, d)).map(|d| format!("{}: {d}", path.display())));
         eprintln!("{}: {} losses: {:?}", path.display(), losses.len(), losses);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -1160,10 +1154,13 @@ fn reference_sources(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// Whether a loss report line names the difference `d`: the line's subject (before any
-/// parenthesis or colon) is in `d`, or `d` is a new parameter a line says another comes back as.
+/// parenthesis or colon) is in `d`, `d` is a new parameter a line says another comes back as, or `d`
+/// is about the palettes and a line says the colour layer list adds colours to them.
 fn listed(losses: &[String], d: &str) -> bool {
+    let palettes = d.contains("parameter `Color Palettes`");
     losses.iter().any(|l| {
         d.contains(l.split(" (").next().unwrap_or(l).split(':').next().unwrap_or(l))
+            || (palettes && l.contains("added to the end of each colour palette"))
             || d.split_once("new parameter ").is_some_and(|(_, name)| l.contains(&format!("comes back as {name})")))
     })
 }
