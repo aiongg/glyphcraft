@@ -327,6 +327,18 @@ pub fn set_line_links(master: &mut Master, links: &[(MetricLine, Link)]) -> Resu
     Ok(())
 }
 
+/// Moves the links of the master's metric lines and zones to the metric indices `place` gives,
+/// for a master taken into another metric list; the links of a metric without a place there go.
+pub fn renumber_lines(master: &mut Master, place: impl Fn(usize) -> Option<usize>) {
+    let links = line_links(master);
+    let moved = |(line, link): &(MetricLine, Link)| Some((MetricLine { metric: place(line.metric)?, zone: line.zone }, link.clone()));
+    let next: Vec<(MetricLine, Link)> = links.iter().filter_map(moved).collect();
+    if next != links {
+        // No longer than the list just read, so storing it cannot fail.
+        let _ = set_line_links(master, &next);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

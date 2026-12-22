@@ -182,13 +182,32 @@ pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, skip: &Renum
 }
 
 /// The glyph of `old` that `new`, at index `i` of the edited font, was before the edit; `None`
-/// for a glyph the edit added or left as it was.
+/// for a glyph the edit added or left as it was. Glyphs renamed in a chain (`A` to `A.alt`, `A.alt`
+/// to `A.alt.alt`) keep their index and paths, which tells them from the glyphs that had their new
+/// names.
 pub(crate) fn changed_from<'a>(old: &'a Font, i: usize, new: &Arc<Glyph>) -> Option<&'a Arc<Glyph>> {
     let prev = match old.glyphs.as_arcs().get(i) {
         Some(b) if b.name == new.name => b,
-        _ => old.glyph(&new.name)?,
+        at => {
+            let named = old.glyph(&new.name)?;
+            if Arc::ptr_eq(named, new) {
+                return None;
+            }
+            at.filter(|b| same_paths(b, new)).unwrap_or(named)
+        }
     };
     (!Arc::ptr_eq(prev, new)).then_some(prev)
+}
+
+/// Whether two glyphs have the same layers with the same nodes on them.
+fn same_paths(a: &Glyph, b: &Glyph) -> bool {
+    let same = |x: &Shape, y: &Shape| match (x, y) {
+        (Shape::Path(p), Shape::Path(q)) => same_nodes(p, q),
+        (Shape::Path(_), _) | (_, Shape::Path(_)) => false,
+        _ => true,
+    };
+    let equal = |x: &Layer, y: &Layer| x.id == y.id && x.shapes.len() == y.shapes.len() && x.shapes.iter().zip(&y.shapes).all(|(s, t)| same(s, t));
+    a.layers.len() == b.layers.len() && a.layers.iter().zip(&b.layers).all(|(x, y)| equal(x, y))
 }
 
 /// A node as a guide link names it: the index of its shape and of the node in it.
