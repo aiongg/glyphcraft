@@ -267,6 +267,10 @@ pub struct Options {
     /// The font goes into a web container (WOFF or WOFF2), which Remove post names for webfonts
     /// and Webfont Only read ([`export_params::differs_by_container`]).
     pub web_container: bool,
+    /// Add a `Debg` table that records, for each lookup of `GSUB` and `GPOS`, where its code is,
+    /// its name and a feature that uses it (`compile.debugLookups`), as fontc's
+    /// `--emit-lookup-debug-info` and feaLib's `-d` do. Not with the features skipped.
+    pub debug_lookups: bool,
 }
 
 impl Options {
@@ -405,6 +409,7 @@ impl Default for Options {
             use_my_metrics: true,
             post_format: None,
             web_container: false,
+            debug_lookups: false,
         }
     }
 }
@@ -777,7 +782,8 @@ pub(crate) fn layout_tables(
         feature_axes: options.feature_axes.as_ref(),
     };
     // A project compile groups rules into lookups as the reference's feature compiler does.
-    let layout_options = layout::LayoutOptions { lookup_per_rule_type: options.project.is_some(), ..Default::default() };
+    let layout_options =
+        layout::LayoutOptions { lookup_per_rule_type: options.project.is_some(), debug_lookups: options.debug_lookups, ..Default::default() };
     let mut tables = layout::build(&input, &layout_options, warnings)?;
     if options.stub_gsub && tables.compiled.gsub.is_none() {
         tables.compiled.gsub = Some(STUB_GSUB.to_vec());

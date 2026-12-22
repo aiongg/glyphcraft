@@ -357,7 +357,7 @@ options = [
   "--interpolate-binary-layout [DIR]: give each compiled instance the GPOS interpolated from the compiled masters in DIR (default master_ttf, or master_otf for otf, beside the source; each named as its master UFO, with the font extension) and the GDEF and GSUB of the default master; masters built as instances keep their own layout; a designspace or .glyphs source only",
   "--expand-features-to-instances: refused; no instance sources are written, and every instance compiles the source's feature code with its includes resolved against the source's folder",
   "--debug-feature-file FILE: write the feature code the first font compiled (the assembled entries; the generated kerning and mark lookups are merged as lookups and are not in it) to FILE once the fonts are written; not with --collection",
-  "--debug-lookups: add a Debg table that maps lookups back to feature-source locations",
+  "--debug-lookups: add a Debg table that maps lookups back to feature-source locations (place in the assembled feature code, name, a feature that uses it)",
   "--stub-gsub / --no-stub-gsub: write an empty GSUB when the font gets none",
   "--kern-class0-optimization / --no-kern-class0-optimization: let class kerning use first-class 0 for non-zero values (smaller, default) or avoid it for applications that mis-read it",
   "--menu-names FILE: AFDKO FontMenuNameDB supplying family, style and compatible menu names",

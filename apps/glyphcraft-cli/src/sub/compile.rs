@@ -121,7 +121,9 @@ const USAGE: &str = "\
       as CID n (default collection Identity, supplement 0). --no-prefer-simple-glyphs,
       --check-compatibility=fix and the options with no counterpart (--master-finder,
       --sparse-glyphs, --emit-designspace, --ufo-structure, --build-dir, --emit-debug,
-      --round-instances, --debug-lookups, --keep-mvar, --designspace) are refused with the reason.
+      --round-instances, --keep-mvar, --designspace) are refused with the reason.
+      --debug-lookups adds a Debg table recording, for each GSUB and GPOS lookup, where its
+      code is, its name and a feature that uses it.
       --interpolate-binary-layout [DIR] gives each instance the GPOS interpolated from the
       compiled masters in DIR (default master_ttf, or master_otf for otf, beside the source),
       named as the source's master UFOs are, and the GDEF and GSUB of the default master; masters
