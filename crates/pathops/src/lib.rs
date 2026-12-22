@@ -544,6 +544,7 @@ pub(crate) mod fixtures {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn square(x: f64, y: f64, s: f64) -> BezPath {
         let mut p = BezPath::new();
@@ -672,41 +673,25 @@ mod tests {
 
     const FIRST_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
-    /// Runs `cases` random cases through `run`, each on its own thread, and lists the cases that
-    /// panicked or took more than a second three times, each with the seed that makes it again
-    /// ([`random_case_from`]) and the first one with its paths.
-    fn random_run(cases: usize, run: fn(&[BezPath], u64)) -> Vec<String> {
-        random_run_from(FIRST_SEED, cases, run)
-    }
-
-    fn random_run_from(mut seed: u64, cases: usize, run: fn(&[BezPath], u64)) -> Vec<String> {
+    /// Runs `cases` random cases from `seed` on through `run`, each on its own thread, and lists the
+    /// cases that panicked or took more than `limit` of wall time, each with the seed that makes it
+    /// again ([`random_case_from`]) and the first one with its paths.
+    fn random_run(mut seed: u64, cases: usize, limit: Duration, run: fn(&[BezPath], u64)) -> Vec<String> {
         let mut failures = Vec::new();
         for i in 0..cases {
             let start = seed;
             let paths = random_case(&mut seed);
-            let attempt = || {
-                let (tx, rx) = std::sync::mpsc::channel();
-                let input = paths.clone();
-                let case_seed = seed;
-                std::thread::spawn(move || {
-                    let r = std::panic::catch_unwind(|| run(&input, case_seed));
-                    let _ = tx.send(r.is_ok());
-                });
-                rx.recv_timeout(std::time::Duration::from_secs(1))
-            };
-            // The limit is wall time, which a busy machine stretches: only a case that passes it on every attempt fails.
-            let mut result = attempt();
-            for _ in 0..2 {
-                if result.is_ok() {
-                    break;
-                }
-                eprintln!("case {i} (seed {start:#x}) took more than a second, run again");
-                result = attempt();
-            }
-            let failure = match result {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let input = paths.clone();
+            let case_seed = seed;
+            std::thread::spawn(move || {
+                let r = std::panic::catch_unwind(|| run(&input, case_seed));
+                let _ = tx.send(r.is_ok());
+            });
+            let failure = match rx.recv_timeout(limit) {
                 Ok(true) => continue,
                 Ok(false) => format!("case {i} (seed {start:#x}) panicked"),
-                Err(_) => format!("case {i} (seed {start:#x}) took more than a second three times"),
+                Err(_) => format!("case {i} (seed {start:#x}) took more than {limit:?}"),
             };
             let svg = paths.iter().map(BezPath::to_svg).collect::<Vec<_>>().join(" ");
             eprintln!("{failure}");
@@ -729,21 +714,24 @@ mod tests {
         (paths, seed)
     }
 
+    /// The limit only catches a case that hangs: it is wall time, and other work on the machine stretches
+    /// a case many times over. The speed of each case is the next test's to check.
     #[test]
     fn random_paths_through_every_operation_never_panic() {
-        let failures = random_run(500, every_operation);
+        let failures = random_run(FIRST_SEED, 500, Duration::from_secs(20), every_operation);
         assert!(failures.is_empty(), "{failures:#?}");
     }
 
     /// The plan's random-path measure: 10,000 cases of up to 64 segments through every operation.
-    /// Ignored for its length (about 9 minutes in a debug build).
+    /// Ignored for its length (about 9 minutes in a debug build); run it with nothing else running, since
+    /// its limit is wall time.
     /// `cargo test -p glyphcraft-pathops -- --ignored random_paths`; with `PATHOPS_CASES=1
     /// PATHOPS_SEED=<seed>` it runs the one case a failure reports.
     #[test]
     #[ignore]
     fn random_paths_never_panic_and_finish_within_a_second() {
         let (seed, cases) = seed_and_cases();
-        let failures = random_run_from(seed, cases, every_operation);
+        let failures = random_run(seed, cases, Duration::from_secs(1), every_operation);
         assert!(failures.is_empty(), "{failures:#?}");
     }
 
@@ -754,7 +742,7 @@ mod tests {
     #[ignore]
     fn random_booleans_never_panic_and_finish_within_a_second() {
         let (seed, cases) = seed_and_cases();
-        let failures = random_run_from(seed, cases, booleans);
+        let failures = random_run(seed, cases, Duration::from_secs(1), booleans);
         for f in &failures {
             eprintln!("{f}");
         }
