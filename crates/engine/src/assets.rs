@@ -9,7 +9,8 @@
 //!   absolute paths; a save into another folder (the first save included) rewrites every image
 //!   path relative to the new file ([`rebase_image_paths`], built on [`relative_to`]). Undo steps
 //!   keep the paths of the folder they were made in; undo and redo rewrite them for the
-//!   document's current folder ([`rebased`]).
+//!   document's current folder ([`rebased`]). A file name in a UFO's `images/` folder is not a path
+//!   on disk and stays ([`crate::image_carry`] moves such files).
 //! - [`FsAssets`] reads regular files at most [`glyphcraft_color::MAX_ASSET_BYTES`] long and
 //!   caches their bytes by absolute path and modification time, at most [`MAX_CACHE_BYTES`] in
 //!   all, least recently used evicted. The cache is shared by every store of one session.
@@ -345,7 +346,8 @@ fn normalize(path: &Path) -> Option<PathBuf> {
 
 /// Rewrites every image path of `font` for a document about to be written to `new_path`, last
 /// saved at `old_path` (`None`: never saved): each becomes relative to the new file's folder.
-/// Nothing changes when the folder stays the same. Returns how many paths changed.
+/// Nothing changes when the folder stays the same, and a name of a file in the font's UFO
+/// `images/` folder stays. Returns how many paths changed.
 pub fn rebase_image_paths(font: &mut glyphcraft_model::Font, old_path: Option<&Path>, new_path: &Path) -> usize {
     let folder = |p: &Path| std::path::absolute(p).ok().and_then(|p| p.parent().map(Path::to_path_buf));
     let Some(new_base) = folder(new_path) else { return 0 };
@@ -359,10 +361,13 @@ pub fn rebase_image_paths(font: &mut glyphcraft_model::Font, old_path: Option<&P
         if !font.glyphs.as_arcs().get(i).is_some_and(|g| g.layers.iter().any(has_image)) {
             continue;
         }
+        let in_ufo = font.glyphs.as_arcs().get(i).map(|g| crate::image_carry::stored(font, g)).unwrap_or_default();
         let Some(mut glyph) = font.glyphs.get_mut_at(i) else { continue };
         for layer in glyph.layers.iter_mut().filter(|l| has_image(l)) {
+            let master = layer.master.clone();
             for image in images_mut(layer) {
                 if let Some(stored) = &image.path
+                    && !in_ufo.contains_key(&(master.clone(), stored.clone()))
                     && let Some(rebased) = relative_to(stored, old_base.as_deref(), &new_base)
                     && rebased != *stored
                 {
@@ -377,11 +382,11 @@ pub fn rebase_image_paths(font: &mut glyphcraft_model::Font, old_path: Option<&P
 
 /// `font` with its image paths rewritten from `old_path`'s folder to `new_path`'s, for a font kept
 /// from before a save into another folder (an undo step, a batch's starting point). The same
-/// font when nothing changes. A UFO file family (`ufo`) names its images by file name inside its
-/// own `images/` folder, so those paths never change.
+/// font when nothing changes. In a document of the UFO family (`ufo`), a font read from a UFO
+/// names its images by file name inside its own `images/` folder, so those paths never change.
 pub(crate) fn rebased(font: Arc<glyphcraft_model::Font>, old_path: Option<&Path>, new_path: Option<&Path>, ufo: bool) -> Arc<glyphcraft_model::Font> {
     let Some(new_path) = new_path else { return font };
-    if ufo || old_path == Some(new_path) {
+    if old_path == Some(new_path) || (ufo && glyphcraft_model::is_ufo_family(font.source.format)) {
         return font;
     }
     let mut copy = glyphcraft_model::Font::clone(&font);
@@ -395,7 +400,20 @@ fn has_image(layer: &Layer) -> bool {
 }
 
 /// Every image of `layer`: the placed image, the background's, and image shapes on both sides.
-fn images_mut(layer: &mut Layer) -> Vec<&mut glyphcraft_model::Image> {
+pub(crate) fn images_of(layer: &Layer) -> Vec<&glyphcraft_model::Image> {
+    fn shape_image(s: &Shape) -> Option<&glyphcraft_model::Image> {
+        match s {
+            Shape::Image(i) => Some(&**i),
+            _ => None,
+        }
+    }
+    let info = &*layer.info;
+    let background = info.background.iter().flat_map(|b| b.image.iter().chain(b.shapes.iter().filter_map(shape_image)));
+    info.image.iter().chain(background).chain(layer.shapes.iter().filter_map(shape_image)).collect()
+}
+
+/// [`images_of`], to change them.
+pub(crate) fn images_mut(layer: &mut Layer) -> Vec<&mut glyphcraft_model::Image> {
     fn shape_image(s: &mut Shape) -> Option<&mut glyphcraft_model::Image> {
         match s {
             Shape::Image(i) => Some(&mut **i),

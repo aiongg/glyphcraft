@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use glyphcraft_io_ufo::ufo::FilesFrom;
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
@@ -48,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save As…",
             ["File"],
             Some("Cmd+Shift+S"),
-            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, force?: bool, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3); another version converts the document, which then has that version, and losses lists what the version cannot hold. A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. masterDir and instanceDir (designspace): the folder, beside the designspace, the master UFOs and the instance UFOs go into (a UFO Filename parameter names an instance file; the instance default is its own folder name instance_ufos is replaced); familyName: the family name the document and the master file names take; normalize: write the document from the model, with generated master file names, not patched into the text it was read from. compress: gzip a .glyphcraft file (default: as it was opened). smartComponents (UFO, UFOZ and designspace): keep smart components as components with their values in the glyph lib (default), or draw them as outlines interpolated from the smart glyph's pole layers; the document keeps its components. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
+            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, force?: bool, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3); another version converts the document, which then has that version, and losses lists what the version cannot hold. A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. masterDir and instanceDir (designspace): the folder, beside the designspace, the master UFOs and the instance UFOs go into (a UFO Filename parameter names an instance file; the instance default is its own folder name instance_ufos is replaced); familyName: the family name the document and the master file names take; normalize: write the document from the model, with generated master file names, not patched into the text it was read from. compress: gzip a .glyphcraft file (default: as it was opened). smartComponents (UFO, UFOZ and designspace): keep smart components as components with their values in the glyph lib (default), or draw them as outlines interpolated from the smart glyph's pole layers; the document keeps its components. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given. Image files follow: those layers name in a UFO's images folder go into `<name> images/` beside a .glyphs, package or .glyphcraft file, and from a document or font that is not a UFO's, those layers name go into a UFO's images folder as PNG files; a file with other content is never replaced. → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
             has_doc,
             save_as
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -57,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export UFO",
             [],
             None,
-            "{destination: string, masters?: [string], productionNames?: bool, decomposeSmartStuff?: bool, strict?: bool} write each chosen master (default: all) as its own UFO 3 into the destination folder, named Family-Style.ufo. The document keeps its file and format. productionNames: write each glyph under its production name (its own, else the glyph data's), components, kerning, groups and the glyph order following; the document keeps its names; a glyph whose production name is taken or breaks the naming rules, or whose name feature code or other text uses, keeps its name and is listed in losses. decomposeSmartStuff: draw smart components as outlines interpolated from the smart glyph's pole layers (default true); false keeps them as components with their values in the glyph lib. strict: true refuses, writing nothing, when a UFO cannot hold part of the font; in the window a person's export asks first (file.lossReport), unless strict is given → {files: [{path, master, filesWritten}], losses}",
+            "{destination: string, masters?: [string], productionNames?: bool, decomposeSmartStuff?: bool, strict?: bool} write each chosen master (default: all) as its own UFO 3 into the destination folder, named Family-Style.ufo. The document keeps its file and format. productionNames: write each glyph under its production name (its own, else the glyph data's), components, kerning, groups and the glyph order following; the document keeps its names; a glyph whose production name is taken or breaks the naming rules, or whose name feature code or other text uses, keeps its name and is listed in losses. decomposeSmartStuff: draw smart components as outlines interpolated from the smart glyph's pole layers (default true); false keeps them as components with their values in the glyph lib. When the document or its font is not a UFO's, the image files layers name are written into each UFO's images folder as PNG files, never over another image. strict: true refuses, writing nothing, when a UFO cannot hold part of the font; in the window a person's export asks first (file.lossReport), unless strict is given → {files: [{path, master, filesWritten}], losses}",
             has_doc,
             export_ufo
         ).files(const { &[FileParam::write("destination")] }).writes_files(),
@@ -262,6 +263,7 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     if outlines && !format.is_ufo() {
         return Err(p.bad("`smartComponents` applies to UFO, UFOZ and designspace files"));
     }
+    let assets = s.assets();
     let doc = s.doc()?;
     // Another program may have changed the file since it was read or last written here.
     if doc.path.as_deref() == Some(path.as_path()) && !p.bool_or("force", false)? {
@@ -286,7 +288,8 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     if !format.is_ufo() {
         crate::assets::rebase_image_paths(&mut font, doc.path.as_deref(), &path);
     }
-    let Prepared { version, losses: left_out, parked } = prepare(p, doc, &mut font, format, version)?;
+    let images = Images { to: Some(&path), assets: assets.as_ref() };
+    let Prepared { version, losses: left_out, parked, writes } = prepare(p, doc, &mut font, format, version, &images)?;
     let (smart, smart_losses) = smart_choice(&font, outlines);
     if p.bool_or("strict", false)? {
         let mut losses = io::save_losses(smart.as_ref().unwrap_or(&font), format);
@@ -294,6 +297,8 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
         refuse_losses(p, format.name(), &losses)?;
     }
     let version_note = keep_version(s, &path, smart.as_ref().unwrap_or(&font));
+    // The images first: a document written without them would name files that are not there.
+    crate::image_carry::write(&writes)?;
     let mut saved = io::save(smart.as_ref().unwrap_or(&font), &path, format)?;
     saved.losses.extend(left_out);
     saved.losses.extend(smart_losses);
@@ -416,6 +421,16 @@ pub(super) struct Prepared {
     pub losses: Vec<Value>,
     /// The files it took out of the font, to keep with the document once it is saved.
     pub parked: Option<crate::io::ParkedFiles>,
+    /// The image files to write beside the new file before it ([`crate::image_carry::write`]).
+    pub writes: crate::image_carry::Writes,
+}
+
+/// What [`prepare`] needs to carry image files.
+pub(super) struct Images<'a> {
+    /// The file the save writes; `None` for a report, which reads only image headers.
+    pub to: Option<&'a std::path::Path>,
+    /// The document's image files.
+    pub assets: &'a dyn glyphcraft_color::AssetStore,
 }
 
 /// Makes `font`, a copy of `doc`'s, what a save in `format` writes: the version its format
@@ -426,7 +441,17 @@ pub(super) struct Prepared {
 /// A `.glyphs` document written in another version than it was read or last saved in has the
 /// values kept in that file's own form converted ([`glyphcraft_io_glyphs::convert`]); what has no
 /// form in the new version is left out and reported. The UFO writer converts as it writes.
-pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format: crate::io::SaveFormat, version: Option<u32>) -> Result<Prepared> {
+///
+/// Image files follow the font ([`crate::image_carry`]): out of a UFO's `images/` folder beside a
+/// `.glyphs`, package or native file, and into it from a font or a document that is not a UFO's.
+pub(super) fn prepare(
+    p: &Params,
+    doc: &crate::DocState,
+    font: &mut Font,
+    format: crate::io::SaveFormat,
+    version: Option<u32>,
+    images: &Images<'_>,
+) -> Result<Prepared> {
     use crate::io::SaveFormat;
     let pick = |have: Option<u32>, range: std::ops::RangeInclusive<u32>| -> Result<u32> {
         let want = version.or(have).unwrap_or(3);
@@ -439,6 +464,8 @@ pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format
     // Image shapes (version 4) become the layer image where the format has no image shapes.
     let mut image_lines = Vec::new();
     let mut image_family = "glyphs";
+    // A UFO's own image names stand as they are in a UFO.
+    let from_elsewhere = !glyphcraft_model::is_ufo_family(font.source.format) || !glyphcraft_model::is_ufo_family(doc.file_format());
     let version = match format {
         SaveFormat::Native => None,
         SaveFormat::Glyphs | SaveFormat::GlyphsPackage => {
@@ -476,11 +503,32 @@ pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format
         let what = "images among the shapes, which the format holds as the layer image";
         converted.push(serde_json::json!({ "family": image_family, "entries": image_lines.len(), "what": what, "items": image_lines }));
     }
+    let carried = if format.is_ufo() { Default::default() } else { crate::image_carry::out_of_ufo(font, images.to)? };
     let kept = doc.ext::<crate::io::ParkedFiles>();
     let (mut losses, parked) = crate::io::place_files(font, format, kept);
+    drop_carried(&mut losses, &carried.keys);
     losses.extend(converted);
     if format != SaveFormat::Native {
         font.source.format = format.source();
+    }
+    if format.is_ufo() && from_elsewhere {
+        let designspace = format == SaveFormat::Designspace;
+        // A UFOZ is one file: there is no folder whose images it could replace.
+        let folder = |prefix: &str| match format {
+            SaveFormat::Ufo => images.to.map(std::path::Path::to_path_buf),
+            SaveFormat::Designspace => images.to.and_then(std::path::Path::parent).map(|d| d.join(prefix)),
+            _ => None,
+        };
+        let to = crate::image_carry::IntoUfo {
+            files: if designspace { FilesFrom::Designspace } else { FilesFrom::Single },
+            only: None,
+            folder: &folder,
+            decode: images.to.is_some(),
+        };
+        let made = crate::image_carry::into_ufo(font, &to, images.assets);
+        if !made.is_empty() {
+            Arc::make_mut(&mut font.files).0.extend(made);
+        }
     }
     // Files an earlier save parked are left out of this one too, unless it writes the file that
     // one wrote.
@@ -491,7 +539,24 @@ pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format
     {
         losses.push(kept.loss());
     }
-    Ok(Prepared { version, losses, parked })
+    Ok(Prepared { version, losses, parked, writes: carried.writes })
+}
+
+/// Takes the files of `carried` out of the losses that list files left out, and the losses that
+/// then list none.
+fn drop_carried(losses: &mut Vec<Value>, carried: &std::collections::BTreeSet<String>) {
+    if carried.is_empty() {
+        return;
+    }
+    losses.retain_mut(|loss| {
+        let Some(files) = loss.get_mut("files").and_then(Value::as_array_mut) else { return true };
+        files.retain(|f| f.as_str().is_none_or(|f| !carried.contains(f)));
+        let left = files.len();
+        if let Some(loss) = loss.as_object_mut() {
+            loss.insert("entries".into(), left.into());
+        }
+        left > 0
+    });
 }
 
 /// The files parked with `doc` ([`crate::io::ParkedFiles`]) that its exported UFOs leave out and
@@ -602,6 +667,7 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     let production = p.bool_or("productionNames", false)?;
     let outlines = p.bool_or("decomposeSmartStuff", true)?;
     let data = s.glyph_data()?;
+    let assets = s.assets();
     let font = s.font()?;
     let masters: Vec<String> = match p.get("masters") {
         None => font.masters.iter().map(|m| m.id.clone()).collect(),
@@ -622,15 +688,25 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     let (smart, smart_losses) = smart_choice(font, outlines);
     let written = smart.as_ref().unwrap_or(font);
     let parked = parked_export_loss(s.doc()?);
+    // Image files outside a UFO go into the UFOs, image shapes first becoming the layer image.
+    let carry = !glyphcraft_model::is_ufo_family(written.source.format) || !glyphcraft_model::is_ufo_family(s.doc()?.file_format());
+    let mut shaped = written.clone();
+    let image_lines = if carry { glyphcraft_io_glyphs::images_to_layer_images(&mut shaped) } else { Vec::new() };
+    let written = &shaped;
+    let image_losses = (!image_lines.is_empty()).then(|| {
+        json!({ "family": "ufo", "entries": image_lines.len(), "what": "images among the shapes, which the format holds as the layer image", "items": image_lines })
+    });
     let (named, name_losses) = if production { super::import_naming::production_copy(written, &data) } else { (written.clone(), Vec::new()) };
     if p.bool_or("strict", false)? {
-        let mut losses = crate::io::export_losses(written);
+        let mut losses = crate::io::export_losses_with(written, carry.then_some(assets.as_ref()));
+        losses.extend(image_losses.clone());
         losses.extend(parked.clone());
         losses.extend(name_losses.clone());
         refuse_losses(&p, "UFO", &losses)?;
     }
     glyphcraft_format::output::create_dir_all(&destination).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", destination.display())))?;
-    let mut exported = crate::io::export_ufos(&named, &masters, &destination)?;
+    let mut exported = crate::io::export_ufos(&named, &masters, &destination, carry.then_some(assets.as_ref()))?;
+    exported.losses.extend(image_losses);
     exported.losses.extend(parked);
     exported.losses.extend(smart_losses);
     exported.losses.extend(name_losses);
