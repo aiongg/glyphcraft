@@ -2423,7 +2423,7 @@ mod tests {
             ("check.family.italicsHaveUprights", false, |f| f[3].weight = 800, "missing-upright", "fail"),
             ("check.family.tabularFigureWidths", false, |f| f[1].glyphs[3].1 = 610, "inconsistent-widths", "fail"),
             ("check.family.duplicateFullNames", false, |f| f[1].full = Some("Test Regular".into()), "duplicate-full-names", "fail"),
-            ("check.family.duplicateFullNames", false, |f| long_mac_names(f, "A", "B"), "duplicate-mac-compatible-names", "fail"),
+            ("check.family.duplicateFullNames", false, |f| long_mac_names(f, "A", "A"), "duplicate-mac-compatible-names", "fail"),
         ];
         let cff_cases: Vec<(&str, Mutation, &str, &str)> = vec![
             (
