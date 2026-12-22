@@ -499,7 +499,7 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
     if let Some(name) = p.opt_str("layer")? {
-        font = super::file::with_layer(p, font, name)?;
+        font = super::file::with_layer(p, font, name, &mut Vec::new())?;
     }
     let output = file_io::output_path(input, &request, "", None)?;
     let format = SaveFormat::of_path(&output)
@@ -766,7 +766,7 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
     if let Some(name) = p.opt_str("layer")? {
-        font = super::file::with_layer(p, font, name)?;
+        font = super::file::with_layer(p, font, name, &mut Vec::new())?;
     }
     let output = file_io::output_path(input, &request, suffix, None)?;
     let format = SaveFormat::of_path(&output)
@@ -897,7 +897,7 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
     for input in inputs {
         let mut font = super::master_set::open(input)?;
         if let Some(name) = p.opt_str("layer")? {
-            font = std::sync::Arc::new(super::file::with_layer(p, glyphcraft_model::Font::clone(&font), name)?);
+            font = std::sync::Arc::new(super::file::with_layer(p, glyphcraft_model::Font::clone(&font), name, &mut Vec::new())?);
         }
         if font.source.format == glyphcraft_model::SourceFormat::Binary || super::audit::is_compiled_font(Path::new(input)) {
             return Err(EngineError::Unsupported(format!("`interpolatable` converts master sources together: {input} is a compiled font")));
