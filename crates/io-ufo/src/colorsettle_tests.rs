@@ -46,6 +46,11 @@ fn reopened(font: &Font) -> Font {
     crate::ufo::read(&crate::ufo::write(font).unwrap()).unwrap()
 }
 
+/// [`reopened`] without our own keys, as another tool sees the files.
+fn files_alone(font: &Font) -> Font {
+    crate::ufo::read_plain(&crate::ufo::write(font).unwrap()).unwrap().0
+}
+
 fn other_layers<'a>(font: &'a Font, glyph: &str) -> Vec<&'a Layer> {
     font.glyph(glyph).unwrap().layers.iter().filter(|l| !l.is_master_layer()).collect()
 }
@@ -103,13 +108,21 @@ fn a_palette_layer_the_list_cannot_hold_leaves_the_full_colour_layers_in_it() {
         anchored.anchors.push(Anchor::new("top", 10.0, 20.0));
         vec![("A", anchored), ("A", full_layer(m, component("C")))]
     });
-    assert!(has_loss(&font, "beside full-colour layers that the colour layer list cannot hold"));
+    assert!(!has_loss(&font, "colour palette layers"), "{:?}", crate::ufo::info_losses(&font));
+    // The files alone: the entry can be read, and the palette layer is a plain one.
+    let plain = files_alone(&font);
+    assert!(list(&plain).is_none());
+    let layers = other_layers(&plain, "A");
+    assert_eq!(layers.iter().filter(|l| l.info.attrs.full_color).count(), 1);
+    let layer = layers.iter().find(|l| l.info.name.as_deref() == Some("color.1")).unwrap();
+    assert_eq!((layer.info.attrs.color_palette, layer.anchors.len()), (None, 1));
+    // Our layer key has its palette entry.
     let back = reopened(&font);
-    assert!(list(&back).is_none());
     let layers = other_layers(&back, "A");
     assert_eq!(layers.iter().filter(|l| l.info.attrs.full_color).count(), 1);
-    let plain = layers.iter().find(|l| l.info.name.as_deref() == Some("color.1")).unwrap();
-    assert_eq!((plain.info.attrs.color_palette, plain.anchors.len()), (None, 1));
+    let layer = layers.iter().find(|l| l.info.attrs.color_palette == Some(PaletteEntry::Index(1))).unwrap();
+    assert_eq!((layer.info.name.as_deref(), layer.anchors.len()), (None, 1));
+    assert_eq!(crate::ufo::write(&back).unwrap(), crate::ufo::write(&font).unwrap());
 }
 
 #[test]
@@ -128,10 +141,28 @@ fn a_colour_glyph_paint_names_only_glyphs_in_the_list() {
             ("F", full_layer(m, rect(filled))),
         ]
     });
-    assert!(has_loss(&font, "glyphs that use each other (3)"), "{:?}", crate::ufo::info_losses(&font));
+    assert!(!has_loss(&font, "glyphs that use each other"), "{:?}", crate::ufo::info_losses(&font));
+    let coloured = |f: &Font, g: &str| other_layers(f, g).iter().filter(|l| l.info.attrs.full_color).count();
+    let plain = files_alone(&font);
+    assert!(list(&plain).is_none(), "every entry can be read back: {:?}", list(&plain));
+    assert_eq!(["A", "B", "C", "D", "E", "F"].map(|g| coloured(&plain, g)), [0, 0, 0, 0, 1, 1]);
+    assert_eq!(["A", "C", "D"].map(|g| other_layers(&plain, g).len()), [1, 1, 1], "the layers stay");
+    // Our layer keys say which of them are full-colour layers.
     let back = reopened(&font);
-    assert!(list(&back).is_none(), "every entry can be read back: {:?}", list(&back));
-    let coloured = |g: &str| other_layers(&back, g).iter().filter(|l| l.info.attrs.full_color).count();
-    assert_eq!(["A", "B", "C", "D", "E", "F"].map(coloured), [0, 0, 0, 0, 1, 1]);
-    assert_eq!(["A", "C", "D"].map(|g| other_layers(&back, g).len()), [1, 1, 1], "the layers stay");
+    assert!(list(&back).is_none(), "{:?}", list(&back));
+    assert_eq!(["A", "B", "C", "D", "E", "F"].map(|g| coloured(&back, g)), [1; 6]);
+    assert_eq!(crate::ufo::write(&back).unwrap(), crate::ufo::write(&font).unwrap());
+}
+
+#[test]
+fn a_master_layer_painting_glyphs_the_list_cannot_hold_is_named_as_lost() {
+    let mut font = font_with(|m| vec![("B", full_layer(m, component("C"))), ("C", full_layer(m, component("B")))]);
+    {
+        let mut a = font.glyph_mut("A").unwrap();
+        a.layers[0].shapes = vec![component("B")];
+        a.layers[0].info.attrs.full_color = true;
+    }
+    assert!(has_loss(&font, "the full colour of master layers with a component of a glyph"), "{:?}", crate::ufo::info_losses(&font));
+    let back = reopened(&font);
+    assert!(!back.glyph("A").unwrap().layers[0].info.attrs.full_color);
 }

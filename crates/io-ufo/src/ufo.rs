@@ -4392,16 +4392,27 @@ mod tests {
         assert_eq!(layers_left_out(&font, false), 0);
         assert!(info_losses(&font).iter().all(|l| l.starts_with(LAYER_LOSSES[3])), "{:?}", info_losses(&font));
 
-        // Read back: the backgrounds are backgrounds again, the rest named layers.
-        let back = read(&files).unwrap();
+        // Read back without our keys: the backgrounds are backgrounds again, the rest named layers.
+        let back = read_plain(&files).unwrap().0;
         let a = back.glyph("A").unwrap();
         let m = a.layer("m01").unwrap();
         assert_eq!(m.info.background.as_ref().map(|b| b.shapes.len()), Some(1));
         assert_eq!((m.info.guides.len(), m.info.image.as_ref().and_then(|i| i.path.as_deref())), (1, Some("a.png")));
         assert!(m.info.user_data.get("org.example").is_some());
         let names: Vec<Option<&str>> = a.layers.iter().filter(|l| !l.is_master_layer()).map(|l| l.info.name.as_deref()).collect();
-        assert_eq!(names, [Some("Backup"), Some("Backup #1"), Some("{550}"), Some("color.65535")]);
+        assert_eq!(names, [Some("Backup"), Some("Backup #1"), Some("{550}"), Some("color.65535"), Some("Alt"), Some("unnamed")]);
         assert!(a.layers.iter().find(|l| l.info.name.as_deref() == Some("Backup #1")).unwrap().info.background.is_some());
+        // With them the layers are the font's: their names, and what the coordinates and rules make of them.
+        let back = read(&files).unwrap();
+        let kinds = |f: &Font| -> Vec<_> {
+            let a = f.glyph("A").unwrap();
+            let kind = |l: &Layer| {
+                let i = &l.info;
+                (l.id.clone(), i.name.clone(), i.attrs.coordinates.clone(), i.attrs.color_palette, i.attrs.axis_rules.clone(), i.background.is_some())
+            };
+            a.layers.iter().map(kind).collect()
+        };
+        assert_eq!(kinds(&back), kinds(&font));
         assert_eq!(write(&back).unwrap(), files, "a UFO we wrote comes back unchanged");
     }
 

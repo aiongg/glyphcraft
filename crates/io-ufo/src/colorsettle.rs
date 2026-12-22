@@ -17,6 +17,9 @@
 //!   palette entry, because the mapping would keep the entry from being read, and ufo2ft reads no
 //!   mapping in a font with a list.
 //!
+//! What such a UFO layer was, a full-colour layer or a palette layer and its entry, is in our own
+//! layer key ([`crate::ownkeys`]). A master layer has no such key: its full colour is lost.
+//!
 //! [`settle`] makes these changes on a copy of the font, so that [`crate::colorkeys::listed`] and
 //! [`crate::colorglyphs::expand_glyph`] decide by the layer alone.
 
@@ -34,12 +37,10 @@ use crate::colorkeys::{MARK, MAX_COLR_DEPTH, Scope, paintable, pair};
 pub(crate) struct Settled {
     /// `None` when no layer changes.
     pub font: Option<Font>,
-    /// Full-colour layers taken off the list with the glyphs they paint.
+    /// Master layers taken off the list with the glyphs they paint.
     pub uncoloured: usize,
     /// Palette layers read from the list that become UFO layers.
     pub unlisted: usize,
-    /// Palette layers that lose their palette entry beside a list entry.
-    pub plain: usize,
 }
 
 /// Settles the colour layers of `font` for the list.
@@ -103,7 +104,9 @@ fn settle_glyph(font: &Font, g: &Glyph, uncoloured: &dyn Fn(usize) -> bool, out:
     for (i, (l, was)) in new.layers.iter_mut().zip(&g.layers).enumerate() {
         if uncoloured(i) {
             l.info.attrs.full_color = false;
-            out.uncoloured = out.uncoloured.saturating_add(1);
+            if was.is_master_layer() {
+                out.uncoloured = out.uncoloured.saturating_add(1);
+            }
             changed = true;
             continue;
         }
@@ -136,7 +139,6 @@ fn settle_glyph(font: &Font, g: &Glyph, uncoloured: &dyn Fn(usize) -> bool, out:
                 l.info.attrs.full_color = false;
                 l.info.name = Some(format!("color.{index}"));
                 l.extra.remove(Family::Ufo, MARK);
-                out.plain = out.plain.saturating_add(1);
             }
         } else if group.marked && marked_palette(was) {
             l.extra.remove(Family::Ufo, MARK);
