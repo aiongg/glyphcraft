@@ -1,15 +1,17 @@
 //! Bitmap strikes of the open font (M13.55b, M13.55c, M13.55e, M13.55f): `bitmap.importStrikes`
 //! reads BDF, PCF (plain or gzip-compressed), Windows FNT and FON, TeX PK and GF and Mac bitmap
-//! font files into strikes, or one strike's bitmaps into background images, `bitmap.exportStrikes`
-//! writes strikes as BDF, PCF, FNT, FON or PK files, embeds them in a compiled font or writes a
-//! bitmap-only font, and `bitmap.setStrikes` adds strikes, empty or rasterised from the outlines
-//! (and from the placed PDF of a glyph without outlines), and removes strikes.
+//! font files, and the strikes of compiled fonts, into strikes, or one strike's bitmaps into
+//! background images, `bitmap.exportStrikes` writes strikes as BDF, PCF, FNT, FON or PK files,
+//! embeds them in a compiled font or writes a bitmap-only font, and `bitmap.setStrikes` adds
+//! strikes, empty or rasterised from the outlines (and from the placed PDF of a glyph without
+//! outlines), and removes strikes.
 //!
-//! The files are read and checked by `glyphcraft_io_bitmap`, whose limits bound every count and
-//! size; the model's own check ([`glyphcraft_model::strike`]) then runs on the edited font, so a
-//! strike that does not fit leaves the font as it was. Strikes are named by size and depth: a
-//! strike spec `{ppem, depth?}` without a depth matches every depth of that size, except when
-//! adding, where it means 1 bit per pixel.
+//! The files are read and checked by `glyphcraft_io_bitmap` (compiled fonts by
+//! `glyphcraft_decompile`), whose limits bound every count and size; the model's own check
+//! ([`glyphcraft_model::strike`]) then runs on the edited font, so a strike that does not fit
+//! leaves the font as it was. Strikes are named by size and depth: a strike spec `{ppem, depth?}`
+//! without a depth matches every depth of that size, except when adding, where it means 1 bit per
+//! pixel.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -53,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Import Bitmap Strikes…",
             ["File", "Import"],
             None,
-            "{paths: [path of a bitmap font file: .bdf, .pcf, .pcf.gz, .bdf.gz, Windows .fnt or .fon, TeX .pk or .gf, or a Mac bitmap font (a resource fork, .dfont, AppleSingle, AppleDouble or MacBinary file)], asBackground?: false, strike?: ppem (asBackground only), imagesFolder?: folder (asBackground only, then needed)} adds the strikes each file holds to the font, as one undo step: one per file, each font of a .fon file, or each plain-style size of a Mac font family; at most 64 strikes in all. A bitmap goes to the glyph whose code point is the file's code for it (when the file's codes are Unicode), else to the glyph of its name; bitmaps that match no glyph are left out and listed, and no glyph is created. A TeX PK or GF file's codes are not Unicode, so its bitmaps match by name. A strike none of whose bitmaps match is left out with a warning when another strike of its file matches, and so is a strike of a size and depth an earlier strike of the files has. A strike of the same size and depth as one the font has replaces that strike's name, metrics and properties and the bitmaps of the glyphs it holds; the strike's other bitmaps stay. Refused, changing nothing: a file in none of these formats, gzip data that does not inflate to a PCF or BDF file, a grey Mac font, a packed run that overflows its glyph's box, a file beyond the bitmap readers' limits, files that hold more than 64 strikes together, a file none of whose strikes has a bitmap that matches a glyph. asBackground: no strike is added; the bitmaps of one strike (of `strike` pixels per em, else the largest size whose bitmaps match a glyph, the first of the files when two have it) are written to `imagesFolder` as PNG files named like UFO glyph files (`A_.png`), black with grey levels as opacity, replacing files of those names, and each goes on the background of its glyph's first-master layer as one undo step, one pixel to units per em ÷ ppem units with the bitmap's origin on the glyph's, replacing the background image there; bitmaps without pixels are counted as `empty`, and undo keeps the files. Refused before anything is written: a `strike` size the files lack, a locked glyph or background image, bitmaps of more than 268,435,456 pixels together → {strikes: [{path, ppem, depth, label, glyphs, replaced, leftOut: [name], leftOutCount}], warnings: [string], images?: [{glyph, layer, file, path, pixelWidth, pixelHeight, replaced}], empty?, unit?}",
+            "{paths: [path of a bitmap font file: .bdf, .pcf, .pcf.gz, .bdf.gz, Windows .fnt or .fon, TeX .pk or .gf, or a Mac bitmap font (a resource fork, .dfont, AppleSingle, AppleDouble or MacBinary file), or a compiled font (.ttf, .otf, .otb, WOFF or WOFF2) with black-and-white or grey strikes in EBLC and EBDT tables], asBackground?: false, strike?: ppem (asBackground only), imagesFolder?: folder (asBackground only, then needed)} adds the strikes each file holds to the font, as one undo step: one per file, each font of a .fon file, or each plain-style size of a Mac font family; at most 64 strikes in all. A bitmap goes to the glyph whose code point is the file's code for it (when the file's codes are Unicode), else to the glyph of its name; bitmaps that match no glyph are left out and listed, and no glyph is created. A TeX PK or GF file's codes are not Unicode, so its bitmaps match by name. A compiled font's bitmap has the code point and name of its glyph there; colour strikes are not read. A strike none of whose bitmaps match is left out with a warning when another strike of its file matches, and so is a strike of a size and depth an earlier strike of the files has. A strike of the same size and depth as one the font has replaces that strike's name, metrics and properties and the bitmaps of the glyphs it holds; the strike's other bitmaps stay. Refused, changing nothing: a file in none of these formats, gzip data that does not inflate to a PCF or BDF file, a grey Mac font, a packed run that overflows its glyph's box, a file beyond the bitmap readers' limits, a compiled font that does not read or has no black-and-white or grey strike, a collection, files that hold more than 64 strikes together, a file none of whose strikes has a bitmap that matches a glyph. asBackground: no strike is added; the bitmaps of one strike (of `strike` pixels per em, else the largest size whose bitmaps match a glyph, the first of the files when two have it) are written to `imagesFolder` as PNG files named like UFO glyph files (`A_.png`), black with grey levels as opacity, replacing files of those names, and each goes on the background of its glyph's first-master layer as one undo step, one pixel to units per em ÷ ppem units with the bitmap's origin on the glyph's, replacing the background image there; bitmaps without pixels are counted as `empty`, and undo keeps the files. Refused before anything is written: a `strike` size the files lack, a locked glyph or background image, bitmaps of more than 268,435,456 pixels together → {strikes: [{path, ppem, depth, label, glyphs, replaced, leftOut: [name], leftOutCount}], warnings: [string], images?: [{glyph, layer, file, path, pixelWidth, pixelHeight, replaced}], empty?, unit?}",
             has_doc,
             import_strikes
         )
@@ -174,13 +176,23 @@ fn import_strikes(s: &mut Session, v: &Value) -> Result<Value> {
     let mut files = Vec::with_capacity(paths.len());
     let mut warnings = Vec::new();
     for path in &paths {
-        let input = read_input_up_to(Path::new(path), glyphcraft_io_bitmap::MAX_FILE_BYTES)?;
-        if input.bytes.len() > glyphcraft_io_bitmap::MAX_FILE_BYTES {
-            return Err(p.bad(format!("{path} is larger than {} bytes", glyphcraft_io_bitmap::MAX_FILE_BYTES)));
-        }
-        for import in glyphcraft_io_bitmap::read_all(&input.bytes).map_err(|e| p.bad(format!("{path}: {e}")))? {
-            warnings.extend(import.warnings.into_iter().map(|w| format!("{path}: {w}")));
-            files.push((path.to_string(), import.font));
+        let sfnt_limit = glyphcraft_tables::limits::MAX_SFNT;
+        let input = read_input_up_to(Path::new(path), glyphcraft_io_bitmap::MAX_FILE_BYTES.max(sfnt_limit))?;
+        if is_compiled_font(&input.bytes) {
+            if input.bytes.len() > sfnt_limit {
+                return Err(p.bad(format!("{path} is larger than {sfnt_limit} bytes")));
+            }
+            for file in compiled_strikes(&p, path, &input.bytes, &mut warnings)? {
+                files.push((path.to_string(), file));
+            }
+        } else {
+            if input.bytes.len() > glyphcraft_io_bitmap::MAX_FILE_BYTES {
+                return Err(p.bad(format!("{path} is larger than {} bytes", glyphcraft_io_bitmap::MAX_FILE_BYTES)));
+            }
+            for import in glyphcraft_io_bitmap::read_all(&input.bytes).map_err(|e| p.bad(format!("{path}: {e}")))? {
+                warnings.extend(import.warnings.into_iter().map(|w| format!("{path}: {w}")));
+                files.push((path.to_string(), import.font));
+            }
         }
         if files.len() > strike::MAX_STRIKES {
             return Err(p.bad(format!("the files hold more than {} strikes", strike::MAX_STRIKES)));
@@ -259,6 +271,38 @@ fn import_strikes(s: &mut Session, v: &Value) -> Result<Value> {
         })
         .collect();
     Ok(json!({ "strikes": strikes, "warnings": warnings }))
+}
+
+/// Whether `bytes` start like a compiled font: TrueType, OpenType, a collection or a web font.
+/// No bitmap font format the readers take starts with these bytes.
+fn is_compiled_font(bytes: &[u8]) -> bool {
+    matches!(glyphcraft_decompile::sniff(bytes), Some("TrueType" | "OpenType (CFF)" | "collection" | "WOFF" | "WOFF2"))
+}
+
+/// The black-and-white and grey strikes of a compiled font (its `EBLC` and `EBDT` tables, or
+/// Apple's `bloc` and `bdat`), each as the bitmap font file it would be: every bitmap carries
+/// the compiled glyph's name and first code point, so the import matches it as it matches a BDF
+/// file's. Colour strikes (`CBLC`, `CBDT`, `sbix`) are colour layers, not strikes. Refused when
+/// the font does not read or has no such strike.
+fn compiled_strikes(p: &Params<'_>, path: &str, bytes: &[u8], warnings: &mut Vec<String>) -> Result<Vec<BitmapFont>> {
+    let d = glyphcraft_decompile::decompile(bytes, None).map_err(|e| p.bad(format!("{path}: {e}")))?;
+    warnings.extend(d.warnings.iter().filter(|w| w.contains("bitmap strike")).map(|w| format!("{path}: {w}")));
+    if d.font.bitmap_strikes.is_empty() {
+        return Err(p.bad(format!("{path}: the font has no black-and-white or grey bitmap strikes (EBLC and EBDT tables)")));
+    }
+    d.font
+        .bitmap_strikes
+        .iter()
+        .map(|strike| {
+            let flat = strike.flattened().map_err(|e| p.bad(format!("{path}: strike {}: {e}", strike.label())))?;
+            let strike = flat.as_ref().unwrap_or(strike);
+            let mut file = to_bitmap_font(&d.font, strike);
+            file.name = strike.name.clone();
+            file.point_size = strike.point_size;
+            file.resolution = (strike.resolution[0], strike.resolution[1]);
+            Ok(file)
+        })
+        .collect()
 }
 
 // ── bitmap.importStrikes with asBackground ────────────────────────────────────────────────────

@@ -668,3 +668,34 @@ fn background_import_refuses_a_size_the_file_lacks_and_needs_a_folder() {
     assert!(background_image(&s, "A").is_some());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn the_strikes_of_a_compiled_font_import_into_another_font() {
+    let dir = temp("from-sfnt");
+    let mut source = squares();
+    run(&mut source, "bitmap.setStrikes", json!({ "add": [{"ppem": 16}], "remove": [], "rasterize": true }));
+    let otb = dir.join("Squares.otb");
+    run(&mut source, "bitmap.exportStrikes", json!({ "strikes": [{"ppem": 16}], "path": otb }));
+    let made = strikes(&source)[0].clone();
+    let a = made.glyphs.iter().find(|g| g.glyph == "A").unwrap().clone();
+
+    let mut s = Session::with_document();
+    let out = run(&mut s, "bitmap.importStrikes", json!({ "paths": [otb] }));
+    assert_eq!(out["strikes"][0]["ppem"], 16);
+    assert_eq!(out["strikes"][0]["depth"], 1);
+    let read = strikes(&s);
+    assert_eq!(read.len(), 1);
+    let got = read[0].glyphs.iter().find(|g| g.glyph == "A").expect("A's bitmap matched by code or name");
+    assert_eq!((got.width, got.height, got.left, got.bottom), (a.width, a.height, a.left, a.bottom));
+    assert_eq!(got.data, a.data, "A's pixels are the exported ones");
+
+    // A strike embedded in an outline font imports too.
+    let ttf = dir.join("Plain.ttf");
+    run(&mut source, "bitmap.setStrikes", json!({ "remove": [{"ppem": 16}] }));
+    run(&mut source, "bitmap.setStrikes", json!({ "add": [{"ppem": 12}], "rasterize": true }));
+    run(&mut source, "bitmap.exportStrikes", json!({ "format": "embedded", "path": ttf }));
+    let mut empty = Session::with_document();
+    let out = run(&mut empty, "bitmap.importStrikes", json!({ "paths": [ttf] }));
+    assert_eq!(out["strikes"][0]["ppem"], 12, "a strike embedded in an outline font is read too");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
