@@ -40,4 +40,10 @@ fn an_edit_view_command_does_not_resolve_in_font_view() {
     let mut font_view = chord;
     font_view["place"] = json!("fontView");
     assert_ne!(resolve(&mut s, font_view)["command"], "fitCurve.applyStep");
+    // Text mode's keys work there only, and a panel's keys in none of the views.
+    let kern = |place: &str| json!({"key": "Left", "ctrl": true, "alt": true, "shift": true, "place": place});
+    assert_eq!(resolve(&mut s, kern("textMode"))["command"], "kerning.increaseLeftBy10");
+    assert_eq!(resolve(&mut s, kern("editView"))["command"], Value::Null);
+    assert_eq!(resolve(&mut s, json!({"key": "Return"}))["command"], "path.toggleNodeType");
+    assert_eq!(resolve(&mut s, json!({"key": "Return", "place": "fontView"}))["command"], Value::Null);
 }
