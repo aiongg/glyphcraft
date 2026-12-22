@@ -436,6 +436,67 @@ fn components_take_part_in_the_overlap_test() {
     assert!(run_with(&font, &apart, &[spec], &Config::default()).findings.is_empty());
 }
 
+#[test]
+fn shapes_of_one_height_overlap_without_a_crossing() {
+    let id = "check.outlines.overlap";
+    // Two hyphens joined into a longer dash: their edges only run along each other.
+    let bars = run(&o(vec![rect(0.0, 200.0, 300.0, 260.0), rect(250.0, 200.0, 550.0, 260.0)]), id);
+    assert_eq!(bars.findings.len(), 1, "{:?}", bars.findings);
+    assert_eq!((bars.findings[0].code, &bars.findings[0].location.shapes), ("crossing", &vec![0, 1]));
+    let mut font = Font::new("Test");
+    font.glyphs.push(glyph("dash", None, vec![rect(0.0, 200.0, 300.0, 260.0)]));
+    let dashes = o(vec![Shape::Component(Component::new("dash", 0.0, 0.0)), Shape::Component(Component::new("dash", 250.0, 0.0))]);
+    assert_eq!(run_with(&font, &dashes, &[find(id).unwrap()], &Config::default()).findings.len(), 1);
+    // Side by side, one on the other, and a counter flush with the outer edge do not overlap.
+    let mut hole = Path::rect(0.0, 0.0, 50.0, 100.0);
+    hole.nodes.reverse();
+    for shapes in [
+        vec![rect(0.0, 0.0, 100.0, 100.0), rect(100.0, 0.0, 200.0, 100.0)],
+        vec![rect(0.0, 0.0, 100.0, 100.0), rect(20.0, 100.0, 60.0, 200.0)],
+        vec![rect(0.0, 0.0, 100.0, 100.0), Shape::Path(hole)],
+    ] {
+        let r = run(&o(shapes), id);
+        assert!(r.findings.is_empty(), "{:?}", r.findings);
+    }
+}
+
+#[test]
+fn a_layer_with_too_many_paths_says_that_nesting_was_not_tested() {
+    let many = (0..1_001).map(|i| f64::from(i) * 20.0).map(|x| rect(x, 0.0, x + 10.0, 10.0)).collect();
+    let r = run(&o(many), "check.outlines.overlap");
+    assert_eq!((r.findings.len(), r.skipped.len()), (0, 1));
+}
+
+#[test]
+fn shapes_that_only_look_empty_or_repeated_are_left_alone() {
+    // A bow tie: its two lobes wind opposite ways, so their areas cancel out.
+    let tie = || closed(vec![line(0.0, 0.0), line(300.0, 200.0), line(300.0, 0.0), line(0.0, 200.0)]);
+    assert!(run(&o(vec![tie()]), "check.outlines.zeroAreaContour").findings.is_empty());
+    // The same with the lobes meeting at nodes instead of crossing.
+    let hourglass = closed(vec![line(0.0, 0.0), line(50.0, 100.0), line(100.0, 200.0), line(0.0, 200.0), line(50.0, 100.0), line(100.0, 0.0)]);
+    assert!(run(&o(vec![hourglass]), "check.outlines.zeroAreaContour").findings.is_empty());
+    // A path folded back onto itself draws nothing.
+    let folded = closed(vec![line(0.0, 0.0), line(100.0, 0.0), line(100.0, 80.0), line(100.0, 0.0)]);
+    assert_eq!(run(&o(vec![folded]), "check.outlines.zeroAreaContour").findings.len(), 1);
+
+    // A box and a bow tie through the same four points are two different shapes.
+    let id = "check.outlines.duplicateContour";
+    assert!(run(&o(vec![rect(0.0, 0.0, 300.0, 200.0), tie()]), id).findings.is_empty());
+    let mut turned = Path::rect(0.0, 0.0, 300.0, 200.0);
+    turned.nodes.reverse();
+    turned.nodes.rotate_left(1);
+    assert_eq!(run(&o(vec![rect(0.0, 0.0, 300.0, 200.0), Shape::Path(turned)]), id).findings.len(), 1);
+
+    // A long straight stroke has a box without area.
+    let stroke = Shape::Path(Path::new(false, vec![line(0.0, 0.0), line(500.0, 0.0)]));
+    assert!(run(&o(vec![stroke]), "check.outlines.tinyContour").findings.is_empty());
+
+    // Characters and glyphs that draw nothing.
+    for (name, u) in [(".null", None), ("CR", None), ("uni200D", None), ("zerowidthjoiner", Some(0x200D)), ("vs16", Some(0xFE0F))] {
+        assert!(run(&glyph(name, u, vec![]), "check.outlines.noContours").findings.is_empty(), "{name}");
+    }
+}
+
 /// A deterministic stream of numbers in [-1, 1).
 fn noise(seed: &mut u64) -> f64 {
     *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
