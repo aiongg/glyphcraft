@@ -1104,7 +1104,7 @@ milestone = "M9"
 summary = "In Edit View, inserts every master layer of the current glyph into the tab's text, followed by its intermediate and alternate layers, so all can be seen and edited side by side."
 ref = "Interpolation › Editing Multiple Masters › Show All Masters"
 status = "handbook"
-notes = "Built in M9.28 (crates/ui/src/shell/show_all_masters.rs). A text item can have its own layer (`glyphcraft_textlayout::Text::set_layer`): the Edit View and the previews space and draw the item with it, and while the item is the edited one (the cursor is before it) its layer is the active layer, which the canvas draws and the tools edit (`canvas::text::sync_layer`). Tabs keep the item layers while another tab shows; edits elsewhere in the text move them with their items. Display strings do not hold them, so a saved document's tabs open without them. Color, backup and other layers are not inserted."
+notes = "Built in M9.28 (crates/ui/src/shell/show_all_masters.rs). The query editView.allMastersItems lists the same items headless (H8.q.1). A text item can have its own layer (`glyphcraft_textlayout::Text::set_layer`): the Edit View and the previews space and draw the item with it, and while the item is the edited one (the cursor is before it) its layer is the active layer, which the canvas draws and the tools edit (`canvas::text::sync_layer`). Tabs keep the item layers while another tab shows; edits elsewhere in the text move them with their items. Display strings do not hold them, so a saved document's tabs open without them. Color, backup and other layers are not inserted."
 guesses = [
   "The layers go after the edited glyph, which stays, masters first and then the intermediate and alternate layers in the order of the Layers panel; settle by choosing the menu item with one glyph in a tab of the reference app and counting the glyphs.",
   "The cursor stays before the edited glyph, so it stays the edited one; settle in the reference app.",
@@ -1115,6 +1115,23 @@ guesses = [
 observe = [
   "In F2 (special layers), open one glyph with an intermediate layer in a tab, choose Edit › Show All Masters and note where the layers are inserted, their order, and whether the glyph that was there is replaced.",
   "With all masters shown, click another layer's glyph, then press Cmd+1 and Cmd+2: note which glyphs of the tab change master.",
+]
+
+[[command]]
+id = "editView.allMastersItems"
+label = "List All Masters Items"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name} → {glyph, items: [{glyph, layer, kind, master, label}]}"
+area = "interpolation"
+milestone = "M9"
+summary = "Lists the items Show All Masters inserts for a glyph: its master layers in master order, then its intermediate and alternate layers, each with its kind, master and label. Read-only."
+ref = "Interpolation › Editing Multiple Masters › Show All Masters"
+status = "handbook"
+notes = "Built in H8.q.1 (crates/engine/src/cmd/all_masters.rs) so a UI can insert the items without reading the layers itself; the order is that of edit.showAllMasters (masters, then the intermediate and alternate layers in the Layers panel's order). The label is the master's name with the brace or bracket label of a special layer (`Light {400}`)."
+guesses = [
+  "An item's label is the master's name followed by the layer's brace or bracket label; settle by reading the layer names the reference app shows under the glyphs after Show All Masters.",
 ]
 
 [[command]]
