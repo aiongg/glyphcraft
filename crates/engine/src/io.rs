@@ -703,7 +703,9 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
     for (family, lost) in shapes {
         out.push(lost.entry(family, "shapes read from that format that the model keeps as written, left out"));
     }
-    if !targets.contains(&Family::Designspace) {
+    // A `.glyphs` file carries the records themselves in its user data, and its writer reports
+    // those too long for it.
+    if !targets.contains(&Family::Designspace) && !targets.contains(&Family::Glyphs) {
         let items = glyphcraft_io_ufo::ufo::kept_data_losses(font, targets.contains(&Family::Ufo));
         if !items.is_empty() {
             let family = if font.source.format == SourceFormat::Designspace { "designspace" } else { "ufo" };

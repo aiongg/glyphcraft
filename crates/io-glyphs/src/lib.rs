@@ -39,6 +39,7 @@ mod package;
 mod palettes;
 mod path_attributes;
 mod shape;
+mod ufo_records;
 mod v2;
 
 pub use convert::{convert, images_to_layer_images, keep_mask_modes};
@@ -86,6 +87,7 @@ fn read_root(root: Dict) -> Result<(Font, Vec<String>)> {
     ds_axes::take(&mut font);
     let mut warnings = Vec::new();
     path_attributes::take(&mut font, &mut warnings);
+    ufo_records::take(&mut font, &mut warnings);
     Ok((font, warnings))
 }
 
@@ -100,7 +102,8 @@ pub fn write(font: &Font) -> Result<String> {
 /// for it, one line each: zones beyond the overshoots (versions 3 and 4), glyph metadata the
 /// version has no key for, and what versions 2 and 3 cannot hold of a version 4 `Color Palettes`
 /// dictionary. The axis data only a designspace states travels in the font user data
-/// (`org.glyphcraft.designspace`).
+/// (`org.glyphcraft.designspace`), and what the UFO and designspace readers keep about their
+/// files under `com.glyphcraft.ufoRecords`.
 pub fn info_losses(font: &Font) -> Vec<String> {
     let mut out = glyph::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3));
     // The format has no booleans: user data read from a UFO or a designspace comes back with 1
@@ -112,6 +115,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     out.extend(layer::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
     out.extend(shape::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
     out.extend(palettes::losses(font, font.source.glyphs_version.unwrap_or(3)));
+    out.extend(ufo_records::losses(font));
     // Versions 3 and 4 hold alignment zones only as the metrics' overshoots; version 2 writes
     // the other zones into `alignmentZones`.
     if font.source.glyphs_version.unwrap_or(3) != 2 {
@@ -154,7 +158,7 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
         4 => Dialect::Glyphs4,
         v => return Err(GlyphsError::Unsupported(format!("writing format version {v}"))),
     };
-    let font = path_attributes::with_keys(font, version);
+    let font = ufo_records::with_records(path_attributes::with_keys(font, version));
     let root = if version == 2 { v2::write_font(&font)? } else { write_font(&font, version)? };
     Ok((root, dialect))
 }
