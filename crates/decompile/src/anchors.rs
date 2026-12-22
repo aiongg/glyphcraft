@@ -14,7 +14,9 @@
 //!
 //! Compiled fonts keep no class names. A class whose marks already carry a name from an earlier
 //! lookup (the same glyph at the same position) takes that name, so a mark-to-mark class meets
-//! the mark-to-base class of the same marks. Any other class is `top` when the mean height of its
+//! the mark-to-base class of the same marks; only when both have the same marks at the same
+//! positions, since the mark writer attaches every mark of a name to every glyph with that anchor.
+//! Any other class is `top` when the mean height of its
 //! attachment points is at least half the x-height, `bottom` below that, and `m1`, `m2`… once
 //! that name is taken.
 //!
@@ -388,8 +390,8 @@ impl Reader<'_> {
 /// The names and anchors given so far, across lookups.
 #[derive(Default)]
 struct Names {
-    /// Each mark anchor's name: (mark glyph, position) → class name.
-    marks: HashMap<(u16, Pos), String>,
+    /// The class name for each set of marks with their positions ([`members`]).
+    marks: HashMap<Vec<(u16, Pos)>, String>,
     used: HashSet<String>,
     /// The last `m<N>` number given.
     last: usize,
@@ -426,7 +428,7 @@ impl Names {
         let mut roles: Vec<(u16, Role)> = Vec::new();
         let mut used = self.used.clone();
         let mut last = self.last;
-        let mut new_marks: HashMap<(u16, Pos), String> = HashMap::new();
+        let mut new_marks: HashMap<Vec<(u16, Pos)>, String> = HashMap::new();
         match parsed {
             Parsed::Marks { role, subtables, components, filter } => {
                 let mut class_of: HashMap<u16, (String, Pos)> = HashMap::new();
@@ -439,9 +441,11 @@ impl Names {
                     if class.marks.is_empty() || class.bases.is_empty() {
                         continue;
                     }
-                    let shared = class.marks.iter().find_map(|key| self.marks.get(key).or_else(|| new_marks.get(key)).cloned());
+                    let members = members(class);
+                    let shared = self.marks.get(&members).or_else(|| new_marks.get(&members)).cloned();
                     let name = shared.unwrap_or_else(|| Self::fresh(class, x_height, &used, &mut last));
                     used.insert(name.clone());
+                    new_marks.insert(members, name.clone());
                     for (g, p) in &class.marks {
                         if let Some((other, q)) = class_of.get(g)
                             && (other != &name || q != p)
@@ -449,7 +453,6 @@ impl Names {
                             return Err(Stop::Kept(format!("glyph id {g} is in two mark classes")));
                         }
                         class_of.insert(*g, (name.clone(), *p));
-                        new_marks.insert((*g, *p), name.clone());
                         anchors.push((*g, format!("_{name}"), *p));
                         roles.push((*g, Role::Mark));
                     }
@@ -517,6 +520,14 @@ impl Names {
         self.roles.extend(own_roles);
         Ok(Given { index, anchors: unique, roles: own_roles_list(&roles) })
     }
+}
+
+/// The marks of `class` with their positions, each once, in glyph order.
+fn members(class: &Class) -> Vec<(u16, Pos)> {
+    let mut out = class.marks.clone();
+    out.sort_unstable_by_key(|(g, p)| (*g, p.x, p.y, p.dx, p.dy));
+    out.dedup();
+    out
 }
 
 /// Each glyph's role once, in first-seen order.
