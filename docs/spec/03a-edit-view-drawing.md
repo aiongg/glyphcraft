@@ -720,8 +720,8 @@ Storage: the path attributes `strokeWidth`, `strokeHeight`, `strokePos`, `lineJo
 `strokePos` follows the format version (version 3: 0 right, 0.5 centred, 1 left; version 4: −1
 left, 0 centred, 1 right); a document not read from a `.glyphs` file is saved as version 3 and uses
 that form. No stored position is a centred stroke. Cap code 4 and the forced cap axis (the native
-key `lineCapAxis`, `x` or `y`) are not confirmed against the reference's files; UFO keeps none of
-these attributes.
+key `lineCapAxis`, `x` or `y`) are not confirmed against the reference's files. A UFO keeps these
+attributes in the glyph lib (`com.glyphcraft.pathAttributes`).
 
 ### Compatible strokes
 

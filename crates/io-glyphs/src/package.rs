@@ -255,7 +255,8 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
         "glyphs".into(),
         Value::Array(Array { items: ordered.into_iter().map(|(_, v)| v).collect(), layout: Layout::Multiline, ..Default::default() }),
     ));
-    let mut font = read_root(root)?;
+    let (mut font, root_warnings) = read_root(root)?;
+    warnings.extend(root_warnings);
     font.source.format = SourceFormat::GlyphsPackage;
     for (i, stem) in stems.iter().enumerate() {
         if let Some(mut g) = font.glyphs.get_mut_at(i)
