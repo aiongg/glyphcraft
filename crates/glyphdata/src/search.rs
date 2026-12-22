@@ -79,6 +79,40 @@ impl GlyphData {
     /// Records matching `query`, sorted by `sort_by` (by name when `None`), at most `limit`
     /// (capped at [`MAX_RESULTS`]).
     pub fn search(&self, query: &str, sort_by: Option<SortBy>, limit: usize) -> Vec<Record> {
+        let mut out = self.matching(query);
+        match sort_by.unwrap_or(SortBy::Name) {
+            SortBy::Name => out.sort_by(|a, b| a.name.cmp(&b.name)),
+            SortBy::Unicode => out.sort_by(|a, b| (a.unicode.is_none(), a.unicode, &a.name).cmp(&(b.unicode.is_none(), b.unicode, &b.name))),
+            SortBy::Category => out.sort_by(|a, b| (a.category.is_none(), a.category, &a.name).cmp(&(b.category.is_none(), b.category, &b.name))),
+            SortBy::SubCategory => {
+                out.sort_by(|a, b| (a.sub_category.is_none(), a.sub_category, &a.name).cmp(&(b.sub_category.is_none(), b.sub_category, &b.name)))
+            }
+            SortBy::Script => out.sort_by(|a, b| (a.script.is_none(), &a.script, &a.name).cmp(&(b.script.is_none(), &b.script, &b.name))),
+            SortBy::Description => {
+                out.sort_by(|a, b| (a.description.is_none(), &a.description, &a.name).cmp(&(b.description.is_none(), &b.description, &b.name)))
+            }
+            SortBy::Production => {
+                out.sort_by(|a, b| (a.production.is_none(), &a.production, &a.name).cmp(&(b.production.is_none(), &b.production, &b.name)))
+            }
+        }
+        out.truncate(limit.min(MAX_RESULTS));
+        out
+    }
+
+    /// [`GlyphData::search`] sorted by a value worked out from each record, once per record:
+    /// records without one come last, ties sort by name.
+    pub fn search_by_key(&self, query: &str, mut key: impl FnMut(&Record) -> Option<String>, limit: usize) -> Vec<Record> {
+        let mut out = self.matching(query);
+        out.sort_by_cached_key(|r| {
+            let k = key(r);
+            (k.is_none(), k, r.name.clone())
+        });
+        out.truncate(limit.min(MAX_RESULTS));
+        out
+    }
+
+    /// Every record that matches `query`, unsorted.
+    fn matching(&self, query: &str) -> Vec<Record> {
         let Some(q) = Query::new(query) else {
             return Vec::new();
         };
@@ -105,22 +139,6 @@ impl GlyphData {
                 }
             }
         }
-        match sort_by.unwrap_or(SortBy::Name) {
-            SortBy::Name => out.sort_by(|a, b| a.name.cmp(&b.name)),
-            SortBy::Unicode => out.sort_by(|a, b| (a.unicode.is_none(), a.unicode, &a.name).cmp(&(b.unicode.is_none(), b.unicode, &b.name))),
-            SortBy::Category => out.sort_by(|a, b| (a.category.is_none(), a.category, &a.name).cmp(&(b.category.is_none(), b.category, &b.name))),
-            SortBy::SubCategory => {
-                out.sort_by(|a, b| (a.sub_category.is_none(), a.sub_category, &a.name).cmp(&(b.sub_category.is_none(), b.sub_category, &b.name)))
-            }
-            SortBy::Script => out.sort_by(|a, b| (a.script.is_none(), &a.script, &a.name).cmp(&(b.script.is_none(), &b.script, &b.name))),
-            SortBy::Description => {
-                out.sort_by(|a, b| (a.description.is_none(), &a.description, &a.name).cmp(&(b.description.is_none(), &b.description, &b.name)))
-            }
-            SortBy::Production => {
-                out.sort_by(|a, b| (a.production.is_none(), &a.production, &a.name).cmp(&(b.production.is_none(), &b.production, &b.name)))
-            }
-        }
-        out.truncate(limit.min(MAX_RESULTS));
         out
     }
 }
