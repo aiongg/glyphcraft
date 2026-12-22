@@ -609,6 +609,8 @@ attributes.setGradientStopColor
 attributes.setGradientPosition
 attributes.describe
 attributes.addAttribute
+attributes.removeAttribute
+attributes.setGradientGeometry
 glyph.addImage
 image.setTransform
 image.lock
