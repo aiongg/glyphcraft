@@ -252,9 +252,11 @@ Rules:
 - It must be compatible with the layers it interpolates with
   (`intermediateLayer.mustBeCompatible`, inferred).
 - Reverting to a plain backup layer: `layers.clearIntermediate` (inferred).
-- Export: affects that glyph only (`intermediateLayer.sparseInExport`). Components pointing at a
-  glyph with intermediate layers are decomposed in variable export by default (appendix parameter
-  Decompose Brace Layers).
+- Export: affects that glyph only (`intermediateLayer.sparseInExport`). A variable font or a set of
+  interpolatable masters takes up to 1,024 intermediate locations; at each one only the glyphs with
+  a layer there, the composites that take them in and what those are built from are drawn.
+  Components pointing at a glyph with intermediate layers are decomposed in variable export by
+  default (appendix parameter Decompose Brace Layers).
 
 Data read and written: per layer, an optional list of per-axis coordinates where each entry is a
 number or "inherit".

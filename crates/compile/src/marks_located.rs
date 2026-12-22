@@ -17,12 +17,13 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use glyphcraft_components::propagate::{AnchorSource, EffectiveAnchor, effective_anchors_of_layers, propagate_anchors_enabled};
-use glyphcraft_interp::{InterpOptions, Location, ModelKind};
+use glyphcraft_interp::{InterpOptions, ModelKind};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::pinned::intermediate_location;
 use glyphcraft_model::{Font, Layer, MAX_COMPONENT_DEPTH, Shape};
 
 use crate::layout::VariableLayout;
+use crate::var::reduce::key;
 
 /// Most temporary layers one variable font gets; the composites past it keep the anchor positions
 /// of their own sources, with a warning.
@@ -33,11 +34,6 @@ const MAX_REACHED_PLACES: usize = 4_000_000;
 /// The anchors by glyph name: at each place (an index into [`VariableLayout::locations`]) where
 /// the glyph has anchors that do not follow from its master layers.
 pub(crate) type Located = HashMap<String, Vec<(usize, Vec<EffectiveAnchor>)>>;
-
-/// A location's coordinates as a map key; −0 and 0 are the same.
-fn key(location: &Location) -> Vec<u64> {
-    location.0.iter().map(|v| (v + 0.0).to_bits()).collect()
-}
 
 /// Where the glyphs of a font have intermediate layers, themselves or in their components.
 struct Reach<'a> {
