@@ -348,7 +348,7 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
         None => Font::clone(&doc.font),
     };
     super::designspace_layout::apply(p, &mut font, format)?;
-    // A UFO names its images by file name inside its own images folder: nothing to rebase.
+    // A UFO names its images by file name inside its own images folder, where `prepare` puts them.
     if !format.is_ufo() {
         crate::assets::rebase_image_paths(&mut font, doc.path.as_deref(), &path);
     }
@@ -360,6 +360,12 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     if let Some(own) = &mut layered {
         super::designspace_layout::apply(p, own, format)?;
         prepare(p, doc, own, format, version, &images)?;
+    }
+    // What stays outside the UFO's images folder keeps naming the same file.
+    if format.is_ufo() {
+        for font in std::iter::once(&mut font).chain(layered.as_mut()) {
+            crate::assets::rebase_disk_images(font, doc.path.as_deref(), &path);
+        }
     }
     if format == io::SaveFormat::Native {
         if let Some(newer) = newer {
@@ -559,6 +565,7 @@ pub(super) struct Images<'a> {
 ///
 /// Image files follow the font ([`crate::image_carry`]): out of a UFO's `images/` folder beside a
 /// `.glyphs`, package or native file, and into it from a font or a document that is not a UFO's.
+/// Images placed in a UFO's document from files on disk go into its `images/` folder too.
 pub(super) fn prepare(
     p: &Params,
     doc: &crate::DocState,
@@ -627,7 +634,7 @@ pub(super) fn prepare(
     if format != SaveFormat::Native {
         font.source.format = format.source();
     }
-    if format.is_ufo() && from_elsewhere {
+    if format.is_ufo() {
         let designspace = format == SaveFormat::Designspace;
         // A UFOZ is one file: there is no folder whose images it could replace.
         let folder = |prefix: &str| match format {
@@ -640,6 +647,7 @@ pub(super) fn prepare(
             only: None,
             folder: &folder,
             decode: images.to.is_some(),
+            in_ufo: !from_elsewhere,
         };
         let made = crate::image_carry::into_ufo(font, &to, images.assets);
         if !made.is_empty() {
@@ -949,10 +957,11 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     let written = cleaned.as_ref().unwrap_or(written);
     let parked = parked_export_loss(s.doc()?);
     // Image files outside a UFO go into the UFOs.
-    let carry = !glyphcraft_model::is_ufo_family(written.source.format) || !glyphcraft_model::is_ufo_family(s.doc()?.file_format());
+    let in_ufo = glyphcraft_model::is_ufo_family(written.source.format) && glyphcraft_model::is_ufo_family(s.doc()?.file_format());
+    let images = Some(crate::io::ImageFiles { assets: assets.as_ref(), in_ufo });
     let (named, name_losses) = if production { super::import_naming::production_copy(written, &data) } else { (written.clone(), Vec::new()) };
     if p.bool_or("strict", false)? {
-        let mut losses = crate::io::export_losses_with(written, carry.then_some(assets.as_ref()));
+        let mut losses = crate::io::export_losses_with(written, images);
         losses.extend(parked.clone());
         losses.extend(name_losses.clone());
         losses.extend(smart.dropped.iter().cloned());
@@ -967,7 +976,7 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad(format!("{} is this document's own file: export into another folder, or save the document", taken.display())));
     }
     glyphcraft_format::output::create_dir_all(&destination).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", destination.display())))?;
-    let mut exported = crate::io::export_ufos(&named, &masters, &destination, carry.then_some(assets.as_ref()))?;
+    let mut exported = crate::io::export_ufos(&named, &masters, &destination, images)?;
     exported.losses.extend(parked);
     exported.losses.extend(smart.dropped);
     exported.losses.extend(smart.losses);
