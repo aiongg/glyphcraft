@@ -100,3 +100,30 @@ fn font_rename_glyphs_renames_a_source_with_its_references() {
     let c = font.glyph("C").unwrap();
     assert!(matches!(&c.layers[0].shapes[0], Shape::Component(comp) if comp.glyph == "Alpha"), "components follow");
 }
+
+#[test]
+fn font_rename_glyphs_keeps_given_names_over_production_names_and_reverses_before_renames() {
+    let d = dir("rename-precedence");
+    let src = d.join("Order.glyphcraft");
+    crate::io::save(&source(), &src, crate::io::SaveFormat::Native).unwrap();
+    let mut s = Session::new();
+    let given = json!({"font": src, "renames": {"A": "Alpha"}, "productionNames": true, "output": d.join("out.glyphcraft")});
+    s.execute("font.renameGlyphs", &given).unwrap();
+    let (font, _) = crate::io::open(&d.join("out.glyphcraft"), None).unwrap();
+    assert!(font.glyph("Alpha").is_some(), "a production name does not undo a given one");
+
+    // A GOADB without .notdef leaves it first.
+    std::fs::write(d.join("order"), "B B\nA A\n").unwrap();
+    s.execute("font.renameGlyphs", &json!({"font": src, "goadb": d.join("order"), "order": true, "output": d.join("ordered.glyphcraft")})).unwrap();
+    let (font, _) = crate::io::open(&d.join("ordered.glyphcraft"), None).unwrap();
+    let first: Vec<&str> = font.glyphs.iter().take(3).map(|g| g.name.as_str()).collect();
+    assert_eq!(first, [".notdef", "B", "A"]);
+
+    // Reversed, `renames` names glyphs by what the GOADB turned them into.
+    let input = ttf(&d);
+    std::fs::write(d.join("goadb"), "A alpha\n").unwrap();
+    let back = json!({"font": input, "goadb": d.join("goadb"), "reverse": true, "renames": {"alpha": "Aaa"}, "output": d.join("out.ttf")});
+    let r = s.execute("font.renameGlyphs", &back).unwrap();
+    assert_eq!(r["missing"], json!([]), "{r}");
+    assert!(names(&d.join("out.ttf")).contains(&"Aaa".to_string()));
+}
