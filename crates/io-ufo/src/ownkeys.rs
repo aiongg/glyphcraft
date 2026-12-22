@@ -747,8 +747,20 @@ fn same_ufo(font: &Font, libs: &[usize], i: usize) -> Vec<usize> {
 /// it out of the other sources' libs, so that the document has one copy. The default source's is
 /// the font's; where it has none, another tool made it the default, and the first source with any
 /// has the font's. One source gives all of it: a key it lacks says that the files hold that part.
-/// Returns a warning when a copy that is left out says something else.
-fn gather(font: &mut Font, doc: Doc<'_>) -> Option<String> {
+fn gather(font: &mut Font, doc: Doc<'_>) -> Gathered {
+    gathered(font, doc).unwrap_or_default()
+}
+
+/// What [`gather`] did.
+#[derive(Default)]
+struct Gathered {
+    /// The default source had none of the font's data, and got another source's.
+    moved: bool,
+    /// Named when a copy that is left out says something else.
+    warning: Option<String>,
+}
+
+fn gathered(font: &mut Font, doc: Doc<'_>) -> Option<Gathered> {
     if doc != Doc::Designspace {
         return None;
     }
@@ -788,7 +800,7 @@ fn gather(font: &mut Font, doc: Doc<'_>) -> Option<String> {
             }
         }
     }
-    warning
+    Some(Gathered { moved: from != default, warning })
 }
 
 /// `font` with its data that the files of `doc` have no place for in lib keys (the masters', the
@@ -1102,8 +1114,9 @@ fn shown_by_default<T: Item>(items: &[T], name: &str) -> bool {
 }
 
 /// Gives `ours` what another tool changed: the values of `file`, as read, that differ from what the
-/// files of `ours` say (`base`). Returns whether anything did.
-fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool {
+/// files of `ours` say (`base`). Returns whether anything did. With `moved` ([`Gathered`]) the default
+/// source was never written with the font's data: a date it does not state is not one taken out.
+fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bool) -> bool {
     let Some(default) = default_lib(ours, doc) else { return false };
     let mut any = false;
     // The font's lists. The default source's files show its master's own value over the font's.
@@ -1128,7 +1141,8 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool {
             take_theirs(&mut Arc::make_mut(&mut ours.info).properties.0, &file.info.properties.0, &n);
         }
     }
-    if base.info.date != file.info.date {
+    let undated = moved && file.info.date.is_none();
+    if base.info.date != file.info.date && !undated {
         any = true;
         Arc::make_mut(&mut ours.info).date = file.info.date.clone();
     }
@@ -1224,6 +1238,12 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool {
         m.zones.extend(added);
         if moved {
             m.location = f.location.clone();
+        }
+    }
+    // The other sources' dates are the font's then, not their own.
+    if undated && let Some(date) = ours.info.date.clone() {
+        for m in Arc::make_mut(&mut ours.masters) {
+            m.params.0.retain(|p| !crate::fontinfo::repeats_date(p, &date));
         }
     }
     any |= drop_metrics(ours, base, file, doc);
@@ -1354,7 +1374,8 @@ fn restore_text(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
 /// Puts the data of our lib keys back into `font`, just read from the files of `doc`, and returns
 /// what could not be read, as warnings.
 pub(crate) fn unstow(font: &mut Font, doc: Doc<'_>) -> Vec<String> {
-    let mut warnings: Vec<String> = gather(font, doc).into_iter().collect();
+    let Gathered { moved, warning } = gather(font, doc);
+    let mut warnings: Vec<String> = warning.into_iter().collect();
     let read = font.clone();
     let mut bad: Vec<String> = Vec::new();
     let in_libs =
@@ -1364,8 +1385,9 @@ pub(crate) fn unstow(font: &mut Font, doc: Doc<'_>) -> Vec<String> {
         restore(font, doc, &mut bad);
         match visible(font, doc) {
             Some(base) => {
-                take_edits(font, &base, &read, doc);
+                take_edits(font, &base, &read, doc, moved);
                 reorder(font, &read);
+                libkeys::settle(font, doc == Doc::Designspace);
             }
             None => {
                 *font = read.clone();
