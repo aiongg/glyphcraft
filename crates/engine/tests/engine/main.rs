@@ -211,6 +211,7 @@ mod projects;
 mod proof;
 mod quadratic_edit;
 mod queries_misc;
+mod query_shapes;
 mod realign;
 mod recovery;
 mod recovery_navigation;
