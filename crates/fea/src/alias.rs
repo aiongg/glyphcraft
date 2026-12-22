@@ -15,7 +15,9 @@ use crate::run::Remap;
 use crate::{GlyphOrder, Limits};
 
 /// The replacements in one file, in order.
-pub(crate) type Rewrites = Vec<(String, Vec<(Range<usize>, String)>)>;
+pub(crate) type Rewrites = Vec<FileRewrites>;
+/// A file and what replaces ranges of its text.
+pub(crate) type FileRewrites = (String, Vec<(Range<usize>, String)>);
 
 /// Whether some word of some file is a production name.
 fn any_alias(files: &Loaded, order: &GlyphOrder) -> bool {
