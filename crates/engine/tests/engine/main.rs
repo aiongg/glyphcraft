@@ -69,6 +69,7 @@ mod compile_project;
 mod component_describe;
 mod component_edits;
 mod component_instance;
+mod console;
 mod construction;
 mod context_menu;
 mod corner;
