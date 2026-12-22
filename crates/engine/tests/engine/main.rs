@@ -245,6 +245,7 @@ mod query_shapes;
 mod realign;
 mod recovery;
 mod recovery_navigation;
+mod reference_glyph;
 mod registry;
 mod reporter_draw;
 mod resolve_targets;
