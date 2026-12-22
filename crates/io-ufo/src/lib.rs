@@ -28,6 +28,7 @@ use glyphcraft_model::ModelError;
 
 mod colorglyphs;
 mod colorkeys;
+mod colorsettle;
 mod design;
 pub mod designspace;
 pub mod features;
@@ -40,8 +41,8 @@ pub mod kerning;
 pub(crate) mod libkeys;
 pub mod names;
 mod pathkeys;
-pub mod public_info;
 pub mod pskeys;
+pub mod public_info;
 mod shapekeys;
 pub mod ttkeys;
 pub mod ufo;

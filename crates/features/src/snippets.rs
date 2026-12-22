@@ -64,9 +64,9 @@ pub enum FileFormat {
 }
 
 /// The group name and format of a snippet file name, when the name is one. The extension is
-/// matched without regard to case; the prefix is not.
+/// matched without regard to case, and so is the prefix.
 pub fn snippet_file(name: &str) -> Option<(&str, FileFormat)> {
-    let rest = name.strip_prefix(FILE_PREFIX)?;
+    let rest = name.get(FILE_PREFIX.len()..).filter(|_| name.get(..FILE_PREFIX.len()).is_some_and(|p| p.eq_ignore_ascii_case(FILE_PREFIX)))?;
     let (group, ext) = rest.rsplit_once('.')?;
     let format = if ext.eq_ignore_ascii_case("plist") {
         FileFormat::Plist
@@ -169,7 +169,7 @@ fn read_file(name: &str, bytes: &[u8]) -> Result<FileEntries, String> {
     let mut file = FileEntries { entries: Vec::new(), skipped: 0 };
     for entry in raw {
         match entry.filter(|(title, _)| usable_title(title)) {
-            Some((title, code)) => file.entries.push((title, code.replace("\r\n", "\n"))),
+            Some((title, code)) => file.entries.push((title, code.replace("\r\n", "\n").replace('\r', "\n"))),
             None => file.skipped += 1,
         }
     }
@@ -298,7 +298,7 @@ sub @SoftDotted' @TopMark by @Dotless;</string></dict>
         let found = read_user(&[
             ("FeatureSnippetsTwo.toml", EXAMPLE_TOML.as_bytes()),
             ("FeatureSnippetsDecomposition.plist", EXAMPLE_PLIST.as_bytes()),
-            ("FeatureSnippetsXml.PLIST", xml.as_bytes()),
+            ("featuresnippetsXml.PLIST", xml.as_bytes()),
         ]);
         assert!(found.warnings.is_empty(), "{:?}", found.warnings);
         let mut want = Vec::new();
@@ -317,6 +317,12 @@ sub @SoftDotted' @TopMark by @Dotless;</string></dict>
         assert!(found.warnings.is_empty(), "{:?}", found.warnings);
         assert_eq!(found.snippets.len(), 2);
         assert!(found.snippets.iter().all(|s| !s.code.contains('\r')));
+    }
+
+    #[test]
+    fn carriage_returns_alone_end_lines_too() {
+        let found = read_user(&[("FeatureSnippetsOld.toml", b"[[snippet]]\ntitle = \"t\"\ncode = \"a\\rb\\r\\nc\"\n".as_slice())]);
+        assert_eq!(pairs(&found), [("t", "a\nb\nc", Some("Old"))]);
     }
 
     #[test]

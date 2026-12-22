@@ -114,7 +114,7 @@ fn is_punctuation(b: u8) -> bool {
 
 /// The keywords of the feature file specification, its table blocks and the reference's
 /// extensions.
-fn is_keyword(word: &str) -> bool {
+pub(crate) fn is_keyword(word: &str) -> bool {
     matches!(
         word,
         "anchor"
@@ -122,7 +122,7 @@ fn is_keyword(word: &str) -> bool {
             | "anon"
             | "anonymous"
             | "by"
-            | "contour"
+            | "contourpoint"
             | "cursive"
             | "device"
             | "enum"
@@ -178,6 +178,8 @@ fn is_keyword(word: &str) -> bool {
             | "variation"
             | "GlyphClassDef"
             | "Attach"
+            | "MarkAttachClass"
+            | "LigatureCaretByDev"
             | "LigatureCaretByPos"
             | "LigatureCaretByIndex"
             | "HorizAxis.BaseTagList"
@@ -318,6 +320,11 @@ fn find_byte(bytes: &[u8], from: usize, needle: u8) -> Option<usize> {
     bytes.get(from..)?.iter().position(|&b| b == needle).map(|p| from + p)
 }
 
+/// The line end that closes the comment starting at `from`, if any.
+fn comment_end(bytes: &[u8], from: usize) -> Option<usize> {
+    bytes.get(from..)?.iter().position(|&b| crate::tokens::is_line_end(b)).map(|p| from + p)
+}
+
 /// A number literal: decimal with an optional fraction, or hexadecimal.
 fn is_number(word: &str) -> bool {
     if let Some(hex) = word.strip_prefix("0x").or_else(|| word.strip_prefix("0X")) {
@@ -329,7 +336,11 @@ fn is_number(word: &str) -> bool {
 }
 
 /// The end of the token that starts with the `$` at `at`.
-fn token_end(bytes: &[u8], at: usize) -> usize {
+fn token_end(code: &str, at: usize) -> usize {
+    if let Some(len) = crate::tokens_predicate::token_len(code, at) {
+        return at + len;
+    }
+    let bytes = code.as_bytes();
     match bytes.get(at + 1) {
         Some(b'{') => {
             // Closes at the first `}`; never crosses a line, a `{`, a `;` or another `$`.
@@ -344,14 +355,15 @@ fn token_end(bytes: &[u8], at: usize) -> usize {
             j
         }
         Some(b'[') => {
-            // Closes at the first `]` outside quotes; never crosses a `;`.
+            // Not closed: it ends where the statement does.
             let mut j = at + 2;
-            let mut quoted = false;
+            let mut quote = None;
             while let Some(&b) = bytes.get(j) {
                 match b {
-                    b'"' => quoted = !quoted,
-                    b']' if !quoted => return j + 1,
-                    b';' if !quoted => return j,
+                    b'"' | b'\'' if quote.is_none() => quote = Some(b),
+                    _ if quote == Some(b) => quote = None,
+                    b']' if quote.is_none() => return j + 1,
+                    b';' if quote.is_none() => return j,
                     _ => {}
                 }
                 j += 1;
@@ -359,11 +371,8 @@ fn token_end(bytes: &[u8], at: usize) -> usize {
             j
         }
         _ => {
-            let mut j = at + 1;
-            while bytes.get(j).is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_') {
-                j += 1;
-            }
-            j
+            let rest = code.get(at + 1..).unwrap_or("");
+            at + 1 + rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len())
         }
     }
 }
@@ -390,7 +399,7 @@ pub fn highlight(code: &str) -> Vec<Highlight> {
         let Some(&b) = bytes.get(i) else { break };
         match b {
             b'#' => {
-                let j = find_byte(bytes, i, b'\n').unwrap_or(bytes.len());
+                let j = comment_end(bytes, i).unwrap_or(bytes.len());
                 let text = code.get(i..j).unwrap_or("");
                 let directive = ["#ifdef", "#ifndef", "#endif", "#else"].iter().any(|d| text.starts_with(*d));
                 push(&mut out, i..j, if directive { HighlightKind::Keyword } else { HighlightKind::Comment });
@@ -402,7 +411,7 @@ pub fn highlight(code: &str) -> Vec<Highlight> {
                 i = j;
             }
             b'$' => {
-                let j = token_end(bytes, i).max(i + 1);
+                let j = token_end(code, i).max(i + 1);
                 push(&mut out, i..j, HighlightKind::Token);
                 next = Next::Plain;
                 i = j;
@@ -647,7 +656,7 @@ fn narrow<'a>(
 /// The completions at byte offset `cursor` of `code`: glyphs after `sub` and `pos`, lookups
 /// after `lookup`, classes after `@`, numbers after `$` and inside `${…}`, feature tags after
 /// `feature`, statement keywords (then glyphs) at the start of a statement, flags after
-/// `lookupflag`; none in a comment or a string. Narrowed by the partial word before the
+/// `lookupflag`; none in a comment, a string or a glyph predicate. Narrowed by the partial word before the
 /// cursor; at most [`MAX_COMPLETIONS`]. A cursor past the end or inside a character gets none.
 pub fn complete(code: &str, cursor: usize, names: &CompletionNames) -> Vec<Completion> {
     let Some(before) = code.get(..cursor) else { return Vec::new() };
@@ -658,11 +667,12 @@ pub fn complete(code: &str, cursor: usize, names: &CompletionNames) -> Vec<Compl
     let mut statement_first: Option<Range<usize>> = None;
     let mut previous: Option<Range<usize>> = None;
     let mut last: Option<Range<usize>> = None;
-    let mut in_token = false;
+    // The bracket of a token the cursor stands in.
+    let mut in_token = None;
     let mut i = 0usize;
     while let Some(&b) = bytes.get(i) {
         match b {
-            b'#' => match find_byte(bytes, i, b'\n') {
+            b'#' => match comment_end(bytes, i) {
                 Some(j) => i = j + 1,
                 None => return Vec::new(),
             },
@@ -681,10 +691,10 @@ pub fn complete(code: &str, cursor: usize, names: &CompletionNames) -> Vec<Compl
                 i += 1;
             }
             b'$' if matches!(bytes.get(i + 1), Some(b'{' | b'[')) => {
-                let j = token_end(bytes, i);
+                let j = token_end(before, i);
                 let closed = matches!(bytes.get(j.wrapping_sub(1)), Some(b'}' | b']')) && j > i + 2;
                 if !closed && j >= bytes.len() {
-                    in_token = true;
+                    in_token = bytes.get(i + 1).copied();
                     break;
                 }
                 statement_first.get_or_insert(i..j);
@@ -708,7 +718,11 @@ pub fn complete(code: &str, cursor: usize, names: &CompletionNames) -> Vec<Compl
     }
 
     let mut out = Vec::new();
-    if in_token {
+    if in_token == Some(b'[') {
+        // Inside a glyph predicate: its words are none of the font's names.
+        return out;
+    }
+    if in_token.is_some() {
         // Inside `${…}`: the number values.
         let start = bytes.iter().rposition(|b| !(b.is_ascii_alphanumeric() || *b == b'_')).map_or(0, |p| p + 1);
         let typed = before.get(start..).unwrap_or("");
@@ -804,7 +818,7 @@ fn semicolon_position(code: &str, at: usize) -> Option<usize> {
         if end <= floor {
             return None;
         }
-        let line_start = bytes.get(floor..end)?.iter().rposition(|&b| b == b'\n').map_or(floor, |p| floor + p + 1);
+        let line_start = bytes.get(floor..end)?.iter().rposition(|&b| crate::tokens::is_line_end(b)).map_or(floor, |p| floor + p + 1);
         let mut quoted = false;
         let comment = bytes.get(line_start..end)?.iter().position(|&b| {
             if b == b'"' {
@@ -990,7 +1004,7 @@ fn close_block(code: &str, label: Range<usize>) -> Option<Fix> {
         let b = bytes.get(at).copied()?;
         match b {
             b'#' => {
-                at = bytes.get(at..limit)?.iter().position(|&c| c == b'\n').map_or(limit, |p| at + p);
+                at = bytes.get(at..limit)?.iter().position(|&c| crate::tokens::is_line_end(c)).map_or(limit, |p| at + p);
                 continue;
             }
             b'"' => {
@@ -1042,7 +1056,7 @@ pub struct Bodies {
 }
 
 /// The keywords a rule of a lookup starts with.
-const RULE_KEYWORDS: &[&str] = &["sub", "substitute", "rsub", "reversesub", "pos", "position", "ignore", "enum", "enumerate"];
+const RULE_KEYWORDS: &[&str] = &["sub", "substitute", "rsub", "reversesub", "pos", "position", "ignore", "enum", "enumerate", "delete", "del"];
 
 /// Adds the classes, mark classes and lookups `code` defines, with their bodies, to `into`; at
 /// most [`MAX_DEFINITIONS`] names of each kind. One pass over [`highlight`]'s stretches.
@@ -1072,6 +1086,7 @@ pub fn bodies(code: &str, into: &mut Bodies) {
                 "{" => {
                     depth += 1;
                     let opens = statement.and_then(|first| {
+                        let first = if marks.get(first).is_some_and(|m| text(m) == "standalone") { first + 1 } else { first };
                         let keyword = marks.get(first).filter(|m| m.kind == HighlightKind::Keyword && text(m) == "lookup")?;
                         let name = marks.get(first + 1).filter(|m| m.kind == HighlightKind::LookupName)?;
                         (keyword.range.end <= name.range.start).then(|| text(name).to_string())
@@ -1468,5 +1483,33 @@ mod tests {
     fn a_class_of_another_length_gets_both_counts() {
         let found = diagnostics("@Two = [a b];\n@Three = [a b c];\nfeature liga {\n    sub @Two by @Three;\n} liga;\n");
         assert!(found.iter().any(|d| d.message().starts_with("the replacement class has 3 glyphs and the target class 2")), "{found:?}");
+    }
+
+    #[test]
+    fn a_token_is_one_stretch_whatever_its_quotes_and_letters() {
+        use HighlightKind::Token;
+        assert_eq!(kinds("@A = [$[name endswith ']'] b];")[3], ("$[name endswith ']']", Token));
+        assert_eq!(kinds("pos a $gr\u{f6}\u{df}e;")[2], ("$gr\u{f6}\u{df}e", Token));
+        // Inside a predicate there are no number values to offer.
+        let numbers = vec!["name".to_string()];
+        let names = CompletionNames { numbers: &numbers, ..CompletionNames::default() };
+        assert!(complete("@A = [$[na", 10, &names).is_empty());
+        assert_eq!(complete("pos a ${na", 10, &names).len(), 1);
+    }
+
+    #[test]
+    fn a_carriage_return_ends_a_comment() {
+        let code = "# note\rsub a by b;";
+        assert_eq!(kinds(code)[..2], [("# note", HighlightKind::Comment), ("sub", HighlightKind::Keyword)]);
+        let glyphs = glyphs();
+        let names = CompletionNames { glyphs: &glyphs, ..CompletionNames::default() };
+        assert!(!complete("# note\rsub a", 12, &names).is_empty());
+    }
+
+    #[test]
+    fn a_standalone_lookup_and_its_delete_rules_have_a_body() {
+        let mut got = Bodies::default();
+        bodies("feature ccmp {\n    standalone lookup drop {\n        delete a;\n        sub b by c;\n    } drop;\n} ccmp;", &mut got);
+        assert_eq!(got.lookups.get("drop"), Some(&(vec!["delete a;".to_string(), "sub b by c;".to_string()], false)));
     }
 }

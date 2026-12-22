@@ -5,8 +5,9 @@
 //! The entry is optional: Update writes it only when the font already has a `cpsp` entry (the
 //! user adds it from the Features tab's plus menu). Its code is one positioning rule that widens
 //! every capital by [`CPSP_SPACE`] units on each side, on the `Uppercase` class when the font has
-//! one, else on an inline list of the capitals.
+//! one to compile with, else on an inline list of the capitals.
 
+use super::classes::has_uppercase;
 use super::{AutoContext, AutoEntry, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
 use crate::source_map::EntryKind;
@@ -43,7 +44,10 @@ impl Generator for Cpsp {
         if capitals.is_empty() {
             return Ok(Vec::new());
         }
-        let has_class = cx.existing().classes.iter().any(|c| c.name == "Uppercase");
+        // A disabled class is not compiled, an empty one holds nothing to widen, and Update
+        // removes an automatic one without members.
+        let mut classes = cx.existing().classes.iter().filter(|c| c.name == "Uppercase" && !c.disabled);
+        let has_class = classes.any(|c| if c.automatic { has_uppercase(cx) } else { !c.code.trim().is_empty() });
         let target = if has_class {
             "@Uppercase".to_string()
         } else {
@@ -105,6 +109,17 @@ mod tests {
         features.classes.push(Snippet { name: "Uppercase".into(), code: "A B".into(), automatic: true, ..Snippet::default() });
         let cx = AutoContext::new(glyphs(), Arc::new(features)).unwrap();
         assert_eq!(CPSP.generate(&cx).unwrap()[0].code, "pos @Uppercase <5 0 10 0>;\n");
+    }
+
+    /// A disabled class is not in the compiled code, so the rule cannot use it.
+    #[test]
+    fn cpsp_lists_the_capitals_when_the_class_is_disabled_or_empty() {
+        for (code, disabled) in [("A B", true), ("", false)] {
+            let mut features = Features::default();
+            features.classes.push(Snippet { name: "Uppercase".into(), code: code.into(), disabled, ..Snippet::default() });
+            let cx = AutoContext::new(glyphs(), Arc::new(features)).unwrap();
+            assert_eq!(CPSP.generate(&cx).unwrap()[0].code, "pos [A B A.ss01] <5 0 10 0>;\n");
+        }
     }
 
     #[test]

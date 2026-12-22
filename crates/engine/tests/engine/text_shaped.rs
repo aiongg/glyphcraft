@@ -81,3 +81,19 @@ fn shaped_needs_layout_and_features_need_shaped() {
         assert!(s.execute("editView.getText", &p).is_err(), "{p}");
     }
 }
+
+#[test]
+fn a_decomposition_in_vertical_text_centres_each_glyph_in_the_column() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "wide", "unicodes": [], "width": 900}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "ccmp", "code": "sub x by y wide;"}));
+    run(&mut s, "editView.setText", json!({"chars": "x"}));
+    run(&mut s, "editView.setWritingDirection", json!({"direction": "ttb"}));
+    let laid = laid(&mut s, json!({"features": ["ccmp"]}));
+    let glyphs = laid["shaped"]["glyphs"].as_array().unwrap();
+    let at = |i: usize, key: &str| glyphs[i][key].as_f64().unwrap();
+    assert_eq!((glyphs[0]["glyph"].clone(), glyphs[1]["glyph"].clone()), (json!("y"), json!("wide")));
+    // Both without a vertical width: 1000 each, hanging from the ascender; the widths are 600 and 900.
+    assert!((at(0, "x") - at(1, "x") - 150.0).abs() < 1e-6, "{glyphs:?}");
+    assert!((at(0, "y") - at(1, "y") - 1000.0).abs() < 1e-6, "{glyphs:?}");
+}

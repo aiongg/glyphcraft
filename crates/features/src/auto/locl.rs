@@ -15,6 +15,8 @@
 //! per script, and in it one `language` statement per lookup, listing every language that shares
 //! it (`language AZE CRT KAZ TAT TRK;`, the multiple-languages extension fea-rs accepts).
 
+use std::collections::{HashMap, HashSet};
+
 use super::{AutoContext, AutoEntry, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
 use crate::source_map::EntryKind;
@@ -80,6 +82,15 @@ fn set(lookup: &str, script: &str, languages: &[&str], rules: Vec<String>) -> Op
     })
 }
 
+/// The sets of `rules` that may join glyphs or change one in context: a lookup holds one kind of
+/// rule, so when both kinds are present the second kind gets a lookup of its own.
+fn sets_by_kind(lookup: &str, script: &str, languages: &[&str], rules: Vec<String>) -> Vec<RuleSet> {
+    let contextual = |rule: &String| rule.contains('\'');
+    let first_kind = rules.first().is_some_and(contextual);
+    let (first, second): (Vec<String>, Vec<String>) = rules.into_iter().partition(|r| contextual(r) == first_kind);
+    [set(lookup, script, languages, first), set(&format!("{lookup}_2"), script, languages, second)].into_iter().flatten().collect()
+}
+
 /// The first of `names` the context has.
 fn first<'a>(cx: &AutoContext, names: &[&'a str]) -> Option<&'a str> {
     names.iter().copied().find(|n| cx.has(n))
@@ -116,7 +127,7 @@ fn built_in_sets(cx: &AutoContext) -> Vec<RuleSet> {
         } else if cx.has("Ldot") {
             rules.push("sub L' periodcentered' L by Ldot;".to_string());
         }
-        sets.extend(set("puntvolat", "latn", &["CAT"], rules));
+        sets.extend(sets_by_kind("puntvolat", "latn", &["CAT"], rules));
     }
 
     if cx.has("Iacute") && cx.has("iacute") && cx.has("J") && cx.has("j") {
@@ -131,7 +142,7 @@ fn built_in_sets(cx: &AutoContext) -> Vec<RuleSet> {
         } else if cx.has("Jacute") {
             rules.push("sub Iacute J' by Jacute;".to_string());
         }
-        sets.extend(set("ijacute", "latn", &["NLD"], rules));
+        sets.extend(sets_by_kind("ijacute", "latn", &["NLD"], rules));
     }
 
     let urdu = cx
@@ -204,8 +215,23 @@ const SCRIPT_TAGS: &[(&str, &str)] = &[
     ("tibet", "tibt"),
 ];
 
+/// The older tags of the scripts [`SCRIPT_TAGS`] lists by their newer tag.
+const OLDER_TAGS: &[(&str, &str)] = &[
+    ("bng2", "beng"),
+    ("dev2", "deva"),
+    ("gjr2", "gujr"),
+    ("gur2", "guru"),
+    ("knd2", "knda"),
+    ("mlm2", "mlym"),
+    ("mym2", "mymr"),
+    ("ory2", "orya"),
+    ("tel2", "telu"),
+    ("tml2", "taml"),
+];
+
 /// The scripts a localised glyph's rule goes under: those of the base glyph's code point, else
-/// the stored script of either glyph, else the default script.
+/// the stored script of either glyph, else the default script. Sorted, and with both tags of a
+/// script that has two, so an encoded and an unencoded glyph of one script agree.
 fn scripts_of(cx: &AutoContext, name: &str, base: &str) -> Vec<String> {
     let base_glyph = cx.glyph(base);
     if let Some(&cp) = base_glyph.and_then(|g| g.codepoints.first()) {
@@ -216,14 +242,22 @@ fn scripts_of(cx: &AutoContext, name: &str, base: &str) -> Vec<String> {
     }
     let stored = cx.glyph(name).and_then(|g| g.script.as_deref()).or_else(|| base_glyph.and_then(|g| g.script.as_deref()));
     if let Some(tag) = stored.and_then(|s| SCRIPT_TAGS.iter().find(|(n, _)| n.eq_ignore_ascii_case(s)).map(|(_, t)| *t)) {
-        return vec![tag.to_string()];
+        let mut tags = vec![tag.to_string()];
+        tags.extend(OLDER_TAGS.iter().find(|(newer, _)| *newer == tag).map(|(_, older)| (*older).to_string()));
+        tags.sort_unstable();
+        return tags;
     }
     vec!["DFLT".to_string()]
 }
 
 /// One set per (scripts, language) of the `.loclXXX` glyphs, in the order of their first glyph.
+/// A base glyph gets one rule per set, the earliest glyph's (`a.ss01.loclDEU` and
+/// `a.loclDEU.ss01` both replace `a.ss01`).
 fn suffix_sets(cx: &AutoContext) -> Vec<RuleSet> {
     let mut sets: Vec<RuleSet> = Vec::new();
+    let mut by_system: HashMap<(Vec<String>, &str), usize> = HashMap::new();
+    let mut lookups: HashSet<String> = HashSet::new();
+    let mut replaced: HashSet<(usize, String)> = HashSet::new();
     for glyph in cx.glyphs() {
         if BUILT_IN_NAMES.contains(&glyph.name.as_str()) {
             continue;
@@ -234,12 +268,28 @@ fn suffix_sets(cx: &AutoContext) -> Vec<RuleSet> {
         }
         let scripts = scripts_of(cx, &glyph.name, &base);
         let rule = format!("sub {base} by {};", glyph.name);
-        match sets.iter_mut().find(|s| s.scripts == scripts && s.languages.first().map(String::as_str) == Some(tag)) {
-            Some(existing) => existing.rules.push(rule),
+        let at = match by_system.get(&(scripts.clone(), tag)) {
+            Some(&at) => at,
             None => {
-                let lookup = format!("locl_{}_{tag}", scripts.first().map(String::as_str).unwrap_or("DFLT"));
-                sets.push(RuleSet { lookup, scripts, languages: vec![tag.to_string()], rules: vec![rule] });
+                // Glyphs used in several scripts can share their first script with a set of
+                // that script alone; each lookup still needs a name of its own.
+                let stem = format!("locl_{}_{tag}", scripts.first().map(String::as_str).unwrap_or("DFLT"));
+                let mut lookup = stem.clone();
+                let mut n = 2usize;
+                while !lookups.insert(lookup.clone()) {
+                    lookup = format!("{stem}_{n}");
+                    n = n.saturating_add(1);
+                }
+                let at = sets.len();
+                by_system.insert((scripts.clone(), tag), at);
+                sets.push(RuleSet { lookup, scripts, languages: vec![tag.to_string()], rules: Vec::new() });
+                at
             }
+        };
+        if replaced.insert((at, base))
+            && let Some(set) = sets.get_mut(at)
+        {
+            set.rules.push(rule);
         }
     }
     sets
@@ -326,7 +376,7 @@ pub fn locl_languages(features: &Features) -> Vec<(String, String)> {
 }
 
 /// The statements of feature code: comments removed, split at `;`, `{` and `}`.
-fn statements(code: &str) -> impl Iterator<Item = &str> {
+pub(super) fn statements(code: &str) -> impl Iterator<Item = &str> {
     code.lines()
         .map(|line| line.split('#').next().unwrap_or(""))
         .flat_map(|line| line.split([';', '{', '}']))
@@ -493,6 +543,64 @@ mod tests {
             code.ends_with("\nscript DFLT;\n\nlanguage DEU;\nlookup locl_DFLT_DEU {\n\tsub a.ss01 by a.ss01.loclDEU;\n} locl_DFLT_DEU;\n"),
             "{code}"
         );
+    }
+
+    /// A lookup block holds one kind of rule: a ligature for one case and a contextual rule for
+    /// the other go into two lookups.
+    #[test]
+    fn locl_keeps_ligature_and_contextual_rules_in_separate_lookups() {
+        let code = locl(&["L", "l", "periodcentered", "l_periodcentered_l.loclCAT", "Ldot"]).unwrap();
+        assert_eq!(
+            code,
+            "script latn;\n\nlanguage CAT;\nlookup puntvolat {\n\tsub l periodcentered l by l_periodcentered_l.loclCAT;\n} puntvolat;\n\n\
+             language CAT;\nlookup puntvolat_2 {\n\tsub L' periodcentered' L by Ldot;\n} puntvolat_2;\n"
+        );
+        let code = locl(&["J", "j", "Iacute", "iacute", "jacute", "Iacute_J.loclNLD"]).unwrap();
+        assert!(code.contains("lookup ijacute {\n\tsub iacute j' by jacute;\n} ijacute;\n"), "{code}");
+        assert!(code.contains("lookup ijacute_2 {\n\tsub Iacute J by Iacute_J.loclNLD;\n} ijacute_2;\n"), "{code}");
+    }
+
+    fn scripted(name: &str, codepoint: Option<u32>, script: &str) -> AutoGlyph {
+        AutoGlyph { name: name.into(), codepoints: codepoint.into_iter().collect(), script: Some(script.into()), ..AutoGlyph::default() }
+    }
+
+    fn code_of(glyphs: Vec<AutoGlyph>) -> String {
+        LOCL.generate(&AutoContext::new(glyphs, Arc::new(Features::default())).unwrap()).unwrap().remove(0).code
+    }
+
+    /// An encoded Marathi letter and an unencoded conjunct share one lookup under both tags of
+    /// the script; the lookup is defined once.
+    #[test]
+    fn locl_encoded_and_unencoded_indic_glyphs_share_a_lookup() {
+        let code = code_of(vec![
+            scripted("la-deva", Some(0x932), "devanagari"),
+            scripted("p_la-deva", None, "devanagari"),
+            scripted("la-deva.loclMAR", None, "devanagari"),
+            scripted("p_la-deva.loclMAR", None, "devanagari"),
+        ]);
+        assert_eq!(
+            code,
+            "script dev2;\n\nlanguage MAR;\nlookup locl_dev2_MAR {\n\tsub la-deva by la-deva.loclMAR;\n\tsub p_la-deva by p_la-deva.loclMAR;\n} \
+             locl_dev2_MAR;\n\nscript deva;\n\nlanguage MAR;\nlookup locl_dev2_MAR;\n"
+        );
+    }
+
+    /// The Arabic comma belongs to several scripts, Arabic first: its lookup and that of the
+    /// Arabic letters get different names.
+    #[test]
+    fn locl_lookup_names_stay_unique_and_a_base_gets_one_rule() {
+        let code = code_of(vec![
+            scripted("comma-ar", Some(0x60C), "arabic"),
+            scripted("heh-ar", Some(0x647), "arabic"),
+            scripted("comma-ar.loclURD", None, "arabic"),
+            scripted("heh-ar.loclURD", None, "arabic"),
+        ]);
+        assert_eq!(code.matches("lookup locl_arab_URD {").count(), 1, "{code}");
+        assert_eq!(code.matches("lookup locl_arab_URD_2 {").count(), 1, "{code}");
+
+        let code =
+            code_of(vec![scripted("a.ss01", None, "latin"), scripted("a.ss01.loclDEU", None, "latin"), scripted("a.loclDEU.ss01", None, "latin")]);
+        assert_eq!(code, "script latn;\n\nlanguage DEU;\nlookup locl_latn_DEU {\n\tsub a.ss01 by a.ss01.loclDEU;\n} locl_latn_DEU;\n");
     }
 
     #[test]

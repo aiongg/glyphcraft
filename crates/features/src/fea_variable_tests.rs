@@ -350,3 +350,52 @@ fn an_axis_is_found_where_feature_code_names_axes() {
     assert!(!names_axis("pos a 5 (wght:400) 6;", ""));
     assert!(names_axis("pos a 5 (abc:400) 6;", "abc "), "a short tag is written without its padding");
 }
+
+#[test]
+fn a_static_value_on_an_axis_whose_internal_values_fall() {
+    // Axis Mappings 300 -> 100, 700 -> 50.
+    let axis = FeatureAxis {
+        tag: "wght".into(),
+        name: "Weight".into(),
+        internal: AxisRange { minimum: 100.0, default: 100.0, maximum: 50.0 },
+        external: AxisRange { minimum: 300.0, default: 300.0, maximum: 700.0 },
+        map: vec![(300.0, 100.0), (700.0, 50.0)],
+    };
+    let axes = FeatureAxes { axes: vec![axis], masters: Vec::new() };
+    let code = "feature kern { pos a b 10 (wght:50) 20; } kern;";
+    for (place, value) in [(100.0, "10"), (75.0, "15"), (50.0, "20"), (40.0, "20")] {
+        let text = at(code, &axes, &[place]);
+        assert!(text.contains(&format!("pos a b {value};")), "at {place}: {text}");
+    }
+}
+
+#[test]
+fn a_lookup_in_rules_of_several_regions_is_defined_once() {
+    // The two conditions overlap, so the rules of each go into two variation blocks.
+    let code = "feature rvrn {\ncondition 100 < wght;\nlookup bold {\nsub a by a.bold;\n} bold;\nsub b by b.bold;\ncondition 60 < wdth < 80;\nsub c by c.narrow;\n} rvrn;";
+    let text = variable(code, &axes("mapped")).unwrap();
+    assert_eq!(text.matches("lookup bold {").count(), 1, "{text}");
+    assert_eq!(text.matches("lookup bold;").count(), 1, "{text}");
+    assert!(text.find("lookup bold {").unwrap() < text.find("lookup bold;").unwrap(), "{text}");
+    assert_eq!(text.matches("sub b by b.bold;").count(), 2, "{text}");
+}
+
+#[test]
+fn a_condition_past_the_axis_ends_is_cut_to_the_axis() {
+    // `plain` runs from 100 to 900.
+    let plain = axes("plain");
+    let of = |range: &str| {
+        lower_variable_syntax(&format!("feature rvrn {{\ncondition {range};\nsub a by b;\n}} rvrn;"), &plain, &LowerTarget::Variable).unwrap()
+    };
+    assert!(of("600 < wght < 1000").text.contains("wght 600 900;"), "{}", of("600 < wght < 1000").text);
+    assert!(of("0 < wght < 600").text.contains("wght 100 600;"), "{}", of("0 < wght < 600").text);
+    // Nothing is left of the axis: the rules never apply.
+    let never = of("1000 < wght");
+    assert!(!never.text.contains("sub a by b") && never.warnings.len() == 1, "{}", never.text);
+}
+
+#[test]
+fn a_carriage_return_ends_a_comment() {
+    let plain = axes("plain");
+    assert_eq!(at("# note\rpos a a 8 (wght:700) 14;", &plain, &[700.0]), "# note\rpos a a 14;");
+}

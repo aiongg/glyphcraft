@@ -26,11 +26,11 @@
 //!
 //! [`read`] takes `C` and `CH` lines (`WX`, `W0X`, `W`, `W0`, `N`, `B`), `KPX`, `KP` and `KPH`
 //! lines, and the global keywords above; other keywords (composites, track kerning, `KPY`,
-//! comments) and the pairs of writing direction 1 (`StartKernPairs1`, vertical text) are skipped,
-//! as the note asks of readers. A `KPH` pair names its glyphs by their
-//! codes in hex (`KPH <0041> <0056> -80 0`); the codes are looked up among the `C` and `CH` lines
-//! read before it, the first glyph with the code wins, and a pair whose code no glyph has is
-//! skipped. Lines may end in `\n`, `\r\n` or `\r`.
+//! comments) and the pairs of writing direction 1 (`StartKernPairs1`, vertical text) are skipped, as
+//! the note asks of readers. A `KPH` pair names its glyphs by their codes in hex
+//! (`KPH <0041> <0056> -80 0`); the codes are looked up among the `C` and `CH` lines read before it,
+//! the first glyph with the code wins, and a pair whose code no glyph has is skipped. Lines may end
+//! in `\n`, `\r\n` or `\r`.
 //!
 //! Untrusted input: the text, each line, the number of glyphs and of pairs are capped
 //! ([`MAX_TEXT_BYTES`], [`MAX_LINE_BYTES`], [`MAX_CHARS`], [`MAX_PAIRS`]); numbers must be

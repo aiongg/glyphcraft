@@ -235,3 +235,7 @@ fn merge(kern: GeneratedLookups, marks: GeneratedLookups) -> GeneratedLookups {
     out.append.extend(marks.append);
     out
 }
+
+#[cfg(test)]
+#[path = "implicit_tests.rs"]
+mod tests;
