@@ -442,6 +442,29 @@ pub(super) fn flip_corners(p: &Params, l: &mut Layer, corners: &[usize], horizon
     change_corners(p, l, corners, |c, d| rescale(p, c, d, None, None, Some(horizontal)))
 }
 
+/// The alignment of a corner or cap whose sides trade places.
+pub(super) fn swapped(alignment: CornerAlignment) -> CornerAlignment {
+    match alignment {
+        CornerAlignment::Left => CornerAlignment::Right,
+        CornerAlignment::Right => CornerAlignment::Left,
+        other => other,
+    }
+}
+
+/// Makes the dictionary `d` of the corner `c` its mirror image's, on a path that is mirrored and
+/// reversed: the scale is negated on one axis, and the sides trade places.
+pub(super) fn mirror(p: &Params, c: &CornerHint, d: &mut Dict, horizontal: bool) -> Result<()> {
+    rescale(p, c, d, None, None, Some(horizontal))?;
+    set_mode(d, swapped(c.alignment));
+    Ok(())
+}
+
+/// Writes a corner's alignment. Left is the default and is written without `options`, as the
+/// reference writes it.
+fn set_mode(d: &mut Dict, mode: CornerAlignment) {
+    set_entry(d, "options", (mode != CornerAlignment::Left).then(|| Plist::Number(Number::int(mode.option()))));
+}
+
 fn set_scale(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("cornerComponent.setScale", v)?;
     let x = p.opt_f64("scaleX")?.map(|v| v / 100.0);
@@ -472,10 +495,8 @@ pub(super) fn parse_flip(p: &Params) -> Result<Option<bool>> {
 fn set_alignment(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("cornerComponent.setAlignment", v)?;
     let mode = parse_mode(&p, p.str("mode")?, false)?;
-    // Left is the default and is written without `options`, as the reference writes it.
-    let value = (mode != CornerAlignment::Left).then(|| Plist::Number(Number::int(mode.option())));
     edit_corners(s, &p, "Set Corner Alignment", |_, d| {
-        set_entry(d, "options", value.clone());
+        set_mode(d, mode);
         Ok(())
     })
 }
