@@ -216,6 +216,12 @@ fn make_parallel_turns_the_moved_segment_about_its_other_end() {
     let e = run_err(&mut s, "path.makeParallel", json!({"glyph": "A", "points": [[0, 0], [0, 1], [1, 0]]}));
     assert!(e.contains("four") || e.contains("segments"), "{e}");
     run_err(&mut s, "path.makeParallel", json!({"glyph": "A", "segments": [[0, 1]]}));
+
+    // Four points whose two straight segments share a node: neither can turn to run parallel to the other.
+    let corner = line(&[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)]);
+    let (mut s, _) = fixture(&[(corner, false), (line(&[(300.0, 0.0), (400.0, 0.0)]), false)]);
+    let e = run_err(&mut s, "path.makeParallel", json!({"glyph": "A", "points": [[0, 1], [0, 2], [1, 0], [0, 0]]}));
+    assert!(e.contains("share a node"), "{e}");
 }
 
 #[test]

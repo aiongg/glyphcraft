@@ -327,25 +327,28 @@ pub(super) fn set_field(
                 None => PropertyValue::Single(text),
             }
         }
-        Value::Array(entries) if localizable => {
-            if entries.len() > glyphcraft_fontinfo::MAX_LANGUAGES {
-                return Err(format!("`{key}` has more than {} languages", glyphcraft_fontinfo::MAX_LANGUAGES));
-            }
-            let mut dict = Dict::new();
-            for e in entries {
-                let (Some(language), Some(text)) = (e.get("language").and_then(Value::as_str), e.get("value").and_then(Value::as_str)) else {
-                    return Err(format!("`{key}`: each entry is {{language, value}}"));
-                };
-                dict.entries.push((Str::new(language), PlistValue::String(Str::new(text))));
-            }
-            rows::property_from_value(&stored, &PlistValue::Dict(dict), true).map_err(|e| e.to_string())?
-        }
+        Value::Array(entries) if localizable => localized_value(&stored, entries)?,
         other => {
             let expected = if localizable { "a string or a list of {language, value}" } else { "a string" };
             return Err(format!("`{key}` must be {expected}, got {}", kind(other)));
         }
     };
     write_property(font, scope, i, &stored, new_value)
+}
+
+/// The value of the localizable field `key` that `entries` (`[{language, value}]`) give, or why it is refused.
+pub(super) fn localized_value(key: &str, entries: &[Value]) -> std::result::Result<PropertyValue, String> {
+    if entries.len() > glyphcraft_fontinfo::MAX_LANGUAGES {
+        return Err(format!("`{key}` has more than {} languages", glyphcraft_fontinfo::MAX_LANGUAGES));
+    }
+    let mut dict = Dict::new();
+    for e in entries {
+        let (Some(language), Some(text)) = (e.get("language").and_then(Value::as_str), e.get("value").and_then(Value::as_str)) else {
+            return Err(format!("`{key}`: each entry is {{language, value}}"));
+        };
+        dict.entries.push((Str::new(language), PlistValue::String(Str::new(text))));
+    }
+    rows::property_from_value(key, &PlistValue::Dict(dict), true).map_err(|e| e.to_string())
 }
 
 /// Replaces the property `key` of one target in place, or appends it.

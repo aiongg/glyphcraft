@@ -299,3 +299,15 @@ fn import_kerning_reads_hand_written_rules_and_refuses_hostile_input() {
     let e = refused(&mut s, "metrics.importKerning", json!({}));
     assert!(e.contains("give `path` or `text`"), "{e}");
 }
+
+/// A file of one class name repeated is named in one pass, not by counting from 2 for each.
+#[test]
+fn import_features_numbers_many_equal_names_quickly() {
+    let mut s = session(Font::new("Features Test"));
+    let count = 50_000;
+    let started = std::time::Instant::now();
+    run(&mut s, "file.importFeatures", json!({"text": "@A = [a];\n".repeat(count)}));
+    assert!(started.elapsed() < std::time::Duration::from_secs(60), "took {:?}", started.elapsed());
+    let f = features(&s);
+    assert_eq!((names(&f.classes)[..3].to_vec(), f.classes[count - 1].name.clone()), (vec!["A", "A2", "A3"], format!("A{count}")));
+}

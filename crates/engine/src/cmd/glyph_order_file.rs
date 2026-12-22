@@ -22,7 +22,7 @@ use glyphcraft_features::glyph_refs::{Form, Renamer};
 use glyphcraft_model::{Features, GlyphReference};
 use glyphcraft_tables::goadb::{self, Goadb};
 use glyphcraft_tables::patch::set_code_points;
-use glyphcraft_tables::rename::{RenameOptions, rename_glyphs};
+use glyphcraft_tables::rename::{RenameOptions, rename_glyphs, new_names};
 use glyphcraft_tables::reorder::{self, ReorderOptions, SortKey};
 use glyphcraft_tables::sfnt::{SfntFont, WriteOptions};
 
@@ -36,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Glyphs in Font",
             [],
             None,
-            "{font: path, face?: int, renames?: {old: new}, goadb?: path, map?: path, reverse?: bool, productionNames?: bool, updateUnicodes?: bool, order?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} renames glyphs of a compiled font (post names and the CFF charset; the glyphs of a CID-keyed font are named cidNNNNN and take new CIDs as names, cidN or /N) or a source (with its components, kerning and groups). A GOADB renames from its second column to its first and is applied before `map` (new name, then old name per line) and `renames`; `reverse` applies the GOADB and map the other way; `productionNames` derives names from code points; `updateUnicodes` gives the glyphs the code points of the GOADB's third column; `order` also puts the glyphs in the GOADB's order. In a source the glyph names of the feature code follow, and `stillUsed` lists the places that may still use an old name. Fails, writing nothing, when two glyphs would get the same name → {output, renamed: [{from, to}], missing: [names], stillUsed: [{name, place}]}",
+            "{font: path, face?: int, renames?: {old: new}, goadb?: path, map?: path, reverse?: bool, productionNames?: bool, updateUnicodes?: bool, order?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} renames glyphs of a compiled font (post names and the CFF charset; the glyphs of a CID-keyed font are named cidNNNNN and take new CIDs as names, cidN or /N) or a source (with its components, kerning and groups). A GOADB renames from its second column to its first and is applied before `map` (new name, then old name per line) and `renames`; `reverse` applies the GOADB and map the other way; `productionNames` derives names from code points for the glyphs the GOADB, `map` and `renames` leave as they are; `updateUnicodes` gives the glyphs the code points of the GOADB's third column; `order` also puts the glyphs in the GOADB's order. In a source the glyph names of the feature code follow, and `stillUsed` lists the places that may still use an old name. Fails, writing nothing, when two glyphs would get the same name → {output, renamed: [{from, to}], missing: [names], stillUsed: [{name, place}]}",
             always,
             rename
         ).files(const { &[FileParam::read("font"), FileParam::read("goadb"), FileParam::read("map"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -114,23 +114,29 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
     if input.kind.is_font() {
         let font = binary(&p, input.kind, &input.bytes)?;
         let old = reorder::glyph_names(&font)?;
-        let mut map = pairs;
+        // The library applies the GOADB first, then the map; reversing swaps the GOADB's columns.
+        let mut goadb_opt = goadb.clone();
+        if reverse && let Some(g) = &mut goadb_opt {
+            for e in &mut g.entries {
+                std::mem::swap(&mut e.source_name, &mut e.final_name);
+            }
+        }
+        let mut options = RenameOptions { map: pairs, goadb: goadb_opt, post_names: false };
         if production {
             let data = s.glyph_data()?;
             let codes = reorder::glyph_code_points(&font)?;
-            for (i, name) in old.iter().enumerate().skip(1) {
+            let (explicit, _) = new_names(&old, &options);
+            for (i, (name, given)) in old.iter().zip(&explicit).enumerate().skip(1) {
+                if name != given {
+                    continue;
+                }
                 let cps = codes.get(i).cloned().unwrap_or_default();
                 let new = data.production_name(name, &cps);
                 if new != *name {
-                    map.push((name.clone(), new));
+                    options.map.push((name.clone(), new));
                 }
             }
         }
-        let (goadb_opt, extra) = match (&goadb, reverse) {
-            (Some(g), true) => (None, g.pairs(true)),
-            (g, _) => (g.clone(), Vec::new()),
-        };
-        let options = RenameOptions { map: extra.into_iter().chain(map).collect(), goadb: goadb_opt, post_names: false };
         let result = rename_glyphs(font, &options)?;
         let new = reorder::glyph_names(&result.font)?;
         let mut font = result.font;
@@ -138,8 +144,13 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
             font = set_code_points(&font, &goadb_code_points(g, reverse, &old, &new))?;
         }
         if reorder_too && let Some(g) = &goadb {
-            let wanted: Vec<String> =
-                g.entries.iter().map(|e| if reverse { e.source_name.clone() } else { e.final_name.clone() }).filter(|n| new.contains(n)).collect();
+            let present: std::collections::HashSet<&str> = new.iter().map(String::as_str).collect();
+            let wanted: Vec<String> = g
+                .entries
+                .iter()
+                .map(|e| if reverse { e.source_name.clone() } else { e.final_name.clone() })
+                .filter(|n| present.contains(n.as_str()))
+                .collect();
             font = reorder::reorder_glyphs(font, &ReorderOptions { order: wanted })?;
         }
         let renamed: Vec<Value> = old.iter().zip(&new).filter(|(a, b)| a != b).map(|(a, b)| json!({"from": a, "to": b})).collect();
@@ -206,8 +217,10 @@ fn rename_source(
     if production {
         let data = s.glyph_data()?;
         for g in font.glyphs.iter() {
-            let new = data.production_name(&g.name, &g.unicodes);
-            after.insert(g.name.clone(), new);
+            if after.get(&g.name).is_some_and(|given| *given == g.name) {
+                let new = data.production_name(&g.name, &g.unicodes);
+                after.insert(g.name.clone(), new);
+            }
         }
     }
     let renames: Vec<(String, String)> = names.iter().filter_map(|n| after.get(n).filter(|t| *t != n).map(|t| (n.clone(), t.clone()))).collect();
@@ -226,7 +239,8 @@ fn rename_source(
         }
     }
     if reorder_too && let Some(g) = &goadb {
-        let order: Vec<String> = g.entries.iter().map(|e| if reverse { e.source_name.clone() } else { e.final_name.clone() }).collect();
+        let listed = g.entries.iter().map(|e| if reverse { e.source_name.clone() } else { e.final_name.clone() });
+        let order: Vec<String> = std::iter::once(".notdef".to_string()).chain(listed).collect();
         reorder_source(&mut font, &order)?;
     }
     let output = save_source(p, path, &font)?;

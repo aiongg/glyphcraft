@@ -253,12 +253,33 @@ fn chosen_glyphs(p: &Params, font: &glyphcraft_model::Font, cid_data: Option<&Ci
     };
     if let Some(items) = &exclude {
         for gid in selector.resolve("excludeGlyphs", items)? {
-            if gid != 0 {
+            if !is_notdef(font, gid) {
                 chosen.remove(&gid);
             }
         }
     }
     Ok(Some(chosen))
+}
+
+/// Whether glyph `gid` is the font's .notdef: by name, or the first glyph of a compiled font, whatever it is called.
+fn is_notdef(font: &glyphcraft_model::Font, gid: usize) -> bool {
+    (gid == 0 && font.source.format == glyphcraft_model::SourceFormat::Binary) || font.glyphs.as_arcs().get(gid).is_some_and(|g| g.name == ".notdef")
+}
+
+/// The indices the inclusive `ranges` cover. They are merged first, so repeated or overlapping
+/// ranges cost no more than what they cover.
+fn covered(mut ranges: Vec<(usize, usize)>) -> std::collections::BTreeSet<usize> {
+    ranges.sort_unstable();
+    let mut set = std::collections::BTreeSet::new();
+    let mut next = 0;
+    for (first, last) in ranges {
+        let start = first.max(next);
+        if start <= last {
+            set.extend(start..=last);
+            next = last.saturating_add(1);
+        }
+    }
+    set
 }
 
 /// The names `items` (the shared glyph-list grammar: names, glyph ids, `U+XXXX`, ranges, `re:`,
@@ -325,12 +346,16 @@ impl<'a, 'p> Selector<'a, 'p> {
         missing(format!("`{key}`: there is no glyph `{item}`"))
     }
 
-    /// The glyph ids of `items`. Items become id ranges that are merged before the set is
-    /// filled, so repeated or overlapping ranges cost no more than the glyph count.
+    /// The glyph ids of `items`. Items become ranges of glyph ids, or of places in the glyphs
+    /// sorted by CID, that [`covered`] merges, so repeated or overlapping ranges cost no more than
+    /// the glyph count.
     fn resolve(&self, key: &str, items: &[String]) -> Result<std::collections::BTreeSet<usize>> {
         let p = self.p;
         let (font, count) = (self.font, self.count);
         let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(items.len());
+        // The glyphs that have a CID, by CID, and the ranges of this list the CID items pick.
+        let mut by_cid: Option<Vec<(u32, usize)>> = None;
+        let mut cid_ranges: Vec<(usize, usize)> = Vec::new();
         let mut patterns = 0usize;
         for item in items {
             if item == "*" {
@@ -361,9 +386,15 @@ impl<'a, 'p> Selector<'a, 'p> {
                 if !data.keyed {
                     return Err(p.bad(format!("`{key}`: `{item}`: CID items need a CID-keyed font")));
                 }
-                let before = ranges.len();
-                ranges.extend(data.cids.iter().enumerate().filter(|(_, c)| c.is_some_and(|c| (low..=high).contains(&c))).map(|(i, _)| (i, i)));
-                if low == high && ranges.len() == before {
+                let list = by_cid.get_or_insert_with(|| {
+                    let mut list: Vec<(u32, usize)> = data.cids.iter().enumerate().filter_map(|(gid, c)| c.map(|c| (c, gid))).collect();
+                    list.sort_unstable();
+                    list
+                });
+                let (from, to) = (list.partition_point(|(c, _)| *c < low), list.partition_point(|(c, _)| *c <= high));
+                if from < to {
+                    cid_ranges.push((from, to - 1));
+                } else if low == high {
                     return Err(p.bad(format!("`{key}`: the font has no CID {low}")));
                 }
                 continue;
@@ -387,16 +418,9 @@ impl<'a, 'p> Selector<'a, 'p> {
                 }
             }
         }
-        ranges.sort_unstable();
-        let mut set = std::collections::BTreeSet::new();
-        let mut next = 0;
-        for (first, last) in ranges {
-            let start = first.max(next);
-            if start <= last {
-                set.extend(start..=last);
-                next = last + 1;
-            }
-        }
+        let mut set = covered(ranges);
+        let by_cid = by_cid.unwrap_or_default();
+        set.extend(covered(cid_ranges).into_iter().filter_map(|at| by_cid.get(at)).map(|(_, gid)| *gid));
         Ok(set)
     }
 }

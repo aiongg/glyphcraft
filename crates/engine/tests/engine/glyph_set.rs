@@ -546,3 +546,21 @@ fn paste_special_can_leave_the_background_out() {
     run(&mut s, "edit.pasteSpecial", json!({"json": text, "mode": "sameName", "background": false}));
     assert_eq!(background(&s, "A"), None);
 }
+
+#[test]
+fn paste_special_refuses_more_components_than_an_outline_may_have() {
+    let mut s = Session::with_document();
+    s.edit("many glyphs", |f| {
+        for i in 0..710 {
+            f.add_glyph(&format!("g{i}"), Vec::new(), 600.0)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let many: Vec<String> = (0..710).map(|i| format!("g{i}")).collect();
+    let text = run(&mut s, "edit.copy", json!({"glyphs": many}))["json"].clone();
+    let before = s.doc().unwrap().font.clone();
+    let e = s.execute("edit.pasteSpecial", &json!({"mode": "asComponents", "json": text, "targets": many})).unwrap_err();
+    assert!(e.to_string().contains("components"), "{e}");
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+}
