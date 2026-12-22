@@ -13,7 +13,6 @@ use crate::shortcuts::{Chord, Custom, MAX_CUSTOM, Place, meet, system};
 /// Longest search text, in characters.
 const MAX_SEARCH_CHARS: usize = 128;
 /// Largest file of shortcuts read, in bytes.
-#[cfg(not(target_arch = "wasm32"))]
 const MAX_FILE_BYTES: usize = 1 << 20;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -366,10 +365,8 @@ fn reset(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// What the exported file holds under its one key.
-#[cfg(not(target_arch = "wasm32"))]
 const FILE_KEY: &str = "shortcuts";
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_set(path: &str) -> Result<Value> {
     let bytes = crate::io::read_file(std::path::Path::new(path))?;
     if bytes.len() > MAX_FILE_BYTES {
@@ -377,11 +374,6 @@ fn read_set(path: &str) -> Result<Value> {
     }
     let file: Value = serde_json::from_slice(&bytes).map_err(|e| EngineError::Io(format!("{path} is no file of shortcuts: {e}")))?;
     file.get(FILE_KEY).filter(|v| v.is_array()).cloned().ok_or_else(|| EngineError::Io(format!("{path} is no file of shortcuts")))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_set(_: &str) -> Result<Value> {
-    Err(EngineError::Unsupported("reading a file by path in the browser; give `shortcuts`".into()))
 }
 
 fn import(s: &mut Session, v: &Value) -> Result<Value> {
@@ -425,7 +417,6 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "imported": custom.len(), "problems": problems }))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn export(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("settings.exportShortcuts", v)?;
     let path = p.str("path")?;
@@ -433,11 +424,6 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
     let text = serde_json::to_string_pretty(&json!({ FILE_KEY: custom.to_value() })).map_err(|e| p.bad(e.to_string()))?;
     glyphcraft_format::write_atomic(std::path::Path::new(path), text.as_bytes())?;
     Ok(json!({ "path": path, "exported": custom.len() }))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn export(_: &mut Session, _: &Value) -> Result<Value> {
-    Err(EngineError::Unsupported("writing a file by path in the browser; settings.listShortcuts lists them".into()))
 }
 
 #[cfg(test)]

@@ -4,12 +4,12 @@
 //!
 //! Whole-file commands take paths (`{font: path, output?: path, outputDir?: path, inPlace?: bool,
 //! noClobber?: bool, …}`), never change their input, and leave no output behind when they fail:
-//! the result is built in memory and written in one atomic step at the end. On the web there are
-//! no paths: every function here refuses with a message.
+//! the result is built in memory and written in one atomic step at the end. In the browser every
+//! path is in the memory store (`files.put`), which reading and writing go through; staging a
+//! temporary file beside a target is refused there.
 
 use std::path::{Component, Path, PathBuf};
 
-#[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_format::output;
 
 use crate::params::Params;
@@ -93,7 +93,6 @@ pub fn read_input(path: &Path) -> Result<Input> {
 
 /// Reads at most `limit` + 1 bytes of a regular file (`limit` capped at [`MAX_INPUT`]), so the
 /// caller can refuse a file over its own, smaller limit without reading all of it.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn read_input_up_to(path: &Path, limit: usize) -> Result<Input> {
     use std::io::Read as _;
     if let Some(mut bytes) = output::held(path) {
@@ -113,11 +112,6 @@ pub fn read_input_up_to(path: &Path, limit: usize) -> Result<Input> {
         .map_err(|e| EngineError::Io(format!("cannot read {}: {e}", path.display())))?;
     let kind = detect(&bytes);
     Ok(Input { path: path.to_path_buf(), bytes, kind })
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn read_input_up_to(_: &Path, _: usize) -> Result<Input> {
-    Err(refused())
 }
 
 /// Where a whole-file command writes, from its parameters.
@@ -186,7 +180,6 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
 /// this call created are removed again. Under automation roots `path` must lie in the write
 /// root: a derived output beside the input, or the input itself with `inPlace`, is not a
 /// parameter the command checks before it runs.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn write_output(path: &Path, bytes: &[u8], req: &OutputRequest) -> Result<()> {
     check_write(path)?;
     if req.no_clobber && !req.in_place && path.exists() {
@@ -203,7 +196,6 @@ pub fn write_output(path: &Path, bytes: &[u8], req: &OutputRequest) -> Result<()
 
 /// Creates the request's `outputDir` when it is missing. Answers the folders this call created,
 /// deepest first, for [`remove_created`].
-#[cfg(not(target_arch = "wasm32"))]
 pub fn create_output_dir(req: &OutputRequest) -> Result<Vec<PathBuf>> {
     let Some(dir) = &req.output_dir else { return Ok(Vec::new()) };
     if req.in_place || dir.as_os_str().is_empty() {
@@ -243,7 +235,6 @@ pub fn resolved(path: &Path) -> PathBuf {
 
 /// Removes the folders [`create_output_dir`] created, deepest first, stopping at the first that
 /// is not empty or cannot be removed.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn remove_created(dirs: &[PathBuf]) {
     for dir in dirs {
         if output::remove_dir(dir).is_err() {
@@ -253,32 +244,8 @@ pub fn remove_created(dirs: &[PathBuf]) {
 }
 
 /// [`crate::file_access::check_write`] as an engine error.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn check_write(path: &Path) -> Result<()> {
     crate::file_access::check_write(path).map_err(|e| EngineError::Io(format!("refusing to write {}: {e}", path.display())))
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn check_write(_: &Path) -> Result<()> {
-    Err(refused())
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn write_output(_: &Path, _: &[u8], _: &OutputRequest) -> Result<()> {
-    Err(refused())
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn create_output_dir(_: &OutputRequest) -> Result<Vec<PathBuf>> {
-    Err(refused())
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn remove_created(_: &[PathBuf]) {}
-
-#[cfg(target_arch = "wasm32")]
-fn refused() -> EngineError {
-    EngineError::Unsupported("reading and writing files by path in the browser".into())
 }
 
 /// An output written to a temporary file beside its target.

@@ -201,17 +201,22 @@ fn include_paths(text: &str) -> std::result::Result<Vec<String>, String> {
     Ok(out)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_text(path: &std::path::Path, limit: usize) -> std::result::Result<String, String> {
     use std::io::Read;
     let shown = path.display();
-    let meta = std::fs::metadata(path).map_err(|e| format!("cannot open {shown}: {e}"))?;
-    if !meta.is_file() {
-        return Err(format!("cannot open {shown}: it is not a file"));
-    }
-    let mut bytes = Vec::new();
-    let cap = u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1);
-    std::fs::File::open(path).and_then(|f| f.take(cap).read_to_end(&mut bytes)).map_err(|e| format!("cannot read {shown}: {e}"))?;
+    let bytes = match glyphcraft_format::output::held(path) {
+        Some(bytes) => bytes,
+        None => {
+            let meta = std::fs::metadata(path).map_err(|e| format!("cannot open {shown}: {e}"))?;
+            if !meta.is_file() {
+                return Err(format!("cannot open {shown}: it is not a file"));
+            }
+            let mut bytes = Vec::new();
+            let cap = u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1);
+            std::fs::File::open(path).and_then(|f| f.take(cap).read_to_end(&mut bytes)).map_err(|e| format!("cannot read {shown}: {e}"))?;
+            bytes
+        }
+    };
     if bytes.len() > limit {
         return Err(format!("{shown} is larger than the {} MB a feature file may hold", MAX_TEXT_BYTES >> 20));
     }
@@ -219,8 +224,16 @@ fn read_text(path: &std::path::Path, limit: usize) -> std::result::Result<String
     Ok(text.strip_prefix('\u{feff}').map(str::to_string).unwrap_or(text))
 }
 
-/// Replaces include statements by the files they name (native targets only).
-#[cfg(not(target_arch = "wasm32"))]
+/// `path` with links resolved, as the file system resolves it; a file in the memory store is its
+/// own absolute path.
+fn canonical(path: &std::path::Path) -> std::io::Result<PathBuf> {
+    if glyphcraft_format::output::held(path).is_some() {
+        return std::path::absolute(path);
+    }
+    std::fs::canonicalize(path)
+}
+
+/// Replaces include statements by the files they name.
 struct Inliner {
     /// The imported file's folder, canonical: every included file lies inside it.
     root: PathBuf,
@@ -230,7 +243,6 @@ struct Inliner {
     files: Vec<String>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl Inliner {
     fn push(out: &mut String, piece: &str) -> std::result::Result<(), String> {
         if out.len().saturating_add(piece.len()) > MAX_TEXT_BYTES {
@@ -249,7 +261,7 @@ impl Inliner {
         }
         let mut found = None;
         for candidate in [self.root.join(raw), dir.join(raw)] {
-            if let Ok(path) = std::fs::canonicalize(&candidate) {
+            if let Ok(path) = canonical(&candidate) {
                 if !path.starts_with(&self.root) {
                     return Err(format!("the included file `{}` lies outside the folder of the imported file", clip(raw)));
                 }
@@ -640,21 +652,15 @@ fn import_text(p: &Params) -> Result<(String, &'static str, Vec<String>, Vec<Str
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_file(p: &Params, file: &str) -> Result<(String, Vec<String>)> {
     let path = std::path::Path::new(file);
     let text = read_text(path, MAX_TEXT_BYTES).map_err(|e| p.bad(e))?;
-    let canonical = std::fs::canonicalize(path).map_err(|e| p.bad(format!("cannot open {}: {e}", path.display())))?;
+    let canonical = canonical(path).map_err(|e| p.bad(format!("cannot open {}: {e}", path.display())))?;
     let root = canonical.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
     let mut inliner = Inliner { root: root.clone(), cache: HashMap::new(), statements: 0, files: Vec::new() };
     let mut out = String::new();
     inliner.inline(&text, &root, 0, &mut out).map_err(|e| p.bad(e))?;
     Ok((out, inliner.files))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_file(_: &Params, _: &str) -> Result<(String, Vec<String>)> {
-    Err(EngineError::Unsupported("reading a file by path in the browser; pass the file's contents as `text`".into()))
 }
 
 fn import_features(s: &mut Session, v: &Value) -> Result<Value> {
@@ -994,18 +1000,12 @@ fn default_file_name(font: &Font, master: &str, format: Format) -> String {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn write_text(path: &std::path::Path, text: &str) -> Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
     }
     glyphcraft_format::write_atomic(path, text.as_bytes())?;
     Ok(())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn write_text(_: &std::path::Path, _: &str) -> Result<()> {
-    Err(EngineError::Unsupported("writing a file by path in the browser; leave out `path` and `destination` to get the text".into()))
 }
 
 #[cfg(test)]
