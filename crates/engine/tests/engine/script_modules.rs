@@ -85,10 +85,10 @@ fn a_script_runs_only_commands_the_user_allowed() {
     run(&mut s, "script.run", json!({"module": ID}));
     assert!(s.font().unwrap().glyph("x.alt").is_some());
 
-    // A new version that lists more asks again, and is allowed only what it lists.
+    // A new version asks again for everything it lists, and is allowed only what it lists.
     install_returning(&mut s, &["glyph.newGlyph", "glyph.removeGlyph"], &json!({"steps": []}));
     let e = err(&mut s, "script.run", json!({"module": ID}));
-    assert!(e.contains("not allowed: glyph.removeGlyph"), "{e}");
+    assert!(e.contains("not allowed: glyph.newGlyph, glyph.removeGlyph"), "{e}");
     assert!(err(&mut s, "script.allowCommands", json!({"module": ID, "commands": ["path.addPath"]})).contains("does not list"));
     run(&mut s, "script.allowCommands", json!({"module": ID, "commands": []}));
     assert!(err(&mut s, "script.run", json!({"module": ID})).contains("glyph.newGlyph, glyph.removeGlyph"));
@@ -106,6 +106,26 @@ fn a_script_runs_only_commands_the_user_allowed() {
     let e = err(&mut s, "script.run", json!({"macro": {"steps": [{"command": "command.batch", "params": batch}]}}));
     assert!(e.contains("a macro cannot allow commands"), "{e}");
     assert!(err(&mut s, "script.run", json!({"module": ID})).contains("not allowed"));
+}
+
+#[test]
+fn the_permission_is_for_the_file_the_user_allowed() {
+    let add = |name: &str| json!({"steps": [{"command": "glyph.newGlyph", "params": {"name": name}}]});
+    let mut s = Session::with_document();
+    install_returning(&mut s, &["glyph.newGlyph"], &add("x.one"));
+    run(&mut s, "script.allowCommands", json!({"module": ID}));
+    // The same file again keeps it.
+    install_returning(&mut s, &["glyph.newGlyph"], &add("x.one"));
+    run(&mut s, "script.run", json!({"module": ID}));
+
+    // Another file with the same id and the same commands does not get it, run anew or again.
+    install_returning(&mut s, &["glyph.newGlyph"], &add("x.two"));
+    assert!(err(&mut s, "script.run", json!({"module": ID})).contains("not allowed: glyph.newGlyph"));
+    assert!(err(&mut s, "script.rerunLast", json!({})).contains("not allowed: glyph.newGlyph"));
+    assert!(s.font().unwrap().glyph("x.two").is_none());
+    run(&mut s, "script.allowCommands", json!({"module": ID}));
+    run(&mut s, "script.run", json!({"module": ID}));
+    assert!(s.font().unwrap().glyph("x.two").is_some());
 }
 
 #[test]
@@ -130,9 +150,18 @@ fn overwriting_a_module_file_takes_the_permission_of_the_module_it_held() {
 
 #[test]
 fn commands_that_reach_past_the_font_can_be_neither_allowed_nor_run() {
-    for command in
-        ["file.save", "settings.set", "script.run", "command.batch", "plugin.installFromFile", "layers.menuAction", "font.addVariation", "no.such"]
-    {
+    for command in [
+        "file.save",
+        "settings.set",
+        "script.run",
+        "command.batch",
+        "plugin.installFromFile",
+        "layers.menuAction",
+        "layers.drop",
+        "transform.setOrigin",
+        "font.addVariation",
+        "no.such",
+    ] {
         let mut s = Session::with_document();
         install_returning(&mut s, &[command], &json!({"steps": []}));
         assert!(err(&mut s, "script.allowCommands", json!({"module": ID})).contains(command), "{command}");

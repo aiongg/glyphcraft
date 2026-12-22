@@ -5,8 +5,8 @@
 //! A script module is untrusted. It sees the font summary built here and the layers it asks for,
 //! and changes the document only through its steps, which pass three gates:
 //! 1. the manifest's `commands` lists the command (checked by the plugins crate);
-//! 2. the user allowed the module that command (`script.allowCommands`, kept in the settings), so a
-//!    new version that lists more asks again;
+//! 2. the user allowed the module that command (`script.allowCommands`, kept in the settings with
+//!    the SHA-256 of the module, so another file with the same id asks again);
 //! 3. [`for_scripts`]: the command edits the open font and nothing else.
 //!
 //! The steps run as a macro's do: one transaction, one undo step, nothing kept when one fails.
@@ -82,6 +82,7 @@ const CLOSED: &[&str] = &[
     "font.addVariation",
     "font.info.editRow",
     "layers.menuAction",
+    "layers.drop",
 ];
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -90,7 +91,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Allow Script Commands",
         [],
         None,
-        "{module: string, commands?: [command id]} allow the script module `module` to run these commands, each of which its manifest must list; without `commands`, every command it lists. The list replaces what was allowed before; an empty one takes the permission back. A script runs only when every command it lists is allowed, so a new version that lists more asks again. The permission is a user setting, dropped when the module is removed. Commands that read or write files, change settings, extensions or other documents, or run other commands cannot be allowed → {module, allowed: [command id], missing: [command id] (listed by the module and not allowed)}",
+        "{module: string, commands?: [command id]} allow the script module `module` to run these commands, each of which its manifest must list; without `commands`, every command it lists. The list replaces what was allowed before; an empty one takes the permission back. A script runs only when every command it lists is allowed. The permission is a user setting and holds for the installed file alone: an update, or any other file with the same id, asks again. Uninstalling the module drops it. Commands that read or write files, change settings, extensions or other documents, or run other commands cannot be allowed → {module, allowed: [command id], missing: [command id] (listed by the module and not allowed)}",
         always,
         allow_commands
     )]
@@ -100,6 +101,9 @@ pub fn specs() -> Vec<CommandSpec> {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Grant {
     module: String,
+    /// SHA-256 of the module file the user allowed, lowercase hex; without one the grant allows nothing.
+    #[serde(default)]
+    sha256: String,
     commands: Vec<String>,
 }
 
@@ -116,7 +120,7 @@ fn save_grants(s: &mut Session, grants: &[Grant]) -> std::result::Result<(), Str
     s.settings_mut().set_reserved(Reserved::ScriptCommands, grants).map_err(|e| e.to_string())
 }
 
-/// Drops what `module` was allowed (the module was removed).
+/// Drops what `module` was allowed (the user uninstalled it, or put another module in its file).
 pub(super) fn forget(s: &mut Session, module: &str) {
     let mut list = grants(s);
     let before = list.len();
@@ -128,10 +132,12 @@ pub(super) fn forget(s: &mut Session, module: &str) {
     }
 }
 
-/// The commands `man` lists that the user has not allowed.
+/// The commands `man` lists that the user has not allowed the installed file of that module.
 fn missing(s: &Session, man: &Manifest) -> Vec<String> {
     let list = grants(s);
-    let allowed = list.iter().find(|g| g.module == man.id).map(|g| g.commands.as_slice()).unwrap_or_default();
+    let installed = s.extensions().registry.get(&man.id).map(|m| m.sha256.as_str()).filter(|sum| !sum.is_empty());
+    let allowed = list.iter().find(|g| g.module == man.id && Some(g.sha256.as_str()) == installed);
+    let allowed = allowed.map(|g| g.commands.as_slice()).unwrap_or_default();
     man.commands.iter().filter(|c| !allowed.contains(c)).cloned().collect()
 }
 
@@ -164,6 +170,9 @@ pub(crate) fn for_scripts(id: &str) -> std::result::Result<&'static str, String>
     if spec.writes_files || !spec.files.is_empty() {
         return no("reads or writes files");
     }
+    if crate::view_state::is_view_command(spec.id) {
+        return no("changes what the app shows, not the font");
+    }
     let area = spec.id.split('.').next().unwrap_or_default();
     if !AREAS.contains(&area) || CLOSED.contains(&spec.id) {
         return no("reaches past the open font or runs other commands");
@@ -183,7 +192,7 @@ fn allow_commands(s: &mut Session, value: &Value) -> Result<Value> {
         return Err(p.bad("a macro cannot allow commands: run script.allowCommands yourself"));
     }
     let module = s.extensions().registry.get(id).ok_or_else(|| p.bad(format!("no module {id:?} is installed")))?;
-    let man = module.plugin.manifest().clone();
+    let (man, sha256) = (module.plugin.manifest().clone(), module.sha256.clone());
     if man.kind != Kind::Script {
         return Err(p.bad(format!("module {id:?} is a {} module; only scripts run commands", man.kind.name())));
     }
@@ -207,7 +216,7 @@ fn allow_commands(s: &mut Session, value: &Value) -> Result<Value> {
     let mut list = grants(s);
     list.retain(|g| g.module != id);
     if !commands.is_empty() {
-        list.push(Grant { module: id.to_string(), commands: commands.clone() });
+        list.push(Grant { module: id.to_string(), sha256, commands: commands.clone() });
     }
     save_grants(s, &list).map_err(|e| p.bad(e))?;
     Ok(json!({ "module": id, "allowed": commands, "missing": missing(s, &man) }))
@@ -407,6 +416,9 @@ mod tests {
             "url.open",
             "project.close",
             "layers.menuAction",
+            "layers.drop",
+            "transform.setOrigin",
+            "hint.tt.setPixelSize",
             "font.overlayFonts",
             "font.addVariation",
         ] {

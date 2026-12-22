@@ -126,6 +126,8 @@ whole result. Each command's result is listed by `commands.list`.
 - References inside a macro given to a step belong to that macro and count its steps.
 - An argument's value is never read as a reference.
 - One run copies at most 64 MiB of results into later steps.
+- The results a run keeps hold at most 10,000,000 JSON values, a text counting once more for every
+  32 bytes; a run that goes past that fails as a whole.
 - In a version 1 file `{"$step": …}` is an ordinary object.
 
 A macro given as an object to `script.run` without a `version`, and lines of macro text, may use

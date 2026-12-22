@@ -287,9 +287,9 @@ manifest lists the ids of the commands its steps may run:
 
 **Permission.** The user allows the listed commands once, with
 `script.allowCommands {"module": "org.example.smallcaps"}`; until then `script.run` refuses and
-names what is missing. A new version that lists more commands has to be allowed again. Some commands
-can never be allowed: those that only read, that read or write files, that change settings,
-extensions or other documents, and that run other commands.
+names what is missing. The permission is for the installed file: every new version has to be allowed
+again. Some commands can never be allowed: those that only read, that read or write files, that
+change settings, extensions, other documents or only what the app shows, and that run other commands.
 
 **Input.** Each call gets:
 

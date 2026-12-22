@@ -621,7 +621,7 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let (from_id, from_name) = (original.id.clone(), original.name.clone());
 
-    s.one_step("Add Variation", |s| {
+    let run = |s: &mut Session| -> Result<Value> {
         if existing.is_none() {
             let mut axis = Map::new();
             axis.insert("tag".into(), json!(tag));
@@ -652,7 +652,12 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
                 params = crate::file_access::command::check(s, spec, &params, &roots)
                     .map_err(|e| p.bad(format!("`commands[{i}]` (`{command}`) failed: {e}")))?;
             }
-            let value = s.execute(command, &params).map_err(|e| p.bad(format!("`commands[{i}]` (`{command}`) failed: {e}")))?;
+            let failed = |e: String| p.bad(format!("`commands[{i}]` (`{command}`) failed: {e}"));
+            let value = s.execute(command, &params).map_err(|e| match e {
+                EngineError::Cancelled => e,
+                e => failed(e.to_string()),
+            })?;
+            crate::macros::hold_result(s.extensions_mut(), &value).map_err(failed)?;
             results.push(value);
         }
         Ok(json!({
@@ -660,7 +665,8 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
             "axis": {"tag": tag, "name": axis_label, "added": existing.is_none()},
             "results": results,
         }))
-    })
+    };
+    super::session::holding_results(s, |s| s.one_step("Add Variation", run))
 }
 
 // ── font.mergeFontsToMasters ────────────────────────────────────────────────────────────────────
