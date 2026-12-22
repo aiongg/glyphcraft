@@ -126,6 +126,25 @@ fn layout_compile_features_with_errors_writes_nothing_and_names_the_places() {
     );
     assert!(s.execute("layout.compileFeatures", &json!({ "source": good, "font": good })).is_err(), "feature code is not a font");
     assert!(s.execute("layout.compileFeatures", &json!({ "source": [good, good], "font": ttf })).is_err(), "several sources are FontDame files only");
+
+    // The output and the emitted code never replace a file the compile reads.
+    let txt = dir.join("smcp.txt");
+    let source = "FontDame GSUB table\nscript table begin\nlatn\tdefault\t\t0\nscript table end\n\
+         feature table begin\n0\tsmcp\tl\nfeature table end\nlookup\tl\tsingle\nleft.k\tright.k\nlookup end\n";
+    std::fs::write(&txt, source).unwrap();
+    let before = std::fs::read(&ttf).unwrap();
+    for bad in [
+        json!({ "source": good, "font": ttf, "output": good }),
+        json!({ "source": txt, "font": ttf, "output": out, "emitFea": ttf }),
+        json!({ "source": txt, "font": ttf, "output": out, "emitFea": txt }),
+    ] {
+        assert!(s.execute("layout.compileFeatures", &bad).is_err(), "{bad}");
+        assert!(!out.exists(), "{bad}");
+    }
+    assert_eq!(std::fs::read_to_string(&good).unwrap(), CODE);
+    assert_eq!(std::fs::read_to_string(&txt).unwrap(), source);
+    assert_eq!(std::fs::read(&ttf).unwrap(), before);
+    run(&mut s, "layout.compileFeatures", json!({ "source": txt, "font": ttf, "output": out, "emitFea": dir.join("smcp.fea") }));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
