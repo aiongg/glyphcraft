@@ -1,14 +1,19 @@
 //! The problems of a font's axes, masters, virtual masters, variable font settings and instances, each with a code,
 //! what it names and one sentence. Nothing here refuses: a font whose designspace cannot be built gets
-//! [`UNUSABLE`].
+//! [`UNUSABLE`]. Intermediate layers and alternate layer sets are read as [`crate::sources`] reads them, inactive
+//! layers left out.
 //!
 //! Rows: `interpolation.describeDesignspace`, `masters.mustCoverDesignspace`, `masters.minimalSetup`.
 
-use glyphcraft_model::{Font, axes};
+use std::collections::HashMap;
+
+use glyphcraft_model::{Font, Glyph, Layer, axes};
 
 use crate::designspace::{Designspace, Location, variable_settings};
 use crate::instance::instances_beyond_masters;
-use crate::{InterpError, MAX_INSTANCES, MAX_SOURCES, params};
+use crate::rules::RangeSet;
+use crate::sources::{has_range, is_inactive, is_outline_layer, own_location, range_box};
+use crate::{InterpError, MAX_INSTANCES, MAX_RANGE_SETS, MAX_SOURCES, params};
 
 /// Most problems one call reports.
 pub const MAX_PROBLEMS: usize = 200;
@@ -34,8 +39,17 @@ pub const UNKNOWN_DISABLED_MASTER: &str = "unknown-disabled-master";
 /// An exported instance beyond the masters.
 pub const INSTANCE_EXTRAPOLATED: &str = "instance-extrapolated";
 
+/// An intermediate layer beyond the range of an axis.
+pub const INTERMEDIATE_OUTSIDE: &str = "intermediate-outside-axes";
+/// An intermediate layer where another source of its glyph is.
+pub const INTERMEDIATE_SHARES_LOCATION: &str = "intermediate-shares-location";
+/// An alternate layer set without a layer under a master.
+pub const ALTERNATE_SET_INCOMPLETE: &str = "alternate-set-incomplete";
+/// Two exported instances of one family with the same name and location.
+pub const DUPLICATE_INSTANCE: &str = "duplicate-instance";
+
 /// Every code.
-pub const CODES: [&str; 10] = [
+pub const CODES: [&str; 14] = [
     UNUSABLE,
     SHARED_LOCATION,
     VIRTUAL_SHARES_LOCATION,
@@ -46,6 +60,10 @@ pub const CODES: [&str; 10] = [
     MASTER_NOT_EXPORTED,
     UNKNOWN_DISABLED_MASTER,
     INSTANCE_EXTRAPOLATED,
+    INTERMEDIATE_OUTSIDE,
+    INTERMEDIATE_SHARES_LOCATION,
+    ALTERNATE_SET_INCOMPLETE,
+    DUPLICATE_INSTANCE,
 ];
 
 /// How close two coordinates are to count as one, relative to their size.
@@ -64,6 +82,10 @@ pub struct Problem {
     pub instances: Vec<usize>,
     /// The axis concerned, as an index into `Font::axes`.
     pub axis: Option<usize>,
+    /// The glyph concerned.
+    pub glyph: Option<String>,
+    /// Ids of that glyph's layers concerned.
+    pub layers: Vec<String>,
 }
 
 impl Problem {
@@ -82,6 +104,10 @@ impl Problem {
     fn axis(self, axis: usize) -> Self {
         Problem { axis: Some(axis), ..self }
     }
+
+    fn layers(self, glyph: &str, layers: Vec<String>) -> Self {
+        Problem { glyph: Some(glyph.to_string()), layers, ..self }
+    }
 }
 
 fn same(a: f64, b: f64) -> bool {
@@ -93,9 +119,10 @@ fn same_place(a: &[f64], b: &[f64]) -> bool {
 }
 
 /// The problems of `font`, at most [`MAX_PROBLEMS`]: masters and axes first, then the variable font settings, then the
-/// instances.
+/// instances, then the glyphs' layers.
 pub fn problems(font: &Font) -> Vec<Problem> {
     let mut out = shared_locations(font);
+    let mut built = None;
     match Designspace::new(font) {
         Ok(ds) => {
             axes_without_range(&ds, &mut out);
@@ -108,10 +135,15 @@ pub fn problems(font: &Font) -> Vec<Problem> {
                 out.push(Problem::new(ORIGIN_NOT_MINIMAL, format!("A variable font cannot be built: {}.", reason(&e))).masters(origin));
             }
             settings(font, &mut out);
+            built = Some(ds);
         }
         Err(e) => out.push(Problem::new(UNUSABLE, format!("The axes and masters cannot interpolate: {}.", reason(&e)))),
     }
     extrapolated(font, &mut out);
+    duplicate_instances(font, &mut out);
+    if let Some(ds) = &built {
+        glyph_layers(font, ds, &mut out);
+    }
     out.truncate(MAX_PROBLEMS);
     out
 }
@@ -237,12 +269,144 @@ fn extrapolated(font: &Font, out: &mut Vec<Problem>) {
     }
 }
 
+/// The exported instances that repeat an earlier one's family, name and location.
+fn duplicate_instances(font: &Font, out: &mut Vec<Problem>) {
+    let axes = font.axes.len();
+    let mut firsts: HashMap<(&str, &str, Vec<i64>), usize> = HashMap::new();
+    for (i, inst) in font.instances.iter().enumerate().take(MAX_INSTANCES) {
+        if out.len() >= MAX_PROBLEMS {
+            return;
+        }
+        if !inst.exports || inst.kind.as_deref() == Some("variable") {
+            continue;
+        }
+        let name = if inst.name.is_empty() { inst.properties.value("styleNames").unwrap_or("") } else { &inst.name };
+        let family = inst.properties.value("familyNames").or_else(|| inst.params.get("familyName").and_then(|v| v.as_str()));
+        // Millionths of a unit; a cast of a float saturates.
+        let place = (0..axes).map(|k| (axes::design_value(&inst.location, k) * 1e6).round() as i64).collect();
+        let first = *firsts.entry((family.unwrap_or(&font.family_name), name, place)).or_insert(i);
+        if first != i {
+            let message = format!("The instance {name} is exported twice at the same location.");
+            out.push(Problem::new(DUPLICATE_INSTANCE, message).instances(vec![first, i]));
+        }
+    }
+}
+
+/// What the glyphs' intermediate and alternate layers get wrong.
+fn glyph_layers(font: &Font, ds: &Designspace, out: &mut Vec<Problem>) {
+    for g in font.glyphs.iter() {
+        if out.len() >= MAX_PROBLEMS {
+            return;
+        }
+        if g.layers.iter().all(|l| l.info.attrs.axis_rules.is_empty() && (l.is_master_layer() || l.info.attrs.coordinates.is_empty())) {
+            continue;
+        }
+        intermediate_layers(ds, g, out);
+        alternate_sets(ds, g, out);
+    }
+}
+
+/// The range set of an alternate layer as the box it covers.
+fn set_of(ds: &Designspace, layer: &Layer) -> Option<Vec<(u64, u64)>> {
+    let ranges = RangeSet::from_rules(ds, &layer.info.attrs.axis_rules).ok()?;
+    Some(range_box(ds, &ranges))
+}
+
+/// A layer as a message names it.
+fn layer_name(layer: &Layer) -> &str {
+    layer.info.name.as_deref().unwrap_or(&layer.id)
+}
+
+/// Intermediate layers outside an axis, or where a master layer of the glyph or an earlier
+/// intermediate layer of the same set is. A layer whose location cannot be read is left out.
+fn intermediate_layers(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
+    let masters: Vec<_> = ds.masters().iter().filter(|m| g.layer(&m.id).is_some()).collect();
+    let mut placed: Vec<(Option<Vec<(u64, u64)>>, Location, &Layer)> = Vec::new();
+    for layer in g.layers.iter().filter(|l| !l.is_master_layer() && !l.info.attrs.coordinates.is_empty()).take(MAX_SOURCES) {
+        if out.len() >= MAX_PROBLEMS {
+            return;
+        }
+        let alternate = !layer.info.attrs.axis_rules.is_empty();
+        if !is_outline_layer(layer) || is_inactive(layer) || (alternate && !has_range(layer)) {
+            continue;
+        }
+        let Some(master) = ds.master(&layer.master) else { continue };
+        let Ok(location) = own_location(ds, master, layer) else { continue };
+        let beyond = ds.axes().iter().zip(&location.0).find(|(a, v)| {
+            let v = **v;
+            (v < a.internal.minimum && !same(v, a.internal.minimum)) || (v > a.internal.maximum && !same(v, a.internal.maximum))
+        });
+        if let Some((axis, v)) = beyond {
+            let message = format!("The layer {} of {} sits at {} on {}, outside the axis.", layer_name(layer), g.name, number(*v), axis.name);
+            out.push(Problem::new(INTERMEDIATE_OUTSIDE, message).axis(axis.font_axis).layers(&g.name, vec![layer.id.clone()]));
+        }
+        let set = if alternate { set_of(ds, layer) } else { None };
+        if alternate && set.is_none() {
+            continue;
+        }
+        let master_there = masters.iter().find(|m| same_place(&m.location.0, &location.0));
+        let earlier = placed.iter().find(|(s, l, _)| *s == set && same_place(&l.0, &location.0));
+        let other = master_there.map(|m| (m.name.as_str(), m.id.as_str())).or_else(|| earlier.map(|(_, _, l)| (layer_name(l), l.id.as_str())));
+        if let Some((name, id)) = other {
+            let message = format!("The layer {} of {} sits where {name} does.", layer_name(layer), g.name);
+            out.push(Problem::new(INTERMEDIATE_SHARES_LOCATION, message).layers(&g.name, vec![id.to_string(), layer.id.clone()]));
+        }
+        placed.push((set, location, layer));
+    }
+}
+
+/// One alternate set of a glyph: its box, the masters with a layer of it at their location, and
+/// its layers.
+struct Set<'a> {
+    covers: Vec<(u64, u64)>,
+    masters: Vec<&'a str>,
+    layers: Vec<String>,
+}
+
+/// The alternate sets that lack a layer under a master the glyph draws.
+fn alternate_sets(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
+    let mut sets: Vec<Set<'_>> = Vec::new();
+    for layer in g.layers.iter().filter(|l| has_range(l) && (l.is_master_layer() || is_outline_layer(l))) {
+        if is_inactive(layer) || ds.master(&layer.master).is_none() {
+            continue;
+        }
+        let Some(covers) = set_of(ds, layer) else { continue };
+        let at = match sets.iter().position(|s| s.covers == covers) {
+            Some(at) => at,
+            None if sets.len() < MAX_RANGE_SETS => {
+                sets.push(Set { covers, masters: Vec::new(), layers: Vec::new() });
+                sets.len().saturating_sub(1)
+            }
+            None => continue,
+        };
+        if let Some(set) = sets.get_mut(at) {
+            set.layers.push(layer.id.clone());
+            if layer.info.attrs.coordinates.is_empty() {
+                set.masters.push(&layer.master);
+            }
+        }
+    }
+    for set in sets {
+        if out.len() >= MAX_PROBLEMS {
+            return;
+        }
+        let missing: Vec<_> = ds.masters().iter().filter(|m| g.layer(&m.id).is_some() && !set.masters.contains(&m.id.as_str())).collect();
+        if missing.is_empty() {
+            continue;
+        }
+        let names: Vec<&str> = missing.iter().map(|m| m.name.as_str()).collect();
+        let message = format!("An alternate layer set of {} has no layer under {}, which draws its normal shape there.", g.name, names.join(", "));
+        let indices = missing.iter().map(|m| m.index).collect();
+        out.push(Problem::new(ALTERNATE_SET_INCOMPLETE, message).masters(indices).layers(&g.name, set.layers));
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::Instance;
+    use glyphcraft_model::{AxisRule, GlyphTable, Instance};
 
     use super::*;
     use crate::designspace::tests::font;
@@ -294,6 +458,64 @@ mod tests {
 
         Arc::make_mut(&mut f.info).params.set(params::IGNORE_OUT_OF_BOUNDS, glyphcraft_model::plist::Value::Bool(true));
         assert_eq!(codes(&f), [UNKNOWN_DISABLED_MASTER, MASTER_NOT_EXPORTED], "the export leaves Ultra out, so nothing is extrapolated");
+    }
+
+    /// Each layer and instance problem appears with what it names and goes when it is mended.
+    #[test]
+    fn layer_and_instance_problems_appear_and_go() {
+        let mut f = font(&[("Weight", "wght")], &[("Thin", &[100.0]), ("Black", &[900.0])]);
+        let instance = |name: &str, at: f64| Instance { name: name.into(), location: vec![at], exports: true, ..Instance::default() };
+        f.instances = Arc::new(vec![instance("Regular", 400.0), instance("Regular", 500.0), instance("Bold", 400.0)]);
+        let brace = |id: &str, at: f64| {
+            let mut l = Layer::new("m0", 500.0);
+            l.id = id.into();
+            l.info.attrs.coordinates = vec![Some(at)];
+            l
+        };
+        let alternate = |master: &str, id: &str| {
+            let mut l = Layer::new(master, 500.0);
+            l.id = id.into();
+            l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+            l
+        };
+        let mut g = Glyph::new("a");
+        g.layers = vec![Layer::new("m0", 500.0), Layer::new("m1", 500.0), brace("mid", 500.0), alternate("m0", "alt0"), alternate("m1", "alt1")];
+        g.layers[0].id = "m0".into();
+        g.layers[1].id = "m1".into();
+        let set = |f: &mut Font, g: &Glyph| f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(g.clone())]);
+        set(&mut f, &g);
+        assert_eq!(codes(&f), [] as [&str; 0], "{:?}", problems(&f));
+
+        g.layers[2] = brace("mid", 950.0);
+        set(&mut f, &g);
+        let found = problems(&f);
+        assert_eq!(codes(&f), [INTERMEDIATE_OUTSIDE]);
+        assert_eq!((found[0].glyph.as_deref(), found[0].layers.as_slice(), found[0].axis), (Some("a"), ["mid".to_string()].as_slice(), Some(0)));
+
+        g.layers[2] = brace("mid", 900.0);
+        set(&mut f, &g);
+        assert_eq!(codes(&f), [INTERMEDIATE_SHARES_LOCATION]);
+        assert_eq!(problems(&f)[0].layers, ["m1", "mid"]);
+        g.layers[2] = brace("mid", 500.0);
+        g.layers.push(brace("twin", 500.0));
+        set(&mut f, &g);
+        assert_eq!(problems(&f)[0].layers, ["mid", "twin"]);
+        g.layers.pop();
+
+        g.layers.remove(4);
+        set(&mut f, &g);
+        let found = problems(&f);
+        assert_eq!(codes(&f), [ALTERNATE_SET_INCOMPLETE]);
+        assert_eq!((found[0].masters.as_slice(), found[0].layers.as_slice()), ([1].as_slice(), ["alt0".to_string()].as_slice()));
+        g.layers.push(alternate("m1", "alt1"));
+        set(&mut f, &g);
+
+        Arc::make_mut(&mut f.instances)[1].location = vec![400.0];
+        let found = problems(&f);
+        assert_eq!(codes(&f), [DUPLICATE_INSTANCE]);
+        assert_eq!(found[0].instances, [0, 1]);
+        Arc::make_mut(&mut f.instances)[1].exports = false;
+        assert_eq!(codes(&f), [] as [&str; 0]);
     }
 
     /// A designspace that cannot be built is one problem, beside what can still be told.
