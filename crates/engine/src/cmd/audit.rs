@@ -874,15 +874,25 @@ fn load_paths(paths: &[String]) -> Result<Target> {
     let mut files: Vec<std::path::PathBuf> = Vec::new();
     for raw in paths {
         let path = Path::new(raw);
-        let package = ["metainfo.plist", "fontinfo.plist", "font.props"].iter().any(|f| path.join(f).is_file());
-        if path.is_dir() && !package {
+        let package = ["metainfo.plist", "fontinfo.plist", "font.props"].iter().any(|f| crate::io::is_file(&path.join(f)));
+        if crate::io::is_folder(path) && !package {
             let mut entries: Vec<std::path::PathBuf> = Vec::new();
-            for e in std::fs::read_dir(path).map_err(|e| EngineError::Io(format!("cannot read the folder {raw}: {e}")))? {
-                let Ok(e) = e else { continue };
-                if entries.len() >= MAX_FOLDER_ENTRIES {
-                    return Err(EngineError::Io(format!("the folder {raw} holds more than {MAX_FOLDER_ENTRIES} entries")));
+            let too_many = || EngineError::Io(format!("the folder {raw} holds more than {MAX_FOLDER_ENTRIES} entries"));
+            if glyphcraft_format::output::held_dir(path) {
+                let folder = glyphcraft_format::output::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+                let held = glyphcraft_format::output::held_files(Some(path)).into_iter().map(|(file, _)| file);
+                entries.extend(held.filter(|file| file.parent() == Some(folder.as_path())));
+                if entries.len() > MAX_FOLDER_ENTRIES {
+                    return Err(too_many());
                 }
-                entries.push(e.path());
+            } else {
+                for e in std::fs::read_dir(path).map_err(|e| EngineError::Io(format!("cannot read the folder {raw}: {e}")))? {
+                    let Ok(e) = e else { continue };
+                    if entries.len() >= MAX_FOLDER_ENTRIES {
+                        return Err(too_many());
+                    }
+                    entries.push(e.path());
+                }
             }
             entries.sort();
             let before = files.len();
@@ -898,7 +908,7 @@ fn load_paths(paths: &[String]) -> Result<Target> {
                     }
                     continue;
                 }
-                if std::fs::metadata(&e).is_ok_and(|m| m.is_file()) && starts_as_font(&e) {
+                if crate::io::is_file(&e) && starts_as_font(&e) {
                     files.push(e);
                 }
                 if files.len() > audit::run::MAX_TARGET_FONTS {
