@@ -94,12 +94,24 @@ impl Spacing {
         }
     }
 
-    /// Adds gaps for two children inserted at `at`, copied from the neighbouring pair.
+    /// Adds gaps for two children inserted at `at`: the white space of the neighbouring pair,
+    /// without the comments in it.
     fn insert_pair(&mut self, at: usize, children: usize) {
         if let Some(g) = self.0.as_mut().filter(|g| g.len() == children + 1) {
             let mut v = g.to_vec();
+            if children == 0 {
+                // The one gap is everything inside the tags. Its comments go before the children.
+                if let Some(all) = v.pop() {
+                    let indent = all.split('<').next().unwrap_or_default();
+                    let end = all.rfind('>').map_or(0, |i| i + 1);
+                    let (comments, tail) = (all.get(..end).unwrap_or_default(), all.get(end..).unwrap_or_default());
+                    v = vec![format!("{comments}{indent}").into(), indent.into(), tail.into()];
+                }
+                *g = v.into_boxed_slice();
+                return;
+            }
             let src = if at + 1 < children { at } else { at.saturating_sub(2) };
-            let pair: Vec<Box<str>> = v.get(src..src + 2).map(<[Box<str>]>::to_vec).unwrap_or_default();
+            let pair: Vec<Box<str>> = v.get(src..src + 2).map(|p| p.iter().map(|gap| white_space(gap).into()).collect()).unwrap_or_default();
             if pair.len() == 2 && at <= v.len() {
                 for (k, gap) in pair.into_iter().enumerate() {
                     v.insert(at + k, gap);
@@ -107,6 +119,17 @@ impl Spacing {
                 *g = v.into_boxed_slice();
             }
         }
+    }
+}
+
+/// The white space a gap ends with; of one that ends with markup, what it starts with.
+fn white_space(gap: &str) -> &str {
+    match gap.rfind('>') {
+        Some(i) => match gap.get(i + 1..) {
+            Some(rest) if !rest.is_empty() => rest,
+            _ => gap.split('<').next().unwrap_or_default(),
+        },
+        None => gap,
     }
 }
 
@@ -128,7 +151,7 @@ impl Dict {
         let key = key.into();
         match self.get_mut(key.as_str()) {
             Some(slot) => *slot = value,
-            None => self.entries.push((key, value)),
+            None => self.insert_at(self.entries.len(), key, value),
         }
     }
 
