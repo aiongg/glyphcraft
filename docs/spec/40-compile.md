@@ -921,6 +921,14 @@ makeotf in these points:
   each point is placed in 32-bit arithmetic before it is kept to two decimals. In double
   precision, a point at 18.8049629256 in a component moved by 512 lands at 530.81 instead of
   makeotf's 530.80.
+- The vendor id is the feature code's, else `ADBE` when the trademark holds "Adobe", else `UKWN`.
+  The unique ID is the version, the vendor id and the PostScript name, then the licence code.
+  Panose weight is the weight class over 100 plus one, the proportion follows the pitch or the
+  width class. `xAvgCharWidth` is the whole-number mean of the advances above 0. The strikeout
+  size is the underline thickness, its position 60 % of the x-height (22 % of the em without
+  one). `fsType` is 4. `GDEF` holds the glyph classes makeotf makes (marks, mark-to-base bases,
+  ligatures, ligature components) when the code has a mark class or a lookup flag other than
+  right-to-left and no `GlyphClassDef`.
 - Each run of a feature block's substitutions of one type gets its own lookup, as the feature
   file specification groups rules and makeotf's feature compiler does (`FeatCtx::prepRule`). The
   ordinary compile follows fea-rs and feaLib instead, where a single substitution joins a
@@ -931,7 +939,7 @@ The measure builds the first 10 corpus UFOs that makeotf can build with both too
 a normalised dump: glyph order, `cmap`, names (ID 3 left out, ID 5 up to the first `;`),
 advances, outlines (points rounded to two decimals, a closing line back to the start point
 ignored), the OS/2 weight class, Regular, Bold and Italic bits, typographic and Windows metrics,
-flattened kerning and GSUB single and ligature substitutions, and `DSIG`. makeotf refuses most
+flattened kerning and GSUB single and ligature substitutions, and `DSIG`. The dump does not yet carry the vendor id, Panose weight, `xAvgCharWidth`, strikeout position, `fsType` and the `GDEF` glyph classes; the engine tests of `compile_project.rs` check them against makeotf's rules, and the next measure run should add them to the compared fields. makeotf refuses most
 corpus UFOs (no postscriptFontName, keys it does not know, components with an empty base).
 
 These differences are ours on purpose or not yet followed:
@@ -940,7 +948,6 @@ These differences are ours on purpose or not yet followed:
 |---|---|---|---|
 | a negative advance | wrapped to a large unsigned number (-78 becomes 65458) | 0, with a warning | a negative advance is not a valid `hmtx` value |
 | a contour that starts with a line, in a component drawn in after the reader's list of path operations has grown past a multiple of 50 | the contour's move is sometimes lost, which joins it to the contour before it (`threequarters` of `Oswald-Regular-Round.ufo`) | the contour as drawn | a fault in makeotf: in `parseXMLContour` of `uforead.cpp`, the closing line can move the list, and the move is then written into the old copy |
-| vendor id, unique ID version, Panose weight, xAvgCharWidth, strikeout position, fsType, GDEF | worked out by makeotf | the ordinary compile's values | not yet followed; the measure does not compare them |
 | CID-keyed project compile | fractions kept | integers | the CID-keyed build rounds as every CID-keyed build does |
 | class pair subtables | classes numbered in the order the feature code names them, the first first class in class 0; `-skco` adds an empty class record at the end | sorted by size, the largest first class in class 0, as feaLib and fea-rs | every pair gets the same value; the pair positioning builder sorts its classes (`compile.kernClassOptimisation`) |
 

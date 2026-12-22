@@ -546,11 +546,25 @@ pub fn assemble(
         let text = crate::makeotf::metrics::version_string(revision);
         info.names.iter_mut().filter(|r| r.id == 5).for_each(|r| r.text.clone_from(&text));
     }
-    // A project compile's licence code ends a unique identifier the feature code does not set.
-    if let Some(code) = options.project.as_ref().and_then(|p| p.licence.as_deref())
-        && info.name(3) == generated_unique
-    {
-        info.names.iter_mut().filter(|r| r.id == 3).for_each(|r| r.text = format!("{};{code}", r.text));
+    // A project compile makes its own unique identifier unless the feature code sets one: the
+    // version, the vendor id (the feature code's, else the notice's, else `UKWN`) and the
+    // PostScript name, then its licence code after a semicolon.
+    if options.project.is_some() && info.name(3) == generated_unique {
+        let made = options.project.as_ref().and_then(|p| p.metrics.as_ref()).map(|source| {
+            let vendor = blocks.os2.vendor_id.unwrap_or_else(|| crate::makeotf::metrics::vendor_id(source.notice.as_deref()));
+            let version = blocks.head.font_revision.map(crate::makeotf::metrics::version_string).or_else(|| generated_version.clone());
+            let version = version.unwrap_or_default();
+            crate::makeotf::metrics::unique_id(version.trim_start_matches("Version "), vendor, &info.name(6).unwrap_or_default())
+        });
+        let licence = options.project.as_ref().and_then(|p| p.licence.as_deref());
+        for r in info.names.iter_mut().filter(|r| r.id == 3) {
+            if let Some(text) = &made {
+                r.text.clone_from(text);
+            }
+            if let Some(code) = licence {
+                r.text = format!("{};{code}", r.text);
+            }
+        }
     }
     if options.version_stamp {
         info::stamp_version(&mut info, font);
@@ -713,7 +727,16 @@ pub fn assemble(
         os2.fs_type = fs_type;
     }
     if let Some(source) = options.project.as_ref().and_then(|p| p.metrics.as_ref()) {
-        crate::makeotf::metrics::after_overrides(&mut os2, &mut hhea, source, &blocks.os2, &blocks.hhea);
+        let postscript_name = info.name(6).unwrap_or_default();
+        crate::makeotf::metrics::after_overrides(
+            &mut os2,
+            &mut hhea,
+            source,
+            &blocks.os2,
+            &blocks.hhea,
+            horizontal.metrics.iter().map(|l| l.advance),
+            (info.fixed_pitch, &postscript_name),
+        );
     }
 
     // Glyph names (`compile.postVersion`): in `post` 2.0 for TrueType when there are few enough;
@@ -769,8 +792,26 @@ pub fn assemble(
     builder.add_table(&cmap).map_err(table("cmap"))?;
     builder.add_table(&name).map_err(table("name"))?;
     builder.add_table(&post).map_err(table("post"))?;
+    // A project compile's glyph classes are the reference's, unless the code gives them.
+    let project_gdef = if options.project.as_ref().is_some_and(|p| p.metrics.is_some()) && !blocks.gdef_from_code {
+        match crate::makeotf::gdef::replace(blocks.gdef.as_deref(), blocks.gsub.as_deref(), blocks.gpos.as_deref()) {
+            Ok(bytes) => bytes,
+            Err(message) => {
+                warnings.push(format!("the glyph classes of the project compile were not made: {message}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
     for (tag, bytes) in layout.tables() {
+        if project_gdef.is_some() && tag.to_be_bytes() == *b"GDEF" {
+            continue;
+        }
         builder.add_raw(tag, bytes);
+    }
+    if let Some(bytes) = project_gdef {
+        builder.add_raw(Tag::new(b"GDEF"), bytes);
     }
     if let Some(kern) = kern {
         builder.add_raw(Tag::new(b"kern"), kern);
