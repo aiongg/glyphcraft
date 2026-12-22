@@ -1268,6 +1268,12 @@ tables this way keeps the same glyphs as pyftsubset.
 
 A `cmap` subtable of format 2 or 8 that the options would keep is dropped with a warning.
 
+A format 4 subtable holds 65,535 bytes. Where the kept code points are too scattered for one segment
+a run, neighbouring segments are joined over small gaps that map to glyph 0. A mapping that still does
+not fit is written in format 12, under (3, 10) for (3, 1) and (0, 4) for the Unicode platform, unless
+the font has that subtable already, and the format 4 one goes. `glyphs reorder` does the same.
+pyftsubset fails on such a font; HarfBuzz drops the format 4 subtable when format 12 covers it.
+
 **Sources.** `subset` also works on `.glyphs`, `.glyphspackage`, `.glyphcraft`, UFO and designspace
 input, and writes the result in the same format (`FONT.subset.EXT`). The selection options work as on a
 compiled font; `--gids` counts positions in the glyph order, and `--export-flags` keeps only the glyphs
