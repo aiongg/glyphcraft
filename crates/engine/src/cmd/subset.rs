@@ -109,7 +109,7 @@ fn run_subset(_: &mut Session, v: &Value) -> Result<Value> {
     let order = if p.bool_or("canonicalOrder", false)? { TableOrder::Recommended } else { TableOrder::Keep };
     file_io::check_in_place(&file, &request)?;
     let face = super::dehint::face_index(&p, &file.bytes)?;
-    let font = glyphcraft_tables::read(&file.bytes, face)?;
+    let font = crate::cmd::file_io::input_font(&file.bytes, face)?;
     options.filter = GlyphFilter {
         exclude: match keep {
             Some(k) => excluded(&p, k, &font)?,

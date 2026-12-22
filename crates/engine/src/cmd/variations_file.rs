@@ -161,7 +161,7 @@ fn reachable(_: &mut Session, params: &Value) -> Result<Value> {
     let given = p.opt_object("location")?.ok_or_else(|| p.bad("`location` is required"))?;
     let location = tagged_object(&p, "location", given)?;
     let tolerance = tolerance(&p)?.unwrap_or(variations::DEFAULT_REVERSE_TOLERANCE);
-    let (_, font) = read_font(&p, path, face)?;
+    let (_, font) = read_font(path, face)?;
     let r = variations::check_reachable(&font, &location, from, tolerance)?;
     Ok(json!({
         "status": r.status.name(),
@@ -209,7 +209,7 @@ fn analyze_avar(_: &mut Session, params: &Value) -> Result<Value> {
             })
         }
     };
-    let (_, font) = read_font(&p, path, face)?;
+    let (_, font) = read_font(path, face)?;
     if let Some(query) = contour {
         let c = variations::avar_contour(&font, &query)?;
         return Ok(json!({
@@ -288,7 +288,7 @@ fn plot_avar(_: &mut Session, params: &Value) -> Result<Value> {
         }
     };
     let options = variations::AvarPlotOptions { axes, output: output_axis, at, samples: samples(&p, p.get("samples"))?, levels };
-    let (input, font) = read_font(&p, path, face)?;
+    let (input, font) = read_font(path, face)?;
     let svg = variations::avar_plot(&font, &options)?;
     let shown: Vec<String> = options.axes.iter().map(|t| tag_text(*t)).collect();
     match p.opt_str("output")? {
@@ -371,12 +371,12 @@ fn model_specs() -> Vec<CommandSpec> {
     ]
 }
 
-fn read_font(p: &Params<'_>, path: &str, face: u32) -> Result<(file_io::Input, SfntFont)> {
+fn read_font(path: &str, face: u32) -> Result<(file_io::Input, SfntFont)> {
     let input = file_io::read_input(Path::new(path))?;
     if !input.kind.is_font() {
-        return Err(p.bad(format!("{path} is not a compiled font")));
+        return Err(crate::EngineError::Input(format!("{path} is not a compiled font")));
     }
-    let font = glyphcraft_tables::read(&input.bytes, face)?;
+    let font = crate::cmd::file_io::input_font(&input.bytes, face)?;
     Ok((input, font))
 }
 
@@ -414,7 +414,7 @@ fn map_coordinates(_: &mut Session, params: &Value) -> Result<Value> {
     if reverse && roundtrip {
         return Err(p.bad("give `reverse` or `roundtrip`, not both"));
     }
-    let (_, font) = read_font(&p, path, face)?;
+    let (_, font) = read_font(path, face)?;
     if reverse || roundtrip {
         return invert_coordinates(&p, &font, &location, roundtrip);
     }
@@ -449,7 +449,7 @@ fn build_avar(_: &mut Session, params: &Value) -> Result<Value> {
     let p = Params::new("variations.buildAvar", params)?;
     let path = p.str("font")?;
     let req = OutputRequest::from_params(&p)?;
-    let (input, font) = read_font(&p, path, 0)?;
+    let (input, font) = read_font(path, 0)?;
     if !matches!(input.kind, InputKind::TrueType | InputKind::Cff) {
         return Err(p.bad(format!("{path} is a {} file: give a TrueType or CFF font (unpack collections and WOFF files first)", input.kind.name())));
     }
@@ -502,7 +502,7 @@ fn build_hvar(_: &mut Session, params: &Value) -> Result<Value> {
     let path = p.str("font")?;
     let req = OutputRequest::from_params(&p)?;
     let options = HvarOptions { vvar: p.bool_or("vvar", true)?, replace: p.bool_or("replace", false)? };
-    let (input, font) = read_font(&p, path, 0)?;
+    let (input, font) = read_font(path, 0)?;
     if !matches!(input.kind, InputKind::TrueType) {
         return Err(p.bad(format!("{path} is a {} file: give a TrueType variable font (its gvar table holds the advance deltas)", input.kind.name())));
     }
@@ -620,7 +620,7 @@ fn plot(_: &mut Session, params: &Value) -> Result<Value> {
             (variations_model::plot_with(&locations, &names, axes.as_deref())?, found)
         }
         (None, Some(path)) => {
-            let (_, font) = read_font(&p, path, 0)?;
+            let (_, font) = read_font(path, 0)?;
             let svg = variations_model::plot_font(&font, axes.as_deref())?;
             (svg, variations::fvar_axes(&font)?.iter().map(|a| a.tag).collect())
         }
@@ -741,7 +741,7 @@ fn plan_avar(_: &mut Session, params: &Value) -> Result<Value> {
     let req = OutputRequest::from_params(&p)?;
     let options = plan_options(&p)?;
     let plot_path = p.opt_str("plot")?;
-    let (input, font) = read_font(&p, path, 0)?;
+    let (input, font) = read_font(path, 0)?;
     if !matches!(input.kind, InputKind::TrueType | InputKind::Cff) {
         return Err(p.bad(format!("{path} is a {} file: give a TrueType or CFF variable font", input.kind.name())));
     }

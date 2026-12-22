@@ -85,7 +85,7 @@ fn run(raw: &[String]) -> Outcome {
             }
             let results = io::batch(files, 1, |file| {
                 is_file(file)?;
-                io::execute(&mut Session::new(), "collection.list", &json!({ "file": file })).map_err(reading)
+                io::execute(&mut Session::new(), "collection.list", &json!({ "file": file }))
             })?;
             for (file, result) in files.iter().zip(&results) {
                 match result {
@@ -116,7 +116,7 @@ fn run(raw: &[String]) -> Outcome {
                 "container": parsed.value("container").unwrap_or("plain"),
                 "noClobber": parsed.switch("no-clobber"),
             });
-            let result = io::execute(&mut Session::new(), "collection.pack", &params).map_err(reading)?;
+            let result = io::execute(&mut Session::new(), "collection.pack", &params)?;
             if json_out {
                 return io::out_json(&result);
             }
@@ -146,7 +146,7 @@ fn run(raw: &[String]) -> Outcome {
                     obj.insert("output".into(), json!(o));
                 }
             }
-            let result = io::execute(&mut Session::new(), "collection.unpack", &params).map_err(reading)?;
+            let result = io::execute(&mut Session::new(), "collection.unpack", &params)?;
             if json_out {
                 return io::with_input(file, || io::out_json(&result));
             }
@@ -182,21 +182,6 @@ fn print_list(file: &str, result: &Value) -> Outcome {
 
 /// What `-` among the inputs is read into ([`io::stdin_place`]).
 const STDIN: &str = "<stdin>";
-
-/// A failure to read an input, which the engine reports as any other, with its own exit status.
-pub(super) fn reading(failure: Failure) -> Failure {
-    match failure {
-        Failure::Failed(m) => io_failure(m),
-        other => other,
-    }
-}
-
-/// The failure an engine's message about a file means: an input that cannot be read, or an output
-/// that cannot be written.
-pub(super) fn io_failure(message: String) -> Failure {
-    const READING: [&str; 4] = ["cannot open", "cannot read", "is larger than", "is not a compiled font"];
-    if READING.iter().any(|r| message.contains(r)) { Failure::Input(message) } else { Failure::Failed(message) }
-}
 
 /// Whether the line sets `spec` to something other than its default.
 pub(super) fn is_given(parsed: &Parsed, spec: &OptSpec) -> bool {

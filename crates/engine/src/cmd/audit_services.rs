@@ -774,7 +774,7 @@ fn repair_file(p: &Params, input: &Path, request: &OutputRequest, options: &Outl
         }
         return Ok((json!({"output": named.then_some(&output), "changed": [], "failed": [], "dryRun": dry || dry_process}), None));
     }
-    let font = glyphcraft_tables::read(&read.bytes, 0)?;
+    let font = crate::cmd::file_io::input_font(&read.bytes, 0)?;
     // A new charstring or outline would drop the glyph's variation data.
     if font.get(*b"fvar").is_some() {
         return Err(EngineError::Unsupported("repairing the outlines of a variable font: instantiate it first".into()));

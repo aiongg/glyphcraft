@@ -245,10 +245,10 @@ fn read_rules(path: &std::path::Path) -> Result<String> {
     } else {
         std::fs::File::open(path)
             .and_then(|f| f.take(cap).read_to_end(&mut bytes))
-            .map_err(|e| EngineError::Io(format!("cannot read the rules file {shown}: {e}")))?;
+            .map_err(|e| EngineError::Input(format!("cannot read the rules file {shown}: {e}")))?;
     }
     if bytes.len() > MAX_RULES_BYTES {
-        return Err(EngineError::Io(format!("the rules file {shown} is larger than {} MB", MAX_RULES_BYTES >> 20)));
+        return Err(EngineError::Input(format!("the rules file {shown} is larger than {} MB", MAX_RULES_BYTES >> 20)));
     }
-    String::from_utf8(bytes).map_err(|_| EngineError::Io(format!("the rules file {shown} is not UTF-8 text")))
+    String::from_utf8(bytes).map_err(|_| EngineError::Input(format!("the rules file {shown} is not UTF-8 text")))
 }

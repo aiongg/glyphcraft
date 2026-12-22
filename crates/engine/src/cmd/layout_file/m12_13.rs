@@ -30,9 +30,9 @@ fn open_font(p: &Params, path: &str) -> Result<(SfntFont, Vec<String>)> {
     let face = p.opt_int("face", 0, i64::from(u32::MAX))?.and_then(|f| u32::try_from(f).ok()).unwrap_or(0);
     let input = read_input(Path::new(path))?;
     if !input.kind.is_font() {
-        return Err(p.bad(format!("{path} is not a compiled font (it holds {})", input.kind.name())));
+        return Err(EngineError::Input(format!("{path} is not a compiled font (it holds {})", input.kind.name())));
     }
-    let font = glyphcraft_tables::read(&input.bytes, face)?;
+    let font = crate::cmd::file_io::input_font(&input.bytes, face)?;
     let order = glyphcraft_tables::ttx::glyph_order(&font)?;
     Ok((font, order))
 }
@@ -43,20 +43,20 @@ fn read_sources(p: &Params, inputs: &[String]) -> Result<Source> {
     for path in inputs {
         let input = read_input(Path::new(path))?;
         if input.kind.is_font() {
-            let font = glyphcraft_tables::read(&input.bytes, 0)?;
-            let tsiv = font.get(*b"TSIV").ok_or_else(|| EngineError::Io(format!("{path} is a font without a VOLT project (no TSIV table)")))?;
-            let text = std::str::from_utf8(tsiv).map_err(|_| EngineError::Io(format!("the TSIV table of {path} is not UTF-8 text")))?;
+            let font = crate::cmd::file_io::input_font(&input.bytes, 0)?;
+            let tsiv = font.get(*b"TSIV").ok_or_else(|| EngineError::Input(format!("{path} is a font without a VOLT project (no TSIV table)")))?;
+            let text = std::str::from_utf8(tsiv).map_err(|_| EngineError::Input(format!("the TSIV table of {path} is not UTF-8 text")))?;
             let order = glyphcraft_tables::ttx::glyph_order(&font)?;
             volt_sources.push((text.trim_end_matches('\0').to_string(), Some(order)));
             continue;
         }
-        let text = String::from_utf8(input.bytes).map_err(|_| EngineError::Io(format!("{path} is not UTF-8 text")))?;
+        let text = String::from_utf8(input.bytes).map_err(|_| EngineError::Input(format!("{path} is not UTF-8 text")))?;
         if volt::looks_like_volt(&text) {
             volt_sources.push((text, None));
         } else if fontdame::looks_like_fontdame(&text) {
             fontdame_texts.push(text);
         } else {
-            return Err(EngineError::Io(format!("{path} is neither a VOLT project nor FontDame layout text")));
+            return Err(EngineError::Input(format!("{path} is neither a VOLT project nor FontDame layout text")));
         }
     }
     match (volt_sources.len(), fontdame_texts.is_empty()) {

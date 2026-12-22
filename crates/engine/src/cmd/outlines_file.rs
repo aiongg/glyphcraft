@@ -228,10 +228,10 @@ fn is_source_folder(path: &Path) -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn fonts_in(p: &Params, folder: &Path) -> Result<Vec<PathBuf>> {
-    let entries = std::fs::read_dir(folder).map_err(|e| EngineError::Io(format!("cannot list {}: {e}", folder.display())))?;
+    let entries = std::fs::read_dir(folder).map_err(|e| EngineError::Input(format!("cannot list {}: {e}", folder.display())))?;
     let mut fonts = Vec::new();
     for entry in entries {
-        let path = entry.map_err(|e| EngineError::Io(format!("cannot list {}: {e}", folder.display())))?.path();
+        let path = entry.map_err(|e| EngineError::Input(format!("cannot list {}: {e}", folder.display())))?.path();
         if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("ttf")) && path.is_file() {
             if fonts.len() >= MAX_INPUTS {
                 return Err(p.bad(format!("more than {MAX_INPUTS} fonts in {}", folder.display())));
@@ -720,10 +720,10 @@ fn check_targets(p: &Params, inputs: &[&str], done: &[Done]) -> Result<()> {
 
 /// A compiled font's units per em, as `head` gives them.
 fn units_per_em(font: &glyphcraft_tables::sfnt::SfntFont) -> Result<f64> {
-    let head = font.get(*b"head").ok_or_else(|| EngineError::Io("the font has no head table".into()))?;
+    let head = font.get(*b"head").ok_or_else(|| EngineError::Input("the font has no head table".into()))?;
     let upm = head.get(18..20).map(|b| u16::from_be_bytes([b.first().copied().unwrap_or(0), b.get(1).copied().unwrap_or(0)])).unwrap_or(0);
     if !(16..=16_384).contains(&upm) {
-        return Err(EngineError::Io(format!("the font's units per em ({upm}) are outside 16 to 16384")));
+        return Err(EngineError::Input(format!("the font's units per em ({upm}) are outside 16 to 16384")));
     }
     Ok(f64::from(upm))
 }
@@ -1017,11 +1017,11 @@ fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
 #[cfg(not(target_arch = "wasm32"))]
 fn source_beside(font: &Path) -> Result<PathBuf> {
     let folder = font.parent().filter(|f| !f.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let entries = std::fs::read_dir(folder).map_err(|e| EngineError::Io(format!("cannot list {}: {e}", folder.display())))?;
+    let entries = std::fs::read_dir(folder).map_err(|e| EngineError::Input(format!("cannot list {}: {e}", folder.display())))?;
     let sources = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ufo")));
     first_by_name(sources, MAX_INPUTS)
-        .map_err(|()| EngineError::Io(format!("more than {MAX_INPUTS} .ufo sources beside {}: give `reference`", font.display())))?
-        .ok_or_else(|| EngineError::Io(format!("no .ufo source beside {}: give `reference`, or `detect` to work without one", font.display())))
+        .map_err(|()| EngineError::Input(format!("more than {MAX_INPUTS} .ufo sources beside {}: give `reference`", font.display())))?
+        .ok_or_else(|| EngineError::Input(format!("no .ufo source beside {}: give `reference`, or `detect` to work without one", font.display())))
 }
 
 /// The least of `paths` by name, whatever order they come in; `Err` when there are more than
@@ -1072,7 +1072,7 @@ fn reference_glyphs(
     use glyphcraft_model::Shape;
     use glyphcraft_tables::curves::{ReferenceComponent, ReferenceGlyph};
     let (font, _) = crate::io::open(path, None)?;
-    let master = font.default_master().map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))?.id.clone();
+    let master = font.default_master().map_err(|e| EngineError::Input(format!("{}: {e}", path.display())))?.id.clone();
     // Source names to the font's: an explicit GOADB, else the production names, else a GOADB
     // found near the source.
     let goadb = match goadb {
@@ -1083,7 +1083,7 @@ fn reference_glyphs(
     let table = match &goadb {
         Some(g) => {
             let read = file_io::read_input(g)?;
-            let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", g.display())))?;
+            let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", g.display())))?;
             let (names, left_out) = glyphcraft_tables::goadb::parse_names(&text)?;
             warnings.extend(left_out.into_iter().map(|w| format!("{}: {w}", g.display())));
             Some(names)

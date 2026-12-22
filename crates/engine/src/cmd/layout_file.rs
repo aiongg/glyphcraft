@@ -75,14 +75,14 @@ fn normalize(_: &mut Session, p: &Value) -> Result<Value> {
     }
     let input = super::file_io::read_input(&path)?;
     if !input.kind.is_font() {
-        return Err(EngineError::Io(format!("{} is not a compiled font ({})", path.display(), input.kind.name())));
+        return Err(EngineError::Input(format!("{} is not a compiled font ({})", path.display(), input.kind.name())));
     }
     let face = match p.get("face") {
         None => 0,
         Some(Value::String(name)) => face_by_name(&p, &input.bytes, name)?,
         Some(v) => v.as_u64().and_then(|f| u32::try_from(f).ok()).ok_or_else(|| p.bad("`face` must be a face number or a face name"))?,
     };
-    let font = glyphcraft_tables::read(&input.bytes, face)?;
+    let font = crate::cmd::file_io::input_font(&input.bytes, face)?;
     let options = glyphcraft_tables::normalize::NormalizeOptions { tables, location };
     let text = glyphcraft_tables::normalize::normalize(&font, &options)?;
     match output {
@@ -107,7 +107,7 @@ pub(super) fn face_by_name(p: &Params<'_>, bytes: &[u8], name: &str) -> Result<u
     use skrifa::raw::{FontData, FontRead};
     let count = glyphcraft_tables::sfnt::face_count(bytes)?;
     for face in 0..count {
-        let font = glyphcraft_tables::read(bytes, face)?;
+        let font = crate::cmd::file_io::input_font(bytes, face)?;
         let Some(table) = font.get(*b"name") else { continue };
         let Ok(names) = skrifa::raw::tables::name::Name::read(FontData::new(table)) else { continue };
         let data = names.string_data();
@@ -170,13 +170,13 @@ mod m12_12 {
         let path = p.str("font")?;
         let input = read_input(Path::new(path))?;
         if !input.kind.is_font() {
-            return Err(p.bad(format!("{path} is not a compiled font (it holds {})", input.kind.name())));
+            return Err(EngineError::Input(format!("{path} is not a compiled font (it holds {})", input.kind.name())));
         }
         let face = match p.get("face") {
             Some(Value::String(name)) => super::face_by_name(p, &input.bytes, name)?,
             _ => p.opt_int("face", 0, i64::from(u32::MAX))?.and_then(|f| u32::try_from(f).ok()).unwrap_or(0),
         };
-        let font = glyphcraft_tables::read(&input.bytes, face)?;
+        let font = crate::cmd::file_io::input_font(&input.bytes, face)?;
         Ok((path.to_string(), font))
     }
 

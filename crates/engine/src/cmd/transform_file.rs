@@ -75,7 +75,7 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
     }
     file_io::check_in_place(&file, &request)?;
     let face = super::dehint::face_index(&p, &file.bytes)?;
-    let font = glyphcraft_tables::read(&file.bytes, face)?;
+    let font = crate::cmd::file_io::input_font(&file.bytes, face)?;
     options.glyphs = super::glyph_selector::sfnt_selection(&p, &font)?;
     if let Some(entries) = &table {
         options.per_glyph = Some(table_settings(&p, &font, entries)?);
@@ -219,7 +219,7 @@ fn fd_list(p: &Params<'_>, key: &str) -> Result<Option<BTreeSet<u16>>> {
 fn glyph_ids_by_name(sfnt: &glyphcraft_tables::SfntFont) -> Result<HashMap<String, u16>> {
     // A WOFF, WOFF2 or collection input is looked at as the plain font of the chosen face.
     let bytes = glyphcraft_tables::write(sfnt, &WriteOptions::default())?;
-    let font = skrifa::FontRef::new(&bytes).map_err(|e| EngineError::Io(format!("the font cannot be read: {e}")))?;
+    let font = skrifa::FontRef::new(&bytes).map_err(|e| EngineError::Input(format!("the font cannot be read: {e}")))?;
     let glyph_names = skrifa::GlyphNames::new(&font);
     let mut by_name = HashMap::new();
     for (gid, name) in glyph_names.iter() {
@@ -242,7 +242,7 @@ fn read_glyph_table(p: &Params<'_>) -> Result<Option<Vec<GlyphTableEntry>>> {
         Some(Value::String(path)) => {
             let file = file_io::read_input_up_to(Path::new(path), MAX_GLYPH_TABLE_BYTES)?;
             if file.bytes.len() > MAX_GLYPH_TABLE_BYTES {
-                return Err(p.bad(format!("the glyph table is larger than {MAX_GLYPH_TABLE_BYTES} bytes")));
+                return Err(EngineError::Input(format!("the glyph table is larger than {MAX_GLYPH_TABLE_BYTES} bytes")));
             }
             let text = String::from_utf8(file.bytes).map_err(|_| p.bad("the glyph table is not UTF-8 text"))?;
             parse_glyph_table(&text).map_err(|e| p.bad(e.to_string()))?
