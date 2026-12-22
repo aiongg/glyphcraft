@@ -17,7 +17,7 @@
 //!
 //! What this leaves other than the mirror image is listed by [`Mirrored::inexact`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use glyphcraft_geom::Affine;
@@ -195,7 +195,7 @@ fn reverse(p: &Params, l: &mut Layer, glyph: &str, turns: &Turns) -> Result<()> 
         }
     }
     for g in &mut l.info.guides {
-        if let Some(links) = links_after(&guide_data::links(g), |l| l.glyph.is_none(), turns) {
+        if let Some(links) = links_after(&guide_data::links(g), |l| l.glyph.is_none().then_some(turns)) {
             guide_data::set_links(g, &links).map_err(|m| p.bad(m))?;
         }
     }
@@ -241,29 +241,54 @@ fn set_origin(hint: &mut Hint, indices: &[usize]) {
     }
 }
 
-/// `links` with those `mine` accepts on the nodes they named before the paths `turns` were
-/// reversed; `None` when none is on such a path.
-fn links_after(links: &[Link], mine: impl Fn(&Link) -> bool, turns: &Turns) -> Option<Vec<Link>> {
-    if !links.iter().any(|l| mine(l) && turns.contains_key(&l.shape)) {
+/// `links` on the nodes they named before paths were reversed, where `turns` gives the reversed
+/// paths of the layer a link is on; `None` when no link is on such a path.
+fn links_after<'t>(links: &[Link], turns: impl Fn(&Link) -> Option<&'t Turns>) -> Option<Vec<Link>> {
+    let turn = |l: &Link| -> Option<&'t Turn> { turns(l)?.get(&l.shape) };
+    if !links.iter().any(|l| turn(l).is_some()) {
         return None;
     }
     let moved = |l: &Link| {
-        let node = turns.get(&l.shape).filter(|_| mine(l)).and_then(|t| t.node(l.node));
+        let node = turn(l).and_then(|t| t.node(l.node));
         Link { node: node.unwrap_or(l.node), ..l.clone() }
     };
     Some(links.iter().map(moved).collect())
 }
 
-/// Puts the links that the global guides, metric lines and zones of `master` have to `glyph` back
-/// on their nodes, after the paths `turns` of its layer for that master were reversed.
-pub(super) fn relink_master(font: &mut Font, master: &str, glyph: &str, turns: &Turns) -> std::result::Result<(), String> {
-    let mine = |l: &Link| l.glyph.as_deref() == Some(glyph);
+/// The reversed paths of master layers whose master's links still have to follow: by master, then
+/// glyph. Collected over the glyphs of a command, so that a master's links are read once.
+#[derive(Default)]
+pub(super) struct Relinks(BTreeMap<String, HashMap<String, Turns>>);
+
+impl Relinks {
+    /// Adds the paths `turns` of `glyph`'s layer for `master`.
+    pub fn add(&mut self, font: &mut Font, master: &str, glyph: &str, turns: Turns) -> std::result::Result<(), String> {
+        if self.0.get(master).is_some_and(|glyphs| glyphs.contains_key(glyph)) {
+            self.apply(font)?;
+        }
+        self.0.entry(master.to_string()).or_default().insert(glyph.to_string(), turns);
+        Ok(())
+    }
+
+    /// Puts the links on their nodes again and forgets the paths.
+    pub fn apply(&mut self, font: &mut Font) -> std::result::Result<(), String> {
+        for (master, turns) in std::mem::take(&mut self.0) {
+            relink_master(font, &master, &turns)?;
+        }
+        Ok(())
+    }
+}
+
+/// Puts the links of the global guides, metric lines and zones of `master` back on their nodes,
+/// after paths of its layers were reversed: `turns`, by glyph.
+fn relink_master(font: &mut Font, master: &str, turns: &HashMap<String, Turns>) -> std::result::Result<(), String> {
+    let turns_of = |l: &Link| turns.get(l.glyph.as_deref()?);
     let Some(at) = font.masters.iter().position(|m| m.id == master) else { return Ok(()) };
     let Some(m) = font.masters.get(at) else { return Ok(()) };
     let guides: Vec<(usize, Vec<Link>)> =
-        m.guides.iter().enumerate().filter_map(|(i, g)| Some((i, links_after(&guide_data::links(g), mine, turns)?))).collect();
+        m.guides.iter().enumerate().filter_map(|(i, g)| Some((i, links_after(&guide_data::links(g), turns_of)?))).collect();
     let (lines, held): (Vec<_>, Vec<Link>) = guide_data::line_links(m).into_iter().unzip();
-    let held = links_after(&held, mine, turns);
+    let held = links_after(&held, turns_of);
     if guides.is_empty() && held.is_none() {
         return Ok(());
     }

@@ -1025,6 +1025,7 @@ fn run_jobs(
         }
         let bases = BaseMaps::of(font, jobs, &maps)?;
         let mut inexact = Vec::new();
+        let mut relinks = mirror_attached::Relinks::default();
         for (t, &(_, m)) in jobs.iter().zip(&maps) {
             let (sel, placements, master, width, stems) = {
                 let r = t.resolve(font)?;
@@ -1066,7 +1067,7 @@ fn run_jobs(
                 let whole = whole_paths(l.parts(t.side), &sel);
                 mirror_attached::mirror(p, l, &t.glyph, &whole, lin)
             })?;
-            relink(font, p, t, &mirrored.turns)?;
+            relink(font, p, t, mirrored.turns, &mut relinks)?;
             if !mirrored.inexact.is_empty() {
                 inexact.push(json!({"glyph": t.glyph, "layer": t.resolve(font)?.layer.id, "hints": mirrored.inexact}));
             }
@@ -1079,6 +1080,7 @@ fn run_jobs(
                 }
             }
         }
+        relinks.apply(font).map_err(|m| p.bad(m))?;
         if let Some(settings) = settings {
             if let Some(mode) = settings.metrics_mode() {
                 tm::change_targets(p, font, jobs, mode, step)?;
@@ -1095,9 +1097,9 @@ fn run_jobs(
     })
 }
 
-/// Keeps the links of the master of job `t` on their nodes when the paths `turns` of its layer were
-/// reversed. A master's links name the nodes of master layers.
-fn relink(font: &mut Font, p: &Params, t: &Targets, turns: &mirror_attached::Turns) -> Result<()> {
+/// Notes in `relinks` the paths `turns` of job `t`'s layer that were reversed, so that the links of
+/// its master stay on their nodes. A master's links name the nodes of master layers.
+fn relink(font: &mut Font, p: &Params, t: &Targets, turns: mirror_attached::Turns, relinks: &mut mirror_attached::Relinks) -> Result<()> {
     if turns.is_empty() {
         return Ok(());
     }
@@ -1105,7 +1107,7 @@ fn relink(font: &mut Font, p: &Params, t: &Targets, turns: &mirror_attached::Tur
         let r = t.resolve(font)?;
         r.layer.is_master_layer().then(|| r.master.id.clone())
     };
-    master.map_or(Ok(()), |id| mirror_attached::relink_master(font, &id, &t.glyph, turns).map_err(|m| p.bad(m)))
+    master.map_or(Ok(()), |id| relinks.add(font, &id, &t.glyph, turns).map_err(|m| p.bad(m)))
 }
 
 fn result(jobs: &[Targets], ran: &Ran, locked: Vec<Value>) -> Value {
@@ -1251,6 +1253,7 @@ fn undoes(last: Affine, next: Affine) -> bool {
 fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: Vec<Layer>, mirrored: bool) -> Result<()> {
     let before = s.slot::<LastPalette>().and_then(|l| l.0.as_ref()).map(|l| l.before.clone()).ok_or_else(|| p.bad("nothing to undo exactly"))?;
     s.edit(label, |font| {
+        let mut relinks = mirror_attached::Relinks::default();
         for (t, old) in jobs.iter().zip(layers) {
             let turns = if mirrored && t.side == LayerSide::Foreground {
                 let r = t.resolve(font)?;
@@ -1262,8 +1265,10 @@ fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: V
                 *l = old;
                 Ok(())
             })?;
-            relink(font, p, t, &turns)?;
+            relink(font, p, t, turns, &mut relinks)?;
             if t.guides.iter().any(|g| g.scope == GuideScope::Global) {
+                // The guides put back hold the links from before: only what comes after may move those.
+                relinks.apply(font).map_err(|m| p.bad(m))?;
                 let (id, guides) = {
                     let r = t.resolve(&before)?;
                     (r.master.id.clone(), r.master.guides.clone())
@@ -1273,7 +1278,7 @@ fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: V
                 m.guides = guides;
             }
         }
-        Ok(())
+        relinks.apply(font).map_err(|m| p.bad(m))
     })
 }
 

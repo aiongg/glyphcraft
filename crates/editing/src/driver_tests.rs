@@ -711,6 +711,28 @@ fn event_times_hold_suggestions_back_until_the_delay_has_passed() {
     assert!(err.contains("time"), "{err}");
 }
 
+#[test]
+fn of_the_drags_in_one_request_a_pixel_stroke_previews_the_last() {
+    let (mut s, mut tools) = session();
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "pixel"}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    let stroke = [("down", 10.0, 10.0), ("drag", 60.0, 10.0), ("drag", 110.0, 10.0), ("drag", 160.0, 10.0), ("drag", 160.0, 10.0)];
+
+    // A grid spacing of 1 refuses every preview, so the errors count them: the press, the last drag; then the release.
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&stroke));
+    assert_eq!(reply["errors"].as_array().map(Vec::len), Some(2), "{reply}");
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("up", 160.0, 10.0)]));
+    assert_eq!(reply["errors"].as_array().map(Vec::len), Some(1), "{reply}");
+
+    // The one preview shows the whole stroke, and the release keeps it.
+    run(&mut s, "font.settings.set", json!({"gridSpacing": 50}));
+    run(&mut s, "pixel.addPixelGlyph", json!({}));
+    call(&mut tools, &mut s, "edit.pointer", events(&stroke));
+    assert_eq!(shapes(&s, "H"), 4);
+    call(&mut tools, &mut s, "edit.pointer", events(&[("up", 160.0, 10.0)]));
+    assert_eq!(shapes(&s, "H"), 4);
+}
+
 /// Glyph A: one open path of two curves joined at a smooth node (3), which is selected.
 fn slide_session() -> (Session, ToolSession) {
     let mut s = Session::with_document();

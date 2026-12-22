@@ -13,6 +13,10 @@ use crate::params::Params;
 /// Most tags the Tags submenu lists; past this it ends with More Tags….
 pub const MAX_MENU_TAGS: usize = 512;
 
+/// Most glyph names the items of the Tags submenu hold together: each item repeats the glyphs it
+/// acts on, so a menu for many glyphs lists fewer tags.
+pub const MAX_TAG_ITEM_NAMES: usize = 1 << 20;
+
 /// The colour label names and the labels the swatches carry, in index order.
 const SWATCHES: [&str; 12] =
     ["red", "orange", "brown", "yellow", "lightGreen", "darkGreen", "cyan", "blue", "purple", "pink", "lightGray", "darkGray"];
@@ -36,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Glyph Menu",
         [],
         None,
-        "{glyphs: [names] (at least one), master?: id (the master whose layer the Alt swatches colour; default the first master)} the items of Font View's glyph menu for those glyphs → {glyphs: [names], colors: {swatches: [{index, name, checked, command, params}], none: {checked, command, params}, mixed: bool}, layerColors: {layer: master id, swatches, none, mixed} (the swatches with Alt held, on the layer), exports: {state: \"all\"|\"some\"|\"none\", command, params} (choosing turns export on, or off when all export), tags: {items: [{tag, state: \"all\"|\"some\"|\"none\", command, params}], more: bool} (the first 512 tags the font uses, sorted; `more` adds More Tags…), copyNames: [{format, label, command, params}], status?: {items: [{code, name, color: [r, g, b, a] (0..255), state: \"all\"|\"some\"|\"none\", command, params}], none: {command, params}} (only when the font defines statuses; a glyph with no stored status is in the default one), hinting: [{command, label, enabled, reason?, params}] (the hint commands on the glyphs, on the main master's layer)}; `checked` marks the colour every glyph has; `state` is a check for all, a dash for some",
+        "{glyphs: [names] (at least one), master?: id (the master whose layer the Alt swatches colour; default the first master)} the items of Font View's glyph menu for those glyphs → {glyphs: [names], colors: {swatches: [{index, name, checked, command, params}], none: {checked, command, params}, mixed: bool}, layerColors: {layer: master id, swatches, none, mixed} (the swatches with Alt held, on the layer), exports: {state: \"all\"|\"some\"|\"none\", command, params} (choosing turns export on, or off when all export), tags: {items: [{tag, state: \"all\"|\"some\"|\"none\", command, params}], more: bool} (the first 512 tags the font uses, sorted, and fewer for more than 2,048 glyphs: the items hold at most 1,048,576 glyph names together; `more` when tags are left out, which adds More Tags…), copyNames: [{format, label, command, params}], status?: {items: [{code, name, color: [r, g, b, a] (0..255), state: \"all\"|\"some\"|\"none\", command, params}], none: {command, params}} (only when the font defines statuses; a glyph with no stored status is in the default one), hinting: [{command, label, enabled, reason?, params}] (the hint commands on the glyphs, on the main master's layer)}; `checked` marks the colour every glyph has; `state` is a check for all, a dash for some",
         has_doc,
         glyph_menu
     )]
@@ -85,14 +89,15 @@ fn glyph_menu(s: &mut Session, v: &Value) -> Result<Value> {
             *counts.entry(tag.as_str()).or_insert(0) += 1;
         }
     }
+    let listed = MAX_MENU_TAGS.min(MAX_TAG_ITEM_NAMES.checked_div(total).unwrap_or(0));
     let tags: Vec<Value> = used
         .iter()
-        .take(MAX_MENU_TAGS)
+        .take(listed)
         .map(|tag| {
             json!({"tag": tag, "state": mark(counts.get(tag).copied().unwrap_or(0), total), "command": "glyph.addTag", "params": {"glyphs": glyphs, "tag": tag}})
         })
         .collect();
-    let tags = json!({"items": tags, "more": used.len() > MAX_MENU_TAGS});
+    let tags = json!({"items": tags, "more": used.len() > listed});
 
     let copy: Vec<Value> = COPY_FORMATS
         .iter()

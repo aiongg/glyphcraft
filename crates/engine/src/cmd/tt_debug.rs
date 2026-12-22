@@ -19,14 +19,14 @@
 //! font's `prep` turns it off) the interpreter ignores horizontal moves, so only vertical
 //! deltas are suggested there.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use glyphcraft_compile::Flavour;
 use serde_json::{Map, Value, json};
 use skrifa::raw::FontRef;
 
 use super::hint_preview::{Built, build};
-use super::ttvm::debug::{GlyphRun, Outcome, SizeContext, StepInfo, VmPoint};
+use super::ttvm::debug::{GlyphRun, Outcome, SizeContext, StepInfo, VmPoint, listing};
 use super::ttvm::{Program, SmoothMode, Target};
 use super::*;
 use crate::EngineError;
@@ -232,7 +232,7 @@ fn state_json(run: &GlyphRun) -> Map<String, Value> {
     m.insert(
         "program".into(),
         Value::Array(
-            run.listing
+            listing(&run.program)
                 .iter()
                 .map(|(pc, text)| json!({"pc": pc, "instruction": text, "gloss": super::tt_assembly::gloss(text).unwrap_or("")}))
                 .collect(),
@@ -465,10 +465,11 @@ fn suggest_deltas(s: &mut Session, p: &Value) -> Result<Value> {
     let (intent_name, target) = intent(&p, s.tool_state().instructor.intent)?;
     let names = p.opt_glyphs("glyphs", s.font()?)?;
     let built = build(s, &p, Flavour::TrueType)?;
+    let gids: HashMap<&str, usize> = built.glyph_order.iter().enumerate().map(|(gid, name)| (name.as_str(), gid)).collect();
     let glyphs: Vec<(String, usize)> = match names {
         Some(names) => names
             .into_iter()
-            .map(|name| match built.glyph_order.iter().position(|g| *g == name) {
+            .map(|name| match gids.get(name.as_str()).copied() {
                 Some(gid) => Ok((name, gid)),
                 None => Err(p.bad(format!("`glyphs`: glyph `{name}` is not exported"))),
             })
@@ -600,7 +601,7 @@ mod tests {
             storage: vec![],
             cvt: vec![],
         };
-        GlyphRun { snapshot, point_count: n, contours, listing: vec![], hinting: true }
+        GlyphRun { snapshot, point_count: n, contours, program: vec![], hinting: true }
     }
 
     fn on(x: f64, y: f64) -> VmPoint {

@@ -10,32 +10,35 @@
 //! The model holds the UFO 3 names. The writer works out the same renames from the files it read
 //! and writes the old names back, so a UFO 2 keeps its group names.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_plist::{Dict, Value};
 
-/// The old and new names of the kerning groups of a UFO 2, first and second sides, in file order.
+/// The old and new names of the kerning groups of a UFO 2.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Renames {
-    pub first: Vec<(String, String)>,
-    pub second: Vec<(String, String)>,
+    /// New names by old name, of the first and of the second sides.
+    first: HashMap<String, String>,
+    second: HashMap<String, String>,
+    /// Old names by new name, of both sides: no two groups get one new name.
+    old: HashMap<String, String>,
 }
 
 impl Renames {
     /// The new name of the old group `name` used as a first (`true`) or second side.
     pub fn new_name(&self, first: bool, name: &str) -> Option<&str> {
         let list = if first { &self.first } else { &self.second };
-        list.iter().find(|(old, _)| old == name).map(|(_, new)| new.as_str())
+        list.get(name).map(String::as_str)
     }
 
     /// The old name of the group that got the new name `name`.
     pub fn old_name(&self, name: &str) -> Option<&str> {
-        self.first.iter().chain(&self.second).find(|(_, new)| new == name).map(|(old, _)| old.as_str())
+        self.old.get(name).map(String::as_str)
     }
 
     /// Whether `name` is the old name of a kerning group.
     pub fn is_old(&self, name: &str) -> bool {
-        self.first.iter().chain(&self.second).any(|(old, _)| old == name)
+        self.first.contains_key(name) || self.second.contains_key(name)
     }
 }
 
@@ -89,10 +92,10 @@ pub(crate) fn ufo2_renames(groups: &Dict, kerning: Option<&Dict>, glyphs: &HashS
         taken.insert(new.clone());
         (old.to_string(), new)
     };
-    Renames {
-        first: first.into_iter().map(|g| rename(g, "public.kern1.", "@MMK_L_")).collect(),
-        second: second.into_iter().map(|g| rename(g, "public.kern2.", "@MMK_R_")).collect(),
-    }
+    let first: HashMap<String, String> = first.into_iter().map(|g| rename(g, "public.kern1.", "@MMK_L_")).collect();
+    let second: HashMap<String, String> = second.into_iter().map(|g| rename(g, "public.kern2.", "@MMK_R_")).collect();
+    let old = first.iter().chain(&second).map(|(old, new)| (new.clone(), old.clone())).collect();
+    Renames { first, second, old }
 }
 
 /// Whether a `groups.plist` value is a list of glyph names.
@@ -130,13 +133,10 @@ mod tests {
         let kerning = dict(vec![("@MMK_L_A", Value::Dict(dict(vec![("round", Value::Dict(Dict::new()))]))), ("o", Value::Dict(Dict::new()))]);
         let glyphs: HashSet<&str> = ["A", "Aacute", "O", "o"].into_iter().collect();
         let r = ufo2_renames(&groups, Some(&kerning), &glyphs);
-        assert_eq!(r.first, [("@MMK_L_A".to_string(), "public.kern1.A".to_string())]);
-        assert_eq!(
-            r.second,
-            [("@MMK_R_O".to_string(), "public.kern2.O".to_string()), ("round".to_string(), "public.kern2.round1".to_string())],
-            "a taken name gets a number; a glyph's name is the glyph"
-        );
+        assert_eq!((r.first.len(), r.second.len()), (1, 2), "a glyph's name is the glyph");
         assert_eq!(r.new_name(true, "@MMK_L_A"), Some("public.kern1.A"));
+        assert_eq!(r.new_name(false, "@MMK_R_O"), Some("public.kern2.O"));
+        assert_eq!(r.new_name(false, "round"), Some("public.kern2.round1"), "a taken name gets a number");
         assert_eq!(r.old_name("public.kern2.round1"), Some("round"));
         assert!(r.is_old("@MMK_R_O") && !r.is_old("caps"));
     }

@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, MAX_NAME_LEN};
+use glyphcraft_model::{Font, KernWrite, MAX_NAME_LEN};
 use glyphcraft_spacing::kerning::pairs::{self, Column, EntryKind, Filter, Match, NewPair, SearchSide};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 use glyphcraft_spacing::kerning_text::{self, KerningText, MAX_PAIRS, MAX_TEXT_BYTES};
@@ -557,9 +557,11 @@ fn set_pairs(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
         }
-        for pair in &new {
-            table.set(&master, &pair.left.stored(direction, Position::First), &pair.right.stored(direction, Position::Second), pair.value);
-        }
+        let spelled: Vec<(String, String, f64)> = new
+            .iter()
+            .map(|pair| (pair.left.stored(direction, Position::First), pair.right.stored(direction, Position::Second), pair.value))
+            .collect();
+        table.apply(spelled.iter().map(|(first, second, value)| KernWrite { master: &master, first, second, value: Some(*value) }));
         Ok(())
     })?;
     let rows: Vec<Value> = wanted
