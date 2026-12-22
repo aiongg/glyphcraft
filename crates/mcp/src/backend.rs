@@ -4,8 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glyphcraft_editing::ToolSession;
+use glyphcraft_engine::Session;
 use glyphcraft_engine::events::ListQuery;
-use glyphcraft_engine::{Session, work};
+#[cfg(not(target_arch = "wasm32"))]
+use glyphcraft_engine::work;
 use serde_json::{Value, json};
 
 /// The app's default control port. The sibling Crafting Apps default to 7979; GlyphCraft uses its
