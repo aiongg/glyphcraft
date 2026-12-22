@@ -15,7 +15,7 @@ from the reference app's Python API will find their usual tasks in [`porting.md`
 ## Quick start
 
 1. Copy a template from [`examples/module-template/`](../examples/module-template/): `filter/`,
-   `reporter/` or `check/`.
+   `reporter/`, `check/` or `script/`.
 2. Edit `manifest.json` (your id, name and parameters) and the logic in `src/lib.rs`.
 3. Build it:
 
@@ -317,6 +317,19 @@ Each may add `log`, a list of lines. Every call is a fresh instance, so decide w
 `round` and `layers`. The steps run in order as one undo step; if one fails, none takes effect. The
 script does not see their results. `script.run` with `dryRun: true` returns the steps without
 running them.
+
+**Where it appears.** `menus.dynamicRows` lists each script in the Script menu after the macros,
+greyed out with the reason while it cannot run. A script can have a keyboard shortcut
+(`settings.setShortcut` with `params: {"module": id}`), `script.rerunLast` runs the last one again
+with the same parameters, and `pluginManager.list {"type": "script"}` lists scripts alone. An
+extension index offers one with `"kind": "script"`.
+
+**Writing one.** Start from [`examples/module-template/script/`](../examples/module-template/script/).
+
+- Ask only for the layers you need: every round's input counts against the input limit.
+- Decide from `round` and `layers` what to do next; nothing else survives between calls.
+- List the fewest commands you can. The user sees the list and allows it.
+- Check what you return with `dryRun` before running it on a real font.
 
 ## Limits
 

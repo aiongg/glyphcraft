@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::extensions::LastRun;
 use glyphcraft_testkit::{rect, temp_dir};
 use serde_json::{Value, json};
 
@@ -66,7 +67,7 @@ fn script_run_refuses_unknown_commands_and_arguments_before_any_step_runs() {
     assert!(s.execute("script.run", &json!({"macro": {"format": "glyphcraft.macro", "version": 2}})).is_err());
     assert_eq!(s.font().unwrap(), &start);
     assert!(undo_labels(&s).is_empty());
-    assert!(s.extensions().last_macro.is_none());
+    assert!(s.extensions().last_run.is_none());
 }
 
 #[test]
@@ -111,7 +112,7 @@ fn script_run_refuses_self_reference_and_deep_nesting() {
     run(&mut s, "script.run", json!({"macro": "M2"}));
     assert!(s.font().unwrap().glyph("deep").is_some());
     assert_eq!(undo_labels(&s), ["M2"]);
-    assert_eq!(s.extensions().last_macro.as_ref().and_then(|l| l.0.as_deref()), Some("M2.fcmacro"));
+    assert!(matches!(&s.extensions().last_run, Some(LastRun::Macro { path: Some(p), .. }) if p == "M2.fcmacro"));
 }
 
 #[test]

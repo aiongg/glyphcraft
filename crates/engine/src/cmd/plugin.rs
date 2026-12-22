@@ -92,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Extensions",
             [],
             None,
-            "{state?: \"all\" | \"installed\" | \"notInstalled\" (all), type?: \"filter\" | \"reporter\" | \"check\" | \"macro\", query?: text found in the id, title, vendor or description, any case, language?: language tag of the index titles and descriptions (\"en\"; a missing one falls back to the base language, then English)} the extensions the session's indexes offer, the installed modules and the macros of the Macros folder (an id in several indexes: the first index wins). `homepage` and `funding` are the index entry's links, `screenshot` its picture's path or address (without user name and password); `network`: its file has to be downloaded (pluginManager.downloads); `edited`: a macro written or changed by the user, whose update is only offered. `failed` lists the files of the two folders that could not be loaded, whatever the filters → {entries: [{id, kind, title, vendor, version, description, installed: bool, installedVersion?, update?: bool, edited?: bool, enabled?, new?, file?, size?, sha256?, homepage?, funding?, screenshot?, network?: bool, lastError?, source: \"index\" | \"installed\" | \"folder\", index?}], count, failed: [{file, kind: \"module\" | \"macro\", error}], safeMode}",
+            "{state?: \"all\" | \"installed\" | \"notInstalled\" (all), type?: \"filter\" | \"reporter\" | \"check\" | \"script\" | \"macro\", query?: text found in the id, title, vendor or description, any case, language?: language tag of the index titles and descriptions (\"en\"; a missing one falls back to the base language, then English)} the extensions the session's indexes offer, the installed modules and the macros of the Macros folder (an id in several indexes: the first index wins). `homepage` and `funding` are the index entry's links, `screenshot` its picture's path or address (without user name and password); `network`: its file has to be downloaded (pluginManager.downloads); `edited`: a macro written or changed by the user, whose update is only offered. `failed` lists the files of the two folders that could not be loaded, whatever the filters → {entries: [{id, kind, title, vendor, version, description, installed: bool, installedVersion?, update?: bool, edited?: bool, enabled?, new?, file?, size?, sha256?, homepage?, funding?, screenshot?, network?: bool, lastError?, source: \"index\" | \"installed\" | \"folder\", index?}], count, failed: [{file, kind: \"module\" | \"macro\", error}], safeMode}",
             always,
             list
         ),
@@ -528,6 +528,7 @@ fn entry_kind_name(kind: EntryKind) -> &'static str {
         EntryKind::Filter => "filter",
         EntryKind::Reporter => "reporter",
         EntryKind::Check => "check",
+        EntryKind::Script => "script",
         EntryKind::Macro => "macro",
     }
 }
@@ -580,9 +581,9 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let kind = p.opt_str("type")?;
     if let Some(k) = kind
-        && !matches!(k, "filter" | "reporter" | "check" | "macro")
+        && !matches!(k, "filter" | "reporter" | "check" | "script" | "macro")
     {
-        return Err(p.bad(format!("`type` is \"filter\", \"reporter\", \"check\" or \"macro\", not {k:?}")));
+        return Err(p.bad(format!("`type` is \"filter\", \"reporter\", \"check\", \"script\" or \"macro\", not {k:?}")));
     }
     let language = p.opt_str("language")?.unwrap_or("en");
     if language.chars().count() > MAX_LANGUAGE_TAG {

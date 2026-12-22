@@ -186,6 +186,16 @@ pub fn shown_reporters(settings: &crate::settings::UserSettings) -> Vec<String> 
     list
 }
 
+/// What `script.rerunLast` runs again.
+#[derive(Clone, Debug)]
+pub enum LastRun {
+    /// A macro: its path in the Macros folder or its file (`None` for one given inline) and the
+    /// arguments it ran with.
+    Macro { path: Option<String>, m: Box<Macro>, args: Value },
+    /// A script module: the parameters `script.run` took.
+    Module(Value),
+}
+
 /// Everything about extensions a session keeps.
 #[derive(Debug, Default)]
 pub struct ExtensionState {
@@ -195,9 +205,8 @@ pub struct ExtensionState {
     pub macros: Vec<MacroEntry>,
     /// Bumped whenever `macros` changes; menus compare it with the registry's revision.
     pub macros_revision: u64,
-    /// The macro run last, for `script.rerunLast`: its path in the Macros folder (or `None` for
-    /// one run from parameters) and the macro itself with the arguments it ran with.
-    pub last_macro: Option<(Option<String>, Macro, Value)>,
+    /// The macro or script module run last, for `script.rerunLast`.
+    pub last_run: Option<LastRun>,
     /// The macro being recorded (`script.recordMacro`).
     pub recording: Option<Recording>,
     /// The macros of the Macros folder that could be read, by their path in `macros`.
@@ -279,11 +288,15 @@ impl ExtensionState {
             && !matches!(command, "edit.undo" | "edit.redo")
             && let Some(recording) = &mut self.recording
         {
-            // A re-run is recorded as the macro it ran, so the recording does not depend on
-            // which macro ran last.
+            // A re-run is recorded as the macro or module it ran, so the recording does not depend on
+            // what ran last.
             if matches!(command, "script.rerunLast" | "script.repeatLastAction") {
-                if let Some((_, m, args)) = &self.last_macro {
-                    recording.record("script.run", &serde_json::json!({ "macro": m.to_json(), "args": args }));
+                match &self.last_run {
+                    Some(LastRun::Macro { m, args, .. }) => {
+                        recording.record("script.run", &serde_json::json!({ "macro": m.to_json(), "args": args }))
+                    }
+                    Some(LastRun::Module(params)) => recording.record("script.run", params),
+                    None => {}
                 }
             } else {
                 recording.record(command, params);
