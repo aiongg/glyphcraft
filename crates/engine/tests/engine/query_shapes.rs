@@ -5,7 +5,7 @@
 //! written `key?` must be in the reply. All drift is collected and shown in one failure; the doc
 //! is the contract, and where the doc is wrong the reply decides and the doc is fixed.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::Path;
 use std::sync::Arc;
