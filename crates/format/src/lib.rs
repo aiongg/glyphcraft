@@ -5,10 +5,12 @@
 //! { "format": "glyphcraft", "version": 1, "generator": "GlyphCraft 0.0.1",
 //!   "font": { …glyphcraft_model::Font… } }
 //! ```
-//! It is lossless for everything in the model: keys this version does not know are kept in each
-//! struct's `extra` map and written back. Readers reject a `version` newer than they support and
-//! files larger than [`MAX_BYTES`]. Keys are written in a stable order with two-space indentation,
-//! so files diff well under version control (`docs/spec/30-source-formats.md` › round-trip rules).
+//! It is lossless for everything in the model, the `extra` maps of keys from other formats
+//! included. A key of the native file itself that this build does not know is not kept, so a build
+//! that adds one raises [`VERSION`]. Readers reject a `version` newer than they support and files
+//! larger than [`MAX_BYTES`]; [`save`] refuses to write one. Keys are written in a stable order with
+//! two-space indentation, so files diff well under version control
+//! (`docs/spec/30-source-formats.md` › round-trip rules).
 //!
 //! Planned (see ROADMAP.md, M1): optional gzip, an embedded preview, package (directory) form.
 #![forbid(unsafe_code)]
@@ -64,7 +66,8 @@ struct FileIn<'a> {
     font: Option<&'a serde_json::value::RawValue>,
 }
 
-/// The bytes of a `.glyphcraft` file holding `font`.
+/// The bytes of a `.glyphcraft` file holding `font`; an error when they are more than [`load`] takes
+/// ([`MAX_BYTES`] before compression). `font` is assumed valid ([`Font::check`]).
 pub fn save(font: &Font) -> Result<Vec<u8>, FormatError> {
     let value = serde_json::to_value(font).map_err(|e| FormatError::Encode(e.to_string()))?;
     let generator = serde_json::Value::String(format!("GlyphCraft {}", env!("CARGO_PKG_VERSION")));
@@ -72,6 +75,9 @@ pub fn save(font: &Font) -> Result<Vec<u8>, FormatError> {
     let mut out = format!("{{\n  \"format\": \"{FORMAT}\",\n  \"version\": {VERSION},\n  \"generator\": {generator},\n  \"font\": ");
     layout::write(&mut out, &value, 1);
     out.push_str("\n}\n");
+    if out.len() > MAX_BYTES {
+        return Err(FormatError::TooLarge(out.len()));
+    }
     // A file read compressed is written compressed (`roundtrip.nativeGzip`).
     Ok(if font.source.compressed { gzip::compress(out.as_bytes()) } else { out.into_bytes() })
 }
@@ -402,6 +408,36 @@ mod tests {
         // Out-of-range values are refused on load.
         let bad = text.replace("\"vert_width\": 1000", "\"vert_width\": 1e300");
         assert!(matches!(load(bad.as_bytes()), Err(FormatError::Invalid(_))), "{bad}");
+    }
+
+    #[test]
+    fn text_values_and_mixed_user_data_come_back_as_saved() {
+        use glyphcraft_model::UserData;
+        use glyphcraft_model::plist::{Value, openstep};
+        let mut font = Font::new("Values");
+        let info = std::sync::Arc::make_mut(&mut font.info);
+        info.params.set("license", Value::String("one\r\ntwo".into()));
+        // User data as a `.glyphs` file spells it, with a switch a command added.
+        let Value::Dict(mut d) = openstep::parse_value("{\n\"a.b\" = 1.50;\n}").unwrap() else { panic!() };
+        d.insert("on", Value::Bool(true));
+        info.user_data = UserData(d);
+        let bytes = save(&font).unwrap();
+        assert_eq!(load(&bytes).unwrap(), font);
+        assert_eq!(save(&load(&bytes).unwrap()).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_file_with_many_masters_and_layers_loads_without_multiplying_them() {
+        use glyphcraft_model::Layer;
+        let mut font = Font::new("Many");
+        let masters = std::sync::Arc::make_mut(&mut font.masters);
+        let first = masters.first().cloned().unwrap();
+        masters.extend((0..60_000).map(|i| glyphcraft_model::Master { id: format!("master-{i:06}"), ..first.clone() }));
+        font.glyph_mut("A").unwrap().layers.extend((0..60_000).map(|i| Layer { id: format!("l{i}"), ..Layer::new("master-059999", 1.0) }));
+        let bytes = save(&font).unwrap();
+        let start = std::time::Instant::now();
+        assert_eq!(load(&bytes).unwrap().masters.len(), 60_001);
+        assert!(start.elapsed().as_secs() < 20, "the checks must not be a product of masters and layers");
     }
 
     #[test]
