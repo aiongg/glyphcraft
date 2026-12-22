@@ -404,9 +404,19 @@ pub(super) fn reduce_stat_ranges(font: &mut SfntFont, ranges: &[(Tag, f64, f64)]
     Ok(())
 }
 
+/// Removes the names in `before` (the ones `fvar` and `STAT` used in the original) that no table
+/// of `font` uses any more. A stylistic set or a palette can share a name with an axis or a named
+/// instance; such a name stays.
+pub(super) fn prune_variation_names(font: &mut SfntFont, before: Vec<u16>) -> Result<()> {
+    let mut used = crate::subset::var::name_ids_in_use(font);
+    used.extend(variation_name_ids(font));
+    let unused: Vec<u16> = before.into_iter().filter(|id| !used.contains(id)).collect();
+    prune_names(font, &unused)
+}
+
 /// Removes the `name` records with an ID in `drop`, laying the string storage out again; drops
 /// `ltag` when no language-tagged Unicode record is left.
-pub(super) fn prune_names(font: &mut SfntFont, drop: &[u16]) -> Result<()> {
+fn prune_names(font: &mut SfntFont, drop: &[u16]) -> Result<()> {
     if drop.is_empty() {
         return Ok(());
     }

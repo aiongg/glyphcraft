@@ -1369,13 +1369,26 @@ names. `--update-name-table` derives them from `STAT`; it fails if the font has 
 the location. `--named` and `--all` take the names from the named instance instead and name each output
 file after its PostScript name.
 
-**CFF2 outlines.** Every blend of the charstrings and Private DICTs is resolved at the location, the
-deltas rounded half to even as varLib.instancer rounds them; a partial instance rebases each variation-store
-subtable and keeps blends where something still varies. The result has no subroutines; hints are kept.
-`HVAR` and `VVAR` move the advances. `--downgrade-cff2` writes a CID-keyed CFF table once nothing in the
+**CFF2 outlines.** Every blend of the charstrings and Private DICTs is resolved at the location; a partial
+instance rebases each variation-store subtable and keeps blends where something still varies. As in
+varLib.instancer since fontTools 4.68, points and stem edges are rounded where they end up, halves up, and
+the operands are the steps between them, so rounding errors do not add up and contours stay closed. The
+deltas of the delta-encoded Private DICT lists (`BlueValues` and the like) vary the differences they are
+stored with, and `BlueScale`, `ExpansionFactor` and the standard stem widths keep their fractions. A default
+coordinate that is itself a fraction keeps it (the instancer rounds it). The result has no subroutines;
+hints are kept. `HVAR` and `VVAR` move the advances, and `VVAR` the vertical origins of `VORG`. `--downgrade-cff2` writes a CID-keyed CFF table once nothing in the
 outlines varies. Two differences from varLib.instancer change no outline: the charstring operators are kept
 as they were (the instancer respecialises them), and a downgraded font has its `head` and `hhea` bounds and
 the CFF FontBBox recomputed (the instancer keeps the input's `head` and `hhea` values when it downgrades).
+
+**Feature variations.** A static instance takes the substitutions of the first record whose conditions hold,
+of every condition format (axis range, variable value, and, or, not). A partial instance renormalises
+axis-range conditions and refuses the other formats. A record whose conditions the limits settle holds
+everywhere, so it ends the list and stands in for the catch-all record that restores the old features.
+
+**Names.** A name only `fvar` and the dropped `STAT` values used goes from the `name` table. One that a
+stylistic set, a character variant, the `size` feature or a colour palette uses too stays; the instancer
+removes it.
 
 **`avar` version 2.** A partial instance keeps the variation tables in the coordinates the input's
 `avar` table gives, as varLib.instancer does. The `avar` segment maps are rebased (a pinned axis's map
