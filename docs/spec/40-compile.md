@@ -376,7 +376,8 @@ Output names and format lists: `compile.outputNaming`, `compile.outputFormats`.
 - Hinting: instructions travel as bytes (`compile.instructionBytes`).
 - Variable fonts and interpolatable masters refuse incompatible glyphs among those the export
   holds after Export, Keep and Remove Glyphs, read at the origin master
-  (`compatibility.exportBlocked`).
+  (`compatibility.exportBlocked`). Layers that differ only in their anchors are no reason to
+  refuse: the anchors vary over the layers that have them (`compile.instanceLayoutInterpolation`).
 
 ### 1.11 AFDKO-compatible mode
 
