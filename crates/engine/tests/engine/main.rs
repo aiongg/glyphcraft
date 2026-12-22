@@ -201,6 +201,7 @@ mod hint_tt;
 mod hint_tt_defs;
 mod hint_tt_more;
 mod hint_upkeep;
+mod hint_view;
 mod hoi;
 mod hoi_describe;
 mod host_surfaces;

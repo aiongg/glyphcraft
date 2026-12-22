@@ -2,7 +2,8 @@
 //! a caller sets one here: `edit.selection` takes `options` (`docs/control-protocol.md`), and a switch given there stays
 //! this tool session's own until it is given as null.
 
-use glyphcraft_engine::view_state::ViewSwitches;
+use glyphcraft_engine::hinting::Direction;
+use glyphcraft_engine::view_state::{ToolState, ViewSwitches};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::ToolSettings;
 use glyphcraft_tools::suggestions::Switches;
@@ -56,9 +57,24 @@ struct Own {
     lines: bool,
     distance: bool,
     stems: bool,
+    tt_direction: bool,
+    hoi_axis: bool,
 }
 
 impl Options {
+    /// Takes the Instructor's direction and the interpolation axis from the session, but for those a caller set.
+    pub fn follow_tools(&mut self, session: &ToolState) {
+        if !self.own.tt_direction {
+            self.tt_direction = match session.instructor.direction {
+                Direction::Vertical => TtDirection::Vertical,
+                Direction::Horizontal => TtDirection::Horizontal,
+            };
+        }
+        if !self.own.hoi_axis {
+            self.hoi_axis.clone_from(&session.hoi_axis);
+        }
+    }
+
     /// Takes the session's view switches, but for those a caller set.
     pub fn follow(&mut self, session: &ViewSwitches) {
         let own = self.own;
@@ -143,15 +159,17 @@ impl Options {
         }
         match object.get("ttDirection") {
             None => {}
+            Some(Value::Null) => next.own.tt_direction = false,
             Some(Value::String(name)) => {
                 next.tt_direction = TtDirection::parse(name).ok_or("`options.ttDirection` must be vertical or horizontal")?;
+                next.own.tt_direction = true;
             }
             Some(_) => return Err("`options.ttDirection` must be vertical or horizontal".into()),
         }
         match object.get("hoiAxis") {
             None => {}
-            Some(Value::Null) => next.hoi_axis = None,
-            Some(Value::String(tag)) => next.hoi_axis = Some(tag.clone()),
+            Some(Value::Null) => next.own.hoi_axis = false,
+            Some(Value::String(tag)) => (next.hoi_axis, next.own.hoi_axis) = (Some(tag.clone()), true),
             Some(_) => return Err("`options.hoiAxis` must be an axis tag or null".into()),
         }
         match object.get("suggest") {

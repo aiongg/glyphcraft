@@ -234,10 +234,7 @@ fn commands_list_gives_the_table_for_a_host() {
     assert_eq!(entry("window.palette")["switch"], json!({"key": "palette", "default": true}));
     let own = list(&mut s, json!({"pattern": "view.showBoundingBox"}));
     assert_eq!((&own[0]["switch"], own[0].get("host")), (&json!({"key": "boundingBox", "default": false}), None));
-    assert_eq!(
-        (&entry("hint.tt.toggleDirection")["when"], &entry("hint.tt.toggleDirection")["fixed"]),
-        (&json!("tool:trueTypeInstructor"), &json!(true))
-    );
+    assert_eq!((&entry("kerning.selectNextPair")["when"], &entry("kerning.selectNextPair")["fixed"]), (&json!("panel:window.kerning"), &json!(true)));
     assert_eq!((&entry("fontView.getState")["query"], &entry("view.zoomIn")["query"]), (&json!(true), &json!(false)));
     assert!(entry("view.setZoom").get("inputSchema").is_none());
     let detailed = list(&mut s, json!({"host": true, "pattern": "SET ZOOM", "detail": true}));

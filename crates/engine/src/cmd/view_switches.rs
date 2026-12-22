@@ -376,6 +376,9 @@ fn display_options(s: &mut Session, v: &Value) -> Result<Value> {
     Params::new("view.getDisplayOptions", v)?;
     let mut out = s.view_switches().to_json();
     out.insert("metricsBeamY".into(), json!(s.own_beam_height()));
+    let tools = s.tool_state();
+    out.insert("instructor".into(), tools.instructor.to_json(s.active().map(|d| d.id)));
+    out.insert("hoiAxis".into(), json!(tools.hoi_axis));
     out.insert("guideOpacity".into(), Value::Object(s.settings().guide_opacities()));
     Ok(Value::Object(out))
 }

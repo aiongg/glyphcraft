@@ -41,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Snap Point",
             [],
             Some("A"),
-            "{glyph: name, layer?: id (default: the main master's layer), nodes: [point], direction?: \"vertical\" | \"horizontal\" (default vertical), zone?: \"auto\" | \"none\" | TT zone name (default auto; a named zone needs the vertical direction), rounding?: \"round\" | \"up\" | \"down\" | \"none\" | \"gdiOnly\" (default round)} add one Snap instruction per point, at the end of the list. A point is `[path, node]` (model order, paths only), `[p1, n1, p2, n2]` (an intersection) or \"lsb\" / \"rsb\". Every point must be untouched in that direction by the instructions before it; otherwise nothing is added → {instructions: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), nodes: [point], direction?: \"vertical\" | \"horizontal\" (default the Instructor's, vertical in a new session), zone?: \"auto\" | \"none\" | TT zone name (default auto; a named zone needs the vertical direction), rounding?: \"round\" | \"up\" | \"down\" | \"none\" | \"gdiOnly\" (default round)} add one Snap instruction per point, at the end of the list. A point is `[path, node]` (model order, paths only), `[p1, n1, p2, n2]` (an intersection) or \"lsb\" / \"rsb\". Every point must be untouched in that direction by the instructions before it; otherwise nothing is added → {instructions: [index], selection: {glyph, layer}}",
             has_doc,
             snap_point
         )
@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Stem",
             [],
             Some("S"),
-            "{glyph: name, layer?: id (default: the main master's layer), nodes: [point] (an even number, paired in order), direction?: \"vertical\" | \"horizontal\" (default vertical), stem?: \"auto\" | \"none\" | TT stem name (default auto; a named stem must suit the direction), rounding?: \"round\" | \"up\" | \"down\" | \"none\" | \"gdiOnly\" (default none)} add one Stem instruction per pair, at the end of the list. A pair is two untouched points (the first is the origin) or one touched and one untouched point (the touched one is the origin); two touched points are refused, and then nothing is added. Points as for Snap Point → {instructions: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), nodes: [point] (an even number, paired in order), direction?: \"vertical\" | \"horizontal\" (default the Instructor's, vertical in a new session), stem?: \"auto\" | \"none\" | TT stem name (default auto; a named stem must suit the direction), rounding?: \"round\" | \"up\" | \"down\" | \"none\" | \"gdiOnly\" (default none)} add one Stem instruction per pair, at the end of the list. A pair is two untouched points (the first is the origin) or one touched and one untouched point (the touched one is the origin); two touched points are refused, and then nothing is added. Points as for Snap Point → {instructions: [index], selection: {glyph, layer}}",
             has_doc,
             add_stem
         )
@@ -141,9 +141,10 @@ pub(super) fn write(s: &mut Session, p: &Params, label: &str, r: &Read, list: &[
     Ok(out)
 }
 
-pub(super) fn direction(p: &Params) -> Result<Direction> {
+pub(super) fn direction(p: &Params, instructor: Direction) -> Result<Direction> {
     match p.opt_str("direction")? {
-        None | Some("vertical") => Ok(Direction::Vertical),
+        None => Ok(instructor),
+        Some("vertical") => Ok(Direction::Vertical),
         Some("horizontal") => Ok(Direction::Horizontal),
         Some(other) => Err(p.bad(format!("`direction` must be \"vertical\" or \"horizontal\", got \"{other}\""))),
     }
@@ -315,7 +316,7 @@ fn snap_point(s: &mut Session, v: &Value) -> Result<Value> {
     let mut r = read(&p, font)?;
     let layer = r.target.resolve(font)?.layer;
     let nodes = points(&p, layer)?;
-    let dir = direction(&p)?;
+    let dir = direction(&p, s.tool_state().instructor.direction)?;
     let zone = match p.opt_str("zone")? {
         Some(text) => zone(&p, font, text)?,
         None => ZoneRef::Auto,
@@ -346,7 +347,7 @@ fn add_stem(s: &mut Session, v: &Value) -> Result<Value> {
     if nodes.len() % 2 != 0 {
         return Err(p.bad(format!("`nodes` lists {} points: Stem instructions need an even number, one pair per instruction", nodes.len())));
     }
-    let dir = direction(&p)?;
+    let dir = direction(&p, s.tool_state().instructor.direction)?;
     let (stem_ref, horizontal, text) = match p.opt_str("stem")? {
         Some(text) => {
             let (r, h) = stem(&p, font, text)?;
