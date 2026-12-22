@@ -36,6 +36,8 @@ struct Spec {
     marks: Vec<&'static str>,
     /// Leave out `hmtx` (a damaged font).
     no_hmtx: bool,
+    /// More tables.
+    more: Vec<([u8; 4], Vec<u8>)>,
 }
 
 /// A clean proportional font, units per em 1000: spaces 250, figures and math signs 600, comma
@@ -61,7 +63,7 @@ fn base() -> Spec {
         g("emdash", 0x2014, 1000),
         g("one.tf", 0xE000, 600),
     ]);
-    Spec { glyphs, liga: vec![(vec!["f", "i"], "f_i")], tnum: Some(vec![("one", "one.tf")]), marks: vec!["acutecomb"], no_hmtx: false }
+    Spec { glyphs, liga: vec![(vec!["f", "i"], "f_i")], tnum: Some(vec![("one", "one.tf")]), marks: vec!["acutecomb"], no_hmtx: false, more: vec![] }
 }
 
 impl Spec {
@@ -237,6 +239,7 @@ fn build(s: &Spec) -> Vec<u8> {
     if !s.marks.is_empty() {
         tables.push(gdef(&s.marks.iter().map(|m| s.gid(m)).collect::<Vec<_>>()));
     }
+    tables.extend(s.more.iter().cloned());
     sfnt(tables)
 }
 
@@ -307,6 +310,12 @@ fn the_clean_font_passes_every_width_check() {
 fn base_glyph_width_reports_empty_base_glyphs_but_not_marks_or_private_use() {
     let s = base().width("A", 0).width("one.tf", 0).add(G { name: "uni0302", cp: Some(0x302), adv: 0, x: None });
     assert_eq!(hits(&run(&s, "check.metrics.baseGlyphWidth")), vec![("zero-width", "A")]);
+    // Conjoining Hangul vowels and finals are drawn over the leading consonant.
+    let jamo = |cp| G { name: "jamo", cp: Some(cp), adv: 0, x: Some((-500, -100)) };
+    for cp in [0x1161, 0x11A8, 0xD7B0] {
+        assert!(run(&base().add(jamo(cp)), "check.metrics.baseGlyphWidth").is_empty(), "U+{cp:04X}");
+    }
+    assert_eq!(hits(&run(&base().add(jamo(0x1100)), "check.metrics.baseGlyphWidth")), vec![("zero-width", "jamo")]);
 }
 
 #[test]
@@ -398,6 +407,45 @@ fn ligature_widths_compares_the_ligature_with_its_first_and_last_components() {
     let mut tolerant = Config::default();
     tolerant.set("check.metrics.ligatureWidths", "tolerance", 10.0).unwrap();
     assert!(run_with(&shifted, "check.metrics.ligatureWidths", &tolerant).findings.is_empty());
+}
+
+#[test]
+fn shared_and_overlapping_layout_records_do_not_multiply_the_work() {
+    // 2,000 records of one feature share a table of 1,000 lookup indices.
+    let shared = |tag: &[u8; 4]| {
+        let mut w = W::default();
+        w.u16(1).u16(0).u16(10).u16(12).u16(12 + 12_002 + 2_004).u16(0).u16(2_000);
+        for _ in 0..2_000 {
+            w.tag(tag).u16(12_002);
+        }
+        w.u16(0).u16(1_000);
+        for _ in 0..1_000 {
+            w.u16(0);
+        }
+        w.u16(0);
+        Spec { liga: vec![], tnum: None, more: vec![(*b"GSUB", w.0)], ..base() }
+    };
+    for (id, tag) in [("check.metrics.ligatureWidths", b"liga"), ("check.metrics.tabularWidths", b"tnum")] {
+        assert_eq!(run_with(&shared(tag), id, &Config::default()).skipped.len(), 1, "{id}");
+    }
+
+    // The drawing of ligatures and their components is budgeted.
+    let bytes = build(&base());
+    let mut ctx = BinaryCtx::new("f0", &bytes, 0, &NoServices).unwrap();
+    ctx.limits.draw_work = 0;
+    let r = audit_binary(&ctx, &[find("check.metrics.ligatureWidths").unwrap()], &Config::default());
+    assert!(r.skipped.iter().any(|s| s.reason.contains("before the ligature f_i")), "{:?}", r.skipped);
+
+    // 10,000 glyph class ranges that each cover every glyph.
+    let mut w = W::default();
+    w.u16(1).u16(0).u16(12).u16(0).u16(0).u16(0).u16(2).u16(10_000);
+    for _ in 0..10_000 {
+        w.u16(0).u16(0xFFFF).u16(3);
+    }
+    let overlapping = Spec { marks: vec![], more: vec![(*b"GDEF", w.0)], ..base() };
+    let started = std::time::Instant::now();
+    assert!(run(&overlapping, "check.metrics.baseGlyphWidth").is_empty());
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }
 
 #[test]
