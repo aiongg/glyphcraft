@@ -643,7 +643,7 @@ source format). `glyphs` lists the glyphs changed, added or removed, at most 1,0
 changed. `glyphOrder: true` says the glyphs both states have are in a new order. A command that changed nothing has
 empty lists. Undo and redo carry the same summary, and an interaction's commit compares with the font the
 interaction began from. Documents a command opened or closed have no `changes`: their `document` events say so.
-The window's ring does not carry `label`, `document`, `changes` and `activated` or `interaction` events yet; the engine session's does.
+The window's ring does not carry `label`, `document`, `changes`, `activated` or `interaction` events yet; the engine session's does.
 
 Without a window, `events.list` takes `{since?, kinds?: [kind], document?: id, limit?: 1..1000}` and answers
 `{events, last, dropped, more}`. `kinds` keeps only the kinds named (at most 32); `document` keeps the events about
