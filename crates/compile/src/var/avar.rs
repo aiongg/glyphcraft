@@ -11,7 +11,7 @@
 //! As in fontc (`fontbe` `avar.rs`, Apache-2.0), an axis whose points all map to themselves at
 //! F2Dot14 precision writes the required (−1, −1), (0, 0), (1, 1) map.
 
-use glyphcraft_geom::variation::VariationModel;
+use glyphcraft_geom::variation::{Region, VariationModel};
 use glyphcraft_interp::{Designspace, Location};
 use glyphcraft_model::plist::{Num, Value as PValue};
 use glyphcraft_model::{Font, MAX_COORDINATE, fc_keys};
@@ -213,19 +213,7 @@ fn cross_axis_store(axis_count: usize, mappings: &[NormalizedMapping]) -> Result
         inputs.insert(0, vec![None; axis_count]);
         outputs.insert(0, vec![None; axis_count]);
     }
-    let locations: Vec<Vec<f64>> = inputs.iter().map(|loc| loc.iter().map(|v| v.unwrap_or(0.0)).collect()).collect();
-    let model = VariationModel::new(&locations, false).map_err(|e| avar_error(format!("the cross-axis mappings: {e}")))?;
-    // One row of master values per mapping, one column per axis, in F2Dot14 units.
-    let masters: Vec<Vec<f64>> = inputs
-        .iter()
-        .zip(&outputs)
-        .map(|(vi, vo)| vi.iter().zip(vo).map(|(i, o)| o.map_or(0.0, |o| f2_units(o - i.unwrap_or(0.0)))).collect())
-        .collect();
-    let deltas = model.deltas(&masters).map_err(|e| avar_error(format!("the cross-axis mappings: {e}")))?;
-    let regions = model.regions();
-    if regions.len() != deltas.len() {
-        return Err(avar_error("the variation model of the cross-axis mappings gives no regions".into()));
-    }
+    let (regions, deltas) = store_deltas(&inputs, &outputs)?;
     let units = |v: f64| F2Dot14::from_bits(f2_units(v) as i16);
     let mut builder = VariationStoreBuilder::new(count);
     let mut ids = Vec::with_capacity(axis_count);
@@ -236,7 +224,7 @@ fn cross_axis_store(axis_count: usize, mappings: &[NormalizedMapping]) -> Result
             .skip(1)
             .map(|(region, d)| {
                 let coords = region.0.iter().map(|r| RegionAxisCoordinates::new(units(r.start), units(r.peak), units(r.end))).collect();
-                let delta = crate::ot_round(d.get(a).copied().unwrap_or(0.0)).clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+                let delta = d.get(a).copied().unwrap_or(0.0).clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
                 (VariationRegion::new(coords), delta)
             })
             .collect();
@@ -248,6 +236,27 @@ fn cross_axis_store(axis_count: usize, mappings: &[NormalizedMapping]) -> Result
         .map(|id| remap.get(id).map_or(NO_VARIATION_INDEX, |v| (u32::from(v.delta_set_outer_index) << 16) | u32::from(v.delta_set_inner_index)))
         .collect();
     Ok((store, map))
+}
+
+/// The regions of the mappings from `inputs` to `outputs` (one location each, the default among
+/// the inputs) and, region by region, each axis's delta in whole F2Dot14 units. Each delta is
+/// rounded, halves to even, before the later ones are taken from it, as fontTools'
+/// `storeMasters` does.
+fn store_deltas(inputs: &[Vec<Option<f64>>], outputs: &[Vec<Option<f64>>]) -> Result<(Vec<Region>, Vec<Vec<f64>>), CompileError> {
+    let locations: Vec<Vec<f64>> = inputs.iter().map(|loc| loc.iter().map(|v| v.unwrap_or(0.0)).collect()).collect();
+    let model = VariationModel::new(&locations, false).map_err(|e| avar_error(format!("the cross-axis mappings: {e}")))?;
+    // One row of master values per mapping, one column per axis, in F2Dot14 units.
+    let masters: Vec<Vec<f64>> = inputs
+        .iter()
+        .zip(outputs)
+        .map(|(vi, vo)| vi.iter().zip(vo).map(|(i, o)| o.map_or(0.0, |o| f2_units(o - i.unwrap_or(0.0)))).collect())
+        .collect();
+    let deltas = model.deltas_with(&masters, f64::round_ties_even).map_err(|e| avar_error(format!("the cross-axis mappings: {e}")))?;
+    let regions = model.regions();
+    if regions.len() != deltas.len() {
+        return Err(avar_error("the variation model of the cross-axis mappings gives no regions".into()));
+    }
+    Ok((regions, deltas))
 }
 
 #[cfg(test)]
@@ -388,6 +397,17 @@ mod tests {
         let axis = var.axes.first().unwrap();
         assert_eq!((axis.min, axis.default, axis.max), (100.0, 400.0, 900.0));
         assert!(build_avar(&var).unwrap().is_some());
+    }
+
+    #[test]
+    fn cross_axis_deltas_round_halves_to_even() {
+        // The first axis moves by one unit down at 0.5. The second location, a quarter along the first
+        // axis, asks for no change, so its delta takes back half of that unit: 0.5, which is 0.
+        let inputs = [vec![None, None], vec![Some(0.5), None], vec![Some(0.25), Some(1.0)]];
+        let outputs = [vec![None, None], vec![Some(0.5 - 1.0 / 16384.0), None], vec![None, None]];
+        let (regions, deltas) = store_deltas(&inputs, &outputs).unwrap();
+        assert_eq!(regions.len(), 3);
+        assert_eq!(deltas.iter().map(|d| d[0]).collect::<Vec<_>>(), [0.0, -1.0, 0.0]);
     }
 
     #[test]
