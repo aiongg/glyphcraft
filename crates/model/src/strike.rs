@@ -41,6 +41,8 @@ pub const MAX_BITMAP_REFERENCES: usize = 64;
 pub const MAX_BITMAP_REFERENCE_DEPTH: usize = 8;
 /// Most bitmaps one strike glyph draws through its references, nested ones included.
 pub const MAX_BITMAP_REFERENCE_PARTS: usize = 4_096;
+/// Most pixels looked at to draw one glyph's references in: 16 bitmaps of the largest size.
+const MAX_COMPOSED_PIXELS: usize = 16 * (MAX_STRIKE_BITMAP_SIDE as usize) * (MAX_STRIKE_BITMAP_SIDE as usize);
 
 /// The glyphs of a font drawn at one pixel size.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -474,6 +476,9 @@ fn compose(index: &HashMap<&str, &StrikeGlyph>, glyph: &StrikeGlyph, depth: u8) 
             stack.push((inner, x, y, level + 1));
         }
     }
+    if parts.iter().map(|(g, _, _)| usize::from(g.width) * usize::from(g.height)).sum::<usize>() > MAX_COMPOSED_PIXELS {
+        return Err(format!("glyph `{}` draws more than {MAX_COMPOSED_PIXELS} pixels through its references", glyph.glyph));
+    }
     let mut pixel_box = None;
     for (g, dx, dy) in &parts {
         if let Some((l, b, r, t)) = g.pixel_box() {
@@ -553,10 +558,17 @@ pub(crate) fn check_strikes(strikes: &[BitmapStrike]) -> Result<(), ModelError> 
     Ok(())
 }
 
-/// Moves strike glyphs, and the references to them, to the new names of renamed glyphs.
+/// Moves strike glyphs, and the references to them, to the new names of renamed glyphs. A bitmap
+/// already stored under a new name belongs to a glyph the font does not have (a bitmap file may hold
+/// more glyphs than the font): it and the references to it give way, as a strike holds one bitmap
+/// per name.
 pub(crate) fn rename_in_strikes(strikes: &mut [BitmapStrike], renames: &std::collections::HashMap<&str, &str>) {
     for s in strikes.iter_mut() {
+        let taken: HashSet<&str> = s.glyphs.iter().filter_map(|g| renames.get(g.glyph.as_str()).copied()).collect();
+        let stale = |name: &str| taken.contains(name) && !renames.contains_key(name);
+        s.glyphs.retain(|g| !stale(&g.glyph));
         for g in s.glyphs.iter_mut() {
+            g.references.retain(|r| !stale(&r.glyph));
             if let Some(new) = renames.get(g.glyph.as_str()) {
                 g.glyph = (*new).to_string();
             }
