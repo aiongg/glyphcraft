@@ -237,7 +237,7 @@ impl Run<'_> {
             Err(e) => return vec![request_diagnostic(e.to_string())],
         };
         let (map, mut out) = (assembly.map, assembly.warnings);
-        let mut files = assembly.files;
+        let (mut files, overlaid) = (assembly.files, assembly.conditions);
         if let Some(dir) = &self.cx.include_dir {
             files = files.with_include_dir(dir.clone());
         }
@@ -262,6 +262,7 @@ impl Run<'_> {
         let found = self.compiled.entry(hasher.finish()).or_insert_with(|| {
             let mut request = CompileRequest::new(&files, order);
             request.variations = variations.map(|v| v as &dyn FeaVariations);
+            request.overlaid = &overlaid;
             request.instance = at.as_ref().map(StaticLocation::instance);
             match glyphcraft_fea::compile(&request) {
                 Ok(compiled) => compiled.warnings,

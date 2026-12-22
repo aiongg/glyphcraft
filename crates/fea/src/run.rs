@@ -39,6 +39,8 @@ struct Job<'a> {
     lifted: Lifted,
     /// What the tables fea-rs builds need after that.
     dialect: Dialect,
+    /// The regions of [`CompileRequest::overlaid`].
+    overlaid: std::collections::HashSet<crate::overlap::Region>,
     /// The variable values of the code's table blocks.
     resolved: Resolved,
     names: &'a [String],
@@ -130,7 +132,9 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         lifted.warnings.extend(warnings);
         resolved
     };
+    let overlaid = info.iter().flat_map(|info| req.overlaid.iter().filter_map(|ranges| info.region(ranges))).collect();
     let job = Job {
+        overlaid,
         root,
         files: lifted.files.clone(),
         sources: files,
@@ -381,11 +385,22 @@ impl Job<'_> {
         let joined = !self.dialect.generated.is_empty();
         // While the features of the generated records can still be told from the code's.
         if let (Some(generated), Some(gsub), true) = (varied, c.gsub.as_mut(), joined) {
-            crate::provider::join_feature_variations(gsub, &self.dialect.generated, generated).map_err(|why| not_written("GSUB", why))?;
+            crate::provider::join_feature_variations(gsub, &self.dialect, &self.overlaid, generated).map_err(|why| not_written("GSUB", why))?;
+        } else if let Some(gsub) = c.gsub.as_mut()
+            && let Some(fv) = gsub.feature_variations.as_mut()
+        {
+            let records = &mut fv.feature_variation_records;
+            crate::provider::overlay_code(records, &gsub.feature_list, &self.dialect, &self.overlaid).map_err(|why| not_written("GSUB", why))?;
+        }
+        if let Some(gpos) = c.gpos.as_mut()
+            && let Some(fv) = gpos.feature_variations.as_mut()
+        {
+            let records = &mut fv.feature_variation_records;
+            crate::provider::overlay_code(records, &gpos.feature_list, &self.dialect, &self.overlaid).map_err(|why| not_written("GPOS", why))?;
         }
         // Before the conditions go: a language system without lookups at the location stays one.
-        self.dialect.finish_gsub(&mut c.gsub).map_err(|why| not_written("GSUB", why))?;
-        self.dialect.finish_gpos(&mut c.gpos).map_err(|why| not_written("GPOS", why))?;
+        self.dialect.finish_gsub(&mut c.gsub, self.fixed.is_none()).map_err(|why| not_written("GSUB", why))?;
+        self.dialect.finish_gpos(&mut c.gpos, self.fixed.is_none()).map_err(|why| not_written("GPOS", why))?;
         if let Some(at) = &self.fixed {
             settle_gsub(&mut c.gsub, at);
             settle_gpos(&mut c.gpos, at);
@@ -529,7 +544,7 @@ fn first_pass(
             return Err(messages);
         }
     };
-    job.dialect.finish_gsub(&mut compilation.gsub).map_err(|why| not_written("GSUB", why))?;
+    job.dialect.finish_gsub(&mut compilation.gsub, false).map_err(|why| not_written("GSUB", why))?;
     if let Some(at) = &job.fixed {
         settle_gsub(&mut compilation.gsub, at);
     }

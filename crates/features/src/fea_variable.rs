@@ -32,6 +32,9 @@
 //!   its condition, and the `language` statements behind it that would take its default rules. A
 //!   language only a condition names is named after the ordinary rules too. What a block cannot
 //!   say is refused (`surroundings`).
+//! - The regions are split per feature block here. The compiler joins those of different blocks
+//!   ([`VariableSyntax::conditions`]), and gives a script that only conditions name the default
+//!   script's lookups where none of them holds.
 //! - [`LowerTarget::Static`]: each value is the variable scalar evaluated at the location;
 //!   each condition keeps or drops its rules by whether the location satisfies it (lower limit
 //!   inclusive, upper limit strict, as the handbook describes).
@@ -254,6 +257,14 @@ type Segment = (Option<Vec<Limit>>, Range<usize>, Range<usize>);
 impl VariableSyntax {
     pub fn new(axes: FeatureAxes, target: LowerTarget) -> Self {
         Self { axes, target, condition_sets: Vec::new() }
+    }
+
+    /// The condition sets defined so far, each a `(axis tag, minimum, maximum)` in user
+    /// coordinates: what [`glyphcraft_fea::CompileRequest::overlaid`] takes, for the rules of
+    /// every block whose condition holds to apply.
+    pub fn conditions(&self) -> Vec<Vec<(glyphcraft_fea::Tag, f64, f64)>> {
+        let tag = |(tag, min, max): &(String, f64, f64)| Some((glyphcraft_fea::Tag::new_checked(tag.as_bytes()).ok()?, *min, *max));
+        self.condition_sets.iter().map(|(set, _)| set.iter().filter_map(tag).collect()).collect()
     }
 
     /// `code` lowered; see the module contract.
