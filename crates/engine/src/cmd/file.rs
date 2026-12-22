@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Open Recovered Document",
             [],
             None,
-            "{path: string, original?: string, title?: string} open the copy of unsaved work at path as a document with unsaved changes. original is the file it was opened from or last saved to: Save goes there, and is refused until it is forced, since the file may hold something else by now; what another program changes in it after that is told from the file as it is now. When original is open already, the copy opens without a file. The copy itself stays until the app removes it → {title, path, glyphs, document, warnings}",
+            "{path: string, original?: string, title?: string} open the copy of unsaved work at path as a document with unsaved changes. original is the file it was opened from or last saved to: Save goes there, and is refused until it is forced, since the file may hold something else by now; what another program changes in it after that is told from the file as it is now. When original is open already, the copy opens without a file. A copy of work on a file of a newer format version, or left by a newer version of the app, is view-only, as in file.open. The copy itself stays until the app removes it → {title, path, glyphs, document, warnings}",
             always,
             open_recovered
         ).files(const { &[FileParam::read("path"), FileParam::write("original")] }),
@@ -945,7 +945,11 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
     let title = p.opt_str("title")?.map(|t| t.chars().filter(|c| !c.is_control()).take(MAX_RECOVERED_TITLE).collect::<String>());
     // The native reader checks the font it returns; anything else in the recovery folder is refused.
     let bytes = crate::io::read_file(&copy)?;
-    let (font, mut warnings) = glyphcraft_format::load_reporting(&bytes)?;
+    // A copy a newer version of the app left is read as far as this build understands it.
+    let (font, mut warnings, copy_version) = glyphcraft_format::load_any_version(&bytes)?;
+    if let Some(version) = copy_version {
+        warnings.insert(0, format!("{}; it is view-only: Save As writes another file", crate::io::newer_than_this(version)));
+    }
     let free = original.filter(|path| super::shared::find_open(s, path).is_none());
     // Stamped before it is read, so a change made meanwhile shows. A file that cannot be read here is not compared with.
     let base = free.as_deref().and_then(|path| {
@@ -962,10 +966,11 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
         _ => Vec::new(),
     };
     let beside = free.clone().filter(|p| crate::file_access::check_read(p).is_ok());
-    // The copy of work on a newer file holds that file's keys: it stays view-only, as it was.
+    // The copy of work on a newer file holds that file's keys: it stays view-only, as it was. So does
+    // a copy that is itself of a newer version.
     let newer = beside.as_deref().and_then(|p| glyphcraft_format::newer_version(&crate::io::read_file(p).ok()?));
     s.push_recovered(font, free, native, base, title.filter(|t| !t.trim().is_empty()));
-    if let Some(version) = newer {
+    if let Some(version) = newer.max(copy_version) {
         mark_newer(s.doc_mut()?, version);
     }
     if !glyph_data.is_empty() {

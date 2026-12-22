@@ -14,7 +14,7 @@
 //! can neither exhaust memory nor loop.
 
 use glyphcraft_io_ufo::ufo::FilesFrom;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,7 +22,7 @@ use std::time::SystemTime;
 
 use glyphcraft_color::AssetStore;
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
-use glyphcraft_model::{Family, FileStore, Font, Master, Shape, SourceFormat};
+use glyphcraft_model::{Family, FileStore, Font, Shape, SourceFormat};
 use serde_json::{Value, json};
 
 use crate::cmd::stroke::{CAP_AXIS_KEY, MASK_MODE_KEY};
@@ -138,24 +138,23 @@ impl Stamp {
 }
 
 /// The stamp of a document's files: the file or folder at `path`, of the format `format`, and for
-/// a designspace also every UFO that `font`, the font as the files hold it, names.
+/// a designspace also every UFO of `font`, the font as the files hold it.
 pub fn document_stamp(path: &Path, font: &Font, format: SourceFormat) -> Option<Stamp> {
     let mut s = stamp(path)?;
     if format == SourceFormat::Designspace {
-        let dir = path.parent().unwrap_or(Path::new("."));
-        let mut seen = Vec::new();
-        for m in font.masters.iter() {
-            if let Some(f) = m.extra.get(Family::Designspace, "filename").and_then(glyphcraft_model::plist::Value::as_str)
-                && !seen.contains(&f)
-            {
-                seen.push(f);
-                if let Some(u) = stamp(&dir.join(f)) {
-                    s.add(u);
-                }
-            }
+        for u in designspace_ufos(path, font).iter().filter_map(|u| stamp(u)) {
+            s.add(u);
         }
     }
     Some(s)
+}
+
+/// The UFO folders of the designspace at `path` that holds `font`, each once. A font saved as a
+/// designspace from another format states no file names: they are the ones the save gave.
+fn designspace_ufos(path: &Path, font: &Font) -> Vec<PathBuf> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let names: BTreeSet<String> = glyphcraft_io_ufo::designspace::master_files(font).into_iter().collect();
+    names.iter().map(|name| dir.join(name)).collect()
 }
 
 /// The stamp of a file, or of every file in a folder; `None` when there is nothing there.
@@ -1110,16 +1109,20 @@ pub fn export_ufo_paths(font: &Font, masters: &[String], destination: &Path) -> 
     Ok(taken.iter().map(|name| destination.join(name)).collect())
 }
 
-/// The UFO folders the file of `doc` consists of: the UFO it is, or those its designspace names.
+/// The UFO folders the file of `doc` consists of: the UFO it is, or those of its designspace, which
+/// are also the ones the file on disk names (a save gives masters that came to differ from the one
+/// they shared a UFO with one of their own).
 pub(crate) fn own_ufos(doc: &crate::DocState) -> Vec<PathBuf> {
     let Some(path) = &doc.path else { return Vec::new() };
     match doc.file_format() {
         SourceFormat::Ufo => vec![path.clone()],
         SourceFormat::Designspace => {
             let dir = path.parent().unwrap_or(Path::new("."));
-            let named =
-                |m: &Master| m.extra.get(Family::Designspace, "filename").and_then(glyphcraft_model::plist::Value::as_str).map(|f| dir.join(f));
-            doc.saved.masters.iter().filter_map(named).collect()
+            let text = read_file(path).ok().and_then(|bytes| String::from_utf8(bytes).ok());
+            let named = text.and_then(|t| glyphcraft_io_ufo::designspace::ufo_paths(&t).ok()).unwrap_or_default();
+            let mut ufos = designspace_ufos(path, &doc.saved);
+            ufos.extend(named.iter().map(|name| dir.join(name)));
+            ufos
         }
         _ => Vec::new(),
     }
