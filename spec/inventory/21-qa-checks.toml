@@ -3678,16 +3678,64 @@ status = "docs"
 notes = "Moved from M12 to M13 by the M12 planning pass: a placeholder for a vendor's checks, which 21-qa.md § 9 plans as a plug-in profile, not as built-in behaviour; docs/plans/M12.md § 7, question 2."
 
 [[check]]
-id = "check.vendor.iso15008"
-severity = "info"
+id = "check.vendor.iso15008Proportions"
+severity = "warn"
 scope = "binary"
 fixable = false
 area = "qa"
 milestone = "M13"
-summary = "Placeholder for the five in-vehicle display legibility checks: width-to-height proportion of H (0.65-0.80), stem width relative to ascender height, spacing between character pairs, space width, and line spacing, each against the limits of ISO 15008. Candidate for an optional legibility profile."
-ref = "fontbakery iso15008/proportions; fontbakery iso15008/stem_width; fontbakery iso15008/intercharacter_spacing; fontbakery iso15008/interword_spacing; fontbakery iso15008/interline_spacing"
+summary = "The H is narrower than 0.65 or wider than 0.80 times its height, measured on its outline bounds. Skipped when the font lacks a character or a value the measurement needs. Only in the legibility profile (in-vehicle displays, ISO 15008)."
+ref = "fontbakery iso15008/proportions"
 status = "docs"
-notes = "Moved from M12 to M13 by the M12 planning pass: a placeholder for a vendor's checks, which 21-qa.md § 9 plans as a plug-in profile, not as built-in behaviour; docs/plans/M12.md § 7, question 2."
+guesses = ["The finding is a warning, where the reference checker fails the font: the profile is opt-in and passing it does not show compliance with the standard."]
+
+[[check]]
+id = "check.vendor.iso15008StemWidth"
+severity = "warn"
+scope = "binary"
+fixable = false
+area = "qa"
+milestone = "M13"
+summary = "The stem of the l, measured where its outline crosses the x-height, is lighter than 0.10 or heavier than 0.20 times hhea.ascender. Skipped when the font lacks a character or a value the measurement needs. Only in the legibility profile (in-vehicle displays, ISO 15008)."
+ref = "fontbakery iso15008/stem_width"
+status = "docs"
+guesses = ["The finding is a warning, where the reference checker fails the font: the profile is opt-in and passing it does not show compliance with the standard."]
+
+[[check]]
+id = "check.vendor.iso15008PairSpacing"
+severity = "warn"
+scope = "binary"
+fixable = false
+area = "qa"
+milestone = "M13"
+summary = "With kerning applied: the space between the stems of ll is outside 1.5 to 2.4 stem widths, the space between l and v is 0.85 stem widths or less, or the diagonals of vv touch. Skipped when the font lacks a character or a value the measurement needs. Only in the legibility profile (in-vehicle displays, ISO 15008)."
+ref = "fontbakery iso15008/intercharacter_spacing"
+status = "docs"
+guesses = ["The finding is a warning, where the reference checker fails the font: the profile is opt-in and passing it does not show compliance with the standard."]
+
+[[check]]
+id = "check.vendor.iso15008SpaceWidth"
+severity = "warn"
+scope = "binary"
+fixable = false
+area = "qa"
+milestone = "M13"
+summary = "The space between words (right side of m, space, left side of n) is outside 2.5 to 3 times the space between l and m. Skipped when the font lacks a character or a value the measurement needs. Only in the legibility profile (in-vehicle displays, ISO 15008)."
+ref = "fontbakery iso15008/interword_spacing"
+status = "docs"
+guesses = ["The finding is a warning, where the reference checker fails the font: the profile is opt-in and passing it does not show compliance with the standard."]
+
+[[check]]
+id = "check.vendor.iso15008LineSpacing"
+severity = "warn"
+scope = "binary"
+fixable = false
+area = "qa"
+milestone = "M13"
+summary = "With the OS/2 typographic metrics, the bottom of g and the top of h on the next line are less than one stem width apart. Skipped when the font lacks a character or a value the measurement needs. Only in the legibility profile (in-vehicle displays, ISO 15008)."
+ref = "fontbakery iso15008/interline_spacing"
+status = "docs"
+guesses = ["The finding is a warning, where the reference checker fails the font: the profile is opt-in and passing it does not show compliance with the standard."]
 
 # ---------------------------------------------------------------------------
 # Commands
@@ -3856,7 +3904,7 @@ kind = "engine"
 params = "{}"
 area = "qa"
 milestone = "M3"
-summary = "Lists the built-in profiles (outlines, opentype, universal, strict) and any user or project profiles, each with its check count and where it is stored."
+summary = "Lists the built-in profiles (outlines, opentype, universal, strict, legibility) and any user or project profiles, each with its check count and where it is stored."
 ref = "fontbakery profiles"
 status = "docs"
 notes = "The four built-in profiles come first, then the open document's (store `project`) and the user's (store `user`). The counts are of the checks registered so far. `default` marks the profile `audit.run` uses when the call names none: the document's default, else the application's, else universal."
@@ -4511,7 +4559,7 @@ id = "window.fontAudit"
 label = "Font Audit"
 location = "window"
 controls = [
-  "profile pop-up (outlines, opentype, universal, strict, user and project profiles)",
+  "profile pop-up (outlines, opentype, universal, strict, legibility, user and project profiles)",
   "target pop-up (this font, selected glyphs, current glyph, export of this font, family of open fonts)",
   "Run button with progress and cancel",
   "export row: report file, format, Export",

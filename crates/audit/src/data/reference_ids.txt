@@ -257,8 +257,8 @@ microsoft/license_description	check.vendor.microsoft
 microsoft/wgl4	check.vendor.microsoft
 microsoft/ogl2	check.vendor.microsoft
 fontwerk/vendor_id	check.vendor.fontwerk
-iso15008/proportions	check.vendor.iso15008
-iso15008/stem_width	check.vendor.iso15008
-iso15008/intercharacter_spacing	check.vendor.iso15008
-iso15008/interword_spacing	check.vendor.iso15008
-iso15008/interline_spacing	check.vendor.iso15008
+iso15008/proportions	check.vendor.iso15008Proportions
+iso15008/stem_width	check.vendor.iso15008StemWidth
+iso15008/intercharacter_spacing	check.vendor.iso15008PairSpacing
+iso15008/interword_spacing	check.vendor.iso15008SpaceWidth
+iso15008/interline_spacing	check.vendor.iso15008LineSpacing
