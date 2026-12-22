@@ -18,8 +18,9 @@
 //!
 //! Errors are not cached, with one exception: a glyph an instance view could not interpolate is
 //! remembered until the glyph or the font level changes, so a preview does not retry it every
-//! frame. The instance layers kept are capped at [`MAX_INSTANCE_LAYERS`]; past it the oldest are
-//! dropped.
+//! frame. Work that was asked to stop says nothing about the font: it fails with
+//! [`InterpError::Cancelled`] and leaves nothing behind. The instance layers kept are capped at
+//! [`MAX_INSTANCE_LAYERS`]; past it the oldest are dropped.
 //!
 //! An instance view ([`InterpCache::instance_view`]) is a font the preview lays out and draws
 //! like any other: one master at the instance, named [`view_master_id`], with the instance's
@@ -42,12 +43,15 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use glyphcraft_color::export::has_color_layers;
+use glyphcraft_compile::CompileError;
 use glyphcraft_compile::color::variable::interpolate_color_layers;
 use glyphcraft_interp::compat::{check_glyph, scope};
 use glyphcraft_interp::instance::{instance_font_with_notes, options_for};
 use glyphcraft_interp::{Compat, Designspace, GlyphSources, InterpError, InterpOptions, MAX_AXES, MAX_COORDINATE, MasterPairs, ModelCache};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::{Font, Glyph, GlyphTable, Instance, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, Shape};
+
+use crate::EngineError;
 
 /// Most interpolated instance layers kept.
 pub const MAX_INSTANCE_LAYERS: usize = 100_000;
@@ -359,7 +363,7 @@ impl InterpCache {
             if level.is_empty() {
                 break;
             }
-            self.fill_instance(font, instance, &options, &level);
+            self.fill_instance(font, instance, &options, &level)?;
             let mut next = Vec::new();
             for name in &level {
                 let Some((layer, _)) = self.instance_layers.get(&(name.clone(), instance)) else { continue };
@@ -424,6 +428,7 @@ impl InterpCache {
         probe.glyphs = GlyphTable::from_glyphs(names.iter().filter_map(|n| font.glyphs.get(n).cloned()).collect());
         let view = match instance_font_with_notes(&probe, instance, &options) {
             Ok((view, _)) => view,
+            Err(InterpError::Cancelled) => return Err(InterpError::Cancelled),
             // One glyph that cannot be interpolated does not take the others with it.
             Err(_) => {
                 let mut shells = probe.clone();
@@ -432,7 +437,11 @@ impl InterpCache {
                 let (mut view, _) = instance_font_with_notes(&shells, instance, &options)?;
                 let mut drawn = Vec::new();
                 for g in probe.glyphs.iter() {
-                    let Ok(layers) = interpolate_glyphs(&probe, instance, &options, std::slice::from_ref(&g.name)) else { continue };
+                    let layers = match interpolate_glyphs(&probe, instance, &options, std::slice::from_ref(&g.name)) {
+                        Ok(layers) => layers,
+                        Err(InterpError::Cancelled) => return Err(InterpError::Cancelled),
+                        Err(_) => continue,
+                    };
                     let Some((_, layer)) = layers.into_iter().next() else { continue };
                     drawn.push(Arc::new(Glyph { layers: vec![layer], ..Glyph::clone(g) }));
                 }
@@ -457,7 +466,7 @@ impl InterpCache {
         }
         let names = with_components(font, glyphs);
         let view = self.instance_view(font, revision, instance, &names)?;
-        Ok(self.color_view(font, (Place::Instance(instance), names), view, instance))
+        self.color_view(font, (Place::Instance(instance), names), view, instance)
     }
 
     /// [`InterpCache::location_view`] with each glyph's colour layers interpolated there, as
@@ -470,31 +479,36 @@ impl InterpCache {
         let view = self.location_view(font, revision, location, &names)?;
         let (probe, instance) = probe_at(font, location);
         let place = Place::Location(location.iter().map(|v| v.to_bits()).collect());
-        Ok(self.color_view(&probe, (place, names), view, instance))
+        self.color_view(&probe, (place, names), view, instance)
     }
 
     /// `view`, of the instance at `instance` of `font`, with its glyphs' colour layers added.
-    fn color_view(&mut self, font: &Font, key: (Place, Vec<String>), view: Arc<Font>, instance: usize) -> Arc<Font> {
+    fn color_view(&mut self, font: &Font, key: (Place, Vec<String>), view: Arc<Font>, instance: usize) -> Result<Arc<Font>, InterpError> {
         if let Some((_, kept)) = self.color_views.iter().find(|(k, _)| *k == key) {
-            return Arc::clone(kept);
+            return Ok(Arc::clone(kept));
         }
         let mut reduced = Font::clone(font);
         reduced.glyphs = GlyphTable::from_glyphs(key.1.iter().filter_map(|n| font.glyphs.get(n).cloned()).collect());
         let mut out = Font::clone(&view);
-        let added = options_for(&reduced, instance)
-            .is_ok_and(|options| interpolate_color_layers(&reduced, instance, &options, &mut out, &mut Vec::new()).is_ok());
+        let added = match options_for(&reduced, instance) {
+            Ok(options) => match interpolate_color_layers(&reduced, instance, &options, &mut out, &mut Vec::new()) {
+                Err(CompileError::Cancelled) => return Err(InterpError::Cancelled),
+                made => made.is_ok(),
+            },
+            Err(_) => false,
+        };
         let out = if added { Arc::new(out) } else { view };
         while self.color_views.len() >= MAX_VIEWS {
             self.color_views.pop_front();
         }
         self.color_views.push_back((key, Arc::clone(&out)));
-        out
+        Ok(out)
     }
 
     /// Interpolates the glyphs of `names` at `instance` that are neither kept nor known to
     /// fail: all in one run, or one by one when the run fails, so one glyph that cannot be
     /// interpolated does not take the others with it.
-    fn fill_instance(&mut self, font: &Font, instance: usize, options: &InterpOptions, names: &[String]) {
+    fn fill_instance(&mut self, font: &Font, instance: usize, options: &InterpOptions, names: &[String]) -> Result<(), InterpError> {
         let mut todo: Vec<String> = Vec::new();
         for name in names {
             let key = (name.clone(), instance);
@@ -504,25 +518,28 @@ impl InterpCache {
             todo.push(name.clone());
         }
         if todo.is_empty() {
-            return;
+            return Ok(());
         }
         let runs: Vec<Vec<String>> = match interpolate_glyphs(font, instance, options, &todo) {
             Ok(layers) => {
                 self.keep(instance, &todo, layers);
-                return;
+                return Ok(());
             }
+            Err(InterpError::Cancelled) => return Err(InterpError::Cancelled),
             Err(_) if todo.len() > 1 => todo.iter().map(|n| vec![n.clone()]).collect(),
             Err(_) => vec![],
         };
         for run in &runs {
             match interpolate_glyphs(font, instance, options, run) {
                 Ok(layers) => self.keep(instance, run, layers),
+                Err(InterpError::Cancelled) => return Err(InterpError::Cancelled),
                 Err(_) => self.instance_failed.extend(run.iter().map(|n| (n.clone(), instance))),
             }
         }
         if runs.is_empty() {
             self.instance_failed.extend(todo.into_iter().map(|n| (n, instance)));
         }
+        Ok(())
     }
 
     /// Keeps the layers of a run over `asked`; a glyph the run gave no layer is remembered as
@@ -843,16 +860,36 @@ pub trait SessionInterpExt {
 
     /// The active document's view of the instance at `instance` holding `glyphs`
     /// ([`InterpCache::instance_view`]).
-    fn instance_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, String>;
+    fn instance_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, ViewError>;
 
     /// The active document's view of a location holding `glyphs` ([`InterpCache::location_view`]).
-    fn location_view(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, String>;
+    fn location_view(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, ViewError>;
 
     /// [`SessionInterpExt::instance_view`] with colour layers ([`InterpCache::instance_color_view`]).
-    fn instance_color_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, String>;
+    fn instance_color_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, ViewError>;
 
     /// [`SessionInterpExt::location_view`] with colour layers ([`InterpCache::location_color_view`]).
-    fn location_color_view(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, String>;
+    fn location_color_view(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, ViewError>;
+}
+
+/// Why the active document has no view of a place.
+#[derive(Debug, thiserror::Error)]
+pub enum ViewError {
+    #[error("no document open")]
+    NoDocument,
+    #[error(transparent)]
+    Interp(#[from] InterpError),
+}
+
+impl ViewError {
+    /// The error of a command that needs the view: cancelled when the work was asked to stop, else
+    /// what `bad` makes of the message.
+    pub(crate) fn refusing(self, bad: impl FnOnce(String) -> EngineError) -> EngineError {
+        match self {
+            ViewError::Interp(InterpError::Cancelled) => EngineError::Cancelled,
+            other => bad(other.to_string()),
+        }
+    }
 }
 
 fn interp_cache(s: &mut crate::Session) -> Option<(&mut InterpCache, Arc<Font>, u64)> {
@@ -926,24 +963,24 @@ impl SessionInterpExt for crate::Session {
         cache.instance_layer(&font, revision, glyph, instance).map_err(|e| e.to_string())
     }
 
-    fn instance_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, String> {
-        let (cache, font, revision) = interp_cache(self).ok_or("no document open")?;
-        cache.instance_view(&font, revision, instance, glyphs).map_err(|e| e.to_string())
+    fn instance_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
+        let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
+        Ok(cache.instance_view(&font, revision, instance, glyphs)?)
     }
 
-    fn location_view(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, String> {
-        let (cache, font, revision) = interp_cache(self).ok_or("no document open")?;
-        cache.location_view(&font, revision, location, glyphs).map_err(|e| e.to_string())
+    fn location_view(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
+        let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
+        Ok(cache.location_view(&font, revision, location, glyphs)?)
     }
 
-    fn instance_color_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, String> {
-        let (cache, font, revision) = interp_cache(self).ok_or("no document open")?;
-        cache.instance_color_view(&font, revision, instance, glyphs).map_err(|e| e.to_string())
+    fn instance_color_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
+        let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
+        Ok(cache.instance_color_view(&font, revision, instance, glyphs)?)
     }
 
-    fn location_color_view(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, String> {
-        let (cache, font, revision) = interp_cache(self).ok_or("no document open")?;
-        cache.location_color_view(&font, revision, location, glyphs).map_err(|e| e.to_string())
+    fn location_color_view(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
+        let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
+        Ok(cache.location_color_view(&font, revision, location, glyphs)?)
     }
 }
 
@@ -1131,5 +1168,17 @@ mod tests {
         assert_eq!(view.glyph("a").unwrap().layer(&id).unwrap().width, 300.0);
         assert!(Arc::ptr_eq(&cache.instance_view(&f, 1, 0, &["c".to_string()]).unwrap(), &view), "the view is kept");
         assert!(cache.instance_view(&f, 1, 5, &["c".to_string()]).is_err());
+    }
+
+    #[test]
+    fn a_stopped_view_is_cancelled_and_leaves_no_glyph_marked_as_failed() {
+        let f = font();
+        let mut cache = InterpCache::new();
+        // Keeps the instance's master and kerning, so the next view stops at its glyphs.
+        cache.instance_view(&f, 1, 0, &["a".to_string()]).unwrap();
+        let asked = ["b".to_string()];
+        let stopped = glyphcraft_compile::stop::with(Some(std::rc::Rc::new(|| true)), || cache.instance_view(&f, 1, 0, &asked));
+        assert!(matches!(stopped, Err(InterpError::Cancelled)), "{:?}", stopped.err());
+        assert!(cache.instance_view(&f, 1, 0, &asked).unwrap().glyph("b").is_some());
     }
 }

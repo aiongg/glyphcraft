@@ -100,7 +100,7 @@ fn preview(s: &mut Session, v: &Value) -> Result<Value> {
     let asked = p.opt_strings("glyphs")?;
     let Listing { source, names, mut problems } = listing(font, index, asked);
     let upm = f64::from(font.units_per_em);
-    let view = s.instance_view(index, &names).map_err(|e| p.bad(e))?;
+    let view = s.instance_view(index, &names).map_err(|e| e.refusing(|why| p.bad(why)))?;
     let master = view.masters.first().ok_or_else(|| p.bad("the font has no master"))?;
     let top = view.metric_pos(master, metric::ASCENDER, upm * 0.8);
     let bottom = view.metric_pos(master, metric::DESCENDER, upm * -0.2);
