@@ -316,3 +316,43 @@ fn fan_out_subroutines_over_many_glyphs_hit_the_font_budget() {
     let err = closure::plan(&font, &SubsetOptions { all_glyphs: true, ..SubsetOptions::default() }).unwrap_err();
     assert!(matches!(err, TablesError::TooLarge { limit: cs::MAX_FONT_CHARSTRING_OPS, .. }), "{err}");
 }
+
+#[test]
+fn a_glyph_that_ends_after_its_header_survives_no_hinting() {
+    // V has no contours and no instruction length: ten bytes, as short loca offsets allow.
+    let mut font = built(CompileFlavour::TrueType);
+    let v = gid_of(&font, "V") as usize;
+    let mut glyphs = glyf_glyphs(&font);
+    glyphs[v] = vec![0; 10];
+    let (mut glyf_bytes, mut loca) = (Vec::new(), vec![0, 0]);
+    for g in &glyphs {
+        glyf_bytes.extend_from_slice(g);
+        glyf_bytes.resize(glyf_bytes.len().next_multiple_of(2), 0);
+        loca.extend_from_slice(&((glyf_bytes.len() / 2) as u16).to_be_bytes());
+    }
+    let mut head = font.get(*b"head").unwrap().to_vec();
+    head[50..52].copy_from_slice(&[0, 0]);
+    font.insert(*b"head", head);
+    font.insert(*b"glyf", glyf_bytes);
+    font.insert(*b"loca", loca);
+
+    let result = subset(&font, &SubsetOptions { text: "VA".into(), hinting: false, ..SubsetOptions::default() }).unwrap();
+    let new = result.glyph_map[&(v as u32)] as usize;
+    assert_eq!(glyf_glyphs(&result.font)[new][..10], [0; 10]);
+}
+
+#[test]
+fn a_cmap_subtable_that_cannot_be_read_is_dropped_with_a_warning() {
+    // One Shift-JIS subtable (platform 3, encoding 2) in format 2 that maps nothing.
+    let mut font = built(CompileFlavour::TrueType);
+    let mut cmap = vec![0, 0, 0, 1, 0, 3, 0, 2, 0, 0, 0, 12];
+    cmap.extend([0, 2, 2, 14, 0, 0]);
+    cmap.resize(cmap.len() + 512, 0);
+    cmap.extend([0; 8]);
+    font.insert(*b"cmap", cmap);
+    let options = SubsetOptions { gids: vec![1], legacy_cmap: true, ..SubsetOptions::default() };
+    let result = subset(&font, &options).unwrap();
+    assert!(result.warnings.iter().any(|w| w.contains("encoding 2 is dropped: format 2")), "{:?}", result.warnings);
+    let without = subset(&font, &SubsetOptions { legacy_cmap: false, ..options }).unwrap();
+    assert!(!without.warnings.iter().any(|w| w.contains("format 2")), "it was not asked for");
+}

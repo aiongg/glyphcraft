@@ -1,6 +1,8 @@
 //! A Type 2 charstring scanner for the subsetter: it finds the advance width operand and an
 //! `endchar` that builds an accented glyph (`seac`), following subroutine calls. It draws
 //! nothing. The `seac` reading follows fontTools' `_ClosureGlyphsT2Decompiler` (MIT).
+//! Arithmetic operators are evaluated, since their results can be the width, stem edges (which
+//! set the length of a hint mask) or the operands of a `seac`.
 
 use crate::limits::{MAX_CFF2_STACK, MAX_SUBR_NESTING};
 use crate::{Result, TablesError};
@@ -13,6 +15,9 @@ pub const MAX_CHARSTRING_OPS: usize = 1 << 20;
 /// [`MAX_CHARSTRING_OPS`], so a per-glyph cap alone lets a small font cost that many times its
 /// glyph count; a whole CJK font with heavy subroutines executes well under this.
 pub const MAX_FONT_CHARSTRING_OPS: usize = 1 << 26;
+
+/// Elements of the Type 2 transient array.
+const TRANSIENT_SIZE: usize = 32;
 
 /// What a charstring declares.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -27,6 +32,8 @@ struct Scanner<'a> {
     local: &'a [&'a [u8]],
     global: &'a [&'a [u8]],
     stack: Vec<f64>,
+    /// The transient array of `put` and `get`.
+    transient: [f64; TRANSIENT_SIZE],
     stems: usize,
     seen_first: bool,
     ops: usize,
@@ -38,7 +45,17 @@ struct Scanner<'a> {
 /// Scans `program` with its local and global subroutines, taking the operations it executes
 /// from `budget`, the font's share (start it at [`MAX_FONT_CHARSTRING_OPS`]).
 pub fn scan(program: &[u8], local: &[&[u8]], global: &[&[u8]], budget: &mut usize) -> Result<Scan> {
-    let mut s = Scanner { local, global, stack: Vec::new(), stems: 0, seen_first: false, ops: 0, budget, out: Scan::default() };
+    let mut s = Scanner {
+        local,
+        global,
+        stack: Vec::new(),
+        transient: [0.0; TRANSIENT_SIZE],
+        stems: 0,
+        seen_first: false,
+        ops: 0,
+        budget,
+        out: Scan::default(),
+    };
     s.run(program, 0)?;
     Ok(s.out)
 }
@@ -55,6 +72,11 @@ fn bias(count: usize) -> i64 {
 
 fn bad(what: &str) -> TablesError {
     TablesError::invalid(format!("a CFF charstring {what}"))
+}
+
+/// `v` as an index or a count; `None` for a negative number.
+fn array_index(v: f64) -> Option<usize> {
+    (v >= 0.0).then_some(v as usize)
 }
 
 /// How a charstring stopped.
@@ -77,6 +99,96 @@ impl Scanner<'_> {
                 }
             }
         }
+    }
+
+    fn pop(&mut self) -> Result<f64> {
+        self.stack.pop().ok_or_else(|| bad("has an arithmetic operator without its operands"))
+    }
+
+    /// Runs the escaped operator `12 op`: an arithmetic operator changes the stack, any other
+    /// (flex, `dotsection`) clears it.
+    fn escaped(&mut self, op: u8) -> Result<()> {
+        let truth = |v: bool| if v { 1.0 } else { 0.0 };
+        let result = match op {
+            // and, or, add, sub, div, eq, mul
+            3 | 4 | 10 | 11 | 12 | 15 | 24 => {
+                let (b, a) = (self.pop()?, self.pop()?);
+                match op {
+                    3 => truth(a != 0.0 && b != 0.0),
+                    4 => truth(a != 0.0 || b != 0.0),
+                    10 => a + b,
+                    11 => a - b,
+                    12 if b == 0.0 => return Err(bad("divides by zero")),
+                    12 => a / b,
+                    15 => truth(a == b),
+                    _ => a * b,
+                }
+            }
+            // not, abs, neg, sqrt
+            5 => truth(self.pop()? == 0.0),
+            9 => self.pop()?.abs(),
+            14 => -self.pop()?,
+            26 => self.pop()?.max(0.0).sqrt(),
+            // drop
+            18 => {
+                self.pop()?;
+                return Ok(());
+            }
+            // put
+            20 => {
+                let (at, value) = (self.pop()?, self.pop()?);
+                if let Some(slot) = array_index(at).and_then(|at| self.transient.get_mut(at)) {
+                    *slot = value;
+                }
+                return Ok(());
+            }
+            // get
+            21 => {
+                let at = self.pop()?;
+                array_index(at).and_then(|at| self.transient.get(at)).copied().unwrap_or(0.0)
+            }
+            // ifelse
+            22 => {
+                let (v2, v1, s2, s1) = (self.pop()?, self.pop()?, self.pop()?, self.pop()?);
+                if v1 <= v2 { s1 } else { s2 }
+            }
+            // random: any number above 0 and up to 1
+            23 => 1.0,
+            // dup
+            27 => {
+                let v = self.pop()?;
+                self.stack.push(v);
+                v
+            }
+            // exch
+            28 => {
+                let (b, a) = (self.pop()?, self.pop()?);
+                self.stack.push(b);
+                a
+            }
+            // index: a negative argument copies the top element
+            29 => {
+                let back = array_index(self.pop()?.max(0.0)).unwrap_or(usize::MAX);
+                let at = self.stack.len().checked_sub(1).and_then(|last| last.checked_sub(back));
+                at.and_then(|at| self.stack.get(at)).copied().ok_or_else(|| bad("copies an operand its stack lacks"))?
+            }
+            // roll
+            30 => {
+                let (by, count) = (self.pop()? as i64, array_index(self.pop()?).unwrap_or(usize::MAX));
+                let from = self.stack.len().checked_sub(count).ok_or_else(|| bad("rolls more operands than its stack holds"))?;
+                if let Some(rolled) = self.stack.get_mut(from..).filter(|r| !r.is_empty()) {
+                    let by = usize::try_from(by.rem_euclid(rolled.len() as i64)).unwrap_or(0);
+                    rolled.rotate_right(by);
+                }
+                return Ok(());
+            }
+            _ => {
+                self.stack.clear();
+                return Ok(());
+            }
+        };
+        self.stack.push(result);
+        Ok(())
     }
 
     fn run(&mut self, code: &[u8], depth: usize) -> Result<Stop> {
@@ -168,7 +280,7 @@ impl Scanner<'_> {
                     i += 1;
                 }
                 12 => {
-                    self.stack.clear();
+                    self.escaped(byte(i + 1)?)?;
                     i += 2;
                 }
                 _ => {
@@ -238,6 +350,41 @@ mod tests {
             p.push(14);
             assert_eq!(scan(&p, &[], &[], &mut MAX_FONT_CHARSTRING_OPS.clone()).unwrap().width, Some(v), "{v}");
         }
+    }
+
+    /// A charstring from its steps: operands, then the operator, an escaped one as a negative
+    /// number.
+    fn program(steps: &[&[i32]]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for step in steps {
+            let (op, operands) = step.split_last().unwrap();
+            operands.iter().for_each(|v| out.extend(encode_number(f64::from(*v))));
+            match u8::try_from(*op) {
+                Ok(op) => out.push(op),
+                Err(_) => out.extend([12, (-op) as u8]),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn arithmetic_operators_keep_the_width_the_stems_and_the_seac() {
+        let run = |p: &[u8]| scan(p, &[], &[], &mut MAX_FONT_CHARSTRING_OPS.clone()).unwrap();
+        // The width 50 stays below the quotient of `101 2 div`.
+        assert_eq!(run(&program(&[&[50, 101, 2, -12], &[22], &[14]])).width, Some(50.0));
+        // The endchar has its four operands when the first one is a quotient.
+        assert_eq!(run(&program(&[&[100, 3, -12], &[0, 65, 194, 14]])).seac, Some((65, 194)));
+        // Nine stems, one edge a sum: the mask takes two bytes, and the 14 in it is no endchar.
+        let mut stems = program(&[&[1, 2, -10]]);
+        stems.extend((0..17).flat_map(|_| encode_number(1.0)));
+        stems.extend([18, 19, 0xFF, 14]);
+        stems.extend(program(&[&[0, 0, 65, 194, 14]]));
+        assert_eq!(run(&stems), Scan { width: None, seac: Some((65, 194)) });
+        // 1 2 3 roll to 3 1 2 and exchange to 3 2 1; dup and index each add an operand that
+        // drop removes; `2 1 4 5 ifelse` leaves 2. So hmoveto has the width 3 and one operand.
+        let moved = program(&[&[1, 2, 3, 3, 1, -30], &[-28], &[-27], &[-18], &[1, -29], &[-18], &[4, 5, -22], &[22], &[14]]);
+        assert_eq!(run(&moved).width, Some(3.0));
+        assert!(scan(&program(&[&[1, 0, -12], &[14]]), &[], &[], &mut MAX_FONT_CHARSTRING_OPS.clone()).is_err());
     }
 
     #[test]
