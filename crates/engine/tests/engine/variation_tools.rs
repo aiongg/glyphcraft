@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 use glyphcraft_compile::{Flavour, Options, compile};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::variation_tools::merge_fonts;
+use glyphcraft_interp::designspace::Designspace;
 use glyphcraft_interp::params::set_axis_mappings;
 use glyphcraft_model::plist::{Number, Str, Value as Plist};
 use glyphcraft_model::{Axis, AxisRule, Component, Font, Glyph, GlyphTable, Instance, Layer, Params, Path, Shape, Target};
@@ -278,4 +280,21 @@ fn merged_fonts_compile_to_the_inputs_at_the_masters() {
     let e = refused(&mut s, "font.mergeFontsToMasters", json!({"fonts": ["Untitled", "Untitled"]}));
     assert!(e.contains("same weight class"), "{e}");
     refused(&mut s, "font.mergeFontsToMasters", json!({"fonts": ["Untitled"]}));
+}
+
+/// What the first font says of its own axes would bend the axes the merge makes.
+#[test]
+fn a_merged_font_leaves_out_what_the_first_font_says_of_its_old_axes() {
+    let mut light = static_font("Light", 300, 160.0, 260.0);
+    let info = Arc::make_mut(&mut light.info);
+    info.params = set_axis_mappings(&info.params, "wght", &[(300.0, 80.0)]).unwrap();
+    let mut own = Instance { name: "Light".into(), ..Default::default() };
+    own.params.set("InterpolationWeightY", Plist::Number(Number::int(900)));
+    light.instances = Arc::new(vec![own]);
+    let merged = merge_fonts(&[("Light".into(), Arc::new(light)), ("Bold".into(), Arc::new(static_font("Bold", 700, 320.0, 420.0)))]).unwrap();
+    assert!(merged.info.params.get("Axis Mappings").is_none());
+    assert!(merged.instances[0].params.get("InterpolationWeightY").is_none(), "the instance still draws its input");
+    let ds = Designspace::new(&merged).unwrap();
+    let range = &ds.axes()[0].external;
+    assert_eq!((range.minimum, range.maximum), (300.0, 700.0));
 }
