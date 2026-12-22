@@ -94,6 +94,7 @@ mod detect;
 mod determinism;
 mod display_aids;
 mod drag_aids;
+mod dump_normalize;
 mod encodings;
 mod engine;
 mod export;

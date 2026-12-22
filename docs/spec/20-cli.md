@@ -640,7 +640,10 @@ TrueType and Type 1 alike, as `tx -dump` does through its abstract font.
 functionally equal fonts. Charstrings are written without subroutines; GSUB/GPOS are written as feature
 code grouped by feature with script/language sets, with class names derived from their members so they do
 not depend on build order; lookups appear without Extension wrappers unless `--show-extensions`; glyph
-references use names; checksums are omitted.
+references use names; checksums are omitted. Two places go further than `ttxn`, so that two builds that
+differ only in glyph order or subroutinization compare equal: CFF2 outlines are written as paths, as
+CFF and glyf are (ttxn writes CFF2 as ttx does, subroutines included), and the names of the `post`
+`extraNames` list are sorted (ttxn keeps them in glyph order).
 
 **Fallbacks.** A table that cannot be parsed is written as hex with a warning, and the exit status is 0,
 unless `--strict`. Unknown tables are always hex.
