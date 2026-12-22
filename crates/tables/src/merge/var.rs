@@ -21,9 +21,9 @@ use read_fonts::{FontData, FontRead};
 use write_fonts::from_obj::ToOwnedTable;
 use write_fonts::tables::fvar::{Fvar, InstanceRecord};
 use write_fonts::tables::layout::DeviceOrVariationIndex;
-use write_fonts::tables::name::{Name, NameRecord};
 use write_fonts::types::NameId;
 
+use super::names::NameCopier;
 use super::plan::Plan;
 use crate::reorder::be::{Data, put_u16, put_u32, to_u16, to_u32};
 use crate::reorder::names::num_glyphs;
@@ -46,11 +46,6 @@ const TUPLE_INDEX: u16 = 0x0FFF;
 
 /// Most named instances of the merged `fvar`.
 const MAX_INSTANCES: usize = u16::MAX as usize;
-/// Highest name ID a copied instance name may take.
-const MAX_NAME_ID: u16 = 32_767;
-/// Most records a `name` table can hold: its 16-bit storage offset follows a six-byte header and
-/// twelve bytes per record.
-const MAX_NAME_RECORDS: usize = (u16::MAX as usize - 6) / 12;
 
 fn describe(axes: &[FvarAxis]) -> String {
     axes.iter().map(|a| format!("{} {}–{}–{}", tag_str(a.tag).trim_end(), a.minimum, a.default, a.maximum)).collect::<Vec<_>>().join(", ")
@@ -316,18 +311,12 @@ fn fvar_err(i: usize, e: impl std::fmt::Display) -> TablesError {
     TablesError::invalid(format!("the 'fvar' table of font {} cannot be read: {e}", i + 1))
 }
 
-fn name_err(i: usize, e: impl std::fmt::Display) -> TablesError {
-    TablesError::invalid(format!("the 'name' table of font {} cannot be read: {e}", i + 1))
-}
-
 /// The first font's `fvar` with the named instances of the later fonts added.
 fn fvar(fonts: &[SfntFont], out: &mut SfntFont) -> Result<()> {
     let mut merged: Option<Fvar> = None;
     let mut seen: HashSet<Vec<i32>> = HashSet::new();
     let coordinates = |x: &InstanceRecord| -> Vec<i32> { x.coordinates.iter().map(|c| c.to_bits()).collect() };
-    // The result's name table and its index, read when a later font's instance needs a name in it.
-    let mut name: Option<Name> = None;
-    let mut index: Option<NameIndex> = None;
+    let mut names = NameCopier::new(fonts);
     for (i, font) in fonts.iter().enumerate() {
         let Some(bytes) = font.get(FVAR) else { continue };
         let table: Fvar = read_fonts::tables::fvar::Fvar::read(FontData::new(bytes)).map_err(|e| fvar_err(i, e))?.to_owned_table();
@@ -337,8 +326,6 @@ fn fvar(fonts: &[SfntFont], out: &mut SfntFont) -> Result<()> {
             continue;
         }
         let Some(m) = merged.as_mut() else { continue };
-        let mut source: Option<Name> = None;
-        let mut source_ids: Option<HashMap<u16, Vec<usize>>> = None;
         for mut instance in table.axis_instance_arrays.into_inner().instances {
             let at = coordinates(&instance);
             if seen.contains(&at) {
@@ -348,19 +335,12 @@ fn fvar(fonts: &[SfntFont], out: &mut SfntFont) -> Result<()> {
                 return Err(TablesError::TooLarge { what: "the merged named instance count", limit: MAX_INSTANCES });
             }
             seen.insert(at);
-            if let Some(result) = name_table(&mut name, out, 0)? {
-                let Some(from) = name_table(&mut source, font, i)? else {
-                    m.axis_instance_arrays.instances.push(instance);
-                    continue;
-                };
-                let index = index.get_or_insert_with(|| NameIndex::new(result));
-                let from_ids = source_ids.get_or_insert_with(|| records_by_id(from));
-                instance.subfamily_name_id = copy_name(result, index, from, from_ids, instance.subfamily_name_id)?;
-                if let Some(id) = instance.post_script_name_id
-                    && id.to_u16() != 0xFFFF
-                {
-                    instance.post_script_name_id = Some(copy_name(result, index, from, from_ids, id)?);
-                }
+            let id = instance.subfamily_name_id;
+            instance.subfamily_name_id = names.copy(out, i, id)?.unwrap_or(id);
+            if let Some(id) = instance.post_script_name_id
+                && id.to_u16() != 0xFFFF
+            {
+                instance.post_script_name_id = Some(names.copy(out, i, id)?.unwrap_or(id));
             }
             m.axis_instance_arrays.instances.push(instance);
         }
@@ -375,97 +355,7 @@ fn fvar(fonts: &[SfntFont], out: &mut SfntFont) -> Result<()> {
         }
     }
     out.insert(FVAR, write_fonts::dump_table(&merged).map_err(|e| TablesError::invalid(format!("the merged 'fvar' table cannot be written: {e}")))?);
-    if let Some(mut name) = name {
-        let lang_tags = name.lang_tag_record.as_ref().map_or(0, Vec::len);
-        let header = name.name_record.len().saturating_mul(12).saturating_add(lang_tags.saturating_mul(4)).saturating_add(6);
-        if header > usize::from(u16::MAX) {
-            return Err(TablesError::TooLarge { what: "the records of the merged 'name' table", limit: MAX_NAME_RECORDS });
-        }
-        name.name_record.sort();
-        out.insert(
-            *b"name",
-            write_fonts::dump_table(&name).map_err(|e| TablesError::invalid(format!("the merged 'name' table cannot be written: {e}")))?,
-        );
-    }
-    Ok(())
-}
-
-/// `slot`, filled from the `name` table of `font` (index `i`) the first time; `None` when the
-/// font has none.
-fn name_table<'n>(slot: &'n mut Option<Name>, font: &SfntFont, i: usize) -> Result<Option<&'n mut Name>> {
-    if slot.is_none() {
-        let Some(bytes) = font.get(*b"name") else { return Ok(None) };
-        *slot = Some(read_fonts::tables::name::Name::read(FontData::new(bytes)).map_err(|e| name_err(i, e))?.to_owned_table());
-    }
-    Ok(slot.as_mut())
-}
-
-/// A name record without its name ID: what two IDs must share to hold the same names.
-type NameKey = (u16, u16, u16, String);
-
-fn name_key(r: &NameRecord) -> NameKey {
-    (r.platform_id, r.encoding_id, r.language_id, r.string.as_str().to_string())
-}
-
-/// The positions of a name table's records, by name ID.
-fn records_by_id(name: &Name) -> HashMap<u16, Vec<usize>> {
-    let mut out: HashMap<u16, Vec<usize>> = HashMap::new();
-    for (at, r) in name.name_record.iter().enumerate() {
-        out.entry(r.name_id.to_u16()).or_default().push(at);
-    }
-    out
-}
-
-/// The result's name IDs by the sorted records each holds (the lowest ID for a set several
-/// hold), and its highest name ID. Built once per merge and kept up to date as names are copied.
-struct NameIndex {
-    by_records: HashMap<Vec<NameKey>, u16>,
-    last: u16,
-}
-
-impl NameIndex {
-    fn new(name: &Name) -> Self {
-        let mut by_id: BTreeMap<u16, Vec<NameKey>> = BTreeMap::new();
-        for r in &name.name_record {
-            by_id.entry(r.name_id.to_u16()).or_default().push(name_key(r));
-        }
-        let last = by_id.keys().next_back().copied().unwrap_or(0);
-        let mut by_records = HashMap::with_capacity(by_id.len());
-        for (id, mut records) in by_id {
-            records.sort();
-            by_records.entry(records).or_insert(id);
-        }
-        NameIndex { by_records, last }
-    }
-}
-
-/// The name ID in `result` holding the records `from` has under `id`: an ID with exactly those
-/// records, else a new one above 255 they are copied to. `id` itself when `from` has none.
-fn copy_name(result: &mut Name, index: &mut NameIndex, from: &Name, from_ids: &HashMap<u16, Vec<usize>>, id: NameId) -> Result<NameId> {
-    let Some(positions) = from_ids.get(&id.to_u16()) else { return Ok(id) };
-    let records: Vec<&NameRecord> = positions.iter().filter_map(|at| from.name_record.get(*at)).collect();
-    let mut wanted: Vec<NameKey> = records.iter().copied().map(name_key).collect();
-    if wanted.is_empty() {
-        return Ok(id);
-    }
-    wanted.sort();
-    if let Some(existing) = index.by_records.get(&wanted) {
-        return Ok(NameId::new(*existing));
-    }
-    let next = index
-        .last
-        .max(255)
-        .checked_add(1)
-        .filter(|n| *n <= MAX_NAME_ID)
-        .ok_or(TablesError::TooLarge { what: "the name ID of a copied instance name", limit: usize::from(MAX_NAME_ID) })?;
-    for r in records {
-        let mut copy = r.clone();
-        copy.name_id = NameId::new(next);
-        result.name_record.push(copy);
-    }
-    index.by_records.insert(wanted, next);
-    index.last = next;
-    Ok(NameId::new(next))
+    names.write(out)
 }
 
 /// `HVAR` or `VVAR` for the merged glyph order, `None` when no font has it or one lacks it.
