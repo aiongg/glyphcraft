@@ -2927,6 +2927,53 @@ observe = [
 ]
 
 [[command]]
+id = "fontView.addEncodingFilter"
+label = "Add Encoding Filter"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path?: path, builtin?: name, name?: string}"
+area = "font-view"
+milestone = "M13"
+summary = "Turns an encoding file or a built-in code page into a list filter that holds the encoding's glyphs in slot order, replacing a list filter of the same name. Reports the slot count and the empty slots, which a list filter cannot hold."
+ref = "FontLab 8 What's new since VI › Glyphs & fonts (Encoding files)"
+status = "docs"
+origin = "fontlab"
+notes = "The engine form of view.filterByEncodingFile, without selecting the filter. A glyph in several slots is listed once; at most 20,000 names."
+
+[[command]]
+id = "font.encodingSlots"
+label = "List Encoding Slots"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path?: path, builtin?: name}"
+area = "font-view"
+milestone = "M13"
+summary = "Lists an encoding's slots as they apply to the font, empty slots kept, with the glyph names the font lacks."
+ref = "FontLab 8 What's new since VI › Glyphs & fonts (Encoding files)"
+status = "docs"
+origin = "fontlab"
+
+[[command]]
+id = "font.compareTable"
+label = "Compare Fonts Table"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{property: name, fonts?: [fontRef], onlyDifferences?: bool, master?: name, from?: number, count?: number}"
+area = "font-view"
+milestone = "M13"
+summary = "Reports one property of every glyph across the open fonts, one value per font, with rows that differ marked, in pages."
+ref = "FontLab 8 What's new › Glyphs & fonts › Font window (Font comparison)"
+status = "docs"
+origin = "fontlab"
+notes = "The engine form of font.compareInTable."
+guesses = [
+  "A master asked for by name is matched exactly in each font, and a font without it is read in its first master; FontLab's comparison mode with fonts of different master sets would settle the pairing.",
+]
+
+[[command]]
 id = "font.compareInTable"
 label = "Compare Fonts in List"
 menu = ["Window"]
@@ -3685,6 +3732,21 @@ notes = "Moved from M6 to M13 by the M6 planning pass: it comes from a secondary
 guesses = [
   "Glyphs that use the glyph through other composites are listed too, with their depth and the glyph they reach it through, nearest first; the reference's documentation does not say whether nested references are shown.",
 ]
+
+[[command]]
+id = "glyph.related"
+label = "List Related Glyphs"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name}"
+area = "font-view"
+milestone = "M13"
+summary = "Lists a glyph's alternates, the components it is built from, the glyphs built from it and the characters connected to it by Unicode decomposition."
+ref = "Fontra reference › Editor › Panels › Related glyphs & characters"
+status = "docs"
+origin = "fontra"
+notes = "The data of the palette.relatedGlyphs panel, whose guesses apply."
 
 [[command]]
 id = "file.revertGlyph"
@@ -5582,7 +5644,7 @@ summary = "Shows what is connected to the current glyph in both directions, from
 ref = "Fontra reference › Editor › Panels › Related glyphs & characters"
 status = "docs"
 origin = "fontra"
-notes = "Documented, not yet observed. The engine query is `glyphcraft_engine::cmd::related::related_glyphs`; components count on every layer of the glyph."
+notes = "Documented, not yet observed. The query is `glyph.related`; components count on every layer of the glyph."
 guesses = [
   "A glyph's base name is the part of its name before the first dot, and alternates are the other glyphs with the same base name; the reference's documentation does not define the suffix rule.",
   "The used-as-component section lists direct users only; Show Dependencies lists the nested ones.",

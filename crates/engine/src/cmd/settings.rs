@@ -132,6 +132,7 @@ fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
             "fontView.renameFilter",
             "fontView.removeFilter",
             "fontView.moveFilter",
+            "fontView.addEncodingFilter",
         ],
         Reserved::VisibleScripts => &["fontView.setVisibleScripts"],
         Reserved::RecentDocuments => &["file.open", "file.save", "file.saveAs", "file.openRecent"],
