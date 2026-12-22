@@ -119,10 +119,10 @@ fn convert(plugin: &Plugin, params: &Map<String, Value>, path: &Path, bytes: &[u
     Ok((font, warnings))
 }
 
-/// The font in the file at `path` as the module `id` reads it with its default parameters.
+/// The font in the file at `path` as the module `id` reads it with the parameters `given`.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn read(s: &Session, id: &str, path: &Path) -> Result<(Font, Vec<String>)> {
-    let (plugin, params, bytes) = input(s, id, path, &Map::new())?;
+pub(super) fn read(s: &Session, id: &str, path: &Path, given: &Map<String, Value>) -> Result<(Font, Vec<String>)> {
+    let (plugin, params, bytes) = input(s, id, path, given)?;
     convert(&plugin, &params, path, &bytes).map_err(|e| cannot_open(path, id, &e))
 }
 

@@ -158,6 +158,10 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     if native {
         s.doc_mut()?.set_file_format(glyphcraft_model::SourceFormat::Native);
     }
+    if let Some(id) = &module {
+        let params = p.opt_object("params")?.cloned().unwrap_or_default();
+        s.doc_mut()?.set_ext(crate::OpenedThrough { module: id.clone(), params });
+    }
     if let Some(version) = newer {
         mark_newer(s.doc_mut()?, version);
     }
@@ -434,6 +438,7 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     }
     doc.recovered = false;
     doc.remove_ext::<crate::CollectionFace>();
+    doc.remove_ext::<crate::OpenedThrough>();
     super::file_questions::report_saved(doc);
     // Undo steps carry their own folder (`HistoryEntry::path`). The starting font of a running
     // batch or interaction becomes an undo step under the new folder, so it is rewritten here.
