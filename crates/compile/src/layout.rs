@@ -297,7 +297,9 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
                 entries = self::entries(input, font, opts, warnings)?;
                 crate::info::expand_feature_labels(font, resolved, &mut entries, warnings);
                 glyphcraft_features::optical::add_missing(&mut entries, optical);
-                let mut values = MasterValues::new(font, data, &resolved.master).map_err(|e| request_error(e.to_string()))?;
+                let mut values = MasterValues::new(font, data, &resolved.master)
+                    .map_err(|e| request_error(e.to_string()))?
+                    .with_anchors(crate::marks::token_anchors(font, data, &resolved.params));
                 if let Some((axes, location)) = input.feature_axes {
                     values = values.with_feature_axes(axes.clone(), location.clone());
                 }

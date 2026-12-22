@@ -20,10 +20,10 @@
 use std::collections::HashMap;
 
 use glyphcraft_components::propagate::{EffectiveAnchor, effective_anchors_for_master_with};
-use glyphcraft_features::FEATURE_WRITERS_KEY;
 use glyphcraft_features::marks::{MarkAnchor, MarkGlyph, MarkInput, MarkTags, MasterAnchors, mark_tags};
+use glyphcraft_features::{AnchorSource, FEATURE_WRITERS_KEY, FeatureError, MasterValues};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, ORIGIN_ANCHOR, Resolved, ResolvedGlyph, is_ufo_family, ufo_classes};
+use glyphcraft_model::{Font, ORIGIN_ANCHOR, Params, Resolved, ResolvedGlyph, is_ufo_family, ufo_classes};
 
 use crate::components_opt::{Scope, listed_filter, reaches};
 use crate::layout::{OtherMaster, VariableLayout};
@@ -33,6 +33,38 @@ use crate::marks_located::{Located, located};
 const PROPAGATE_FILTER: &str = "propagateAnchors";
 /// Anchors passed on from components, by glyph.
 type Propagated = HashMap<String, Vec<EffectiveAnchor>>;
+
+/// The token and predicate values of `master`, with the anchors the mark writer reads: those
+/// passed on from components, unless the source's settings say not to ([`anchor_scopes`], by the
+/// font's own parameters).
+pub fn token_values<'a>(font: &'a Font, data: &'a GlyphData, master: &str) -> Result<MasterValues<'a>, FeatureError> {
+    Ok(MasterValues::new(font, data, master)?.with_anchors(token_anchors(font, data, &font.info.params)))
+}
+
+/// The propagated anchors tokens read, by master, for an export with the parameters `params`.
+pub(crate) fn token_anchors<'a>(font: &'a Font, data: &'a GlyphData, params: &Params) -> AnchorSource<'a> {
+    let ufo = is_ufo_family(font.source.format);
+    let disabled = crate::export_params::automatic_disabled(params);
+    Box::new(move |master: &str| {
+        let scopes = anchor_scopes(Some(font), ufo, master, disabled);
+        let passed = propagated(Some(font), Some(data), master, &scopes, &mut Vec::new()).unwrap_or_default();
+        passed
+            .into_iter()
+            .filter(|(glyph, _)| reaches(&scopes, glyph))
+            .map(|(glyph, list)| (glyph, list.into_iter().map(|a| (a.name, a.x, a.y)).collect()))
+            .collect()
+    })
+}
+
+/// The glyphs anchors are passed on to: for a UFO source those the `propagateAnchors` entries of
+/// its filter list reach, else every glyph unless automatic behaviour is off.
+fn anchor_scopes(font: Option<&Font>, ufo: bool, master: &str, automatic_disabled: bool) -> Vec<Scope> {
+    match font {
+        Some(font) if ufo => listed_filter(font, master, PROPAGATE_FILTER),
+        _ if automatic_disabled => Vec::new(),
+        _ => vec![Scope::All],
+    }
+}
 
 /// The mark writer's input for `resolved`'s master and, in a `variable` font, the other masters
 /// and the locations of intermediate layers, whose anchors each glyph carries beside the first
@@ -49,11 +81,7 @@ pub(crate) fn input(
     warnings: &mut Vec<String>,
 ) -> MarkInput {
     let ufo = is_ufo_family(resolved.format);
-    let scopes = match font {
-        Some(font) if ufo => listed_filter(font, &resolved.master, PROPAGATE_FILTER),
-        _ if crate::export_params::automatic_disabled(&resolved.params) => Vec::new(),
-        _ => vec![Scope::All],
-    };
+    let scopes = anchor_scopes(font, ufo, &resolved.master, crate::export_params::automatic_disabled(&resolved.params));
     let first = propagated(font, data, &resolved.master, &scopes, warnings);
     // The other masters' warnings repeat the first master's.
     let others: Vec<(&OtherMaster, Option<Propagated>)> =

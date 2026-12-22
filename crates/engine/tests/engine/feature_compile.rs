@@ -938,6 +938,42 @@ fn a_tokens_value_is_given_for_each_master_and_instance() {
     refused(&mut s, "font.features.evaluateToken", json!({"token": "$gap", "targets": ["variable"]}), "expandCode");
 }
 
+/// P12.layout.3: tokens and predicates read the anchors a composite inherits, property tokens
+/// vary in the variable font, and an instance's text tokens are interpolated.
+#[test]
+fn tokens_read_inherited_anchors_and_instances() {
+    use glyphcraft_engine::model::{Anchor, Component, Shape};
+    let mut s = two_masters();
+    s.edit("composite", |font| {
+        let masters = [(0, 500.0, 100.0), (1, 600.0, 200.0)];
+        let mut a = font.glyphs.get_mut("a").unwrap();
+        for (i, width, x) in masters {
+            a.layers[i].width = width;
+            a.layers[i].anchors.push(Anchor::new("top", x, 600.0));
+        }
+        let mut b = font.glyphs.get_mut("b").unwrap();
+        for (i, width, _) in masters {
+            b.layers[i].width = width + 20.0;
+            b.layers[i].shapes.push(Shape::Component(Component::new("a", 10.0, 0.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "font.features.evaluateToken", json!({"token": "${b:anchors.top.x}", "master": "Bold"}));
+    assert_eq!(r["value"], 210, "{r}");
+    let r = run(&mut s, "font.features.evaluateToken", json!({"token": "$[layer.anchors.top.x > 105]"}));
+    assert_eq!(r["glyphs"], json!(["b"]), "{r}");
+
+    run(&mut s, "font.features.addFeature", json!({"tag": "cpsp", "code": "pos a 10;"}));
+    set_code(&mut s, "feature", "cpsp", "pos a ${b:width};");
+    let r = run(&mut s, "font.features.expandCode", json!({"target": {"variable": true}}));
+    let code = r["code"].as_str().unwrap();
+    assert!(code.contains(":520 ") && code.contains(":620)"), "{code}");
+
+    let r = run(&mut s, "font.expandTextTokens", json!({"text": "{{{gap}}} {{{a:width}}}", "instance": "Middle"}));
+    assert_eq!(r["text"], "0 550", "{r}");
+}
+
 /// The expanded code of an instance and of the variable font; with the generated features it is what an export compiles.
 #[test]
 fn code_expands_for_an_instance_and_the_variable_font() {

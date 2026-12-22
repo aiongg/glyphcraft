@@ -6,6 +6,9 @@
 //!
 //! `$name`, `${name * 2 + 10}`, `${glyph:width}`, `${glyph:anchors.top.x / 2}` are evaluated
 //! against a [`TargetValues`]; predicate tokens `$[…]` go to [`crate::tokens_predicate`].
+//! In the variable font, a token in a `pos` statement, an anchor or value record, or a table
+//! field that can vary takes its value at every master ([`Place`]).
+//!
 //! Arithmetic: `+ - * /`, `*` and `/` first, parentheses, decimal and negative literals;
 //! results rounded half away from zero; division by zero, a number that is not finite or a
 //! result beyond ±[`MAX_TOKEN_VALUE`] is an error at the token.
@@ -83,8 +86,8 @@ pub fn expand(code: &str, values: &dyn TargetValues, kind: EntryKind) -> Result<
         if errors.len() >= MAX_DIAGNOSTICS {
             break;
         }
-        let metric = scanned.metric.get(n).copied().unwrap_or(false);
-        let text = match evaluator.text(code, token, metric) {
+        let place = scanned.places.get(n).copied().flatten();
+        let text = match evaluator.text(code, token, place) {
             Ok(text) => text,
             Err(message) => {
                 errors.push(error(token.range.clone(), message));
@@ -198,9 +201,8 @@ struct Token {
 
 struct Scanned {
     tokens: Vec<Token>,
-    /// Per token: whether it stands where the feature compiler reads a metric that may vary
-    /// ([`METRIC_STATEMENTS`]).
-    metric: Vec<bool>,
+    /// Per token: where it stands, when its value may vary there.
+    places: Vec<Option<Place>>,
     /// The offset of the first token past the limit.
     beyond: Option<usize>,
 }
@@ -209,18 +211,29 @@ fn scan(code: &str, limit: usize) -> Scanned {
     let b = code.as_bytes();
     let mut tokens = Vec::new();
     let mut beyond = None;
-    let mut metric = Vec::new();
+    let mut places = Vec::new();
     // Brackets outside comments, quoted text and tokens.
     let mut depth = 0usize;
-    // Where the current statement starts, and whether it is a metric statement once known.
+    // Where the current statement starts, what kind it is once known, and the parentheses open
+    // in it.
     let mut statement = 0;
-    let mut statement_metric = None;
+    let mut statement_place = None;
+    let mut parens = 0usize;
     let mut i = 0;
     while let Some(&c) = b.get(i) {
         match c {
             b';' | b'{' | b'}' => {
                 statement = i.saturating_add(1);
-                statement_metric = None;
+                statement_place = None;
+                parens = 0;
+                i = i.saturating_add(1);
+            }
+            b'(' => {
+                parens = parens.saturating_add(1);
+                i = i.saturating_add(1);
+            }
+            b')' => {
+                parens = parens.saturating_sub(1);
                 i = i.saturating_add(1);
             }
             b'[' => {
@@ -240,24 +253,75 @@ fn scan(code: &str, limit: usize) -> Scanned {
                 }
                 let mut token = scan_token(code, i);
                 token.in_brackets = depth > 0;
-                let here = *statement_metric.get_or_insert_with(|| is_metric_statement(b, statement, i));
-                metric.push(here);
+                let here = *statement_place.get_or_insert_with(|| statement_kind(b, statement, i));
+                // Only a whole value can become a variable one: not a part of one already written
+                // in parentheses, nor one side of the reference's `value (axis:coord) value`.
+                // A bare name in a metric statement stays as written either way.
+                places.push(here.filter(|&p| {
+                    let name = p == Place::Metric && matches!(token.body, Body::Name(_));
+                    name || (parens == 0 && !(p == Place::Metric && beside_alternative(b, &token.range)))
+                }));
                 i = token.range.end.max(i.saturating_add(1));
                 tokens.push(token);
             }
             _ => i = i.saturating_add(1),
         }
     }
-    Scanned { tokens, metric, beyond }
+    Scanned { tokens, places, beyond }
+}
+
+/// Where a token stands whose value may vary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// A metric the feature compiler reads as it may vary ([`METRIC_STATEMENTS`]).
+    Metric,
+    /// A field of a `table` block that can vary ([`VARIABLE_TABLE_STATEMENTS`]): it takes a
+    /// variable value in parentheses, not a number value's name.
+    TableField,
 }
 
 /// The statements whose numbers the feature compiler reads as metrics that may vary: `pos`
 /// rules and the anchors and value records they use.
 const METRIC_STATEMENTS: [&[u8]; 7] = [b"pos", b"position", b"enum", b"enumerate", b"markClass", b"anchorDef", b"valueRecordDef"];
 
-/// Whether the statement starting at `from` (white space and comments first) and running past
-/// `to` opens with one of [`METRIC_STATEMENTS`].
-fn is_metric_statement(b: &[u8], from: usize, to: usize) -> bool {
+/// The `table` block statements whose values vary in a font file: the `hhea`, `vhea` and `OS/2`
+/// fields with an `MVAR` tag, ligature carets, `BASE` coordinates and `vmtx` values.
+const VARIABLE_TABLE_STATEMENTS: [&[u8]; 30] = [
+    b"CaretOffset",
+    b"CaretSlopeRise",
+    b"CaretSlopeRun",
+    b"VertTypoAscender",
+    b"VertTypoDescender",
+    b"VertTypoLineGap",
+    b"TypoAscender",
+    b"TypoDescender",
+    b"TypoLineGap",
+    b"winAscent",
+    b"winDescent",
+    b"XHeight",
+    b"CapHeight",
+    b"SubscriptXSize",
+    b"SubscriptXOffset",
+    b"SubscriptYSize",
+    b"SubscriptYOffset",
+    b"SuperscriptXSize",
+    b"SuperscriptXOffset",
+    b"SuperscriptYSize",
+    b"SuperscriptYOffset",
+    b"StrikeoutSize",
+    b"StrikeoutPosition",
+    b"LigatureCaretByPos",
+    b"VertOriginY",
+    b"VertAdvanceY",
+    b"HorizAxis.BaseScriptList",
+    b"VertAxis.BaseScriptList",
+    b"HorizAxis.MinMax",
+    b"VertAxis.MinMax",
+];
+
+/// The kind of the statement starting at `from` (white space and comments first) and running
+/// past `to`, by its first word.
+fn statement_kind(b: &[u8], from: usize, to: usize) -> Option<Place> {
     let mut i = from;
     while i < to {
         match b.get(i) {
@@ -267,8 +331,26 @@ fn is_metric_statement(b: &[u8], from: usize, to: usize) -> bool {
         }
     }
     let start = i.min(to);
-    let end = find(b, start, |c| !c.is_ascii_alphanumeric()).unwrap_or(b.len()).min(to);
-    b.get(start..end).is_some_and(|word| METRIC_STATEMENTS.contains(&word))
+    let end = find(b, start, |c| !(c.is_ascii_alphanumeric() || c == b'.')).unwrap_or(b.len()).min(to);
+    let word = b.get(start..end)?;
+    if METRIC_STATEMENTS.contains(&word) { Some(Place::Metric) } else { VARIABLE_TABLE_STATEMENTS.contains(&word).then_some(Place::TableField) }
+}
+
+/// Whether the text at `range` is followed by a parenthesised location without `=`
+/// (`(wght:700)`, which gives another value of it) or follows one (which makes it that value).
+fn beside_alternative(b: &[u8], range: &Range<usize>) -> bool {
+    let location = |group: Option<&[u8]>| group.is_some_and(|g| !g.contains(&b'='));
+    let after = b.get(range.end..).unwrap_or_default().trim_ascii_start();
+    let next = after.strip_prefix(b"(").and_then(|rest| {
+        let rest = rest.get(..rest.len().min(MAX_EXPRESSION_BYTES)).unwrap_or_default();
+        rest.iter().position(|&c| c == b')').and_then(|end| rest.get(..end))
+    });
+    let before = b.get(..range.start).unwrap_or_default().trim_ascii_end();
+    let previous = before.strip_suffix(b")").and_then(|rest| {
+        let rest = rest.get(rest.len().saturating_sub(MAX_EXPRESSION_BYTES)..).unwrap_or_default();
+        rest.iter().rposition(|&c| c == b'(').and_then(|open| rest.get(open..))
+    });
+    location(next) || location(previous)
 }
 
 /// The first offset at or after `from` whose byte satisfies `stop`.
@@ -369,9 +451,11 @@ struct Evaluator<'v> {
     axes: Option<FeatureAxes>,
 }
 
-/// A target's values with the number values of one master.
+/// A target's values on one master.
 struct AtMaster<'a> {
     inner: &'a dyn TargetValues,
+    /// The master's place in [`FeatureAxes::masters`].
+    master: usize,
     numbers: &'a [(String, f64)],
 }
 
@@ -385,11 +469,11 @@ impl TargetValues for AtMaster<'_> {
     }
 
     fn glyph_metric(&self, glyph: &str, metric: GlyphMetric) -> Option<f64> {
-        self.inner.glyph_metric(glyph, metric)
+        self.inner.master_glyph_metric(self.master, glyph, metric)
     }
 
     fn anchor(&self, glyph: &str, anchor: &str) -> Option<(f64, f64)> {
-        self.inner.anchor(glyph, anchor)
+        self.inner.master_anchor(self.master, glyph, anchor)
     }
 
     fn glyphs(&self) -> &[String] {
@@ -407,9 +491,9 @@ impl<'v> Evaluator<'v> {
         Self { values, predicates: HashMap::new(), work: 0, kind, axes }
     }
 
-    /// The text `token` of `code` is replaced by; `metric`: the token stands in a metric
-    /// statement ([`METRIC_STATEMENTS`]).
-    fn text(&mut self, code: &str, token: &Token, metric: bool) -> Result<String, String> {
+    /// The text `token` of `code` is replaced by; `place`: where it stands, when its value may
+    /// vary there.
+    fn text(&mut self, code: &str, token: &Token, place: Option<Place>) -> Result<String, String> {
         match &token.body {
             Body::Predicate(inner) => {
                 if let Some(kind) = self.kind {
@@ -424,7 +508,7 @@ impl<'v> Evaluator<'v> {
                 result
             }
             _ => {
-                if let Some(text) = self.variable_text(code, token, metric)? {
+                if let Some(text) = self.variable_text(code, token, place)? {
                     return Ok(text);
                 }
                 self.number(code, token).map(|v| v.to_string())
@@ -432,33 +516,32 @@ impl<'v> Evaluator<'v> {
         }
     }
 
-    /// For the variable font, a number token in a metric statement whose value differs between
-    /// masters (`token.numberValue.variable`): `$name` stays as written, for the feature
-    /// compiler to resolve at every master; `${…}`, and a `$name` the compiler would not read as
-    /// a name (a keyword such as `mark`, or one that starts with a digit), is evaluated at each
-    /// master and written as a variable value in user coordinates. `None`: expand it to its value at the origin, as
-    /// everywhere else. Glyph property tokens read the origin master.
-    fn variable_text(&self, code: &str, token: &Token, metric: bool) -> Result<Option<String>, String> {
-        let Some(axes) = self.axes.as_ref().filter(|_| metric) else { return Ok(None) };
-        match &token.body {
-            Body::Name(_) => {}
-            Body::Expression(inner) if !code.get(inner.clone()).unwrap_or_default().contains(':') => {}
-            _ => return Ok(None),
+    /// For the variable font, a number or property token at a [`Place`] whose value differs
+    /// between masters (`token.numberValue.variable`): in a metric statement `$name` stays as
+    /// written, for the feature compiler to resolve at every master, unless the compiler would not
+    /// read it as a name (a keyword such as `mark`, or one that starts with a digit); anything else
+    /// is evaluated at each master and written as a variable value in user coordinates. `None`:
+    /// expand it to its value at the origin, as everywhere else.
+    fn variable_text(&self, code: &str, token: &Token, place: Option<Place>) -> Result<Option<String>, String> {
+        let (Some(axes), Some(place)) = (self.axes.as_ref(), place) else { return Ok(None) };
+        if !matches!(token.body, Body::Name(_) | Body::Expression(_)) {
+            return Ok(None);
         }
         let mut values = Vec::with_capacity(axes.masters.len());
-        for master in &axes.masters {
-            let at = AtMaster { inner: self.values, numbers: &master.numbers };
-            values.push(Evaluator::new(&at, self.kind).number(code, token)?);
+        for (index, master) in axes.masters.iter().enumerate() {
+            let at = AtMaster { inner: self.values, master: index, numbers: &master.numbers };
+            let value = Evaluator::new(&at, self.kind).number(code, token).map_err(|e| format!("in master `{}`: {e}", master.name))?;
+            values.push(value);
         }
         if values.windows(2).all(|w| w.first() == w.get(1)) {
             return Ok(None);
         }
-        Ok(match &token.body {
-            Body::Name(name) if is_compiler_name(code.get(name.clone()).unwrap_or_default()) => {
-                Some(code.get(token.range.clone()).unwrap_or_default().to_string())
+        match (&token.body, place) {
+            (Body::Name(name), Place::Metric) if is_compiler_name(code.get(name.clone()).unwrap_or_default()) => {
+                Ok(Some(code.get(token.range.clone()).unwrap_or_default().to_string()))
             }
-            _ => axes.master_scalar(&values)?,
-        })
+            _ => axes.master_scalar(&values),
+        }
     }
 
     fn predicate(&mut self, code: &str, inner: Range<usize>) -> Result<Vec<String>, String> {

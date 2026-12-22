@@ -116,8 +116,9 @@ AND/OR without parentheses, and refuses NOT and parentheses altogether.
 - Variable font: a token that reads only number values and gives different values at the
   masters stays in the code as written; fea-rs asks for the number values at every master
   location and builds a variable value (`token.numberValue.variable`, as fontc). A token with the
-  same value at every master is expanded to that number. Glyph property tokens read the origin
-  master. fontmake cannot build such a source: glyphsLib expands the token per master, so the
+  same value at every master is expanded to that number. Glyph property tokens vary the same
+  way. A token that is a whole value of a table field that can vary is written as a variable
+  value too. fontmake cannot build such a source: glyphsLib expands the token per master, so the
   masters' feature texts differ, and ufo2ft then compiles each master's features on its own,
   which fails on any variable syntax.
 - Unknown name: compile error at the token (`token.numberValue.unknownName`, inferred).
@@ -130,7 +131,9 @@ AND/OR without parentheses, and refuses NOT and parentheses altogether.
 - Arithmetic as above: `${comma:RSB*3}`.
 - Read from the glyph's layer for the target master or the interpolated instance
   (`token.glyphProperty.layerChoice`, inferred). For the variable font GlyphCraft emits a variable
-  value built from the master layers.
+  value built from the master layers, in metric statements and table fields that can vary.
+- Anchors are read after propagation from components, with the mark writer's switch
+  (`token.glyphProperty.anchors`); predicates read them too.
 - Missing glyph, missing anchor or unknown property: compile error at the token (inferred).
 
 ### Glyph predicate tokens
@@ -423,7 +426,7 @@ last, from the merged list. The measure against the reference's stored code is
 | `versionString` | any | application version |
 | `buildNumber` | any | application build number |
 | key path, e.g. `fullName` | font or instance | property of the font or instance |
-| number value name | master | that master's number value |
+| number value name | master or instance | the number value on that master, interpolated for an instance |
 | `glyph:path`, e.g. `space:width` | font, master or instance | layer property of the glyph, as in section 3 |
 
 The reference resolves key paths through its scripting API. GlyphCraft defines its own list of
@@ -852,7 +855,8 @@ Tokens
 10. How do number and glyph property tokens behave in a variable export: variable values, or the
     value of the default master?
    **M9.** fea-rs resolves `$name` to a variable value through its variation-info interface;
-    glyph property tokens need the same, built by M9 (`token.numberValue.variable`).
+    GlyphCraft writes glyph property tokens as variable values itself
+    (`token.numberValue.variable`).
 
 Extensions
 11. Scope of a `condition`: until the next condition, the end of the feature, or `#endif`? Is

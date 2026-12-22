@@ -131,7 +131,11 @@ pub struct Env<'a> {
     out_of_sync: Option<&'a HashSet<String>>,
     invalid_keys: Option<&'a HashSet<String>>,
     incompatible: Option<&'a HashSet<String>>,
+    anchors: Option<&'a ShownAnchors>,
 }
+
+/// The anchors of the shown master's glyphs, by glyph name: `(name, x, y)`.
+pub type ShownAnchors = std::collections::HashMap<String, Vec<(String, f64, f64)>>;
 
 impl<'a> Env<'a> {
     /// `master` is the shown master's id; `None` means the first master.
@@ -156,6 +160,7 @@ impl<'a> Env<'a> {
             out_of_sync: None,
             invalid_keys: None,
             incompatible: None,
+            anchors: None,
         })
     }
 
@@ -205,6 +210,17 @@ impl<'a> Env<'a> {
     pub fn with_incompatible(mut self, glyphs: &'a HashSet<String>) -> Self {
         self.incompatible = Some(glyphs);
         self
+    }
+
+    /// Gives the anchor rules these anchors (those passed on from components) for the glyphs the
+    /// map holds, instead of the stored anchors of the shown layer.
+    pub fn with_anchors(mut self, anchors: &'a ShownAnchors) -> Self {
+        self.anchors = Some(anchors);
+        self
+    }
+
+    pub(crate) fn anchors_of(&self, glyph: &str) -> Option<&'a [(String, f64, f64)]> {
+        self.anchors.and_then(|map| map.get(glyph)).map(Vec::as_slice)
     }
 
     pub(crate) fn is_incompatible(&self, glyph: &str) -> bool {

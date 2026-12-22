@@ -23,7 +23,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use glyphcraft_fea::{CompileRequest, Diagnostic, FeaVariations, GlyphOrder, MAX_DIAGNOSTICS, Severity};
 use glyphcraft_features::params::apply_instance_params;
 use glyphcraft_features::var_info::{StaticLocation, VariableFeatures};
-use glyphcraft_features::{EntryDiagnostic, EntryRange, FeatureError, MasterValues, Target, TargetValues, assemble};
+use glyphcraft_features::{EntryDiagnostic, EntryRange, FeatureError, Target, TargetValues, assemble};
 use glyphcraft_fontinfo::target as lists;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Params as FontParams};
@@ -307,7 +307,7 @@ pub(crate) fn at_target<'f, T>(
     let mut made: Cow<'f, Features> = Cow::Borrowed(features);
     let mut refused = Vec::new();
     let read = match target {
-        CheckTarget::Master(id) => MasterValues::new(font, data, id).map_err(|e| e.to_string()).map(|values| {
+        CheckTarget::Master(id) => glyphcraft_compile::token_values(font, data, id).map_err(|e| e.to_string()).map(|values| {
             let target = Target::Master(id.clone());
             read(&TargetInputs { font, features, target, values: &values, variations: None })
         }),
@@ -338,7 +338,7 @@ fn variable_inputs<T>(
 ) -> std::result::Result<T, String> {
     let failed = |e: String| format!("the variable font's code cannot be compiled: {e}");
     let (origin, layout) = glyphcraft_compile::var::feature_layout(font).map_err(|e| failed(e.to_string()))?;
-    let values = MasterValues::new(font, data, &origin).map_err(|e| failed(e.to_string()))?.for_variable_font();
+    let values = glyphcraft_compile::token_values(font, data, &origin).map_err(|e| failed(e.to_string()))?.for_variable_font();
     let variations = VariableFeatures::new(font, &layout).map_err(|e| failed(e.to_string()))?;
     Ok(read(&TargetInputs { font, features, target: Target::Variable, values: &values, variations: Some(&variations) }))
 }
@@ -367,7 +367,7 @@ fn instance_inputs<T>(
         }
     };
     let master = master.map(|m| m.id.clone()).ok_or("the font has no master")?;
-    let mut values = MasterValues::new(&at, data, &master).map_err(|e| e.to_string())?;
+    let mut values = glyphcraft_compile::token_values(&at, data, &master).map_err(|e| e.to_string())?;
     if let Some((axes, location)) = glyphcraft_compile::instance_feature_axes(font, &target) {
         values = values.with_feature_axes(axes, location);
     }

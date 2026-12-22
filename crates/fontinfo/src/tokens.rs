@@ -16,8 +16,11 @@
 //! | `versionString`, `buildNumber` | any | [`APP_VERSION`], [`BUILD_NUMBER`] |
 //! | `glyph:path` | any | a property of the glyph's layer ([`GLYPH_PATHS`]) |
 //! | a key of [`INSTANCE_KEYS`] | instance | the instance's value |
-//! | a number value's name | master (no instance) | the master's value |
 //! | a key of [`FONT_KEYS`] | font or instance | the font's value |
+//! | a number value's name | master or instance | the value on the context's master |
+//!
+//! An instance between the masters has no master of its own: the caller gives its interpolated
+//! font and that font's master, so number values and glyph properties are interpolated.
 //!
 //! Rows: `font.expandTextTokens`, `textToken.syntax`, `textToken.versionString`,
 //! `textToken.buildNumber`, `textToken.keyPath`, `textToken.numberValue`,
@@ -28,6 +31,7 @@ use std::collections::BTreeMap;
 
 use glyphcraft_geom::{Rect, Shape as _};
 use glyphcraft_model::{Font, Instance, Master, StyleClass};
+use glyphcraft_spacing::Field;
 
 use crate::{MAX_EXPANDED_BYTES, MAX_TOKENS};
 
@@ -82,12 +86,14 @@ pub const INSTANCE_KEYS: &[&str] = &[
 ];
 
 /// The layer properties a `glyph:path` token reads (`anchors.<name>.x` and `.y` too).
-pub const GLYPH_PATHS: &[&str] = &["width", "LSB", "RSB", "bounds.origin.x", "bounds.origin.y", "bounds.size.width", "bounds.size.height"];
+pub const GLYPH_PATHS: &[&str] =
+    &["width", "LSB", "RSB", "TSB", "BSB", "bounds.origin.x", "bounds.origin.y", "bounds.size.width", "bounds.size.height"];
 
 /// What a token may read.
 pub struct TokenContext<'a> {
     pub font: &'a Font,
-    /// The master being exported or edited; `None` at the font level.
+    /// The master being exported or edited, or the one an instance is built as; `None` at the
+    /// font level.
     pub master: Option<&'a Master>,
     /// The instance being exported; `None` for a master or the font.
     pub instance: Option<&'a Instance>,
@@ -245,7 +251,7 @@ impl Resolver<'_, '_> {
         }
         let ctx = self.ctx;
         if let Some(instance) = ctx.instance {
-            return instance_key(ctx.font, instance, key).or_else(|| font_key(ctx.font, key));
+            return instance_key(ctx.font, instance, key).or_else(|| font_key(ctx.font, key)).or_else(|| number_value(ctx.font, ctx.master?, key));
         }
         if let Some(master) = ctx.master {
             return number_value(ctx.font, master, key);
@@ -253,8 +259,7 @@ impl Resolver<'_, '_> {
         font_key(ctx.font, key)
     }
 
-    /// The master a glyph property is read on: the context's, else the font's first (an
-    /// instance's interpolated layer is not built here).
+    /// The master a glyph property is read on: the context's, else the font's first.
     fn master_id(&self) -> Option<&str> {
         match self.ctx.master {
             Some(m) => Some(m.id.as_str()),
@@ -281,6 +286,14 @@ impl Resolver<'_, '_> {
         }
         if !GLYPH_PATHS.contains(&path) {
             return None;
+        }
+        let vertical = match path {
+            "TSB" => Some(Field::Top),
+            "BSB" => Some(Field::Bottom),
+            _ => None,
+        };
+        if let Some(field) = vertical {
+            return number(glyphcraft_spacing::metric(font, g.layer(&master)?, field).ok().flatten()?);
         }
         let advance = width();
         let r = self.bounds(glyph, &master)?;
@@ -515,8 +528,35 @@ mod tests {
         let wide = |g: &str, _: &str| (g == "zero").then_some(640.0);
         let e = expand("{{{zero:width}}} {{{zero:RSB}}}", &TokenContext { font: &f, master: None, instance: None, glyph_width: &wide });
         assert_eq!(e.text, "640 110");
-        let e = run(&f, None, None, "{{{nothing:width}}} {{{zero:TSB}}} {{{space:LSB}}}");
-        assert_eq!(e.unresolved, vec!["nothing:width", "zero:TSB", "space:LSB"]);
+        let e = run(&f, None, None, "{{{nothing:width}}} {{{space:TSB}}} {{{space:LSB}}}");
+        assert_eq!(e.unresolved, vec!["nothing:width", "space:TSB", "space:LSB"]);
+    }
+
+    #[test]
+    fn vertical_sidebearings_measure_to_the_advance_box() {
+        let mut f = font();
+        if let Some(layer) = f.glyphs.get_mut("zero").and_then(|g| g.layers.first_mut()) {
+            layer.info.vert_origin = Some(20.0);
+            layer.info.vert_width = Some(1000.0);
+        }
+        let e = run(&f, None, None, "{{{zero:TSB}}} {{{zero:BSB}}}");
+        assert!(e.unresolved.is_empty(), "{:?}", e.unresolved);
+        // The box is 1000 high and the outline 720, from -10 to 710.
+        let values: Vec<f64> = e.text.split(' ').filter_map(|v| v.parse().ok()).collect();
+        assert_eq!(values.iter().sum::<f64>(), 280.0, "{}", e.text);
+        let ascender = values.first().map(|tsb| tsb + 710.0 + 20.0).unwrap_or_default();
+        assert_eq!(values.get(1).copied(), Some(-10.0 - (ascender - 20.0 - 1000.0)));
+    }
+
+    #[test]
+    fn an_instance_reads_the_number_values_of_its_master() {
+        let f = font();
+        let i = bold();
+        let mut m = f.masters.first().cloned().unwrap_or_default();
+        m.number_values = vec![40.0];
+        let e = run(&f, Some(&m), Some(&i), "{{{tracking}}} {{{weightClass}}}");
+        assert_eq!(e.text, "40 700");
+        assert_eq!(run(&f, None, Some(&i), "{{{tracking}}}").unresolved, vec!["tracking".to_string()]);
     }
 
     #[test]
