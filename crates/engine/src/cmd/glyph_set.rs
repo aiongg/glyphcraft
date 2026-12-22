@@ -13,7 +13,8 @@ use glyphcraft_geom::{Rect, Shape as _};
 use glyphcraft_model::glyphdata::{GlyphData, items, validate};
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{
-    Component, Font, Glyph, GlyphTable, Layer, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN, ModelError, Shape, glyph_order, insert_by_sort_key,
+    Component, Font, Glyph, GlyphTable, Layer, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, ModelError, Shape, glyph_order,
+    insert_by_sort_key,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -68,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Special",
             ["Edit"],
             Some("Cmd+Alt+V"),
-            "{json | text: string (the copied glyphs edit.copy returns for `glyphs`), mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"] (default all), targets?: [names], master?: id (default the first master), allMasters?: bool} pastes copied glyphs over existing ones. sameName overwrites the glyph of the same name and adds copied glyphs the font lacks; selected overwrites `targets`, taken in glyph order and paired with the copied glyphs in copy order, keeping the targets' names (extra copied glyphs are dropped); asComponents adds each copied glyph as a component to every target on `master`, or on every master with allMasters. Parts: all is the whole glyph but its name and code points; activeLayer the layer shown when copying, into the target's `master` layer; kerningGroups and metricsKeys those values; lsb, rsb and width the numbers per master (rsb wins over width). Masters are matched by id, then name, then position → {mode, glyphs: [changed targets], added: [names], skipped: [{glyph, reason}]}",
+            "{json | text: string (the copied glyphs edit.copy returns for `glyphs`), mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"] (default all), targets?: [names], master?: id (default the first master), allMasters?: bool} pastes copied glyphs over existing ones. sameName overwrites the glyph of the same name and adds copied glyphs the font lacks; selected overwrites `targets`, taken in glyph order and paired with the copied glyphs in copy order, keeping the targets' names (extra copied glyphs are dropped); asComponents adds each copied glyph as a component to every target on `master`, or on every master with allMasters (at most 500,000 components in one call). Parts: all is the whole glyph but its name and code points; activeLayer the layer shown when copying, into the target's `master` layer; kerningGroups and metricsKeys those values; lsb, rsb and width the numbers per master (rsb wins over width). Masters are matched by id, then name, then position → {mode, glyphs: [changed targets], added: [names], skipped: [{glyph, reason}]}",
             has_doc,
             paste_special
         ),
@@ -796,6 +797,10 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     if mode == "asComponents" {
         let targets = targets.filter(|t| !t.is_empty()).ok_or_else(|| p.bad("`targets` is required for asComponents"))?;
         let masters: Vec<String> = if all_masters { font.masters.iter().map(|m| m.id.clone()).collect() } else { vec![shown] };
+        // Every copied glyph goes into every target on every master.
+        if targets.len().saturating_mul(clip.glyphs.len()).saturating_mul(masters.len()) > MAX_OUTLINE_ELEMENTS {
+            return Err(p.bad(format!("this would add more than {MAX_OUTLINE_ELEMENTS} components: give fewer targets or copy fewer glyphs")));
+        }
         let mut planned: HashMap<String, Vec<String>> = HashMap::new();
         for t in &targets {
             if let Some(g) = font.glyph(t) {
