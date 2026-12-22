@@ -58,6 +58,7 @@
 
 pub mod assemble;
 pub mod auto;
+pub mod code_edit;
 pub mod edit;
 pub mod evaluate;
 pub mod fea_variable;
