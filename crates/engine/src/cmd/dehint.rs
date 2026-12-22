@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use skrifa::MetadataProvider as _;
 
 use super::file_io::{self, InputKind, OutputRequest};
+use super::stamp::Stamp;
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -30,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Remove Hinting",
         [],
         None,
-        "{input: path, face?: int|name, glyphs?: selector, excludeGlyphs?: selector, keepFontHints?: bool, hintingTables?: [tag], keepFlex?: bool, gasp?: \"keep\"|\"smooth\"|\"remove\", output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Removes hints from a compiled font or a source; the input is never changed without inPlace. A compiled font → {output, bytes, glyphsChanged, tablesRemoved, tablesChanged}. A source (face is a number there): the PostScript hints of every layer and the TrueType instructions of the main master go; keepFontHints, hintingTables, keepFlex and gasp do not apply and are warned about; locked glyphs are left and listed, a locked glyph that is named is refused for its PostScript hints; selector entries also take name ranges (a-b) and /CID, and an entry that names nothing is a warning → {output, glyphsChanged, layersCleared, instructionsRemoved, tablesRemoved: [], locked: [names], warnings}",
+        "{input: path, face?: int|name, glyphs?: selector, excludeGlyphs?: selector, keepFontHints?: bool, hintingTables?: [tag], keepFlex?: bool, gasp?: \"keep\"|\"smooth\"|\"remove\", timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Removes hints from a compiled font or a source; the input is never changed without inPlace. A compiled font → {output, bytes, glyphsChanged, tablesRemoved, tablesChanged}. A source (face is a number there): the PostScript hints of every layer and the TrueType instructions of the main master go; keepFontHints, hintingTables, keepFlex and gasp do not apply and are warned about; locked glyphs are left and listed, a locked glyph that is named is refused for its PostScript hints; selector entries also take name ranges (a-b) and /CID, and an entry that names nothing is a warning → {output, glyphsChanged, layersCleared, instructionsRemoved, tablesRemoved: [], locked: [names], warnings}",
         always,
         remove_hints
     ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files()]
@@ -70,7 +71,8 @@ fn remove_hints(_: &mut Session, v: &Value) -> Result<Value> {
 
     let selected = super::glyph_selector::sfnt_selection(&p, &font)?;
     let options = DehintOptions { glyphs: selected, keep_font_hints, hinting_tables, keep_flex, gasp };
-    let (out, report) = dehint_with_report(&font, &options)?;
+    let (mut out, report) = dehint_with_report(&font, &options)?;
+    Stamp::from_params(&p)?.apply(&font, &mut out);
     let bytes = file_io::in_container(&file, &request, glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?)?;
 
     let extension = file_io::plain_extension(file.kind, out.is_cff());

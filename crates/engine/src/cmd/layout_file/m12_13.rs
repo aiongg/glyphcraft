@@ -117,7 +117,10 @@ pub(super) fn convert_syntax(_: &mut Session, p: &Value) -> Result<Value> {
         }
         tables.push(parse_tag(t)?);
     }
-    let output = p.opt_str("output")?.map(PathBuf::from);
+    let mut output = p.opt_str("output")?.map(PathBuf::from);
+    if let Some(first) = inputs.first() {
+        output = output.map(|out| super::super::file_io::in_folder(out, Path::new(first), "", to)).transpose()?;
+    }
     let no_clobber = p.bool_or("noClobber", false)?;
     let font_path = p.opt_str("font")?;
     if let Some(out) = &output {
