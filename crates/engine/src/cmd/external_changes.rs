@@ -212,23 +212,24 @@ fn read_disk(s: &Session, path: &std::path::Path, face: Option<u32>, through: Op
     read_source(s, path, face, through).map(|(font, _, warnings)| (font, warnings))
 }
 
-/// The file's font as [`read_disk`] reads it, and whether the file is a native one.
+/// The file's font as [`read_disk`] reads it, and whether the file is a native one, which Save can write: a format
+/// module's is not.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn read_original(s: &Session, path: &std::path::Path, face: Option<u32>) -> Result<(Font, bool)> {
-    read_source(s, path, face, None).map(|(font, native, _)| (font, native))
+pub(super) fn read_original(s: &Session, path: &std::path::Path, through: Option<&crate::OpenedThrough>) -> Result<(Font, bool)> {
+    read_source(s, path, None, through).map(|(font, native, _)| (font, native))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn read_source(s: &Session, path: &std::path::Path, face: Option<u32>, through: Option<&crate::OpenedThrough>) -> Result<(Font, bool, Vec<String>)> {
     crate::file_access::check_read(path).map_err(EngineError::Io)?;
-    // A file a format module opened is read by it again, and like a native one is taken as written.
+    // A file a format module opened is read by it again, and is taken as written.
     let through = match through {
-        Some(through) => Some(through.clone()),
-        None => super::format_module::claimed(s, path)?.map(|module| crate::OpenedThrough { module, params: Default::default() }),
+        Some(through) => Some((through.module.clone(), through.params.clone())),
+        None => super::format_module::claimed(s, path)?.map(|module| (module, Default::default())),
     };
-    if let Some(crate::OpenedThrough { module, params }) = through {
+    if let Some((module, params)) = through {
         let (font, warnings) = super::format_module::read(s, &module, path, &params)?;
-        return Ok((font, true, warnings));
+        return Ok((font, false, warnings));
     }
     let mut native = false;
     let (font, mut warnings) = crate::io::open_source(path, face, &mut native)?;

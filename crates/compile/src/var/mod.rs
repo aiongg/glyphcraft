@@ -519,7 +519,7 @@ fn font_at(
 }
 
 /// Sets the export flag of the glyphs of `font` named in `names`.
-fn set_export(font: &mut Font, names: &HashSet<String>, export: bool) {
+pub(crate) fn set_export(font: &mut Font, names: &HashSet<String>, export: bool) {
     for name in names {
         if let Ok(mut g) = font.glyph_mut(name) {
             g.export = export;

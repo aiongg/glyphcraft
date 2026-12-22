@@ -39,7 +39,7 @@ pub fn plan(font: &Font, target: &Target, flavour: Flavour, options: &Options) -
     let mut notes = Vec::new();
     let filtered = crate::source_filters::apply(font, &mut notes)?;
     let font: &Font = &filtered;
-    let (source, prepared) = crate::sources_at(font, target, &mut notes)?;
+    let (source, prepared) = crate::sources_at(font, target, options, &mut notes)?;
     let mut plan = plan_stages(Some(&source), crate::drawing::resolve(&prepared, target)?, flavour, options)?;
     notes.append(&mut plan.warnings);
     plan.warnings = notes;
