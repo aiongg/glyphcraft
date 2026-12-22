@@ -1,11 +1,12 @@
 //! The crop of an iColor layer's image, applied at export: `sbix`, `CBDT` and SBIX to SVG hold
-//! only the pixels the crop shows, placed where the layer shows them.
+//! only the pixels the crop shows, placed where the layer shows them. Images converted to PNG are
+//! decoded here too, so one limit holds for all decoding of a table.
 //!
 //! Row: `image.ignoredAtExport`.
 
 use std::collections::HashMap;
 
-use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, to_png};
+use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, sniff, to_png};
 
 /// How close to a whole pixel a crop edge counts as on it, so arithmetic noise adds no pixel.
 const EDGE_TOLERANCE: f64 = 1e-6;
@@ -38,18 +39,29 @@ pub(super) fn shown(crop: Option<[f64; 4]>, width: u32, height: u32) -> Option<A
     Some(Area { x, y, width, height })
 }
 
-/// Images decoded for cropping, by stored path, so glyphs cut from one sheet decode it once. They
+/// Most pixels one table decodes. Glyphs that take turns at a few large sheets decode them again
+/// and again, as the sheets do not all fit in [`Sheets`].
+const MAX_DECODED_PIXELS: u64 = 64 * MAX_PIXELS;
+
+/// Images decoded for one table, by stored path, so glyphs cut from one sheet decode it once. They
 /// hold at most [`MAX_PIXELS`] pixels together.
 #[derive(Default)]
 pub(super) struct Sheets {
     decoded: HashMap<String, Rgba8>,
     pixels: u64,
+    /// The pixels decoded so far, those of failed images and of sheets decoded again included.
+    spent: u64,
 }
 
 impl Sheets {
     /// The `area` of the image `bytes`, stored at `path`, as a PNG file.
     pub fn crop(&mut self, path: &str, bytes: &[u8], area: Area) -> Result<Vec<u8>, String> {
         if !self.decoded.contains_key(path) {
+            let info = sniff(bytes).map_err(|e| e.to_string())?;
+            self.spent = self.spent.saturating_add(u64::from(info.width).saturating_mul(u64::from(info.height)));
+            if self.spent > MAX_DECODED_PIXELS {
+                return Err(format!("the table's images take more than {MAX_DECODED_PIXELS} pixels of decoding"));
+            }
             let image = decode_rgba(bytes, MAX_PIXELS).map_err(|e| e.to_string())?;
             let pixels = u64::from(image.width) * u64::from(image.height);
             if self.pixels.saturating_add(pixels) > MAX_PIXELS {
@@ -188,6 +200,12 @@ mod tests {
         // The second crop of the sheet does not read its bytes again.
         assert_eq!(reds(&[], 0, 1, 2, 1), [1, 2]);
         assert!(sheets.crop("sheet.png", &[], Area { x: 2, y: 0, width: 2, height: 1 }).is_err());
+        // A table stops decoding at its limit; what is decoded stays usable.
+        sheets.spent = MAX_DECODED_PIXELS;
+        let one = Area { x: 0, y: 0, width: 1, height: 1 };
+        assert!(sheets.crop("other.png", &png, one).unwrap_err().contains("decoding"));
+        assert!(sheets.crop("sheet.png", &[], one).is_ok());
+        sheets.spent = 0;
         assert!(sheets.crop("broken.png", b"\x89PNG", Area { x: 0, y: 0, width: 1, height: 1 }).is_err());
     }
 }

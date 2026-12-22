@@ -92,6 +92,7 @@ fn kpl_session() -> Session {
     let mut f = Font::new("KPL");
     f.add_glyph("adieresis", vec![0xE4], 500.0).unwrap();
     f.add_glyph("adieresis.alt", vec![], 500.0).unwrap();
+    f.add_glyph("Adieresis", vec![0xC4], 500.0).unwrap();
     f.add_glyph("Adieresis.sc", vec![], 500.0).unwrap();
     f.add_glyph("f_adieresis", vec![], 500.0).unwrap();
     f.add_glyph("T.sc", vec![], 500.0).unwrap();

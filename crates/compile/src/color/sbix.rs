@@ -23,7 +23,7 @@ use std::sync::Arc;
 use glyphcraft_color::export::SbixPlan;
 use glyphcraft_color::strike::{self, SBIX_PPI, StrikeGlyph};
 use glyphcraft_color::{AssetStore, MAX_STRIKES};
-use glyphcraft_imagery::{ImageFormat, MAX_PIXELS, decode_rgba, sniff, to_png};
+use glyphcraft_imagery::{ImageFormat, sniff};
 
 use super::GlyphOrder;
 use super::crop::{Sheets, shown};
@@ -131,7 +131,7 @@ fn record(
         ImageFormat::Png => (*b"png ", bytes),
         ImageFormat::Jpeg => (*b"jpg ", bytes),
         // Renderers do not draw `tiff` graphics reliably, so TIFF goes in as PNG.
-        ImageFormat::Tiff => match decode_rgba(&bytes, MAX_PIXELS).and_then(|image| to_png(&image)) {
+        ImageFormat::Tiff => match sheets.crop(&g.image, &bytes, area) {
             Ok(png) => (*b"png ", Arc::from(png)),
             Err(e) => return left_out(format!("the TIFF image `{}` cannot be converted to PNG: {e}", g.image)),
         },
@@ -240,7 +240,7 @@ fn write(strikes: &[(u16, Vec<Record>)], num_glyphs: usize) -> Result<Vec<u8>, C
 pub(crate) mod tests {
     use glyphcraft_color::layers::with_kind;
     use glyphcraft_color::{ColorLayerKind, MemoryAssets};
-    use glyphcraft_imagery::Rgba8;
+    use glyphcraft_imagery::{MAX_PIXELS, Rgba8, decode_rgba, to_png};
     use glyphcraft_model::{Font, Image, Layer, LayerAttrs, ResolvedGlyph, Transform};
     use read_fonts::FontData;
     use read_fonts::tables::sbix::Sbix;

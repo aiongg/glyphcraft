@@ -18,7 +18,7 @@ use glyphcraft_color::svg::{BitmapPlacement, bitmap_document, bitmap_size, glyph
 use glyphcraft_color::svg_import::import;
 use glyphcraft_color::{AssetStore, ColorError, MAX_SVG_FILE_BYTES, MAX_SVG_PAINT_VISITS, MAX_SVG_TABLE_BYTES, Rgba};
 use glyphcraft_geom::{Affine, BezPath};
-use glyphcraft_imagery::{ImageFormat, MAX_PIXELS, decode_rgba, sniff, to_png};
+use glyphcraft_imagery::{ImageFormat, sniff};
 use glyphcraft_model::{Font, Glyph, Image, MAX_OUTLINE_ELEMENTS, Shape};
 use glyphcraft_pathops::{Cap, Join, StrokeStyle, stroke_outline};
 
@@ -167,21 +167,15 @@ fn bitmap_layer_document(
     let mut bytes = assets.read(path).map_err(|e| e.to_string())?;
     let mut transform = image.transform.affine();
     let info = sniff(&bytes).ok().filter(|i| matches!(i.format, ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Tiff));
-    let mut cropped = false;
     if let Some(info) = &info {
         let area = shown(image.crop, info.width, info.height).ok_or_else(|| format!("the crop of the image `{path}` shows nothing of it"))?;
-        if (area.width, area.height) != (info.width, info.height) {
-            bytes = sheets.crop(path, &bytes, area).map_err(|e| format!("the image `{path}` cannot be cropped: {e}"))?.into();
+        let cropped = (area.width, area.height) != (info.width, info.height);
+        // SVG renderers draw PNG and JPEG only, so a TIFF goes in as PNG.
+        if cropped || matches!(info.format, ImageFormat::Tiff) {
+            let what = if cropped { "cropped" } else { "converted to PNG" };
+            bytes = sheets.crop(path, &bytes, area).map_err(|e| format!("the image `{path}` cannot be {what}: {e}"))?.into();
             transform *= Affine::translate((f64::from(area.x), f64::from(area.y)));
-            cropped = true;
         }
-    }
-    // SVG renderers draw PNG and JPEG only, so a TIFF goes in as PNG.
-    if !cropped && info.is_some_and(|i| matches!(i.format, ImageFormat::Tiff)) {
-        let png = decode_rgba(&bytes, MAX_PIXELS)
-            .and_then(|image| to_png(&image))
-            .map_err(|e| format!("the TIFF image `{path}` cannot be converted to PNG: {e}"))?;
-        bytes = png.into();
     }
     let (width, height) =
         bitmap_size(&bytes).ok_or_else(|| format!("the image `{path}` is not PNG or JPEG data, which is all SBIX to SVG writes"))?;

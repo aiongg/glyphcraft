@@ -35,7 +35,8 @@ pub enum FileRule {
     Unreadable(String),
 }
 
-/// Reads a filter file (XML or old-style property list), keeping at most `room` entries. Entries
+/// Reads a filter file (XML or old-style property list), keeping at most `room` entries of the
+/// first [`MAX_FILTERS`]. Entries
 /// without a usable name are left out and described in the second value, as are unreadable rules,
 /// which stay listed; a file that cannot be read at all is an error.
 pub fn parse_filter_file(title: &str, text: &str, room: usize) -> Result<(FilterFile, Vec<String>), QueryError> {
@@ -55,7 +56,12 @@ pub fn parse_filter_file(title: &str, text: &str, room: usize) -> Result<(Filter
     let mut problems = Vec::new();
     let mut filters: Vec<FileFilter> = Vec::new();
     let mut seen = HashSet::new();
-    for entry in &entries.items {
+    for (i, entry) in entries.items.iter().enumerate() {
+        // Unusable entries count too, as each leaves a message.
+        if i >= MAX_FILTERS {
+            problems.push(format!("only the first {MAX_FILTERS} entries are read"));
+            break;
+        }
         if filters.len() >= room {
             problems.push(format!("only the first {room} filters are read"));
             break;
