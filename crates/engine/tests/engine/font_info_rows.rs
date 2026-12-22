@@ -106,11 +106,14 @@ fn candidate_values_get_the_refusal_a_set_would() {
             {"key": "unitsPerEm", "value": 1000},
             {"key": "Post Table Type", "kind": "param", "value": "x"},
             {"key": "Post Table Type", "kind": "param", "value": 2},
+            {"key": "designers", "value": [{"language": "not a language", "value": "Ana"}]},
+            {"key": "designers", "value": [{"language": "dflt", "value": "Ana"}]},
         ]}),
     );
     let list = r["refusals"].as_array().unwrap();
     assert!(list[0]["message"].is_string() && list[1]["message"].is_null());
     assert!(list[2]["message"].is_string() && list[3]["message"].is_null());
+    assert!(list[4]["message"].is_string() && list[5]["message"].is_null(), "a list of languages is checked too: {r}");
 }
 
 fn keys(rows: &Value) -> Vec<&str> {
@@ -238,4 +241,15 @@ fn targets_read_in_list_order() {
     let rows = run(&mut s, "font.info.rows", json!({"scope": "instance", "targets": [1, 0, 1]}));
     assert_eq!(rows["targets"], json!([0, 1]));
     assert_eq!(row(&rows["general"], "name")["mixed"], true);
+}
+
+#[test]
+fn more_counts_every_row_left_out() {
+    let mut s = session_with(|font| {
+        let params = &mut Arc::make_mut(&mut font.info).params.0;
+        params.extend((0..700).map(|i| Param::new(format!("own {i}"), text("x"))));
+    });
+    let rows = run(&mut s, "font.info.rows", json!({"scope": "font"}));
+    let shown = rows["params"].as_array().unwrap().len();
+    assert_eq!(rows["more"].as_u64(), Some(700 - shown as u64));
 }
