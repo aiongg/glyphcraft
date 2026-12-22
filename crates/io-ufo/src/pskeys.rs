@@ -48,7 +48,7 @@ const AUTOHINT_V1: &str = "com.adobe.type.autohint"; // brand-ok: a key in UFO f
 /// The UFO specification's key.
 pub(crate) const PUBLIC: &str = "public.postscript.hints";
 /// The layer user-data key of the record; it never goes to a GLIF.
-pub const RECORD_KEY: &str = "com.glyphcraft.psAutohint";
+pub const RECORD_KEY: &str = "com.glyphcraft.psAutohint"; // brand-ok: a key in our own files
 const ID: &str = "id";
 const HINT_SETS: &str = "hintSetList";
 const FLEX: &str = "flexList";
