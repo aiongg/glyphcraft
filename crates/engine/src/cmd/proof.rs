@@ -67,10 +67,10 @@ pub fn specs() -> Vec<CommandSpec> {
         "Make Proof Sheet",
         [],
         None,
-        "{fonts: [path] (or document: true), document?: bool, master?: id|name, instance?: name, face?: int|name, layout: \"palette\"|\"outline\"|\"palette+outline\"|\"digi\"|\"boxes\"|\"hints\"|\"waterfall\"|\"compare\"|\"synopsis\"|\"features\"|\"cmap\"|\"vorg\"|\"text\", format?: \"pdf\"|\"svg\"|\"html\", output?: path, outputDir?: path, noClobber?: bool, listSettings?: bool, glyphs?: selector, excludeGlyphs?: selector, glyphsPerPage?: int, size?: number, sizes?: [number], sort?: \"gid\"|\"name\"|\"unicode\"|\"lookup\", text?: string, features?: [tag]|\"*\", location?: {axis: number}, metrics?: \"h\"|\"v\"|\"both\", vertical?: bool, baseline?: number|\"BASE\", show?: [string], hide?: [string], pointLabels?: [\"index\"|\"type\"|\"position\"], hintGroups?: [int], panels?: [{index: int, show?: [string], hide?: [string], settings?: object}], cidLayout?: path, errorLog?: path, fitBbox?: [l, b, r, t], scale?: {x: number, y?: number}, units?: \"font\"|1000, paltInKern?: bool, textFeatures?: [string], language?: string, runs?: [{text: string, size?: number, features?: [string], language?: string}], black?: bool, header?: bool, pageSize?: [w, h], margins?: [t, r, b, l], settings?: {name: value}} proof sheets of compiled fonts, written next to each input as NAME.proof.svg (NAME.proof-001.svg … for several pages), .html or .pdf; format defaults to pdf; a selector is a list of glyph names or ranges (a-b, a..b, by glyph index) or one comma-separated string; the HTML specimen embeds the font as WOFF2 and shows sample text, a waterfall, the character set, feature switches and axis stops; every layout is built as PDF and SVG, and HTML; compare makes one proof of every font, named after the first; metrics and baseline apply to boxes, hints and digi, hintGroups to hints, panels to digi, features (tags, or \"*\" for all; default all) and sort lookup to features; show and hide take drawing elements (em-box, bbox, advance, baseline, zones, hhints, vhints, points, handles, point-labels, contour-labels, center-marks, name, numeric-labels, sidebearings, hint-counts, path-counts, filled-thumbnail) for every layout but palette, outline, palette+outline and waterfall; header false leaves out the title line of each page; baseline \"BASE\" reads the em-box bottom from the font's BASE table; textFeatures (tag, -tag to turn off, tag=n for alternate n) and language (BCP 47) shape the waterfall and text layouts (ligatures, alternates, marks and mixed-direction text are shaped; a line the shaper refuses is set by character with pair kerning), runs (instead of text) set text runs with their own size, features and language on one flowing line set, and the text layout breaks lines at spaces and the other line break opportunities of UAX #14, cutting a word wider than the line anywhere, vertical and paltInKern (default true) apply to the text layout, units (\"font\" or units per em) to boxes, hints, digi, synopsis and vorg, fitBbox to outline and palette+outline, scale ({x, y?}) to every layout but waterfall and hints, margins ([top, right, bottom, left] points) and pointLabels (index, type, position) to PDF and SVG, cidLayout (a file with one page per line of glyph names, CIDs and CID ranges) to PDF and SVG of font files, errorLog (a file) leaves out glyphs the font lacks and lists them, adding errorLog and skipped to the result; settings take the names listSettings returns, with a number, true/false or [r, g, b] (parts from 0 to 1); document true proofs the active document instead of files: its master, or its static instance (by name, #n for an unnamed one), compiled in memory (default the default master), glyphs named as in the document, and without output or outputDir the PDF or HTML file is returned → {proofs: [{font, format, layout, pages, files: [path], dataBase64?}]}, or with listSettings {settings: [{name, default, about}]}",
+        "{fonts: [path] (or document: true), document?: bool, master?: id|name, instance?: name, face?: int|name, layout: \"palette\"|\"outline\"|\"palette+outline\"|\"digi\"|\"boxes\"|\"hints\"|\"waterfall\"|\"compare\"|\"synopsis\"|\"features\"|\"cmap\"|\"vorg\"|\"text\", format?: \"pdf\"|\"svg\"|\"html\", output?: path, outputDir?: path, noClobber?: bool, listSettings?: bool, glyphs?: selector, excludeGlyphs?: selector, glyphsPerPage?: int, size?: number, sizes?: [number], sort?: \"gid\"|\"name\"|\"unicode\"|\"lookup\", text?: string, features?: [tag]|\"*\", location?: {axis: number}, metrics?: \"h\"|\"v\"|\"both\", vertical?: bool, baseline?: number|\"BASE\", show?: [string], hide?: [string], pointLabels?: [\"index\"|\"type\"|\"position\"], hintGroups?: [int], panels?: [{index: int, show?: [string], hide?: [string], settings?: object}], cidLayout?: path, errorLog?: path, fitBbox?: [l, b, r, t], scale?: {x: number, y?: number}, units?: \"font\"|1000, paltInKern?: bool, textFeatures?: [string], language?: string, runs?: [{text: string, size?: number, features?: [string], language?: string, font?: string}], black?: bool, header?: bool, pageSize?: [w, h], margins?: [t, r, b, l], settings?: {name: value}} proof sheets of compiled fonts, written next to each input as NAME.proof.svg (NAME.proof-001.svg … for several pages), .html or .pdf; format defaults to pdf; a selector is a list of glyph names or ranges (a-b, a..b, by glyph index) or one comma-separated string; the HTML specimen embeds the font as WOFF2 and shows sample text, a waterfall, the character set, feature switches and axis stops; every layout is built as PDF and SVG, and HTML; compare makes one proof of every font, named after the first; metrics and baseline apply to boxes, hints and digi, hintGroups to hints, panels to digi, features (tags, or \"*\" for all; default all) and sort lookup to features; show and hide take drawing elements (em-box, bbox, advance, baseline, zones, hhints, vhints, points, handles, point-labels, contour-labels, center-marks, name, numeric-labels, sidebearings, hint-counts, path-counts, filled-thumbnail) for every layout but palette, outline, palette+outline and waterfall; header false leaves out the title line of each page; baseline \"BASE\" reads the em-box bottom from the font's BASE table; textFeatures (tag, -tag to turn off, tag=n for alternate n) and language (BCP 47) shape the waterfall and text layouts (ligatures, alternates, marks and mixed-direction text are shaped; a line the shaper refuses is set by character with pair kerning), runs (instead of text) set text runs with their own size, features, language and font (the title of an open document, set from its default master, or the path of a compiled font; at most 8 fonts) on one flowing line set, and the text layout breaks lines at spaces and the other line break opportunities of UAX #14, cutting a word wider than the line anywhere, vertical and paltInKern (default true) apply to the text layout, units (\"font\" or units per em) to boxes, hints, digi, synopsis and vorg, fitBbox to outline and palette+outline, scale ({x, y?}) to every layout but waterfall and hints, margins ([top, right, bottom, left] points) and pointLabels (index, type, position) to PDF and SVG, cidLayout (a file with one page per line of glyph names, CIDs and CID ranges) to PDF and SVG of font files, errorLog (a file) leaves out glyphs the font lacks and lists them, adding errorLog and skipped to the result; settings take the names listSettings returns, with a number, true/false or [r, g, b] (parts from 0 to 1); document true proofs the active document instead of files: its master, or its static instance (by name, #n for an unnamed one), compiled in memory (default the default master), glyphs named as in the document, and without output or outputDir the PDF or HTML file is returned → {proofs: [{font, format, layout, pages, files: [path], dataBase64?}]}, or with listSettings {settings: [{name, default, about}]}",
         always,
         proof
-    ).files(const { &[FileParam::read("fonts"), FileParam::read("cidLayout"), FileParam::write("errorLog"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files()]
+    ).files(const { &[FileParam::read("fonts"), FileParam::read("runs[].font").document(), FileParam::read("cidLayout"), FileParam::write("errorLog"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files()]
 }
 
 /// The options that change how a layout draws or pages: each applies to the layouts that can use it.
@@ -93,7 +93,7 @@ struct Extras {
 }
 
 impl Extras {
-    fn read(p: &Params<'_>, layout: &str, html: bool, document: bool, set: bool) -> Result<Extras> {
+    fn read(p: &Params<'_>, layout: &str, html: bool, document: bool, set: bool, run_fonts: &[RunFont]) -> Result<Extras> {
         let only = |key: &str, ok: bool, what: &str| -> Result<()> {
             if p.get(key).is_some() && !ok { Err(p.bad(format!("`{key}` applies to {what}"))) } else { Ok(()) }
         };
@@ -165,7 +165,7 @@ impl Extras {
         }
         let shape_features = text_features(p)?;
         let language = p.opt_str("language")?.map(|t| language_tag(p, t)).transpose()?;
-        let runs = text_runs(p)?;
+        let runs = text_runs(p, run_fonts)?;
         if !runs.is_empty() && p.get("text").is_some() {
             return Err(p.bad("give `text` or `runs`, not both"));
         }
@@ -242,11 +242,74 @@ struct Made {
 }
 
 fn proof(s: &mut Session, p: &Value) -> Result<Value> {
-    proof_with(p, &mut |p, shaped| build_document(s, p, shaped))
+    let run_fonts = run_fonts_of(s, p)?;
+    proof_with(p, &run_fonts, &mut |p, shaped| build_document(s, p, shaped))
 }
 
-/// `font.proof` with the parameters `p`; `build` compiles the document it shows, with layout tables or without.
-fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Built>) -> Result<Value> {
+/// A font a text run names: an open document, compiled when the proof is made, or a font file read.
+struct RunFont {
+    name: String,
+    source: RunSource,
+}
+
+enum RunSource {
+    Document(Source),
+    File(Vec<u8>),
+}
+
+impl RunFont {
+    /// The compiled font: a document is compiled at its default master, with its layout tables.
+    fn bytes(&self) -> Result<Vec<u8>> {
+        match &self.source {
+            RunSource::File(bytes) => Ok(bytes.clone()),
+            RunSource::Document(source) => {
+                let none = json!({});
+                let p = Params::new("font.proof", &none)?;
+                let built = source.build(&mut KeptBuild::default(), &p, true)?;
+                Ok((*built.bytes).clone())
+            }
+        }
+    }
+}
+
+/// The fonts the `runs` of `p` name, each once, in the order of first use: an open document's title
+/// or path, else a font file.
+fn run_fonts_of(s: &Session, p: &Value) -> Result<Vec<RunFont>> {
+    let bad = |message: String| EngineError::BadParams { command: "font.proof".into(), message };
+    let mut names: Vec<&str> = Vec::new();
+    for name in p.get("runs").and_then(Value::as_array).into_iter().flatten().filter_map(|r| r.get("font")).filter_map(Value::as_str) {
+        if !names.contains(&name) {
+            names.push(name);
+            if names.len() > glyphcraft_proof::MAX_RUN_FONTS {
+                return Err(bad(format!("the runs use at most {} fonts of their own", glyphcraft_proof::MAX_RUN_FONTS)));
+            }
+        }
+    }
+    let docs = s.documents();
+    names
+        .into_iter()
+        .map(|name| {
+            let open =
+                docs.iter().find(|d| d.title == name).or_else(|| docs.iter().find(|d| d.path.as_deref().is_some_and(|path| path == Path::new(name))));
+            let source = match open {
+                Some(doc) => RunSource::Document(Source::from_doc(s, doc)?),
+                None => {
+                    let input = file_io::read_input(Path::new(name))
+                        .map_err(|e| bad(format!("the run font `{name}` is neither an open document nor a readable font file: {e}")))?;
+                    if !input.kind.is_font() {
+                        return Err(bad(format!("the run font `{name}` is not a compiled font")));
+                    }
+                    RunSource::File(input.bytes)
+                }
+            };
+            Ok(RunFont { name: name.to_string(), source })
+        })
+        .collect()
+}
+
+/// `font.proof` with the parameters `p`; `build` compiles the document it shows, with layout tables or without;
+/// `run_fonts` are the fonts its runs name.
+fn proof_with(p: &Value, run_fonts: &[RunFont], build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Built>) -> Result<Value> {
     let p = Params::new("font.proof", p)?;
     if p.bool_or("listSettings", false)? {
         let settings: Vec<Value> =
@@ -360,7 +423,9 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
             .collect::<Option<Vec<usize>>>()
             .ok_or_else(|| p.bad(format!("`hintGroups` holds group numbers from 0 to {}", MAX_HINT_GROUPS - 1)))?,
     };
-    let extra = Extras::read(&p, layout, format == ProofFormat::Html, document, set)?;
+    let extra = Extras::read(&p, layout, format == ProofFormat::Html, document, set, run_fonts)?;
+    let run_font_bytes =
+        if extra.runs.iter().any(|r| r.font.is_some()) { run_fonts.iter().map(RunFont::bytes).collect::<Result<Vec<_>>>()? } else { Vec::new() };
     // The point label parts come first, so a `settings` entry for the same name wins.
     let mut settings_list = extra.point_labels.clone();
     if let Some(v) = p.get("settings") {
@@ -445,6 +510,7 @@ fn proof_with(p: &Value, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Buil
         shape_features: extra.shape_features.clone(),
         language: extra.language.clone(),
         runs: extra.runs.clone(),
+        run_fonts: run_font_bytes.clone(),
         page_groups: Vec::new(),
     };
     if document {
@@ -607,9 +673,12 @@ struct Source {
 
 impl Source {
     fn of(s: &Session) -> Result<Source> {
-        let doc = s.doc()?;
+        Self::from_doc(s, s.doc()?)
+    }
+
+    fn from_doc(s: &Session, doc: &crate::DocState) -> Result<Source> {
         let (id, revision, path, font) = (doc.id, doc.revision, doc.path.clone(), doc.font.clone());
-        Ok(Source { id, revision, path, font, glyph_data: s.glyph_data()?, assets: s.assets() })
+        Ok(Source { id, revision, path, font, glyph_data: s.glyph_data_of(doc)?, assets: s.assets() })
     }
 
     /// A document that did not change since the build `kept` is not compiled again.
@@ -643,6 +712,7 @@ pub struct DocumentProof {
     source: Source,
     kept: KeptBuild,
     params: Value,
+    run_fonts: Vec<RunFont>,
     roots: Option<Arc<crate::file_access::AutomationRoots>>,
 }
 
@@ -656,7 +726,8 @@ pub fn document_proof(s: &mut Session, params: Value) -> Result<DocumentProof> {
     }
     document_target(&source.font, &p)?;
     let kept = s.slot_mut::<KeptBuild>().clone();
-    Ok(DocumentProof { source, kept, params, roots: crate::file_access::current() })
+    let run_fonts = run_fonts_of(s, &params)?;
+    Ok(DocumentProof { source, kept, params, run_fonts, roots: crate::file_access::current() })
 }
 
 impl DocumentProof {
@@ -664,7 +735,7 @@ impl DocumentProof {
     pub fn run(mut self) -> (Result<Value>, KeptBuild) {
         let (source, kept) = (&self.source, &mut self.kept);
         let made = crate::file_access::confine(self.roots.as_ref(), || {
-            crate::guard::catch_panic(|| proof_with(&self.params, &mut |p, shaped| source.build(kept, p, shaped)))
+            crate::guard::catch_panic(|| proof_with(&self.params, &self.run_fonts, &mut |p, shaped| source.build(kept, p, shaped)))
         });
         let made = made.unwrap_or_else(|panic| Err(EngineError::Internal(format!("the proof failed unexpectedly: {panic}"))));
         (made, self.kept)
@@ -819,17 +890,17 @@ fn language_tag(p: &Params<'_>, tag: &str) -> Result<String> {
     }
 }
 
-/// `runs`: objects `{text, size?, features?, language?}` for the text layout.
-fn text_runs(p: &Params<'_>) -> Result<Vec<glyphcraft_proof::TextRun>> {
+/// `runs`: objects `{text, size?, features?, language?, font?}` for the text layout; `font` is one of `fonts`.
+fn text_runs(p: &Params<'_>, fonts: &[RunFont]) -> Result<Vec<glyphcraft_proof::TextRun>> {
     let Some(list) = p.opt_array("runs")? else { return Ok(Vec::new()) };
     if list.len() > glyphcraft_proof::MAX_RUNS {
         return Err(p.bad(format!("`runs` holds at most {} runs", glyphcraft_proof::MAX_RUNS)));
     }
     list.iter()
         .map(|v| {
-            let obj = v.as_object().ok_or_else(|| p.bad("`runs` holds objects: {text, size?, features?, language?}"))?;
-            if let Some(extra) = obj.keys().find(|k| !matches!(k.as_str(), "text" | "size" | "features" | "language")) {
-                return Err(p.bad(format!("a run has no `{extra}`: give text, size, features, language")));
+            let obj = v.as_object().ok_or_else(|| p.bad("`runs` holds objects: {text, size?, features?, language?, font?}"))?;
+            if let Some(extra) = obj.keys().find(|k| !matches!(k.as_str(), "text" | "size" | "features" | "language" | "font")) {
+                return Err(p.bad(format!("a run has no `{extra}`: give text, size, features, language, font")));
             }
             let text = obj.get("text").and_then(Value::as_str).ok_or_else(|| p.bad("a run needs `text`"))?.to_string();
             let size = obj
@@ -854,7 +925,14 @@ fn text_runs(p: &Params<'_>) -> Result<Vec<glyphcraft_proof::TextRun>> {
                 .get("language")
                 .map(|l| l.as_str().ok_or_else(|| p.bad("a run's `language` is text")).and_then(|t| language_tag(p, t)))
                 .transpose()?;
-            Ok(glyphcraft_proof::TextRun { text, size, features, language })
+            let font = match obj.get("font") {
+                None | Some(Value::Null) => None,
+                Some(v) => {
+                    let name = v.as_str().ok_or_else(|| p.bad("a run's `font` is the title of an open document or the path of a font file"))?;
+                    Some(fonts.iter().position(|f| f.name == name).ok_or_else(|| p.bad(format!("a run's font `{name}` is not available")))?)
+                }
+            };
+            Ok(glyphcraft_proof::TextRun { text, size, features, language, font })
         })
         .collect()
 }
