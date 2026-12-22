@@ -46,6 +46,8 @@
 //!   reported as warnings (`conflicts.rs`).
 //! - Statements fea-rs does not read are taken out of the code before it runs and applied to what
 //!   it builds (`lift.rs`, `base.rs`).
+//! - Code that its released version compiles in another way than feaLib and its own later source is
+//!   written so that it compiles the same (`dialect.rs`, `dialect_tables.rs`).
 //! - fea-rs includes files at the top level and in feature blocks only, and knows a glyph by one
 //!   name: the code of other includes is put in place and CIDs are written as names before it runs
 //!   (`splice.rs`), and production names are replaced by source names (`alias.rs`).
@@ -71,6 +73,8 @@ mod check;
 mod conflicts;
 mod debug;
 mod diagnostic;
+mod dialect;
+mod dialect_tables;
 mod feature_variations;
 mod files;
 mod generated;

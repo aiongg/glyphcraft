@@ -601,9 +601,8 @@ fn fea_lookup_per_rule_type_keeps_the_lookup_flags_across_a_break() {
 }
 
 #[test]
-fn fea_lookup_per_rule_type_ignores_a_repeated_script() {
-    // A second `script latn` while latn with the default language is in force does not end the
-    // lookup, so the ligature still needs its break.
+fn fea_lookup_per_rule_type_counts_a_repeated_script_as_a_break() {
+    // A second `script latn` ends the lookup though it changes nothing: no other break is needed.
     let c = per_rule_type(
         "languagesystem DFLT dflt; languagesystem latn dflt; feature liga { script latn; sub a by b; script latn; sub f i by f_i; } liga;",
         &[],
@@ -1053,6 +1052,9 @@ fn fea_gpos8_inline_mark() {
     let explicit = "markClass acute <anchor 0 500> @TOP; lookup M { pos base a <anchor 250 450> mark @TOP; } M; \
         feature mark { pos x a' @TOP' lookup M; } mark;";
     assert_eq!(gpos_bytes(inline), gpos_bytes(explicit));
+    // The whole context behind `base`, as in AFDKO's own test file: the marked glyph is the base.
+    let around = "markClass acute <anchor 0 500> @TOP; feature mark { pos base x a' e <anchor 250 450> mark @TOP; } mark;";
+    assert_eq!(gpos_bytes(around), gpos_bytes(&explicit.replace("lookup M; }", "lookup M e; }")));
     fails_with("markClass acute <anchor 0 500> @TOP; feature mark { pos x base a <anchor 250 450> mark @TOP; } mark;", "marks the mark classes");
 }
 
@@ -1105,6 +1107,11 @@ fn fea_gpos8_inline_attachment_follows_the_flags_in_force() {
     assert_eq!(flags(&format!("lookupflag RightToLeft; script latn; {rule}")), [0, 0]);
     assert_eq!(flags(&format!("lookupflag RightToLeft; language TRK; {rule}")), [1, 1]);
     assert_eq!(flags(&format!("script latn; lookupflag RightToLeft; script latn; {rule}")), [1, 1]);
+    // A script that is in force from the start, as the first one declared, does not either.
+    let declared = gpos_bytes(&format!(
+        "languagesystem latn dflt; markClass acute <anchor 0 500> @TOP; feature mark {{ lookupflag RightToLeft; script latn; {rule} }} mark;"
+    ));
+    assert_eq!(lookup_flags(&declared), [1, 1]);
     // The flags a lookup block sets stay in force behind it.
     assert_eq!(flags(&format!("lookup L {{ lookupflag RightToLeft; pos b 10; }} L; {rule}")), [1, 1, 1]);
 }
@@ -2375,6 +2382,115 @@ fn rules_an_earlier_rule_covers_are_found() {
     assert_eq!(found("feature calt { sub a b' by c"), [], "code that does not parse is the compiler's to report");
     // Notes only: the compile itself does not say them.
     assert!(!warns(&ok(&block("ignore sub a b'; sub a b' by c;")), "never matches"));
+}
+
+/// The flags of each lookup of a `GSUB` or `GPOS` table.
+fn lookup_flags(bytes: &[u8]) -> Vec<usize> {
+    let list = be16(bytes, 8);
+    (0..be16(bytes, list)).map(|i| be16(bytes, list + be16(bytes, list + 2 + 2 * i) + 2)).collect()
+}
+
+// ------------------------------------------------------------------------------------------
+// Code fea-rs 1.0.0 compiles in another way (`dialect.rs`)
+
+#[test]
+fn script_statements_follow_the_system_in_force() {
+    let code = |body: &str| format!("languagesystem latn dflt; languagesystem latn DEU; feature ss01 {{ {body} }} ss01;");
+    let flags = |body: &str| lookup_flags(ok(&code(body)).gsub.as_deref().unwrap());
+    // `latn` is in force from the start, so naming it keeps the flags; another script clears them.
+    assert_eq!(flags("lookupflag IgnoreMarks; script latn; sub a by b;"), [8]);
+    assert_eq!(flags("lookupflag IgnoreMarks; script cyrl; sub a by b;"), [0]);
+    // Naming it again ends the lookup and keeps the flags too.
+    assert_eq!(flags("script latn; lookupflag IgnoreMarks; sub a by b; script latn; sub c by d;"), [8, 8]);
+    // A language statement without a script is one of the script in force.
+    let german = ok(&code("language DEU exclude_dflt; sub a by b;"));
+    assert_eq!(langs(&german, b"ss01"), ["latn/DEU "]);
+    // The first system is the first by script and language, in the order the files are included.
+    let f = with_files(
+        "include(systems.fea); feature ss01 { language dflt; sub a by b; } ss01;",
+        &[("systems.fea", "languagesystem latn dflt; languagesystem cyrl dflt;")],
+    );
+    assert_eq!(langs(&run_files(&f).unwrap(), b"ss01"), ["cyrl/dflt"]);
+}
+
+#[test]
+fn a_language_statement_names_several_languages() {
+    let c = ok("feature locl { script latn; language DEU FRA DEU exclude_dflt required; sub a by b; language TRK; sub c by d; } locl;");
+    assert_eq!(gsub(&c), [1, 1]);
+    assert_eq!(count(c.gsub.as_deref().unwrap(), b"DEU "), 1);
+    assert_eq!(count(c.gsub.as_deref().unwrap(), b"FRA "), 1);
+    assert_eq!(feature(&c, b"locl").unwrap().lookups, 1);
+    // Beside the script's default lookups; those before any script are for the declared language.
+    let two = |body: &str| -> Vec<String> {
+        let c = ok(&format!("languagesystem latn dflt; languagesystem latn DEU; feature ss01 {{ {body} language DEU FRA; sub c by d; }} ss01;"));
+        c.features.iter().filter(|f| f.lookups == 2).flat_map(|f| f.language_systems.iter().map(|(_, l)| l.to_string())).collect()
+    };
+    assert_eq!(two("script latn; sub a by b;"), ["DEU ", "FRA "]);
+    assert_eq!(two("sub a by b; script latn;"), ["DEU "]);
+    // A language named again has the default lookups added in between.
+    let c = ok("feature ss01 { script latn; language TRK; sub a by b; script latn; sub c by d; language TRK; sub e by f; } ss01;");
+    let turkish = c.features.iter().find(|f| f.language_systems.iter().any(|(_, l)| l.to_string() == "TRK ")).unwrap();
+    assert_eq!(turkish.lookups, 3);
+    fails_with("feature ss01 { language DEU dflt; sub a by b; } ss01;", "stands alone");
+}
+
+#[test]
+fn a_lookup_block_goes_on_behind_a_script_statement() {
+    let systems = "languagesystem DFLT dflt; languagesystem cyrl dflt;";
+    let applied = "feature ss02 { lookup L; } ss02;";
+    // The rules behind the statement are a lookup of their own, which has the name.
+    let c = ok(&format!("{systems} feature ss01 {{ lookup L {{ sub a by b; script cyrl; sub c by d; }} L; }} ss01; {applied}"));
+    assert_eq!(gsub(&c), [1, 1]);
+    let written = "feature ss01 { lookup K { sub a by b; } K; script cyrl; lookup L { sub c by d; } L; } ss01;";
+    assert_eq!(c.gsub, ok(&format!("{systems} {written} {applied}")).gsub);
+    // Without rules behind it, or before it, there is one lookup.
+    for body in ["sub a by b; script cyrl;", "script cyrl; sub a by b;"] {
+        let c = ok(&format!("{systems} feature ss01 {{ lookup mark useExtension {{ {body} }} mark; }} ss01; feature ss02 {{ lookup mark; }} ss02;"));
+        assert_eq!(gsub(&c), [101], "{body}");
+        assert!(feature(&c, b"ss02").is_some(), "{body}");
+    }
+}
+
+#[test]
+fn rules_in_extension_lookups_count_for_aalt_and_gdef() {
+    let c = ok("feature aalt { feature calt; } aalt; lookup L useExtension { sub x a' by b; } L; feature calt { lookup L; } calt;");
+    assert_eq!(gsub(&c), [1, 106, 101]);
+    let mark = |keyword: &str| {
+        ok(&format!(
+            "markClass acute <anchor 0 500> @TOP; lookup M {keyword} {{ pos base a <anchor 250 450> mark @TOP; }} M; feature mark {{ lookup M; }} mark;"
+        ))
+        .gdef
+    };
+    assert_eq!(mark("useExtension"), mark(""));
+}
+
+#[test]
+fn in_line_substitutions_are_the_rules_own() {
+    // The second rule's `a b` cannot share a lookup with the first rule's.
+    let c = ok("feature liga { sub x a' b' by c; sub a' [b d]' by e; } liga;");
+    assert_eq!(gsub(&c), [6, 4, 4]);
+    let each = ok("feature liga { sub x a' b' by c; sub a' b' by e; sub a' d' by e; } liga;");
+    assert_eq!(c.gsub, each.gsub);
+    let c = ok("@T = [f a h]; lookup L { sub b a' by c; sub x @T' d by e; } L; feature calt { lookup L; } calt;");
+    assert_eq!(gsub(&c), [6, 1, 1]);
+    // Without a conflict one rule and one lookup do.
+    assert_eq!(gsub(&ok("feature calt { sub b a' by e; sub x [f a h]' d by e; } calt;")), [6, 1]);
+    // Alternates and reverse substitutions without context.
+    assert_eq!(gsub(&ok("feature calt { sub x a' from [a.alt a.alt2]; sub b' x from [c d]; } calt;")), [6, 3]);
+    fails_with("feature calt { sub x a' from [a.alt a.alt2]; sub x b' by c d; } calt;", "put them into two lookups");
+    assert_eq!(gsub(&ok("feature ss01 { rsub a by b; } ss01;")), [8]);
+    // A class of one glyph replaces a glyph.
+    assert_eq!(ok("@B = [b]; feature ss01 { sub a by @B; sub c by [d]; } ss01;").gsub, ok("feature ss01 { sub a by b; sub c by d; } ss01;").gsub);
+}
+
+#[test]
+fn code_cut_short_is_no_trouble_to_rewrite() {
+    let whole = "languagesystem latn dflt; @A = [a - c @A]; feature locl { lookup mark useExtension { script latn; language DEU FRA; \
+        sub x [a b]' by @A; sub a' from [b c]; rsub [a b] by [c]; } mark; # Automatic Code\n } locl;";
+    for end in 0..whole.len() {
+        let _ = run(&whole[..end]);
+        let _ = run(&whole[end..]);
+    }
 }
 
 /// Values stated in several files count in the order their includes put them, whatever the files are
