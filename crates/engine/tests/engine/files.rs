@@ -843,6 +843,58 @@ fn a_save_that_failed_after_its_ufos_can_be_tried_again() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Two sources that reach one UFO by two spellings are saved while both have the same data for it, and refused, with
+/// every file as it was, once they differ.
+#[test]
+fn two_spellings_of_one_ufo_with_different_data_are_refused() {
+    let mut spellings = vec!["sub/../TestSans-Bold.ufo"];
+    if cfg!(unix) {
+        spellings.push("Linked.ufo");
+    }
+    for spelling in spellings {
+        let dir = temp("one-place");
+        let ds = dir.join("Duo.designspace");
+        run(&mut duo(&dir), "file.saveAs", json!({ "path": ds }));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.join("TestSans-Bold.ufo"), dir.join("Linked.ufo")).unwrap();
+        std::fs::remove_dir_all(dir.join("TestSans-Regular.ufo")).unwrap();
+        let text = std::fs::read_to_string(&ds).unwrap();
+        assert!(text.contains("\"TestSans-Regular.ufo\""), "{text}");
+        std::fs::write(&ds, text.replace("\"TestSans-Regular.ufo\"", &format!("\"{spelling}\""))).unwrap();
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": ds }));
+        let before = tree(&dir);
+        run(&mut s, "file.save", json!({}));
+        assert_eq!(tree(&dir), before, "{spelling}: nothing changed");
+        run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 616, "layer": "m01" }));
+        for p in [json!({}), json!({ "force": true })] {
+            let e = s.execute("file.save", &p).unwrap_err().to_string();
+            assert!(e.contains(spelling) && e.contains("same place"), "{e}");
+            assert_eq!(tree(&dir), before, "{spelling} {p}");
+        }
+        assert!(s.doc().unwrap().modified(), "{spelling}: the edit is still there");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// Two masters exported into a folder where the names of both lead to one UFO are refused.
+#[cfg(unix)]
+#[test]
+fn a_ufo_export_through_links_to_one_folder_is_refused() {
+    let dir = temp("export-one-place");
+    let out = dir.join("out");
+    std::fs::create_dir_all(dir.join("one")).unwrap();
+    std::fs::create_dir_all(&out).unwrap();
+    for name in ["TestSans-Regular.ufo", "TestSans-Bold.ufo"] {
+        std::os::unix::fs::symlink(dir.join("one"), out.join(name)).unwrap();
+    }
+    let e = duo(&dir).execute("file.exportUfo", &json!({ "destination": out, "force": true })).unwrap_err().to_string();
+    assert!(e.contains("same place"), "{e}");
+    assert_eq!(std::fs::read_dir(dir.join("one")).unwrap().count(), 0, "nothing was written");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The reply of a save into another UFO layer counts glyphs, not the layers of their masters.
 #[test]
 fn a_save_into_another_layer_counts_glyphs() {

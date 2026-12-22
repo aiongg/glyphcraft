@@ -991,6 +991,74 @@ pub(crate) enum Replace<'a> {
     Own(&'a [PathBuf]),
 }
 
+/// What two spellings of one place on disk have in common.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Place {
+    /// Where the path leads ([`resolved`]).
+    At(PathBuf),
+    /// The device and number of the folder there, for one reached through two mounts.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    Node(u64, u64),
+    /// A name nothing has yet, in lower case, where the file system usually takes upper and lower case for the same.
+    Folded(String),
+}
+
+/// Every [`Place`] of `path`: two paths that share one lead to the same file or folder.
+fn places(path: &Path) -> Vec<Place> {
+    let at = resolved(path);
+    let mut out = Vec::new();
+    let there = std::fs::metadata(path).ok();
+    #[cfg(unix)]
+    if let Some(meta) = &there {
+        use std::os::unix::fs::MetadataExt as _;
+        out.push(Place::Node(meta.dev(), meta.ino()));
+    }
+    if there.is_none() && cfg!(any(target_os = "macos", windows)) {
+        out.push(Place::Folded(at.to_string_lossy().to_lowercase()));
+    }
+    out.push(Place::At(at));
+    out
+}
+
+/// The files of one UFO, by path relative to it.
+type UfoFiles = BTreeMap<String, Vec<u8>>;
+
+/// The places a save of several UFOs writes, with the files each gets (`None` for the .designspace).
+#[derive(Default)]
+struct Places<'a>(BTreeMap<Place, (PathBuf, Option<&'a UfoFiles>)>);
+
+impl<'a> Places<'a> {
+    /// Refuses `files` at `path` when something else goes to the same place under another spelling of it. UFOs with
+    /// the same files may share one.
+    fn check(&self, path: &Path, files: &UfoFiles) -> Result<()> {
+        for place in places(path) {
+            if let Some((other, held)) = self.0.get(&place)
+                && *held != Some(files)
+            {
+                return Err(EngineError::Io(format!(
+                    "{} and {} are the same place on disk, and the save has different data for each: give every source a file of its own in the .designspace, or save as a .glyphcraft file",
+                    other.display(),
+                    path.display()
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn note(&mut self, path: &Path, files: Option<&'a UfoFiles>) {
+        for place in places(path) {
+            self.0.entry(place).or_insert_with(|| (path.to_path_buf(), files));
+        }
+    }
+
+    /// [`Places::check`], then [`Places::note`].
+    fn add(&mut self, path: &Path, files: &'a UfoFiles) -> Result<()> {
+        self.check(path, files)?;
+        self.note(path, Some(files));
+        Ok(())
+    }
+}
+
 /// What a save writes, made by [`prepare_save`] before anything is written.
 pub(crate) struct PreparedSave {
     body: Body,
@@ -1078,8 +1146,8 @@ impl PreparedSave {
         std::iter::once(path.to_path_buf()).chain(self.ufos().iter().map(|name| dir.join(name))).collect()
     }
 
-    /// Refuses a designspace save to `path` that cannot write one of its files, or that would
-    /// replace a file or UFO `replace` does not cover. [`PreparedSave::write`] checks what the other
+    /// Refuses a designspace save to `path` that cannot write one of its files, that has different
+    /// data for two spellings of one place, or that would replace a file or UFO `replace` does not cover. [`PreparedSave::write`] checks what the other
     /// formats write.
     pub(crate) fn check(&self, path: &Path, replace: &Replace<'_>) -> Result<()> {
         let Body::Designspace(_, ufos) = &self.body else { return Ok(()) };
@@ -1089,10 +1157,13 @@ impl PreparedSave {
         }
         let dir = path.parent().unwrap_or(Path::new("."));
         let mut targets = vec![path.to_path_buf()];
-        for rel in ufos.keys() {
+        let mut places = Places::default();
+        places.note(path, None);
+        for (rel, files) in ufos {
             let ufo = safe_join_relative(dir, rel)?;
             write_allowed(&ufo)?;
             check_ufo_target(&ufo)?;
+            places.add(&ufo, files)?;
             targets.push(ufo);
         }
         match replace {
@@ -1133,8 +1204,13 @@ impl PreparedSave {
             Body::Designspace(document, ufos) => {
                 let dir = path.parent().unwrap_or(Path::new("."));
                 let (mut written, mut removed, mut bytes) = (0, 0, document.len());
+                let mut places = Places::default();
                 for (rel, files) in &ufos {
-                    let (w, r) = write_ufo(&safe_join_relative(dir, rel)?, files)?;
+                    let ufo = safe_join_relative(dir, rel)?;
+                    // Only once the first of two is there does every file system show that they are one.
+                    places.check(&ufo, files)?;
+                    let (w, r) = write_ufo(&ufo, files)?;
+                    places.note(&ufo, Some(files));
                     written += w;
                     removed += r;
                     bytes += files.values().map(Vec::len).sum::<usize>();
@@ -1354,6 +1430,10 @@ pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, images: 
             }
         }
         ufos.push((path, id.clone(), ufo));
+    }
+    let mut places = Places::default();
+    for (path, _, ufo) in &ufos {
+        places.add(path, ufo)?;
     }
     let mut files = Vec::with_capacity(ufos.len());
     for (path, id, ufo) in ufos {
