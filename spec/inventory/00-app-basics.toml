@@ -45,7 +45,7 @@ kind = "engine"
 params = "{document?: id, limit?: number = 100} → {document, steps: [{label, revision, saved, changes}], redo: [{label, revision, saved, changes}], undoCount, redoCount, savedAt}"
 area = "ui-chrome"
 milestone = "M0"
-summary = "Lists a document's undo steps newest first and its redo steps next first, at most `limit` each (capped at 1,000), with each step's revision, whether it holds the font as last saved, and `changes`: the font's areas and at most 50 glyph names the step's change touched (for a redo step, what redoing it changes). `savedAt` says where the saved state is: `current`, `undo:N`, `redo:N` or null. For a history panel in a new UI and for agents."
+summary = "Lists a document's undo steps newest first and its redo steps next first, at most `limit` each (capped at 1,000), with each step's revision, whether it holds the font as last saved (for a document never saved: as it was created), and `changes`: the font's areas and at most 50 glyph names the step's change touched (for a redo step, what redoing it changes). `savedAt` says where the saved state is: `current`, `undo:N`, `redo:N` or null. For a history panel in a new UI and for agents."
 ref = "platform convention"
 status = "inferred"
 guesses = [
