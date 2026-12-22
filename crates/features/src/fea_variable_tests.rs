@@ -297,3 +297,21 @@ fn masters_missing_number_values_read_zero() {
     assert_eq!(axes.masters[0].numbers, vec![("gap".to_string(), 10.0), ("kern".to_string(), 0.0)]);
     assert_eq!(axes.masters[1].numbers, vec![("gap".to_string(), 30.0), ("kern".to_string(), 4.0)]);
 }
+
+#[test]
+fn a_static_value_on_an_axis_whose_internal_values_fall() {
+    // Axis Mappings 300 -> 100, 700 -> 50.
+    let axis = FeatureAxis {
+        tag: "wght".into(),
+        name: "Weight".into(),
+        internal: AxisRange { minimum: 100.0, default: 100.0, maximum: 50.0 },
+        external: AxisRange { minimum: 300.0, default: 300.0, maximum: 700.0 },
+        map: vec![(300.0, 100.0), (700.0, 50.0)],
+    };
+    let axes = FeatureAxes { axes: vec![axis], masters: Vec::new() };
+    let code = "feature kern { pos a b 10 (wght:50) 20; } kern;";
+    for (place, value) in [(100.0, "10"), (75.0, "15"), (50.0, "20"), (40.0, "20")] {
+        let text = at(code, &axes, &[place]);
+        assert!(text.contains(&format!("pos a b {value};")), "at {place}: {text}");
+    }
+}

@@ -814,8 +814,8 @@ pub struct Snippet {
 
 Notes on the outline:
 
-- **Native file.** `glyphcraft` is this tree as JSON, field for field, with `formatVersion`; `Arc`
-  sharing is invisible in the file. `Extra` entries are written as `{"family", "key", "value"}` so
+- **Native file.** `glyphcraft` is this tree as JSON, field for field, under a header with `version`
+  and `generator`; `Arc` sharing is invisible in the file. `Extra` entries are written as `{"family", "key", "value"}` so
   nothing is lost between formats (`roundtrip.extraIsPerFormat`).
 - **Parallel lists.** Master values indexed by axis, metric, stem and number position follow Glyphs so
   the writer is direct. All structural edits to those definitions go through model functions that fix
@@ -833,6 +833,35 @@ Notes on the outline:
   the compiler reads `Extra`.
 - **Size.** `Node` stays at 32 bytes and `Extra`/`UserData` at one pointer when empty, which matters
   for CJK-sized families with every master in memory.
+
+## Unknown keys in a native file
+
+A `.glyphcraft` file may hold keys the build reading it does not know, because a newer build wrote
+them. They are kept and written back (`roundtrip.unknownKeysPreserved`), so an older build can edit
+the file without losing what the newer one added (`crates/format/src/unknown.rs`).
+
+- **When a key needs a new format version.** A build that adds a key an older build can ignore leaves
+  `version` as it is. A build that changes what the known keys mean raises it, and older builds refuse
+  the file.
+- **Reading.** The deserialisers report each key they skip (the `serde_ignored` crate). A file with none
+  is read in one pass. Otherwise each skipped key is folded into the `extra` of its object, as an
+  entry of the native family: its key is `com.glyphcraft.unknown.` and the path, its value the JSON
+  text of the path and the value. In `extra` it follows the object through edits, copies, renames,
+  reordering and undo, and a save in another format reports it like other kept data.
+- **Objects without an `extra`** (a glyph's `info`, an axis range, a component's transform): the key
+  goes into the nearest object around it that has one, with the path from there.
+- **Keys beside `font`** at the top of the file go into the font's `extra` under
+  `com.glyphcraft.unknownHeader.`.
+- **Writing.** Each folded key goes back to its path. A key the model writes itself wins. An object
+  left out for being empty is made again to hold the key. The result is read back before it is used:
+  if it does not load (a component's transform is now of the other kind), the keys that have no object
+  any more stay folded in the file's `extra`, and nothing is lost.
+- **What cannot be kept.** A key in a list item that has no `extra` (a group, an axis label, an
+  alignment zone, a kerning pair): items move, and nothing ties the key to its item.
+  `glyphcraft_format::load_reporting` returns a warning for each kind of place. Keys inside a
+  gradient's `kind` and inside a user-data `{"xml": …}` object are not seen, because serde buffers
+  those types; a build that adds one there raises `version`.
+- **Limits.** A file with more than 1,000,000 unknown keys is refused.
 
 ## Values a source leaves out
 

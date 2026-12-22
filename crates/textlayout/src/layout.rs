@@ -317,6 +317,14 @@ fn check(name: &'static str, value: f64, range: &std::ops::RangeInclusive<f64>) 
     }
 }
 
+/// A glyph after the first of an item, with its own [`Metrics`].
+struct ExtraGlyph {
+    name: Arc<str>,
+    advance: f64,
+    width: f64,
+    top: f64,
+}
+
 /// What one item contributes before line breaking.
 struct Metrics {
     glyph: Option<Arc<str>>,
@@ -327,8 +335,8 @@ struct Metrics {
     /// The masters, as indexes, that the first and the last glyph are shown in.
     master: usize,
     master_last: usize,
-    /// The glyphs after the first and their advances, when shaping made the item several glyphs.
-    extra: Vec<(Arc<str>, f64)>,
+    /// The glyphs after the first, when shaping made the item several glyphs.
+    extra: Vec<ExtraGlyph>,
     /// Shaping merged the item's glyph into an earlier item's.
     merged: bool,
     /// The first glyph's `entry` anchor and the last glyph's `exit` anchor, for cursive
@@ -515,7 +523,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                 first.master_last = more.master_last;
                 first.exit = more.exit;
                 if let Some(name) = more.glyph {
-                    first.extra.push((name, more.advance));
+                    first.extra.push(ExtraGlyph { name, advance: more.advance, width: more.width, top: more.top });
                 }
             }
             *m = first;
@@ -751,7 +759,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             };
             // The first glyph of several stands at the start of the item's advance along the
             // line: on the right in right-to-left text, at the top in vertical text.
-            let first_advance = m.advance - m.extra.iter().map(|(_, a)| a).sum::<f64>();
+            let first_advance = m.advance - m.extra.iter().map(|e| e.advance).sum::<f64>();
             let (x, y) = match direction {
                 Direction::Rtl if !m.extra.is_empty() => (x + m.advance - first_advance, y),
                 _ => (x, y),
@@ -760,14 +768,15 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             let extra = m
                 .extra
                 .iter()
-                .map(|(name, advance)| {
+                .map(|e| {
                     let at = match direction {
                         Direction::Ltr => (x + along, y),
-                        Direction::Rtl => (x - along + first_advance - advance, y),
-                        Direction::Vertical => (x, y - along),
+                        Direction::Rtl => (x - along + first_advance - e.advance, y),
+                        // Each glyph is centred in the column and hangs from its own top.
+                        Direction::Vertical => (base(*line) - e.width / 2.0, -offset - along - e.top),
                     };
-                    along += advance;
-                    (name.clone(), at.0, at.1)
+                    along += e.advance;
+                    (e.name.clone(), at.0, at.1)
                 })
                 .collect();
             Placed { glyph: m.glyph.clone(), x, y, advance: m.advance, offset: *offset, kern: *kern, line: *line, extra, cursive: *cursive }

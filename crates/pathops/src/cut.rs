@@ -291,9 +291,15 @@ fn insert_cuts(ring: &Ring, cuts: &[(usize, usize, f64)], grid: f64) -> (Ring, V
     let mut new_index = Vec::with_capacity(cuts.len());
     let mut tail: Vec<RNode> = Vec::new();
     let mut tail_cuts: Vec<(usize, (usize, usize, u64))> = Vec::new();
+    // In segment order, so that each segment's cuts are the next ones.
+    let mut cuts = cuts.to_vec();
+    cuts.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.total_cmp(&b.2)));
+    let mut next = cuts.iter().copied().peekable();
     for j in 0..ring.len() {
-        let mut here: Vec<(usize, f64)> = cuts.iter().filter(|(s, _, _)| *s == j).map(|(_, p, t)| (*p, *t)).collect();
-        here.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut here: Vec<(usize, f64)> = Vec::new();
+        while let Some((_, piece, t)) = next.next_if(|(segment, _, _)| *segment == j) {
+            here.push((piece, t));
+        }
         here.dedup();
         let split = if here.is_empty() { None } else { split_segment(ring, j, &here) };
         let Some(SplitSegment { mut nodes, at }) = split else {
