@@ -166,6 +166,7 @@ mod image;
 mod import_naming;
 mod indic_positional;
 mod info_fixes_filters;
+mod info_edit_row;
 mod instance_masters;
 mod instance_names;
 mod instance_preview;
