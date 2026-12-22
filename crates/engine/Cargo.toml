@@ -65,3 +65,4 @@ craft-atomic.workspace = true
 base64.workspace = true
 glyphcraft-testkit.workspace = true
 skrifa.workspace = true
+wat.workspace = true

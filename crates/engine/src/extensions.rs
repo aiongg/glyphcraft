@@ -680,12 +680,13 @@ pub fn menu_order(a: &MacroEntry, b: &MacroEntry) -> Ordering {
 
 // ── Check modules in the audit (M13.5) ──────────────────────────────────────────────────────────
 //
-// `audit.run` runs every turned-on check module on the layers it examines, next to the built-in
-// layer checks. A module's findings join the result document under the check ids
-// `check.plugin.<module id>.<finding name>`, with no fix; the canvas markers read them like any
-// other result. A module that fails on a layer is reported once, as a check with status `error`,
-// and is not run on the remaining layers of that run.
+// `audit.run` runs every turned-on check module next to the built-in checks of its scope: on the
+// layers it examines, on each source, on each compiled font, or once on the family. A module's
+// findings join the result document under the check ids `check.plugin.<module id>.<finding
+// name>`, with no fix; the canvas markers read them like any other result. A module that fails is
+// reported once, as a check with status `error`, and is not run again in that run.
 
+pub(crate) use module_checks::ModuleFont;
 pub use module_checks::{
     MAX_MODULE_CHECK_IDS, MAX_MODULE_FINDINGS_PER_RUN, MODULE_CHECK_GROUP, MODULE_CHECK_PREFIX, MODULE_FINDING_CODE, ModuleChecks, ModuleRun,
     module_check_id, names_module_checks,
@@ -695,17 +696,18 @@ mod module_checks {
     use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
     use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-    use glyphcraft_audit::{Finding as AuditFinding, Location, Severity as AuditSeverity, matches_pattern};
+    use glyphcraft_audit::profile::{ModuleRules, Resolved};
+    use glyphcraft_audit::{CheckScope, Finding as AuditFinding, Location, Severity as AuditSeverity, matches_pattern};
     use glyphcraft_model::{Font, Glyph, Layer};
-    use glyphcraft_plugins::check::{Severity as ModuleSeverity, parse_findings};
+    use glyphcraft_plugins::check::{Finding as ModuleFinding, Severity as ModuleSeverity, parse_findings};
     use glyphcraft_plugins::layer_json::LayerInput;
-    use glyphcraft_plugins::{Kind, Plugin};
+    use glyphcraft_plugins::{Kind, Plugin, Scope};
     use serde_json::{Value, json};
 
     use super::ExtensionState;
+    use crate::module_input;
 
-    /// The start of every check id a check module reports under.
-    pub const MODULE_CHECK_PREFIX: &str = "check.plugin.";
+    pub use glyphcraft_audit::profile::{MODULE_CHECK_PREFIX, names_module_checks};
     /// The audit group of module checks (`groups: ["plugin"]`).
     pub const MODULE_CHECK_GROUP: &str = "plugin";
     /// The `code` of every module finding: the finding's name is already part of its check id.
@@ -735,120 +737,240 @@ mod module_checks {
         Some(kept)
     }
 
-    /// Whether the check id or `prefix*` pattern `pattern` can match a module check id, so the audit
-    /// accepts it although no built-in check matches.
-    pub fn names_module_checks(pattern: &str) -> bool {
-        match pattern.strip_suffix('*') {
-            Some(prefix) => prefix.starts_with(MODULE_CHECK_PREFIX) || MODULE_CHECK_PREFIX.starts_with(prefix),
-            None => pattern.starts_with(MODULE_CHECK_PREFIX),
+    /// One turned-on check module of a run.
+    #[derive(Clone, Debug)]
+    struct Module {
+        plugin: Arc<Plugin>,
+        /// Its parameters (the manifest's defaults) as JSON.
+        params: Vec<u8>,
+        /// Whether the profile has built-in checks of the module's scope, so it runs the module's
+        /// checks when it says nothing about them.
+        by_default: bool,
+    }
+
+    /// The check modules one audit run uses, with what narrows their checks: the run's `checks`
+    /// and `exclude` patterns and the profile.
+    #[derive(Clone, Debug, Default)]
+    pub struct ModuleChecks {
+        modules: Vec<Module>,
+        include: Vec<String>,
+        exclude: Vec<String>,
+        rules: ModuleRules,
+    }
+
+    /// A compiled font handed to binary and family modules.
+    pub(crate) struct ModuleFont<'a> {
+        /// The font's index in the target's font list.
+        pub font: usize,
+        pub id: &'a str,
+        pub bytes: &'a [u8],
+        pub face: u32,
+    }
+
+    /// The `scope` value of `audit.run` that a module scope answers to.
+    fn row_scope(scope: Scope) -> &'static str {
+        match scope {
+            Scope::Layer | Scope::Source => CheckScope::Layer.row_scope(),
+            Scope::Binary => CheckScope::Binary.row_scope(),
+            Scope::Family => CheckScope::Family.row_scope(),
         }
     }
 
-    /// The check modules one audit run uses, with the `checks` and `exclude` patterns that narrow
-    /// their findings.
-    #[derive(Clone, Debug, Default)]
-    pub struct ModuleChecks {
-        /// Each module with its parameters (the manifest's defaults) as JSON.
-        modules: Vec<(Arc<Plugin>, Vec<u8>)>,
-        include: Vec<String>,
-        exclude: Vec<String>,
-    }
-
     impl ModuleChecks {
-        /// The turned-on check modules of `extensions` (none in safe mode) whose checks `include` and
-        /// `exclude` (check ids and `prefix*` patterns, as `audit.run` takes them) leave room for.
-        pub fn select(extensions: &ExtensionState, include: &[&str], exclude: &[&str]) -> ModuleChecks {
-            let modules = extensions
-                .registry
-                .list()
-                .iter()
-                .filter(|m| extensions.runnable(m.plugin.id(), Kind::Check).is_ok())
-                .filter(|m| {
-                    let own = format!("{MODULE_CHECK_PREFIX}{}.", m.plugin.id());
+        /// The turned-on check modules of `extensions` (none in safe mode) with a check that
+        /// `include` and `exclude` (check ids and `prefix*` patterns, as `audit.run` takes them),
+        /// `scopes` and `profile` leave in.
+        pub(crate) fn select(
+            extensions: &ExtensionState,
+            include: &[&str],
+            exclude: &[&str],
+            scopes: Option<&[&str]>,
+            profile: &Resolved,
+        ) -> ModuleChecks {
+            let mut out = ModuleChecks {
+                modules: Vec::new(),
+                include: include.iter().map(|s| (*s).to_string()).collect(),
+                exclude: exclude.iter().map(|s| (*s).to_string()).collect(),
+                rules: profile.modules.clone(),
+            };
+            for m in extensions.registry.list() {
+                if extensions.runnable(m.plugin.id(), Kind::Check).is_err() {
+                    continue;
+                }
+                let manifest = m.plugin.manifest();
+                if scopes.is_some_and(|s| !s.contains(&row_scope(manifest.scope))) {
+                    continue;
+                }
+                let by_default = profile.checks.iter().any(|c| match manifest.scope {
+                    Scope::Layer => c.scope == CheckScope::Layer,
+                    Scope::Source => c.scope.row_scope() == CheckScope::Layer.row_scope(),
+                    Scope::Binary => c.scope == CheckScope::Binary,
+                    Scope::Family => c.scope == CheckScope::Family,
+                });
+                let own = format!("{MODULE_CHECK_PREFIX}{}.", manifest.id);
+                let wanted = if manifest.checks.is_empty() {
+                    // The names are not known before the module runs.
                     let may_match = |pat: &&str| match pat.strip_suffix('*') {
                         Some(prefix) => prefix.starts_with(&own) || own.starts_with(prefix),
                         None => pat.starts_with(&own),
                     };
                     let all_excluded = exclude.iter().any(|pat| pat.strip_suffix('*').is_some_and(|prefix| own.starts_with(prefix)));
-                    (include.is_empty() || include.iter().any(may_match)) && !all_excluded
-                })
-                .filter_map(|m| {
-                    let params = serde_json::to_vec(&Value::Object(m.plugin.manifest().defaults())).ok()?;
-                    Some((m.plugin.clone(), params))
-                })
-                .collect();
-            ModuleChecks {
-                modules,
-                include: include.iter().map(|s| (*s).to_string()).collect(),
-                exclude: exclude.iter().map(|s| (*s).to_string()).collect(),
-            }
-        }
-
-        pub fn is_empty(&self) -> bool {
-            self.modules.is_empty()
-        }
-
-        fn selects(&self, check: &str) -> bool {
-            (self.include.is_empty() || self.include.iter().any(|pat| matches_pattern(check, pat)))
-                && !self.exclude.iter().any(|pat| matches_pattern(check, pat))
-        }
-
-        /// Runs each module on `layer` of `glyph` and adds its findings to `out`; a module that
-        /// failed earlier in the run is not run again.
-        pub fn run_layer(&self, font: &Font, glyph: &Glyph, layer: &Layer, state: &mut ModuleRun, out: &mut Vec<AuditFinding>) {
-            for (plugin, params) in &self.modules {
-                let module = plugin.id();
-                if state.errors.contains_key(module) {
+                    // A name no profile spells out: only a pattern covering the module matches it.
+                    let any_name = format!("{own}\u{0}");
+                    (include.is_empty() || include.iter().any(may_match))
+                        && !all_excluded
+                        && (out.rules.may_add(&own) || out.rules.decide(&any_name).unwrap_or(by_default))
+                } else {
+                    manifest.checks.iter().any(|c| out.selects(&format!("{own}{}", c.name), by_default))
+                };
+                if !wanted {
                     continue;
                 }
-                state.ran.insert(module.to_string());
-                let found = LayerInput::from_layer(font, glyph, layer)
-                    .and_then(|input| input.to_json())
-                    .and_then(|input| plugin.call(&input, params))
-                    .and_then(|output| parse_findings(&output));
-                let findings = match found {
-                    Ok(findings) => findings,
-                    Err(e) => {
-                        state.errors.insert(module.to_string(), format!("glyph {}, layer {}: {e}", glyph.name, layer.id));
-                        continue;
-                    }
-                };
-                for f in findings {
-                    let Some(check) = module_check_id(module, &f.name) else {
-                        state.errors.insert(module.to_string(), format!("more than {MAX_MODULE_CHECK_IDS} module check names in this session"));
-                        break;
-                    };
-                    if !self.selects(check) {
-                        continue;
-                    }
-                    if state.kept >= MAX_MODULE_FINDINGS_PER_RUN {
-                        state.truncated = state.truncated.saturating_add(1);
-                        continue;
-                    }
-                    state.kept += 1;
-                    state.modules_of.insert(check, module.to_string());
-                    out.push(AuditFinding {
-                        check,
-                        code: MODULE_FINDING_CODE,
-                        severity: match f.severity {
-                            ModuleSeverity::Error => AuditSeverity::Fail,
-                            ModuleSeverity::Warning => AuditSeverity::Warn,
-                            ModuleSeverity::Info => AuditSeverity::Info,
-                        },
-                        message: f.message,
-                        location: Location { glyph: glyph.name.clone(), layer: layer.id.clone(), point: f.position, ..Location::default() },
-                        data: BTreeMap::new(),
-                        fix: None,
-                    });
+                let Ok(params) = serde_json::to_vec(&Value::Object(manifest.defaults())) else { continue };
+                out.modules.push(Module { plugin: m.plugin.clone(), params, by_default });
+            }
+            out
+        }
+
+        fn has(&self, scope: Scope) -> bool {
+            self.modules.iter().any(|m| m.plugin.manifest().scope == scope)
+        }
+
+        /// Whether a module reads layers.
+        pub fn reads_layers(&self) -> bool {
+            self.has(Scope::Layer)
+        }
+
+        /// Whether a module reads compiled fonts, so sources must be compiled.
+        pub fn reads_fonts(&self) -> bool {
+            self.has(Scope::Binary) || self.has(Scope::Family)
+        }
+
+        fn selects(&self, check: &str, by_default: bool) -> bool {
+            (self.include.is_empty() || self.include.iter().any(|pat| matches_pattern(check, pat)))
+                && !self.exclude.iter().any(|pat| matches_pattern(check, pat))
+                && self.rules.decide(check).unwrap_or(by_default)
+        }
+
+        fn of_scope<'a>(&'a self, scope: Scope, state: &'a ModuleRun) -> Vec<&'a Module> {
+            self.modules.iter().filter(|m| m.plugin.manifest().scope == scope && !state.errors.contains_key(m.plugin.id())).collect()
+        }
+
+        /// Runs each layer module on `layer` of `glyph` and adds its findings to `out`.
+        pub fn run_layer(&self, font: &Font, glyph: &Glyph, layer: &Layer, state: &mut ModuleRun, out: &mut Vec<AuditFinding>) {
+            for m in &self.modules {
+                if m.plugin.manifest().scope != Scope::Layer || state.errors.contains_key(m.plugin.id()) {
+                    continue;
+                }
+                let input = LayerInput::from_layer(font, glyph, layer).and_then(|input| input.to_json()).map_err(|e| e.to_string());
+                let found = state.call(m, input, || format!("glyph {}, layer {}", glyph.name, layer.id));
+                for f in found {
+                    let at = Location { glyph: glyph.name.clone(), layer: layer.id.clone(), point: f.position, ..Location::default() };
+                    out.extend(self.finding(m, f, at, state));
                 }
             }
         }
+
+        /// Runs each source module on `font`.
+        pub(crate) fn run_source(&self, font: &Font, state: &mut ModuleRun, out: &mut Vec<AuditFinding>) {
+            if !self.has(Scope::Source) {
+                return;
+            }
+            let input = module_input::source(font).and_then(|v| serde_json::to_vec(&v).map_err(|e| e.to_string()));
+            let modules: Vec<Module> = self.of_scope(Scope::Source, state).into_iter().cloned().collect();
+            for m in &modules {
+                for f in state.call(m, input.clone(), || "the source".to_string()) {
+                    let at = Location { glyph: f.glyph.clone().unwrap_or_default(), point: f.position, ..Location::default() };
+                    out.extend(self.finding(m, f, at, state));
+                }
+            }
+        }
+
+        /// Runs each binary module on each of `fonts` and each family module on all of them (two
+        /// at least), adding each finding with the index of its font (`usize::MAX`: the family).
+        pub(crate) fn run_fonts(&self, fonts: &[ModuleFont<'_>], state: &mut ModuleRun, out: &mut Vec<(usize, AuditFinding)>) {
+            let tables = |m: &Module| m.plugin.manifest().tables.clone();
+            for font in fonts {
+                let modules: Vec<Module> = self.of_scope(Scope::Binary, state).into_iter().cloned().collect();
+                for m in &modules {
+                    let input = module_input::binary(font.id, font.bytes, font.face, &tables(m), &mut module_input::Budget::default())
+                        .and_then(|v| serde_json::to_vec(&v).map_err(|e| e.to_string()));
+                    for f in state.call(m, input, || font.id.to_string()) {
+                        let at = table_location(&f, Some(font.id));
+                        out.extend(self.finding(m, f, at, state).map(|f| (font.font, f)));
+                    }
+                }
+            }
+            if fonts.len() < 2 {
+                return;
+            }
+            let modules: Vec<Module> = self.of_scope(Scope::Family, state).into_iter().cloned().collect();
+            for m in &modules {
+                let mut budget = module_input::Budget::default();
+                let input = fonts
+                    .iter()
+                    .map(|font| module_input::binary(font.id, font.bytes, font.face, &tables(m), &mut budget))
+                    .collect::<std::result::Result<Vec<Value>, String>>()
+                    .and_then(|list| serde_json::to_vec(&json!({"fonts": list})).map_err(|e| e.to_string()));
+                for f in state.call(m, input, || "the family".to_string()) {
+                    let font = match f.font {
+                        None => None,
+                        Some(i) => match fonts.get(i) {
+                            Some(font) => Some(font),
+                            None => {
+                                state.errors.insert(m.plugin.id().to_string(), format!("finding `{}` names a font that was not given", f.name));
+                                break;
+                            }
+                        },
+                    };
+                    let at = table_location(&f, font.map(|f| f.id));
+                    out.extend(self.finding(m, f, at, state).map(|f| (font.map_or(usize::MAX, |x| x.font), f)));
+                }
+            }
+        }
+
+        /// The audit finding for `f` of module `m` at `location`, unless it is filtered out or
+        /// past a cap.
+        fn finding(&self, m: &Module, f: ModuleFinding, location: Location, state: &mut ModuleRun) -> Option<AuditFinding> {
+            let module = m.plugin.id();
+            let Some(check) = module_check_id(module, &f.name) else {
+                state.errors.insert(module.to_string(), format!("more than {MAX_MODULE_CHECK_IDS} module check names in this session"));
+                return None;
+            };
+            if !self.selects(check, m.by_default) {
+                return None;
+            }
+            if state.kept >= MAX_MODULE_FINDINGS_PER_RUN {
+                state.truncated = state.truncated.saturating_add(1);
+                return None;
+            }
+            state.kept += 1;
+            state.modules_of.insert(check, module.to_string());
+            Some(AuditFinding {
+                check,
+                code: MODULE_FINDING_CODE,
+                severity: match f.severity {
+                    ModuleSeverity::Error => AuditSeverity::Fail,
+                    ModuleSeverity::Warning => AuditSeverity::Warn,
+                    ModuleSeverity::Info => AuditSeverity::Info,
+                },
+                message: f.message,
+                location,
+                data: BTreeMap::new(),
+                fix: None,
+            })
+        }
+    }
+
+    /// Where a binary or family finding is: its table and name ID in font `font`.
+    fn table_location(f: &ModuleFinding, font: Option<&str>) -> Location {
+        Location { font: font.map(str::to_string), table: f.table.clone(), name_id: f.name_id, ..Location::default() }
     }
 
     /// What the check modules did in one audit run.
     #[derive(Debug, Default)]
     pub struct ModuleRun {
-        /// The modules that ran on at least one layer.
+        /// The modules that ran at least once.
         ran: BTreeSet<String>,
         /// The first failure of each module that failed.
         errors: BTreeMap<String, String>,
@@ -860,12 +982,40 @@ mod module_checks {
     }
 
     impl ModuleRun {
+        /// Runs `m` on `input` and returns its findings. A failure, or a finding the module does
+        /// not list, is recorded with `what` it was reading and gives no findings.
+        fn call(&mut self, m: &Module, input: std::result::Result<Vec<u8>, String>, what: impl FnOnce() -> String) -> Vec<ModuleFinding> {
+            let module = m.plugin.id();
+            self.ran.insert(module.to_string());
+            let listed = &m.plugin.manifest().checks;
+            let found = input
+                .and_then(|input| m.plugin.call(&input, &m.params).and_then(|output| parse_findings(&output)).map_err(|e| e.to_string()))
+                .and_then(|found| match found.iter().find(|f| !listed.is_empty() && !listed.iter().any(|c| c.name == f.name)) {
+                    Some(f) => Err(format!("finding `{}` is not among the module's checks", f.name)),
+                    None => Ok(found),
+                });
+            match found {
+                Ok(found) => found,
+                Err(e) => {
+                    self.errors.insert(module.to_string(), format!("{}: {e}", what()));
+                    Vec::new()
+                }
+            }
+        }
+
         /// The result document's `checks` entries for the modules: each module check id with results
         /// (`results` and the worst severity as `status`, from `results`, the counts of the listed
         /// results by check id), each module that failed (`check.plugin.<module>`, status `error`,
-        /// with `message`), and, with `include_passed`, each module that ran and reported nothing
-        /// (status `pass`). Returns the entries, the passes and the errors.
-        pub fn entries(&self, results: &HashMap<&str, (usize, AuditSeverity)>, include_passed: bool) -> (Vec<Value>, usize, usize) {
+        /// with `message`), each source, binary or family module of `checks` that had nothing to
+        /// read (status `skipped`, with `reason`), and, with `include_passed`, each module that ran
+        /// and reported nothing (status `pass`). Returns the entries, the passes, the skips and the
+        /// errors.
+        pub fn entries(
+            &self,
+            checks: &ModuleChecks,
+            results: &HashMap<&str, (usize, AuditSeverity)>,
+            include_passed: bool,
+        ) -> (Vec<Value>, usize, usize, usize) {
             let mut out = Vec::new();
             let mut reported: BTreeSet<&str> = BTreeSet::new();
             for (check, module) in &self.modules_of {
@@ -887,7 +1037,21 @@ mod module_checks {
                     }
                 }
             }
-            (out, passed, errors)
+            let mut skipped = 0;
+            for m in &checks.modules {
+                let reason = match m.plugin.manifest().scope {
+                    Scope::Layer => continue,
+                    Scope::Source => "the target holds no source",
+                    Scope::Binary => "there is no compiled font to read",
+                    Scope::Family => "a family check needs at least two compiled fonts",
+                };
+                if !self.ran.contains(m.plugin.id()) {
+                    skipped += 1;
+                    let id = format!("{MODULE_CHECK_PREFIX}{}", m.plugin.id());
+                    out.push(json!({"id": id, "status": "skipped", "results": 0, "reason": reason}));
+                }
+            }
+            (out, passed, skipped, errors)
         }
     }
 }

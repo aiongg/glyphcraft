@@ -44,6 +44,7 @@ pub(crate) mod linked;
 pub mod log;
 pub mod macros;
 pub mod menu_tables;
+mod module_input;
 pub mod preview_shapers;
 pub mod project;
 pub mod recovery;

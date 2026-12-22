@@ -1,6 +1,6 @@
 //! Small modules in WebAssembly text (WAT) for tests and the authoring guide: the ABI skeleton,
-//! a few JSON helpers, and three working modules (a filter that shifts every node, a reporter that
-//! draws the bounding box, a check that flags every path). Tests turn the text into binaries with
+//! a few JSON helpers, and four working modules (a filter that shifts every node, a reporter that
+//! draws the bounding box, a check that flags every path, a check of licence names). Tests turn the text into binaries with
 //! the `wat` crate.
 //!
 //! The skeleton ([`module`], [`returning`], [`manifest`], [`string`]) is ported from
@@ -291,6 +291,48 @@ pub fn path_check(id: &str) -> String {
       (local.set $n (i32.sub (local.get $n) (i32.const 1)))
       (if (local.get $n) (then (local.set $o (call $put (local.get $o) {comma}))))
       (br $items)))
+    (local.set $o (call $put (local.get $o) {tail}))
+    (call $pack (local.get $out) (i32.sub (local.get $o) (local.get $out)))"#
+    );
+    module(&man, &run, &format!("{HELPERS}\n{data}"), 1)
+}
+
+/// A binary check of three licence records: the licence description (name 13), the licence URL
+/// (name 14) and the copyright notice (name 0). A record that is absent is one finding.
+pub fn license_check(id: &str) -> String {
+    let man = format!(
+        r#"{{"id":"{id}","name":"Test {id}","version":"1","kind":"check","scope":"binary","checks":[{{"name":"license"}},{{"name":"license-url"}},{{"name":"copyright"}}]}}"#
+    );
+    let (data, s) = strings(&[
+        r#""nameId":13,"#,
+        r#""nameId":14,"#,
+        r#""nameId":0,"#,
+        r#"{"name":"license","severity":"error","message":"no licence description","table":"name","nameId":13}"#,
+        r#"{"name":"license-url","severity":"warning","message":"no licence URL","table":"name","nameId":14}"#,
+        r#"{"name":"copyright","severity":"error","message":"no copyright notice","table":"name","nameId":0}"#,
+        r#"{"findings":["#,
+        ",",
+        "]}",
+    ]);
+    let (head, comma, tail) = (arg(&s, 6), arg(&s, 7), arg(&s, 8));
+    let items: String = (0..3)
+        .map(|i| {
+            let (key, item) = (arg(&s, i), arg(&s, i + 3));
+            format!(
+                r#"(if (i32.lt_s (call $find (local.get $in) (local.get $end) {key}) (i32.const 0)) (then
+      (if (local.get $n) (then (local.set $o (call $put (local.get $o) {comma}))))
+      (local.set $o (call $put (local.get $o) {item}))
+      (local.set $n (i32.const 1))))
+    "#
+            )
+        })
+        .collect();
+    let run = format!(
+        r#"(local $end i32) (local $n i32) (local $out i32) (local $o i32)
+    (local.set $end (i32.add (local.get $in) (local.get $il)))
+    (local.set $out (call $alloc (i32.const 1024)))
+    (local.set $o (call $put (local.get $out) {head}))
+    {items}
     (local.set $o (call $put (local.get $o) {tail}))
     (call $pack (local.get $out) (i32.sub (local.get $o) (local.get $out)))"#
     );

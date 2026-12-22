@@ -100,7 +100,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Extension Info",
             [],
             None,
-            "{id: module id} an installed module's manifest, parameters and defaults, size, SHA-256, switch and last error → {id, name, version, kind, author, description, capabilities, params: [{name, type, min?, max?, default, options?}], defaults, paramsDoc, size, sha256, enabled, new, file?, runs: bool, lastError?}",
+            "{id: module id} an installed module's manifest, parameters and defaults, size, SHA-256, switch and last error → {id, name, version, kind, author, description, capabilities, scope: \"layer\"|\"source\"|\"binary\"|\"family\"|null (null unless a check module), checks: [{name, description}], tables: [tag], params: [{name, type, min?, max?, default, options?}], defaults, paramsDoc, size, sha256, enabled, new, file?, runs: bool, lastError?}",
             always,
             info
         ),
@@ -561,6 +561,7 @@ fn info(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({
         "id": man.id, "name": man.name, "version": man.version, "kind": man.kind.name(), "author": man.author,
         "description": man.description, "capabilities": man.capabilities, "params": params, "defaults": man.defaults(),
+        "scope": (man.kind == Kind::Check).then_some(man.scope), "checks": man.checks, "tables": man.tables,
         "paramsDoc": man.params_doc(), "size": m.plugin.size(), "sha256": m.sha256, "enabled": m.enabled, "new": m.new,
         "file": m.file, "runs": ext.runnable(id, man.kind).is_ok(), "lastError": ext.module_errors.get(id),
     }))

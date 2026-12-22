@@ -393,3 +393,17 @@ fn the_reporter_cache_is_cleared_past_its_byte_limit() {
     cache.retain_modules(&[]);
     assert_eq!(cache.held_bytes(), 0);
 }
+
+#[test]
+fn the_license_module_reads_name_in_two_fonts() {
+    let bytes = ::wat::parse_str(crate::wat::license_check("org.test.license")).unwrap();
+    let p = crate::Plugin::load(&bytes, crate::Limits::default()).unwrap();
+    assert_eq!((p.manifest().scope, p.manifest().checks.len()), (crate::Scope::Binary, 3));
+    let names = |input: &str| -> Vec<String> {
+        crate::check::parse_findings(&p.call(input.as_bytes(), b"{}").unwrap()).unwrap().into_iter().map(|f| f.name).collect()
+    };
+    let full = r#"{"names":[{"nameId":0,"value":"c"},{"nameId":13,"value":"l"},{"nameId":14,"value":"u"}]}"#;
+    assert!(names(full).is_empty());
+    assert_eq!(names(r#"{"names":[{"nameId":0,"value":"c"},{"nameId":1,"value":"f"}]}"#), ["license", "license-url"]);
+    assert_eq!(names(r#"{"names":[]}"#), ["license", "license-url", "copyright"]);
+}
