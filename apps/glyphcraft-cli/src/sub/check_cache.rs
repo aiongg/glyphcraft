@@ -165,7 +165,7 @@ impl Cache {
     pub fn write(&self, ufo: &Path) -> Result<(), Failure> {
         let file = path(ufo);
         if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| Failure::Failed(format!("cannot create {}: {e}", dir.display())))?;
+            glyphcraft_engine::format::output::create_dir_all(dir).map_err(|e| Failure::Failed(format!("cannot create {}: {e}", dir.display())))?;
         }
         glyphcraft_engine::format::write_atomic(&file, self.text().as_bytes()).map_err(|e| Failure::Failed(e.to_string()))
     }
