@@ -491,12 +491,17 @@ pub(crate) struct NewerFile {
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct CollectionFace(pub u32);
 
-/// The format module a document was opened through and the parameters it was given, so its file is read again the same way.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-#[derive(Clone, Debug)]
-pub(crate) struct OpenedThrough {
+/// The format module a document was opened through, so its file is read again the same way. Its recovery copies carry it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OpenedThrough {
+    /// The module's id.
     pub module: String,
+    /// Its parameters with their defaults filled in; one read from a recovery folder may hold anything.
+    #[serde(default)]
     pub params: serde_json::Map<String, Value>,
+    /// SHA-256 of the module file, lowercase hex; empty when not known.
+    #[serde(default)]
+    pub sha256: String,
 }
 
 /// The open documents and everything commands act on.

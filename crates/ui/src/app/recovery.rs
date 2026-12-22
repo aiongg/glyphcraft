@@ -176,6 +176,7 @@ mod tests {
             key: key.into(),
             title: "Work".into(),
             original,
+            through: None,
             path: path.clone(),
             age: Duration::from_secs(90),
         };

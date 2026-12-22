@@ -3,7 +3,8 @@
 //! The session decides what is copied and when; a host ([`RecoveryHost`]) keeps the copies. [`encode`] says what a copy
 //! holds (the document in the native format, whatever it was opened from) and `file.openRecovered` opens one. A
 //! recovered document carries the file it came from; saving over that file asks first, as it does for a file something
-//! else changed. No copy is ever written into the user's own file.
+//! else changed. The copy of a document a format module opened names the module and its parameters ([`OpenedThrough`]), so
+//! the file is read the same way again. No copy is ever written into the user's own file.
 //!
 //! Open projects with unsaved changes are copied the same way, in the project format with the extension
 //! [`PROJECT_EXTENSION`]; `project.openRecovered` opens one. A project's id is offset by [`PROJECT_BASE`] in the host's
@@ -26,7 +27,7 @@ use glyphcraft_model::Font;
 
 use crate::project::ProjectData;
 
-use crate::Session;
+use crate::{OpenedThrough, Session};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod copies;
@@ -95,6 +96,8 @@ pub struct Snapshot {
     pub title: String,
     /// The file it was opened from or last saved to.
     pub original: Option<PathBuf>,
+    /// The format module `original` was opened through.
+    pub through: Option<OpenedThrough>,
     pub revision: u64,
     pub content: Content,
 }
@@ -106,6 +109,8 @@ pub struct Leftover {
     pub key: String,
     pub title: String,
     pub original: Option<PathBuf>,
+    /// The format module `original` was opened through; `None` too for a copy that does not say.
+    pub through: Option<OpenedThrough>,
     /// The copy.
     pub path: PathBuf,
     /// How long before the list was made it was written.
@@ -217,14 +222,17 @@ impl Session {
         state.changed.retain(|id, _| unsaved(*id));
 
         let mut next: Option<Duration> = None;
-        let changed =
-            documents.iter().filter(|d| d.modified()).map(|d| (d.id, &d.title, &d.path, d.revision, Content::Font(Arc::clone(&d.font)))).chain(
+        let changed = documents
+            .iter()
+            .filter(|d| d.modified())
+            .map(|d| (d.id, &d.title, &d.path, d.ext::<OpenedThrough>(), d.revision, Content::Font(Arc::clone(&d.font))))
+            .chain(
                 projects
                     .iter()
                     .filter(|d| d.modified())
-                    .map(|d| (PROJECT_BASE + d.id, &d.title, &d.path, d.revision, Content::Project(Arc::clone(&d.data)))),
+                    .map(|d| (PROJECT_BASE + d.id, &d.title, &d.path, None, d.revision, Content::Project(Arc::clone(&d.data)))),
             );
-        for (id, title, path, revision, content) in changed.take(MAX_DOCUMENTS) {
+        for (id, title, path, through, revision, content) in changed.take(MAX_DOCUMENTS) {
             let since = match state.copied.get(&id) {
                 Some(copied) if copied.revision == revision => continue,
                 Some(copied) => copied.at,
@@ -237,7 +245,7 @@ impl Session {
                 next = Some(next.map_or(left, |n| n.min(left)));
                 continue;
             }
-            host.write(Snapshot { document: id, title: title.clone(), original: path.clone(), revision, content });
+            host.write(Snapshot { document: id, title: title.clone(), original: path.clone(), through: through.cloned(), revision, content });
             state.copied.insert(id, Copied { revision, at: now });
             state.changed.remove(&id);
         }
@@ -291,6 +299,11 @@ impl Session {
                     }
                 }
                 let project = leftover.path.extension().is_some_and(|e| e == PROJECT_EXTENSION);
+                if let (false, Some(through), Some(map)) = (project, leftover.through, given.as_object_mut()) {
+                    map.insert("module".into(), through.module.into());
+                    map.insert("params".into(), through.params.into());
+                    map.insert("moduleSha256".into(), through.sha256.into());
+                }
                 let reply = self.execute(if project { "project.openRecovered" } else { "file.openRecovered" }, &given)?;
                 let id = if project {
                     reply.get("project").and_then(|p| p.get("id")).and_then(serde_json::Value::as_u64).map(|id| PROJECT_BASE + id)
