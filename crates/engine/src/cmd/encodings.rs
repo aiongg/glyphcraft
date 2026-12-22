@@ -1023,4 +1023,133 @@ mod tests {
         assert_eq!(l.slots[0xE9], Some(Slot::Code(0xE9)));
         assert!(builtin_encoding("nothing").is_none());
     }
+
+    /// The longest text each limit allows is read, one more byte, line, slot or entry is refused.
+    #[test]
+    fn every_limit_holds_at_the_limit_and_one_past() {
+        // Bytes: one long comment line, so only the size decides.
+        let comment = |n: usize| format!("%{}", "x".repeat(n - 1));
+        assert_eq!(parse_encoding(comment(MAX_FILE_BYTES).as_bytes()).unwrap().slots.len(), 0);
+        assert_eq!(parse_namelist(comment(MAX_FILE_BYTES).as_bytes()).unwrap().names.len(), 0);
+        assert!(parse_encoding(comment(MAX_FILE_BYTES + 1).as_bytes()).unwrap_err().contains("bytes long"));
+        assert!(parse_namelist(comment(MAX_FILE_BYTES + 1).as_bytes()).unwrap_err().contains("bytes long"));
+        // The size is checked before the text is decoded, so bytes that are no text are refused for their size.
+        assert!(parse_encoding(&vec![0xFF; MAX_FILE_BYTES + 1]).unwrap_err().contains("bytes long"));
+
+        // Lines.
+        let blank = "\n".repeat(MAX_LINES);
+        assert!(parse_encoding(blank.as_bytes()).is_ok());
+        assert!(parse_namelist(blank.as_bytes()).is_ok());
+        let too_many = "\n".repeat(MAX_LINES + 1);
+        assert!(parse_encoding(too_many.as_bytes()).unwrap_err().contains("lines"));
+        assert!(parse_namelist(too_many.as_bytes()).unwrap_err().contains("lines"));
+
+        // Slots: the last allowed slot, by number and by position; the first one past.
+        for last in ["A 65535", "A 0xFFFF"] {
+            let enc = parse_encoding(last.as_bytes()).unwrap();
+            assert_eq!((enc.slots.len(), enc.filled()), (MAX_SLOTS, 1), "{last}");
+        }
+        for past in ["A 65536", "A 0x10000", "A 0xFFFFFFFF", "A 4294967295", "0x10000 0x41"] {
+            assert!(parse_encoding(past.as_bytes()).unwrap_err().contains("past the last allowed slot"), "{past}");
+        }
+        for not_a_slot in ["A 99999999999", "A 0x1FFFFFFFF", "A -1", "A 1.5"] {
+            assert!(parse_encoding(not_a_slot.as_bytes()).unwrap_err().contains("not a slot number"), "{not_a_slot}");
+        }
+        let names = |n: usize| (0..n).map(|i| format!("g{i}\n")).collect::<String>();
+        assert_eq!(parse_encoding(names(MAX_SLOTS).as_bytes()).unwrap().filled(), MAX_SLOTS);
+        assert!(parse_encoding(names(MAX_SLOTS + 1).as_bytes()).unwrap_err().contains("line 65537"));
+
+        // Entries of a name list: names with code points and bare names count together; comments, headers and `Lang:` lines do not.
+        let bare = |n: usize| (0..n).map(|i| format!("g{i}\n")).collect::<String>();
+        let list = parse_namelist(bare(MAX_NAMES).as_bytes()).unwrap();
+        assert_eq!(list.bare.len(), MAX_NAMES);
+        assert!(parse_namelist(bare(MAX_NAMES + 1).as_bytes()).unwrap_err().contains("entries"));
+        let mixed = |coded: usize, bare: usize| {
+            let coded: String = (0..coded).map(|i| format!("0x{:04X} n{i}\n", 0x1_0000 + i)).collect();
+            format!("{coded}{}", (0..bare).map(|i| format!("b{i}\n")).collect::<String>())
+        };
+        let list = parse_namelist(mixed(MAX_NAMES / 2, MAX_NAMES / 2).as_bytes()).unwrap();
+        assert_eq!((list.names.len(), list.bare.len()), (MAX_NAMES / 2, MAX_NAMES / 2));
+        assert!(parse_namelist(mixed(MAX_NAMES / 2, MAX_NAMES / 2 + 1).as_bytes()).unwrap_err().contains("entries"));
+        let with_noise = format!("{}{}", "% comment\nLang: en\n%%FONTLAB NAMETABLE: T\n".repeat(25_000), bare(MAX_NAMES));
+        assert_eq!(parse_namelist(with_noise.as_bytes()).unwrap().bare.len(), MAX_NAMES, "comments are no entries");
+
+        // Titles and names.
+        let title = |n: usize| format!("%%FONTLAB ENCODING: 1; {}\n", "t".repeat(n));
+        assert_eq!(parse_encoding(title(MAX_TITLE_BYTES).as_bytes()).unwrap().title.map(|t| t.len()), Some(MAX_TITLE_BYTES));
+        assert!(parse_encoding(title(MAX_TITLE_BYTES + 1).as_bytes()).unwrap_err().contains("title"));
+        let long_name = |n: usize| format!("{} 1\n", "n".repeat(n));
+        assert!(parse_encoding(long_name(MAX_NAME_LEN).as_bytes()).is_ok());
+        assert!(parse_encoding(long_name(MAX_NAME_LEN + 1).as_bytes()).unwrap_err().contains("longer"));
+        assert!(parse_namelist(format!("0x41 {}\n", "n".repeat(MAX_NAME_LEN + 1)).as_bytes()).unwrap_err().contains("longer"));
+    }
+
+    #[test]
+    fn odd_lines_are_refused_with_their_number_or_skipped() {
+        for (text, says) in [
+            ("A 0\nB 0\n", "line 2"),
+            ("0x41 0x41\n0x41 0x42\n", "line 2"),
+            ("\u{feff}\u{feff}A 1\n", "not a glyph name"),
+            ("A\0 1\n", "not a glyph name"),
+            ("A 1\nB\tC\tD\n", "line 2"),
+            ("A 1\r\nB\u{ff}\n", "line 2"),
+            ("0x41 U+\n", "not a code point"),
+            ("0x41 0x110000\n", "not a code point"),
+            ("0x41 U+DFFF\n", "not a code point"),
+            ("0x41 0x1234567\n", "not a code point"),
+            ("%%FONTLAB ENCODING: 1; a\nA B C D\n", "line 2"),
+            ("A;00C0\n", "not a glyph name"),
+        ] {
+            let e = parse_encoding(text.as_bytes()).unwrap_err();
+            assert!(e.contains(says), "{text:?}: {e}");
+        }
+        for (text, says) in [
+            ("0x41 A\nbased: x\n", "line 2"),
+            ("BASED:x\n", "Based"),
+            ("A;\n", "code point"),
+            ("A;zzzz\n", "not a code point"),
+            ("A;D800\n", "not a code point"),
+            ("A;110000\n", "not a code point"),
+            ("A;41\n", "not a code point"),
+            (";0041\n", "not a glyph name"),
+            ("0xZZ A\n", "not a code point"),
+            ("0x0000041 A\n", "not a code point"),
+            ("%%FONTLAB NAMETABLE: x\nU+41 A B\n", "line 2"),
+        ] {
+            let e = parse_namelist(text.as_bytes()).unwrap_err();
+            assert!(e.contains(says), "{text:?}: {e}");
+        }
+        // Skipped, not refused: other `%%` lines, `Lang:` in any case, an AGL line for a sequence, a lone carriage return.
+        let list = parse_namelist(b"%%OTHER stuff\nLANG: de\nlang:fr\nfi;0066 0069\n0x41 A\r\n\r\n").unwrap();
+        assert_eq!(list.names.len(), 1);
+        assert!(parse_encoding(b"%%OTHER stuff\n%%FONTLAB CODEPAGE: 1; Page\n").is_ok());
+        let both = parse_encoding(b"A 1\rB 2\n");
+        assert!(both.is_err(), "a lone carriage return does not end a line, so the line has four fields");
+    }
+
+    /// Every character of a good file replaced in turn by awkward ones: both readers answer, whatever they say.
+    #[test]
+    fn a_good_file_with_any_character_replaced_never_panics() {
+        let encoding = "%%FONTLAB ENCODING: 1; Test Set\n% a comment\nspace 32\nA 65\nB\n0x44 0x0044 % D\nU+0045\nzero 0x48\n";
+        let namelist = "%%FONTLAB NAMETABLE: Mine\n# comment\nLang: en\n0x0041 Alpha\nU+0042 Beta\nGamma;0043\nlig;0066 0069\nbare\n";
+        let replacements = ["\0", "\n", "\r", "\t", ";", "%", "#", "0x", "U+", "-", "9", "é", "\u{10FFFF}", "\u{feff}", "\u{85}", "\u{2028}"];
+        let mut answered = 0usize;
+        for text in [encoding, namelist] {
+            for (at, c) in text.char_indices() {
+                for r in replacements {
+                    let mut changed = String::with_capacity(text.len() + 4);
+                    changed.push_str(text.get(..at).unwrap_or_default());
+                    changed.push_str(r);
+                    changed.push_str(text.get(at + c.len_utf8()..).unwrap_or_default());
+                    let _ = parse_encoding(changed.as_bytes());
+                    let _ = parse_namelist(changed.as_bytes());
+                    answered += 1;
+                }
+                // The text cut off here, and the bytes cut inside a character.
+                let _ = parse_encoding(text.as_bytes().get(..at).unwrap_or_default());
+                let _ = parse_namelist(text.as_bytes().get(..at + 1).unwrap_or_default());
+            }
+        }
+        assert!(answered > 2000, "{answered}");
+    }
 }
