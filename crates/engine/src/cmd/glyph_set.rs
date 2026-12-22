@@ -68,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Special",
             ["Edit"],
             Some("Cmd+Alt+V"),
-            "{json | text: string (the copied glyphs edit.copy returns for `glyphs`), mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"] (default all), targets?: [names], master?: id (default the first master), allMasters?: bool} pastes copied glyphs over existing ones. sameName overwrites the glyph of the same name and adds copied glyphs the font lacks; selected overwrites `targets`, taken in glyph order and paired with the copied glyphs in copy order, keeping the targets' names (extra copied glyphs are dropped); asComponents adds each copied glyph as a component to every target on `master`, or on every master with allMasters. Parts: all is the whole glyph but its name and code points; activeLayer the layer shown when copying, into the target's `master` layer; kerningGroups and metricsKeys those values; lsb, rsb and width the numbers per master (rsb wins over width). Masters are matched by id, then name, then position → {mode, glyphs: [changed targets], added: [names], skipped: [{glyph, reason}]}",
+            "{json | text: string (the copied glyphs edit.copy returns for `glyphs`), mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"] (default all), targets?: [names], master?: id (default the first master), allMasters?: bool, background?: bool (default true)} pastes copied glyphs over existing ones. sameName overwrites the glyph of the same name and adds copied glyphs the font lacks; selected overwrites `targets`, taken in glyph order and paired with the copied glyphs in copy order, keeping the targets' names (extra copied glyphs are dropped); asComponents adds each copied glyph as a component to every target on `master`, or on every master with allMasters. Parts: all is the whole glyph but its name and code points; activeLayer the layer shown when copying, into the target's `master` layer; kerningGroups and metricsKeys those values; lsb, rsb and width the numbers per master (rsb wins over width). With background false the copied backgrounds are left out: sameName and selected keep the target's background on every layer they replace, and added glyphs have none. Masters are matched by id, then name, then position → {mode, glyphs: [changed targets], added: [names], skipped: [{glyph, reason}]}",
             has_doc,
             paste_special
         ),
@@ -659,6 +659,16 @@ fn overwrite(font: &Font, clip: &GlyphClip, map: &HashMap<String, String>, c: &C
     Overwrite { target: target.name.clone(), source, active, metrics, boxes }
 }
 
+/// Gives each layer the background its namesake in `before` had, and none where it had no namesake.
+fn keep_backgrounds(layers: &mut [Layer], before: &[Layer]) {
+    for layer in layers {
+        let kept = before.iter().find(|b| b.id == layer.id).and_then(|b| b.info.background.clone());
+        if layer.info.background != kept {
+            layer.info.background = kept;
+        }
+    }
+}
+
 /// Applies the chosen parts of `o` to `target`; returns why a part was left out on a master.
 fn apply(target: &mut Glyph, o: &Overwrite, parts: &Parts, shown: &str, both: BothGuides) -> Vec<String> {
     let mut notes = Vec::new();
@@ -781,6 +791,7 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let parts = parts(&p)?;
     let all_masters = p.bool_or("allMasters", false)?;
+    let background = p.bool_or("background", true)?;
     let text = glyphs_text(&p)?.ok_or_else(|| p.bad("give the copied glyphs (what edit.copy returns for `glyphs`) as `json` or `text`"))?;
     let clip = decode(&p, text)?;
     let data = s.glyph_data()?;
@@ -847,6 +858,9 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
                 None => {
                     let mut g = c.glyph.clone();
                     g.layers = map_layers(&c.glyph, &map, font, Some(&data));
+                    if !background {
+                        keep_backgrounds(&mut g.layers, &[]);
+                    }
                     g.file_name = None;
                     new_glyphs.push(g);
                 }
@@ -873,8 +887,12 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
         let mut notes = Vec::new();
         for o in &writes {
             let mut g = font.glyph_mut(&o.target)?;
+            let before = (!background).then(|| g.layers.clone());
             for reason in apply(&mut g, o, &parts, &shown, both) {
                 notes.push(json!({"glyph": o.target, "reason": reason}));
+            }
+            if let Some(before) = before {
+                keep_backgrounds(&mut g.layers, &before);
             }
         }
         insert_by_sort_key(font, &data, new_glyphs)?;

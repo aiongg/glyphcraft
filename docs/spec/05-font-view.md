@@ -487,7 +487,9 @@ nice name can be exported as is, and the AGL mapping for the category fallback i
 
 `window.glyphInfo` (Window → Glyph Info): table of all records, searchable and sortable by column,
 with *Add to Font* (`glyphInfo.addToFont`). It is also the documented place to look up script
-suffixes. `glyphData.search` is the headless equivalent. The tutorial "Adding glyphs to your font"
+suffixes. `glyphData.search` is the headless equivalent; its records carry the composition, anchors
+and marks, and `glyphData.characterInfo` describes one character (name, block, category, script,
+decompositions, the font's glyphs). The tutorial "Adding glyphs to your font"
 gives the columns (name, Unicode value, category, subcategory, script, composition) and says the
 search matches names, Unicode values and characters, so typing `-deva` lists Devanagari.
 
@@ -816,7 +818,8 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
     Has Background Image (`smartFilter.rule.metricsKeysInvalid`, `smartFilter.rule.hasBackgroundImage`),
     the seventh Copy Glyph Names format (`productionNames`) and `glyph.rename {dryRun}` for the
     dialog about uses of a renamed glyph; the rest below is still open. The detail view between grid and list
-    (build 3831), the note as a tooltip (3835), the Unicode information popover (3841), the option
+    (build 3831), the note as a tooltip (3835), the window for the Unicode information popover (3841;
+    its data is `glyphData.characterInfo`), the option
     that hides sidebar counts (3852), CJK blocks in the sidebar (3845), the smart filter rules
     Metrics Keys Invalid (3315) and Has Background Image (3328), single characters in a list filter
     (3177), production names as a seventh format of Copy Glyph Names (3330; code change:

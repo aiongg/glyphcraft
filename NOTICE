@@ -24,7 +24,8 @@ without a row.
     and aglfn.txt at commit 4036a9ca80a62f64f9de4f7321a9a045ad0ecfd6. BSD 3-Clause License,
     Copyright 2002-2019 Adobe (LICENSE-AGL.txt).
   - The Unicode Character Database 17.0.0 (https://www.unicode.org/Public/17.0.0/ucd/):
-    UnicodeData.txt, Scripts.txt and extracted/DerivedBidiClass.txt. Unicode License v3,
+    UnicodeData.txt, Scripts.txt and extracted/DerivedBidiClass.txt, and Blocks.txt
+    (crates/glyphdata/src/blocks.rs). Unicode License v3,
     Copyright (c) 1991-2026 Unicode, Inc. (LICENSE-Unicode.txt).
 
   crates/glyphdata/data/sets.bin, the built-in language and glyph-set data, is compiled from two
