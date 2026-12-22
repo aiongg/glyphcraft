@@ -44,6 +44,7 @@ use glyphcraft_plist::xml::{self, Element, Node as XNode, Text};
 use glyphcraft_plist::{Array, Dict, Value, xmlplist};
 
 use crate::fontinfo;
+use crate::ownkeys::{self, Doc};
 use crate::ufo::{self, FEATURES_KEY, ReadUfo, Target};
 use crate::{Files, Result, UfoError, bad};
 
@@ -247,11 +248,25 @@ pub fn read(text: &str, ufos: &BTreeMap<String, Files>) -> Result<Font> {
 /// [`read`] without the intermediate and alternate layers: every source is a master, and the rules
 /// stay the document's.
 pub fn read_sources(text: &str, ufos: &BTreeMap<String, Files>) -> Result<Font> {
+    let mut font = read_sources_plain(text, ufos)?;
+    ownkeys::unstow(&mut font, Doc::Designspace);
+    Ok(font)
+}
+
+/// [`read_sources`] with GlyphCraft's own lib keys ([`crate::ownkeys`]) left in the user data.
+pub(crate) fn read_sources_plain(text: &str, ufos: &BTreeMap<String, Files>) -> Result<Font> {
     read_as(text, ufos, false).map(|(font, _, _)| font)
 }
 
 /// [`read`], with warnings about what was read in a plainer form than the files allow.
 pub fn read_reporting(text: &str, ufos: &BTreeMap<String, Files>) -> Result<(Font, Vec<String>)> {
+    let (mut font, mut warnings) = read_plain(text, ufos)?;
+    warnings.extend(ownkeys::unstow(&mut font, Doc::Designspace));
+    Ok((font, warnings))
+}
+
+/// [`read_reporting`] with GlyphCraft's own lib keys ([`crate::ownkeys`]) left in the user data.
+fn read_plain(text: &str, ufos: &BTreeMap<String, Files>) -> Result<(Font, Vec<String>)> {
     let (font, _, warnings) = read_as(text, ufos, false)?;
     let plain = (font, warnings);
     let doc = xml::parse(text).map_err(|e| UfoError::Syntax { file: DOC.into(), error: e })?;
@@ -260,10 +275,14 @@ pub fn read_reporting(text: &str, ufos: &BTreeMap<String, Files>) -> Result<(Fon
         return Ok(plain);
     }
     let Ok((converted, true, warnings)) = read_as(text, ufos, true) else { return Ok(plain) };
-    let Ok(ours) = write(&converted) else { return Ok(plain) };
+    let Ok(ours) = write_plain(&converted) else { return Ok(plain) };
     // The files as read, or as the plain reading writes them.
     let as_read = ours.document == text && ours.ufos.len() == ufos.len() && ours.ufos.iter().all(|(k, v)| ufos.get(k) == Some(v));
-    if as_read || write(&plain.0).is_ok_and(|b| b.document == ours.document && b.ufos == ours.ufos) { Ok((converted, warnings)) } else { Ok(plain) }
+    if as_read || write_plain(&plain.0).is_ok_and(|b| b.document == ours.document && b.ufos == ours.ufos) {
+        Ok((converted, warnings))
+    } else {
+        Ok(plain)
+    }
 }
 
 /// The coordinates of source `i` when it is a sparse source as glyphsLib writes one for
@@ -606,7 +625,8 @@ pub fn info_losses(font: &Font) -> Vec<String> {
             && (glyphcraft_model::axes::origin_without_parameter(font).map(|m| m.id.as_str()) != Some(id)
                 || font.masters.first().map(|m| m.id.as_str()) != Some(id))
     });
-    let mut out: Vec<String> = ufo::font_losses(font, ufo::FilesFrom::Designspace);
+    let carried = ownkeys::carried(font, ufo::FilesFrom::Designspace);
+    let mut out: Vec<String> = ufo::font_losses(font, ufo::FilesFrom::Designspace, carried);
     let alternates = rules::alternate_losses(font);
     let lines = [
         (
@@ -631,7 +651,8 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     if font.info.params.get(ORIGIN).is_some() && !origin_back {
         out.push(format!("parameter `{ORIGIN}`"));
     }
-    for i in font.instances.iter() {
+    let instances: &[Instance] = if carried.instances { &[] } else { font.instances.as_slice() };
+    for i in instances {
         let fields = [("id", i.id.is_some()), ("type", i.kind.as_deref().is_some_and(|k| k != "variable")), ("visibility", !i.visible)];
         let set: Vec<&str> = fields.iter().filter(|(_, on)| *on).map(|(what, _)| *what).collect();
         if !set.is_empty() {
@@ -870,6 +891,12 @@ pub fn int_or_float(v: f64) -> String {
 /// Writes a document as a designspace and its UFOs. Intermediate layers get sparse sources
 /// ([`sparse`]); alternate layers become glyphs of their own with rules ([`rules`]).
 pub fn write(font: &Font) -> Result<Written> {
+    write_plain(&ownkeys::stow(font, Doc::Designspace))
+}
+
+/// [`write`] without making GlyphCraft's own lib keys ([`crate::ownkeys`]): those of the user data
+/// are written as they are.
+pub(crate) fn write_plain(font: &Font) -> Result<Written> {
     let braces = sparse::braces(font);
     let rules::Lowered { font: mut lowered, rules, any, feature_tag, .. } = rules::lower(font)?;
     if any

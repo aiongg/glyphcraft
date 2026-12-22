@@ -11,7 +11,9 @@
 //! - [`ufo`]: a UFO directory, as one master; `fontinfo` maps its font information to the
 //!   reference's properties and parameters, `design` its blue zones, stem snaps and guidelines to
 //!   the master's fields, and `libkeys` the lib keys glyphsLib writes for the rest (settings,
-//!   parameters with no font-info key, a master's icon and name parts).
+//!   parameters with no font-info key, a master's icon and name parts). `ownkeys` holds what none
+//!   of these do, in GlyphCraft's own lib keys, and is the last step of reading and the first of
+//!   writing.
 //! - [`features`]: `features.fea`, split into the model's prefixes, classes and features as
 //!   glyphsLib writes them.
 //! - [`designspace`]: a designspace and its UFOs, as one document; its axes, instances and
@@ -40,6 +42,7 @@ pub mod images;
 pub mod kerning;
 pub(crate) mod libkeys;
 pub mod names;
+mod ownkeys;
 mod pathkeys;
 pub mod pskeys;
 pub mod public_info;

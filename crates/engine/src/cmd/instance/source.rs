@@ -485,7 +485,7 @@ fn build_ufos(
         // A postscriptFontName parameter of the instance wins over its stated name.
         let postscript = master.params.get("postscriptFontName").and_then(PValue::as_str).map(str::to_string).or_else(|| names.postscript.clone());
         let master = master.id.clone();
-        let files = glyphcraft_io_ufo::ufo::write_one(&made, &master)?;
+        let files = glyphcraft_io_ufo::ufo::write_built(&made, &master)?;
         created.push(make_parent(out)?);
         let is_ufo = |dir: &Path| crate::io::is_file(&dir.join("metainfo.plist")) || std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none());
         staged.push(stage_folder(out, &files, staged.len(), is_ufo)?);

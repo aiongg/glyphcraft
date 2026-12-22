@@ -447,7 +447,7 @@ fn zones_stems_and_guides_reach_fontinfo_and_come_back() {
     let ufo = dir.join("Design.ufo");
     let saved = run(&mut s, "file.saveAs", json!({ "path": ufo }));
     let info = saved["losses"].as_array().unwrap().iter().find(|l| l["what"] == "font information a UFO has no place for yet").cloned();
-    assert_eq!(info.map(|l| l["items"].clone()), Some(json!(["the font's stem names and filters (2)"])), "{saved}");
+    assert_eq!(info, None, "GlyphCraft's own lib key holds the stems' names: {saved}");
     let fontinfo = std::fs::read_to_string(ufo.join("fontinfo.plist")).unwrap();
     let list = |key: &str, items: &[i64]| {
         let body: String = items.iter().map(|i| format!("\n      <integer>{i}</integer>")).collect();
@@ -473,8 +473,8 @@ fn zones_stems_and_guides_reach_fontinfo_and_come_back() {
         "{\nlocked = 1;\nname = \"top [#g1]\";\npos = (0,600);\n}",
         "{\nangle = 90;\npos = (250,0);\n}",
         "{\nover = -12;\n}",
-        "stemValues = (\n30,\n80\n);",
-        "stems = (\n{\nhorizontal = 1;\nname = \"\";\n},\n{\nname = \"\";\n}\n);",
+        "stemValues = (\n80,\n30\n);",
+        "stems = (\n{\nname = stem;\n},\n{\nhorizontal = 1;\nname = bar;\n}\n);",
     ] {
         assert!(back.contains(expected), "{expected} in {back}");
     }
