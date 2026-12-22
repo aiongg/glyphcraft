@@ -210,3 +210,64 @@ fn check_family_compares_the_expected_url_and_vendor() {
     assert_eq!(cli(&["check", "family", &ttf, "--expect-vendor", "TOOLONG"]).0, 2);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A UFO with clean squares in C and D and overlapping squares in A, saved in `dir`.
+fn ufo_fixture(dir: &std::path::Path) -> String {
+    let mut s = Session::with_document();
+    for (glyph, nodes) in [
+        ("A", rect(0.0, 0.0, 100.0, 100.0)),
+        ("A", rect(50.0, 50.0, 150.0, 150.0)),
+        ("C", rect(0.0, 0.0, 100.0, 100.0)),
+        ("D", rect(10.0, 10.0, 200.0, 300.0)),
+    ] {
+        s.execute("path.addPath", &json!({"glyph": glyph, "nodes": nodes})).unwrap();
+    }
+    let ufo = dir.join("Test.ufo");
+    s.execute("file.saveAs", &json!({"path": ufo})).unwrap();
+    ufo.to_string_lossy().into_owned()
+}
+
+/// `check outlines` keeps the hashes of the UFO glyphs it examined, leaves unchanged glyphs out of
+/// later runs unless `--all`, examines an edited glyph again, keeps reporting a glyph it did not
+/// repair, and `--clear-cache` deletes the file.
+#[test]
+fn check_outlines_skips_unchanged_ufo_glyphs() {
+    let dir = scratch("hash-map");
+    let ufo = ufo_fixture(&dir);
+    let map = std::path::Path::new(&ufo).join("data").join("com.adobe.type.processedHashMap");
+    let run = |extra: &[&str]| cli(&[&["check", "outlines", ufo.as_str(), "-g", "C,D"][..], extra].concat());
+
+    let (code, _, stderr) = run(&[]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stderr.contains("2 glyphs examined, 0 unchanged"), "{stderr}");
+    let text = std::fs::read_to_string(&map).unwrap();
+    assert!(text.contains("'hashMapVersion': (1, 0),") && text.contains("'C': [") && text.contains("'D': ["), "{text}");
+
+    let (code, _, stderr) = run(&[]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stderr.contains("0 glyphs examined, 2 unchanged"), "an unchanged UFO is not examined again: {stderr}");
+    let (_, _, stderr) = run(&["--all"]);
+    assert!(stderr.contains("2 glyphs examined, 0 unchanged"), "--all examines every glyph: {stderr}");
+
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": ufo})).unwrap();
+    s.execute("path.addPath", &json!({"glyph": "C", "nodes": rect(300.0, 0.0, 400.0, 100.0)})).unwrap();
+    s.execute("file.save", &json!({})).unwrap();
+    assert!(map.exists(), "saving the UFO keeps its hash map");
+    let (_, _, stderr) = run(&[]);
+    assert!(stderr.contains("1 glyphs examined, 1 unchanged"), "only the edited glyph is examined again: {stderr}");
+
+    // A glyph with a finding is reported by every run.
+    for _ in 0..2 {
+        let (code, _, stderr) = cli(&["check", "outlines", ufo.as_str(), "-g", "A", "--fail-on", "info"]);
+        assert_eq!(code, 1, "{stderr}");
+        assert!(stderr.contains("1 glyphs examined, 0 unchanged"), "{stderr}");
+    }
+
+    let (code, _, stderr) = cli(&["check", "outlines", ufo.as_str(), "--clear-cache"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(!map.exists());
+    let (_, _, stderr) = run(&[]);
+    assert!(stderr.contains("2 glyphs examined, 0 unchanged"), "{stderr}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

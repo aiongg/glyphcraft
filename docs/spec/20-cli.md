@@ -2251,7 +2251,12 @@ Tests, their order, the repair procedure and the hash cache are specified in `do
   and the originals untouched. Our default is the other way round; `--write-layer processed` gives the AFDKO
   layout, and `compile --layer processed` reads it back.
 
-Engine commands: `audit.checkOutlines`, `audit.clearCache`.
+- A UFO keeps the hashes of the glyphs it was checked with in `data/com.adobe.type.processedHashMap` (the
+  reference's file format and glyph hash; `audit.glyphHashes`). A later run leaves out the glyphs whose hash
+  is unchanged and says how many; `--all` examines them again and `--clear-cache` deletes the file. A glyph
+  that was reported and not repaired is not recorded, so it is reported again. Other inputs keep no hashes.
+
+Engine commands: `audit.checkOutlines`, `audit.glyphHashes`, `audit.clearCache`.
 
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|

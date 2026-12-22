@@ -27,6 +27,7 @@ use super::*;
 use crate::EngineError;
 use crate::params::Params;
 
+mod glyph_hash;
 mod outline_cleanup;
 
 /// The services the engine gives the audit.
@@ -330,11 +331,20 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Outlines",
             [],
             None,
-            "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false} the classic outline audit: overlapping contours, coincident points, flat curves, collinear lines, tiny contours and glyphs without contours. With `fix` the open document's reported layers are repaired as one undo step (every repair, not only the safe ones); each layer the repair changed then has every point rounded half to even (to integers, or to three decimals with `decimal`), segments shorter than one unit merged into the point before them and, with keepContourOrder, its contours put back in the original order with their original start points where they can be matched. A run on the open document reuses the results of glyphs unchanged since the last run; `all` examines every glyph again. `quiet` leaves out the list of results and keeps the counts → the result document of audit.run (without `results` when quiet), with `fix`: the audit.fix result and `cleanup`: [{glyph, layer, merged}] when fixing",
+            "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, skipGlyphs?: [names], fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false} the classic outline audit: overlapping contours, coincident points, flat curves, collinear lines, tiny contours and glyphs without contours. With `fix` the open document's reported layers are repaired as one undo step (every repair, not only the safe ones); each layer the repair changed then has every point rounded half to even (to integers, or to three decimals with `decimal`), segments shorter than one unit merged into the point before them and, with keepContourOrder, its contours put back in the original order with their original start points where they can be matched. A run on the open document reuses the results of glyphs unchanged since the last run; `all` examines every glyph again. `skipGlyphs` leaves glyphs out of the selection (the glyphs whose hash audit.glyphHashes gave and a UFO's hash map kept from an earlier run). `quiet` leaves out the list of results and keeps the counts → the result document of audit.run (without `results` when quiet) and `examined`: [glyph names the run covered, in font order], `skipped`: [glyph names of the selection that `skipGlyphs` left out], with `fix`: the audit.fix result and `cleanup`: [{glyph, layer, merged}] when fixing",
             always,
             check_outlines
         )
         .files(const { &[FileParam::read("target").keywords(&["document"]), FileParam::read("glyphFile")] }),
+        cmd!(
+            query "audit.glyphHashes",
+            "Glyph Outline Hashes",
+            [],
+            None,
+            "{} the outline hash of every glyph of the open document, as checkoutlinesufo keeps them in a UFO's hash map: from the advance width, the type and coordinates of the points and the components (with their base glyphs' data) of the master layers, as text, or its SHA-512 digest when the text has 128 characters or more. A glyph whose components cannot be followed has none → {hashes: {glyph: text}}",
+            has_doc,
+            glyph_hashes
+        ),
         cmd!(
             query "audit.checkInterpolation",
             "Check Interpolation",
@@ -436,7 +446,8 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
         "check.outlines.tinyContour": {"minArea": min_area},
     });
     let mut q = Map::new();
-    pass(&p, &mut q, &["target", "glyphs", "glyphFile"]);
+    pass(&p, &mut q, &["target", "glyphs", "glyphFile", "skipGlyphs"]);
+    let (examined, skipped) = examined_glyphs(s, &p)?;
     q.insert("profile".into(), json!("strict"));
     q.insert("checks".into(), json!(checks));
     q.insert("config".into(), config.clone());
@@ -452,7 +463,7 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
         f.insert("config".into(), config);
         f.insert("safeOnly".into(), json!(false));
         f.insert("keepOriginal".into(), json!(keep));
-        if p.get("glyphs").is_some() || p.get("glyphFile").is_some() {
+        if p.get("glyphs").is_some() || p.get("glyphFile").is_some() || p.get("skipGlyphs").is_some() {
             let names = glyphs_of(&report);
             f.insert("glyphs".into(), json!(names));
         }
@@ -471,7 +482,37 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
     if quiet && let Some(o) = report.as_object_mut() {
         o.remove("results");
     }
+    if let Some(o) = report.as_object_mut() {
+        o.insert("examined".into(), json!(examined));
+        o.insert("skipped".into(), json!(skipped));
+    }
     Ok(report)
+}
+
+/// The glyphs a `check_outlines` call covers, in font order, and the glyphs of its selection that
+/// `skipGlyphs` leaves out. The selection is `glyphs` and `glyphFile`; for a file target it is not
+/// applied here and every glyph is in it.
+fn examined_glyphs(s: &Session, p: &Params) -> Result<(Vec<String>, Vec<String>)> {
+    let all = glyph_names(s, p)?;
+    let selected = if matches!(p.get("target").and_then(Value::as_str), Some(t) if t != "document") {
+        all
+    } else {
+        let mut ignored = Vec::new();
+        match super::audit::selection_param(p, s.font()?, &mut ignored)? {
+            Some(chosen) => all.into_iter().filter(|n| chosen.contains(n)).collect(),
+            None => all,
+        }
+    };
+    let skip: HashSet<&str> = p.opt_strings("skipGlyphs")?.unwrap_or_default().into_iter().collect();
+    Ok(selected.into_iter().partition(|n| !skip.contains(n.as_str())))
+}
+
+fn glyph_hashes(s: &mut Session, v: &Value) -> Result<Value> {
+    let _ = Params::new("audit.glyphHashes", v)?;
+    let font = s.font()?;
+    let hashes: Map<String, Value> =
+        font.glyphs.as_arcs().iter().filter_map(|g| glyph_hash::glyph_hash(font, g).map(|h| (g.name.clone(), Value::String(h)))).collect();
+    Ok(json!({ "hashes": hashes }))
 }
 
 /// The reference's clean-up of each glyph its fix changed, on every layer audit.fix changed
