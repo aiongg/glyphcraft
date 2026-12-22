@@ -1095,12 +1095,14 @@ observe = [
 id = "autoFeature.dlig"
 area = "features"
 milestone = "M8"
-summary = "dlig (Discretionary Ligatures). Trigger: Any underscore-joined ligature name that no other ligature feature claims, e.g. f_odieresis. Generated: One ligature rule per glyph from its name parts (rule shape inferred, the handbook gives only the trigger)."
+summary = "dlig (Discretionary Ligatures). Trigger: Any underscore-joined ligature name that no other ligature feature claims, e.g. f_odieresis, but not a ligature with a mark among its components (n_dieresiscomb) nor an Indic conjunct (k_ya-deva). Generated: One ligature rule per glyph from its name parts (rule shape inferred, the handbook gives only the trigger)."
 ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
 notes = "The reference's stored output in the corpus (2 sources): as liga, `lookupflag IgnoreMarks;` in the newer file (M8 planning pass). Arabic components take the positional forms rlig's do."
 guesses = [
   "Generated like liga, with `lookupflag IgnoreMarks;` and longer ligatures first; Update on a font with f_odieresis would settle it.",
+  "A ligature with a mark among its components gets no dlig rule, with or without the suffix `.dlig`, as a lookup that ignores marks could never apply it; Update on a font with n, dieresiscomb and n_dieresiscomb would settle it.",
+  "A conjunct gets no dlig rule, as akhn, rkrf and cjct form it, unless its name ends in `.dlig`; a conjunct is a glyph with the subcategory Conjunct or a ligature of letters in one of the nine scripts the Indic features are written for. Update on a font with k-deva, ya-deva and k_ya-deva would settle it.",
 ]
 observe = [
   "In F1 (Latin features), press Update in Font Info › Features and copy the code of the dlig entry: compare it with GlyphCraft's generator for the same font, or note that no dlig entry is created.",
