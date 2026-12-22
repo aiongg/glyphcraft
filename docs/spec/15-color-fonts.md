@@ -169,7 +169,8 @@ knob away to delete; panel `inspector.attributes.gradientBar`). In Edit View the
 own knobs: start and end for linear, one origin for radial (`color.fullColor.gradientCanvasKnobs`).
 The Glyphs file format stores gradient points relative to the shape's bounds, and its version 4 adds
 a conic gradient, radii, an angle and an extend mode that the chapter does not cover
-(`color.fullColor.gradientTypes`).
+(`color.fullColor.gradientTypes`). A gradient that repeats or reflects does so over 0 to 1, wherever
+its first and last stops are, on the canvas and in every export (`compile.colrGradientGeometry`).
 
 A swatch crossed by a red line means fully transparent (`color.fullColor.transparentSwatch`).
 

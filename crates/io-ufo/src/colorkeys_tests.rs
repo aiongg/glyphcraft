@@ -225,6 +225,67 @@ fn every_paint_kind_goes_to_the_colour_layer_list_and_back() {
 }
 
 #[test]
+fn a_repeating_gradient_repeats_over_0_to_1_in_the_list_too() {
+    // Stops inside 0..1 get a stop at each end in the list, and come back without them.
+    let mut font = plain();
+    let m = master(&font);
+    let mut attrs = gradient(GradientKind::Linear { start: (0.0, 0.5).into(), end: (1.0, 0.5).into() }, Extend::Repeat);
+    let g = attrs.gradient.as_mut().unwrap();
+    (g.stops[0].offset, g.stops[1].offset) = (0.25, 0.75);
+    let layer = full(&m, 0, painted("a.color0", Transform::default(), attrs));
+    font.glyph_mut("a").unwrap().layers.push(layer.clone());
+    let out = crate::ufo::write(&font).unwrap();
+    let text = String::from_utf8(out["lib.plist"].clone()).unwrap();
+    assert_eq!(text.matches("<key>StopOffset</key>").count(), 4, "{text}");
+    assert_eq!(other_layers(&crate::ufo::read(&out).unwrap(), "a"), [layer]);
+
+    // A line over 0.25..0.75 opens as the gradient over that part of the paint, and is written back as it was.
+    let linear = |x0: f64, x1: f64, from: f64, to: f64, vary: bool| {
+        let stop = |offset: f64, index: i64| {
+            let mut s = vec![("Alpha", number(1.0)), ("PaletteIndex", int(index)), ("StopOffset", number(offset))];
+            if vary {
+                s.push(("VarIndexBase", int(index + 6)));
+            }
+            dict(s)
+        };
+        let mut d = vec![
+            ("ColorLine", dict(vec![("ColorStop", array(vec![stop(from, 0), stop(to, 1)])), ("Extend", string("reflect"))])),
+            ("Format", int(if vary { format::LINEAR + 1 } else { format::LINEAR })),
+            ("x0", number(x0)),
+            ("x1", number(x1)),
+            ("x2", number(x0)),
+            ("y0", number(0.0)),
+            ("y1", number(0.0)),
+            ("y2", number(x0 - x1)),
+        ];
+        if vary {
+            d.push(("VarIndexBase", int(0)));
+        }
+        glyph_paint("a.color0", dict(d))
+    };
+    let open = |paint: Value| {
+        let mut list = Dict::new();
+        list.insert("a", paint);
+        let entry = Value::Dict(list);
+        let mut font = with_list(plain(), entry.clone());
+        read(&mut font);
+        let layers = other_layers(&font, "a");
+        assert_eq!(layers.len(), 1, "the entry is typed");
+        let (v, _) = value(&font, &font.masters[0], 2).unwrap();
+        assert!(close(&v, &entry), "{v:?}");
+        let Shape::Component(c) = &layers[0].shapes[0] else { panic!("{layers:?}") };
+        c.info.attrs.gradient.clone().unwrap()
+    };
+    let whole = open(linear(100.0, 300.0, 0.0, 1.0, false));
+    for vary in [false, true] {
+        let part = open(linear(0.0, 400.0, 0.25, 0.75, vary));
+        assert_eq!(part.stops, whole.stops);
+        let same = part.numbers().zip(whole.numbers()).all(|(a, b)| (a - b).abs() < 1e-9);
+        assert!(same && part.extend == Extend::Reflect, "{part:?} {whole:?}");
+    }
+}
+
+#[test]
 fn a_list_of_paints_and_a_single_paint_read_and_write_back_as_they_were() {
     let font = plain();
     let list = array(vec![glyph_paint("a.color0", solid_paint(0, 1.0)), glyph_paint("a.color1", solid_paint(1, 1.0))]);
