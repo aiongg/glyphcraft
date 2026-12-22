@@ -314,6 +314,15 @@ pub struct CommandInfo {
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disabled_reason: Option<String>,
+    /// `[{name, optional, type, choices?, default?}]` from the params doc; only in detailed listings.
+    #[serde(rename = "paramKeys", skip_serializing_if = "Option::is_none")]
+    pub param_keys: Option<Vec<serde_json::Value>>,
+    /// `[{name, optional}]`, the top-level keys of the result; only in detailed listings.
+    #[serde(rename = "resultKeys", skip_serializing_if = "Option::is_none")]
+    pub result_keys: Option<Vec<serde_json::Value>>,
+    /// A JSON Schema (draft 2020-12) for the parameters; only in detailed listings.
+    #[serde(rename = "inputSchema", skip_serializing_if = "Option::is_none")]
+    pub input_schema: Option<serde_json::Value>,
 }
 
 impl CommandSpec {
@@ -363,7 +372,20 @@ impl CommandSpec {
             writes_files: self.writes_files,
             enabled: e.is_ok(),
             disabled_reason: e.err(),
+            param_keys: None,
+            result_keys: None,
+            input_schema: None,
         }
+    }
+
+    /// [`CommandSpec::info`] with the parameter keys, result keys and JSON Schema read from the params doc.
+    pub fn info_detailed(&self, s: &Session) -> CommandInfo {
+        let mut info = self.info(s);
+        let doc = crate::params_doc::parse(self.params);
+        info.param_keys = Some(doc.param_keys_json());
+        info.result_keys = Some(doc.result_keys_json());
+        info.input_schema = Some(doc.input_schema());
+        info
     }
 }
 
