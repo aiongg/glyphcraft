@@ -189,7 +189,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reverse Contours",
             ["Path"],
             Some("Cmd+Ctrl+Alt+R"),
-            "{glyphs: [names] | glyph: name, layer?: id (default the first master's), side?, shapes?: [index] (with one glyph; default every path), matchLayers?: bool} reverses the direction of the paths; a closed path keeps its start node. `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused → {reversed: count (on the layer named), selection?, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyphs: [names] | glyph: name, layer?: id (default the first master's), side?, shapes?: [index], points?: [[shape, node]] (with one glyph: these paths, and the paths of these nodes; default every path), matchLayers?: bool} reverses the direction of the paths; a closed path keeps its start node. `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused → {reversed: count (on the layer named), selection?, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             reverse_contours
         )
@@ -1156,8 +1156,8 @@ fn glyph_targets(s: &Session, p: &Params, v: &Value, command: &'static str) -> R
             Ok(vec![Targets::parse(&Params::new(command, &single)?)?])
         }
         _ => {
-            if p.get("shapes").is_some() {
-                return Err(p.bad("`shapes` names shapes of one glyph: give one `glyph`"));
+            if let Some(key) = ["shapes", "points"].into_iter().find(|k| p.get(k).is_some()) {
+                return Err(p.bad(format!("`{key}` names parts of one glyph: give one `glyph`")));
             }
             let layer = p.opt_str("layer")?.map(str::to_string);
             let side = match p.opt_str("side")? {
@@ -1186,16 +1186,18 @@ fn reverse_contours(s: &mut Session, v: &Value) -> Result<Value> {
         let mut plans = Vec::new();
         for t in &list {
             let plan = Plan::of(font, &p, t)?;
+            // The paths named, or those the named points are on.
+            let shapes: Vec<usize> = named_shapes(t).into_iter().collect();
             let reversed = t.edit_layer(font, |layer| {
                 if layer.parts(t.side).shapes.is_empty() {
                     return Ok(0);
                 }
-                reverse_in(&mut layer.parts_mut(t.side), &t.shapes).map_err(|m| p.bad(m))
+                reverse_in(&mut layer.parts_mut(t.side), &shapes).map_err(|m| p.bad(m))
             })?;
             count += reversed;
             if let Some(plan) = plan {
                 if reversed > 0 {
-                    plan.apply(font, &p, |_, parts| reverse_in(parts, &t.shapes).map(|_| ()))?;
+                    plan.apply(font, &p, |_, parts| reverse_in(parts, &shapes).map(|_| ()))?;
                 }
                 plans.push(plan);
             }
@@ -1219,6 +1221,7 @@ fn reverse_contours_for_all_masters(s: &mut Session, v: &Value) -> Result<Value>
         let mut count = 0;
         let mut skipped = Vec::new();
         for t in &list {
+            let shapes: Vec<usize> = named_shapes(t).into_iter().collect();
             let mut g = font.glyph_mut(&t.glyph)?;
             crate::check_unlocked(&g)?;
             for layer in g.layers.iter_mut().filter(|l| l.id == l.master) {
@@ -1226,7 +1229,7 @@ fn reverse_contours_for_all_masters(s: &mut Session, v: &Value) -> Result<Value>
                     continue;
                 }
                 let id = layer.id.clone();
-                match reverse_in(&mut layer.parts_mut(t.side), &t.shapes) {
+                match reverse_in(&mut layer.parts_mut(t.side), &shapes) {
                     Ok(n) => count += n,
                     Err(why) => skipped.push(json!({"glyph": t.glyph, "layer": id, "reason": why})),
                 }

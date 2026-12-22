@@ -449,6 +449,8 @@ fn in_scope(scope: Option<&HashSet<String>>, name: &str) -> bool {
 fn kerning_plan(p: &Params, source: &Source, src_master: Option<&str>) -> Result<Vec<(Direction, Vec<NewPair>)>> {
     let plan = match source {
         Source::Text(doc) => vec![(doc.direction.unwrap_or(Direction::Ltr), doc.pairs.clone())],
+        // Metrics alone leave the kerning as it is; an empty kerning section empties it.
+        Source::Afm(doc) if !doc.states_kerning && doc.pairs.is_empty() => Vec::new(),
         Source::Afm(doc) => {
             let pairs = doc
                 .pairs

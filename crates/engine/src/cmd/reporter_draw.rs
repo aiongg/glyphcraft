@@ -233,7 +233,7 @@ fn circle(center: [f64; 2], radius: f64) -> BezPath {
 pub(super) fn marks(primitives: &[Primitive], at: (f64, f64), font: &Font, scale: f64, warnings: &mut Vec<String>) -> Vec<Mark> {
     let place = Affine::translate(at);
     let mut out = Vec::new();
-    let mut text = Text { font, scale, outlines: HashMap::new(), budget: MAX_TEXT_OUTLINES, missing: 0, capped: false };
+    let mut text = Text { font, scale, outlines: HashMap::new(), by_code: None, budget: MAX_TEXT_OUTLINES, missing: 0, capped: false };
     for primitive in primitives {
         match primitive {
             Primitive::Path { commands, fill, stroke: st } => {
@@ -275,6 +275,8 @@ struct Text<'a> {
     scale: f64,
     /// A character's outline and advance, in font units.
     outlines: HashMap<char, Option<(BezPath, f64)>>,
+    /// The first glyph of each code point, by its place in the font; made for the first character.
+    by_code: Option<HashMap<u32, usize>>,
     budget: usize,
     missing: usize,
     capped: bool,
@@ -283,10 +285,19 @@ struct Text<'a> {
 impl Text<'_> {
     fn glyph_of(&mut self, c: char) -> Option<&(BezPath, f64)> {
         let font = self.font;
+        let by_code = self.by_code.get_or_insert_with(|| {
+            let mut map = HashMap::new();
+            for (i, g) in font.glyphs.iter().enumerate() {
+                for code in &g.unicodes {
+                    map.entry(*code).or_insert(i);
+                }
+            }
+            map
+        });
         self.outlines
             .entry(c)
             .or_insert_with(|| {
-                let glyph = font.glyphs.iter().find(|g| g.unicodes.contains(&(c as u32)))?;
+                let glyph = by_code.get(&u32::from(c)).and_then(|i| font.glyphs.as_arcs().get(*i))?;
                 let layer = glyph.layers.iter().find(|l| l.is_master_layer())?;
                 let outline = glyphcraft_render::layer_outline(font, layer).ok()?;
                 Some((outline, layer.width))

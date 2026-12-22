@@ -618,9 +618,15 @@ fn generated_format(source: &Font) -> crate::io::SaveFormat {
     }
 }
 
-/// Writes every generated document into `dir` ([`generated_format`]).
+/// Writes every generated document into `dir` ([`generated_format`]), all of them or, when one cannot
+/// be written, none.
 #[cfg(not(target_arch = "wasm32"))]
 fn save_all(p: &Params, source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
+    super::file_io::undone(glyphcraft_format::rollback::atomic(|| save_each(p, source, dir, made)))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn save_each(p: &Params, source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
     if glyphcraft_format::output::exists(dir) && !crate::io::is_folder(dir) {
         return Err(p.bad(format!("{} is a file: give a folder", dir.display())));
     }
