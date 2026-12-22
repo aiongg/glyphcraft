@@ -142,11 +142,15 @@ pub(crate) fn read(uri: &str, resource: &Resource, r: &mut dyn Reader) -> Result
     let body = match resource {
         Resource::Document => r.document()?,
         Resource::Glyph(name) => glyph(name, r)?,
-        Resource::Command(id) => r
-            .admitted_commands()?
-            .into_iter()
-            .find(|c| c.get("id").and_then(Value::as_str) == Some(id))
-            .ok_or_else(|| format!("no command `{id}` (or this server does not offer it)"))?,
+        Resource::Command(id) => {
+            let mut entry = r
+                .admitted_commands()?
+                .into_iter()
+                .find(|c| c.get("id").and_then(Value::as_str) == Some(id))
+                .ok_or_else(|| format!("no command `{id}` (or this server does not offer it)"))?;
+            glyphcraft_engine::params_doc::add_detail(&mut entry);
+            entry
+        }
         Resource::Parameter(name) => {
             let found = r.query("font.customParameters.describe", json!({"query": name}))?;
             let wanted = name.to_lowercase();

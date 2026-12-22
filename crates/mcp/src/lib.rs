@@ -142,8 +142,8 @@ fn tools() -> Value {
     json!([
         {
             "name": "list_commands",
-            "description": "List GlyphCraft commands: id, label, menu path, shortcut, a description of the parameters each takes and what it returns, and whether it is enabled now. Call this first to find the command for a task.",
-            "inputSchema": {"type": "object", "properties": {"pattern": {"type": "string", "description": "Only commands whose id or label contains this text (case-insensitive)."}}}
+            "description": "List GlyphCraft commands: id, label, menu path, shortcut, a description of the parameters each takes and what it returns, and whether it is enabled now. Call this first to find the command for a task. With detail, each entry also has paramKeys (name, optional, type, choices, default), resultKeys and inputSchema (a JSON Schema for the parameters).",
+            "inputSchema": {"type": "object", "properties": {"pattern": {"type": "string", "description": "Only commands whose id or label contains this text (case-insensitive)."}, "detail": {"type": "boolean", "description": "Add paramKeys, resultKeys and inputSchema to every entry (default false)."}}}
         },
         {
             "name": "run_command",
@@ -377,7 +377,9 @@ impl Server {
                 let name = params.get("name").and_then(Value::as_str).ok_or((INVALID_PARAMS, "`name` (a tool name) is required".to_string()))?;
                 let args = params.get("arguments").cloned().unwrap_or(Value::Null);
                 let result = match name {
-                    "list_commands" => self.list_commands(args.get("pattern").and_then(Value::as_str)),
+                    "list_commands" => {
+                        self.list_commands(args.get("pattern").and_then(Value::as_str), args.get("detail").and_then(Value::as_bool).unwrap_or(false))
+                    }
                     "run_command" => match args.get("command").and_then(Value::as_str) {
                         Some(command) => self.run_command(command, args.get("params").unwrap_or(&Value::Null)),
                         None => Err(self.refuse("`run_command`: `command` (a command id) is required".to_string())),
@@ -579,7 +581,10 @@ impl Server {
         self.backend.query(command, &params)
     }
 
-    fn list_commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {
+    /// The command catalogue the policy lets this server offer. With `detail`, every entry gets
+    /// `paramKeys`, `resultKeys` and `inputSchema` read from its params text, whichever backend
+    /// listed it.
+    fn list_commands(&mut self, pattern: Option<&str>, detail: bool) -> Result<Value, String> {
         let mut all = self.backend.commands(pattern)?;
         if self.policy.is_restricted() || self.roots.is_some() {
             let list = all.get_mut("commands").and_then(Value::as_array_mut).ok_or("the command catalogue has no `commands` list")?;
@@ -590,6 +595,10 @@ impl Server {
                 let facts = policy::CommandFacts::from_entry(c).map(|(_, f)| f);
                 policy.admit(id, facts.as_ref()).is_ok() && !(confined && policy::INDIRECT_COMMANDS.contains(&id))
             });
+        }
+        if detail {
+            let list = all.get_mut("commands").and_then(Value::as_array_mut).ok_or("the command catalogue has no `commands` list")?;
+            list.iter_mut().for_each(glyphcraft_engine::params_doc::add_detail);
         }
         Ok(all)
     }
@@ -605,7 +614,7 @@ impl resources::Reader for Server {
         self.backend.inspect()
     }
     fn admitted_commands(&mut self) -> Result<Vec<Value>, String> {
-        let all = self.list_commands(None)?;
+        let all = self.list_commands(None, false)?;
         Ok(all.get("commands").and_then(Value::as_array).cloned().unwrap_or_default())
     }
 }
@@ -716,6 +725,15 @@ mod tests {
 
         let (is_error, text) = tool(&mut s, "list_commands", json!({"pattern": "glyph"}));
         assert!(!is_error && text.contains("glyph.newGlyph") && !text.contains("file.save"));
+        assert!(!text.contains("inputSchema"));
+        let (is_error, text) = tool(&mut s, "list_commands", json!({"pattern": "kerning.pairsPreview", "detail": true}));
+        assert!(!is_error, "{text}");
+        let listed: Value = serde_json::from_str(&text).unwrap();
+        let entry = &listed["commands"][0];
+        assert_eq!(entry["id"], "kerning.pairsPreview");
+        assert_eq!(entry["inputSchema"]["type"], "object");
+        assert_eq!(entry["inputSchema"]["properties"]["order"]["enum"].as_array().map(Vec::len), Some(4));
+        assert!(entry["resultKeys"].as_array().unwrap().iter().any(|k| k["name"] == "rows"));
         let (is_error, text) = tool(&mut s, "run_command", json!({"command": "glyph.newGlyph", "params": {"name": "agent", "unicodes": ["E001"]}}));
         assert!(!is_error, "{text}");
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["name"], "agent");
