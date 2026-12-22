@@ -5,7 +5,7 @@
 //! This module is a child of [`super`] (the audit module) because the first command runs the
 //! audit's own examination.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use glyphcraft_model::metric;
 use glyphcraft_model::{Layer, Node, NodeKind, Shape};
@@ -57,11 +57,10 @@ fn glyphs_with_issue(s: &mut Session, v: &Value) -> Result<Value> {
     run.checks = vec![spec];
     run.modules = Default::default();
     run.include_ignored = false;
-    let ex = examine(&doc.font, &run, false);
+    let ex = examine_target(&mut document_target_of(doc), &run, false);
     work::check()?;
-    let glyphs = doc.font.glyphs.as_arcs();
-    let found: BTreeSet<usize> = ex.hits.iter().filter(|h| !h.ignored && !h.finding.location.glyph.is_empty()).map(|h| h.glyph).collect();
-    let names: Vec<&str> = found.into_iter().filter_map(|i| glyphs.get(i)).map(|g| g.name.as_str()).collect();
+    let found: HashSet<&str> = ex.hits.iter().filter(|h| !h.ignored).map(|h| h.finding.location.glyph.as_str()).collect();
+    let names: Vec<&str> = doc.font.glyphs.as_arcs().iter().map(|g| g.name.as_str()).filter(|n| found.contains(n)).collect();
     Ok(json!({"check": id, "glyphs": names, "count": names.len()}))
 }
 

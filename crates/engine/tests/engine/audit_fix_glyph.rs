@@ -565,3 +565,67 @@ fn audit_reports_a_mark_with_no_anchor_to_attach_to() {
     assert_eq!(hits[0]["code"], "unattached-mark", "{doc}");
     assert_ne!(hits[0]["fix"]["available"], json!(true), "{doc}");
 }
+
+/// A check with more results than `maxResults` is still fixed on every glyph, also when it
+/// compares masters rather than examining one layer.
+#[test]
+fn audit_fix_reaches_every_result_of_a_glyph_check_over_the_result_cap() {
+    use glyphcraft_engine::model::{Axis, Master, Path};
+    use std::sync::Arc;
+    let mut s = Session::with_document();
+    let small = || Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0));
+    let big = |grow: f64| Shape::Path(Path::rect(200.0, 0.0, 500.0 + grow, 300.0 + grow));
+    s.edit("setup", |font| {
+        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters.truncate(1);
+        masters[0].location = vec![400.0];
+        masters.push(Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() });
+        let first = masters[0].id.clone();
+        for name in ["oo", "ou"] {
+            let mut g = Glyph::new(name);
+            let mut a = Layer::new(&first, 600.0);
+            a.shapes = vec![small(), big(0.0)];
+            let mut b = Layer::new("m02", 600.0);
+            b.shapes = vec![big(20.0), small()];
+            g.layers = vec![a, b];
+            font.glyphs.push(g);
+        }
+        Ok(())
+    })
+    .unwrap();
+    let select = json!({"profile": "strict", "checks": ["check.variations.contourOrder"], "maxResults": 1, "safeOnly": false});
+    let r = run(&mut s, "audit.fix", select);
+    let fixed: Vec<&str> = r["applied"].as_array().unwrap().iter().filter_map(|a| a["glyph"].as_str()).collect();
+    assert_eq!(fixed, ["oo", "ou"], "{r}");
+    assert_eq!(count(&r["remaining"], "check.variations.contourOrder"), 0, "{r}");
+}
+
+/// Each font-wide step fixes the glyphs of its own results: a result without a glyph opens its
+/// step to the whole font, not the others.
+#[test]
+fn audit_fix_by_id_limits_each_font_wide_step_to_its_own_results() {
+    use std::sync::Arc;
+    let mut s = Session::with_document();
+    let master = s.font().unwrap().masters[0].id.clone();
+    for (g, code) in [("A", "E000"), ("B", "E001")] {
+        run(&mut s, "glyph.setUnicodes", json!({"glyphs": [g], "unicodes": [code]}));
+    }
+    s.edit("kerning", |font| {
+        Arc::make_mut(&mut font.kerning).ltr.set(&master, "T", "V", 0.0);
+        Ok(())
+    })
+    .unwrap();
+    let checks = ["check.glyphset.nameCodepointMismatch", "check.kerning.redundantPairs"];
+    // A result on the ignore list is fixed too when the call names it.
+    run(&mut s, "audit.ignoreIssue", json!({"check": checks[0], "glyph": "A"}));
+    let doc = run(&mut s, "audit.run", json!({"profile": "strict", "checks": checks, "includeIgnored": true}));
+    let results = doc["results"].as_array().unwrap();
+    let id = |keep: &dyn Fn(&Value) -> bool| results.iter().find(|r| keep(r)).unwrap_or_else(|| panic!("{doc}"))["id"].clone();
+    let ids = [id(&|r| r["location"]["glyph"] == "A"), id(&|r| r["check"] == checks[1])];
+    run(&mut s, "audit.fix", json!({"results": ids, "safeOnly": false}));
+    let font = s.font().unwrap();
+    assert_eq!(font.kerning.ltr.get(&master, "T", "V"), None);
+    assert_eq!(font.glyph("A").unwrap().unicodes, vec![0x41]);
+    assert_eq!(font.glyph("B").unwrap().unicodes, vec![0xE001], "no result of B was named");
+}
