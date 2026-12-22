@@ -361,3 +361,35 @@ fn hints_move_to_a_layer_with_the_same_outline_only() {
     assert!(!take_autohint(&mut wider, from));
     assert_eq!(wider, before);
 }
+
+#[test]
+fn hints_of_a_replaced_outline_go_with_it() {
+    let (font, _) = read_reporting(&with(S)).unwrap();
+    let hinted = layer(&font).clone();
+    let mut other = hinted.clone();
+    clear(&mut other);
+    other.info.hints.clear();
+
+    // The same shapes: the hints still fit.
+    let mut to = hinted.clone();
+    assert!(!copy_hints(&mut to, &other));
+    assert_eq!(to, hinted);
+
+    // Another outline without hints: none are left, and neither is the TrueType program.
+    paths_mut(&mut other).next().unwrap().nodes[0].x += 7.0;
+    let mut to = hinted.clone();
+    glyphcraft_hinting::imported::set_imported_program(&mut to, "SVTCA[0]".into());
+    assert!(copy_hints(&mut to, &other));
+    assert!(to.info.hints.is_empty() && to.info.user_data.get(RECORD_KEY).is_none());
+    assert_eq!(glyphcraft_hinting::imported::imported_program(&to), glyphcraft_hinting::imported::ImportedProgram::Absent);
+
+    // Another outline with hints brings its own, with nothing to tell.
+    let mut from = other.clone();
+    set_ps_hints(&mut from, &ps_hints(&hinted)).unwrap();
+    let mut to = hinted.clone();
+    assert!(!copy_hints(&mut to, &from));
+    assert_eq!(to.info.hints, from.info.hints);
+    let mut bare = other;
+    assert!(!copy_hints(&mut bare, &from));
+    assert_eq!(bare.info.hints, from.info.hints);
+}
