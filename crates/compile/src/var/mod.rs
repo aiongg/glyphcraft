@@ -511,7 +511,9 @@ fn font_at(
         ..Default::default()
     });
     let index = probe.instances.len() - 1;
-    let options = glyphcraft_interp::instance::options_for(&probe, index)?;
+    // The probe still states the whole range of an axis the variable font narrows, which its
+    // masters no longer reach.
+    let options = glyphcraft_interp::InterpOptions { keep_origin: true, ..glyphcraft_interp::instance::options_for(&probe, index)? };
     let mut at = glyphcraft_interp::instance::instance_font(&probe, index, &options)?;
     set_export(&mut at, left_out, true);
     Ok(at)
