@@ -58,9 +58,12 @@ fn a_member_keeps_its_stems_zones_and_parameters_as_a_master() {
     let mut other = bold;
     std::sync::Arc::make_mut(&mut other.stems)[0].horizontal = true;
     other.glyph_mut("A").unwrap().kern_groups.right = Some("Alpha".into());
-    std::sync::Arc::make_mut(&mut other.kerning).ltr.0.push(glyphcraft_model::MasterKerning { master: "m01".into(), firsts: Default::default() });
+    std::sync::Arc::make_mut(&mut other.kerning).ltr.set("m01", "@MMK_L_Alpha", "A", -70.0);
     let (font, warnings) = merge(vec![member(0, regular, 400, 5), member(1, other, 700, 5)]).unwrap();
     assert!(font.masters[1].stem_values.is_empty());
+    let id = &font.masters[1].id;
+    assert_eq!(font.kerning.ltr.get(id, "A", "A"), Some(-70.0), "the kerning of a group the document lacks is that of its glyphs");
+    assert_eq!(font.kerning.ltr.get(id, "@MMK_L_Alpha", "A"), None);
     assert!(
         warnings.iter().any(|w| w.contains("stem widths of member 1")) && warnings.iter().any(|w| w.contains("kerning groups of member 1")),
         "{warnings:?}"
