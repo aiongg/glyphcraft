@@ -180,6 +180,17 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
     Ok(path)
 }
 
+/// `out` itself, or, when it is a folder, the file in it under the input's stem, `suffix` and
+/// `extension` (row `cli.global.output`), for the commands whose only destination is `output`.
+/// A name that lands on the input is refused.
+pub fn in_folder(out: PathBuf, input: &Path, suffix: &str, extension: &str) -> Result<PathBuf> {
+    if !is_plain_folder(&out) {
+        return Ok(out);
+    }
+    let request = OutputRequest { output_dir: Some(out), ..OutputRequest::default() };
+    output_path(input, &request, suffix, Some(extension))
+}
+
 /// Whether `path` is a folder that holds files, rather than a font stored as a folder.
 fn is_plain_folder(path: &Path) -> bool {
     let font = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ufo") || e.eq_ignore_ascii_case("glyphspackage"));

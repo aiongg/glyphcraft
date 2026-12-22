@@ -173,8 +173,9 @@ fn print(parsed: &args::Parsed, a: &str, b: &str, result: &Value) -> Outcome {
             .unwrap_or_default()
     };
     let show_mtime = parsed.switch("show-mtime");
-    out(&format!("--- A: {a}{}", if show_mtime { mtime(a) } else { String::new() }))?;
-    out(&format!("+++ B: {b}{}", if show_mtime { mtime(b) } else { String::new() }))?;
+    let color = io::color_stdout();
+    out(&io::paint(color, "1", &format!("--- A: {a}{}", if show_mtime { mtime(a) } else { String::new() })))?;
+    out(&io::paint(color, "1", &format!("+++ B: {b}{}", if show_mtime { mtime(b) } else { String::new() })))?;
     if let Some(pairs) = result.get("pairs").and_then(Value::as_array) {
         for name in result.get("onlyA").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
             out(&format!("{name}: only in A"))?;
@@ -184,16 +185,16 @@ fn print(parsed: &args::Parsed, a: &str, b: &str, result: &Value) -> Outcome {
         }
         for pair in pairs {
             let name = pair.get("name").and_then(Value::as_str).unwrap_or_default();
-            out(&format!("=== {name}"))?;
-            print_tables(pair)?;
+            out(&io::paint(color, "1", &format!("=== {name}")))?;
+            print_tables(pair, color)?;
         }
         return Ok(());
     }
-    print_tables(result)
+    print_tables(result, color)
 }
 
 /// One line per table that is not the same, then its difference lines.
-fn print_tables(result: &Value) -> Outcome {
+fn print_tables(result: &Value, color: bool) -> Outcome {
     let Some(tables) = result.get("tables").and_then(Value::as_object) else { return Ok(()) };
     for (name, t) in tables {
         let int = |key: &str| t.get(key).and_then(Value::as_u64);
@@ -218,7 +219,7 @@ fn print_tables(result: &Value) -> Outcome {
         }
         out(&line)?;
         for l in t.get("lines").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-            out(l)?;
+            out(&io::paint_diff_line(color, l))?;
         }
         if let Some(n) = int("truncated").filter(|n| *n > 0) {
             out(&format!("… {n} more removed or added lines left out (--all lists them)"))?;

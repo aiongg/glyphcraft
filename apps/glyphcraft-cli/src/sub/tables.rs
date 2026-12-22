@@ -50,7 +50,7 @@ const USAGE: &str = "\
   --face N for a member of a collection.
 ";
 
-const FACE: OptSpec = OptSpec::value("face", "N", "", "the member of a collection (list: N or all)");
+const FACE: OptSpec = OptSpec::value("face", "N|NAME", "", "the member of a collection, by number or name (list: also all)");
 const JSON: OptSpec = OptSpec::switch("json", false, "print the result as JSON (list, show; the other actions always do)");
 const SORT: OptSpec = OptSpec::value("sort", "file|tag|size", "file", "list: the order of the rows");
 const OUTPUT: OptSpec = OptSpec::value("output", "FILE", "", "the output file").short('o');

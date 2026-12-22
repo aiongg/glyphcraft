@@ -6,7 +6,7 @@ use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, Kind, OptSpec};
-use crate::io::{Failure, Outcome, execute, note, out, out_json, read_input, usage, warn};
+use crate::io::{self, Failure, Outcome, execute, note, out, out_json, read_input, usage, warn};
 
 use super::Subcommand;
 use super::collection::{keep_inputs, reading};
@@ -46,6 +46,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("to", "ttf|otf|otf-cff2|cff|cff2", "", "convert the result to this format"),
     OptSpec::value("output", "OUT", "", "the output file").short('o'),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output"),
+    super::TIMESTAMP,
     OptSpec::switch("json", false, "print the result as JSON"),
 ];
 
@@ -73,6 +74,7 @@ fn run(args: &[String]) -> Outcome {
     }
     listed.extend(parsed.positional.iter().map(|p| font_item(p)));
     listed.append(&mut fonts);
+    let listed = named_fonts(listed)?;
     if listed.is_empty() {
         return Err(usage(super::help(&SUBCOMMAND)));
     }
@@ -102,6 +104,7 @@ fn run(args: &[String]) -> Outcome {
     if let Some(group) = parsed.value("language-group") {
         params.insert("languageGroup".into(), group.parse::<u64>().map(Value::from).unwrap_or_else(|_| json!(group)));
     }
+    super::timestamp(&parsed, &mut params)?;
     if !parsed.list("drop-tables").is_empty() {
         params.insert("dropTables".into(), json!(parsed.list("drop-tables")));
     }
@@ -124,6 +127,33 @@ fn run(args: &[String]) -> Outcome {
         result.get("glyphCount").and_then(Value::as_u64).unwrap_or(0),
         result.get("output").and_then(Value::as_str).unwrap_or("?")
     ))
+}
+
+/// The fonts with standard input in place of `-`, wildcards expanded on Windows, and a warning
+/// for each name that disagrees with its content. The options of a wildcard go to every match.
+fn named_fonts(listed: Vec<Map<String, Value>>) -> Result<Vec<Map<String, Value>>, Failure> {
+    let mut fonts = Vec::with_capacity(listed.len());
+    let mut piped = false;
+    for item in listed {
+        let given = item.get("path").and_then(Value::as_str).unwrap_or_default().to_string();
+        let paths = if given == "-" {
+            if std::mem::replace(&mut piped, true) {
+                return Err(usage("standard input can be read once"));
+            }
+            vec![io::stdin_place()?]
+        } else if cfg!(windows) {
+            args::expand_wildcards(&given)?
+        } else {
+            vec![given]
+        };
+        for path in paths {
+            io::warn_mismatch(&path);
+            let mut font = item.clone();
+            font.insert("path".into(), json!(path));
+            fonts.push(font);
+        }
+    }
+    Ok(fonts)
 }
 
 fn font_item(path: &str) -> Map<String, Value> {
