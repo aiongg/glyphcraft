@@ -208,3 +208,17 @@ fn a_glyph_program_that_calls_functions_warns_when_the_font_programs_do_not_defi
     let r = run(&mut s, "hint.tt.setAssembly", json!({"target": {"glyph": "H"}, "assembly": GLYPH}));
     assert_eq!(r["warnings"], json!([]), "{r}");
 }
+
+#[test]
+fn empty_assembly_removes_a_parameter_that_is_not_text() {
+    let mut s = session();
+    s.edit("number", |font| {
+        let value = glyphcraft_engine::model::plist::Value::Array(Default::default());
+        Arc::make_mut(&mut font.masters)[0].params.set(FPGM_TABLE_ASSEMBLY, value);
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "hint.tt.setAssembly", json!({"target": "fpgm", "assembly": ""}));
+    assert_eq!(r["changed"], true);
+    assert!(s.font().unwrap().masters[0].params.get(FPGM_TABLE_ASSEMBLY).is_none());
+}

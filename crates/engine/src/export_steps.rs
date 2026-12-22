@@ -19,7 +19,7 @@
 //! instance's, else the master's, else the font's (of a variable font: the setting's, else the
 //! font's). Each string that names a built-in filter runs
 //! through `filter.apply` in a session of its own that holds the copy, so export and the Filter
-//! menu share one implementation per filter. Locked glyphs and paths are unlocked in that copy
+//! menu share one implementation per filter. Locked glyphs, paths, components and anchors are unlocked in that copy
 //! first: a lock guards editing, not export.
 //!
 //! A string whose name is no built-in filter names an installed filter module, by id or by name
@@ -656,13 +656,24 @@ fn left_as_they_were(result: &Value, param: &str, text: &str, warnings: &mut Vec
     warnings.push(format!("the {param} parameter \"{text}\" left `{first}`{others} as they were: {reason}"));
 }
 
-/// Unlocks every glyph, and the locked paths of the master layers of `master`.
+fn shape_locked(shape: &Shape) -> bool {
+    match shape {
+        Shape::Path(p) => p.info.locked,
+        Shape::Component(c) => c.info.locked,
+        _ => false,
+    }
+}
+
+/// Unlocks every glyph, and the locked paths, components and anchors of the master layers of
+/// `master`.
 pub(crate) fn unlock(font: &mut Font, master: &str) {
     let locked: Vec<usize> = font
         .glyphs
         .iter()
         .enumerate()
-        .filter(|(_, g)| g.info.locked || g.layer(master).is_some_and(|l| l.shapes.iter().any(|s| matches!(s, Shape::Path(p) if p.info.locked))))
+        .filter(|(_, g)| {
+            g.info.locked || g.layer(master).is_some_and(|l| l.shapes.iter().any(shape_locked) || l.anchors.iter().any(|a| a.info.locked))
+        })
         .map(|(i, _)| i)
         .collect();
     for i in locked {
@@ -671,12 +682,15 @@ pub(crate) fn unlock(font: &mut Font, master: &str) {
             g.info.locked = false;
         }
         if let Some(layer) = g.layer_mut(master) {
-            for shape in &mut layer.shapes {
-                if let Shape::Path(p) = shape
-                    && p.info.locked
-                {
-                    p.info.locked = false;
+            for shape in layer.shapes.iter_mut().filter(|s| shape_locked(s)) {
+                match shape {
+                    Shape::Path(p) => p.info.locked = false,
+                    Shape::Component(c) => c.info.locked = false,
+                    _ => {}
                 }
+            }
+            for a in layer.anchors.iter_mut().filter(|a| a.info.locked) {
+                a.info.locked = false;
             }
         }
     }

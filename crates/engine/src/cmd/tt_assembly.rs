@@ -478,7 +478,11 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
                 None => None,
             };
             let wanted = (!remove).then(|| assembled.text.clone());
-            let differs = |params: &glyphcraft_model::Params| params.get(name).and_then(PValue::as_str) != wanted.as_deref();
+            // A value that is not text, which export cannot read, is removed or replaced too.
+            let differs = |params: &glyphcraft_model::Params| match &wanted {
+                Some(text) => params.get(name).and_then(PValue::as_str) != Some(text.as_str()),
+                None => params.get(name).is_some(),
+            };
             let changed = match &only {
                 Some(id) => font.master(id).is_ok_and(|m| differs(&m.params)),
                 None => font.masters.iter().any(|m| differs(&m.params)) || font.info.params.get(name).is_some(),

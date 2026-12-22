@@ -201,3 +201,13 @@ fn url_open_takes_the_request_as_files() {
     assert!(s.execute("url.open", &both).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Windows reads `/\\` and `\\/` as the start of a network share too.
+#[test]
+fn url_open_refuses_network_paths_with_mixed_slashes() {
+    let mut s = Session::new();
+    for path in ["//server/share/x.ttf", "\\\\server\\share\\x.ttf", "/\\server/share/x.ttf", "\\/server/share/x.ttf"] {
+        let e = s.execute("url.open", &json!({ "files": [{ "path": path }] })).unwrap_err().to_string();
+        assert!(e.contains("network path"), "{path}: {e}");
+    }
+}
