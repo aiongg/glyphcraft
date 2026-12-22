@@ -158,10 +158,14 @@ fn read(font: &Font, shown: &str, bdf: Option<&[u8]>, record: Option<&[u8]>, war
         (record, Some(bytes)) => {
             let file = glyphcraft_io_bitmap::read_bdf(bytes).map_err(|e| e.to_string())?;
             warnings.extend(file.warnings.iter().map(|w| format!("{shown}.bdf: {w}")));
-            if let Some(Ok(r)) = record
-                && r.strike.glyphs.iter().any(|g| !g.references.is_empty())
-            {
-                warnings.push(format!("{shown}.bdf was changed by another program: its composite bitmaps are now plain ones"));
+            match record {
+                Some(Ok(r)) if r.strike.glyphs.iter().any(|g| !g.references.is_empty()) => {
+                    warnings.push(format!("{shown}.bdf was changed by another program: its composite bitmaps are now plain ones"));
+                }
+                Some(Err(e)) => {
+                    warnings.push(format!("{shown}.json: {e}; the strike was read from the BDF file, in which composite bitmaps are plain ones"));
+                }
+                _ => {}
             }
             from_bdf(font, shown, &file.font, warnings)
         }

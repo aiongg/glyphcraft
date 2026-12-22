@@ -141,3 +141,15 @@ fn a_file_that_is_no_bdf_is_reported_and_saved_back() {
     save(&read, &path, SaveFormat::Ufo);
     assert_eq!(std::fs::read(path.join(DIR).join("9.bdf")).unwrap(), b"not a font");
 }
+
+#[test]
+fn a_record_that_does_not_read_is_reported_and_the_bdf_opens() {
+    let dir = temp("bad-record");
+    let path = dir.join("a.ufo");
+    save(&font(), &path, SaveFormat::Ufo);
+    std::fs::write(path.join(DIR).join("8.json"), b"{").unwrap();
+    let (read, warnings) = io::open(&path, None).unwrap();
+    assert_eq!(read.bitmap_strikes.len(), 2, "{warnings:?}");
+    assert!(read.bitmap_strikes[0].glyph("Aacute").unwrap().references.is_empty());
+    assert!(warnings.iter().any(|w| w.contains("8.json") && w.contains("composite bitmaps are plain")), "{warnings:?}");
+}

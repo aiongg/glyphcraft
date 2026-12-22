@@ -126,3 +126,26 @@ fn the_list_is_saved_in_a_ufo_and_in_a_glyphs_file() {
         assert!(!text.contains("unicodeVariationSequences"), "{file}: {text}");
     }
 }
+
+/// A value of another form stays in the file as it is, until the font lists a sequence of its own.
+#[test]
+fn a_ufo_value_that_is_no_list_is_kept_until_a_sequence_is_added() {
+    let dir = temp("malformed");
+    let path = dir.join("in.ufo");
+    let mut s = Session::with_document();
+    run(&mut s, "file.saveAs", json!({"path": path}));
+    let lib = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>public.unicodeVariationSequences</key><dict><key>0041</key><string>a</string></dict></dict></plist>\n";
+    std::fs::write(path.join("lib.plist"), lib).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": path}));
+    let copy = dir.join("copy.ufo");
+    run(&mut s, "file.saveAs", json!({"path": copy}));
+    assert!(std::fs::read_to_string(copy.join("lib.plist")).unwrap().contains("<key>0041</key>"));
+    run(&mut s, "font.variationSequences.add", json!({"base": "0061", "selector": "FE01", "glyph": "a"}));
+    run(&mut s, "file.save", json!({}));
+    let mut back = Session::new();
+    run(&mut back, "file.open", json!({"path": copy}));
+    let listed = run(&mut back, "font.variationSequences.list", json!({}));
+    assert_eq!(listed["sequences"], json!([{"base": "0061", "selector": "FE01", "glyph": "a", "fromName": false}]));
+    let _ = std::fs::remove_dir_all(&dir);
+}

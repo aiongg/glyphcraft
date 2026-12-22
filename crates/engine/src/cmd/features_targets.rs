@@ -253,7 +253,8 @@ impl Run<'_> {
         // A static target's variable values and condition sets are read at its location; other code compiles alike at
         // every location.
         let at = if variations.is_none() { StaticLocation::of_target(made.values) } else { None };
-        let varies = |text: &str| text.contains("conditionset") || (text.contains('(') && text.contains('='));
+        // A named location's coordinates may be in another file than the values that use it.
+        let varies = |text: &str| ["conditionset", "locationDef"].iter().any(|k| text.contains(k)) || (text.contains('(') && text.contains('='));
         if let Some(at) = at.as_ref().filter(|_| includes_others(&files) || files.iter().any(|(_, text)| varies(text))) {
             at.hash(&mut hasher);
         }

@@ -7,16 +7,17 @@
 //! documents per run.
 //!
 //! Instance as Master and Generate Instances interpolate through
-//! [`glyphcraft_interp::instance::instance_font_with_notes`], the function static export uses, so
-//! a master made from an instance holds exactly what that instance exports. Rename Glyphs at
+//! [`glyphcraft_compile::hinted_instance_font`], which interpolates and hints as static export
+//! does, so a master made from an instance holds what that instance exports. Rename Glyphs at
 //! export is applied by the compiler's export filters (`glyphcraft_compile::export_params`); a
 //! generated document keeps its instance's parameters, so it exports the same way.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use glyphcraft_compile::hinted_instance_font;
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, MAX_MASTERS, target};
-use glyphcraft_interp::instance::{instance_font_with_notes, options_for};
+use glyphcraft_interp::instance::options_for;
 use glyphcraft_interp::{Designspace, GlyphSources, MAX_GENERATED_INSTANCES};
 use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Font, Instance, Kerning, Layer, Master, MetricValue};
@@ -241,7 +242,7 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
 
     let (main, alternates) = main_design_only(font);
     let options = options_for(&main, index).map_err(|e| interp_error(&p, e))?;
-    let (instance_font, notes) = instance_font_with_notes(&main, index, &options).map_err(|e| interp_error(&p, e))?;
+    let (instance_font, notes) = hinted_instance_font(&main, index, &options).map_err(|e| interp_error(&p, e))?;
     let interpolated = instance_font.masters.first().ok_or_else(|| p.bad("the instance has no master"))?;
     let id = new_master_id(&p, &taken_ids(font))?;
     let mut master = interpolated.clone();
@@ -486,7 +487,7 @@ fn family_of<'a>(font: &'a Font, inst: &'a Instance) -> &'a str {
 pub(super) fn generated_font(p: &Params, font: &Font, index: usize) -> Result<(Font, Vec<String>)> {
     let inst = font.instances.get(index).ok_or_else(|| p.bad(format!("there is no instance #{index}")))?;
     let options = options_for(font, index).map_err(|e| interp_error(p, e))?;
-    let (mut out, mut notes) = instance_font_with_notes(font, index, &options).map_err(|e| interp_error(p, e))?;
+    let (mut out, mut notes) = hinted_instance_font(font, index, &options).map_err(|e| interp_error(p, e))?;
     let name = target::instance_name(inst).to_string();
     let location = out.masters.first().map(|m| m.location.clone()).unwrap_or_default();
     for m in Arc::make_mut(&mut out.masters).iter_mut() {
