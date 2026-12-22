@@ -24,6 +24,7 @@ use write_fonts::types::{F2Dot14, Fixed, NameId, Tag as WTag};
 use super::ivs::StoreDeltas;
 use super::static_tables::u16_at;
 use super::*;
+use crate::normalize::{NormalizeOptions, normalize};
 use crate::sfnt::Flavour;
 use crate::ttx::{DumpOptions, ImportOptions, dump, import};
 
@@ -162,9 +163,17 @@ const STATIC: [Case; 12] = [
 const NEWER_ROUNDING: &str = "the port follows fontTools 4.69, which rounds the coordinates blends lead to and not each delta";
 const MUTATOR_WIDTH: &str = "the old mutator leaves xAvgCharWidth; the instancer recalculates it";
 const MUTATOR_FPGM: &str = "the old mutator adds an instruction definition that answers GETVARIATION; the instancer does not";
+/// Accepted only where the layout rules are the same by value.
+const PAIR_CLASSES: &str = "the reference aligns pair classes again, so the first class with glyphs becomes class 0; the classes stay as they were";
 
 /// Differences from the expected dumps we keep: case, table, why.
-const ACCEPTED: [(&str, &str, &str); 10] = [
+const ACCEPTED: [(&str, &str, &str); 16] = [
+    ("two axes 100,100", "GPOS", PAIR_CLASSES),
+    ("two axes 100,62.5", "GPOS", PAIR_CLASSES),
+    ("two axes 400,100", "GPOS", PAIR_CLASSES),
+    ("two axes 400,62.5", "GPOS", PAIR_CLASSES),
+    ("two axes 900,100", "GPOS", PAIR_CLASSES),
+    ("two axes 900,62.5", "GPOS", PAIR_CLASSES),
     ("CFF2 1", "CFF2", NEWER_ROUNDING),
     ("CFF2 1", "head", NEWER_ROUNDING),
     ("CFF2 1", "hhea", NEWER_ROUNDING),
@@ -188,13 +197,20 @@ fn static_instances_match_the_expected_dumps_of_the_reference() {
             _ => (format!("instancer/data/{input}.ttx"), format!("instancer/data/test_results/{expected}.ttx")),
         };
         let font = font_from(&text_of(&root, &source));
-        let theirs = sections(&text_of(&root, &result));
+        let expected_text = text_of(&root, &result);
+        let theirs = sections(&expected_text);
         assert!(!theirs.is_empty(), "{label}: nothing to compare");
-        let mut record = |made: Result<SfntFont>, how: &str| match made.and_then(|f| dump(&f, &DumpOptions::default())) {
-            Ok(text) => {
-                found.extend(
-                    differences(&theirs, &sections(&text), whole).into_iter().map(|(name, detail)| (label, name, format!("{how}: {detail}"))),
-                );
+        let mut record = |made: Result<SfntFont>, how: &str| match made.and_then(|f| Ok((dump(&f, &DumpOptions::default())?, f))) {
+            Ok((text, made)) => {
+                for (name, detail) in differences(&theirs, &sections(&text), whole) {
+                    if name == "GPOS" {
+                        let rules = |f: &SfntFont| normalize(f, &NormalizeOptions::default()).unwrap();
+                        let (wanted, got) = (rules(&font_from(&expected_text)), rules(&made));
+                        assert!(wanted.lines().count() > 2, "{label}: no rules to compare: {wanted}");
+                        assert_eq!(got, wanted, "{label}, GPOS rules, {how}");
+                    }
+                    found.push((label, name, format!("{how}: {detail}")));
+                }
             }
             Err(e) => found.push((label, "all".into(), format!("{how}: {e}"))),
         };
@@ -470,10 +486,12 @@ fn updated_names_follow_languages_italics_combined_and_elided_values() {
         .map(|(id, s)| format!("<namerecord nameID=\"{id}\" platformID=\"3\" platEncID=\"1\" langID=\"0x405\">\n      {s}\n    </namerecord>\n    "))
         .collect();
     let font = edited(&root, "PartialInstancerTest-VF", &[(first, &format!("{czech}{first}"))]);
+    // Without a value named Regular, Italic, Bold or Bold Italic name 2 is Regular in every language. The
+    // reference's test lists Normal here but skips the comparison; `updateNameTable` writes Regular.
     for (location, expected) in [
         (vec![(WGHT, 400.0)], [FAMILY, "Normal", "", ""]),
-        (vec![(WGHT, 900.0)], ["Test Variable Font Negreta", "Normal", FAMILY, "Negreta"]),
-        (vec![(WGHT, 900.0), (WDTH, 79.0)], ["Test Variable Font Negreta Zhuštěné", "Normal", FAMILY, "Negreta Zhuštěné"]),
+        (vec![(WGHT, 900.0)], ["Test Variable Font Negreta", "Regular", FAMILY, "Negreta"]),
+        (vec![(WGHT, 900.0), (WDTH, 79.0)], ["Test Variable Font Negreta Zhuštěné", "Regular", FAMILY, "Negreta Zhuštěné"]),
     ] {
         assert_eq!(style_names(&renamed(&font, &location).unwrap(), 0x405), some(expected), "{location:?}");
     }
