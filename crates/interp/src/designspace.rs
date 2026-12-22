@@ -115,7 +115,7 @@ impl AxisInfo {
     }
 
     /// Whether `v` (internal) is within the range, both ends included.
-    fn contains(&self, v: f64) -> bool {
+    pub(crate) fn contains(&self, v: f64) -> bool {
         let (lo, _, hi) = self.oriented();
         let v = self.sign() * v;
         let slack = SAME * (1.0 + v.abs());
@@ -154,12 +154,16 @@ pub enum Placement {
 /// The axes, masters and origin a font interpolates with.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Designspace {
-    axes: Vec<AxisInfo>,
-    masters: Vec<MasterInfo>,
-    virtual_masters: Vec<VirtualMasterInfo>,
+    pub(crate) axes: Vec<AxisInfo>,
+    pub(crate) masters: Vec<MasterInfo>,
+    pub(crate) virtual_masters: Vec<VirtualMasterInfo>,
     /// Index into `masters`.
-    origin: Option<usize>,
+    pub(crate) origin: Option<usize>,
     setting: Option<usize>,
+    /// Axes a variable font's part of the designspace pins: `(font axis, design value)`.
+    pub(crate) pinned: Vec<(usize, f64)>,
+    /// Font axes whose range that part narrows.
+    pub(crate) narrowed: Vec<usize>,
     warnings: Vec<String>,
 }
 
@@ -222,7 +226,8 @@ impl Designspace {
     }
 
     /// The designspace of the variable font setting at `setting` (an index into
-    /// `Font::instances` whose kind is `variable`): the masters its Disable Masters parameter
+    /// `Font::instances` whose kind is `variable`): the region its `<axis-subsets>` and the
+    /// discrete axes give it ([`crate::regions`]), where the masters its Disable Masters parameter
     /// names, by name or id, are removed, and when any is, axes on which the remaining masters and the virtual
     /// masters all sit at one value are dropped. The setting's Axis Mappings, when it has one,
     /// replaces the font's.
@@ -254,6 +259,9 @@ impl Designspace {
         ds.setting = Some(setting);
         warnings.append(&mut ds.warnings);
         ds.warnings = warnings;
+        if let Some(limits) = crate::regions::setting_limits(font, setting)? {
+            ds.restrict(&lite, &limits)?;
+        }
         if subset {
             ds.drop_unused_axes();
         }
@@ -270,6 +278,11 @@ impl Designspace {
                 self.masters.iter().map(|m| &m.location).chain(self.virtual_masters.iter().map(|v| &v.location)).any(differs)
             })
             .collect();
+        self.retain_axes(&used);
+    }
+
+    /// Keeps the axes whose flag is set, in the axis list and in every source's location.
+    pub(crate) fn retain_axes(&mut self, used: &[bool]) {
         let keep = |values: &mut Vec<f64>| {
             let mut flags = used.iter();
             values.retain(|_| flags.next().copied().unwrap_or(true));
@@ -354,6 +367,7 @@ impl Designspace {
     pub fn named_instances(&self, font: &Font) -> Vec<usize> {
         (0..font.instances.len().min(crate::MAX_INSTANCES))
             .filter(|&i| font.instances.get(i).is_some_and(|inst| inst.exports && inst.kind.as_deref() != Some("variable")))
+            .filter(|&i| font.instances.get(i).is_some_and(|inst| self.admits_location(&inst.location)))
             .filter(|&i| self.instance_location(font, i).is_ok_and(|l| self.classify(&l) == Placement::Inside))
             .collect()
     }
@@ -466,7 +480,7 @@ impl Designspace {
     }
 }
 
-fn same(a: f64, b: f64) -> bool {
+pub(crate) fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= SAME * (1.0 + a.abs().max(b.abs()))
 }
 
@@ -521,7 +535,7 @@ fn build(font: &Font, indices: &[usize]) -> Result<Designspace, InterpError> {
         let info = axis_info(font, i, &tag, default_at(i), &designs, &mut warnings)?;
         axis_infos.push(info);
     }
-    Ok(Designspace { axes: axis_infos, masters, virtual_masters, origin, setting: None, warnings })
+    Ok(Designspace { axes: axis_infos, masters, virtual_masters, origin, setting: None, pinned: Vec::new(), narrowed: Vec::new(), warnings })
 }
 
 /// The axis name the variable font writes (`fvar`, `STAT`): the English label name when the axis

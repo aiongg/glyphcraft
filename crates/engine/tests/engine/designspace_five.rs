@@ -1,0 +1,208 @@
+//! Designspace 5 variable fonts: axis subsets and discrete axes, as fontTools' `designspaceLib`
+//! splits them (`split.py`, `getVFUserRegion`).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::collections::BTreeMap;
+
+use glyphcraft_compile::Options;
+use glyphcraft_compile::var::{VariableOptions, compile_variable, variable_targets, with_subspace_settings};
+use glyphcraft_interp::Designspace;
+use glyphcraft_io_ufo::Files;
+use glyphcraft_io_ufo::designspace;
+use glyphcraft_model::Font;
+use skrifa::FontRef;
+use skrifa::raw::TableProvider;
+use skrifa::raw::types::GlyphId;
+
+fn plist(body: &str) -> Vec<u8> {
+    format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n{body}\n</plist>\n").into_bytes()
+}
+
+/// A UFO with one glyph `A` of advance `width`: a box, or a triangle for an italic.
+fn ufo(style: &str, width: u32, italic: bool) -> Files {
+    let fontinfo = format!(
+        "<dict><key>familyName</key><string>Split</string><key>styleName</key><string>{style}</string>\
+<key>unitsPerEm</key><integer>1000</integer><key>ascender</key><integer>800</integer><key>descender</key><integer>-200</integer></dict>"
+    );
+    let corner = if italic { "" } else { "<point x=\"50\" y=\"700\" type=\"line\"/>" };
+    let glif = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<glyph name=\"A\" format=\"2\">\n<advance width=\"{width}\"/><unicode hex=\"0041\"/>\n<outline><contour>\
+<point x=\"50\" y=\"0\" type=\"line\"/><point x=\"300\" y=\"0\" type=\"line\"/><point x=\"300\" y=\"700\" type=\"line\"/>{corner}\
+</contour></outline>\n</glyph>\n"
+    );
+    BTreeMap::from([
+        ("metainfo.plist".to_string(), plist("<dict><key>creator</key><string>test</string><key>formatVersion</key><integer>3</integer></dict>")),
+        ("fontinfo.plist".to_string(), plist(&fontinfo)),
+        ("layercontents.plist".to_string(), plist("<array><array><string>public.default</string><string>glyphs</string></array></array>")),
+        ("glyphs/contents.plist".to_string(), plist("<dict><key>A</key><string>A_.glif</string></dict>")),
+        ("glyphs/A_.glif".to_string(), glif.into_bytes()),
+    ])
+}
+
+/// The sources: `(file, weight, width, italic, advance of A)`.
+const SOURCES: &[(&str, u32, u32, u32, u32)] = &[
+    ("Light", 300, 75, 0, 400),
+    ("Regular", 500, 75, 0, 500),
+    ("Bold", 700, 75, 0, 600),
+    ("LightWide", 300, 100, 0, 900),
+    ("BoldWide", 700, 100, 0, 1100),
+    ("LightItalic", 300, 75, 1, 410),
+    ("BoldItalic", 700, 75, 1, 610),
+    ("LightWideItalic", 300, 100, 1, 910),
+];
+
+fn location(weight: u32, width: u32, italic: u32) -> String {
+    format!(
+        "<location><dimension name=\"Weight\" xvalue=\"{weight}\"/><dimension name=\"Width\" xvalue=\"{width}\"/>\
+<dimension name=\"Italic\" xvalue=\"{italic}\"/></location>"
+    )
+}
+
+fn document(variable_fonts: &str) -> String {
+    let sources: String = SOURCES
+        .iter()
+        .map(|(file, w, d, i, _)| format!("<source filename=\"{file}.ufo\" name=\"{file}\">{}</source>\n", location(*w, *d, *i)))
+        .collect();
+    format!(
+        "<?xml version='1.0' encoding='UTF-8'?>\n<designspace format=\"5.0\">\n<axes>\n\
+<axis tag=\"wght\" name=\"Weight\" minimum=\"300\" maximum=\"700\" default=\"300\"/>\n\
+<axis tag=\"wdth\" name=\"Width\" minimum=\"75\" maximum=\"100\" default=\"75\"/>\n\
+<axis tag=\"ital\" name=\"Italic\" values=\"0 1\" default=\"0\"/>\n</axes>\n\
+<sources>\n{sources}</sources>\n{variable_fonts}\n<instances>\n\
+<instance familyname=\"Split\" stylename=\"Medium\">{}</instance>\n\
+<instance familyname=\"Split\" stylename=\"Medium Italic\">{}</instance>\n\
+</instances>\n</designspace>\n",
+        location(400, 75, 0),
+        location(400, 75, 1)
+    )
+}
+
+fn read(variable_fonts: &str) -> Font {
+    let ufos: BTreeMap<String, Files> = SOURCES.iter().map(|(file, _, _, i, width)| (format!("{file}.ufo"), ufo(file, *width, *i == 1))).collect();
+    designspace::read(&document(variable_fonts), &ufos).unwrap()
+}
+
+fn variable_font(name: &str, subsets: &str) -> String {
+    format!("<variable-font name=\"{name}\"><axis-subsets>{subsets}</axis-subsets></variable-font>")
+}
+
+fn setting(font: &Font, name: &str) -> usize {
+    font.instances.iter().position(|i| i.name == name && i.kind.as_deref() == Some("variable")).unwrap()
+}
+
+/// `fvar`'s axes as `(tag, minimum, default, maximum)`, the default advance of `A` and the
+/// number of named instances.
+fn built(font: &Font, setting: usize) -> (Vec<(String, f64, f64, f64)>, u16, usize) {
+    let var = compile_variable(font, Some(setting), &Options::default(), &VariableOptions::default()).unwrap();
+    let parsed = FontRef::new(&var.compiled.bytes).unwrap();
+    let fvar = parsed.fvar().unwrap();
+    let axes = fvar
+        .axes()
+        .unwrap()
+        .iter()
+        .map(|a| (a.axis_tag().to_string(), a.min_value().to_f64(), a.default_value().to_f64(), a.max_value().to_f64()))
+        .collect();
+    let gid = var.compiled.glyph_order.iter().position(|n| n == "A").unwrap();
+    let advance = parsed.hmtx().unwrap().advance(GlyphId::new(gid as u32)).unwrap();
+    (axes, advance, fvar.instances().unwrap().iter().count())
+}
+
+fn axis(tag: &str, min: f64, default: f64, max: f64) -> (String, f64, f64, f64) {
+    (tag.to_string(), min, default, max)
+}
+
+#[test]
+fn a_subset_pins_drops_and_narrows_axes() {
+    let fonts = [
+        variable_font("Weight", "<axis-subset name=\"Weight\"/>"),
+        variable_font("Wide", "<axis-subset name=\"Weight\"/><axis-subset name=\"Width\" uservalue=\"100\"/>"),
+        variable_font("Heavy", "<axis-subset name=\"Weight\" userminimum=\"500\" userdefault=\"500\"/>"),
+        variable_font("Cut", "<axis-subset name=\"Weight\" userminimum=\"400\"/>"),
+        variable_font("Range", "<axis-subset name=\"Italic\" userminimum=\"0\"/>"),
+    ];
+    let font = read(&format!("<variable-fonts>{}</variable-fonts>", fonts.concat()));
+
+    // Width is not listed: pinned at its default and dropped; the italic stays out of it.
+    let (axes, advance, instances) = built(&font, setting(&font, "Weight"));
+    assert_eq!(axes, vec![axis("wght", 300.0, 300.0, 700.0)]);
+    assert_eq!((advance, instances), (400, 1));
+
+    // Pinned at the other width: its outlines.
+    let (axes, advance, instances) = built(&font, setting(&font, "Wide"));
+    assert_eq!(axes, vec![axis("wght", 300.0, 300.0, 700.0)]);
+    assert_eq!((advance, instances), (900, 0));
+
+    let (axes, advance, _) = built(&font, setting(&font, "Heavy"));
+    assert_eq!(axes, vec![axis("wght", 500.0, 500.0, 700.0)]);
+    assert_eq!(advance, 500);
+
+    // 400 has no master and the light one would be cut off.
+    let cut = Designspace::for_setting(&font, setting(&font, "Cut")).unwrap_err().to_string();
+    assert!(cut.contains("Weight") && cut.contains("400"), "{cut}");
+    let range = Designspace::for_setting(&font, setting(&font, "Range")).unwrap_err().to_string();
+    assert!(range.contains("Italic") && range.contains("discrete"), "{range}");
+
+    // The subsets stay in the saved document.
+    let saved = designspace::write(&font).unwrap().document;
+    assert!(saved.contains("uservalue=\"100\"") && saved.contains("userminimum=\"500\""), "{saved}");
+}
+
+#[test]
+fn a_discrete_axis_gives_a_variable_font_per_value() {
+    let font = read("");
+    assert_eq!(variable_targets(&font), vec![None]);
+    let split = with_subspace_settings(&font).unwrap().unwrap();
+    let names: Vec<&str> = split.instances.iter().filter(|i| i.kind.as_deref() == Some("variable")).map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["VF-ital0", "VF-ital1"]);
+
+    // The italics lack a point the uprights have: they never interpolate with each other.
+    let (axes, advance, instances) = built(&split, setting(&split, "VF-ital0"));
+    assert_eq!(axes, vec![axis("wght", 300.0, 300.0, 700.0), axis("wdth", 75.0, 75.0, 100.0)]);
+    assert_eq!((advance, instances), (400, 1));
+    let (axes, advance, instances) = built(&split, setting(&split, "VF-ital1"));
+    assert_eq!(axes, vec![axis("wght", 300.0, 300.0, 700.0), axis("wdth", 75.0, 75.0, 100.0)]);
+    assert_eq!((advance, instances), (410, 1));
+
+    // Without a setting the default sub-space is built.
+    let var = compile_variable(&font, None, &Options::default(), &VariableOptions::default()).unwrap();
+    assert!(FontRef::new(&var.compiled.bytes).is_ok());
+}
+
+#[test]
+fn font_compile_writes_one_variable_font_per_discrete_value() {
+    let mut session = glyphcraft_engine::Session::with_document();
+    session.add_document(read(""), None).unwrap();
+    let out = session.execute("font.compile", &serde_json::json!({ "formats": ["variable"] })).unwrap();
+    let names: Vec<&str> = out["fonts"].as_array().unwrap().iter().map(|f| f["fileName"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Split-VF-ital0", "Split-VF-ital1"]);
+}
+
+#[test]
+fn one_master_and_a_virtual_master_make_a_variable_font() {
+    let text = r#"{
+.formatVersion = 3;
+axes = ({name = Weight; tag = wght;});
+customParameters = ({name = "Virtual Master"; value = ({Axis = Weight; Location = 900;});});
+familyName = Probe;
+fontMaster = ({axesValues = (400); id = m01; name = Regular;});
+glyphs = (
+{glyphname = A;
+layers = (
+{layerId = m01; shapes = ({closed = 1; nodes = ((50,0,l),(150,0,l),(150,700,l),(50,700,l));}); width = 600;},
+{associatedMasterId = m01; attr = {coordinates = (900);}; layerId = b1; name = "{900}"; shapes = ({closed = 1; nodes = ((50,0,l),(350,0,l),(350,700,l),(50,700,l));}); width = 800;}
+);
+unicode = 65;}
+);
+unitsPerEm = 1000;
+versionMajor = 1;
+versionMinor = 0;
+}"#;
+    let font = glyphcraft_io_glyphs::read(text).unwrap();
+    let var = compile_variable(&font, None, &Options::default(), &VariableOptions::default()).unwrap();
+    let parsed = FontRef::new(&var.compiled.bytes).unwrap();
+    let fvar = parsed.fvar().unwrap();
+    let ranges: Vec<(f64, f64, f64)> =
+        fvar.axes().unwrap().iter().map(|a| (a.min_value().to_f64(), a.default_value().to_f64(), a.max_value().to_f64())).collect();
+    assert_eq!(ranges, vec![(400.0, 400.0, 900.0)]);
+    assert!(parsed.gvar().is_ok());
+}

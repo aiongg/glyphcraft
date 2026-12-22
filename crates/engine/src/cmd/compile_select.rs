@@ -333,10 +333,15 @@ pub(super) struct VariablePick {
     pub stem: String,
 }
 
+// A pick's `setting` indexes the font with its sub-space settings
+// (`var::with_subspace_settings`), which every function here that takes picks adds the same way.
+
 /// The variable fonts `variableFonts` picks: every one (the default), the settings a list
 /// names, or those whose setting name or file name a regular expression matches in full. A
 /// pattern that matches none is a warning, as in fontmake.
 pub(super) fn variable_picks(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Vec<VariablePick>> {
+    let own = var::with_subspace_settings(font)?;
+    let font = own.as_ref().unwrap_or(font);
     let targets = var::variable_targets(font);
     if targets.len() > MAX_VARIABLE_FONTS {
         return Err(EngineError::Unsupported(format!("a font with more than {MAX_VARIABLE_FONTS} variable font settings")));
@@ -426,6 +431,8 @@ pub(super) fn plan_variable(
     warnings: &mut Vec<String>,
     skipped: &mut Vec<Value>,
 ) -> Result<Vec<Value>> {
+    let own = var::with_subspace_settings(font)?;
+    let font = own.as_ref().unwrap_or(font);
     let mut out = Vec::new();
     for pick in picks {
         let names = var::names::variable_names(font, pick.setting)?;
@@ -492,6 +499,8 @@ pub(super) fn build_variable(
     fonts: &mut Vec<Value>,
     tables: &mut Vec<Value>,
 ) -> Result<()> {
+    let own = var::with_subspace_settings(font)?;
+    let font = own.as_ref().unwrap_or(font);
     let options = variable_options(req);
     let optimize_deltas = build.optimize_deltas;
     crate::work::plan(picks.len().saturating_mul(flavours.len()));
@@ -583,6 +592,8 @@ pub(super) fn pack_variable(
     report: &mut Report,
     fonts: &mut Vec<Value>,
 ) -> Result<Vec<(VarFlavour, Vec<u8>, usize)>> {
+    let own = var::with_subspace_settings(font)?;
+    let font = own.as_ref().unwrap_or(font);
     let options = variable_options(req);
     let mut out = Vec::with_capacity(flavours.len());
     for &flavour in flavours {

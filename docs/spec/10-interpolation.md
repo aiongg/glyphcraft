@@ -613,6 +613,17 @@ Consequences for the compiler:
 - Designspace 5 also allows discrete axes (a list of values, no interpolation). The reference has
   no such notion: its 0–1 Italic axis is continuous. Import must accept discrete axes; export
   never needs them.
+- A variable font covers one value of every discrete axis, with that value's masters, instances
+  and rules; interpolation never crosses a discrete axis. A font with discrete axes and no
+  variable font setting gives one variable font per combination of values
+  (`Family-VF-ital0`), as designspaceLib names them after the document.
+- A `<variable-font>`'s `<axis-subsets>` are applied from the kept document: an axis left out
+  is pinned at its default, `uservalue` pins it there, and `userminimum`, `userdefault` and
+  `usermaximum` narrow it. Pinned axes are not in `fvar` or `avar`; `STAT` keeps every axis,
+  with the values the variable font ships, as fontTools' `buildVFStatTable` does. A
+  cross-axis mapping that names a pinned axis, or a value a narrowed axis no longer reaches, is
+  left out with a warning. A narrowed limit that cuts masters off and has none on it is
+  refused: the master it needs is not interpolated.
 
 Not mapped with confidence: HOI data (no designspace construct; see open questions), and the
 exact STAT formats the reference emits.
