@@ -10,7 +10,7 @@
 //! round trip and rasterising answer "not available", which makes the checks that need them skip
 //! with the reason.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -762,9 +762,15 @@ fn repair_file(p: &Params, input: &Path, request: &OutputRequest, options: &Outl
     if font.get(*b"fvar").is_some() {
         return Err(EngineError::Unsupported("repairing the outlines of a variable font: instantiate it first".into()));
     }
-    let repaired = glyphcraft_tables::outlines::repair_report(&font, options)?;
-    let failed: Vec<Value> = repaired.failed.iter().map(|f| json!({"glyph": f.glyph, "reason": f.reason})).collect();
-    let changed = repaired.result.changed;
+    // The report names glyphs as the checks do, the repair as the outline commands do.
+    let names = super::audit_fix_binary::outline_names(&font)?;
+    let commands: HashMap<&str, &str> = names.iter().map(|(check, command)| (check.as_str(), command.as_str())).collect();
+    let checks: HashMap<&str, &str> = names.iter().map(|(check, command)| (command.as_str(), check.as_str())).collect();
+    let renamed = |map: &HashMap<&str, &str>, name: &String| map.get(name.as_str()).map_or_else(|| name.clone(), |n| (*n).to_string());
+    let options = OutlineOptions { glyphs: options.glyphs.iter().map(|g| renamed(&commands, g)).collect(), ..options.clone() };
+    let repaired = glyphcraft_tables::outlines::repair_report(&font, &options)?;
+    let failed: Vec<Value> = repaired.failed.iter().map(|f| json!({"glyph": renamed(&checks, &f.glyph), "reason": f.reason})).collect();
+    let changed: Vec<String> = repaired.result.changed.iter().map(|g| renamed(&checks, g)).collect();
     let write = !changed.is_empty();
     if write && !dry {
         let bytes = glyphcraft_tables::write(&repaired.result.font, &glyphcraft_tables::WriteOptions::default())?;
@@ -909,11 +915,27 @@ fn on_master_files(s: &mut Session, p: &Params, v: &Value, id: &str) -> Result<V
     }
     master_set::check_count(p, paths.len())?;
     let fonts = paths.iter().map(|path| Ok(((*path).to_string(), master_set::open(path)?))).collect::<Result<Vec<_>>>()?;
+    // The joined document has no path, so its report cannot say which files must stay.
+    let places: HashSet<PathBuf> = paths.iter().map(|path| file_io::resolved(Path::new(path))).collect();
+    for key in ["pdf", "html"] {
+        if let Some(path) = p.get(key).and_then(Value::as_str).filter(|x| !x.is_empty())
+            && places.contains(&file_io::resolved(Path::new(path)))
+        {
+            return Err(p.bad(format!("the report {path} would replace a master file it reports on: give another path")));
+        }
+    }
     let set = master_set::join(p, &fonts)?;
     let mut own = s.without_documents();
     own.push_document(set.font, None);
     params.remove("target");
-    own.execute(id, &Value::Object(params))
+    let mut result = own.execute(id, &Value::Object(params))?;
+    // `audit.export` refuses to write the report over these.
+    for at in ["/target", "/report/target"] {
+        if let Some(target) = result.pointer_mut(at).and_then(Value::as_object_mut) {
+            target.insert("masters".into(), json!(paths));
+        }
+    }
+    Ok(result)
 }
 
 // ── audit.interpolationReport ───────────────────────────────────────────────────────────────────

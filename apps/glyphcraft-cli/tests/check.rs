@@ -430,6 +430,13 @@ fn check_interpolation_takes_compiled_masters() {
         s.execute("file.exportStatic", &json!({"destination": ttf, "timestamp": 0})).unwrap();
         fonts.push(ttf.to_string_lossy().into_owned());
     }
+    // A report is never written over a master.
+    let before = std::fs::read(&fonts[0]).unwrap();
+    for option in ["-o", "--pdf", "--html"] {
+        let (code, stdout, stderr) = cli(&["check", "interpolation", &fonts[0], &fonts[1], "-g", "A", option, &fonts[0]]);
+        assert!(code == 2 || code == 4, "{option}: {code} {stdout} {stderr}");
+        assert_eq!(std::fs::read(&fonts[0]).unwrap(), before, "{option}");
+    }
     let (_, stdout, stderr) = cli(&["check", "interpolation", &fonts[0], &fonts[1], "-g", "A", "--json"]);
     let doc: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stderr}"));
     assert!(doc["results"].as_array().unwrap().iter().any(|r| r["check"] == "check.variations.nodeCount"), "{stdout}");
