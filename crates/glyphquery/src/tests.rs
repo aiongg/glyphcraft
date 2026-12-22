@@ -765,6 +765,10 @@ fn a_filter_file_that_cannot_be_read_is_an_error() {
     assert!(parse_filter_file("T", "{ name = x; }", 8).is_err());
     assert!(parse_filter_file("T", "<plist><array>", 8).is_err());
     assert!(parse_filter_file("T", &" ".repeat(MAX_FILTER_FILE_BYTES + 1), 8).is_err());
+    // Unusable entries are bounded too: each leaves a message.
+    let junk = format!("({}{{name = late; list = (A);}})", "0, ".repeat(50_000));
+    let (file, problems) = parse_filter_file("T", &junk, MAX_FILTERS).unwrap();
+    assert_eq!((file.filters.len(), problems.len()), (0, MAX_FILTERS + 1));
     let (file, problems) = parse_filter_file("T", "({name = a; list = (A);}, {name = b; list = (B);})", 1).unwrap();
     assert_eq!((file.filters.len(), problems.len()), (1, 1), "{problems:?}");
 }
