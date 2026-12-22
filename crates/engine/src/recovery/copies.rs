@@ -250,6 +250,7 @@ fn write(store: &Store, snapshot: &Snapshot) -> Result<(), String> {
         name: snapshot.title.clone(),
         // The file beside the copy is text.
         original: snapshot.original.clone().filter(|p| p.to_str().is_some()),
+        format: snapshot.format,
         through: snapshot.through.clone(),
         extension: extension.into(),
         revision: snapshot.revision,
@@ -293,6 +294,7 @@ impl RecoveryHost for Copies {
                 key: entry.key,
                 title: entry.meta.name,
                 original: entry.meta.original,
+                format: entry.meta.format,
                 through: entry.meta.through,
                 path: entry.path,
                 age,

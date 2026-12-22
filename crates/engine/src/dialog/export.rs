@@ -226,7 +226,13 @@ fn ufo_fields(session: &Session) -> Vec<Field> {
             true,
             "Draw corners, caps, segments, brushes, smart and pinned components into the paths; off keeps them as glyph data",
         ),
-        destination(),
+        Field::folder("destination", "Export Folder", "The folder the UFOs are written to"),
+        Field::bool(
+            "force",
+            "Replace Existing UFOs",
+            false,
+            "Replace UFOs of the same name that this document did not export; off, the export stops before it writes anything",
+        ),
     ]
 }
 

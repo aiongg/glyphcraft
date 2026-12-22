@@ -3,7 +3,8 @@
 //! The session decides what is copied and when; a host ([`RecoveryHost`]) keeps the copies. [`encode`] says what a copy
 //! holds (the document in the native format, whatever it was opened from) and `file.openRecovered` opens one. A
 //! recovered document carries the file it came from; saving over that file asks first, as it does for a file something
-//! else changed. The copy of a document a format module opened names the module and its parameters ([`OpenedThrough`]), so
+//! else changed. The copy says which format that file has, since the font's own is another after an undo past a Save As.
+//! The copy of a document a format module opened names the module and its parameters ([`OpenedThrough`]), so
 //! the file is read the same way again. No copy is ever written into the user's own file.
 //!
 //! Open projects with unsaved changes are copied the same way, in the project format with the extension
@@ -23,7 +24,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, SourceFormat};
 
 use crate::project::ProjectData;
 
@@ -51,8 +52,8 @@ pub const MAX_DOCUMENTS: usize = 32;
 /// The revision of a copy that has to be written again; no document has it.
 const NONE: u64 = u64::MAX;
 
-/// The bytes of a copy of `font`. The source format it was opened from is in them, so a recovered document is saved in
-/// that format again.
+/// The bytes of a copy of `font`. The format in them is the one the font was read from; [`Snapshot::format`] is the one
+/// a recovered document is saved in.
 pub fn encode(font: &Font) -> Result<Vec<u8>, String> {
     glyphcraft_format::save(font).map_err(|e| e.to_string())
 }
@@ -96,6 +97,8 @@ pub struct Snapshot {
     pub title: String,
     /// The file it was opened from or last saved to.
     pub original: Option<PathBuf>,
+    /// The format of the document's file, which Save writes; `None` for a project.
+    pub format: Option<SourceFormat>,
     /// The format module `original` was opened through.
     pub through: Option<OpenedThrough>,
     pub revision: u64,
@@ -109,6 +112,8 @@ pub struct Leftover {
     pub key: String,
     pub title: String,
     pub original: Option<PathBuf>,
+    /// The format of the document's file; `None` for a project and a copy that does not say.
+    pub format: Option<SourceFormat>,
     /// The format module `original` was opened through; `None` too for a copy that does not say.
     pub through: Option<OpenedThrough>,
     /// The copy.
@@ -225,14 +230,17 @@ impl Session {
         let changed = documents
             .iter()
             .filter(|d| d.modified())
-            .map(|d| (d.id, &d.title, &d.path, d.ext::<OpenedThrough>(), d.revision, Content::Font(Arc::clone(&d.font))))
+            .map(|d| {
+                let read_as = (Some(d.file_format()), d.ext::<OpenedThrough>());
+                (d.id, &d.title, &d.path, read_as, d.revision, Content::Font(Arc::clone(&d.font)))
+            })
             .chain(
                 projects
                     .iter()
                     .filter(|d| d.modified())
-                    .map(|d| (PROJECT_BASE + d.id, &d.title, &d.path, None, d.revision, Content::Project(Arc::clone(&d.data)))),
+                    .map(|d| (PROJECT_BASE + d.id, &d.title, &d.path, (None, None), d.revision, Content::Project(Arc::clone(&d.data)))),
             );
-        for (id, title, path, through, revision, content) in changed.take(MAX_DOCUMENTS) {
+        for (id, title, path, (format, through), revision, content) in changed.take(MAX_DOCUMENTS) {
             let since = match state.copied.get(&id) {
                 Some(copied) if copied.revision == revision => continue,
                 Some(copied) => copied.at,
@@ -245,7 +253,7 @@ impl Session {
                 next = Some(next.map_or(left, |n| n.min(left)));
                 continue;
             }
-            host.write(Snapshot { document: id, title: title.clone(), original: path.clone(), through: through.cloned(), revision, content });
+            host.write(Snapshot { document: id, title: title.clone(), original: path.clone(), format, through: through.cloned(), revision, content });
             state.copied.insert(id, Copied { revision, at: now });
             state.changed.remove(&id);
         }
@@ -299,6 +307,9 @@ impl Session {
                     }
                 }
                 let project = leftover.path.extension().is_some_and(|e| e == PROJECT_EXTENSION);
+                if let (false, Some(format), Some(map)) = (project, leftover.format, given.as_object_mut()) {
+                    map.insert("format".into(), crate::format_name(format).into());
+                }
                 if let (false, Some(through), Some(map)) = (project, leftover.through, given.as_object_mut()) {
                     map.insert("module".into(), through.module.into());
                     map.insert("params".into(), through.params.into());

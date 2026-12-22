@@ -69,6 +69,27 @@ fn a_designspace_takes_the_master_and_instance_folders_and_the_family_name() {
     assert_eq!(code, 0, "{stderr}");
 }
 
+/// A second run replaces its own output; a UFO the output does not name is not replaced, whatever the command.
+#[test]
+fn a_designspace_output_replaces_the_ufos_it_names_and_no_other() {
+    let dir = folder("ds-again");
+    let src = source(&dir);
+    let src = src.to_str().unwrap();
+    let out = dir.join("Out.designspace");
+    let bold = dir.join("Untitled-Bold.ufo");
+    for _ in 0..2 {
+        let (code, _, stderr) = cli(&["convert", src, "--to", "designspace", "-o", out.to_str().unwrap()]);
+        assert_eq!(code, 0, "{stderr}");
+    }
+    let info = std::fs::read(bold.join("fontinfo.plist")).unwrap();
+    let other = dir.join("Other.designspace");
+    let (code, _, stderr) = cli(&["convert", src, "--to", "designspace", "-o", other.to_str().unwrap(), "--normalize"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("Untitled-Bold.ufo") && stderr.contains("already there"), "{stderr}");
+    assert!(!other.exists());
+    assert_eq!(std::fs::read(bold.join("fontinfo.plist")).unwrap(), info);
+}
+
 #[test]
 fn designspace_options_refuse_other_outputs() {
     let dir = folder("ds-refuse");

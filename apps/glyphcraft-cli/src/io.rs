@@ -296,8 +296,12 @@ pub fn set_write_layer(name: Option<String>) {
     put(&WRITE_LAYER, name);
 }
 
-/// `params` of a `file.save` or `file.saveAs`, with the `layer` `--write-layer` names.
+/// `params` of a `file.save` or `file.saveAs`, with the `layer` `--write-layer` names. With a `path`, the output the
+/// caller names, what is there is replaced.
 pub fn save_params(mut params: Value) -> Value {
+    if let Some(map) = params.as_object_mut().filter(|map| map.contains_key("path")) {
+        map.insert("force".into(), json!("path"));
+    }
     if let (Some(layer), Some(map)) = (get(&WRITE_LAYER), params.as_object_mut()) {
         map.insert("layer".into(), json!(layer));
     }
