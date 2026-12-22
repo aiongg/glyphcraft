@@ -74,6 +74,47 @@ const METHODS: &[&str] = &[
 /// Methods of the protocol that need the window; they answer with an error that says so.
 const WINDOW_PREFIX: &str = "ui.";
 
+/// What `control.methods` says of one method: its params and result in one line each, as
+/// `docs/control-protocol.md` describes them.
+struct MethodDoc {
+    name: &'static str,
+    params: &'static str,
+    result: &'static str,
+}
+
+const fn doc(name: &'static str, params: &'static str, result: &'static str) -> MethodDoc {
+    MethodDoc { name, params, result }
+}
+
+/// Every method of [`METHODS`], [`crate::INTERACTION_METHODS`] and [`glyphcraft_editing::METHODS`], in that order.
+/// A test checks it against those lists and against the "Without a window" section of `docs/control-protocol.md`.
+const METHOD_DOCS: &[MethodDoc] = &[
+    doc("engine.execute", "{command, params?}", "the command's own result"),
+    doc(
+        "engine.queries",
+        "{queries: [{command, params?}]} (at most 64 read-only queries)",
+        "{revision, document, results: [{ok: true, result} | {ok: false, error}]}",
+    ),
+    doc("engine.commands", "{}", "{commands: [{id, label, menu, shortcut, params, query, enabled, disabled_reason?}]}"),
+    doc("document.inspect", "{}", "{documents: [{index, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo}], active}"),
+    doc("events.list", "{since?}", "{events: [{seq, kind, …}], last, dropped}"),
+    doc("events.clear", "{}", "{cleared}"),
+    doc("events.subscribe", "{since?, kinds?: [kind] (at most 32)}", "{subscribed: true, last}, then a line {event} for each new event"),
+    doc("events.unsubscribe", "{}", "{unsubscribed}"),
+    doc("control.cancel", "{key} (the cancelKey of a running request)", "{cancelled}"),
+    doc("control.methods", "{}", "{methods: [{name, params, result, headless}], names: [name], later: []}"),
+    doc("interaction.begin", "{label}", "{running, label, document, revision}"),
+    doc("interaction.preview", "{command, params?}", "{result, running, label, document, revision}"),
+    doc("interaction.commit", "{}", "{changed, running, label, document, revision}"),
+    doc("interaction.cancel", "{}", "{cancelled, running, label, document, revision}"),
+    doc("interaction.state", "{}", "{running, label, document, revision}"),
+    doc("edit.tool.select", "{tool}", "the tool state and previous (the tool before)"),
+    doc("edit.tool.list", "{}", "{active, tools: [{id, label, shortcut, group}]}"),
+    doc("edit.pointer", "{events: [{kind, x, y, mods?}]} (at most 10,000, font units of the edited glyph)", "the tool state"),
+    doc("edit.key", "{key, mods?, shift?, alt?, cmd?, ctrl?, action?}", "the tool state and handled"),
+    doc("edit.selection", "{glyph?, layer?, master?, side?, selection?, clear?, options?}", "the tool state"),
+];
+
 /// Answers methods beyond [`METHODS`] (the tool driver of the new UI framework): `Some(reply)` for a method it knows,
 /// `None` otherwise. It runs inside the roots and cancel token like every method.
 pub type Extension = Box<dyn FnMut(&str, &Value) -> Option<Result<Value, String>>>;
@@ -132,7 +173,7 @@ impl Control {
                 self.server.backend.events(&query)
             }
             "events.clear" => self.server.backend.clear_events(),
-            "control.methods" => Ok(json!({"methods": self.method_names(), "later": []})),
+            "control.methods" => Ok(self.methods()),
             // A cancel is answered by the connection that reads it; one that reaches here has no connection to
             // find the request by.
             "control.cancel" => Err("control.cancel: this server answers it on the connection that reads it".into()),
@@ -184,6 +225,20 @@ impl Control {
         let extra = self.extension.iter().flat_map(|(names, _)| names.iter().cloned());
         let edit = if self.server.backend.has_edit() { glyphcraft_editing::METHODS } else { &[] };
         METHODS.iter().chain(crate::INTERACTION_METHODS).chain(edit).map(|m| m.to_string()).chain(extra).collect()
+    }
+
+    /// The `control.methods` reply: each method this server answers with its params and result (null for an
+    /// extension's, which the host documents), and the bare names under `names`, the reply's older form.
+    fn methods(&self) -> Value {
+        let names = self.method_names();
+        let methods: Vec<Value> = names
+            .iter()
+            .map(|name| {
+                let doc = METHOD_DOCS.iter().find(|d| d.name == name.as_str());
+                json!({"name": name, "params": doc.map(|d| d.params), "result": doc.map(|d| d.result), "headless": true})
+            })
+            .collect();
+        json!({"methods": methods, "names": names, "later": []})
     }
 }
 
@@ -645,7 +700,15 @@ mod tests {
         let missing = c.call("engine.execute", json!({}));
         assert!(missing["error"].as_str().unwrap().contains("`command`"));
         let methods = c.call("control.methods", json!({}));
-        assert!(methods["result"]["methods"].as_array().unwrap().iter().any(|m| m == "events.list"));
+        assert!(methods["result"]["names"].as_array().unwrap().iter().any(|m| m == "events.list"));
+        let list = methods["result"]["methods"].as_array().unwrap();
+        assert_eq!(list.len(), methods["result"]["names"].as_array().unwrap().len());
+        let events = list.iter().find(|m| m["name"] == "events.list").unwrap();
+        assert_eq!(
+            events,
+            &json!({"name": "events.list", "params": "{since?}", "result": "{events: [{seq, kind, …}], last, dropped}", "headless": true})
+        );
+        assert!(list.iter().all(|m| m["params"].is_string() && m["result"].is_string()), "{methods}");
     }
 
     #[test]
@@ -653,7 +716,7 @@ mod tests {
         let mut c = Client::connect(start(headless));
         c.call("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "A"}}));
         let methods = c.call("control.methods", json!({}));
-        assert!(methods["result"]["methods"].as_array().unwrap().iter().any(|m| m == "edit.pointer"));
+        assert!(methods["result"]["methods"].as_array().unwrap().iter().any(|m| m["name"] == "edit.pointer"));
         assert_eq!(c.call("edit.tool.select", json!({"tool": "rectangle"}))["result"]["tool"], "rectangle");
         assert_eq!(c.call("edit.selection", json!({"glyph": "A"}))["result"]["target"]["glyph"], "A");
         let events =
@@ -937,6 +1000,60 @@ mod tests {
         });
         let mut c = Client::connect(addr);
         assert_eq!(c.call("tool.ping", json!({}))["result"], "pong");
-        assert!(c.call("control.methods", json!({}))["result"]["methods"].as_array().unwrap().iter().any(|m| m == "tool.ping"));
+        let methods = c.call("control.methods", json!({}));
+        assert!(methods["result"]["names"].as_array().unwrap().iter().any(|m| m == "tool.ping"));
+        let ping = methods["result"]["methods"].as_array().unwrap().iter().find(|m| m["name"] == "tool.ping").cloned();
+        assert_eq!(ping, Some(json!({"name": "tool.ping", "params": null, "result": null, "headless": true})));
+    }
+
+    #[test]
+    fn the_method_table_covers_exactly_the_methods_served() {
+        let served: Vec<&str> = METHODS.iter().chain(crate::INTERACTION_METHODS).chain(glyphcraft_editing::METHODS).copied().collect();
+        let documented: Vec<&str> = METHOD_DOCS.iter().map(|d| d.name).collect();
+        assert_eq!(documented, served, "METHOD_DOCS lists every served method once, in the order control.methods gives them");
+        for d in METHOD_DOCS {
+            assert!(!d.params.is_empty() && !d.result.is_empty(), "`{}` has a params and a result line", d.name);
+        }
+    }
+
+    /// The names the "Without a window" section of the protocol doc writes in backticks: a method
+    /// (`events.list`) or a family (`interaction.*`), read from the first word of each span.
+    fn names_in_doc() -> Vec<String> {
+        let doc = include_str!("../../../docs/control-protocol.md");
+        let start = doc.find("\n## Without a window").expect("the doc has a \"Without a window\" section");
+        let rest = &doc[start + 1..];
+        let section = rest.find("\n## ").map_or(rest, |end| &rest[..end]);
+        let is_name = |w: &str| {
+            let w = w.strip_suffix(".*").unwrap_or(w);
+            w.contains('.') && w.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphabetic()))
+        };
+        let mut names: Vec<String> = section
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter_map(|span| span.split_whitespace().next())
+            .filter(|w| is_name(w))
+            .map(str::to_string)
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    #[test]
+    fn the_protocol_doc_names_every_method_and_no_other() {
+        // Engine commands the section mentions, which are not methods of this server.
+        const COMMANDS: &[&str] = &["file.open"];
+        let names = names_in_doc();
+        let families: Vec<&str> = names.iter().filter_map(|n| n.strip_suffix('*')).collect();
+        for d in METHOD_DOCS {
+            let named = names.iter().any(|n| n == d.name) || families.iter().any(|f| d.name.starts_with(f));
+            assert!(named, "docs/control-protocol.md \"Without a window\" does not name `{}`", d.name);
+        }
+        for name in names.iter().filter(|n| !n.ends_with(".*")) {
+            let served = METHOD_DOCS.iter().any(|d| d.name == name) || COMMANDS.contains(&name.as_str());
+            assert!(served, "docs/control-protocol.md \"Without a window\" names `{name}`, which this server does not answer");
+        }
+        assert!(names.iter().any(|n| n == "engine.queries"), "{names:?}");
     }
 }
