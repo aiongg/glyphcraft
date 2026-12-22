@@ -1616,8 +1616,10 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     patch(&mut info, "note", note);
     for (key, kind) in METRICS {
         let value = font.metric(master, kind).map(|m| if kind == metric::ITALIC_ANGLE && m.pos != 0.0 { -m.pos } else { m.pos });
-        // A metric the master has no value for is left out, unless the file had it.
-        let value = value.filter(|v| info.get(key).is_some() || !from_ufo || *v != 0.0);
+        // A metric the master has no value for is left out, unless the file had it: it is the
+        // format's default there, not 0 ([`place_design`]).
+        let stated = font.metrics.iter().position(|d| d.is_plain(kind)).is_some_and(|i| i < master.metric_values.len());
+        let value = value.filter(|v| info.get(key).is_some() || !from_ufo && stated || *v != 0.0);
         // A value that is not a number is kept as written while the model has none.
         if info.get(key).is_some_and(|v| as_f64(v).is_none()) && value.is_none_or(|v| v == 0.0) {
             continue;
@@ -2498,7 +2500,8 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom, carried: Carried) -> Ve
         let font_info = Info { params: font.info.params.clone(), ..Default::default() };
         let own = Info { params: m.params.clone(), ..Default::default() };
         let name = if m.name.is_empty() { &m.id } else { &m.name };
-        let lost = |l: &String| if l.starts_with("guide ") || l.starts_with("a guide") { !carried.design } else { !carried.info };
+        let design = |l: &str| ["guide ", "a guide", "alignment zones", "stems"].iter().any(|what| l.starts_with(what));
+        let lost = |l: &String| if design(l) { !carried.design } else { !carried.info };
         for line in info_entries(font, m, &read).1.into_iter().chain(fontinfo::replaced(&font_info, &own, name)).filter(lost) {
             let param = line.split(" (").next().unwrap_or(&line);
             if !out.iter().any(|l| l == &line || (line.contains("replaces it with") && l.split(" (").next() == Some(param))) {
@@ -4219,13 +4222,19 @@ mod tests {
         assert_eq!(raw, ["postscriptBlueValues", "postscriptOtherBlues"]);
         assert!(m.metric_values.iter().all(|v| v.over == 0.0) && m.zones.is_empty());
         assert_eq!(s(&write(&font).unwrap()["fontinfo.plist"]), odd);
-        // Zones set since are written, in place of both keys, and the replacing is named.
+        // Zones set since are written, in place of both keys.
         let mut font = font;
         let zone = glyphcraft_model::AlignmentZone { pos: 650.0, size: 12.0 };
         Arc::make_mut(&mut font.masters)[0].zones.push(zone);
-        let back = read(&write(&font).unwrap()).unwrap();
-        assert_eq!(back.default_master().unwrap().zones, [zone]);
-        assert!(info_losses(&font).iter().any(|l| l.contains("`postscriptOtherBlues` as the file had it")), "{:?}", info_losses(&font));
+        let files = write(&font).unwrap();
+        let info = s(&files["fontinfo.plist"]);
+        assert!(info.contains("<integer>650</integer>\n      <integer>662</integer>") && !info.contains("postscriptOtherBlues"), "{info}");
+        // Our lib key has the replaced lists, so they are no loss.
+        let back = read(&files).unwrap();
+        let m = back.default_master().unwrap();
+        assert_eq!(m.zones, [zone]);
+        assert_eq!(m.params, font.masters[0].params);
+        assert_eq!(info_losses(&font), Vec::<String>::new());
     }
 
     #[test]
