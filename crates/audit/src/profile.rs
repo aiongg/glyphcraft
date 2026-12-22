@@ -620,6 +620,11 @@ pub const PROJECT_VALUES: &[ProjectValueDef] = &[
         doc: "The reference glyph set coverage is compared against: a glyph set name or a file path.",
     },
     ProjectValueDef {
+        name: "shapingTests",
+        kind: ValueKind::Text(MAX_TEXT_LEN),
+        doc: "A shaping test file, or a folder of .json ones, relative to the source (else to the first font file).",
+    },
+    ProjectValueDef {
         name: "keepMacNames",
         kind: ValueKind::Bool,
         doc: "Macintosh name records are kept and checked for completeness instead of reported.",
