@@ -143,6 +143,8 @@ pub struct ToolSession {
     image_sizes: ImageSizes,
     /// A request of [`ToolSession::call`] is running: it records the changes of all its steps at its end.
     in_call: bool,
+    /// The time of the pointer event being handled, when its request gave one.
+    event_time: Option<f64>,
 }
 
 /// The tool and the selection before a request ([`ToolSession::record_changes`]).
@@ -178,6 +180,7 @@ impl ToolSession {
             handles: Handles::default(),
             image_sizes: ImageSizes::default(),
             in_call: false,
+            event_time: None,
         }
     }
 
@@ -279,6 +282,12 @@ impl ToolSession {
 
     /// Hands pointer events to the active tool, in order. Each sees what the one before it did.
     pub fn pointer(&mut self, session: &mut Session, events: &[PointerEvent]) -> Result<Report, String> {
+        self.pointer_at(session, events, &[])
+    }
+
+    /// [`ToolSession::pointer`] with the time of each event in milliseconds, where known
+    /// (`snapping.suggestActivation` measures with them).
+    pub fn pointer_at(&mut self, session: &mut Session, events: &[PointerEvent], times: &[Option<f64>]) -> Result<Report, String> {
         if events.len() > MAX_POINTER_EVENTS {
             return Err(format!("at most {MAX_POINTER_EVENTS} events"));
         }
@@ -288,7 +297,8 @@ impl ToolSession {
             return Err("no glyph is being edited (open a font with a glyph first)".into());
         }
         let mut errors = Vec::new();
-        for ev in events {
+        for (i, ev) in events.iter().enumerate() {
+            self.event_time = times.get(i).copied().flatten();
             let open = session.interaction().is_some();
             let out = self.run_tool(session, |toolbox, handles, cx| {
                 handles.sync(cx);
@@ -308,6 +318,7 @@ impl ToolSession {
                 Err(e) => errors.push(e),
             }
         }
+        self.event_time = None;
         let report = self.report(session, errors);
         self.record_changes(session, before);
         Ok(report)
@@ -423,6 +434,7 @@ impl ToolSession {
         .with_font(font)
         .with_drag_aids(|id| session.settings().get(id).ok());
         self.options.apply_to(&mut settings);
+        settings.event_time = self.event_time;
         settings
     }
 
@@ -666,8 +678,8 @@ impl ToolSession {
         Ok(reply)
     }
 
-    /// `{events: [{kind: down | drag | up | move | doubleclick, x, y, mods?}]}`: positions are font units of the
-    /// edited glyph.
+    /// `{events: [{kind: down | drag | up | move | doubleclick, x, y, mods?, time?}]}`: positions are font units of the
+    /// edited glyph, `time` milliseconds from any fixed start.
     fn call_pointer(&mut self, session: &mut Session, params: &Value) -> Result<Value, String> {
         const M: &str = "edit.pointer";
         let events = params.get("events").and_then(Value::as_array).ok_or_else(|| format!("{M}: `events` (a list of pointer events) is required"))?;
@@ -675,6 +687,7 @@ impl ToolSession {
             return Err(format!("{M}: at most {MAX_POINTER_EVENTS} events"));
         }
         let mut parsed = Vec::with_capacity(events.len());
+        let mut times = Vec::with_capacity(events.len());
         for (i, e) in events.iter().enumerate() {
             let kind: PointerKind = e
                 .get("kind")
@@ -684,9 +697,13 @@ impl ToolSession {
                 e.get(key).and_then(Value::as_f64).filter(|v| v.is_finite()).ok_or_else(|| format!("{M}: event {i}: `{key}` must be a number"))
             };
             parsed.push(PointerEvent { kind, pos: Point::new(coord("x")?, coord("y")?), mods: modifiers(M, e.get("mods"))? });
+            times.push(match e.get("time") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(coord("time")?),
+            });
         }
         self.take_view(M, params.get("view"))?;
-        self.pointer(session, &parsed).map(|r| r.to_json()).map_err(|e| format!("{M}: {e}"))
+        self.pointer_at(session, &parsed, &times).map(|r| r.to_json()).map_err(|e| format!("{M}: {e}"))
     }
 
     /// `{key, shift?, alt?, cmd?, ctrl?, mods?, action?: tap | press | release, menuShortcuts?: bool}` → the report,

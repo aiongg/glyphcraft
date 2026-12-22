@@ -196,6 +196,11 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "sharing.enableExternalPreview", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "spacing.autoSpaceMethod", kind: Kind::Choice(&["optical", "tight", "custom"]), default: DefaultValue::Text("optical") },
     SettingDef { id: "spacing.autoSpacePercent", kind: Kind::Number { min: -100.0, max: 100.0 }, default: DefaultValue::Number(5.0) },
+    SettingDef {
+        id: "snapping.suggestActivation",
+        kind: Kind::Choice(&["immediately", "onPointerIdle", "afterDelay"]),
+        default: DefaultValue::Text("immediately"),
+    },
     SettingDef { id: "start.showAtLaunch", kind: Kind::Bool, default: DefaultValue::Bool(true) },
     SettingDef { id: "user.disableAutomaticAlignmentForImportedFiles", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "user.crashReportEmail", kind: Kind::Text, default: DefaultValue::Text("") },
