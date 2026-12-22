@@ -292,7 +292,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Export Settings",
         [],
         None,
-        "{document?: title or path (default: the active document), tab?: \"otf\"|\"variable\"} the Export dialog's settings kept from the document's last successful export on each tab (file.exportStatic for otf, file.exportVariable for variable), in the dialog's field keys: otf {outlines, containers, removeOverlap, autohint, cbdt, destination?, useDestination}, variable {outlines, containers, destination?, useDestination}; null for a tab never exported from. A saved document's settings are kept in the user settings by its path (at most 64 documents, newest first), an unsaved one's for the session. problems lists kept settings that cannot be read, which are not used → {document, otf, variable, problems} | {document, tab, settings, problems}",
+        "{document?: title or path (default: the active document), tab?: \"otf\"|\"variable\"} the Export dialog's settings kept from the document's last successful export to a file or folder on each tab (file.exportStatic for otf, file.exportVariable for variable), in the dialog's field keys: otf {outlines, containers, removeOverlap, autohint, cbdt, destination?, useDestination}, variable {outlines, containers, destination?, useDestination}; null for a tab never exported from. A saved document's settings are kept in the user settings by its path (at most 64 documents, newest first), an unsaved one's for the session. problems lists kept settings that cannot be read, which are not used → {document, otf, variable, problems} | {document, tab, settings, problems}",
         has_doc,
         export_settings
     )]

@@ -525,6 +525,22 @@ pub const SCREEN: &[ScreenDef] = &[
         "Export",
         "other",
     ),
+    screen(
+        "files.compressNativeAbove",
+        "Compress Files Above",
+        "Compresses a new GlyphCraft file when it is larger than this many bytes; 0 never does.",
+        "Files",
+        "other",
+    ),
+    screen(
+        "spacing.autoSpaceMethod",
+        "Auto Space Method",
+        "How Auto Space sets sidebearings: optically, tightly, or as a percentage of the em.",
+        "Spacing",
+        "other",
+    ),
+    screen("spacing.autoSpacePercent", "Auto Space Percentage", "The percentage of the em the custom Auto Space method uses.", "Spacing", "other"),
+    screen("snapping.suggestActivation", "Show Suggestions", "When a drag starts to snap to suggested places.", "Snapping", "other"),
 ];
 
 /// Ids that hold other commands' data. `settings.set` refuses them.

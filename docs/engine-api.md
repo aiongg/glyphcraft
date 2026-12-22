@@ -57,7 +57,7 @@ A drag or a dialog with a live preview is one interaction:
    command.
 2. `preview(id, &params)` runs an editing command on the snapshot, replacing the previous preview, without
    history or journal. A preview that fails keeps the previous one. Undo, redo and commands that open, close or
-   switch documents cannot be previewed. While an interaction runs, `execute` refuses other editing commands;
+   switch documents, write files or change the settings or the view cannot be previewed. While an interaction runs, `execute` refuses other editing commands;
    queries still run and see the previewed font.
 3. `commit()` keeps the last preview as one undo step and one journal entry and returns whether the font changed
    (no change: no undo step). `cancel()` puts the snapshot back: the document's font is the same `Arc` as before.

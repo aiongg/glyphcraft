@@ -240,7 +240,7 @@ fn file_reference_ok(name: &str, reference: &str) -> Result<(), String> {
 }
 
 /// The URL scheme of `text` (`https` for `https://…`), lowercase; `None` for a path.
-fn scheme(text: &str) -> Option<&str> {
+pub(crate) fn scheme(text: &str) -> Option<&str> {
     let (scheme, _) = text.split_once("://")?;
     let ok = scheme.len() > 1 && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
     // `C://` would be a Windows drive, but no drive letter is longer than one character.

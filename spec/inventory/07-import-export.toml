@@ -57,7 +57,7 @@ milestone = "M3"
 summary = "GlyphCraft's query of the Export dialog's settings kept from a document's last successful export, per tab: outline format, containers, Remove Overlap, Autohint, CBDT, the export folder and whether its Export Destination box was ticked. The dialog opens with them and Export All reuses the OTF tab's."
 ref = "Import & Export › Exporting Font Files"
 status = "inferred"
-notes = "M3.39. file.exportStatic and file.exportVariable keep the settings they ran with after they succeed; a failing export keeps the settings before. A saved document's settings live in the user settings under export.keptSettings, keyed by its path (at most 64 documents, newest first); an unsaved document's are kept for the session. Entries read from the settings file are checked; one that fails is listed under problems and not used."
+notes = "M3.39. file.exportStatic and file.exportVariable keep the settings they ran with after they succeed; a failing export, and one without a destination, which returns the fonts, keep the settings before. A saved document's settings live in the user settings under export.keptSettings, keyed by its path (at most 64 documents, newest first); an unsaved document's are kept for the session. Entries read from the settings file are checked; one that fails is listed under problems and not used."
 guesses = [
   "Settings are kept per document path, not app-wide: the handbook says Export All uses each document's last settings.",
   "An unsaved document's settings last for the session only; after Save As they are kept by path from its next export.",
@@ -803,7 +803,7 @@ kind = "engine"
 params = "{command: \"file.open\"|\"file.save\"|\"file.saveAs\"|\"file.exportUfo\", params?: object}"
 area = "import-export"
 milestone = "M1"
-summary = "What a person is asked before the command runs: a file changed on disk, data the format leaves out, or which members of a font collection to open; each answer with the params to run."
+summary = "What a person is asked before the command runs: a file changed on disk, data the format leaves out, the keys of a newer format version that a save would drop, or which members of a font collection to open; each answer with the params to run."
 ref = "GlyphCraft design"
 status = "docs"
 guesses = [

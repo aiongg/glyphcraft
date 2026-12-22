@@ -1,7 +1,7 @@
 //! The files colour glyphs draw from, read once per document: iColor images decoded, svg files turned into outlines,
 //! pattern images decoded. A file changed on disk shows once the document changes or the cache fills and empties.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_color::AssetStore;
@@ -9,12 +9,16 @@ use glyphcraft_color::svg_draw::{self, SvgShape};
 use glyphcraft_geom::Affine;
 use glyphcraft_imagery::{self as imagery, Rgba8};
 use glyphcraft_model::{Family, ShapeAttrs};
-use glyphcraft_render::color::artwork::Pattern;
+use glyphcraft_render::color::artwork::{Item, Pattern};
+
+use super::Content;
 
 /// Most files kept; past it the cache empties.
 pub const MAX_COLOR_FILES: usize = 512;
 /// Most bytes of decoded pixels kept; past it the cache empties.
 pub const MAX_COLOR_FILE_BYTES: usize = 256 << 20;
+/// Most bytes of decoded pixels the colour drawings of one line or page hold together ([`Held`]).
+pub const MAX_HELD_BYTES: usize = 256 << 20;
 /// Most pixels an iColor image or a pattern image is decoded to.
 pub const MAX_COLOR_IMAGE_PIXELS: u64 = 1 << 24;
 /// Longest side of an iColor image as a texture; a larger image is drawn from a smaller copy.
@@ -102,6 +106,49 @@ impl ColorFiles {
         self.patterns.insert(file.to_string(), pattern.clone());
         pattern
     }
+}
+
+/// Counts the pixels that the drawings kept for one line or page hold, each image once.
+#[derive(Debug)]
+pub struct Held {
+    images: HashSet<usize>,
+    left: usize,
+}
+
+impl Default for Held {
+    fn default() -> Self {
+        Held::up_to(MAX_HELD_BYTES)
+    }
+}
+
+impl Held {
+    /// Room for `bytes` of decoded pixels.
+    pub fn up_to(bytes: usize) -> Held {
+        Held { images: HashSet::new(), left: bytes }
+    }
+
+    /// Whether `content` fits beside what was taken before; it is counted when it does. The caller keeps what it takes.
+    pub fn take(&mut self, content: &Content) -> bool {
+        let mut found: Vec<&Arc<Rgba8>> = match content {
+            Content::Bitmap { bitmap, .. } => vec![&bitmap.image],
+            Content::Items(items) => {
+                items.iter().filter_map(|i| if let Item::Pattern { pattern, .. } = i { Some(&pattern.image) } else { None }).collect()
+            }
+        };
+        found.sort_by_key(|image| kept_at(image));
+        found.dedup_by_key(|image| kept_at(image));
+        found.retain(|image| !self.images.contains(&kept_at(image)));
+        let size = found.iter().fold(0usize, |sum, image| sum.saturating_add(image.pixels.len()));
+        let Some(left) = self.left.checked_sub(size) else { return false };
+        self.left = left;
+        self.images.extend(found.into_iter().map(kept_at));
+        true
+    }
+}
+
+/// Tells one image from another while both are kept.
+fn kept_at(image: &Arc<Rgba8>) -> usize {
+    Arc::as_ptr(image) as usize
 }
 
 /// Whether `image` has pixels and exactly `width × height` of them.

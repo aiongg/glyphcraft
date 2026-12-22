@@ -20,7 +20,7 @@ use glyphcraft_geom::{Affine, BezPath};
 use glyphcraft_model::{Font, Glyph, Layer, Master, Shape, ShapeAttrs};
 use glyphcraft_render::color::artwork::{self, Drawable, Item, Leaf};
 
-pub use self::files::{Bitmap, ColorFiles};
+pub use self::files::{Bitmap, ColorFiles, Held};
 use crate::cmd::stroke::{layer_outline, shapes_outline};
 
 /// The Master Color parameter's dark-appearance counterpart.

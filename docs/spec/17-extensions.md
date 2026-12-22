@@ -63,7 +63,8 @@ A host without the window does the same work (`glyphcraft_engine::extension_sync
 - A module that is off stays off after an update.
 - A macro is updated when its file differs from the index's. One the user wrote or edited is only
   offered (`edited`).
-- An address with a user name and password is shown without them in replies, errors and the log.
+- An address with a user name and password is shown without them in the replies and errors of the extension commands and
+  in the log. The settings commands give the index list as the user typed it, for a settings screen to edit.
 
 ## Scripts
 

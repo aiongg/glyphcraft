@@ -10,11 +10,11 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use glyphcraft_compile::preview::{PreviewFont, PreviewKind, instance_layout_font_of};
-use glyphcraft_compile::{DataRef, Options};
+use glyphcraft_compile::{CompileError, DataRef, Options};
 use glyphcraft_textlayout::{PreviewShaper, shaping::Tag};
 
 use crate::feature_state::{SessionFeaturesExt as _, SharedBuild, build_previews};
-use crate::{Result, Session};
+use crate::{EngineError, Result, Session};
 
 /// Shapers kept.
 const MAX_SHAPERS: usize = 8;
@@ -69,6 +69,8 @@ fn kept_or_built(s: &mut Session, place: &PreviewPlace, full: bool) -> Result<st
         return Ok(kept.clone());
     }
     let made = build(s, place, full)?;
+    // A stopped build says nothing of the document.
+    crate::work::check()?;
     let kept = &mut s.slot_mut::<Shapers>().0;
     while kept.len() >= MAX_SHAPERS {
         kept.pop_front();
@@ -84,7 +86,10 @@ fn build(s: &Session, place: &PreviewPlace, full: bool) -> Result<std::result::R
         PreviewPlace::Master(master) => master,
         PreviewPlace::Instance(i) => {
             let kind = if full { PreviewKind::Full } else { PreviewKind::GsubOnly };
-            return Ok(instance_layout_font_of(&doc.font, *i, kind, &options).map_err(|e| e.to_string()).and_then(|f| shaper_of(&f)));
+            return match instance_layout_font_of(&doc.font, *i, kind, &options) {
+                Err(CompileError::Cancelled) => Err(EngineError::Cancelled),
+                made => Ok(made.map_err(|e| e.to_string()).and_then(|f| shaper_of(&f))),
+            };
         }
     };
     if !full
@@ -100,6 +105,9 @@ fn build(s: &Session, place: &PreviewPlace, full: bool) -> Result<std::result::R
         Some(kept) => kept.result.clone(),
         None => {
             let result = build_previews(&doc.font, master, &options).map(Arc::new).map_err(Arc::new);
+            if crate::work::cancelled() || result.as_ref().is_err_and(|e| matches!(**e, CompileError::Cancelled)) {
+                return Err(EngineError::Cancelled);
+            }
             builds.put(SharedBuild { doc: doc.id, revision: doc.revision, master: master.clone(), source_hash: None, result: result.clone() });
             result
         }

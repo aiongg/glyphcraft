@@ -606,6 +606,11 @@ fn reset(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "reset": [listed(id, arg)], "conflicts": conflicts }))
 }
 
+/// Most problems an import lists.
+const MAX_PROBLEMS: usize = 200;
+/// Most commands an import names that share one shortcut.
+const MAX_HOLDERS_NAMED: usize = 4;
+
 /// What the exported file holds under its one key.
 const FILE_KEY: &str = "shortcuts";
 
@@ -616,6 +621,16 @@ fn read_set(path: &str) -> Result<Value> {
     }
     let file: Value = serde_json::from_slice(&bytes).map_err(|e| EngineError::Io(format!("{path} is no file of shortcuts: {e}")))?;
     file.get(FILE_KEY).filter(|v| v.is_array()).cloned().ok_or_else(|| EngineError::Io(format!("{path} is no file of shortcuts")))
+}
+
+/// Adds `text` to the problems of an import while there are fewer than [`MAX_PROBLEMS`]; the last one says that there
+/// are more.
+fn note(problems: &mut Vec<String>, text: String) {
+    match problems.len().cmp(&MAX_PROBLEMS) {
+        std::cmp::Ordering::Less => problems.push(text),
+        std::cmp::Ordering::Equal => problems.push("there are more problems".into()),
+        std::cmp::Ordering::Greater => {}
+    }
 }
 
 fn import(s: &mut Session, v: &Value) -> Result<Value> {
@@ -648,7 +663,7 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
         if let Some(gone) = known.filter(|a| a.gone) {
-            problems.push(gone_problem(gone));
+            note(&mut problems, gone_problem(gone));
         }
         if let Some(chord) = chord {
             let held = known.map(|a| holders(&actions, a, &chord, &wanted)).unwrap_or_default();
@@ -656,7 +671,7 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
             let blocked = system(&chord).is_some_and(|found| found.blocked);
             if fixed || blocked {
                 let why = if fixed { "a fixed key has it" } else { "the system keeps it" };
-                problems.push(format!("{id}: {} is left out: {why}", chord.text()));
+                note(&mut problems, format!("{id}: {} is left out: {why}", chord.text()));
                 continue;
             }
             // Two commands of the set that share a shortcut are named once.
@@ -667,7 +682,12 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
                 .map(|h| if h.arg.is_some() { h.label.as_str() } else { h.id.as_str() })
                 .collect();
             if !shared.is_empty() {
-                problems.push(format!("{id}: {} is also the shortcut of {}", chord.text(), shared.join(", ")));
+                let more = match shared.len().saturating_sub(MAX_HOLDERS_NAMED) {
+                    0 => String::new(),
+                    n => format!(" and {n} more"),
+                };
+                let named: Vec<&str> = shared.into_iter().take(MAX_HOLDERS_NAMED).collect();
+                note(&mut problems, format!("{id}: {} is also the shortcut of {}{more}", chord.text(), named.join(", ")));
             }
         }
         // The built-in shortcut, or none where there is none, is no override.
@@ -708,6 +728,20 @@ mod tests {
     fn shown(s: &mut Session, id: &str) -> Value {
         let list = s.query("settings.listShortcuts", &json!({})).unwrap();
         list["shortcuts"].as_array().unwrap().iter().find(|r| r["command"] == id && r["fixed"] != true).cloned().unwrap()
+    }
+
+    #[test]
+    fn an_import_of_many_macros_on_one_key_answers_briefly() {
+        let mut s = Session::with_document();
+        let list: Vec<Value> = (0..600)
+            .map(|i| json!({"command": "script.run", "params": {"macro": format!("{i:04}{}", "x".repeat(400))}, "shortcut": "Cmd+Alt+Shift+F9"}))
+            .collect();
+        let r = s.execute("settings.importShortcuts", &json!({"shortcuts": list})).unwrap();
+        assert_eq!(r["imported"], 600);
+        let problems = r["problems"].as_array().unwrap();
+        assert!(problems.len() <= MAX_PROBLEMS + 1, "{}", problems.len());
+        assert!(problems.iter().any(|p| p.as_str().unwrap().contains("more")));
+        assert!(r.to_string().len() < 1 << 20, "{} bytes", r.to_string().len());
     }
 
     /// A combination another command has changes nothing until it is taken, removing and resetting bring the built-in

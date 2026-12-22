@@ -1208,7 +1208,10 @@ impl PdfParts {
         }
         self.image_bytes = self.image_bytes.saturating_add(pixels.len().saturating_mul(4));
         if self.image_bytes > MAX_PDF_IMAGE_BYTES {
-            return Err(format!("the PDF would hold more than {} MB of images; choose fewer pixels per em", MAX_PDF_IMAGE_BYTES >> 20));
+            return Err(format!(
+                "the PDF would hold more than {} MB of images; choose fewer glyphs or fewer pixels per em",
+                MAX_PDF_IMAGE_BYTES >> 20
+            ));
         }
         let mut rgb = Vec::with_capacity(pixels.len() * 3);
         let mut alpha = Vec::with_capacity(pixels.len());
@@ -1383,13 +1386,27 @@ pub(super) enum PlacedArt<'a> {
 const PLACED_PIXELS_PER_POINT: f64 = 4.0;
 
 /// A one-page PDF of `size` points with each glyph of `placed` (name, origin from the bottom left in points, drawing)
-/// at `scale` points per font unit, marked with its name.
+/// at `scale` points per font unit, marked with its name. A drawing placed more than once is drawn, and its images are
+/// held, once: its operators are in font units around the glyph's origin.
 pub(super) fn placed_pdf(size: [f64; 2], scale: f64, placed: &[(&str, [f64; 2], PlacedArt)]) -> std::result::Result<Vec<u8>, String> {
     use std::fmt::Write as _;
     let mut parts = PdfParts::default();
+    // The operators of each colour drawing, by where its pieces or pixels are kept and how it is placed.
+    let mut made: HashMap<(usize, [u64; 6]), String> = HashMap::new();
     for (name, [x, y], art) in placed {
         let name: String = name.chars().filter(|c| c.is_ascii_graphic() && !matches!(c, '(' | ')' | '\\')).collect();
         let _ = writeln!(parts.content, "/Glyph << /Name ({name}) >> BDC\nq {s} 0 0 {s} {} {} cm", num(*x), num(*y), s = scale);
+        let key = match art {
+            PlacedArt::Outline(_) => None,
+            PlacedArt::Items(items) => Some((items.as_ptr() as usize, [0; 6])),
+            PlacedArt::Bitmap { image, place } => Some((std::ptr::from_ref(*image) as usize, place.as_coeffs().map(f64::to_bits))),
+        };
+        if let Some(again) = key.and_then(|key| made.get(&key)) {
+            parts.content.push_str(again);
+            parts.content.push_str("Q\nEMC\n");
+            continue;
+        }
+        let start = parts.content.len();
         match art {
             PlacedArt::Outline(outline) => parts.mark(&Mark::Outline(outline), Rect::ZERO, 1.0)?,
             PlacedArt::Items(items) => {
@@ -1415,6 +1432,9 @@ pub(super) fn placed_pdf(size: [f64; 2], scale: f64, placed: &[(&str, [f64; 2], 
                     parts.content.push_str("Q\n");
                 }
             }
+        }
+        if let Some(key) = key {
+            made.insert(key, parts.content.get(start..).unwrap_or_default().to_string());
         }
         parts.content.push_str("Q\nEMC\n");
     }
