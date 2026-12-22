@@ -135,6 +135,19 @@ pub(crate) fn expands(l: &Layer) -> bool {
     !l.is_master_layer() && full_color_layer(l) && l.anchors.is_empty() && !single_component(l) && splits(l)
 }
 
+/// Whether the list paints the master layer `l`: it is marked as full colour, and the list can hold
+/// its shapes.
+pub(crate) fn paints_master(l: &Layer) -> bool {
+    l.is_master_layer() && full_color_layer(l) && splits(l)
+}
+
+/// Whether the reader gives the master layer at `place` of `g`, which the list paints, its full
+/// colour back: it has one fill, and its paint is the first of the glyph's entry.
+fn master_comes_back(font: &Font, g: &Glyph, place: usize, l: &Layer) -> bool {
+    let first = !g.layers.iter().take(place).any(|o| o.master == l.master && (expands(o) || list_shaped(o)));
+    first && matches!(runs(l, &|name| has_full_color(font, name, &l.master)).as_deref(), Some([Run::Fill(..)]))
+}
+
 pub(crate) fn full_color_layer(l: &Layer) -> bool {
     let a = &l.info.attrs;
     a.full_color && a.color_palette.is_none() && a.coordinates.is_empty() && a.axis_rules.is_empty()
@@ -830,9 +843,9 @@ fn comes_back(font: &Font, uses: &Uses, read: &Glyph, f: &Folded) -> Result<(), 
 pub(crate) fn losses(font: &Font) -> Vec<String> {
     let settled = crate::colorsettle::settle(font);
     let font = settled.font.as_ref().unwrap_or(font);
-    let (mut attrs, mut layers, mut pairs) = (0usize, 0usize, 0usize);
+    let (mut attrs, mut layers, mut pairs, mut masters) = (0usize, 0usize, 0usize, 0usize);
     for g in font.glyphs.iter() {
-        for l in &g.layers {
+        for (place, l) in g.layers.iter().enumerate() {
             if l.extra.get(Family::Ufo, MARK).is_some()
                 && let Some((_, entry)) = crate::colorkeys::pair(font, l)
             {
@@ -850,7 +863,8 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
                 pairs += usize::from(info != plain.info || l.width != plain.width || !l.extra.iter().all(kept));
                 continue;
             }
-            let painted_master = l.is_master_layer() && full_color_layer(l) && splits(l);
+            let painted_master = paints_master(l);
+            masters += usize::from(painted_master && !master_comes_back(font, g, place, l));
             let listed = !l.is_master_layer() && full_color_layer(l) && l.anchors.is_empty() && splits(l);
             if !(painted_master || listed) {
                 continue;
@@ -888,11 +902,8 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
     if pairs > 0 {
         out.push(format!("the names, widths and other layer data of colour palette layers in the colour layer list ({pairs})"));
     }
-    if settled.uncoloured > 0 {
-        out.push(format!(
-            "the full colour of master layers with a component of a glyph whose colour layers the colour layer list does not hold, or of glyphs that use each other ({})",
-            settled.uncoloured
-        ));
+    if masters > 0 {
+        out.push(format!("the full colour of master layers, which the colour layer list gives back as full-colour layers of their own ({masters})"));
     }
     if settled.unlisted > 0 {
         out.push(format!(
