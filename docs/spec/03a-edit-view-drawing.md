@@ -163,9 +163,15 @@ are in decision 0004 › How commands name their targets. In short:
   layer and the tools' scene; `selection_targets` fills each target kind a command declares; and
   `KeptSelection` empties the selection when the glyph, layer or side changes and drops addresses
   an edit, undo or redo removed.
-- A glyph lock (`glyph.toggleLocked`) refuses every command that changes the glyph's drawing
-  (its layers, with their outlines, anchors, guides and width, and its metrics keys), with a
-  message naming it. Unlocking, renaming, re-encoding and removing the glyph stay allowed.
+- A glyph lock (`glyph.toggleLocked`) keeps every command from changing the glyph's drawing
+  (its layers, with their outlines, anchors, guides and width, and its metrics keys).
+  - Named on its own, in a `glyph` parameter, a locked glyph is refused with a message naming it.
+  - A run over several glyphs skips the locked ones and lists them in the reply's `skipped`, with
+    the reason. A `glyphs` list, one name included, and the glyphs a command picks itself are such
+    a run. When every glyph is locked, the run succeeds, changes nothing and makes no undo step.
+  - A change that must reach every glyph to keep the font valid is refused while a glyph it would
+    change is locked: masters, axes, units per em, and zone, stem and glyph names other glyphs use.
+  - Unlocking, renaming, re-encoding and removing the glyph stay allowed.
 - A drag or a dialog preview is one interaction: begin, any number of previews, then commit or
   cancel. While it runs, other editing commands are refused until it ends; queries still run. A
   preview that fails leaves the previous preview in place.
@@ -621,7 +627,8 @@ Definitions in `extremes.definitions`.
 
 Path focus ends when the edited glyph, layer or side changes. A headless session reports it as `focus`.
 
-Engine consequence: every engine command must check the glyph lock and refuse; the path lock is
+Engine consequence: every engine command must check the glyph lock and refuse or skip the glyph (§ 4,
+"Addressing", gives the rule); the path lock is
 enforced only by the interactive tools. The engine checks the lock on every edit, whichever
 command makes it, so a command that forgets the check still cannot change a locked glyph.
 

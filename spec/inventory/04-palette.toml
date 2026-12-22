@@ -468,6 +468,7 @@ status = "handbook"
 guesses = [
   "Visibility is stored with the layer and saved (Palette question 3).",
 ]
+notes = "A locked glyph is skipped and listed in `skipped`."
 
 [[command]]
 id = "layers.addBackupLayer"
@@ -485,6 +486,7 @@ guesses = [
   "Plus copies the active layer (Palette question 3).",
   "The section names the backup by the local date and time as 2026-10-10 14:05; the command alone, which agents run, by UTC. The name of a new backup in the reference app settles the spelling.",
 ]
+notes = "A locked glyph is skipped and listed in `skipped`; when every glyph is locked no layer is added and `layer` is null."
 
 [[command]]
 id = "layers.delete"
@@ -499,6 +501,7 @@ milestone = "M3"
 summary = "Minus button: removes the selected layer or layers of the glyph. Master layers are refused; they can only be removed by deleting the master in Font Info."
 ref = "Palette › Layers › Backup Layers"
 status = "handbook"
+notes = "A locked glyph is skipped and listed in `skipped`."
 
 [[command]]
 id = "layers.rename"
@@ -513,6 +516,7 @@ milestone = "M3"
 summary = "Renames a non-master layer, as double-clicking its name in the list does. Master layers always carry the master's name and cannot be renamed here."
 ref = "Palette › Layers › Backup Layers"
 status = "handbook"
+notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "layers.reorder"
@@ -526,7 +530,7 @@ milestone = "M3"
 summary = "Moves a layer to another position among the layers of the same master. A move that would take it under a different master is not allowed."
 ref = "Palette › Layers"
 status = "handbook"
-notes = "Dragging a row of the Layers section within its master runs this command (M3.40). `toIndex` counts the master's non-master layers, those the filters hide included, with the moved layer taken out. With several glyphs (M3.91) it moves in each of them; in a glyph with fewer layers under the master it goes last."
+notes = "Dragging a row of the Layers section within its master runs this command (M3.40). `toIndex` counts the master's non-master layers, those the filters hide included, with the moved layer taken out. With several glyphs (M3.91) it moves in each of them; in a glyph with fewer layers under the master it goes last. A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "layers.useAsMaster"
@@ -541,7 +545,7 @@ milestone = "M3"
 summary = "Restores a backup layer: its content becomes the master layer's content, the previous master content is saved to a newly created backup layer, and the restored backup is removed. Dragging a backup row onto a master row does the same."
 ref = "Palette › Layers › Backup Layers"
 status = "handbook"
-notes = "Dropping a backup row on its own master's row runs this command (M3.40). The master layer keeps its name, its visibility and its layer attributes: in a smart glyph, the ends of the properties it draws. The new backup has none of these attributes. A glyph without a master layer for that master gets the backup as one and no new backup; `backup` is null when that holds for every glyph."
+notes = "Dropping a backup row on its own master's row runs this command (M3.40). The master layer keeps its name, its visibility and its layer attributes: in a smart glyph, the ends of the properties it draws. The new backup has none of these attributes. A glyph without a master layer for that master gets the backup as one and no new backup; `backup` is null when that holds for every glyph. A locked glyph is skipped and listed in `skipped`."
 guesses = [
   "Use as Master takes backup layers only (Palette question 4).",
 ]
@@ -715,7 +719,7 @@ milestone = "M3"
 summary = "Flips the selection left to right across a vertical axis through the transformation origin. With a metrics point as origin the axis is the horizontal centre of the layer (half the advance width). A mirrored corner component changes handedness, left corner becoming right corner."
 ref = "Palette › Transformations › Mirroring"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 13:54–14:07 and 19:23–19:50: the Palette button with the tooltip \"flip horizontal\" mirrors the selected copy in place. Not shown: a metrics origin, corner components. GlyphCraft: the corners and caps on a foreground path that is mirrored whole flip with it (`engine/src/cmd/mirror_attached.rs`); `transform.mirrorVertical` and a negative scale do the same."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 13:54–14:07 and 19:23–19:50: the Palette button with the tooltip \"flip horizontal\" mirrors the selected copy in place. Not shown: a metrics origin, corner components. GlyphCraft: the corners and caps on a foreground path that is mirrored whole flip with it (`engine/src/cmd/mirror_attached.rs`); `transform.mirrorVertical` and a negative scale do the same. A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 guesses = [
   "Mirroring a path with corner or cap components mirrors the drawing with them: corners and caps flip, and the left and right alignment of a corner trade places.",
   "A path with corner components is also reversed when it is mirrored, because a mirrored corner starts on the outgoing stroke of its node: without the reversal its ends would be exchanged. The layer's other paths that are mirrored whole are reversed with it, so that counters stay open; on a layer without corners no path is reversed.",
@@ -734,7 +738,7 @@ milestone = "M3"
 summary = "Flips the selection top to bottom across a horizontal axis through the transformation origin. With the origin set to half x-height or half cap height, overshoots are kept, so an overshooting arch ends up overshooting the baseline."
 ref = "Palette › Transformations › Mirroring"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 29:36–29:42: a copy of an arch is flipped top to bottom and moved down (partly visible; the button is not seen). Not shown: the overshoot rule."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 29:36–29:42: a copy of an arch is flipped top to bottom and moved down (partly visible; the button is not seen). Not shown: the overshoot rule. A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "transform.scale"
@@ -748,6 +752,7 @@ milestone = "M3"
 summary = "Scales the selection about the transformation origin by the horizontal and vertical percentages of the two fields. Above 100 enlarges, below 100 shrinks, 100 is a no-op; with the lock closed, both axes scale by the value of the horizontal field."
 ref = "Palette › Transformations › Scaling"
 status = "handbook"
+notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "transform.reverseScale"
@@ -761,6 +766,7 @@ milestone = "M3"
 summary = "Scales by the reciprocal of the entered percentages, undoing a Scale made with the same values: 120 percent is reversed by a factor of 100/120, not by 80 percent. It works for values below 100 as well."
 ref = "Palette › Transformations › Scaling"
 status = "handbook"
+notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "transform.setScaleLock"
@@ -788,6 +794,7 @@ milestone = "M3"
 summary = "Rotates the selection clockwise about the transformation origin by the angle in the rotate field. It exactly undoes Rotate Counterclockwise with the same angle."
 ref = "Palette › Transformations › Rotating & Slanting"
 status = "handbook"
+notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "transform.rotateCounterclockwise"
@@ -801,6 +808,7 @@ milestone = "M3"
 summary = "Rotates the selection counterclockwise about the transformation origin by the angle in the rotate field."
 ref = "Palette › Transformations › Rotating & Slanting"
 status = "handbook"
+notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "transform.slantLeft"
@@ -817,6 +825,7 @@ status = "handbook"
 guesses = [
   "Slant is a shear by the tangent of the angle about the origin (Palette question 5).",
 ]
+notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "transform.slantRight"
@@ -830,6 +839,7 @@ milestone = "M3"
 summary = "Shears the selection horizontally so that it leans to the right by the angle in the slant field, keeping the transformation origin fixed."
 ref = "Palette › Transformations › Rotating & Slanting"
 status = "handbook"
+notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "transform.slantDown"
@@ -846,6 +856,7 @@ status = "inferred"
 guesses = [
   "What lies right of the transformation origin moves down; the handbook does not say which side moves.",
 ]
+notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "transform.slantUp"
@@ -862,6 +873,7 @@ status = "inferred"
 guesses = [
   "What lies right of the transformation origin moves up; the handbook does not say which side moves.",
 ]
+notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "transform.alignLeft"

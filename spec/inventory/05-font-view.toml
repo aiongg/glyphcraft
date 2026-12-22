@@ -248,7 +248,7 @@ milestone = "M4"
 summary = "Opens a dialog with one text field and adds a glyph for every item, items separated by spaces, line breaks or tabs: a glyph name, a literal character, a uniXXXX / uXXXXX value, a colon range, or a glyph recipe. Items given as a character, a Unicode name or a legacy name are converted to the database nice name; names already in the font trigger the Replace / Keep Existing / Cancel dialog."
 ref = "Font View › Adding New Glyphs › Adding Multiple Glyphs; tutorial \"Adding glyphs to your font\" (glyphsapp.com/learn)"
 status = "handbook"
-notes = "Separators and the conversion of legacy names (uni0421, dotlessi) come from the tutorial, checked in the M4 planning pass. Recipe items (component=glyph, base+mark=glyph) are built with M6, which owns components and anchors; until then they are listed in the result's `skipped` (the owner's decision, docs/plans/M4.md § 7 question 7). Documented, not yet observed. The text parser is `crates/glyphdata/src/items.rs`; its limits make hostile text an error with a message: at most 512 KB of text, 65,535 items, 65,536 code points spanned by one range and 65,535 glyphs asked for. Release notes: newly added glyphs are shown even when the filter in use would hide them (4.0, build 3826, updates.glyphsapp.com/Glyphs4.0-4000.html), and replacing a glyph keeps its kerning (build 3855), which agrees with our Replace."
+notes = "Separators and the conversion of legacy names (uni0421, dotlessi) come from the tutorial, checked in the M4 planning pass. Recipe items (component=glyph, base+mark=glyph) are built with M6, which owns components and anchors; until then they are listed in the result's `skipped` (the owner's decision, docs/plans/M4.md § 7 question 7). Documented, not yet observed. The text parser is `crates/glyphdata/src/items.rs`; its limits make hostile text an error with a message: at most 512 KB of text, 65,535 items, 65,536 code points spanned by one range and 65,535 glyphs asked for. Release notes: newly added glyphs are shown even when the filter in use would hide them (4.0, build 3826, updates.glyphsapp.com/Glyphs4.0-4000.html), and replacing a glyph keeps its kerning (build 3855), which agrees with our Replace. With `onExisting: \"replace\"`, a locked glyph is not replaced and is listed in `skipped`."
 guesses = [
   "A comma is not a separator: an item containing one is an invalid name and is reported. Settled by observation (05 question 7).",
   "A range covers every code point from the first endpoint's to the second's; code points Unicode does not assign, and surrogates, are skipped, and one range holds at most 65,536 code points. Settled by observation (05 question 7).",
@@ -331,6 +331,7 @@ guesses = [
   "Decompose replaces each component of a removed glyph with that glyph's shapes from the matching layer; components inside it that point at glyphs that stay remain components. Settled by observation.",
   "A metrics key points at a glyph when its formula starts with that glyph's name (=H, =|H, =O-4); the longest leading name that is a glyph wins, since names may contain hyphens. Settled by observation.",
   "A removed glyph's bitmaps leave every bitmap strike with it, so a new glyph with the same name starts without one. Settled by observing whether the reference app keeps a deleted glyph's bitmap for a new glyph of that name.",
+  "Refused when a locked glyph uses the removed one in a way the removal rewrites, a component or a metrics key. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 observe = [
   "Delete acutecomb from a font where Aacute uses A and acutecomb and choose Decompose: note which components of Aacute become paths and which layers change.",
@@ -472,6 +473,7 @@ guesses = [
   "In Edit View's text mode Paste Special (menu item or the paste key with Option) is refused with a message instead of typing the clipboard's text; the Edit menu of the running reference app in text mode settles it.",
   "LSB moves the outline and keeps the right side bearing; RSB sets the width from the outline's right edge. Settled by observation.",
   "As Components adds each component at the origin, after the shapes already there, and leaves out a component that would make a glyph refer to itself. Settled by observation.",
+  "With `mode: \"selected\"`, a locked target still takes its place in the pairing, so its copied glyph is pasted nowhere and the other targets keep their partners. Settled by pasting over a selection with a locked glyph in the reference app.",
 ]
 observe = [
   "Copy A and B (selecting B first), select X and Y, Paste Special › Selected Glyphs: note which glyph gets which.",
@@ -482,7 +484,7 @@ observe = [
   "Paste only LSB, then only RSB, onto a glyph of another width: note whether the outline moves and what the width becomes.",
   "Paste As Components onto a glyph with a path, then copy a glyph that uses the target and paste it onto the target: note the component's place in the shape order and what the second paste does.",
 ]
-notes = "The shell's Paste Special (Cmd+Alt+V, Edit › Paste Special) opens dialog.pasteSpecial on the copied glyphs on the system clipboard. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): an option leaves the background out of Paste Special (4.0, build 3849), and the dialog was reworked (builds 3841, 3872)."
+notes = "The shell's Paste Special (Cmd+Alt+V, Edit › Paste Special) opens dialog.pasteSpecial on the copied glyphs on the system clipboard. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): an option leaves the background out of Paste Special (4.0, build 3849), and the dialog was reworked (builds 3841, 3872). A locked glyph the paste would change is skipped and listed in `skipped`."
 
 # ───────────────────────────── Glyph properties ─────────────────────────────
 

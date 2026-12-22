@@ -234,7 +234,7 @@ fn deleting_a_triple_member_dissolves_its_triple_hint() {
 fn remove_hints_clears_the_layers_instructions() {
     let mut s = session(&[snap(0, 0), snap(0, 1)]);
     let out = run(&mut s, "hint.tt.removeHints", json!({"glyphs": ["I", "A"]}));
-    assert_eq!(out, json!({"glyphs": ["I"], "removed": 2}));
+    assert_eq!(out, json!({"glyphs": ["I"], "removed": 2, "skipped": []}));
     assert!(tt(&s).is_empty());
     let before = s.doc().unwrap().font.clone();
     assert_eq!(s.execute("hint.tt.removeHints", &json!({"glyph": "I"})).unwrap()["removed"], json!(0));

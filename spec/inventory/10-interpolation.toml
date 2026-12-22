@@ -45,6 +45,7 @@ guesses = [
   "The entries of Axis Location, Virtual Master and Axis Mappings are put in the new axis order too; settle by reordering axes in a font with those parameters in the reference app and saving.",
   "The values of Local Interpolation, one per axis in axis order, move with their axes. An axis without a value that now comes before one with a value gets the export's own coordinate; a font's Local Interpolation whose exports differ there is copied to each export that used it. Settle by reordering axes in a font with that parameter in the reference app and saving.",
   "`order` takes axis indexes as well as tags, so a font with two axes of one tag can be reordered; Font Info sends indexes. A tag two axes share is refused.",
+  "Refused when it would change the coordinates or ranges of a special layer in a locked glyph, since those have one value for each axis. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 observe = [
   "In F2 (special layers) with two axes, try to reorder the axes: note whether a drag or a button does it, and how the layer labels read afterwards.",
@@ -741,6 +742,7 @@ guesses = [
 observe = [
   "In F2 (special layers), type 2000 into the intermediate layer's coordinate popover: note whether it is accepted, clamped or refused.",
 ]
+notes = "With `allMasters`, locked glyphs among `glyphs` are skipped and listed in `skipped`; a locked `glyph` is refused."
 
 [[command]]
 id = "layers.clearIntermediate"
@@ -916,6 +918,7 @@ observe = [
   "In F1 (two masters), add two backup layers to a glyph, select both rows and choose Alternate: note how many layers get the range.",
   "In F1 (two masters), choose Alternate on a master layer: note whether a `[]` layer is added by itself.",
 ]
+notes = "With `allMasters`, locked glyphs among `glyphs` are skipped and listed in `skipped`; a locked `glyph` is refused."
 
 [[command]]
 id = "layers.clearAlternate"

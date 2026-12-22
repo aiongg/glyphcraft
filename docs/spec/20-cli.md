@@ -1767,7 +1767,8 @@ TrueType instructions are removed. Kerning scales, and master guides move, only 
 transformed. A guide's thickness and markers scale with it. Where the widths do not follow the matrix, a
 master's guide that counts from the right sidebearing or the middle of the width has one place only when
 those move alike in all glyphs; otherwise it is placed as for a width of 0, with a warning. Master
-metrics, zones and stems stay. Locked glyphs are skipped, or refused when named.
+metrics, zones and stems stay. Locked glyphs are left as they are and listed in the result's `skipped`; a glyph
+table still renames them.
 `--fd`, `--exclude-fd` and `--to` apply to compiled fonts only. A component left sheared over its base
 cannot be saved to `.glyphs`.
 

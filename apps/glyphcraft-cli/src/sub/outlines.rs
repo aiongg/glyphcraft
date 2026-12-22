@@ -8,7 +8,7 @@ use glyphcraft_engine::io::SaveFormat;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
-use crate::io::{Failure, Outcome, batch, batch_outcome, execute, layer, out, out_json_line, set_json, usage};
+use crate::io::{Failure, Outcome, batch, batch_outcome, execute, layer, note, out, out_json_line, set_json, usage};
 
 use super::Subcommand;
 use super::autohint::{derived_output, judged, one_of, place, refuse_shared_outputs, refuse_unnamed_output, refuse_unused};
@@ -269,7 +269,7 @@ fn check_outputs(parsed: &Parsed, action: &str) -> Outcome {
 }
 
 /// Prints result rows: one JSON line each, or with `list` the names of the changed glyphs, after
-/// their input when there are several.
+/// their input when there are several, and a note of how many locked glyphs of a source were left out.
 fn print_rows(rows: &[&Value], list: bool, several: bool) -> Outcome {
     for r in rows {
         if !list {
@@ -279,6 +279,12 @@ fn print_rows(rows: &[&Value], list: bool, several: bool) -> Outcome {
         let input = r.get("input").and_then(Value::as_str).unwrap_or_default();
         for name in r.get("changed").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
             out(&if several { format!("{input}: {name}") } else { name.to_string() })?;
+        }
+        // A compiled font has no locks; its `skipped` lists other things.
+        let source = r.get("kind").and_then(Value::as_str) == Some("source");
+        let locked = r.get("skipped").and_then(Value::as_array).filter(|_| source).map_or(0, Vec::len);
+        if locked > 0 {
+            note(&format!("{input}: {locked} locked glyphs are left as they are"));
         }
     }
     Ok(())

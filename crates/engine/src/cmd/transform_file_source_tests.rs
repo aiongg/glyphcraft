@@ -183,14 +183,13 @@ fn a_scaled_source_scales_kerning_and_transforms_a_composite_once() {
 }
 
 #[test]
-fn locked_glyphs_and_bad_options_write_nothing() {
+fn locked_glyphs_are_skipped_and_bad_options_write_nothing() {
     let dir = scratch("refused");
     let mut font = two_masters();
     font.glyph_mut("A").unwrap().info.locked = true;
     let input = saved(&dir, &font);
     let out = dir.join("out.glyphcraft");
     for params in [
-        json!({"rotate": 90, "glyphs": ["A"]}),
         json!({"rotate": 90, "glyphs": ["nope"]}),
         json!({"rotate": 90, "fd": [0]}),
         json!({"scale": 1.0e5}),
@@ -201,6 +200,12 @@ fn locked_glyphs_and_bad_options_write_nothing() {
     }
     let r = run(&input, &out, json!({"translate": [5, 0]})).unwrap();
     assert!(r["warnings"].to_string().contains("locked"), "{r}");
+    assert_eq!(r["skipped"], json!([{"glyph": "A", "reason": "the glyph is locked"}]), "{r}");
+    let named = dir.join("named.glyphcraft");
+    let r = run(&input, &named, json!({"rotate": 90, "glyphs": ["A"]})).unwrap();
+    assert_eq!(r["skipped"], json!([{"glyph": "A", "reason": "the glyph is locked"}]), "{r}");
+    let (after, _) = crate::io::open(&named, None).unwrap();
+    assert_eq!(nodes(layer(&after, "A", "m01")), nodes(layer(&font, "A", "m01")), "a locked glyph that is named stays");
     let (after, _) = crate::io::open(&out, None).unwrap();
     assert_eq!(nodes(layer(&after, "A", "m01"))[0], (0.0, 0.0));
     // The composite moves; its locked base does not, so the offset takes the whole shift.

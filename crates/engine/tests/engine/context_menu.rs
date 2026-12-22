@@ -447,6 +447,23 @@ fn a_locked_glyph_greys_out_what_would_change_it_with_the_commands_own_refusal()
     }
 }
 
+/// The commands run on the text selection leave locked glyphs out, so one unlocked glyph keeps the items usable.
+#[test]
+fn items_on_several_glyphs_are_greyed_out_only_when_every_one_is_locked() {
+    let mut s = session();
+    s.execute("glyph.toggleLocked", &json!({"glyphs": ["A"], "locked": true})).unwrap();
+    let text = json!({"textGlyphs": ["A", "T"]});
+    let out = menu(&mut s, text.clone());
+    let reverse = item(&out, "path.reverseContours").unwrap();
+    assert_eq!(reverse["enabled"], true, "{reverse}");
+    s.execute("path.reverseContours", &reverse["params"]).unwrap();
+    s.execute("glyph.toggleLocked", &json!({"glyphs": ["T"], "locked": true})).unwrap();
+    let out = menu(&mut s, text);
+    let reverse = item(&out, "path.reverseContours").unwrap();
+    assert_eq!(reverse["enabled"], false, "{reverse}");
+    assert!(reverse["reason"].as_str().unwrap().contains("locked"), "{reverse}");
+}
+
 /// Shape indices of the background mean other shapes on the foreground, which these commands edit.
 #[test]
 fn on_the_background_items_that_edit_the_foreground_are_greyed_out() {

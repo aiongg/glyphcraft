@@ -36,7 +36,7 @@ milestone = "M6"
 summary = "Rebuilds the current layer of each target glyph as a composite: every path and component already on the layer is removed and the components named by the glyph info database for that glyph are inserted in the database's order. With allMasters it does the same on every master layer."
 ref = "Reusing Shapes › Components › Building Composites"
 status = "handbook"
-notes = "Documented, not yet observed. The list of components comes from the glyph database, whose published data has no composition column. Open decision D6, answered by the owner (M6 plan § 7 question 3 (a)): Unicode canonical decomposition mapped to glyph names, plus our own tables for what Unicode does not decompose; a custom GlyphData.xml overrides both. See the guesses."
+notes = "Documented, not yet observed. The list of components comes from the glyph database, whose published data has no composition column. Open decision D6, answered by the owner (M6 plan § 7 question 3 (a)): Unicode canonical decomposition mapped to glyph names, plus our own tables for what Unicode does not decompose; a custom GlyphData.xml overrides both. See the guesses. A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 guesses = [
   "The components are the full Unicode canonical decomposition of the glyph's code point, each code point mapped to its glyph name through the glyph database (U+0301 to acutecomb), suffixes carried over and the preferred-mark rules applied, plus our own table for glyphs Unicode does not decompose (i, j and ligatures by their name parts); the composites stored in corpus files saved by the reference app measure it (M6 plan § 5).",
   "A glyph the database cannot decompose, or one whose parts are missing from the font, is refused with a message naming the missing parts and nothing changes; running it on such a glyph in the reference app settles it.",
@@ -56,7 +56,7 @@ milestone = "M6"
 summary = "The Option-key alternate of Create Composite: replaces the shapes on all master layers of the glyph, not only the current one. The handbook gives the shortcut but no separate menu label, so the label here is ours."
 ref = "Reusing Shapes › Components › Building Composites"
 status = "handbook"
-notes = "Documented, not yet observed. Shares glyph.createComposite's code path with allMasters on."
+notes = "Documented, not yet observed. Shares glyph.createComposite's code path with allMasters on. A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "glyph.addComponent"
@@ -1158,6 +1158,7 @@ status = "handbook"
 notes = "Documented, not yet observed."
 guesses = [
   "A rename carries the layers' poles, the values stored on every component of the glyph and the anchors named after the property (its handle anchors) to the new name; renaming a property in the reference app's settings window and saving settles it.",
+  "Refused when a locked glyph uses the smart glyph as a component whose values the change rewrites. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 
 [[command]]
@@ -1175,6 +1176,7 @@ status = "inferred"
 notes = "The handbook shows only the plus button of the Properties tab."
 guesses = [
   "Removing a property drops its pole and its handle anchor on every layer and the values stored for it on every component in the font, so adding the name again starts from the range's default; a minus button in the Properties tab of the reference app settles it.",
+  "Refused when a locked glyph uses the smart glyph as a component whose values the change rewrites. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 
 [[command]]
