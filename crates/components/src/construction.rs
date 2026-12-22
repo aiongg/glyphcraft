@@ -1273,11 +1273,17 @@ impl<'a> MasterCx<'a> {
     /// A width or margin: a number, a glyph's own value, or a formula over glyph values. `None`
     /// when a glyph it names has no outline to measure.
     fn metric_value(&mut self, text: &str, metric: Metric) -> Result<Option<f64>, String> {
-        if let Ok(v) = text.parse::<f64>() {
-            return if v.is_finite() { Ok(Some(v)) } else { Err(format!("`{text}` is not a usable number")) };
+        let number = text.parse::<f64>().ok();
+        if let Some(v) = number.filter(|v| v.is_finite()) {
+            return Ok(Some(v));
         }
+        // Before the refusal of a number out of range: `infinity` reads as a number and is a
+        // common glyph name.
         if let Some(f) = self.facts(text) {
             return Ok(metric.of(&f));
+        }
+        if number.is_some() {
+            return Err(format!("`{text}` is not a usable number"));
         }
         let quoted = text.contains('"');
         let mut formula = String::new();
