@@ -399,6 +399,8 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
     // The pairs are interpolated under the names the masters kern; the swaps then rename them.
     crate::doc_rules::rename_references(&renamed, &mut kerning, &mut out.groups, &mut master);
     out.kerning = Arc::new(kerning);
+    // An instance compiles the default source's feature code, as fontmake's instancer keeps it.
+    master.extra.remove(glyphcraft_model::Family::Ufo, glyphcraft_model::feature_text::UFO_FEATURES);
     out.masters = Arc::new(vec![master]);
     out.glyphs = GlyphTable::from_glyphs(glyphs);
     Ok((out, notes))
