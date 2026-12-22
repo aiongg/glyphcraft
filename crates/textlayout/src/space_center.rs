@@ -72,7 +72,7 @@ pub fn breaks_after(item: Option<&Item>, glyph: Option<&str>) -> bool {
 /// row is a range of `glyphs`; the rows come in reading order.
 pub fn wrap_rows(glyphs: &[WrapGlyph], limit: f64, rtl: bool) -> Vec<Range<usize>> {
     if glyphs.is_empty() {
-        return vec![0..0];
+        return std::iter::once(0..0).collect();
     }
     let span = |from: usize, to: usize| -> f64 {
         match (glyphs.get(from), to.checked_sub(1).and_then(|l| glyphs.get(l))) {

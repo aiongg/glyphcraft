@@ -524,7 +524,7 @@ fn pdf_image_xobjects_are_drawn_where_they_are_placed() {
     assert_eq!((pixel(&out, 60, 60), pixel(&out, 140, 60)), ([255, 0, 0, 255], [0, 255, 0, 255]));
     assert_eq!((pixel(&out, 60, 140), pixel(&out, 140, 140)), ([0, 0, 255, 255], [255, 255, 255, 255]));
     assert_eq!(pixel(&out, 10, 10)[3], 0, "nothing outside the image");
-    assert!(out.dropped.elements.get("image").is_none(), "{:?}", out.dropped);
+    assert!(!out.dropped.elements.contains_key("image"), "{:?}", out.dropped);
     // The outline reader still reports the image it does not read.
     assert_eq!(read_pdf(&bytes, TOP_200).unwrap().dropped.elements.get("image"), Some(&1));
 
@@ -597,7 +597,7 @@ fn pdf_axial_shadings_fill_the_page_or_the_clip() {
     assert!(pixel(&out, 2, 100)[0] < 6 && pixel(&out, 197, 100)[0] > 250);
     let middle = pixel(&out, 100, 100);
     assert!((125..=130).contains(&middle[0]) && middle[1] == 0 && middle[3] == 255, "{middle:?}");
-    assert!(out.dropped.elements.get("shading").is_none());
+    assert!(!out.dropped.elements.contains_key("shading"));
 
     // Through a clipping path, only inside it, and not beyond a later `Q`.
     let out = build(b"q 0 0 100 200 re W n /Sh1 sh Q 0 0 1 rg 150 0 50 50 re f");

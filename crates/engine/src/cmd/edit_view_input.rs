@@ -16,7 +16,6 @@ use super::edit_view_layout::{chosen_master, item_layer, lay_out_tab};
 use super::text::tab;
 use super::*;
 use crate::params::Params;
-use crate::prelude::*;
 use crate::shortcuts::Custom;
 use crate::text_session::{SessionTextExt, Step, TextSession, WritingDirection};
 
