@@ -676,11 +676,34 @@ pub fn py_hex(value: i64) -> String {
 
 // ── Glyph names ────────────────────────────────────────────────────────────────────────────────
 
-/// The number of glyphs `maxp` gives.
+/// The number of glyphs `maxp` gives; in a font without one, the number of its charstrings.
 pub fn num_glyphs(font: &SfntFont) -> Result<usize> {
-    let maxp = font.get(*b"maxp").ok_or_else(|| TablesError::MissingTable("maxp".into()))?;
+    let Some(maxp) = font.get(*b"maxp") else {
+        return charstring_count(font).ok_or_else(|| TablesError::MissingTable("maxp".into()));
+    };
     let bytes = maxp.get(4..6).ok_or_else(|| TablesError::invalid("the 'maxp' table is cut short"))?;
     Ok(usize::from(u16::from_be_bytes([bytes.first().copied().unwrap_or(0), bytes.get(1).copied().unwrap_or(0)])))
+}
+
+/// The number of charstrings of the font's `CFF ` or `CFF2` table, if it has a readable one.
+fn charstring_count(font: &SfntFont) -> Option<usize> {
+    let (data, cff2) = match (font.get(*b"CFF "), font.get(*b"CFF2")) {
+        (Some(data), _) => (data, false),
+        (None, Some(data)) => (data, true),
+        (None, None) => return None,
+    };
+    let header = usize::from(*data.get(2)?);
+    let top = if cff2 {
+        let len = usize::from(u16::from_be_bytes([*data.get(3)?, *data.get(4)?]));
+        data.get(header..header.checked_add(len)?)?
+    } else {
+        let (_, after_names) = cff_index(data, header).ok()?;
+        cff_index(data, after_names).ok()?.0.first().copied()?
+    };
+    let entries = glyphcraft_cff::raw::parse_dict(top, cff2).ok()?;
+    let at = entries.iter().find(|e| e.op == 17)?.int(0)?;
+    let index = glyphcraft_cff::raw::read_index(data, usize::try_from(at).ok()?, cff2).ok()?;
+    Some(index.items.len())
 }
 
 /// The glyph names fontTools gives the font's glyphs, in glyph order: the `CFF ` charset; else
@@ -702,7 +725,8 @@ pub fn glyph_order(font: &SfntFont) -> Result<Vec<String>> {
 }
 
 /// The charset of a CFF table as fontTools reads it (`cid00001` names for CID-keyed fonts), made
-/// unique with `.1`, `.2`….
+/// unique with `.1`, `.2`…. Entries past the last glyph are left out, where fontTools refuses the
+/// table: every tool that shows or selects glyphs by name needs the names that are there.
 fn cff_glyph_order(data: &[u8]) -> Result<Vec<String>> {
     let bad = || TablesError::invalid("the 'CFF ' table could not be read for glyph names");
     let header_size = usize::from(*data.get(2).ok_or_else(bad)?);
@@ -759,10 +783,8 @@ fn cff_glyph_order(data: &[u8]) -> Result<Vec<String>> {
                 let first = read16(pos)?;
                 let left = if format == 1 { usize::from(*data.get(pos.saturating_add(2)).ok_or_else(bad)?) } else { read16(pos.saturating_add(2))? };
                 pos = pos.saturating_add(if format == 1 { 3 } else { 4 });
-                if names.len().saturating_add(left) >= count {
-                    return Err(bad());
-                }
-                for id in first..=first.saturating_add(left) {
+                // A last range past the glyph count is cut, as `tx` cuts it (AFDKO `bad_charset`).
+                for id in (first..=first.saturating_add(left)).take(count.saturating_sub(names.len())) {
                     names.push(name_of(id)?);
                 }
             }

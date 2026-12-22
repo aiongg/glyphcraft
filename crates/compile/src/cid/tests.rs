@@ -375,3 +375,71 @@ fn a_vertical_cmap_adds_code_points_the_horizontal_one_leaves_unmapped() {
     let e = compile(&f, &target, Flavour::Cff, &o).map(|_| ()).unwrap_err().to_string();
     assert!(e.contains("vertical Unicode CMap") && e.contains("is for Adobe-Latin1"), "{e}");
 }
+
+/// The advances of `hmtx` and of the charstrings, by glyph id.
+fn advances(out: &Compiled) -> Vec<(u16, i32)> {
+    let table = cff_table(out);
+    let cff = CffFontRef::new_cff(&table, 0, None).unwrap();
+    let font = FontRef::new(&out.bytes).unwrap();
+    let hmtx = font.hmtx().unwrap();
+    (0..cff.num_glyphs())
+        .map(|g| {
+            let id = GlyphId::new(g);
+            let sub = cff.subfont(cff.subfont_index(id).unwrap_or(0), &[]).unwrap();
+            let width = cff.evaluate_charstring(&sub, id, &[], &mut Points::default()).unwrap();
+            (hmtx.advance(id).unwrap(), width.map_or(0, |w| w.to_i32()))
+        })
+        .collect()
+}
+
+#[test]
+fn a_glyph_on_cid_0_is_glyph_0_of_a_source_without_notdef() {
+    let mut f = cid_source();
+    glyphcraft_model::rename_glyphs(&mut f, &[(".notdef".to_string(), "cid00000".to_string())]).unwrap();
+    {
+        let layer = &mut f.glyph_mut("cid00000").unwrap().layers[0];
+        layer.shapes = vec![Shape::Path(Path::rect(10.0, 20.0, 410.0, 720.0))];
+        layer.width = 987.0;
+    }
+    let mut state = CidState::read(&f).unwrap().unwrap();
+    state.cids[0].0 = "cid00000".into();
+    state.subfonts[0].glyphs.retain(|g| g != ".notdef" && g != "cid00000");
+    state.subfonts[1].glyphs.push("cid00000".into());
+    state.store(&mut f);
+    let out = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &options()).unwrap();
+    assert_eq!(&out.glyph_order[..3], ["cid00000", "space", "A"]);
+    assert!(!out.glyph_order.iter().any(|n| n == ".notdef"));
+    assert!(!out.warnings.iter().any(|w| w.contains(".notdef") || w.contains("cid00000")), "{:?}", out.warnings);
+    let table = cff_table(&out);
+    let cff = CffFontRef::new_cff(&table, 0, None).unwrap();
+    // Its own sub-font, width and outline, and CID 1 next.
+    assert_eq!(cff.subfont_index(GlyphId::new(0)), Some(1));
+    assert_eq!(cff.charset().unwrap().string_id(GlyphId::new(1)).unwrap().to_u16(), 1);
+    assert_eq!(advances(&out)[0], (987, 987));
+    let mut points = Points::default();
+    cff.evaluate_charstring(&cff.subfont(1, &[]).unwrap(), GlyphId::new(0), &[], &mut points).unwrap();
+    assert!(points.0.contains(&(10, 20)) && points.0.contains(&(410, 720)), "{:?}", points.0);
+
+    // A second glyph the map puts there is still appended, and TrueType has no CIDs.
+    state.cids.push(("C".into(), 0));
+    state.store(&mut f);
+    let twice = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &options()).unwrap();
+    assert_eq!(twice.glyph_order[0], "cid00000");
+    assert!(twice.warnings.iter().any(|w| w.contains("CID 0 is `.notdef`'s, so `C`")), "{:?}", twice.warnings);
+    let truetype = compile(&f, &f.default_target().unwrap(), Flavour::TrueType, &options()).unwrap();
+    assert_eq!(truetype.glyph_order[0], ".notdef");
+}
+
+#[test]
+fn an_advance_hmtx_cannot_hold_is_the_same_in_the_charstring() {
+    let mut keyed = cid_source();
+    let mut plain = Font::new("Plain");
+    for f in [&mut keyed, &mut plain] {
+        f.glyph_mut("A").unwrap().layers[0].width = -12.0;
+        f.glyph_mut("B").unwrap().layers[0].width = 612.0;
+        let out = compile(f, &f.default_target().unwrap(), Flavour::Cff, &options()).unwrap();
+        let all = advances(&out);
+        assert_eq!((all[gid(&out, "A") as usize], all[gid(&out, "B") as usize]), ((0, 0), (612, 612)));
+        assert!(out.warnings.iter().any(|w| w.contains("the advance width -12 does not fit")), "{:?}", out.warnings);
+    }
+}

@@ -83,8 +83,12 @@ pub const MAX_SUBR_NESTING: usize = 10;
 pub const MAX_CFF_STACK: usize = 48;
 /// Argument stack of a CFF2 charstring.
 pub const MAX_CFF2_STACK: usize = 513;
-/// Longest charstring, in bytes.
+/// Longest charstring of a `CFF ` table, in bytes.
 pub const MAX_CHARSTRING: usize = 65_535;
+/// Longest charstring of a `CFF2` table (`cff2`) or a `CFF ` table, in bytes.
+pub const fn max_charstring(cff2: bool) -> usize {
+    if cff2 { glyphcraft_cff::subr::MAX_CFF2_CHARSTRING } else { MAX_CHARSTRING }
+}
 /// Most memory the charstrings of one `CFF ` or `CFF2` table may take once their subroutine
 /// calls are expanded and they are read into operators, counted as the bytes the expanded
 /// charstrings, the operator records, the operands and the mask bytes hold. A full CJK font

@@ -704,8 +704,8 @@ pub(crate) fn compile_stages_with(
     let edits = export_params::apply(font, &mut resolved, &mut warnings)?;
     check_stop()?;
     let glyphs = preflight::run(std::mem::take(&mut resolved.glyphs), &mut warnings)?;
-    let synthesised_notdef = !glyphs.iter().any(|g| g.name == ".notdef");
-    let glyphs = order::final_order(glyphs, &resolved, flavour, &mut warnings)?;
+    let keyed = font.filter(|_| flavour == Flavour::Cff && var.is_none());
+    let (glyphs, synthesised_notdef) = cid::final_order(keyed, glyphs, &resolved, flavour, &mut warnings)?;
     let (glyphs, cid_plan) = match font {
         Some(font) if flavour == Flavour::Cff && var.is_none() => cid::plan(font, &resolved.params, glyphs, &options.cid, &mut warnings)?,
         _ => (glyphs, None),
@@ -889,6 +889,13 @@ pub(crate) fn i16_of(v: f64) -> i16 {
 /// [`ot_round`] into the 16-bit unsigned range the tables store, saturating.
 pub(crate) fn u16_of(v: f64) -> u16 {
     ot_round(v).clamp(0.0, f64::from(u16::MAX)) as u16
+}
+
+/// The advance a charstring states for a glyph `width` wide: the width, unless `hmtx` cannot hold
+/// it, when it is what `hmtx` says.
+pub(crate) fn charstring_advance(width: f64) -> f64 {
+    let written = f64::from(u16_of(width));
+    if ot_round(width) == written { width } else { written }
 }
 
 #[cfg(test)]

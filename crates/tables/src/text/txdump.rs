@@ -14,11 +14,19 @@
 //!   print (all stems without a mask); each later mask prints `newhints` and its stems.
 //! - Numbers print as integers, or with two decimals when they have a fraction.
 //! - A TrueType contour starts at its first point when that is on the curve, else at its last
-//!   point when that is, else halfway between the two. A single off-curve point becomes a
-//!   cubic with the usual two-thirds rule; two off-curve points in a row become one cubic whose
-//!   handles lie four-thirds of the way along the quadratic handles, ending at the next implied
-//!   point. TrueType coordinates are rounded to integers. A closing line back to the start does
-//!   not print.
+//!   point when that is, else halfway between the two. A quadratic curve becomes a cubic with the
+//!   usual two-thirds rule; two in a row become one cubic, whose handles lie four-thirds of the way
+//!   along the quadratic handles, when they join smoothly on a slant, bend the same way and are
+//!   of like length. TrueType coordinates are rounded to integers. A closing line back to the
+//!   start does not print, nor does a contour of one point.
+//! - A CFF2 table holds no names or metrics, so the Top DICT values come from `head`, `post` and
+//!   `name`, non-ASCII characters left out, with the trademark after the copyright in `Notice`.
+//!   A blended Private DICT value prints as its value at the default location.
+//! - `sup.UnitsPerEm` prints for a font matrix other than the default one: the inverse of its
+//!   largest scale. A Font DICT's matrix prints multiplied by the Top DICT's in a CID-keyed font.
+//!
+//! The TrueType conversion and the CFF2 values are ported from AFDKO's `ttread.cpp` and
+//! `cffread_abs.cpp` (Apache-2.0, Copyright Adobe; see `NOTICE`).
 //! - Medium detail wraps the path tokens into lines of at most 78 characters, each token
 //!   preceded by a space.
 
@@ -608,84 +616,169 @@ fn tt_glyph(
     }
 }
 
-fn rnum(v: f64) -> String {
-    num(v.round())
+/// Rounds half up, as `tx` rounds a coordinate.
+fn rnd(v: f32) -> f32 {
+    (v + 0.5).floor()
 }
 
-fn mid(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+fn rnum(v: f32) -> String {
+    num(f64::from(rnd(v)))
+}
+
+/// A point of a TrueType contour, in the single precision `tx` works in.
+type Pt = (f32, f32);
+
+fn mid(a: Pt, b: Pt) -> Pt {
     ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)
 }
 
-fn curve(ops: &mut Vec<String>, c1: (f64, f64), c2: (f64, f64), e: (f64, f64)) {
+fn curve(ops: &mut Vec<String>, c1: Pt, c2: Pt, e: Pt) {
     ops.push(format!("{} {} {} {} {} {} curve", rnum(c1.0), rnum(c1.1), rnum(c2.0), rnum(c2.1), rnum(e.0), rnum(e.1)));
 }
 
+/// Up to two quadratic curves waiting to be written: `p[0]`, `p[1]`, `p[2]` are the first, `p[2]`,
+/// `p[3]`, `p[4]` the second (`p[1]` and `p[3]` off the curve).
+type Pair = [Pt; 5];
+
+/// Writes the first curve of `p`.
+fn first_curve(p: &Pair, ops: &mut Vec<String>) {
+    let [p0, p1, p2, ..] = *p;
+    let third = |a: f32, b: f32| (a + 2.0 * b) / 3.0;
+    curve(ops, (third(p0.0, p1.0), third(p0.1, p1.1)), (third(p2.0, p1.0), third(p2.1, p1.1)), p2);
+}
+
+/// Whether the two curves of `p` make one cubic: they join in a straight line that is neither
+/// horizontal nor vertical, bend the same way, and neither is more than √3 times as long as the
+/// other.
+fn combines(p: &Pair) -> bool {
+    let [p0, p1, p2, p3, p4] = *p;
+    let (a, b) = (p3.1 - p1.1, p1.0 - p3.0);
+    if (a == 0.0 && p1.1 == p2.1) || (b == 0.0 && p1.0 == p2.0) {
+        return false;
+    }
+    let length = a * a + b * b;
+    let side = |q: Pt| a * (q.0 - p1.0) + b * (q.1 - p1.1);
+    let bend = side(p2);
+    if length == 0.0 || bend * bend / length >= 1.0 || (side(p0) < 0.0) != (side(p4) < 0.0) {
+        return false;
+    }
+    let square = |q: Pt, r: Pt| (q.0 - r.0) * (q.0 - r.0) + (q.1 - r.1) * (q.1 - r.1);
+    let (d0, d1) = (square(p2, p0), square(p4, p2));
+    d0 <= 3.0 * d1 && d1 <= 3.0 * d0
+}
+
+/// Writes the two curves of `p` as one when they combine, else the first of them, and moves what
+/// is left to the front of `p`. Returns whether they combined.
+fn combine_pair(p: &mut Pair, ops: &mut Vec<String>) -> bool {
+    let [p0, p1, p2, p3, p4] = *p;
+    if combines(p) {
+        let handle = |off: f32, on: f32| (4.0 * off - on) / 3.0;
+        curve(ops, (handle(p1.0, p0.0), handle(p1.1, p0.1)), (handle(p3.0, p4.0), handle(p3.1, p4.1)), p4);
+        p[0] = p4;
+        return true;
+    }
+    first_curve(p, ops);
+    (p[0], p[1], p[2]) = (p2, p3, p4);
+    false
+}
+
+/// What [`Pair`] holds, from its first point on.
+#[derive(Clone, Copy, PartialEq)]
+enum Held {
+    /// The current point.
+    Start,
+    /// A curve without its end.
+    Off,
+    /// A whole curve.
+    Curve,
+    /// A whole curve and the off-curve point of the next; between two off-curve points the first
+    /// curve ends halfway.
+    CurveOff,
+}
+
+/// The cubic path of a quadratic contour, two curves at a time made one where [`combines`]
+/// allows it (ported from AFDKO `ttread`, `callbackApproxPath`).
 fn tt_contour(pts: &[(f64, f64, bool)], ops: &mut Vec<String>) {
-    let n = pts.len();
-    if n == 0 {
+    // A contour of one point draws nothing.
+    let (Some(first), Some(last)) = (pts.first().copied(), pts.last().copied()) else { return };
+    if pts.len() == 1 {
         return;
     }
-    // The points after the start point, ending back at the start.
-    let first = pts.first().copied().unwrap_or_default();
-    let last = pts.last().copied().unwrap_or_default();
-    #[allow(clippy::type_complexity)]
-    let (start, rest): ((f64, f64), Vec<(f64, f64, bool)>) = if first.2 {
-        let mut rest: Vec<(f64, f64, bool)> = pts.iter().skip(1).copied().collect();
-        rest.push(first);
-        ((first.0, first.1), rest)
+    let at = |q: (f64, f64, bool)| (rnd(q.0 as f32), rnd(q.1 as f32));
+    // The points after the start point, ending back at the start. Without an on-curve point at
+    // either end, the start is halfway between them and the first point comes round again: the
+    // last curve ends halfway to it.
+    let (start, skip, back) = if first.2 {
+        (at(first), 1, Some(first))
     } else if last.2 {
-        let mut rest: Vec<(f64, f64, bool)> = pts.iter().take(n - 1).copied().collect();
-        rest.push(last);
-        ((last.0, last.1), rest)
+        (at(last), 0, None)
     } else {
-        let m = mid((last.0, last.1), (first.0, first.1));
-        let mut rest: Vec<(f64, f64, bool)> = pts.to_vec();
-        rest.push((m.0, m.1, true));
-        (m, rest)
+        (mid(at(last), at(first)), 0, Some(first))
     };
     ops.push(format!("{} {} move", rnum(start.0), rnum(start.1)));
-    let mut cur = start;
-    let mut run: Vec<(f64, f64)> = Vec::new();
-    let count = rest.len();
-    for (i, p) in rest.iter().enumerate() {
-        if !p.2 {
-            run.push((p.0, p.1));
-            continue;
-        }
-        let end = (p.0, p.1);
-        if run.is_empty() {
-            if i + 1 < count {
-                ops.push(format!("{} {} line", rnum(end.0), rnum(end.1)));
-            }
-            cur = end;
-            continue;
-        }
-        let k = run.len();
-        let mut j = 0;
-        while j < k {
-            let q1 = run.get(j).copied().unwrap_or(cur);
-            match run.get(j + 1).copied() {
-                Some(q2) => {
-                    let e = match run.get(j + 2).copied() {
-                        Some(q3) => mid(q2, q3),
-                        None => end,
-                    };
-                    let c1 = (cur.0 + (q1.0 - cur.0) * 4.0 / 3.0, cur.1 + (q1.1 - cur.1) * 4.0 / 3.0);
-                    let c2 = (e.0 + (q2.0 - e.0) * 4.0 / 3.0, e.1 + (q2.1 - e.1) * 4.0 / 3.0);
-                    curve(ops, c1, c2, e);
-                    cur = e;
-                    j += 2;
+    let mut p: Pair = [start; 5];
+    let mut held = Held::Start;
+    let mut left = pts.len() - skip + usize::from(back.is_some());
+    for q in pts.iter().skip(skip).copied().chain(back) {
+        left -= 1;
+        let more = left > 0;
+        let pt = at(q);
+        if q.2 {
+            held = match held {
+                Held::Start => {
+                    if more {
+                        ops.push(format!("{} {} line", rnum(pt.0), rnum(pt.1)));
+                        p[0] = pt;
+                    }
+                    Held::Start
                 }
-                None => {
-                    let c1 = (cur.0 + (q1.0 - cur.0) * 2.0 / 3.0, cur.1 + (q1.1 - cur.1) * 2.0 / 3.0);
-                    let c2 = (end.0 + (q1.0 - end.0) * 2.0 / 3.0, end.1 + (q1.1 - end.1) * 2.0 / 3.0);
-                    curve(ops, c1, c2, end);
-                    cur = end;
-                    j += 1;
+                Held::Off => {
+                    p[2] = pt;
+                    Held::Curve
                 }
-            }
+                Held::CurveOff => {
+                    p[4] = pt;
+                    if combine_pair(&mut p, ops) { Held::Start } else { Held::Curve }
+                }
+                Held::Curve => {
+                    first_curve(&p, ops);
+                    if more {
+                        ops.push(format!("{} {} line", rnum(pt.0), rnum(pt.1)));
+                        p[0] = pt;
+                    }
+                    Held::Start
+                }
+            };
+        } else {
+            held = match held {
+                Held::Start => {
+                    p[1] = pt;
+                    Held::Off
+                }
+                Held::Off => {
+                    p[3] = pt;
+                    p[2] = mid(p[1], p[3]);
+                    Held::CurveOff
+                }
+                Held::Curve => {
+                    p[3] = pt;
+                    Held::CurveOff
+                }
+                Held::CurveOff => {
+                    p[4] = mid(p[3], pt);
+                    if combine_pair(&mut p, ops) {
+                        p[1] = pt;
+                        Held::Off
+                    } else {
+                        p[3] = pt;
+                        Held::CurveOff
+                    }
+                }
+            };
         }
-        run.clear();
+    }
+    if matches!(held, Held::Curve | Held::CurveOff) {
+        first_curve(&p, ops);
     }
 }
 
@@ -835,7 +928,16 @@ fn cff_dicts(font: &SfntFont, data: &[u8], cff2: bool, out: &mut Out) -> Result<
     let s = CffStrings { strings };
     let ops = parse_dict(top_dict);
     let num_glyphs = crate::ttx::num_glyphs(font).unwrap_or(0);
+    let regions = if cff2 {
+        let store = first(&ops, 24).and_then(|v| v.first()).filter(|o| o.0 >= 0.0);
+        store.map(|o| super::cff_literal::region_counts(data, o.0 as usize)).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     out.line("## Top Dict")?;
+    if cff2 {
+        cff2_top_values(font, out)?;
+    }
     let sid_keys: [(u16, &str); 6] = [(0, "version"), (1, "Notice"), (1200, "Copyright"), (2, "FullName"), (3, "FamilyName"), (4, "Weight")];
     for (op, k) in sid_keys {
         if let Some(v) = first(&ops, op).and_then(|v| v.first()) {
@@ -891,25 +993,33 @@ fn cff_dicts(font: &SfntFont, data: &[u8], cff2: bool, out: &mut Out) -> Result<
             key(out, "cid.CIDFontVersion", &dict_num(v.0))?;
         }
     }
-    let src = match (cff2, is_cid) {
-        (true, _) => "CFF2 (CID-keyed)",
-        (false, true) => "CFF (CID-keyed)",
-        (false, false) => "CFF (name-keyed)",
-    };
-    key(out, "sup.srcFontType", src)?;
-    if let Ok(head) = Provider(font).head()
-        && head.units_per_em() != 1000
-        && cff2
-    {
-        key(out, "sup.UnitsPerEm", &head.units_per_em().to_string())?;
-    }
-    key(out, "sup.nGlyphs", &num_glyphs.to_string())?;
-
     // Font DICTs: the FDArray of a CID-keyed or CFF2 font, else the Top DICT itself.
     let fd_dicts: Vec<&[u8]> = match first(&ops, 1236).and_then(|v| v.first()) {
         Some(off) if off.0 >= 0.0 => cff_index(data, off.0 as usize, cff2).map(|(v, _)| v).unwrap_or_default(),
         _ => vec![top_dict],
     };
+    // A CFF2 font's matrix follows from its units per em.
+    let head_upem = Provider(font).head().ok().map(|h| h.units_per_em()).filter(|u| cff2 && *u != 0 && *u != 1000);
+    let top_matrix = first(&ops, 1207).filter(|_| is_cid).and_then(|v| matrix(v)).filter(|m| *m != [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    let font_matrix = |fops: &[(u16, Vec<Operand>)]| -> Option<[f64; 6]> {
+        let own = first(fops, 1207).and_then(|v| matrix(v));
+        match (own, head_upem) {
+            (Some(b), _) => Some(top_matrix.map_or(b, |a| product(&a, &b))),
+            (None, Some(upem)) => Some([1.0 / f64::from(upem), 0.0, 0.0, 1.0 / f64::from(upem), 0.0, 0.0]),
+            (None, None) => None,
+        }
+        .filter(|m| !default_matrix(m))
+    };
+    let units = match head_upem {
+        Some(upem) => Some(i64::from(upem)),
+        None => fd_dicts.iter().take(256).filter_map(|fd| font_matrix(&parse_dict(fd))).filter_map(|m| units_of(&m)).next_back(),
+    };
+    key(out, "sup.srcFontType", if is_cid { "CFF (CID-keyed)" } else { "CFF (name-keyed)" })?;
+    if let Some(units) = units {
+        key(out, "sup.UnitsPerEm", &units.to_string())?;
+    }
+    key(out, "sup.nGlyphs", &num_glyphs.to_string())?;
+
     for (i, fd) in fd_dicts.iter().enumerate().take(256) {
         out.line(&format!("## FontDict[{i}]"))?;
         let fops = if fd.as_ptr() == top_dict.as_ptr() { ops.clone() } else { parse_dict(fd) };
@@ -917,12 +1027,14 @@ fn cff_dicts(font: &SfntFont, data: &[u8], cff2: bool, out: &mut Out) -> Result<
             key(out, "FontName", &format!("\"{}\"", s.get(v.0)))?;
         } else if !is_cid && let Some(name) = names.first() {
             key(out, "FontName", &format!("\"{}\"", String::from_utf8_lossy(name)))?;
+        } else if cff2
+            && i == 0
+            && let Some(name) = ascii_name(font, 6)
+        {
+            key(out, "FontName", &format!("\"{name}\""))?;
         }
-        if let Some(v) = first(&fops, 1207) {
-            let m: Vec<f64> = v.iter().map(|o| o.0).collect();
-            if m != [0.001, 0.0, 0.0, 0.001, 0.0, 0.0] {
-                key(out, "FontMatrix", &array(&m))?;
-            }
+        if let Some(m) = font_matrix(&fops) {
+            key(out, "FontMatrix", &array(&m))?;
         }
         out.line("## Private")?;
         let Some(range) = first(&fops, 18) else { continue };
@@ -932,7 +1044,7 @@ fn cff_dicts(font: &SfntFont, data: &[u8], cff2: bool, out: &mut Out) -> Result<
         }
         let (size, off) = (size as usize, off as usize);
         let Some(private) = data.get(off..off.saturating_add(size)) else { continue };
-        let pops = parse_dict(private);
+        let pops = if cff2 { at_default(parse_dict(private), &regions) } else { parse_dict(private) };
         let delta = |v: &Vec<Operand>| -> Vec<f64> {
             let mut acc = 0.0;
             v.iter()
@@ -971,6 +1083,118 @@ fn cff_dicts(font: &SfntFont, data: &[u8], cff2: bool, out: &mut Out) -> Result<
     Ok(())
 }
 
+/// The operands of a `FontMatrix`.
+fn matrix(v: &[Operand]) -> Option<[f64; 6]> {
+    match v {
+        [a, b, c, d, e, f] => Some([a.0, b.0, c.0, d.0, e.0, f.0]),
+        _ => None,
+    }
+}
+
+/// Whether `m` is the default matrix, in the single precision `tx` compares in (a product of
+/// two matrices is not exact).
+fn default_matrix(m: &[f64; 6]) -> bool {
+    m.map(|v| v as f32) == [0.001, 0.0, 0.0, 0.001, 0.0, 0.0]
+}
+
+/// The matrix that applies `b`, then `a`, multiplied as `tx` multiplies a Top DICT's matrix `a`
+/// with a Font DICT's `b`.
+fn product(a: &[f64; 6], b: &[f64; 6]) -> [f64; 6] {
+    [
+        a[0] * b[0] + a[1] * b[2],
+        a[0] * b[1] + a[1] * b[3],
+        a[2] * b[0] + a[3] * b[2],
+        a[2] * b[1] + a[3] * b[3],
+        a[4] * b[0] + a[5] * b[2] + b[4],
+        a[4] * b[1] + a[5] * b[3] + b[5],
+    ]
+}
+
+/// The units per em a font matrix implies: the inverse of its largest scale.
+fn units_of(m: &[f64; 6]) -> Option<i64> {
+    let largest = m.iter().take(4).fold(0.0f64, |max, v| max.max(v.abs()));
+    (largest > 0.0 && largest.is_finite()).then(|| (1.0 / largest + 0.5) as i64)
+}
+
+/// The entries of a CFF2 Private DICT with each `blend` (23) resolved to its default values.
+/// `regions` holds the region count of each item variation data, by `vsindex`.
+fn at_default(entries: Vec<(u16, Vec<Operand>)>, regions: &[usize]) -> Vec<(u16, Vec<Operand>)> {
+    let mut out = Vec::with_capacity(entries.len());
+    let mut stack: Vec<Operand> = Vec::new();
+    let mut vsindex = 0usize;
+    for (op, mut operands) in entries {
+        stack.append(&mut operands);
+        match op {
+            23 => {
+                let count = stack.pop().map_or(0, |n| n.0.max(0.0) as usize);
+                let deltas = count.saturating_mul(regions.get(vsindex).copied().unwrap_or(0));
+                stack.truncate(stack.len().saturating_sub(deltas));
+                continue;
+            }
+            22 => vsindex = stack.first().map_or(0, |v| v.0.max(0.0) as usize),
+            _ => {}
+        }
+        out.push((op, std::mem::take(&mut stack)));
+    }
+    out
+}
+
+/// A name record as `tx` puts it in the Top DICT of a CFF2 font: the ASCII characters of it.
+fn ascii_name(font: &SfntFont, id: u16) -> Option<String> {
+    let name: String = name_string(font, id)?.chars().filter(char::is_ascii).collect();
+    (!name.is_empty()).then_some(name)
+}
+
+/// The Top DICT values of a CFF2 font, which its table does not hold.
+fn cff2_top_values(font: &SfntFont, out: &mut Out) -> Result<()> {
+    let p = Provider(font);
+    let head = p.head().ok();
+    if let Some(head) = &head {
+        // Version 2.020 is 0x0002051F: `tx` prints the first fraction digit of the hexadecimal form.
+        let bits = head.font_revision().to_bits();
+        key(out, "version", &format!("\"{}.{}\"", bits >> 16, (bits >> 12) & 0xF))?;
+    }
+    let copyright = ascii_name(font, 0);
+    if let Some(copyright) = &copyright {
+        let notice = ascii_name(font, 7).map_or_else(|| copyright.clone(), |t| format!("{copyright} {t}"));
+        key(out, "Notice", &format!("\"{notice}\""))?;
+        key(out, "Copyright", &format!("\"{copyright}\""))?;
+    }
+    for (id, k) in [(4u16, "FullName"), (1, "FamilyName")] {
+        if let Some(v) = ascii_name(font, id) {
+            key(out, k, &format!("\"{v}\""))?;
+        }
+    }
+    if let Ok(post) = p.post() {
+        let thickness = f64::from(post.underline_thickness().to_i16());
+        post_values(&post, f64::from(post.underline_position().to_i16()) - thickness / 2.0, out)?;
+    }
+    if let Some(head) = &head {
+        key(out, "FontBBox", &format!("{{{},{},{},{}}}", head.x_min(), head.y_min(), head.x_max(), head.y_max()))?;
+    }
+    Ok(())
+}
+
+/// The Top DICT values `post` gives, without those equal to the PostScript defaults.
+/// `position` is the middle of the underline.
+fn post_values(post: &read_fonts::tables::post::Post, position: f64, out: &mut Out) -> Result<()> {
+    if post.is_fixed_pitch() != 0 {
+        key(out, "isFixedPitch", "1")?;
+    }
+    let angle = post.italic_angle().to_f64();
+    if angle != 0.0 {
+        key(out, "ItalicAngle", &dict_num(angle))?;
+    }
+    if position != -100.0 {
+        key(out, "UnderlinePosition", &dict_num(position))?;
+    }
+    let thickness = f64::from(post.underline_thickness().to_i16());
+    if thickness != 50.0 {
+        key(out, "UnderlineThickness", &dict_num(thickness))?;
+    }
+    Ok(())
+}
+
 /// The DICT values a TrueType font implies, as `tx` gathers them.
 fn truetype_dict(font: &SfntFont, out: &mut Out) -> Result<()> {
     let p = Provider(font);
@@ -984,21 +1208,8 @@ fn truetype_dict(font: &SfntFont, out: &mut Out) -> Result<()> {
         }
     }
     if let Ok(post) = p.post() {
-        if post.is_fixed_pitch() != 0 {
-            key(out, "isFixedPitch", "1")?;
-        }
-        let angle = post.italic_angle().to_f64();
-        if angle != 0.0 {
-            key(out, "ItalicAngle", &dict_num(angle))?;
-        }
         let thickness = f64::from(post.underline_thickness().to_i16());
-        let position = f64::from(post.underline_position().to_i16()) - (thickness / 2.0).trunc();
-        if position != -100.0 {
-            key(out, "UnderlinePosition", &dict_num(position))?;
-        }
-        if thickness != 50.0 {
-            key(out, "UnderlineThickness", &dict_num(thickness))?;
-        }
+        post_values(&post, f64::from(post.underline_position().to_i16()) - (thickness / 2.0).trunc(), out)?;
     }
     key(out, "FontBBox", &format!("{{{},{},{},{}}}", head.x_min(), head.y_min(), head.x_max(), head.y_max()))?;
     if let Some(fs) = os2_fstype(font) {
@@ -1041,3 +1252,7 @@ fn name_string(font: &SfntFont, id: u16) -> Option<String> {
     }
     mac
 }
+
+#[cfg(test)]
+#[path = "txdump_tests.rs"]
+mod tests;

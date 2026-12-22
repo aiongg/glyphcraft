@@ -753,7 +753,7 @@ fn leading_u16(s: &str) -> Option<(u16, &str)> {
 
 /// The region count of each item variation data of the VarStore at `at` (`tx`'s
 /// `dcf_getvsIndices`), as far as the table holds them.
-fn region_counts(d: &[u8], at: usize) -> Vec<usize> {
+pub(super) fn region_counts(d: &[u8], at: usize) -> Vec<usize> {
     let mut out = Vec::new();
     let Ok(count) = readn(d, at + 8, 2) else { return out };
     for k in 0..count {
