@@ -6,7 +6,9 @@
 //! - `glyphs/<name>.glyph`: one glyph each. The file name is the glyph name with `_` after every
 //!   uppercase letter and a leading `.` turned into `_` (`A_.glyph`, `_notdef.glyph`); a glyph
 //!   stored under another name keeps it in [`Glyph::file_name`](glyphcraft_model::Glyph).
-//! - `UIState.plist`: the edit tabs' display strings (`displayStrings`).
+//! - `UIState.plist`: the edit tabs' display strings (`displayStrings`). Other keys of this file and
+//!   of `kerning.plist` stay in [`Font::files`], in a file without the keys read, and are written
+//!   back beside them.
 //! - Format version 4 only: `features/*.fea` with each prefix's, class's and feature's code (the
 //!   entry in `fontinfo.plist` names its file in `file`), `kerning.plist` with the kerning tables
 //!   and the contextual kerning, and `note.md` with the font note. Version 3 keeps these in `fontinfo.plist`.
@@ -14,19 +16,21 @@
 //!
 //! The reader moves the side files' contents into the root dictionary before reading it, so a
 //! package and a single file of the same font give the same model; the writer moves them back.
-//! Feature files are named `tag.fea` (`tag.2.fea` for the second feature with the same tag…),
-//! `@Class.fea` and `_Prefix.fea`; a snippet stored under another name keeps it.
+//! Feature files are named `tag.fea`, `@Class.fea` and `_Prefix.fea`; `.2`, `.3`… goes before the
+//! extension of a name an earlier file has. A snippet stored under another name keeps it, unless
+//! an earlier one has it.
 //!
 //! The functions here work on file contents by relative path; reading and writing the directory
 //! is the caller's job, so they also run in the browser.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use glyphcraft_model::{FileStore, Font, SourceFormat};
 use glyphcraft_plist::openstep::{self, Dialect};
 use glyphcraft_plist::{Array, Dict, Layout, Str, Value};
 
+use crate::lenient::MAX_WARNINGS;
 use crate::{GlyphsError, Result, bad, read_root, take, write_root};
 
 /// A package's files: relative path (with `/`) → contents.
@@ -44,17 +48,75 @@ const KERNING_KEYS: [&str; 4] = ["kerningContext", "kerningLTR", "kerningRTL", "
 /// The feature lists, with the key that names each item and the file-name rule's prefix.
 const FEATURE_LISTS: [(&str, &str, &str); 3] = [("featurePrefixes", "name", "_"), ("classes", "name", "@"), ("features", "tag", "")];
 
-/// The file names the rule gives the items of one feature list: `prefix` + name, and for a name
-/// seen before, `.2`, `.3`… before the extension.
-fn feature_file_names<'a>(names: impl Iterator<Item = &'a str>, prefix: &str) -> Vec<String> {
-    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
-    names
-        .map(|n| {
-            let count = seen.entry(n).or_insert(0);
-            *count += 1;
-            if *count == 1 { format!("{prefix}{n}.fea") } else { format!("{prefix}{n}.{count}.fea") }
-        })
-        .collect()
+/// The names of the feature files given out so far. The reader and the writer go through the
+/// snippets in the same order, so both give a snippet the same name.
+struct FeatureFileNames {
+    taken: BTreeSet<String>,
+    /// The last number tried for each stem.
+    counts: BTreeMap<String, usize>,
+}
+
+impl FeatureFileNames {
+    /// `other_files`: the paths of the package's files that belong to no snippet.
+    fn new<'a>(other_files: impl Iterator<Item = &'a String>) -> Self {
+        let taken = other_files.filter_map(|p| p.strip_prefix(FEATURES_DIR)).map(str::to_string).collect();
+        Self { taken, counts: BTreeMap::new() }
+    }
+
+    /// The file of a snippet: `own`, the name it is stored under, unless an earlier file has it,
+    /// else the rule's. Whether it is the rule's comes with it.
+    fn next(&mut self, prefix: &str, name: &str, own: Option<&str>) -> (String, bool) {
+        let rule = self.by_rule(prefix, name);
+        match own.filter(|n| is_plain_file_name(n) && *n != rule && !self.taken.contains(*n)) {
+            Some(own) => {
+                self.taken.remove(&rule);
+                self.taken.insert(own.to_string());
+                (own.to_string(), false)
+            }
+            None => (rule, true),
+        }
+    }
+
+    /// `prefix` + `name`, and while an earlier file has that name, `.2`, `.3`… before the
+    /// extension. A character no file name can hold is `_`.
+    fn by_rule(&mut self, prefix: &str, name: &str) -> String {
+        let stem: String = prefix.chars().chain(name.chars()).map(|c| if matches!(c, '/' | '\\' | '\0') { '_' } else { c }).collect();
+        let count = self.counts.entry(stem.clone()).or_insert(0);
+        loop {
+            *count = count.saturating_add(1);
+            let file = if *count == 1 { format!("{stem}.fea") } else { format!("{stem}.{count}.fea") };
+            if self.taken.insert(file.clone()) {
+                return file;
+            }
+        }
+    }
+}
+
+/// Takes the entries of a side file's dictionary whose keys are `read` and that `root` does not
+/// have. `None` when nothing is left in it.
+fn take_side_entries(side: Dict, read: impl Fn(&str) -> Option<&'static str>, root: &mut Dict) -> Option<Dict> {
+    let mut rest = Dict::new();
+    for (key, value) in side.entries {
+        match read(key.as_str()) {
+            Some(root_key) if root.get(root_key).is_none() => root.entries.push((root_key.into(), value)),
+            _ => rest.entries.push((key, value)),
+        }
+    }
+    (!rest.is_empty()).then_some(rest)
+}
+
+/// `entries` as a side file, with the entries the file kept in [`Font::files`] has under other keys.
+fn with_kept_entries(mut entries: Dict, font: &Font, path: &str) -> Dict {
+    let kept = font.files.0.get(path).and_then(|b| std::str::from_utf8(b).ok()).and_then(|t| openstep::parse(t).ok());
+    if let Some(Value::Dict(kept)) = kept.map(|d| d.root) {
+        for (key, value) in kept.entries {
+            if entries.get(key.as_str()).is_none() {
+                entries.entries.push((key, value));
+            }
+        }
+        entries.entries.sort_by(|a, b| a.0.as_str().as_bytes().cmp(b.0.as_str().as_bytes()));
+    }
+    entries
 }
 
 fn is_plain_file_name(name: &str) -> bool {
@@ -95,25 +157,28 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
     if root.get("glyphs").is_some() {
         return Err(bad(FONTINFO, "glyphs belong in the glyphs folder"));
     }
+    let mut warnings = Vec::new();
     let mut consumed: Vec<String> = Vec::new();
-    // Display strings, when the UI state holds nothing else.
+    // What is left of a side file once the keys the root holds are read out of it.
+    let mut left: BTreeMap<String, Dict> = BTreeMap::new();
     if files.contains_key(UI_STATE)
         && let Value::Dict(ui) = openstep::parse(text(files, UI_STATE)?).map_err(|e| bad(UI_STATE, e.to_string()))?.root
-        && let [(key, strings @ Value::Array(_))] = ui.entries.as_slice()
-        && key.as_str() == "displayStrings"
+        && matches!(ui.get("displayStrings"), Some(Value::Array(_)))
         && root.get("DisplayStrings").is_none()
     {
-        root.entries.push(("DisplayStrings".into(), strings.clone()));
+        if let Some(rest) = take_side_entries(ui, |key| (key == "displayStrings").then_some("DisplayStrings"), &mut root) {
+            left.insert(UI_STATE.into(), rest);
+        }
         consumed.push(UI_STATE.into());
     }
     if files.contains_key(KERNING) {
         let Value::Dict(k) = openstep::parse(text(files, KERNING)?).map_err(|e| bad(KERNING, e.to_string()))?.root else {
             return Err(bad(KERNING, "the top level is not a dictionary"));
         };
-        if k.entries.iter().all(|(key, _)| KERNING_KEYS.contains(&key.as_str()) && root.get(key.as_str()).is_none()) {
-            root.entries.extend(k.entries);
-            consumed.push(KERNING.into());
+        if let Some(rest) = take_side_entries(k, |key| KERNING_KEYS.into_iter().find(|known| *known == key), &mut root) {
+            left.insert(KERNING.into(), rest);
         }
+        consumed.push(KERNING.into());
     }
     if files.contains_key(NOTE) && root.get("note").is_none() {
         root.entries.push(("note".into(), Value::String(Str::new(text(files, NOTE)?))));
@@ -138,6 +203,9 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
                         consumed.push(path);
                         names.push(Some(file.clone()));
                         continue;
+                    }
+                    if warnings.len() < MAX_WARNINGS {
+                        warnings.push(format!("the package has no feature file `{file}`, which its {list_key} name: its code is empty"));
                     }
                 }
                 names.push(None);
@@ -200,13 +268,12 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
     {
         let features = Arc::make_mut(&mut font.features);
         let lists = [&mut features.prefixes, &mut features.classes, &mut features.features];
+        let mut names = FeatureFileNames::new(files.keys().filter(|p| !consumed.contains(p)));
         for ((list, (_, _, prefix)), read_names) in lists.into_iter().zip(FEATURE_LISTS).zip(&feature_files) {
-            let rule = feature_file_names(list.iter().map(|s| s.name.as_str()), prefix);
-            for ((snippet, rule_name), read_name) in list.iter_mut().zip(rule).zip(read_names) {
-                if let Some(read_name) = read_name
-                    && *read_name != rule_name
-                {
-                    snippet.file_name = Some(read_name.clone());
+            for (snippet, read_name) in list.iter_mut().zip(read_names) {
+                let (name, by_rule) = names.next(prefix, &snippet.name, read_name.as_deref());
+                if !by_rule {
+                    snippet.file_name = Some(name);
                 }
             }
         }
@@ -216,9 +283,14 @@ pub fn read_package_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
         .filter(|(p, _)| !consumed.contains(p))
         .filter(|(p, _)| p.as_str() != FONTINFO && p.as_str() != ORDER && !(p.starts_with(GLYPHS_DIR) && p.ends_with(".glyph")))
         .map(|(p, b)| (p.clone(), Arc::from(b.as_slice())))
+        .chain(left.into_iter().map(|(p, d)| {
+            // Any dialect: the file is read again before it is written.
+            let text = openstep::write(&openstep::Document::new(Value::Dict(d)), Dialect::Glyphs3);
+            (p, Arc::from(text.into_bytes()))
+        }))
         .collect();
     font.files = Arc::new(FileStore(side));
-    let warnings = crate::lenient::repair(&mut font);
+    warnings.extend(crate::lenient::repair(&mut font));
     font.check()?;
     Ok((font, warnings))
 }
@@ -235,7 +307,7 @@ pub fn write_package(font: &Font) -> Result<Files> {
     if let Some(strings) = take(&mut root, "DisplayStrings") {
         let mut ui = Dict::new();
         ui.entries.push(("displayStrings".into(), strings));
-        out.insert(UI_STATE.into(), write(Value::Dict(ui), dialect));
+        out.insert(UI_STATE.into(), write(Value::Dict(with_kept_entries(ui, font, UI_STATE)), dialect));
     }
     if font.source.glyphs_version.unwrap_or(3) >= 4 {
         if let Some(Value::String(note)) = take(&mut root, "note") {
@@ -248,20 +320,19 @@ pub fn write_package(font: &Font) -> Result<Files> {
             }
         }
         if !kerning.is_empty() {
-            out.insert(KERNING.into(), write(Value::Dict(kerning), dialect));
+            out.insert(KERNING.into(), write(Value::Dict(with_kept_entries(kerning, font, KERNING)), dialect));
         }
         let classes = crate::groups::classes(font);
         let lists = [font.features.prefixes.as_slice(), &classes, font.features.features.as_slice()];
+        let mut names = FeatureFileNames::new(font.files.0.keys());
         for (snippets, (list_key, _, prefix)) in lists.into_iter().zip(FEATURE_LISTS) {
-            let rule = feature_file_names(snippets.iter().map(|s| s.name.as_str()), prefix);
             let Some(Value::Array(items)) = root.get_mut(list_key) else { continue };
-            for ((item, snippet), rule_name) in items.items.iter_mut().zip(snippets.iter()).zip(rule) {
+            for (item, snippet) in items.items.iter_mut().zip(snippets.iter()) {
                 let Value::Dict(d) = item else { continue };
                 let Some(Value::String(code)) = take(d, "code") else { continue };
-                let name = snippet.file_name.clone().unwrap_or(rule_name);
-                if !is_plain_file_name(&name) {
-                    return Err(GlyphsError::Unsupported(format!("`{}`: its name cannot be a feature file name", snippet.name)));
-                }
+                let (name, _) = names.next(prefix, &snippet.name, snippet.file_name.as_deref());
+                // The name of a file the package did not have.
+                take(d, "file");
                 d.entries.push(("file".into(), Value::String(Str::new(name.as_str()))));
                 d.entries.sort_by(|a, b| a.0.as_str().as_bytes().cmp(b.0.as_str().as_bytes()));
                 out.insert(format!("{FEATURES_DIR}{name}"), code.as_str().as_bytes().to_vec());

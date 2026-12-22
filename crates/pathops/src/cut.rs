@@ -4,12 +4,14 @@ use std::collections::HashMap;
 
 use glyphcraft_geom::{Point, Vec2};
 
-use crate::contour::{Contour, Piece, RNode, Ring, round_to_grid, split_segment, unit_roots};
+use crate::contour::{Contour, Piece, RNode, Ring, SplitSegment, round_to_grid, split_segment, unit_roots};
 use crate::graph::{Graph, Rewired, assemble};
-use crate::{PathOpError, check};
+use crate::{MERGE_DISTANCE, PathOpError, check};
 
-/// A crossing this close to the end of a segment's parameter range is at the node there.
-const T_NODE: f64 = 1e-9;
+/// A crossing this close to the end of a piece's parameter range, and within [`MERGE_DISTANCE`] of
+/// the point there, is at that point. Where the line is tangent to the curve at the point, rounding
+/// moves the crossing by the square root of the error in the coordinates, about 1e-8.
+const T_NODE: f64 = 1e-6;
 /// Bisection steps when locating a crossing; 2⁻⁶⁰ of a segment is far below any unit.
 const BISECTION_STEPS: usize = 60;
 
@@ -18,7 +20,8 @@ const BISECTION_STEPS: usize = 60;
 enum At {
     /// At a ring node.
     Node(usize),
-    /// Inside the segment that ends at a ring node: piece and parameter.
+    /// Inside the segment that ends at a ring node: piece and parameter. At the implied point where
+    /// two pieces of a spline meet it is parameter 1 of the first of them.
     Inside { seg: usize, piece: usize, t: f64 },
 }
 
@@ -79,10 +82,17 @@ pub fn find_cuts(contours: &[Contour], from: Point, to: Point) -> Result<Cuts, P
             let last = pieces.len().saturating_sub(1);
             for (pi, piece) in pieces.iter().enumerate() {
                 for (t, sign) in piece_crossings(piece, dir, &side) {
-                    let at = if pi == 0 && t <= T_NODE {
+                    let near = |p: Point| piece.eval(t).distance(p) <= MERGE_DISTANCE;
+                    let at_start = t <= T_NODE && near(piece.start());
+                    let at_end = t >= 1.0 - T_NODE && near(piece.end());
+                    let at = if pi == 0 && at_start {
                         At::Node(ring.prev(j).unwrap_or(j))
-                    } else if pi == last && t >= 1.0 - T_NODE {
+                    } else if pi == last && at_end {
                         At::Node(j)
+                    } else if at_start {
+                        At::Inside { seg: j, piece: pi.saturating_sub(1), t: 1.0 }
+                    } else if at_end {
+                        At::Inside { seg: j, piece: pi, t: 1.0 }
                     } else {
                         At::Inside { seg: j, piece: pi, t }
                     };
@@ -197,7 +207,8 @@ pub fn cut_at(contours: &[Contour], cuts: &Cuts, grid: f64) -> Result<Rewired, P
 }
 
 /// Parameters where `piece` crosses the line, with the sign of each crossing. A point on the line
-/// counts as left of it, so each change of side is found once, at a node or inside one piece.
+/// counts as left of it, so each change of side is found once, at a node or inside one piece. Two
+/// opposite crossings within [`MERGE_DISTANCE`] of each other are a touch, and left out.
 fn piece_crossings(piece: &Piece, dir: Vec2, side: &impl Fn(Point) -> f64) -> Vec<(f64, i32)> {
     let (a, b, c) = piece.deriv_coeffs();
     let mut ts = vec![0.0];
@@ -212,7 +223,7 @@ fn piece_crossings(piece: &Piece, dir: Vec2, side: &impl Fn(Point) -> f64) -> Ve
             side(piece.eval(t))
         }
     };
-    let mut out = Vec::new();
+    let mut out: Vec<(f64, i32)> = Vec::new();
     for w in ts.windows(2) {
         let [t0, t1] = w else { continue };
         let (left0, left1) = (value(*t0) >= 0.0, value(*t1) >= 0.0);
@@ -228,19 +239,28 @@ fn piece_crossings(piece: &Piece, dir: Vec2, side: &impl Fn(Point) -> f64) -> Ve
                 hi = mid;
             }
         }
-        out.push((0.5 * (lo + hi), if left1 { 1 } else { -1 }));
+        let (t, sign) = (0.5 * (lo + hi), if left1 { 1 } else { -1 });
+        if out.last().is_some_and(|&(u, s)| s != sign && piece.eval(u).distance(piece.eval(t)) <= MERGE_DISTANCE) {
+            out.pop();
+        } else {
+            out.push((t, sign));
+        }
     }
     out
 }
 
-/// Removes pairs of opposite crossings at the same node: the contour touches the line there and
-/// goes back.
+/// Removes pairs of opposite crossings at the same node or implied point: the contour touches the
+/// line there and goes back.
 fn cancel_touches(crossings: &mut Vec<Crossing>) {
-    let mut at_node: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    // By contour, node, and for an implied point the piece that ends there.
+    let mut at_node: HashMap<(usize, usize, Option<usize>), Vec<usize>> = HashMap::new();
     for (i, x) in crossings.iter().enumerate() {
-        if let At::Node(k) = x.at {
-            at_node.entry((x.contour, k)).or_default().push(i);
-        }
+        let place = match x.at {
+            At::Node(k) => (x.contour, k, None),
+            At::Inside { seg, piece, t } if t >= 1.0 => (x.contour, seg, Some(piece)),
+            At::Inside { .. } => continue,
+        };
+        at_node.entry(place).or_default().push(i);
     }
     let mut gone = vec![false; crossings.len()];
     for list in at_node.values() {
@@ -269,13 +289,20 @@ fn insert_cuts(ring: &Ring, cuts: &[(usize, usize, f64)], grid: f64) -> (Ring, V
     let mut out: Vec<RNode> = Vec::with_capacity(ring.len() + cuts.len());
     let mut old_index = Vec::with_capacity(ring.len());
     let mut new_index = Vec::with_capacity(cuts.len());
-    let mut tail: Vec<(RNode, Option<(usize, usize, u64)>)> = Vec::new();
+    let mut tail: Vec<RNode> = Vec::new();
+    let mut tail_cuts: Vec<(usize, (usize, usize, u64))> = Vec::new();
+    // In segment order, so that each segment's cuts are the next ones.
+    let mut cuts = cuts.to_vec();
+    cuts.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.total_cmp(&b.2)));
+    let mut next = cuts.iter().copied().peekable();
     for j in 0..ring.len() {
-        let mut here: Vec<(usize, f64)> = cuts.iter().filter(|(s, _, _)| *s == j).map(|(_, p, t)| (*p, *t)).collect();
-        here.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut here: Vec<(usize, f64)> = Vec::new();
+        while let Some((_, piece, t)) = next.next_if(|(segment, _, _)| *segment == j) {
+            here.push((piece, t));
+        }
         here.dedup();
-        let nodes = if here.is_empty() { None } else { split_segment(ring, j, &here) };
-        let Some(mut nodes) = nodes else {
+        let split = if here.is_empty() { None } else { split_segment(ring, j, &here) };
+        let Some(SplitSegment { mut nodes, at }) = split else {
             old_index.push(out.len());
             if let Some(r) = ring.nodes.get(j) {
                 out.push(r.clone());
@@ -291,33 +318,24 @@ fn insert_cuts(ring: &Ring, cuts: &[(usize, usize, f64)], grid: f64) -> (Ring, V
                 r.node.point = round_to_grid(r.node.point, grid);
             }
         }
-        // split_segment makes one node per cut, in the order of `here`.
-        let mut labels: Vec<Option<(usize, usize, u64)>> = here.iter().map(|(p, t)| Some((j, *p, t.to_bits()))).collect();
-        labels.push(None);
+        // Each cut with the place of its node among `nodes`.
+        let made: Vec<(usize, (usize, usize, u64))> = here.iter().zip(at).filter_map(|((p, t), i)| Some((i?, (j, *p, t.to_bits())))).collect();
         if j == 0 && ring.closed {
+            // The start stays first; the closing segment's new nodes go at the end.
             let end = nodes.pop();
-            labels.pop();
-            tail = nodes.into_iter().zip(labels).collect();
             old_index.push(out.len());
-            if let Some(end) = end {
-                out.push(end);
-            }
+            out.extend(end);
+            (tail, tail_cuts) = (nodes, made);
         } else {
-            for (r, label) in nodes.into_iter().zip(labels) {
-                match label {
-                    Some(l) => new_index.push((l, out.len())),
-                    None => old_index.push(out.len()),
-                }
-                out.push(r);
-            }
+            let base = out.len();
+            old_index.push(base + new);
+            new_index.extend(made.into_iter().map(|(i, cut)| (cut, base + i)));
+            out.extend(nodes);
         }
     }
-    for (r, label) in tail {
-        if let Some(l) = label {
-            new_index.push((l, out.len()));
-        }
-        out.push(r);
-    }
+    let base = out.len();
+    new_index.extend(tail_cuts.into_iter().map(|(i, cut)| (cut, base + i)));
+    out.extend(tail);
     (Ring { closed: ring.closed, nodes: out }, old_index, new_index)
 }
 
@@ -350,6 +368,47 @@ mod tests {
         assert_eq!(out.selection.len(), 8);
         let d = coverage_difference(&bez(&o), &bez(&out.contours)).unwrap();
         assert!(d.within(0.5, 0.005), "{d:?}");
+    }
+
+    /// A round shape drawn as one quadratic spline: an on-curve node at the right and off-curve nodes
+    /// at the corners of an octagon, so its implied points are on the axes and the diagonals.
+    fn quadratic_round() -> Contour {
+        use crate::contour::{Node, NodeKind};
+        let off = [(100.0, 40.0), (40.0, 100.0), (-40.0, 100.0), (-100.0, 40.0), (-100.0, -40.0), (-40.0, -100.0), (40.0, -100.0), (100.0, -40.0)];
+        let mut nodes = vec![Node { smooth: true, ..Node::new(Point::new(100.0, 0.0), NodeKind::QCurve) }];
+        nodes.extend(off.iter().map(|&(x, y)| Node::off(Point::new(x, y))));
+        Contour::new(true, nodes)
+    }
+
+    #[test]
+    fn a_cut_through_a_quadratic_spline_keeps_the_whole_shape() {
+        let round = [quadratic_round()];
+        // Through the inside of two pieces, then through the implied points at the top and bottom.
+        for x in [20.0, 0.0] {
+            let out = cut_with_line(&round, Point::new(x, -150.0), Point::new(x, 150.0), 1.0).unwrap();
+            assert_eq!(out.contours.len(), 2, "x = {x}: {:?}", out.contours);
+            assert!(out.contours.iter().all(|c| c.closed && c.to_bez().unwrap().area() > 0.0));
+            let d = coverage_difference(&bez(&round), &bez(&out.contours)).unwrap();
+            assert!(d.within(0.6, 0.01), "x = {x}: {d:?}");
+        }
+        // A line that touches the shape at the implied point at its top changes nothing.
+        let touch = cut_with_line(&round, Point::new(-150.0, 100.0), Point::new(150.0, 100.0), 1.0).unwrap();
+        assert_eq!(touch.contours, round.to_vec());
+    }
+
+    #[test]
+    fn a_line_along_the_top_of_a_round_shape_only_touches_it() {
+        // The node at the top is smooth, and stays so.
+        let svg = "M0,-100 C55,-100 100,-55 100,0 C100,55 55,100 0,100 C-55,100 -100,55 -100,0 C-100,-55 -55,-100 0,-100 Z";
+        let mut round = contours_from_bez(&BezPath::from_svg(svg).unwrap());
+        for n in round[0].nodes.iter_mut().filter(|n| n.on_curve()) {
+            n.smooth = true;
+        }
+        for y in [100.0, -100.0] {
+            let out = cut_with_line(&round, Point::new(-150.0, y), Point::new(150.0, y), 1.0).unwrap();
+            assert_eq!(out.contours, round, "y = {y}");
+            assert!(out.selection.is_empty());
+        }
     }
 
     #[test]

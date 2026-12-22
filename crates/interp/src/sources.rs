@@ -218,23 +218,17 @@ impl GlyphSources {
         Ok(out)
     }
 
-    /// The sources that apply at `location`: the main sources with each alternate set that
-    /// contains the location put in place of the master layers it replaces.
+    /// The sources that apply at `location`: those of the alternate set that contains it, else
+    /// the main ones. The two never mix: an intermediate layer of the normal shape is no source
+    /// of the alternate one, and one that is alternate too is.
     ///
-    /// Bounds are inclusive. When several sets contain the location, every one applies, the sets
-    /// with more bounds last, so the most specific set wins for a master both replace.
+    /// Bounds are inclusive. When several sets contain the location, the one with the most bounds
+    /// applies, the last of those in the glyph.
     pub fn at(&self, location: &Location) -> Vec<&Source> {
-        let mut out: Vec<&Source> = self.main.iter().collect();
-        let mut sets: Vec<&AlternateSet> = self.alternates.iter().filter(|a| a.ranges.contains(location)).collect();
-        sets.sort_by_key(|a| a.ranges.axes.iter().map(|r| usize::from(r.min.is_some()) + usize::from(r.max.is_some())).sum::<usize>());
-        for set in sets {
-            for slot in out.iter_mut().filter(|s| s.is_master) {
-                if let Some(alt) = set.sources.iter().find(|a| a.is_master && a.master == slot.master) {
-                    *slot = alt;
-                }
-            }
-        }
-        out
+        let bounds = |a: &&AlternateSet| a.ranges.axes.iter().map(|r| usize::from(r.min.is_some()) + usize::from(r.max.is_some())).sum::<usize>();
+        // `max_by_key` gives the last of equals.
+        let set = self.alternates.iter().filter(|a| a.ranges.contains(location)).max_by_key(bounds);
+        set.map_or(&self.main, |a| &a.sources).iter().collect()
     }
 
     /// Whether the glyph has intermediate layers (a source that is not at a master's location).
@@ -301,7 +295,10 @@ fn range_box(designspace: &Designspace, ranges: &RangeSet) -> Vec<(u64, u64)> {
         .axes()
         .iter()
         .zip(&ranges.axes)
-        .map(|(axis, r)| (bits(r.min.unwrap_or(axis.internal.minimum)), bits(r.max.unwrap_or(axis.internal.maximum))))
+        .map(|(axis, r)| {
+            let (lowest, highest) = axis.internal_span();
+            (bits(r.min.unwrap_or(lowest)), bits(r.max.unwrap_or(highest)))
+        })
         .collect()
 }
 
@@ -482,6 +479,32 @@ pub(crate) mod tests {
         assert_eq!(sources(&font, "b").unwrap().missing_masters, ["black"]);
         assert!(matches!(sources(&font, "c"), Err(InterpError::BadNumber { .. })));
         assert!(matches!(sources(&font, "zz"), Err(InterpError::UnknownGlyph(_))));
+    }
+
+    /// An axis whose internal values fall as the external ones rise: an open bound still stands
+    /// for the lowest or the highest internal value, and the box covers the same locations as the
+    /// range.
+    #[test]
+    fn a_range_on_a_falling_axis_keeps_its_box() {
+        let g = glyph(
+            "g",
+            vec![
+                layer("light", "light", vec![rect(100.0)]),
+                layer("bold", "bold", vec![rect(300.0)]),
+                ranged(layer("light", "alt-light", vec![rect(110.0)]), &[(None, Some(60.0))]),
+                ranged(layer("bold", "alt-bold", vec![rect(310.0)]), &[(Some(50.0), Some(60.0))]),
+            ],
+        );
+        let mut font =
+            font_with(&[("Weight", "wght")], vec![master("light", "Light", &[100.0]), master("bold", "Bold", &[50.0])], Vec::new(), vec![g]);
+        let info = Arc::make_mut(&mut font.info);
+        info.params = crate::params::set_axis_mappings(&info.params, "wght", &[(300.0, 100.0), (700.0, 50.0)]).unwrap();
+        let ds = Designspace::new(&font).unwrap();
+        let s = GlyphSources::of(&font, &ds, "g").unwrap();
+        assert_eq!(s.alternates.len(), 1, "the axis end written out is the same range as an empty bound");
+        let region = s.alternates.first().unwrap().ranges.to_box(&ds).unwrap();
+        let spans: Vec<(usize, f64, f64)> = region.0.iter().map(|x| (x.axis, x.min, x.max)).collect();
+        assert_eq!(spans, [(0, 0.8, 1.0)], "from internal 60 to the Bold end, not the whole axis");
     }
 
     #[test]

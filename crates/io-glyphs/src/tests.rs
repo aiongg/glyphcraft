@@ -1,6 +1,10 @@
 use super::*;
 use glyphcraft_model::{Orientation, Transform};
 
+mod as_read;
+mod other_version;
+mod package_files;
+
 const V3: &str = "{
 .appVersion = \"3343\";
 .formatVersion = 3;
@@ -940,13 +944,14 @@ fn labels_that_would_not_write_back_stay_as_written() {
     let font = read(&text).unwrap();
     assert_eq!(font.features.features[0].labels[0].value, "Alternate\nA");
     assert_eq!(write(&font).unwrap(), text);
-    for text in [
-        v3_labels().replace("language = DEU;\n", "language = \"DEU\";\n"),
-        v3_labels().replace(
-            "labels = (\n{\nlanguage = dflt;\nvalue = \"Alternate A\";\n},\n{\nlanguage = DEU;\nvalue = \"Anderes A\";\n}\n);",
-            "labels = (\n);",
-        ),
-    ] {
+    let text = v3_labels().replace("language = DEU;\n", "language = \"DEU\";\n");
+    let font = read(&text).unwrap();
+    assert_eq!(font.features.features[0].labels[1].language, "DEU");
+    assert_eq!(write(&font).unwrap(), text);
+    for text in [v3_labels().replace(
+        "labels = (\n{\nlanguage = dflt;\nvalue = \"Alternate A\";\n},\n{\nlanguage = DEU;\nvalue = \"Anderes A\";\n}\n);",
+        "labels = (\n);",
+    )] {
         let font = read(&text).unwrap();
         assert!(font.features.features[0].labels.is_empty(), "{text}");
         assert!(font.features.features[0].extra.get(Family::Glyphs, "labels").is_some());

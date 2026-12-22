@@ -219,6 +219,15 @@ fn rect(doc: &Document, obj: &Object) -> Option<[f64; 4]> {
     (r[2] > r[0] && r[3] > r[1]).then_some(r)
 }
 
+/// Largest `UserUnit` taken.
+const MAX_USER_UNIT: f64 = 75_000.0;
+
+/// The size of the page's user space unit in points (`UserUnit`, which pages larger than 200 inches
+/// state); 1 when the page gives none or one out of range. Pages do not inherit it.
+fn user_unit(doc: &Document, page: &Dictionary) -> f64 {
+    page.get(b"UserUnit").ok().and_then(|o| number(doc, o)).filter(|u| *u > 0.0 && *u <= MAX_USER_UNIT).unwrap_or(1.0)
+}
+
 /// What a page takes from its ancestors in the page tree when it does not set it itself.
 #[derive(Clone, Default)]
 struct Inherited<'a> {
@@ -324,7 +333,8 @@ fn page_drawing_with(data: &[u8], index: usize, pictures: bool) -> Result<PageDr
     let root = catalog.get(b"Pages").ok().and_then(|p| dict(&doc, p)).ok_or(PdfError::NoPage)?;
     let mut search = PageSearch { visited: 0, skip: index };
     let (page, inherited) = search.page(&doc, root, Inherited::default(), 0)?.ok_or(PdfError::NoPage)?;
-    let page_box = inherited.crop_box.or(inherited.media_box);
+    let unit = user_unit(&doc, page);
+    let page_box = inherited.crop_box.or(inherited.media_box).map(|b| b.map(|v| v * unit));
     let (ctm, frame) = match page_box {
         Some(b) => {
             let (m, f) = rotation(b, inherited.rotate);
@@ -332,6 +342,7 @@ fn page_drawing_with(data: &[u8], index: usize, pictures: bool) -> Result<PageDr
         }
         None => (crate::content::IDENTITY, None),
     };
+    let ctm = crate::content::concat(&[unit, 0.0, 0.0, unit, 0.0, 0.0], &ctm);
 
     let mut interp = Interp::new(&doc, budget, ctm);
     if !pictures {

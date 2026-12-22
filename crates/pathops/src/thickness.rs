@@ -8,7 +8,7 @@
 //!
 //! | Piece | Shape |
 //! |---|---|
-//! | Each segment | The area between its left and right edge curves |
+//! | Each segment | The area between its left and right edge curves; a curve that turns tighter than a width is built in stretches, each united on its own first |
 //! | Each corner, outer side | Miter (bevel beyond [`MITER_LIMIT`]), bevel, or a round sector of that side's width |
 //! | Each end of an open path | Butt (none), round (a half disk across the band) or square |
 //! | A closed path with `fill` | The path itself |
@@ -21,7 +21,7 @@ use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez, Sha
 use kurbo::ParamCurveDeriv;
 
 use crate::stroke::{Cap, Join, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, MITER_LIMIT, STROKE_TOLERANCE, StrokeStyle};
-use crate::stroker::arc;
+use crate::stroker::{FOLD_SAMPLES, arc, turn_stretches};
 use crate::{MAX_SEGMENTS, PathOpError, check, union};
 
 /// Deepest halving of one edge curve: at most 2^6 cubic pieces per segment side.
@@ -77,7 +77,7 @@ pub fn stroke_outline_widths(path: &BezPath, style: &StrokeStyle, widths: &[Opti
     let mut pieces = Vec::new();
     for sub in &subpaths {
         for seg in &sub.segs {
-            pieces.extend(strip(seg, &mut budget)?);
+            pieces.extend(band(seg, &mut budget)?);
         }
         let count = sub.segs.len();
         let joins = if sub.closed { count } else { count.saturating_sub(1) };
@@ -250,6 +250,33 @@ fn edge(seg: &Seg, side: f64, budget: &mut usize) -> Result<Vec<CubicBez>, PathO
     Ok(out)
 }
 
+/// The band along one segment, as pieces that cover nothing backwards: where an edge folds over (the
+/// curve turns tighter than the width there), the band of each of the curve's [`turn_stretches`],
+/// united on its own.
+fn band(seg: &Seg, budget: &mut usize) -> Result<Vec<BezPath>, PathOpError> {
+    if ![1.0, -1.0].iter().any(|side| folds(seg, *side)) {
+        return Ok(strip(seg, budget)?.into_iter().collect());
+    }
+    let ([l0, r0], [l1, r1]) = (seg.from, seg.to);
+    let widths = |t: f64| [l0 + (l1 - l0) * t, r0 + (r1 - r0) * t];
+    let mut out = Vec::new();
+    for (from, to) in turn_stretches(&seg.c) {
+        let part = Seg { c: seg.c.subsegment(from..to), from: widths(from), to: widths(to) };
+        if let Some(p) = strip(&part, budget)?.and_then(oriented) {
+            out.extend(union(&[p])?);
+        }
+    }
+    Ok(out)
+}
+
+/// Does an edge of `seg` (`side` as in [`edge_point`]) run backwards anywhere?
+fn folds(seg: &Seg, side: f64) -> bool {
+    (0..=FOLD_SAMPLES).any(|i| {
+        let t = i as f64 / FOLD_SAMPLES as f64;
+        tangent(&seg.c, t).is_some_and(|u| edge_deriv(seg, side, t).dot(u) < 0.0)
+    })
+}
+
 /// The band along one segment: its left edge forward, its right edge back.
 fn strip(seg: &Seg, budget: &mut usize) -> Result<Option<BezPath>, PathOpError> {
     let near = edge(seg, 1.0, budget)?;
@@ -398,6 +425,22 @@ mod tests {
         let ours = area(&stroke_outline_widths(&p, &style, &[]).unwrap());
         let uniform = area(&stroke_outline(&p, &style).unwrap());
         assert!((ours - uniform).abs() / uniform < 0.005, "{ours} vs {uniform}");
+    }
+
+    #[test]
+    fn a_curve_tighter_than_its_widths_has_no_hole() {
+        // A circle of radius 5 with 20 units on both sides is a disc of radius 25.
+        let k = 5.0 * 0.552_284_75;
+        let mut p = BezPath::new();
+        p.move_to((5.0, 0.0));
+        p.curve_to((5.0, k), (k, 5.0), (0.0, 5.0));
+        p.curve_to((-k, 5.0), (-5.0, k), (-5.0, 0.0));
+        p.curve_to((-5.0, -k), (-k, -5.0), (0.0, -5.0));
+        p.curve_to((k, -5.0), (5.0, -k), (5.0, 0.0));
+        p.close_path();
+        let out = stroke_outline_widths(&p, &StrokeStyle::new(20.0), &[Some([20.0, 20.0]); 5]).unwrap();
+        assert!((area(&out) - std::f64::consts::PI * 625.0).abs() < 20.0, "{}", area(&out));
+        assert!(out.iter().map(|p| p.winding(Point::new(10.0, 0.0))).sum::<i32>() != 0);
     }
 
     #[test]

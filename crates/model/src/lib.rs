@@ -94,6 +94,7 @@ pub const MAX_COMPONENT_DEPTH: usize = 32;
 pub const MAX_COORDINATE: f64 = 1_000_000.0;
 /// Most path elements one resolved outline may have. Components can multiply an outline
 /// exponentially (a glyph made of two copies of a glyph made of two copies…); this bounds the work.
+/// As many shapes are looked at, nested ones included, so components that draw nothing are bounded too.
 pub const MAX_OUTLINE_ELEMENTS: usize = 500_000;
 /// Longest family, master or glyph name, in bytes.
 pub const MAX_NAME_LEN: usize = 255;
@@ -132,7 +133,7 @@ pub enum ModelError {
     TooManyGlyphs,
     #[error("glyph `{0}`: components nest too deeply or refer to themselves")]
     ComponentCycle(String),
-    #[error("glyph `{0}`: the outline with its components resolved has more than {MAX_OUTLINE_ELEMENTS} segments")]
+    #[error("glyph `{0}`: the outline with its components resolved has more than {MAX_OUTLINE_ELEMENTS} segments or components")]
     OutlineTooLarge(String),
     #[error("the {what} name {problem}")]
     BadName { what: &'static str, problem: String },
@@ -156,6 +157,8 @@ pub enum ModelError {
     NotStatic(String),
     #[error("instance `{0}` lies between masters; it is interpolated before it is resolved")]
     BetweenMasters(String),
+    #[error("a value of {0} is not a finite number")]
+    NotFinite(String),
     #[error("bitmap strike {strike}: {message}")]
     BadStrike { strike: String, message: String },
 }

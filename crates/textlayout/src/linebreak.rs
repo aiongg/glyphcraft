@@ -2,7 +2,7 @@
 //! (row `textPreview.lineBreaking`). Classes come from the Line_Break property in
 //! icu_properties; the rules are the algorithm's, LB4 to LB31, with these simplifications:
 //!
-//! - Classes resolved as LB1 allows: AI, SA, SG, XX, HL and the aksara classes AK, AP and AS
+//! - Classes resolved as LB1 allows: AI, SA (but its marks), SG, XX, HL and the aksara classes AK, AP and AS
 //!   count as AL; CJ as NS; HH as BA; H2, H3, JL and EB as ID; JV, JT, EM, VF and VI attach to the
 //!   character before them as combining marks do, so a Hangul syllable written in jamo, an emoji
 //!   with its modifier and a consonant with its virama stay together.
@@ -11,13 +11,14 @@
 //!   Asian Width test are left out: the classes above keep those sequences together already, or
 //!   only the rare break they allow is lost.
 //! - No dictionary: a run of Thai or another SA script breaks only where spaces or punctuation
-//!   allow it.
+//!   allow it. Its combining marks (SA characters of general category Mn or Mc) count as CM, so a
+//!   vowel or tone mark stays with its consonant.
 //!
 //! [`opportunities`] is linear in the text and keeps no more than the classes of the last few
 //! characters.
 
 use icu_properties::CodePointMapData;
-use icu_properties::props::LineBreak;
+use icu_properties::props::{GeneralCategory, LineBreak};
 
 use crate::text::Item;
 
@@ -130,7 +131,13 @@ const CLASSES: [Class; 49] = {
 // indexed by it.
 #[allow(deprecated)]
 fn class_of(data: &icu_properties::CodePointMapDataBorrowed<'static, LineBreak>, c: char) -> Class {
-    CLASSES.get(usize::from(data.get(c).to_icu4c_value())).copied().unwrap_or(Class::Al)
+    let value = data.get(c);
+    if value == LineBreak::ComplexContext
+        && matches!(CodePointMapData::<GeneralCategory>::new().get(c), GeneralCategory::NonspacingMark | GeneralCategory::SpacingMark)
+    {
+        return Class::Cm;
+    }
+    CLASSES.get(usize::from(value.to_icu4c_value())).copied().unwrap_or(Class::Al)
 }
 
 /// The break opportunity after each character of `chars`: entry `k` is the boundary between
@@ -148,7 +155,9 @@ pub(crate) fn item_opportunities(items: &[Item]) -> Vec<Break> {
     classify(items.iter().map(|item| match item {
         Item::Glyph { typed: Some(c), .. } | Item::Missing(c) => class_of(&data, *c),
         Item::Glyph { typed: None, .. } | Item::Placeholder => Class::Al,
-        Item::LineBreak => Class::Bk,
+        // A line feed, so that a carriage return before it (Text Preview keeps both characters of a
+        // `\r\n`) is one line break with it.
+        Item::LineBreak => Class::Lf,
     }))
 }
 
@@ -316,6 +325,8 @@ mod tests {
         assert_eq!(b[2], Break::Prohibited);
         assert_eq!(b[3], Break::Allowed, "a combining mark after a space is a letter");
         assert_eq!(opportunities("👍🏽 👩\u{200d}💻".chars())[..4], [Break::Never, Break::Prohibited, Break::Allowed, Break::Never]);
+        // Thai ko kai, sara i, mai ek, ko kai: the vowel and the tone mark stay on the consonant.
+        assert_eq!(opportunities("\u{e01}\u{e34}\u{e48}\u{e01}".chars()), [Break::Never, Break::Never, Break::Prohibited, Break::Allowed]);
         assert_eq!(pieces("🇫🇷🇩🇪"), ["🇫🇷", "🇩🇪"], "flags pair their regional indicators");
     }
 }

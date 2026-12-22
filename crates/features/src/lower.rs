@@ -24,7 +24,7 @@
 //! | `standalone lookup n { … } n;` in a feature block | the feature block closed before the lookup and reopened after it, with its `script`, `language` and `lookupflag` statements repeated |
 //! | `standalone lookup …` outside any block | the keyword dropped |
 //! | `sub @A by @B [x];`, `sub @A by @B @One;` | the one-member class written as its glyph, so it repeats |
-//! | `language A B C;` and the statements up to the next `script`, `language` or the block's end | the statement and the statements once per tag; a named lookup block is written once and referred to by name after that |
+//! | `language A B C;` and the statements up to the next `script`, `language` or the block's end | the statement and the statements once per tag; a named lookup block is written once and referred to by name after that, and a class definition is written once |
 //! | `sub @A by @B @C;` | unchanged: the compiler reads it |
 //!
 //! A feature entry is lowered with its `feature tag { … } tag;` wrapper: the `standalone`
@@ -866,14 +866,16 @@ struct LanguageSection {
     options: String,
     /// From the end of the statement.
     start: usize,
-    /// Named lookup blocks in the section: (range, name).
-    lookups: Vec<(Range<usize>, String)>,
+    /// What is written for the first language only, named lookup blocks and class definitions:
+    /// (range, what the repeats have in its place).
+    once: Vec<(Range<usize>, String)>,
 }
 
 /// The second pass over already lowered text: `language A B C;` and the statements that follow
 /// it, up to the next `script` or `language` statement or the end of the feature block, become
 /// `language A;` with the statements, then the same for B and C. A named lookup block is
-/// written once; the repeats refer to it by name. `None` when the text has no such statement.
+/// written once, and the repeats refer to it by name; so is a class definition, which holds from
+/// there to the end of the text. `None` when the text has no such statement.
 fn split_languages(text: &str) -> Result<Option<(String, OffsetMap)>, Vec<Diagnostic>> {
     let mut out = Out::new(text);
     let mut lexer = Lexer::new(text);
@@ -949,7 +951,7 @@ fn split_languages(text: &str) -> Result<Option<(String, OffsetMap)>, Vec<Diagno
                 if let Some(end) = end
                     && tags.len() > 1
                 {
-                    section = Some(LanguageSection { statement: tok.start..end, tags, options, start: end, lookups: Vec::new() });
+                    section = Some(LanguageSection { statement: tok.start..end, tags, options, start: end, once: Vec::new() });
                 }
             }
             "lookup" if in_feature => {
@@ -988,7 +990,25 @@ fn split_languages(text: &str) -> Result<Option<(String, OffsetMap)>, Vec<Diagno
                         end = semi.end;
                     }
                 }
-                open.lookups.push((tok.start..end, lexer.text(name).to_string()));
+                open.once.push((tok.start..end, format!("lookup {};", lexer.text(name))));
+            }
+            word if in_feature && word.starts_with('@') => {
+                let Some(open) = section.as_mut() else { continue };
+                let mut ahead = lexer.clone();
+                if !ahead.next_significant().is_some_and(|t| t.is(b'=')) {
+                    continue;
+                }
+                let end = loop {
+                    match ahead.next_significant() {
+                        Some(t) if t.is(b';') => break Some(t.end),
+                        Some(t) if t.is(b'{') || t.is(b'}') => break None,
+                        Some(_) => {}
+                        None => break None,
+                    }
+                };
+                if let Some(end) = end {
+                    open.once.push((tok.start..end, String::new()));
+                }
             }
             _ => {}
         }
@@ -1002,14 +1022,63 @@ fn split_languages(text: &str) -> Result<Option<(String, OffsetMap)>, Vec<Diagno
     Ok(Some(out.finish()))
 }
 
+/// What the code of a prefix writes at its top level that Update would otherwise add.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TopLevel {
+    /// The tags of the feature blocks.
+    pub features: std::collections::BTreeSet<String>,
+    /// Whether there is a `languagesystem` statement.
+    pub languagesystem: bool,
+}
+
+/// Reads [`TopLevel`]; comments, strings and anonymous blocks do not count.
+pub(crate) fn top_level(code: &str) -> TopLevel {
+    let mut found = TopLevel::default();
+    let mut lexer = Lexer::new(code);
+    let mut depth = 0usize;
+    let mut stmt_start = true;
+    let mut no_anonymous = false;
+    while let Some(tok) = lexer.next_significant() {
+        if stmt_start
+            && depth == 0
+            && let Some(end) = anonymous_end(code, tok, &mut no_anonymous)
+        {
+            lexer.reset(end);
+            continue;
+        }
+        let at_start = std::mem::replace(&mut stmt_start, matches!(tok.kind, Kind::Punct(b';' | b'{' | b'}')));
+        match tok.kind {
+            Kind::Punct(b'{') => depth += 1,
+            Kind::Punct(b'}') => depth = depth.saturating_sub(1),
+            Kind::Word if at_start && depth == 0 => match lexer.text(tok) {
+                "languagesystem" => found.languagesystem = true,
+                "feature" => {
+                    let mut ahead = lexer.clone();
+                    let Some(tag) = ahead.next_significant().filter(|t| t.kind == Kind::Word) else { continue };
+                    let mut brace = ahead.next_significant();
+                    if brace.is_some_and(|t| ahead.text(t) == "useExtension") {
+                        brace = ahead.next_significant();
+                    }
+                    if brace.is_some_and(|t| t.is(b'{')) {
+                        found.features.insert(ahead.text(tag).to_string());
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    found
+}
+
 /// Writes the first language in place of the statement and the repeats at `end`.
 fn close_section(out: &mut Out<'_>, text: &str, section: LanguageSection, end: usize, grown: &mut usize) -> Result<(), Vec<Diagnostic>> {
     let rules = text.get(section.start..end).unwrap_or_default();
     let mut repeat = String::with_capacity(rules.len());
     let mut copied = section.start;
-    for (range, name) in &section.lookups {
+    for (range, instead) in &section.once {
         repeat.push_str(text.get(copied..range.start).unwrap_or_default());
-        repeat.push_str(&format!("lookup {name};"));
+        repeat.push_str(instead);
         copied = range.end;
     }
     repeat.push_str(text.get(copied..end).unwrap_or_default());

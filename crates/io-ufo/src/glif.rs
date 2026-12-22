@@ -58,7 +58,7 @@
 //! `NOTICE`), an open contour's `move` point gets no `smooth`; a file's own `smooth` there stays an
 //! attribute of the file (`@smooth`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use glyphcraft_model::{
     Anchor, AnchorInfo, ColorLabel, Component, Extra, Family, Guide, Image, Layer, MAX_COORDINATE, MAX_LAYER_GUIDES, Node, NodeInfo, NodeKind, Path,
@@ -472,8 +472,19 @@ fn read_image(el: &Element, style: &Style) -> Option<Image> {
 
 /// Sets the lib's keys from the layer's user data: a key the user data no longer has goes, a new
 /// one goes in sorted position, and a kept value that means the same stays as written. The keys
-/// of [`TYPED_LIB`] are left to their fields.
-fn patch_user_data(lib: &mut Dict, user: &UserData, keys: &BTreeMap<String, Value>) {
+/// of [`TYPED_LIB`] are left to their fields. `record` says what the model gave for the keys that
+/// stayed user data when the lib was read ([`crate::glyphkeys::READ_AS`]).
+fn patch_user_data(lib: &mut Dict, user: &UserData, keys: &BTreeMap<String, Value>, record: Option<&Dict>) {
+    // The keys whose model data was edited since.
+    let edited: HashSet<&str> = user
+        .0
+        .entries
+        .iter()
+        .filter_map(|(k, u)| {
+            let k = k.as_str();
+            keys.get(k).filter(|now| crate::glyphkeys::edited(k, lib.get(k), u, record, now)).map(|_| k)
+        })
+        .collect();
     let stale: Vec<String> = lib
         .entries
         .iter()
@@ -485,11 +496,13 @@ fn patch_user_data(lib: &mut Dict, user: &UserData, keys: &BTreeMap<String, Valu
         crate::ufo::patch(lib, &k, None);
     }
     for (k, v) in user.0.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str()) && !crate::ttkeys::folded_glyph_key(k.as_str(), keys)) {
-        crate::ufo::patch(lib, k.as_str(), Some(v.without_spellings()));
+        if !edited.contains(k.as_str()) {
+            crate::ufo::patch(lib, k.as_str(), Some(v.without_spellings()));
+        }
     }
     // glyphsLib's keys, where the user data does not say otherwise.
     for (k, v) in keys {
-        if user.get(k).is_none() || crate::shapekeys::MERGED.contains(&k.as_str()) {
+        if user.get(k).is_none() || edited.contains(k.as_str()) || crate::shapekeys::MERGED.contains(&k.as_str()) {
             crate::ufo::patch(lib, k, Some(v.clone()));
         }
     }
@@ -917,7 +930,8 @@ pub struct Head<'a> {
     /// The advance height.
     pub height: Option<f64>,
     /// glyphsLib's lib keys for the glyph's, the layer's and the shapes' data
-    /// ([`crate::glyphkeys`]); a key the layer's user data has is written as the user data says.
+    /// ([`crate::glyphkeys`]); a key the layer's user data has is written as the user data says,
+    /// unless the model was edited since it was read.
     pub lib_keys: &'a BTreeMap<String, Value>,
 }
 
@@ -1050,7 +1064,8 @@ pub fn write(head: Head<'_>, layer: &Layer, format: u32, style: &Style) -> Resul
             Some(None) => crate::ufo::patch(&mut lib, VERTICAL_ORIGIN, None),
             Some(Some(y)) => crate::ufo::patch(&mut lib, VERTICAL_ORIGIN, Some(Value::Number(plist_number(y)))),
         }
-        patch_user_data(&mut lib, &layer.info.user_data, lib_keys);
+        let record = x.get(Family::Ufo, crate::glyphkeys::READ_AS).and_then(Value::as_dict);
+        patch_user_data(&mut lib, &layer.info.user_data, lib_keys, record);
     }
     if !lib.is_empty() {
         let lib = Value::Dict(lib);

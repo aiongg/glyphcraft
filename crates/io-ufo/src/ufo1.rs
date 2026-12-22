@@ -8,19 +8,19 @@
 //!
 //! | UFO 1 | UFO 2 and 3 |
 //! |---|---|
-//! | `fontinfo.plist` keys of version 1 | their version 2 names ([`INFO_KEYS`]); `fontStyle`, `widthName` and `msCharSet` values through their tables; whole numbers as integers; other keys dropped |
+//! | `fontinfo.plist` keys of version 1 | their version 2 names ([`INFO_KEYS`]); `fontStyle`, `widthName` and `msCharSet` values through their tables; whole numbers as integers; other keys left out |
 //! | `weightValue` -1 | no `openTypeOS2WeightClass` (FontLab wrote -1 for "not set") |
 //! | lib `org.robofab.opentype.classes`, `…features` (tag → code), `…featureorder` | `features.fea`: the classes, then each feature in that order (sorted by tag without one), joined by line breaks |
 //! | lib `org.robofab.postScriptHintData` | `postscriptBlueValues` and the other blue lists (pairs flattened), `postscriptBlueFuzz`, `…BlueScale`, `…BlueShift`, `…ForceBold`, `…StemSnapH` (`hStems`), `…StemSnapV` (`vStems`) |
 //!
-//! A value the tables have no entry for, or of the wrong type, is dropped rather than refusing
-//! the file. Groups and kerning are the same as in UFO 2, and GLIF files are format 1, as in UFO 2.
+//! What the tables have no entry for, or is of the wrong type, is left out with a warning rather
+//! than refusing the file. Groups and kerning are the same as in UFO 2, and GLIF files are format 1, as in UFO 2.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_plist::{Array, Dict, Num, Number, Spacing, Str, Value};
 
-use crate::ufo::patch;
+use crate::ufo::{listed, patch};
 
 /// The `formatVersion` of a UFO 1.
 pub(crate) const VERSION: u32 = 1;
@@ -192,14 +192,24 @@ fn info_value(key: &str, value: &Value) -> Option<Value> {
     }
 }
 
-/// A UFO 1's `fontinfo.plist` in its version 2 form, keys sorted as fontTools writes them.
-pub(crate) fn info(v1: &Dict) -> Dict {
+/// A UFO 1's `fontinfo.plist` in its version 2 form, keys sorted as fontTools writes them. A
+/// warning names the keys that have no such form, or whose values have none.
+pub(crate) fn info(v1: &Dict, warnings: &mut Vec<String>) -> Dict {
     let mut out = Dict::new();
+    let mut left_out: Vec<&str> = Vec::new();
     for (old, new) in INFO_KEYS {
         // `Dict::get` takes the first of repeated keys, as the rest of the reader does.
-        if let Some(v) = v1.get(old).and_then(|v| info_value(old, v)) {
-            patch(&mut out, new, Some(v));
+        let Some(v) = v1.get(old) else { continue };
+        match info_value(old, v) {
+            Some(v) => patch(&mut out, new, Some(v)),
+            // A weight of -1 says there is none.
+            None if old == "weightValue" && int(v) == Some(-1) => {}
+            None => left_out.push(old),
         }
+    }
+    left_out.extend(v1.entries.iter().map(|(k, _)| k.as_str()).filter(|k| !INFO_KEYS.iter().any(|(old, _)| old == k)));
+    if !left_out.is_empty() {
+        warnings.push(format!("fontinfo.plist has keys or values that a UFO 1 does not have, which were left out: {}", listed(&left_out)));
     }
     out
 }
@@ -255,12 +265,23 @@ fn take(d: &mut Dict, key: &str) -> Option<Value> {
 
 /// Takes the data a UFO 1 kept in its lib out of `lib`: the PostScript hint data goes into
 /// `info` (version 2 keys, replacing what is there), and the feature code is returned when there
-/// is any.
-pub(crate) fn take_lib_data(lib: &mut Dict, info: &mut Dict) -> Option<String> {
+/// is any. Warnings name what is not of the type a UFO 1 has there and is left out.
+pub(crate) fn take_lib_data(lib: &mut Dict, info: &mut Dict, warnings: &mut Vec<String>) -> Option<String> {
     let classes = take(lib, CLASSES);
     let split = take(lib, FEATURES);
     let order = take(lib, FEATURE_ORDER);
     let hints = take(lib, HINT_DATA);
+
+    let typed = [
+        (CLASSES, classes.as_ref().is_none_or(|v| v.as_str().is_some())),
+        (FEATURES, split.as_ref().is_none_or(|v| v.as_dict().is_some())),
+        (FEATURE_ORDER, order.as_ref().is_none_or(|v| v.as_array().is_some())),
+        (HINT_DATA, hints.as_ref().is_none_or(|v| v.as_dict().is_some())),
+    ];
+    let wrong: Vec<&str> = typed.iter().filter(|(_, ok)| !ok).map(|(k, _)| *k).collect();
+    if !wrong.is_empty() {
+        warnings.push(format!("lib.plist has UFO 1 data of the wrong type, which was left out: {}", wrong.join(", ")));
+    }
 
     let mut parts: Vec<&str> = classes.as_ref().and_then(Value::as_str).into_iter().collect();
     if let Some(split) = split.as_ref().and_then(Value::as_dict) {
@@ -273,18 +294,29 @@ pub(crate) fn take_lib_data(lib: &mut Dict, info: &mut Dict) -> Option<String> {
             }
         };
         // A tag listed twice is written once, so the text stays as long as the lib's.
+        let codes: HashMap<&str, &Value> = split.entries.iter().rev().map(|(k, v)| (k.as_str(), v)).collect();
         let mut seen = HashSet::new();
         for tag in tags {
             if seen.insert(tag)
-                && let Some(code) = split.get(tag).and_then(Value::as_str)
+                && let Some(code) = codes.get(tag).and_then(|v| v.as_str())
             {
                 parts.push(code);
             }
+        }
+        // Code that is not a string, and code whose tag the order leaves out.
+        let mut left_out: Vec<&str> = codes.iter().filter(|(tag, v)| v.as_str().is_none() || !seen.contains(*tag)).map(|(tag, _)| *tag).collect();
+        left_out.sort_unstable();
+        if !left_out.is_empty() {
+            warnings.push(format!(
+                "lib.plist has features that are not text or that {FEATURE_ORDER} does not list, whose code was left out: {}",
+                listed(&left_out)
+            ));
         }
     }
     let features = parts.join("\n");
 
     if let Some(hints) = hints.as_ref().and_then(Value::as_dict) {
+        let mut read: HashSet<&str> = HashSet::new();
         for (from, to) in HINT_VALUES {
             let value = match hints.get(from) {
                 Some(Value::Bool(b)) if from == "forceBold" => Some(Value::Bool(*b)),
@@ -293,13 +325,22 @@ pub(crate) fn take_lib_data(lib: &mut Dict, info: &mut Dict) -> Option<String> {
                 _ => None,
             };
             if value.is_some() {
+                read.insert(from);
                 patch(info, to, value);
             }
         }
         for (from, to) in HINT_PAIRS {
             if let Some(items) = hints.get(from).and_then(pairs) {
+                read.insert(from);
                 patch(info, to, Some(Value::Array(Array { items, ..Default::default() })));
             }
+        }
+        let left_out: Vec<&str> = hints.entries.iter().map(|(k, _)| k.as_str()).filter(|k| !read.contains(k)).collect();
+        if !left_out.is_empty() {
+            warnings.push(format!(
+                "lib.plist has PostScript hint data ({HINT_DATA}) that a UFO 1 does not have there or of the wrong type, which was left out: {}",
+                listed(&left_out)
+            ));
         }
     }
     (!features.is_empty()).then_some(features)
@@ -351,7 +392,7 @@ mod tests {
             ("slantAngle", f(-12.5)),
             ("unknownKey", s("dropped")),
         ]);
-        let v2 = info(&v1);
+        let v2 = info(&v1, &mut Vec::new());
         let keys: Vec<&str> = v2.entries.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(
             keys,
@@ -376,8 +417,10 @@ mod tests {
         assert_eq!(v2.get("versionMinor"), Some(&n(3)));
         assert_eq!(v2.get("postscriptSlantAngle").and_then(Value::as_num), Some(Num::Float(-12.5)));
         // Values the tables do not know are dropped, not refused.
-        let odd = info(&dict(&[("fontStyle", n(5)), ("widthName", s("Wide")), ("msCharSet", n(3)), ("familyName", s("Odd"))]));
+        let mut warnings = Vec::new();
+        let odd = info(&dict(&[("fontStyle", n(5)), ("widthName", s("Wide")), ("msCharSet", n(3)), ("familyName", s("Odd"))]), &mut warnings);
         assert_eq!(odd.entries.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["familyName"]);
+        assert!(matches!(warnings.as_slice(), [w] if ["fontStyle", "widthName", "msCharSet"].iter().all(|k| w.contains(k))), "{warnings:?}");
     }
 
     #[test]
@@ -400,7 +443,9 @@ mod tests {
             (HINT_DATA, hints),
         ]);
         let mut info = dict(&[("postscriptBlueScale", f(0.5))]);
-        let text = take_lib_data(&mut lib, &mut info);
+        let mut warnings = Vec::new();
+        let text = take_lib_data(&mut lib, &mut info, &mut warnings);
+        assert!(matches!(warnings.as_slice(), [w] if w.ends_with("left out: otherBlues")), "{warnings:?}");
         assert_eq!(text.as_deref(), Some("@UC = [A B];\n\nfeature liga {} liga;\n\nfeature kern {} kern;\n"));
         assert_eq!(lib.entries.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["com.example.keep"]);
         let blues: Vec<Value> = [-10, 0, 500, 510].into_iter().map(n).collect();
@@ -411,9 +456,27 @@ mod tests {
         assert_eq!(info.get("postscriptOtherBlues"), None, "malformed pairs are dropped");
         // Without an order, the features go by tag.
         let mut lib = dict(&[(FEATURES, features)]);
-        assert_eq!(take_lib_data(&mut lib, &mut Dict::new()).as_deref(), Some("feature kern {} kern;\n\nfeature liga {} liga;\n"));
+        assert_eq!(take_lib_data(&mut lib, &mut Dict::new(), &mut Vec::new()).as_deref(), Some("feature kern {} kern;\n\nfeature liga {} liga;\n"));
         assert!(lib.is_empty());
-        assert_eq!(take_lib_data(&mut dict(&[("other", n(1))]), &mut Dict::new()), None);
+        assert_eq!(take_lib_data(&mut dict(&[("other", n(1))]), &mut Dict::new(), &mut Vec::new()), None);
+    }
+
+    #[test]
+    fn lib_data_of_the_wrong_type_is_reported() {
+        let hints = Value::Dict(dict(&[("blueFuzz", s("one")), ("blueShift", n(7)), ("own", n(1))]));
+        let mut lib = dict(&[(CLASSES, n(1)), (FEATURES, s("feature kern {} kern;")), (FEATURE_ORDER, s("kern")), (HINT_DATA, hints)]);
+        let mut warnings = Vec::new();
+        assert_eq!(take_lib_data(&mut lib, &mut Dict::new(), &mut warnings), None);
+        let [types, hints] = warnings.as_slice() else { panic!("{warnings:?}") };
+        assert!([CLASSES, FEATURES, FEATURE_ORDER].iter().all(|k| types.contains(k)) && !types.contains(HINT_DATA), "{types}");
+        assert!(hints.ends_with("left out: blueFuzz, own"), "{hints}");
+        // Code that is not text, and code the order does not list.
+        let features = Value::Dict(dict(&[("kern", s("feature kern {} kern;")), ("liga", n(1)), ("mark", s("feature mark {} mark;"))]));
+        let order = Value::Array(Array { items: vec![s("kern"), s("liga")], ..Default::default() });
+        let mut lib = dict(&[(FEATURES, features), (FEATURE_ORDER, order)]);
+        let mut warnings = Vec::new();
+        assert_eq!(take_lib_data(&mut lib, &mut Dict::new(), &mut warnings).as_deref(), Some("feature kern {} kern;"));
+        assert!(matches!(warnings.as_slice(), [w] if w.ends_with("left out: liga, mark")), "{warnings:?}");
     }
 
     #[test]

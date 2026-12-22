@@ -912,8 +912,9 @@ impl Font {
     /// its base glyph is made of; one with a location of its own ([`crate::pinned`]) is drawn
     /// interpolated there, or without it when its base glyph cannot be interpolated.
     ///
-    /// Bounded work: components nest at most [`MAX_COMPONENT_DEPTH`] deep, the result has at most
-    /// [`MAX_OUTLINE_ELEMENTS`] segments, every point is within [`MAX_COORDINATE`], and at most
+    /// Bounded work: components nest at most [`MAX_COMPONENT_DEPTH`] deep, at most
+    /// [`MAX_OUTLINE_ELEMENTS`] shapes are looked at and the result has at most as many segments,
+    /// every point is within [`MAX_COORDINATE`], and at most
     /// [`crate::smart::MAX_SMART_DRAWS_PER_LAYER`] smart components are drawn.
     pub fn outline(&self, glyph: &str, master: &str) -> Result<BezPath, ModelError> {
         let g = self.glyph(glyph).ok_or_else(|| ModelError::NoSuchGlyph(glyph.to_string()))?;
@@ -947,6 +948,7 @@ impl Font {
         if depth > MAX_COMPONENT_DEPTH {
             return Err(ModelError::ComponentCycle(glyph.to_string()));
         }
+        budget.look(layer.shapes.len().saturating_add(1), glyph)?;
         let bad = |message: &str| ModelError::BadOutline { glyph: glyph.to_string(), message: message.to_string() };
         let mut out = BezPath::new();
         // Caps and other attachments go in first, then corners. A layer whose attachments cannot
@@ -1093,34 +1095,71 @@ impl Font {
     /// well-formed node list within the coordinate limits. (Whether components resolve is checked
     /// when an outline is asked for: a component may name a glyph that is added later.)
     pub fn check_glyph(&self, g: &Glyph) -> Result<(), ModelError> {
-        let bad = |message: String| ModelError::BadOutline { glyph: g.name.clone(), message };
-        if g.name.is_empty() {
-            return Err(ModelError::EmptyGlyphName);
+        check_glyph_with(g, &|id| self.masters.iter().any(|m| m.id == id))
+    }
+
+    /// [`Font::check_glyph`] for many glyphs: the masters are looked up in a set, so that a font with
+    /// many masters and many layers is not a product of the two.
+    fn check_glyphs<'a>(&self, mut glyphs: impl Iterator<Item = &'a Arc<Glyph>>) -> Result<(), ModelError> {
+        let masters: HashSet<&str> = self.masters.iter().map(|m| m.id.as_str()).collect();
+        glyphs.try_for_each(|g| check_glyph_with(g, &|id| masters.contains(id)))
+    }
+
+    /// The numbers outside the glyphs that have no range of their own are finite. JSON has no other
+    /// number: one would be stored as `null`, and the native file could not be read again. With
+    /// `before`, only the parts no longer shared with it are looked at.
+    fn check_numbers(&self, before: Option<&Font>) -> Result<(), ModelError> {
+        fn changed<T>(now: &Arc<T>, before: Option<&Arc<T>>) -> bool {
+            before.is_none_or(|b| !Arc::ptr_eq(now, b))
         }
-        check_name("glyph", &g.name)?;
-        if g.unicodes.len() > MAX_UNICODES {
-            return Err(ModelError::TooManyUnicodes { glyph: g.name.clone() });
+        fn finite(mut values: impl Iterator<Item = f64>) -> bool {
+            values.all(f64::is_finite)
         }
-        if let Some(&value) = g.unicodes.iter().find(|u| char::from_u32(**u).is_none()) {
-            return Err(ModelError::BadUnicode { glyph: g.name.clone(), value });
+        let label = |what: &str, name: &str| ModelError::NotFinite(format!("{what} `{name}`"));
+        if changed(&self.masters, before.map(|b| &b.masters)) {
+            for m in self.masters.iter() {
+                let lists = m.location.iter().chain(&m.stem_values).chain(&m.number_values).copied();
+                let zones = m.zones.iter().flat_map(|z| [z.pos, z.size]);
+                let guides = m.guides.iter().flat_map(|g| [g.x, g.y, g.angle]);
+                if !finite(lists.chain(zones).chain(guides)) {
+                    return Err(label("master", if m.name.is_empty() { &m.id } else { &m.name }));
+                }
+            }
         }
-        check_glyph_info(g)?;
-        let mut layer_ids = HashSet::new();
-        for l in &g.layers {
-            self.master(&l.master)?;
-            if !layer_ids.insert(l.id.as_str()) {
-                return Err(ModelError::DuplicateLayer { glyph: g.name.clone(), master: l.id.clone() });
+        if changed(&self.axes, before.map(|b| &b.axes)) {
+            for a in self.axes.iter() {
+                let range = a.range.iter().flat_map(|r| [r.minimum, r.default, r.maximum]);
+                let labels = a.labels.iter().flat_map(|l| [Some(l.user_value), l.user_minimum, l.user_maximum, l.linked_user_value]).flatten();
+                if !finite(range.chain(a.values.iter().copied()).chain(labels)) {
+                    return Err(label("axis", &a.name));
+                }
             }
-            if !in_range(l.width) {
-                return Err(bad(format!("the advance width {} is not a number or is beyond ±{MAX_COORDINATE}", l.width)));
+        }
+        if changed(&self.instances, before.map(|b| &b.instances)) {
+            let class = |c: &Option<StyleClass>| if let Some(StyleClass::Number(n)) = c { Some(*n) } else { None };
+            for i in self.instances.iter() {
+                let classes = [class(&i.weight_class), class(&i.width_class)].into_iter().flatten();
+                if !finite(i.location.iter().copied().chain(i.interpolation.iter().map(|(_, w)| *w)).chain(classes)) {
+                    return Err(label("instance", &i.name));
+                }
             }
-            check_shapes(&l.shapes, &bad)?;
-            if l.anchors.iter().any(|a| !(in_range(a.x) && in_range(a.y))) {
-                return Err(bad("an anchor position is not a number or is out of range".into()));
+        }
+        if changed(&self.info, before.map(|b| &b.info)) {
+            let s = &self.info.settings;
+            let settings = [s.grid_length, s.grid_sub_division, s.keyboard_increment, s.keyboard_increment_big, s.keyboard_increment_huge];
+            if !finite(settings.into_iter().flatten()) {
+                return Err(ModelError::NotFinite("the font's settings".into()));
             }
-            check_layer_info(&l.info).map_err(|message| ModelError::BadLayerInfo { glyph: g.name.clone(), layer: l.id.clone(), message })?;
-            if let Some(b) = &l.info.background {
-                check_shapes(&b.shapes, &bad)?;
+        }
+        if changed(&self.kerning, before.map(|b| &b.kerning)) {
+            let k = &self.kerning;
+            for m in k.ltr.0.iter().chain(&k.rtl.0).chain(&k.vertical.0) {
+                if let Some(f) = m.firsts.iter().find(|f| !finite(f.seconds.iter().map(|(_, v)| *v))) {
+                    return Err(label("the kerning pairs of", &f.first));
+                }
+            }
+            if let Some(c) = k.context.iter().find(|c| !finite(c.values.iter().map(|(_, v)| *v))) {
+                return Err(label("the kerning context", &c.context));
             }
         }
         Ok(())
@@ -1130,8 +1169,9 @@ impl Font {
     /// command must leave true. `Err` names the first problem.
     pub fn check(&self) -> Result<(), ModelError> {
         self.check_font_level()?;
+        self.check_numbers(None)?;
         crate::strike::check_strikes(&self.bitmap_strikes)?;
-        self.glyphs.iter().try_for_each(|g| self.check_glyph(g))
+        self.check_glyphs(self.glyphs.iter())
     }
 
     /// [`Font::check`] for a font that was valid as `before` and has since been edited: only the
@@ -1139,19 +1179,20 @@ impl Font {
     /// to one glyph from costing a pass over the whole font.
     pub fn check_changed(&self, before: &Font) -> Result<(), ModelError> {
         self.check_font_level()?;
+        self.check_numbers(Some(before))?;
         // Strikes can hold many megabytes of pixels: they are checked only when an edit changed them.
         if !Arc::ptr_eq(&self.bitmap_strikes, &before.bitmap_strikes) {
             crate::strike::check_strikes(&self.bitmap_strikes)?;
         }
         // A master was added, removed or renamed: layers everywhere may be affected.
         if !Arc::ptr_eq(&self.masters, &before.masters) && self.masters != before.masters {
-            return self.glyphs.iter().try_for_each(|g| self.check_glyph(g));
+            return self.check_glyphs(self.glyphs.iter());
         }
         if Arc::ptr_eq(&self.glyphs.order, &before.glyphs.order) {
             return Ok(());
         }
         let shared: HashSet<*const Glyph> = before.glyphs.iter().map(Arc::as_ptr).collect();
-        self.glyphs.iter().filter(|g| !shared.contains(&Arc::as_ptr(g))).try_for_each(|g| self.check_glyph(g))
+        self.check_glyphs(self.glyphs.iter().filter(|g| !shared.contains(&Arc::as_ptr(g))))
     }
 
     /// Whether this font has the same contents as `before`, compared cheaply: parts still shared
@@ -1212,6 +1253,43 @@ impl Layer {
     }
 }
 
+/// The checks of [`Font::check_glyph`], with `has_master` telling which ids are masters'.
+fn check_glyph_with(g: &Glyph, has_master: &dyn Fn(&str) -> bool) -> Result<(), ModelError> {
+    let bad = |message: String| ModelError::BadOutline { glyph: g.name.clone(), message };
+    if g.name.is_empty() {
+        return Err(ModelError::EmptyGlyphName);
+    }
+    check_name("glyph", &g.name)?;
+    if g.unicodes.len() > MAX_UNICODES {
+        return Err(ModelError::TooManyUnicodes { glyph: g.name.clone() });
+    }
+    if let Some(&value) = g.unicodes.iter().find(|u| char::from_u32(**u).is_none()) {
+        return Err(ModelError::BadUnicode { glyph: g.name.clone(), value });
+    }
+    check_glyph_info(g)?;
+    let mut layer_ids = HashSet::new();
+    for l in &g.layers {
+        if !has_master(&l.master) {
+            return Err(ModelError::NoSuchMaster(l.master.clone()));
+        }
+        if !layer_ids.insert(l.id.as_str()) {
+            return Err(ModelError::DuplicateLayer { glyph: g.name.clone(), master: l.id.clone() });
+        }
+        if !in_range(l.width) {
+            return Err(bad(format!("the advance width {} is not a number or is beyond ±{MAX_COORDINATE}", l.width)));
+        }
+        check_shapes(&l.shapes, &bad)?;
+        if l.anchors.iter().any(|a| !(in_range(a.x) && in_range(a.y))) {
+            return Err(bad("an anchor position is not a number or is out of range".into()));
+        }
+        check_layer_info(&l.info).map_err(|message| ModelError::BadLayerInfo { glyph: g.name.clone(), layer: l.id.clone(), message })?;
+        if let Some(b) = &l.info.background {
+            check_shapes(&b.shapes, &bad)?;
+        }
+    }
+    Ok(())
+}
+
 /// Every path is a well-formed node list within the coordinate limits, every component names a
 /// glyph and has a finite transform, every image has a finite placement, and the shapes' data
 /// keeps its limits (`crate::shape_info`).
@@ -1252,6 +1330,8 @@ fn check_shapes(shapes: &[Shape], bad: &dyn Fn(String) -> ModelError) -> Result<
 struct OutlineBudget {
     /// Path elements.
     elements: usize,
+    /// Shapes looked at: components of glyphs that draw nothing add no elements.
+    shapes: usize,
     /// Smart components drawn.
     smart_draws: usize,
     /// Components looked at while components at a location of their own are drawn.
@@ -1260,11 +1340,21 @@ struct OutlineBudget {
 
 impl Default for OutlineBudget {
     fn default() -> Self {
-        Self { elements: MAX_OUTLINE_ELEMENTS, smart_draws: crate::smart::MAX_SMART_DRAWS_PER_LAYER, visits: crate::pinned::MAX_PINNED_VISITS }
+        Self {
+            elements: MAX_OUTLINE_ELEMENTS,
+            shapes: MAX_OUTLINE_ELEMENTS,
+            smart_draws: crate::smart::MAX_SMART_DRAWS_PER_LAYER,
+            visits: crate::pinned::MAX_PINNED_VISITS,
+        }
     }
 }
 
 impl OutlineBudget {
+    fn look(&mut self, shapes: usize, glyph: &str) -> Result<(), ModelError> {
+        self.shapes = self.shapes.checked_sub(shapes).ok_or_else(|| ModelError::OutlineTooLarge(glyph.to_string()))?;
+        Ok(())
+    }
+
     fn charge(&mut self, part: &BezPath, glyph: &str) -> Result<(), ModelError> {
         self.elements = self.elements.checked_sub(part.elements().len()).ok_or_else(|| ModelError::OutlineTooLarge(glyph.to_string()))?;
         Ok(())
