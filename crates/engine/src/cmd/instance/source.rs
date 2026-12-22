@@ -376,7 +376,7 @@ fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace) -> 
     let mut names = Vec::new();
     for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
         let sources = GlyphSources::of(font, ds, &g.name).map_err(|e| p.bad(e.to_string()))?;
-        if sources.main.len() > 1 && !compat::check_glyph(font, &sources, &scope).ok {
+        if sources.main.len() > 1 && !compat::check_stored(font, &sources, &scope).ok {
             names.push(g.name.clone());
         }
     }

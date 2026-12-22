@@ -46,6 +46,7 @@ use glyphcraft_compile::color::variable::interpolate_color_layers;
 use glyphcraft_interp::compat::{check_glyph, scope};
 use glyphcraft_interp::instance::{instance_font_with_notes, options_for};
 use glyphcraft_interp::{Compat, Designspace, GlyphSources, InterpError, InterpOptions, MAX_AXES, MAX_COORDINATE, MasterPairs, ModelCache};
+use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::{Font, Glyph, GlyphTable, Instance, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, Shape};
 
 /// Most interpolated instance layers kept.
@@ -139,6 +140,8 @@ impl InterpCache {
                     self.instance_bases.clear();
                 }
                 self.invalidate(&changed.names);
+                // A corner or attachment glyph decides whether its hosts are compatible.
+                self.invalidate(&hosts(font, &changed.names));
                 self.views.clear();
                 self.location_views.clear();
                 self.color_views.clear();
@@ -770,6 +773,16 @@ fn changed_glyphs(old: &Font, new: &Font) -> Changed {
     out
 }
 
+/// The glyphs with a corner or attachment hint that names one of `glyphs`.
+fn hosts(font: &Font, glyphs: &[String]) -> Vec<String> {
+    if glyphs.is_empty() {
+        return Vec::new();
+    }
+    let names: HashSet<&str> = glyphs.iter().map(String::as_str).collect();
+    let uses = |l: &Layer| l.info.hints.iter().filter_map(used_glyph).any(|(_, name)| names.contains(name));
+    font.glyphs.iter().filter(|g| g.layers.iter().any(uses)).map(|g| g.name.clone()).collect()
+}
+
 /// What an [`InterpCache`] knows of a glyph's compatibility.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KnownCompat {
@@ -1027,6 +1040,33 @@ mod tests {
         let moved = Arc::new(moved);
         assert!(!Arc::ptr_eq(&cache.designspace(&moved, 3).unwrap(), &ds));
         assert!(!Arc::ptr_eq(&cache.instance_layer(&moved, 3, "b", 0).unwrap(), &b));
+    }
+
+    /// A host is checked again when the corner glyph it names changes.
+    #[test]
+    fn an_edit_to_a_corner_glyph_drops_its_hosts_compatibility() {
+        let mut f = Font::clone(&font());
+        let mut host = Glyph::clone(&glyph("a", 100.0, 300.0));
+        // Node 0 of the closed path is the last in file order.
+        host.layers[0].info.hints.push(glyphcraft_model::corner::CornerHint::new("_corner.one", 0, 3).to_hint());
+        f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(host), glyph("b", 200.0, 600.0)]);
+        let f = Arc::new(f);
+        let mut cache = InterpCache::new();
+        assert!(cache.compat(&f, 1, "a").unwrap().ok, "a corner glyph the font lacks is left out");
+
+        let mut corner = Glyph::new("_corner.one");
+        for master in ["thin", "black"] {
+            let mut l = Layer::new(master, 100.0);
+            let points = [(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)];
+            let nodes = points.iter().map(|&(x, y)| glyphcraft_model::Node::new(x, y, glyphcraft_model::NodeKind::Line)).collect();
+            l.shapes = vec![Shape::Path(Path::new(false, nodes))];
+            corner.layers.push(l);
+        }
+        let mut glyphs: Vec<Arc<Glyph>> = f.glyphs.iter().cloned().collect();
+        glyphs.push(Arc::new(corner));
+        let mut edited = Font::clone(&f);
+        edited.glyphs = GlyphTable::from_glyphs(glyphs);
+        assert!(!cache.compat(&Arc::new(edited), 2, "a").unwrap().ok, "the corner is on one master only");
     }
 
     /// A font of many glyphs is checked in slices: the glyphs asked for come first, the rest wait for later passes, and
