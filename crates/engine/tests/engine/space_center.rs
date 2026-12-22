@@ -282,3 +282,24 @@ fn the_hit_test_finds_the_glyph_and_its_grip() {
     assert!(hit(&mut s, 5.0, -1.0)["glyph"].is_null(), "above the rows");
     assert!(hit(&mut s, 5_000.0, 5.0)["glyph"].is_null(), "beyond the line");
 }
+
+#[test]
+fn the_hit_test_finds_the_glyphs_of_a_wrapped_row() {
+    let mut s = session();
+    let plain = layout(&mut s, json!({"text": "no no"}));
+    let advance = |i: usize| plain["glyphs"][i]["advance"].as_f64().unwrap();
+    for direction in ["ltr", "rtl"] {
+        let mut ask = json!({"text": "no no", "size": 100, "width": advance(0) + advance(1) + 1.0, "direction": direction});
+        let shown = layout(&mut s, ask.clone());
+        assert_eq!(shown["rows"].as_array().unwrap().len(), 2, "{shown}");
+        // The second row's visual left end is x 0: its first glyph left to right, its last right to left.
+        let leftmost = if direction == "ltr" { 3 } else { 4 };
+        assert_eq!(shown["glyphs"][leftmost]["x"].as_f64(), Some(0.0), "{direction}: {shown}");
+        let row = shown["lineHeight"].as_f64().unwrap() * 100.0 / 1000.0;
+        for (key, value) in [("x", advance(leftmost) * 0.05), ("y", row * 1.5)] {
+            ask[key] = json!(value);
+        }
+        let hit = s.query("spaceCenter.hit", &ask).unwrap();
+        assert_eq!((hit["column"].as_u64(), hit["row"].as_u64()), (Some(leftmost as u64), Some(1)), "{direction}: {hit}");
+    }
+}
