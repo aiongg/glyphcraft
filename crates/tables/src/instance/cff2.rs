@@ -12,16 +12,19 @@
 //!   [`glyphcraft_cff::cff2::write_operands`]'s. This module keeps the blended values, their
 //!   resolution and the layout of the two tables. Charstring numbers are written exactly
 //!   (`encode_t2_number_exact`); blend runs fill the `maxstack` stack.
-//! - A full instance adds each item's delta at the location, rounded half to even as Python's
-//!   `round` does, and the variation store goes. A partial instance rebases the regions of each
-//!   variation-store subtable as any item variation store is rebased (see `partial.rs`), adds the
-//!   parts that no longer vary the same way and keeps the rest as blends; a subtable left without
-//!   regions goes and the `vsindex` values are renumbered.
+//! - A full instance adds each item's delta at the location and the variation store goes. A partial
+//!   instance rebases the regions of each variation-store subtable as any item variation store is
+//!   rebased (see `partial.rs`), adds the parts that no longer vary the same way and keeps the
+//!   rest as blends; a subtable left without regions goes and the `vsindex` values are renumbered.
+//! - Charstring operands are steps from one point (or stem edge) to the next, so rounding each on
+//!   its own would let the errors add up and leave contours open. The deltas are summed along
+//!   each axis and the sums rounded, halves up, as `gvar` points round; an operand gets the
+//!   difference between its rounded sum and the one before it ([`resolve_glyph`]).
 //! - Operators, hints and hint masks are kept as they are. fontTools also respecialises the
 //!   operators (`hlineto`, `hvcurveto` …), which changes the bytes and not the outline.
-//! - Private DICT blends are resolved the same way. In the delta-encoded lists (`BlueValues`
-//!   and the like) fontTools adds a blend's deltas to the absolute values, not to the stored
-//!   differences, and so does this module.
+//! - Private DICT blends are resolved the same way: the deltas of the delta-encoded lists
+//!   (`BlueValues` and the like) vary the stored differences, so they are summed along the list
+//!   and rounded as sums. The values that may be fractions ([`EXACT_OPS`]) are not rounded.
 //! - The downgrade writes a CID-keyed `CFF ` table (ROS Adobe-Identity-0, CID equal to glyph id,
 //!   the Name INDEX entry `CFF2Font`), each glyph's width stored against a `defaultWidthX` and
 //!   `nominalWidthX` chosen per Font DICT, `endchar` at the end of each charstring, and a path
@@ -47,6 +50,7 @@ use glyphcraft_cff::subr::{CharstringSet, Expander, SubrError};
 use read_fonts::tables::variations::ItemVariationStore as ReadStore;
 use read_fonts::{FontData, FontRead};
 
+use super::ot_round;
 use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING, MAX_CHARSTRING_MEMORY, MAX_SFNT};
 use crate::metrics::{Contour, Pt, Seg, exact_bounds};
 use crate::sfnt::SfntFont;
@@ -86,6 +90,13 @@ const OP_FDSELECT: u16 = 1237;
 /// The Private DICT lists stored as differences: BlueValues, OtherBlues, FamilyBlues,
 /// FamilyOtherBlues, StemSnapH, StemSnapV.
 const DELTA_OPS: [u16; 6] = [6, 7, 8, 9, 1212, 1213];
+/// The Private DICT values fontTools' instancer does not round: BlueScale, ExpansionFactor,
+/// StdHW, StdVW, StemSnapH and StemSnapV.
+const EXACT_OPS: [u16; 6] = [1209, 1218, 10, 11, 1212, 1213];
+const OP_HFLEX: u16 = 1234;
+const OP_FLEX: u16 = 1235;
+const OP_HFLEX1: u16 = 1236;
+const OP_FLEX1: u16 = 1237;
 /// Top DICT entries a CFF table may not carry over from CFF2.
 const CFF2_ONLY_TOP: [u16; 1] = [OP_MAXSTACK];
 
@@ -119,11 +130,6 @@ fn in_glyph(e: TablesError, gid: usize) -> TablesError {
         TablesError::Invalid(m) => TablesError::Invalid(format!("glyph {gid}: {m}")),
         other => other,
     }
-}
-
-/// Python's `round`: halves go to the even neighbour.
-pub(super) fn round_half_even(v: f64) -> f64 {
-    v.round_ties_even()
 }
 
 /// A number of a charstring or DICT: its value at the default and, when it varies, the index of
@@ -281,8 +287,8 @@ pub(super) struct Table {
     pub items: Vec<Item>,
 }
 
-/// What an instance makes of the items: the value each adds to its default (rounded half to even
-/// here), for a partial instance their new deltas, and the new index of each variation-store
+/// What an instance makes of the items: the value each adds to its default and, for a partial
+/// instance, their new deltas, neither rounded yet; and the new index of each variation-store
 /// subtable (`None` for one left without regions, whose values stop varying).
 pub(super) struct Resolved<'a> {
     pub add: &'a [f64],
@@ -374,7 +380,10 @@ impl Table {
             } else {
                 Some((*region_counts.get(vsindex).ok_or_else(|| invalid(format!("vsindex {vsindex} does not exist")))?, vsindex))
             };
-            let entries_p = parse_dict(bytes, blend_with, &mut items, &mut budget)?;
+            let mut entries_p = parse_dict(bytes, blend_with, &mut items, &mut budget)?;
+            if let Some((k, major)) = blend_with {
+                sum_delta_lists(&mut entries_p, k, major, &mut items, &mut budget)?;
+            }
             let mut subrs = Vec::new();
             if let Some(rel) = entries_p.iter().find(|e| e.op == OP_SUBRS).and_then(|e| e.vals.first()) {
                 if rel.v < 0.0 || rel.v > MAX_SFNT as f64 {
@@ -451,58 +460,22 @@ impl Table {
     /// Applies an instance to every blended value.
     pub fn resolve(&mut self, r: &Resolved<'_>) -> Result<()> {
         let items = &self.items;
-        let apply = |val: &mut Val| {
-            let Some(i) = val.item else { return };
-            val.v += round_half_even(r.add.get(i).copied().unwrap_or(0.0));
-            let major = items.get(i).and_then(|it| r.majors.get(it.major).copied().flatten());
-            let kept = r.deltas.is_some() && major.is_some();
-            if !kept {
-                val.item = None;
-            }
-        };
+        let kept = |i: usize| r.deltas.is_some() && items.get(i).is_some_and(|it| r.majors.get(it.major).copied().flatten().is_some());
+        let mut new_items: Vec<Item> = items
+            .iter()
+            .enumerate()
+            .map(|(i, it)| Item {
+                major: r.majors.get(it.major).copied().flatten().unwrap_or(0),
+                deltas: r.deltas.filter(|_| kept(i)).and_then(|d| d.get(i)).cloned().unwrap_or_default(),
+            })
+            .collect();
         for g in &mut self.glyphs {
-            for (i, item) in g.items.iter_mut().enumerate() {
-                let Some(v) = g.values.get_mut(i) else { continue };
-                if *item == NO_ITEM {
-                    continue;
-                }
-                let mut val = Val { v: *v, item: usize::try_from(*item).ok() };
-                apply(&mut val);
-                *v = val.v;
-                *item = val.item.and_then(|x| u32::try_from(x).ok()).unwrap_or(NO_ITEM);
-            }
+            resolve_glyph(g, r.add, &kept, &mut new_items);
         }
         for p in &mut self.privates {
             for e in p.entries.iter_mut().filter(|e| e.blended) {
-                let delta_list = DELTA_OPS.contains(&e.op);
-                if delta_list {
-                    let mut acc = 0.0;
-                    for v in &mut e.vals {
-                        acc += v.v;
-                        v.v = acc;
-                    }
-                }
-                for v in &mut e.vals {
-                    apply(v);
-                }
-                if delta_list {
-                    let mut prev = 0.0;
-                    for v in &mut e.vals {
-                        let abs = v.v;
-                        v.v = abs - prev;
-                        prev = abs;
-                    }
-                }
+                resolve_entry(e, r.add, &kept, &mut new_items);
             }
-        }
-        let mut new_items = Vec::with_capacity(self.items.len());
-        for (i, it) in self.items.iter().enumerate() {
-            let major = r.majors.get(it.major).copied().flatten();
-            let deltas = match (major, r.deltas) {
-                (Some(_), Some(d)) => d.get(i).cloned().unwrap_or_default(),
-                _ => Vec::new(),
-            };
-            new_items.push(Item { major: major.unwrap_or(0), deltas });
         }
         self.items = new_items;
         for p in &mut self.privates {
@@ -801,12 +774,231 @@ impl Table {
     }
 }
 
+// ---------- resolving blends ----------
+
+/// A sum of deltas rounded as `gvar` points round, halves up. The sum of deltas that cancel out
+/// can miss its exact value by a tiny fraction, which must not decide a half.
+fn round_sum(v: f64) -> f64 {
+    ot_round((v * 65_536.0).round() / 65_536.0)
+}
+
+/// The deltas of a coordinate that operands move step by step, summed up to the current one: at
+/// the instance's default and for each region left.
+#[derive(Clone, Debug, Default)]
+struct Track {
+    add: f64,
+    deltas: Vec<f64>,
+}
+
+impl Track {
+    /// Moves on by one operand's deltas. Gives what the operand's default changes by and leaves
+    /// its new region deltas in `deltas`: the steps between the rounded sums.
+    fn step(&mut self, add: f64, deltas: &mut [f64]) -> f64 {
+        if !deltas.is_empty() && self.deltas.len() != deltas.len() {
+            self.deltas = vec![0.0; deltas.len()];
+        }
+        for (sum, d) in self.deltas.iter_mut().zip(deltas) {
+            let next = *sum + *d;
+            *d = round_sum(next) - round_sum(*sum);
+            *sum = next;
+        }
+        let next = self.add + add;
+        let step = round_sum(next) - round_sum(self.add);
+        self.add = next;
+        step
+    }
+}
+
+/// What an operand moves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Moves {
+    X,
+    Y,
+    /// The next edge of a stem list, counted from the start of its operator.
+    Edge,
+    /// Nothing that later operands count from (the flex depth).
+    Nothing,
+}
+
+/// What operand `i` of the `n` operands of `op` moves. The last operand of `flex1` depends on
+/// the others; see [`resolve_glyph`].
+fn moves(op: u16, n: usize, i: usize) -> Moves {
+    use Moves::{Edge, Nothing, X, Y};
+    let one_of = |list: &[Moves], k: usize| list.get(k).copied().unwrap_or(Nothing);
+    let alternate = |x_first: bool| if i.is_multiple_of(2) == x_first { X } else { Y };
+    // `vvcurveto` and `hhcurveto` may start with one operand across the curve's direction.
+    let after_first = |across: Moves, along: [Moves; 4]| match (n % 4 == 1, i) {
+        (true, 0) => across,
+        (true, _) => one_of(&along, (i - 1) % 4),
+        (false, _) => one_of(&along, i % 4),
+    };
+    match op {
+        // Stem hints, and the vertical stems a hint mask may hold.
+        1 | 3 | 18 | 19 | 20 | 23 => Edge,
+        5 | 6 | 8 | 21 | 24 | 25 => alternate(true),
+        7 => alternate(false),
+        22 => X,
+        4 => Y,
+        26 => after_first(X, [Y, X, Y, Y]),
+        27 => after_first(Y, [X, X, Y, X]),
+        30 | 31 => {
+            let last = n % 4 == 1 && i + 1 == n;
+            let curve = if last { (i / 4).saturating_sub(1) } else { i / 4 };
+            // Whether the curve starts horizontally; the extra last operand then moves its end
+            // point's x.
+            match (curve.is_multiple_of(2) == (op == 31), last) {
+                (true, true) => X,
+                (true, false) => one_of(&[X, X, Y, Y], i % 4),
+                (false, true) => Y,
+                (false, false) => one_of(&[Y, X, Y, X], i % 4),
+            }
+        }
+        OP_FLEX if i < 12 => alternate(true),
+        OP_HFLEX => one_of(&[X, X, Y, X, X, X, X], i),
+        OP_HFLEX1 => one_of(&[X, Y, X, Y, X, X, X, Y, X], i),
+        OP_FLEX1 if i < 10 => alternate(true),
+        _ => Nothing,
+    }
+}
+
+/// Resolves the blended operands of one glyph: `add` and the deltas in `items` hold what the
+/// instance makes of each item, unrounded, and `kept` tells which still vary. `flex1` ends level
+/// with its start on the axis its operands move less at the new default.
+fn resolve_glyph(g: &mut Glyph, add: &[f64], kept: &dyn Fn(usize) -> bool, items: &mut [Item]) {
+    if g.items.is_empty() {
+        return;
+    }
+    let (mut x, mut y) = (Track::default(), Track::default());
+    let mut at = 0usize;
+    for c in &g.cmds {
+        let n = usize::from(c.args);
+        // The flex operators that bring the pen back to where it started on one axis.
+        let start = matches!(c.op, OP_HFLEX | OP_HFLEX1 | OP_FLEX1).then(|| (x.clone(), y.clone()));
+        let mut edge = Track::default();
+        let (mut dx, mut dy) = (0.0f64, 0.0f64);
+        for i in 0..n {
+            let to = match (c.op, i) {
+                (OP_FLEX1, 10) if dx.abs() > dy.abs() => Moves::X,
+                (OP_FLEX1, 10) => Moves::Y,
+                (op, _) => moves(op, n, i),
+            };
+            let Some(v) = g.values.get_mut(at + i) else { continue };
+            if let Some(slot) = g.items.get_mut(at + i)
+                && *slot != NO_ITEM
+                && let Ok(item) = usize::try_from(*slot)
+            {
+                let mut single = Track::default();
+                let track = match to {
+                    Moves::X => &mut x,
+                    Moves::Y => &mut y,
+                    Moves::Edge => &mut edge,
+                    Moves::Nothing => &mut single,
+                };
+                let deltas = items.get_mut(item).map(|it| it.deltas.as_mut_slice()).unwrap_or_default();
+                *v += track.step(add.get(item).copied().unwrap_or(0.0), deltas);
+                if !kept(item) {
+                    *slot = NO_ITEM;
+                }
+            }
+            match to {
+                // The operand that `flex1` ends with does not take part in choosing its axis.
+                _ if i >= 10 => {}
+                Moves::X => dx += *v,
+                Moves::Y => dy += *v,
+                Moves::Edge | Moves::Nothing => {}
+            }
+        }
+        if let Some((x0, y0)) = start {
+            if c.op == OP_FLEX1 && dx.abs() <= dy.abs() {
+                x = x0;
+            } else {
+                y = y0;
+            }
+        }
+        at += n;
+    }
+}
+
+/// Resolves a blended Private DICT entry as [`resolve_glyph`] does operands. The items of a
+/// delta-encoded list hold sums (see [`sum_delta_lists`]); its values and the deltas it keeps are
+/// written as differences again.
+fn resolve_entry(e: &mut Entry, add: &[f64], kept: &dyn Fn(usize) -> bool, items: &mut [Item]) {
+    let list = DELTA_OPS.contains(&e.op);
+    let round = |v: f64| if EXACT_OPS.contains(&e.op) { v } else { ot_round(v) };
+    let mut default = 0.0;
+    let mut before = 0.0;
+    let mut deltas_before: Vec<f64> = Vec::new();
+    for v in &mut e.vals {
+        let mut value = v.v;
+        if list {
+            default += v.v;
+            value = default;
+        }
+        if let Some(i) = v.item {
+            value += round(add.get(i).copied().unwrap_or(0.0));
+            if let Some(it) = items.get_mut(i) {
+                let deltas: Vec<f64> = it.deltas.iter().map(|d| round(*d)).collect();
+                it.deltas = if list {
+                    deltas.iter().enumerate().map(|(k, d)| d - deltas_before.get(k).copied().unwrap_or(0.0)).collect()
+                } else {
+                    deltas.clone()
+                };
+                deltas_before = deltas;
+            }
+            if !kept(i) {
+                v.item = None;
+            }
+        }
+        v.v = if list { value - before } else { value };
+        before = value;
+    }
+}
+
+/// Makes the deltas of each blended delta-encoded list sums along the list, as its values are
+/// once decoded. A value without a blend after one that varies varies with it, so it gets an item.
+fn sum_delta_lists(entries: &mut [Entry], k: usize, major: usize, items: &mut Vec<Item>, budget: &mut ItemBudget) -> Result<()> {
+    for e in entries.iter_mut().filter(|e| e.blended && DELTA_OPS.contains(&e.op)) {
+        let mut sums = vec![0.0; k];
+        for v in &mut e.vals {
+            match v.item.and_then(|i| items.get_mut(i)) {
+                Some(it) => {
+                    for (sum, d) in sums.iter_mut().zip(it.deltas.iter_mut()) {
+                        *sum += *d;
+                        *d = *sum;
+                    }
+                }
+                None if sums.iter().any(|s| *s != 0.0) => {
+                    budget.item(items.len(), k)?;
+                    v.item = Some(items.len());
+                    items.push(Item { major, deltas: sums.clone() });
+                }
+                None => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 // ---------- charstrings ----------
 
 /// What the items and operators of one table may still take.
 struct ItemBudget {
     deltas: usize,
     memory: CharstringMemory,
+}
+
+impl ItemBudget {
+    /// Charges one more item with `k` deltas beside the `held` ones.
+    fn item(&mut self, held: usize, k: usize) -> Result<()> {
+        if held >= MAX_ITEMS {
+            return Err(TablesError::TooLarge { what: "the blended values of the CFF2 table", limit: MAX_ITEMS });
+        }
+        self.deltas = self.deltas.saturating_add(k);
+        if self.deltas > MAX_ITEM_DELTAS {
+            return Err(TablesError::TooLarge { what: "the deltas of the CFF2 table", limit: MAX_ITEM_DELTAS });
+        }
+        self.memory.charge(std::mem::size_of::<Item>() + k * std::mem::size_of::<f64>())
+    }
 }
 
 /// Decodes one charstring whose subroutine calls are expanded.
@@ -1437,9 +1629,13 @@ pub(crate) fn recalc_font_bounds(font: &mut SfntFont, bounds: &[Option<[f64; 4]>
     Ok(())
 }
 
-/// Adds the deltas of `HVAR` (or `VVAR`) to the advances of a font without `glyf`, rounded half
-/// to even and kept at 0 or above, as fontTools' `_instantiateVHVAR` does for CFF2 fonts.
+/// Adds the deltas of `HVAR` (or `VVAR`) to the advances of a font without `glyf`, rounded and
+/// kept at 0 or above, as fontTools' `_instantiateVHVAR` does for CFF2 fonts; and those of
+/// `VVAR`'s vertical origins to `VORG`.
 pub(super) fn shift_advances(font: &mut SfntFont, var_tag: crate::sfnt::Tag, deltas: &super::ivs::StoreDeltas) -> Result<()> {
+    if var_tag == *b"VVAR" {
+        shift_origins(font, deltas)?;
+    }
     let (mtx_tag, hea_tag) = if var_tag == *b"VVAR" { (*b"vmtx", *b"vhea") } else { (*b"hmtx", *b"hhea") };
     let (Some(var), Some(mtx), Some(hea)) = (font.get(var_tag), font.get(mtx_tag), font.get(hea_tag)) else { return Ok(()) };
     let n = font.get(*b"maxp").and_then(|m| read_u16(m, 4)).map(usize::from).ok_or_else(|| TablesError::MissingTable("maxp".into()))?;
@@ -1461,7 +1657,7 @@ pub(super) fn shift_advances(font: &mut SfntFont, var_tag: crate::sfnt::Tag, del
             }
             None => (0, u16::try_from(gid).unwrap_or(u16::MAX)),
         };
-        let v = f64::from(*adv) + round_half_even(deltas.get(outer, inner));
+        let v = f64::from(*adv) + ot_round(deltas.get(outer, inner));
         *adv = v.clamp(0.0, 65535.0) as u16;
     }
     let (bytes, long) = super::glyf::write_metrics(&m);
@@ -1475,5 +1671,44 @@ pub(super) fn shift_advances(font: &mut SfntFont, var_tag: crate::sfnt::Tag, del
         }
         font.insert(hea_tag, h);
     }
+    Ok(())
+}
+
+/// Adds `VVAR`'s vertical-origin deltas to the origins in `VORG`, rounded. The most common origin
+/// becomes the table's default (the old default when it is as common); the others are listed.
+fn shift_origins(font: &mut SfntFont, deltas: &super::ivs::StoreDeltas) -> Result<()> {
+    let (Some(var), Some(vorg)) = (font.get(*b"VVAR"), font.get(*b"VORG")) else { return Ok(()) };
+    let vvar = read_fonts::tables::vvar::Vvar::read(FontData::new(var)).map_err(|e| invalid(format!("the VVAR table cannot be read: {e}")))?;
+    let Some(map) = vvar.v_org_mapping() else { return Ok(()) };
+    let map = map.map_err(|e| invalid(format!("the VVAR vertical origin mapping cannot be read: {e}")))?;
+    let glyphs = font.get(*b"maxp").and_then(|m| read_u16(m, 4)).map(usize::from).ok_or_else(|| TablesError::MissingTable("maxp".into()))?;
+    let cut = || invalid("the VORG table is cut short");
+    let default = read_u16(vorg, 4).ok_or_else(cut)? as i16;
+    let count = usize::from(read_u16(vorg, 6).ok_or_else(cut)?);
+    let mut origins = vec![default; glyphs];
+    for k in 0..count {
+        let (gid, y) = (read_u16(vorg, 8 + 4 * k).ok_or_else(cut)?, read_u16(vorg, 10 + 4 * k).ok_or_else(cut)?);
+        if let Some(slot) = origins.get_mut(usize::from(gid)) {
+            *slot = y as i16;
+        }
+    }
+    let mut counts: std::collections::HashMap<i16, usize> = std::collections::HashMap::new();
+    for (gid, y) in origins.iter_mut().enumerate() {
+        let i = map.get(gid as u32).map_err(|e| invalid(format!("the VVAR vertical origin mapping has no entry for glyph {gid}: {e}")))?;
+        *y = (f64::from(*y) + ot_round(deltas.get(i.outer, i.inner))).clamp(-32768.0, 32767.0) as i16;
+        *counts.entry(*y).or_default() += 1;
+    }
+    let most = counts.values().copied().max().unwrap_or(0);
+    let common = |y: i16| counts.get(&y).copied().unwrap_or(0) == most;
+    let new_default = if common(default) { default } else { origins.iter().copied().find(|y| common(*y)).unwrap_or(default) };
+    let listed: Vec<(usize, i16)> = origins.into_iter().enumerate().filter(|(_, y)| *y != new_default).collect();
+    let mut out = vorg.get(..4).ok_or_else(cut)?.to_vec();
+    out.extend_from_slice(&new_default.to_be_bytes());
+    out.extend_from_slice(&u16::try_from(listed.len()).map_err(|_| invalid("too many vertical origins"))?.to_be_bytes());
+    for (gid, y) in listed {
+        out.extend_from_slice(&u16::try_from(gid).map_err(|_| invalid("too many glyphs"))?.to_be_bytes());
+        out.extend_from_slice(&y.to_be_bytes());
+    }
+    font.insert(*b"VORG", out);
     Ok(())
 }
