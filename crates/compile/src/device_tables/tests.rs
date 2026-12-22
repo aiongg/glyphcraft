@@ -190,9 +190,14 @@ fn curve_extremes_count_toward_the_bounds() {
     let mut pen = YBounds::default();
     pen.move_to(0.0, 0.0);
     pen.quad_to(5.0, 10.0, 10.0, 0.0);
-    assert_eq!(pen.y, Some((5.0, 0.0)), "a quadratic arc peaks halfway to its control point");
+    assert_eq!(pen.y(), Some((5.0, 0.0)), "a quadratic arc peaks halfway to its control point");
     let mut pen = YBounds::default();
     pen.move_to(0.0, 0.0);
     pen.curve_to(0.0, -4.0, 10.0, -4.0, 10.0, 0.0);
-    assert_eq!(pen.y, Some((0.0, -3.0)));
+    assert_eq!(pen.y(), Some((0.0, -3.0)));
+    // A peak on a whole pixel stays on it: rounding outwards must not add one.
+    let mut pen = YBounds::default();
+    pen.move_to(0.0, 0.0);
+    pen.quad_to(5.0, 94.5, 10.0, 6.75);
+    assert_eq!(pen.y(), Some((49.0, 0.0)));
 }

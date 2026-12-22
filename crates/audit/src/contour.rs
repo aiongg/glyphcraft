@@ -1,7 +1,8 @@
 //! Paths read as segments with node addresses, tolerant of malformed node lists, and the
 //! geometry the checks share.
 
-use glyphcraft_geom::{BezPath, ParamCurve as _, Point, Rect, Shape as _, Vec2};
+use glyphcraft_cff::BoundsPen;
+use glyphcraft_geom::{BezPath, ParamCurve as _, PathSeg, Point, Rect, Shape as _, Vec2};
 use glyphcraft_model::{Layer, MAX_COORDINATE, NodeKind, Path, Shape};
 
 /// Pieces a curve is cut into where a check needs points along it (length, deviation,
@@ -14,6 +15,31 @@ pub(crate) const ZERO_AREA_TOLERANCE: f64 = 0.01;
 const NESTING_SEGMENTS: usize = 16;
 /// Most closed contours whose nesting is worked out (pairs grow with the square).
 pub(crate) const MAX_NESTING_CONTOURS: usize = 1_000;
+
+/// The box of a path with its curves' extremes, computed so that an extreme on a whole unit is that
+/// unit exactly: the checks round these boxes and compare them with whole numbers. Empty at the
+/// origin for a path that draws nothing.
+pub(crate) fn tight_box(path: &BezPath) -> Rect {
+    let at = |p: Point| (p.x, p.y);
+    let mut pen = BoundsPen::default();
+    for seg in path.segments() {
+        match seg {
+            PathSeg::Line(l) => {
+                pen.move_to(at(l.p0));
+                pen.line_to(at(l.p1));
+            }
+            PathSeg::Quad(q) => {
+                pen.move_to(at(q.p0));
+                pen.quad_to(at(q.p1), at(q.p2));
+            }
+            PathSeg::Cubic(c) => {
+                pen.move_to(at(c.p0));
+                pen.curve_to(at(c.p1), at(c.p2), at(c.p3));
+            }
+        }
+    }
+    pen.bounds().map_or(Rect::ZERO, |b| Rect::new(b.x_min, b.y_min, b.x_max, b.y_max))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SegKind {
@@ -278,7 +304,7 @@ impl<'a> Contour<'a> {
             return None;
         }
         match self.bez() {
-            Some(b) if !b.elements().is_empty() => Some(b.bounding_box()),
+            Some(b) if !b.elements().is_empty() => Some(tight_box(&b)),
             _ => points_box(&self.path.nodes.iter().map(|n| n.point()).collect::<Vec<_>>()),
         }
     }
@@ -453,7 +479,7 @@ pub(crate) fn regions(contours: &[Contour<'_>]) -> Vec<Region> {
         let count = bez.segments().count();
         let step = count.div_ceil(NESTING_SEGMENTS).max(1);
         let samples = bez.segments().step_by(step).flat_map(|s| [s.eval(0.5), s.eval(1.0)]).collect();
-        out.push(Region { shape: c.shape, bbox: bez.bounding_box(), bez, area, samples });
+        out.push(Region { shape: c.shape, bbox: tight_box(&bez), bez, area, samples });
     }
     out
 }
@@ -512,4 +538,22 @@ pub(crate) fn nesting(regions: &[Region], work: &mut usize) -> Vec<(usize, Optio
             (depth, parent.map(|(j, _)| j))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_curve_extreme_on_a_whole_or_half_unit_is_exact() {
+        // Bernstein form gives 648.0000000000001 and 60.49999999999999.
+        for (control, end, top) in [(684.0, 646.0, 648.0), (99.0, 36.0, 60.5)] {
+            let mut p = BezPath::new();
+            p.move_to((0.0, 0.0));
+            p.quad_to((50.0, control), (100.0, end));
+            p.close_path();
+            assert_eq!(tight_box(&p), Rect::new(0.0, 0.0, 100.0, top));
+        }
+        assert_eq!(tight_box(&BezPath::new()), Rect::ZERO);
+    }
 }
