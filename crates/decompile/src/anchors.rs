@@ -741,12 +741,12 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
     }
 
     let mut per_glyph: BTreeMap<u16, Vec<(&str, Pos)>> = BTreeMap::new();
-    let mut placed: HashSet<(u16, &str)> = HashSet::new();
+    let mut listed: HashSet<(u16, &str)> = HashSet::new();
     let mut roles: HashMap<u16, Role> = HashMap::new();
     for l in found.lookups.iter().filter(|l| dropped.contains(&l.index)) {
         for (g, name, p) in &l.anchors {
             let list = per_glyph.entry(*g).or_default();
-            if placed.insert((*g, name.as_str())) {
+            if listed.insert((*g, name.as_str())) {
                 list.push((name.as_str(), *p));
             }
         }
