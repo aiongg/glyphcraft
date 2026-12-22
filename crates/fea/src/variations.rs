@@ -129,7 +129,22 @@ impl<'a> Info<'a> {
 
     /// The conditions of `block` as fea-rs writes them, without those on an axis the font does not have.
     pub(crate) fn block(&self, block: &crate::ConditionBlock) -> crate::overlap::Block {
-        crate::overlap::Block { feature: block.feature, regions: block.regions.iter().filter_map(|ranges| self.region(ranges)).collect() }
+        let mut regions: Vec<crate::overlap::Region> = Vec::with_capacity(block.regions.len());
+        let mut known: HashMap<crate::overlap::Region, usize> = HashMap::new();
+        // The index each region gets. Behind a region with the same conditions one never holds first.
+        let mut places: Vec<Option<usize>> = Vec::with_capacity(block.regions.len());
+        for ranges in &block.regions {
+            let new = self.region(ranges).filter(|region| !known.contains_key(region));
+            places.push(new.map(|region| {
+                let at = regions.len();
+                known.insert(region.clone(), at);
+                regions.push(region);
+                at
+            }));
+        }
+        let place = |i: &usize| places.get(*i).copied().flatten();
+        let languages = block.languages.iter().map(|l| (l.script, l.language, l.regions.iter().filter_map(place).collect())).collect();
+        crate::overlap::Block { feature: block.feature, regions, languages }
     }
 
     fn region(&self, ranges: &[(Tag, f64, f64)]) -> Option<crate::overlap::Region> {
