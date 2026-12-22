@@ -29,7 +29,9 @@
 //! included. Flex is dropped, as the merge draws it as two curves. When every source of a
 //! varying glyph is autohinted, the sources are hinted together ([`autohinted_together`]): the
 //! origin decides the stems and masks and the other sources follow it, so they never differ in
-//! structure. A glyph whose sources' hints still differ in structure (manual hints that do not
+//! structure. A variable font keeps its overlaps, so the autohinter reads each source's outline
+//! with its overlaps removed, as otfautohint does by default for a variable font; the outline
+//! written keeps them. A glyph whose sources' hints still differ in structure (manual hints that do not
 //! match, or sources that cannot be hinted together) is written without hints, with a warning;
 //! fontTools refuses such a merge. So is a glyph whose stem blends do not fit the charstring's
 //! operand stack ([`write`]).
@@ -225,18 +227,21 @@ fn plan<'c>(ctx: &'c HintContext<'_>, layer: Option<&SourceLayer>, fd: u16, name
     }
 }
 
-/// The autohinter's options for a CFF2 glyph: no flex, which a CFF2 merge draws as two curves.
+/// The autohinter's options for a CFF2 glyph: no flex, which a CFF2 merge draws as two curves, and
+/// overlap handling for every glyph, one that does not vary or whose sources are hinted one by one
+/// included.
 fn cff2_autohint_options() -> glyphcraft_autohint::Options {
-    glyphcraft_autohint::Options { no_flex: true, ..glyphcraft_autohint::Options::default() }
+    glyphcraft_autohint::Options { no_flex: true, overlap_forcing: Some(true), ..glyphcraft_autohint::Options::default() }
 }
 
 /// What hinting every source of a glyph together gave.
 enum Together {
     /// One structure, per source its hints.
     Hinted(Vec<CharstringHints>),
-    /// The autohinter found no stems on the origin, or its hints cannot be written (with a
-    /// warning): the glyph is unhinted.
+    /// The autohinter found no stems on the origin: the glyph is unhinted.
     Unhinted,
+    /// The hints found cannot be written (the message for the export): the glyph is unhinted.
+    Unwritable(String),
     /// The sources cannot be hinted together (why); each is hinted on its own instead.
     Incompatible(String),
 }
@@ -246,6 +251,10 @@ enum Together {
 /// same stems, found on its own outline by point correspondence, in the same order
 /// ([`glyphcraft_autohint::hint_masters`]). The paths are hinted as drawn, coordinates rounded,
 /// so masks name their steps directly.
+///
+/// Unless `options` turn overlap handling off, the stems are found on each source's outline with
+/// its overlaps removed and placed on the path as it is; when they cannot be removed in every
+/// source, the glyph is hinted with its overlaps, with a warning if it gets hints.
 fn autohinted_together(
     name: &str,
     paths: &[Vec<PathOp>],
@@ -256,10 +265,19 @@ fn autohinted_together(
 ) -> Together {
     let rounded: Vec<Vec<PathOp>> = paths.iter().map(|p| p.iter().map(round_op).collect()).collect();
     let drawn: Vec<(Vec<BezPath>, Vec<usize>)> = rounded.iter().map(|p| crate::cff_hints::contours(p)).collect();
-    let inputs: Vec<glyphcraft_autohint::HintInput> = drawn
+    let own: Vec<&[BezPath]> = drawn.iter().map(|(contours, _)| contours.as_slice()).collect();
+    // As the autohinter decides: the glyphs asked for, else those hinted in several masters, where
+    // a source that draws nothing does not count.
+    let wanted = options
+        .overlap_forcing
+        .unwrap_or_else(|| options.overlap_list.contains(name) || own.iter().filter(|contours| !contours.is_empty()).count() > 1);
+    let mut overlap_notes = Vec::new();
+    let free = if wanted { crate::cff_hints::overlap_free_masters(name, &own, &mut overlap_notes) } else { vec![None; own.len()] };
+    let inputs: Vec<glyphcraft_autohint::HintInput> = own
         .iter()
+        .zip(&free)
         .zip(dicts)
-        .map(|((contours, _), dict)| glyphcraft_autohint::HintInput { name, contours, without_overlap: None, dict, options })
+        .map(|((contours, free), dict)| glyphcraft_autohint::HintInput { name, contours, without_overlap: free.as_deref(), dict, options })
         .collect();
     let results = match glyphcraft_autohint::hint_masters(&inputs) {
         Ok(r) => r,
@@ -280,34 +298,36 @@ fn autohinted_together(
             if writable(&h.h_stems) && writable(&h.v_stems) { Ok(()) } else { Err("a stem lies beyond the numbers a charstring can hold".into()) }
         });
         if let Err(e) = checked {
-            warnings.push(format!("glyph `{name}`: the PostScript autohinter's hints cannot be written ({e}); it was exported without hints"));
-            return Together::Unhinted;
+            return Together::Unwritable(format!(
+                "glyph `{name}`: the PostScript autohinter's hints cannot be written ({e}); it was exported without hints"
+            ));
         }
         out.push(h);
     }
+    warnings.append(&mut overlap_notes);
     Together::Hinted(out)
 }
 
 /// The masters of glyph `name` of a compiled `CFF2` font hinted together as the export hints a
 /// glyph's sources (row `autohint.ps.runFont`): `paths` and `dicts` hold one entry per master,
-/// the origin first; flex is left out, whatever `options` says. Returns one set of hints per
-/// master, `None` when the autohinter finds no stems, or why the glyph cannot be hinted. The
-/// autohinter's near-miss reports for the origin go to `info`.
+/// the origin first; flex is left out, whatever `options` says. `options` also say whether the
+/// glyph is hinted against its outline without overlaps; by default it is when it has several
+/// masters. Returns one set of hints per master, `None` when the autohinter finds no stems, or why
+/// the glyph cannot be hinted. A glyph hinted with its overlaps because they cannot be removed
+/// adds a warning to `warnings`, and the autohinter's near-miss reports for the origin go to `info`.
 pub fn autohint_masters(
     name: &str,
     paths: &[Vec<PathOp>],
     dicts: &[&FdDict],
     options: &glyphcraft_autohint::Options,
+    warnings: &mut Vec<String>,
     info: &mut Vec<String>,
 ) -> Result<Option<Vec<CharstringHints>>, String> {
     let options = glyphcraft_autohint::Options { no_flex: true, ..options.clone() };
-    let mut notes = Vec::new();
-    match autohinted_together(name, paths, dicts, &options, &mut notes, info) {
+    match autohinted_together(name, paths, dicts, &options, warnings, info) {
         Together::Hinted(list) => Ok(Some(list)),
-        Together::Unhinted => match notes.into_iter().next() {
-            Some(why) => Err(why),
-            None => Ok(None),
-        },
+        Together::Unhinted => Ok(None),
+        Together::Unwritable(why) => Err(why),
         Together::Incompatible(why) => Err(format!("its masters cannot be hinted together ({why})")),
     }
 }
@@ -361,6 +381,11 @@ fn glyph_hints(
         match autohinted_together(name, ops, &dicts, &cff2_autohint_options(), &mut notes, &mut Vec::new()) {
             Together::Hinted(list) => together = Some(list),
             Together::Unhinted => {
+                push_unique(warnings, notes);
+                return Ok(None);
+            }
+            Together::Unwritable(why) => {
+                notes.push(why);
                 push_unique(warnings, notes);
                 return Ok(None);
             }

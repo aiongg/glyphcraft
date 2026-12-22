@@ -979,6 +979,72 @@ fn cff2_autohints_the_sources_of_a_glyph_together() {
 }
 
 #[test]
+fn cff2_hints_overlapping_contours_as_their_merged_shape_in_every_master() {
+    let mut f = two_masters();
+    let list = |text: &str| glyphcraft_model::plist::openstep::parse_value(text).unwrap();
+    for m in Arc::make_mut(&mut f.masters).iter_mut() {
+        m.zones = vec![glyphcraft_model::AlignmentZone { pos: 0.0, size: -10.0 }, glyphcraft_model::AlignmentZone { pos: 700.0, size: 10.0 }];
+        m.params.0.push(Param::new("postscriptStemSnapH", list("(80)")));
+        m.params.0.push(Param::new("postscriptStemSnapV", list("(80)")));
+    }
+    let bar = |x0: f64, y0: f64, x1: f64, y1: f64| Shape::Path(Path::rect(x0, y0, x1, y1));
+    // `t`: a stem and a bar that starts inside it, 10 units further right in Black. The hidden
+    // left end of the bar is no stem edge.
+    let tee = |dx: f64| vec![bar(100.0 + dx, 0.0, 180.0 + dx, 700.0), bar(140.0 + dx, 300.0, 500.0 + dx, 380.0)];
+    // `n`: two strokes of 80 that merge into a stem of 120 in Thin and 140 in Black.
+    let strokes = |x: f64| vec![bar(100.0, 0.0, 180.0, 700.0), bar(x, 0.0, x + 80.0, 700.0)];
+    let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
+    glyphs.push(glyph("t", 0x74, vec![layer("thin", 600.0, tee(0.0)), layer("black", 600.0, tee(10.0))]));
+    glyphs.push(glyph("n", 0x6E, vec![layer("thin", 400.0, strokes(140.0)), layer("black", 500.0, strokes(160.0))]));
+    // `m`: Thin's strokes with no Black layer, so it does not vary.
+    glyphs.push(glyph("m", 0x6D, vec![layer("thin", 400.0, strokes(140.0))]));
+    f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+    let export = |autohint: bool| {
+        let options = Options { subroutinize: Some(false), hinting: crate::HintingOptions { autohint, strip: false }, ..Options::default() };
+        compile_variable(&f, None, &options, &VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() }).unwrap()
+    };
+    let (v, plain) = (export(true), export(false));
+    assert!(!v.compiled.warnings.iter().any(|w| w.contains("hinted with its overlaps") || w.contains("without hints")), "{:?}", v.compiled.warnings);
+    for (wght, dx) in [(100.0, 0), (500.0, 5), (900.0, 10)] {
+        let (h, stems, masks) = cff2_stems(&v, "t", wght);
+        assert_eq!((stems, masks), (vec![(100 + dx, 180 + dx)], 0), "`t` at {wght}");
+        assert!(h.contains(&(300, 380)), "`t` at {wght}: {h:?}");
+    }
+    for (wght, right) in [(100.0, 220), (500.0, 230), (900.0, 240)] {
+        assert_eq!(cff2_stems(&v, "n", wght).1, vec![(100, right)], "`n` at {wght}");
+        assert_eq!(cff2_stems(&v, "m", wght).1, vec![(100, 220)], "`m` at {wght}");
+    }
+    // The outline written keeps its contours.
+    for name in ["t", "n", "m"] {
+        for wght in [100.0, 500.0, 900.0] {
+            assert_eq!(moves_at(&v, name, wght), 2, "`{name}` at {wght}");
+            assert_eq!(drawn_at(&v, name, wght), drawn_at(&plain, name, wght), "`{name}` at {wght}");
+        }
+    }
+}
+
+/// The number of contours `name` draws in the `CFF2` table of `v` at `wght`.
+fn moves_at(v: &VariableFont, name: &str, wght: f32) -> usize {
+    #[derive(Default)]
+    struct Moves(usize);
+    impl OutlinePen for Moves {
+        fn move_to(&mut self, _: f32, _: f32) {
+            self.0 += 1;
+        }
+        fn line_to(&mut self, _: f32, _: f32) {}
+        fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) {}
+        fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {}
+        fn close(&mut self) {}
+    }
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let gid = GlyphId::new(v.compiled.glyph_order.iter().position(|g| g == name).unwrap() as u32);
+    let location = font.axes().location([("wght", wght)]);
+    let mut pen = Moves::default();
+    font.outline_glyphs().get(gid).unwrap().draw(DrawSettings::unhinted(Size::unscaled(), &location), &mut pen).unwrap();
+    pen.0
+}
+
+#[test]
 fn cff2_exports_are_subroutinised_and_draw_as_without_subroutines() {
     // Thirty glyphs in three shapes: whole charstrings and the rectangle's segments repeat.
     let mut f = two_masters();

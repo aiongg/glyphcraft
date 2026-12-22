@@ -7,13 +7,14 @@
 //!
 //! The reports run as otfautohint's report mode does: flex off, zones and stems not required,
 //! `.notdef` left out. Each glyph is analysed as drawn in the master, components resolved, open
-//! contours left out.
+//! contours left out; one the overlap options select is analysed with its overlaps removed.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use glyphcraft_autohint::fontinfo::{self, FontInfo};
 use glyphcraft_autohint::report::{self, StemReport, ZoneReport};
 use glyphcraft_autohint::{BlueValue, FdDict, HintInput, Options, StemSet, Zone, ZoneSet};
+use glyphcraft_compile::cff_hints::overlap_free;
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_hinting::HintSettings;
 use glyphcraft_hinting::settings::DEFAULT_BLUE_FUZZ;
@@ -33,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Report Stem Widths",
             [],
             None,
-            "{glyphs?: [names] (default: every exporting glyph), excludeGlyphs?: [names], master?: id (default: the first master), includeCurved?: bool (count stems formed by curves too; default false)} the stem widths the autohinter finds, without hinting: per width (whole units) the number of stems and the glyphs that have it, most frequent first → {master, horizontal: [{width, count, glyphs}], vertical: [{width, count, glyphs}], skipped: [{glyph, reason}], warnings: [text] (a direction with more than 12 standard stems uses the first 12, as a CFF font keeps them), text: the report as text}",
+            "{glyphs?: [names] (default: every exporting glyph), excludeGlyphs?: [names], master?: id (default: the first master), includeCurved?: bool (count stems formed by curves too; default false), overlap?: \"auto\"|\"all\"|\"none\" (measure the outline with overlaps removed: auto for the glyphs in overlapGlyphs; default auto), overlapGlyphs?: [names], looseOverlapMapping?: bool (match the overlap-free outline to the original loosely)} the stem widths the autohinter finds, without hinting: per width (whole units) the number of stems and the glyphs that have it, most frequent first → {master, horizontal: [{width, count, glyphs}], vertical: [{width, count, glyphs}], skipped: [{glyph, reason}], warnings: [text] (a direction with more than 12 standard stems uses the first 12, as a CFF font keeps them; a glyph measured with its overlaps because they could not be removed), text: the report as text}",
             has_doc,
             report_stems
         ),
@@ -42,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Report Alignment Zones",
             [],
             None,
-            "{glyphs?: [names] (default: every exporting glyph), excludeGlyphs?: [names], master?: id (default: the first master)} the top and bottom edges the autohinter finds (each glyph's extent and its horizontal stems), without hinting: per position (whole units) how often it occurs and the glyphs; top edges highest first, bottom edges lowest first → {master, top: [{height, count, glyphs}], bottom: [{height, count, glyphs}], skipped: [{glyph, reason}], warnings: [text] (as for the stem report), text}",
+            "{glyphs?: [names] (default: every exporting glyph), excludeGlyphs?: [names], master?: id (default: the first master), overlap?: \"auto\"|\"all\"|\"none\" (measure the outline with overlaps removed: auto for the glyphs in overlapGlyphs; default auto), overlapGlyphs?: [names], looseOverlapMapping?: bool (match the overlap-free outline to the original loosely)} the top and bottom edges the autohinter finds (each glyph's extent and its horizontal stems), without hinting: per position (whole units) how often it occurs and the glyphs; top edges highest first, bottom edges lowest first → {master, top: [{height, count, glyphs}], bottom: [{height, count, glyphs}], skipped: [{glyph, reason}], warnings: [text] (as for the stem report), text}",
             has_doc,
             report_zones
         ),
@@ -162,12 +163,20 @@ fn glyph_list(p: &Params, font: &Font) -> Result<(Vec<String>, bool)> {
     Ok((list.into_iter().filter(|g| !excluded.contains(&g.as_str())).collect(), explicit))
 }
 
+/// One glyph a report covers.
+struct Measured {
+    name: String,
+    contours: Vec<BezPath>,
+    /// The contours with their overlaps removed, for a glyph the options select that has some.
+    free: Option<Vec<BezPath>>,
+}
+
 /// What the reports read: the master, each glyph's contours, and the glyphs left out with why.
 struct Prepared {
     master: String,
     dict: FdDict,
     options: Options,
-    glyphs: Vec<(String, Vec<BezPath>)>,
+    glyphs: Vec<Measured>,
     skipped: Vec<Value>,
     warnings: Vec<String>,
 }
@@ -175,13 +184,40 @@ struct Prepared {
 fn prepare(p: &Params, font: &Font, include_curved: bool) -> Result<Prepared> {
     let master = master_id(p, font)?;
     let (names, explicit) = glyph_list(p, font)?;
-    let (dict, warnings) = base_dict(p, font, &master)?;
-    let options = Options { report_all_stems: include_curved, explicit_glyphs: explicit, ..Options::default() };
+    let overlap_forcing = match p.opt_str("overlap")? {
+        None | Some("auto") => None,
+        Some("all") => Some(true),
+        Some("none") => Some(false),
+        Some(other) => return Err(p.bad(format!("`overlap` is \"auto\", \"all\" or \"none\", not `{other}`"))),
+    };
+    let overlap_list: BTreeSet<String> = p.opt_strings("overlapGlyphs")?.unwrap_or_default().into_iter().map(str::to_string).collect();
+    let (dict, mut warnings) = base_dict(p, font, &master)?;
+    let options = Options {
+        report_all_stems: include_curved,
+        explicit_glyphs: explicit,
+        overlap_forcing,
+        overlap_list,
+        loose_overlap_mapping: p.bool_or("looseOverlapMapping", false)?,
+        ..Options::default()
+    };
     let mut glyphs = Vec::with_capacity(names.len());
     let mut skipped = Vec::new();
     for name in names {
+        crate::work::check()?;
         match font.outline(&name, &master) {
-            Ok(path) => glyphs.push((name, closed_cubic_contours(&path))),
+            Ok(path) => {
+                let contours = closed_cubic_contours(&path);
+                let wanted = options.overlap_forcing.unwrap_or_else(|| options.overlap_list.contains(&name));
+                let free = if wanted {
+                    overlap_free(&contours).unwrap_or_else(|why| {
+                        warnings.push(format!("glyph `{name}`: measured with its overlaps, which could not be removed: {why}"));
+                        None
+                    })
+                } else {
+                    None
+                };
+                glyphs.push(Measured { name, contours, free });
+            }
             Err(e) => skipped.push(json!({"glyph": name, "reason": e.to_string()})),
         }
     }
@@ -192,7 +228,7 @@ impl Prepared {
     fn inputs(&self) -> Vec<HintInput<'_>> {
         self.glyphs
             .iter()
-            .map(|(name, contours)| HintInput { name, contours, without_overlap: None, dict: &self.dict, options: &self.options })
+            .map(|g| HintInput { name: &g.name, contours: &g.contours, without_overlap: g.free.as_deref(), dict: &self.dict, options: &self.options })
             .collect()
     }
 }
@@ -208,8 +244,9 @@ fn zone_rows(rows: &[report::ZoneRow]) -> Value {
 fn report_stems(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("autohint.ps.reportStems", p)?;
     let include_curved = p.bool_or("includeCurved", false)?;
-    let prepared = prepare(&p, s.font()?, include_curved)?;
-    let r: StemReport = report::report_stems(&prepared.inputs()).map_err(|e| p.bad(e.to_string()))?;
+    let mut prepared = prepare(&p, s.font()?, include_curved)?;
+    let mut r: StemReport = report::report_stems(&prepared.inputs()).map_err(|e| p.bad(e.to_string()))?;
+    prepared.warnings.append(&mut r.warnings);
     Ok(json!({
         "master": prepared.master,
         "horizontal": stem_rows(&r.h),
@@ -222,8 +259,9 @@ fn report_stems(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn report_zones(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("autohint.ps.reportZones", p)?;
-    let prepared = prepare(&p, s.font()?, false)?;
-    let r: ZoneReport = report::report_zones(&prepared.inputs()).map_err(|e| p.bad(e.to_string()))?;
+    let mut prepared = prepare(&p, s.font()?, false)?;
+    let mut r: ZoneReport = report::report_zones(&prepared.inputs()).map_err(|e| p.bad(e.to_string()))?;
+    prepared.warnings.append(&mut r.warnings);
     Ok(json!({
         "master": prepared.master,
         "top": zone_rows(&r.top),
