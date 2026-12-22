@@ -141,3 +141,37 @@ fn reading_stops_at_the_record_cap_and_keeps_the_rest_as_code() {
     assert_eq!(found.lookups.len() + found.kept.len(), all.lookups.len() + all.kept.len());
     assert!(all.kept.is_empty(), "{:?}", all.kept);
 }
+
+#[test]
+fn a_mark_shared_with_a_lookup_that_stays_code_still_gets_its_anchor() {
+    let mut f = Font::new("Shared Mark");
+    f.add_glyph("acutecomb", vec![], 0.0).unwrap();
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(entry(
+        "shared",
+        "markClass acutecomb <anchor 0 500> @TOP;\nlookup ONA { pos base a <anchor 250 500> mark @TOP; } ONA;\nlookup ONB { pos base b <anchor 260 510> mark @TOP; } ONB;",
+    ));
+    features.features.push(entry("mark", "lookup ONA;\nlookup ONB;"));
+    // Another feature uses the first lookup, so it stays code; only the second becomes anchors.
+    features.features.push(entry("ss01", "lookup ONA;"));
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+
+    assert!(anchors_of(&d, "a").is_empty());
+    assert_eq!(anchors_of(&d, "b"), [("top".to_string(), 260.0, 510.0)]);
+    assert_eq!(anchors_of(&d, "acutecomb"), [("_top".to_string(), 0.0, 500.0)]);
+}
+
+#[test]
+fn a_left_to_right_cursive_lookup_on_a_glyph_without_a_code_point_stays_code() {
+    let mut f = Font::new("Unencoded Joins");
+    f.add_glyph("a.alt", vec![], 600.0).unwrap();
+    let code = "lookupflag IgnoreMarks;\npos cursive a <anchor NULL> <anchor 500 100>;\npos cursive a.alt <anchor 0 100> <anchor NULL>;";
+    Arc::make_mut(&mut f.features).features.push(entry("curs", code));
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+
+    assert!(anchors_of(&d, "a").is_empty());
+    assert!(all_code(&d).contains("pos cursive"), "{}", all_code(&d));
+    assert!(d.warnings.iter().any(|w| w.contains("mark attachment") && w.contains("no code point")), "{:?}", d.warnings);
+}
