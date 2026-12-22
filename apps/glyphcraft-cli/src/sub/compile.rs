@@ -112,10 +112,11 @@ const USAGE: &str = "\
       also writes each font's tables as raw files named <stem>.<TAG> into the output folder.
       --autohint and --no-autohint set the export's Autohint option. --optimize-gvar /
       --no-optimize-gvar keep or drop the deltas interpolation gives. --warnings none prints no
-      warnings. --filter STRING (repeatable) runs a filter (a name and its values joined by
+      warnings; --warn-unhinted adds one warning per CFF or CFF2 font naming the glyphs that
+      have an outline but no stem hints. --filter STRING (repeatable) runs a filter (a name and its values joined by
       semicolons) on the outlines; --propagate-anchors and --no-propagate-anchors decide whether
       composites get their components' anchors; --validate-sources changes nothing, since every
-      source is checked. --no-prefer-simple-glyphs, --cid-keyed, --warn-unhinted,
+      source is checked. --no-prefer-simple-glyphs, --cid-keyed,
       --check-compatibility=fix and the options with no counterpart (--master-finder,
       --sparse-glyphs, --emit-designspace, --ufo-structure, --build-dir, --emit-debug,
       --round-instances, --debug-lookups, --keep-mvar, --designspace) are refused with the reason.

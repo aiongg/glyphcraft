@@ -400,7 +400,8 @@ pub(crate) fn private_from(dict: &Dict, warnings: &mut Vec<String>, sub: &str) -
 }
 
 /// Builds the CID-keyed `CFF ` table for `order` as `plan` says; the arguments are those of
-/// [`crate::cff::build`]. The returned widths are sub-font 0's.
+/// [`crate::cff::build`], and `warn_unhinted` reports the glyphs without stem hints. The returned
+/// widths are sub-font 0's.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build(
     plan: &CidPlan,
@@ -412,6 +413,7 @@ pub(crate) fn build(
     synthesised_notdef: bool,
     hinting: &HintingOptions,
     rounding: Rounding,
+    warn_unhinted: bool,
     warnings: &mut Vec<String>,
 ) -> Result<cff::Built, CompileError> {
     let settings = source.and_then(|s| hint_settings(s, font, warnings));
@@ -464,6 +466,9 @@ pub(crate) fn build(
             _ => None,
         };
         glyphs.push(cff::cid::CidGlyph { cid: *cid, fd, glyph: cff::Glyph { name: g.name.clone(), advance: g.width, path, hints } });
+    }
+    if warn_unhinted {
+        warnings.extend(cff_hints::unhinted_warning(glyphs.iter().map(|g| (g.glyph.name.as_str(), cff_hints::is_unhinted(&g.glyph)))));
     }
     let supplement = i64::from(plan.ros.supplement);
     let cid_font = cff::cid::CidFont {

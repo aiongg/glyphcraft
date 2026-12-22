@@ -300,11 +300,20 @@ pub struct CffOptions {
     /// Choose `defaultWidthX` and `nominalWidthX` so the widths take the fewest bytes, before the
     /// table is subroutinised.
     pub optimize_widths: bool,
+    /// Add one warning per font listing the glyphs that draw an outline but have no stem hints
+    /// ([`cff_hints::unhinted_warning`]); `CFF2` tables too.
+    pub warn_unhinted: bool,
 }
 
 impl Default for CffOptions {
     fn default() -> Self {
-        CffOptions { round_tolerance: None, specialise: true, max_subrs: glyphcraft_cff::subr::DEFAULT_MAX_SUBRS, optimize_widths: false }
+        CffOptions {
+            round_tolerance: None,
+            specialise: true,
+            max_subrs: glyphcraft_cff::subr::DEFAULT_MAX_SUBRS,
+            optimize_widths: false,
+            warn_unhinted: false,
+        }
     }
 }
 

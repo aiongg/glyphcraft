@@ -61,7 +61,8 @@ pub(crate) fn table_error(e: cff::Error) -> CompileError {
 /// from, which holds the hints and the hint settings; without it the glyphs are unhinted.
 /// `hinting` holds the export's Autohint option and whether every hint is left out.
 /// `two_decimals`: keep coordinates to two decimals ([`two_decimals`]) instead of rounding them
-/// by `rounding`, and every segment the outline draws. `cff_options`: the operators.
+/// by `rounding`, and every segment the outline draws. `cff_options`: the operators, and whether
+/// the glyphs without stem hints are reported.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build(
     source: Option<&Font>,
@@ -112,6 +113,9 @@ pub(crate) fn build(
             _ => None,
         };
         glyphs.push(cff::Glyph { name: name.clone(), advance: g.width, path, hints });
+    }
+    if cff_options.warn_unhinted {
+        warnings.extend(cff_hints::unhinted_warning(glyphs.iter().map(|g| (g.name.as_str(), cff_hints::is_unhinted(g)))));
     }
     let cff_font = cff::Font {
         name: font_name(info, warnings),
