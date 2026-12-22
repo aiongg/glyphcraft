@@ -4,7 +4,9 @@
 
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{Family, SourceFormat};
-use skrifa::raw::types::Tag;
+use skrifa::raw::ps::cff::CffFontRef;
+use skrifa::raw::ps::cs::CommandSink;
+use skrifa::raw::types::{Fixed, Tag};
 
 use super::*;
 use crate::components_opt::ComponentOptions;
@@ -173,6 +175,31 @@ fn blue_values_are_written_with_their_companions_only_when_there_is_a_zone() {
     assert!(companions(&some), "{some:?}");
 }
 
+/// Where glyph `gid`'s charstring moves and draws to. [`drawn`] gives whole units, as `FreeType`
+/// does.
+fn stated_points(out: &Compiled, gid: GlyphId) -> Vec<(f64, f64)> {
+    #[derive(Default)]
+    struct Pen(Vec<(f64, f64)>);
+    impl CommandSink for Pen {
+        fn move_to(&mut self, x: Fixed, y: Fixed) {
+            self.0.push((x.to_f64(), y.to_f64()));
+        }
+        fn line_to(&mut self, x: Fixed, y: Fixed) {
+            self.0.push((x.to_f64(), y.to_f64()));
+        }
+        fn curve_to(&mut self, _: Fixed, _: Fixed, _: Fixed, _: Fixed, x: Fixed, y: Fixed) {
+            self.0.push((x.to_f64(), y.to_f64()));
+        }
+        fn close(&mut self) {}
+    }
+    let font = FontRef::new(&out.bytes).unwrap();
+    let table = font.table_data(Tag::new(b"CFF ")).unwrap();
+    let cff = CffFontRef::new_cff(table.as_bytes(), 0, None).unwrap();
+    let mut pen = Pen::default();
+    cff.evaluate_charstring(&cff.subfont(0, &[]).unwrap(), gid, &[], &mut pen).unwrap();
+    pen.0
+}
+
 #[test]
 fn cff_coordinates_are_rounded_within_the_tolerance() {
     let n = |x: f64, y: f64, kind| Node::new(x, y, kind);
@@ -202,7 +229,7 @@ fn cff_coordinates_are_rounded_within_the_tolerance() {
         let cff = CffOptions { round_tolerance: tolerance, ..Default::default() };
         let options = Options { remove_overlap: false, cff, ..Default::default() };
         let out = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &options).unwrap();
-        let points = drawn(&FontRef::new(&out.bytes).unwrap(), gid_of(&out, "D")).remove(0);
+        let points = stated_points(&out, gid_of(&out, "D"));
         assert_eq!(points.len(), expected.len(), "{tolerance:?}: {points:?}");
         for ((x, y), (a, b)) in points.iter().zip(expected) {
             assert!((x - a).abs() < 0.005 && (y - b).abs() < 0.005, "{tolerance:?}: {points:?}");
