@@ -135,6 +135,7 @@ mod glyph_data_file;
 mod glyph_info;
 mod glyph_menu;
 mod glyph_order_file;
+mod glyph_outlines;
 mod glyph_properties;
 mod glyph_search;
 mod glyph_selectors;
