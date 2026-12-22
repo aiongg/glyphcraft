@@ -226,7 +226,7 @@ fn source_merge_keeps_a_designspace_out_of_bases_folder_however_it_is_spelled() 
     save(&version_b(), &b);
     let out = d.join("sub").join("..").join("M.designspace");
     let err = Session::new().execute("source.merge", &json!({ "base": a, "other": b, "take": "all", "output": out })).unwrap_err();
-    assert!(err.to_string().contains("overwrite"), "{err}");
+    assert!(err.to_string().contains("would replace the input's"), "{err}");
     assert!(!d.join("M.designspace").exists());
 }
 
