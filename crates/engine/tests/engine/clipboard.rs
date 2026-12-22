@@ -1,7 +1,7 @@
 //! Clipboard and SVG outlines (M3.8): `edit.copy`, `edit.cut`, `edit.paste` and
 //! `file.importOutlines`.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::sync::Arc;
 

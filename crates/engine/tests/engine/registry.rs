@@ -85,6 +85,7 @@ fn every_commands_input_schema_is_an_object_schema_naming_its_required_keys() {
     }
 }
 
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 fn search(s: &mut glyphcraft_engine::Session, params: serde_json::Value) -> Vec<serde_json::Value> {
     let out = s.execute("commands.search", &params).unwrap();
     out["results"].as_array().unwrap().clone()

@@ -430,7 +430,7 @@ fn production_names_false_wins_over_the_instances_parameter() {
     .unwrap();
     let mut has = |extra: Value, name: &str| {
         let bytes = build(&mut s, &dir.join("out.ttf"), extra);
-        skrifa::FontRef::new(&bytes).unwrap().glyph_names().iter().any(|(_, n)| n.to_string() == name)
+        skrifa::FontRef::new(&bytes).unwrap().glyph_names().iter().any(|(_, n)| n == name)
     };
     assert!(has(json!({}), "myzz"));
     assert!(has(json!({ "productionNames": false }), "zz"));

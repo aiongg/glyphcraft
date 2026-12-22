@@ -90,9 +90,12 @@ fn setting(font: &Font, name: &str) -> usize {
     font.instances.iter().position(|i| i.name == name && i.kind.as_deref() == Some("variable")).unwrap()
 }
 
-/// `fvar`'s axes as `(tag, minimum, default, maximum)`, the default advance of `A` and the
+/// An `fvar` axis: tag, minimum, default, maximum.
+type AxisRange = (String, f64, f64, f64);
+
+/// `fvar`'s axes, the default advance of `A` and the
 /// number of named instances.
-fn built(font: &Font, setting: usize) -> (Vec<(String, f64, f64, f64)>, u16, usize) {
+fn built(font: &Font, setting: usize) -> (Vec<AxisRange>, u16, usize) {
     let var = compile_variable(font, Some(setting), &Options::default(), &VariableOptions::default()).unwrap();
     let parsed = FontRef::new(&var.compiled.bytes).unwrap();
     let fvar = parsed.fvar().unwrap();
