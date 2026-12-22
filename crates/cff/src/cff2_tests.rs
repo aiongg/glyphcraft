@@ -7,7 +7,8 @@ use read_fonts::ps::cs::CommandSink;
 use read_fonts::types::{F2Dot14, Fixed, GlyphId};
 
 use super::*;
-use crate::subr::{SubrOptions, charstrings_of_table, subroutinize_table};
+use crate::subr::{SubrOptions, TableRewrite, charstrings_of_table, rewrite_table, subroutinize_table};
+use crate::write_options::{CffWriteOptions, CharstringForm, apply};
 
 fn p(v: f64) -> Blend {
     Blend::fixed(v)
@@ -274,6 +275,31 @@ fn maxstack_is_written_only_when_a_charstring_needs_more_than_the_default() {
     for at in [0.0, 1.0] {
         assert_eq!(draw(&built.table, at), draw(&sub, at));
     }
+}
+
+/// Ninety curves without blends that leave along x and arrive along y, then the other way round:
+/// one operator of 360 operands once specialised.
+#[test]
+fn rewriting_charstrings_past_the_default_stack_states_maxstack() {
+    let mut path = vec![m(p(0.0), p(0.0))];
+    for i in 0..45 {
+        let (x, y) = (40.0 * f64::from(i), 40.0 * f64::from(i));
+        path.push(c(p(x + 10.0), p(y), p(x + 20.0), p(y + 10.0), p(x + 20.0), p(y + 20.0)));
+        path.push(c(p(x + 20.0), p(y + 30.0), p(x + 30.0), p(y + 40.0), p(x + 40.0), p(y + 40.0)));
+    }
+    let built = write_cff2(&font(vec![glyph("stairs", 0, path)])).unwrap();
+    let general = apply(&built.table, true, &CffWriteOptions { charstrings: Some(CharstringForm::General), ..CffWriteOptions::none() }).unwrap();
+    let no_maxstack = TableRewrite { top: &[u16::from(DICT_MAXSTACK)], ..TableRewrite::default() };
+    let (plain, _) = rewrite_table(&general.bytes, true, &no_maxstack, &mut |set| Ok(set.clone())).unwrap();
+    let states = |table: &[u8]| hex(top_dict(table)).contains("f89519");
+    assert!(!states(&plain), "charstrings that stay as they are add nothing: {}", hex(top_dict(&plain)));
+    let form = CffWriteOptions { charstrings: Some(CharstringForm::Specialize), ..CffWriteOptions::none() };
+    let special = apply(&plain, true, &form).unwrap();
+    assert!(states(&special.bytes), "{}", hex(top_dict(&special.bytes)));
+    assert_eq!(draw(&special.bytes, 0.0), draw(&built.table, 0.0));
+    // Short charstrings leave the Top DICT as fontTools writes it.
+    let small = write_cff2(&font(vec![glyph("line", 0, vec![m(p(0.0), p(0.0)), l(p(9.0), p(5.0)), l(p(9.0), p(0.0))])])).unwrap();
+    assert!(!states(&apply(&small.table, true, &form).unwrap().bytes));
 }
 
 // --- Hints -----------------------------------------------------------------------------------
