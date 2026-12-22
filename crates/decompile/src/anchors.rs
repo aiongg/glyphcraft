@@ -33,7 +33,7 @@
 //! parameter is turned off, so export uses exactly the anchors read.
 //!
 //! `GDEF` comes back too ([`read_gdef`], [`apply_gdef`]): ligature carets by position become
-//! `caret_1`, `caret_2`… anchors on the ligature, and a glyph class that the glyph data's
+//! `caret_1`, `caret_2`… anchors on the ligature (carets that vary with the axes stay feature code), and a glyph class that the glyph data's
 //! category does not give sets a category override (mark `Mark`/`Nonspacing`, ligature the
 //! subcategory `Ligature`). When the mark writer's classes from the categories and anchors equal
 //! the font's, the `GlyphClassDef` statement leaves the feature code; when the carets and classes
@@ -45,6 +45,7 @@
 //!
 //! Input is untrusted: at most [`MAX_ANCHOR_RULES`] anchor records (and as many `GDEF` class and
 //! caret entries) are read; the lookups past the cap stay feature code, with a warning.
+//! So do the lookups that would put more than [`MAX_PLACED_ANCHORS`] anchors on the font's layers.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -65,6 +66,8 @@ use crate::Decompiled;
 
 /// Most anchor records (marks, attachment points, cursive records) read from one font.
 pub const MAX_ANCHOR_RULES: usize = 1_000_000;
+/// Most anchors written to the layers of one font.
+const MAX_PLACED_ANCHORS: usize = 10_000_000;
 /// The features whose lookups the mark writer generates.
 pub(crate) const MARK_FEATURES: [[u8; 4]; 5] = [*b"mark", *b"mkmk", *b"abvm", *b"blwm", *b"curs"];
 /// The parameter that stops anchors passing from components to composites.
@@ -129,6 +132,24 @@ impl Found<'_> {
     /// The lookups anchors can give back.
     pub fn candidates(&self) -> HashSet<u16> {
         self.lookups.iter().map(|l| l.index).collect()
+    }
+
+    /// Keeps as feature code the lookups whose anchors would take the layers of `d` past
+    /// [`MAX_PLACED_ANCHORS`]: every master and intermediate layer gets its own copy.
+    pub fn limit_to_layers(&mut self, d: &Decompiled) {
+        let glyphs = d.font.glyphs.as_arcs();
+        let mut placed = 0usize;
+        let mut fitting = Vec::with_capacity(self.lookups.len());
+        for l in std::mem::take(&mut self.lookups) {
+            let copies = l.anchors.iter().map(|(g, ..)| glyphs.get(usize::from(*g)).map_or(0, |g| g.layers.len())).fold(0, usize::saturating_add);
+            if placed.saturating_add(copies) > MAX_PLACED_ANCHORS {
+                self.kept.push((l.index, format!("the font's layers would hold more than {MAX_PLACED_ANCHORS} anchors")));
+            } else {
+                placed = placed.saturating_add(copies);
+                fitting.push(l);
+            }
+        }
+        self.lookups = fitting;
     }
 }
 
@@ -269,6 +290,7 @@ impl Reader<'_> {
                     let array = st.base_array().map_err(unreadable)?;
                     let data = array.offset_data();
                     for (g, rec) in bases.into_iter().zip(array.base_records().iter()) {
+                        self.spend(classes.len())?;
                         let anchors = rec.map_err(unreadable)?.base_anchors(data);
                         for (c, class) in classes.iter_mut().enumerate() {
                             if let Some(a) = anchors.get(c) {
@@ -296,6 +318,7 @@ impl Reader<'_> {
                     let array = st.mark2_array().map_err(unreadable)?;
                     let data = array.offset_data();
                     for (g, rec) in bases.into_iter().zip(array.mark2_records().iter()) {
+                        self.spend(classes.len())?;
                         let anchors = rec.map_err(unreadable)?.mark2_anchors(data);
                         for (c, class) in classes.iter_mut().enumerate() {
                             if let Some(a) = anchors.get(c) {
@@ -323,7 +346,7 @@ impl Reader<'_> {
                         let data = attach.offset_data();
                         let mut count = 0usize;
                         for rec in attach.component_records().iter() {
-                            self.spend(1)?;
+                            self.spend(classes.len().saturating_add(1))?;
                             count += 1;
                             let anchors = rec.map_err(unreadable)?.ligature_anchors(data);
                             for (c, class) in classes.iter_mut().enumerate() {
@@ -359,6 +382,13 @@ impl Reader<'_> {
                         records.push((g, entry, exit));
                     }
                 }
+                // The mark writer attaches a glyph without a code point right to left.
+                if flag & RIGHT_TO_LEFT == 0 {
+                    let encoded: HashSet<u32> = self.font.charmap().mappings().map(|(_, g)| g.to_u32()).collect();
+                    if let Some((g, ..)) = records.iter().find(|(g, ..)| !encoded.contains(&u32::from(*g))) {
+                        return Err(Stop::Kept(format!("it attaches glyph id {g}, which has no code point, left to right")));
+                    }
+                }
                 Ok(Parsed::Cursive(records))
             }
             PositionSubtables::EmptyExtension => Err(Stop::Kept("it is an extension lookup without subtables".into())),
@@ -381,7 +411,7 @@ struct Names {
 
 impl Names {
     /// A name for a class no earlier class shares marks with.
-    fn fresh(class: &Class, x_height: f64, used: &HashSet<String>, last: &mut usize) -> String {
+    fn fresh(class: &Class, x_height: f64, used: impl Fn(&str) -> bool, last: &mut usize) -> String {
         let ys: Vec<f64> = if class.bases.is_empty() {
             class.marks.iter().map(|(_, p)| f64::from(p.y)).collect()
         } else {
@@ -389,13 +419,13 @@ impl Names {
         };
         let mean = if ys.is_empty() { 0.0 } else { ys.iter().sum::<f64>() / ys.len() as f64 };
         let word = if mean * 2.0 >= x_height { "top" } else { "bottom" };
-        if !used.contains(word) {
+        if !used(word) {
             return word.to_string();
         }
         loop {
             *last += 1;
             let name = format!("m{last}");
-            if !used.contains(&name) {
+            if !used(&name) {
                 return name;
             }
         }
@@ -406,7 +436,7 @@ impl Names {
     fn give(&mut self, index: u16, parsed: Parsed, x_height: f64) -> Result<Given, Stop> {
         let mut anchors: Vec<(u16, String, Pos)> = Vec::new();
         let mut roles: Vec<(u16, Role)> = Vec::new();
-        let mut used = self.used.clone();
+        let mut new_used: HashSet<String> = HashSet::new();
         let mut last = self.last;
         let mut new_marks: HashMap<(u16, Pos), String> = HashMap::new();
         match parsed {
@@ -422,8 +452,8 @@ impl Names {
                         continue;
                     }
                     let shared = class.marks.iter().find_map(|key| self.marks.get(key).or_else(|| new_marks.get(key)).cloned());
-                    let name = shared.unwrap_or_else(|| Self::fresh(class, x_height, &used, &mut last));
-                    used.insert(name.clone());
+                    let name = shared.unwrap_or_else(|| Self::fresh(class, x_height, |n| self.used.contains(n) || new_used.contains(n), &mut last));
+                    new_used.insert(name.clone());
                     for (g, p) in &class.marks {
                         if let Some((other, q)) = class_of.get(g)
                             && (other != &name || q != p)
@@ -468,7 +498,9 @@ impl Names {
             }
         }
 
-        // One role per glyph and one position per anchor, within the lookup and across lookups.
+        // One role per glyph and one position per anchor, within the lookup and across lookups. The
+        // list holds every anchor of the lookup, also those an earlier one gave: only the lookups
+        // the feature code leaves out are written, and the earlier one may not be among them.
         let mut own_roles: HashMap<u16, Role> = HashMap::new();
         for (g, role) in &roles {
             let before = own_roles.get(g).or_else(|| self.roles.get(g));
@@ -483,17 +515,15 @@ impl Names {
         let mut unique = Vec::with_capacity(anchors.len());
         for (g, name, p) in anchors {
             let key = (g, name);
-            match own.get(&key).or_else(|| self.anchors.get(&key)) {
-                Some(q) if *q != p => return Err(Stop::Kept(format!("glyph id {g} has two positions for anchor {}", key.1))),
-                Some(_) => {}
-                None => {
-                    own.insert(key.clone(), p);
-                    unique.push((key.0, key.1, p));
-                }
+            if own.get(&key).or_else(|| self.anchors.get(&key)).is_some_and(|q| *q != p) {
+                return Err(Stop::Kept(format!("glyph id {g} has two positions for anchor {}", key.1)));
+            }
+            if own.insert(key.clone(), p).is_none() {
+                unique.push((key.0, key.1, p));
             }
         }
         self.marks.extend(new_marks);
-        self.used = used;
+        self.used.extend(new_used);
         self.last = last;
         self.anchors.extend(own);
         self.roles.extend(own_roles);
@@ -592,11 +622,12 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
     }
 
     let mut per_glyph: BTreeMap<u16, Vec<(&str, Pos)>> = BTreeMap::new();
+    let mut placed: HashSet<(u16, &str)> = HashSet::new();
     let mut roles: HashMap<u16, Role> = HashMap::new();
     for l in found.lookups.iter().filter(|l| dropped.contains(&l.index)) {
         for (g, name, p) in &l.anchors {
             let list = per_glyph.entry(*g).or_default();
-            if !list.iter().any(|(n, _)| n == name) {
+            if placed.insert((*g, name.as_str())) {
                 list.push((name.as_str(), *p));
             }
         }
@@ -688,6 +719,7 @@ const MARK_CLASS: u16 = 3;
 pub(crate) struct GdefFound {
     /// Each classed glyph's class; `None` without a class definition or when it could not be read.
     classes: Option<HashMap<u16, u16>>,
+    has_classes: bool,
     /// Each ligature's carets by position.
     carets: Vec<(u16, Vec<i16>)>,
     /// The caret list exists and every caret could be read as a position.
@@ -713,6 +745,7 @@ pub(crate) fn read_gdef(font: &FontRef, glyph_count: usize) -> Option<GdefFound>
     let mut steps = MAX_ANCHOR_RULES;
     let mut out = GdefFound::default();
     if let Some(cd) = gdef.glyph_class_def() {
+        out.has_classes = true;
         out.classes = cd.ok().and_then(|cd| {
             let mut classes = HashMap::new();
             for (g, class) in cd.iter() {
@@ -737,6 +770,8 @@ pub(crate) fn read_gdef(font: &FontRef, glyph_count: usize) -> Option<GdefFound>
                     match caret.ok()? {
                         CaretValue::Format1(c) => carets.push(c.coordinate()),
                         CaretValue::Format2(_) => return None,
+                        // Feature code holds a caret that varies with the axes; an anchor here would not.
+                        CaretValue::Format3(c) if matches!(c.device(), Ok(DeviceOrVariationIndex::VariationIndex(_))) => return None,
                         CaretValue::Format3(c) => {
                             out.approximate += 1;
                             carets.push(c.coordinate());
@@ -755,6 +790,7 @@ pub(crate) fn read_gdef(font: &FontRef, glyph_count: usize) -> Option<GdefFound>
         .is_some();
         if !out.carets_complete {
             out.carets.clear();
+            out.approximate = 0;
         }
     }
     if let Some(Ok(list)) = gdef.attach_list() {
@@ -842,7 +878,7 @@ pub(crate) fn apply_gdef(gdef: &GdefFound, d: &mut Decompiled) -> GdefGiven {
             g.info.sub_category = Some(sub.into());
         }
     }
-    let classes_kept = gdef.classes.is_some() && !classes_given;
+    let classes_kept = gdef.has_classes && !classes_given;
     let carets_kept = gdef.has_carets && !gdef.carets_complete;
     GdefGiven { classes: classes_given, all: !classes_kept && !carets_kept && !gdef.attach }
 }
