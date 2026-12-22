@@ -9,7 +9,8 @@
 //! `glyphs2fontir/src/stat.rs` does (Apache-2.0; ported with credit in this file's header and in
 //! `NOTICE`): from the axes' labels when the font states them, else from the instances' names and
 //! locations, with the elidable names and the italic linking the parameters set. [`build_stat`]
-//! writes it with the shared name allocator. Axis value format 4 is never written. No table when
+//! writes it with the shared name allocator. Axis value format 4 is never written. The table is
+//! version 1.2, as fontc writes it; fontTools writes 1.1 where no value has format 4. No table when
 //! every variable font setting turns Export STAT Table off.
 //!
 //! Ported from fontc at commit 4504578c3f74c2739f7e55cae133bbfe773f6d8c (Apache-2.0, see

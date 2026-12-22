@@ -838,6 +838,16 @@ comparison allow-lists each difference for the corpus sources it shows in.
 Macintosh name records stay off unless Export Mac Name Table Entries is on, as both oracles
 write them and against the handbook's default (the M2 decision, kept by M7 question 2).
 
+**Variable fonts against fontTools' `varLib` tests** (`crates/oracle/tests/varlib_expected.rs`, whose
+list of accepted differences names every case):
+
+- `STAT` is version 1.2, as fontc writes it; `varLib` writes 1.1. Only axis value format 4 needs 1.2, so
+  the table reads the same.
+- A source that cannot vary (one master, or every axis with one value) is refused as a variable font.
+  `varLib` writes an `fvar` axis of one value, and fontc builds a static font.
+- The default source of a designspace is the origin. A `Variable Font Origin` or `Variation Font Origin`
+  that glyphsLib left in a UFO's lib stays there and is not read.
+
 **Static instances against fontmake.** fontc builds no static instance, so fontmake is the oracle
 for their names. Over the corpus, the 135 instances that sit at a master and both compilers build (64 sources) give 1,678
 equal values and 120 different ones (name IDs 0–25 without GlyphCraft's version stamp, `usWeightClass`,
