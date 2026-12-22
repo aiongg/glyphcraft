@@ -33,7 +33,7 @@ pub const SUBCOMMAND: Subcommand = Subcommand {
 
 const USAGE: &str = "\
   glyphcraft-cli extensions list|install|update|remove [ARGS] [options]
-  glyphcraft-cli extensions list [QUERY] [--state all|installed|notInstalled] [--type filter|reporter|check|macro] [--index LINE]...
+  glyphcraft-cli extensions list [QUERY] [--state all|installed|notInstalled] [--type filter|reporter|check|script|macro] [--index LINE]...
       What the indexes offer and what is installed, one line each.
   glyphcraft-cli extensions install ID[@VERSION]... [--index LINE]...
       Download each entry's file, check it against the size and SHA-256 its index gives, and install it.
@@ -55,7 +55,7 @@ const OPTIONS: &[OptSpec] = &[
     .repeat(),
     OptSpec::value("settings-dir", "DIR", "", "the settings folder whose settings and Modules folder apply (default: the app's)"),
     OptSpec::value("state", "all|installed|notInstalled", "all", "list: which entries"),
-    OptSpec::value("type", "KIND", "", "list: only filters, reporters, checks or macros"),
+    OptSpec::value("type", "KIND", "", "list: only filters, reporters, checks, scripts or macros"),
     OptSpec::switch("json", false, "print each result as a JSON line"),
 ];
 

@@ -127,7 +127,7 @@ What a run does:
 A macro may run another macro with a `script.run` step, up to 8 levels deep. A macro that would
 run itself, directly or through others, is refused.
 
-`script.rerunLast` runs the last macro again with the same arguments; `glyphs` and `layers` given
+`script.rerunLast` runs the last macro (or script module) again with the same arguments; `glyphs` and `layers` given
 to it replace the ones of the last run. `script.repeatLastAction` does the same.
 
 Action sets are macros: `script.runActionSet` runs one as `script.run` does, and

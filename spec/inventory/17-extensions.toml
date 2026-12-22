@@ -82,14 +82,14 @@ guesses = ["The catalogue opens showing every extension (All), and the choice is
 
 [[command]]
 id = "pluginManager.filterByType"
-label = "All / Filters / Reporters / Checks / Macros"
+label = "All / Filters / Reporters / Checks / Scripts / Macros"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{type: \"all\"|\"filter\"|\"reporter\"|\"check\"|\"macro\"}"
+params = "{type: \"all\"|\"filter\"|\"reporter\"|\"check\"|\"script\"|\"macro\"}"
 area = "extensions"
 milestone = "M13"
-summary = "Shows one extension type at a time: plug-ins, scripts or modules. GlyphCraft: Filters, Reporters, Checks or Macros; there is no modules type because each WebAssembly module is self-contained."
+summary = "Shows one extension type at a time: plug-ins, scripts or modules. GlyphCraft: Filters, Reporters, Checks, Scripts (script modules) or Macros; there is no modules type because each WebAssembly module is self-contained."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = [
@@ -440,7 +440,7 @@ kind = "engine"
 params = "{glyphs?: [name], layers?: [id]}"
 area = "extensions"
 milestone = "M13"
-summary = "Runs the most recently run script again; also offered as the last item of the Script menu (its exact label is not stated). GlyphCraft: runs the last macro or action set again with the same arguments on the current selection."
+summary = "Runs the most recently run script again; also offered as the last item of the Script menu (its exact label is not stated). GlyphCraft: runs the last macro, action set or script module again with the same arguments on the current selection."
 ref = "Extensions › Scripts › Run Scripts"
 status = "inferred"
 guesses = [
@@ -497,9 +497,10 @@ milestone = "M13"
 summary = "The Script menu is a picture of the Scripts folder: one item per script file. GlyphCraft: the Script menu mirrors the macros folder in the same way."
 ref = "Extensions › Scripts › The Scripts Folder"
 status = "inferred"
-notes = "The folder is read again on the first frame, as the window gains the focus and every 5 seconds with it; crates/host (services::Host::tick) does the same for any front end, and for glyphcraft-cli control, which always counts as focused. Built in M13.6: the Script menu's fixed items come first, then a separator and one item per macro of the Macros folder, labelled with its title (the file name without extension when it has none), running script.run with the macro's path. A file that cannot be read is listed greyed out with the reason as its tooltip."
+notes = "The folder is read again on the first frame, as the window gains the focus and every 5 seconds with it; crates/host (services::Host::tick) does the same for any front end, and for glyphcraft-cli control, which always counts as focused. Built in M13.6: the Script menu's fixed items come first, then a separator and one item per macro of the Macros folder (then, in `menus.dynamicRows`, one per script module, greyed with the reason while it cannot run), labelled with its title (the file name without extension when it has none), running script.run with the macro's path. A file that cannot be read is listed greyed out with the reason as its tooltip."
 guesses = [
   "Script menu items are sorted by title, case-insensitively and with numbers in numeric order, folders before items; the handbook does not give the order.",
+  "Script modules follow the macros in the Script menu, sorted by name, and take no subfolder.",
 ]
 observe = [
   "Put three scripts in the Scripts folder: `b.py` titled Alpha, `a.py` titled Zulu and `c.py` without a MenuTitle, plus a subfolder `Tools` with one script; reload and record the order of items and submenus, and what the untitled script is called.",
@@ -536,7 +537,7 @@ milestone = "M13"
 summary = "A script can be given a keyboard shortcut in Settings › Shortcuts. GlyphCraft: macros are commands, so they appear in the shortcut editor like any other."
 ref = "Extensions › Scripts › Run Scripts"
 status = "inferred"
-notes = "GlyphCraft: a shortcut entry carries `params`, so each macro (`script.run {macro}`) and filter module (`plugin.runFilter {id}`) has its own; a shortcut whose macro or module is gone is kept and named in `problems`."
+notes = "GlyphCraft: a shortcut entry carries `params`, so each macro (`script.run {macro}`), script module (`script.run {module}`) and filter module (`plugin.runFilter {id}`) has its own; a shortcut whose macro or module is gone is kept and named in `problems`."
 guesses = [
   "A macro's shortcut works in every view, and is stored by the macro's path, so renaming the file leaves the shortcut behind.",
 ]
@@ -862,7 +863,7 @@ milestone = "M13"
 summary = "The open-source Glyphs SDK supplies plug-in templates in two languages, Python and Objective-C, and plug-ins start from those. GlyphCraft: a module template in Rust for each module kind (filter, reporter, check) and the ABI documentation, so any language that compiles to WebAssembly can be used."
 ref = "Extensions › Plug-ins › Creating Plug-ins"
 status = "inferred"
-notes = "Templates: examples/module-template/ holds one standalone Rust crate per kind (filter, reporter, check), each with manifest.json, the ABI in src/abi.rs and a native unit test; built with cargo build --target wasm32-unknown-unknown. The ABI is documented in docs/plugins.md for other languages. The engine test author_docs checks that each template manifest loads with its kind."
+notes = "Templates: examples/module-template/ holds one standalone Rust crate per kind (filter, reporter, check, script), each with manifest.json, the ABI in src/abi.rs and a native unit test; built with cargo build --target wasm32-unknown-unknown. The ABI is documented in docs/plugins.md for other languages. The engine test author_docs checks that each template manifest loads with its kind."
 
 [[behavior]]
 id = "api.python"

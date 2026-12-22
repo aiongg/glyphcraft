@@ -171,6 +171,92 @@ fn hostile_scripts_change_nothing() {
     assert!(err(&mut s, "plugin.runFilter", json!({"id": ID, "glyphs": ["A"]})).contains("script module"));
 }
 
+/// The Script menu's last row, which is the one script module's.
+fn menu_row(s: &mut Session) -> Value {
+    s.query("menus.dynamicRows", &json!({})).unwrap()["script"].as_array().unwrap().last().unwrap().clone()
+}
+
+#[test]
+fn the_script_menu_lists_scripts_after_macros_and_greys_one_that_cannot_run() {
+    let mut s = Session::with_document();
+    install_returning(&mut s, &["glyph.newGlyph"], &json!({"steps": []}));
+    s.extensions_mut().put_macro("zz.fcmacro".into(), Default::default());
+    assert_eq!(s.query("menus.dynamicRows", &json!({})).unwrap()["script"][0]["params"], json!({"macro": "zz.fcmacro"}));
+    let row = menu_row(&mut s);
+    assert_eq!((&row["label"], &row["command"]), (&json!(format!("Test {ID}")), &json!("script.run")));
+    assert_eq!((&row["params"], &row["enabled"]), (&json!({"module": ID}), &json!(false)));
+    assert!(row["tooltip"].as_str().unwrap().contains("not allowed: glyph.newGlyph"), "{row}");
+
+    run(&mut s, "script.allowCommands", json!({"module": ID}));
+    assert_eq!(menu_row(&mut s)["enabled"], json!(true));
+    run(&mut s, "plugin.setEnabled", json!({"id": ID, "enabled": false}));
+    let row = menu_row(&mut s);
+    assert_eq!(row["enabled"], json!(false));
+    assert!(row["tooltip"].as_str().unwrap().contains("turned off"), "{row}");
+
+    // The targets of a menu command reach the script as they reach a macro.
+    let targets = json!({"targets": [{"glyph": "a"}]});
+    let rows = s.query("menus.dynamicRows", &targets).unwrap();
+    assert_eq!(rows["script"].as_array().unwrap().last().unwrap()["params"], json!({"module": ID, "glyphs": ["a"]}));
+}
+
+#[test]
+fn rerunning_the_last_script_runs_the_module_again_and_is_recorded_as_it() {
+    let mut s = with_script(&wat::double_width_script(ID));
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["a"], "value": 321}));
+    run(&mut s, "script.run", json!({"module": ID}));
+    run(&mut s, "script.recordMacro", json!({"action": "start"}));
+    run(&mut s, "script.rerunLast", json!({}));
+    assert_eq!(s.font().unwrap().glyph("a").unwrap().layers[0].width, 1284.0);
+    let recorded = run(&mut s, "script.recordMacro", json!({"action": "stop"}));
+    assert_eq!(recorded["macro"]["steps"], json!([{"command": "script.run", "params": {"module": ID}}]));
+
+    // The permission is checked again.
+    run(&mut s, "script.allowCommands", json!({"module": ID, "commands": []}));
+    assert!(err(&mut s, "script.rerunLast", json!({})).contains("not allowed"));
+    assert_eq!(s.font().unwrap().glyph("a").unwrap().layers[0].width, 1284.0);
+}
+
+#[test]
+fn a_script_module_takes_a_shortcut_of_its_own() {
+    let mut s = with_script(&wat::small_caps_script(ID));
+    let target = json!({"command": "script.run", "params": {"module": ID}});
+    let mut set = target.clone();
+    set["shortcut"] = json!("Cmd+Alt+Shift+F12");
+    assert_eq!(run(&mut s, "settings.setShortcut", set)["set"], json!(true));
+
+    let listed = |s: &mut Session| {
+        let out = run(s, "settings.listShortcuts", json!({"scope": "customized"}));
+        (out["shortcuts"][0].clone(), out["problems"].clone())
+    };
+    let (row, problems) = listed(&mut s);
+    assert_eq!((&row["params"], &row["label"], &row["section"]), (&target["params"], &json!(format!("Test {ID}")), &json!("Script")));
+    assert_eq!(problems, json!([]));
+    let key = json!({"key": "F12", "cmd": true, "alt": true, "shift": true});
+    let found = s.query("shortcuts.resolve", &key).unwrap();
+    assert_eq!((&found["command"], &found["params"]), (&target["command"], &target["params"]));
+
+    // A macro of the same name has a key of its own, and a removed module's key is kept and named.
+    let both = json!({"command": "script.run", "params": {"macro": "m", "module": ID}, "shortcut": "Cmd+Alt+Shift+F11"});
+    assert!(err(&mut s, "settings.setShortcut", both).contains("module"));
+    run(&mut s, "pluginManager.remove", json!({"id": ID}));
+    let (row, problems) = listed(&mut s);
+    assert_eq!(row["params"], target["params"]);
+    assert!(problems[0].as_str().unwrap().contains(&format!("no script module `{ID}`")), "{problems}");
+    assert_eq!(run(&mut s, "settings.removeShortcut", target)["shortcut"], Value::Null);
+}
+
+#[test]
+fn the_extension_list_filters_by_scripts() {
+    let mut s = with_script(&wat::small_caps_script(ID));
+    let ids = |s: &mut Session, kind: &str| {
+        let out = run(s, "pluginManager.list", json!({"type": kind}));
+        out["entries"].as_array().unwrap().iter().map(|e| e["id"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&mut s, "script"), [json!(ID)]);
+    assert!(ids(&mut s, "filter").is_empty());
+}
+
 /// `docs/plans/M13.md`: a script over 1,000 glyphs runs in under a second. Run with
 /// `cargo test -p glyphcraft-engine --profile measure --test engine -- --ignored --nocapture script_speed`.
 #[test]
