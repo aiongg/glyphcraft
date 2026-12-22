@@ -789,6 +789,12 @@ upstream: `delete`, `standalone`, optional lookup end name, empty `lookupflag;`,
 `condition`, the `(axis:coord) value` positioning form, glyph property tokens, and predicates
 beyond `name`.
 
+**Warnings** (§4.b, §6.b.iii and the table blocks). Beyond the compiler library's messages,
+GlyphCraft warns of a `languagesystem` statement after a feature block, of `excludeDFLT` and
+`includeDFLT`, of a `FontRevision` with fewer than three decimals and of a class pair an earlier
+subtable of its lookup shadows. `features lint --warnings all` also notes contextual and `ignore`
+rules that can never match. None of these changes a table.
+
 ## Open questions
 
 Editor
