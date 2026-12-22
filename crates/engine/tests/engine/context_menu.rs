@@ -430,7 +430,7 @@ fn delete_instructions_clears_the_instruction_selection_after_it_and_is_destruct
     assert_eq!(delete["destructive"], true, "{delete}");
     let steps = delete["steps"].as_array().unwrap();
     assert_eq!(steps[0]["command"], "hint.tt.deleteInstructions");
-    assert_eq!(steps[1], json!({"command": "hint.tt.selectInstructions", "params": {"instructions": [], "mode": "replace"}, "shell": true}));
+    assert_eq!(steps[1], json!({"command": "hint.tt.selectInstructions", "params": {"instructions": [], "mode": "replace"}}));
 }
 
 #[test]

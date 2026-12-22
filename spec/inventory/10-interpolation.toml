@@ -1400,14 +1400,14 @@ id = "hoi.selectAxis"
 label = "HOI Axis"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{axis: tag}"
 area = "interpolation"
 milestone = "M9"
 summary = "The pop-up button at the bottom right of the window while the HOI tool is active: picks the axis along which neighbouring layers are found and curves are edited."
 ref = "Interpolation › Higher-Order Interpolation › Node Visualization"
 status = "handbook"
-notes = "Built in M9.31 (crates/ui/src/canvas/hoi): a shell command and the pop-up at the right end of the status bar (crates/ui/src/panels/edit_bar.rs), shown while the tool is the current one. The first axis is edited until one is chosen; choosing one drops the picked knobs."
+notes = "Built in M9.31 (crates/ui/src/canvas/hoi): a shell command and the pop-up at the right end of the status bar (crates/ui/src/panels/edit_bar.rs), shown while the tool is the current one. The first axis is edited until one is chosen; choosing one drops the picked knobs. The command and the chosen axis are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `hoiAxis`; the headless tools follow it and the window keeps its own copy."
 guesses = [
   "The first axis of the font is the one shown until another is chosen; settle by choosing the tool in a two-axis font of the reference app.",
 ]

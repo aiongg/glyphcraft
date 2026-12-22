@@ -331,7 +331,9 @@ fn engine_def(spec: &CommandSpec) -> CommandDef {
         def = def.with_path(spec.menu.iter().map(|s| s.to_string()).collect());
     }
     // A shortcut the keymap cannot read stays unbound; the command still runs from its menu row.
-    if let Some(binding) = spec.shortcut.and_then(|text| Binding::parse(text).ok()) {
+    // A key of one area is taken there, not by the keymap.
+    let shortcut = spec.shortcut.filter(|_| !shell_commands::is_scoped(spec.id));
+    if let Some(binding) = shortcut.and_then(|text| Binding::parse(text).ok()) {
         def = def.with_default(binding);
     }
     def

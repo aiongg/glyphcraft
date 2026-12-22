@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Shift Points",
             [],
             Some("F"),
-            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [point] (exactly one touched point, the origin, and untouched targets), origin?: point, targets?: [point] (instead of `nodes`), direction?: \"vertical\" | \"horizontal\" (default vertical), rounding?: \"round\" | \"up\" | \"down\" | \"none\" | \"gdiOnly\" (default none)} add one Shift instruction per target, from the origin, at the end of the list. The origin must be touched and every target untouched in that direction by the instructions before it; otherwise nothing is added. Points as for Snap Point → {instructions: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [point] (exactly one touched point, the origin, and untouched targets), origin?: point, targets?: [point] (instead of `nodes`), direction?: \"vertical\" | \"horizontal\" (default the Instructor's, vertical in a new session), rounding?: \"round\" | \"up\" | \"down\" | \"none\" | \"gdiOnly\" (default none)} add one Shift instruction per target, from the origin, at the end of the list. The origin must be touched and every target untouched in that direction by the instructions before it; otherwise nothing is added. Points as for Snap Point → {instructions: [index], selection: {glyph, layer}}",
             has_doc,
             shift_points
         )
@@ -58,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Interpolate",
             [],
             Some("G"),
-            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [point, point, point] (two touched references and one untouched target, in any order), references?: [point, point], target?: point (instead of `nodes`), direction?: \"vertical\" | \"horizontal\" (default vertical), rounding?: \"round\" | \"up\" | \"down\" | \"none\" | \"gdiOnly\" (default none)} add one Interpolate instruction at the end of the list: the target keeps its relative position between the two references → {instructions: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [point, point, point] (two touched references and one untouched target, in any order), references?: [point, point], target?: point (instead of `nodes`), direction?: \"vertical\" | \"horizontal\" (default the Instructor's, vertical in a new session), rounding?: \"round\" | \"up\" | \"down\" | \"none\" | \"gdiOnly\" (default none)} add one Interpolate instruction at the end of the list: the target keeps its relative position between the two references → {instructions: [index], selection: {glyph, layer}}",
             has_doc,
             interpolate
         )
@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Delta",
             [],
             Some("E"),
-            "{glyph: name, layer?: id (default: the main master's layer; a layer of another master is refused), nodes: [point] (touched or not), direction?: \"vertical\" (the only direction Delta instructions have), cells?: {column: {ppm: \"up\" | \"down\" | \"none\"}}} add one Delta instruction per point, at the end of the list. A column is an instance or master, by name or id, or a stored column key in braces; a PPM is a size from 1 to 255 or a range \"a-b\" → {instructions: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer; a layer of another master is refused), nodes: [point] (touched or not), direction?: \"vertical\" (the only direction Delta instructions have; left out, the Instructor's, which must be vertical), cells?: {column: {ppm: \"up\" | \"down\" | \"none\"}}} add one Delta instruction per point, at the end of the list. A column is an instance or master, by name or id, or a stored column key in braces; a PPM is a size from 1 to 255 or a range \"a-b\" → {instructions: [index], selection: {glyph, layer}}",
             has_doc,
             add_delta
         )
@@ -156,7 +156,7 @@ fn shift_points(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     let mut r = read(&p, font)?;
     let layer = r.target.resolve(font)?.layer;
-    let dir = direction(&p)?;
+    let dir = direction(&p, s.tool_state().instructor.direction)?;
     let rounding = opt_rounding(&p)?;
     let state = TouchedState::replay(&r.list, usize::MAX);
     let (origin, targets) = if one_form(&p, &["origin", "targets"])? {
@@ -194,7 +194,7 @@ fn interpolate(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     let mut r = read(&p, font)?;
     let layer = r.target.resolve(font)?.layer;
-    let dir = direction(&p)?;
+    let dir = direction(&p, s.tool_state().instructor.direction)?;
     let rounding = opt_rounding(&p)?;
     let state = TouchedState::replay(&r.list, usize::MAX);
     let (a, b, target) = if one_form(&p, &["references", "target"])? {
@@ -352,7 +352,7 @@ fn add_delta(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.tt.addDelta", v)?;
     let font = s.font()?;
     let mut r = read(&p, font)?;
-    if direction(&p)? == Direction::Horizontal {
+    if direction(&p, s.tool_state().instructor.direction)? == Direction::Horizontal {
         return Err(p.bad("Delta instructions exist only in the vertical direction"));
     }
     main_master_only(&p, font, &r)?;

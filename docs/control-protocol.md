@@ -310,15 +310,16 @@ gesture. Without parameters it reads the state.
 `showHints`, `showImage`, `masterCompatibility` and the four of `suggest` follow the session's view switches
 (`view.lockOutline` and the rest of `view.getDisplayOptions`) until one is given here: true or false holds for these
 tools alone, and null follows the session again. `lockOutline`, `tunniLines` and `boundingBox` are off in a new session. `reference` is the
-Rotate and Scale tools' reference point, `[x, y]` in font units, or null. `ttDirection` is `vertical` (the start) or
-`horizontal`, the TrueType Instructor's direction. `showImage` (true at the start) is View › Show Image: while it is
+Rotate and Scale tools' reference point, `[x, y]` in font units, or null. `ttDirection` is `vertical` or
+`horizontal`, the TrueType Instructor's direction; it and `hoiAxis` follow the session (`hint.tt.toggleDirection`,
+`hoi.selectAxis`) until one is given here, and null follows it again. `showImage` (true at the start) is View › Show Image: while it is
 off, a placed image takes presses only on a side with no paths and no components. `masterCompatibility` (false at
 the start) is View › Show Master Compatibility: while it is on, the line ends of the layers beside the edited one
 can be dragged. `slide` (false at the start) makes an arrow key slide the one selected on-curve node along its
 outline with `path.slideNode`, by the font's increments (plain, Shift, Cmd): Right and Up forward, Left and Down
 back. With Alt or Ctrl, a locked node or any other selection, the arrows move as usual. `showHints` (false at the start) puts the layer's PostScript hint
-marks in the scene; `hoiAxis` is the axis tag the Higher-Order Interpolation tool works along (the first axis when null or
-unknown), whose picked knobs the state lists in `hoiPicks`. `suggest` is an object of true/false switches, `handles`, `lines`,
+marks in the scene; `hoiAxis` is the axis tag the Higher-Order Interpolation tool works along (the first axis while none is chosen or
+for an unknown tag), whose picked knobs the state lists in `hoiPicks`. `suggest` is an object of true/false switches, `handles`, `lines`,
 `distance` and `stems` (all off at the start; the ones not named stay), the View menu's Suggest switches: with them on,
 dragged points snap to the suggestions as in the window, `stems` to the stem widths the master declares for the glyph
 and `distance` to the master's `suggestDistance`. With `lockOutline` on, the tools' edits of paths, nodes and
@@ -704,7 +705,7 @@ and a `kind`:
 | `document` | `action` (`opened`, `saved`, `closed`, `activated`), `document`, `title`, `path`, `previous?` | a document was opened, saved (also under a new path) or closed, or another document became the active one. `activated` follows the `opened` or `closed` that caused it and carries `previous`, the id of the document active before (null if none); when the last document closes, its `document`, `title` and `path` are null |
 | `interaction` | `action` (`begun`, `previewed`, `committed`, `cancelled`), `label`, `document`; `previewed`: `command`, `changes`; `committed`: `command` (the one kept, `null` if none), `changed`; `cancelled` after a failed commit: `error` | a drag or a dialog's live preview (`Session::begin`, `preview`, `commit`, `cancel`). `changes` compares the preview with the font the interaction began from. A `previewed` entry replaces the one before it when that is the newest entry, so a drag leaves one, with a new `seq` each time. A commit that changed the font also records its `command` event, before `committed` |
 | `settings` | `keys`, `revision` | the user's settings changed, by a command or the host: `keys` lists the ids whose stored values were set, changed or removed, sorted, and `revision` is the settings' revision after. The recent documents are the reserved id `file.recentDocuments`, so opening and saving a file records one, and a host refreshes its Open Recent menu from it |
-| `session` | `area` (`extensions`, `glyphData`, `view`, `tabs`), `switches?`, `document?`, `tab?` | the installed modules, the macros or safe mode changed (`extensions`, for example after `app.loadExtensions`), or the user's glyph data, a document's source glyph data or the user's groups were set (`glyphData`), or edit view switches were flipped (`view`: `switches` has each one that changed, by its key in `view.getDisplayOptions`, with its state now), or the Edit View tabs of `document` changed (`tabs`: `tab` is the showing one, null for Font View; read `tabs.list` for the rest) |
+| `session` | `area` (`extensions`, `glyphData`, `view`, `tabs`), `switches?`, `instructor?`, `hoiAxis?`, `document?`, `tab?` | the installed modules, the macros or safe mode changed (`extensions`, for example after `app.loadExtensions`), or the user's glyph data, a document's source glyph data or the user's groups were set (`glyphData`), or edit view switches were flipped (`view`: `switches` has each one that changed, by its key in `view.getDisplayOptions`, with its state now; `instructor` or `hoiAxis` instead carries the TrueType Instructor's state or the interpolation axis after a change), or the Edit View tabs of `document` changed (`tabs`: `tab` is the showing one, null for Font View; read `tabs.list` for the rest) |
 | `dialog` | `action` (`opened`, `closed`), `dialog` | a form dialog opened or closed |
 | `error` | `message` | a failure that was not a command run: a tool's input, a view change, a file chooser's answer |
 | `tool` | `tool`, `previous` | the chosen tool changed (headless `edit.*` methods; a tool held for the length of a key is not a change) |

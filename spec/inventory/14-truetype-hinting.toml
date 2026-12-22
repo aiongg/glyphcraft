@@ -873,7 +873,7 @@ id = "hint.tt.showPixelPreview"
 label = "Show Pixel Preview"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{on?: bool, instance?: name}"
 area = "hinting-tt"
 milestone = "M10"
@@ -881,14 +881,14 @@ summary = "Edit View context-menu toggle that shows or hides the blue (unhinted 
 ref = "TrueType Hinting › Hinting Outlines"
 status = "handbook"
 guesses = ["The toggle hides only the blue and red outlines, as the handbook says; the pixel backdrop stays while the Instructor is active. Choosing an instance turns the preview on. The reference app would settle whether the backdrop goes with the outlines."]
-notes = "M10.26, crates/ui/src/canvas/hinting/pixels.rs: {on?: bool, instance?: name or #n or \"master\"}; the outlines are on when the Instructor starts. The canvas context menu offers it, checked while the outlines show, in its Instructor section (shell/context_menu.rs; `app/context_menu` in `crates/ui`). Documented, not yet observed."
+notes = "M10.26, crates/ui/src/canvas/hinting/pixels.rs: {on?: bool, instance?: name or #n or \"master\"}; the outlines are on when the Instructor starts. The canvas context menu offers it, checked while the outlines show, in its Instructor section (shell/context_menu.rs; `app/context_menu` in `crates/ui`). Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[command]]
 id = "hint.tt.setRenderingIntent"
 label = "Set Rendering Intent"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{intent: 'grayscale'|'cleartype'|'directwrite'}"
 area = "hinting-tt"
 milestone = "M10"
@@ -896,7 +896,7 @@ summary = "Chooses which Windows rendering mode the grid-fitted outline and the 
 ref = "TrueType Hinting › Hinting Outlines"
 status = "inferred"
 guesses = ["The rendering intent is a pop-up in the TrueType Instructor's Info box beside the pixel size; Grayscale maps to skrifa's smooth normal target, ClearType to its LCD target without symmetric rendering (no vertical oversampling), DirectWrite to LCD with symmetric rendering; the reference app would settle the control and the comparison of outlines."]
-notes = "M10.26, crates/ui/src/canvas/hinting/pixels.rs: the intent is Instructor state (RenderingIntent, default grayscale) that the grid-fitted outline, the pixel backdrop, the Info box pop-up (M10.27) and the hinting waterfall (M10.29) read; glyphcraft_render::hinted maps it to skrifa's targets."
+notes = "M10.26, crates/ui/src/canvas/hinting/pixels.rs: the intent is Instructor state (RenderingIntent, default grayscale) that the grid-fitted outline, the pixel backdrop, the Info box pop-up (M10.27) and the hinting waterfall (M10.29) read; glyphcraft_render::hinted maps it to skrifa's targets. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 observe = ["T3: with the TrueType Instructor active, look for the Grayscale, ClearType and DirectWrite choice; note where it is (Info box, toolbar or menu) and what kind of control it is."]
 
 [[panel]]
@@ -929,7 +929,7 @@ id = "hint.tt.setPixelSize"
 label = "Set Preview Pixel Size"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{ppm: number}"
 area = "hinting-tt"
 milestone = "M10"
@@ -937,7 +937,7 @@ summary = "Sets the pixels-per-em value used for the grid-fitted outline and pix
 ref = "TrueType Hinting › Pixel Size"
 status = "handbook"
 guesses = ["The pixel size field accepts whole numbers from 4 to 400 PPM; the reference app would settle the limits."]
-notes = "M10.26, crates/ui/src/canvas/hinting/pixels.rs: a whole number from 4 to 400 is taken; anything else is refused and changes nothing. Documented, not yet observed."
+notes = "M10.26, crates/ui/src/canvas/hinting/pixels.rs: a whole number from 4 to 400 is taken; anything else is refused and changes nothing. Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 observe = ["T3: type 2, then 500, into the TrueType Instructor's pixel size field; note the smallest and the largest value it accepts."]
 
 [[command]]
@@ -946,7 +946,7 @@ label = "Increase Pixel Size"
 menu = []
 shortcut = "."
 when = "tool:trueTypeInstructor"
-kind = "ui"
+kind = "engine"
 params = "{}"
 area = "hinting-tt"
 milestone = "M10"
@@ -954,7 +954,7 @@ summary = "Raises the preview pixel size by one. Keys: Period or Plus while the 
 ref = "TrueType Hinting › Pixel Size"
 status = "handbook"
 guesses = ["The pixel size starts at 12 PPM, the handbook example; the reference app would show its starting value."]
-notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: steps the Instructor pixel size by one within 4 to 400 PPM; Period, Plus and Equals run it through the tool. Documented, not yet observed."
+notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: steps the Instructor pixel size by one within 4 to 400 PPM; Period, Plus and Equals run it through the tool. Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[command]]
 id = "hint.tt.decreasePixelSize"
@@ -962,14 +962,14 @@ label = "Decrease Pixel Size"
 menu = []
 shortcut = ","
 when = "tool:trueTypeInstructor"
-kind = "ui"
+kind = "engine"
 params = "{}"
 area = "hinting-tt"
 milestone = "M10"
 summary = "Lowers the preview pixel size by one. Keys: Comma or Minus while the pixel size field is not focused; Down while it is focused; also the stepper button."
 ref = "TrueType Hinting › Pixel Size"
 status = "handbook"
-notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: steps the Instructor pixel size down by one, not below 4 PPM; Comma and Minus run it through the tool. Documented, not yet observed."
+notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: steps the Instructor pixel size down by one, not below 4 PPM; Comma and Minus run it through the tool. Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[command]]
 id = "hint.tt.toggleDirection"
@@ -977,14 +977,14 @@ label = "Toggle Hinting Direction"
 menu = []
 shortcut = "X"
 when = "tool:trueTypeInstructor"
-kind = "ui"
+kind = "engine"
 params = "{direction?: 'vertical'|'horizontal'}"
 area = "hinting-tt"
 milestone = "M10"
 summary = "Switches the tool between vertical hinting (points move in Y; used for horizontal stems) and horizontal hinting (points move in X; used for vertical stems). The Info box offers the same switch as its wavy-arrow button. New instructions are created in the current direction."
 ref = "TrueType Hinting › Hint Direction"
 status = "handbook"
-notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: a shell command on the Instructor view state; a change clears the instruction selection. The X key runs it through the tool. Documented, not yet observed."
+notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: a shell command on the Instructor view state; a change clears the instruction selection. The X key runs it through the tool. Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[behavior]]
 id = "hinting.tt.tool.otherDirectionDimmed"
@@ -1030,7 +1030,7 @@ id = "hint.tt.showPointIndexes"
 label = "Show Point Indexes"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{on?: bool}"
 area = "hinting-tt"
 milestone = "M10"
@@ -1038,22 +1038,22 @@ summary = "Edit View context-menu toggle that labels every on-curve node with it
 ref = "TrueType Hinting › Show Point Indexes"
 status = "handbook"
 guesses = ["The point numbers show with every tool, not only the TrueType Instructor, since the handbook puts the toggle in the Edit View context menu; the reference app would settle it.", "The canvas context menu offers the toggle only while the TrueType Instructor is active, so other tools' menus stay short; the reference app would settle whether every tool's menu has it."]
-notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: labels each on-curve node with the number hint.tt.getPointIndexes gives for the edited layer master, overlaps removed; the numbers are cached per document revision. The canvas context menu offers it in its Instructor section. Documented, not yet observed."
+notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: labels each on-curve node with the number hint.tt.getPointIndexes gives for the edited layer master, overlaps removed; the numbers are cached per document revision. The canvas context menu offers it in its Instructor section. Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[command]]
 id = "hint.tt.selectInstructions"
 label = "Select Instructions"
 menu = []
 shortcut = ""
-kind = "ui"
-params = "{instructions: [index], mode?: 'replace'|'add'|'remove'|'toggle'}"
+kind = "engine"
+params = "{instructions: [index], mode?: 'replace'|'add'|'remove'|'toggle', glyph?: name, layer?: id}"
 area = "hinting-tt"
 milestone = "M10"
 summary = "Selects TrueType instructions of the edited glyph's layer by list position, as clicking their badges in the TrueType Instructor does (Shift+click toggles). Only instructions of the current direction can be selected. The Info box shows the options of the selected instructions."
 ref = "TrueType Hinting › Instructions; Hint Direction"
 status = "inferred"
 own = true
-notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: our command for the badge clicks, so agents and tests can select instructions; the selection is view state, kept per glyph and layer, and cleared when the direction changes. Not documented; inferred."
+notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: our command for the badge clicks, so agents and tests can select instructions; the selection is view state, kept per glyph and layer, and cleared when the direction changes. Not documented; inferred. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[command]]
 id = "hint.tt.getPointIndexes"

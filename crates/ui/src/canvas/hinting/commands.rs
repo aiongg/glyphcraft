@@ -47,62 +47,6 @@ const COMMANDS: &[UiCommand] = &[
         shortcut: None,
         params: "{glyph?: name (default: the open dialog's glyph when `step`, `direction` or `hint` is given, else the edited glyph), layer?: id (default the main master's layer), direction?: \"horizontal\" | \"vertical\" (default the direction of `hint`, else the one reviewed before, else horizontal), hint?: index (in the layer's PostScript hint list), step?: \"next\" | \"previous\" (from the reviewed hint, within the direction), open?: bool (false closes the dialog)} opens the Review Hints dialog on the layer's PostScript hints of one direction, in list order, and turns on Show Hints. Without `hint` or `step` the first hint of the direction is reviewed; stepping past the first or the last is refused",
     },
-    UiCommand {
-        id: "hint.tt.toggleDirection",
-        label: "Toggle Hinting Direction",
-        menu: &[],
-        shortcut: None,
-        params: "{direction?: \"vertical\" | \"horizontal\" (omitted: the other one)} the TrueType Instructor's hinting direction: vertical instructions move points in y, horizontal ones in x. New instructions take it; the other direction's instructions are drawn dimmed and cannot be selected. A change clears the instruction selection",
-    },
-    UiCommand {
-        id: "hint.tt.increasePixelSize",
-        label: "Increase Pixel Size",
-        menu: &[],
-        shortcut: None,
-        params: "{} raise the TrueType Instructor's preview pixel size by one, up to 400 PPM",
-    },
-    UiCommand {
-        id: "hint.tt.decreasePixelSize",
-        label: "Decrease Pixel Size",
-        menu: &[],
-        shortcut: None,
-        params: "{} lower the TrueType Instructor's preview pixel size by one, down to 4 PPM",
-    },
-    UiCommand {
-        id: "hint.tt.showPointIndexes",
-        label: "Show Point Indexes",
-        menu: &[],
-        shortcut: None,
-        params: "{on?: bool} label each on-curve node of the edited glyph with its point number in the exported TrueType outline (omitted: toggle)",
-    },
-    UiCommand {
-        id: "hint.tt.selectInstructions",
-        label: "Select Instructions",
-        menu: &[],
-        shortcut: None,
-        params: "{instructions: [index], mode?: \"replace\" | \"add\" | \"remove\" | \"toggle\" (default replace)} select TrueType instructions of the edited glyph's layer by their position in its instruction list, as clicking their badges does. Instructions of the other direction cannot be selected; an unknown position or another direction changes nothing",
-    },
-    UiCommand {
-        id: "hint.tt.showPixelPreview",
-        label: "Show Pixel Preview",
-        menu: &[],
-        shortcut: None,
-        params: "{on?: bool (omitted: toggle, or on when `instance` is given), instance?: name (an instance by name, `#n` for the instance at position n counted from 0, or \"master\" for the edited master)} show or hide the TrueType Instructor's blue outline (the previewed instance before hinting) and red outline (after its instructions ran, grid-fitted), and choose the previewed instance. The pixel backdrop stays",
-    },
-    UiCommand {
-        id: "hint.tt.setPixelSize",
-        label: "Set Preview Pixel Size",
-        menu: &[],
-        shortcut: None,
-        params: "{ppm: whole number 4 to 400} the pixels per em of the TrueType Instructor's grid-fitted outline and pixel backdrop",
-    },
-    UiCommand {
-        id: "hint.tt.setRenderingIntent",
-        label: "Set Rendering Intent",
-        menu: &[],
-        shortcut: None,
-        params: "{intent: \"grayscale\" | \"cleartype\" | \"directwrite\"} the rendering the TrueType Instructor's grid-fitted outline and pixel backdrop imitate",
-    },
 ];
 
 /// The parameter `key` as a flag; an error when it is there and not a bool.
@@ -123,7 +67,7 @@ fn text<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
     }
 }
 
-fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = &command.params;
     match command.id.as_str() {
         "hint.ps.selectNextHint" => step(app, true),
